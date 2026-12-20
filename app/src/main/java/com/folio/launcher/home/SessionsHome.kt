@@ -181,12 +181,18 @@ fun SessionsHome(
         val pending = pendingQuick ?: return@LaunchedEffect
         // A swipe can start on a sliver at either edge. Give Undo its full three seconds
         // only after the list has measured the replacement and exposed the whole action.
-        val undo = snapshotFlow {
-            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.contentType == "undo" }
-        }.first { it != null } ?: return@LaunchedEffect
+        val slot = groups.waiting.indexOfFirst { it.openId == pending.session.openId }
+        val headerCount = if (showHeader) 1 else 0
+        val undoIndex = headerCount + when {
+            passHeld && groups.waiting.isNotEmpty() -> 1
+            else -> slot.coerceAtLeast(0)
+        }
         val viewport = listState.layoutInfo
-        if (undo.offset < viewport.viewportStartOffset || undo.offset + undo.size > viewport.viewportEndOffset) {
-            listState.scrollToItem(undo.index)
+        val ticket = viewport.visibleItemsInfo.firstOrNull { it.key == "wait:${pending.session.rootId}" }
+        if (ticket == null || ticket.offset < viewport.viewportStartOffset ||
+            ticket.offset + ticket.size > viewport.viewportEndOffset
+        ) {
+            listState.scrollToItem(undoIndex)
         }
         snapshotFlow {
             val info = listState.layoutInfo
@@ -367,7 +373,10 @@ private fun PlateRow(index: Int, count: Int, stale: Boolean, content: @Composabl
 
 @Composable
 private fun UndoAnswer(pending: PendingQuickAnswer, undo: () -> Unit) {
-    QuickUndoBar(if (pending.decline) pending.quick.declineLabel.orEmpty() else pending.quick.primaryLabel, undo)
+    // Keep the original ticket's footprint even if only its last few pixels were on screen.
+    Box(Modifier.fillMaxWidth().height(rememberPassSizes().row.dp), contentAlignment = Alignment.Center) {
+        QuickUndoBar(if (pending.decline) pending.quick.declineLabel.orEmpty() else pending.quick.primaryLabel, undo)
+    }
 }
 
 private data class PendingQuickAnswer(
