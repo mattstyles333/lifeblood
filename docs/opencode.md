@@ -1,7 +1,6 @@
 # Opagent — OpenCode
 
-Opagent reads the owner's own OpenCode server and, on an explicit press, answers or steers it —
-plus one automatic, capped one-word prompt that lets the owner's own agent dress the home.
+Opagent reads the owner's own OpenCode server and, on an explicit press, answers or steers it.
 This is the whole edge: what is read, when the poll and SSE stream run, the board and its docket, the
 client-MCP phone socket and writes on a press.
 
