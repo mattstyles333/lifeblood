@@ -234,7 +234,9 @@ The plan is cached in `hub_gym.json`; pending events replay in queue order by wo
 exercise and set number. Finish requests immediate sync and an optional Health Connect copy.
 
 With Settings › Hub connected, swipe right from the print for Notebook instead of Google.
-Swipe left or Back to return. The note list scrolls; Write and Hold to record replace the dock.
+Swipe left or Back to return. Write at the top and tap Save. Search appears once there's a note.
+Only the list scrolls: waiting notes come first, then saved notes by day, then Older notes.
+Hold to record sits on glass at the bottom; a teal dot and timer show when recording.
 The first hold asks for microphone permission (again if a temporary grant expires).
 Hold again to speak, release to save. Recording
 stops on leaving the page or losing focus, or after ten minutes. Less than a second of audio
