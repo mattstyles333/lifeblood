@@ -187,10 +187,10 @@ object SessionRules {
     /** A failed row stays on the rail this long, unless it was read elsewhere (rule 5). */
     const val FAILED_WINDOW_MS = 24L * 60 * 60 * 1000
 
-    /** The sessions home: a read finished row stays this long (brief sh-1 amendment 4). */
-    const val READ_WINDOW_MS = 2L * 60 * 60 * 1000
+    /** How far back the pass shows results before the Earlier button. */
+    const val PASS_WINDOW_MS = 24L * 60 * 60 * 1000
 
-    /** The sessions home: an unread finished row stays this long (brief sh-1 amendment 4). */
+    /** The existing probe budget for unread summaries is independent of pass visibility. */
     const val UNREAD_WINDOW_MS = 6L * 60 * 60 * 1000
 
     /** A seen entry is kept this long; a re-run that finishes again has a new finishedMs anyway. */
@@ -323,16 +323,8 @@ object SessionRules {
                 val idle = row.idleMs ?: continue
                 val elapsed = ageMs(nowMs, idle)
                 val state = when (row.outcome) {
-                    OUTCOME_FAILED -> {
-                        if (elapsed > FAILED_WINDOW_MS) continue
-                        SessionState.Failed
-                    }
-                    OUTCOME_SUCCEEDED, OUTCOME_INTERRUPTED -> {
-                        // The complete list keeps a done row for the wider unread window; the rail
-                        // keeps its own 30 minutes (brief sh-1 amendment 4).
-                        if (elapsed > FAILED_WINDOW_MS) continue
-                        SessionState.Done
-                    }
+                    OUTCOME_FAILED -> SessionState.Failed
+                    OUTCOME_SUCCEEDED, OUTCOME_INTERRUPTED -> SessionState.Done
                     else -> continue
                 }
                 base = BoardSession(
@@ -352,7 +344,8 @@ object SessionRules {
                 val railKeeps = when (state) {
                     // Brief fp-2: read in OpenCode (viewed) or here (its docket opened) is read;
                     // filtered before the cap, so a read failure frees its place for the next row.
-                    SessionState.Failed -> (row.viewedMs == null || row.viewedMs < idle) && seen[row.id] != idle
+                    SessionState.Failed -> elapsed <= FAILED_WINDOW_MS &&
+                        (row.viewedMs == null || row.viewedMs < idle) && seen[row.id] != idle
                     SessionState.Done -> elapsed <= DONE_WINDOW_MS
                     else -> true
                 }
@@ -401,23 +394,12 @@ object SessionRules {
         if (row.stepLine != null && !read && age <= FAILED_WINDOW_MS) return row
         val state = if (row.stepLine != null) SessionState.Done else row.state
         val unread = baselineMs > 0L && finished >= baselineMs && !read
-        val window = when {
-            state == SessionState.Failed && !read -> FAILED_WINDOW_MS
-            unread -> UNREAD_WINDOW_MS
-            else -> READ_WINDOW_MS
-        }
-        return if (age > window) null else row.copy(
+        return row.copy(
             state = state, unread = unread, stepLine = null, waitingSinceMs = null,
         )
     }
 
-    /**
-     * The sessions home's three lists from one read (brief sh-1, behaviour 2 and amendment 4):
-     * waiting oldest first, running longest first, finished failed then unread then read, newest
-     * first in each. Windows: a read row 2 h, an unread one 6 h, a failed one 24 h until seen. The
-     * lists are complete — the UI caps, not the data. A session deleted between reads is simply
-     * absent from [sessions]; nothing here joins to an older read, so it cannot come back.
-     */
+    /** Keep every result from this read, newest first. The pass folds older rows in place. */
     fun groups(
         sessions: List<BoardSession>,
         nowMs: Long,
@@ -440,7 +422,7 @@ object SessionRules {
         // (oldest first among those that have one); the rest keep the board's order.
         waiting.sortWith(compareBy<BoardSession> { it.waitingSinceMs == null }.thenBy { it.waitingSinceMs ?: 0L })
         running.sortBy { it.startedMs ?: it.sinceMs }
-        finished.sortWith(compareBy<BoardSession> { finishedRank(it) }.thenByDescending { it.finishedMs ?: 0L })
+        finished.sortByDescending { it.finishedMs }
         return SessionGroups(
             waiting = waiting,
             running = running,
@@ -448,13 +430,6 @@ object SessionRules {
             unreadCount = finished.count { it.unread },
             more = more,
         )
-    }
-
-    /** Failed first, then unread, then read (brief sh-1, contract sorting). */
-    private fun finishedRank(session: BoardSession): Int = when {
-        session.state == SessionState.Failed -> 0
-        session.unread -> 1
-        else -> 2
     }
 
     /**
