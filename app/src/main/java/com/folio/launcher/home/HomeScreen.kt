@@ -17,6 +17,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -80,7 +82,6 @@ import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
-import com.folio.launcher.data.OpenCodeLink
 import com.folio.launcher.data.QuickAnswer
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
@@ -215,8 +216,6 @@ fun HomeScreen(
     val motion = rememberPassMotionAllowed()
     var searchOpen by remember { mutableStateOf(false) }
     var askOpen by remember { mutableStateOf(false) }
-    /** The full board behind a "+N more" row (brief sh-2a). */
-    var boardOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var askQuery by remember { mutableStateOf("") }
     /** This overlay instance (brief folio-9b): a result from another instance is dropped. */
@@ -322,24 +321,13 @@ fun HomeScreen(
     // The pass is on screen and nothing covers it. These are the same conditions SessionsHome's own
     // paused input uses, so the ticker and the pass always agree on whether the pass is live.
     val passStill = sheetOpen || state.peek != null || appMenu.shown != null || pinSlot >= 0
-    val passOnScreen = showPass && state.onboarding == null && !searchOpen && !askOpen &&
-        (boardOpen || !passStill)
-    // The board behind "+N more" belongs to the pass's rows: a refused password, a disconnect, a
-    // switch to Print or a board that emptied closes it. An empty opaque screen is never a place to
-    // leave someone (brief sh-3f note 3). An outage keeps it: the rows are still there, dimmed.
-    val boardHasRows = state.sessionGroups.let {
-        it.waiting.isNotEmpty() || it.running.isNotEmpty() || it.finished.isNotEmpty()
-    }
-    val boardLive = showPass && boardHasRows && state.openCodeLink != OpenCodeLink.NotSet &&
-        state.openCodeLink != OpenCodeLink.Unauthorized
-    LaunchedEffect(boardOpen, boardLive) {
-        if (boardOpen && !boardLive) boardOpen = false
-    }
-    // One ticker for the whole home (brief sh-2a): a second only while a waiting or running row is
-    // on the pass or the board and that surface is on screen, a minute otherwise (brief sh-2f
-    // note 9: it used to tick every second under the Ask overlay too). Only timer texts read it.
+    val passOnScreen = showPass && state.onboarding == null && !searchOpen && !askOpen && !passStill
+    // Only visible tickets and runs need seconds; the shared link cue needs just minutes.
+    val passList = rememberLazyListState()
     val started = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value.isAtLeast(Lifecycle.State.STARTED)
-    val rowsLive = state.sessionGroups.waiting.isNotEmpty() || state.sessionGroups.running.isNotEmpty()
+    val rowsLive by remember(passList) {
+        derivedStateOf { passList.layoutInfo.visibleItemsInfo.any { it.contentType == LivePassRow } }
+    }
     // Brief folio-off-3: a frozen row is no reason to tick a second. While the link is offline or not
     // answering the rows stand still at the last read; the clock keeps a minute for the cue's age.
     // Brief fl-1b: an old board before this start's first read stands still the same way.
@@ -371,7 +359,6 @@ fun HomeScreen(
         query = ""
         askQuery = ""
         pinSlot = -1
-        boardOpen = false
         appMenu.close()
         // snapTo cancels a develop mid-way, before it lets go of the look and its name.
         lookOverride = null
@@ -446,7 +433,7 @@ fun HomeScreen(
         // An overlay's own input is the only input: the docket's sheet is up while `peek` is set,
         // and the home's gestures and accessibility actions step out of the way for it too
         // (brief pk-1f note 9).
-        val gesturesEnabled = state.onboarding == null && !searchOpen && !askOpen && !boardOpen &&
+        val gesturesEnabled = state.onboarding == null && !searchOpen && !askOpen &&
             pinSlot < 0 && appMenu.shown == null && state.peek == null
         fun sheetDrag(): Modifier = Modifier.folioSheetPull(
             enabled = gesturesEnabled,
@@ -554,12 +541,10 @@ fun HomeScreen(
             )
 
         BackHandler(
-            enabled = boardOpen || state.peek != null || searchOpen || askOpen || pull.showing ||
+            enabled = state.peek != null || searchOpen || askOpen || pull.showing ||
                 pinSlot >= 0 || showPass || notebookShown || gymShown || dayShown,
         ) {
             when {
-                // The board is the topmost thing home can show (brief sh-2a): Back closes it first.
-                boardOpen -> boardOpen = false
                 // The peek card is next: Back closes it.
                 state.peek != null -> onClosePeek()
                 pinSlot >= 0 -> pinSlot = -1
@@ -836,8 +821,7 @@ fun HomeScreen(
             }
         }
 
-        // Page 1: the pass in the room it has today. The pager owns its horizontal swipes; the
-        // room's rows and the sheet pull keep their own taps and vertical drags.
+        // The list scrolls above the playback strip. Sideways drags still page.
         val passPage: @Composable () -> Unit = {
             Box(Modifier.fillMaxSize()) {
                 val passActions = pageActions(includeNextPrint = false)
@@ -869,9 +853,7 @@ fun HomeScreen(
                 ) {
                     homeClock(false, "", false)
                     if (!searchOpen && !askOpen && state.onboarding == null) {
-                        // The pass's own room: from under the clock down to the strip's top, inside the
-                        // safe-drawing insets (never a share of the raw screen). Its rows pull the sheet
-                        // exactly as the bare ground does, so a drag that starts on a row still opens it.
+                        // Keep the list inside the safe drawing area, below the clock.
                         Box(
                             Modifier
                                 .weight(1f)
@@ -884,10 +866,7 @@ fun HomeScreen(
                                 // The wash's circle is drawn on the screen (brief folio-sil-1), so this
                                 // room's place in it is kept to bring a hold's finger back to it.
                                 .onGloballyPositioned { passRoomInRoot.value = it.positionInRoot() }
-                                // The pass's ground takes home's gestures itself (brief sh-3f note 2): its
-                                // rows and the sheet pull are inside, so they see a touch first and keep
-                                // their own taps and drags — and the tap and hold detectors skip any
-                                // touch a row has already taken (brief sh-3g note B).
+                                // A touch already taken by a row belongs to that row.
                                 .then(
                                     groundGestures(
                                         requireUnconsumed = true,
@@ -899,7 +878,7 @@ fun HomeScreen(
                                 ),
                         ) {
                             BoxWithConstraints(Modifier.fillMaxSize()) {
-                                val area = (maxHeight - PassMetrics.BOTTOM_RESERVE.dp).coerceAtLeast(0.dp)
+                                val area = (maxHeight - 220.dp).coerceAtLeast(0.dp)
                                 SessionsHome(
                                     groups = state.sessionGroups,
                                     link = state.openCodeLink,
@@ -907,19 +886,16 @@ fun HomeScreen(
                                     readAtMs = state.openCodeReadAtMs,
                                     clock = passClock,
                                     quote = state.quote,
-                                    availableDp = area.value,
+                                    listState = passList,
                                     onOpen = onOpenPeek,
-                                    onMore = { boardOpen = true },
                                     onOpenSettings = onOpenSettings,
                                     // Still while the sheet is open or an overlay covers the home.
-                                    paused = passStill || boardOpen,
+                                    paused = passStill,
                                     // Brief b5: motion and the "Service." moment only while page 1 is
                                     // the settled page.
                                     visible = showPass,
                                     // An old board stands still until this start's read lands (brief fl-1b).
                                     preRead = state.boardPreRead,
-                                    // The counts line opens the whole board: a group with no room is one tap away.
-                                    onShowAll = { boardOpen = true },
                                     motionSpeed = state.motionSpeed,
                                     passHeld = state.passHeld,
                                     serviceDay = state.serviceDay,
@@ -928,23 +904,14 @@ fun HomeScreen(
                                     onQuickAnswer = onQuickAnswer,
                                     onHold = holdSession,
                                     modifier = Modifier
+                                        .height(area)
                                         .padding(horizontal = 20.dp)
                                         .graphicsLayer {
                                             val span = (maxSheetPx - peekSheetPx).coerceAtLeast(1f)
                                             val pastPeek = ((pull.px - peekSheetPx) / span).coerceIn(0f, 1f)
                                             alpha = 1f - pastPeek * 0.92f
                                             translationY = -pastPeek * 18f
-                                        }
-                                        .folioSheetPull(
-                                            enabled = gesturesEnabled,
-                                            pull = pull,
-                                            maxPx = maxSheetPx,
-                                            onGrab = { grabSheet() },
-                                            onSettle = { settleSheet(it) },
-                                            onSwipeDownShade = {
-                                                if (onExpandShade != null) onExpandShade() else StatusShade.expand(context)
-                                            },
-                                        ),
+                                        },
                                 )
                             }
                         }
@@ -1171,31 +1138,6 @@ fun HomeScreen(
             askOpen = false
             askQuery = ""
             onAskResultShown()
-        }
-
-        // The full board behind a "+N more" (brief sh-2a): an opaque full-screen overlay, above
-        // the pass and the dock; a row here closes it and opens that session's peek card.
-        if (boardOpen) {
-            SessionsBoard(
-                groups = state.sessionGroups,
-                readAtMs = state.openCodeReadAtMs,
-                clock = passClock,
-                stale = linkStale,
-                preRead = state.boardPreRead,
-                frost = frost,
-                saturation = look.saturation(),
-                onOpen = { session ->
-                    boardOpen = false
-                    onOpenPeek(session)
-                },
-                onClose = { boardOpen = false },
-                onHold = holdSession?.let { hold ->
-                    { session: BoardSession ->
-                        boardOpen = false
-                        hold(session)
-                    }
-                },
-            )
         }
 
         // The peek card (brief folio-7): a docket that rises from the bottom of the screen and is
