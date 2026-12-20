@@ -10,6 +10,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.core.net.toUri
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.core.content.edit
+import com.folio.launcher.notebook.voiceSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -330,6 +334,7 @@ internal fun HubSettingsPage(
                     )
                 }
             }
+            VoiceSettings(accent)
             notice?.let {
                 Spacer(Modifier.height(16.dp))
                 Text(
@@ -376,6 +381,36 @@ internal fun HubSettingsPage(
         }
         Spacer(Modifier.height(12.dp))
         SettingsBack(accent, onBackToSettings)
+    }
+}
+
+@Composable
+private fun VoiceSettings(accent: Color) {
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var source by remember { mutableStateOf(voiceSource(context)) }
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) source = voiceSource(context)
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    Spacer(Modifier.height(24.dp))
+    Text("Voice notes", color = PrintInk, fontSize = 16.sp)
+    for (hub in listOf(false, true)) {
+        val selected = hub == (source.hex == null)
+        val enabled = hub || source.component != null
+        Row(Modifier.fillMaxWidth().height(48.dp).selectable(selected, enabled, Role.RadioButton) {
+            context.getSharedPreferences("notebook", 0).edit { putBoolean("hub", hub) }
+            source = voiceSource(context)
+        }, verticalAlignment = Alignment.CenterVertically) {
+            Text(if (hub) "Your hub" else "Hex on this phone", Modifier.weight(1f),
+                color = if (enabled) PrintInk else PrintMute, fontSize = 16.sp)
+            if (selected) Text("✓", color = accent)
+        }
+        if (!enabled) Text(if (source.installed) "Turn on Hex › Labs › Speech recognizer for apps"
+            else "Install Hex from anoma.ly/hex/android", color = PrintMute, fontSize = 13.sp)
     }
 }
 

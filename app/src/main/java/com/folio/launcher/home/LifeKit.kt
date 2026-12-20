@@ -89,6 +89,7 @@ internal fun CheckRow(
 ) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp)
+            .semantics(mergeDescendants = true) { if (next) stateDescription = "Next" }
             .drawBehind {
                 if (next) {
                     // Centre the stroke 4.5 dp from the plate edge, outside the row.
@@ -111,14 +112,15 @@ internal fun CheckRow(
 
 /** CheckDisc: a stronger ring for next, a tick cut out of ink for done. */
 @Composable
-internal fun CheckDisc(done: Boolean, next: Boolean = false) {
-    Canvas(Modifier.size(28.dp)) {
+internal fun CheckDisc(done: Boolean, next: Boolean = false, diameter: androidx.compose.ui.unit.Dp = 28.dp) {
+    Canvas(Modifier.size(diameter)) {
         if (done) {
             drawCircle(PrintInk)
             val tick = Path().apply {
-                moveTo(7.dp.toPx(), 14.dp.toPx())
-                lineTo(12.dp.toPx(), 19.dp.toPx())
-                lineTo(21.dp.toPx(), 9.dp.toPx())
+                val unit = size.width / 28
+                moveTo(7 * unit, 14 * unit)
+                lineTo(12 * unit, 19 * unit)
+                lineTo(21 * unit, 9 * unit)
             }
             drawPath(tick, VoidBlack, style = Stroke(2.dp.toPx()))
         } else {

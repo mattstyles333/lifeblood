@@ -61,6 +61,11 @@
         android:required="false" />
 
     <queries>
+        <package android:name="ly.anoma.hex" />
+        <package android:name="ly.anoma.hex.preview" />
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />

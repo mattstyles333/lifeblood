@@ -1,6 +1,10 @@
 package com.folio.launcher.notebook
 
 import android.content.Context
+import android.content.ComponentName
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
 import android.media.MediaRecorder
 import android.os.SystemClock
 import androidx.compose.runtime.*
@@ -12,15 +16,46 @@ internal class NotesRecorder(private val context: Context, private val queue: No
     private var device: MediaRecorder? = null
     private lateinit var file: File
     private var startMs = 0L
+    private val handler = Handler(Looper.getMainLooper())
+    private var hex: Hex? = null
+    private var words = ""
+    private var duration = 0L
+    private var original: File? = null
+    private val limit = Runnable { stop() }
+    var handsFree by mutableStateOf(false)
+        private set
+    var writing by mutableStateOf(false)
+        private set
+    var discarded by mutableStateOf(false)
+        private set
+    var retry by mutableStateOf(false)
+        private set
     var active by mutableStateOf(false)
         private set
     var message by mutableStateOf("")
 
-    fun start() {
-        if (active) return
+    fun start(component: ComponentName?, tap: Boolean) {
+        if (active || writing || discarded || retry) return
+        handsFree = tap
+        words = ""
+        duration = 0
         message = ""
-        file = runCatching { queue.begin() }.getOrElse {
+        file = runCatching { queue.begin(component != null) }.getOrElse {
             message = "Couldn’t start recording"
+            return
+        }
+        if (component != null) {
+            startMs = SystemClock.elapsedRealtime()
+            active = true
+            handler.postDelayed(limit, 600_000)
+            runCatching {
+                val session = Hex(context, component, { text ->
+                    words = if (words.isEmpty()) text else "$words $text"
+                    checkpoint()
+                }, ::transcribed)
+                hex = session
+                session.start()
+            }.onFailure { transcribed("Couldn't start Hex") }
             return
         }
         try {
@@ -54,17 +89,98 @@ internal class NotesRecorder(private val context: Context, private val queue: No
     }
 
     fun stop() {
+        if (!active) return
+        active = false
+        handler.removeCallbacks(limit)
+        hex?.let {
+            duration = SystemClock.elapsedRealtime() - startMs
+            writing = true
+            it.stop()
+            return
+        }
         val mic = device ?: return
         device = null
         val short = SystemClock.elapsedRealtime() - startMs < 1000
         val stopped = runCatching { mic.stop() }.isSuccess
         runCatching { mic.release() }
-        active = false
         if (short) {
             file.delete()
-            message = "Hold for at least a second"
+            message = "Record for at least a second"
         } else if (!stopped) message = "Recording interrupted"
+        if (!discarded) queue.finish()
+        runCatching { FolioBuzz.play(context) }
+    }
+
+    // Atomic snapshots are excluded from drain by the outbox reservation until save.
+    // After process death the last complete snapshot becomes a normal queued note.
+    private fun checkpoint(): Boolean = runCatching {
+        val ms = duration.takeIf { it > 0 } ?: (SystemClock.elapsedRealtime() - startMs)
+        val payload = JSONObject().put("duration_s", ms / 1000.0).put("text", words)
+        val tmp = File("$file.tmp")
+        tmp.outputStream().use { it.write(payload.toString().toByteArray()); it.fd.sync() }
+        check(tmp.renameTo(file))
+    }.isSuccess
+
+    private fun transcribed(result: String) {
+        handler.removeCallbacks(limit)
+        hex = null
+        active = false
+        writing = false
+        if (duration == 0L) duration = SystemClock.elapsedRealtime() - startMs
+        message = when {
+            words.isEmpty() && (result.isEmpty() || result.startsWith("Stopped")) ->
+                "Nothing heard · tap or hold to try again"
+            else -> result
+        }
+        if (!discarded) save()
+    }
+
+    fun save() {
+        val target = original
+        retry = when {
+            words.isNotEmpty() && !checkpoint() -> true
+            target != null && file.exists() && !file.renameTo(target) -> true
+            else -> false
+        }
+        if (retry) {
+            message = "Couldn't save"
+            return
+        }
+        original = null
         queue.finish()
-        FolioBuzz.play(context)
+    }
+
+    // Move out of the recoverable queue before stopping so a kill cannot send a discard.
+    fun discard() {
+        if (!active || !handsFree) return
+        val hidden = File("$file.discard")
+        if (file.exists() && !file.renameTo(hidden)) {
+            message = "Couldn't discard"
+            return
+        }
+        original = file
+        file = hidden
+        discarded = true
+        stop()
+        handler.postDelayed(expire, 3000)
+    }
+
+    private val expire = Runnable {
+        hex?.cancel()
+        hex = null
+        writing = false
+        file.delete()
+        original = null
+        words = ""
+        discarded = false
+        message = ""
+        queue.finish()
+    }
+
+    fun undo() {
+        if (!discarded) return
+        handler.removeCallbacks(expire)
+        discarded = false
+        if (!writing) save()
     }
 }
