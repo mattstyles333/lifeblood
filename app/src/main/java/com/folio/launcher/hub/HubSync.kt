@@ -334,7 +334,7 @@ internal class HubSync(
 
     /**
      * A home line was tapped or dismissed: queue its `line_state` event (and a `routine_check` for
-     * today when a `check:` line was tapped), and ask for a sync 10 seconds from now.
+     * the routine day when a `check:` line was tapped), and ask for a sync 10 seconds from now.
      */
     fun onLineState(lineId: String, state: TidbitState, line: Tidbit?, atMs: Long) {
         val action = line?.action

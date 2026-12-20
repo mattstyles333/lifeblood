@@ -69,9 +69,11 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         }
     }
 
-    @Synchronized fun tick(id: String, done: Boolean = true, atMs: Long = System.currentTimeMillis()) {
-        val zone = config?.zone ?: java.time.ZoneId.of("Europe/London")
-        val day = Instant.ofEpochMilli(atMs).atZone(zone).toLocalDate()
+    @Synchronized fun tick(
+        id: String, done: Boolean = true, atMs: Long = System.currentTimeMillis(), expected: LocalDate? = null,
+    ) {
+        val day = RoutineDay.current(Instant.ofEpochMilli(atMs), config).date
+        if (expected != null && day != expected) return
         val ticks = store.ticks(day)
         if ((id in ticks) == done) return
         store.recordTicks(day, if (done) ticks + id else ticks - id)
@@ -84,14 +86,14 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             val scheduled = intent.getStringArrayExtra("scheduled").orEmpty().toSet()
             return replan(delivery = scheduled)
         }
-        val day = LocalDate.now(config?.zone ?: return)
+        val atMs = System.currentTimeMillis()
+        val day = RoutineDay.current(Instant.ofEpochMilli(atMs), config ?: return).date
         val id = intent.getStringExtra("item") ?: return
         if (store.enabled && intent.getStringExtra("date") == day.toString() && id in store.posted(day) &&
-            config?.routine?.items?.any { it.id == id } == true) tick(id)
+            config?.routine?.items?.any { it.id == id } == true) tick(id, atMs = atMs, expected = day)
     }
 
-    // One replaceable alarm, including the midnight rollover. Keep tomorrow's entries too:
-    // an inexact midnight broadcast may arrive after the first item of the new day.
+    // Keep tomorrow too: an inexact rollover may arrive after the first item of the new day.
     private var chainStarted = false
 
     @Synchronized fun replan(delivery: Set<String>? = null, newWake: LocalDate? = null) = guardRoutine {
@@ -101,7 +103,8 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     private fun updatePlan(delivery: Set<String>?, newWake: LocalDate?) {
         val current = config?.takeIf { store.enabled && it.routine != null }
         val now = Instant.now()
-        val day = current?.let { now.atZone(it.zone).toLocalDate() }
+        val routineDay = current?.let { RoutineDay.current(now, it) }
+        val day = routineDay?.date
         val previous = store.pending + delivery.orEmpty()
         val plan = if (current == null || day == null) emptyList() else {
             store.prune(day)
@@ -123,17 +126,17 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
                 nudge.key !in previous && !(date == newWake && nudge.item.afterWakeMin != null) -> false
                 delivery == null -> true
                 else -> {
-                    post(nudge, date, date.plusDays(1).atStartOfDay(current!!.zone).toInstant())
+                    post(nudge, date, routineDay!!.end)
                     false
                 }
             }
         }
         store.pending = next.map { it.key }.toSet()
         val timer = timer(store.pending)
-        if (day == null) alarms.cancel(timer)
+        if (routineDay == null) alarms.cancel(timer)
         else {
-            val midnight = day.plusDays(1).atStartOfDay(current.zone).toInstant()
-            schedule(minOf(midnight, next.firstOrNull()?.time ?: midnight).toEpochMilli(), timer)
+            val end = routineDay.end
+            schedule(minOf(end, next.firstOrNull()?.time ?: end).toEpochMilli(), timer)
         }
         chainStarted = day != null
         store.revision.value++
@@ -151,7 +154,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, checkAt, timer)
     }
 
-    private fun post(nudge: Nudge, date: LocalDate, midnight: Instant) {
+    private fun post(nudge: Nudge, date: LocalDate, end: Instant) {
         if (!allowed() || (Build.VERSION.SDK_INT >= 33 &&
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
         val done = Intent(app, RoutineReceiver::class.java).setIdentifier(nudge.key)
@@ -162,7 +165,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             .setContentTitle(nudge.item.label)
             .setContentText(RoutinePlanner.body(nudge.item.id, config?.routine ?: return))
             .setContentIntent(PendingIntent.getActivity(app, 2, open, PendingIntent.FLAG_IMMUTABLE))
-            .setTimeoutAfter((midnight.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1))
+            .setTimeoutAfter((end.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1))
             .setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "Done",
                 PendingIntent.getBroadcast(app, 3, done, PendingIntent.FLAG_IMMUTABLE)).build())
