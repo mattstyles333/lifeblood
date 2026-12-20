@@ -74,9 +74,15 @@ fun HomeLinesStack(
     // The hub hears which lines the home actually drew (the rows within this font scale's limit),
     // never lines that merely exist; lines outside the limit are reported when a row makes room.
     val hub = (LocalContext.current.applicationContext as? FolioApp)?.hubOrNull
-    val drawnIds = remember(lines, limit) { lines.take(limit).map { it.id } }
+    // Local session ids leave the phone only on a tap or dismissal, never on display.
+    val drawnIds = remember(lines, limit) {
+        lines.take(limit).filterNot { line ->
+            val sessionId = line.id.removePrefix("session-")
+            sessionId != line.id && line.action == "open_session:$sessionId"
+        }.map { it.id }
+    }
     LaunchedEffect(drawnIds) {
-        if (drawnIds.isNotEmpty()) hub?.onLinesDrawn(drawnIds)
+        if (drawnIds.isEmpty()) hub?.onLinesHidden() else hub?.onLinesDrawn(drawnIds)
     }
     DisposableEffect(Unit) {
         onDispose { hub?.onLinesHidden() }
