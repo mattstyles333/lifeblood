@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -128,7 +130,7 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
             if (pending.isNotEmpty()) {
                 item { LifeLabel("Waiting to send") }
                 items(pending) { item ->
-                    val kind = if (item.file.extension == "aac") "Voice note" else "Written note"
+                    val kind = if (item.file.extension != "txt") "Voice note" else "Written note"
                     val state = if (item.failed) "couldn't send" else "sending"
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$kind · ${clock.format(item.time.atZone(zone))} · $state",
@@ -188,9 +190,9 @@ private fun NoteRow(note: Note, time: String, open: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(note.title, Modifier.weight(1f), style = LifeRowStyle, fontWeight = FontWeight.Medium,
                 color = PrintInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(time, style = LifeTimeStyle, color = FrostMute)
+            Text(if (note.cleanState == "pending") "$time · tidying" else time, style = LifeTimeStyle, color = FrostMute)
         }
-        val first = note.text.lineSequence().first()
+        val first = remember(note) { preview(note.clean ?: note.text) }
         if (first.isNotBlank() && first != note.title) {
             Text(first, Modifier.padding(top = 4.dp), style = LifeMetaStyle, color = FrostMute,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -200,6 +202,7 @@ private fun NoteRow(note: Note, time: String, open: () -> Unit) {
 
 @Composable
 private fun Reader(note: Note, api: NotesApi, close: () -> Unit, deleted: () -> Unit) {
+    var original by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -217,13 +220,23 @@ private fun Reader(note: Note, api: NotesApi, close: () -> Unit, deleted: () -> 
         Column(Modifier.fillMaxSize().background(DocketPaper).safeDrawingPadding().padding(16.dp, 24.dp, 16.dp, 16.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 QuietButton("Back", close, enabled = !sending)
+                Spacer(Modifier.weight(1f))
+                if (!removing && note.clean != null && note.clean != note.text) {
+                    QuietButton(if (original) "Tidied" else "Original", { original = !original })
+                }
                 QuietButton(if (sending) "Deleting…" else if (removing) "Deleting… · Undo" else "Delete",
                     { failed = false; removing = !removing }, enabled = !sending)
             }
             if (failed) Meta("Couldn’t delete note")
             Meta(stamp.format(note.time.atZone(ZoneId.systemDefault())))
-            Text(note.text, Modifier.lifeInset().padding(top = 24.dp).verticalScroll(rememberScrollState()),
+            when (note.cleanState) {
+                "pending" -> Meta("Tidying…")
+                "failed" -> Meta("Couldn't tidy this one")
+            }
+            val content = Modifier.lifeInset().padding(top = 24.dp)
+            if (original) Text(note.text, content.verticalScroll(rememberScrollState()),
                 style = DocketReadStyle, color = PrintInk)
+            else Markdown(note.clean ?: note.text, content)
         }
     }
 }
@@ -231,54 +244,95 @@ private fun Reader(note: Note, api: NotesApi, close: () -> Unit, deleted: () -> 
 @Composable
 private fun RecordSlab(queue: NotesOutbox, visible: Boolean) {
     val context = LocalContext.current
-    val mic = remember(queue) { NotesRecorder(context, queue) }
+    val mic = remember(queue) { queue.recorder() }
     val permission = Manifest.permission.RECORD_AUDIO
     val prefs = remember { context.getSharedPreferences("notebook", 0) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         prefs.edit { putBoolean("denied", !it) }
-        mic.message = if (it) "Hold again to record" else "Allow microphone in App info to record"
+        mic.message = if (it) "Tap or hold to record" else "Allow microphone in App info to record"
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val enabled = visible && LocalWindowInfo.current.isWindowFocused &&
         lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
-    DisposableEffect(mic, enabled) { onDispose { mic.stop() } }
+    val view = LocalView.current
+    val source = remember(enabled) { voiceSource(context) }
+    val hex = source.hex != null
+    DisposableEffect(mic, enabled, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) mic.stop()
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            mic.stop()
+        }
+    }
+    if (mic.active && mic.handsFree) DisposableEffect(view) {
+        val previous = view.keepScreenOn
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = previous }
+    }
+    fun start(tap: Boolean) {
+        if (!enabled || !view.hasWindowFocus() || lifecycle.currentState != Lifecycle.State.RESUMED) return
+        if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            if (!prefs.getBoolean("denied", false)) launcher.launch(permission)
+            else mic.message = "Allow microphone in App info to record"
+            return
+        }
+        prefs.edit { remove("denied") }
+        mic.start(source.hex, tap)
+    }
     if (mic.message.isNotEmpty()) {
         Meta(mic.message)
         Spacer(Modifier.height(8.dp))
     }
     val active = mic.active
-    Box(Modifier.fillMaxWidth().height(64.dp).frostPlate()
-        .then(if (active) Modifier.border(1.5.dp, PassRun, RoundedCornerShape(FrostCorner)) else Modifier)
+    val tap = active && mic.handsFree
+    val idle = !tap && !mic.discarded && !mic.writing && !mic.retry
+    val gestures = if (!idle || !enabled) Modifier else Modifier
         .semantics(mergeDescendants = true) {
             role = Role.Button
-            if (!enabled) disabled()
+            onClick { start(true); true }
         }
-        .pointerInput(enabled, mic) {
-            if (!enabled) return@pointerInput
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                val held = awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                if (held.id != down.id || lifecycle.currentState != Lifecycle.State.RESUMED) return@awaitEachGesture
-                if (context.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-                    if (!prefs.getBoolean("denied", false)) {
-                        launcher.launch(permission)
-                    } else mic.message = "Allow microphone in App info to record"
-                    return@awaitEachGesture
+        .pointerInput(mic, source) {
+            detectTapGestures(
+                onPress = {
+                    try { tryAwaitRelease() } finally { if (!mic.handsFree) mic.stop() }
+                },
+                onLongPress = { start(false) },
+                onTap = { start(true) },
+            )
+        }
+    Box(Modifier.fillMaxWidth().height(64.dp).frostPlate()
+        .then(if (active) Modifier.border(1.5.dp, PassRun, RoundedCornerShape(FrostCorner)) else Modifier)
+        .then(gestures), contentAlignment = Alignment.Center) {
+        when {
+            mic.discarded -> QuietButton("Discarded · Undo", mic::undo)
+            mic.retry -> QuietButton("Retry", mic::save)
+            mic.writing -> Text("Writing…", style = LifeRowStyle, color = PrintInk)
+            else -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tap) VoiceKey("✕", "Discard", mic::discard)
+                if (tap) Spacer(Modifier.weight(1f))
+                RecordDot(active)
+                if (active) RecordingLabel(hex, tap)
+                else Text(if (hex) "Tap or hold to talk" else "Tap or hold to record", style = LifeRowStyle, color = PrintInk)
+                if (tap) {
+                    Spacer(Modifier.weight(1f))
+                    VoiceKey("✓", "Save note", mic::stop)
                 }
-                try {
-                    if (prefs.getBoolean("denied", false)) prefs.edit { remove("denied") }
-                    mic.start()
-                    while (mic.active) {
-                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed || change.isConsumed) break
-                        change.consume()
-                    }
-                } finally { mic.stop() }
             }
-        }, contentAlignment = Alignment.Center) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RecordDot(active)
-            if (active) RecordingLabel() else Text("Hold to record", style = LifeRowStyle, color = PrintInk)
+        }
+    }
+    Spacer(Modifier.height(4.dp))
+    Meta(if (hex) "Hex writes it on this phone" else "Sent to your hub to transcribe")
+}
+
+@Composable
+private fun VoiceKey(glyph: String, label: String, action: () -> Unit) {
+    Box(Modifier.size(56.dp).clickable(role = Role.Button, onClick = action)
+        .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(48.dp).background(FrostGlass, CircleShape), contentAlignment = Alignment.Center) {
+            Text(glyph, Modifier.clearAndSetSemantics {}, style = LifeTitleStyle, color = PrintInk)
         }
     }
 }
@@ -298,7 +352,7 @@ private fun RecordDot(active: Boolean) {
 }
 
 @Composable
-private fun RecordingLabel() {
+private fun RecordingLabel(hex: Boolean, tap: Boolean) {
     val seconds by produceState(0L) {
         val start = SystemClock.elapsedRealtime()
         while (isActive) {
@@ -308,8 +362,8 @@ private fun RecordingLabel() {
         }
     }
     Text(buildAnnotatedString {
-        append("Recording ")
+        append(if (hex || tap) "Listening " else "Recording ")
         withStyle(LifeTimeStyle.toSpanStyle()) { append("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}") }
-        append(" · release to save")
+        if (!tap) append(" · release to save")
     }, style = LifeRowStyle, color = PrintInk)
 }

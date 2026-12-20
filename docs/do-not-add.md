@@ -7,8 +7,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
 - Car surfaces: Android Auto, the car board and Call OpenCode were removed in 2.8.0. Do not bring
   them back, and do not add any of the things they needed: no widget host (nothing is ever drawn on
   the home screen), no overlay permission (`SYSTEM_ALERT_WINDOW` is not declared), no foreground
-  service, no media3, and no car templates or voice search. `RECORD_AUDIO` is solely for a voice
-  note while the owner holds the record slab on the visible Notebook page (ten minutes maximum).
+  service, no media3, and no car templates or voice search. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front.
   No background listening. At the owner's request only Settings › Routine holds reminder alarms
   and posts Opagent's own notifications, on the Routine channel only. Nudges default on; without
   exact alarm access the next check is armed at most ten minutes ahead. Settings says
