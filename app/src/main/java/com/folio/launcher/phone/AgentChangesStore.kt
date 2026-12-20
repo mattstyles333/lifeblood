@@ -40,7 +40,7 @@ internal data class AgentChangeEntry(
 
 /**
  * The last twenty changes an agent made to Opagent's own settings and layout, kept on the phone
- * in its own DataStore (pattern: `data/ReplyChipsStore.kt`; lighter than the file-based
+ * in its own DataStore (lighter than the file-based
  * [TidbitsStore] and already suspend). Settings shows them newest first and can undo each once.
  * Human lines carry app labels and setting names only; never session content, and nothing here
  * reaches telemetry or logs.

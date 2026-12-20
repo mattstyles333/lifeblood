@@ -1,9 +1,9 @@
 # Opagent — OpenCode
 
-Opagent reads the owner's own OpenCode server and, on an explicit press, answers, steers or stops it —
+Opagent reads the owner's own OpenCode server and, on an explicit press, answers or steers it —
 plus one automatic, capped one-word prompt that lets the owner's own agent dress the home.
 This is the whole edge: what is read, when the poll and SSE stream run, the board and its docket, the
-client-MCP phone socket, the five writes and the home refresh.
+client-MCP phone socket, the four writes and the home refresh.
 
 ## Architecture
 
@@ -17,16 +17,16 @@ client-MCP phone socket, the five writes and the home refresh.
   at most four running-insight reads on that same 3rd tick for both `todowrite` progress and live tool
   activity such as "running command" / "editing files" / "thinking"; `/api/event` SSE wakeups while on
   screen with automatic poll fallback; Basic auth; 4 s connect / 5 s read; plus a peek's three GETs —
-  and five POST endpoint uses: `form/<id>/reply`, `permission/<id>/reply`, `/api/session` (create),
-  `/api/session/<id>/prompt` (Ask's first prompt or docket follow-up), and `/api/session/<id>/interrupt`
-  (hold-to-stop on a running docket), each sent once, never retried; a lost create reply is settled by
+  and four POST endpoint uses: `form/<id>/reply`, `permission/<id>/reply`, `/api/session` (create),
+  `/api/session/<id>/prompt` (Ask's first prompt or docket follow-up),
+  each sent once, never retried; a lost create reply is settled by
   one `GET /api/session/<id>` and the client-made ids, and no second POST; the create and prompt POSTs
   are also sent without a press by the home refresh, capped and switchable below — plus the quiet
   `GET /api/location` reads for the home folder), `data/SessionBoard.kt` (pure:
   rules 1–9, the summary line, and the projects Ask offers), `data/SessionPeekData.kt` (pure: the peek's
   types, the text shaping, and the answer's building and checking), `home/SessionRail.kt` (the Pulse Rail
   where the quote sits), `home/SessionPeek.kt` and `home/SessionPeekParts.kt` (the docket: the sheet in
-  the pass's look, its ask blocks, follow-up reply input, hold-to-stop, and pinned action bar) and
+  the pass's look, its ask blocks, follow-up reply input, and pinned action bar) and
   `data/OpenCodeApp.kt` (a session's `opencode://session/<id>`, the docket's button and a hold on a session).
 - Settings → OpenCode opens an opaque form over Settings (address, password, Connect, Cancel, and
   Disconnect when either value is saved; `settings/OpenCodeConnect.kt`): Connect parses the address
@@ -115,15 +115,15 @@ client-MCP phone socket, the five writes and the home refresh.
 
   Parent-edge lookups (at most 8 GETs) and an ask's one timestamp GET ride the same gate; at most
   four requests are in flight at once.
-- The writes are five POST endpoint uses, each sent once, never retried: a form reply (`answer`), a
-  permission reply (`decision` of once or reject — never "always"), a session create, a prompt
-  (Ask's first prompt or a docket follow-up), and an interrupt (hold-to-stop). Every one of them is
+- The writes are four POST endpoint uses, each sent once, never retried: a form reply (`answer`), a
+  permission reply (`decision` of once or reject — never "always"), a session create, and a prompt
+  (Ask's first prompt or a docket follow-up). Every one of them is
   on a press EXCEPT the home refresh: the session-create and prompt POSTs are also sent without a
   press by "The agent dresses the home" below, which is off its own switch in Settings › OpenCode ›
   Phone tools, sends only the one word `refresh`, and is capped at 24 a day and one in flight. A
   form reply or permission decision is sent only after re-reading that session's asks and only if
   the same form or request id and shown-content fingerprint still match; a tap on approve alone
-  sends nothing. A docket follow-up or hold-to-stop sends directly once the same card is still open
+  sends nothing. A docket follow-up sends directly once the same card is still open
   and the same server pair is still saved; one answer at a time app-wide.
 - Swipe-to-answer on the pass is that same form-reply POST: a simple single-question waiting form
   (Yes/No Boolean or one closed-choice Text field, no custom text, answerable, not frozen) can be
@@ -131,23 +131,7 @@ client-MCP phone socket, the five writes and the home refresh.
   UNDO" before one reply leaves, re-read with the fingerprint shown; UNDO sends nothing.
 - The docket's "Reply to session…" field and Send appear for a non-waiting session (running or
   finished) when its read hasn't failed; Send sends one prompt POST with the trimmed text and
-  shows "Sent." / "Session is no longer active." For a working session with no ask pending,
-  **Hold to stop** is an 800 ms pointer-uptime hold (same armed grace and anti-slip rule, no click
-  action so TalkBack or a key can't stop it, says "Stopping…" while in flight) that sends one
-  interrupt POST and says "Stopped." / "Already idle."
-- A docket that shows the follow-up field offers up to three reply chips above it while the
-  field is empty: learned lines first, then the seeds “Continue” and “Yes, go ahead” until three
-  are learned; typing hides the row, clearing brings it back, and a waiting question or
-  permission docket has none. A tap never sends at once: chips and field give way to the 3 s undo
-  bar (“Sending “<line>”…  UNDO”), and when it lapses the line follows the Send button's own
-  follow-up POST, guards and notices. UNDO, closing the docket or a card changed to another
-  session cancels; a press during the docket's first 350 ms does nothing.
-- Only a follow-up that comes back Sent is learned, and only on the phone: one line of 1–60
-  characters, trimmed, matched case-insensitively with the first-typed casing kept, send times
-  kept 30 days, at most 24 lines (least recently sent dropped). Chips are lines sent at least
-  twice, scored 7-day sends ×4 plus 30-day sends, ties to the most recent send, top three. Form
-  answers, permissions, stop and Ask are never learned, and nothing on another outcome is.
-  Settings › Advanced › Clear reply chips shows how many lines are kept and clears them.
+  shows "Sent." / "Session is no longer active."
 
 ### Phone tools
 
@@ -385,7 +369,7 @@ client-MCP phone socket, the five writes and the home refresh.
   instead sits in the scrolling request, under the permission's action and message.
   **Open in OpenCode** opens `opencode://session/<id>` — the launch intent when that doesn't resolve,
   nothing when the app isn't installed. A session that doesn't need you has no ask controls: it
-  gets Open in OpenCode (when installed), a reply field, and Hold to stop if it is working.
+  gets Open in OpenCode (when installed) and a reply field.
 - Send is enabled only while `PeekNeeds.of` says the builder would send it. A form of several
   questions numbers them ("2 of 3"), marks each answered one with a tick and "optional" where the
   server let it be skipped, and its words say what it is waiting for ("Answer N more" over the

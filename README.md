@@ -38,7 +38,7 @@ export ANDROID_HOME
 | Long-press one of the four icons | Pin an app in that slot; drag to reorder. Settings → Advanced → Reset pins fills the four from use again. |
 | Swipe down on print | Android notification shade. |
 | Double-tap print | Next Bing print and quote; on Your photos, the next photo. |
-| Tap a session or ticket | Open its docket: answer questions, Deny, hold to approve once, send a follow-up, hold to stop, or Open in OpenCode. |
+| Tap a session or ticket | Open its docket: answer questions, Deny, hold to approve once, send a follow-up, or Open in OpenCode. |
 | Swipe a waiting ticket right | Answer a Yes/No or first-choice question after a 3 s Undo; swipe left to decline a Yes/No. |
 | Tap HOLD on the pass | Hold incoming asks under a clip. The oldest waiting ticket past 15 minutes buzzes through as RUSH. |
 | Hold a session mark, headline or row | Open that session straight in OpenCode; without the app, open its docket instead. |
@@ -58,9 +58,9 @@ Quotes sit above the clock, one line a day from an on-device bank; with a key, J
 
 Connect your own OpenCode server in Settings → OpenCode. In Sessions style the pass is one page to the right: waiting tickets, running rows with live tool activity and to-do progress, finished rows. The Pulse Rail sits where the quote was, with a line for the first session and up to eight solid marks; tap a mark for its docket or hold it to open straight in OpenCode.
 
-The docket is a bottom sheet showing ASKS and LAST SAID. Answer questions, Deny, or hold to approve once (never "always"); send a follow-up, hold to stop a running session, or open it in OpenCode. A waiting ticket's simple question can be swiped, with 3 s Undo. When the last waiting or running session clears while the pass page is on screen, it shows "Service." once a day.
+The docket is a bottom sheet showing ASKS and LAST SAID. Answer questions, Deny, or hold to approve once (never "always"); send a follow-up, or open it in OpenCode. A waiting ticket's simple question can be swiped, with 3 s Undo. When the last waiting or running session clears while the pass page is on screen, it shows "Service." once a day.
 
-Opagent reads only while it is on screen, and writes only on a press — five kinds of POST (form reply, permission reply, session create, prompt or follow-up, interrupt), each sent once and never retried — EXCEPT the home refresh (off in Settings › OpenCode › Phone tools; one word, `refresh`; at most 24 a day), which uses the session-create and prompt POSTs to let your own agent dress the home. Detail: [docs/opencode.md](docs/opencode.md).
+Opagent reads only while it is on screen, and writes only on a press — four kinds of POST (form reply, permission reply, session create, prompt or follow-up), each sent once and never retried — EXCEPT the home refresh (off in Settings › OpenCode › Phone tools; one word, `refresh`; at most 24 a day), which uses the session-create and prompt POSTs to let your own agent dress the home. Detail: [docs/opencode.md](docs/opencode.md).
 
 ## Safe mode
 

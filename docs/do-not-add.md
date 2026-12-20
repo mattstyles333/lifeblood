@@ -16,17 +16,15 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   longer in idle mode. Without notification access only home lines remain.
   There is no morning wake-up alarm. A session's title or
   text is never logged: the now-playing metadata comes from the system's notification listener, and
-  session data goes nowhere beyond the OpenCode calls described below. The short follow-up lines
-  he sends are counted on the phone to offer as reply chips, are never sent anywhere except as the
-  follow-up he taps, never reach telemetry or logs, and are cleared from Settings › Advanced.
+  session data goes nowhere beyond the OpenCode calls described below.
 - Icon packs,
   news/feed, accounts, ads, network beyond Bing wallpaper, GitHub's releases API and Opagent's own
   release APK (self-update only, Settings › Updates and its `update/` package), OpenRouter (Jev +
   DeepSeek, only with the user's own key), the user's own OpenCode server — only the https address
   and password entered in Settings → OpenCode, plain-https GETs (plus `/api/event` SSE while on
-  screen) plus exactly five POSTs (a form answer, a permission decision once or reject — never
-  "always" — a session create, a prompt / follow-up prompt, and a hold-to-stop interrupt),
-  only on a press: Send, Deny, a full approve-hold or stop-hold on the docket, or Ask's Send with
+  screen) plus exactly four POSTs (a form answer, a permission decision once or reject — never
+  "always" — a session create, and a prompt / follow-up prompt),
+  only on a press: Send, Deny, a full approve-hold on the docket, or Ask's Send with
   OpenCode chosen — EXCEPT the home refresh (off switch in Settings › OpenCode › Phone tools; one
   word, `refresh`; at most 24 a day), with Basic auth; plus the client-MCP WebSocket (`/api/experimental/client-mcp`,
   wss, saved server only, saved pair only, only while Opagent is on screen, on by default and

@@ -29,7 +29,6 @@ internal class DocketCoordinator(
     private val prefsStore: PrefsStore,
     private val extra: MutableStateFlow<ExtraState>,
     private val openCode: OpenCodeCoordinator,
-    private val onFollowUpSent: (String) -> Unit,
     private val onSeenChanged: (Map<String, Long>) -> Unit,
 ) {
     /**
@@ -308,21 +307,6 @@ internal class DocketCoordinator(
         startAnswer(ask, fingerprint) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
     }
 
-    /** Hold-to-stop on a running session's docket: one POST `/interrupt`, never retried. */
-    fun interruptSession(sessionId: String) {
-        val peek = extra.value.peek ?: return
-        if (peek.openId != sessionId) return
-        if (answerInFlight != null) {
-            noticeStillSending(HomeViewModel.STOP_ACTION_ID)
-            return
-        }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
-        val syntheticAsk = PeekAsk(kind = PeekAskKind.Question, title = "", id = HomeViewModel.STOP_ACTION_ID, sessionId = sessionId)
-        startAnswer(syntheticAsk, "", kindOverride = "interrupt", sentLabel = "Stopped.", goneLabel = "Already idle.") { client ->
-            client.interrupt(sessionId)
-        }
-    }
-
     /** Follow-up prompt from the docket: one POST `/prompt`, never retried. */
     fun sendFollowUp(sessionId: String, text: String) {
         val prompt = text.trim()
@@ -341,7 +325,6 @@ internal class DocketCoordinator(
             kindOverride = "followup",
             sentLabel = "Sent.",
             goneLabel = "Session is no longer active.",
-            followUpText = prompt,
         ) { client ->
             client.sendFollowUp(sessionId, prompt)
         }
@@ -353,7 +336,6 @@ internal class DocketCoordinator(
         kindOverride: String? = null,
         sentLabel: String = "Sent.",
         goneLabel: String = "Already answered.",
-        followUpText: String? = null,
         call: suspend (OpenCodeClient) -> AnswerOutcome,
     ) {
         val peek = extra.value.peek ?: return
@@ -392,7 +374,7 @@ internal class DocketCoordinator(
                     }
                 }
                 try {
-                    applyAnswer(ticket, ask, fingerprint, kind, outcome, sentLabel, goneLabel, followUpText)
+                    applyAnswer(ticket, ask, fingerprint, kind, outcome, sentLabel, goneLabel)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -441,7 +423,6 @@ internal class DocketCoordinator(
         outcome: AnswerOutcome,
         sentLabel: String = "Sent.",
         goneLabel: String = "Already answered.",
-        followUpText: String? = null,
     ) {
         // Telemetry records the attempt whatever happens to it below: names and codes only. A
         // server change and "not set" sent nothing, so they say nothing.
@@ -473,11 +454,6 @@ internal class DocketCoordinator(
                     },
                 )
             }
-        }
-        // Only a follow-up that came back Sent is learned for reply chips; never an answer to a
-        // form or permission, and never on any other outcome. The text is kept on the phone only.
-        if (kind == "followup" && outcome is AnswerOutcome.Sent) {
-            followUpText?.let { line -> runCatching { onFollowUpSent(line) } }
         }
         val latest = try {
             prefsStore.data.first()

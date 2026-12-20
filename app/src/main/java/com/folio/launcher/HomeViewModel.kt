@@ -104,7 +104,6 @@ class HomeViewModel(
     private val app = application as FolioApp
     private val prefsStore = app.prefsStore
     private val usageStore = app.usageStore
-    private val replyChipsStore = app.replyChipsStore
     private val tidbitsStore = app.tidbitsStore
     private val agentChangesStore = app.agentChangesStore
     private val appsRepo = app.appRepository
@@ -202,9 +201,6 @@ class HomeViewModel(
         prefsStore = prefsStore,
         extra = extra,
         openCode = openCode,
-        onFollowUpSent = { line ->
-            viewModelScope.launch { replyChipsStore.record(line, System.currentTimeMillis()) }
-        },
         onSeenChanged = { openCode.seenChanged(it) },
     )
 
@@ -254,8 +250,6 @@ class HomeViewModel(
             openCode.presenceTick,
             openCode.linkTick,
             combine(
-                replyChipsStore.chips,
-                replyChipsStore.count,
                 phone.state,
                 combine(app.hubConfig.state, app.places.current, app.places.store.enabled, ::Triple),
                 combine(
@@ -263,8 +257,8 @@ class HomeViewModel(
                     homeRefresh.state,
                     agentChangesStore.changes,
                 ) { tidbits, home, changes -> Triple(tidbits, home, changes) },
-            ) { chips, kept, phoneTools, _, (tidbits, home, changes) ->
-                HomeAux(chips, kept, phoneTools, tidbits, home, changes)
+            ) { phoneTools, _, (tidbits, home, changes) ->
+                HomeAux(phoneTools, tidbits, home, changes)
             },
         ) { p, e, _, _, aux -> Triple(p, e, aux) },
     ) { prefs, usage, apps, (visual, needsDnd), (printState, extraState, aux) ->
@@ -389,11 +383,6 @@ class HomeViewModel(
     fun reorderRail(from: Int, to: Int) = appsRail.reorderRail(from, to)
 
     fun resetPins() = appsRail.resetPins()
-
-    /** Settings › Advanced: forget every learned reply chip line. */
-    fun clearReplyChips() {
-        viewModelScope.launch { replyChipsStore.clear() }
-    }
 
     fun setShowClock(show: Boolean) {
         viewModelScope.launch { applyShowClock(show) }
@@ -601,8 +590,6 @@ class HomeViewModel(
 
     fun answerPermission(askId: String, fingerprint: String, approve: Boolean) =
         docket.answerPermission(askId, fingerprint, approve)
-
-    fun interruptSession(sessionId: String) = docket.interruptSession(sessionId)
 
     fun sendFollowUp(sessionId: String, text: String) = docket.sendFollowUp(sessionId, text)
 
@@ -840,8 +827,6 @@ class HomeViewModel(
             askSending = extraState.askSending,
             askOutcome = extraState.askOutcome,
             peek = extraState.peek,
-            replyChips = aux.chips,
-            replyChipsKept = aux.kept,
             phoneTools = aux.phoneTools,
             homeLines = homeLines,
             agentQuote = agentQuote,
@@ -877,8 +862,6 @@ class HomeViewModel(
     }
 
     private data class HomeAux(
-        val chips: List<String>,
-        val kept: Int,
         val phoneTools: PhoneToolsState,
         val tidbits: TidbitsSnapshot,
         val homeRefresh: HomeRefreshState,
@@ -952,7 +935,6 @@ class HomeViewModel(
 
         /** Wait threshold past which the single oldest waiting ticket marks RUSH and breaks through a hold. */
         const val RUSH_WAIT_MS = 15L * 60 * 1000
-        const val STOP_ACTION_ID = "__stop__"
         const val FOLLOWUP_ACTION_ID = "__followup__"
 
         private fun today(): Int = LocalDate.now(ZoneId.systemDefault()).toEpochDay().toInt()

@@ -28,7 +28,7 @@ object FolioBuzz {
         intArrayOf(0, 130, 0, 180),
     )
 
-    /** Crisp detent snap when an 800 ms approve/stop hold completes. */
+    /** Crisp detent snap when an 800 ms approve hold completes. */
     fun holdSnap(context: Context) = vibrate(
         context,
         longArrayOf(0, 14),
