@@ -121,7 +121,13 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit, onHealthPage: (() -
             }
         }
         Spacer(Modifier.weight(1f))
-        health?.let { data ->
+        val data = health
+        if (data == null) {
+            Spacer(Modifier.height(24.dp))
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                DayMeta("Loading health…")
+            }
+        } else {
             val connect = data.connect
             val stats = buildList {
                 if (!morning && sleep != null) add(duration(sleep.minutes) to "sleep")
