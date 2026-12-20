@@ -69,6 +69,9 @@ class FolioApp : Application() {
         private set
     internal lateinit var agentChangesStore: AgentChangesStore
         private set
+    internal val healthHistory by lazy {
+        com.folio.launcher.health.HealthHistoryRepo(this, com.folio.launcher.health.HealthHistoryReader(this))
+    }
     /** Health Connect reader for Settings › Health, the `health` tool and the hub snapshot. */
     internal lateinit var healthReader: HealthReader
         private set

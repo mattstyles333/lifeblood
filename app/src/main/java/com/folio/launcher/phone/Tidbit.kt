@@ -70,7 +70,7 @@ internal object TidbitRules {
     const val MAX_TIME_MS = 10_000_000_000_000L
 
     /** Pages `open_page:` may name; p2's pager decides what exists. */
-    val OPEN_PAGES = setOf("home", "sessions", "day", "gym", "notebook")
+    val OPEN_PAGES = setOf("home", "sessions", "day", "health", "gym", "notebook")
 
     private const val RAW_CAP = 4096
     private const val MAX_ID_CHARS = 64
