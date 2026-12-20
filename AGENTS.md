@@ -70,7 +70,7 @@ release by marking it prerelease (or deleting it); a phone drops it at its next 
 - One shared `rememberInfiniteTransition` for the rail, and none when nothing is working or waiting.
 - The photo home never scrolls; the Sessions page is a list. Swipe sideways to change pages.
 - Safe mode touches no ViewModel and no prefs, and composes `SafeModeHome` from the ledger alone.
-- A tap is a tap and a hold is a hold, never both; the peek docket ignores presses begun in its first 350 ms.
+- A tap is a tap and a hold is a hold, never both. Sessions holds peek; slide up 72 dp and release to open. The docket ignores presses begun in its first 350 ms.
 - Silent stashes the owner's DND policy in `folio_dnd` and restores it on every ringer/DND broadcast and resume.
 - The OpenCode poll runs only while Opagent is on screen; without both address and password nothing is read.
 

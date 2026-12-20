@@ -159,6 +159,7 @@ fun HomeScreen(
     onHomeLineDismiss: (String) -> Unit = {},
     /** A hold on a session (rail, pass or board): that session straight in the OpenCode app. */
     onHoldSession: ((BoardSession) -> Unit)? = null,
+    peekOnce: suspend (String, String) -> com.folio.launcher.data.PeekData?,
     /** Send on the peek card's question: its id, the fingerprint shown at touch-down, and the fields. */
     onSendPeekAnswer: (String, String, Map<Int, FieldInput>) -> Unit = { _, _, _ -> },
     /** Deny, or approve once, the peek card's permission: its id and the fingerprint shown. */
@@ -903,6 +904,7 @@ fun HomeScreen(
                                     onServicePlayed = onServicePlayed,
                                     onQuickAnswer = onQuickAnswer,
                                     onHold = holdSession,
+                                    peekOnce = peekOnce,
                                     modifier = Modifier
                                         .height(area)
                                         .padding(horizontal = 20.dp)
