@@ -937,7 +937,11 @@ fun HomeScreen(
                     HomePage.Sessions -> passPage()
                     HomePage.Notebook -> NotebookPage(notebookShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest)
                     HomePage.Gym -> GymPage(gymShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest)
-                    HomePage.Day -> DayPage(dayShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest, onOpenHealth)
+                    HomePage.Day -> DayPage(
+                        dayShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest,
+                        onOpenHealth,
+                        onHealthPage = pageIndex(HomePage.Health.wire)?.let { index -> { moveToPage(index) } },
+                    )
                     HomePage.Health -> HealthPage(healthShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest, onOpenHealth)
                 }
             }
