@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -106,6 +107,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -256,8 +258,9 @@ fun HomeScreen(
         // process death, activity recreation or a Settings round trip (home starts on the
         // photograph, or the refused-password pass), and ON_STOP bumps the epoch so a return from
         // another app or an unlock starts settled on that start page.
-        remember(homeStartEpoch, pages) {
-            PagerState(currentPage = startPage, pageCount = { pages.size })
+        val pageCount by rememberUpdatedState(pages.size)
+        remember(homeStartEpoch) {
+            PagerState(currentPage = startPage, pageCount = { pageCount })
         }
     } else {
         null
@@ -265,15 +268,29 @@ fun HomeScreen(
     // The settled page drives everything that used to answer state.showPass. It changes only when a
     // page settles, never per frame while swiping (PagerState.settledPage holds the page a scroll
     // started from until the scroll ends); single-page mode is always home, never the pass.
-    val showPass by remember(pagerState, sessionsIndex) {
-        derivedStateOf {
-            pagerState != null && sessionsIndex >= 0 && pagerState.settledPage == sessionsIndex
+    var lastPage by remember(pagerState) { mutableStateOf(pages[startPage]) }
+    LaunchedEffect(pagerState, pages) {
+        val ps = pagerState ?: return@LaunchedEffect
+        // A swipe already under way owns its destination. Otherwise restore by identity
+        // before reading any index from the new layout, which may be shorter.
+        if (ps.isScrollInProgress) {
+            snapshotFlow { ps.isScrollInProgress }.first { !it }
+            pages.getOrNull(ps.settledPage)?.let { lastPage = it }
+        }
+        val index = pages.indexOf(lastPage)
+        if (index < 0) ps.scrollToPage(homeIndex)
+        else if (index != ps.currentPage) ps.scrollToPage(index)
+
+        snapshotFlow { ps.settledPage }.collect { settledIndex ->
+            pages.getOrNull(settledIndex)?.let { lastPage = it }
         }
     }
-    val notebookShown = pagerState?.settledPage?.let { pages[it] == HomePage.Notebook } == true
-    val dayShown = pagerState?.settledPage?.let { pages[it] == HomePage.Day } == true
-    val healthShown = pagerState?.settledPage?.let { pages[it] == HomePage.Health } == true
-    val gymShown = pagerState?.settledPage?.let { pages[it] == HomePage.Gym } == true
+    val settled = if (lastPage in pages) lastPage else HomePage.Home
+    val showPass = settled == HomePage.Sessions
+    val notebookShown = settled == HomePage.Notebook
+    val dayShown = settled == HomePage.Day
+    val healthShown = settled == HomePage.Health
+    val gymShown = settled == HomePage.Gym
     val passPageShown = rememberUpdatedState(onPassPageShown)
     LaunchedEffect(showPass) { passPageShown.value(showPass) }
 
@@ -927,6 +944,7 @@ fun HomeScreen(
             val ps = pagerState
             HorizontalPager(
                 state = ps,
+                key = { pages[it].wire },
                 modifier = Modifier.fillMaxSize(),
                 // Brief b5: a vertical drag still goes to the sheet/shade on both pages; the pager
                 // only scrolls horizontally, and paging is off while the sheet is off its rest or
