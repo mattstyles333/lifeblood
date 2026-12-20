@@ -168,6 +168,7 @@ internal fun Slab(text: String, onClick: () -> Unit, enabled: Boolean = true) {
 internal fun LineField(
     value: String, onValueChange: (String) -> Unit, placeholder: String, style: TextStyle,
     maxLines: Int, enabled: Boolean = true,
+    modifier: Modifier = Modifier, restingLineAlpha: Float = 0.24f,
 ) {
     var focused by remember { mutableStateOf(false) }
     BasicTextField(
@@ -178,13 +179,13 @@ internal fun LineField(
         maxLines = maxLines,
         textStyle = style.copy(color = PrintInk),
         cursorBrush = SolidColor(PrintInk),
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp)
             .semantics { if (value.isEmpty()) contentDescription = placeholder }
             .onFocusChanged { focused = it.isFocused }
             .drawBehind {
                 val width = 1.dp.toPx()
                 val y = size.height - width / 2
-                drawLine(PrintInk.copy(alpha = if (focused) 0.6f else 0.24f),
+                drawLine(PrintInk.copy(alpha = if (focused) 0.6f else restingLineAlpha),
                     Offset(0f, y), Offset(size.width, y), width)
             },
     ) { field ->
