@@ -6,6 +6,7 @@ enum class HomePage(val wire: String) {
     Home("home"),
     Sessions("sessions"),
     Day("day"),
+    Health("health"),
     Gym("gym");
 
     companion object {
@@ -33,7 +34,7 @@ val HomeOnlyLayout = PageLayout(pages = listOf(HomePage.Home), homeIndex = 0)
  */
 object PageOrder {
     /** The hub contract's default `pages.order`. */
-    val DEFAULT_ORDER: List<String> = listOf("notebook", "home", "sessions", "day", "gym")
+    val DEFAULT_ORDER: List<String> = listOf("notebook", "home", "sessions", "day", "health", "gym")
 
     fun resolve(
         order: List<String>,
