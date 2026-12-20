@@ -75,9 +75,10 @@ Connect is available and every read is granted; background runs require backgrou
   New kinds `routine`, `gym`, `health`; actions `open_page:<home|sessions|day|gym|notebook>` and
   `check:<id>`; `talk` is dropped with a note for now; `starts_at` waits, `place` draws only while
   the current place matches. `check:` on tap marks the line tapped and queues `routine_check` for
-  today in the hub's time zone. `hub_config.json` keeps the last readable config. Its `pages.order` orders available pages.
+  the routine date in the hub's time zone. `hub_config.json` keeps the last readable config. Its `pages.order` orders available pages.
 - **Settings › Routine** defaults on. The phone schedules from the saved plan offline, using one
-  alarm for the next reminder or local midnight. Only the Routine channel posts. Allow notifications
+  alarm for the next reminder or routine rollover, 90 minutes before the wake window (04:00
+  without a routine). Reminders expire at rollover. Only the Routine channel posts. Allow notifications
   to see nudges and exact times for punctual delivery. Done and `check:` update the same local ticks.
   After four hours away, a foreground counts as wake only from 90 minutes before the configured
   wake window through three hours after it. An in-band Health Connect sleep end takes priority,

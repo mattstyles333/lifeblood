@@ -41,19 +41,19 @@ internal object RoutinePlanner {
         }
 
     fun today(config: HubConfig, date: LocalDate, wake: Instant?): List<Pair<HubConfig.Item, Instant?>> {
-        val zone = config.zone
+        val day = RoutineDay(date, config.zone, config.routine)
         return config.routine?.items.orEmpty().mapNotNull { item ->
             if (date.dayOfWeek.value !in item.days) return@mapNotNull null
             // Civil times move through the spring gap and use the first autumn occurrence.
             // A wake offset is elapsed time, even across an offset change.
             val time = when {
                 item.at != null -> runCatching {
-                    date.atTime(LocalTime.parse(item.at)).atZone(zone).toInstant()
+                    day.at(LocalTime.parse(item.at)).toInstant()
                 }.getOrNull()
                 item.afterWakeMin != null -> wake?.plusSeconds(item.afterWakeMin * 60L)
                 else -> null
             }
-            item to time?.takeIf { it.atZone(zone).toLocalDate() == date }
+            item to time?.takeIf { it < day.end && it.atZone(day.zone).toLocalDate() >= date }
         }.distinctBy { it.first.id }.sortedBy { it.second }
     }
 }

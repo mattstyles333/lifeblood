@@ -29,6 +29,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.folio.launcher.FolioApp
 import com.folio.launcher.routine.Nudge
+import com.folio.launcher.routine.RoutineDay
 import com.folio.launcher.routine.RoutinePlanner
 import com.folio.launcher.routine.zone
 import com.folio.launcher.ui.PrintInk
@@ -71,7 +72,7 @@ internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back
         SwitchRow("Routine nudges", summary, store.enabled, accent, true, "routine", engine::enable)
         config?.let { current ->
             val now = Instant.now()
-            val day = now.atZone(current.zone).toLocalDate()
+            val day = RoutineDay.current(now, current).date
             val wake = store.wake(day)
             fun clock(at: Instant) = at.atZone(current.zone).toLocalTime().truncatedTo(ChronoUnit.MINUTES)
             SectionLabel("Today")

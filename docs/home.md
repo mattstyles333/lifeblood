@@ -223,9 +223,11 @@ Day is available with a configured hub or Health Connect. The home place profile
 first right of the print. With a routine, Day is appended if missing from the page order
 so notifications can open it even on cold start. Back returns home.
 Scroll vertically; tap anywhere on a routine row to toggle it through the same local store and
-hub queue as a reminder. Day reads 14 nights on opening, in the routine zone. The seven dots
-run oldest first and appear only with seven known nights; a start up to 15 minutes after
-the configured bedtime counts (default 22:00 without a routine). Connect Health opens Settings › Health.
+hub queue as a reminder. The day changes 90 minutes before the wake window (04:00 without a
+routine). After bedtime the page keeps that night's list without highlighting a next item.
+Day reads health for that routine date and 14 nights on opening, in the routine zone. The seven
+marks run oldest first: filled for a start by bedtime (default 22:00), ring for late, dot for
+unknown. Only known nights count. Connect Health opens Settings › Health.
 
 Gym is available with a configured hub. Back returns home. Scroll vertically, hold a stepper
 to repeat, tap a logged set to edit or swipe it left to delete (three seconds to undo).
