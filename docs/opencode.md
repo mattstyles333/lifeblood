@@ -3,7 +3,7 @@
 Opagent reads the owner's own OpenCode server and, on an explicit press, answers or steers it —
 plus one automatic, capped one-word prompt that lets the owner's own agent dress the home.
 This is the whole edge: what is read, when the poll and SSE stream run, the board and its docket, the
-client-MCP phone socket, the four writes and the home refresh.
+client-MCP phone socket and writes on a press.
 
 ## Architecture
 
@@ -20,8 +20,7 @@ client-MCP phone socket, the four writes and the home refresh.
   and four POST endpoint uses: `form/<id>/reply`, `permission/<id>/reply`, `/api/session` (create),
   `/api/session/<id>/prompt` (Ask's first prompt or docket follow-up),
   each sent once, never retried; a lost create reply is settled by
-  one `GET /api/session/<id>` and the client-made ids, and no second POST; the create and prompt POSTs
-  are also sent without a press by the home refresh, capped and switchable below — plus the quiet
+  one `GET /api/session/<id>` and the client-made ids, and no second POST — plus the quiet
   `GET /api/location` reads for the home folder), `data/SessionBoard.kt` (pure:
   rules 1–9, the summary line, and the projects Ask offers), `data/SessionPeekData.kt` (pure: the peek's
   types, the text shaping, and the answer's building and checking), `home/SessionRail.kt` (the Pulse Rail
@@ -104,9 +103,8 @@ client-MCP phone socket, the four writes and the home refresh.
   most two quiet GETs of the newest assistant message (`?type=assistant&limit=1&order=desc`), each
   cached once per root id and finish time as a line or nothing (a failed read is retried on at most
   two later passes, then cached as nothing); nothing at all until both are set. The only paths sent
-  are the picked project's directory in the session create (or, for the home refresh, the home
-  folder), alongside Opagent's own client-made id, and — while phone tools are on — each attached
-  project directory and the home folder when its refresh is on in its client-MCP socket's
+  are the picked project's directory in the session create alongside Opagent's own client-made id,
+  and — while phone tools are on — each attached project directory in its client-MCP socket's
   `location[directory]` query, plus the two quiet `GET /api/location` reads that find and check the
   home folder, retried at most once a minute while either answer is unknown.
 - GETs per tick, on top of the two every tick already costs:
@@ -122,9 +120,7 @@ client-MCP phone socket, the four writes and the home refresh.
 - The writes are four POST endpoint uses, each sent once, never retried: a form reply (`answer`), a
   permission reply (`decision` of once or reject — never "always"), a session create, and a prompt
   (Ask's first prompt or a docket follow-up). Every one of them is
-  on a press EXCEPT the home refresh: the session-create and prompt POSTs are also sent without a
-  press by "The agent dresses the home" below, which is off its own switch in Settings › OpenCode ›
-  Phone tools, sends only the one word `refresh`, and is capped at 24 a day and one in flight. A
+  on a press. A
   form reply or permission decision is sent only after re-reading that session's asks and only if
   the same form or request id and shown-content fingerprint still match; a tap on approve alone
   sends nothing. A docket follow-up sends directly once the same card is still open
@@ -164,9 +160,7 @@ client-MCP phone socket, the four writes and the home refresh.
   directory. Leaving the screen, a link failure, a 401, a server or pair change, switching the
   master off or switching off the last usable tool closes every socket and stops reconnecting.
 - One socket per recent project directory, four at most (`SessionBoard.projects`: unarchived roots
-  newest first, one per directory, worktrees and `/tmp/` skipped). When the home refresh is on and
-  the home folder exists, that folder is attached first in addition to the recent projects, so five
-  sockets at most (the home folder plus four projects). A client-MCP server attached under a
+  newest first, one per directory, worktrees and `/tmp/` skipped). A client-MCP server attached under a
   directory is visible only to sessions in that directory, so a session in another directory would
   not see the phone.
 - Failures and server closes reconnect on the poll's back-off ladder (5 → 10 → 20 → 40 → 60 s; a
@@ -243,8 +237,7 @@ client-MCP phone socket, the four writes and the home refresh.
   Settings › Ask row offers; anything else is refused and lists the valid names) and `pass_held`
   (boolean). Never settable by any tool, now or later: the OpenCode address or password, any key,
   `automatic_updates` and anything under Updates, diagnostics, the phone-tools master switch and
-  per-tool switches, and every home-refresh field (`homeRefresh`, its counters and timestamps) —
-  a tool that could write a refresh counter would defeat its cap. Each key is its own branch
+  per-tool switches. Each key is its own branch
   calling the same setter as Settings and the hub; the tool writes no prefs itself.
 - `layout_set` (`pins`, `hide`, `unhide`, all optional, at least one; no permission) changes the
   dock and hidden apps. `pins` is exactly four installed, launchable package names from Opagent's
@@ -265,41 +258,11 @@ client-MCP phone socket, the four writes and the home refresh.
   telemetry. A change that makes no difference (`changed: false`, or `layout_set` with nothing
   changed) logs nothing, and a failed change logs nothing.
 
-### The agent dresses the home
+### Home lines
 
-- The owner's own agent lives in the folder `<server default directory>/opagent-home` (found by one
-  quiet `GET /api/location` per client; its existence is checked once per link start with a second
-  `GET /api/location?location[directory]=…` — a 200 naming the folder means present, a 404 absent
-  (kept until the next link start), any other status unknown; while unknown each read retries at
-  most once a minute, and the read runs concurrently with the board tick's own reads and never
-  delays them, shown in Settings until the next link start). Whenever Opagent is on screen with a
-  live link,
-  phone tools on, `home_show` usable, the refresh switch on and that folder present, the folder's
-  client-MCP socket is attached first so the agent can reach the phone's tools.
-- Each time a board read lands while on screen, and that folder's socket is connected right now,
-  the phone checks the pure `HomeRefreshRules.due`: nothing running, fewer than 24 refreshes sent
-  today (local day), and the last sent at least 30 minutes ago — across a local-day change and a
-  clock set back too (a stored send time more than 24 hours ahead of now is treated as never sent).
-  A refresh counts as running from the send until `home_show` stores a newer line or three minutes
-  pass, judged by elapsed time so a day change cannot skip it; one in-flight guard prevents two at
-  once, and no failed or uncertain send is retried in the same pass. Its prompt is exactly the
-  single word `refresh` — no phone data goes in it; the agent reads the phone through the tools and
-  answers with `home_show`.
-- A new session for each refresh: every refresh creates a session in the home folder and sends it
-  the one prompt (`ask`: create + first prompt); no session id is stored or followed up on.
-  Counters are persisted before the request is sent; a 401 follows the usual refused-password path.
-  Session ids and the folder path are never logged; telemetry carries only a name and a
-  result/status. The home agent's sessions (directory equal to or inside the home folder) are
-  dropped at intake in the board tick, before any probe, to-do or said-line read is chosen, and
-  remembered on the client so later ticks drop them without any GET; they appear nowhere: not the
-  board, rail, pass, "+N more", Since-you-left lines, needs-you buzz or Ask's project chips. The
-  server is expected to archive the home agent's finished sessions (the folder's `archive-old.sh`
-  on a 10-minute automation), because unarchived ones occupy rows of the 40-row roots read before
-  the phone skips them. Without that housekeeping, up to 24 a day would push real sessions out of
-  the list. The
-  switch is Settings › OpenCode › Phone tools › "Agent dresses the home"
-  (on by default); with it off, phone tools off or no folder, nothing is sent and the folder is not
-  attached, and with `home_show` off nothing is sent either.
+The [hub](hub.md) supplies home lines through `/v1/sync`. Opagent starts no OpenCode session
+for them. Agents can still use `home_show`. The board still filters out sessions in the
+`opagent-home` folder and its subdirectories before choosing which sessions to read.
 
 ### Ask with OpenCode chosen
 

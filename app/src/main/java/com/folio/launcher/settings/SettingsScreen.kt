@@ -119,7 +119,6 @@ fun SettingsScreen(
     onSetPhoneTools: (Boolean) -> Unit = {},
     onSetPhoneTool: (String, Boolean) -> Unit = { _, _ -> },
     /** Settings › OpenCode › Phone tools: the agent-dressed home switch. */
-    onSetHomeRefresh: (Boolean) -> Unit = {},
     /** Asks Android for exactly the permissions a phone tool needs. */
     onRequestPhonePermissions: (List<String>) -> Unit = {},
     /** Phone permissions Android will no longer ask for: the row opens App info instead. */
@@ -457,7 +456,6 @@ fun SettingsScreen(
                 permissionsDeniedForGood = phonePermissionsDeniedForGood,
                 onSetPhoneTools = onSetPhoneTools,
                 onSetPhoneTool = onSetPhoneTool,
-                onSetHomeRefresh = onSetHomeRefresh,
                 onRequestPermissions = onRequestPhonePermissions,
                 onOpenUsageAccess = onOpenUsageAccess,
                 onOpenNotificationAccess = onOpenNotificationAccess,

@@ -23,7 +23,6 @@ import com.folio.launcher.data.DocketCoordinator
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.HomeLineKind
-import com.folio.launcher.data.HomeRefreshState
 import com.folio.launcher.data.HomeStyle
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
@@ -66,7 +65,6 @@ import com.folio.launcher.onboarding.AccessGrants
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.phone.AgentChangeEntry
 import com.folio.launcher.phone.AgentHands
-import com.folio.launcher.phone.HomeRefresh
 import com.folio.launcher.phone.PhoneTools
 import com.folio.launcher.phone.PhoneToolsCoordinator
 import com.folio.launcher.phone.SettingsSetTool
@@ -175,7 +173,6 @@ class HomeViewModel(
         syncPeekHeader = { docket.syncPeekHeader(it) },
         onLinkLive = { client, directories ->
             phone.linkLive(client, directories)
-            homeRefresh.onBoardRead(client)
         },
         onLinkDown = { phone.linkDown() },
     )
@@ -185,14 +182,6 @@ class HomeViewModel(
         scope = viewModelScope,
         prefsStore = prefsStore,
         passHeld = { extra.value.passHeld },
-    )
-
-    private val homeRefresh = HomeRefresh(
-        scope = viewModelScope,
-        prefsStore = prefsStore,
-        tidbitsStore = tidbitsStore,
-        openCode = openCode,
-        phone = phone,
     )
 
     private val docket: DocketCoordinator = DocketCoordinator(
@@ -252,13 +241,10 @@ class HomeViewModel(
             combine(
                 phone.state,
                 combine(app.hubConfig.state, app.places.current, app.places.store.enabled, ::Triple),
-                combine(
-                    tidbitsStore.state,
-                    homeRefresh.state,
-                    agentChangesStore.changes,
-                ) { tidbits, home, changes -> Triple(tidbits, home, changes) },
-            ) { phoneTools, _, (tidbits, home, changes) ->
-                HomeAux(phoneTools, tidbits, home, changes)
+                tidbitsStore.state,
+                agentChangesStore.changes,
+            ) { phoneTools, _, tidbits, changes ->
+                HomeAux(phoneTools, tidbits, changes)
             },
         ) { p, e, _, _, aux -> Triple(p, e, aux) },
     ) { prefs, usage, apps, (visual, needsDnd), (printState, extraState, aux) ->
@@ -280,7 +266,6 @@ class HomeViewModel(
         print.start()
         openCode.start()
         phone.start()
-        homeRefresh.start()
         search.start()
         appsRail.start()
         access.start()
@@ -557,8 +542,6 @@ class HomeViewModel(
 
     fun setPhoneTool(name: String, on: Boolean) = phone.setPhoneTool(name, on)
 
-    fun setHomeRefresh(on: Boolean) = homeRefresh.setHomeRefresh(on)
-
     fun refreshPhonePermissions() = phone.refreshPermissions()
 
     fun tapHomeLine(id: String) {
@@ -832,7 +815,6 @@ class HomeViewModel(
             phoneTools = aux.phoneTools,
             homeLines = homeLines,
             agentQuote = agentQuote,
-            homeRefresh = aux.homeRefresh,
             agentChanges = aux.agentChanges,
         )
     }
@@ -872,7 +854,6 @@ class HomeViewModel(
     private data class HomeAux(
         val phoneTools: PhoneToolsState,
         val tidbits: TidbitsSnapshot,
-        val homeRefresh: HomeRefreshState,
         val agentChanges: List<AgentChange>,
     )
 

@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.folio.launcher.data.AgentChange
-import com.folio.launcher.data.HomeRefreshState
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.ui.PrintInk
 import java.time.Instant
@@ -56,7 +55,6 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
     permissionsDeniedForGood: Set<String>,
     onSetPhoneTools: (Boolean) -> Unit,
     onSetPhoneTool: (String, Boolean) -> Unit,
-    onSetHomeRefresh: (Boolean) -> Unit,
     onRequestPermissions: (List<String>) -> Unit,
     onOpenUsageAccess: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
@@ -94,18 +92,6 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
             tag = "phoneTools",
             onChange = onSetPhoneTools,
             onClick = { onSetPhoneTools(!phone.on) },
-        )
-        val homeShowOn = phone.tools.firstOrNull { it.name == "home_show" }?.on ?: true
-        val refresh = state.homeRefresh
-        SwitchRow(
-            title = "Agent dresses the home",
-            subtitle = homeRefreshDetail(context, refresh, homeShowOn),
-            checked = refresh.on,
-            accent = state.accent,
-            enabled = phone.on,
-            tag = "homeRefresh",
-            onChange = onSetHomeRefresh,
-            onClick = { onSetHomeRefresh(!refresh.on) },
         )
         val onMissingPermission = phone.tools.filter { it.on && it.needs.isNotEmpty() && !it.granted }
         if (phone.on && onMissingPermission.isNotEmpty()) {
@@ -207,22 +193,6 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
     )
     Spacer(Modifier.height(8.dp))
     SettingsBack(state.accent, onBackToSettings)
-}
-
-/** Settings' one-line home refresh state: off, missing tool/folder, or today's count and time. */
-private fun homeRefreshDetail(context: Context, refresh: HomeRefreshState, homeShowOn: Boolean): String {
-    if (!refresh.on) return "Off"
-    if (!homeShowOn) return "Needs the Home lines tool on"
-    if (refresh.folderPresent == false) return "On · no opagent-home folder on this OpenCode"
-    if (refresh.sentToday <= 0) return "On · none yet today"
-    val lastMs = refresh.lastSentAtMs
-    if (lastMs == null) return "On · ${refresh.sentToday} refreshes today"
-    val zone = ZoneId.systemDefault()
-    val locale = Locale.getDefault()
-    val timePattern = if (SystemDateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
-    val time = Instant.ofEpochMilli(lastMs).atZone(zone)
-        .format(DateTimeFormatter.ofPattern(timePattern, locale))
-    return "On · ${refresh.sentToday} refreshes today · last $time"
 }
 
 /** One logged agent change: its line, quiet time line and an Undo action (48 dp) unless undone. */

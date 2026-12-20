@@ -106,12 +106,6 @@ data class Prefs(
     val phoneToolsOff: Set<String> = emptySet(),
     /** Tool name → last call time (ms): names and times only, never results or arguments. */
     val phoneToolReads: Map<String, Long> = emptyMap(),
-    /** Agent dresses the home: automatic `refresh` prompt to the home agent, on by default. */
-    val homeRefresh: Boolean = true,
-    /** Last home refresh send (ms), and the local epoch day its daily count belongs to. */
-    val homeRefreshSentAtMs: Long = 0,
-    val homeRefreshDay: Long = 0,
-    val homeRefreshCount: Int = 0,
     /** Crash reports, errors and start-up time to the build's diagnostics endpoint (never content). On by default. */
     val diagnostics: Boolean = true,
     /** Settings › Hub: the owner's own hub, https address only, and its device token. Neither ever leaves Prefs except in the Authorization header to that address. */
