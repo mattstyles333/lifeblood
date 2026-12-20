@@ -229,7 +229,9 @@ Day reads health for that routine date and 14 nights on opening, in the routine 
 marks run oldest first: filled for a start by bedtime (default 22:00), ring for late, dot for
 unknown. Only known nights count. Connect Health opens Settings › Health.
 
-Gym is available with a configured hub. Back returns home. Scroll vertically, hold a stepper
+Gym is available with a configured hub. Back returns home. The workout name leads the preview;
+the weight leads during a workout. Start workout, Log set or Save set stays below the scroll.
+During rest, tap the countdown there to skip. Switch exercises under Up next, hold a stepper
 to repeat, tap a logged set to edit or swipe it left to delete (three seconds to undo).
 An open workout keeps the visible page awake. The rest timer buzzes only on screen.
 The plan is cached in `hub_gym.json`; pending events replay in queue order by workout,

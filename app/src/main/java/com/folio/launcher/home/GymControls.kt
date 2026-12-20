@@ -1,9 +1,17 @@
 package com.folio.launcher.home
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.interaction.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -16,49 +24,39 @@ import com.folio.launcher.gym.*
 import com.folio.launcher.ui.*
 import kotlinx.coroutines.delay
 
-internal val gymMeta = DocketSmallStyle.copy(fontFeatureSettings = "tnum")
 internal fun Double.kg() = toBigDecimal().stripTrailingZeros().toPlainString()
 
-@Composable
-internal fun GymAction(label: String, click: () -> Unit) {
-    Button(click, Modifier.fillMaxWidth().heightIn(min = 64.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PassOrange, contentColor = VoidBlack)) {
-        Text(label, style = DocketButtonStyle)
-    }
+internal class SetDraft(val weight: MutableDoubleState, val count: MutableIntState) {
+    var kg by weight
+    var reps by count
 }
 
 @Composable
-internal fun GymControls(
-    lift: Lift, kind: String?, sets: List<GymSet>, edit: GymSet?, visible: Boolean,
-    restUntil: Long, restSeconds: Int, skip: () -> Unit, save: (GymSet) -> Unit,
-) {
+internal fun rememberSetDraft(lift: Lift, kind: String?, sets: List<GymSet>, edit: GymSet?): SetDraft {
     val seed = edit ?: lift.target ?: sets.lastOrNull() ?: lift.last?.sets?.lastOrNull()
     val weight = when (kind) { "barbell" -> 20.0; "dumbbell" -> 10.0; else -> 0.0 }
-    var kg by rememberSaveable { mutableDoubleStateOf(seed?.weight_kg?.coerceIn(0.0, 500.0) ?: weight) }
-    var reps by rememberSaveable { mutableIntStateOf(seed?.reps ?: 10) }
-    val controls: @Composable (Modifier) -> Unit = { width ->
-        Stepper(width, "${kg.kg()} kg", "weight", lift.increment_kg > 0) {
-            kg = (kg.toBigDecimal() + lift.increment_kg.toBigDecimal() * it.toBigDecimal()).toDouble().coerceIn(0.0, 500.0)
-        }
-        Stepper(width, "$reps", "reps", true) { reps = (reps + it).coerceIn(0, 100) }
-    }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (LocalDensity.current.fontScale >= 1.3f || maxWidth < 328.dp) Column { controls(Modifier.fillMaxWidth()) }
-        else Row { controls(Modifier.weight(1f)) }
-    }
-    if (restUntil > 0 && edit == null) Rest(restUntil, restSeconds, visible, skip)
-    else GymAction(if (edit == null) "Log set" else "Save set") {
-        save(edit?.copy(weight_kg = kg, reps = reps) ?: GymSet(kg, reps, lift.exercise_id,
-            GymLog.nextIndex(sets)))
-    }
+    val kg = rememberSaveable { mutableDoubleStateOf(seed?.weight_kg?.coerceIn(0.0, 500.0) ?: weight) }
+    val reps = rememberSaveable { mutableIntStateOf(seed?.reps ?: 10) }
+    return remember { SetDraft(kg, reps) }
 }
 
 @Composable
-private fun Stepper(modifier: Modifier, value: String, label: String, enabled: Boolean, change: (Int) -> Unit) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+internal fun SetDraft.GymControls(lift: Lift) {
+    Stepper(kg.kg(), "kg", "weight", LifeDisplayStyle, lift.increment_kg > 0) {
+        kg = (kg.toBigDecimal() + lift.increment_kg.toBigDecimal() * it.toBigDecimal()).toDouble().coerceIn(0.0, 500.0)
+    }
+    Stepper("$reps", "reps", "reps", LifeStatStyle, true) { reps = (reps + it).coerceIn(0, 100) }
+}
+
+@Composable
+private fun Stepper(value: String, unit: String, label: String, style: TextStyle, enabled: Boolean, change: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         RepeatKey("−", "Decrease $label", enabled) { change(-1) }
-        Text(value, Modifier.weight(1f), style = gymMeta, color = PrintInk,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.Center) {
+            BasicText(value, Modifier.weight(1f, fill = false).alignByBaseline(), style = style.copy(color = PrintInk),
+                maxLines = 1, autoSize = TextAutoSize.StepBased(13.sp, style.fontSize))
+            Text(" $unit", Modifier.alignByBaseline(), style = LifeMetaStyle, color = FrostMute)
+        }
         RepeatKey("+", "Increase $label", enabled) { change(1) }
     }
 }
@@ -82,12 +80,15 @@ private fun RepeatKey(symbol: String, label: String, enabled: Boolean, step: () 
             if (!repeating) step()
             repeating = false
         }, contentAlignment = Alignment.Center) {
-        Text(symbol, style = DocketTitleStyle, color = if (enabled) PrintInk else PrintMute)
+        Box(Modifier.size(48.dp).background(FrostGlass, CircleShape).border(1.dp, FrostEdge, CircleShape),
+            contentAlignment = Alignment.Center) {
+            Text(symbol, style = LifeTitleStyle, color = if (enabled) PrintInk else FrostMute)
+        }
     }
 }
 
 @Composable
-private fun Rest(until: Long, duration: Int, visible: Boolean, skip: () -> Unit) {
+internal fun GymRest(until: Long, duration: Int, visible: Boolean, skip: () -> Unit) {
     val feedback = LocalHapticFeedback.current
     var left by remember(until) { mutableLongStateOf(until - System.currentTimeMillis()) }
     LaunchedEffect(until, visible) {
@@ -102,9 +103,14 @@ private fun Rest(until: Long, duration: Int, visible: Boolean, skip: () -> Unit)
         skip()
     }
     val seconds = (left.coerceAtLeast(0) + 999) / 1000
-    TextButton(skip, Modifier.fillMaxWidth().heightIn(min = 64.dp)) {
-        Text("Rest ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')} · tap to skip",
-            style = gymMeta, color = PassRun)
+    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).frostPlate().clickable(role = Role.Button, onClick = skip)
+        .drawBehind {
+            val height = 3.dp.toPx()
+            val fraction = (left / (duration * 1000f)).coerceIn(0f, 1f)
+            drawRect(PassRun, Offset(0f, size.height - height), Size(size.width * fraction, height))
+        }.lifeInset(), verticalAlignment = Alignment.CenterVertically) {
+        Text("${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",
+            style = LifeStatStyle, color = PrintInk)
+        Text("rest · tap to skip", Modifier.padding(start = 8.dp), style = LifeMetaStyle, color = FrostMute)
     }
-    LinearProgressIndicator({ (left / (duration * 1000f)).coerceIn(0f, 1f) }, Modifier.fillMaxWidth(), color = PassRun)
 }
