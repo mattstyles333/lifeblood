@@ -56,7 +56,7 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   itself, and the old 30 s linger and live-board swap are gone. The one exception is a refused
   password: in that state the home starts on the pass (or moves there when the refusal is learned)
   so its "refused the password" line shows. Paging between the pages is the one sideways movement;
-  vertical "home never scrolls" still holds.
+  the photo home never scrolls; the Sessions page is a list.
 - The pager is Compose `HorizontalPager`, fed by the `PageLayout` in `HomeUiState` (`home/Pages.kt`,
   resolved in `HomeViewModel`): N pages in the configured order. Home draws the photograph,
   Sessions the pass in Sessions style with OpenCode set. Notebook and Gym require a configured hub.
@@ -66,8 +66,8 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   read in draw only. Each page draws its own `ClockCluster` (the photograph's quote/Pulse Rail sits
   above the clock and the pass's rows below it, as today); the bottom box (playback strip, dock,
   Search) is shared and does not slide. Paging is enabled only while the app sheet is at rest closed
-  and no overlay is open (search, Ask, docket, the "+N more" board, app menu, pin picker,
-  onboarding). A vertical drag still goes to the sheet or shade on every page; a horizontal drag
+  and no overlay is open (search, Ask, docket, app menu, pin picker,
+  onboarding). A vertical drag scrolls the Sessions list or pulls the sheet or shade on the photo; a horizontal drag
   pages, and the sheet pull breaks on a mostly horizontal drag. A finger swipe follows the finger;
   programmatic moves (Home button, Back, start, a home line's `open_page:`) use `scrollToPage`
   (instant) under Remove animations or power saving and `animateScrollToPage` otherwise. Nothing
@@ -93,10 +93,10 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
 - Settings › Motion cycles Calm → Normal → Lively (`MotionSpeed`: scales 1.4 / 1 / 0.65), which
   paces the pass's motion (ticket drop-in, tear-off, count flaps, progress bands); Remove
   animations and power saving still bypass it.
-- The pass page is drawn in `home/SessionsHome.kt` (`home/PassLayout.kt` the fit and fixed row
-  heights, `home/PassMotion.kt` the motion, `home/SessionsBoard.kt` the board behind "+N more"):
-  under the clock one counts line, then waiting (orange-edged tickets, oldest first), running (rows
-  with a teal progress line), finished (compact rows), and the pass never scrolls.
+- The pass (`home/SessionsHome.kt`, motion in `home/PassMotion.kt`) scrolls between the clock
+  and the 220 dp reserved for playback and the dock. Counts scroll away, then orange waiting
+  tickets (oldest first), running rows with teal progress and finished rows (newest first).
+  Rows have two lines and are at least 56 dp tall. Only visible live rows need a one-second tick.
 - The pass page's ground is the frosted print (brief fp-1, `ui/FrostedPrint.kt`): the day's print
   shrunk to 72 px across (in two steps) and box-blurred three times, once per print off the main
   thread, every pixel above luma 128/255 scaled down to it (hue kept, so snow or sky becomes a dark
@@ -104,30 +104,21 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   (`FrostScrim.Pass`) and faded in over the photograph ground with the pager's offset; VoidBlack
   lifting at the top until it is made or when there is no print. Each group (waiting, running,
   finished) sits on one plate of
-  glass (`frostPlate`: `FrostGlass`, a PrintInk hairline, 12 dp corners) that draws and clips but
-  adds no height, so `PassLayout`'s fit is unchanged. Muted words on the frost itself, off a plate
-  (the counts line's DONE and dots, the link's line), use `FrostMute` (PrintInk at 0.7), not PrintMute. The board behind "+N more" and Settings stand
-  on the same frost under the darker `FrostScrim.Page`. The docket keeps its own paper.
+  glass (`FrostGlass`, 12 dp corners). Muted words on the frost itself use `FrostMute`.
+  Settings uses the darker `FrostScrim.Page`. The docket keeps its own paper.
 - The retired `front`/`Ultra` task rows are gone; a running session's subagents roll up to its
   root row, and Report parsing stays in the docket (`docs/opencode.md`).
-- After a running row's title sits its live tool activity (`nowLine`: "running command", "editing
-  files", "thinking", or a short status) or its project label, then its teal subagent dots.
+- A running row pairs title and timer, then project, live activity, to-do count and teal subagent dots.
 - A running row's line under it is its progress, in one teal (`PassRun`, `ui/Theme.kt`) and only
-  that: with a to-do list it is a determinate fill from the left (`done/total` before the timer,
-  11 sp PrintMute), growing over 400 ms and snapping back when it shrinks, its leading edge a 12 dp
+  that: with a to-do list it is a determinate fill from the left,
+  growing over 400 ms and snapping back when it shrinks, its leading edge a 12 dp
   cue that breathes while there is more to do; without one, the band laps as before but slower
   (4 s) and in the same teal. Its subagent dots are teal too. Remove animations (or power saving)
   draws the fill flat at half alpha, or the bare track.
-- When crowded, finished gives way first, then running, waiting last; a "+N more" row opens that
-  board, the only part that scrolls. Colours are one meaning each: orange (`PassOrange`) = answer me,
-  teal (`PassRun`) = running, red (`PassFail`) = failed.
-- Since you left: an unread finished row whose session has a `saidLine` shows the agent's one line
-  under its title, in one muted `PassAskStyle` line (`FrostMute`), aligned with the title's edge and
-  ellipsised; the pass caps it at the first two unread rows with a line. A quote never costs a row:
-  `passPlan` gives a quoted row a taller height only out of slack left after the rows already
-  planned, dropping the quotes (second, then first) before any waiting, running or finished row
-  count — and so the "+N more" count — changes. The board behind "+N more", which scrolls, shows the
-  quote on every unread finished row that has one; a read row never shows it.
+- All finished and failed roots from the last 24 hours show, read or unread. The finish time
+  sits beside the title; project and available agent words sit below, brighter when unread.
+  Failures keep their red cross. “Show N earlier” unfolds older results from the same read
+  until leaving the page. The photo rail keeps its own windows and eight-row cap.
 - Motion: nothing moves on first load or with nothing live; the pass moves only while page 1 is the
   settled page: a ticket drops in, a fill grows or a band laps a running row, a count splits its
   flap, an answered ticket tears off, a link down freezes the pass; all of it in draw, no
@@ -168,7 +159,7 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   For a question its foot pins **Open in OpenCode** and Send; for a permission, Deny and the
   approve control (and **Open in OpenCode** sits in the scrolling request instead). Detail:
   `docs/opencode.md`.
-- A hold on a session — a rail mark, the rail's headline, a pass row or a board row — skips the
+- A hold on a session — a rail mark, the rail's headline or a pass row — skips the
   docket and opens that session in the OpenCode app (`opencode://session/<id>`), with the long-press
   buzz; TalkBack offers it as "Open in OpenCode". With no OpenCode app installed the hold opens the
   docket instead. A hold in the rail's gaps is still the ringer's.
@@ -308,8 +299,8 @@ The Print and Sessions gestures below describe the layout without a hub.
   swipe left in Print style). A finger swipe follows the finger; Back returns from page 1 to page 0
   after the overlays and the sheet; the Home button returns to page 0, except while a password is
   refused, when a start opens on the refused line's page 1. Paging is off while the sheet is off
-  its rest or any overlay is open; a mostly vertical drag on either page still pulls the sheet or
-  shade, and a home-line row's right-swipe dismiss and a dock icon's right-swipe hide do not page.
+  its rest or any overlay is open; a mostly vertical drag scrolls the pass list or pulls the sheet or
+  shade on the photo. A home-line row's right-swipe dismiss and a dock icon's right-swipe hide do not page.
 - A flick short of the 18% swipe counts only with 48 dp of travel its way, so backing out of a half
   swipe right never counts as a swipe left. A swipe that starts in the print's outer ~30 dp on
   either side (the system Back strips under gesture navigation) is system Back, not a print swipe:
