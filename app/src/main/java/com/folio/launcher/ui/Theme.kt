@@ -49,16 +49,47 @@ fun printShadow(density: Density): Shadow = Shadow(
 @ReadOnlyComposable
 fun printShadow(): Shadow = printShadow(LocalDensity.current)
 
-private val FolioColors = darkColorScheme(
-    primary = PrintInk,
-    onPrimary = VoidBlack,
-    background = VoidBlack,
-    onBackground = PrintInk,
-    surface = Color(0xFF101216),
-    onSurface = PrintInk,
+private val CrispText = PlatformTextStyle(includeFontPadding = false)
+
+/** The one thing to read at a glance on a life page. */
+val LifeDisplayStyle = TextStyle(
+    fontFamily = FontFamily.Serif,
+    fontWeight = FontWeight.Light,
+    fontSize = 56.sp,
+    lineHeight = 60.sp,
+    letterSpacing = 0.sp,
+    fontFeatureSettings = "tnum",
+    platformStyle = CrispText,
 )
 
-private val CrispText = PlatformTextStyle(includeFontPadding = false)
+/** A reading on Day or a count between the Gym stepper's keys. */
+val LifeStatStyle = LifeDisplayStyle.copy(
+    fontWeight = FontWeight.Normal,
+    fontSize = 28.sp,
+    lineHeight = 32.sp,
+)
+
+/** The line under the lead, an exercise's name or the words being written. */
+val LifeTitleStyle = LifeStatStyle.copy(fontSize = 22.sp, lineHeight = 28.sp)
+
+/** What a row names: a task, an exercise or a note. */
+val LifeRowStyle = LifeTitleStyle.copy(
+    fontFamily = FontFamily.SansSerif,
+    fontSize = 17.sp,
+    lineHeight = 22.sp,
+)
+
+/** The quiet line that puts a page or a reading in context. */
+val LifeMetaStyle = LifeRowStyle.copy(fontSize = 13.sp, lineHeight = 18.sp)
+
+/** The fixed-width figures beside a row: a time, set number or target. */
+val LifeTimeStyle = TextStyle(
+    fontFamily = FontFamily.Monospace,
+    fontWeight = FontWeight.Medium,
+    fontSize = 13.sp,
+    fontFeatureSettings = "tnum",
+    platformStyle = CrispText,
+)
 
 val ClockTimeStyle = TextStyle(
     fontFamily = FontFamily.Serif,
@@ -159,6 +190,26 @@ val PassAskStyle = TextStyle(
  * family, never a grey of its own.
  */
 val DocketPaper = Color(0xFF15171B)
+
+private val FolioColors = darkColorScheme(
+    primary = PrintInk,
+    onPrimary = VoidBlack,
+    background = VoidBlack,
+    onBackground = PrintInk,
+    surface = Color(0xFF101216),
+    onSurface = PrintInk,
+    surfaceContainerLowest = DocketPaper,
+    surfaceContainerLow = DocketPaper,
+    surfaceContainer = DocketPaper,
+    surfaceContainerHigh = DocketPaper,
+    surfaceContainerHighest = DocketPaper,
+    surfaceVariant = DocketPaper,
+    surfaceTint = DocketPaper,
+    secondaryContainer = DocketPaper,
+    onSurfaceVariant = Color(0xFFA8A39B),
+    outline = PrintInk.copy(alpha = 0.24f),
+    outlineVariant = PrintInk.copy(alpha = 0.12f),
+)
 
 /**
  * A docket's words: the pass's own scale, never smaller than 12 sp, because the sheet is read at
