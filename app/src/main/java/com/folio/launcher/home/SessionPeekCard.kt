@@ -2,6 +2,8 @@ package com.folio.launcher.home
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+import android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -12,7 +14,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -21,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.MotionSpeed
 import com.folio.launcher.data.PeekData
@@ -86,7 +88,10 @@ internal fun SessionPeekCard(
     }
     val hold = active ?: outgoing?.takeUnless { still } ?: return
     // The list's parent is inset below the clock. Draw across the window without taking focus.
-    Popup(alignment = Alignment.Center) {
+    Popup(
+        alignment = Alignment.Center,
+        properties = PopupProperties(flags = FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCHABLE),
+    ) {
         Box(
             Modifier.fillMaxSize().clearAndSetSemantics {}
                 .graphicsLayer { this.alpha = if (still) 1f else alpha.value }
