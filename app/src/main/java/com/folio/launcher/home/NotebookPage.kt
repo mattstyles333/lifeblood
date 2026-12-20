@@ -73,6 +73,8 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
     var before by remember(search) { mutableStateOf<String?>(null) }
     var next by remember { mutableStateOf<String?>(null) }
     var notes by remember(search) { mutableStateOf(emptyList<Note>()) }
+    // Keep Search mounted while clearing a query reloads the unfiltered list.
+    var hasSavedNotes by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf(emptyList<Pending>()) }
     var selected by remember { mutableStateOf<Note?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -91,6 +93,7 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
             status = Load.Failed
         } else {
             notes = ((if (before == null) emptyList() else notes) + page.items).distinctBy { it.id }
+            if (search.isBlank() || notes.isNotEmpty()) hasSavedNotes = notes.isNotEmpty()
             next = page.before
             status = Load.Ready
         }
@@ -117,7 +120,7 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
             }, enabled = !saving && draft.isNotBlank())
         }
         Spacer(Modifier.height(24.dp))
-        if (notes.isNotEmpty() || pending.isNotEmpty() || search.isNotEmpty()) {
+        if (hasSavedNotes || pending.isNotEmpty() || search.isNotEmpty()) {
             LineField(search, { search = it }, "Search notes", LifeRowStyle, 1,
                 modifier = Modifier.lifeInset().semantics { contentDescription = "Search notes" }, restingLineAlpha = .12f)
         }
