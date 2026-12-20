@@ -69,6 +69,16 @@ internal object HubProtocol {
         }
     }
 
+    fun cardStateEvent(id: String, atMs: Long, cardId: String, state: String): JsonObject = buildJsonObject {
+        put("id", id)
+        put("at", iso(atMs))
+        put("type", "card_state")
+        putJsonObject("data") {
+            put("card_id", cardId)
+            put("state", state)
+        }
+    }
+
     fun wakeEvent(id: String, atMs: Long): JsonObject = buildJsonObject {
         put("id", id)
         put("at", iso(atMs))

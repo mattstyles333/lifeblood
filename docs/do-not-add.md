@@ -16,8 +16,8 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   There is no morning wake-up alarm. A session's title or
   text is never logged: the now-playing metadata comes from the system's notification listener, and
   session data goes nowhere beyond the OpenCode calls described below.
-- Icon packs,
-  news/feed, accounts, ads, network beyond Bing wallpaper, GitHub's releases API and Opagent's own
+- No news or outside feeds (the Feed page shows only cards from the owner's own hub, `GET /v1/cards`).
+- Icon packs, accounts, ads, network beyond Bing wallpaper, GitHub's releases API and Opagent's own
   release APK (self-update only, Settings › Updates and its `update/` package), OpenRouter (Jev +
   DeepSeek, only with the user's own key), the user's own OpenCode server — only the https address
   and password entered in Settings → OpenCode, plain-https GETs (plus `/api/event` SSE while on
@@ -27,7 +27,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   OpenCode chosen, with Basic auth; plus the client-MCP WebSocket (`/api/experimental/client-mcp`,
   wss, saved server only, saved pair only, only while Opagent is on screen, on by default and
   answering only the phone tools the owner has left on and permitted); the owner's own hub, which supplies home lines
-  (Settings › Hub address and device token, `https` only, stored in `Prefs` only; `GET /health` and
+  (Settings › Hub address and device token, `https` only, stored in `Prefs` only; `GET /health`, `GET /v1/cards` and
   `POST /v1/sync` plus `/v1/notes` and its audio and item routes with the token only in the Authorization header to that address;
   `POST /v1/config` (same device token, contract v2.1, `lines` and `notes` only) so Settings › Home lines can edit shared preferences;
   background sync

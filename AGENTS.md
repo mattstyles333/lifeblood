@@ -1,7 +1,7 @@
 # Opagent — notes for coding agents
 
 Sideloadable Android 12+ (API 31) home-screen launcher. Package `com.folio.launcher`, label Opagent. Idle is a print. No ads,
-no feed, no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 120 Hz AMOLED, centre punch-hole.
+no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 120 Hz AMOLED, centre punch-hole.
 
 ## Hard rules
 
@@ -10,11 +10,12 @@ no feed, no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080
 - **No emulator.** Do not start, install to or drive an Android emulator or any virtual device (`adb` included) as proof. A
   change is seen on the owner's phone after release; say "not seen on a device" in reports until then.
 - **Do not add** (full list and reasons: `docs/do-not-add.md`): car surfaces, widget host, icon packs,
-  news/feed, accounts, ads, microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front, network outside `docs/do-not-add.md`.
+  accounts, ads, microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front, network outside `docs/do-not-add.md`.
+  No news or outside feeds (the Feed page shows only cards from the owner's own hub, `GET /v1/cards`).
 - **OpenCode is the only server Opagent writes to, apart from the owner's hub.** Every OpenCode write is on a press — plain-https GETs (plus `/api/event` SSE while on screen) plus exactly four POSTs
   (`form/<id>/reply`, `permission/<id>/reply`, `/api/session`, `/api/session/<id>/prompt`), each sent once, never retried.
   Home lines come from the hub. The client-MCP WebSocket (`/api/experimental/client-mcp`) for phone tools is on by default, only while on screen, answering only the tools the owner left on; two tools change Opagent's own settings and layout, allowlisted; never the server pair, keys, updates, diagnostics or tool switches.
-- **The hub (Settings › Hub) is the owner's own always-on mirror** (`docs/hub.md`, contract `opagent-hub-contract`): with its https address and device token saved, Opagent calls `GET /health`, `POST /v1/sync`, the `/v1/notes` routes and `POST /v1/config` (Home lines edits to `lines` and `notes` only, v2.1). Plain https, token only in the Authorization header to that address. Opagent syncs in the background with WorkManager (no foreground service), and draws the lines it sends; location is read in the background only with `ACCESS_BACKGROUND_LOCATION`; nothing of a session or notification text goes to the hub; no tool returns the hub address or token, and telemetry carries only status codes and counts.
+- **The hub (Settings › Hub) is the owner's own always-on mirror** (`docs/hub.md`, contract `opagent-hub-contract`): with its https address and device token saved, Opagent calls `GET /health`, `GET /v1/cards`, `POST /v1/sync`, the `/v1/notes` routes and `POST /v1/config` (Home lines edits to `lines` and `notes` only, v2.1). Plain https, token only in the Authorization header to that address. Opagent syncs in the background with WorkManager (no foreground service), and draws the lines it sends; location is read in the background only with `ACCESS_BACKGROUND_LOCATION`; nothing of a session or notification text goes to the hub; no tool returns the hub address or token, and telemetry carries only status codes and counts.
 - **Never "always".** A permission is approved once (hold) or denied; "always" is never sent.
 - **Nothing of a session's content is logged.** No titles, text, prompts or URLs; telemetry carries names, codes and statuses only.
 - **Health Connect:** Gym Finish can write a strength session with its own grant. With the owner's grants in Settings › Health, the phone can show sleep, steps, heart, workouts, distance, calories, weight, body fat, blood oxygen, respiratory rate and VO2 max. Never log readings or send them to telemetry. Only existing snapshot fields go to the owner's hub; allowed agents get only existing readings, times and exercise titles and types (never notes or routes). Dashboard history stays on the phone.
@@ -34,6 +35,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `search/` — search overlay, Ask overlay and the OpenCode Ask pane.
 - `phone/` — phone-tool MCP server for the owner's agents: handler, tools, link, coordinator.
 - `health/` — Health Connect reader (`HealthReader.kt`) and its permissions-rationale activity.
+- `feed/` — cached hub cards and pending seen/dismissed changes. Never log card text.
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and Opagent's only notifications (Routine); `home/DayPage.kt` shows the checklist and health.
 - `update/` — self-updater; `safemode/` — crash-loop ledger, decision, bare home.

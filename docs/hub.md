@@ -4,6 +4,13 @@ Opagent now also talks to the owner's own hub (contract `opagent-hub-contract`, 
 mirror of the phone that holds the home lines, config and an outbox. The phone syncs in the
 background with WorkManager — no foreground service — and draws the lines the hub sends.
 
+## Feed
+
+`GET /v1/cards` (contract v2.2) reads up to 100 cards by default with the saved device token.
+The phone restores `hub_feed.json` on startup and keeps it on a failed refresh. Disconnecting
+or changing hubs clears it. Seen and dismissed changes travel as `card_state` events in
+`POST /v1/sync` with only the card id and state in their data. Never log card text.
+
 ## Notebook
 
 Typed notes, Hex transcripts and voice recordings wait in `noBackupFilesDir/notes/`, separated by hub address.
