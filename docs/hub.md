@@ -78,7 +78,8 @@ Connect is available and every read is granted; background runs require backgrou
   the routine date in the hub's time zone. `hub_config.json` keeps the last readable config. Its `pages.order` orders available pages.
 - **Settings › Routine** defaults on. The phone schedules from the saved plan offline, using one
   alarm for the next reminder or routine rollover, 90 minutes before the wake window (04:00
-  without a routine). Reminders expire at rollover. Only the Routine channel posts. Allow notifications
+  without a routine or if the window starts before 01:30). Reminders expire at rollover.
+  Only the Routine channel posts. Allow notifications
   to see nudges and exact times for punctual delivery. Done and `check:` update the same local ticks.
   After four hours away, a foreground counts as wake only from 90 minutes before the configured
   wake window through three hours after it. An in-band Health Connect sleep end takes priority,

@@ -16,7 +16,7 @@ internal data class Nudge(val item: HubConfig.Item, val time: Instant, val date:
 internal object RoutinePlanner {
     fun morning(config: HubConfig, date: LocalDate): ClosedRange<Instant>? = runCatching {
         val window = requireNotNull(config.routine).wakeWindow
-        val start = date.atTime(LocalTime.parse(window.first())).minusMinutes(90)
+        val start = date.atTime(window.firstOrNull().routineTime().routineStart())
         val end = date.atTime(LocalTime.parse(window.last())).plusHours(3)
         start.atZone(config.zone).toInstant()..end.atZone(config.zone).toInstant()
     }.getOrNull()

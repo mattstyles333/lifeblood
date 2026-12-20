@@ -79,6 +79,7 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit) {
     }
     val sleep = health?.nights?.get(date)
     val morning = phase == Phase.Morning && config != null
+    val loadingMorning = morning && health == null
     LifePage {
         LifeHeader((if (night) nightHeading else heading).format(date))
         Spacer(Modifier.height(24.dp))
@@ -88,15 +89,16 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit) {
                 if (sleep != null) SleepLead(sleep)
                 else if (wake != null) LifeLead("Up ${clock.format(wake.atZone(day.zone))}")
                 else if (health != null) LifeLead(title = "No sleep recorded")
-                else Spacer(Modifier.height(28.dp))
                 if (health?.sleepGranted == false) QuietButton("Connect Health", onHealth, active)
             }
             night && config?.routine != null -> NightLead(day, now, "bed" in ticks)
             next != null -> LifeLead(next.time, next.item.label, next.at?.let { relative(now, it) })
             tasks.isNotEmpty() && tasks.all { it.done } ->
                 LifeLead("Done", meta = "Everything on today's list is ticked.")
+            tonight && shown.isNotEmpty() -> LifeLead("Done", meta = "Everything on tonight's list is ticked.")
         }
-        if (config != null) {
+        // Don't put a tap target under a finger until the sleep lead has its final height.
+        if (config != null && !loadingMorning) {
             Spacer(Modifier.height(24.dp))
             if (tasks.isEmpty()) DayMeta("No routine yet. Your agents set it on the hub.")
             if (shown.isNotEmpty()) {

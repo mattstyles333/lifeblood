@@ -7,6 +7,10 @@ internal enum class Phase { Night, Morning, Afternoon, Evening }
 
 internal fun String?.routineTime() = this?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
 
+// A wrapped start would move the boundary into the previous evening.
+internal fun LocalTime?.routineStart(): LocalTime =
+    this?.takeIf { it >= LocalTime.of(1, 30) }?.minusMinutes(90) ?: LocalTime.of(4, 0)
+
 /** Resolve each boundary in local time, never by adding 24 hours to yesterday's instant. */
 internal class RoutineDay(val date: LocalDate, val zone: ZoneId, routine: HubConfig.Routine?) {
     val wakeStart = routine?.wakeWindow?.firstOrNull().routineTime()
@@ -15,7 +19,7 @@ internal class RoutineDay(val date: LocalDate, val zone: ZoneId, routine: HubCon
             start.plusMinutes(Duration.between(start, end).toMinutes() / 2)
         }
     }
-    private val boundary = wakeStart?.minusMinutes(90) ?: LocalTime.of(4, 0)
+    private val boundary = wakeStart.routineStart()
     val end = date.plusDays(1).atTime(boundary).atZone(zone).toInstant()
     val bed = at(routine?.bedBy.routineTime() ?: LocalTime.of(22, 0))
     private val evening = routine?.items.orEmpty().asSequence()
