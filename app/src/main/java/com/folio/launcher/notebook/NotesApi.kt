@@ -17,7 +17,8 @@ import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-internal class Note(val id: String, val time: Instant, val title: String, val text: String)
+internal class Note(val id: String, val time: Instant, val title: String, val text: String,
+    val clean: String?, val cleanState: String)
 internal class NotesPage(val items: List<Note>, val before: String?)
 
 internal class NotesApi(private val app: FolioApp, val address: String) {
@@ -51,7 +52,8 @@ internal class NotesApi(private val app: FolioApp, val address: String) {
     }
 
     private fun note(o: JSONObject) = Note(o.getString("id"), Instant.parse(o.getString("created_at")),
-        o.getString("title"), o.getString("text"))
+        o.getString("title"), o.getString("text"),
+        if (o.isNull("clean")) null else o.getString("clean"), o.optString("clean_state"))
 
     suspend fun list(q: String, before: String?) = request(query = q, before = before) { o ->
         val items = o.getJSONArray("items")
@@ -69,8 +71,14 @@ internal class NotesApi(private val app: FolioApp, val address: String) {
     suspend fun send(file: File, time: Instant): Boolean {
         val id = file.nameWithoutExtension
         val meta = JSONObject().put("id", id).put("created_at", time.toString())
-        if (file.extension == "txt") {
-            return request(method = "POST", body = meta.put("text", file.readText()).json()) {
+        if (file.extension != "aac") {
+            val payload = file.readText()
+            if (file.extension == "hex") {
+                val transcript = JSONObject(payload)
+                meta.put("source", "voice").put("transcriber", "hex")
+                    .put("duration_s", transcript.getDouble("duration_s")).put("text", transcript.getString("text"))
+            } else meta.put("text", payload)
+            return request(method = "POST", body = meta.json()) {
                 it.getString("id") == id
             } == true
         }

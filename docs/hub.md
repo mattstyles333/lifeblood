@@ -6,7 +6,10 @@ background with WorkManager — no foreground service — and draws the lines th
 
 ## Notebook
 
-Typed notes and voice recordings wait in `noBackupFilesDir/notes/`, separated by hub address.
+Typed notes, Hex transcripts and voice recordings wait in `noBackupFilesDir/notes/`, separated by hub address.
+Each completed Hex segment replaces the private snapshot until save. The phone sends one joined
+transcript to `/v1/notes` with `source: voice`, `duration_s` and `transcriber: hex`. Speech not
+yet returned by Hex cannot be recovered after process death.
 The phone keeps AAC frames in ADTS so a process interruption doesn't strand an unfinished MP4.
 It packages complete frames as MPEG-4 for upload, without re-encoding. The phone posts to
 `/v1/notes` or `/v1/notes/audio`. The hub transcribes through OpenAI and

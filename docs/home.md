@@ -159,7 +159,10 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   For a question its foot pins **Open in OpenCode** and Send; for a permission, Deny and the
   approve control (and **Open in OpenCode** sits in the scrolling request instead). Detail:
   `docs/opencode.md`.
-- A hold on a session — a rail mark, the rail's headline or a pass row — skips the
+- Hold a Sessions row to peek. Release to close, or slide up 72 dp until the tick and release
+  to open the docket. Sliding back disarms it. A drag before the buzz still scrolls or swipes a
+  ticket. TalkBack offers the docket and “Open in OpenCode” directly.
+- A hold on a rail mark or the rail's headline skips the
   docket and opens that session in the OpenCode app (`opencode://session/<id>`), with the long-press
   buzz; TalkBack offers it as "Open in OpenCode". With no OpenCode app installed the hold opens the
   docket instead. A hold in the rail's gaps is still the ringer's.
@@ -231,11 +234,16 @@ exercise and set number. Finish requests immediate sync and an optional Health C
 With Settings › Hub connected, swipe right from the print for Notebook instead of Google.
 Swipe left or Back to return. Write at the top and tap Save. Search appears once there's a note.
 Only the list scrolls: waiting notes come first, then saved notes by day, then Older notes.
-Hold to record sits on glass at the bottom; a teal dot and timer show when recording.
-The first hold asks for microphone permission (again if a temporary grant expires).
-Hold again to speak, release to save. Recording
-stops on leaving the page or losing focus, or after ten minutes. Less than a second of audio
-is discarded. Tap a saved note to read it; Delete gives three seconds to undo.
+Tap a saved note to read it. Original shows the words before tidying; Delete gives three seconds to undo.
+
+**Voice notes.** In Settings › Hub choose Hex on this phone (default when its speech recognizer is
+enabled) or Your hub. Hold and release to save, or tap for hands-free, then ✓ to save or ✕ to
+discard (three seconds to undo). The first press asks for microphone permission. Leaving Notebook,
+losing focus or reaching ten minutes stops and saves; hands-free Hex also stops after 30 seconds of quiet.
+With Hex only the transcript and note metadata go to your hub. Otherwise the recording goes to
+your hub for transcription with OpenAI (audio under one second is discarded). The hub tidies notes
+with OpenAI when cleanup is on.
+
 The Print and Sessions gestures below describe the layout without a hub.
 
 ### The app sheet, the grid and the rail

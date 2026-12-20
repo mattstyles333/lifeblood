@@ -42,6 +42,7 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val changes = MutableStateFlow(0)
         @Volatile private var recording: File? = null
+        private var lastRecorder: Pair<UUID, NotesRecorder>? = null
 
         suspend fun flush(context: Context) = withContext(Dispatchers.IO) {
             val app = context.applicationContext as FolioApp
@@ -50,14 +51,20 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
         }
     }
 
+    // Keep the final result, retry and undo available when the pager recreates Notebook.
+    fun recorder(): NotesRecorder {
+        lastRecorder?.let { if (it.first == key) return it.second }
+        return NotesRecorder(app, this).also { lastRecorder = key to it }
+    }
+
     private fun newFile(ext: String): File {
         dir.mkdirs()
         return File(dir, "n_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$ext")
     }
 
-    fun begin(): File {
+    fun begin(hex: Boolean): File {
         check(recording == null)
-        return newFile("aac").also { recording = it }
+        return newFile(if (hex) "hex" else "aac").also { recording = it }
     }
 
     fun finish() {
@@ -76,7 +83,7 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     }
 
     fun pending() = dir.listFiles().orEmpty().filter {
-        it != recording && it.extension in setOf("txt", "aac")
+        it.extension in setOf("txt", "aac", "hex") && it != recording
     }.map(::Pending).sortedByDescending { it.time }
 
     fun changed() {
