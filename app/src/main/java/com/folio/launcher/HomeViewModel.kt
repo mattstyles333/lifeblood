@@ -73,6 +73,7 @@ import com.folio.launcher.phone.TidbitKind
 import com.folio.launcher.phone.TidbitRules
 import com.folio.launcher.phone.TidbitState
 import com.folio.launcher.phone.TidbitsSnapshot
+import com.folio.launcher.phone.sessionLine
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
@@ -611,7 +612,7 @@ class HomeViewModel(
     private fun initialFrame(stored: StoredBoard?): HomeUiState {
         val mode = ringer.visual.value
         val now = System.currentTimeMillis()
-        val liveTidbits = TidbitRules.live(tidbitsStore.state.value.current, now, app.places.current.value)
+        val liveTidbits = liveHomeLines(tidbitsStore.state.value, stored?.groups ?: SessionGroups(), now)
         val firstLines = TidbitRules.lines(liveTidbits).map { it.toHomeLine() }
         val firstQuote = TidbitRules.quote(liveTidbits)?.toHomeLine()
         if (stored == null) {
@@ -678,9 +679,6 @@ class HomeViewModel(
         val bank = QuoteBank.load(app)
         val quote = bank.getOrNull(prefs.quoteFit)?.takeIf { prefs.isBingPrint }
             ?: QuoteBank.pick(bank, QuoteBank.todayIndex(), prefs.quoteSalt)
-        val liveTidbits = TidbitRules.live(aux.tidbits.current, System.currentTimeMillis(), app.places.current.value)
-        val homeLines = TidbitRules.lines(liveTidbits).map { it.toHomeLine() }
-        val agentQuote = TidbitRules.quote(liveTidbits)?.toHomeLine()
         val packages = apps.mapTo(HashSet()) { it.packageName }
         val aiInstalled = AiApps.installedFrom(packages)
         val aiKind = AiApps.resolve(prefs.aiPackage, aiInstalled)
@@ -734,6 +732,9 @@ class HomeViewModel(
                 more = board.more,
             )
         }
+        val liveTidbits = liveHomeLines(aux.tidbits, sessionGroups, System.currentTimeMillis())
+        val homeLines = TidbitRules.lines(liveTidbits).map { it.toHomeLine() }
+        val agentQuote = TidbitRules.quote(liveTidbits)?.toHomeLine()
         val homeStyle = prefs.resolvedHomeStyle()
         // Brief b5: the pass is a page to the right, so the presence only decides the one start
         // state that still opens on it — a refused password. The photograph is home on every other
@@ -856,6 +857,12 @@ class HomeViewModel(
         val tidbits: TidbitsSnapshot,
         val agentChanges: List<AgentChange>,
     )
+
+    private fun liveHomeLines(snapshot: TidbitsSnapshot, groups: SessionGroups, now: Long): List<Tidbit> {
+        val place = app.places.current.value
+        val local = sessionLine(groups.waiting, place, now, ZoneId.systemDefault())
+        return TidbitRules.live(if (local == null) snapshot.current else snapshot.current + local, now, place)
+    }
 
     private fun Tidbit.toHomeLine(): HomeLine = HomeLine(
         id = id,
