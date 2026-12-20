@@ -177,6 +177,44 @@ private fun LazyItemScope.rowMotion(enabled: Boolean, speed: MotionSpeed): Modif
         fadeOutSpec = tween((120 * speed.scale).roundToInt()),
     )
 
+private class PassAnchor {
+    var groups: Map<String, Int> = emptyMap()
+}
+
+/** LazyColumn follows the first key by default. Don't follow a ticket into another group. */
+@Composable
+private fun keepReadingPosition(
+    state: LazyListState,
+    visible: Boolean,
+    rows: List<List<String>>,
+    firstIndices: List<Int>,
+) {
+    if (!visible) return
+    val anchor = remember(state) { PassAnchor() }
+    SideEffect {
+        val previous = anchor.groups
+        val current = buildMap {
+            rows.forEachIndexed { group, sessions ->
+                sessions.forEach { put(it, group) }
+            }
+        }
+        anchor.groups = current
+        if (previous == current || state.isScrollInProgress) return@SideEffect
+        val items = state.layoutInfo.visibleItemsInfo
+        val first = items.firstOrNull()?.key as? String ?: return@SideEffect
+        if (first !in previous || first !in current || previous[first] == current[first]) return@SideEffect
+        for (item in items.drop(1)) {
+            val key = item.key as? String ?: continue
+            val group = current[key] ?: continue
+            if (group != previous[key]) continue
+            val index = rows[group].indexOf(key)
+            state.requestScrollToItem(firstIndices[group] + index, -item.offset)
+            return@SideEffect
+        }
+        state.requestScrollToItem(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+    }
+}
+
 /** One list between the clock and playback. The header and focus clip scroll with the rows. */
 @Composable
 fun SessionsHome(
@@ -328,25 +366,39 @@ fun SessionsHome(
     )
     val pendingHere = pending != null && waiting.any { it.openId == pending.session.openId }
     val service = showService && !hasLive
+    val results = if (expanded) finished else recent
+    val held = passHeld && orderedWaiting.isNotEmpty()
+    val separateUndo = pending != null && !pendingHere
+    val runningGap = running.isNotEmpty() && orderedWaiting.isNotEmpty()
+    val finishedGap = finished.isNotEmpty() && hasLive
+    val waitingStart = listOf(showHeader, held, separateUndo).count { it }
+    val runningStart = waitingStart + waiting.size + (if (runningGap) 1 else 0)
+    val finishedStart = runningStart + running.size + (if (finishedGap) 1 else 0)
+    val waitingKeys = waiting.map { row ->
+        when {
+            row.openId == pending?.session?.openId -> "undo"
+            row.rootId in departures -> "ghost:${row.rootId}"
+            else -> row.rootId
+        }
+    }
+    keepReadingPosition(
+        listState, visible,
+        listOf(waitingKeys, running.map { it.rootId }, results.map { it.rootId }),
+        listOf(waitingStart, runningStart, finishedStart),
+    )
     Box(modifier.fillMaxWidth().clipToBounds()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize().alpha(if (service) 0.15f else 1f)) {
             if (showHeader) item("header") {
                 PassHeader(unique, hasRows, stale, refused, homeLink, readAtMs, clock, sizes,
                     onOpenSettings, motionOn, motionSpeed, passHeld, onToggleHold)
             }
-            if (passHeld && orderedWaiting.isNotEmpty()) item("held") {
+            if (held) item("held") {
                 HoldClipRow(orderedWaiting.size, sizes, onToggleHold)
             }
-            if (pending != null && !pendingHere) item("undo", contentType = "undo") {
+            if (pending != null && separateUndo) item("undo", contentType = "undo") {
                 UndoAnswer(pending) { pendingQuick = null }
             }
-            itemsIndexed(waiting, key = { _, row ->
-                when {
-                    row.openId == pending?.session?.openId -> "undo"
-                    row.rootId in departures -> "ghost:${row.rootId}"
-                    else -> row.rootId
-                }
-            },
+            itemsIndexed(waiting, key = { index, _ -> waitingKeys[index] },
                 contentType = { _, row ->
                     when {
                         row.openId == pending?.session?.openId -> "undo"
@@ -378,7 +430,7 @@ fun SessionsHome(
                     }
                 }
             }
-            if (running.isNotEmpty() && orderedWaiting.isNotEmpty()) item("running-gap") { GroupGap() }
+            if (runningGap) item("running-gap") { GroupGap() }
             itemsIndexed(running, key = { _, row -> row.rootId },
                 contentType = { _, _ -> LivePassRow },
             ) { index, row ->
@@ -386,8 +438,7 @@ fun SessionsHome(
                     RunningRow(row, readAtMs, rowClock, onOpen, motion, index, sizes, onHold, preview)
                 }
             }
-            if (finished.isNotEmpty() && hasLive) item("finished-gap") { GroupGap() }
-            val results = if (expanded) finished else recent
+            if (finishedGap) item("finished-gap") { GroupGap() }
             itemsIndexed(results, key = { _, row -> row.rootId }) { index, row ->
                 PlateRow(index, results.size, stale, rowMotion(motionOn, motionSpeed)) {
                     FinishedRow(row, readAtMs, rowClock, onOpen, sizes, onHold, preview)
