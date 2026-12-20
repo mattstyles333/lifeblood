@@ -47,6 +47,9 @@ class HealthRationaleActivity : ComponentActivity() {
                         "Opagent reads these from Health Connect on this phone: steps, active " +
                             "calories, resting heart rate, heart rate variability, sleep times and " +
                             "stage minutes, and exercise sessions (title, type and times). " +
+                            "For your dashboard you can also share distance, total calories, weight, body fat, " +
+                            "blood oxygen, breathing rate, VO₂ max and health history older than 30 days. " +
+                            "The dashboard history stays on this phone. " +
                             "Background reading lets Opagent read them while Opagent is not on screen. " +
                             "With your permission, Finish in Gym saves a strength session with its start and end times.",
                         color = PrintInk,

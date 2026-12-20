@@ -63,7 +63,8 @@ status (`screen`, `battery`, `ringer`, `dnd`), `location` (permission rules abov
 (`placeSource`, the phone's current place if known), `calendar` (next 24 h, ≤ 10, titles and times only),
 `notifications` (grouped by app and conversation title, `since` and `count`, **no message,
 subject or notification text**, ≤ 20), `media` and `health` (today and yesterday only when Health
-Connect is available and every read is granted; background runs require background access too).
+Connect grants steps, sleep, heart rate, resting heart rate, HRV, exercise and active calories;
+background runs require background access too). Optional dashboard reads stay on the phone.
 `trigger` is `periodic`, `unlock` or `manual`.
 
 ## Lines, config and events
