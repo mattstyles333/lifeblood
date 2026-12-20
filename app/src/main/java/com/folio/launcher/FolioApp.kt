@@ -8,7 +8,6 @@ import com.folio.launcher.telemetry.Telemetry
 import com.folio.launcher.data.AppRepository
 import com.folio.launcher.data.Connectivity
 import com.folio.launcher.data.PrefsStore
-import com.folio.launcher.data.ReplyChipsStore
 import com.folio.launcher.data.RingerController
 import com.folio.launcher.places.PlaceTracker
 import com.folio.launcher.data.UsageStore
@@ -29,6 +28,7 @@ import com.folio.launcher.safemode.START_WINDOW_MS
 import com.folio.launcher.safemode.StartDecision
 import com.folio.launcher.safemode.StartLedger
 import com.folio.launcher.update.UpdateController
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,8 +64,6 @@ class FolioApp : Application() {
     lateinit var prefsStore: PrefsStore
         private set
     lateinit var usageStore: UsageStore
-        private set
-    internal lateinit var replyChipsStore: ReplyChipsStore
         private set
     internal lateinit var tidbitsStore: TidbitsStore
         private set
@@ -137,7 +135,13 @@ class FolioApp : Application() {
             }
         }
         usageStore = UsageStore(this)
-        replyChipsStore = ReplyChipsStore(this)
+        healthyScope.launch {
+            val migrations = getSharedPreferences("folio_migrations", MODE_PRIVATE)
+            if (!migrations.getBoolean("repliesRemoved", false)) {
+                runCatching { File(filesDir, "datastore/folio_replies.preferences_pb").delete() }
+                migrations.edit().putBoolean("repliesRemoved", true).apply()
+            }
+        }
         tidbitsStore = TidbitsStore(this)
         agentChangesStore = AgentChangesStore(this)
         healthReader = HealthReader(this)

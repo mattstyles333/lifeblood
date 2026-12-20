@@ -100,7 +100,6 @@ import com.folio.launcher.ui.PassTimerStyle
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.PrintMute
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** How far a drag has to travel down, in px, before it counts as a dismiss (the Ask overlay's 80). */
@@ -178,9 +177,7 @@ fun SessionPeekCard(
     onSendAnswer: (String, String, Map<Int, FieldInput>) -> Unit = { _, _, _ -> },
     onDenyPermission: (String, String) -> Unit = { _, _ -> },
     onApprovePermission: (String, String) -> Unit = { _, _ -> },
-    onInterruptSession: (String) -> Unit = {},
     onSendFollowUp: (String, String) -> Unit = { _, _ -> },
-    replyChips: List<String> = emptyList(),
 ) {
     val dismissNow = rememberUpdatedState(onDismiss)
     val openedAt = remember(peek.token) { SystemClock.uptimeMillis() }
@@ -293,27 +290,9 @@ fun SessionPeekCard(
     val askIds = asks.map { it.id }
     LaunchedEffect(askIds) { forms.keys.retainAll(askIds.toSet()) }
     val barAsk = asks.firstOrNull()
-    val canStop = barAsk == null && peek.state == SessionState.Working && peek.openId.isNotEmpty()
     val canReply = barAsk == null && !needsYou && peek.openId.isNotEmpty() && !peek.failed
-    // A chip tap stages its line for the 3 s undo bar instead of sending at once. Keyed on the
-    // card's token and open id: another session (or a reopened card) starts clear and cancels the
-    // old timer, and leaving the sheet (or losing the follow-up field) cancels it too. The timer
-    // lives here in composition, never in the ViewModel; the send is the Send button's own path.
-    var pendingChip by remember(peek.token, peek.openId) { mutableStateOf<String?>(null) }
-    val sendFollowUpNow = rememberUpdatedState(onSendFollowUp)
-    val cardOpenId = peek.openId
-    LaunchedEffect(peek.token, peek.openId, live, canReply, pendingChip) {
-        val line = pendingChip ?: return@LaunchedEffect
-        if (!live || !canReply) {
-            pendingChip = null
-            return@LaunchedEffect
-        }
-        delay(QUICK_UNDO_MS)
-        pendingChip = null
-        sendFollowUpNow.value(cardOpenId, line)
-    }
     val barHasControl = if (barAsk == null) {
-        peek.openInstalled || canStop || canReply
+        peek.openInstalled || canReply
     } else if (barAsk.kind == PeekAskKind.Permission) {
         barAsk.display().answerable
     } else {
@@ -582,24 +561,15 @@ fun SessionPeekCard(
                     ) {
                         Rule()
                         if (canReply) {
-                            val pending = pendingChip
-                            if (pending != null) {
-                                Box(Modifier.padding(start = 20.dp, end = 20.dp)) {
-                                    QuickUndoBar(label = pending, onUndo = { pendingChip = null })
-                                }
-                            } else {
-                                FollowUpBar(
-                                    enabled = live && !busy,
-                                    sending = peek.sendingId == HomeViewModel.FOLLOWUP_ACTION_ID,
-                                    armed = armed,
-                                    onSend = { text -> onSendFollowUp(peek.openId, text) },
-                                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
-                                    chips = replyChips,
-                                    onChip = { line -> pendingChip = line },
-                                )
-                            }
+                            FollowUpBar(
+                                enabled = live && !busy,
+                                sending = peek.sendingId == HomeViewModel.FOLLOWUP_ACTION_ID,
+                                armed = armed,
+                                onSend = { text -> onSendFollowUp(peek.openId, text) },
+                                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp),
+                            )
                         }
-                        if (barAsk != null || peek.openInstalled || canStop) {
+                        if (barAsk != null || peek.openInstalled) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -629,28 +599,13 @@ fun SessionPeekCard(
                                         modifier = Modifier.weight(1f),
                                     )
                                 } else {
-                                    if (peek.openInstalled) {
-                                        QuietSlab(
-                                            label = "Open in OpenCode",
-                                            enabled = live,
-                                            armed = armed,
-                                            modifier = Modifier.weight(1f),
-                                            onOpen = { onOpenApp(peek.openId) },
-                                        )
-                                    }
-                                    if (canStop) {
-                                        StopHoldSlab(
-                                            label = if (peek.sendingId == HomeViewModel.STOP_ACTION_ID) {
-                                                "Stopping…"
-                                            } else {
-                                                "Hold to stop"
-                                            },
-                                            enabled = live && !busy,
-                                            armed = armed,
-                                            modifier = Modifier.weight(1f),
-                                            onHold = { onInterruptSession(peek.openId) },
-                                        )
-                                    }
+                                    QuietSlab(
+                                        label = "Open in OpenCode",
+                                        enabled = live,
+                                        armed = armed,
+                                        modifier = Modifier.weight(1f),
+                                        onOpen = { onOpenApp(peek.openId) },
+                                    )
                                 }
                             }
                         } else {

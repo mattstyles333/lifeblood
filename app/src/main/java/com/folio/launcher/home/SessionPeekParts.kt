@@ -54,7 +54,6 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
@@ -90,7 +89,6 @@ import com.folio.launcher.ui.DocketMetaStyle
 import com.folio.launcher.ui.DocketMonoStyle
 import com.folio.launcher.ui.DocketOptionStyle
 import com.folio.launcher.ui.DocketSmallStyle
-import com.folio.launcher.ui.PassFail
 import com.folio.launcher.ui.PassOrange
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.PrintMute
@@ -1089,122 +1087,6 @@ private fun HoldSlab(
 }
 
 /**
- * Hold-to-stop slab for a running session: 800 ms pointer-uptime hold (same anti-slip rules as
- * approve-once, never a tap), styled in muted [PassFail] so [PassOrange] stays exclusively "needs you".
- */
-@Composable
-internal fun StopHoldSlab(
-    label: String,
-    enabled: Boolean,
-    armed: (Long) -> Boolean,
-    modifier: Modifier = Modifier,
-    onHold: () -> Unit,
-) {
-    val context = LocalContext.current
-    val holdNow = rememberUpdatedState(onHold)
-    var startedAt by remember { mutableStateOf<Long?>(null) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(startedAt) {
-        val start = startedAt
-        if (start == null) {
-            progress = 0f
-            return@LaunchedEffect
-        }
-        var snapped = false
-        while (true) {
-            withFrameNanos { frame ->
-                val linear = ((frame / 1_000_000L - start).toFloat() / HoldMs.toFloat()).coerceIn(0f, 1f)
-                progress = tensionProgress(linear)
-                if (linear >= 1f && !snapped) {
-                    snapped = true
-                    FolioBuzz.holdSnap(context)
-                }
-            }
-        }
-    }
-    Box(
-        modifier
-            .heightIn(min = 52.dp)
-            .clip(RowShape)
-            .background(Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (enabled) PassFail.copy(alpha = 0.72f) else PrintInk.copy(alpha = 0.22f),
-                shape = RowShape,
-            )
-            .drawBehind {
-                if (progress > 0f) {
-                    drawRect(color = PassFail.copy(alpha = 0.34f), size = Size(size.width * progress, size.height))
-                }
-            }
-            .semantics { contentDescription = label }
-            .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = true)
-                    if (!armed(down.uptimeMillis)) return@awaitEachGesture
-                    val bounds = { position: Offset ->
-                        position.x in 0f..size.width.toFloat() && position.y in 0f..size.height.toFloat()
-                    }
-                    if (!bounds(down.position)) return@awaitEachGesture
-                    val start = down.uptimeMillis
-                    startedAt = start
-                    var inside = true
-                    var cancelled = false
-                    var upAt = 0L
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || change.isConsumed) {
-                            cancelled = true
-                            break
-                        }
-                        var left = false
-                        for (sample in change.historical) {
-                            val position = sample.position
-                            if (!bounds(position) ||
-                                (position - down.position).getDistance() > viewConfiguration.touchSlop
-                            ) {
-                                left = true
-                                break
-                            }
-                        }
-                        if (!left) {
-                            val position = change.position
-                            if (!bounds(position) ||
-                                (position - down.position).getDistance() > viewConfiguration.touchSlop
-                            ) {
-                                left = true
-                            }
-                        }
-                        if (left) {
-                            cancelled = true
-                            inside = false
-                            break
-                        }
-                        if (!change.pressed) {
-                            upAt = change.uptimeMillis
-                            break
-                        }
-                    }
-                    startedAt = null
-                    if (!cancelled && inside && upAt - start >= HoldMs) holdNow.value()
-                }
-            }
-            .padding(horizontal = 14.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style = DocketButtonStyle,
-            color = if (enabled) PassFail else PrintMute,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-/**
  * Compact follow-up prompt row for an existing session in the docket: lets the owner steer a
  * running session or continue a finished one without leaving Opagent.
  */
@@ -1215,8 +1097,6 @@ internal fun FollowUpBar(
     armed: (Long) -> Boolean,
     onSend: (String) -> Unit,
     modifier: Modifier = Modifier,
-    chips: List<String> = emptyList(),
-    onChip: (String) -> Unit = {},
 ) {
     val focusManager = LocalFocusManager.current
     var draft by remember { mutableStateOf("") }
@@ -1231,15 +1111,6 @@ internal fun FollowUpBar(
         }
     }
     Column(modifier = modifier.fillMaxWidth()) {
-        if (draft.isEmpty() && chips.isNotEmpty()) {
-            ReplyChipRow(
-                lines = chips,
-                enabled = enabled,
-                armed = armed,
-                onTap = onChip,
-            )
-            Spacer(Modifier.height(8.dp))
-        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1289,85 +1160,6 @@ internal fun FollowUpBar(
                 onOpen = submit,
             )
         }
-    }
-}
-
-/**
- * Up to three reply chips in one row above the follow-up field: one tap stages the line for the
- * docket's 3 s undo bar, never an immediate send. The docket's quiet outlined slab look, equal
- * weights, one line ellipsised, at least 48 dp tall, the same grace as every other control.
- */
-@Composable
-private fun ReplyChipRow(
-    lines: List<String>,
-    enabled: Boolean,
-    armed: (Long) -> Boolean,
-    onTap: (String) -> Unit,
-) {
-    val tapNow = rememberUpdatedState(onTap)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        lines.take(3).forEach { line ->
-            ReplyChip(
-                line = line,
-                enabled = enabled,
-                armed = armed,
-                modifier = Modifier.weight(1f),
-                onTap = { tapNow.value(line) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReplyChip(
-    line: String,
-    enabled: Boolean,
-    armed: (Long) -> Boolean,
-    modifier: Modifier = Modifier,
-    onTap: () -> Unit,
-) {
-    val tapNow = rememberUpdatedState(onTap)
-    Box(
-        modifier
-            .heightIn(min = 48.dp)
-            .clip(RowShape)
-            .background(Color.Transparent)
-            .border(width = 1.dp, color = PrintInk.copy(alpha = if (enabled) 0.35f else 0.18f), shape = RowShape)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clearAndSetSemantics {
-                contentDescription = "Send “$line”"
-                if (enabled) {
-                    role = Role.Button
-                    onClick(label = "Send “$line”") {
-                        if (armed(SystemClock.uptimeMillis())) tapNow.value()
-                        true
-                    }
-                } else {
-                    disabled()
-                }
-            }
-            .pointerInput(enabled, line) {
-                if (!enabled) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    if (!armed(down.uptimeMillis)) return@awaitEachGesture
-                    if (waitForUpOrCancellation() != null) tapNow.value()
-                }
-            }
-            .padding(horizontal = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = line,
-            style = DocketOptionStyle,
-            color = PrintInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

@@ -11,8 +11,8 @@ no feed, no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080
   change is seen on the owner's phone after release; say "not seen on a device" in reports until then.
 - **Do not add** (full list and reasons: `docs/do-not-add.md`): car surfaces, widget host, icon packs,
   news/feed, accounts, ads, microphone use outside held Notebook voice notes, network outside `docs/do-not-add.md`.
-- **OpenCode is the only server Opagent writes to, apart from the owner's hub.** Every OpenCode write is on a press — plain-https GETs (plus `/api/event` SSE while on screen) plus exactly five POSTs
-  (`form/<id>/reply`, `permission/<id>/reply`, `/api/session`, `/api/session/<id>/prompt`, `/api/session/<id>/interrupt`), each sent once, never retried —
+- **OpenCode is the only server Opagent writes to, apart from the owner's hub.** Every OpenCode write is on a press — plain-https GETs (plus `/api/event` SSE while on screen) plus exactly four POSTs
+  (`form/<id>/reply`, `permission/<id>/reply`, `/api/session`, `/api/session/<id>/prompt`), each sent once, never retried —
   EXCEPT the home refresh (off switch in Settings › OpenCode › Phone tools; one word, `refresh`; at most 24 a day);
   plus the client-MCP WebSocket (`/api/experimental/client-mcp`) for phone tools, on by default, only while on screen, answering only the tools the owner left on; two tools change Opagent's own settings and layout, allowlisted; never the server pair, keys, updates, diagnostics, tool switches or refresh counters.
 - **The hub (Settings › Hub) is the owner's own always-on mirror** (`docs/hub.md`, contract `opagent-hub-contract`): with its https address and device token saved, Opagent calls `GET /health` and `POST /v1/sync` (plain https, token only in the Authorization header to that address), syncs in the background with WorkManager (no foreground service), and draws the lines it sends; location is read in the background only with `ACCESS_BACKGROUND_LOCATION`; nothing of a session or notification text goes to the hub; no tool returns the hub address or token, and telemetry carries only status codes and counts.
@@ -43,7 +43,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `HomeViewModel.kt` is the only state owner: it builds the state and delegates to one coordinator per concern in `data/`
   (`OpenCodeCoordinator` poll and link, `DocketCoordinator` docket reads and sends, `AskCoordinator`, `SearchCoordinator`,
   `AppsRailCoordinator`, `RingerAccessCoordinator`, `MediaCoordinator`). `FolioApp.kt` builds the singletons; `MainActivity.kt` routes.
-- `data/OpenCodeClient.kt` holds every request and all five POSTs; `OpenCodeBoardTick.kt` is the board read, `OpenCodeProbe.kt`
+- `data/OpenCodeClient.kt` holds every request and all four POSTs; `OpenCodeBoardTick.kt` is the board read, `OpenCodeProbe.kt`
   the ask and to-do helpers, `OpenCodeParse.kt` the pure parsers.
 
 ## The fast check
@@ -78,7 +78,7 @@ release by marking it prerelease (or deleting it); a phone drops it at its next 
 
 - `docs/home.md` — panel and insets, print and Sessions home, touch contracts, accessibility.
 - `docs/search-and-ai.md` — local ranking, Jev, Ask providers, what leaves the phone.
-- `docs/opencode.md` — the edge, poll, board, docket and the five writes, Ask with OpenCode.
+- `docs/opencode.md` — the edge, poll, board, docket and the four writes, Ask with OpenCode.
 - `docs/health.md` — Health Connect read, permissions, rationale, Settings › Health and the `health` tool.
 - `docs/hub.md` — the hub link, snapshot, lines and events, Settings › Hub and the background sync.
 - `docs/system.md` — updater and its automatic rules, safe mode, diagnostics.

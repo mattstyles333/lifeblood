@@ -683,25 +683,6 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
     }
 
     /**
-     * Interrupts a running session on an explicit docket hold (`POST /api/session/<id>/interrupt`).
-     * Sent once, never retried.
-     */
-    suspend fun interrupt(sessionId: String): AnswerOutcome = withContext(Dispatchers.IO) {
-        if (base.isEmpty() || password.isEmpty() || sessionId.isEmpty()) return@withContext AnswerOutcome.NotSet
-        when (val post = post("/api/session/$sessionId/interrupt", "{}")) {
-            is WirePost.Status -> when {
-                post.code in 200..299 -> AnswerOutcome.Sent(post.code)
-                post.code == 401 -> AnswerOutcome.Unauthorized
-                post.code == 404 -> AnswerOutcome.NotFound(post.code)
-                post.code == 409 -> AnswerOutcome.Gone(post.code)
-                else -> AnswerOutcome.Refused(post.code)
-            }
-            WirePost.NotSent -> AnswerOutcome.Unreachable
-            WirePost.NoReply -> AnswerOutcome.Unknown
-        }
-    }
-
-    /**
      * Sends a follow-up prompt to an existing session (`POST /api/session/<id>/prompt`).
      * Sent once, never retried.
      */

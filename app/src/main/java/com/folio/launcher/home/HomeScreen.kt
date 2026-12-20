@@ -163,8 +163,6 @@ fun HomeScreen(
     /** Deny, or approve once, the peek card's permission: its id and the fingerprint shown. */
     onDenyPeekPermission: (String, String) -> Unit = { _, _ -> },
     onApprovePeekPermission: (String, String) -> Unit = { _, _ -> },
-    /** Hold-to-stop a running session from its docket. */
-    onInterruptSession: (String) -> Unit = {},
     /** Follow-up prompt sent to an existing session from its docket. */
     onSendFollowUp: (String, String) -> Unit = { _, _ -> },
     /** Focus clip on the pass header: toggles holding incoming non-rush asks. */
@@ -1228,9 +1226,7 @@ fun HomeScreen(
                     onSendAnswer = onSendPeekAnswer,
                     onDenyPermission = onDenyPeekPermission,
                     onApprovePermission = onApprovePeekPermission,
-                    onInterruptSession = onInterruptSession,
                     onSendFollowUp = onSendFollowUp,
-                    replyChips = state.replyChips,
                 )
             }
         }
