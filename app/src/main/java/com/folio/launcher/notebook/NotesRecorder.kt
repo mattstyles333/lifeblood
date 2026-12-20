@@ -49,7 +49,7 @@ internal class NotesRecorder(private val context: Context, private val queue: No
             active = true
             handler.postDelayed(limit, 600_000)
             runCatching {
-                val session = Hex(context, component, { text ->
+                val session = Hex(context, component, tap, { text ->
                     words = if (words.isEmpty()) text else "$words $text"
                     checkpoint()
                 }, ::transcribed)
@@ -136,12 +136,7 @@ internal class NotesRecorder(private val context: Context, private val queue: No
     }
 
     fun save() {
-        val target = original
-        retry = when {
-            words.isNotEmpty() && !checkpoint() -> true
-            target != null && file.exists() && !file.renameTo(target) -> true
-            else -> false
-        }
+        retry = words.isNotEmpty() && !checkpoint()
         if (retry) {
             message = "Couldn't save"
             return
@@ -180,6 +175,16 @@ internal class NotesRecorder(private val context: Context, private val queue: No
     fun undo() {
         if (!discarded) return
         handler.removeCallbacks(expire)
+        // Restore the last checkpoint before waiting for Hex's final callback.
+        // The outbox still reserves this path, so drain cannot send it early.
+        val target = checkNotNull(original)
+        if (file.exists() && !file.renameTo(target)) {
+            message = "Couldn't restore · tap Undo again"
+            return
+        }
+        file = target
+        original = null
+        if (message == "Couldn't restore · tap Undo again") message = ""
         discarded = false
         if (!writing) save()
     }

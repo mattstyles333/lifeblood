@@ -243,7 +243,7 @@ Tap a saved note to read it. Original shows the words before tidying; Delete giv
 **Voice notes.** In Settings › Hub choose Hex on this phone (default when its speech recognizer is
 enabled) or Your hub. Hold and release to save, or tap for hands-free, then ✓ to save or ✕ to
 discard (three seconds to undo). The first press asks for microphone permission. Leaving Notebook,
-losing focus or reaching ten minutes stops and saves; Hex also stops after 30 seconds of quiet.
+losing focus or reaching ten minutes stops and saves; hands-free Hex also stops after 30 seconds of quiet.
 With Hex only the transcript and note metadata go to your hub. Otherwise the recording goes to
 your hub for transcription with OpenAI (audio under one second is discarded). The hub tidies notes
 with OpenAI when cleanup is on.

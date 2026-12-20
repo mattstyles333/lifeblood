@@ -26,7 +26,7 @@ internal fun voiceSource(context: Context): VoiceSource {
 
 /** One recognizer per note. Only a terminal callback may start the next segment. */
 internal class Hex(
-    context: Context, component: ComponentName,
+    context: Context, component: ComponentName, private val handsFree: Boolean,
     private val checkpoint: (String) -> Boolean,
     private val finished: (String) -> Unit,
 ) : RecognitionListener {
@@ -45,7 +45,7 @@ internal class Hex(
 
     fun start() {
         recognizer.setRecognitionListener(this)
-        handler.postDelayed(quiet, 30_000)
+        if (handsFree) handler.postDelayed(quiet, 30_000)
         listen()
     }
 
@@ -83,7 +83,7 @@ internal class Hex(
 
     override fun onEndOfSpeech() {
         if (closed) return
-        if (speaking && !stopping) handler.postDelayed(quiet, 30_000)
+        if (handsFree && speaking && !stopping) handler.postDelayed(quiet, 30_000)
         speaking = false
         handler.postDelayed(timeout, 10_000)
     }
@@ -93,7 +93,7 @@ internal class Hex(
         handler.removeCallbacks(timeout)
         if (speaking) {
             speaking = false
-            if (!stopping) handler.postDelayed(quiet, 30_000)
+            if (handsFree && !stopping) handler.postDelayed(quiet, 30_000)
         }
         if (!text.isNullOrBlank() && !checkpoint(text)) return close("Couldn't save · Retry")
         if (stopping) close(notice) else listen()
