@@ -10,7 +10,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
-@Suppress("unused") // Registered with the dashboard in s4.
 internal class HealthHistoryRepo(context: Context, private val reader: HealthHistoryReader) {
     private val cache by lazy { File(context.filesDir, "health_history.json") }
     private val mutex = Mutex()

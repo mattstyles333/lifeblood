@@ -848,6 +848,7 @@ class HomeViewModel(
                 add(HomePage.Gym)
                 add(HomePage.Day)
             } else if (prefs != null && healthAvailable) add(HomePage.Day)
+            if (prefs != null && healthAvailable) add(HomePage.Health)
             if (style == HomeStyle.Sessions && link != OpenCodeLink.NotSet) add(HomePage.Sessions)
         }
         val config = app.hubConfig.state.value
@@ -858,7 +859,11 @@ class HomeViewModel(
         } else configured
         val first = config?.profiles?.find { it.place == app.places.current.value }
             ?.firstRightPage?.takeIf { app.places.store.enabled.value }?.let(HomePage::fromWire)
-        return PageOrder.resolve(order, available, firstRight = first)
+        val layout = PageOrder.resolve(order, available, firstRight = first)
+        if (HomePage.Health !in available || HomePage.Health in layout.pages) return layout
+        val after = layout.indexOf(HomePage.Day).takeIf { it >= 0 } ?: layout.homeIndex
+        val pages = layout.pages.toMutableList().apply { add(after + 1, HomePage.Health) }
+        return layout.copy(pages = pages, homeIndex = pages.indexOf(HomePage.Home))
     }
 
     private data class HomeAux(
