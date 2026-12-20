@@ -21,7 +21,30 @@ internal data class HubConfig(
     val profiles: List<Profile> = emptyList(),
     val routine: Routine? = null,
     val pages: Pages? = null,
+    val lines: Lines = Lines(),
+    val notes: Notes = Notes(),
 ) {
+    @Serializable
+    data class Lines(
+        val compose: Boolean = false,
+        @SerialName("learn_home") val learnHome: Boolean = false,
+        @SerialName("rain_pct") val rainPct: Int = 60,
+        @SerialName("gym_days") val gymDays: List<Int> = emptyList(),
+        val sources: Map<String, Boolean> = emptyMap(),
+        val custom: List<CustomLine> = emptyList(),
+    ) {
+        fun enabled(source: String) = sources[source] ?: true
+    }
+
+    @Serializable
+    data class CustomLine(
+        val id: String, val text: String, val from: String, val to: String,
+        val days: List<Int>, val place: String? = null, val action: String? = null,
+    )
+
+    @Serializable
+    data class Notes(@SerialName("auto_file") val autoFile: Boolean = false)
+
     @Serializable
     data class Place(
         val id: String, val name: String,

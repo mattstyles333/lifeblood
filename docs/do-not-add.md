@@ -28,7 +28,9 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   wss, saved server only, saved pair only, only while Opagent is on screen, on by default and
   answering only the phone tools the owner has left on and permitted); the owner's own hub, which supplies home lines
   (Settings › Hub address and device token, `https` only, stored in `Prefs` only; `GET /health` and
-  `POST /v1/sync` plus `/v1/notes` and its audio and item routes with the token only in the Authorization header to that address; background sync
+  `POST /v1/sync` plus `/v1/notes` and its audio and item routes with the token only in the Authorization header to that address;
+  `POST /v1/config` (same device token, contract v2.1, `lines` and `notes` only) so Settings › Home lines can edit shared preferences;
+  background sync
   with WorkManager, no foreground service, and background location only with
   `ACCESS_BACKGROUND_LOCATION`; the snapshot carries no notification or message text; lines go to
   `tidbits.json` and events stay in the phone's own `hub_events.json` queue until a 200); and the diagnostics
