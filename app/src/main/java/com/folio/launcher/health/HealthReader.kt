@@ -28,6 +28,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -53,18 +55,43 @@ internal class HealthReader(private val app: Context) {
         val nights: Map<LocalDate, JsonObject> = emptyMap(),
         val steps: Long? = null,
         val restingHr: Int? = null,
+        val connect: Boolean = true,
     )
 
+    private data class Memo(val day: Day, val readAt: Long)
+    private val days = java.util.concurrent.ConcurrentHashMap<LocalDate, Memo>()
+    private val dayLock = Mutex()
+
+    fun cachedDay(date: LocalDate): Day? = days[date]?.day
+
+    suspend fun warmDay(date: LocalDate, zone: ZoneId) = dayLock.withLock {
+        val memo = days[date]
+        if (memo == null || SystemClock.elapsedRealtime() - memo.readAt > 600_000L) {
+            readAndCache(date, zone)
+        }
+    }
+
+    suspend fun day(date: LocalDate, zone: ZoneId): Day {
+        val before = days[date]
+        return dayLock.withLock {
+            // A warm read that finished while we waited also satisfies this refresh.
+            days[date]?.takeIf { it !== before }?.day ?: readAndCache(date, zone)
+        }
+    }
+
+    private suspend fun readAndCache(date: LocalDate, zone: ZoneId): Day =
+        loadDay(date, zone).also { days[date] = Memo(it, SystemClock.elapsedRealtime()) }
+
     /** Day only: one sleep range, keyed by wake date. Never update the hub snapshot or Settings summary. */
-    suspend fun day(date: LocalDate, zone: ZoneId): Day = coroutineScope {
+    private suspend fun loadDay(date: LocalDate, zone: ZoneId): Day = coroutineScope {
         val client = clientOrNull() ?: return@coroutineScope Day()
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT_MS
         val grants = part(deadline) { client.permissionController.getGrantedPermissions() }
             ?: return@coroutineScope Day()
-        val body = async {
-            readDay(client, grants.intersect(setOf(PERMISSION_STEPS, PERMISSION_RESTING_HEART_RATE)), date, zone, deadline)
-        }
         val sleepGranted = PERMISSION_SLEEP in grants
+        val bodyGrants = grants.intersect(setOf(PERMISSION_STEPS, PERMISSION_RESTING_HEART_RATE))
+        if (!sleepGranted && bodyGrants.isEmpty()) return@coroutineScope Day()
+        val body = async { readDay(client, bodyGrants, date, zone, deadline) }
         val nights = if (!sleepGranted) null else part(deadline) {
             val sessions = client.readRecords(ReadRecordsRequest(
                 recordType = SleepSessionRecord::class,
@@ -80,7 +107,7 @@ internal class HealthReader(private val app: Context) {
         }
         val today = body.await()
         Day(sleepGranted, nights.orEmpty(), (today["steps"] as? JsonPrimitive)?.content?.toLongOrNull(),
-            (today["resting_hr"] as? JsonPrimitive)?.content?.toIntOrNull())
+            (today["resting_hr"] as? JsonPrimitive)?.content?.toIntOrNull(), connect = false)
     }
 
     /** The last read's numbers for Settings › Health, or null before the first read. */

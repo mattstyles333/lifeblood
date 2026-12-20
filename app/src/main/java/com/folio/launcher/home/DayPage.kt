@@ -67,29 +67,32 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit, onHealthPage: (() -
     val tasks = config?.let { day.tasks(it, wake, ticks) }.orEmpty()
     val shown = if (tonight) tasks.filter { it.tonight } else tasks
     val next = shown.firstOrNull { !it.done && !night }
-    var health by remember(date, day.zone) { mutableStateOf<HealthReader.Day?>(null) }
-    var connect by remember(date, day.zone) { mutableStateOf(false) }
+    var health by remember(date, day.zone) { mutableStateOf(app.healthReader.cachedDay(date)) }
+    var timedOut by remember(date, day.zone) { mutableStateOf(false) }
+    LaunchedEffect(active, date, day.zone, health == null) {
+        if (active && health == null) {
+            delay(1_500)
+            timedOut = true
+        }
+    }
     LaunchedEffect(active, date, day.zone) {
         if (!active) return@LaunchedEffect
+        if (health == null) health = app.healthReader.cachedDay(date)
         val data = withContext(Dispatchers.IO) { app.healthReader.day(date, day.zone) }
-        connect = !data.sleepGranted && data.steps == null && data.restingHr == null &&
-            app.healthReader.status().granted.none {
-                it == HealthReader.PERMISSION_STEPS || it == HealthReader.PERMISSION_RESTING_HEART_RATE
-            }
-        health = data
+        if (health != data) health = data
     }
     val sleep = health?.nights?.get(date)
     val morning = phase == Phase.Morning && config != null
-    val loadingMorning = morning && health == null
     LifePage {
         LifeHeader((if (night) nightHeading else heading).format(date))
+        if (health == null && !timedOut) return@LifePage
         Spacer(Modifier.height(24.dp))
         when {
             config == null -> LifeLead(title = "Routine comes from your hub", meta = "It arrives with the next sync.")
             morning -> {
                 if (sleep != null) SleepLead(sleep)
                 else if (wake != null) LifeLead("Up ${clock.format(wake.atZone(day.zone))}")
-                else if (health != null) LifeLead(title = "No sleep recorded")
+                else LifeLead(title = if (health == null) "Morning" else "No sleep recorded")
                 if (health?.sleepGranted == false) QuietButton("Connect Health", onHealth, active)
             }
             night && config?.routine != null -> NightLead(day, now, "bed" in ticks)
@@ -98,8 +101,7 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit, onHealthPage: (() -
                 LifeLead("Done", meta = "Everything on today's list is ticked.")
             tonight && shown.isNotEmpty() -> LifeLead("Done", meta = "Everything on tonight's list is ticked.")
         }
-        // Don't put a tap target under a finger until the sleep lead has its final height.
-        if (config != null && !loadingMorning) {
+        if (config != null) {
             Spacer(Modifier.height(24.dp))
             if (tasks.isEmpty()) DayMeta("No routine yet. Your agents set it on the hub.")
             if (shown.isNotEmpty()) {
@@ -119,7 +121,14 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit, onHealthPage: (() -
             }
         }
         Spacer(Modifier.weight(1f))
-        health?.let { data ->
+        val data = health
+        if (data == null) {
+            Spacer(Modifier.height(24.dp))
+            Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+                DayMeta("Loading health…")
+            }
+        } else {
+            val connect = data.connect
             val stats = buildList {
                 if (!morning && sleep != null) add(duration(sleep.minutes) to "sleep")
                 data.steps?.let { add(String.format(Locale.UK, "%,d", it) to "steps") }
