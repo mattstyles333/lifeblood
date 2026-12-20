@@ -3,6 +3,9 @@ package com.folio.launcher.home
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -39,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -82,6 +87,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.folio.launcher.HomeViewModel
@@ -114,6 +120,7 @@ import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -148,6 +155,65 @@ fun rememberPassClock(live: Boolean, link: Any? = Unit): State<Long> {
 }
 
 internal const val LivePassRow = "live-session"
+
+@Composable
+private fun orderedRows(rows: List<BoardSession>, visible: Boolean, newAtTop: Boolean): List<BoardSession> {
+    if (!visible) return rows
+    val previous = remember { mutableListOf<String>() }
+    val byId = rows.associateBy { it.rootId }
+    val order = stableOrder(previous, byId.keys.toList(), newAtTop)
+    SideEffect {
+        previous.clear()
+        previous.addAll(order)
+    }
+    return order.map(byId::getValue)
+}
+
+private fun LazyItemScope.rowMotion(enabled: Boolean, speed: MotionSpeed): Modifier =
+    if (!enabled) Modifier.animateItem(null, null, null)
+    else Modifier.animateItem(
+        fadeInSpec = tween((150 * speed.scale).roundToInt()),
+        placementSpec = spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
+        fadeOutSpec = tween((120 * speed.scale).roundToInt()),
+    )
+
+private class PassAnchor {
+    var groups: Map<String, Int> = emptyMap()
+}
+
+/** LazyColumn follows the first key by default. Don't follow a ticket into another group. */
+@Composable
+private fun keepReadingPosition(
+    state: LazyListState,
+    visible: Boolean,
+    rows: List<List<String>>,
+    firstIndices: List<Int>,
+) {
+    if (!visible) return
+    val anchor = remember(state) { PassAnchor() }
+    SideEffect {
+        val previous = anchor.groups
+        val current = buildMap {
+            rows.forEachIndexed { group, sessions ->
+                sessions.forEach { put(it, group) }
+            }
+        }
+        anchor.groups = current
+        if (previous == current || state.isScrollInProgress) return@SideEffect
+        val items = state.layoutInfo.visibleItemsInfo
+        val first = items.firstOrNull()?.key as? String ?: return@SideEffect
+        if (first !in previous || first !in current || previous[first] == current[first]) return@SideEffect
+        for (item in items.drop(1)) {
+            val key = item.key as? String ?: continue
+            val group = current[key] ?: continue
+            if (group != previous[key]) continue
+            val index = rows[group].indexOf(key)
+            state.requestScrollToItem(firstIndices[group] + index, -item.offset)
+            return@SideEffect
+        }
+        state.requestScrollToItem(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+    }
+}
 
 /** One list between the clock and playback. The header and focus clip scroll with the rows. */
 @Composable
@@ -184,22 +250,45 @@ fun SessionsHome(
     val rowClock: State<Long> = if (frozen && readAtMs > 0L) remember(readAtMs) { mutableLongStateOf(readAtMs) } else clock
     val showHeader = stale || refused || hasRows || passHeld
     val sizes = rememberPassSizes()
+    val unique = remember(groups) {
+        val seen = mutableSetOf<String>()
+        fun uniqueRows(rows: List<BoardSession>) = rows.distinctBy { it.rootId }.filter { seen.add(it.rootId) }
+        groups.copy(
+            waiting = uniqueRows(groups.waiting),
+            running = uniqueRows(groups.running),
+            finished = uniqueRows(groups.finished),
+        )
+    }
+    val orderedWaiting = orderedRows(unique.waiting, visible, newAtTop = false)
+    val running = orderedRows(unique.running, visible, newAtTop = false)
+    val finished = orderedRows(unique.finished, visible, newAtTop = true)
 
     // Queued swipe-to-answer with a 3 s Undo window before any POST leaves the phone.
     var pendingQuick by remember { mutableStateOf<PendingQuickAnswer?>(null) }
     val quickAnswerNow = rememberUpdatedState(onQuickAnswer)
+    val motionAllowed = rememberPassMotionAllowed()
+    val motionOn = visible && !motionAllowed.still && !frozen && !paused
+    val pending = pendingQuick
+    val visibleWaiting = if (passHeld) emptyList() else orderedWaiting.filterNot { it.openId == pending?.session?.openId }
+    val tickets = rememberPassTickets(visibleWaiting, readAtMs, lines = 2, still = !motionOn, speed = motionSpeed)
+    val departures = tickets.departing.filterNot { ghost ->
+        orderedWaiting.any { it.rootId == ghost.session.rootId }
+    }.associateBy { it.session.rootId }
+    val waiting = if (passHeld) emptyList() else orderedWaiting.toMutableList().apply {
+        for (ghost in departures.values) add(ghost.index.coerceAtMost(size), ghost.session)
+    }
     LaunchedEffect(pendingQuick) {
         val pending = pendingQuick ?: return@LaunchedEffect
         // A swipe can start on a sliver at either edge. Give Undo its full three seconds
         // only after the list has measured the replacement and exposed the whole action.
-        val slot = groups.waiting.indexOfFirst { it.openId == pending.session.openId }
+        val slot = waiting.indexOfFirst { it.openId == pending.session.openId }
         val headerCount = if (showHeader) 1 else 0
         val undoIndex = headerCount + when {
             passHeld && groups.waiting.isNotEmpty() -> 1
             else -> slot.coerceAtLeast(0)
         }
         val viewport = listState.layoutInfo
-        val ticket = viewport.visibleItemsInfo.firstOrNull { it.key == "wait:${pending.session.rootId}" }
+        val ticket = viewport.visibleItemsInfo.firstOrNull { it.key == "undo" || it.key == pending.session.rootId }
         if (ticket == null || ticket.offset < viewport.viewportStartOffset ||
             ticket.offset + ticket.size > viewport.viewportEndOffset
         ) {
@@ -238,87 +327,78 @@ fun SessionsHome(
                 servicePlayedNow.value()
                 FolioBuzz.serviceClear(context)
                 showService = true
-                delay(SERVICE_MOMENT_MS)
-                showService = false
             }
         }
     }
 
-    val visibleWaiting = remember(groups.waiting, passHeld, pendingQuick) {
-        if (passHeld) emptyList()
-        else groups.waiting.filterNot { it.openId == pendingQuick?.session?.openId }
+    // Recording the service day changes the trigger keys; keep the timeout independent.
+    if (showService) LaunchedEffect(hasLive) {
+        if (!hasLive) delay(SERVICE_MOMENT_MS)
+        showService = false
     }
     // Rush order: only the single oldest waiting ticket past 15 min earns RUSH.
     val rushOpenId by remember(visibleWaiting, rowClock, readAtMs) {
         derivedStateOf {
-            val oldest = visibleWaiting.firstOrNull { it.waitingSinceMs != null }
+            val oldest = visibleWaiting.filter { it.waitingSinceMs != null }.minByOrNull { it.waitingSinceMs!! }
             val since = oldest?.waitingSinceMs ?: return@derivedStateOf null
             oldest.openId.takeIf { passAgeMs(rowClock.value, readAtMs, since) >= HomeViewModel.RUSH_WAIT_MS }
         }
     }
     var expanded by remember(visible) { mutableStateOf(false) }
     val minute by remember(rowClock) { derivedStateOf { rowClock.value / 60_000L } }
-    val recent = remember(groups.finished, minute, frozen, readAtMs) {
+    val recent = remember(finished, minute, frozen, readAtMs) {
         val now = if (frozen) readAtMs else maxOf(readAtMs, minute * 60_000L)
-        groups.finished.takeWhile {
+        finished.filter {
             SessionRules.ageMs(now, it.finishedMs ?: it.sinceMs) <= SessionRules.PASS_WINDOW_MS
         }
     }
-    val earlier = groups.finished.size - recent.size
+    val earlier = finished.size - recent.size
     val liveVisible by remember(listState) {
         derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.contentType == LivePassRow } }
     }
-    val allowed = rememberPassMotionAllowed()
     val view = LocalView.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val holder = remember(view) { RowPeek(view) }
     val preview = holder.takeIf { visible && !paused && lifecycle == Lifecycle.State.RESUMED }
-    val motionOn = visible && !allowed.still && !frozen && !paused
     val motion = rememberPassMotion(
         live = liveVisible && motionOn,
         speed = motionSpeed,
     )
-    val tickets = rememberPassTickets(
-        shown = visibleWaiting,
-        readAtMs = readAtMs,
-        lines = 2,
-        still = !motionOn,
-        speed = motionSpeed,
-    )
-
-    val pending = pendingQuick
-    val departures = tickets.departing.associateBy { it.session.rootId }
-    val waiting = if (passHeld) emptyList() else groups.waiting.toMutableList().apply {
-        for (ghost in departures.values) {
-            if (none { it.rootId == ghost.session.rootId }) add(ghost.index.coerceAtMost(size), ghost.session)
+    val pendingHere = pending != null && waiting.any { it.openId == pending.session.openId }
+    val service = showService && !hasLive
+    val results = if (expanded) finished else recent
+    val held = passHeld && orderedWaiting.isNotEmpty()
+    val separateUndo = pending != null && !pendingHere
+    val runningGap = running.isNotEmpty() && orderedWaiting.isNotEmpty()
+    val finishedGap = finished.isNotEmpty() && hasLive
+    val waitingStart = listOf(showHeader, held, separateUndo).count { it }
+    val runningStart = waitingStart + waiting.size + (if (runningGap) 1 else 0)
+    val finishedStart = runningStart + running.size + (if (finishedGap) 1 else 0)
+    val waitingKeys = waiting.map { row ->
+        when {
+            row.openId == pending?.session?.openId -> "undo"
+            row.rootId in departures -> "ghost:${row.rootId}"
+            else -> row.rootId
         }
     }
-    val pendingHere = pending != null && waiting.any { it.openId == pending.session.openId }
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxWidth().clipToBounds()
-            .drawWithContent {
-                val dx = ((minute % 5L) - 2L) * 1.dp.toPx()
-                val dy = (((minute / 5L) % 5L) - 2L) * 1.dp.toPx()
-                translate(left = dx, top = dy) { this@drawWithContent.drawContent() }
-            },
-    ) {
-        if (showHeader) item("header") {
-            PassHeader(groups, hasRows, stale, refused, homeLink, readAtMs, clock, sizes,
-                onOpenSettings, motionOn, motionSpeed, passHeld, onToggleHold)
-        }
-        if (passHeld && groups.waiting.isNotEmpty()) item("held") {
-            HoldClipRow(groups.waiting.size, sizes, onToggleHold)
-        }
-        if (pending != null && !pendingHere) item("undo", contentType = "undo") {
-            UndoAnswer(pending) { pendingQuick = null }
-        }
-        if (showService && !hasLive) {
-            item("service") { ServiceClearBanner(sizes) }
-        } else if (!hasRows && link == OpenCodeLink.Ok) {
-            item("empty") { EmptyPass(quote, sizes) }
-        } else {
-            itemsIndexed(waiting, key = { _, row -> "wait:${row.rootId}" },
+    keepReadingPosition(
+        listState, visible,
+        listOf(waitingKeys, running.map { it.rootId }, results.map { it.rootId }),
+        listOf(waitingStart, runningStart, finishedStart),
+    )
+    Box(modifier.fillMaxWidth().clipToBounds()) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize().alpha(if (service) 0.15f else 1f)) {
+            if (showHeader) item("header") {
+                PassHeader(unique, hasRows, stale, refused, homeLink, readAtMs, clock, sizes,
+                    onOpenSettings, motionOn, motionSpeed, passHeld, onToggleHold)
+            }
+            if (held) item("held") {
+                HoldClipRow(orderedWaiting.size, sizes, onToggleHold)
+            }
+            if (pending != null && separateUndo) item("undo", contentType = "undo") {
+                UndoAnswer(pending) { pendingQuick = null }
+            }
+            itemsIndexed(waiting, key = { index, _ -> waitingKeys[index] },
                 contentType = { _, row ->
                     when {
                         row.openId == pending?.session?.openId -> "undo"
@@ -327,7 +407,7 @@ fun SessionsHome(
                     }
                 },
             ) { index, row ->
-                PlateRow(index, waiting.size, stale) {
+                PlateRow(index, waiting.size, stale, rowMotion(motionOn, motionSpeed)) {
                     val ghost = departures[row.rootId]
                     if (pending != null && pending.session.openId == row.openId) {
                         UndoAnswer(pending) { pendingQuick = null }
@@ -350,18 +430,17 @@ fun SessionsHome(
                     }
                 }
             }
-            if (groups.running.isNotEmpty() && groups.waiting.isNotEmpty()) item { GroupGap() }
-            itemsIndexed(groups.running, key = { _, row -> "run:${row.rootId}" },
+            if (runningGap) item("running-gap") { GroupGap() }
+            itemsIndexed(running, key = { _, row -> row.rootId },
                 contentType = { _, _ -> LivePassRow },
             ) { index, row ->
-                PlateRow(index, groups.running.size, stale) {
+                PlateRow(index, running.size, stale, rowMotion(motionOn, motionSpeed)) {
                     RunningRow(row, readAtMs, rowClock, onOpen, motion, index, sizes, onHold, preview)
                 }
             }
-            if (groups.finished.isNotEmpty() && hasLive) item { GroupGap() }
-            val results = if (expanded) groups.finished else recent
-            itemsIndexed(results, key = { _, row -> "done:${row.rootId}" }) { index, row ->
-                PlateRow(index, results.size, stale) {
+            if (finishedGap) item("finished-gap") { GroupGap() }
+            itemsIndexed(results, key = { _, row -> row.rootId }) { index, row ->
+                PlateRow(index, results.size, stale, rowMotion(motionOn, motionSpeed)) {
                     FinishedRow(row, readAtMs, rowClock, onOpen, sizes, onHold, preview)
                 }
             }
@@ -369,9 +448,11 @@ fun SessionsHome(
                 if (recent.isNotEmpty()) GroupGap()
                 QuietButton("Show $earlier earlier", onClick = { expanded = true })
             }
+            if (!hasRows && link == OpenCodeLink.Ok) item("empty") { EmptyPass(quote, sizes) }
         }
+        if (service) ServiceClearBanner(sizes)
     }
-    if (preview != null) SessionPeekCard(preview, peekOnce, motionSpeed, allowed.still)
+    if (preview != null) SessionPeekCard(preview, peekOnce, motionSpeed, motionAllowed.still)
 }
 
 @Composable
@@ -379,11 +460,11 @@ private fun GroupGap() = Spacer(Modifier.height(8.dp))
 
 /** Round only the outer corners, so lazy rows still share one glass plate. */
 @Composable
-private fun PlateRow(index: Int, count: Int, stale: Boolean, content: @Composable () -> Unit) {
+private fun PlateRow(index: Int, count: Int, stale: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
     val top = if (index == 0) FrostCorner else 0.dp
     val bottom = if (index == count - 1) FrostCorner else 0.dp
     val shape = RoundedCornerShape(top, top, bottom, bottom)
-    Box(Modifier.fillMaxWidth().alpha(if (stale) 0.6f else 1f).clip(shape).background(FrostGlass)) {
+    Box(modifier.fillMaxWidth().alpha(if (stale) 0.6f else 1f).clip(shape).background(FrostGlass)) {
         content()
     }
 }
