@@ -159,7 +159,10 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   For a question its foot pins **Open in OpenCode** and Send; for a permission, Deny and the
   approve control (and **Open in OpenCode** sits in the scrolling request instead). Detail:
   `docs/opencode.md`.
-- A hold on a session — a rail mark, the rail's headline or a pass row — skips the
+- Hold a Sessions row to peek. Release to close, or slide up 72 dp until the tick and release
+  to open the docket. Sliding back disarms it. A drag before the buzz still scrolls or swipes a
+  ticket. TalkBack offers the docket and “Open in OpenCode” directly.
+- A hold on a rail mark or the rail's headline skips the
   docket and opens that session in the OpenCode app (`opencode://session/<id>`), with the long-press
   buzz; TalkBack offers it as "Open in OpenCode". With no OpenCode app installed the hold opens the
   docket instead. A hold in the rail's gaps is still the ringer's.

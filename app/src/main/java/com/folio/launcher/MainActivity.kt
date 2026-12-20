@@ -339,6 +339,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },
                             onHoldSession = { viewModel.openInOpenCode(this@MainActivity, it) },
+                            peekOnce = viewModel::peekOnce,
                             onHomeLineTap = { line -> tapHomeLine(line) },
                             onHomeLineDismiss = viewModel::dismissHomeLine,
                             onSendPeekAnswer = viewModel::sendFormAnswer,

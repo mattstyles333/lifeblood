@@ -10,6 +10,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUp
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.folio.launcher.data.PeekData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -162,7 +172,8 @@ fun SessionsHome(
     onToggleHold: () -> Unit = {},
     onServicePlayed: () -> Unit = {},
     onQuickAnswer: (BoardSession, QuickAnswer, Boolean) -> Unit = { _, _, _ -> },
-    /** A hold on a row: that session straight in the OpenCode app, no docket. Null: a hold does nothing. */
+    peekOnce: suspend (String, String) -> PeekData?,
+    /** TalkBack's Open in OpenCode shortcut. */
     onHold: ((BoardSession) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -258,6 +269,10 @@ fun SessionsHome(
         derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.contentType == LivePassRow } }
     }
     val allowed = rememberPassMotionAllowed()
+    val view = LocalView.current
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val holder = remember(view) { RowPeek(view) }
+    val preview = holder.takeIf { visible && !paused && lifecycle == Lifecycle.State.RESUMED }
     val motionOn = visible && !allowed.still && !frozen && !paused
     val motion = rememberPassMotion(
         live = liveVisible && motionOn,
@@ -330,6 +345,7 @@ fun SessionsHome(
                                 pendingQuick = PendingQuickAnswer(session, quick, decline)
                             },
                             onHold = onHold,
+                            preview = preview,
                         )
                     }
                 }
@@ -339,14 +355,14 @@ fun SessionsHome(
                 contentType = { _, _ -> LivePassRow },
             ) { index, row ->
                 PlateRow(index, groups.running.size, stale) {
-                    RunningRow(row, readAtMs, rowClock, onOpen, motion, index, sizes, onHold)
+                    RunningRow(row, readAtMs, rowClock, onOpen, motion, index, sizes, onHold, preview)
                 }
             }
             if (groups.finished.isNotEmpty() && hasLive) item { GroupGap() }
             val results = if (expanded) groups.finished else recent
             itemsIndexed(results, key = { _, row -> "done:${row.rootId}" }) { index, row ->
                 PlateRow(index, results.size, stale) {
-                    FinishedRow(row, readAtMs, rowClock, onOpen, sizes, onHold)
+                    FinishedRow(row, readAtMs, rowClock, onOpen, sizes, onHold, preview)
                 }
             }
             if (earlier > 0 && !expanded) item("earlier") {
@@ -355,6 +371,7 @@ fun SessionsHome(
             }
         }
     }
+    if (preview != null) SessionPeekCard(preview, peekOnce, motionSpeed, allowed.still)
 }
 
 @Composable
@@ -691,6 +708,7 @@ internal fun WaitingTicket(
     swipeEnabled: Boolean = false,
     onSwipeQuick: ((BoardSession, QuickAnswer, Boolean) -> Unit)? = null,
     onHold: ((BoardSession) -> Unit)? = null,
+    preview: RowPeek?,
 ) {
     val open = rememberUpdatedState(onOpen)
     val hold = rememberUpdatedState(onHold)
@@ -712,7 +730,7 @@ internal fun WaitingTicket(
         Modifier
             .fillMaxWidth()
             .height(sizes.row.dp)
-            .sessionPress(session.openId, shown, open, hold, canHold = onHold != null)
+            .sessionPress(session.openId, shown, open, preview)
             .then(
                 if (canSwipe) {
                     val quickAnswer = quick
@@ -889,6 +907,7 @@ internal fun RunningRow(
     index: Int = 0,
     sizes: PassSizes = rememberPassSizes(),
     onHold: ((BoardSession) -> Unit)? = null,
+    preview: RowPeek?,
 ) {
     val open = rememberUpdatedState(onOpen)
     val hold = rememberUpdatedState(onHold)
@@ -912,7 +931,7 @@ internal fun RunningRow(
         Modifier
             .fillMaxWidth()
             .height(sizes.row.dp)
-            .sessionPress(session.openId, shown, open, hold, canHold = onHold != null)
+            .sessionPress(session.openId, shown, open, preview)
             .clearAndSetSemantics {
                 contentDescription = runningDescription(shown.value, readAtMs)
                 role = Role.Button
@@ -1033,6 +1052,7 @@ internal fun FinishedRow(
     onOpen: (BoardSession) -> Unit,
     sizes: PassSizes = rememberPassSizes(),
     onHold: ((BoardSession) -> Unit)? = null,
+    preview: RowPeek?,
 ) {
     val open = rememberUpdatedState(onOpen)
     val hold = rememberUpdatedState(onHold)
@@ -1048,7 +1068,7 @@ internal fun FinishedRow(
         Modifier
             .fillMaxWidth()
             .height(sizes.row.dp)
-            .sessionPress(session.openId, shown, open, hold, canHold = onHold != null)
+            .sessionPress(session.openId, shown, open, preview)
             .clearAndSetSemantics {
                 contentDescription = finishedDescription(shown.value, readAtMs)
                 role = Role.Button
@@ -1273,27 +1293,45 @@ private fun agoWords(ageMs: Long): String {
 /** The hold's spoken action on a session, wherever a session takes a hold. */
 internal const val OPEN_IN_OPENCODE = "Open in OpenCode"
 
-/**
- * A session row's press, one detector so a tap is a tap and a hold is a hold, never both: a tap is
- * the docket, and a hold (only when [canHold]) is that session straight in the OpenCode app. Both
- * use the row on screen now, never the one this slot held when its handler was made (note 1).
- * Without a hold the detector times no hold at all, so a long press that lifts is still a tap.
- */
+/** Let scroll and ticket drag take movement until the hold wins. Then intercept before either. */
 internal fun Modifier.sessionPress(
     key: String,
     shown: State<BoardSession>,
     open: State<(BoardSession) -> Unit>,
-    hold: State<((BoardSession) -> Unit)?>,
-    canHold: Boolean,
-): Modifier = pointerInput(key, canHold) {
-    detectTapGestures(
-        onTap = { open.value(shown.value) },
-        onLongPress = if (canHold) {
-            { _ -> hold.value?.invoke(shown.value) }
-        } else {
-            null
-        },
-    )
+    preview: RowPeek?,
+): Modifier = pointerInput(key, preview) {
+    if (preview == null) return@pointerInput
+    awaitEachGesture {
+        val down = awaitFirstDown()
+        down.consume()
+        val held = awaitLongPressOrCancellation(down.id)
+        if (held == null) {
+            val up = currentEvent.changes.singleOrNull() ?: return@awaitEachGesture
+            if (up.id == down.id && up.changedToUp()) {
+                up.consume()
+                open.value(shown.value)
+            }
+            return@awaitEachGesture
+        }
+        if (held.id != down.id || !held.pressed) return@awaitEachGesture
+        val row = shown.value
+        preview.start(row)
+        try {
+            while (true) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.singleOrNull()
+                    ?: return@awaitEachGesture
+                if (change.id != down.id || change.isConsumed) return@awaitEachGesture
+                preview.arm(held.position.y - change.position.y >= 72.dp.toPx())
+                change.consume()
+                if (!change.pressed) {
+                    if (preview.armed) open.value(row)
+                    break
+                }
+            }
+        } finally {
+            preview.close()
+        }
+    }
 }
 
 /**

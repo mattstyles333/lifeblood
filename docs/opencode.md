@@ -27,7 +27,7 @@ client-MCP phone socket, the four writes and the home refresh.
   types, the text shaping, and the answer's building and checking), `home/SessionRail.kt` (the Pulse Rail
   where the quote sits), `home/SessionPeek.kt` and `home/SessionPeekParts.kt` (the docket: the sheet in
   the pass's look, its ask blocks, follow-up reply input, and pinned action bar) and
-  `data/OpenCodeApp.kt` (a session's `opencode://session/<id>`, the docket's button and a hold on a session).
+  `data/OpenCodeApp.kt` (a session's `opencode://session/<id>`, the docket's button and a rail hold).
 - Settings → OpenCode opens an opaque form over Settings (address, password, Connect, Cancel, and
   Disconnect when either value is saved; `settings/OpenCodeConnect.kt`): Connect parses the address
   (https, host, optional port) and checks it with the typed values before anything is saved —
@@ -64,10 +64,14 @@ client-MCP phone socket, the four writes and the home refresh.
   know, is ignored (brief fl-1/fl-1b). The saved rail is rewritten when a row is read here, so a
   cold start never quotes (or shows a failed row) the owner already read.
 - A tap on the rail opens that session's docket instead: a bottom sheet in the pass's look over the
-  dimmed home. A hold on a mark, the headline, a pass row or a board row skips the docket and opens
+  dimmed home. A hold on a rail mark or the headline skips the docket and opens
   the session in the OpenCode app (`OpenCodeApp.open`, the docket button's own route), marking a
   finished run seen; with no app it opens the docket.
-  REPORT replaces LAST SAID when the newest assistant message contains a recognised Report: Your
+- Holding a Sessions row previews the session without marking it read or sending a POST. One set
+  of three GETs shares the docket read lock, cached in memory for 15 seconds per session. Closing
+  cancels the read. Offline or without an Ok link only saved row text appears. Release to close;
+  slide up 72 dp and release to open the docket. TalkBack keeps “Open in OpenCode”.
+- In the docket, REPORT replaces LAST SAID when the newest assistant message contains a recognised Report: Your
   step, Done, Reach it and Deployed, when present, as plain text (up to 300 characters each).
   ASKS YOU shows numbered questions from a needs-owner message if no form is shown.
   Otherwise LAST SAID shows the message as plain text (about 1,200 characters). Pending question

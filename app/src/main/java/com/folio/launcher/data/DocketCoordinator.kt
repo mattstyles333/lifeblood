@@ -38,6 +38,27 @@ internal class DocketCoordinator(
      */
     private val peekLock = Mutex()
 
+    private class CachedRead(val ticket: Long, val root: String, val expires: Long, val data: PeekData)
+    private val previews = mutableMapOf<String, CachedRead>()
+
+    /** Runs in the held card's scope. Share the docket lock, never its open/refresh path. */
+    suspend fun peekOnce(openId: String, rootId: String): PeekData? = peekLock.withLock {
+        val board = extra.value
+        val pair = board.openCodePair ?: return null
+        if (board.openCodeLink != OpenCodeLink.Ok || app.connectivity.network.value == Net.None ||
+            board.peek != null
+        ) return null
+        val now = SystemClock.elapsedRealtime()
+        previews.values.removeAll { it.ticket != board.openCodeTicket || it.expires <= now }
+        previews[openId]?.takeIf { it.root == rootId }?.let { return it.data }
+        val data = openCode.clientFor(pair.first, pair.second).peek(openId, rootId).data ?: return null
+        if (extra.value.openCodePair != pair || extra.value.peek != null) return null
+        if (!data.saidFailed && !data.asksFailed) {
+            previews[openId] = CachedRead(board.openCodeTicket, rootId, SystemClock.elapsedRealtime() + 15_000L, data)
+        }
+        data
+    }
+
     /** The peek card's own read: cancelled when the card closes and when Opagent stops. */
     private var peekJob: Job? = null
 

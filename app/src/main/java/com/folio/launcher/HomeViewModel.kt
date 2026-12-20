@@ -579,6 +579,8 @@ class HomeViewModel(
 
     fun openInOpenCode(host: Context, session: BoardSession) = docket.openInOpenCode(host, session)
 
+    suspend fun peekOnce(openId: String, rootId: String) = docket.peekOnce(openId, rootId)
+
     fun markSeen(rootId: String, finishedMs: Long) = docket.markSeen(rootId, finishedMs)
 
     fun openPeek(session: BoardSession) = docket.openPeek(session)
