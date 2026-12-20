@@ -2,7 +2,8 @@ package com.folio.launcher.home
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -10,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -24,7 +24,6 @@ import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val title = QuoteStyle.copy(fontSize = 20.sp, fontFeatureSettings = "tnum")
 private fun GymSet.label() = "${weight_kg.kg()} kg × $reps"
 private fun date(raw: String) = LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("d MMM", Locale.UK))
 
@@ -42,9 +41,9 @@ internal fun GymPage(visible: Boolean) {
         view.keepScreenOn = true
         onPauseOrDispose { view.keepScreenOn = previous }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), Arrangement.spacedBy(8.dp)) {
+    LifePage {
         val block = state
-        if (block == null) Text("Workouts come from your hub. Syncing…", style = gymMeta, color = PrintInk)
+        if (block == null) LifeLead(title = "No workout yet", meta = "Your plan arrives from the hub with the next sync.")
         else key(block.open_workout?.id) {
             val open = block.open_workout
             val plan = block.next
@@ -57,26 +56,33 @@ internal fun GymPage(visible: Boolean) {
                     delay(60000 - elapsed % 60000)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Name(plan.name, Modifier.weight(1f))
-                Meta(if (open == null) "Not started" else "$minutes min")
-                if (open != null) TextButton({ confirm = true }, Modifier.heightIn(min = 56.dp)) { Meta("Finish") }
+            val status = when {
+                failed -> "Not saved · check storage, then try again"
+                waiting -> "Saved on the phone · sends when there's signal"
+                else -> null
             }
-            if (failed) Meta("Not saved · check storage or sync your hub, then try again")
-            else if (waiting) Meta("Saved on the phone · sends when there’s signal")
             if (open == null) {
                 val last = plan.exercises.mapNotNull { it.last?.date }.maxOrNull()
-                Meta(if (last == null) "First ${plan.name}" else "Next up: ${plan.name} · last ${plan.name.lowercase()} ${date(last)}")
-                GymAction("Start workout", store::start)
-                LazyColumn { items(plan.exercises) { Preview(it, false, null) } }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    LifeHeader(if (last == null) "First ${plan.name}" else "Next workout · last ${plan.name} ${date(last)}")
+                    if (status != null) Meta(status)
+                    Gap()
+                    LifeLead(plan.name, meta = "${plan.exercises.size} exercises")
+                    Gap()
+                    LifePlate { plan.exercises.forEach { Preview(it) } }
+                    Gap()
+                }
+                Slab("Start workout", store::start)
             } else {
-                Session(store, block, open, active)
-                if (confirm) AlertDialog(
-                    onDismissRequest = { confirm = false },
-                    title = { Name("Finish ${plan.name}?") },
-                    text = { Meta("${open.sets.size} sets · $minutes min") },
-                    confirmButton = { GymAction("Finish") { confirm = false; store.change(open) { finish(open) } } },
-                    dismissButton = { TextButton({ confirm = false }, Modifier.heightIn(min = 56.dp)) { Meta("Keep going") } },
+                Session(store, block, open, active) {
+                    LifeHeader("${plan.name} · $minutes min") { QuietButton("Finish", { confirm = true }) }
+                    if (status != null) Meta(status)
+                }
+                if (confirm) LifeDialog(
+                    title = "Finish ${plan.name}?",
+                    body = "${open.sets.size} sets · $minutes min",
+                    confirm = { Slab("Finish", { confirm = false; store.change(open) { finish(open) } }) },
+                    dismiss = "Keep going", onDismiss = { confirm = false },
                 )
             }
         }
@@ -84,7 +90,7 @@ internal fun GymPage(visible: Boolean) {
 }
 
 @Composable
-private fun ColumnScope.Session(store: GymStore, block: GymBlock, open: Workout, active: Boolean) {
+private fun ColumnScope.Session(store: GymStore, block: GymBlock, open: Workout, active: Boolean, header: @Composable () -> Unit) {
     val planned = block.next.exercises
     var added by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val lifts = (planned + (added + open.sets.map { it.exercise_id }).distinct().map { id ->
@@ -102,103 +108,140 @@ private fun ColumnScope.Session(store: GymStore, block: GymBlock, open: Workout,
     val scroll = rememberScrollState()
     LaunchedEffect(selected, editIndex) { scroll.scrollTo(0) }
     fun select(id: String) { selected = id; editIndex = 0; picker = false }
-    Column(Modifier.weight(1f).verticalScroll(scroll), Arrangement.spacedBy(8.dp)) {
-        Name(lift.name)
-        val number = edit?.set_index ?: GymLog.nextIndex(sets)
-        Meta("Set $number" + if (lift.sets > 0) " of ${lift.sets}" else "")
-        val target = lift.target
-        Text(target?.label() ?: "Pick a weight you can lift 10 times", Modifier.fillMaxWidth(),
-            style = if (target == null) title else ClockTimeStyle.copy(fontSize = 56.sp),
-            color = PrintInk, textAlign = TextAlign.Center)
-        lift.last?.let { history ->
+    val number = edit?.set_index ?: GymLog.nextIndex(sets)
+    val draft = key(lift.exercise_id, edit?.set_index, number) {
+        rememberSetDraft(lift, block.exercises.find { it.id == lift.exercise_id }?.kind, sets, edit)
+    }
+    Column(Modifier.weight(1f).verticalScroll(scroll)) {
+        header()
+        Gap()
+        val progress = "Set $number" + if (lift.sets > 0) " of ${lift.sets}" else ""
+        val last = lift.last?.takeIf { it.sets.isNotEmpty() }?.let { history ->
             var previous: Double? = null
             val line = history.sets.joinToString { set ->
                 val prefix = if (previous == set.weight_kg) "" else "${set.weight_kg.kg()} × "
                 previous = set.weight_kg
                 prefix + set.reps
             }
-            Meta("Last: $line · ${date(history.date)}")
+            " · last $line · ${date(history.date)}"
         }
-        key(lift.exercise_id, edit?.set_index, number) {
-            GymControls(lift, block.exercises.find { it.id == lift.exercise_id }?.kind, sets, edit, active,
-                until, seconds, { until = 0 }) { set ->
-                store.change(open, set) {
-                    editIndex = 0
-                    if (edit == null && lift.rest_s > 0) {
-                        seconds = lift.rest_s
-                        until = System.currentTimeMillis() + seconds * 1000L
+        LifeLead(title = lift.name, meta = progress + last.orEmpty())
+        Gap()
+        draft.GymControls(lift)
+        if (sets.isNotEmpty()) {
+            Gap()
+            LifePlate {
+                sets.forEach { set ->
+                    key(set.exercise_id, set.set_index) {
+                        SetRow(set, set == edit, { editIndex = set.set_index; until = 0 }) {
+                            store.change(open, set, delete = true) {
+                                editIndex = 0
+                                undo.add(System.nanoTime() to set)
+                            }
+                        }
                     }
                 }
             }
         }
-        sets.forEach { set ->
-            key(set.exercise_id, set.set_index) {
-                SetRow(set, { editIndex = set.set_index; until = 0 }) {
-                    store.change(open, set, delete = true) {
-                        editIndex = 0
-                        undo.add(System.nanoTime() to set)
-                    }
+        val others = lifts.filter { it != lift }
+        Gap()
+        if (others.isNotEmpty()) {
+            LifeLabel("Up next")
+            LifePlate {
+                others.forEach { other ->
+                    Preview(other, open.sets.count { it.exercise_id == other.exercise_id }) { select(other.exercise_id) }
                 }
             }
         }
-        lifts.filter { it != lift }.forEach { other ->
-            Preview(other, other.sets > 0 && open.sets.count { it.exercise_id == other.exercise_id } >= other.sets) {
-                select(other.exercise_id)
-            }
-        }
-        TextButton({ picker = true }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Meta("Add exercise") }
+        QuietButton("Add exercise", { picker = true })
     }
     undo.forEach { entry ->
         key(entry.first) {
             val deleted = entry.second
             LaunchedEffect(entry) { delay(3000); undo.remove(entry) }
-            TextButton({
-                val existing = open.sets.filter { it.exercise_id == deleted.exercise_id }
-                val restore = if (existing.none { it.set_index == deleted.set_index }) deleted
-                    else deleted.copy(set_index = GymLog.nextIndex(existing))
-                store.change(open, restore) { undo.remove(entry) }
-            }, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                Meta("Set ${deleted.set_index} deleted · Undo")
+            LifePlate {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Set ${deleted.set_index} deleted", Modifier.weight(1f), style = LifeRowStyle, color = PrintInk)
+                    QuietButton("Undo", {
+                        val existing = open.sets.filter { it.exercise_id == deleted.exercise_id }
+                        val restore = if (existing.none { it.set_index == deleted.set_index }) deleted
+                            else deleted.copy(set_index = GymLog.nextIndex(existing))
+                        store.change(open, restore) { undo.remove(entry) }
+                    })
+                }
             }
         }
     }
-    if (picker) AlertDialog(onDismissRequest = { picker = false }, title = { Name("Add exercise") },
-        confirmButton = { TextButton({ picker = false }, Modifier.heightIn(min = 56.dp)) { Meta("Cancel") } },
-        text = {
-            LazyColumn {
-                items(block.exercises) { entry ->
-                    Preview(entry.lift(), false) { added = (added + entry.id).distinct(); select(entry.id) }
-                }
+    if (until > 0 && edit == null) GymRest(until, seconds, active) { until = 0 }
+    else Slab(if (edit == null) "Log set" else "Save set", {
+        val set = edit?.copy(weight_kg = draft.kg, reps = draft.reps)
+            ?: GymSet(draft.kg, draft.reps, lift.exercise_id, number)
+        store.change(open, set) {
+            editIndex = 0
+            if (edit == null && lift.rest_s > 0) {
+                seconds = lift.rest_s
+                until = System.currentTimeMillis() + seconds * 1000L
             }
-        })
+        }
+    })
+    if (picker) LifeDialog("Add exercise", dismiss = "Cancel", onDismiss = { picker = false }) {
+        block.exercises.forEach { entry ->
+            Preview(planned.find { it.exercise_id == entry.id } ?: entry.lift()) {
+                added = (added + entry.id).distinct()
+                select(entry.id)
+            }
+        }
+    }
 }
 
 @Composable
-private fun SetRow(set: GymSet, edit: () -> Unit, delete: () -> Unit) {
+private fun SetRow(set: GymSet, editing: Boolean, edit: () -> Unit, delete: () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
     val scope = rememberCoroutineScope()
-    SwipeToDismissBox(state, backgroundContent = { Meta("Delete") }, enableDismissFromStartToEnd = false,
+    SwipeToDismissBox(state, backgroundContent = {
+        if (state.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) { Meta("Delete") }
+        }
+    }, enableDismissFromStartToEnd = false,
         onDismiss = { delete(); scope.launch { state.reset() } }) {
-        Box(Modifier.fillMaxWidth().background(DocketPaper).heightIn(min = 56.dp).clickable(onClick = edit)
-            .semantics { customActions = listOf(CustomAccessibilityAction("Delete set") { delete(); true }) },
-            contentAlignment = Alignment.CenterStart) { Meta("${set.set_index}     ${set.label()}") }
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = edit)
+            .drawBehind {
+                if (editing) {
+                    val x = if (layoutDirection == LayoutDirection.Ltr) -6.dp.toPx() else size.width + 6.dp.toPx()
+                    drawLine(PrintInk, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+                }
+            }.semantics {
+                selected = editing
+                customActions = listOf(CustomAccessibilityAction("Delete set") { delete(); true })
+            }, verticalAlignment = Alignment.CenterVertically) {
+            Text("${set.set_index}", Modifier.width(24.dp), style = LifeTimeStyle, color = FrostMute)
+            Text(set.label(), style = LifeRowStyle, color = PrintInk)
+        }
     }
 }
 
 @Composable
-private fun Preview(lift: Lift, done: Boolean, click: (() -> Unit)?) {
-    Row(Modifier.fillMaxWidth().then(if (click == null) Modifier else Modifier.clickable(onClick = click))
+private fun Preview(lift: Lift, count: Int? = null, click: (() -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().then(if (click == null) Modifier else Modifier.clickable(role = Role.Button, onClick = click))
         .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Name(lift.name, Modifier.weight(1f))
-        Meta((lift.target?.label() ?: lift.rep_range.takeIf { it.isNotEmpty() }?.let {
-            "${lift.sets} × ${it.joinToString("–")}"
-        }.orEmpty()) + if (done) "  ✓" else "")
+        Text(lift.name, Modifier.weight(1f).padding(end = 8.dp), style = LifeRowStyle, color = PrintInk,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val detail = when {
+            count != null -> if (lift.sets > 0) "$count/${lift.sets}" else "$count"
+            lift.target != null -> "${lift.target.weight_kg.kg()} × ${lift.target.reps}"
+            lift.rep_range.isNotEmpty() -> "${lift.sets} × ${lift.rep_range.joinToString("–")}"
+            else -> null
+        }
+        if (detail != null) Text(detail, style = LifeTimeStyle, color = PrintInk)
+        if (count != null && lift.sets > 0 && count >= lift.sets) {
+            Spacer(Modifier.width(8.dp))
+            CheckDisc(done = true)
+        }
     }
 }
 
 @Composable
-private fun Meta(text: String) = Text(text, style = gymMeta, color = PrintInk.copy(alpha = .8f))
+private fun Meta(text: String) = Text(text, Modifier.lifeInset(), style = LifeMetaStyle, color = FrostMute)
 
 @Composable
-private fun Name(text: String, modifier: Modifier = Modifier) =
-    Text(text, modifier, style = title, color = PrintInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Gap() = Spacer(Modifier.height(24.dp))
