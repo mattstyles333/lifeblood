@@ -272,6 +272,7 @@ fun HomeScreen(
     }
     val notebookShown = pagerState?.settledPage?.let { pages[it] == HomePage.Notebook } == true
     val dayShown = pagerState?.settledPage?.let { pages[it] == HomePage.Day } == true
+    val healthShown = pagerState?.settledPage?.let { pages[it] == HomePage.Health } == true
     val gymShown = pagerState?.settledPage?.let { pages[it] == HomePage.Gym } == true
     val passPageShown = rememberUpdatedState(onPassPageShown)
     LaunchedEffect(showPass) { passPageShown.value(showPass) }
@@ -543,7 +544,7 @@ fun HomeScreen(
 
         BackHandler(
             enabled = state.peek != null || searchOpen || askOpen || pull.showing ||
-                pinSlot >= 0 || showPass || notebookShown || gymShown || dayShown,
+                pinSlot >= 0 || showPass || notebookShown || gymShown || dayShown || healthShown,
         ) {
             when {
                 // The peek card is next: Back closes it.
@@ -561,7 +562,7 @@ fun HomeScreen(
                 pull.locked -> animateSheetTo(peekSheetPx)
                 pull.showing -> collapse()
                 // After the overlays (and the sheet), Back on the pass page returns to the print.
-                showPass || notebookShown || gymShown || dayShown -> moveToPage(homeIndex)
+                showPass || notebookShown || gymShown || dayShown || healthShown -> moveToPage(homeIndex)
                 else -> collapse()
             }
         }
@@ -939,13 +940,14 @@ fun HomeScreen(
                     HomePage.Notebook -> NotebookPage(notebookShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest)
                     HomePage.Gym -> GymPage(gymShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest)
                     HomePage.Day -> DayPage(dayShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest, onOpenHealth)
+                    HomePage.Health -> HealthPage(healthShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest, onOpenHealth)
                 }
             }
         } else {
             printPage()
         }
 
-        if (!notebookShown && !gymShown && !dayShown) Box(
+        if (!notebookShown && !gymShown && !dayShown && !healthShown) Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -1316,6 +1318,7 @@ private fun homeLineTapLabel(line: HomeLine, apps: List<LaunchableApp>, pages: L
                 HomePage.Home -> "Open Home"
                 HomePage.Sessions -> "Open Sessions"
                 HomePage.Day -> "Open Day"
+                HomePage.Health -> "Open Health"
                 HomePage.Gym -> "Open Gym"
             }
         }

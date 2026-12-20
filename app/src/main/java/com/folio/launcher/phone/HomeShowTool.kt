@@ -50,7 +50,7 @@ internal class HomeShowTool(private val app: Context) : PhoneTool {
                         }
                         putJsonObject("action") {
                             put("type", "string")
-                            put("description", "Optional: open_app:<package>, open_session:<session id>, open_url:<https url>, open_page:<home|sessions|day|gym|notebook>, or check:<routine item id>.")
+                            put("description", "Optional: open_app:<package>, open_session:<session id>, open_url:<https url>, open_page:<home|sessions|day|health|gym|notebook>, or check:<routine item id>.")
                         }
                         putJsonObject("starts_at") {
                             put("type", "string")
