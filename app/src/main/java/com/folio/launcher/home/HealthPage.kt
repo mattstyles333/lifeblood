@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -24,7 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val optionalReads = setOf("distance", "total_calories_burned", "weight", "body_fat",
-    "oxygen_saturation", "respiratory_rate", "vo2_max", "health_data_history")
+    "oxygen_saturation", "respiratory_rate", "vo2_max")
 
 internal fun Int.healthDuration() = "${this / 60}h ${(this % 60).toString().padStart(2, '0')}"
 private fun Long.time(zone: ZoneId, pattern: String = "HH:mm") =
@@ -40,6 +42,7 @@ internal fun HealthPage(visible: Boolean, onHealth: () -> Unit) {
     val resumed = LocalLifecycleOwner.current.lifecycle.currentStateAsState().value == Lifecycle.State.RESUMED
     var range by rememberSaveable { mutableIntStateOf(7) }
     var available by remember { mutableStateOf(true) }
+    var historySupported by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     var request by remember { mutableIntStateOf(0) }
@@ -50,6 +53,13 @@ internal fun HealthPage(visible: Boolean, onHealth: () -> Unit) {
         today = LocalDate.now()
         available = withContext(Dispatchers.IO) { app.healthReader.available() }
         if (available) {
+            historySupported = withContext(Dispatchers.IO) {
+                runCatching {
+                    HealthConnectClient.getOrCreate(app).features
+                        .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
+                        HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+                }.getOrDefault(false)
+            }
             val force = request != handled
             val start = System.currentTimeMillis()
             repo.refresh(force)
@@ -96,7 +106,8 @@ internal fun HealthPage(visible: Boolean, onHealth: () -> Unit) {
                 Meta((names?.let { "From $it · read " } ?: "Read ") + data.readAt.time(zone),
                     Modifier.lifeInset().padding(top = 24.dp))
                 QuietButton("Refresh", { request++ }, enabled = request == handled, insetStart = true)
-                if (!data.granted.containsAll(optionalReads)) {
+                if (!data.granted.containsAll(optionalReads) ||
+                    (historySupported && "health_data_history" !in data.granted)) {
                     QuietButton("Connect more in Settings", onHealth, insetStart = true)
                 }
             }

@@ -863,7 +863,8 @@ class HomeViewModel(
         if (HomePage.Health !in available || HomePage.Health in layout.pages) return layout
         val after = layout.indexOf(HomePage.Day).takeIf { it >= 0 } ?: layout.homeIndex
         val pages = layout.pages.toMutableList().apply { add(after + 1, HomePage.Health) }
-        return layout.copy(pages = pages, homeIndex = pages.indexOf(HomePage.Home))
+        // A place profile still owns the first slot even when Health falls back to Home.
+        return PageOrder.resolve(pages.map { it.wire }, available, firstRight = first)
     }
 
     private data class HomeAux(
