@@ -38,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -104,6 +105,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /** How long a read may be old before the pass is drawn as yesterday's news. */
 internal const val PASS_STALE_MS = 15_000L
@@ -177,6 +179,22 @@ fun SessionsHome(
     val quickAnswerNow = rememberUpdatedState(onQuickAnswer)
     LaunchedEffect(pendingQuick) {
         val pending = pendingQuick ?: return@LaunchedEffect
+        // A swipe can start on a sliver at either edge. Give Undo its full three seconds
+        // only after the list has measured the replacement and exposed the whole action.
+        val undo = snapshotFlow {
+            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.contentType == "undo" }
+        }.first { it != null } ?: return@LaunchedEffect
+        val viewport = listState.layoutInfo
+        if (undo.offset < viewport.viewportStartOffset || undo.offset + undo.size > viewport.viewportEndOffset) {
+            listState.scrollToItem(undo.index)
+        }
+        snapshotFlow {
+            val info = listState.layoutInfo
+            info.visibleItemsInfo.any {
+                it.contentType == "undo" && it.offset >= info.viewportStartOffset &&
+                    it.offset + it.size <= info.viewportEndOffset
+            }
+        }.first { it }
         delay(QUICK_UNDO_MS)
         pendingQuick = null
         quickAnswerNow.value(pending.session, pending.quick, pending.decline)
@@ -271,7 +289,7 @@ fun SessionsHome(
         if (passHeld && groups.waiting.isNotEmpty()) item("held") {
             HoldClipRow(groups.waiting.size, sizes, onToggleHold)
         }
-        if (pending != null && !pendingHere) item("undo") {
+        if (pending != null && !pendingHere) item("undo", contentType = "undo") {
             UndoAnswer(pending) { pendingQuick = null }
         }
         if (showService && !hasLive) {
