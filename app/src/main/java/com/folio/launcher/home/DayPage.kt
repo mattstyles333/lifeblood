@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -44,7 +45,7 @@ private fun RoutineDay.tasks(config: HubConfig, wake: Instant?, ticks: Set<Strin
     }.sortedBy { it.at }
 
 @Composable
-internal fun DayPage(visible: Boolean, onHealth: () -> Unit) {
+internal fun DayPage(visible: Boolean, onHealth: () -> Unit, onHealthPage: (() -> Unit)?) {
     val app = LocalContext.current.applicationContext as FolioApp
     val config by app.hubConfig.state.collectAsState()
     val active = visible && LocalWindowInfo.current.isWindowFocused
@@ -126,8 +127,15 @@ internal fun DayPage(visible: Boolean, onHealth: () -> Unit) {
             }
             if (connect || stats.isNotEmpty()) Spacer(Modifier.height(24.dp))
             if (connect) QuietButton("Connect Health for sleep, steps and heart rate", onHealth, active)
-            else if (stats.isNotEmpty()) Row(Modifier.fillMaxWidth().lifeInset()) {
-                for ((value, label) in stats) Stat(value, label, Modifier.weight(1f))
+            else if (stats.isNotEmpty()) {
+                val row = Modifier.fillMaxWidth().lifeInset()
+                Row(
+                    if (onHealthPage == null) row else row.heightIn(min = 48.dp).clickable(
+                        enabled = active, role = Role.Button, onClickLabel = "Open Health", onClick = onHealthPage,
+                    ),
+                ) {
+                    for ((value, label) in stats) Stat(value, label, Modifier.weight(1f))
+                }
             }
             Bedtimes(data, day)
         }
