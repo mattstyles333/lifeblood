@@ -191,22 +191,17 @@ internal class HealthReader(private val app: Context) {
                 response.records.maxByOrNull { it.time }?.beatsPerMinute?.toInt()
             }
         }
-        val hrvMs = async {
-            if (!granted.contains(PERMISSION_HEART_RATE_VARIABILITY)) return@async null
-            part(deadline) {
-                val response = client.readRecords(
-                    ReadRecordsRequest(
-                        recordType = HeartRateVariabilityRmssdRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(start, end),
-                    ),
-                )
-                val values = response.records.map { it.heartRateVariabilityMillis }
-                if (values.isEmpty()) null else values.average().roundToInt()
-            }
-        }
         val sleep = async {
             if (!granted.contains(PERMISSION_SLEEP)) return@async null
-            part(deadline) { readMainSleep(client, date, zone) }
+            part(deadline) { readMainSession(client, date, zone) }
+        }
+        val hrvMs = async {
+            if (!granted.contains(PERMISSION_HEART_RATE_VARIABILITY)) return@async null
+            val samples = part(deadline) {
+                client.pages(HeartRateVariabilityRmssdRecord::class,
+                    date.minusDays(1).atTime(18, 0).atZone(zone).toInstant(), end)
+            }
+            samples?.nightlyHrv(sleep.await(), start, end)
         }
         val exercise = async {
             if (!granted.contains(PERMISSION_EXERCISE)) return@async null
@@ -219,7 +214,7 @@ internal class HealthReader(private val app: Context) {
             putValue("active_kcal", activeKcal.await())
             putValue("resting_hr", restingHr.await())
             putValue("hrv_ms", hrvMs.await())
-            putElement("sleep", sleep.await())
+            putElement("sleep", sleep.await()?.let { sleepJson(it, zone) })
             putElement("exercise", exercise.await())
         }
         day
@@ -229,12 +224,11 @@ internal class HealthReader(private val app: Context) {
         part(SystemClock.elapsedRealtime() + 3000) {
             val client = clientOrNull() ?: return@part null
             if (PERMISSION_SLEEP !in client.permissionController.getGrantedPermissions()) return@part null
-            val sleep = readMainSleep(client, date, zone)
-            (sleep?.get("end") as? JsonPrimitive)?.content?.let(Instant::parse)
+            readMainSession(client, date, zone)?.endTime?.truncatedTo(ChronoUnit.SECONDS)
         }
 
     /** Longest sleep session ending 03:00–13:00 local on [date], with its stages summed. */
-    private suspend fun readMainSleep(client: HealthConnectClient, date: LocalDate, zone: ZoneId): JsonObject? {
+    private suspend fun readMainSession(client: HealthConnectClient, date: LocalDate, zone: ZoneId): SleepSessionRecord? {
         val windowStart = date.minusDays(1).atTime(LocalTime.of(18, 0)).atZone(zone).toInstant()
         val windowEnd = date.atTime(LocalTime.of(14, 0)).atZone(zone).toInstant()
         val response = client.readRecords(
@@ -243,13 +237,16 @@ internal class HealthReader(private val app: Context) {
                 timeRangeFilter = TimeRangeFilter.between(windowStart, windowEnd),
             ),
         )
-        return mainSleep(response.records, date, zone)
+        return mainSession(response.records, date, zone)
     }
 
-    private fun mainSleep(sessions: List<SleepSessionRecord>, date: LocalDate, zone: ZoneId): JsonObject? {
+    private fun mainSleep(sessions: List<SleepSessionRecord>, date: LocalDate, zone: ZoneId): JsonObject? =
+        mainSession(sessions, date, zone)?.let { sleepJson(it, zone) }
+
+    internal fun mainSession(sessions: List<SleepSessionRecord>, date: LocalDate, zone: ZoneId): SleepSessionRecord? {
         val early = LocalTime.of(3, 0)
         val late = LocalTime.of(13, 0)
-        val main = sessions
+        return sessions
             .filter { session ->
                 val end = session.endTime.atZone(zone)
                 end.toLocalDate() == date &&
@@ -257,7 +254,9 @@ internal class HealthReader(private val app: Context) {
                     !end.toLocalTime().isAfter(late)
             }
             .maxByOrNull { Duration.between(it.startTime, it.endTime).toMillis() }
-            ?: return null
+    }
+
+    private fun sleepJson(main: SleepSessionRecord, zone: ZoneId): JsonObject {
         val minutes = Duration.between(main.startTime, main.endTime).toMinutes().toInt().coerceAtLeast(0)
         val hasStages = main.stages.isNotEmpty()
         val deep = if (hasStages) stageMinutes(main, SleepSessionRecord.STAGE_TYPE_DEEP) else null
@@ -283,7 +282,7 @@ internal class HealthReader(private val app: Context) {
         }
     }
 
-    private fun stageMinutes(session: SleepSessionRecord, vararg stages: Int): Int {
+    internal fun stageMinutes(session: SleepSessionRecord, vararg stages: Int): Int {
         val millis = session.stages
             .filter { it.stage in stages }
             .sumOf { Duration.between(it.startTime, it.endTime).toMillis() }
@@ -317,7 +316,7 @@ internal class HealthReader(private val app: Context) {
         return kotlinx.serialization.json.JsonArray(items)
     }
 
-    private fun exerciseTypeName(type: Int): String = when (type) {
+    internal fun exerciseTypeName(type: Int): String = when (type) {
         ExerciseSessionRecord.EXERCISE_TYPE_BADMINTON -> "badminton"
         ExerciseSessionRecord.EXERCISE_TYPE_BASEBALL -> "baseball"
         ExerciseSessionRecord.EXERCISE_TYPE_BASKETBALL -> "basketball"

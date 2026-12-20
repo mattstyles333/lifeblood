@@ -192,7 +192,11 @@ internal suspend fun HealthReader.snapshot(background: Boolean): JsonObject? = t
         val status = status()
         if (status.availability != HealthReader.SDK_AVAILABLE) return@withTimeoutOrNull null
         if (background && !status.backgroundSupported) return@withTimeoutOrNull null
-        val needed = if (background) HealthReader.PERMISSIONS else HealthReader.PERMISSIONS - HealthReader.BACKGROUND_PERMISSION
+        val needed = with(HealthReader) {
+            setOf(PERMISSION_STEPS, PERMISSION_SLEEP, PERMISSION_HEART_RATE, PERMISSION_RESTING_HEART_RATE,
+                PERMISSION_HEART_RATE_VARIABILITY, PERMISSION_EXERCISE, PERMISSION_ACTIVE_CALORIES)
+        }
+        if (background && HealthReader.BACKGROUND_PERMISSION !in status.granted) return@withTimeoutOrNull null
         if (status.granted.containsAll(needed)) read(System.currentTimeMillis()) else null
     }
 } catch (e: Exception) {

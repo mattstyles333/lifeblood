@@ -30,6 +30,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.health.connect.client.PermissionController
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.*
 import com.folio.launcher.FolioApp
 import com.folio.launcher.health.HealthReader
 import com.folio.launcher.health.HealthStatus
@@ -57,6 +61,14 @@ private val PERMISSION_ROWS = listOf(
     HealthPermissionRow("Heart rate variability", HealthReader.PERMISSION_HEART_RATE_VARIABILITY),
     HealthPermissionRow("Exercise", HealthReader.PERMISSION_EXERCISE),
     HealthPermissionRow("Active calories", HealthReader.PERMISSION_ACTIVE_CALORIES),
+    HealthPermissionRow("Distance", HealthPermission.getReadPermission(DistanceRecord::class)),
+    HealthPermissionRow("Total calories", HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)),
+    HealthPermissionRow("Weight", HealthPermission.getReadPermission(WeightRecord::class)),
+    HealthPermissionRow("Body fat", HealthPermission.getReadPermission(BodyFatRecord::class)),
+    HealthPermissionRow("Blood oxygen", HealthPermission.getReadPermission(OxygenSaturationRecord::class)),
+    HealthPermissionRow("Breathing rate", HealthPermission.getReadPermission(RespiratoryRateRecord::class)),
+    HealthPermissionRow("VO₂ max", HealthPermission.getReadPermission(Vo2MaxRecord::class)),
+    HealthPermissionRow("Older health history", HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY),
     HealthPermissionRow("Background reading", HealthReader.BACKGROUND_PERMISSION),
 )
 
@@ -75,12 +87,22 @@ internal fun ColumnScope.SettingsHealthPage(
     val app = context.applicationContext as? FolioApp
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<HealthStatus?>(null) }
+    var historySupported by remember { mutableStateOf(false) }
     var summary by remember { mutableStateOf<HealthSummary?>(null) }
     var reading by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
 
     suspend fun refresh() {
         val reader = app?.healthReader ?: return
+        scope.launch {
+            historySupported = withContext(Dispatchers.IO) {
+                runCatching {
+                    HealthConnectClient.getOrCreate(app).features
+                        .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
+                        HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+                }.getOrDefault(false)
+            }
+        }
         val next = withContext(Dispatchers.IO) { reader.status() }
         status = next
         summary = next.lastSummary
@@ -147,17 +169,16 @@ internal fun ColumnScope.SettingsHealthPage(
             enabled = available,
         ) {
             if (status == null) return@SettingsRow
-            val request = if (status?.backgroundSupported == true) {
-                HealthReader.PERMISSIONS.toSet()
-            } else {
-                HealthReader.PERMISSIONS.toSet() - HealthReader.BACKGROUND_PERMISSION
-            }
+            val request = PERMISSION_ROWS.map { it.permission }.toMutableSet()
+            if (status?.backgroundSupported != true) request.remove(HealthReader.BACKGROUND_PERMISSION)
+            if (!historySupported) request.remove(HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
             permissionLauncher.launch(request)
         }
         val currentStatus = status
         val granted = currentStatus?.granted.orEmpty()
         SectionLabel("PERMISSIONS")
         for (row in PERMISSION_ROWS) {
+            if (row.permission == HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY && !historySupported) continue
             val isBackground = row.permission == HealthReader.BACKGROUND_PERMISSION
             val isGranted = row.permission in granted
             val detail = when {
