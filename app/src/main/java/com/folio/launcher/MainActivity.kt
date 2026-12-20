@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.view.WindowCompat
 import androidx.core.net.toUri
@@ -53,6 +54,10 @@ import com.folio.launcher.ui.FolioTheme
 import com.folio.launcher.update.AfterUpdateReceiver
 import com.folio.launcher.update.HomeInFront
 import java.lang.ref.WeakReference
+import com.folio.launcher.routine.RoutineDay
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
@@ -512,6 +517,11 @@ class MainActivity : ComponentActivity() {
             Telemetry.event("home.start", mapOf("start_ms" to SystemClock.uptimeMillis() - Process.getStartUptimeMillis()))
         }
         viewModel.refreshSystemState()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val app = application as FolioApp
+            val day = RoutineDay.current(Instant.now(), app.hubConfig.state.value)
+            app.healthReader.warmDay(day.date, day.zone)
+        }
         viewModel.ensureTodaysPrint()
     }
 
