@@ -95,7 +95,7 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   animations and power saving still bypass it.
 - The pass (`home/SessionsHome.kt`, motion in `home/PassMotion.kt`) scrolls between the clock
   and the 220 dp reserved for playback and the dock. Counts scroll away, then orange waiting
-  tickets (oldest first), running rows with teal progress and finished rows (newest first).
+  tickets, running rows and results keep their order until you leave; new results go first, new tickets and runs last.
   Rows have two lines and are at least 56 dp tall. Only visible live rows need a one-second tick.
 - The pass page's ground is the frosted print (brief fp-1, `ui/FrostedPrint.kt`): the day's print
   shrunk to 72 px across (in two steps) and box-blurred three times, once per print off the main
