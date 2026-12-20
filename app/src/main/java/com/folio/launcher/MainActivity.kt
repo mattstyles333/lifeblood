@@ -387,7 +387,6 @@ class MainActivity : ComponentActivity() {
                             onClearOpenCode = { viewModel.clearOpenCode() },
                             onSetPhoneTools = viewModel::setPhoneTools,
                             onSetPhoneTool = viewModel::setPhoneTool,
-                            onSetHomeRefresh = viewModel::setHomeRefresh,
                             onRequestPhonePermissions = { permissions ->
                                 phonePermissionLauncher.launch(permissions.toTypedArray())
                             },

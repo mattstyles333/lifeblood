@@ -65,15 +65,6 @@ internal class PhoneToolsCoordinator(
         reconcile(notifyListChanged = false)
     }
 
-    /** True when phone tools are on and `home_show` is on and permitted (so a refresh can land). */
-    fun homeShowUsable(): Boolean {
-        val prefs = currentPrefs ?: return false
-        return usableNames(prefs).contains(HOME_SHOW)
-    }
-
-    /** True when the socket for [directory] is open right now (main-thread callers). */
-    fun isConnected(directory: String): Boolean = links[directory]?.connected == true
-
     /** The OpenCode poll stopped (off screen, no network, 401, forget/clear, server change). */
     fun linkDown() {
         liveClient = null
@@ -165,7 +156,7 @@ internal class PhoneToolsCoordinator(
         }
         val usable = usableNames(prefs)
         val client = liveClient
-        val dirs = if (client == null) emptyList() else attachedDirectories(prefs, client)
+        val dirs = if (client == null) emptyList() else liveDirectories.distinct().take(SessionRules.MAX_PROJECTS)
         val wanted = prefs.phoneToolsEnabled && usable.isNotEmpty() && dirs.isNotEmpty()
         if (!wanted) {
             closeAllLinks()
@@ -198,22 +189,6 @@ internal class PhoneToolsCoordinator(
             )
         }
         publish()
-    }
-
-    /**
-     * The directories to attach: the home agent's folder first when the home refresh is on and
-     * the folder is present, then up to [SessionRules.MAX_PROJECTS] recent project directories;
-     * the total cap is therefore five with the home folder and four without it.
-     */
-    private fun attachedDirectories(prefs: Prefs, client: OpenCodeClient): List<String> {
-        val home = client.homeFolder?.takeIf { prefs.homeRefresh && client.homeFolderPresent == true }
-        val projects = liveDirectories.distinct().take(SessionRules.MAX_PROJECTS)
-            .filter { it != home }
-        return if (home == null) {
-            projects.take(SessionRules.MAX_PROJECTS)
-        } else {
-            (listOf(home) + projects).take(SessionRules.MAX_PROJECTS + 1)
-        }
     }
 
     private fun closeAllLinks() {
@@ -265,10 +240,6 @@ internal class PhoneToolsCoordinator(
                 prefsStore.update { it.copy(phoneToolReads = it.phoneToolReads + (name to at)) }
             }
         }
-    }
-
-    private companion object {
-        const val HOME_SHOW = "home_show"
     }
 
     private inner class RecordingTool(private val inner: PhoneTool) : PhoneTool {

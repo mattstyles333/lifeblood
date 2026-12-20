@@ -24,10 +24,9 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   screen) plus exactly four POSTs (a form answer, a permission decision once or reject — never
   "always" — a session create, and a prompt / follow-up prompt),
   only on a press: Send, Deny, a full approve-hold on the docket, or Ask's Send with
-  OpenCode chosen — EXCEPT the home refresh (off switch in Settings › OpenCode › Phone tools; one
-  word, `refresh`; at most 24 a day), with Basic auth; plus the client-MCP WebSocket (`/api/experimental/client-mcp`,
+  OpenCode chosen, with Basic auth; plus the client-MCP WebSocket (`/api/experimental/client-mcp`,
   wss, saved server only, saved pair only, only while Opagent is on screen, on by default and
-  answering only the phone tools the owner has left on and permitted); the owner's own hub
+  answering only the phone tools the owner has left on and permitted); the owner's own hub, which supplies home lines
   (Settings › Hub address and device token, `https` only, stored in `Prefs` only; `GET /health` and
   `POST /v1/sync` plus `/v1/notes` and its audio and item routes with the token only in the Authorization header to that address; background sync
   with WorkManager, no foreground service, and background location only with
@@ -43,8 +42,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   No tool acts outside Opagent: no other app, no Android setting, no
   message, no money. Never settable by any tool, now or later: the OpenCode address or password,
   the hub address or token, any key, `automatic_updates` and anything under Updates, diagnostics,
-  the phone-tools master switch and per-tool switches, and every home-refresh field
-  (`homeRefresh`, its counters and timestamps). Phone tool results never reach logs, telemetry or
+  the phone-tools master switch and per-tool switches. Phone tool results never reach logs, telemetry or
   prefs: only the tool's name and call time are stored, and no tool ever returns the OpenCode
   address or password, the hub address or token, the OpenRouter key or any token. Stored on the
   phone: lines an agent sends with `home_show` or the hub syncs in `tidbits.json` to be drawn, the
