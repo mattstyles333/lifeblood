@@ -63,9 +63,9 @@ internal fun GymPage(visible: Boolean) {
             }
             if (open == null) {
                 val last = plan.exercises.mapNotNull { it.last?.date }.maxOrNull()
+                LifeHeader(if (last == null) "First ${plan.name}" else "Next workout · last ${plan.name} ${date(last)}")
+                if (status != null) Meta(status)
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-                    LifeHeader(if (last == null) "First ${plan.name}" else "Next workout · last ${plan.name} ${date(last)}")
-                    if (status != null) Meta(status)
                     Gap()
                     LifeLead(plan.name, meta = "${plan.exercises.size} exercises")
                     Gap()
@@ -74,10 +74,9 @@ internal fun GymPage(visible: Boolean) {
                 }
                 Slab("Start workout", store::start)
             } else {
-                Session(store, block, open, active) {
-                    LifeHeader("${plan.name} · $minutes min") { QuietButton("Finish", { confirm = true }) }
-                    if (status != null) Meta(status)
-                }
+                LifeHeader("${plan.name} · $minutes min") { QuietButton("Finish", { confirm = true }) }
+                if (status != null) Meta(status)
+                Session(store, block, open, active)
                 if (confirm) LifeDialog(
                     title = "Finish ${plan.name}?",
                     body = "${open.sets.size} sets · $minutes min",
@@ -90,7 +89,7 @@ internal fun GymPage(visible: Boolean) {
 }
 
 @Composable
-private fun ColumnScope.Session(store: GymStore, block: GymBlock, open: Workout, active: Boolean, header: @Composable () -> Unit) {
+private fun ColumnScope.Session(store: GymStore, block: GymBlock, open: Workout, active: Boolean) {
     val planned = block.next.exercises
     var added by rememberSaveable { mutableStateOf(emptyList<String>()) }
     val lifts = (planned + (added + open.sets.map { it.exercise_id }).distinct().map { id ->
@@ -113,7 +112,6 @@ private fun ColumnScope.Session(store: GymStore, block: GymBlock, open: Workout,
         rememberSetDraft(lift, block.exercises.find { it.id == lift.exercise_id }?.kind, sets, edit)
     }
     Column(Modifier.weight(1f).verticalScroll(scroll)) {
-        header()
         Gap()
         val progress = "Set $number" + if (lift.sets > 0) " of ${lift.sets}" else ""
         val last = lift.last?.takeIf { it.sets.isNotEmpty() }?.let { history ->
