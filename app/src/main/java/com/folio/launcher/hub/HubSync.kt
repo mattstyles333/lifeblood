@@ -82,6 +82,11 @@ internal class HubSync(
     }, placeSource)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncLock = Mutex()
+
+    /** Keep config edits and their cache writes serial with sync, reconnect and disconnect. */
+    suspend fun editConfig(edit: suspend () -> ConfigResult): ConfigResult =
+        syncLock.withLock { if (configured) edit() else ConfigResult.Failed }
+
     /** Only read by parts under syncLock. Scope receipts without storing the hub address. */
     var destinationKey: String = ""
         private set
