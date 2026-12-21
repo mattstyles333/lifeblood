@@ -52,8 +52,14 @@ internal object Approvals {
     }.getOrDefault(false)
 
     /** Posts (or re-posts) one approval notification; false when notifications are unavailable. */
-    fun post(context: Context, outboxId: String, action: PhoneAction, args: JsonObject, expiresMs: Long): Boolean {
-        val content = action.approval(context, args) ?: ApprovalContent(action.id, "")
+    fun post(
+        context: Context,
+        outboxId: String,
+        action: PhoneAction,
+        args: JsonObject,
+        content: ApprovalContent,
+        expiresMs: Long,
+    ): Boolean {
         SoundChannels.ensure(context)
         if (!SoundChannels.enabled(context, SoundRole.AgentNeedsYou)) return false
         if (Build.VERSION.SDK_INT >= 33 &&

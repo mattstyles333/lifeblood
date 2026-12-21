@@ -3,6 +3,7 @@ package com.folio.launcher.settings
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.text.format.DateFormat as SystemDateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,6 +35,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.RingerController
+import com.folio.launcher.hub.PhoneEventMonitors
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.Needs
 import com.folio.launcher.phone.actions.PhoneActions
@@ -59,6 +61,7 @@ internal fun SettingsHubControlPage(
     state: HomeUiState,
     accent: Color,
     scroll: ScrollState,
+    onOpenPermissions: () -> Unit = {},
     onBackToSettings: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -91,13 +94,30 @@ internal fun SettingsHubControlPage(
     val runtimePermissions = remember {
         mapOf(
             Needs.READ_CALENDAR to Manifest.permission.READ_CALENDAR,
+            "WRITE_CALENDAR" to Manifest.permission.WRITE_CALENDAR,
+            "READ_CONTACTS" to Manifest.permission.READ_CONTACTS,
+            "READ_CALL_LOG" to Manifest.permission.READ_CALL_LOG,
+            "READ_PHONE_STATE" to Manifest.permission.READ_PHONE_STATE,
+            "CALL_PHONE" to Manifest.permission.CALL_PHONE,
+            "READ_SMS" to Manifest.permission.READ_SMS,
+            "RECEIVE_SMS" to Manifest.permission.RECEIVE_SMS,
+            "SEND_SMS" to Manifest.permission.SEND_SMS,
+            "ACTIVITY_RECOGNITION" to Manifest.permission.ACTIVITY_RECOGNITION,
+            "BLUETOOTH_CONNECT" to Manifest.permission.BLUETOOTH_CONNECT,
+            "NEARBY_WIFI_DEVICES" to Manifest.permission.NEARBY_WIFI_DEVICES,
             Needs.ACCESS_FINE_LOCATION to Manifest.permission.ACCESS_FINE_LOCATION,
             Needs.ACCESS_COARSE_LOCATION to Manifest.permission.ACCESS_COARSE_LOCATION,
             Needs.POST_NOTIFICATIONS to Manifest.permission.POST_NOTIFICATIONS,
         )
     }
     val specialNeeds = remember {
-        setOf(Needs.NOTIFICATION_LISTENER, Needs.DND_ACCESS, Needs.USAGE_ACCESS, Needs.HOME_ROLE)
+        setOf(
+            Needs.NOTIFICATION_LISTENER,
+            Needs.DND_ACCESS,
+            Needs.USAGE_ACCESS,
+            Needs.HOME_ROLE,
+            Needs.WRITE_SETTINGS,
+        )
     }
 
     fun grant(missing: List<String>) {
@@ -112,6 +132,10 @@ internal fun SettingsHubControlPage(
             Needs.DND_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
             Needs.USAGE_ACCESS -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
             Needs.HOME_ROLE -> RingerController.roleIntent(context)
+            Needs.WRITE_SETTINGS -> Intent(
+                Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                Uri.parse("package:${context.packageName}"),
+            )
             else -> null
         } ?: return
         runCatching { context.startActivity(intent) }.recoverCatching {
@@ -155,11 +179,13 @@ internal fun SettingsHubControlPage(
                     onChange = { on ->
                         enabled = on
                         control.setEnabled(on)
+                        PhoneEventMonitors.syncActivityTransitions(context)
                     },
                     onClick = {
                         val next = !enabled
                         enabled = next
                         control.setEnabled(next)
+                        PhoneEventMonitors.syncActivityTransitions(context)
                     },
                 )
                 Text(
@@ -167,6 +193,9 @@ internal fun SettingsHubControlPage(
                     color = PrintMute,
                     fontSize = 12.sp,
                 )
+                SettingsRow("Permissions", "Every permission the hub can use · Grant all", enabled = true) {
+                    onOpenPermissions()
+                }
                 SectionLabel("WHAT THE HUB CAN DO")
                 val resume = resumeTick
                 for (action in PhoneActions.all()) {
