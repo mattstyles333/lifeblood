@@ -66,6 +66,7 @@ internal class HubSync(
     private val tidbitsStore: TidbitsStore,
     private val connectivity: Connectivity,
     private val eventsStore: HubEventsStore,
+    private val clearFeed: () -> Unit,
     private val parts: List<HubSyncPart>,
     private val clearConfig: () -> Unit,
     private val healthSource: suspend (Boolean) -> JsonObject?,
@@ -82,6 +83,9 @@ internal class HubSync(
     }, placeSource)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncLock = Mutex()
+
+    /** Keep a cards read and its pending-event overlay together across ack and hub changes. */
+    suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { read() }
 
     /** Keep config edits and their cache writes serial with sync, reconnect and disconnect. */
     suspend fun editConfig(edit: suspend () -> ConfigResult): ConfigResult =
@@ -328,6 +332,7 @@ internal class HubSync(
         updateStatus { HubStatus(configured = false) }
         scope.launch {
             syncLock.withLock {
+                clearFeed()
                 eventsStore.clear()
                 stateStore.clear()
                 clearConfig()
@@ -352,12 +357,15 @@ internal class HubSync(
         HubScheduler.enqueueNow(app, EVENT_SYNC_DELAY_MS, "unlock")
     }
 
-    fun recordWake(atMs: Long) = queueRoutine(HubProtocol.wakeEvent(UUID.randomUUID().toString(), atMs))
+    fun recordWake(atMs: Long) = queueEvent(HubProtocol.wakeEvent(UUID.randomUUID().toString(), atMs))
 
     fun recordCheck(item: String, date: String, done: Boolean, atMs: Long) =
-        queueRoutine(HubProtocol.routineCheckEvent(UUID.randomUUID().toString(), atMs, item, date, done))
+        queueEvent(HubProtocol.routineCheckEvent(UUID.randomUUID().toString(), atMs, item, date, done))
 
-    private fun queueRoutine(event: JsonObject) {
+    fun recordCard(id: String, state: String) =
+        queueEvent(HubProtocol.cardStateEvent(UUID.randomUUID().toString(), nowMs(), id, state))
+
+    private fun queueEvent(event: JsonObject) {
         // A cold Done broadcast can arrive before the first Prefs emission.
         if (!configured && stateStore.read().lastSyncAtMs == null) return
         eventsStore.enqueue(event)
@@ -537,7 +545,10 @@ internal class HubSync(
         }.toSet()
         // Only a 200 removes the events sent; anything queued meanwhile stays. A new hub's first
         // accepted sync drops the old hub's queue and shown ids.
-        if (fresh) eventsStore.clear() else if (sentIds.isNotEmpty()) {
+        if (fresh) {
+            clearFeed()
+            eventsStore.clear()
+        } else if (sentIds.isNotEmpty()) {
             withContext(Dispatchers.IO) {
                 try {
                     parts.forEach { it.beforeAck(response.raw, sentEvents) }

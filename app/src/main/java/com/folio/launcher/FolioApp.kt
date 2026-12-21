@@ -19,6 +19,7 @@ import com.folio.launcher.hub.ConfigPart
 import com.folio.launcher.hub.GymPart
 import com.folio.launcher.hub.HubEventsStore
 import com.folio.launcher.gym.GymStore
+import com.folio.launcher.feed.FeedStore
 import com.folio.launcher.hub.HubConfigStore
 import com.folio.launcher.hub.OutboxPart
 import com.folio.launcher.hub.snapshot
@@ -97,6 +98,8 @@ class FolioApp : Application() {
         private set
     internal lateinit var gym: GymStore
         private set
+    internal lateinit var feed: FeedStore
+        private set
     internal lateinit var routine: com.folio.launcher.routine.RoutineAlarms
         private set
 
@@ -157,10 +160,12 @@ class FolioApp : Application() {
         places = PlaceTracker(this)
         val events = HubEventsStore(this)
         gym = GymStore(this, events)
+        feed = FeedStore(this, events)
         routine = com.folio.launcher.routine.RoutineAlarms(this, healthyScope)
         hub = HubSync(
             this, prefsStore, tidbitsStore, connectivity,
             eventsStore = events,
+            clearFeed = feed::clear,
             parts = listOf(ConfigPart(hubConfig), OutboxPart(this), GymPart(gym)),
             clearConfig = { hubConfig.clear(); gym.clear() },
             placeSource = { places.current.value },
