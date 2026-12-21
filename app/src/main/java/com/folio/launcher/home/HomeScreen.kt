@@ -157,6 +157,7 @@ fun HomeScreen(
     onOpenInOpenCode: (String) -> Unit = {},
     /** A tap on an agent-set home line: records it and runs its action. */
     onHomeLineTap: (HomeLine) -> Unit = {},
+    onOpenLink: (String) -> Unit = {},
     /** An agent-set home line swiped away or dismissed from TalkBack. */
     onHomeLineDismiss: (String) -> Unit = {},
     /** A hold on a session (rail, pass or board): that session straight in the OpenCode app. */
@@ -288,6 +289,7 @@ fun HomeScreen(
     val settled = if (lastPage in pages) lastPage else HomePage.Home
     val showPass = settled == HomePage.Sessions
     val notebookShown = settled == HomePage.Notebook
+    val feedShown = settled == HomePage.FEED
     val dayShown = settled == HomePage.Day
     val healthShown = settled == HomePage.Health
     val gymShown = settled == HomePage.Gym
@@ -561,7 +563,7 @@ fun HomeScreen(
 
         BackHandler(
             enabled = state.peek != null || searchOpen || askOpen || pull.showing ||
-                pinSlot >= 0 || showPass || notebookShown || gymShown || dayShown || healthShown,
+                pinSlot >= 0 || showPass || notebookShown || feedShown || gymShown || dayShown || healthShown,
         ) {
             when {
                 // The peek card is next: Back closes it.
@@ -579,7 +581,7 @@ fun HomeScreen(
                 pull.locked -> animateSheetTo(peekSheetPx)
                 pull.showing -> collapse()
                 // After the overlays (and the sheet), Back on the pass page returns to the print.
-                showPass || notebookShown || gymShown || dayShown || healthShown -> moveToPage(homeIndex)
+                showPass || notebookShown || feedShown || gymShown || dayShown || healthShown -> moveToPage(homeIndex)
                 else -> collapse()
             }
         }
@@ -956,6 +958,12 @@ fun HomeScreen(
                     HomePage.Home -> printPage()
                     HomePage.Sessions -> passPage()
                     HomePage.Notebook -> NotebookPage(notebookShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest)
+                    HomePage.FEED -> FeedPage(feedShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest) { action ->
+                        when {
+                            action.startsWith("open_page:") -> pageIndex(action.removePrefix("open_page:"))?.let(::moveToPage)
+                            action.startsWith("open_url:") -> onOpenLink(action)
+                        }
+                    }
                     HomePage.Gym -> GymPage(gymShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest)
                     HomePage.Day -> DayPage(
                         dayShown && !ps.isScrollInProgress && gesturesEnabled && sheetAtRest,
@@ -969,7 +977,7 @@ fun HomeScreen(
             printPage()
         }
 
-        if (!notebookShown && !gymShown && !dayShown && !healthShown) Box(
+        if (!notebookShown && !feedShown && !gymShown && !dayShown && !healthShown) Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -1337,6 +1345,7 @@ private fun homeLineTapLabel(line: HomeLine, apps: List<LaunchableApp>, pages: L
                 ?.takeIf { it in pages } ?: return null
             when (page) {
                 HomePage.Notebook -> "Open Notebook"
+                HomePage.FEED -> "Open Feed"
                 HomePage.Home -> "Open Home"
                 HomePage.Sessions -> "Open Sessions"
                 HomePage.Day -> "Open Day"

@@ -206,7 +206,7 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
 
 ## Life pages kit
 
-`home/LifeKit.kt` shares the controls for Day, Gym and Notebook. In `ui/Theme.kt`, LifeDisplay leads,
+`home/LifeKit.kt` shares the controls for Day, Gym, Notebook and Feed. In `ui/Theme.kt`, LifeDisplay leads,
 LifeStat shows a reading, LifeTitle names it, LifeRow names an item, LifeMeta adds context and
 LifeTime keeps times and targets aligned. Use PrintInk and FrostMute on frost, with one filled Slab
 per page. No orange or red; teal is only for something running now, such as a rest timer or recording.

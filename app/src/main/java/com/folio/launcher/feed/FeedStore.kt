@@ -35,14 +35,14 @@ internal class FeedStore(private val app: FolioApp, private val queue: HubEvents
     }.getOrDefault(FeedState()))
     val state: StateFlow<FeedState> = current.asStateFlow()
 
-    @Synchronized fun refresh() {
-        if (flight?.isActive == true) return
-        flight = scope.launch {
+    @Synchronized fun refresh(): Job {
+        flight?.takeIf { it.isActive }?.let { return it }
+        return scope.launch {
             app.hub.readFeed {
                 ensureActive()
                 accept(api.fetchCards())
             }
-        }
+        }.also { flight = it }
     }
 
     @Synchronized private fun accept(result: CardsResult) {

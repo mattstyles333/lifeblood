@@ -3,6 +3,7 @@ package com.folio.launcher.home
 /** One page the home pager can hold, keyed by the wire name the hub's config uses. */
 enum class HomePage(val wire: String) {
     Notebook("notebook"),
+    FEED("feed"),
     Home("home"),
     Sessions("sessions"),
     Day("day"),
