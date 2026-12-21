@@ -2,6 +2,7 @@ package com.folio.launcher.hub
 
 import android.os.SystemClock
 import com.folio.launcher.FolioApp
+import com.folio.launcher.notify.HubNotices
 import com.folio.launcher.phone.AgentHands
 import com.folio.launcher.phone.LayoutSetTool
 import com.folio.launcher.phone.PhoneTools
@@ -76,7 +77,7 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             val item = element as? JsonObject ?: continue
             val id = item.text("id")?.takeIf(validId::matches) ?: continue
             val kind = item.text("kind")
-            if (kind != SettingsSetTool.NAME && kind != LayoutSetTool.NAME) continue
+            if (kind != SettingsSetTool.NAME && kind != LayoutSetTool.NAME && kind != HubNotices.KIND) continue
             val expires = item.time("expires_at") ?: continue
             if (item["not_before"] != null && item["not_before"] != JsonNull) {
                 if (server < (item.time("not_before") ?: continue)) continue
@@ -88,6 +89,21 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             receipts[id] = Receipt(previous?.result ?: "failed", previous?.at ?: now.toString(), expires.toString(), destination)
             save(receipts)
             if (previous != null) continue
+            if (kind == HubNotices.KIND) {
+                if (upperNow() >= expires) {
+                    receipts[id] = receipts.getValue(id).copy(pendingFor = null)
+                    save(receipts)
+                    continue
+                }
+                val notice = HubNotices.parse(item["payload"] as? JsonObject)
+                val posted = notice != null && HubNotices.post(
+                    app, id, notice.title, notice.text, notice.channel, notice.action, notice.sound,
+                )
+                val pending = destination.takeIf { upperNow() < expires }
+                receipts[id] = Receipt(if (posted) "done" else "failed", Instant.now().toString(), expires.toString(), pending)
+                save(receipts)
+                continue
+            }
             val args = item["payload"] as? JsonObject ?: continue
             val setter = AgentHands(app, hubLive = { upperNow() < expires })
             val tool = if (kind == SettingsSetTool.NAME) {

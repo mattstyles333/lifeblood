@@ -1,6 +1,5 @@
 package com.folio.launcher
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -45,7 +44,9 @@ import com.folio.launcher.telemetry.Telemetry
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.PrintController
 import com.folio.launcher.data.RingerController
+import com.folio.launcher.home.HomePage
 import com.folio.launcher.home.HomeScreen
+import com.folio.launcher.notify.LineActions
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.phone.ScreenSource
 import com.folio.launcher.safemode.SafeModeHome
@@ -144,15 +145,64 @@ class MainActivity : ComponentActivity() {
                 }
 
 
+                fun openPageAction(page: String) {
+                    requestedPage = page
+                    idleEpoch++
+                }
+                fun openHomeAction() {
+                    nav.popToHome()
+                    requestedPage = "home"
+                    idleEpoch++
+                }
+                fun openAppAction(pkg: String) {
+                    viewModel.state.value.apps.firstOrNull { it.packageName == pkg }?.let { viewModel.launch(it) }
+                }
+                fun openSessionAction(id: String) {
+                    val now = viewModel.state.value
+                    val sessions = now.openCodeSessions +
+                        now.sessionGroups.waiting + now.sessionGroups.running + now.sessionGroups.finished
+                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let { viewModel.openPeek(it) }
+                }
+                // A line tap is already home: null/talk does nothing and a check: line is ticked by
+                // the tap recording, so only the action itself runs. A notification tap can open any
+                // action, check: goes to Day without ticking, and talk or none goes Home.
+                val lineActions = LineActions(
+                    context = this@MainActivity,
+                    openPage = { wire ->
+                        val layout = viewModel.state.value.pageLayout
+                        val page = HomePage.fromWire(wire)
+                        if (page != null && layout.indexOf(page) >= 0) openPageAction(wire)
+                    },
+                    openHome = {},
+                    openApp = { openAppAction(it) },
+                    openSession = { openSessionAction(it) },
+                    onCheck = {},
+                )
+                val noticeActions = LineActions(
+                    context = this@MainActivity,
+                    openPage = { openPageAction(it) },
+                    openHome = { openHomeAction() },
+                    openApp = { openAppAction(it) },
+                    openSession = { openSessionAction(it) },
+                    onCheck = { openPageAction("day") },
+                )
+
                 LaunchedEffect(Unit) {
                     fun routeHome() {
+                        val hasHubAction = intent.hasExtra("hub_action")
+                        val hubAction = intent.getStringExtra("hub_action")
+                        intent.removeExtra("hub_action")
                         requestedPage = intent.getStringExtra("open_page") ?: intent.action
                             ?.takeIf { it.startsWith("open_page:") }?.removePrefix("open_page:")
                         intent.removeExtra("open_page")
                         if (intent.action?.startsWith("open_page:") == true) intent.action = null
-                        idleEpoch++
+                        // An open_session: action opens its docket, which the idle reset would close.
+                        if (hubAction?.startsWith("open_session:") != true) idleEpoch++
+                        if (hasHubAction) noticeActions.perform(hubAction)
                     }
-                    if (intent.hasExtra("open_page") || intent.action?.startsWith("open_page:") == true) {
+                    if (intent.hasExtra("open_page") || intent.action?.startsWith("open_page:") == true ||
+                        intent.hasExtra("hub_action")
+                    ) {
                         nav.popToHome()
                         routeHome()
                     }
@@ -250,36 +300,12 @@ class MainActivity : ComponentActivity() {
                     roleLauncher.launch(RingerController.roleIntent(this@MainActivity))
                 }
 
-                fun openLink(action: String) {
-                    val uri = action.removePrefix("open_url:").toUri()
-                    if (!uri.scheme.equals("https", ignoreCase = true)) return
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    } catch (_: ActivityNotFoundException) {
-                    }
-                }
-
                 // One home line's tap: record it, then carry out its action. Line text and action
                 // are content and never logged; a missing app or docket simply does nothing.
                 fun tapHomeLine(line: HomeLine) {
                     viewModel.tapHomeLine(line.id)
                     val action = line.action ?: return
-                    when {
-                        action.startsWith("open_app:") -> {
-                            val pkg = action.removePrefix("open_app:")
-                            state.apps.firstOrNull { it.packageName == pkg }?.let { viewModel.launch(it) }
-                        }
-                        action.startsWith("open_session:") -> {
-                            val id = action.removePrefix("open_session:")
-                            val sessions = state.openCodeSessions +
-                                state.sessionGroups.waiting +
-                                state.sessionGroups.running +
-                                state.sessionGroups.finished
-                            sessions.firstOrNull { it.openId == id || it.rootId == id }
-                                ?.let { viewModel.openPeek(it) }
-                        }
-                        action.startsWith("open_url:") -> openLink(action)
-                    }
+                    lineActions.perform(action)
                 }
 
                 NavHost(
@@ -344,7 +370,7 @@ class MainActivity : ComponentActivity() {
                             onHoldSession = { viewModel.openInOpenCode(this@MainActivity, it) },
                             peekOnce = viewModel::peekOnce,
                             onHomeLineTap = { line -> tapHomeLine(line) },
-                            onOpenLink = ::openLink,
+                            onOpenLink = noticeActions::openLink,
                             onHomeLineDismiss = viewModel::dismissHomeLine,
                             onSendPeekAnswer = viewModel::sendFormAnswer,
                             onDenyPeekPermission = { id, fingerprint -> viewModel.answerPermission(id, fingerprint, approve = false) },
