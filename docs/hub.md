@@ -104,8 +104,12 @@ background runs require background access too). Optional dashboard reads stay on
   the same allowlist as the phone tools. Changes appear under **Changed by an agent** with a Hub
   label and Undo. `hub_receipts.json` records IDs before execution, never payloads. The next sync
   reports done or failed; an interrupted command counts as failed rather than running twice.
-  Disconnect retains receipts for replay protection. Expired items, `notify` and unknown kinds
-  get no acknowledgement.
+  Disconnect retains receipts for replay protection. Expired items and unknown kinds get no
+  acknowledgement. A `notify` item (title 1–60, text ≤ 160, optional channel, action and sound)
+  posts one notification on its role's sound channel, tagged by outbox id so a repeat replaces
+  it; its tap runs the action (`check:` opens Day without ticking) and a `check:` `Done` action
+  ticks today's routine item and clears it. Notifications off or the channel disabled records
+  `failed`; nothing of the title, text or action is logged.
 - Events: `line_state` (`shown` once per line id, reported by the visible home renderer — the rows
   actually drawn within its font-scale limit and the quote slot, keyed on the rendered line's id,
   on the home page while Opagent is in front; lines received in Settings, on another page or while

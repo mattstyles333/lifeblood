@@ -307,16 +307,6 @@ fun HomeScreen(
 
     fun pageIndex(wire: String) = HomePage.fromWire(wire)?.let { pages.indexOf(it) }?.takeIf { it >= 0 }
 
-    // A home line's action that names a page moves the pager there when that page is in the
-    // layout; the tap is still recorded through the parent, whose unknown actions do nothing.
-    val handleHomeLineTap: (HomeLine) -> Unit = { line ->
-        onHomeLineTap(line)
-        val action = line.action
-        if (action != null && action.startsWith("open_page:")) {
-            pageIndex(action.removePrefix("open_page:"))?.let(::moveToPage)
-        }
-    }
-
     // A refused password still needs to be seen: when it is learned (or the screen starts in it),
     // the pass page is where its "refused the password" line lives.
     LaunchedEffect(multiPage, state.startOnPass) {
@@ -758,7 +748,7 @@ fun HomeScreen(
                     onHoldSession = holdSession,
                     homeLines = state.homeLines,
                     homeLineActionLabel = { line -> homeLineTapLabel(line, state.apps, pages) },
-                    onHomeLineTap = handleHomeLineTap,
+                    onHomeLineTap = onHomeLineTap,
                     onHomeLineDismiss = onHomeLineDismiss,
                     hintShowing = hint != null,
                     motionStill = motion.still,
