@@ -8,7 +8,6 @@ import android.provider.Telephony
 import android.telecom.TelecomManager
 import com.folio.launcher.notify.Approvals
 import com.folio.launcher.phone.actions.HubControl
-import java.util.concurrent.ConcurrentHashMap
 
 internal enum class A11yOp {
     ScreenRead,
@@ -33,9 +32,6 @@ internal object A11yGuards {
         "com.android.phone",
         "com.android.server.telecom",
     )
-
-    // Process-lifetime cache of whether a package holds CALL_PHONE or SEND_SMS.
-    private val callOrSmsCache = ConcurrentHashMap<String, Boolean>()
 
     fun evaluate(
         op: A11yOp,
@@ -104,15 +100,13 @@ internal object A11yGuards {
     }
 
     private fun hasCallOrSmsPermission(context: Context, pkg: String): Boolean {
-        return callOrSmsCache.getOrPut(pkg) {
-            val pm = context.packageManager
-            val call = runCatching {
-                pm.checkPermission(Manifest.permission.CALL_PHONE, pkg) == PackageManager.PERMISSION_GRANTED
-            }.getOrDefault(false)
-            val sms = runCatching {
-                pm.checkPermission(Manifest.permission.SEND_SMS, pkg) == PackageManager.PERMISSION_GRANTED
-            }.getOrDefault(false)
-            call || sms
-        }
+        val pm = context.packageManager
+        val call = runCatching {
+            pm.checkPermission(Manifest.permission.CALL_PHONE, pkg) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
+        if (call) return true
+        return runCatching {
+            pm.checkPermission(Manifest.permission.SEND_SMS, pkg) == PackageManager.PERMISSION_GRANTED
+        }.getOrDefault(false)
     }
 }

@@ -90,7 +90,7 @@ class ShellUserService : Binder {
             val group = pgid.get()
             if (group > 1) {
                 runCatching {
-                    ProcessBuilder("kill", "-KILL", "-$group").start().waitFor(500L, TimeUnit.MILLISECONDS)
+                    ProcessBuilder("kill", "-KILL", "--", "-$group").start().waitFor(500L, TimeUnit.MILLISECONDS)
                 }
             }
             runCatching { process.destroyForcibly() }
