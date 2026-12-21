@@ -85,33 +85,13 @@ internal class AppsTool(private val app: Context) : PhoneTool {
             var today = emptyList<JsonObject>()
             var lastApp: Pair<String, String>? = null
             if (usageAccess) {
-                val dayStart = Ranking.startOfDay(now)
-                val stats = withContext(Dispatchers.IO) {
-                    runCatching {
-                        app.getSystemService(UsageStatsManager::class.java)
-                            ?.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dayStart, now)
-                            .orEmpty()
-                    }.getOrDefault(emptyList())
-                }
-                val foreground = HashMap<String, Long>()
-                var newestAt = 0L
-                for (stat in stats) {
-                    val pkg = stat.packageName ?: continue
-                    if (pkg == app.packageName || pkg !in byPackage) continue
-                    val ms = stat.totalTimeInForeground
-                    if (ms > 0L) foreground[pkg] = maxOf(foreground[pkg] ?: 0L, ms)
-                    val usedAt = stat.lastTimeUsed
-                    if (usedAt > newestAt) {
-                        newestAt = usedAt
-                        lastApp = pkg to byPackage.getValue(pkg).label
-                    }
-                }
-                today = foreground.entries.sortedByDescending { it.value }.take(MAX_TODAY).map { (pkg, ms) ->
-                    val item = byPackage.getValue(pkg)
+                val usage = foregroundToday(byPackage, now)
+                lastApp = usage.last
+                today = usage.rows.take(MAX_TODAY).map { (pkg, label, minutes) ->
                     buildJsonObject {
-                        put("label", item.label)
+                        put("label", label)
                         put("package", pkg)
-                        put("foreground_min", (ms / 6000.0).roundToLong() / 10.0)
+                        put("foreground_min", minutes)
                     }
                 }
             }
@@ -144,6 +124,77 @@ internal class AppsTool(private val app: Context) : PhoneTool {
         } catch (e: Exception) {
             PhoneToolResult(UNAVAILABLE, isError = true)
         }
+    }
+
+    /** The installed apps' labels and packages, shared by the hub's `apps_list` action. */
+    internal fun installed(): List<Pair<String, String>> {
+        val folio = app.applicationContext as? FolioApp ?: return emptyList()
+        return folio.appRepository.apps.value
+            .distinctBy { it.packageName }
+            .map { it.packageName to it.label }
+            .sortedBy { it.second.lowercase() }
+    }
+
+    /** Today's foreground minutes per app (top [limit], or 15) plus the last app used; null without usage access. */
+    internal suspend fun usageToday(limit: Int = MAX_TODAY): JsonObject? {
+        val folio = app.applicationContext as? FolioApp ?: return null
+        if (!runCatching { RingerController.hasUsageAccess(app) }.getOrDefault(false)) return null
+        val now = System.currentTimeMillis()
+        val byPackage = folio.appRepository.apps.value.associateBy { it.packageName }
+        val usage = foregroundToday(byPackage, now)
+        val dayStart = Instant.ofEpochMilli(Ranking.startOfDay(now)).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        return buildJsonObject {
+            put("date", dayStart)
+            putJsonArray("apps") {
+                usage.rows.take(limit.coerceIn(1, 50)).forEach { (pkg, label, minutes) ->
+                    add(buildJsonObject {
+                        put("package", pkg)
+                        put("label", label)
+                        put("minutes", minutes)
+                    })
+                }
+            }
+            usage.last?.let { (pkg, label) ->
+                putJsonObject("last_app") {
+                    put("package", pkg)
+                    put("label", label)
+                }
+            }
+        }
+    }
+
+    private data class ForegroundDay(
+        val rows: List<Triple<String, String, Double>>,
+        val last: Pair<String, String>?,
+    )
+
+    private suspend fun foregroundToday(byPackage: Map<String, com.folio.launcher.data.LaunchableApp>, now: Long): ForegroundDay {
+        val dayStart = Ranking.startOfDay(now)
+        val stats = withContext(Dispatchers.IO) {
+            runCatching {
+                app.getSystemService(UsageStatsManager::class.java)
+                    ?.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, dayStart, now)
+                    .orEmpty()
+            }.getOrDefault(emptyList())
+        }
+        val foreground = HashMap<String, Long>()
+        var newestAt = 0L
+        var last: Pair<String, String>? = null
+        for (stat in stats) {
+            val pkg = stat.packageName ?: continue
+            if (pkg == app.packageName || pkg !in byPackage) continue
+            val ms = stat.totalTimeInForeground
+            if (ms > 0L) foreground[pkg] = maxOf(foreground[pkg] ?: 0L, ms)
+            val usedAt = stat.lastTimeUsed
+            if (usedAt > newestAt) {
+                newestAt = usedAt
+                last = pkg to byPackage.getValue(pkg).label
+            }
+        }
+        val rows = foreground.entries.sortedByDescending { it.value }.map { (pkg, ms) ->
+            Triple(pkg, byPackage.getValue(pkg).label, (ms / 6000.0).roundToLong() / 10.0)
+        }
+        return ForegroundDay(rows, last)
     }
 
     private fun iso(millis: Long): String =

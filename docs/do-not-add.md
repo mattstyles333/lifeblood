@@ -47,11 +47,33 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   allowlist (`home_style`, `motion_speed`, `show_clock`, `ask_provider`, `pass_held`, the four dock
   pins and hidden apps). The connected hub (e.g. `https://hub.example`) can change Opagent's
   settings and layout through those same tools and allowlist, logged as Hub with Undo.
-  `hub_receipts.json` keeps IDs, results, times and acknowledgement state, never payloads.
-  No tool acts outside Opagent: no other app, no Android setting, no
-  message, no money. Never settable by any tool, now or later: the OpenCode address or password,
+  `hub_receipts.json` keeps IDs, results, times, data/error and acknowledgement state, never a
+  command payload; an approval's recipient, text or command lives only in its PendingIntent extras
+  and posted notification, never in the receipt file.
+  **Hub actions (contract v2.3; owner ask 2026-12-21: "I'd personally love to just give opagent full
+  access to all android permissions period- then expose em all to hub to access/control … software in
+  opagent hub is far easier to manage/control/update than on android").** With the phone-local
+  Settings › Hub control master switch “Let the hub control this phone” on, the hub's `do` outbox
+  kind may read phone state and act on other apps and Android settings through the actions
+  registered in `phone/actions/`. Each action runs at most once under `NonCancellable` with its time
+  limit (10 s), returns a code and ≤ 16 KB data (truncated by UTF-8 compact JSON with
+  `"truncated":true`), and acks carry at most 128 KB of data per request (the rest waits for the
+  next `ack` sync). No money: no payment actions; protected apps (default wallets, PayPal and UK
+  banks, editable on the phone) are refused by the Accessibility and Shizuku modules. Messages and
+  calls to people need the owner's tap on the phone for that exact text or command: send actions
+  post an approval notification showing the recipient and exact text (or command), Cancel or expiry
+  is `failed` `not_approved`, and Send opens a no-UI, non-exported activity through a
+  random-nonce-checked `PendingIntent.getActivity`. The hub cannot turn on its own control: the
+  Hub control switch, protected and messaging app lists, recent actions and the future Accessibility
+  and Shizuku module switches are phone-local only, off when first introduced and kept across
+  updates, and never in the `settings_set` allowlist or device settings. Recent actions keep time,
+  action id and result code only. No foreground service; never recipient, message or command text in
+  logs, crash reports or receipts.
+  Apart from the hub actions above, no tool acts outside Opagent: no other app, no Android setting,
+  no message, no money. Never settable by any tool, now or later: the OpenCode address or password,
   the hub address or token, any key, `automatic_updates` and anything under Updates, diagnostics,
-  the phone-tools master switch and per-tool switches. Phone tool results never reach logs, telemetry or
+  the phone-tools master switch and per-tool switches, the Hub control switch and app lists, and the
+  future Accessibility and Shizuku module switches. Phone tool results never reach logs, telemetry or
   prefs: only the tool's name and call time are stored, and no tool ever returns the OpenCode
   address or password, the hub address or token, the OpenRouter key or any token. Stored on the
   phone: lines an agent sends with `home_show` or the hub syncs in `tidbits.json` to be drawn, the

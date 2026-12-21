@@ -69,6 +69,68 @@ internal class NotificationsTool(private val app: Context) : PhoneTool {
 
     private data class Row(val app: String, val title: String?, val text: String?, val postTime: Long)
 
+    /** A notification for hub actions: adds the stable key and whether it carries a reply action. */
+    internal data class DetailRow(
+        val packageName: String,
+        val label: String,
+        val title: String?,
+        val text: String?,
+        val key: String,
+        val postTimeMs: Long,
+        val hasReply: Boolean,
+    )
+
+    /** Readable notifications with text, keys and reply capability; null when access is off. */
+    internal fun detailRows(appFilter: String?, limit: Int): List<DetailRow>? {
+        val access = runCatching {
+            app.packageName in NotificationManagerCompat.getEnabledListenerPackages(app)
+        }.getOrDefault(false)
+        if (!access) return null
+        val snapshot = FolioSessionListener.activeNotificationsSnapshot() ?: return null
+        val wanted = appFilter?.takeIf { it.isNotBlank() }
+        return snapshot.mapNotNull { sbn -> runCatching { detailRow(sbn) }.getOrNull() }
+            .filter { row ->
+                wanted == null || row.packageName.equals(wanted, ignoreCase = true) ||
+                    row.label.equals(wanted, ignoreCase = true)
+            }
+            .sortedByDescending { it.postTimeMs }
+            .take(limit.coerceIn(1, MAX_DETAIL))
+    }
+
+    /** The notification a reply would go to, named for its approval: app and title, or null. */
+    internal fun replyRecipient(key: String): String? {
+        val snapshot = FolioSessionListener.activeNotificationsSnapshot() ?: return null
+        val row = snapshot.firstOrNull { it.key == key }?.let { runCatching { detailRow(it) }.getOrNull() }
+            ?: return null
+        return listOfNotNull(row.label, row.title).joinToString(" · ").takeIf { it.isNotBlank() }
+    }
+
+    private fun detailRow(sbn: StatusBarNotification): DetailRow? {
+        val pkg = sbn.packageName ?: return null
+        if (pkg == app.packageName) return null
+        val notification = sbn.notification ?: return null
+        val flags = notification.flags
+        if (flags and Notification.FLAG_ONGOING_EVENT != 0) return null
+        if (flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
+        if (notification.visibility == Notification.VISIBILITY_SECRET) return null
+        val public = notification.visibility == Notification.VISIBILITY_PRIVATE && notification.publicVersion != null
+        val extras = if (public) notification.publicVersion?.extras else notification.extras
+        val title = readText(extras, Notification.EXTRA_TITLE)?.takeIf { it.isNotBlank() }?.let(::clip)
+        val text = readText(extras, Notification.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let(::clip)
+        val hasReply = notification.actions.orEmpty().any { action ->
+            !action.remoteInputs.isNullOrEmpty()
+        }
+        return DetailRow(
+            packageName = pkg,
+            label = appLabel(pkg),
+            title = title,
+            text = text,
+            key = sbn.key,
+            postTimeMs = sbn.postTime,
+            hasReply = hasReply,
+        )
+    }
+
     /** One notification for the hub snapshot: app and person only, never the message text. */
     internal data class HubRow(
         val pkg: String,
@@ -146,6 +208,7 @@ internal class NotificationsTool(private val app: Context) : PhoneTool {
 
     private companion object {
         const val MAX = 20
+        const val MAX_DETAIL = 50
         const val MAX_CHARS = 200
         const val OFF = "Notification access is off for Opagent."
     }

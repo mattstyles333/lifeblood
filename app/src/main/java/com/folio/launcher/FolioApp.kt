@@ -22,6 +22,7 @@ import com.folio.launcher.gym.GymStore
 import com.folio.launcher.feed.FeedStore
 import com.folio.launcher.hub.HubConfigStore
 import com.folio.launcher.hub.OutboxPart
+import com.folio.launcher.hub.OutboxReceipts
 import com.folio.launcher.hub.snapshot
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.phone.AgentChangesStore
@@ -97,6 +98,9 @@ class FolioApp : Application() {
     /** Push wake: hub-provided FCM client config, token and last-sent token (never in the APK). */
     internal lateinit var push: PushSetup
         private set
+    /** Outbox receipts shared by hub sync and the no-UI approval activity (`hub_receipts.json`). */
+    internal lateinit var receipts: OutboxReceipts
+        private set
     internal lateinit var places: PlaceTracker
         private set
     internal lateinit var hubConfig: HubConfigStore
@@ -133,6 +137,8 @@ class FolioApp : Application() {
         // Push wake: initialise Firebase from the hub's runtime values before safe-mode returns, so
         // a push-started process has the default app ready for WakeService. Touches only folio_push.
         runCatching { PushSetup(this).also { push = it }.restore() }
+        // Stores no content and reads nothing until used; ready for the approval activity in normal mode.
+        receipts = OutboxReceipts(this)
         if (start.bare) {
             // Rule E: bare mode shares nothing with the code that may be crashing. Only telemetry
             // (one event, counts only) and the ringer's restore of the user's own DND policy start,

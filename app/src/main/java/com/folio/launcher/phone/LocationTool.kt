@@ -26,7 +26,10 @@ import kotlinx.serialization.json.putJsonObject
  * Coordinates only (no geocoding, no network); any field the fix does not carry is left out, and
  * `age_s` and `fresh` are always there so a stale fix is never read as now.
  */
-internal class LocationTool(private val app: Context) : PhoneTool {
+internal class LocationTool(
+    private val app: Context,
+    private val fixTimeoutMs: Long = FIX_TIMEOUT_MS,
+) : PhoneTool {
     override val name: String = "location"
     override val title: String = "Location"
     override val description: String =
@@ -92,7 +95,7 @@ internal class LocationTool(private val app: Context) : PhoneTool {
 
     @SuppressLint("MissingPermission")
     private suspend fun currentLocation(manager: LocationManager, provider: String): Location? =
-        withTimeoutOrNull(FIX_TIMEOUT_MS) {
+        withTimeoutOrNull(fixTimeoutMs) {
             suspendCancellableCoroutine { continuation ->
                 val signal = CancellationSignal()
                 continuation.invokeOnCancellation { signal.cancel() }

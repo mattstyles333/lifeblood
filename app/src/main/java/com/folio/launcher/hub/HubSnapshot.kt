@@ -14,6 +14,9 @@ import com.folio.launcher.phone.MediaTool
 import com.folio.launcher.phone.NotificationsTool
 import com.folio.launcher.phone.PhoneToolResult
 import com.folio.launcher.phone.StatusTool
+import com.folio.launcher.phone.actions.ActionModule
+import com.folio.launcher.phone.actions.HubControl
+import com.folio.launcher.phone.actions.PhoneActions
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.serialization.json.Json
@@ -89,7 +92,37 @@ internal class HubSnapshot(
             if (media.containsKey("playing")) body["media"] = media
         }
         healthSource(background)?.let { body["health"] = it }
+        body["capabilities"] = capabilities(nowMs)
         return JsonObject(body)
+    }
+
+    /** The contract v2.3 snapshot part: switches, module states and every action with its needs. */
+    private fun capabilities(nowMs: Long): JsonObject {
+        val hubControlOn = HubControl(app).enabled()
+        val actions = buildJsonArray {
+            for (action in PhoneActions.all().take(MAX_CAPABILITY_ACTIONS)) {
+                val missing = action.needs(app).take(MAX_CAPABILITY_NEEDS).map { it.take(MAX_NEED_CHARS) }
+                add(buildJsonObject {
+                    put("id", action.id)
+                    put("kind", action.kind.wire)
+                    put("ok", hubControlOn && missing.isEmpty() && action.module == ActionModule.Core)
+                    put("needs", buildJsonArray { missing.forEach { add(JsonPrimitive(it)) } })
+                })
+            }
+        }
+        return buildJsonObject {
+            put("at", HubProtocol.iso(nowMs))
+            put("switches", buildJsonObject {
+                put("hub_control", hubControlOn)
+                put("accessibility", false)
+                put("shizuku", false)
+            })
+            put("modules", buildJsonObject {
+                put("accessibility", "off")
+                put("shizuku", "absent")
+            })
+            put("actions", actions)
+        }
     }
 
     private fun dndNow(): Boolean? = runCatching {
@@ -184,6 +217,9 @@ internal class HubSnapshot(
         val JSON = Json { ignoreUnknownKeys = true }
         const val MAX_CALENDAR = 10
         const val MAX_NOTIFICATIONS = 20
+        const val MAX_CAPABILITY_ACTIONS = 100
+        const val MAX_CAPABILITY_NEEDS = 8
+        const val MAX_NEED_CHARS = 40
     }
 }
 
