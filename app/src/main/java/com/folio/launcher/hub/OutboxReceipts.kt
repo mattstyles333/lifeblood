@@ -10,11 +10,16 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+/** Pending destination used when a receipt resolves before this process has synced the hub. */
+internal const val PENDING_ANY_DESTINATION = "*"
+
 /**
  * One hub outbox receipt in `hub_receipts.json`. Kept after acknowledgement for replay
- * protection. Result codes are stable (`done`, `failed`, `awaiting`); `data` and `error` are what
- * the hub stores as `outbox.result_data` / `outbox.result_error`. Never the recipient, message
- * text or command of an approval: those live only in its PendingIntent extras and notification.
+ * protection (pruned 24 h after expiry, except `awaiting` and `running`). Result codes are stable
+ * (`done`, `failed`, `awaiting`, `running`); `data` and `error` are what the hub stores as
+ * `outbox.result_data` / `outbox.result_error` (`data` is nulled once acked). Never the recipient,
+ * message text or command of an approval: those live only in its PendingIntent extras and
+ * notification.
  */
 @Serializable
 internal data class Receipt(

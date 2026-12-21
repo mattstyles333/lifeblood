@@ -54,6 +54,7 @@ internal object NotificationReplyAction : PhoneAction {
             val resultIntent = Intent()
             val results = Bundle().apply { putCharSequence(input.resultKey, text) }
             RemoteInput.addResultsToIntent(inputs, resultIntent, results)
+            RemoteInput.setResultsSource(resultIntent, RemoteInput.SOURCE_FREE_FORM_INPUT)
             val sent = runCatching { pending.send(context, 0, resultIntent) }.isSuccess
             if (!sent) return@withContext ActionResult.error("failed:reply")
             return@withContext ActionResult.ok(buildJsonObject { put("sent", true) })

@@ -3,6 +3,7 @@ package com.folio.launcher.hub
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import java.time.Instant
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.Connectivity
 import com.folio.launcher.data.Net
@@ -96,6 +97,12 @@ internal class HubSync(
         private set
     var requestStartMs: Long = 0
         private set
+
+    /** Last hub server time anchored to elapsedRealtime, for approval expiry when available. */
+    @Volatile
+    private var serverTimeAnchorMs: Long? = null
+    @Volatile
+    private var serverTimeElapsedMs: Long = 0L
     private val statusLock = Any()
 
     @Volatile
@@ -237,6 +244,20 @@ internal class HubSync(
             .flatMap { listOfNotNull(it.startsAtMs, it.expiresAtMs).asSequence() }
             .filter { it > now }
             .minOrNull()
+
+    /** The hub's current time from the last sync anchor, or null before any sync reply. */
+    internal fun serverNow(): Instant? {
+        val anchor = serverTimeAnchorMs ?: return null
+        val elapsed = (SystemClock.elapsedRealtime() - serverTimeElapsedMs).coerceAtLeast(0L)
+        return Instant.ofEpochMilli(anchor).plusMillis(elapsed)
+    }
+
+    private fun recordServerTime(root: JsonObject) {
+        val raw = (root["server_time"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return
+        val instant = runCatching { Instant.parse(raw) }.getOrNull() ?: return
+        serverTimeAnchorMs = instant.toEpochMilli()
+        serverTimeElapsedMs = SystemClock.elapsedRealtime()
+    }
 
     /** Settings › Hub: Sync now (foreground only while Opagent is actually in front). */
     fun syncNow() {
@@ -521,6 +542,7 @@ internal class HubSync(
                         recordFailure(HubResult.Http, 200, trigger)
                         return HubSyncOutcome.Failed
                     }
+                    recordServerTime(parsed.raw)
                     val outcome = applyResponse(parsed, sentEvents, now, trigger, fresh, pushToken)
                     if (connectAttempt != null) {
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured

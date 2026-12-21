@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Bundle
 import com.folio.launcher.FolioApp
 import com.folio.launcher.hub.HubScheduler
+import com.folio.launcher.hub.PENDING_ANY_DESTINATION
 import com.folio.launcher.phone.actions.ActionKind
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.PhoneActions
@@ -45,16 +46,17 @@ class ApprovalActivity : Activity() {
         val args = runCatching {
             Json.parseToJsonElement(argsJson ?: "{}") as? JsonObject
         }.getOrNull()
-        val nowMs = System.currentTimeMillis()
-        val nowIso = Instant.ofEpochMilli(nowMs).toString()
-        val destination = app.hub.destinationKey
+        val phoneNowMs = System.currentTimeMillis()
+        val nowIso = Instant.ofEpochMilli(phoneNowMs).toString()
+        val hubNowMs = app.hubOrNull?.serverNow()?.toEpochMilli() ?: phoneNowMs
+        val destination = app.hub.destinationKey.ifBlank { PENDING_ANY_DESTINATION }
         val control = HubControl(this)
         val recentId = action?.id ?: actionId?.take(40) ?: "unknown"
 
         val chosen = action?.takeIf { it.kind == ActionKind.Send }
         val refusal: String? = when {
             decision != Approvals.DECISION_SEND -> "not_approved"
-            nowMs >= expiresMs -> "not_approved"
+            hubNowMs >= expiresMs -> "not_approved"
             chosen == null -> "unknown_action"
             !control.enabled() -> "off:hub_control"
             chosen.needs(this).isNotEmpty() -> "needs:${chosen.needs(this).first()}"
@@ -68,7 +70,7 @@ class ApprovalActivity : Activity() {
                 receipt.copy(
                     result = "failed",
                     at = nowIso,
-                    pendingFor = destination.takeIf { it.isNotBlank() },
+                    pendingFor = destination,
                     data = null,
                     error = code,
                 )
@@ -82,14 +84,15 @@ class ApprovalActivity : Activity() {
             return
         }
 
-        // Claim before running: a kill mid-run leaves failed, never a second run.
+        // Claim as running (not acked): a sync during the run cannot ack it; process death turns
+        // running older than the action's time limit + 30 s into failed:interrupted.
         val claimed = app.receipts.resolveAwaiting(outboxId) { receipt ->
             receipt.copy(
-                result = "failed",
+                result = "running",
                 at = nowIso,
-                pendingFor = destination.takeIf { it.isNotBlank() },
+                pendingFor = null,
                 data = null,
-                error = "failed:interrupted",
+                error = null,
             )
         }
         if (!claimed) {
@@ -108,7 +111,7 @@ class ApprovalActivity : Activity() {
                     current.copy(
                         result = "failed",
                         at = at,
-                        pendingFor = destination.takeIf { it.isNotBlank() },
+                        pendingFor = destination,
                         data = null,
                         error = result.error,
                     )
@@ -116,7 +119,7 @@ class ApprovalActivity : Activity() {
                     current.copy(
                         result = "done",
                         at = at,
-                        pendingFor = destination.takeIf { it.isNotBlank() },
+                        pendingFor = destination,
                         data = result.data,
                         error = null,
                     )
@@ -132,10 +135,6 @@ class ApprovalActivity : Activity() {
         runCatching { app.receipts.get(outboxId)?.action }.getOrNull()
 
     private fun requestAck(app: FolioApp) {
-        runCatching {
-            if (app.hubOrNull?.status?.value?.configured == true) {
-                HubScheduler.enqueueWake(app.applicationContext, "ack")
-            }
-        }
+        runCatching { HubScheduler.enqueueWake(app.applicationContext, "ack") }
     }
 }

@@ -181,7 +181,12 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   refused. Send runs the action and records `done`/`failed` with data; Cancel records `failed`
   `not_approved`. Expiry is caught on the next sync: an `awaiting` item past `expires` is acked
   `failed` `not_approved`. Late acks are allowed; a re-delivered `awaiting` item never re-arms or
-  re-runs, and its notification is posted again only when missing.
+  re-runs, and its notification is posted again only when missing. When Send runs, the receipt is
+  `running` (not acked, `pendingFor` null) so a sync during the run cannot ack it; a `running`
+  receipt older than the action's time limit + 30 s becomes `failed` `interrupted`. A receipt
+  resolved before a restart uses a `*` pending destination that the next sync swaps for the hub's
+  destination. Acked receipts drop their `data`; receipts are pruned 24 h after expiry except
+  `awaiting` and `running` ones.
 - **Ack budget**: at most 128 KB of ack `data` per request; the rest waits for the next `ack` sync.
   The 256 KB request fallback counts acks and events: it drops the snapshot first, then trims queued
   events to fit. After the sync lock is released, any sync that ran or resolved a `do` item (or

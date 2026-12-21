@@ -47,22 +47,52 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         ackRequested = false
         if (fresh) return emptyMap()
         val destination = app.hub.destinationKey
-        val now = Instant.now()
-        // An awaiting approval past its expiry is resolved here, on the next sync, as not_approved.
+        val phoneNow = Instant.now()
+        // Approval expiry and pruning use the hub's server time when an anchor is available.
+        val now = app.hub.serverNow() ?: phoneNow
+        // An awaiting approval past its expiry is resolved here, on the next sync, as not_approved;
+        // a running action past its time limit + 30 s (process death) becomes failed:interrupted.
         val expired = ArrayList<String>()
+        val interrupted = ArrayList<String>()
         receipts.mutate { map ->
             for ((id, receipt) in map.toList()) {
-                if (receipt.result != "awaiting") continue
-                val expiresAt = runCatching { Instant.parse(receipt.expires) }.getOrNull()
-                if (expiresAt != null && now < expiresAt) continue
-                map[id] = receipt.copy(
-                    result = "failed",
-                    at = now.toString(),
-                    pendingFor = destination,
-                    data = null,
-                    error = "not_approved",
-                )
-                expired += id
+                if (receipt.result == "awaiting" || receipt.result == "running") continue
+                val expiresAt = runCatching { Instant.parse(receipt.expires) }.getOrNull() ?: continue
+                if (expiresAt.plusSeconds(PRUNE_AFTER_EXPIRY_SECONDS) < now) map.remove(id)
+            }
+            for ((id, receipt) in map.toList()) {
+                when (receipt.result) {
+                    "awaiting" -> {
+                        val expiresAt = runCatching { Instant.parse(receipt.expires) }.getOrNull()
+                        if (expiresAt != null && now < expiresAt) continue
+                        map[id] = receipt.copy(
+                            result = "failed",
+                            at = phoneNow.toString(),
+                            pendingFor = destination,
+                            data = null,
+                            error = "not_approved",
+                        )
+                        expired += id
+                    }
+                    "running" -> {
+                        val startedAt = runCatching { Instant.parse(receipt.at) }.getOrNull()
+                        val timeoutMs = receipt.action?.let { PhoneActions.find(it)?.timeoutMs } ?: DEFAULT_ACTION_TIMEOUT_MS
+                        if (startedAt != null && phoneNow < startedAt.plusMillis(timeoutMs + RUNNING_GRACE_MS)) continue
+                        map[id] = receipt.copy(
+                            result = "failed",
+                            at = phoneNow.toString(),
+                            pendingFor = destination,
+                            data = null,
+                            error = "failed:interrupted",
+                        )
+                        interrupted += id
+                    }
+                    else -> {
+                        if (receipt.pendingFor == PENDING_ANY_DESTINATION) {
+                            map[id] = receipt.copy(pendingFor = destination)
+                        }
+                    }
+                }
             }
         }
         for (id in expired) {
@@ -70,9 +100,17 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             val action = receipts.get(id)?.action ?: "unknown"
             HubControl(app).recordRecent(action, "not_approved")
         }
+        for (id in interrupted) {
+            val action = receipts.get(id)?.action ?: "unknown"
+            HubControl(app).recordRecent(action, "failed:interrupted")
+        }
 
         val candidates = receipts.all().entries
-            .filter { (_, receipt) -> receipt.pendingFor == destination && receipt.result != "awaiting" }
+            .filter { (_, receipt) ->
+                receipt.pendingFor == destination &&
+                    receipt.result != "awaiting" &&
+                    receipt.result != "running"
+            }
             .sortedBy { it.value.at }
         val acks = ArrayList<JsonObject>()
         val ids = LinkedHashSet<String>()
@@ -109,7 +147,9 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             receipts.mutate { map ->
                 for (id in sent) {
                     val receipt = map[id] ?: continue
-                    if (receipt.pendingFor != null) map[id] = receipt.copy(pendingFor = null)
+                    if (receipt.pendingFor != null) {
+                        map[id] = receipt.copy(pendingFor = null, data = null)
+                    }
                 }
             }
         }
@@ -139,9 +179,9 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             val previous = receipts.get(id)
             if (kind == DO_KIND) {
                 if (previous != null) {
-                    if (previous.result == "awaiting") {
-                        // Re-delivery never re-arms or re-runs; only a missing notification is posted again.
-                        if (now < expires && !Approvals.isShowing(app, id)) {
+                    if (previous.result == "awaiting" || previous.result == "running") {
+                        // Re-delivery never re-arms or re-runs; only an awaiting missing notification is posted again.
+                        if (previous.result == "awaiting" && now < expires && !Approvals.isShowing(app, id)) {
                             repostApproval(item, id, expires)
                         }
                         continue
@@ -289,14 +329,14 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             }
             return false
         }
-        // Claim before running: a crash mid-run leaves failed, never a second run.
+        // Claim as running (not acked); a sync during the run cannot ack it. Process death leaves
+        // running older than its time limit + 30 s, which requestFields resolves as failed:interrupted.
         receipts.mutate { map ->
             map[id] = Receipt(
-                result = "failed",
+                result = "running",
                 at = Instant.now().toString(),
                 expires = expires.toString(),
-                pendingFor = destination,
-                error = "failed:interrupted",
+                pendingFor = null,
                 action = chosen.id,
             )
         }
@@ -367,6 +407,21 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
                     }
                 }
                 if (!best.isNullOrEmpty()) out[key] = JsonPrimitive(best)
+            } else if (value is JsonArray) {
+                var lo = 0
+                var hi = value.size
+                var best = 0
+                while (lo <= hi) {
+                    val mid = (lo + hi) / 2
+                    val candidate = LinkedHashMap(out).apply { put(key, JsonArray(value.take(mid))) }
+                    if (utf8Size(JsonObject(candidate)) <= MAX_ACK_DATA_ITEM_BYTES) {
+                        best = mid
+                        lo = mid + 1
+                    } else {
+                        hi = mid - 1
+                    }
+                }
+                if (best > 0) out[key] = JsonArray(value.take(best))
             }
         }
         val result = JsonObject(out)
@@ -387,5 +442,8 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         const val MAX_ACKS_PER_REQUEST = 50
         const val MAX_ACK_DATA_BYTES = 128 * 1024
         const val MAX_ACK_DATA_ITEM_BYTES = 16 * 1024
+        const val PRUNE_AFTER_EXPIRY_SECONDS = 24L * 60 * 60
+        const val RUNNING_GRACE_MS = 30_000L
+        const val DEFAULT_ACTION_TIMEOUT_MS = 10_000L
     }
 }

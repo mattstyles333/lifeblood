@@ -29,7 +29,12 @@ import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -311,6 +316,9 @@ internal object SpeakAction : PhoneAction {
     override val kind = ActionKind.Act
     override val module = ActionModule.Core
 
+    /** Process-lifetime scope: speech finishes and shuts down after the action returns ok on onStart. */
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun needs(context: Context): List<String> = emptyList()
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
@@ -326,45 +334,77 @@ internal object SpeakAction : PhoneAction {
                 var created: TextToSpeech? = null
                 created = TextToSpeech(appContext) { status ->
                     if (continuation.isActive) {
-                        continuation.resume(if (status == TextToSpeech.SUCCESS) created else null)
+                        if (status == TextToSpeech.SUCCESS) {
+                            continuation.resume(created)
+                        } else {
+                            runCatching { created?.shutdown() }
+                            continuation.resume(null)
+                        }
+                    } else {
+                        runCatching { created?.shutdown() }
                     }
                 }
+                continuation.invokeOnCancellation {
+                    runCatching { created?.shutdown() }
+                }
             } ?: return@withContext ActionResult.error("failed:tts")
+
+            var handedOff = false
+            var backstop: Job? = null
             try {
                 val language = runCatching { engine.setLanguage(Locale.getDefault()) }
                     .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
                 if (language == TextToSpeech.LANG_MISSING_DATA || language == TextToSpeech.LANG_NOT_SUPPORTED) {
                     return@withContext ActionResult.error("failed:tts_language")
                 }
-                val done = CompletableDeferred<Boolean>()
+                val started = CompletableDeferred<Boolean>()
+                val utteranceId = UUID.randomUUID().toString()
+                backstop = cleanupScope.launch {
+                    delay(text.length * 80L + 5_000L)
+                    runCatching { engine.stop() }
+                    runCatching { engine.shutdown() }
+                }
+                val cleanup: () -> Unit = {
+                    cleanupScope.launch {
+                        runCatching { engine.stop() }
+                        runCatching { engine.shutdown() }
+                        backstop?.cancel()
+                    }
+                }
                 engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) {
+                        started.complete(true)
+                    }
                     override fun onDone(utteranceId: String?) {
-                        done.complete(true)
+                        cleanup()
+                        started.complete(true)
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        done.complete(false)
+                        cleanup()
+                        started.complete(false)
                     }
                     override fun onError(utteranceId: String?, errorCode: Int) {
-                        done.complete(false)
+                        cleanup()
+                        started.complete(false)
                     }
                 })
                 val params = Bundle().apply {
                     putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_MUSIC)
                 }
-                val started = runCatching {
-                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, UUID.randomUUID().toString())
+                val speakResult = runCatching {
+                    engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
                 }.getOrDefault(TextToSpeech.ERROR)
-                if (started != TextToSpeech.SUCCESS) return@withContext ActionResult.error("failed:tts")
-                if (done.await()) {
-                    ActionResult.ok(buildJsonObject { put("spoken", true) })
-                } else {
-                    ActionResult.error("failed:tts")
-                }
+                if (speakResult != TextToSpeech.SUCCESS) return@withContext ActionResult.error("failed:tts")
+                if (!started.await()) return@withContext ActionResult.error("failed:tts")
+                handedOff = true
+                ActionResult.ok(buildJsonObject { put("spoken", true) })
             } finally {
-                runCatching { engine.stop() }
-                runCatching { engine.shutdown() }
+                if (!handedOff) {
+                    backstop?.cancel()
+                    runCatching { engine.stop() }
+                    runCatching { engine.shutdown() }
+                }
             }
         }
     }
