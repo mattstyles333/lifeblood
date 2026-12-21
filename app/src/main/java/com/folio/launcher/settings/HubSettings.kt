@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -30,6 +31,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.folio.launcher.FolioApp
 import com.folio.launcher.hub.HubConnectResult
 import com.folio.launcher.hub.HubResult
 import com.folio.launcher.hub.HubSaved
@@ -87,6 +90,8 @@ internal fun HubSettingsPage(
     onBackToSettings: () -> Unit,
 ) {
     val context = LocalContext.current
+    val app = context.applicationContext as FolioApp
+    val pushState by app.push.state.collectAsState()
     var address by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var tokenSaved by remember { mutableStateOf(false) }
@@ -136,6 +141,12 @@ internal fun HubSettingsPage(
     val locationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { resumeTick++ }
+    val batteryExempt = remember(resumeTick) {
+        runCatching {
+            context.getSystemService(PowerManager::class.java)
+                ?.isIgnoringBatteryOptimizations(context.packageName) == true
+        }.getOrDefault(false)
+    }
 
     fun connect() {
         if (checking) return
@@ -372,9 +383,51 @@ internal fun HubSettingsPage(
                     }
                 }
             }
+            SettingsRow(
+                "Background wake",
+                (if (batteryExempt) {
+                    "On · Opagent is exempt from battery optimisation. "
+                } else {
+                    "Off · tap to allow background wake. "
+                }) + "On Samsung, also add Opagent to “Never auto sleeping apps” " +
+                    "(Settings › Battery › Background usage limits).",
+            ) {
+                val intent = if (!batteryExempt) {
+                    Intent(
+                        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        "package:${context.packageName}".toUri(),
+                    )
+                } else {
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        "package:${context.packageName}".toUri(),
+                    )
+                }
+                runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                    .recoverCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+            }
+            SettingsRow(
+                "Never auto sleeping apps",
+                "Samsung: add Opagent in Settings › Battery › Background usage limits · tap to open App info",
+            ) {
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            "package:${context.packageName}".toUri(),
+                        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
+            }
+            SettingsRow("Push wake", pushState.text, enabled = false) {}
             Text(
-                "Background sync runs every 15 minutes with WorkManager, no foreground service. " +
-                    "Messages and notification text never go to the hub.",
+                "Background sync runs every 15 minutes with WorkManager, and wakes at once on a hub push. " +
+                    "No foreground service. Messages and notification text never go to the hub.",
                 color = PrintMute,
                 fontSize = 12.sp,
             )

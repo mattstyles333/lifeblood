@@ -34,7 +34,13 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   background sync
   with WorkManager, no foreground service, and background location only with
   `ACCESS_BACKGROUND_LOCATION`; the snapshot carries no notification or message text; lines go to
-  `tidbits.json` and events stay in the phone's own `hub_events.json` queue until a 200); and the diagnostics
+  `tidbits.json` and events stay in the phone's own `hub_events.json` queue until a 200);
+  **Google Firebase Cloud Messaging via Play services for push wake only** (owner ask 2026-12-21:
+  "give opagent full access … expose em all to hub"): the hub's `/v1/sync` reply carries its public
+  FCM client values (`push`), kept in the phone's `folio_push` prefs and used to initialise Firebase
+  at runtime — no Firebase values in the APK, repo or CI; the phone fetches its FCM token and sends
+  it only to the hub as `device.push_token`; a push carries only `{"t":"sync"}`, no content, and
+  posts no notification; `docs/hub.md` has the rules; and the diagnostics
   endpoint baked in by release CI (`FOLIO_DIAGNOSTICS_URL`; crash reports, errors and start-up time
   only, no content, no keys; off via Settings › Advanced › Diagnostics). Phone tools mostly read;
   two (`settings_set`, `layout_set`) change Opagent's own settings and layout through an explicit

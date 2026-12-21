@@ -15,6 +15,7 @@ import com.folio.launcher.phone.TidbitRules
 import com.folio.launcher.phone.TidbitState
 import com.folio.launcher.phone.TidbitsStore
 import com.folio.launcher.phone.wire
+import com.folio.launcher.push.PushSetup
 import com.folio.launcher.telemetry.Telemetry
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -71,6 +72,7 @@ internal class HubSync(
     private val clearConfig: () -> Unit,
     private val healthSource: suspend (Boolean) -> JsonObject?,
     private val tick: (String, Long) -> Unit,
+    private val push: PushSetup,
     private val placeSource: () -> String? = { null },
     private val client: HubClient = HubClient(),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
@@ -336,6 +338,7 @@ internal class HubSync(
                 eventsStore.clear()
                 stateStore.clear()
                 clearConfig()
+                runCatching { push.clear() }
                 runCatching { prefsStore.update { it.copy(hubAddress = "", hubToken = "") } }
                 updateStatus { HubStatus(configured = false) }
             }
@@ -416,19 +419,28 @@ internal class HubSync(
     }.getOrNull()
 
     /** One sync at a time, from the worker, Sync now or Connect. Prefs are read under the Mutex. */
-    suspend fun sync(trigger: String, background: Boolean): HubSyncOutcome = syncLock.withLock {
-        val prefs = runCatching { prefsStore.data.first() }.getOrNull() ?: return@withLock HubSyncOutcome.NotConfigured
-        if (prefs.hubAddress.isEmpty() || prefs.hubToken.isEmpty()) return@withLock HubSyncOutcome.NotConfigured
-        performSync(
-            address = prefs.hubAddress,
-            token = prefs.hubToken,
-            deviceIdParam = prefs.hubDeviceId,
-            trigger = trigger,
-            background = background,
-            fresh = false,
-            expectedGeneration = generation,
-        )
-    }.also { if (it is HubSyncOutcome.Ok) com.folio.launcher.notebook.NotesOutbox.flush(app) }
+    suspend fun sync(trigger: String, background: Boolean): HubSyncOutcome {
+        val outcome = syncLock.withLock {
+            HubScheduler.onSyncStarted()
+            val prefs = runCatching { prefsStore.data.first() }.getOrNull()
+                ?: return@withLock HubSyncOutcome.NotConfigured
+            if (prefs.hubAddress.isEmpty() || prefs.hubToken.isEmpty()) {
+                return@withLock HubSyncOutcome.NotConfigured
+            }
+            performSync(
+                address = prefs.hubAddress,
+                token = prefs.hubToken,
+                deviceIdParam = prefs.hubDeviceId,
+                trigger = trigger,
+                background = background,
+                fresh = false,
+                expectedGeneration = generation,
+            )
+        }
+        HubScheduler.onSyncFinished(app)
+        if (outcome is HubSyncOutcome.Ok) com.folio.launcher.notebook.NotesOutbox.flush(app)
+        return outcome
+    }
 
     private suspend fun performSync(
         address: String,
@@ -463,6 +475,9 @@ internal class HubSync(
                     parts.eachPart { putAll(it.requestFields(fresh)) }
                 }
             }
+            // Push token only when it changed since the hub last accepted it; a new hub's first
+            // sync sends none (the old hub's token belongs to the old project).
+            val pushToken = if (fresh) null else push.tokenToSend()
             var request = HubProtocol.syncRequest(
                 deviceId = deviceId,
                 appVersion = version,
@@ -472,6 +487,7 @@ internal class HubSync(
                 fields = fields,
                 snapshot = currentSnapshot,
                 events = events,
+                pushToken = pushToken,
             )
             if (!HubProtocol.requestSizeOk(request)) {
                 request = HubProtocol.syncRequest(
@@ -483,6 +499,7 @@ internal class HubSync(
                     fields = fields,
                     snapshot = null,
                     events = events,
+                    pushToken = pushToken,
                 )
             }
             requestStartMs = SystemClock.elapsedRealtime()
@@ -498,7 +515,7 @@ internal class HubSync(
                         recordFailure(HubResult.Http, 200, trigger)
                         return HubSyncOutcome.Failed
                     }
-                    val outcome = applyResponse(parsed, events, now, trigger, fresh)
+                    val outcome = applyResponse(parsed, events, now, trigger, fresh, pushToken)
                     if (connectAttempt != null) {
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured
                         try {
@@ -539,6 +556,7 @@ internal class HubSync(
         now: Long,
         trigger: String,
         fresh: Boolean,
+        sentPushToken: String?,
     ): HubSyncOutcome {
         val sentIds = sentEvents.mapNotNull { obj ->
             (obj["id"] as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -559,6 +577,10 @@ internal class HubSync(
                 }
             }
         }
+
+        if (sentPushToken != null) push.markAccepted(sentPushToken)
+        runCatching { push.applyFromSync(HubProtocol.parsePush(response.raw), fresh) }
+            .onFailure { Telemetry.warn("hub.push", attrs = mapOf("error" to it.javaClass.simpleName)) }
 
         var newLinesVersion: String? = null
         response.lines?.let { block ->
