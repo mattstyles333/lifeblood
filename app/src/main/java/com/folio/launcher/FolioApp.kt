@@ -23,6 +23,7 @@ import com.folio.launcher.feed.FeedStore
 import com.folio.launcher.hub.HubConfigStore
 import com.folio.launcher.hub.OutboxPart
 import com.folio.launcher.hub.snapshot
+import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.phone.AgentChangesStore
 import com.folio.launcher.phone.TidbitsStore
 import com.folio.launcher.safemode.START_WINDOW_MS
@@ -173,6 +174,7 @@ class FolioApp : Application() {
             tick = { id, at -> routine.tick(id, atMs = at) },
         )
         hub.start()
+        healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
         routine.start()
         // Once per process, never stopped: a MainActivity going away (Back, or one opened from a
         // drawer or the installer) must not take the app list or ringer away from the home one.

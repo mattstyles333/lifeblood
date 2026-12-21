@@ -28,6 +28,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.folio.launcher.FolioApp
+import com.folio.launcher.notify.SoundChannels
+import com.folio.launcher.notify.SoundRole
 import com.folio.launcher.routine.Nudge
 import com.folio.launcher.routine.RoutineDay
 import com.folio.launcher.routine.RoutinePlanner
@@ -93,12 +95,18 @@ internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back
         }
         SectionLabel("Permissions")
         SettingsRow("Notifications", if (allowed) "Allowed" else "Tap to allow") {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
-                !store.askedForNotifications) {
+            val needsPermission = Build.VERSION.SDK_INT >= 33 &&
+                app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (needsPermission && !store.askedForNotifications) {
                 store.askedForNotifications = true
                 request.launch(Manifest.permission.POST_NOTIFICATIONS)
-            } else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+            } else if (needsPermission) {
+                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName))
+            } else {
+                open(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, SoundChannels.id(SoundRole.Nudge)))
+            }
         }
         if (exact) exactTimes()
     }

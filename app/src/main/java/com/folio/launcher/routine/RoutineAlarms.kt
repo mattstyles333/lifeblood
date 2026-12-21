@@ -3,7 +3,6 @@ package com.folio.launcher.routine
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -12,6 +11,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.folio.launcher.FolioApp
 import com.folio.launcher.MainActivity
+import com.folio.launcher.notify.SoundChannels
+import com.folio.launcher.notify.SoundRole
 import java.time.Instant
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
@@ -31,13 +32,11 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     )
 
     fun start() {
-        notices.createNotificationChannel(NotificationChannel(CHANNEL, "Routine", NotificationManager.IMPORTANCE_DEFAULT))
         scope.launch { app.hubConfig.state.collect { replan() } }
     }
 
     fun exact() = alarms.canScheduleExactAlarms()
-    fun allowed() = notices.areNotificationsEnabled() &&
-        notices.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    fun allowed() = SoundChannels.enabled(app, SoundRole.Nudge)
 
     @Synchronized fun enable(value: Boolean) {
         store.enabled = value
@@ -112,8 +111,8 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
                 RoutinePlanner.plan(current, it, store.wake(it), store.ticks(it))
             }
         }
-        val active = plan.filter { it.time <= now }.map { it.key }.toSet()
-        notices.activeNotifications.filter { it.notification.channelId == CHANNEL && it.tag !in active }
+        val active = plan.filter { it.time <= now }.map { "$TAG_PREFIX${it.key}" }.toSet()
+        notices.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true && it.tag !in active }
             .forEach { notices.cancel(it.tag, it.id) }
         val next = plan.filter { nudge ->
             val date = nudge.date
@@ -155,12 +154,13 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     }
 
     private fun post(nudge: Nudge, date: LocalDate, end: Instant) {
+        SoundChannels.ensure(app)
         if (!allowed() || (Build.VERSION.SDK_INT >= 33 &&
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
         val done = Intent(app, RoutineReceiver::class.java).setIdentifier(nudge.key)
             .putExtra("date", date.toString()).putExtra("item", nudge.item.id)
         val open = Intent(app, MainActivity::class.java).putExtra("open_page", "day")
-        val notification = Notification.Builder(app, CHANNEL)
+        val notification = Notification.Builder(app, SoundChannels.id(SoundRole.Nudge))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(nudge.item.label)
             .setContentText(RoutinePlanner.body(nudge.item.id, config?.routine ?: return))
@@ -171,7 +171,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
                 PendingIntent.getBroadcast(app, 3, done, PendingIntent.FLAG_IMMUTABLE)).build())
             .build()
         try {
-            notices.notify(nudge.key, 1, notification)
+            notices.notify("$TAG_PREFIX${nudge.key}", 1, notification)
             store.markPosted(date, nudge.item.id)
         } catch (_: SecurityException) {
             // Notifications were switched off.
@@ -179,7 +179,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     }
 
     companion object {
-        const val CHANNEL = "routine"
+        private const val TAG_PREFIX = "routine:"
         fun onBoot(context: Context) = (context.applicationContext as FolioApp).routine.replan()
     }
 }
