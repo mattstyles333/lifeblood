@@ -81,6 +81,7 @@ internal class HubSyncWorker(
         val trigger = inputData.getString(HubScheduler.KEY_TRIGGER) ?: "periodic"
         val outcome = runCatching { hub.sync(trigger = trigger, background = true) }.getOrNull()
             ?: return Result.success()
+        if (outcome != HubSyncOutcome.NotConfigured) app.feed.refresh().join()
         return if (outcome.retryable) Result.retry() else Result.success()
     }
 }

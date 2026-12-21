@@ -830,6 +830,7 @@ class HomeViewModel(
             add(HomePage.Home)
             if (prefs != null && prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()) {
                 add(HomePage.Notebook)
+                add(HomePage.FEED)
                 add(HomePage.Gym)
                 add(HomePage.Day)
             } else if (prefs != null && healthAvailable) add(HomePage.Day)

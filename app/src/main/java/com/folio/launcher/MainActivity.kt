@@ -250,6 +250,15 @@ class MainActivity : ComponentActivity() {
                     roleLauncher.launch(RingerController.roleIntent(this@MainActivity))
                 }
 
+                fun openLink(action: String) {
+                    val uri = action.removePrefix("open_url:").toUri()
+                    if (!uri.scheme.equals("https", ignoreCase = true)) return
+                    try {
+                        startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: ActivityNotFoundException) {
+                    }
+                }
+
                 // One home line's tap: record it, then carry out its action. Line text and action
                 // are content and never logged; a missing app or docket simply does nothing.
                 fun tapHomeLine(line: HomeLine) {
@@ -269,18 +278,7 @@ class MainActivity : ComponentActivity() {
                             sessions.firstOrNull { it.openId == id || it.rootId == id }
                                 ?.let { viewModel.openPeek(it) }
                         }
-                        action.startsWith("open_url:") -> {
-                            val url = action.removePrefix("open_url:")
-                            val uri = url.toUri()
-                            if (uri.scheme.equals("https", ignoreCase = true)) {
-                                val intent = Intent(Intent.ACTION_VIEW, uri)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                try {
-                                    startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                }
-                            }
-                        }
+                        action.startsWith("open_url:") -> openLink(action)
                     }
                 }
 
@@ -346,6 +344,7 @@ class MainActivity : ComponentActivity() {
                             onHoldSession = { viewModel.openInOpenCode(this@MainActivity, it) },
                             peekOnce = viewModel::peekOnce,
                             onHomeLineTap = { line -> tapHomeLine(line) },
+                            onOpenLink = ::openLink,
                             onHomeLineDismiss = viewModel::dismissHomeLine,
                             onSendPeekAnswer = viewModel::sendFormAnswer,
                             onDenyPeekPermission = { id, fingerprint -> viewModel.answerPermission(id, fingerprint, approve = false) },

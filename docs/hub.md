@@ -6,6 +6,11 @@ background with WorkManager — no foreground service — and draws the lines th
 
 ## Feed
 
+Include `feed` in `pages.order` with a hub address and token saved. Feed is outside the
+default order. It shows sales, Needs you, Updates and one Learn card. Opening the page
+and background sync refresh the list. A full second in view marks a card seen. Done
+clears it; opening a link or page leaves it in place.
+
 `GET /v1/cards` (contract v2.2) reads up to 100 cards by default with the saved device token.
 The phone restores `hub_feed.json` on startup and keeps it on a failed refresh. Disconnecting
 or changing hubs clears it. Seen and dismissed changes travel as `card_state` events in
@@ -83,7 +88,7 @@ background runs require background access too). Optional dashboard reads stay on
   `TidbitRules.accept` as a hub line (up to 36 hours ahead; an already-expired line is dropped)
   into `TidbitsStore.replace` (up to sixteen stored; at most three drawn in all, a quote in its
   own place among the three).
-  New kinds `routine`, `gym`, `health`; actions `open_page:<home|sessions|day|gym|notebook>` and
+  New kinds `routine`, `gym`, `health`; actions `open_page:<home|sessions|day|health|gym|notebook|feed>` and
   `check:<id>`; `talk` is dropped with a note for now; `starts_at` waits, `place` draws only while
   the current place matches. `check:` on tap marks the line tapped and queues `routine_check` for
   the routine date in the hub's time zone. `hub_config.json` keeps the last readable config. Its `pages.order` orders available pages.
