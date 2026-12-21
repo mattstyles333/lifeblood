@@ -35,6 +35,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.RingerController
+import com.folio.launcher.hub.PhoneEventMonitors
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.Needs
 import com.folio.launcher.phone.actions.PhoneActions
@@ -178,11 +179,13 @@ internal fun SettingsHubControlPage(
                     onChange = { on ->
                         enabled = on
                         control.setEnabled(on)
+                        PhoneEventMonitors.syncActivityTransitions(context)
                     },
                     onClick = {
                         val next = !enabled
                         enabled = next
                         control.setEnabled(next)
+                        PhoneEventMonitors.syncActivityTransitions(context)
                     },
                 )
                 Text(

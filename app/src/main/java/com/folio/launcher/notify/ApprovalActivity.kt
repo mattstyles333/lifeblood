@@ -6,6 +6,8 @@ import com.folio.launcher.FolioApp
 import com.folio.launcher.hub.HubScheduler
 import com.folio.launcher.hub.PENDING_ANY_DESTINATION
 import com.folio.launcher.phone.actions.ActionKind
+import com.folio.launcher.phone.actions.ActionResult
+import com.folio.launcher.phone.actions.CallStartAction
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.PhoneActions
 import com.folio.launcher.phone.actions.runAction
@@ -14,15 +16,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /**
  * No-UI approval handler (`exported=false`, translucent). Started only through the
- * notification's nonce-checked PendingIntent.getActivity. Send claims the awaiting receipt,
- * runs the action at most once (NonCancellable, its time limit; call_start starts ACTION_CALL
- * from this foreground activity) and records done/failed with data; Cancel or a tap at/after
- * expiry records failed `not_approved`. Never logs recipient, text or command.
+ * notification's nonce-checked PendingIntent.getActivity. Send claims the awaiting receipt and
+ * runs the action at most once (NonCancellable, its time limit); Cancel or a tap at/after expiry
+ * records failed `not_approved`. `argError` runs off the main thread and is skipped for Cancel.
+ * For `call_start`, ACTION_CALL starts from this foreground activity and then it finishes; any
+ * other send hands off to a process-lifetime coroutine and finishes at once. Never logs
+ * recipient, text or command.
  */
 class ApprovalActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,41 +58,80 @@ class ApprovalActivity : Activity() {
         val control = HubControl(this)
         val recentId = action?.id ?: actionId?.take(40) ?: "unknown"
 
+        fun refuseSync(code: String) {
+            recordFailure(app, outboxId, destination, nowIso, control, receiptAction(app, outboxId) ?: recentId, code)
+            Approvals.clear(this, outboxId)
+            finish()
+        }
+
+        // Cancel and expiry need no argError; skip it entirely.
+        if (decision != Approvals.DECISION_SEND || hubNowMs >= expiresMs) {
+            refuseSync("not_approved")
+            return
+        }
         val chosen = action?.takeIf { it.kind == ActionKind.Send }
-        val argError = if (args == null) "bad_args" else chosen?.argError(this, args)
-        val refusal: String? = when {
-            decision != Approvals.DECISION_SEND -> "not_approved"
-            hubNowMs >= expiresMs -> "not_approved"
+        val syncRefusal: String? = when {
             chosen == null -> "unknown_action"
             !control.enabled() -> "off:hub_control"
             chosen.needs(this).isNotEmpty() -> "needs:${chosen.needs(this).first()}"
-            argError != null -> argError
+            args == null -> "bad_args"
             else -> null
         }
-
-        if (refusal != null || chosen == null || args == null) {
-            val code = refusal ?: "not_approved"
-            val resolved = app.receipts.resolveAwaiting(outboxId) { receipt ->
-                receipt.copy(
-                    result = "failed",
-                    at = nowIso,
-                    pendingFor = destination,
-                    data = null,
-                    error = code,
-                )
-            }
-            if (resolved) {
-                control.recordRecent(receiptAction(app, outboxId) ?: recentId, code)
-                requestAck(app)
-            }
-            Approvals.clear(this, outboxId)
-            finish()
+        if (syncRefusal != null || chosen == null || args == null) {
+            refuseSync(syncRefusal ?: "bad_args")
             return
         }
 
-        // Claim as running (not acked): a sync during the run cannot ack it; process death turns
-        // running older than the action's time limit + 30 s into failed:interrupted.
-        val claimed = app.receipts.resolveAwaiting(outboxId) { receipt ->
+        if (chosen.id == CallStartAction.id) {
+            // ACTION_CALL needs this foreground activity, so it stays alive only until the call
+            // starts; validation, argError and receipt writes happen off the main thread.
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                var result: ActionResult? = null
+                try {
+                    val argError = chosen.argError(app.applicationContext, args)
+                    if (argError != null) {
+                        recordFailure(app, outboxId, destination, nowIso, control, chosen.id, argError)
+                        Approvals.clear(app, outboxId)
+                        return@launch
+                    }
+                    if (!claimRunning(app, outboxId, nowIso)) {
+                        Approvals.clear(app, outboxId)
+                        return@launch
+                    }
+                    Approvals.clear(app, outboxId)
+                    result = withContext(Dispatchers.Main.immediate) {
+                        runAction(this@ApprovalActivity, chosen, args)
+                    }
+                } finally {
+                    runOnUiThread { finish() }
+                }
+                result?.let { recordResult(app, outboxId, destination, chosen.id, it) }
+            }
+            return
+        }
+
+        // Other sends: hand off to a process-lifetime coroutine and finish straight away.
+        Approvals.clear(this, outboxId)
+        finish()
+        val appContext = app.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            val argError = chosen.argError(appContext, args)
+            if (argError != null) {
+                recordFailure(app, outboxId, destination, nowIso, control, chosen.id, argError)
+                Approvals.clear(app, outboxId)
+                return@launch
+            }
+            if (!claimRunning(app, outboxId, nowIso)) {
+                Approvals.clear(app, outboxId)
+                return@launch
+            }
+            val result = runAction(appContext, chosen, args)
+            recordResult(app, outboxId, destination, chosen.id, result)
+        }
+    }
+
+    private fun claimRunning(app: FolioApp, outboxId: String, nowIso: String): Boolean =
+        app.receipts.resolveAwaiting(outboxId) { receipt ->
             receipt.copy(
                 result = "running",
                 at = nowIso,
@@ -96,44 +140,61 @@ class ApprovalActivity : Activity() {
                 error = null,
             )
         }
-        if (!claimed) {
-            Approvals.clear(this, outboxId)
-            finish()
-            return
+
+    private fun recordFailure(
+        app: FolioApp,
+        outboxId: String,
+        destination: String,
+        nowIso: String,
+        control: HubControl,
+        actionId: String,
+        code: String,
+    ) {
+        val resolved = app.receipts.resolveAwaiting(outboxId) { receipt ->
+            receipt.copy(
+                result = "failed",
+                at = nowIso,
+                pendingFor = destination,
+                data = null,
+                error = code,
+            )
         }
-        Approvals.clear(this, outboxId)
-        // Run on an application-lifetime coroutine; the activity stays alive until the action
-        // resolves so call_start starts ACTION_CALL from a foreground activity.
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            try {
-                val result = runAction(this@ApprovalActivity, chosen, args)
-                val at = Instant.now().toString()
-                app.receipts.mutate { receipts ->
-                    val current = receipts[outboxId] ?: return@mutate
-                    receipts[outboxId] = if (result.error != null) {
-                        current.copy(
-                            result = "failed",
-                            at = at,
-                            pendingFor = destination,
-                            data = null,
-                            error = result.error,
-                        )
-                    } else {
-                        current.copy(
-                            result = "done",
-                            at = at,
-                            pendingFor = destination,
-                            data = result.data,
-                            error = null,
-                        )
-                    }
-                }
-                HubControl(app.applicationContext).recordRecent(chosen.id, result.error ?: "done")
-                requestAck(app)
-            } finally {
-                runOnUiThread { finish() }
+        if (resolved) {
+            control.recordRecent(actionId, code)
+            requestAck(app)
+        }
+    }
+
+    private fun recordResult(
+        app: FolioApp,
+        outboxId: String,
+        destination: String,
+        actionId: String,
+        result: ActionResult,
+    ) {
+        val at = Instant.now().toString()
+        app.receipts.mutate { receipts ->
+            val current = receipts[outboxId] ?: return@mutate
+            receipts[outboxId] = if (result.error != null) {
+                current.copy(
+                    result = "failed",
+                    at = at,
+                    pendingFor = destination,
+                    data = null,
+                    error = result.error,
+                )
+            } else {
+                current.copy(
+                    result = "done",
+                    at = at,
+                    pendingFor = destination,
+                    data = result.data,
+                    error = null,
+                )
             }
         }
+        HubControl(app.applicationContext).recordRecent(actionId, result.error ?: "done")
+        requestAck(app)
     }
 
     private fun receiptAction(app: FolioApp, outboxId: String): String? =

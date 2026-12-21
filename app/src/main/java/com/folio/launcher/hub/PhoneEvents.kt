@@ -65,25 +65,32 @@ internal object PhoneEvents {
     private const val DEBOUNCE_MS = 30_000L
     private val lastEmit = ConcurrentHashMap<String, Long>()
 
-    fun allowed(context: Context, permission: String?): Boolean {
+    fun allowed(context: Context, vararg permissions: String?): Boolean {
         val app = context.applicationContext as? FolioApp ?: return false
         if (app.safeMode) return false
         if (!HubControl(app).enabled()) return false
-        if (permission != null && !Needs.granted(app, permission)) return false
+        for (permission in permissions) {
+            if (permission != null && !Needs.granted(app, permission)) return false
+        }
         return true
     }
 
-    fun emit(app: FolioApp, type: String, data: kotlinx.serialization.json.JsonObject, permission: String?) {
-        if (!allowed(app, permission)) return
+    fun emit(
+        app: FolioApp,
+        type: String,
+        data: kotlinx.serialization.json.JsonObject,
+        vararg permissions: String?,
+    ) {
+        if (!allowed(app, *permissions)) return
         app.hubOrNull?.phoneEvent(type, data)
     }
 
-    /** At most one event per device or SSID in any 30 s window. */
+    /** At most one event per key in its window (30 s default; power and activity use 60 s). */
     @Synchronized
-    fun debounced(key: String): Boolean {
+    fun debounced(key: String, windowMs: Long = DEBOUNCE_MS): Boolean {
         val now = SystemClock.elapsedRealtime()
         val last = lastEmit[key]
-        if (last != null && now - last < DEBOUNCE_MS) return false
+        if (last != null && now - last < windowMs) return false
         lastEmit[key] = now
         return true
     }
@@ -101,7 +108,9 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
     @Volatile
     private var lastCallId = -1L
     @Volatile
-    private var lastWifiSsid: String? = null
+    private var lastEmittedSsid: String? = null
+    @Volatile
+    private var currentWifiNetwork: Network? = null
     private var callObserver: ContentObserver? = null
     private var registered = false
 
@@ -113,23 +122,31 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
                 else -> return
             }
             if (!PhoneEvents.allowed(app, null)) return
+            if (!PhoneEvents.debounced("power:$charging", 60_000L)) return
             PhoneEvents.emit(app, "power", buildJsonObject { put("charging", charging) }, null)
         }
     }
 
-    private val wifiCallback = object : ConnectivityManager.NetworkCallback() {
+    private val wifiCallback = object : ConnectivityManager.NetworkCallback(
+        ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO,
+    ) {
         override fun onAvailable(network: Network) {
+            currentWifiNetwork = network
             val manager = app.getSystemService(ConnectivityManager::class.java) ?: return
             val caps = runCatching { manager.getNetworkCapabilities(network) }.getOrNull() ?: return
             publishWifiCapabilities(caps)
         }
 
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (currentWifiNetwork == null) currentWifiNetwork = network
+            if (currentWifiNetwork != network) return
             publishWifiCapabilities(capabilities)
         }
 
         override fun onLost(network: Network) {
-            emitWifi(null)
+            if (currentWifiNetwork != network) return
+            currentWifiNetwork = null
+            emitWifiSsid(null)
         }
     }
 
@@ -155,7 +172,7 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
         runCatching {
             app.getSystemService(ConnectivityManager::class.java)?.registerNetworkCallback(request, wifiCallback)
         }
-        registerActivityTransitions(app)
+        syncActivityTransitions(app)
     }
 
     private fun startCallLogObserver() {
@@ -174,8 +191,9 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
     }
 
     private suspend fun checkMissedCalls() = callLock.withLock {
-        if (!PhoneEvents.allowed(app, Manifest.permission.READ_CALL_LOG)) return@withLock
-        if (lastCallId < 0) {
+        if (!Needs.granted(app, Manifest.permission.READ_CALL_LOG)) return@withLock
+        if (lastCallId < 0 || !PhoneEvents.allowed(app, Manifest.permission.READ_CALL_LOG)) {
+            // While everything is off, keep the baseline current so switching on never replays old calls.
             lastCallId = maxCallId()
             return@withLock
         }
@@ -231,32 +249,37 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
         }.getOrNull() ?: -1L
     }
 
-    private fun wifiPermission(): String =
-        if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
-        } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
-        }
+    private fun wifiAllowed(): Boolean = PhoneEvents.allowed(
+        app,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+    )
 
     private fun publishWifiCapabilities(capabilities: NetworkCapabilities) {
-        val permission = wifiPermission()
-        if (!PhoneEvents.allowed(app, permission)) return
+        if (!wifiAllowed()) return
         val info = capabilities.transportInfo as? WifiInfo ?: return
         val ssid = runCatching { info.ssid?.trim('"') }.getOrNull()
             ?.takeIf { it.isNotBlank() && !it.equals("<unknown ssid>", ignoreCase = true) }
             ?: return
-        emitWifi(ssid)
+        if (ssid == lastEmittedSsid) return
+        if (!PhoneEvents.debounced("wifi:$ssid")) return
+        lastEmittedSsid = ssid
+        PhoneEvents.emit(app, "wifi", buildJsonObject { put("ssid", ssid) },
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+        )
     }
 
-    private fun emitWifi(ssid: String?) {
-        val permission = wifiPermission()
-        if (!PhoneEvents.allowed(app, permission)) return
-        val keySsid = ssid ?: lastWifiSsid ?: "<none>"
-        if (ssid != null) lastWifiSsid = ssid
-        if (!PhoneEvents.debounced("wifi:$keySsid")) return
+    /** Null is emitted only from onLost of the current network, and only after an SSID was sent. */
+    private fun emitWifiSsid(ssid: String?) {
+        if (!wifiAllowed()) return
+        val previous = lastEmittedSsid ?: return
+        if (ssid == previous) return
+        if (!PhoneEvents.debounced("wifi:$previous")) return
+        lastEmittedSsid = ssid
         PhoneEvents.emit(app, "wifi", buildJsonObject {
             if (ssid != null) put("ssid", ssid) else put("ssid", JsonNull)
-        }, permission)
+        }, Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
     }
 
     companion object {
@@ -274,38 +297,73 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
         fun activityType(type: Int): String? =
             ACTIVITY_TYPES.firstOrNull { it.first == type }?.second
 
+        private fun transitionRequest(): ActivityTransitionRequest {
+            val transitions = ArrayList<ActivityTransition>()
+            for ((type, _) in ACTIVITY_TYPES) {
+                for (transition in listOf(
+                    ActivityTransition.ACTIVITY_TRANSITION_ENTER,
+                    ActivityTransition.ACTIVITY_TRANSITION_EXIT,
+                )) {
+                    transitions += ActivityTransition.Builder()
+                        .setActivityType(type)
+                        .setActivityTransition(transition)
+                        .build()
+                }
+            }
+            return ActivityTransitionRequest(transitions)
+        }
+
+        private fun transitionPendingIntent(app: Context): PendingIntent {
+            val intent = Intent(app, ActivityTransitionReceiver::class.java)
+                .setAction(ACTION_ACTIVITY_TRANSITION)
+            return PendingIntent.getBroadcast(
+                app,
+                TRANSITION_REQUEST,
+                intent,
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+
+        /** Register only while the master switch is on; turning it off unregisters the updates. */
+        fun syncActivityTransitions(context: Context) {
+            val app = context.applicationContext
+            if (app is FolioApp && app.safeMode) return
+            if (!HubControl(app).enabled()) {
+                unregisterActivityTransitions(app)
+                return
+            }
+            registerActivityTransitions(app)
+        }
+
         /** Registers for the five activity transitions with a FLAG_MUTABLE PendingIntent. */
         fun registerActivityTransitions(context: Context) {
             val app = context.applicationContext
             if (app is FolioApp && app.safeMode) return
+            if (!HubControl(app).enabled()) return
             if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACTIVITY_RECOGNITION) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
                 return
             }
             runCatching {
-                val transitions = ArrayList<ActivityTransition>()
-                for ((type, _) in ACTIVITY_TYPES) {
-                    for (transition in listOf(
-                        ActivityTransition.ACTIVITY_TRANSITION_ENTER,
-                        ActivityTransition.ACTIVITY_TRANSITION_EXIT,
-                    )) {
-                        transitions += ActivityTransition.Builder()
-                            .setActivityType(type)
-                            .setActivityTransition(transition)
-                            .build()
-                    }
-                }
-                val request = ActivityTransitionRequest(transitions)
-                val intent = Intent(app, ActivityTransitionReceiver::class.java)
-                    .setAction(ACTION_ACTIVITY_TRANSITION)
-                val pending = PendingIntent.getBroadcast(
-                    app,
-                    TRANSITION_REQUEST,
-                    intent,
-                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ActivityRecognition.getClient(app).requestActivityTransitionUpdates(
+                    transitionRequest(),
+                    transitionPendingIntent(app),
                 )
-                ActivityRecognition.getClient(app).requestActivityTransitionUpdates(request, pending)
+            }
+        }
+
+        private fun unregisterActivityTransitions(context: Context) {
+            val app = context.applicationContext
+            if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACTIVITY_RECOGNITION) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            runCatching {
+                ActivityRecognition.getClient(app).removeActivityTransitionUpdates(
+                    transitionPendingIntent(app),
+                )
             }
         }
     }
@@ -349,7 +407,7 @@ class BtReceiver : BroadcastReceiver() {
     }
 }
 
-/** SMS received: carries only who (contact name, else address), never the message text. */
+/** SMS received: carries the sender's contact name or null, never the number or message text. */
 class SmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
@@ -367,7 +425,7 @@ class SmsReceiver : BroadcastReceiver() {
                     ?: return@launch
                 val name = PhoneContacts.nameForNumber(appContext, address)?.takeIf { it.isNotBlank() }
                 PhoneEvents.emit(app, "sms", buildJsonObject {
-                    put("who", name ?: address)
+                    if (name != null) put("who", name) else put("who", JsonNull)
                 }, Manifest.permission.RECEIVE_SMS)
             } finally {
                 pending.finish()
@@ -391,6 +449,7 @@ class ActivityTransitionReceiver : BroadcastReceiver() {
                 ActivityTransition.ACTIVITY_TRANSITION_EXIT -> "exit"
                 else -> continue
             }
+            if (!PhoneEvents.debounced("activity:$type:$transition", 60_000L)) continue
             PhoneEvents.emit(app, "activity", buildJsonObject {
                 put("type", type)
                 put("transition", transition)

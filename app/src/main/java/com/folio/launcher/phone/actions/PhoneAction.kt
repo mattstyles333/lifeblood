@@ -42,6 +42,12 @@ internal data class ActionResult(
 /** What an approval notification shows for a send action: recipient and exact text or command. */
 internal data class ApprovalContent(val recipient: String, val text: String)
 
+/** A send action's args after its one pre-approval lookup, with the content the owner sees. */
+internal sealed interface ApprovalPrep {
+    data class Ready(val args: JsonObject, val content: ApprovalContent) : ApprovalPrep
+    data class Refused(val code: String) : ApprovalPrep
+}
+
 /**
  * One hub action the phone can run (contract v2.3). One registration line per action in
  * [PhoneActions]; p16 adds permissions and actions, p17 adds the accessibility and Shizuku modules.
@@ -66,6 +72,16 @@ internal interface PhoneAction {
 
     /** For send actions: what the owner's approval notification shows. */
     fun approval(context: Context, args: JsonObject): ApprovalContent? = null
+
+    /**
+     * For send actions: validates args and resolves any contact name once, before the approval
+     * posts; the rewritten args (a number in `to`) and content come from that same lookup.
+     */
+    fun prepareApproval(context: Context, args: JsonObject): ApprovalPrep {
+        val error = argError(context, args)
+        if (error != null) return ApprovalPrep.Refused(error)
+        return ApprovalPrep.Ready(args, approval(context, args) ?: ApprovalContent(id, ""))
+    }
 
     suspend fun run(context: Context, args: JsonObject): ActionResult
 }

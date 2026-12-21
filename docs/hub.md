@@ -187,7 +187,8 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   `notifications_read {app?, limit?=20}`, `apps_list`, `usage_today`, `calendar_read {days?=1}`,
   `contacts_find {q, limit?=10}` (name, numbers, emails), `calls_recent {limit?=20}` (who, type, at,
   duration), `sms_recent {limit?=20, from?}` (who, body, at, incoming), `bt_devices` (name, kind,
-  bonded/connected), `wifi_info` (SSID, signal, connected); act `ringer_set`, `dnd_set`,
+  bonded/connected), `wifi_info` (SSID, signal, connected; needs `ACCESS_FINE_LOCATION`); act
+  `ringer_set`, `dnd_set`,
   `volume_set`, `open_page`, `open_app`, `open_url` (https only, `ACTION_VIEW`), `notify`,
   `vibrate`, `torch`, `speak`, `media`, `timer_start`, `alarm_set`, `brightness_set {pct}`
   (`write_settings`), `calendar_add {title, start, end, location?}` (no attendees, primary writable
@@ -221,11 +222,14 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   connected/disconnected broadcasts (kind from `BluetoothClass`, at most one per device per 30 s);
   `power {charging}` from a runtime charger receiver in the long-lived process; `call_missed {who}`
   from a call-log `ContentObserver` (contact name or null, never the number); `sms {who}` from
-  `SMS_RECEIVED` (no text); `activity {type, transition}` from Activity Recognition's Transition API
-  with a `FLAG_MUTABLE` PendingIntent, registered again on `BOOT_COMPLETED` and
-  `MY_PACKAGE_REPLACED` through `BootReceiver`; `wifi {ssid}` from a `NetworkCallback` (null when
-  disconnected, at most one per SSID per 30 s). Every event needs Settings › Hub control on and its
-  permission (power has no permission); names and text are never logged.
+  `SMS_RECEIVED` (contact name or null, never the number or text); `activity {type, transition}`
+  from Activity Recognition's Transition API with a `FLAG_MUTABLE` PendingIntent, registered while
+  the master switch is on and again on `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED` through
+  `BootReceiver`; `wifi {ssid}` from a `NetworkCallback(FLAG_INCLUDE_LOCATION_INFO)` gated on fine
+  plus background location, emitting only when the SSID differs from the last emitted one (null
+  only from `onLost` of the current network, at most one per SSID per 30 s). Every event needs
+  Settings › Hub control on and its permission (power has no permission); names and text are never
+  logged.
 - Events: `line_state` (`shown` once per line id, reported by the visible home renderer — the rows
   actually drawn within its font-scale limit and the quote slot, keyed on the rendered line's id,
   on the home page while Opagent is in front; lines received in Settings, on another page or while

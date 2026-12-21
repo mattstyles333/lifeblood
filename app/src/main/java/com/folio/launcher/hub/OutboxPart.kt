@@ -9,6 +9,7 @@ import com.folio.launcher.phone.LayoutSetTool
 import com.folio.launcher.phone.PhoneTools
 import com.folio.launcher.phone.SettingsSetTool
 import com.folio.launcher.phone.actions.ActionKind
+import com.folio.launcher.phone.actions.ApprovalPrep
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.PhoneActions
 import com.folio.launcher.phone.actions.runAction
@@ -271,18 +272,26 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         }
         val control = HubControl(app)
         val action = actionId?.let(PhoneActions::find)
+        val missing = action?.needs(app).orEmpty()
+        val prepared = if (
+            control.enabled() && action != null && action.kind == ActionKind.Send &&
+            missing.isEmpty() && args != null
+        ) {
+            action.prepareApproval(app, args)
+        } else {
+            null
+        }
         val failure: Pair<String, String>? = when {
             !control.enabled() -> "failed" to "off:hub_control"
             action == null -> "failed" to "unknown_action"
-            else -> {
-                val missing = action.needs(app)
-                val argError = if (args == null) "bad_args" else action.argError(app, args)
-                when {
-                    missing.isNotEmpty() -> "failed" to "needs:${missing.first()}"
-                    argError != null -> "failed" to argError
-                    else -> null
-                }
+            missing.isNotEmpty() -> "failed" to "needs:${missing.first()}"
+            args == null -> "failed" to "bad_args"
+            action.kind == ActionKind.Send -> when (prepared) {
+                is ApprovalPrep.Refused -> "failed" to prepared.code
+                null -> "failed" to "bad_args"
+                else -> null
             }
+            else -> action.argError(app, args)?.let { "failed" to it }
         }
         val recentId = action?.id ?: actionId ?: rawAction?.take(40) ?: "unknown"
         if (failure != null) {
@@ -303,6 +312,7 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         val chosen = action!!
         val chosenArgs = args!!
         if (chosen.kind == ActionKind.Send) {
+            val ready = prepared as ApprovalPrep.Ready
             receipts.mutate { map ->
                 map[id] = Receipt(
                     result = "awaiting",
@@ -313,7 +323,14 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
                 )
             }
             control.recordRecent(chosen.id, "awaiting")
-            val posted = Approvals.post(app, id, chosen, chosenArgs, expires.toEpochMilli())
+            val posted = Approvals.post(
+                app,
+                id,
+                chosen,
+                ready.args,
+                ready.content,
+                expires.toEpochMilli(),
+            )
             if (!posted) {
                 receipts.mutate { map ->
                     val current = map[id] ?: return@mutate
@@ -378,8 +395,8 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             argsElement is JsonObject -> argsElement
             else -> return false
         }
-        if (action.argError(app, args) != null) return false
-        return Approvals.post(app, id, action, args, expires.toEpochMilli())
+        val prepared = action.prepareApproval(app, args) as? ApprovalPrep.Ready ?: return false
+        return Approvals.post(app, id, action, prepared.args, prepared.content, expires.toEpochMilli())
     }
 
     /** `data` over 16 KB is cut by UTF-8 bytes of compact JSON and marked `truncated`. */

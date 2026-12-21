@@ -193,7 +193,7 @@ class FolioApp : Application() {
         )
         hub.start()
         phoneEventMonitors = com.folio.launcher.hub.PhoneEventMonitors(this)
-        phoneEventMonitors.start()
+        phoneEventMonitors.start() // registers activity transitions only while Hub control is on
         healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
         routine.start()
         // Once per process, never stopped: a MainActivity going away (Back, or one opened from a

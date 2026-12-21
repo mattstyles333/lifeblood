@@ -8,7 +8,6 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.wifi.SupplicantState
 import android.net.wifi.WifiManager
-import android.os.Build
 import android.provider.CalendarContract
 import android.provider.CallLog
 import android.provider.Settings
@@ -276,14 +275,8 @@ internal object WifiInfoAction : PhoneAction {
     override val kind = ActionKind.Read
     override val module = ActionModule.Core
 
-    override fun needs(context: Context): List<String> {
-        val permission = if (Build.VERSION.SDK_INT >= 33) {
-            Manifest.permission.NEARBY_WIFI_DEVICES
-        } else {
-            Manifest.permission.ACCESS_FINE_LOCATION
-        }
-        return listOfNotNull(Needs.missing(context, permission))
-    }
+    override fun needs(context: Context): List<String> =
+        listOfNotNull(Needs.missing(context, Manifest.permission.ACCESS_FINE_LOCATION))
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.IO) {
         val wifi = context.applicationContext.getSystemService(WifiManager::class.java)

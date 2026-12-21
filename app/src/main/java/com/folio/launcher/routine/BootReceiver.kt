@@ -22,7 +22,7 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
                 guardRoutine { RoutineAlarms.onBoot(context) }
-                guardRoutine { PhoneEventMonitors.registerActivityTransitions(context) }
+                guardRoutine { PhoneEventMonitors.syncActivityTransitions(context) }
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.Main).launch {
                     try {
@@ -34,7 +34,7 @@ class BootReceiver : BroadcastReceiver() {
             }
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 RoutineAlarms.onBoot(context)
-                guardRoutine { PhoneEventMonitors.registerActivityTransitions(context) }
+                guardRoutine { PhoneEventMonitors.syncActivityTransitions(context) }
             }
             Intent.ACTION_TIME_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> RoutineAlarms.onBoot(context)

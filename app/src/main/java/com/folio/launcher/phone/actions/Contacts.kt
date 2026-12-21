@@ -74,7 +74,7 @@ internal object PhoneContacts {
             val name = nameForNumber(context, raw)
             return RecipientResolution.Ok(ResolvedRecipient(name, raw))
         }
-        if (!granted(context)) return RecipientResolution.Err("bad_args:not_found")
+        if (!granted(context)) return RecipientResolution.Err("needs:READ_CONTACTS")
         val matches = contactsByName(context, raw)
         if (matches.isEmpty()) return RecipientResolution.Err("bad_args:not_found")
         if (matches.size > 1) return RecipientResolution.Err("bad_args:ambiguous")
@@ -85,7 +85,7 @@ internal object PhoneContacts {
         return RecipientResolution.Ok(ResolvedRecipient(match.first, numbers.single()))
     }
 
-    private fun looksLikeNumber(value: String): Boolean =
+    fun looksLikeNumber(value: String): Boolean =
         value.count { it.isDigit() } >= 3 && numeric.matches(value)
 
     private fun granted(context: Context): Boolean =

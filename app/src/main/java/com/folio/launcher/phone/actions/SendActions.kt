@@ -14,6 +14,7 @@ import com.folio.launcher.phone.NotificationsTool
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -80,7 +81,6 @@ internal object SmsSendAction : PhoneAction {
 
     override fun needs(context: Context): List<String> = buildList {
         Needs.missing(context, Manifest.permission.SEND_SMS)?.let(::add)
-        Needs.missing(context, Manifest.permission.READ_CONTACTS)?.let(::add)
         Needs.postNotificationsMissing(context)?.let(::add)
     }
 
@@ -90,34 +90,29 @@ internal object SmsSendAction : PhoneAction {
         return to.isNotBlank() && to.length <= 100 && text.isNotBlank() && text.length <= 5000
     }
 
-    override fun argError(context: Context, args: JsonObject): String? {
-        if (!argsOk(context, args)) return "bad_args"
-        val to = args.stringArg("to") ?: return "bad_args"
+    override fun prepareApproval(context: Context, args: JsonObject): ApprovalPrep {
+        if (!argsOk(context, args)) return ApprovalPrep.Refused("bad_args")
+        val to = args.stringArg("to") ?: return ApprovalPrep.Refused("bad_args")
+        val text = args.stringArg("text") ?: return ApprovalPrep.Refused("bad_args")
         return when (val resolved = PhoneContacts.resolve(context, to)) {
-            is RecipientResolution.Ok -> null
-            is RecipientResolution.Err -> resolved.code
+            is RecipientResolution.Ok -> {
+                val recipient = resolved.recipient
+                val resolvedArgs = JsonObject(args + mapOf("to" to JsonPrimitive(recipient.number)))
+                ApprovalPrep.Ready(
+                    resolvedArgs,
+                    ApprovalContent(displayRecipient(recipient), text),
+                )
+            }
+            is RecipientResolution.Err -> ApprovalPrep.Refused(resolved.code)
         }
-    }
-
-    override fun approval(context: Context, args: JsonObject): ApprovalContent? {
-        val to = args.stringArg("to") ?: return null
-        val text = args.stringArg("text") ?: return null
-        val recipient = when (val resolved = PhoneContacts.resolve(context, to)) {
-            is RecipientResolution.Ok -> displayRecipient(resolved.recipient)
-            is RecipientResolution.Err -> to
-        }
-        return ApprovalContent(recipient, text)
     }
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.IO) {
-        val to = args.stringArg("to") ?: return@withContext ActionResult.error("bad_args")
+        val to = args.stringArg("to")?.trim() ?: return@withContext ActionResult.error("bad_args")
         val text = args.stringArg("text") ?: return@withContext ActionResult.error("bad_args")
+        if (!PhoneContacts.looksLikeNumber(to)) return@withContext ActionResult.error("bad_args")
         if (!Needs.granted(context, Manifest.permission.SEND_SMS)) {
             return@withContext ActionResult.error("needs:SEND_SMS")
-        }
-        val recipient = when (val resolved = PhoneContacts.resolve(context, to)) {
-            is RecipientResolution.Ok -> resolved.recipient
-            is RecipientResolution.Err -> return@withContext ActionResult.error(resolved.code)
         }
         val sms = runCatching { context.getSystemService(SmsManager::class.java) }
             .getOrNull()
@@ -127,9 +122,9 @@ internal object SmsSendAction : PhoneAction {
         if (parts.isEmpty()) return@withContext ActionResult.error("failed:sms")
         val sent = runCatching {
             if (parts.size > 1) {
-                sms.sendMultipartTextMessage(recipient.number, null, parts, null, null)
+                sms.sendMultipartTextMessage(to, null, parts, null, null)
             } else {
-                sms.sendTextMessage(recipient.number, null, text, null, null)
+                sms.sendTextMessage(to, null, text, null, null)
             }
         }.isSuccess
         if (!sent) return@withContext ActionResult.error("failed:sms")
@@ -148,7 +143,6 @@ internal object CallStartAction : PhoneAction {
 
     override fun needs(context: Context): List<String> = buildList {
         Needs.missing(context, Manifest.permission.CALL_PHONE)?.let(::add)
-        Needs.missing(context, Manifest.permission.READ_CONTACTS)?.let(::add)
         Needs.postNotificationsMissing(context)?.let(::add)
     }
 
@@ -157,34 +151,27 @@ internal object CallStartAction : PhoneAction {
         return to.isNotBlank() && to.length <= 100
     }
 
-    override fun argError(context: Context, args: JsonObject): String? {
-        if (!argsOk(context, args)) return "bad_args"
-        val to = args.stringArg("to") ?: return "bad_args"
+    override fun prepareApproval(context: Context, args: JsonObject): ApprovalPrep {
+        if (!argsOk(context, args)) return ApprovalPrep.Refused("bad_args")
+        val to = args.stringArg("to") ?: return ApprovalPrep.Refused("bad_args")
         return when (val resolved = PhoneContacts.resolve(context, to)) {
-            is RecipientResolution.Ok -> null
-            is RecipientResolution.Err -> resolved.code
+            is RecipientResolution.Ok -> {
+                val recipient = resolved.recipient
+                val resolvedArgs = JsonObject(args + mapOf("to" to JsonPrimitive(recipient.number)))
+                val display = displayRecipient(recipient)
+                ApprovalPrep.Ready(resolvedArgs, ApprovalContent(display, "Call $display"))
+            }
+            is RecipientResolution.Err -> ApprovalPrep.Refused(resolved.code)
         }
-    }
-
-    override fun approval(context: Context, args: JsonObject): ApprovalContent? {
-        val to = args.stringArg("to") ?: return null
-        val recipient = when (val resolved = PhoneContacts.resolve(context, to)) {
-            is RecipientResolution.Ok -> displayRecipient(resolved.recipient)
-            is RecipientResolution.Err -> to
-        }
-        return ApprovalContent(recipient, "Call $recipient")
     }
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
-        val to = args.stringArg("to") ?: return ActionResult.error("bad_args")
-        val recipient = when (val resolved = withContext(Dispatchers.IO) { PhoneContacts.resolve(context, to) }) {
-            is RecipientResolution.Ok -> resolved.recipient
-            is RecipientResolution.Err -> return ActionResult.error(resolved.code)
-        }
+        val to = args.stringArg("to")?.trim() ?: return ActionResult.error("bad_args")
+        if (!PhoneContacts.looksLikeNumber(to)) return ActionResult.error("bad_args")
         if (!Needs.granted(context, Manifest.permission.CALL_PHONE)) {
             return ActionResult.error("needs:CALL_PHONE")
         }
-        val intent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", recipient.number, null))
+        val intent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", to, null))
         if (context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return withContext(Dispatchers.Main.immediate) {
             try {

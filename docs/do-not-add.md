@@ -14,8 +14,8 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   ACL, Wi-Fi NetworkCallback, missed-call call-log ContentObserver, `SMS_RECEIVED`, Activity
   Recognition transitions and charger power) only while Settings › Hub control is on and each
   permission is granted; they queue the event shapes in `docs/hub.md` (names and types only, never
-  message text, and `call_missed` carries the contact name or null, never the number) and never log
-  them. Only Settings › Routine holds reminder alarms.
+  message text, and `call_missed`/`sms` carry the contact name or null, never the number) and never
+  log them. Only Settings › Routine holds reminder alarms.
   Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send approvals, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
   Nudges default on; without
   exact alarm access the next check is armed at most ten minutes ahead. Settings says

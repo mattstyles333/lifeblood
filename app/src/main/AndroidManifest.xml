@@ -271,13 +271,16 @@
         <receiver android:name=".notify.NoticeReceiver" android:exported="false" />
         <!-- Hub phone events (contract v2.3): refused unless Settings › Hub control is on and the
              permission is granted. Names and types only; an SMS event never reads the body. -->
-        <receiver android:name=".hub.BtReceiver" android:exported="false">
+        <receiver android:name=".hub.BtReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
                 <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".hub.SmsReceiver" android:exported="false">
+        <receiver
+            android:name=".hub.SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
             <intent-filter>
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>

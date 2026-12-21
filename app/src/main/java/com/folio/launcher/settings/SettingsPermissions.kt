@@ -1,6 +1,7 @@
 package com.folio.launcher.settings
 
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
@@ -15,14 +16,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.core.app.ActivityCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -137,6 +141,8 @@ internal fun SettingsPermissionsPage(
 ) {
     val context = LocalContext.current
     var resumeTick by remember { mutableIntStateOf(0) }
+    var restrictedBlocked by remember { mutableStateOf(false) }
+    val activity = context as? Activity
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -147,9 +153,13 @@ internal fun SettingsPermissionsPage(
     }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) {
+    ) { results ->
+        restrictedBlocked = results.any { (permission, granted) ->
+            !granted && (activity == null ||
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, permission))
+        }
         resumeTick++
-        PhoneEventMonitors.registerActivityTransitions(context)
+        PhoneEventMonitors.syncActivityTransitions(context)
     }
     val groups = remember { runtimeGroups() }
     val resume = resumeTick
@@ -229,6 +239,24 @@ internal fun SettingsPermissionsPage(
                 enabled = allMissing.isNotEmpty(),
             ) {
                 if (allMissing.isNotEmpty()) launcher.launch(allMissing.toTypedArray())
+            }
+            if (restrictedBlocked && allMissing.isNotEmpty()) {
+                Text(
+                    "Android blocked this; open App info › ⋮ › Allow restricted settings, then try again",
+                    color = PrintInk.copy(alpha = 0.7f),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                SettingsRow(
+                    "App info",
+                    "Open App info to allow restricted settings",
+                    enabled = true,
+                ) {
+                    open(
+                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                }
             }
             SectionLabel("RUNTIME PERMISSIONS")
             for ((group, missing) in groupStates) {
