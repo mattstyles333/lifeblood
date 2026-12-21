@@ -111,6 +111,7 @@ class FolioApp : Application() {
         private set
     internal lateinit var routine: com.folio.launcher.routine.RoutineAlarms
         private set
+    private lateinit var phoneEventMonitors: com.folio.launcher.hub.PhoneEventMonitors
 
     internal val hubOrNull: HubSync?
         get() = if (::hub.isInitialized) hub else null
@@ -191,6 +192,8 @@ class FolioApp : Application() {
             push = push,
         )
         hub.start()
+        phoneEventMonitors = com.folio.launcher.hub.PhoneEventMonitors(this)
+        phoneEventMonitors.start()
         healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
         routine.start()
         // Once per process, never stopped: a MainActivity going away (Back, or one opened from a

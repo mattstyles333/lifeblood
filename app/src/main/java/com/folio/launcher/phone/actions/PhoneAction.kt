@@ -60,6 +60,10 @@ internal interface PhoneAction {
     /** False when the args are bad; checked before running or posting an approval. */
     fun argsOk(context: Context, args: JsonObject): Boolean = true
 
+    /** The exact `bad_args...` code for bad args; overridden when a finer code is needed. */
+    fun argError(context: Context, args: JsonObject): String? =
+        if (argsOk(context, args)) null else "bad_args"
+
     /** For send actions: what the owner's approval notification shows. */
     fun approval(context: Context, args: JsonObject): ApprovalContent? = null
 
@@ -72,6 +76,7 @@ internal object Needs {
     const val NOTIFICATION_LISTENER = "notification_listener"
     const val DND_ACCESS = "dnd_access"
     const val USAGE_ACCESS = "usage_access"
+    const val WRITE_SETTINGS = "write_settings"
     const val READ_CALENDAR = "READ_CALENDAR"
     const val ACCESS_FINE_LOCATION = "ACCESS_FINE_LOCATION"
     const val ACCESS_COARSE_LOCATION = "ACCESS_COARSE_LOCATION"
@@ -102,6 +107,10 @@ internal object Needs {
 
     fun hasHomeRole(context: Context): Boolean = runCatching {
         context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_HOME) == true
+    }.getOrDefault(false)
+
+    fun hasWriteSettings(context: Context): Boolean = runCatching {
+        android.provider.Settings.System.canWrite(context)
     }.getOrDefault(false)
 
     fun postNotificationsMissing(context: Context): String? =

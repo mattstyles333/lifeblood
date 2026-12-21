@@ -179,15 +179,14 @@ internal class HubSync(
         }
     }
 
-    fun placeEvent(type: String, data: JsonObject) {
+    fun placeEvent(type: String, data: JsonObject) = phoneEvent(type, data)
+
+    /** Queues one phone event (place or contract v2.3 event) and asks for a sync at once. */
+    fun phoneEvent(type: String, data: JsonObject) {
         if (!configured) return
-        eventsStore.enqueue(kotlinx.serialization.json.buildJsonObject {
-            put("id", JsonPrimitive(UUID.randomUUID().toString()))
-            put("at", JsonPrimitive(HubProtocol.iso(nowMs())))
-            put("type", JsonPrimitive(type))
-            put("data", data)
-        })
-        quoteTick.value = nowMs()
+        val now = nowMs()
+        eventsStore.enqueue(HubProtocol.phoneEvent(UUID.randomUUID().toString(), now, type, data))
+        quoteTick.value = now
         HubScheduler.enqueueNow(app, 0L, "place")
     }
 

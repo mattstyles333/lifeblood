@@ -276,9 +276,10 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             action == null -> "failed" to "unknown_action"
             else -> {
                 val missing = action.needs(app)
+                val argError = if (args == null) "bad_args" else action.argError(app, args)
                 when {
                     missing.isNotEmpty() -> "failed" to "needs:${missing.first()}"
-                    args == null || !action.argsOk(app, args) -> "failed" to "bad_args"
+                    argError != null -> "failed" to argError
                     else -> null
                 }
             }
@@ -377,7 +378,7 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             argsElement is JsonObject -> argsElement
             else -> return false
         }
-        if (!action.argsOk(app, args)) return false
+        if (action.argError(app, args) != null) return false
         return Approvals.post(app, id, action, args, expires.toEpochMilli())
     }
 

@@ -83,7 +83,7 @@ import com.folio.launcher.update.UpdatePanel
 import com.folio.launcher.update.UpdateStep
 
 /** The pages of Settings: the main list, and the sub-pages it opens. */
-private enum class SettingsPage { Main, Advanced, PhoneTools, Health, Hub, HubControl, Lines, Routine, Sounds, Places }
+private enum class SettingsPage { Main, Advanced, PhoneTools, Health, Hub, HubControl, Permissions, Lines, Routine, Sounds, Places }
 
 @Composable
 fun SettingsScreen(
@@ -158,6 +158,7 @@ fun SettingsScreen(
     val phoneScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val healthScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val hubControlScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val permissionsScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val soundsScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     LaunchedEffect(state.brain) {
         val key = pendingKey ?: return@LaunchedEffect
@@ -363,6 +364,7 @@ fun SettingsScreen(
                         HubText.statusLine(hubStatus, System.currentTimeMillis()),
                     ) { page = SettingsPage.Hub }
                     SettingsRow("Hub control", "Let the hub run actions on this phone") { page = SettingsPage.HubControl }
+                    SettingsRow("Permissions", "Every permission the hub can use · Grant all") { page = SettingsPage.Permissions }
                     SettingsRow("Home lines", "Sources, gym days, rain warnings and note filing") { page = SettingsPage.Lines }
                     SettingsRow("Routine", "Today’s plan and nudge permissions") { page = SettingsPage.Routine }
                     SettingsRow("Sounds", "Arrakis · 11 sounds") { page = SettingsPage.Sounds }
@@ -494,6 +496,13 @@ fun SettingsScreen(
                 state = state,
                 accent = state.accent,
                 scroll = hubControlScroll,
+                onOpenPermissions = { page = SettingsPage.Permissions },
+                onBackToSettings = { page = SettingsPage.Main },
+            )
+            SettingsPage.Permissions -> SettingsPermissionsPage(
+                accent = state.accent,
+                scroll = permissionsScroll,
+                onOpenHealth = { page = SettingsPage.Health },
                 onBackToSettings = { page = SettingsPage.Main },
             )
         }

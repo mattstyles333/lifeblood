@@ -18,11 +18,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /**
- * No-UI approval handler (`exported=false`, translucent, finishes at once). Started only through
- * the notification's nonce-checked PendingIntent.getActivity. Send claims the awaiting receipt,
- * runs the action at most once (NonCancellable, its time limit) and records done/failed with data;
- * Cancel or a tap at/after expiry records failed `not_approved`. Never logs recipient, text or
- * command.
+ * No-UI approval handler (`exported=false`, translucent). Started only through the
+ * notification's nonce-checked PendingIntent.getActivity. Send claims the awaiting receipt,
+ * runs the action at most once (NonCancellable, its time limit; call_start starts ACTION_CALL
+ * from this foreground activity) and records done/failed with data; Cancel or a tap at/after
+ * expiry records failed `not_approved`. Never logs recipient, text or command.
  */
 class ApprovalActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,13 +54,14 @@ class ApprovalActivity : Activity() {
         val recentId = action?.id ?: actionId?.take(40) ?: "unknown"
 
         val chosen = action?.takeIf { it.kind == ActionKind.Send }
+        val argError = if (args == null) "bad_args" else chosen?.argError(this, args)
         val refusal: String? = when {
             decision != Approvals.DECISION_SEND -> "not_approved"
             hubNowMs >= expiresMs -> "not_approved"
             chosen == null -> "unknown_action"
             !control.enabled() -> "off:hub_control"
             chosen.needs(this).isNotEmpty() -> "needs:${chosen.needs(this).first()}"
-            args == null || !chosen.argsOk(this, args) -> "bad_args"
+            argError != null -> argError
             else -> null
         }
 
@@ -101,34 +102,38 @@ class ApprovalActivity : Activity() {
             return
         }
         Approvals.clear(this, outboxId)
-        // Run on an application-lifetime coroutine so this no-UI activity can finish at once.
+        // Run on an application-lifetime coroutine; the activity stays alive until the action
+        // resolves so call_start starts ACTION_CALL from a foreground activity.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            val result = runAction(app.applicationContext, chosen, args)
-            val at = Instant.now().toString()
-            app.receipts.mutate { receipts ->
-                val current = receipts[outboxId] ?: return@mutate
-                receipts[outboxId] = if (result.error != null) {
-                    current.copy(
-                        result = "failed",
-                        at = at,
-                        pendingFor = destination,
-                        data = null,
-                        error = result.error,
-                    )
-                } else {
-                    current.copy(
-                        result = "done",
-                        at = at,
-                        pendingFor = destination,
-                        data = result.data,
-                        error = null,
-                    )
+            try {
+                val result = runAction(this@ApprovalActivity, chosen, args)
+                val at = Instant.now().toString()
+                app.receipts.mutate { receipts ->
+                    val current = receipts[outboxId] ?: return@mutate
+                    receipts[outboxId] = if (result.error != null) {
+                        current.copy(
+                            result = "failed",
+                            at = at,
+                            pendingFor = destination,
+                            data = null,
+                            error = result.error,
+                        )
+                    } else {
+                        current.copy(
+                            result = "done",
+                            at = at,
+                            pendingFor = destination,
+                            data = result.data,
+                            error = null,
+                        )
+                    }
                 }
+                HubControl(app.applicationContext).recordRecent(chosen.id, result.error ?: "done")
+                requestAck(app)
+            } finally {
+                runOnUiThread { finish() }
             }
-            HubControl(app.applicationContext).recordRecent(chosen.id, result.error ?: "done")
-            requestAck(app)
         }
-        finish()
     }
 
     private fun receiptAction(app: FolioApp, outboxId: String): String? =

@@ -82,6 +82,13 @@ internal object HubProtocol {
         }
     }
 
+    fun phoneEvent(id: String, atMs: Long, type: String, data: JsonObject): JsonObject = buildJsonObject {
+        put("id", id)
+        put("at", iso(atMs))
+        put("type", type)
+        put("data", data)
+    }
+
     fun wakeEvent(id: String, atMs: Long): JsonObject = buildJsonObject {
         put("id", id)
         put("at", iso(atMs))

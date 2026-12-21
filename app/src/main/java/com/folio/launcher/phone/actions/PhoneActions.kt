@@ -33,6 +33,15 @@ internal object PhoneActions {
         TimerStartAction,
         AlarmSetAction,
         NotificationReplyAction,
+        ContactsFindAction,
+        CallsRecentAction,
+        SmsRecentAction,
+        BtDevicesAction,
+        WifiInfoAction,
+        BrightnessSetAction,
+        CalendarAddAction,
+        SmsSendAction,
+        CallStartAction,
     )
 
     fun all(): List<PhoneAction> = registry

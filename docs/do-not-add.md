@@ -6,10 +6,17 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
 
 - Car surfaces: Android Auto, the car board and Call OpenCode were removed in 2.8.0. Do not bring
   them back, and do not add any of the things they needed: no widget host (nothing is ever drawn on
-  the home screen), no overlay permission (`SYSTEM_ALERT_WINDOW` is not declared), no foreground
-  service, no media3, and no car templates or voice search. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front.
-  No background listening. Only Settings › Routine holds reminder alarms.
-  Opagent posts notifications only for its routine reminders and the owner's hub `notify` items, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
+  the home screen), no foreground service, no media3, and no car templates or voice search. Owner ask
+  2026-12-21: "give opagent full access to all android permissions period - then expose em all to
+  hub" — `SYSTEM_ALERT_WINDOW` is declared and asked for on Settings › Permissions; no overlay UI is
+  drawn yet. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front.
+  No audio background listening. The same owner ask allows the hub phone-event listeners (Bluetooth
+  ACL, Wi-Fi NetworkCallback, missed-call call-log ContentObserver, `SMS_RECEIVED`, Activity
+  Recognition transitions and charger power) only while Settings › Hub control is on and each
+  permission is granted; they queue the event shapes in `docs/hub.md` (names and types only, never
+  message text, and `call_missed` carries the contact name or null, never the number) and never log
+  them. Only Settings › Routine holds reminder alarms.
+  Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send approvals, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
   Nudges default on; without
   exact alarm access the next check is armed at most ten minutes ahead. Settings says
   “Nudges can be up to ~10 min late — tap to allow exact times”. Android can defer a check
@@ -49,7 +56,9 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   settings and layout through those same tools and allowlist, logged as Hub with Undo.
   `hub_receipts.json` keeps IDs, results, times, data/error and acknowledgement state, never a
   command payload; an approval's recipient, text or command lives only in its PendingIntent extras
-  and posted notification, never in the receipt file.
+  and posted notification, never in the receipt file. A `do` result's `data` (which may include SMS
+  text from `sms_recent`) is kept in the receipt until acked and is never logged, telemetered or
+  returned by `outbox_list`/`activity_list`.
   **Hub actions (contract v2.3; owner ask 2026-12-21: "I'd personally love to just give opagent full
   access to all android permissions period- then expose em all to hub to access/control … software in
   opagent hub is far easier to manage/control/update than on android").** With the phone-local
@@ -68,7 +77,13 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   and Shizuku module switches are phone-local only, off when first introduced and kept across
   updates, and never in the `settings_set` allowlist or device settings. Recent actions keep time,
   action id and result code only. No foreground service; never recipient, message or command text in
-  logs, crash reports or receipts.
+  logs or crash reports. Settings › Permissions declares every permission the actions and events use
+  under the owner's all-permissions ask (contacts, call log, phone state, calls, SMS, calendar,
+  activity, Bluetooth, nearby Wi-Fi, photos, camera, body sensors, Wi-Fi state, write settings and
+  overlay; `READ_PHONE_STATE`, `READ_MEDIA_IMAGES`, `CAMERA`, `BODY_SENSORS` and
+  `SYSTEM_ALERT_WINDOW` are declared for that ask with no caller yet). Read actions may return
+  contact names, call logs and SMS text only in the `do` result, never in logs; sends still need the
+  owner's tap; the hub cannot flip its own switches; no money.
   Apart from the hub actions above, no tool acts outside Opagent: no other app, no Android setting,
   no message, no money. Never settable by any tool, now or later: the OpenCode address or password,
   the hub address or token, any key, `automatic_updates` and anything under Updates, diagnostics,

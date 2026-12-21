@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.folio.launcher.FolioApp
+import com.folio.launcher.hub.PhoneEventMonitors
 import com.folio.launcher.places.PlaceTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ class BootReceiver : BroadcastReceiver() {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED -> {
                 guardRoutine { RoutineAlarms.onBoot(context) }
+                guardRoutine { PhoneEventMonitors.registerActivityTransitions(context) }
                 val pending = goAsync()
                 CoroutineScope(Dispatchers.Main).launch {
                     try {
@@ -30,7 +32,11 @@ class BootReceiver : BroadcastReceiver() {
                     }
                 }
             }
-            Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_MY_PACKAGE_REPLACED -> {
+                RoutineAlarms.onBoot(context)
+                guardRoutine { PhoneEventMonitors.registerActivityTransitions(context) }
+            }
+            Intent.ACTION_TIME_CHANGED,
             AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> RoutineAlarms.onBoot(context)
         }
     }

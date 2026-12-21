@@ -76,6 +76,23 @@ An available first-right page follows the active profile.
 - **Disconnect**: cancels the scheduled work, forgets the address, token, queued events, versions,
   stored config, push config/Firebase app and last status.
 
+## Settings › Permissions
+
+Linked from Settings and Settings › Hub control. One row per runtime permission group (Contacts,
+Phone and call log, SMS, Calendar, Activity, Nearby devices, Photos, Camera, Body sensors, Location,
+Notifications) shows Granted or Not granted and each explains the permission in one line. **Grant
+all** requests every missing runtime permission in one `RequestMultiplePermissions`; background
+location stays a separate second step (fine first, then "Allow all the time" in App info). Special
+access rows each open their own system page: notification listener, usage access, DND access,
+display over other apps, modify system settings, exact alarms, battery optimisation (same intent as
+Settings › Hub), default Home, and Health Connect (links to Settings › Health). Accessibility and
+Shizuku say "Coming in the next update". New declarations under the owner's 2026-12-21 ask: runtime
+`READ_CONTACTS`, `READ_CALL_LOG`, `READ_PHONE_STATE`, `CALL_PHONE`, `READ_SMS`, `RECEIVE_SMS`,
+`SEND_SMS`, `WRITE_CALENDAR`, `ACTIVITY_RECOGNITION`, `BLUETOOTH_CONNECT`, `NEARBY_WIFI_DEVICES`
+(`neverForLocation`), `READ_MEDIA_IMAGES`, `CAMERA`, `BODY_SENSORS`; normal `ACCESS_WIFI_STATE`;
+special `WRITE_SETTINGS`, `SYSTEM_ALERT_WINDOW`. `READ_PHONE_STATE`, `READ_MEDIA_IMAGES`, `CAMERA`,
+`BODY_SENSORS` and `SYSTEM_ALERT_WINDOW` are declared for the all-permissions ask with no caller yet.
+
 ## Background sync
 
 - `hub-sync`: one unique periodic WorkManager job every 15 minutes, network-connected constraint,
@@ -167,12 +184,20 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   grant/role → `needs:<x>`; bad args → `bad_args`; then the action runs under
   `withContext(NonCancellable) { withTimeout(10_000) }` (timeout → `timeout`). Registered actions
   live in `phone/actions/` (one line each in `PhoneActions`): read `state`, `location` (8 s cap),
-  `notifications_read {app?, limit?=20}`, `apps_list`, `usage_today`, `calendar_read {days?=1}`;
-  act `ringer_set`, `dnd_set`, `volume_set`, `open_page`, `open_app`, `open_url` (https only,
-  `ACTION_VIEW`), `notify`, `vibrate`, `torch`, `speak`, `media`, `timer_start`, `alarm_set`; send
-  `notification_reply {key, text}` through the notification's RemoteInput action. Background starts
-  (`open_page`, `open_app`, `open_url`, `timer_start`, `alarm_set`) need the Home role
-  (`home_role`). `notifications_read` text appears only in the result, never in logs.
+  `notifications_read {app?, limit?=20}`, `apps_list`, `usage_today`, `calendar_read {days?=1}`,
+  `contacts_find {q, limit?=10}` (name, numbers, emails), `calls_recent {limit?=20}` (who, type, at,
+  duration), `sms_recent {limit?=20, from?}` (who, body, at, incoming), `bt_devices` (name, kind,
+  bonded/connected), `wifi_info` (SSID, signal, connected); act `ringer_set`, `dnd_set`,
+  `volume_set`, `open_page`, `open_app`, `open_url` (https only, `ACTION_VIEW`), `notify`,
+  `vibrate`, `torch`, `speak`, `media`, `timer_start`, `alarm_set`, `brightness_set {pct}`
+  (`write_settings`), `calendar_add {title, start, end, location?}` (no attendees, primary writable
+  calendar); send `notification_reply {key, text}` through the notification's RemoteInput action,
+  `sms_send {to, text}` via `SmsManager` (`sendMultipartTextMessage` for long text) and `call_start
+  {to}` (`ACTION_CALL` from the foreground `ApprovalActivity`). `to` may be a contact name, resolved
+  to one number; ambiguity is `bad_args:ambiguous` and the approval shows the resolved name and
+  number. Background starts (`open_page`, `open_app`, `open_url`, `timer_start`, `alarm_set`) need
+  the Home role (`home_role`). `notifications_read` and `sms_recent` text appear only in the `do`
+  result, never in logs.
 - **Send approvals**: on delivery a send `do` item is stored as receipt `awaiting` (not acked) and
   posts one approval notification per outbox id showing the recipient and exact text or command,
   with `setTimeoutAfter(expires)` and Send/Cancel each through `PendingIntent.getActivity` into the
@@ -192,6 +217,15 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   events to fit. After the sync lock is released, any sync that ran or resolved a `do` item (or
   deferred acks) calls `HubScheduler.enqueueWake(context, "ack")` for one more expedited ack sync
   with no snapshot.
+- **Phone events (contract v2.3)**: `bt {device, kind, state}` from manifest ACL
+  connected/disconnected broadcasts (kind from `BluetoothClass`, at most one per device per 30 s);
+  `power {charging}` from a runtime charger receiver in the long-lived process; `call_missed {who}`
+  from a call-log `ContentObserver` (contact name or null, never the number); `sms {who}` from
+  `SMS_RECEIVED` (no text); `activity {type, transition}` from Activity Recognition's Transition API
+  with a `FLAG_MUTABLE` PendingIntent, registered again on `BOOT_COMPLETED` and
+  `MY_PACKAGE_REPLACED` through `BootReceiver`; `wifi {ssid}` from a `NetworkCallback` (null when
+  disconnected, at most one per SSID per 30 s). Every event needs Settings › Hub control on and its
+  permission (power has no permission); names and text are never logged.
 - Events: `line_state` (`shown` once per line id, reported by the visible home renderer — the rows
   actually drawn within its font-scale limit and the quote slot, keyed on the rendered line's id,
   on the home page while Opagent is in front; lines received in Settings, on another page or while
@@ -203,8 +237,9 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
 
 ## What never leaves the phone
 
-No session content, no notification or message text, no keys, and no hub address or token outside
-the Authorization header to that address. Telemetry (`hub.sync`) carries only the trigger, the
-result name, HTTP status codes and counts.
+No session content, no notification text, no keys, and no hub address or token outside
+the Authorization header to that address. Message text appears only in a `do` result when the hub
+asks (`sms_recent`), never in events, logs or telemetry; phone events carry names and types only.
+Telemetry (`hub.sync`) carries only the trigger, the result name, HTTP status codes and counts.
 
 Not seen on a device until a release; no tests or emulator by repo rule.
