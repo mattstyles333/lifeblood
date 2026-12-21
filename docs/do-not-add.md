@@ -8,8 +8,9 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   them back, and do not add any of the things they needed: no widget host (nothing is ever drawn on
   the home screen), no overlay permission (`SYSTEM_ALERT_WINDOW` is not declared), no foreground
   service, no media3, and no car templates or voice search. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front.
-  No background listening. At the owner's request only Settings › Routine holds reminder alarms
-  and posts Opagent's own notifications, on the Routine channel only. Nudges default on; without
+  No background listening. Only Settings › Routine holds reminder alarms.
+  Opagent posts notifications only for its routine reminders and the owner's hub `notify` items, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
+  Nudges default on; without
   exact alarm access the next check is armed at most ten minutes ahead. Settings says
   “Nudges can be up to ~10 min late — tap to allow exact times”. Android can defer a check
   longer in idle mode. Without notification access only home lines remain.
