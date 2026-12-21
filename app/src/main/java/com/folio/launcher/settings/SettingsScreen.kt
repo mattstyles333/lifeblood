@@ -503,6 +503,7 @@ fun SettingsScreen(
                 accent = state.accent,
                 scroll = permissionsScroll,
                 onOpenHealth = { page = SettingsPage.Health },
+                onOpenHubControl = { page = SettingsPage.HubControl },
                 onBackToSettings = { page = SettingsPage.Main },
             )
         }

@@ -10,4 +10,12 @@
 -keepclassmembers class com.folio.launcher.** {
     *** Companion;
 }
+# Shizuku instantiates ShellUserService reflectively in a separate shell app_process.
+-keep public class com.folio.launcher.power.shizuku.ShellUserService {
+    public <init>();
+    public <init>(android.content.Context);
+    *;
+}
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
 -dontwarn org.slf4j.**

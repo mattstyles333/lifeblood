@@ -51,6 +51,12 @@ internal object Approvals {
         manager.activeNotifications.any { it.tag == tag(outboxId) && it.id == NOTIFICATION_ID }
     }.getOrDefault(false)
 
+    /** True while any Opagent send-approval notification is currently posted. */
+    fun anyShowing(context: Context): Boolean = runCatching {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return false
+        manager.activeNotifications.any { it.tag?.startsWith("approval:") == true && it.id == NOTIFICATION_ID }
+    }.getOrDefault(false)
+
     /** Posts (or re-posts) one approval notification; false when notifications are unavailable. */
     fun post(
         context: Context,

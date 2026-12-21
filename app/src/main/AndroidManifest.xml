@@ -231,6 +231,30 @@
                 android:value="" />
         </service>
 
+        <!-- Accessibility module (contract v2.3): requires both Android's accessibility toggle and
+             the phone-local "Accessibility module" switch in Settings › Hub control. -->
+        <service
+            android:name=".power.a11y.OpagentAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_config" />
+        </service>
+
+        <!-- Shizuku module (contract v2.3): receives the Shizuku binder from shell/root only. -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <!-- The install session's status: explicit from Opagent's own PendingIntent, never exported.
              Found by class, so no intent filter. -->
         <receiver

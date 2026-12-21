@@ -55,12 +55,14 @@ An available first-right page follows the active profile.
   refused token (401), not the hub, unreachable, no network, another status.
 - **Sync now**: one foreground sync (location needs only fine permission).
 - **Hub control**: opens Settings › Hub control (also linked from Settings): the phone-local master
-  switch “Let the hub control this phone” (off when first introduced, kept across updates), what the
-  hub can do now with a grant button where one exists, the editable protected and messaging app
-  lists (enforced by the Accessibility and Shizuku modules; stored now), and the last 50 actions
-  with time, action id and result code only. The switch and lists live only in the phone's
-  `folio_hub_control` prefs — never in `Prefs`, `settings_set` or device settings — so the hub
-  cannot turn on its own control.
+  switch “Let the hub control this phone” (off when first introduced, kept across updates), the
+  phone-local **Accessibility module** and **Shizuku module** switches (both off by default, with
+  status, Android Accessibility / App info restricted-settings links, Shizuku Grant / Get Shizuku
+  links and the reboot note), what the hub can do now with a grant button where one exists, the
+  editable protected and messaging app lists (enforced by Accessibility and `force_stop`), and the
+  last 50 actions with time, action id and result code only. The switches and lists live only in the
+  phone's `folio_hub_control` prefs — never in `Prefs`, `settings_set` or device settings — so the
+  hub cannot turn on its own control.
 - **Status line**: `Synced 3 min ago · 2 lines`, `Hub refused the token`, `No network`,
   `Couldn't reach the hub` or `Hub answered <code>`.
 - **Background location**: the row asks for fine location first; once granted, a tap opens App
@@ -85,8 +87,8 @@ all** requests every missing runtime permission in one `RequestMultiplePermissio
 location stays a separate second step (fine first, then "Allow all the time" in App info). Special
 access rows each open their own system page: notification listener, usage access, DND access,
 display over other apps, modify system settings, exact alarms, battery optimisation (same intent as
-Settings › Hub), default Home, and Health Connect (links to Settings › Health). Accessibility and
-Shizuku say "Coming in the next update". New declarations under the owner's 2026-12-21 ask: runtime
+Settings › Hub), default Home, and Health Connect (links to Settings › Health). Accessibility and Shizuku show their
+live status and tap through to Settings › Hub control. New declarations under the owner's 2026-12-21 ask: runtime
 `READ_CONTACTS`, `READ_CALL_LOG`, `READ_PHONE_STATE`, `CALL_PHONE`, `READ_SMS`, `RECEIVE_SMS`,
 `SEND_SMS`, `WRITE_CALENDAR`, `ACTIVITY_RECOGNITION`, `BLUETOOTH_CONNECT`, `NEARBY_WIFI_DEVICES`
 (`neverForLocation`), `READ_MEDIA_IMAGES`, `CAMERA`, `BODY_SENSORS`; normal `ACCESS_WIFI_STATE`;
@@ -140,8 +142,8 @@ subject or notification text**, ≤ 20), `media` and `health` (today and yesterd
 Connect grants steps, sleep, heart rate, resting heart rate, HRV, exercise and active calories;
 background runs require background access too). Optional dashboard reads stay on the phone.
 Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `switches`
-(`hub_control` from the phone-local switch, `accessibility` and `shizuku` false until p17),
-`modules` (`accessibility: "off"`, `shizuku: "absent"` until p17), and every registered action
+(`hub_control`, `accessibility` and `shizuku` from the phone-local switches), `modules`
+(`accessibility: "on"|"off"`, `shizuku: "absent"|"denied"|"ready"`), and every registered action
 (`id`, `kind`, `ok` = runnable now, `needs` missing grants/roles ≤ 8 strings ≤ 40 chars). An
 `ack` sync omits the snapshot; the hub carries `capabilities` forward.
 `trigger` is one of `periodic`, `unlock`, `place`, `charger`, `boot`, `manual`, `push` or `ack`
@@ -197,7 +199,21 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   {to}` (`ACTION_CALL` from the foreground `ApprovalActivity`). `to` may be a contact name, resolved
   to one number; ambiguity is `bad_args:ambiguous` and the approval shows the resolved name and
   number. Background starts (`open_page`, `open_app`, `open_url`, `timer_start`, `alarm_set`) need
-  the Home role (`home_role`). `notifications_read` and `sms_recent` text appear only in the `do`
+  the Home role (`home_role`) or the active Accessibility module.
+  **Accessibility module** (`power/a11y/`, `isAccessibilityTool="false"`): `screen_read {max_nodes?=200}`
+  (refused only in protected apps; capped inside 16 KB), `tap {text?|id?|x,y}`, `type {text}`,
+  `scroll {dir: up|down|left|right}` and `global {action: back|home|recents|notifications|quick_settings|lock}`.
+  `tap`, `type`, `scroll` and `global` refuse in protected apps (`refused:protected_app`), Opagent
+  itself (`refused:own_app`), messaging apps (`refused:messaging_app`: editable list plus current
+  default SMS and dialer holders) and `com.android.systemui` (`type` always `refused:systemui`;
+  `tap` while any approval notification is showing `refused:approval_open`), re-checked right before
+  acting. Residual accepted by the owner: messaging inside a browser tab is not blocked.
+  **Shizuku module** (`power/shizuku/`, `dev.rikka.shizuku:api` + `provider` 13.1.5): `shell {cmd}`
+  is kind **send** (20 s limit; runs via a raw-`Binder` `UserService` only after the owner taps Send
+  on an approval showing the exact command, returning `{exit, stdout, stderr}` inside 16 KB);
+  `force_stop {package}` (validates package, refuses protected apps), `wifi_set {on}` and
+  `bt_set {on}` run fixed commands. After a reboot, non-root Shizuku needs wireless debugging started
+  again. `notifications_read` and `sms_recent` text appear only in the `do`
   result, never in logs.
 - **Send approvals**: on delivery a send `do` item is stored as receipt `awaiting` (not acked) and
   posts one approval notification per outbox id showing the recipient and exact text or command,

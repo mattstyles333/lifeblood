@@ -1,6 +1,15 @@
 package com.folio.launcher.phone.actions
 
 import android.content.Context
+import com.folio.launcher.power.a11y.GlobalAction
+import com.folio.launcher.power.a11y.ScreenReadAction
+import com.folio.launcher.power.a11y.ScrollAction
+import com.folio.launcher.power.a11y.TapAction
+import com.folio.launcher.power.a11y.TypeAction
+import com.folio.launcher.power.shizuku.BtSetAction
+import com.folio.launcher.power.shizuku.ForceStopAction
+import com.folio.launcher.power.shizuku.ShellAction
+import com.folio.launcher.power.shizuku.WifiSetAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
@@ -42,6 +51,15 @@ internal object PhoneActions {
         CalendarAddAction,
         SmsSendAction,
         CallStartAction,
+        ScreenReadAction,
+        TapAction,
+        TypeAction,
+        ScrollAction,
+        GlobalAction,
+        ShellAction,
+        ForceStopAction,
+        WifiSetAction,
+        BtSetAction,
     )
 
     fun all(): List<PhoneAction> = registry

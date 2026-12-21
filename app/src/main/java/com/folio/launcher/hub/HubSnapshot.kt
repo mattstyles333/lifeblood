@@ -17,6 +17,8 @@ import com.folio.launcher.phone.StatusTool
 import com.folio.launcher.phone.actions.ActionModule
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.PhoneActions
+import com.folio.launcher.power.a11y.OpagentAccessibilityService
+import com.folio.launcher.power.shizuku.ShizukuState
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.serialization.json.Json
@@ -98,14 +100,24 @@ internal class HubSnapshot(
 
     /** The contract v2.3 snapshot part: switches, module states and every action with its needs. */
     private fun capabilities(nowMs: Long): JsonObject {
-        val hubControlOn = HubControl(app).enabled()
+        val control = HubControl(app)
+        val hubControlOn = control.enabled()
+        val a11ySwitch = control.accessibilityEnabled()
+        val shizukuSwitch = control.shizukuEnabled()
+        val a11yActive = OpagentAccessibilityService.isActive(app)
+        val shizukuWire = ShizukuState.moduleWire()
         val actions = buildJsonArray {
             for (action in PhoneActions.all().take(MAX_CAPABILITY_ACTIONS)) {
                 val missing = action.needs(app).take(MAX_CAPABILITY_NEEDS).map { it.take(MAX_NEED_CHARS) }
+                val moduleOk = when (action.module) {
+                    ActionModule.Core -> true
+                    ActionModule.Accessibility -> a11yActive
+                    ActionModule.Shizuku -> shizukuSwitch && shizukuWire == "ready"
+                }
                 add(buildJsonObject {
                     put("id", action.id)
                     put("kind", action.kind.wire)
-                    put("ok", hubControlOn && missing.isEmpty() && action.module == ActionModule.Core)
+                    put("ok", hubControlOn && moduleOk && missing.isEmpty())
                     put("needs", buildJsonArray { missing.forEach { add(JsonPrimitive(it)) } })
                 })
             }
@@ -114,12 +126,12 @@ internal class HubSnapshot(
             put("at", HubProtocol.iso(nowMs))
             put("switches", buildJsonObject {
                 put("hub_control", hubControlOn)
-                put("accessibility", false)
-                put("shizuku", false)
+                put("accessibility", a11ySwitch)
+                put("shizuku", shizukuSwitch)
             })
             put("modules", buildJsonObject {
-                put("accessibility", "off")
-                put("shizuku", "absent")
+                put("accessibility", OpagentAccessibilityService.moduleWire(app))
+                put("shizuku", shizukuWire)
             })
             put("actions", actions)
         }

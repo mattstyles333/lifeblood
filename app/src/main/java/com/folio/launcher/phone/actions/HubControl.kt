@@ -25,6 +25,20 @@ internal class HubControl(context: Context) {
         prefs.edit { putBoolean(KEY_ENABLED, on) }
     }
 
+    /** Phone-local switch for the Accessibility module (off by default, kept across updates). */
+    fun accessibilityEnabled(): Boolean = prefs.getBoolean(KEY_ACCESSIBILITY_ENABLED, false)
+
+    fun setAccessibilityEnabled(on: Boolean) {
+        prefs.edit { putBoolean(KEY_ACCESSIBILITY_ENABLED, on) }
+    }
+
+    /** Phone-local switch for the Shizuku module (off by default, kept across updates). */
+    fun shizukuEnabled(): Boolean = prefs.getBoolean(KEY_SHIZUKU_ENABLED, false)
+
+    fun setShizukuEnabled(on: Boolean) {
+        prefs.edit { putBoolean(KEY_SHIZUKU_ENABLED, on) }
+    }
+
     fun protectedApps(): Set<String> = synchronized(HubControl::class.java) {
         val stored = prefs.getStringSet(KEY_PROTECTED, null)
         if (stored != null) return stored
@@ -106,6 +120,8 @@ internal class HubControl(context: Context) {
     companion object {
         private const val FILE = "folio_hub_control"
         private const val KEY_ENABLED = "enabled"
+        private const val KEY_ACCESSIBILITY_ENABLED = "accessibility_enabled"
+        private const val KEY_SHIZUKU_ENABLED = "shizuku_enabled"
         private const val KEY_PROTECTED = "protected_apps"
         private const val KEY_MESSAGING = "messaging_apps"
         private const val KEY_RECENT = "recent_actions"

@@ -40,6 +40,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.folio.launcher.data.RingerController
 import com.folio.launcher.hub.PhoneEventMonitors
 import com.folio.launcher.phone.actions.Needs
+import com.folio.launcher.power.a11y.OpagentAccessibilityService
+import com.folio.launcher.power.shizuku.ShizukuState
 import com.folio.launcher.ui.PrintInk
 
 private data class RuntimeGroup(
@@ -138,6 +140,7 @@ internal fun SettingsPermissionsPage(
     scroll: ScrollState,
     onBackToSettings: () -> Unit,
     onOpenHealth: () -> Unit,
+    onOpenHubControl: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -368,16 +371,22 @@ internal fun SettingsPermissionsPage(
                 onOpenHealth()
             }
             SectionLabel("MODULES")
+            val a11yStatus = remember(resume) { OpagentAccessibilityService.statusLabel(context) }
+            val shizukuStatus = remember(resume) { ShizukuState.statusLabel() }
             SettingsRow(
                 "Accessibility",
-                "Coming in the next update · read the screen and tap, type and scroll.",
-                enabled = false,
-            ) {}
+                "$a11yStatus · read the screen and tap, type and scroll · tap to manage in Hub control",
+                enabled = true,
+            ) {
+                onOpenHubControl()
+            }
             SettingsRow(
                 "Shizuku",
-                "Coming in the next update · shell commands and toggling Wi-Fi and Bluetooth.",
-                enabled = false,
-            ) {}
+                "$shizukuStatus · shell commands (with Send approval) and Wi-Fi/Bluetooth toggles · tap to manage in Hub control",
+                enabled = true,
+            ) {
+                onOpenHubControl()
+            }
         }
         Spacer(Modifier.height(12.dp))
         SettingsBack(accent, onBackToSettings)
