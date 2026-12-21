@@ -125,6 +125,9 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.health.connect)
     implementation(libs.androidx.work.runtime.ktx)
+    // Push wake only: FCM with runtime options from the hub (no google-services.json or plugin).
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
 }
 
 afterEvaluate {

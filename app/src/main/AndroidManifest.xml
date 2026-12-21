@@ -51,6 +51,9 @@
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Settings › Hub: Background wake asks Android to exempt Opagent from battery optimisation so a
+         hub push can wake it for an expedited sync (contract v2.3). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Opagent updates itself from its own GitHub Release (Settings › Updates): the one-time
          "install unknown apps" allow, and silent installs for an app updating itself. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
@@ -135,6 +138,16 @@
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="35">
 
+        <!-- Firebase auto-init reads google-services values from resources, which this build never
+             has (the hub supplies them at runtime); our FolioApp.onCreate initialises it instead. -->
+        <provider
+            android:name="com.google.firebase.provider.FirebaseInitProvider"
+            android:authorities="${applicationId}.firebaseinitprovider"
+            tools:node="remove" />
+        <!-- No analytics or ad-id collection from the Firebase SDKs. -->
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+
         <receiver android:name=".places.GeofenceReceiver" android:exported="false" />
 
         <activity
@@ -156,6 +169,16 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Push wake only (contract v2.3): FCM data {"t":"sync"} asks for one expedited hub sync.
+             Runtime Firebase options come from the hub; no Firebase values live in this build. -->
+        <service
+            android:name=".push.WakeService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".data.FolioSessionListener"

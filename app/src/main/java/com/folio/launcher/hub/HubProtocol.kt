@@ -1,5 +1,6 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.push.PushConfig
 import java.net.URI
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -97,6 +98,24 @@ internal object HubProtocol {
         }
     }
 
+    private val TRIGGERS = setOf("periodic", "unlock", "place", "charger", "boot", "manual", "push", "ack")
+
+    /** Snapshot trigger names the hub accepts (v2.3 adds `push` and `ack`); anything else is manual. */
+    fun trigger(name: String): String = if (name in TRIGGERS) name else "manual"
+
+    /** The hub's public FCM client values from a sync reply, or null when push is not set up. */
+    fun parsePush(root: JsonObject): PushConfig? {
+        val obj = root["push"] as? JsonObject ?: return null
+        fun field(key: String): String? =
+            (obj[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
+        return PushConfig(
+            projectId = field("project_id") ?: return null,
+            appId = field("app_id") ?: return null,
+            apiKey = field("api_key") ?: return null,
+            senderId = field("sender_id") ?: return null,
+        )
+    }
+
     fun syncRequest(
         deviceId: String,
         appVersion: String,
@@ -106,11 +125,13 @@ internal object HubProtocol {
         fields: Map<String, JsonElement>,
         snapshot: JsonObject?,
         events: List<JsonObject>,
+        pushToken: String? = null,
     ): JsonObject = buildJsonObject {
         putJsonObject("device") {
             put("id", deviceId)
             put("app_version", appVersion)
             if (!model.isNullOrBlank()) put("model", model)
+            if (!pushToken.isNullOrBlank()) put("push_token", pushToken)
         }
         put("sent_at", iso(sentAtMs))
         if (linesVersion.isNullOrEmpty()) put("lines_version", JsonNull) else put("lines_version", linesVersion)

@@ -50,7 +50,7 @@ internal class HubSnapshot(
     suspend fun build(trigger: String, background: Boolean, nowMs: Long): JsonObject {
         val body = LinkedHashMap<String, JsonElement>()
         body["at"] = JsonPrimitive(HubProtocol.iso(nowMs))
-        body["trigger"] = JsonPrimitive(trigger)
+        body["trigger"] = JsonPrimitive(HubProtocol.trigger(trigger))
         val status = statusTool.call(EMPTY_ARGS).jsonObjectOrNull()
         status?.let { status ->
             (status["screen_on"] as? JsonPrimitive)?.booleanOrNull?.let {

@@ -59,8 +59,15 @@ An available first-right page follows the active profile.
 - **Background location**: the row asks for fine location first; once granted, a tap opens App
   info where Android's "Allow all the time" grants `ACCESS_BACKGROUND_LOCATION`. Background syncs
   include location only when that permission is granted; foreground syncs use fine location.
+- **Background wake**: shows whether Opagent is exempt from battery optimisation
+  (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and a tap fires
+  `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for Opagent. On Samsung it also says to add Opagent
+  to “Never auto sleeping apps” (Settings › Battery › Background usage limits); the
+  “Never auto sleeping apps” row opens the app's battery page (App info), never a private intent.
+- **Push wake**: `Instant wake: on`, `Instant wake: off — hub has no push set up` or
+  `Instant wake: waiting for first sync`.
 - **Disconnect**: cancels the scheduled work, forgets the address, token, queued events, versions,
-  stored config and last status.
+  stored config, push config/Firebase app and last status.
 
 ## Background sync
 
@@ -69,7 +76,35 @@ An available first-right page follows the active profile.
   a 5xx; never on 401). Scheduled whenever both address and token are saved.
 - `hub-sync-now`: one unique one-shot, expedited when Opagent comes to the front (at most once every
   two minutes) and scheduled 10 seconds after a home line is tapped or dismissed.
+- **Push and ack wakes** (`push` from a hub push, `ack` reserved for after a `do` item runs): these
+  never cancel a running or queued sync (`ExistingWorkPolicy.KEEP` plus a dirty flag). If a sync is
+  running or queued when a wake arrives, `HubSync.sync` enqueues one more expedited sync after the
+  lock is released. Ordinary triggers keep `REPLACE`.
 - One sync at a time (a `Mutex` in `HubSync`). The sync is safe to repeat.
+
+## Push wake (contract v2.3)
+
+Owner ask (2026-12-21): "give opagent full access … expose em all to hub". Push wake is FCM only
+(no notification content, no Firebase values in the APK, repo or CI):
+
+- The hub's `POST /v1/sync` response gains `"push":{"project_id","app_id","api_key","sender_id"}`
+  when the hub has push set up (public client values only, never the service account). Absent means
+  off. Opagent stores them in the phone's `folio_push` prefs; status is “Instant wake: on” or
+  “Instant wake: off — hub has no push set up” (“waiting for first sync” until the first reply).
+- On the next app start (`FolioApp.onCreate`, before the safe-mode return) and whenever the values
+  change, Opagent initialises Firebase's default app at runtime with those values
+  (`FirebaseApp.initializeApp` with `FirebaseOptions`; an already initialised app with different
+  options is deleted first). No `google-services.json` or google-services plugin; Firebase's
+  auto-init provider is removed and analytics/ad-id collection is off.
+- Opagent fetches the FCM token (`FirebaseMessaging.token`) and includes it as `device.push_token`
+  only when it changed since the hub last accepted it (200). A refreshed token (`onNewToken`) is
+  stored and queues an expedited sync. Nothing is sent when Firebase is not configured.
+- `WakeService` (manifest `com.google.firebase.MESSAGING_EVENT`) handles data `t == "sync"` by
+  asking for `HubScheduler.enqueueWake(…, "push")` (contract v2.3's `enqueueNow(0, "push")` in
+  KEEP-plus-dirty form so it never cancels a sync in flight). It never posts a notification and
+  never logs message contents. A push contains only `{"t":"sync"}`; commands still travel in the
+  outbox.
+- Disconnecting forgets the push config and token and deletes the default Firebase app.
 
 ## Snapshot
 
@@ -80,7 +115,8 @@ status (`screen`, `battery`, `ringer`, `dnd`), `location` (permission rules abov
 subject or notification text**, ≤ 20), `media` and `health` (today and yesterday only when Health
 Connect grants steps, sleep, heart rate, resting heart rate, HRV, exercise and active calories;
 background runs require background access too). Optional dashboard reads stay on the phone.
-`trigger` is `periodic`, `unlock` or `manual`.
+`trigger` is one of `periodic`, `unlock`, `place`, `charger`, `boot`, `manual`, `push` or `ack`
+(`HubProtocol` accepts that list; anything else becomes `manual`).
 
 ## Lines, config and events
 

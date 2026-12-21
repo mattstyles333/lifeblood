@@ -26,6 +26,7 @@ import com.folio.launcher.hub.snapshot
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.phone.AgentChangesStore
 import com.folio.launcher.phone.TidbitsStore
+import com.folio.launcher.push.PushSetup
 import com.folio.launcher.safemode.START_WINDOW_MS
 import com.folio.launcher.safemode.StartDecision
 import com.folio.launcher.safemode.StartLedger
@@ -93,6 +94,9 @@ class FolioApp : Application() {
     /** The hub link (Settings › Hub): background sync, connect/disconnect and the Home lines it brings. */
     internal lateinit var hub: HubSync
         private set
+    /** Push wake: hub-provided FCM client config, token and last-sent token (never in the APK). */
+    internal lateinit var push: PushSetup
+        private set
     internal lateinit var places: PlaceTracker
         private set
     internal lateinit var hubConfig: HubConfigStore
@@ -106,6 +110,9 @@ class FolioApp : Application() {
 
     internal val hubOrNull: HubSync?
         get() = if (::hub.isInitialized) hub else null
+
+    internal val pushOrNull: PushSetup?
+        get() = if (::push.isInitialized) push else null
 
     override fun onCreate() {
         super.onCreate()
@@ -123,6 +130,9 @@ class FolioApp : Application() {
         // and 11 run here, before anything can draw the row.
         updates = UpdateController(this)
         updates.start()
+        // Push wake: initialise Firebase from the hub's runtime values before safe-mode returns, so
+        // a push-started process has the default app ready for WakeService. Touches only folio_push.
+        runCatching { PushSetup(this).also { push = it }.restore() }
         if (start.bare) {
             // Rule E: bare mode shares nothing with the code that may be crashing. Only telemetry
             // (one event, counts only) and the ringer's restore of the user's own DND policy start,
@@ -172,6 +182,7 @@ class FolioApp : Application() {
             placeSource = { places.current.value },
             healthSource = healthReader::snapshot,
             tick = { id, at -> routine.tick(id, atMs = at) },
+            push = push,
         )
         hub.start()
         healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
