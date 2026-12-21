@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.ServiceConnection
 import android.os.IBinder
 import android.os.Parcel
+import android.os.SystemClock
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.phone.actions.ActionResult
 import kotlinx.coroutines.CompletableDeferred
@@ -24,10 +25,13 @@ internal data class ShellOutput(
 
 /**
  * Client edge for [ShellUserService]: binds lazily via `Shizuku.bindUserService` and executes
- * shell commands on `Dispatchers.IO`.
+ * shell commands on `Dispatchers.IO`. On bind timeout, clears pending state and unbinds with
+ * `remove = true`. Passes only the remaining time budget (minus join margin) to the service.
  */
 internal object ShizukuShell {
     private const val BIND_TIMEOUT_MS = 5_000L
+    private const val JOIN_MARGIN_MS = 1_500L
+    private const val MIN_RUN_MS = 500L
     private const val MAX_RESULT_BYTES = 15 * 1024
 
     private val lock = Any()
@@ -85,11 +89,12 @@ internal object ShizukuShell {
             binder?.takeIf { it.pingBinder() }?.let { return it }
             binder = null
         }
+        val args = synchronized(lock) { userServiceArgs() }
         val deferred = synchronized(lock) {
             pending ?: CompletableDeferred<IBinder?>().also { next ->
                 pending = next
                 val bound = runCatching {
-                    Shizuku.bindUserService(userServiceArgs(), connection)
+                    Shizuku.bindUserService(args, connection)
                 }.isSuccess
                 if (!bound) {
                     next.complete(null)
@@ -97,17 +102,31 @@ internal object ShizukuShell {
                 }
             }
         }
-        return withTimeoutOrNull(BIND_TIMEOUT_MS) { deferred.await() }?.takeIf { it.pingBinder() }
+        val connected = withTimeoutOrNull(BIND_TIMEOUT_MS) { deferred.await() }?.takeIf { it.pingBinder() }
+        if (connected == null) {
+            synchronized(lock) {
+                if (pending === deferred) pending = null
+                if (binder?.pingBinder() != true) binder = null
+            }
+            runCatching { Shizuku.unbindUserService(args, connection, true) }
+        }
+        return connected
     }
 
-    suspend fun exec(cmd: String, timeoutMs: Long): ShellOutput? = withContext(Dispatchers.IO) {
+    suspend fun exec(cmd: String, totalBudgetMs: Long): ShellOutput? = withContext(Dispatchers.IO) {
+        val startedMs = SystemClock.elapsedRealtime()
         val service = getBinder() ?: return@withContext null
+        val elapsedMs = SystemClock.elapsedRealtime() - startedMs
+        val runLimitMs = (totalBudgetMs - elapsedMs - JOIN_MARGIN_MS).coerceAtLeast(0L)
+        if (runLimitMs < MIN_RUN_MS) {
+            return@withContext ShellOutput(timedOut = true, exit = -1, stdout = "", stderr = "")
+        }
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
         try {
             data.writeInterfaceToken(ShellUserService.DESCRIPTOR)
             data.writeString(cmd)
-            data.writeLong(timeoutMs)
+            data.writeLong(runLimitMs)
             val ok = service.transact(ShellUserService.TRANSACTION_EXEC, data, reply, 0)
             if (!ok) return@withContext null
             reply.readException()

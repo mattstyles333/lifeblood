@@ -3,6 +3,7 @@ package com.folio.launcher.power.a11y
 import android.accessibilityservice.AccessibilityService
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import com.folio.launcher.phone.actions.HubControl
@@ -21,9 +22,15 @@ class OpagentAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Minimal event subscription (typeWindowStateChanged). Nothing is logged or stored;
-        // when the phone-local module switch is off, ignore everything.
+        // Minimal event subscription (typeWindowStateChanged | typeWindowsChanged). Nothing is
+        // logged or stored; when the phone-local module switch is off, ignore everything.
         if (!HubControl(this).accessibilityEnabled()) return
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            lastWindowChangeMs = SystemClock.elapsedRealtime()
+        }
     }
 
     override fun onInterrupt() {
@@ -39,6 +46,17 @@ class OpagentAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: OpagentAccessibilityService? = null
             private set
+
+        @Volatile
+        var lastWindowChangeMs: Long = 0L
+            private set
+
+        /** True when the window set changed within the last [windowMs] milliseconds. */
+        fun windowsChangedWithin(windowMs: Long): Boolean {
+            val last = lastWindowChangeMs
+            if (last == 0L) return false
+            return (SystemClock.elapsedRealtime() - last) < windowMs
+        }
 
         /** True while Android has bound this service in the current process. */
         fun isBound(): Boolean = instance != null

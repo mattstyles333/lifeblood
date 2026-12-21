@@ -17,6 +17,8 @@ internal const val NEED_MODULE_SHIZUKU = "module_shizuku"
 internal const val NEED_SHIZUKU = "shizuku"
 internal const val NEED_SHIZUKU_PERMISSION = "shizuku_permission"
 
+private const val MAX_SHELL_CMD_LEN = 400
+
 private fun shizukuNeeds(context: Context): List<String> = when {
     !HubControl(context).shizukuEnabled() -> listOf(NEED_MODULE_SHIZUKU)
     else -> when (ShizukuState.status()) {
@@ -38,6 +40,9 @@ private fun checkShizukuReady(context: Context): ActionResult? {
 /**
  * Runs an arbitrary shell command as the Shizuku user (shell/root). Kind **send**: only runs
  * after the owner taps Send on an approval notification showing the exact command.
+ *
+ * Only printable ASCII (0x20–0x7E) up to 400 chars is allowed so no newline, tab, bidi or
+ * zero-width characters can hide part of the command in the approval notification.
  */
 internal object ShellAction : PhoneAction {
     override val id = "shell"
@@ -49,7 +54,8 @@ internal object ShellAction : PhoneAction {
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
         val cmd = args.stringArg("cmd") ?: return false
-        return cmd.isNotBlank() && cmd.length <= 2000
+        if (cmd.isBlank() || cmd.length > MAX_SHELL_CMD_LEN) return false
+        return cmd.all { ch -> ch in '\u0020'..'\u007E' }
     }
 
     override fun approval(context: Context, args: JsonObject): ApprovalContent? {
@@ -59,14 +65,15 @@ internal object ShellAction : PhoneAction {
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         checkShizukuReady(context)?.let { return it }
-        val cmd = args.stringArg("cmd")?.takeIf { it.isNotBlank() } ?: return ActionResult.error("bad_args")
-        val output = ShizukuShell.exec(cmd, timeoutMs = 19_000L)
+        val cmd = args.stringArg("cmd") ?: return ActionResult.error("bad_args")
+        if (!argsOk(context, args)) return ActionResult.error("bad_args")
+        val output = ShizukuShell.exec(cmd, totalBudgetMs = timeoutMs)
             ?: return ActionResult.error("failed:shizuku_exec")
         return ShizukuShell.toActionResult(output)
     }
 }
 
-/** Fixed wrapper: validates package name, refuses protected apps, runs `am force-stop <pkg>`. */
+/** Fixed wrapper: validates package name, refuses own and protected apps, runs `am force-stop`. */
 internal object ForceStopAction : PhoneAction {
     override val id = "force_stop"
     override val kind = ActionKind.Act
@@ -85,8 +92,9 @@ internal object ForceStopAction : PhoneAction {
         checkShizukuReady(context)?.let { return it }
         val pkg = args.stringArg("package") ?: return ActionResult.error("bad_args")
         if (!validPackage.matches(pkg)) return ActionResult.error("bad_args")
+        if (pkg == context.packageName) return ActionResult.error("refused:own_app")
         if (pkg in HubControl(context).protectedApps()) return ActionResult.error("refused:protected_app")
-        val output = ShizukuShell.exec("am force-stop $pkg", timeoutMs = 9_000L)
+        val output = ShizukuShell.exec("am force-stop $pkg", totalBudgetMs = timeoutMs)
             ?: return ActionResult.error("failed:shizuku_exec")
         if (output.timedOut) return ActionResult.error("timeout")
         return if (output.exit == 0) {
@@ -111,7 +119,7 @@ internal object WifiSetAction : PhoneAction {
         checkShizukuReady(context)?.let { return it }
         val on = args.boolArg("on") ?: return ActionResult.error("bad_args")
         val cmd = if (on) "svc wifi enable" else "svc wifi disable"
-        val output = ShizukuShell.exec(cmd, timeoutMs = 9_000L)
+        val output = ShizukuShell.exec(cmd, totalBudgetMs = timeoutMs)
             ?: return ActionResult.error("failed:shizuku_exec")
         if (output.timedOut) return ActionResult.error("timeout")
         return if (output.exit == 0) {
@@ -136,7 +144,7 @@ internal object BtSetAction : PhoneAction {
         checkShizukuReady(context)?.let { return it }
         val on = args.boolArg("on") ?: return ActionResult.error("bad_args")
         val cmd = if (on) "svc bluetooth enable" else "svc bluetooth disable"
-        val output = ShizukuShell.exec(cmd, timeoutMs = 9_000L)
+        val output = ShizukuShell.exec(cmd, totalBudgetMs = timeoutMs)
             ?: return ActionResult.error("failed:shizuku_exec")
         if (output.timedOut) return ActionResult.error("timeout")
         return if (output.exit == 0) {

@@ -81,16 +81,20 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   optional **Accessibility module** (`power/a11y/`, `isAccessibilityTool="false"`) needs both its
   phone-local switch and Android's accessibility toggle; when the switch is off it ignores
   everything. Its input actions (`tap`, `type`, `scroll`, `global`) refuse in messaging apps (the
-  editable list plus the default SMS and dialer holders) [`refused:messaging_app`], protected apps
-  [`refused:protected_app`] and Opagent itself [`refused:own_app`]; in `com.android.systemui`,
-  `type` is always refused [`refused:systemui`] and `tap` is refused while any Opagent approval
-  notification is showing [`refused:approval_open`]. `screen_read` refuses only in protected apps.
-  Guards are re-checked right before acting. Residual accepted by the owner: messaging inside a
-  browser tab (e.g. WhatsApp Web, Gmail in Chrome) is not blocked. The optional **Shizuku module**
-  (`power/shizuku/`, `dev.rikka.shizuku:api` + `provider`) needs its phone-local switch and Shizuku
-  permission; `shell` is a **send** action (runs only after the owner taps Send on an approval
-  showing the exact command, 20 s limit), and `force_stop`, `wifi_set` and `bt_set` run fixed
-  commands from validated args (`force_stop` refuses protected apps). Settings › Permissions declares every permission the actions and events use
+  editable list, the default SMS and dialer holders, `com.android.phone`,
+  `com.android.server.telecom` and any app granted `CALL_PHONE` or `SEND_SMS`)
+  [`refused:messaging_app`], protected apps [`refused:protected_app`] and Opagent itself
+  [`refused:own_app`]; in `com.android.systemui`, `tap`, `type` and `scroll` are all refused
+  [`refused:systemui`]. Coordinate gestures must land in the active window (checked top-down in
+  `service.windows`), are refused while any approval is showing [`refused:approval_open`], and are
+  refused within 500 ms of a window change [`refused:window`]. `screen_read` refuses only in
+  protected apps. Guards are re-checked right before acting. Residual accepted by the owner:
+  messaging inside a browser tab (e.g. WhatsApp Web, Gmail in Chrome) is not blocked. The optional
+  **Shizuku module** (`power/shizuku/`, `dev.rikka.shizuku:api` + `provider`) needs its phone-local
+  switch and Shizuku permission; `shell` is a **send** action (printable ASCII 0x20–0x7E, up to
+  400 chars; runs only after the owner taps Send on an approval showing the exact command, 20 s
+  limit), and `force_stop`, `wifi_set` and `bt_set` run fixed commands from validated args
+  (`force_stop` refuses Opagent itself and protected apps). Settings › Permissions declares every permission the actions and events use
   under the owner's all-permissions ask (contacts, call log, phone state, calls, SMS, calendar,
   activity, Bluetooth, nearby Wi-Fi, photos, camera, body sensors, Wi-Fi state, write settings and
   overlay; `READ_PHONE_STATE`, `READ_MEDIA_IMAGES`, `CAMERA`, `BODY_SENSORS` and

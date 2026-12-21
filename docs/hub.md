@@ -204,15 +204,20 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   (refused only in protected apps; capped inside 16 KB), `tap {text?|id?|x,y}`, `type {text}`,
   `scroll {dir: up|down|left|right}` and `global {action: back|home|recents|notifications|quick_settings|lock}`.
   `tap`, `type`, `scroll` and `global` refuse in protected apps (`refused:protected_app`), Opagent
-  itself (`refused:own_app`), messaging apps (`refused:messaging_app`: editable list plus current
-  default SMS and dialer holders) and `com.android.systemui` (`type` always `refused:systemui`;
-  `tap` while any approval notification is showing `refused:approval_open`), re-checked right before
-  acting. Residual accepted by the owner: messaging inside a browser tab is not blocked.
+  itself (`refused:own_app`), messaging apps (`refused:messaging_app`: editable list, default SMS
+  and dialer holders, `com.android.phone`, `com.android.server.telecom` and any app granted
+  `CALL_PHONE` or `SEND_SMS`) and `com.android.systemui` (`tap`, `type` and `scroll` refused as
+  `refused:systemui`). Coordinate gestures check the top window under the point(s) in
+  `service.windows`, refuse while any approval is showing (`refused:approval_open`), and refuse
+  within 500 ms of a window change (`refused:window`); node taps also verify the target node is in
+  the active window. All guards are re-checked right before acting. Residual accepted by the owner:
+  messaging inside a browser tab is not blocked.
   **Shizuku module** (`power/shizuku/`, `dev.rikka.shizuku:api` + `provider` 13.1.5): `shell {cmd}`
-  is kind **send** (20 s limit; runs via a raw-`Binder` `UserService` only after the owner taps Send
-  on an approval showing the exact command, returning `{exit, stdout, stderr}` inside 16 KB);
-  `force_stop {package}` (validates package, refuses protected apps), `wifi_set {on}` and
-  `bt_set {on}` run fixed commands. After a reboot, non-root Shizuku needs wireless debugging started
+  is kind **send** (printable ASCII 0x20–0x7E, ≤ 400 chars, 20 s total budget; runs via a
+  raw-`Binder` `UserService` only after the owner taps Send on an approval showing the exact
+  command, returning `{exit, stdout, stderr}` inside 16 KB);
+  `force_stop {package}` (validates package, refuses Opagent itself and protected apps),
+  `wifi_set {on}` and `bt_set {on}` run fixed commands. After a reboot, non-root Shizuku needs wireless debugging started
   again. `notifications_read` and `sms_recent` text appear only in the `do`
   result, never in logs.
 - **Send approvals**: on delivery a send `do` item is stored as receipt `awaiting` (not acked) and

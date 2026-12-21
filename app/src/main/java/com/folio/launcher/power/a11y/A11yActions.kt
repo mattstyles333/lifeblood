@@ -17,10 +17,13 @@ import com.folio.launcher.phone.actions.intArg
 import com.folio.launcher.phone.actions.stringArg
 import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -31,6 +34,7 @@ internal const val NEED_ACCESSIBILITY_TOGGLE = "accessibility"
 private const val MAX_SCREEN_READ_BYTES = 15 * 1024
 private const val DEFAULT_MAX_NODES = 200
 private const val MAX_ALLOWED_NODES = 500
+private const val MAX_VISITED_NODES = 2_000
 private const val MAX_NODE_TEXT = 200
 
 private fun accessibilityNeeds(context: Context): List<String> = when {
@@ -58,7 +62,7 @@ internal object ScreenReadAction : PhoneAction {
         return max in 1..MAX_ALLOWED_NODES
     }
 
-    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Main) {
+    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Default) {
         if (!HubControl(context).accessibilityEnabled()) return@withContext ActionResult.error("off:accessibility")
         val service = OpagentAccessibilityService.instance
             ?: return@withContext ActionResult.error("needs:$NEED_ACCESSIBILITY_TOGGLE")
@@ -69,12 +73,15 @@ internal object ScreenReadAction : PhoneAction {
         val maxNodes = args.intArg("max_nodes") ?: DEFAULT_MAX_NODES
         val nodes = ArrayList<JsonObject>()
         var bytesUsed = 64 + (pkg?.toByteArray(Charsets.UTF_8)?.size ?: 0)
+        var visited = 0
         var truncated = false
         val rect = Rect()
+        val ctx = currentCoroutineContext()
 
         fun visit(node: AccessibilityNodeInfo?) {
             if (node == null || truncated) return
-            if (nodes.size >= maxNodes) {
+            ctx.ensureActive()
+            if (++visited > MAX_VISITED_NODES || nodes.size >= maxNodes) {
                 truncated = true
                 return
             }
@@ -94,10 +101,10 @@ internal object ScreenReadAction : PhoneAction {
                     put(
                         "bounds",
                         buildJsonArray {
-                            add(kotlinx.serialization.json.JsonPrimitive(rect.left))
-                            add(kotlinx.serialization.json.JsonPrimitive(rect.top))
-                            add(kotlinx.serialization.json.JsonPrimitive(rect.right))
-                            add(kotlinx.serialization.json.JsonPrimitive(rect.bottom))
+                            add(JsonPrimitive(rect.left))
+                            add(JsonPrimitive(rect.top))
+                            add(JsonPrimitive(rect.right))
+                            add(JsonPrimitive(rect.bottom))
                         },
                     )
                     if (clickable) put("clickable", true)
@@ -147,11 +154,12 @@ internal object TapAction : PhoneAction {
         return hasText || hasId || hasPoint
     }
 
-    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Main) {
+    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Default) {
         if (!HubControl(context).accessibilityEnabled()) return@withContext ActionResult.error("off:accessibility")
         val service = OpagentAccessibilityService.instance
             ?: return@withContext ActionResult.error("needs:$NEED_ACCESSIBILITY_TOGGLE")
         val root = activeRoot(service) ?: return@withContext ActionResult.error("failed:no_window")
+        val activeWindowId = root.windowId
         A11yGuards.check(context, A11yOp.Tap, root.packageName?.toString())
             ?.let { return@withContext ActionResult.error(it) }
 
@@ -161,8 +169,12 @@ internal object TapAction : PhoneAction {
         if (node != null) {
             val clickable = findClickable(node)
             if (clickable != null) {
-                // Re-check guard right before acting.
-                A11yGuards.check(context, A11yOp.Tap, activePackage(service))
+                // Verify target node belongs to the active window and re-check guard right before acting.
+                val freshRoot = activeRoot(service) ?: return@withContext ActionResult.error("refused:window")
+                if (clickable.windowId != freshRoot.windowId) {
+                    return@withContext ActionResult.error("refused:window")
+                }
+                A11yGuards.check(context, A11yOp.Tap, freshRoot.packageName?.toString())
                     ?.let { return@withContext ActionResult.error(it) }
                 val clicked = runCatching { clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)
                 if (clicked) return@withContext ActionResult.ok(buildJsonObject { put("method", "node") })
@@ -172,20 +184,24 @@ internal object TapAction : PhoneAction {
         val x = args.intArg("x")
         val y = args.intArg("y")
         if (x != null && y != null && x >= 0 && y >= 0) {
-            // Re-check guard right before dispatching gesture.
-            A11yGuards.check(context, A11yOp.Tap, activePackage(service))
+            // Re-check active-window guard and gesture target window right before dispatching.
+            val freshRoot = activeRoot(service) ?: return@withContext ActionResult.error("refused:window")
+            A11yGuards.check(context, A11yOp.Tap, freshRoot.packageName?.toString())
                 ?.let { return@withContext ActionResult.error(it) }
-            val ok = dispatchTap(service, x.toFloat(), y.toFloat())
+            A11yGuards.checkGesture(context, service, freshRoot.windowId, x to y)
+                ?.let { return@withContext ActionResult.error(it) }
+            val ok = withContext(Dispatchers.Main) { dispatchTap(service, x.toFloat(), y.toFloat()) }
             return@withContext if (ok) {
                 ActionResult.ok(buildJsonObject { put("method", "gesture") })
             } else {
                 ActionResult.error("failed:gesture")
             }
         }
+        if (activeWindowId == -1) return@withContext ActionResult.error("refused:window")
         ActionResult.error("failed:not_found")
     }
 
-    private fun findNode(root: AccessibilityNodeInfo, id: String?, text: String?): AccessibilityNodeInfo? {
+    private suspend fun findNode(root: AccessibilityNodeInfo, id: String?, text: String?): AccessibilityNodeInfo? {
         if (id != null) {
             val byId = runCatching { root.findAccessibilityNodeInfosByViewId(id) }.getOrNull().orEmpty()
             if (byId.isNotEmpty()) return byId.first()
@@ -203,13 +219,19 @@ internal object TapAction : PhoneAction {
         return null
     }
 
-    private fun findByContentDescription(node: AccessibilityNodeInfo?, text: String): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.contentDescription?.toString()?.contains(text, ignoreCase = true) == true) return node
-        for (i in 0 until node.childCount) {
-            findByContentDescription(node.getChild(i), text)?.let { return it }
+    private suspend fun findByContentDescription(root: AccessibilityNodeInfo, text: String): AccessibilityNodeInfo? {
+        var visited = 0
+        val ctx = currentCoroutineContext()
+        fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null || ++visited > MAX_VISITED_NODES) return null
+            ctx.ensureActive()
+            if (node.contentDescription?.toString()?.contains(text, ignoreCase = true) == true) return node
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i))?.let { return it }
+            }
+            return null
         }
-        return null
+        return walk(root)
     }
 
     private fun findClickable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -260,7 +282,7 @@ internal object TypeAction : PhoneAction {
         return text.length <= 2000
     }
 
-    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Main) {
+    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Default) {
         if (!HubControl(context).accessibilityEnabled()) return@withContext ActionResult.error("off:accessibility")
         val service = OpagentAccessibilityService.instance
             ?: return@withContext ActionResult.error("needs:$NEED_ACCESSIBILITY_TOGGLE")
@@ -271,7 +293,9 @@ internal object TypeAction : PhoneAction {
 
         val target = findFocusedEditable(root) ?: return@withContext ActionResult.error("failed:no_focus")
         // Re-check guard right before acting.
-        A11yGuards.check(context, A11yOp.Type, activePackage(service))
+        val freshRoot = activeRoot(service) ?: return@withContext ActionResult.error("refused:window")
+        if (target.windowId != freshRoot.windowId) return@withContext ActionResult.error("refused:window")
+        A11yGuards.check(context, A11yOp.Type, freshRoot.packageName?.toString())
             ?.let { return@withContext ActionResult.error(it) }
         val bundle = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
@@ -280,11 +304,14 @@ internal object TypeAction : PhoneAction {
         if (ok) ActionResult.ok(buildJsonObject { put("typed", true) }) else ActionResult.error("failed:set_text")
     }
 
-    private fun findFocusedEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private suspend fun findFocusedEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val focused = runCatching { root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()
         if (focused != null && focused.isEditable) return focused
+        var visited = 0
+        val ctx = currentCoroutineContext()
         fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-            if (node == null) return null
+            if (node == null || ++visited > MAX_VISITED_NODES) return null
+            ctx.ensureActive()
             if (node.isEditable && node.isFocused) return node
             for (i in 0 until node.childCount) walk(node.getChild(i))?.let { return it }
             return null
@@ -304,7 +331,7 @@ internal object ScrollAction : PhoneAction {
 
     override fun argsOk(context: Context, args: JsonObject): Boolean = args.stringArg("dir") in dirs
 
-    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Main) {
+    override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.Default) {
         if (!HubControl(context).accessibilityEnabled()) return@withContext ActionResult.error("off:accessibility")
         val service = OpagentAccessibilityService.instance
             ?: return@withContext ActionResult.error("needs:$NEED_ACCESSIBILITY_TOGGLE")
@@ -321,8 +348,12 @@ internal object ScrollAction : PhoneAction {
         }
         val scrollable = findScrollable(root)
         if (scrollable != null) {
+            val freshRoot = activeRoot(service) ?: return@withContext ActionResult.error("refused:window")
+            if (scrollable.windowId != freshRoot.windowId) {
+                return@withContext ActionResult.error("refused:window")
+            }
             // Re-check guard right before acting.
-            A11yGuards.check(context, A11yOp.Scroll, activePackage(service))
+            A11yGuards.check(context, A11yOp.Scroll, freshRoot.packageName?.toString())
                 ?.let { return@withContext ActionResult.error(it) }
             val ok = runCatching { scrollable.performAction(nodeAction) }.getOrDefault(false)
             if (ok) return@withContext ActionResult.ok(buildJsonObject { put("dir", dir) })
@@ -341,19 +372,33 @@ internal object ScrollAction : PhoneAction {
             "left" -> listOf(cx - dx, cy, cx + dx, cy)
             else -> return@withContext ActionResult.error("bad_args")
         }
-        A11yGuards.check(context, A11yOp.Scroll, activePackage(service))
+        val freshRoot = activeRoot(service) ?: return@withContext ActionResult.error("refused:window")
+        A11yGuards.check(context, A11yOp.Scroll, freshRoot.packageName?.toString())
             ?.let { return@withContext ActionResult.error(it) }
-        val ok = dispatchSwipe(service, x1, y1, x2, y2)
+        A11yGuards.checkGesture(
+            context,
+            service,
+            freshRoot.windowId,
+            x1.toInt() to y1.toInt(),
+            x2.toInt() to y2.toInt(),
+        )?.let { return@withContext ActionResult.error(it) }
+        val ok = withContext(Dispatchers.Main) { dispatchSwipe(service, x1, y1, x2, y2) }
         if (ok) ActionResult.ok(buildJsonObject { put("dir", dir) }) else ActionResult.error("failed:scroll")
     }
 
-    private fun findScrollable(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
-        if (node == null) return null
-        if (node.isScrollable) return node
-        for (i in 0 until node.childCount) {
-            findScrollable(node.getChild(i))?.let { return it }
+    private suspend fun findScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var visited = 0
+        val ctx = currentCoroutineContext()
+        fun walk(node: AccessibilityNodeInfo?): AccessibilityNodeInfo? {
+            if (node == null || ++visited > MAX_VISITED_NODES) return null
+            ctx.ensureActive()
+            if (node.isScrollable) return node
+            for (i in 0 until node.childCount) {
+                walk(node.getChild(i))?.let { return it }
+            }
+            return null
         }
-        return null
+        return walk(root)
     }
 
     private suspend fun dispatchSwipe(

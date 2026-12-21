@@ -5,8 +5,10 @@ import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
 
@@ -15,7 +17,8 @@ import kotlin.system.exitProcess
  *
  * Uses a raw [Binder] instead of AIDL so the build needs no `aidl` generation step. Handles:
  * - [TRANSACTION_DESTROY] (16777115, Shizuku's fixed destroy code) → exits the process.
- * - [TRANSACTION_EXEC] → runs `sh -c <cmd>` with a timeout and returns exit, stdout and stderr.
+ * - [TRANSACTION_EXEC] → runs `sh -c <cmd>` under `setsid` (falling back to plain `sh -c`) with a
+ *   timeout, killing the whole process group on timeout via `kill -KILL -<pgid>`.
  */
 class ShellUserService : Binder {
     constructor() : super()
@@ -36,7 +39,7 @@ class ShellUserService : Binder {
             TRANSACTION_EXEC -> {
                 data.enforceInterface(DESCRIPTOR)
                 val cmd = data.readString().orEmpty()
-                val timeoutMs = data.readLong().coerceIn(1_000L, MAX_TIMEOUT_MS)
+                val timeoutMs = data.readLong().coerceIn(500L, MAX_TIMEOUT_MS)
                 val result = execCommand(cmd, timeoutMs)
                 reply?.writeNoException()
                 reply?.writeInt(if (result.timedOut) 1 else 0)
@@ -57,25 +60,43 @@ class ShellUserService : Binder {
     )
 
     private fun execCommand(cmd: String, timeoutMs: Long): ExecResult {
+        var usedSetsid = true
         val process = try {
-            ProcessBuilder("sh", "-c", cmd).start()
-        } catch (e: Exception) {
-            return ExecResult(false, -1, "", e.javaClass.simpleName)
+            // Pass cmd as argv $1 so it is never interpolated into the outer wrapper.
+            ProcessBuilder("setsid", "sh", "-c", "echo $PGID_PREFIX$$; exec sh -c \"\$1\"", "--", cmd).start()
+        } catch (_: IOException) {
+            usedSetsid = false
+            try {
+                ProcessBuilder("sh", "-c", cmd).start()
+            } catch (e: Exception) {
+                return ExecResult(false, -1, "", e.javaClass.simpleName)
+            }
         }
         val stdout = ByteArrayOutputStream()
         val stderr = ByteArrayOutputStream()
+        val pgid = AtomicInteger(-1)
         val outThread = thread(start = true, isDaemon = true, name = "shizuku-stdout") {
-            drainCapped(process.inputStream, stdout, MAX_CAPTURE_BYTES)
+            if (usedSetsid) {
+                pgid.set(readPgidAndDrain(process.inputStream, stdout, MAX_CAPTURE_BYTES) ?: -1)
+            } else {
+                drainCapped(process.inputStream, stdout, MAX_CAPTURE_BYTES)
+            }
         }
         val errThread = thread(start = true, isDaemon = true, name = "shizuku-stderr") {
             drainCapped(process.errorStream, stderr, MAX_CAPTURE_BYTES)
         }
         val finished = runCatching { process.waitFor(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
         if (!finished) {
+            val group = pgid.get()
+            if (group > 1) {
+                runCatching {
+                    ProcessBuilder("kill", "-KILL", "-$group").start().waitFor(500L, TimeUnit.MILLISECONDS)
+                }
+            }
             runCatching { process.destroyForcibly() }
         }
-        runCatching { outThread.join(1_000L) }
-        runCatching { errThread.join(1_000L) }
+        runCatching { outThread.join(JOIN_TIMEOUT_MS) }
+        runCatching { errThread.join(JOIN_TIMEOUT_MS) }
         val exit = if (finished) runCatching { process.exitValue() }.getOrDefault(-1) else -1
         return ExecResult(
             timedOut = !finished,
@@ -83,6 +104,38 @@ class ShellUserService : Binder {
             stdout = stdout.toString(Charsets.UTF_8.name()),
             stderr = stderr.toString(Charsets.UTF_8.name()),
         )
+    }
+
+    /** Reads the leading `PGID_PREFIX<id>\n` sentinel line, then drains remaining stdout capped. */
+    private fun readPgidAndDrain(stream: InputStream, target: ByteArrayOutputStream, maxBytes: Int): Int? {
+        val firstLine = ByteArrayOutputStream()
+        var foundPgid: Int? = null
+        try {
+            while (firstLine.size() < 64) {
+                val b = stream.read()
+                if (b < 0) break
+                if (b == '\n'.code) {
+                    val line = firstLine.toString(Charsets.UTF_8.name())
+                    if (line.startsWith(PGID_PREFIX)) {
+                        foundPgid = line.removePrefix(PGID_PREFIX).trim().toIntOrNull()
+                    } else {
+                        target.write(firstLine.toByteArray())
+                        if (target.size() < maxBytes) target.write(b)
+                    }
+                    drainCapped(stream, target, maxBytes)
+                    return foundPgid
+                }
+                firstLine.write(b)
+            }
+            val leftover = firstLine.toByteArray()
+            if (leftover.isNotEmpty()) {
+                target.write(leftover, 0, minOf(leftover.size, maxBytes))
+            }
+            drainCapped(stream, target, maxBytes)
+        } catch (_: Exception) {
+            // Stream closed or process terminated.
+        }
+        return foundPgid
     }
 
     private fun drainCapped(stream: InputStream, target: ByteArrayOutputStream, maxBytes: Int) {
@@ -106,7 +159,9 @@ class ShellUserService : Binder {
         const val TRANSACTION_EXEC = IBinder.FIRST_CALL_TRANSACTION + 1
         // Shizuku reserves 16777115 (16777114 in AIDL) for destroying a UserService.
         const val TRANSACTION_DESTROY = 16777115
+        private const val PGID_PREFIX = "__OPAGENT_PGID__="
         private const val MAX_TIMEOUT_MS = 20_000L
+        private const val JOIN_TIMEOUT_MS = 500L
         private const val MAX_CAPTURE_BYTES = 20 * 1024
     }
 }
