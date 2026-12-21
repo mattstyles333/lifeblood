@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +40,8 @@ import com.folio.launcher.hub.PhoneEventMonitors
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.Needs
 import com.folio.launcher.phone.actions.PhoneActions
+import com.folio.launcher.power.a11y.OpagentAccessibilityService
+import com.folio.launcher.power.shizuku.ShizukuState
 import com.folio.launcher.search.AppPicker
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.PrintMute
@@ -67,6 +70,9 @@ internal fun SettingsHubControlPage(
     val context = LocalContext.current
     val control = remember(context) { HubControl(context) }
     var enabled by remember { mutableStateOf(control.enabled()) }
+    var a11yEnabled by remember { mutableStateOf(control.accessibilityEnabled()) }
+    var shizukuEnabled by remember { mutableStateOf(control.shizukuEnabled()) }
+    val shizukuStatus by ShizukuState.statusFlow.collectAsState()
     var protectedApps by remember { mutableStateOf(control.protectedApps()) }
     var messagingApps by remember { mutableStateOf(control.messagingApps()) }
     var recent by remember { mutableStateOf(control.recent()) }
@@ -78,6 +84,9 @@ internal fun SettingsHubControlPage(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 enabled = control.enabled()
+                a11yEnabled = control.accessibilityEnabled()
+                shizukuEnabled = control.shizukuEnabled()
+                ShizukuState.status()
                 protectedApps = control.protectedApps()
                 messagingApps = control.messagingApps()
                 recent = control.recent()
@@ -196,6 +205,104 @@ internal fun SettingsHubControlPage(
                 SettingsRow("Permissions", "Every permission the hub can use · Grant all", enabled = true) {
                     onOpenPermissions()
                 }
+                SectionLabel("POWER MODULES")
+                val a11yStatus = remember(resumeTick, a11yEnabled) {
+                    OpagentAccessibilityService.statusLabel(context)
+                }
+                SwitchRow(
+                    title = "Accessibility module",
+                    subtitle = a11yStatus,
+                    checked = a11yEnabled,
+                    accent = accent,
+                    enabled = true,
+                    tag = "hubAccessibility",
+                    onChange = { on ->
+                        a11yEnabled = on
+                        control.setAccessibilityEnabled(on)
+                        resumeTick++
+                    },
+                    onClick = {
+                        val next = !a11yEnabled
+                        a11yEnabled = next
+                        control.setAccessibilityEnabled(next)
+                        resumeTick++
+                    },
+                )
+                SettingsRow(
+                    "Accessibility settings",
+                    "Turn on Opagent in Android's Accessibility settings",
+                    enabled = true,
+                ) {
+                    val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    runCatching { context.startActivity(intent) }.recoverCatching {
+                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+                Text(
+                    "Sideloaded apps on Android 13+ need App info › ⋮ › Allow restricted settings first.",
+                    color = PrintMute,
+                    fontSize = 12.sp,
+                )
+                SettingsRow(
+                    "App info",
+                    "Open App info to allow restricted settings",
+                    enabled = true,
+                ) {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    runCatching { context.startActivity(intent) }
+                }
+                val shizukuStatusText = remember(resumeTick, shizukuEnabled, shizukuStatus) {
+                    if (!shizukuEnabled) "Off (${shizukuStatus.wire})" else ShizukuState.statusLabel()
+                }
+                SwitchRow(
+                    title = "Shizuku module",
+                    subtitle = shizukuStatusText,
+                    checked = shizukuEnabled,
+                    accent = accent,
+                    enabled = true,
+                    tag = "hubShizuku",
+                    onChange = { on ->
+                        shizukuEnabled = on
+                        control.setShizukuEnabled(on)
+                        resumeTick++
+                    },
+                    onClick = {
+                        val next = !shizukuEnabled
+                        shizukuEnabled = next
+                        control.setShizukuEnabled(next)
+                        resumeTick++
+                    },
+                )
+                SettingsRow(
+                    "Grant Shizuku",
+                    when (shizukuStatus.wire) {
+                        "ready" -> "Ready · Shizuku permission is granted"
+                        "denied" -> "Tap to ask Shizuku for permission"
+                        else -> "Start Shizuku first, then tap to grant"
+                    },
+                    enabled = true,
+                ) {
+                    ShizukuState.requestPermission()
+                    resumeTick++
+                }
+                SettingsRow(
+                    "Get Shizuku",
+                    "https://shizuku.rikka.app/",
+                    enabled = true,
+                ) {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/"))
+                    runCatching { context.startActivity(intent) }.recoverCatching {
+                        context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                }
+                Text(
+                    "After a reboot, non-root Shizuku needs wireless debugging started again.",
+                    color = PrintMute,
+                    fontSize = 12.sp,
+                )
                 SectionLabel("WHAT THE HUB CAN DO")
                 val resume = resumeTick
                 for (action in PhoneActions.all()) {
@@ -216,8 +323,7 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps. " +
-                        "Enforced when the Accessibility module arrives.",
+                    "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )
@@ -234,8 +340,7 @@ internal fun SettingsHubControlPage(
                 SectionLabel("MESSAGING APPS")
                 Text(
                     "The default SMS and dialer roles, WhatsApp, Telegram, Signal, Messenger, Gmail, " +
-                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. " +
-                        "Enforced when the Accessibility module arrives.",
+                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )

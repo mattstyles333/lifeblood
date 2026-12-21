@@ -73,11 +73,28 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   post an approval notification showing the recipient and exact text (or command), Cancel or expiry
   is `failed` `not_approved`, and Send opens a no-UI, non-exported activity through a
   random-nonce-checked `PendingIntent.getActivity`. The hub cannot turn on its own control: the
-  Hub control switch, protected and messaging app lists, recent actions and the future Accessibility
-  and Shizuku module switches are phone-local only, off when first introduced and kept across
+  Hub control switch, protected and messaging app lists, recent actions and the Accessibility and
+  Shizuku module switches are phone-local only, off when first introduced and kept across
   updates, and never in the `settings_set` allowlist or device settings. Recent actions keep time,
   action id and result code only. No foreground service; never recipient, message or command text in
-  logs or crash reports. Settings › Permissions declares every permission the actions and events use
+  logs or crash reports. Under the same owner ask ("full access … expose em all to hub"), the
+  optional **Accessibility module** (`power/a11y/`, `isAccessibilityTool="false"`) needs both its
+  phone-local switch and Android's accessibility toggle; when the switch is off it ignores
+  everything. Its input actions (`tap`, `type`, `scroll`, `global`) refuse in messaging apps (the
+  editable list, the default SMS and dialer holders, `com.android.phone`,
+  `com.android.server.telecom` and any app granted `CALL_PHONE` or `SEND_SMS`)
+  [`refused:messaging_app`], protected apps [`refused:protected_app`] and Opagent itself
+  [`refused:own_app`]; in `com.android.systemui`, `tap`, `type` and `scroll` are all refused
+  [`refused:systemui`]. Coordinate gestures must land in the active window (checked top-down in
+  `service.windows`), are refused while any approval is showing [`refused:approval_open`], and are
+  refused within 500 ms of a window change [`refused:window`]. `screen_read` refuses only in
+  protected apps. Guards are re-checked right before acting. Residual accepted by the owner:
+  messaging inside a browser tab (e.g. WhatsApp Web, Gmail in Chrome) is not blocked. The optional
+  **Shizuku module** (`power/shizuku/`, `dev.rikka.shizuku:api` + `provider`) needs its phone-local
+  switch and Shizuku permission; `shell` is a **send** action (printable ASCII 0x20–0x7E, up to
+  400 chars; runs only after the owner taps Send on an approval showing the exact command, 20 s
+  limit), and `force_stop`, `wifi_set` and `bt_set` run fixed commands from validated args
+  (`force_stop` refuses Opagent itself and protected apps). Settings › Permissions declares every permission the actions and events use
   under the owner's all-permissions ask (contacts, call log, phone state, calls, SMS, calendar,
   activity, Bluetooth, nearby Wi-Fi, photos, camera, body sensors, Wi-Fi state, write settings and
   overlay; `READ_PHONE_STATE`, `READ_MEDIA_IMAGES`, `CAMERA`, `BODY_SENSORS` and
@@ -88,7 +105,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   no message, no money. Never settable by any tool, now or later: the OpenCode address or password,
   the hub address or token, any key, `automatic_updates` and anything under Updates, diagnostics,
   the phone-tools master switch and per-tool switches, the Hub control switch and app lists, and the
-  future Accessibility and Shizuku module switches. Phone tool results never reach logs, telemetry or
+  Accessibility and Shizuku module switches. Phone tool results never reach logs, telemetry or
   prefs: only the tool's name and call time are stored, and no tool ever returns the OpenCode
   address or password, the hub address or token, the OpenRouter key or any token. Stored on the
   phone: lines an agent sends with `home_show` or the hub syncs in `tidbits.json` to be drawn, the

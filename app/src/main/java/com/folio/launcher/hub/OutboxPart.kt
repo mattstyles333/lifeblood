@@ -9,6 +9,7 @@ import com.folio.launcher.phone.LayoutSetTool
 import com.folio.launcher.phone.PhoneTools
 import com.folio.launcher.phone.SettingsSetTool
 import com.folio.launcher.phone.actions.ActionKind
+import com.folio.launcher.phone.actions.ActionModule
 import com.folio.launcher.phone.actions.ApprovalPrep
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.phone.actions.PhoneActions
@@ -284,6 +285,10 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         val failure: Pair<String, String>? = when {
             !control.enabled() -> "failed" to "off:hub_control"
             action == null -> "failed" to "unknown_action"
+            action.module == ActionModule.Accessibility && !control.accessibilityEnabled() ->
+                "failed" to "off:accessibility"
+            action.module == ActionModule.Shizuku && !control.shizukuEnabled() ->
+                "failed" to "off:shizuku"
             missing.isNotEmpty() -> "failed" to "needs:${missing.first()}"
             args == null -> "failed" to "bad_args"
             action.kind == ActionKind.Send -> when (prepared) {

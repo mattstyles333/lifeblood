@@ -23,6 +23,7 @@ import com.folio.launcher.MainActivity
 import com.folio.launcher.data.FolioSessionListener
 import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.notify.HubNotices
+import com.folio.launcher.power.a11y.OpagentAccessibilityService
 import java.net.URI
 import java.util.Locale
 import java.util.UUID
@@ -132,6 +133,13 @@ internal object VolumeSetAction : PhoneAction {
     }
 }
 
+private fun backgroundStartNeeds(context: Context): List<String> =
+    if (Needs.hasHomeRole(context) || OpagentAccessibilityService.isActive(context)) {
+        emptyList()
+    } else {
+        listOf(Needs.HOME_ROLE)
+    }
+
 internal object OpenPageAction : PhoneAction {
     override val id = "open_page"
     override val kind = ActionKind.Act
@@ -140,8 +148,7 @@ internal object OpenPageAction : PhoneAction {
     private val pages = setOf("home", "sessions", "day", "gym", "notebook", "feed", "health", "journal")
     private val collection = Regex("c\\.[a-z0-9_]{1,32}")
 
-    override fun needs(context: Context): List<String> =
-        if (Needs.hasHomeRole(context)) emptyList() else listOf(Needs.HOME_ROLE)
+    override fun needs(context: Context): List<String> = backgroundStartNeeds(context)
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
         val page = args.stringArg("page") ?: return false
@@ -169,8 +176,7 @@ internal object OpenAppAction : PhoneAction {
 
     private val validPackage = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")
 
-    override fun needs(context: Context): List<String> =
-        if (Needs.hasHomeRole(context)) emptyList() else listOf(Needs.HOME_ROLE)
+    override fun needs(context: Context): List<String> = backgroundStartNeeds(context)
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
         val pkg = args.stringArg("package") ?: return false
@@ -196,8 +202,7 @@ internal object OpenUrlAction : PhoneAction {
     override val kind = ActionKind.Act
     override val module = ActionModule.Core
 
-    override fun needs(context: Context): List<String> =
-        if (Needs.hasHomeRole(context)) emptyList() else listOf(Needs.HOME_ROLE)
+    override fun needs(context: Context): List<String> = backgroundStartNeeds(context)
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
         val url = args.stringArg("url") ?: return false
@@ -456,8 +461,7 @@ internal object TimerStartAction : PhoneAction {
     override val kind = ActionKind.Act
     override val module = ActionModule.Core
 
-    override fun needs(context: Context): List<String> =
-        if (Needs.hasHomeRole(context)) emptyList() else listOf(Needs.HOME_ROLE)
+    override fun needs(context: Context): List<String> = backgroundStartNeeds(context)
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
         val minutes = args.intArg("minutes") ?: return false
@@ -493,8 +497,7 @@ internal object AlarmSetAction : PhoneAction {
 
     private val time = Regex("([01]?[0-9]|2[0-3]):[0-5][0-9]")
 
-    override fun needs(context: Context): List<String> =
-        if (Needs.hasHomeRole(context)) emptyList() else listOf(Needs.HOME_ROLE)
+    override fun needs(context: Context): List<String> = backgroundStartNeeds(context)
 
     override fun argsOk(context: Context, args: JsonObject): Boolean {
         val at = args.stringArg("at") ?: return false

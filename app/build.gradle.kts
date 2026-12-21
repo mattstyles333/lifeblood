@@ -128,6 +128,9 @@ dependencies {
     // Push wake only: FCM with runtime options from the hub (no google-services.json or plugin).
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
+    // Optional Shizuku module (contract v2.3): shell and privileged toggles via UserService.
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 }
 
 afterEvaluate {
