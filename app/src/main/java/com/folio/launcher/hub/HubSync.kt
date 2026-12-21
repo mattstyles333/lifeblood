@@ -3,8 +3,6 @@ package com.folio.launcher.hub
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
-import java.security.MessageDigest
-import java.util.Base64
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.Connectivity
 import com.folio.launcher.data.Net
@@ -286,7 +284,8 @@ internal class HubSync(
         // new hub's state to the old address or overwrite it between the two.
         val fresh = url != saved.hubAddress
         val deviceId = saved.hubDeviceId.ifEmpty { UUID.randomUUID().toString() }
-        return syncLock.withLock {
+        var ackNeeded = false
+        val result = syncLock.withLock {
             if (!HubAttempt.isCurrent(attempt)) return@withLock HubConnectResult.Cancelled
             val outcome = performSync(
                 address = url,
@@ -306,6 +305,7 @@ internal class HubSync(
                     updateStatus { it.copy(configured = true) }
                     lastForegroundAtMs = nowMs()
                     HubScheduler.configure(app)
+                    ackNeeded = parts.any { it.takeAckRequest() }
                     val lines = "${outcome.linesCount} ${if (outcome.linesCount == 1) "line" else "lines"}"
                     HubConnectResult.Connected(lines)
                 }
@@ -317,6 +317,8 @@ internal class HubSync(
                 HubSyncOutcome.NotConfigured -> HubConnectResult.Cancelled
             }
         }
+        if (ackNeeded) HubScheduler.enqueueWake(app, "ack")
+        return result
     }
 
     /**
@@ -437,7 +439,11 @@ internal class HubSync(
                 expectedGeneration = generation,
             )
         }
+        // The lock is released: a `do` item that ran or resolved (or acks over budget) asks for one
+        // more ack sync; it never cancels a running one.
+        val ackNeeded = outcome is HubSyncOutcome.Ok && parts.any { it.takeAckRequest() }
         HubScheduler.onSyncFinished(app)
+        if (ackNeeded) HubScheduler.enqueueWake(app, "ack")
         if (outcome is HubSyncOutcome.Ok) com.folio.launcher.notebook.NotesOutbox.flush(app)
         return outcome
     }
@@ -466,10 +472,9 @@ internal class HubSync(
             val deviceId = deviceIdParam.ifEmpty { UUID.randomUUID().toString() }
             val model = runCatching { Build.MODEL }.getOrNull()
             val version = runCatching { BuildConfig.VERSION_NAME }.getOrDefault("")
-            destinationKey = Base64.getUrlEncoder().encodeToString(
-                MessageDigest.getInstance("SHA-256").digest(address.encodeToByteArray()),
-            )
-            val currentSnapshot = snapshot.build(trigger, locationBackground, now)
+            destinationKey = HubProtocol.destinationKey(address)
+            // An ack sync may omit the snapshot: the hub carries `capabilities` forward.
+            val currentSnapshot = if (trigger == "ack") null else snapshot.build(trigger, locationBackground, now)
             val fields = withContext(Dispatchers.IO) {
                 buildMap<String, JsonElement> {
                     parts.eachPart { putAll(it.requestFields(fresh)) }
@@ -478,29 +483,30 @@ internal class HubSync(
             // Push token only when it changed since the hub last accepted it; a new hub's first
             // sync sends none (the old hub's token belongs to the old project).
             val pushToken = if (fresh) null else push.tokenToSend()
-            var request = HubProtocol.syncRequest(
-                deviceId = deviceId,
-                appVersion = version,
-                model = model,
-                sentAtMs = now,
-                linesVersion = state.linesVersion.takeIf { it.isNotEmpty() },
-                fields = fields,
-                snapshot = currentSnapshot,
-                events = events,
-                pushToken = pushToken,
-            )
-            if (!HubProtocol.requestSizeOk(request)) {
-                request = HubProtocol.syncRequest(
+            fun buildRequest(snapshotToSend: JsonObject?, eventsToSend: List<JsonObject>): JsonObject =
+                HubProtocol.syncRequest(
                     deviceId = deviceId,
                     appVersion = version,
                     model = model,
                     sentAtMs = now,
                     linesVersion = state.linesVersion.takeIf { it.isNotEmpty() },
                     fields = fields,
-                    snapshot = null,
-                    events = events,
+                    snapshot = snapshotToSend,
+                    events = eventsToSend,
                     pushToken = pushToken,
                 )
+            var sentEvents = events
+            var request = buildRequest(currentSnapshot, sentEvents)
+            // The 256 KB request limit counts acks and events as well as the snapshot: drop the
+            // snapshot first, then keep only the oldest events that fit (the rest stay queued).
+            if (!HubProtocol.requestSizeOk(request)) {
+                request = buildRequest(null, sentEvents)
+            }
+            while (!HubProtocol.requestSizeOk(request) && sentEvents.isNotEmpty()) {
+                var count = sentEvents.size * 3 / 4
+                if (count >= sentEvents.size) count = sentEvents.size - 1
+                sentEvents = events.take(count.coerceAtLeast(0))
+                request = buildRequest(null, sentEvents)
             }
             requestStartMs = SystemClock.elapsedRealtime()
             val reply = client.sync(address, token, request.toString())
@@ -515,7 +521,7 @@ internal class HubSync(
                         recordFailure(HubResult.Http, 200, trigger)
                         return HubSyncOutcome.Failed
                     }
-                    val outcome = applyResponse(parsed, events, now, trigger, fresh, pushToken)
+                    val outcome = applyResponse(parsed, sentEvents, now, trigger, fresh, pushToken)
                     if (connectAttempt != null) {
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured
                         try {

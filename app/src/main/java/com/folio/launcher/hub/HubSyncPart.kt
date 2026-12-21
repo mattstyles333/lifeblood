@@ -13,6 +13,8 @@ internal interface HubSyncPart {
     /** Persist the new base before dropping optimistic events. A failed write leaves them retryable. */
     fun beforeAck(response: JsonObject, sent: List<JsonObject>) {}
     suspend fun apply(response: JsonObject, fresh: Boolean)
+    /** True once when the last sync ran or resolved a `do` item, or left acks for the next ack sync. */
+    fun takeAckRequest(): Boolean = false
 }
 
 internal suspend inline fun List<HubSyncPart>.eachPart(action: (HubSyncPart) -> Unit) {

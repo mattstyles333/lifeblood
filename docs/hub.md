@@ -54,6 +54,13 @@ An available first-right page follows the active profile.
   sync. Every failure says what happened and saves nothing: not an https address, missing token,
   refused token (401), not the hub, unreachable, no network, another status.
 - **Sync now**: one foreground sync (location needs only fine permission).
+- **Hub control**: opens Settings › Hub control (also linked from Settings): the phone-local master
+  switch “Let the hub control this phone” (off when first introduced, kept across updates), what the
+  hub can do now with a grant button where one exists, the editable protected and messaging app
+  lists (enforced by the Accessibility and Shizuku modules; stored now), and the last 50 actions
+  with time, action id and result code only. The switch and lists live only in the phone's
+  `folio_hub_control` prefs — never in `Prefs`, `settings_set` or device settings — so the hub
+  cannot turn on its own control.
 - **Status line**: `Synced 3 min ago · 2 lines`, `Hub refused the token`, `No network`,
   `Couldn't reach the hub` or `Hub answered <code>`.
 - **Background location**: the row asks for fine location first; once granted, a tap opens App
@@ -115,6 +122,11 @@ status (`screen`, `battery`, `ringer`, `dnd`), `location` (permission rules abov
 subject or notification text**, ≤ 20), `media` and `health` (today and yesterday only when Health
 Connect grants steps, sleep, heart rate, resting heart rate, HRV, exercise and active calories;
 background runs require background access too). Optional dashboard reads stay on the phone.
+Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `switches`
+(`hub_control` from the phone-local switch, `accessibility` and `shizuku` false until p17),
+`modules` (`accessibility: "off"`, `shizuku: "absent"` until p17), and every registered action
+(`id`, `kind`, `ok` = runnable now, `needs` missing grants/roles ≤ 8 strings ≤ 40 chars). An
+`ack` sync omits the snapshot; the hub carries `capabilities` forward.
 `trigger` is one of `periodic`, `unlock`, `place`, `charger`, `boot`, `manual`, `push` or `ack`
 (`HubProtocol` accepts that list; anything else becomes `manual`).
 
@@ -138,14 +150,43 @@ background runs require background access too). Optional dashboard reads stay on
   even if read later. The phone keeps 60 local days of ticks and wakes.
 - A connected hub (e.g. `https://hub.example`) can change Opagent's settings and layout through
   the same allowlist as the phone tools. Changes appear under **Changed by an agent** with a Hub
-  label and Undo. `hub_receipts.json` records IDs before execution, never payloads. The next sync
-  reports done or failed; an interrupted command counts as failed rather than running twice.
-  Disconnect retains receipts for replay protection. Expired items and unknown kinds get no
-  acknowledgement. A `notify` item (title 1–60, text ≤ 160, optional channel, action and sound)
-  posts one notification on its role's sound channel, tagged by outbox id so a repeat replaces
-  it; its tap runs the action (`check:` opens Day without ticking) and a `check:` `Done` action
-  ticks today's routine item and clears it. Notifications off or the channel disabled records
-  `failed`; nothing of the title, text or action is logged.
+  label and Undo. `hub_receipts.json` records IDs, results, times, data/error and acknowledgement
+  state, never payloads; an approval's recipient, text or command lives only in its PendingIntent
+  extras and posted notification, never in the receipt file. The next sync reports done or failed
+  with optional `data` (JSON object ≤ 16 KB by UTF-8 bytes of compact JSON; larger is truncated and
+  marked `"truncated":true` inside `data`) and `error` (a code, never free text); an interrupted
+  command counts as failed rather than running twice. Disconnect retains receipts for replay
+  protection. Expired items and unknown kinds get no acknowledgement.
+- **`notify`**: title 1–60, text ≤ 160, optional channel, action and sound; posts one notification
+  on its role's sound channel, tagged by outbox id so a repeat replaces it; its tap runs the action
+  (`check:` opens Day without ticking) and a `check:` `Done` action ticks today's routine item and
+  clears it. Notifications off or the channel disabled records `failed`; nothing of the title, text
+  or action is logged.
+- **`do` (contract v2.3)**: payload `{"action":"<[a-z0-9_]{1,40}>","args":{…}}`. Checks in order:
+  master switch off → `failed` `off:hub_control`; unknown action → `unknown_action`; missing
+  grant/role → `needs:<x>`; bad args → `bad_args`; then the action runs under
+  `withContext(NonCancellable) { withTimeout(10_000) }` (timeout → `timeout`). Registered actions
+  live in `phone/actions/` (one line each in `PhoneActions`): read `state`, `location` (8 s cap),
+  `notifications_read {app?, limit?=20}`, `apps_list`, `usage_today`, `calendar_read {days?=1}`;
+  act `ringer_set`, `dnd_set`, `volume_set`, `open_page`, `open_app`, `open_url` (https only,
+  `ACTION_VIEW`), `notify`, `vibrate`, `torch`, `speak`, `media`, `timer_start`, `alarm_set`; send
+  `notification_reply {key, text}` through the notification's RemoteInput action. Background starts
+  (`open_page`, `open_app`, `open_url`, `timer_start`, `alarm_set`) need the Home role
+  (`home_role`). `notifications_read` text appears only in the result, never in logs.
+- **Send approvals**: on delivery a send `do` item is stored as receipt `awaiting` (not acked) and
+  posts one approval notification per outbox id showing the recipient and exact text or command,
+  with `setTimeoutAfter(expires)` and Send/Cancel each through `PendingIntent.getActivity` into the
+  exported=false, translucent no-UI `ApprovalActivity`. Each carries a random nonce in
+  `hub_approvals.json` keyed by outbox id and cleared on finish; a tap at or after `expires` is
+  refused. Send runs the action and records `done`/`failed` with data; Cancel records `failed`
+  `not_approved`. Expiry is caught on the next sync: an `awaiting` item past `expires` is acked
+  `failed` `not_approved`. Late acks are allowed; a re-delivered `awaiting` item never re-arms or
+  re-runs, and its notification is posted again only when missing.
+- **Ack budget**: at most 128 KB of ack `data` per request; the rest waits for the next `ack` sync.
+  The 256 KB request fallback counts acks and events: it drops the snapshot first, then trims queued
+  events to fit. After the sync lock is released, any sync that ran or resolved a `do` item (or
+  deferred acks) calls `HubScheduler.enqueueWake(context, "ack")` for one more expedited ack sync
+  with no snapshot.
 - Events: `line_state` (`shown` once per line id, reported by the visible home renderer — the rows
   actually drawn within its font-scale limit and the quote slot, keyed on the rendered line's id,
   on the home page while Opagent is in front; lines received in Settings, on another page or while

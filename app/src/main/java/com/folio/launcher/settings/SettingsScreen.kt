@@ -83,7 +83,7 @@ import com.folio.launcher.update.UpdatePanel
 import com.folio.launcher.update.UpdateStep
 
 /** The pages of Settings: the main list, and the sub-pages it opens. */
-private enum class SettingsPage { Main, Advanced, PhoneTools, Health, Hub, Lines, Routine, Sounds, Places }
+private enum class SettingsPage { Main, Advanced, PhoneTools, Health, Hub, HubControl, Lines, Routine, Sounds, Places }
 
 @Composable
 fun SettingsScreen(
@@ -157,6 +157,7 @@ fun SettingsScreen(
     val advancedScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val phoneScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val healthScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
+    val hubControlScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     val soundsScroll = rememberSaveable(saver = ScrollState.Saver) { ScrollState(0) }
     LaunchedEffect(state.brain) {
         val key = pendingKey ?: return@LaunchedEffect
@@ -361,6 +362,7 @@ fun SettingsScreen(
                         "Hub",
                         HubText.statusLine(hubStatus, System.currentTimeMillis()),
                     ) { page = SettingsPage.Hub }
+                    SettingsRow("Hub control", "Let the hub run actions on this phone") { page = SettingsPage.HubControl }
                     SettingsRow("Home lines", "Sources, gym days, rain warnings and note filing") { page = SettingsPage.Lines }
                     SettingsRow("Routine", "Today’s plan and nudge permissions") { page = SettingsPage.Routine }
                     SettingsRow("Sounds", "Arrakis · 11 sounds") { page = SettingsPage.Sounds }
@@ -485,6 +487,13 @@ fun SettingsScreen(
                 onConnect = onHubConnect,
                 onSyncNow = onHubSyncNow,
                 onDisconnect = onHubDisconnect,
+                onHubControl = { page = SettingsPage.HubControl },
+                onBackToSettings = { page = SettingsPage.Main },
+            )
+            SettingsPage.HubControl -> SettingsHubControlPage(
+                state = state,
+                accent = state.accent,
+                scroll = hubControlScroll,
                 onBackToSettings = { page = SettingsPage.Main },
             )
         }

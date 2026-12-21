@@ -87,6 +87,7 @@ internal fun HubSettingsPage(
     onConnect: suspend (address: String, token: String) -> HubConnectResult,
     onSyncNow: () -> Unit,
     onDisconnect: () -> Unit,
+    onHubControl: () -> Unit = {},
     onBackToSettings: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -357,6 +358,8 @@ internal fun HubSettingsPage(
             }
 
             Spacer(Modifier.height(12.dp))
+            SectionLabel("HUB CONTROL")
+            SettingsRow("Hub control", "Let the hub run actions on this phone") { onHubControl() }
             SettingsRow(
                 "Background location",
                 when {

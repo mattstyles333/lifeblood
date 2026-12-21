@@ -2,7 +2,9 @@ package com.folio.launcher.hub
 
 import com.folio.launcher.push.PushConfig
 import java.net.URI
+import java.security.MessageDigest
 import java.time.Instant
+import java.util.Base64
 import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -185,6 +187,11 @@ internal object HubProtocol {
         accuracyM?.let { put("accuracy_m", it) }
         put("at", iso(atMs))
     }
+
+    /** Receipts are scoped to the hub address they came from without keeping the address. */
+    fun destinationKey(address: String): String = Base64.getUrlEncoder().encodeToString(
+        MessageDigest.getInstance("SHA-256").digest(address.encodeToByteArray()),
+    )
 
     /** The request line count is bounded; an oversized snapshot is dropped rather than the sync. */
     fun requestSizeOk(body: JsonObject): Boolean = body.toString().toByteArray(Charsets.UTF_8).size <= MAX_REQUEST_BYTES

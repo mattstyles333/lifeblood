@@ -2,70 +2,116 @@ package com.folio.launcher.hub
 
 import android.os.SystemClock
 import com.folio.launcher.FolioApp
+import com.folio.launcher.notify.Approvals
 import com.folio.launcher.notify.HubNotices
 import com.folio.launcher.phone.AgentHands
 import com.folio.launcher.phone.LayoutSetTool
 import com.folio.launcher.phone.PhoneTools
 import com.folio.launcher.phone.SettingsSetTool
-import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
+import com.folio.launcher.phone.actions.ActionKind
+import com.folio.launcher.phone.actions.HubControl
+import com.folio.launcher.phone.actions.PhoneActions
+import com.folio.launcher.phone.actions.runAction
 import java.time.Instant
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-/** Keep receipts even after acknowledgement or reconnect. Never store a command payload. */
+/**
+ * Hub outbox items and their receipts. Receipts keep result codes and data/error across restarts
+ * and reconnect for replay protection; an approval's recipient, text or command lives only in its
+ * PendingIntent extras and posted notification, never in the receipt file. `do` items run through
+ * [PhoneActions], at most once under NonCancellable with a time limit; send actions wait as
+ * `awaiting` until the owner taps Send or Cancel on the phone.
+ */
 internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
     override val name = "outbox"
-    private val file = File(app.filesDir, "hub_receipts.json")
     private val validId = Regex("[A-Za-z0-9_.:-]{1,64}")
+    private val receipts get() = app.receipts
     private var sent = emptySet<String>()
+    @Volatile
+    private var ackRequested = false
 
-    @Serializable
-    private data class Receipt(val result: String, val at: String, val expires: String, val pendingFor: String?)
-
-    private fun read(): MutableMap<String, Receipt> =
-        if (Files.notExists(file.toPath())) linkedMapOf() else Json.decodeFromString(file.readText())
-
-    private fun save(receipts: Map<String, Receipt>) {
-        val temp = File(file.parentFile, "${file.name}.tmp")
-        FileOutputStream(temp).use {
-            it.write(Json.encodeToString(receipts).encodeToByteArray())
-            it.fd.sync()
-        }
-        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    override fun takeAckRequest(): Boolean {
+        val requested = ackRequested
+        ackRequested = false
+        return requested
     }
 
     override fun requestFields(fresh: Boolean): Map<String, JsonArray> {
         sent = emptySet()
+        ackRequested = false
         if (fresh) return emptyMap()
+        val destination = app.hub.destinationKey
         val now = Instant.now()
-        val pending = read().filterValues {
-            it.pendingFor == app.hub.destinationKey && now < Instant.parse(it.expires)
-        }.entries.take(50)
-        val acks = pending.map { (id, receipt) ->
-            buildJsonObject {
+        // An awaiting approval past its expiry is resolved here, on the next sync, as not_approved.
+        val expired = ArrayList<String>()
+        receipts.mutate { map ->
+            for ((id, receipt) in map.toList()) {
+                if (receipt.result != "awaiting") continue
+                val expiresAt = runCatching { Instant.parse(receipt.expires) }.getOrNull()
+                if (expiresAt != null && now < expiresAt) continue
+                map[id] = receipt.copy(
+                    result = "failed",
+                    at = now.toString(),
+                    pendingFor = destination,
+                    data = null,
+                    error = "not_approved",
+                )
+                expired += id
+            }
+        }
+        for (id in expired) {
+            Approvals.clear(app, id)
+            val action = receipts.get(id)?.action ?: "unknown"
+            HubControl(app).recordRecent(action, "not_approved")
+        }
+
+        val candidates = receipts.all().entries
+            .filter { (_, receipt) -> receipt.pendingFor == destination && receipt.result != "awaiting" }
+            .sortedBy { it.value.at }
+        val acks = ArrayList<JsonObject>()
+        val ids = LinkedHashSet<String>()
+        var dataUsed = 0
+        var deferred = false
+        for ((id, receipt) in candidates) {
+            if (acks.size >= MAX_ACKS_PER_REQUEST) {
+                deferred = true
+                break
+            }
+            val data = receipt.data?.let(::truncateData)
+            val dataBytes = data?.let { utf8Size(it) } ?: 0
+            if (data != null && dataUsed + dataBytes > MAX_ACK_DATA_BYTES) {
+                deferred = true
+                continue
+            }
+            dataUsed += dataBytes
+            acks += buildJsonObject {
                 put("id", id)
                 put("at", receipt.at)
                 put("result", receipt.result)
+                if (data != null) put("data", data)
+                receipt.error?.let { put("error", it.take(120)) }
             }
+            ids += id
         }
-        sent = pending.map { it.key }.toSet()
+        sent = ids
+        if (deferred) ackRequested = true
         return mapOf("acks" to JsonArray(acks))
     }
 
     override suspend fun apply(response: JsonObject, fresh: Boolean) {
-        val receipts = read()
         if (sent.isNotEmpty()) {
-            receipts.replaceAll { id, r -> if (id in sent) r.copy(pendingFor = null) else r }
-            save(receipts)
+            receipts.mutate { map ->
+                for (id in sent) {
+                    val receipt = map[id] ?: continue
+                    if (receipt.pendingFor != null) map[id] = receipt.copy(pendingFor = null)
+                }
+            }
         }
         val server = response.time("server_time") ?: return
         val start = app.hub.requestStartMs
@@ -73,26 +119,60 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         // must never buy more time, including while waiting for the preference edit.
         fun upperNow() = maxOf(Instant.now(), server.plusMillis(SystemClock.elapsedRealtime() - start))
         val destination = app.hub.destinationKey
+        val control = HubControl(app)
+        var didDo = false
         for (element in response["outbox"] as? JsonArray ?: return) {
             val item = element as? JsonObject ?: continue
             val id = item.text("id")?.takeIf(validId::matches) ?: continue
             val kind = item.text("kind")
-            if (kind != SettingsSetTool.NAME && kind != LayoutSetTool.NAME && kind != HubNotices.KIND) continue
+            if (kind != SettingsSetTool.NAME && kind != LayoutSetTool.NAME && kind != HubNotices.KIND &&
+                kind != DO_KIND
+            ) {
+                continue
+            }
             val expires = item.time("expires_at") ?: continue
             if (item["not_before"] != null && item["not_before"] != JsonNull) {
                 if (server < (item.time("not_before") ?: continue)) continue
             }
             val now = upperNow()
             if (now >= expires) continue
-            val previous = receipts[id]
+            val previous = receipts.get(id)
+            if (kind == DO_KIND) {
+                if (previous != null) {
+                    if (previous.result == "awaiting") {
+                        // Re-delivery never re-arms or re-runs; only a missing notification is posted again.
+                        if (now < expires && !Approvals.isShowing(app, id)) {
+                            repostApproval(item, id, expires)
+                        }
+                        continue
+                    }
+                    receipts.mutate { map ->
+                        val current = map[id] ?: return@mutate
+                        map[id] = current.copy(pendingFor = destination)
+                    }
+                    continue
+                }
+                if (handleNewDo(item, id, expires, destination)) didDo = true
+                continue
+            }
+            // notify, settings_set and layout_set keep their existing behaviour.
+            if (previous != null) {
+                receipts.mutate { map ->
+                    val current = map[id] ?: return@mutate
+                    map[id] = current.copy(pendingFor = destination)
+                }
+                continue
+            }
             // A crash after this durable claim leaves an uncertain outcome: fail, never retry.
-            receipts[id] = Receipt(previous?.result ?: "failed", previous?.at ?: now.toString(), expires.toString(), destination)
-            save(receipts)
-            if (previous != null) continue
+            receipts.mutate { map ->
+                map[id] = Receipt("failed", now.toString(), expires.toString(), destination)
+            }
             if (kind == HubNotices.KIND) {
                 if (upperNow() >= expires) {
-                    receipts[id] = receipts.getValue(id).copy(pendingFor = null)
-                    save(receipts)
+                    receipts.mutate { map ->
+                        val current = map[id] ?: return@mutate
+                        map[id] = current.copy(pendingFor = null)
+                    }
                     continue
                 }
                 val notice = HubNotices.parse(item["payload"] as? JsonObject)
@@ -100,8 +180,14 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
                     app, id, notice.title, notice.text, notice.channel, notice.action, notice.sound,
                 )
                 val pending = destination.takeIf { upperNow() < expires }
-                receipts[id] = Receipt(if (posted) "done" else "failed", Instant.now().toString(), expires.toString(), pending)
-                save(receipts)
+                receipts.mutate { map ->
+                    val current = map[id] ?: return@mutate
+                    map[id] = current.copy(
+                        result = if (posted) "done" else "failed",
+                        at = Instant.now().toString(),
+                        pendingFor = pending,
+                    )
+                }
                 continue
             }
             val args = item["payload"] as? JsonObject ?: continue
@@ -112,17 +198,194 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
                 LayoutSetTool(app) { setter }
             }
             if (upperNow() >= expires) {
-                receipts[id] = receipts.getValue(id).copy(pendingFor = null)
-                save(receipts)
+                receipts.mutate { map ->
+                    val current = map[id] ?: return@mutate
+                    map[id] = current.copy(pendingFor = null)
+                }
                 continue
             }
             val result = tool.call(args)
             val pending = destination.takeIf { upperNow() < expires }
-            receipts[id] = Receipt(if (result.isError) "failed" else "done", Instant.now().toString(), expires.toString(), pending)
-            save(receipts)
+            receipts.mutate { map ->
+                val current = map[id] ?: return@mutate
+                map[id] = current.copy(
+                    result = if (result.isError) "failed" else "done",
+                    at = Instant.now().toString(),
+                    pendingFor = pending,
+                )
+            }
+        }
+        if (didDo) ackRequested = true
+    }
+
+    /** Runs one new `do` item in the contract's check order; true when it resolved (not awaiting). */
+    private suspend fun handleNewDo(item: JsonObject, id: String, expires: Instant, destination: String): Boolean {
+        val payload = item["payload"] as? JsonObject
+        val rawAction = payload?.text("action")
+        val actionId = rawAction?.takeIf(PhoneActions.idPattern::matches)
+        val argsElement = payload?.get("args")
+        val args = when {
+            argsElement == null || argsElement is JsonNull -> JsonObject(emptyMap())
+            argsElement is JsonObject -> argsElement
+            else -> null
+        }
+        val control = HubControl(app)
+        val action = actionId?.let(PhoneActions::find)
+        val failure: Pair<String, String>? = when {
+            !control.enabled() -> "failed" to "off:hub_control"
+            action == null -> "failed" to "unknown_action"
+            else -> {
+                val missing = action.needs(app)
+                when {
+                    missing.isNotEmpty() -> "failed" to "needs:${missing.first()}"
+                    args == null || !action.argsOk(app, args) -> "failed" to "bad_args"
+                    else -> null
+                }
+            }
+        }
+        val recentId = action?.id ?: actionId ?: rawAction?.take(40) ?: "unknown"
+        if (failure != null) {
+            val (result, code) = failure
+            receipts.mutate { map ->
+                map[id] = Receipt(
+                    result = result,
+                    at = Instant.now().toString(),
+                    expires = expires.toString(),
+                    pendingFor = destination,
+                    error = code,
+                    action = recentId,
+                )
+            }
+            control.recordRecent(recentId, code)
+            return true
+        }
+        val chosen = action!!
+        val chosenArgs = args!!
+        if (chosen.kind == ActionKind.Send) {
+            receipts.mutate { map ->
+                map[id] = Receipt(
+                    result = "awaiting",
+                    at = Instant.now().toString(),
+                    expires = expires.toString(),
+                    pendingFor = null,
+                    action = chosen.id,
+                )
+            }
+            control.recordRecent(chosen.id, "awaiting")
+            val posted = Approvals.post(app, id, chosen, chosenArgs, expires.toEpochMilli())
+            if (!posted) {
+                receipts.mutate { map ->
+                    val current = map[id] ?: return@mutate
+                    map[id] = current.copy(
+                        result = "failed",
+                        at = Instant.now().toString(),
+                        pendingFor = destination,
+                        error = "failed:notify",
+                    )
+                }
+                Approvals.clear(app, id)
+                control.recordRecent(chosen.id, "failed:notify")
+                return true
+            }
+            return false
+        }
+        // Claim before running: a crash mid-run leaves failed, never a second run.
+        receipts.mutate { map ->
+            map[id] = Receipt(
+                result = "failed",
+                at = Instant.now().toString(),
+                expires = expires.toString(),
+                pendingFor = destination,
+                error = "failed:interrupted",
+                action = chosen.id,
+            )
+        }
+        val result = runAction(app, chosen, chosenArgs)
+        val at = Instant.now().toString()
+        receipts.mutate { map ->
+            val current = map[id] ?: return@mutate
+            map[id] = if (result.error != null) {
+                current.copy(
+                    result = "failed",
+                    at = at,
+                    pendingFor = destination,
+                    data = null,
+                    error = result.error,
+                )
+            } else {
+                current.copy(
+                    result = "done",
+                    at = at,
+                    pendingFor = destination,
+                    data = result.data,
+                    error = null,
+                )
+            }
+        }
+        control.recordRecent(chosen.id, result.error ?: "done")
+        return true
+    }
+
+    private fun repostApproval(item: JsonObject, id: String, expires: Instant): Boolean {
+        val payload = item["payload"] as? JsonObject ?: return false
+        val actionId = payload.text("action")?.takeIf(PhoneActions.idPattern::matches) ?: return false
+        val action = PhoneActions.find(actionId) ?: return false
+        if (action.kind != ActionKind.Send) return false
+        val argsElement = payload["args"]
+        val args = when {
+            argsElement == null || argsElement is JsonNull -> JsonObject(emptyMap())
+            argsElement is JsonObject -> argsElement
+            else -> return false
+        }
+        if (!action.argsOk(app, args)) return false
+        return Approvals.post(app, id, action, args, expires.toEpochMilli())
+    }
+
+    /** `data` over 16 KB is cut by UTF-8 bytes of compact JSON and marked `truncated`. */
+    private fun truncateData(data: JsonObject): JsonObject {
+        if (utf8Size(data) <= MAX_ACK_DATA_ITEM_BYTES) return data
+        val out = LinkedHashMap<String, JsonElement>()
+        out["truncated"] = JsonPrimitive(true)
+        for ((key, value) in data) {
+            if (key == "truncated") continue
+            out[key] = value
+            if (utf8Size(JsonObject(out)) <= MAX_ACK_DATA_ITEM_BYTES) continue
+            out.remove(key)
+            if (value is JsonPrimitive && value.isString) {
+                val text = value.content
+                var lo = 0
+                var hi = text.length
+                var best: String? = null
+                while (lo <= hi) {
+                    val mid = (lo + hi) / 2
+                    val candidate = LinkedHashMap(out).apply { put(key, JsonPrimitive(text.substring(0, mid))) }
+                    if (utf8Size(JsonObject(candidate)) <= MAX_ACK_DATA_ITEM_BYTES) {
+                        best = text.substring(0, mid)
+                        lo = mid + 1
+                    } else {
+                        hi = mid - 1
+                    }
+                }
+                if (!best.isNullOrEmpty()) out[key] = JsonPrimitive(best)
+            }
+        }
+        val result = JsonObject(out)
+        return if (utf8Size(result) <= MAX_ACK_DATA_ITEM_BYTES) {
+            result
+        } else {
+            JsonObject(mapOf("truncated" to JsonPrimitive(true)))
         }
     }
 
+    private fun utf8Size(element: JsonElement): Int = element.toString().toByteArray(Charsets.UTF_8).size
+
     private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content
     private fun JsonObject.time(key: String) = runCatching { Instant.parse(text(key)) }.getOrNull()
+
+    private companion object {
+        const val DO_KIND = "do"
+        const val MAX_ACKS_PER_REQUEST = 50
+        const val MAX_ACK_DATA_BYTES = 128 * 1024
+        const val MAX_ACK_DATA_ITEM_BYTES = 16 * 1024
+    }
 }

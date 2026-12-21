@@ -1,0 +1,292 @@
+package com.folio.launcher.settings
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.text.format.DateFormat as SystemDateFormat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.RingerController
+import com.folio.launcher.phone.actions.HubControl
+import com.folio.launcher.phone.actions.Needs
+import com.folio.launcher.phone.actions.PhoneActions
+import com.folio.launcher.search.AppPicker
+import com.folio.launcher.ui.PrintInk
+import com.folio.launcher.ui.PrintMute
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private enum class PickerTarget { Protected, Messaging }
+
+/**
+ * Settings › Hub control: the phone-local master switch, what the hub can do now with a grant
+ * button where one exists, the editable protected and messaging app lists (enforced by p17), and
+ * the last 50 actions with time, action id and result code only. Never settable by the hub,
+ * `settings_set` or device settings.
+ */
+@Composable
+internal fun SettingsHubControlPage(
+    state: HomeUiState,
+    accent: Color,
+    scroll: ScrollState,
+    onBackToSettings: () -> Unit,
+) {
+    val context = LocalContext.current
+    val control = remember(context) { HubControl(context) }
+    var enabled by remember { mutableStateOf(control.enabled()) }
+    var protectedApps by remember { mutableStateOf(control.protectedApps()) }
+    var messagingApps by remember { mutableStateOf(control.messagingApps()) }
+    var recent by remember { mutableStateOf(control.recent()) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    var picker by remember { mutableStateOf<PickerTarget?>(null) }
+
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                enabled = control.enabled()
+                protectedApps = control.protectedApps()
+                messagingApps = control.messagingApps()
+                recent = control.recent()
+                resumeTick++
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { resumeTick++ }
+    val runtimePermissions = remember {
+        mapOf(
+            Needs.READ_CALENDAR to Manifest.permission.READ_CALENDAR,
+            Needs.ACCESS_FINE_LOCATION to Manifest.permission.ACCESS_FINE_LOCATION,
+            Needs.ACCESS_COARSE_LOCATION to Manifest.permission.ACCESS_COARSE_LOCATION,
+            Needs.POST_NOTIFICATIONS to Manifest.permission.POST_NOTIFICATIONS,
+        )
+    }
+    val specialNeeds = remember {
+        setOf(Needs.NOTIFICATION_LISTENER, Needs.DND_ACCESS, Needs.USAGE_ACCESS, Needs.HOME_ROLE)
+    }
+
+    fun grant(missing: List<String>) {
+        val permissions = missing.mapNotNull { runtimePermissions[it] }
+        if (permissions.isNotEmpty()) {
+            permissionLauncher.launch(permissions.toTypedArray())
+            return
+        }
+        val first = missing.firstOrNull() ?: return
+        val intent = when (first) {
+            Needs.NOTIFICATION_LISTENER -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            Needs.DND_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            Needs.USAGE_ACCESS -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            Needs.HOME_ROLE -> RingerController.roleIntent(context)
+            else -> null
+        } ?: return
+        runCatching { context.startActivity(intent) }.recoverCatching {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Text(
+                "Hub control",
+                color = PrintInk,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Light,
+                fontSize = 28.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Let the hub run actions on this phone: read state, change sound and settings, " +
+                    "open apps and pages. Sending needs your tap on the phone for that exact text.",
+                color = PrintInk.copy(alpha = 0.45f),
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(18.dp))
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(scroll),
+            ) {
+                SwitchRow(
+                    title = "Let the hub control this phone",
+                    subtitle = if (enabled) {
+                        "On · the hub can run the actions below"
+                    } else {
+                        "Off · the hub cannot run actions on this phone"
+                    },
+                    checked = enabled,
+                    accent = accent,
+                    enabled = true,
+                    tag = "hubControl",
+                    onChange = { on ->
+                        enabled = on
+                        control.setEnabled(on)
+                    },
+                    onClick = {
+                        val next = !enabled
+                        enabled = next
+                        control.setEnabled(next)
+                    },
+                )
+                Text(
+                    "Phone-local switch. The hub cannot turn it on; updates keep what you set.",
+                    color = PrintMute,
+                    fontSize = 12.sp,
+                )
+                SectionLabel("WHAT THE HUB CAN DO")
+                val resume = resumeTick
+                for (action in PhoneActions.all()) {
+                    val missing = remember(resume, action.id) { action.needs(context) }
+                    val grantable = missing.isNotEmpty() &&
+                        missing.any { it in runtimePermissions || it in specialNeeds }
+                    val status = buildString {
+                        append(action.kind.wire)
+                        if (missing.isEmpty()) append(" · ready") else {
+                            append(" · needs ")
+                            append(missing.joinToString(", "))
+                        }
+                        if (grantable) append(" · tap to allow")
+                    }
+                    SettingsRow(action.id, status, enabled = true) {
+                        if (grantable) grant(missing)
+                    }
+                }
+                SectionLabel("PROTECTED APPS")
+                Text(
+                    "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps. " +
+                        "Enforced when the Accessibility module arrives.",
+                    color = PrintMute,
+                    fontSize = 12.sp,
+                )
+                for (pkg in protectedApps.sortedBy { control.label(it).lowercase() }) {
+                    SettingsRow(control.label(pkg), "Protected · tap to remove", enabled = true) {
+                        val next = protectedApps - pkg
+                        control.setProtectedApps(next)
+                        protectedApps = next
+                    }
+                }
+                SettingsRow("Add app", "Protect another app", enabled = true) {
+                    picker = PickerTarget.Protected
+                }
+                SectionLabel("MESSAGING APPS")
+                Text(
+                    "The default SMS and dialer roles, WhatsApp, Telegram, Signal, Messenger, Gmail, " +
+                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. " +
+                        "Enforced when the Accessibility module arrives.",
+                    color = PrintMute,
+                    fontSize = 12.sp,
+                )
+                for (pkg in messagingApps.sortedBy { control.label(it).lowercase() }) {
+                    SettingsRow(control.label(pkg), "Messaging · tap to remove", enabled = true) {
+                        val next = messagingApps - pkg
+                        control.setMessagingApps(next)
+                        messagingApps = next
+                    }
+                }
+                SettingsRow("Add app", "Add another messaging app", enabled = true) {
+                    picker = PickerTarget.Messaging
+                }
+                SectionLabel("RECENT ACTIONS")
+                val entries = recent
+                if (entries.isEmpty()) {
+                    Text("No actions yet.", color = PrintMute, fontSize = 12.sp)
+                } else {
+                    for (entry in entries) {
+                        SettingsRow(
+                            title = entry.id,
+                            subtitle = "${actionTimeLabel(context, entry.atMs)} · ${entry.result}",
+                            enabled = true,
+                        ) {}
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            SettingsBack(accent, onBackToSettings)
+        }
+        picker?.let { target ->
+            AppPicker(
+                title = if (target == PickerTarget.Protected) "Protect app" else "Messaging app",
+                placeholder = "Find app",
+                empty = "No apps",
+                apps = state.apps,
+                launches = state.launches,
+                accent = accent,
+                onPick = { app ->
+                    when (target) {
+                        PickerTarget.Protected -> {
+                            if (app.packageName !in protectedApps) {
+                                val next = protectedApps + app.packageName
+                                control.setProtectedApps(next)
+                                protectedApps = next
+                            }
+                        }
+                        PickerTarget.Messaging -> {
+                            if (app.packageName !in messagingApps) {
+                                val next = messagingApps + app.packageName
+                                control.setMessagingApps(next)
+                                messagingApps = next
+                            }
+                        }
+                    }
+                    picker = null
+                },
+                onDismiss = { picker = null },
+            )
+        }
+    }
+}
+
+/** "14:02" today, "yesterday 18:40", or "12 Dec 18:40", in the phone's locale. */
+private fun actionTimeLabel(context: Context, atMs: Long): String {
+    val zone = ZoneId.systemDefault()
+    val locale = Locale.getDefault()
+    val at = Instant.ofEpochMilli(atMs).atZone(zone)
+    val today = LocalDate.now(zone)
+    val timePattern = if (SystemDateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+    val time = at.format(DateTimeFormatter.ofPattern(timePattern, locale))
+    return when (at.toLocalDate()) {
+        today -> time
+        today.minusDays(1) -> "yesterday $time"
+        else -> {
+            val date = runCatching {
+                val pattern = SystemDateFormat.getBestDateTimePattern(locale, "dMMM")
+                at.format(DateTimeFormatter.ofPattern(pattern, locale))
+            }.getOrNull()
+            if (date != null) "$date $time" else time
+        }
+    }
+}

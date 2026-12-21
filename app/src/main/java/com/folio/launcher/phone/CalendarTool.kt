@@ -53,9 +53,15 @@ internal class CalendarTool(private val app: Context) : PhoneTool {
     override suspend fun call(args: JsonObject): PhoneToolResult {
         val hours = ((args["hours"] as? JsonPrimitive)?.intOrNull ?: DEFAULT_HOURS)
             .coerceIn(MIN_HOURS, MAX_HOURS)
+        return readWindow(hours)
+    }
+
+    /** The same read over an arbitrary window in hours, for hub `calendar_read {days}` (clamped by the caller). */
+    internal suspend fun readWindow(hours: Int): PhoneToolResult {
+        val bounded = hours.coerceIn(1, MAX_ACTION_HOURS)
         if (!hasPermission()) return PhoneToolResult(PERMISSION_MESSAGE, isError = true)
         return try {
-            withContext(Dispatchers.IO) { read(hours) }
+            withContext(Dispatchers.IO) { read(bounded) }
         } catch (e: SecurityException) {
             PhoneToolResult(PERMISSION_MESSAGE, isError = true)
         }
@@ -151,6 +157,7 @@ internal class CalendarTool(private val app: Context) : PhoneTool {
         const val NO_TITLE = "(no title)"
         const val MIN_HOURS = 1
         const val MAX_HOURS = 72
+        const val MAX_ACTION_HOURS = 24 * 14
         const val DEFAULT_HOURS = 24
         const val MAX_EVENTS = 20
     }
