@@ -163,10 +163,24 @@ pub const FOLLOW: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
 }
 
+priv fn row_count(c: next.Ctx) -> u64 { (c.model.grid.len() + columns(c) - 1) / columns(c) }
+
+/// The rows a grid scrolled by `offset` and no taller than `view` can show. A list that has just become shorter is
+/// still scrolled past its end until the next layout, so the last rows count as in view then.
+pub fn in_view(c: next.Ctx, offset: f32, view: f32) -> (u64, u64) {
+    let rows = row_count(c)
+    let high = row_height(c)
+    let fit = std.num.min<u64>((std.num.max<f32>(view, 0.0) / high).to_u64() + 2, rows)
+    let first = std.num.min<u64>((std.num.max<f32>(offset - 4.0, 0.0) / high).to_u64(), rows - fit)
+    (first, first + fit)
+}
+
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let apps = c.model.apps
     let shown = c.model.grid
-    let rows = (shown.len() + columns(c) - 1) / columns(c)
+    let rows = row_count(c)
+    let to = std.num.min<u64>(c.rows_to, rows)
+    let from = std.num.min<u64>(c.rows_from, to)
     let wide = std.num.max<f32>(48.0, (c.width - 2.0 * SIDE) / columns(c).to_f32())
     v.col("sheet", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("top", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 4.0 } }) { mut v =>
@@ -175,7 +189,9 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
         v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                for r in 0..rows {
+                // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
+                v.spacer("above", .Fill, .Fixed { pt: from.to_f32() * row_height(c) })
+                for r in from..to {
                     v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
                         for k in 0..columns(c) {
                             let at = r * columns(c) + k
@@ -186,6 +202,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         }
                     }
                 }
+                v.spacer("below", .Fill, .Fixed { pt: (rows - to).to_f32() * row_height(c) })
             }
         }
     }
@@ -284,7 +301,8 @@ priv fn menu(key: str, mut out: next.Out) {
 }
 
 pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
-    for at in 0..c.model.grid.len() {
+    let end = std.num.min<u64>(c.rows_to * columns(c), c.model.grid.len())
+    for at in std.num.min<u64>(c.rows_from * columns(c), end)..end {
         let app = c.model.apps[c.model.grid[at]]
         let id = cell_id(at / columns(c), app.key).child("shift").child("cell").child("go")
         list.push(ui.android.ReaderAction { id, label: SHORTCUTS })

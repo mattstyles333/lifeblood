@@ -40,6 +40,9 @@ class DeviceSignals(private val context: Context) {
     private val _musicPlaying = MutableStateFlow(false)
     val musicPlaying: StateFlow<Boolean> = _musicPlaying.asStateFlow()
 
+    private val _musicPresent = MutableStateFlow(false)
+    val musicPresent: StateFlow<Boolean> = _musicPresent.asStateFlow()
+
     private val sessions = app.getSystemService(MediaSessionManager::class.java)
     private val audio = app.getSystemService(AudioManager::class.java)
     private val listenerName = ComponentName(app, FolioSessionListener::class.java)
@@ -238,7 +241,9 @@ class DeviceSignals(private val context: Context) {
     }
 
     private fun publish() {
-        _musicPlaying.value = controller?.playbackState?.isActive == true
+        val state = controller?.playbackState
+        _musicPlaying.value = state?.isActive == true
+        _musicPresent.value = state != null && (state.isActive || state.state == PlaybackState.STATE_PAUSED)
     }
 
     private fun readBattery(intent: Intent) {
