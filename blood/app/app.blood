@@ -233,6 +233,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         app.frame.heard_look(hour, now_ns)
     }
     let own = app.frame.screens.read(code, data)
+    if app.frame.screens.docket.take_stale() { app.frame.out.go(.Write { field: "reply", text: "" }) }
     if shared && (code == APPS || code == DOCK) { app.frame.forget_press(mut app.surface.inner.window) }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
     // The numbers come every second and show only after they were asked for.

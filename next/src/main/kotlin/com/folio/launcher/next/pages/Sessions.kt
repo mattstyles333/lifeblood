@@ -43,6 +43,8 @@ import kotlinx.serialization.json.intOrNull
 // The slices and commands are tabled in the build plan under Contract A.
 
 private const val PEEKED = 31
+/** A press was not passed on: the docket offers it again. */
+private const val REFUSED = 32
 
 private const val HOLD_MS = 800L
 /** The docket ignores presses that began this soon after it opened. */
@@ -307,20 +309,29 @@ internal class SessionCommands(
                 pending?.cancel()
                 undo.value = null
             }
-            "s_answer" -> if (mature(open)) model.sendFormAnswer(c.text("ask"), c.text("print"), inputs(c))
-            "s_deny" -> if (mature(open)) model.answerPermission(c.text("ask"), c.text("print"), approve = false)
+            "s_answer" -> pass(mature(open)) { model.sendFormAnswer(c.text("ask"), c.text("print"), inputs(c)) }
+            "s_deny" -> pass(mature(open)) { model.answerPermission(c.text("ask"), c.text("print"), approve = false) }
             "s_approve" -> {
-                // A screen reader can't hold; it is asked twice instead. Every finger must have held, still, all 800 ms.
-                val meant = if (c.text("by") == "reader") reader else Press.heldFully(SystemClock.uptimeMillis())
-                if (meant && mature(open)) model.answerPermission(c.text("ask"), c.text("print"), approve = true)
+                // A screen reader, keyboard or switch can't hold; it is asked twice instead. A finger must have held,
+                // still, all 800 ms.
+                val meant = if (c.text("by") == "reader") reader || untouched() else Press.heldFully(SystemClock.uptimeMillis())
+                pass(meant && mature(open)) { model.answerPermission(c.text("ask"), c.text("print"), approve = true) }
             }
-            "s_send" -> if (mature(open)) model.sendFollowUp(open, c.text("text"))
+            "s_send" -> pass(mature(open)) { model.sendFollowUp(open, c.text("text")) }
         }
     }
 
     /** The docket on screen is this one, and the press began after it had settled. */
     private fun mature(open: String) = model.state.value.peek?.openId == open &&
-        (reader || Press.began >= openedAt + EARLY_MS)
+        (reader || Press.began >= openedAt + EARLY_MS ||
+            (untouched() && SystemClock.uptimeMillis() >= openedAt + EARLY_MS))
+
+    /** No finger has come down since the docket opened, so this press was a key or a switch. */
+    private fun untouched() = !Press.down.value && Press.began < openedAt
+
+    private inline fun pass(allowed: Boolean, act: () -> Unit) {
+        if (allowed) act() else post(REFUSED, ByteArray(0))
+    }
 
     private fun find(open: String, root: String): BoardSession? {
         val g = model.state.value.sessionGroups
@@ -351,10 +362,16 @@ internal class SessionCommands(
         val label = if (decline) quick.declineLabel ?: return else quick.primaryLabel
         undo.value = Undo(session.openId, label)
         pending = scope.launch {
-            delay(UNDO_MS)
-            undo.value = null
-            // Out of sight there is no Undo to press, so nothing goes.
-            if (view.isShown) model.sendQuickAnswer(session, quick, decline)
+            try {
+                // Out of sight there is no Undo to press, so leaving at any moment drops it.
+                repeat((UNDO_MS / 100L).toInt()) {
+                    delay(100L)
+                    if (!view.isShown || view.windowVisibility != View.VISIBLE) return@launch
+                }
+                model.sendQuickAnswer(session, quick, decline)
+            } finally {
+                undo.value = null
+            }
         }
     }
 

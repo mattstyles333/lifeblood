@@ -13,6 +13,16 @@ pub enum Msg {
 }
 
 /// What frame.blood sends when the docket is closed by any way, Back included.
+/// A press the shell did not pass on. `next/…/pages/Sessions.kt` sends it.
+pub const REFUSED: i32 = 32
+
+/// Whether the reply box has to be emptied, once.
+pub fn State.take_stale(mut s: State) -> bool {
+    let was = s.stale
+    s.stale = false
+    was
+}
+
 pub const CLOSE: str = "{\"do\":\"s_close\"}"
 
 @derive(std.Json, std.Eq)
@@ -87,6 +97,11 @@ pub struct State {
     /// The ask a press has answered: its buttons rest until the shell says it didn't go.
     pub sent: str = ""
     pub replied: str = ""
+    /// The session and request the reply box was last shown for, and whether its words must go.
+    pub target: str = ""
+    pub stale: bool = false
+    /// The shell turned the last press down.
+    pub refused: bool = false
     pub hold: kit.Hold = kit.no_hold()
     /// Numbers the request on screen: a new one for every other session, request or wording, never used twice.
     pub serial: u64 = 1
@@ -97,6 +112,12 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     // A sample of this press left the slop: whatever it was holding is let go.
     if code == next.SLIP {
         s.hold.id = ui.NO_KEY
+        return true
+    }
+    if code == REFUSED {
+        s.sent = ""
+        s.replied = ""
+        s.refused = true
         return true
     }
     if code != next.PEEK { return false }
@@ -112,7 +133,17 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         if !got.asks.is_empty() { for i in 0..got.asks[0].fields.len() { s.inputs.push(Input { i }) } }
         s.sent = ""
     }
-    if got.open != s.at.open { s.replied = "" }
+    // Words typed for one session or request never reach another, and words that went are not offered again.
+    if got.open != "" && !got.loading {
+        let target = "${got.open} ${s.asked} ${s.print}"
+        let went = got.notice == "Sent." && s.at.notice != "Sent."
+        if target != s.target || went {
+            if s.target != "" || went { s.stale = true }
+            if target != s.target { s.replied = "" }
+            s.target = move target
+        }
+    }
+    if got != s.at { s.refused = false }
     if got.notice != "" && got.notice != "Sent." {
         s.sent = ""
         s.replied = ""
@@ -227,7 +258,7 @@ priv fn box(c: next.Ctx, mut v: ui.View<Msg>, label: str) {
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let p = s.at
-    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.7)) })
+    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(1.0)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + 40.0, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
         // Opaque: anything showing through would read as part of the request.
@@ -247,6 +278,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         kit.text(mut v, look, "state", .Meta, line, if p.state == "needsyou" { .Accent } else if p.state == "working" { .Live } else if p.state == "failed" { .Fail } else { .Soft })
                         if p.state == "working" { kit.progress(mut v, look, "live", "Working") }
                         if p.notice != "" { kit.text(mut v, look, "notice", .Body, p.notice, .Accent) }
+                        if s.refused { kit.text(mut v, look, "refused", .Body, "Nothing was sent. Try again.", .Fail) }
                         if p.failed { kit.text(mut v, look, "failed", .Body, "Couldn't read it just now. It tries again by itself.", .Fail) }
                         if p.loading { kit.text(mut v, look, "loading", .Body, "Reading…", .Soft) }
                         if !p.asks.is_empty() {

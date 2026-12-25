@@ -7,6 +7,7 @@ pub const PEEKED: i32 = 31
 pub enum Msg {
     /// `n` is the row's own number: a `Msg` with text in it is refused by the compiler here.
     Open { n: u64 }
+    Quick { n: u64, no: bool }
     Connect
     Release
     Undo
@@ -162,10 +163,6 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
                     kit.text(mut v, look, "choice", .Meta, choice, .Accent)
                 }
                 words(mut v, look, r, tone, lead, live)
-                if lead && r.quick != "" {
-                    let how = if r.decline == "" { "Swipe right: ${r.quick}" } else { "Swipe right: ${r.quick}. Left: ${r.decline}" }
-                    kit.text(mut v, look, "how", .Meta, how, .Soft)
-                }
                 v.decorative()
             }
         }
@@ -206,7 +203,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         kit.button(mut v, look, "held", many, .Quiet, .Release)
                     } else if asks > 0 {
                         kit.text(mut v, look, "needs", .Meta, "Needs you", .Accent)
-                        kit.ask_panel(mut v, look, "lead") { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false) }
+                        kit.ask_panel(mut v, look, "lead") { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
+                            let first = b.waiting[0]
+                            if first.quick != "" && b.undo != first.open {
+                                v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                                    kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
+                                    if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
+                                }
+                            }
+                        }
                         for i in 1..asks { row(s, c, mut v, b.waiting[i], "needs you", .Accent, false, false) }
                     }
                     if !b.running.is_empty() {
@@ -261,6 +266,12 @@ priv fn open_docket(r: Row, mut out: next.Out) {
 pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
         .Open { n } => { if numbered(s.board, n) is .Some(r) { open_docket(r, mut out) } }
+        .Quick { n, no } => {
+            if numbered(s.board, n) is .Some(r) {
+                send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
+                out.send(.Buzz { kind: "confirm" })
+            }
+        }
         .Connect => out.send(.Classic { screen: "connect" })
         .Release => send(mut out, Ask { act: "s_hold" })
         .Undo => send(mut out, Ask { act: "s_undo" })
