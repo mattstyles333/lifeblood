@@ -11,6 +11,10 @@ import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.AskStart
 import com.folio.launcher.notify.LineActions
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -26,6 +30,7 @@ internal class PageCommands(
     private val activity: Activity,
     private val view: View,
     private val model: HomeViewModel,
+    scope: CoroutineScope,
     private val links: LineActions,
     private val openPage: (String) -> Unit,
     private val askToken: (String) -> Long,
@@ -33,8 +38,11 @@ internal class PageCommands(
     private val app = activity.application as FolioApp
     private var resumed = activity.hasWindowFocus()
     private var askedAi = 0L
+    /** The presses of this opening of Ask. */
+    private val opening = HashSet<Long>()
 
     init {
+        scope.launch { model.state.map { it.askOutcome }.distinctUntilChanged().collect(AskDesk::take) }
         Shown.page.value = "home"
         Awake.on(view)
         activity.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -79,8 +87,8 @@ internal class PageCommands(
             stopRecording()
             if (!trial) Notebook.undoDelete()
         }
-        // Each opening of Ask starts with no result of an earlier one.
-        if (page == "ask" || before == "ask") model.clearAskResult()
+        // An answer is left where it is: a send may finish while Ask is closed.
+        if (page == "ask") opening.clear()
         Shown.page.value = page
     }
 
@@ -99,9 +107,13 @@ internal class PageCommands(
             "ask_start" -> {
                 val token = command.text("token")
                 val ticket = command.text("ticket").toLongOrNull()
-                val started = model.state.value.askOutcome?.start is AskStart.Started
+                val done = model.state.value.askOutcome
+                val started = done != null && done.start is AskStart.Started && done.token in opening
                 if (Shown.page.value == "ask" && !started && token.isNotEmpty() && ticket != null) {
-                    model.askOpenCode(command.text("text"), command.text("project"), ticket, askToken(token))
+                    val number = askToken(token)
+                    opening.add(number)
+                    AskDesk.sent(number)
+                    model.askOpenCode(command.text("text"), command.text("project"), ticket, number)
                 }
             }
             "health_connect" -> HealthDesk.connect(activity)

@@ -96,7 +96,7 @@ internal class Commands(
     )
 
     private val pages = PageCommands(
-        activity, view, model, lines,
+        activity, view, model, scope, lines,
         openPage = { wire ->
             val page = HomePage.fromWire(wire)
             if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)

@@ -2,9 +2,11 @@ package com.folio.launcher.next.pages
 
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.AiApps
+import com.folio.launcher.data.AskOutcome
 import com.folio.launcher.data.AskStart
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -32,24 +34,42 @@ internal data class AskSlice(
 
 private const val PROJECTS = 30
 
-internal fun askSlices(model: HomeViewModel, tokenOf: (Long) -> String?): Flow<AskSlice> = model.state.map { s ->
-    AskSlice(
-        ai = s.aiLabel,
-        why = if (s.aiLabel.isEmpty()) {
-            "Install Grok, ChatGPT, Gemini, Claude or OpenCode, then pick it in Settings."
-        } else {
-            ""
-        },
-        chips = if (s.aiLabel.isEmpty()) emptyList() else {
-            AiApps.suggestions(s.aiLabel, s.quote).map { AskChip(it.first, it.second) }
-        },
-        openCode = s.askOpenCode,
-        projects = s.askProjects.take(PROJECTS).map { AskProjectRow(it.directory, it.label) },
-        more = s.askProjects.size > PROJECTS,
-        ticket = s.askTicket.toString(),
-        sending = s.askSending,
-        outcome = s.askOutcome?.let { done ->
-            tokenOf(done.token)?.let { AskDone(it, done.start is AskStart.Started, done.start.line) }
-        },
-    )
+/**
+ * The answer to the last `ask_start`, kept while Ask is closed and past any send from Search, so Blood can still read it.
+ * Its token says which press it answers, so Blood never takes it for another's. Main thread.
+ */
+internal object AskDesk {
+    private val sent = HashSet<Long>()
+    val answer = MutableStateFlow<AskOutcome?>(null)
+
+    fun sent(token: Long) {
+        sent.add(token)
+    }
+
+    fun take(outcome: AskOutcome?) {
+        if (outcome != null && outcome.token in sent) answer.value = outcome
+    }
 }
+
+internal fun askSlices(model: HomeViewModel, tokenOf: (Long) -> String?): Flow<AskSlice> =
+    combine(model.state, AskDesk.answer) { s, answer ->
+        AskSlice(
+            ai = s.aiLabel,
+            why = if (s.aiLabel.isEmpty()) {
+                "Install Grok, ChatGPT, Gemini, Claude or OpenCode, then pick it in Settings."
+            } else {
+                ""
+            },
+            chips = if (s.aiLabel.isEmpty()) emptyList() else {
+                AiApps.suggestions(s.aiLabel, s.quote).map { AskChip(it.first, it.second) }
+            },
+            openCode = s.askOpenCode,
+            projects = s.askProjects.take(PROJECTS).map { AskProjectRow(it.directory, it.label) },
+            more = s.askProjects.size > PROJECTS,
+            ticket = s.askTicket.toString(),
+            sending = s.askSending,
+            outcome = answer?.let { done ->
+                tokenOf(done.token)?.let { AskDone(it, done.start is AskStart.Started, done.start.line) }
+            },
+        )
+    }
