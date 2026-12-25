@@ -105,10 +105,12 @@ impl ui.App<Msg> for Frame {
         let clip = v.style(ui.Style { clip_children: true })
         // Only the tracks move these: a new layout, as when the phone turns, must not slide them there.
         let still = v.style(ui.Style { transition: .Snap })
+        // Under the first step there is only the scene: no home to see, press or read out.
+        let bare = f.open[Layer.Onboarding.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             v.row("pages", ui.Box { w: .Fixed { pt: c.width * f.pages.len().to_f32() }, h: .Fill, style: still }) { mut v =>
                 for i in 0..f.pages.len() {
-                    let near = i >= f.low && i <= f.high
+                    let near = !bare && i >= f.low && i <= f.high
                     let page = f.pages[i]
                     if page is .Home {
                         let room = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: next.dock.HEIGHT + c.bottom }
@@ -128,7 +130,7 @@ impl ui.App<Msg> for Frame {
                     }
                 }
             }
-            v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => draw_sheet(f, mut v) }
+            v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
             // Over everything, and it takes no touches.
             v.stack("ringer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, transition: .Snap }) }) { mut v =>
@@ -279,7 +281,8 @@ pub fn Frame.reset(mut f: Frame, mut w: ui.Scene<Msg>) {
     if next.settings.inside(f.screens.settings) { send_to(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0, gesture.RISE) }
     next.settings.close(mut f.screens.settings)
     w.invalidate()
-    for rank in 0..LAYERS { f.close_layer(mut w, rank) }
+    // The first step stays: only its buttons and Back answer it.
+    for rank in 0..LAYERS { if rank != Layer.Onboarding.rank() { f.close_layer(mut w, rank) } }
     if f.sheet > 0.0 || f.pull(w) > 0.0 { f.sheet_to(mut w, 0.0, 0.0) }
     if f.at(w) != f.home.to_f32() { f.turn_to(mut w, f.home, 0.0) }
 }
@@ -434,6 +437,8 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
     match it {
         .Layer { rank } => {
             if !f.open[rank] { return }
+            // Back is "Not now".
+            if done && rank == Layer.Onboarding.rank() { f.out.send(.SkipRole) }
             if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
         }
         .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
@@ -606,7 +611,8 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         f.put(mut out, mut n, r, f.c.look.corner_panel, 0.65 * std.num.clamp(pull / APPEAR, 0.0, 1.0))
     }
     for rank in 0..LAYERS {
-        if !f.drawn[rank] { continue }
+        // The first step leaves the scene lit; its panel dims what is behind the words.
+        if !f.drawn[rank] || rank == Layer.Onboarding.rank() { continue }
         let shown = std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0)
         f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, 0.7 * shown)
     }
