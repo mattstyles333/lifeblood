@@ -12,6 +12,9 @@ import kotlin.math.roundToInt
 /** The longest step of building ahead since the process began. Scene threads write it. */
 @Volatile private var longestStepNs = 0L
 
+/** The longest the main thread has waited for a scene to let its surface go, since the process began. It alone writes. */
+@Volatile private var longestWaitNs = 0L
+
 /**
  * How smooth it has been, for the theme on screen, since the start or since the numbers line was last turned on: late
  * frames of all frames and the worst one, for the interface and then the scene. Numbers only, kept in memory, never sent
@@ -26,7 +29,8 @@ fun smoothness(): String {
         return ""
     }
     fun part(name: String, at: Int) = "$name ${n[at + 1]}/${n[at]} late, worst ${(n[at + 2] + 500) / 1000} ms"
-    return part("ui", 0) + " · " + part("scene", 3) + " · step ${(longestStepNs + 500_000) / 1_000_000} ms"
+    return part("ui", 0) + " · " + part("scene", 3) + " · step ${(longestStepNs + 500_000) / 1_000_000} ms" +
+        " · wait ${(longestWaitNs + 500_000) / 1_000_000} ms"
 }
 
 /** For the numbers line. [fps] counts only while RUNNING. */
@@ -144,6 +148,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
             done.countDown()
         }
         var interrupted = false
+        val from = System.nanoTime()
         while (true) {
             try {
                 done.await()
@@ -152,6 +157,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
                 interrupted = true
             }
         }
+        longestWaitNs = maxOf(longestWaitNs, System.nanoTime() - from)
         if (interrupted) Thread.currentThread().interrupt()
     }
 
