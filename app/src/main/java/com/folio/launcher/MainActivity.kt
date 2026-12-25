@@ -387,6 +387,7 @@ class MainActivity : ComponentActivity() {
                             onServicePlayed = viewModel::markServicePlayed,
                             onQuickAnswer = viewModel::sendQuickAnswer,
                             onClosePeek = { viewModel.closePeek() },
+                            onPeekNoticeShown = viewModel::noticeShown,
                             onPassPageShown = { passPage = it },
                         )
                     }

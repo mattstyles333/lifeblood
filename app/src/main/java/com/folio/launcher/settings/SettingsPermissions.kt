@@ -96,18 +96,18 @@ internal fun runtimeGroups(): List<RuntimeGroup> {
     if (Build.VERSION.SDK_INT >= 33) {
         groups += RuntimeGroup(
             "Photos",
-            "Read images for hub actions when asked.",
+            "No hub action reads your photos yet.",
             listOf(Manifest.permission.READ_MEDIA_IMAGES),
         )
     }
     groups += RuntimeGroup(
         "Camera",
-        "Use the camera for hub actions when asked.",
+        "No hub action takes pictures yet; the torch needs no permission.",
         listOf(Manifest.permission.CAMERA),
     )
     groups += RuntimeGroup(
         "Body sensors",
-        "Read body sensors such as heart rate for hub actions.",
+        "No hub action reads body sensors yet.",
         listOf(Manifest.permission.BODY_SENSORS),
     )
     groups += RuntimeGroup(
@@ -221,8 +221,9 @@ internal fun SettingsPermissionsPage(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Every permission Opagent can ask Android for, so the hub (with Settings › Hub control on) " +
-                "can read and act on this phone. Nothing is shared unless the switch and the grant allow it.",
+            "Every permission Opagent can ask Android for. With Settings › Hub control on, your hub can read " +
+                "and act on this phone. Even with it off, a connected hub gets battery, sound, place, location, " +
+                "calendar, health, what's playing and who has notified you, as allowed, when Opagent syncs.",
             color = PrintInk.copy(alpha = 0.45f),
             fontSize = 13.sp,
         )
@@ -301,14 +302,18 @@ internal fun SettingsPermissionsPage(
             PermissionStatusRow(
                 "Notification access",
                 notificationListener,
-                "Read what's playing and notification groups, never message text.",
+                "Your agents can read each notification's app, title and text; turn off Phone tools › " +
+                    "Notifications to stop that. What's playing shows on the print and to agents (Phone tools › " +
+                    "Media). A connected hub is sent app and conversation names and what's playing; with Hub " +
+                    "control on it can also read titles and text.",
             ) {
                 open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
             PermissionStatusRow(
                 "Usage access",
                 usageAccess,
-                "Count app opens and usage time for ranking and usage_today.",
+                "Ranks apps by your recent opens. Your agents can read today's time per app and the last app " +
+                    "used (Phone tools › Apps stops that), and so can your hub with Hub control on.",
             ) {
                 open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }

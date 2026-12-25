@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.folio.launcher.data.PeekNotice
 import com.folio.launcher.data.AiApps
 import com.folio.launcher.data.AppShortcut
 import com.folio.launcher.data.AskStart
@@ -192,6 +193,7 @@ fun HomeScreen(
     onQuickAnswer: (BoardSession, QuickAnswer, Boolean) -> Unit = { _, _, _ -> },
     /** The peek card's drag down, a tap outside it, Back or Home. */
     onClosePeek: () -> Unit = {},
+    onPeekNoticeShown: (Long, PeekNotice) -> Unit = { _, _ -> },
     /** The settled page changed: false = the photograph (page 0), true = the pass (page 1). */
     onPassPageShown: (Boolean) -> Unit = {},
     /**
@@ -1256,6 +1258,7 @@ fun HomeScreen(
                     peek = shown,
                     live = peek != null,
                     onDismiss = onClosePeek,
+                    onNoticeShown = onPeekNoticeShown,
                     onOpenApp = onOpenInOpenCode,
                     onSendAnswer = onSendPeekAnswer,
                     onDenyPermission = onDenyPeekPermission,
