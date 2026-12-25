@@ -280,7 +280,8 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
         app.frame.go(mut app.surface.inner.window, "settings")
         return
     }
-    if bare && app.frame.pages[app.frame.page] is .Settings && app.frame.finger.id.is_none() {
+    // A hold that only stopped a coasting list is not one.
+    if bare && app.frame.pages[app.frame.page] is .Settings && app.frame.finger.id.is_none() && !app.frame.finger.caught {
         app.frame.c.counting = !app.frame.c.counting
         Host.set_counting(if app.frame.c.counting { 1 } else { 0 })
         app.frame.out.send(.Buzz { kind: "hold" })
@@ -358,6 +359,10 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
         app.frame.finger.y = r.y + r.h * 0.5
     }
     if ev.mods == ui.android.LONG_CLICK {
+        if id == next.home.clock_id() {
+            app.frame.go(mut app.surface.inner.window, "settings")
+            return
+        }
         app.frame.screens.touch(who, app.frame.c, Touch { phase: .Hold, id }, mut app.frame.out)
         app.frame.screens.touch(who, app.frame.c, Touch { phase: .End, id }, mut app.frame.out)
         return

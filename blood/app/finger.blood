@@ -53,6 +53,8 @@ pub struct Finger {
 const PAGE_GIVE: f32 = 0.16
 /// This far past an end, as a share of the width, a release opens Google or the AI app.
 const END_PULL: f32 = 0.25
+/// The sign of a pull shows from this far past an end.
+const END_SHOW: f32 = END_PULL * 0.25
 /// The strips at the sides where a swipe is Android's Back.
 const BACK_EDGE: f32 = 32.0
 /// A release faster than this, in points a second, is a flick through the pages and opens nothing.
@@ -142,23 +144,31 @@ priv fn Frame.beyond(f: Frame) -> f32 {
     0.0
 }
 
+/// Which sign a pull past an end has up: 0 none, 1 to pull further, 2 to let go. Under 0 before the first page.
+priv fn sign_of(past: f32) -> i32 {
+    let size = std.f32.abs(past)
+    let step: i32 = if size >= END_PULL { 2 } else if size >= END_SHOW { 1 } else { 0 }
+    if past < 0.0 { -step } else { step }
+}
+
 priv fn Frame.pull_end(mut f: Frame, mut w: ui.Scene<Msg>) {
     let was = f.finger.past_end
     let now = f.beyond()
     f.finger.past_end = now
     if std.f32.abs(now) >= END_PULL && std.f32.abs(was) < END_PULL { f.out.send(.Buzz { kind: "hold" }) }
-    if now != 0.0 || was != 0.0 { w.invalidate() }
+    // The sign is the same all the way between two thresholds, so a move there rebuilds nothing.
+    if sign_of(now) != sign_of(was) { w.invalidate() }
 }
 
 /// Says what a pull past an end will open, and whether letting go now opens it: by its words and its fill.
 pub fn Frame.end_sign(f: Frame, mut v: ui.View<Msg>) {
     let past = f.finger.past_end
-    if !(f.finger.mode is .Pages) || past == 0.0 { return }
+    if !(f.finger.mode is .Pages) || sign_of(past) == 0 { return }
     let look = f.c.look
     let armed = std.f32.abs(past) >= END_PULL
     let name = if past < 0.0 { "Google" } else { f.c.model.home.ai.clone() }
     let words = if armed { "Release for $name" } else { "Pull for $name" }
-    let over = v.style(ui.Style { overlay: true, opacity: std.num.min<f32>(1.0, std.f32.abs(past) / END_PULL * 2.0), transition: .Snap })
+    let over = v.style(ui.Style { overlay: true, transition: .Snap })
     v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: over }) { mut v =>
         v.row("side", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             if past > 0.0 { v.spacer("left", .Fill, .Fixed { pt: 1.0 }) }

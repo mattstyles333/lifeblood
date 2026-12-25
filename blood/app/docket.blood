@@ -159,8 +159,8 @@ pub struct State {
     pub page: u64 = 0
     /// The end of the request up has been in the window, so all of it has been passed.
     pub read: bool = false
-    /// "Read it first" was pressed: `follow` scrolls there.
-    pub to_end: bool = false
+    /// "Read it first" was pressed: `follow` goes on by a screen.
+    pub onward: bool = false
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
@@ -183,7 +183,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         s.serial += 1
         s.page += 1
         s.read = false
-        s.to_end = false
+        s.onward = false
         s.asked = move asked
         s.print = move print
         s.inputs = []
@@ -408,10 +408,13 @@ priv fn unfinished(s: State) -> bool {
     s.at.asks[0].kind == "permission" && s.at.asks[0].approvable
 }
 
+/// How much of the screen before stays in view after a step of "Read it first".
+const OVERLAP: f32 = 64.0
+
 priv fn body_id(page: u64) -> ui.Id { next.within(.Docket).child("sheet").child("docked").child("card").child("body$page") }
 
-/// After a layout: notes that the end of the request has been in the window, and goes there when asked to. True if
-/// the screen must be drawn again.
+/// After a layout: notes that the end of the request has been in the window, and when asked goes on towards it by one
+/// screen, less an overlap, so that nothing on the way is passed undrawn. True if the screen must be drawn again.
 pub fn follow<M>(mut s: State, mut w: ui.Scene<M>) -> bool {
     if !unfinished(s) { return false }
     let body = body_id(s.page)
@@ -429,13 +432,14 @@ pub fn follow<M>(mut s: State, mut w: ui.Scene<M>) -> bool {
     }
     if under <= 0.0 {
         s.read = true
-        s.to_end = false
+        s.onward = false
         return true
     }
-    if !s.to_end { return false }
-    s.to_end = false
+    if !s.onward { return false }
+    s.onward = false
+    let step = std.num.min<f32>(under + 8.0, std.num.max<f32>(window.h - OVERLAP, window.h * 0.5))
     for range in w.routing.displayed.scrolls {
-        if range.key == body.bits && w.eph.scroll_by(body, under + 8.0, range.most, w.now_ns) {
+        if range.key == body.bits && w.eph.scroll_by(body, step, range.most, w.now_ns) {
             w.scroll_moved = true
             return true
         }
@@ -556,9 +560,12 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 // The body's own margins, so Close is as wide as what is above it and never touches it.
                 v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: look.page_pad, top: look.gap, right: look.page_pad, bottom: look.page_pad } }) { mut v =>
                     if unfinished(s) {
-                        kit.button(mut v, look, "read_first", "Read it first", .Filled, .ReadFirst)
-                        // Deny never waits.
-                        if p.asks[0].answerable { kit.button(mut v, look, "deny_early", "Deny", .Quiet, .Deny { item: s.serial }) }
+                        // Keyed by the request, so that focus on Deny never passes to the next one's.
+                        v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                            kit.button(mut v, look, "read_first", "Read it first", .Filled, .ReadFirst)
+                            // Deny never waits.
+                            if p.asks[0].answerable { kit.button(mut v, look, "deny_early", "Deny", .Quiet, .Deny { item: s.serial }) }
+                        }
                     }
                     kit.button(mut v, look, "close", "Close", .Quiet, .Close)
                 }
@@ -615,7 +622,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             out.send(.Buzz { kind: "press" })
         }
         .Forget { n } => send(mut out, Command { act: "s_forget", open: s.at.open.clone(), text: "$n" })
-        .ReadFirst => s.to_end = true
+        .ReadFirst => s.onward = true
         .Reread => send(mut out, Command { act: "s_reread", open: s.at.open.clone() })
         .Send => {
             let words = "${c.fields.text("reply").trim()}"

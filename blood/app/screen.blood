@@ -21,7 +21,7 @@ pub struct Ctx {
     pub wall_ms: u64 = 0
     /// The name of the TalkBack action that an `Act` stands for.
     pub action: str = ""
-    /// The clock was held to show the scene's numbers.
+    /// The frame numbers are shown: asked for by a hold on the empty ground of Settings.
     pub counting: bool = false
     /// The app sheet's rows that are built: those in view and a few beside them, none while only the dock shows.
     pub rows_from: u64 = 0
