@@ -285,8 +285,9 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Accessibility refuses in the apps on this list, screen_read too, and so does force_stop. Check that " +
-                        "your bank is here. A shell command is not checked against this list; it waits for your tap on " +
+                    "Accessibility refuses in the apps on this list, screen_read too, and so does force_stop. Only the " +
+                        "apps listed here are protected. Check that your bank is here. A shell command is not checked " +
+                        "against this list; it waits for your tap on " +
                         "that exact command. Their notifications can still be read.",
                     color = PrintMute,
                     fontSize = 12.sp,

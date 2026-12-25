@@ -309,7 +309,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
 
     kit.section(mut v, look, "guards", "Guarded apps")
     draw_guards(s, look, mut v, "protected", "Protected apps",
-        "Accessibility actions refuse while an app on this list is in front, and Shizuku won't stop it. Check that your bank is here. A shell command isn't checked: it waits for your tap on that exact command. Their notifications can still be read.", k.guarded, s.protected_open)
+        "Accessibility actions refuse while an app on this list is in front, and Shizuku won't stop it. Only the apps listed here are protected. Check that your bank is here. A shell command isn't checked: it waits for your tap on that exact command. Their notifications can still be read.", k.guarded, s.protected_open)
     draw_guards(s, look, mut v, "messaging", "Messaging apps",
         "The default SMS and phone apps, WhatsApp, Telegram, Signal, Messenger, Gmail, Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. The hub can still read the screen in these. Their notifications can still be read.",
         k.messaging, s.messaging_open)
