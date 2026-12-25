@@ -196,7 +196,7 @@ priv fn draw_tools(s: State, look: kit.Look, slice: next.settings.Slice, t: next
         let title = t.rows[i].title.clone()
         let on = t.rows[i].on
         let waits = t.rows[i].waiting
-        let state = if s.untaken == named("tool $name") { "$UNTAKEN" }
+        let state = if s.untaken == named("tool $name") && !on && !waits { "$UNTAKEN" }
             else if !t.on { if on { "On, but phone tools are off" } else if waits { "Waiting, and phone tools are off" } else { "Off" } }
             else if waits { "Waiting for Android to allow it" }
             else if t.rows[i].needs != "" { "Off. ${t.rows[i].needs}." }
