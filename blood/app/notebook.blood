@@ -17,6 +17,11 @@ pub enum Msg {
     Discard
     Undiscard
     SendAgain
+    Find
+    Unfind
+    Waiting
+    /// A press on what has stepped back behind the listening line.
+    Hush
 }
 
 @derive(std.Json)
@@ -76,6 +81,9 @@ pub struct State {
     pub reading: str = ""
     /// The search last sent.
     pub sought: str = ""
+    /// Search is folded away until asked for, and at large text the waiting notes until opened.
+    pub finding: bool = false
+    pub waiting: bool = false
     pub original: bool = false
     /// A finger is holding the talk button: letting go saves.
     pub holding: bool = false
@@ -193,6 +201,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     kit.veil(mut v, c.look, "veil")
     let pad = c.look.page_pad
     let typing = c.keyboard > 0.0
+    let listen = s.slice.why == "" && s.slice.open is .None && s.slice.mic.active
     let box = ui.Box {
         w: .Fill, h: .Fill, gap: c.look.gap
         pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + c.keyboard + 8.0 }
@@ -204,13 +213,39 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         } else if s.slice.open is .Some(note) {
             reader(s, c, mut v, note)
         } else {
-            kit.text(mut v, c.look, "title", .Title, "Notebook")
+            head(s, c, mut v)
             writer(s, c, mut v)
             list(s, c, mut v)
-            // The keyboard takes the thumb's room, unless a recording needs its buttons.
-            if !typing || !idle(s.slice.mic) { dock(s, c, mut v) }
+            // The keyboard takes the thumb's room.
+            if !listen && (!typing || !idle(s.slice.mic)) { dock(s, c, mut v) }
         }
     }
+    if listen {
+        v.decorative()
+        listening(s, c, mut v)
+    }
+}
+
+priv fn finding(s: State, c: next.Ctx) -> bool { s.finding || s.slice.search != "" || c.fields.text("find") != "" }
+
+priv fn head(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.col("name", ui.Box { w: .Fill, h: .Hug, min_h: 48.0, justify: .Center }) { mut v => kit.text(mut v, c.look, "title", .Title, "Notebook") }
+        if finding(s, c) {
+            small(c, mut v, "find", "Close search", .Unfind)
+        } else if !s.slice.rows.is_empty() || !s.slice.pending.is_empty() {
+            small(c, mut v, "find", "Search", .Find)
+        }
+    }
+}
+
+/// A quiet press no bigger than its word, still a finger tall.
+priv fn small(c: next.Ctx, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), color: .Some(c.look.soft), font: c.look.font(.Meta)
+        radius: c.look.corner_control, pad: ui.Insets.xy(8.0, 0.0)
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: std.num.max<f32>(48.0, c.look.pt(14.0) + 24.0) }, style, move msg)
 }
 
 /// `kit.field`'s look, as the editor takes it.
@@ -230,17 +265,24 @@ priv fn field(c: next.Ctx, mut v: ui.View<Msg>, name: str, label: str) {
     v.col("${name}box", ui.Box { w: .Fill, h: .Hug }) { mut v => c.fields.declare(mut v, name, label, style) }
 }
 
+priv fn typed(c: next.Ctx) -> bool { c.fields.text("note").trim() != "" }
+
 priv fn writer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    field(c, mut v, "note", "Write it down")
-    let words = c.fields.text("note")
-    if words.trim() != "" {
-        if too_long(words) {
-            kit.text(mut v, c.look, "long", .Meta, "Too long to save. A note holds 20,000 characters.", .Fail)
-        } else {
-            if s.unsaved { kit.text(mut v, c.look, "unsaved", .Meta, "Couldn’t save. Your words are still here.", .Fail) }
-            kit.button(mut v, c.look, "save", if s.slice.saving { "Saving…" } else { "Save" }, .Filled, .Save)
+    v.col("write", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        field(c, mut v, "note", "Write it down")
+        if typed(c) {
+            let words = c.fields.text("note")
+            if too_long(words) {
+                kit.text(mut v, c.look, "long", .Meta, "Too long to save. A note holds 20,000 characters.", .Fail)
+            } else {
+                if s.unsaved { kit.text(mut v, c.look, "unsaved", .Meta, "Couldn’t save. Your words are still here.", .Fail) }
+                // One filled button at a time: not while the line below is asking.
+                let weight: kit.Weight = if s.slice.mic.active { .Quiet } else { .Filled }
+                kit.button(mut v, c.look, "save", if s.slice.saving { "Saving…" } else { "Save" }, weight, .Save)
+            }
         }
     }
+    if finding(s, c) { field(c, mut v, "find", "Search notes") }
 }
 
 /// Counted as the shell counts it, in UTF-16 units: an emoji is two.
@@ -261,37 +303,54 @@ priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let settled = v.spring("settle ${s.fresh}", if s.step == 1 || s.step == 2 { 0.0 } else { 1.0 }, c.look.enter)
     v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-            if !n.rows.is_empty() || !n.pending.is_empty() || n.search != "" || c.fields.text("find") != "" {
-                field(c, mut v, "find", "Search notes")
-            }
-            if !n.pending.is_empty() {
-                kit.text(mut v, c.look, "waiting", .Meta, "Waiting to send", .Soft)
-                // What needs a press comes first.
-                for failed in [true, false] {
-                    for i in 0..n.pending.len() {
-                        let p = n.pending[i]
-                        if p.failed != failed { continue }
-                        kit.enter(mut v, c.look, "p ${p.id}", 0, if p.id == s.fresh { settled } else { 1.0 }) { mut v =>
-                            v.col("item", ui.Box { w: .Fill, h: .Hug, gap: 6.0, min_h: 40.0, justify: .Center }) { mut v =>
-                                kit.text(mut v, c.look, "label", .Body, p.label, if p.failed { .Fail } else { .Soft })
-                                if p.failed { kit.button(mut v, c.look, "retry", "Retry", .Quiet, .Retry { id: p.id.clone() }, .Hug) }
-                            }
-                        }
-                    }
-                }
-            }
+            if !n.pending.is_empty() { waiting(s, c, mut v, settled) }
             for i in 0..n.rows.len() {
                 let row = n.rows[i]
                 if i == 0 || n.rows[i - 1].group != row.group {
-                    v.col("day ${row.group}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: if i == 0 && n.pending.is_empty() { 0.0 } else { c.look.gap } } }) { mut v =>
-                        kit.text(mut v, c.look, "name", .Meta, row.group, .Accent)
+                    // Room above, so that a day belongs to its notes and not to what is over it.
+                    v.col("day ${row.group}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: if i == 0 && n.pending.is_empty() { 8.0 } else { c.look.gap + 8.0 } } }) { mut v =>
+                        kit.text(mut v, c.look, "name", .Meta, row.group, .Soft)
                     }
                 } else {
                     v.col("rule ${row.id}", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.divider(mut v, c.look, "line") }
                 }
-                kit.enter(mut v, c.look, "n ${row.id}", 0, if row.id == s.fresh { settled } else { 1.0 }) { mut v => note_row(c, mut v, row) }
+                kit.enter(mut v, c.look, "n ${row.id}", 0, if row.id == s.fresh { settled } else { 1.0 }) { mut v =>
+                    note_row(c, mut v, row)
+                    if row.id == s.fresh && settled < 0.98 { settling(c, mut v, settled) }
+                }
             }
             foot(s, c, mut v)
+        }
+    }
+}
+
+priv fn waiting(s: State, c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {
+    let n = s.slice
+    v.col("waiting", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+        if large(c) {
+            let failed: u64 = 0
+            for i in 0..n.pending.len() { if n.pending[i].failed { failed += 1 } }
+            let all = n.pending.len()
+            let count = if failed > 0 { "$all waiting · $failed failed" } else { "$all waiting to send" }
+            let label = if s.waiting { "$count ▴" } else { "$count ▾" }
+            kit.button(mut v, c.look, "count", label, .Quiet, .Waiting)
+            if !s.waiting { return }
+        } else {
+            kit.text(mut v, c.look, "name", .Meta, "Waiting to send", .Soft)
+        }
+        // What needs a press comes first.
+        for failed in [true, false] {
+            for i in 0..n.pending.len() {
+                let p = n.pending[i]
+                if p.failed != failed { continue }
+                kit.enter(mut v, c.look, "p ${p.id}", 0, if p.id == s.fresh { settled } else { 1.0 }) { mut v =>
+                    v.row("item", ui.Box { w: .Fill, h: .Hug, gap: 8.0, min_h: 48.0, align: .Center }) { mut v =>
+                        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "label", .Body, p.label, if p.failed { .Fail } else { .Soft }) }
+                        if p.failed { kit.button(mut v, c.look, "retry", "Retry", .Quiet, .Retry { id: p.id.clone() }, .Hug) }
+                    }
+                    if p.id == s.fresh && settled < 0.98 { settling(c, mut v, settled) }
+                }
+            }
         }
     }
 }
@@ -341,21 +400,24 @@ priv fn foot(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 priv fn reader(s: State, c: next.Ctx, mut v: ui.View<Msg>, note: Open) {
     v.row("bar", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        kit.button(mut v, c.look, "back", "Back", .Quiet, .Close, .Hug)
+        small(c, mut v, "back", "‹ Back", .Close)
         v.spacer("room", .Fill, .Hug)
         if note.clean != "" && note.deleting == "" {
-            kit.button(mut v, c.look, "original", if s.original { "Tidied" } else { "Original" }, .Quiet, .Original, .Hug)
+            small(c, mut v, "original", if s.original { "Tidied" } else { "Original" }, .Original)
         }
     }
-    kit.text(mut v, c.look, "title", .Title, note.stamp)
-    if note.tidy == "pending" { kit.text(mut v, c.look, "tidy", .Meta, "Tidying…", .Live) }
-    if note.tidy == "failed" { kit.text(mut v, c.look, "tidy", .Meta, "Couldn’t tidy this one.", .Soft) }
-    let words = if s.original || note.clean == "" { note.text.clone() } else { note.clean.clone() }
+    let marked = !s.original && note.clean != ""
+    let words = if marked { note.clean.clone() } else { note.text.clone() }
+    // A tidied note that opens with a heading has its title; any other goes by when it was made.
+    let titled = marked && words.trim().starts_with("#")
     v.scroll("words ${note.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        kit.panel(mut v, c.look, "paper") { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.text(mut v, c.look, "stamp", if titled { .Meta } else { .Title }, note.stamp, if titled { .Soft } else { .Ink })
+            if note.tidy == "pending" { kit.text(mut v, c.look, "tidy", .Meta, "Tidying…", .Live) }
+            if note.tidy == "failed" { kit.text(mut v, c.look, "tidy", .Meta, "Couldn’t tidy this one.", .Soft) }
             let lines = words.split("\n")
             for i in 0..lines.len() {
-                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => paragraph(c, mut v, lines[i], !s.original && note.clean != "") }
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => paragraph(c, mut v, lines[i], marked) }
             }
         }
     }
@@ -401,88 +463,110 @@ priv fn dock(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if mic.discarded {
             kit.button(mut v, c.look, "undo", "Discarded · Undo", .Quiet, .Undiscard)
         } else if mic.retry {
-            kit.button(mut v, c.look, "again", "Retry", .Filled, .SendAgain)
+            kit.button(mut v, c.look, "again", "Retry", if typed(c) { .Quiet } else { .Filled }, .SendAgain)
         } else if mic.writing {
             kit.panel(mut v, c.look, "writing") { mut v =>
                 kit.text(mut v, c.look, "label", .Body, "Writing…")
                 kit.progress(mut v, c.look, "line", "Writing your note")
             }
-        } else if mic.active {
-            listening(s, c, mut v)
         } else {
-            kit.button(mut v, c.look, "talk", if large(c) { "Talk" } else { "Hold or tap to talk" }, .Filled, .Talk)
+            kit.button(mut v, c.look, "talk", if large(c) { "Talk" } else { "Hold or tap to talk" }, if typed(c) { .Quiet } else { .Filled }, .Talk)
             kit.text(mut v, c.look, "where", .Meta, if mic.hex { "Hex writes it on this phone" } else { "Sent to your hub to transcribe" }, .Soft)
         }
     }
 }
 
+/// The page steps back and one line has it, from edge to edge.
 priv fn listening(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let second = s.second
-    let pad = if second % 60 < 10 { "0" } else { "" }
-    let time = "${second / 60}:$pad${second % 60}"
-    kit.panel(mut v, c.look, "live") { mut v =>
-        v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-            v.col("name", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "label", .Title, "Listening", .Live) }
-            kit.text_end(mut v, c.look, "time", .Number, time)
+    let zero = if second % 60 < 10 { "0" } else { "" }
+    let time = "${second / 60}:$zero${second % 60}"
+    let back = v.style(ui.Style { bg: .Some(c.look.ground.with_alpha(0.985)), pressed_bg: .Some(c.look.ground.with_alpha(0.985)), color: .Some(ui.Color.clear()) })
+    v.button_box("hush", "Listening", .Fill, .Fill, back, .Hush)
+    let pad = c.look.page_pad
+    v.col("listen", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: 0.0, top: c.top + 24.0, right: 0.0, bottom: c.bottom + 8.0 } }) { mut v =>
+        v.spacer("above", .Fill, .Fill)
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+            kit.text(mut v, c.look, "label", .Title, "Listening", .Live)
+            kit.text(mut v, c.look, "time", .Number, time, .Soft)
         }
-        voice_line(c, mut v, second % 60)
-        if s.holding {
-            kit.text(mut v, c.look, "release", .Body, "Release to save", .Soft)
-        } else {
-            if large(c) {
+        voice_line(c, mut v)
+        v.spacer("below", .Fill, .Fill)
+        v.col("keys", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+            if s.holding {
+                kit.text(mut v, c.look, "release", .Body, "Release to save", .Soft)
+            } else {
                 kit.button(mut v, c.look, "stop", "Save note", .Filled, .Stop)
                 kit.button(mut v, c.look, "discard", "Discard", .Quiet, .Discard)
-            } else {
-                v.row("keys", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
-                    v.col("no", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.button(mut v, c.look, "discard", "Discard", .Quiet, .Discard) }
-                    v.col("yes", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.button(mut v, c.look, "stop", "Save note", .Filled, .Stop) }
-                }
             }
         }
     }
 }
 
-/// The line that listens, in the theme's own material: points, a thin line or mist. It fills with the seconds of the
-/// minute and a light runs along it. It knows nothing of how loud anything is, so it never pretends to.
-priv fn voice_line(c: next.Ctx, mut v: ui.View<Msg>, second: u64) {
-    let h: f32 = 28.0
-    let w = std.num.max<f32>(1.0, c.width - 2.0 * (c.look.page_pad + c.look.gap + 4.0))
+const WAVE: f32 = 150.0
+
+/// A wave from edge to edge, `bumps` half waves wide and starting `shift` half waves along.
+priv fn wave(mut p: ui.canvas.Ctx, w: f32, y: f32, high: f32, shift: f32, st: ui.canvas.StrokeStyle) {
+    let bumps: f32 = 5.0
+    let half = w / bumps
+    for i in 0..7u64 {
+        let x = (i.to_f32() - shift) * half
+        let way: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        p.quad_bezier(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + half * 0.5, y + way * high * 2.0), ui.canvas.Pt.new(x + half, y), st)
+    }
+}
+
+/// The line that listens, in the theme's own material: points travelling a wave, a ridge of mist or a ribbon of glass.
+/// It goes nowhere and ends nowhere, and knows nothing of how loud anything is. With animations off it lies still.
+priv fn voice_line(c: next.Ctx, mut v: ui.View<Msg>) {
+    let w = std.num.max<f32>(1.0, c.width)
     let live = c.look.live
+    let ink = c.look.ink
     let dots = c.look.dots
     let mist = c.look.mist
     let calm = c.look.calm
-    let done = (second + 1).to_f32() / 60.0
-    v.canvas("voice", ui.Size { w, h }) { mut p, _ =>
-        let y = h * 0.5
-        let a = ui.canvas.Pt.new(2.0, y)
-        let b = ui.canvas.Pt.new(w - 2.0, y)
-        let at = ui.canvas.Pt.new(2.0 + (w - 4.0) * done, y)
-        let period = (w - 4.0) / 60.0
-        let thick: f32 = 2.4
-        let bed = ui.canvas.StrokeStyle { width: thick, ink: live.with_alpha(0.24) }
-        let lit = ui.canvas.StrokeStyle { width: thick, ink: live }
-        if dots > 0.5 {
-            p.line(a, b, ui.canvas.StrokeStyle { dash_period: period, dash_duty: 0.45, caps: ui.CAP_DASH, ..bed })
-            p.line(a, at, ui.canvas.StrokeStyle { width: 4.0, dash_period: period, dash_duty: 0.45, caps: ui.CAP_DASH, ..lit })
-        } else {
-            let soft = ui.canvas.StrokeStyle { caps: ui.CAP_ROUND, ..lit }
-            if mist > 20.0 {
-                // Land: a round glow in the mist, no hard edge.
-                p.line(a, at, ui.canvas.StrokeStyle { width: 22.0, ink: live.with_alpha(0.08), ..soft })
-                p.line(a, at, ui.canvas.StrokeStyle { width: 13.0, ink: live.with_alpha(0.16), ..soft })
-                p.line(a, b, ui.canvas.StrokeStyle { width: 6.0, caps: ui.CAP_ROUND, ..bed })
-                p.line(a, at, ui.canvas.StrokeStyle { width: 6.0, ..soft })
-            } else {
-                // Glass: one rounded channel, filled from the left.
-                p.line(a, b, ui.canvas.StrokeStyle { width: 6.0, caps: ui.CAP_ROUND, ..bed })
-                p.line(a, at, ui.canvas.StrokeStyle { width: 6.0, ..soft })
+    v.canvas("voice", ui.Size { w, h: WAVE }) { mut p, _ =>
+        let y = WAVE * 0.5
+        if calm {
+            p.line(ui.canvas.Pt.new(0.0, y), ui.canvas.Pt.new(w, y), ui.canvas.StrokeStyle { width: 3.0, ink: live })
+        } else if dots > 0.5 {
+            let dotted = ui.canvas.StrokeStyle { dash_period: 11.0, dash_duty: 0.34, caps: ui.CAP_DASH }
+            wave(mut p, w, y, 34.0, 0.0, ui.canvas.StrokeStyle { width: 4.0, ink: live, drift: .Breathe { period_ns: 1700000000, low: 0.12 }, ..dotted })
+            wave(mut p, w, y, 22.0, 0.66, ui.canvas.StrokeStyle { width: 3.0, ink: live.with_alpha(0.6), drift: .Breathe { period_ns: 2300000000, low: 0.1 }, ..dotted })
+            wave(mut p, w, y, 30.0, 1.33, ui.canvas.StrokeStyle { width: 2.0, ink: live.with_alpha(0.4), drift: .Breathe { period_ns: 3100000000, low: 0.1 }, ..dotted })
+            wave(mut p, w, y, 34.0, 0.0, ui.canvas.StrokeStyle { width: 9.0, ink: live, s1: 0.07, caps: ui.CAP_ROUND, drift: .Slide { period_ns: 1300000000 } })
+        } else if mist > 20.0 {
+            let soft = ui.canvas.StrokeStyle { caps: ui.CAP_ROUND }
+            for i in 0..3u64 {
+                let shift = i.to_f32() * 0.62
+                let high = 30.0 - i.to_f32() * 6.0
+                let period = 2600000000u64 + i * 900000000
+                wave(mut p, w, y, high, shift, ui.canvas.StrokeStyle { width: 44.0, ink: live.with_alpha(0.05), drift: .Breathe { period_ns: period, low: 0.2 }, ..soft })
+                wave(mut p, w, y, high, shift, ui.canvas.StrokeStyle { width: 22.0, ink: live.with_alpha(0.08), drift: .Breathe { period_ns: period, low: 0.2 }, ..soft })
+                wave(mut p, w, y, high, shift, ui.canvas.StrokeStyle { width: 3.0, ink: live.with_alpha(0.55), drift: .Breathe { period_ns: period, low: 0.1 }, ..soft })
             }
+            wave(mut p, w, y, 30.0, 0.0, ui.canvas.StrokeStyle { width: 30.0, ink: live.with_alpha(0.22), s1: 0.5, tail_feather_px: 40.0, drift: .Slide { period_ns: 4200000000 }, ..soft })
+        } else {
+            let glass = ui.canvas.StrokeStyle { caps: ui.CAP_ROUND }
+            wave(mut p, w, y, 28.0, 0.0, ui.canvas.StrokeStyle { width: 24.0, ink: live.with_alpha(0.16), drift: .Breathe { period_ns: 2900000000, low: 0.5 }, ..glass })
+            wave(mut p, w, y - 10.0, 28.0, 0.12, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.from_rgb(0x8FD8FF, 0.85), drift: .Breathe { period_ns: 1900000000, low: 0.25 }, ..glass })
+            // Two cores trading places: the ribbon bends as one light leaves it for the other.
+            wave(mut p, w, y, 28.0, 0.0, ui.canvas.StrokeStyle { width: 4.0, ink: live, drift: .Breathe { period_ns: 2200000000, low: 0.1 }, ..glass })
+            wave(mut p, w, y, 20.0, 0.45, ui.canvas.StrokeStyle { width: 4.0, ink: live.with_alpha(0.8), drift: .Breathe { period_ns: 3300000000, low: 0.05 }, ..glass })
+            wave(mut p, w, y + 10.0, 28.0, -0.12, ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.from_rgb(0xD8B4FF, 0.85), drift: .Breathe { period_ns: 2500000000, low: 0.25 }, ..glass })
+            wave(mut p, w, y - 4.0, 28.0, 0.05, ui.canvas.StrokeStyle { width: 2.5, ink: ink.with_alpha(0.9), s1: 0.22, tail_feather_px: 24.0, drift: .Slide { period_ns: 2100000000 }, ..glass })
         }
-        if !calm {
-            p.line(a, b, ui.canvas.StrokeStyle {
-                width: 6.0, ink: live.with_alpha(0.55), caps: ui.CAP_ROUND, s0: 0.0, s1: 0.18, tail_feather_px: 70.0, drift: .Slide { period_ns: 1600000000 }
-            })
-        }
+    }
+    v.decorative()
+}
+
+/// The line coming to rest under the note it became: flatter and fainter as the words arrive.
+priv fn settling(c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {
+    let w = std.num.max<f32>(1.0, c.width - 2.0 * c.look.page_pad)
+    let live = c.look.live
+    let left = ui.clamp01(1.0 - settled)
+    v.canvas("settling", ui.Size { w, h: 16.0 }) { mut p, _ =>
+        wave(mut p, w, 8.0, 7.0 * left, 0.0, ui.canvas.StrokeStyle { width: 2.0, ink: live.with_alpha(left), caps: ui.CAP_ROUND })
     }
     v.decorative()
 }
@@ -525,6 +609,18 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
         .Discard => named(mut out, "record_discard")
         .Undiscard => named(mut out, "record_undo")
         .SendAgain => named(mut out, "record_retry")
+        .Find => {
+            s.finding = true
+            out.go(.Focus { field: "find" })
+        }
+        .Unfind => {
+            s.finding = false
+            s.sought = ""
+            out.go(.Write { field: "find", text: "" })
+            about(mut out, "note_search", "text", "")
+        }
+        .Waiting => s.waiting = !s.waiting
+        .Hush => ()
     }
 }
 
