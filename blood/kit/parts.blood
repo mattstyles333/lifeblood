@@ -50,10 +50,15 @@ priv fn give<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, press: f32) -> f32 {
 /// The light a pane catches: strongest along its top edge, following the corners and gone a little way down its sides.
 priv fn rim<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, ink: ui.Color) {
     if l.edge_top < 0.01 { return }
-    // The same outline three times, each cut off lower and fainter than the last.
-    rim_cut(mut v, "near", corner, corner * 0.30, ink.scale_alpha(0.55 * l.edge_top))
-    rim_cut(mut v, "mid", corner, corner * 0.65, ink.scale_alpha(0.28 * l.edge_top))
-    rim_cut(mut v, "far", corner, corner * 1.10, ink.scale_alpha(0.14 * l.edge_top))
+    arc(mut v, corner, ink.scale_alpha(1.2 * l.edge_top))
+}
+
+/// One outline three times, each cut off lower and fainter than the last, so the light runs out down the sides with no
+/// step to see.
+priv fn arc<Msg>(mut v: ui.View<Msg>, corner: f32, ink: ui.Color) {
+    rim_cut(mut v, "near", corner, corner * 0.24, ink.scale_alpha(0.40))
+    rim_cut(mut v, "mid", corner, corner * 0.62, ink.scale_alpha(0.18))
+    rim_cut(mut v, "far", corner, corner * 1.15, ink.scale_alpha(0.06))
 }
 
 priv fn rim_cut<Msg>(mut v: ui.View<Msg>, key: str, corner: f32, tall: f32, ink: ui.Color) {
@@ -72,7 +77,7 @@ priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32,
     if k < 0.01 { return }
     let p = ui.clamp01(press)
     let r = std.num.min<f32>(corner, h * 0.5)
-    let tall = lerp(std.num.min<f32>(r * 1.5, h), h, p)
+    let tall = lerp(r * 2.0, h, p)
     v.col("inner", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.spacer("above", .Fill, .Fill)
         let st = v.style(ui.Style {
@@ -84,9 +89,7 @@ priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32,
         v.rect("light", ui.Box { w: .Fill, h: .Fixed { pt: tall }, style: st })
     }
     v.decorative()
-    let top = l.ink.with_alpha(k * (1.0 - 0.6 * p))
-    rim_cut(mut v, "near", corner, r * 0.36, top.scale_alpha(0.48))
-    rim_cut(mut v, "far", corner, r * 1.05, top.scale_alpha(0.16))
+    arc(mut v, r, l.ink.with_alpha(k * (1.0 - 0.6 * p) * 0.9))
 }
 
 /// A press sends a bright patch of light along the top edge.
@@ -143,28 +146,17 @@ pub fn ask_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.V
     close_panel(mut v, look, look.accent, move g)
 }
 
-/// How far a mist's edge spreads either side of the panel's place, in points. Words sit far enough in to be on the
-/// dense part.
-priv const MIST_BLUR: f32 = 20.0
-
-/// 0 where a panel has a side to it, 1 where it is only mist, and between the two during a theme change.
-@budget(max_heap_allocs: 0)
-priv fn mistiness(l: Look) -> f32 { ui.clamp01((l.mist - 14.0) / 30.0) }
-
 /// A part that wraps others: the outer group and the one its contents go in.
 struct Pair { outer: ui.Group, inner: ui.Group }
 
 fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, edge_w: f32) -> Pair {
-    // A wide mist is the surface itself: no fill with a side to it, only shade that is dense under the words and thins
-    // out past the panel's place.
-    let soft = mistiness(look)
     let st = v.style(ui.Style {
-        bg: .Some(look.panel.scale_alpha(1.0 - soft * soft))
+        bg: .Some(look.panel)
         radius: look.corner_panel
         border_w: edge_w
         border: .Some(edge)
-        shadow_blur: lerp(look.mist, MIST_BLUR, soft)
-        shadow_alpha: if look.mist > 0.5 { lerp(0.45, look.panel.a, soft) } else { 0.0 }
+        shadow_blur: look.mist
+        shadow_alpha: if look.mist > 0.5 { 0.45 } else { 0.0 }
     })
     let outer = v.open_stack(key, ui.Box { style: st })
     let inner = v.open_col("body", ui.Box { gap: look.gap * 0.75, pad: ui.Insets.all(look.gap + 4.0) })
@@ -261,6 +253,17 @@ priv fn edge_ink(l: Look) -> f32 { lerp(0.42, 0.12, ui.clamp01(l.edge_top)) * ui
 @budget(max_heap_allocs: 0)
 priv fn quiet_wash(l: Look) -> f32 { l.wash * lerp(1.0, 0.1, ui.clamp01(l.edge_top)) }
 
+/// A quiet control's fill. Where the theme has mist, grey reads as switched off, so it is the hour's own panel colour
+/// lifted into the light, and solid: its words read the same over any sky.
+@budget(max_heap_allocs: 0)
+priv fn quiet_bg(l: Look, p: f32) -> ui.Color {
+    let wash = l.ink.with_alpha(quiet_wash(l) * (1.0 + 1.6 * p))
+    let misty = ui.clamp01((l.mist - 14.0) / 30.0)
+    if misty < 0.01 { return wash }
+    let hour = ui.Color { r: l.panel.r * 5.0, g: l.panel.g * 5.0, b: l.panel.b * 5.0, a: 1.0 }
+    ui.Color.mix_srgb(wash, ui.Color.mix_srgb(hour, l.ink, 0.12 * p), misty)
+}
+
 @derive(Copy)
 priv struct Fill { bg: ui.Color, ink: ui.Color, edge: ui.Color, edge_w: f32, words: f32 }
 
@@ -273,7 +276,7 @@ priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
             edge: ui.Color.mix_srgb(l.accent, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
         }
         .Quiet => Fill {
-            bg: l.ink.with_alpha(quiet_wash(l) * (1.0 + 1.6 * p)), ink: l.ink
+            bg: quiet_bg(l, p), ink: l.ink
             edge: l.ink.with_alpha(lerp(edge_ink(l), 1.0, l.press_edge * p)), edge_w: l.edge_w, words: l.words
         }
     }
