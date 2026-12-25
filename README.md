@@ -6,7 +6,7 @@ Primary device: Galaxy S23 on Android 14+ (6.1", 1080×2340, 120 Hz AMOLED, cent
 
 ## Install
 
-Sideload from [GitHub Releases](https://github.com/mattstyles333/folio-launcher/releases). The APK is `folio-X.Y.Z.apk`, signed with the Opagent release key.
+Sideload from [GitHub Releases](https://github.com/mattstyles333/lifeblood/releases). The APK is `folio-X.Y.Z.apk`, signed with the Opagent release key.
 
 Certificate SHA-256:
 
