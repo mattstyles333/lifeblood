@@ -2,6 +2,7 @@ package com.folio.launcher.next
 
 import android.Manifest
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -285,6 +286,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         }
     }
 
+    // Lint takes ComponentActivity's own marking for a restriction on every subclass.
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         return swallow(event) || super.dispatchKeyEvent(event)
     }
