@@ -75,4 +75,7 @@ neither Blood nor the NDK. A keystore alone does not turn it on, because `releas
 ./gradlew :next:assembleRelease -Pnext.release=true
 ```
 
-R8 is off: the Blood library calls `BloodView` by name through JNI.
+R8 and resource shrinking are on, with Opagent's own `app/proguard-rules.pro`. The libraries find some classes and methods by
+name, which R8 cannot see and which would break only on the phone, so CI and `next-release.yml` check the built APK with
+`bash .github/check-apk.sh --next APK`. A new lookup from native code goes in both the rules and that script. The release
+also carries R8's map, `opagent-next-X.Y.Z.mapping.txt`. Opagent's `baseline-prof.txt` is linked into `next/`.

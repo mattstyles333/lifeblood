@@ -142,6 +142,8 @@ internal class PageCommands(
             "note_write" -> Notebook.write(c.text("token"), c.text("text"))
             "note_search" -> Notebook.search(c.text("text"))
             "note_older" -> Notebook.older()
+            "note_newer" -> Notebook.newer()
+            "note_link" -> Notebook.link(activity, c.text("url"))
             "note_reload" -> Notebook.reload()
             "note_retry" -> Notebook.retry(id)
             "note_open" -> {

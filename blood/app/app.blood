@@ -227,6 +227,10 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if read_point(data) is .Some((x, y)) { app.held(x, y) }
         return
     }
+    if code == STOPPED {
+        app.frame.left(mut app.surface.inner.window)
+        return
+    }
     if code == ROUTE {
         if decode<Route>(data) is .Some(to) {
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
@@ -260,6 +264,12 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         app.frame.forget_press(mut app.surface.inner.window)
     }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
+    if shared && code == HOME {
+        // The first one moves home to its start page before anything is seen there.
+        if !app.frame.heard_home && app.frame.c.model.home.refused { app.frame.left(mut app.surface.inner.window) }
+        app.frame.heard_home = true
+    }
+    if shared && (code == HOME || code == PAGES) { app.frame.heard_refused(mut app.surface.inner.window) }
     if code == ONBOARDING && own {
         if app.frame.screens.onboarding.offer { app.frame.open_layer(mut app.surface.inner.window, .Onboarding) }
         else { app.frame.close_layer(mut app.surface.inner.window, Layer.Onboarding.rank()) }
@@ -268,22 +278,29 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
 }
 
-/// A long press. On the clock it shows the scene's numbers or hides them.
+/// A long press. On the clock it opens Settings; on the empty ground of Settings it shows or hides the frame numbers.
 priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     let clock = app.surface.inner.window.rect_of(next.home.clock_id())
     let bare = app.frame.top_layer() is .None && app.frame.sheet == 0.0 && app.frame.finger.mode is .Watch
-    if bare && clock is .Some(r) {
-        if r.contains(x, y) {
-            app.frame.c.counting = !app.frame.c.counting
-            Host.set_counting(if app.frame.c.counting { 1 } else { 0 })
-            app.surface.inner.window.invalidate()
-        }
+    let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
+    if bare && on_clock && app.frame.page == app.frame.home {
+        app.frame.out.send(.Buzz { kind: "hold" })
+        // A drag after the hold turns no page and pulls past no end.
+        app.frame.finger.mode = .Spent
+        app.frame.go(mut app.surface.inner.window, "settings")
+        return
+    }
+    // A hold that only stopped a coasting list is not one.
+    if bare && app.frame.pages[app.frame.page] is .Settings && app.frame.finger.id.is_none() && !app.frame.finger.caught {
+        app.frame.c.counting = !app.frame.c.counting
+        Host.set_counting(if app.frame.c.counting { 1 } else { 0 })
+        app.frame.out.send(.Buzz { kind: "hold" })
+        app.surface.inner.window.invalidate()
     }
     // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
     let empty = bare && app.frame.page == app.frame.home && app.frame.finger.id.is_none() && app.frame.finger.who != .Dock
-    let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
-    // Nor behind the navigation bar.
-    if empty && !on_clock && y <= app.frame.c.height - app.frame.c.bottom { app.frame.finger.who = .Ringer }
+    // Nor behind the navigation bar. The empty ground of Sessions is the ringer's too.
+    if (empty && !on_clock && y <= app.frame.c.height - app.frame.c.bottom) || app.frame.sessions_ground(app.surface.inner.window, x, y) { app.frame.finger.who = .Ringer }
     app.frame.finger_held(mut app.surface.inner.window)
     app.surface.inner.window.invalidate()
 }
@@ -352,6 +369,10 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
         app.frame.finger.y = r.y + r.h * 0.5
     }
     if ev.mods == ui.android.LONG_CLICK {
+        if id == next.home.clock_id() {
+            app.frame.go(mut app.surface.inner.window, "settings")
+            return
+        }
         app.frame.screens.touch(who, app.frame.c, Touch { phase: .Hold, id }, mut app.frame.out)
         app.frame.screens.touch(who, app.frame.c, Touch { phase: .End, id }, mut app.frame.out)
         return
@@ -388,6 +409,11 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    // After the layout: how far the docket's request has been read, and "Read it first".
+    if app.frame.screens.docket.at.open != "" && next.docket.follow(mut app.frame.screens.docket, mut app.surface.inner.window) {
+        app.surface.inner.window.invalidate()
+        app.surface.step(app.frame, handle)
+    }
     if next.settings.take_read(mut app.frame.screens.settings) is .Some(id) && app.reading {
         app.surface.inner.window.input(mut app.frame, .Focus { id })
         app.surface.step(app.frame, handle)
@@ -400,6 +426,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
+    app.frame.tell_drawn(app.surface.inner.window)
 
     let at = app.frame.at(app.surface.inner.window)
     if at != app.told {
