@@ -51,6 +51,8 @@ const GAP: f32 = 8.0
 const APPEAR: f32 = 56.0
 /// Drawn below the sheet's end, for when it is pulled too far.
 const SPARE: f32 = 200.0
+/// Rows built beyond each end of what shows, so that a scroll rebuilds once in a few rows.
+const SPARE_ROWS: u64 = 2
 /// How far a finished Back preview goes: a layer shrinks, the sheet sinks, a page moves over.
 const SHRINK: f32 = 0.08
 const SINK: f32 = 0.18
@@ -125,7 +127,11 @@ impl ui.App<Msg> for Frame {
                 }
             }
             v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => draw_sheet(f, mut v) }
-            for rank in 0..LAYERS { draw_layer(f, rank, mut v) }
+            for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
+            // Over everything, and it takes no touches.
+            v.stack("ringer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, transition: .Snap }) }) { mut v =>
+                v.stack("ringer", ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(.Ringer, c, mut v) }
+            }
         }
     }
 
@@ -226,6 +232,12 @@ pub fn Frame.sheet_to(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
 pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     let rank = layer.rank()
     if f.open[rank] { return }
+    // A menu opened again must not come up with the app before.
+    if layer is .Menu {
+        f.screens.menu = next.menu.State {}
+        f.c.at_x = f.finger.x
+        f.c.at_y = f.finger.y
+    }
     // One that was still leaving turns round where it is.
     if !f.drawn[rank] {
         hold_at(mut w, layer_id(rank), .Alpha, 0.0)
@@ -332,6 +344,25 @@ pub fn Frame.settle(mut f: Frame, mut w: ui.Scene<Msg>) {
     w.invalidate()
 }
 
+/// Which rows of the app sheet to build, for where its grid is scrolled to now. True if the tree has to be built again.
+pub fn Frame.window_rows(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
+    let from = 0u64
+    let to = 0u64
+    if f.sheet > 0.0 || f.pull(w) > 0.5 {
+        let offset = w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x
+        let (first, end) = next.apps.in_view(f.c, offset, f.most() + f.c.bottom)
+        // What is built still covers what shows: nothing to do, so most frames of a scroll only paint.
+        if first >= f.c.rows_from && end <= f.c.rows_to && f.c.rows_to - f.c.rows_from <= end - first + 2 * SPARE_ROWS { return false }
+        from = if first > SPARE_ROWS { first - SPARE_ROWS } else { 0u64 }
+        to = end + SPARE_ROWS
+    }
+    if from == f.c.rows_from && to == f.c.rows_to { return false }
+    f.c.rows_from = from
+    f.c.rows_to = to
+    w.invalidate()
+    true
+}
+
 /// Once a frame, before the tree is painted: what follows from where things are now.
 pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     let shown = std.num.clamp(f.pull(w) / APPEAR, 0.0, 1.0)
@@ -351,6 +382,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         }
     }
     if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
+    let _ = f.window_rows(mut w)
 }
 
 /// The keyboard as it moves. The tree is laid out once for its full height, and what a screen keyed "docked" rides on

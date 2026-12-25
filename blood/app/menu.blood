@@ -1,22 +1,182 @@
-/// An app's menu, over everything: its shortcuts, pin, hide and app info.
+/// An app's menu, over everything: its shortcuts, app info, a place in the dock and hide. It shows the app it was asked
+/// about by name, and everything on it acts on that app only.
 namespace next.menu
 
-pub enum Msg { Nothing }
+@derive(Copy)
+pub enum Msg { Away, Shortcut { at: u64 }, Info, Pin { slot: u64 }, Hide, Undo }
+
+@derive(std.Json)
+pub struct Item { pub id: str = "", pub label: str = "" }
+
+/// The answer to the command `shortcuts`.
+@derive(std.Json)
+pub struct Answer { pub key: str = "", pub items: Vec<Item> = [] }
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub shown: Option<Answer> = .None
+    /// Hidden from here: the card now offers the way back.
+    pub hidden: bool = false
 }
+
+const WIDTH: f32 = 300.0
+const MOST: u64 = 4
+/// Between the finger and the card, so the held icon stays in sight.
+const CLEAR: f32 = 40.0
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.SHORTCUTS { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Answer>(data) else { return false }
+    s.shown = .Some(move got)
+    s.hidden = false
     true
 }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+/// One row of the card, arriving in its turn.
+priv fn line(c: next.Ctx, mut v: ui.View<Msg>, i: u64, open: f32, label: str, move msg: Msg) {
+    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        kit.enter(mut v, c.look, "in", i, open) { mut v =>
+            kit.row(mut v, c.look, "row", label, move msg) { mut v =>
+                v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                    kit.text(mut v, c.look, "label", .Body, label)
+                }
+            }
+        }
+    }
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let shade = c.look.ground.with_alpha(0.55)
+    let none = ui.Color.clear()
+    let scrim = v.style(ui.Style {
+        bg: .Some(shade), hover_bg: .Some(shade), pressed_bg: .Some(shade),
+        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none),
+    })
+    v.button_box("away", "Close menu", .Fill, .Fill, scrim, .Away)
+    // It opens once it knows what to say, so rows never arrive under the finger.
+    let open = v.spring("open", if s.shown.is_some() { 1.0 } else { 0.0 }, c.look.enter)
+    let .Some(shown) = s.shown else { return }
+    let .Some(app) = c.model.app(shown.key) else { return }
+    let wide = std.num.min<f32>(WIDTH, std.num.max<f32>(0.0, c.width - 32.0))
+    // Beside the icon that was held: above it in the lower half of the screen, under it in the upper half.
+    let above = c.at_y > c.height * 0.5
+    let top = if above { c.top + 8.0 } else { std.num.max<f32>(c.top + 8.0, c.at_y + CLEAR) }
+    let bottom = if above { std.num.max<f32>(c.bottom + 8.0, c.height - c.at_y + CLEAR) } else { c.bottom + 8.0 }
+    let room = c.height - top - bottom
+    let left = std.num.clamp(c.at_x - wide * 0.5, 16.0, std.num.max<f32>(16.0, c.width - 16.0 - wide))
+    v.col("low", ui.Box { w: .Fill, h: .Fill, justify: if above { .End } else { .Start }, pad: ui.Insets { left, top, right: 0.0, bottom } }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed { pt: wide }, h: .Hug }) { mut v =>
+            kit.enter(mut v, c.look, "in", 0, open) { mut v =>
+                kit.panel(mut v, c.look, "panel") { mut v =>
+                    v.row("app", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 14.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                        let image = c.icons.image(app.icon)
+                        if !image.is_none() {
+                            v.image_styled("image", ui.Size { w: 48.0, h: 48.0 }, image, v.style(ui.Style { radius: 24.0 }))
+                        }
+                        kit.text(mut v, c.look, "name", if c.look.font(.Title).size_pt > 28.0 { .Body } else { .Title }, app.label)
+                    }
+                    kit.divider(mut v, c.look, "under")
+                    v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max<f32>(120.0, room - 100.0) }) { mut v =>
+                        v.col("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            if s.hidden {
+                                line(c, mut v, 1, open, "Hidden. Undo", .Undo)
+                                line(c, mut v, 2, open, "Done", .Away)
+                            } else {
+                                let n = std.num.min<u64>(shown.items.len(), MOST)
+                                for i in 0..n { line(c, mut v, i + 1, open, shown.items[i].label, .Shortcut { at: i }) }
+                                line(c, mut v, n + 1, open, "App info", .Info)
+                                line(c, mut v, n + 2, open, "Hide from home", .Hide)
+                                slots(c, mut v, app.key, open)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The dock's places, to put this app in one of them.
+priv fn slots(c: next.Ctx, mut v: ui.View<Msg>, key: str, open: f32) {
+    let n = c.model.dock.len()
+    if n == 0 { return }
+    v.col("dock", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets { left: 8.0, top: 16.0, right: 8.0, bottom: 4.0 } }) { mut v =>
+        kit.text(mut v, c.look, "title", .Meta, "Pin to dock", .Soft)
+        v.row("places", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 4.0 }) { mut v =>
+            for i in 0..n {
+                let there = c.model.dock[i]
+                let other = c.model.app(there.key)
+                let label = if there.key == key { "In dock place ${i + 1}" }
+                    else if other is .Some(o) { "Pin in place of ${o.label}" }
+                    else { "Pin to empty place ${i + 1}" }
+                v.stack_ix(i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    let none = ui.Color.clear()
+                    let mine = there.key == key
+                    let style = v.style(ui.Style {
+                        color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none),
+                        bg: .Some(c.look.ink.with_alpha(c.look.wash)), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 3.0)),
+                        radius: c.look.corner_control,
+                        // Every place is the same cell; the one this app is in has the bright edge.
+                        border_w: if mine { 2.0 } else { 1.0 }, border: .Some(c.look.ink.with_alpha(if mine { 1.0 } else { 0.22 })),
+                    })
+                    v.button_box("go", label, .Fill, .Fill, style, .Pin { slot: i })
+                    v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                        v.decorative()
+                        let image = if other is .Some(o) { c.icons.image(o.icon) } else { ui.ImageId.none() }
+                        if !image.is_none() {
+                            v.image_styled("image", ui.Size { w: 36.0, h: 36.0 }, image, v.style(ui.Style { radius: 18.0 }))
+                        } else {
+                            let words = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body, .Center) })
+                            // An app with no picture shows its first letter; a free place a plus.
+                            let mark: str = if other is .Some(o) { next.apps.first(o.label).clone() } else { "+" }
+                            v.text_box("mark", mark, .Fill, .Hug, words)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn close(mut s: State, mut out: next.Out) {
+    s.shown = .None
+    s.hidden = false
+    out.go(.Close)
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    if m is .Away { close(mut s, mut out); return }
+    let .Some(shown) = s.shown else { return }
+    let key = shown.key.clone()
+    // An app removed while its menu was up takes no orders.
+    if c.model.app(key).is_none() { close(mut s, mut out); return }
+    match m {
+        .Shortcut { at } => {
+            if at >= shown.items.len() { return }
+            out.send(.Shortcut { key, id: shown.items[at].id.clone() })
+            s.shown = .None
+            out.go(.Home)
+        }
+        .Info => {
+            out.send(.AppInfo { key })
+            close(mut s, mut out)
+        }
+        .Pin { slot } => {
+            out.send(.Pin { slot, key })
+            out.send(.Buzz { kind: "confirm" })
+            close(mut s, mut out)
+        }
+        .Hide => {
+            if s.hidden { return }
+            out.send(.Hide { key })
+            s.hidden = true
+        }
+        .Undo => {
+            out.send(.Unhide { key })
+            close(mut s, mut out)
+        }
+        .Away => ()
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }

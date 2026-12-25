@@ -789,6 +789,7 @@ class HomeViewModel(
             charging = extraState.charging,
             charge = extraState.charge,
             musicPlaying = extraState.musicPlaying,
+            musicPresent = extraState.musicPresent,
             hasNowPlayingAccess = grants.media,
             quote = quote?.text.orEmpty(),
             quoteAuthor = quote?.author.orEmpty(),
@@ -911,6 +912,7 @@ class HomeViewModel(
         val charging: Boolean = false,
         val charge: Float = 0f,
         val musicPlaying: Boolean = false,
+        val musicPresent: Boolean = false,
         /** What OpenRouter said this session about the saved key (its check when pasted, or a call); null means trust it. */
         val brain: BrainStatus? = null,
         /** A pasted key being checked, or refused and so never saved; null once one is saved. Jev keeps the saved key meanwhile. */
