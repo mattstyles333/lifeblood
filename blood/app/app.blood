@@ -5,16 +5,16 @@ namespace next
 extern service Host {
     fn register(vm: u64) -> i32 = "blood_android_register_view"
     fn drawn() -> u32 = "next_drawn"
-    fn set_flags(flags: u32) = "next_set_flags"
-    fn flags() -> u32 = "next_flags"
+    fn set_counting(on: u32) = "next_set_counting"
+    fn counting() -> u32 = "next_counting"
+    fn set_row(bounds: u64) = "next_set_row"
+    fn row() -> u64 = "next_row"
     fn register_scene(vm: u64) = "next_scene_register"
 }
 
 pub struct App {
     surface: ui.android.Surface<Msg>
     home: Home
-    /// The last press began on the row.
-    on_row: bool = false
     reading: bool = false
     reader: Vec<u8> = []
 }
@@ -29,17 +29,18 @@ pub fn load(vm: u64, _reserved: u64) -> i32 needs { Host } {
 @export("Java_com_folio_launcher_next_Bridge_drawn")
 pub fn drawn(_env: u64, _class: u64) -> i32 needs { Host } { Host.drawn().to_i32() }
 
-/// `Bridge.flags()`: see `bridge.blood`.
+/// `Bridge.flags()`: 1 while the numbers line shows.
 @export("Java_com_folio_launcher_next_Bridge_flags")
-pub fn flags(_env: u64, _class: u64) -> i32 needs { Host } { Host.flags().to_i32() }
+pub fn flags(_env: u64, _class: u64) -> i32 needs { Host } { Host.counting().to_i32() }
 
-fn App.tell(app: App) needs { Host } {
-    Host.set_flags((if app.home.counting { COUNTING } else { 0 }) | (if app.on_row { ON_ROW } else { 0 }))
-}
+/// `Bridge.row()`: where the row is, packed by `pack_rect`.
+@export("Java_com_folio_launcher_next_Bridge_row")
+pub fn row(_env: u64, _class: u64) -> i64 needs { Host } { Host.row().to_i64() }
 
 @export("blood_android_open")
 pub fn open(snapshot: [u8]) -> u64 needs { Host } {
-    Host.set_flags(0)
+    Host.set_counting(0)
+    Host.set_row(0)
     let lit = snapshot.len() == 1 && snapshot[0] == 1
     std.hot.box_new<App>(App { surface: ui.android.Surface.new<Msg>(32, .Dark), home: Home { lit } })
 }
@@ -64,7 +65,7 @@ needs { Host, ui.WindowHost } {
             if app.surface.inner.window.rect_of(clock_id()) is .Some(clock) {
                 if clock.contains(x, y) {
                     app.home.counting = !app.home.counting
-                    app.tell()
+                    Host.set_counting(if app.home.counting { 1 } else { 0 })
                     app.surface.inner.window.invalidate()
                 }
             }
@@ -97,16 +98,13 @@ needs { Host, ui.WindowHost } {
     let was_lit = app.home.lit
     ui.android.route(mut app.surface.inner.window, mut app.home, ev)
     let held = app.surface.inner.window.pressed() == row_id()
-    if kind == ui.engine.EV_DOWN {
-        app.on_row = held
-        app.tell()
-    }
     if held != app.home.held {
         app.home.held = held
         app.surface.inner.window.invalidate()
     }
     if kind == ui.engine.EV_TICK {
         app.surface.frame(app.home, handle)
+        if app.surface.inner.window.rect_of(row_id()) is .Some(r) { Host.set_row(pack_rect(r.x, r.y, r.w, r.h)) }
         if app.reading { app.reader = app.surface.project_reader([]) }
     }
     app.surface.requests(0, app.home.lit != was_lit)

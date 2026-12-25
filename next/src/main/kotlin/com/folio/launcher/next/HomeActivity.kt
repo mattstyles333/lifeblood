@@ -200,9 +200,10 @@ class HomeActivity : Activity() {
     private fun line(now: SceneNumbers): String = when (now.state) {
         SceneNumbers.State.OFF -> getString(R.string.scene_off)
         SceneNumbers.State.LOST -> getString(R.string.scene_lost)
-        SceneNumbers.State.RUNNING ->
-            if (now.fps == 0) getString(R.string.scene_still, now.width, now.height)
-            else getString(R.string.scene_running, now.fps, now.width, now.height)
+        SceneNumbers.State.MEASURING -> getString(R.string.scene_measuring)
+        SceneNumbers.State.WAITING -> getString(R.string.scene_waiting)
+        SceneNumbers.State.STILL -> getString(R.string.scene_still, now.width, now.height)
+        SceneNumbers.State.RUNNING -> getString(R.string.scene_running, now.fps, now.width, now.height)
     }
 
     private fun tellScene() {

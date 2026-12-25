@@ -20,6 +20,7 @@ Package {
             "JNI_OnLoad",
             "Java_com_folio_launcher_next_Bridge_drawn",
             "Java_com_folio_launcher_next_Bridge_flags",
+            "Java_com_folio_launcher_next_Bridge_row",
             "blood_android_open",
             "blood_android_close",
             "blood_android_event",
@@ -27,8 +28,10 @@ Package {
             "blood_android_reader",
             "blood_android_register_view",
             "next_drawn",
-            "next_set_flags",
-            "next_flags",
+            "next_set_counting",
+            "next_counting",
+            "next_set_row",
+            "next_row",
             "next_scene_register",
         ]
         common: Link {

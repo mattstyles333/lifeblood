@@ -82,8 +82,12 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var lastX = 0f
     private var lastY = 0f
     private var dragging = false
+    private var fromRow = false
 
-    /** Watches the window's touches without taking them. The scene leans after a drag that began on empty home. */
+    /**
+     * Watches the window's touches without taking them. Every press sends one ring, from the row or from empty home, when
+     * the first finger comes down and at no other time. The scene leans after a drag that began on empty home.
+     */
     fun watch(event: MotionEvent) {
         val x = event.x
         val y = event.y
@@ -92,10 +96,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
                 downX = x
                 downY = y
                 dragging = false
+                fromRow = Bridge.onRow(x, y, resources.displayMetrics.density)
+                if (width > 0 && height > 0) loop?.touch(x / width, y / height)
             }
             MotionEvent.ACTION_MOVE -> {
-                // Blood has had the press since the finger came down, long before it gets past the slop.
-                if (!dragging && hypot(x - downX, y - downY) > slop) dragging = !Bridge.pressedRow()
+                if (!dragging && !fromRow) dragging = hypot(x - downX, y - downY) > slop
                 if (dragging && width > 0 && height > 0 && (x != lastX || y != lastY)) {
                     loop?.pointer(2 * x / width - 1, 1 - 2 * y / height, moving = true)
                 }
