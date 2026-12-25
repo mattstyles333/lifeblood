@@ -14,10 +14,18 @@ priv fn material(l: kit.Look) -> (f32, f32, f32) {
     (points, band, ui.clamp01(1.0 - points - band))
 }
 
-/// The ink's strength for each stage: the deeper, the stronger.
-priv fn shade(name: str) -> f32 {
-    if name == "Deep" { 1.0 } else if name == "REM" { 0.68 } else if name == "Light" { 0.42 } else { 0.22 }
+/// Each stage in the theme's colour: deep is the accent itself, the lighter ones give way to the ink and fade.
+priv fn stage_ink(l: kit.Look, stage: str) -> ui.Color {
+    if stage == "deep" { l.accent } else if stage == "rem" { ui.Color.mix_srgb(l.accent, l.ink, 0.65) } else if stage == "light" { l.ink.with_alpha(0.55) } else { l.ink.with_alpha(0.3) }
 }
+
+/// The deeper the stage, the higher it stands.
+priv fn level(stage: str) -> f32 {
+    if stage == "deep" { 1.0 } else if stage == "rem" { 0.72 } else if stage == "light" { 0.46 } else { 0.18 }
+}
+
+/// Room at the end of the nightly chart for the goal's hours.
+priv fn axis(l: kit.Look) -> f32 { l.pt(l.meta.size) * 2.2 }
 
 priv fn duration(minutes: u64) -> str {
     let m = minutes % 60
@@ -84,140 +92,108 @@ priv fn slope(mut k: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, base: f3
     k.tri(pt(x1, y1), pt(x1, base), pt(x0, base), high, low, low, 0u32)
 }
 
-/// One night laid out from deep to awake, left to right: where each stage ends, how high it stands and its shade.
-@derive(Copy)
-priv struct Bands { ends: [f32; 4], tall: [f32; 4], ink: [f32; 4], end: f32 }
-
-priv fn bands(n: Sleep, per_minute: f32) -> Bands {
-    // Time asleep that no stage claims counts as light sleep, so the shape is as long as the night.
-    let rest = n.asleep.saturating_sub(n.deep + n.rem + n.light)
-    let parts: [u64; 4] = [n.deep, n.rem, n.light + rest, n.awake]
-    let tall: [f32; 4] = [1.0, 0.78, 0.56, 0.24]
-    let ink: [f32; 4] = [1.0, 0.68, 0.42, 0.22]
-    // Without stages the night is one even stretch.
-    if n.deep + n.rem + n.light == 0 {
-        parts = [0, 0, n.asleep, n.awake]
-        tall = [0.62, 0.62, 0.62, 0.24]
-    }
-    let ends: [f32; 4] = [0.0; 4]
-    let x: f32 = 0.0
-    for i in 0..4 {
-        x += parts[i].to_f32() * per_minute
-        ends[i] = x
-    }
-    Bands { ends, tall, ink, end: x }
-}
-
-/// The height, 0 to 1, and shade at `x`, eased where one stage gives way to the next and at both ends.
-priv fn at(b: Bands, x: f32) -> (f32, f32) {
-    let soft: f32 = 16.0
-    let tall: f32 = 0.0
-    let ink: f32 = 0.0
-    let from: f32 = 0.0
-    let first = true
-    for i in 0..4 {
-        if b.ends[i] - from <= 0.0 { continue }
-        let t = if first { 1.0 } else { smooth((x - from + soft / 2.0) / soft) }
-        tall += (b.tall[i] - tall) * t
-        ink += (b.ink[i] - ink) * t
-        from = b.ends[i]
-        first = false
-    }
-    let edge = smooth(std.num.min<f32>(x / soft, (b.end - x) / soft))
-    (tall * (0.25 + 0.75 * edge), ink)
-}
-
-priv fn smooth(t: f32) -> f32 {
-    let u = ui.clamp01(t)
-    u * u * (3.0 - 2.0 * u)
-}
-
-/// Last night as one shape. Its length is the night against the goal, marked by the upright line.
-priv fn shape<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Sleep, goal: u64, wide: f32, said: str) {
-    let tall: f32 = 104.0
-    let full = std.num.max<f32>((n.asleep + n.awake).to_f32(), goal.to_f32() * 1.06)
-    let per = wide / full
-    let b = bands(n, per)
+/// A night with no record of how it went: its length against the goal, and nothing that suggests an order.
+priv fn plain<Msg>(mut v: ui.View<Msg>, c: next.Ctx, asleep: u64, goal: u64, wide: f32, said: str) {
+    let l = c.look
+    let per = wide / std.num.max<f32>(asleep.to_f32(), goal.to_f32() * 1.08)
     let mark = goal.to_f32() * per
+    v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: 44.0 } }) { mut v =>
+        said_as(mut v, c, said)
+        v.canvas("plain", ui.Size { w: wide, h: 44.0 }) { mut k, _ =>
+            k.line(pt(0.0, 22.0), pt(wide, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.ink.with_alpha(0.08) })
+            k.line(pt(0.0, 22.0), pt(asleep.to_f32() * per, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.accent })
+            k.line(pt(mark, 2.0), pt(mark, 42.0), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink })
+        }
+        v.decorative()
+    }
+    v.text_box("goal", "Goal ${duration(goal)}", .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font: l.font(.Meta, .Right) }))
+}
+
+/// The night as it went, bedtime to waking: each stage where it happened, as high as it is deep. Time with no known
+/// stage is left empty.
+priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said: str) {
     let l = c.look
     let (points, band, mist) = material(l)
-    v.col("shape", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-        v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
-            said_as(mut v, c, said)
-            let base = tall - 6.0
-            let room = tall - 16.0
-            if points > 0.01 {
-                // A field of points, its top line the night's shape.
-                v.canvas("points", ui.Size { w: wide, h: tall }) { mut k, _ =>
-                    let columns = std.num.min<u64>((b.end / 6.0).to_u64() + 1, 60)
-                    let step = b.end / columns.to_f32()
-                    for i in 0..columns {
-                        let x = (i.to_f32() + 0.5) * step
-                        let (h, ink) = at(b, x)
-                        let y = base - h * room + std.f32.sin(x * 0.11) * 2.0
-                        let size = 2.0 + 2.6 * ink
-                        k.line(pt(x, base), pt(x, y + 5.0), ui.canvas.StrokeStyle { width: size * 0.7, ink: l.ink.with_alpha(ink * 0.6 * points), dash_period: 7.0, dash_duty: size * 0.1, caps: ui.CAP_DASH })
-                        dot(mut k, x, y, size + 0.6, l.ink.with_alpha((0.45 + 0.55 * ink) * points))
-                    }
-                }
+    let tall: f32 = 216.0
+    let base: f32 = tall - 4.0
+    let room: f32 = tall - 24.0
+    let names = l.pt(l.meta.size) * 3.3
+    let plot = wide - names
+    let per = plot / n.span.to_f32()
+    v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
+        said_as(mut v, c, said)
+        // Each level is named at its own height.
+        let words = ["Deep", "REM", "Light", "Awake"]
+        let keys = ["deep", "rem", "light", "awake"]
+        let half = l.pt(l.meta.size) * l.meta.line / 2.0
+        for i in 0..4 {
+            let ink = if i < 2 { stage_ink(l, keys[i]) } else { l.soft }
+            v.stack_ix(i, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: std.num.max<f32>(base - level(keys[i]) * room - half, 0.0) } }) { mut v =>
+                v.text_box("name", words[i], .Fixed { pt: names }, .Hug, v.style(ui.Style { color: .Some(ink), font: l.font(.Meta) }))
+                v.decorative()
             }
-            if mist > 0.01 {
-                // A skyline in mist: a far ridge, then the night's own.
-                v.canvas("far", ui.Size { w: wide, h: tall }) { mut k, _ =>
-                    let columns: u64 = 40
-                    let step = b.end / columns.to_f32()
-                    for i in 0..columns {
-                        let a = i.to_f32() * step
-                        let z = a + step
-                        let ya = base - at(b, a).0 * room * 0.82 - 7.0 - std.f32.sin(a * 0.045) * 6.0
-                        let yz = base - at(b, z).0 * room * 0.82 - 7.0 - std.f32.sin(z * 0.045) * 6.0
-                        slope(mut k, a, ya, z, yz, base, l.ink.with_alpha(0.17 * mist), l.ink.with_alpha(0.0))
-                    }
-                }
-                v.canvas("near", ui.Size { w: wide, h: tall }) { mut k, _ =>
-                    let columns: u64 = 60
-                    let step = b.end / columns.to_f32()
-                    for i in 0..columns {
-                        let a = i.to_f32() * step
-                        let z = a + step
-                        let (ha, ink) = at(b, a)
-                        let ya = base - ha * room - std.f32.sin(a * 0.13) * 1.5
-                        let yz = base - at(b, z).0 * room - std.f32.sin(z * 0.13) * 1.5
-                        slope(mut k, a, ya, z, yz, base, l.ink.with_alpha(ink * 0.82 * mist), l.ink.with_alpha(ink * 0.08 * mist))
-                    }
-                }
-            }
-            if band > 0.01 {
-                // A band of light: each stage a pane, lit from its top edge.
-                v.canvas("band", ui.Size { w: wide, h: tall }) { mut k, _ =>
-                    let x0: f32 = 0.0
+        }
+        v.row("plot", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: names } }) { mut v =>
+            v.stack("marks", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.canvas("rules", ui.Size { w: plot, h: tall }) { mut k, _ =>
                     for i in 0..4 {
-                        let x1 = b.ends[i]
-                        if x1 - x0 > 3.0 {
-                            let y = base - room * 0.66
-                            let right = x1 - 2.0
-                            let lit = l.accent.with_alpha((0.12 + 0.83 * b.ink[i]) * band)
-                            slope(mut k, x0, y, right, y, base, lit, lit.scale_alpha(0.45))
-                            k.line(pt(x0 + 1.0, y), pt(right - 1.0, y), ui.canvas.StrokeStyle { width: 8.0, ink: l.accent.with_alpha(b.ink[i] * 0.22 * band) })
-                            k.line(pt(x0 + 1.0, y), pt(right - 1.0, y), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink.with_alpha((0.3 + 0.7 * b.ink[i]) * band) })
+                        let y = base - level(keys[i]) * room
+                        k.line(pt(0.0, y), pt(plot, y), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.1) })
+                    }
+                    k.line(pt(0.0, base + 1.0), pt(plot, base + 1.0), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.35) })
+                }
+                // Thirty stretches to a canvas stay inside its strokes and triangles.
+                let count = n.phases.len()
+                for part in 0..(count + 29) / 30 {
+                    v.stack_ix(part, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        v.canvas("stretches", ui.Size { w: plot, h: tall }) { mut k, _ =>
+                            for i in part * 30..std.num.min<u64>(count, part * 30 + 30) {
+                                let p = n.phases[i]
+                                let x0 = p.at.to_f32() * per
+                                let w = std.num.max<f32>(p.minutes.to_f32() * per, 1.0)
+                                let x1 = x0 + w
+                                let y = base - level(p.stage) * room
+                                let ink = stage_ink(l, p.stage)
+                                if points > 0.01 {
+                                    // A field of points.
+                                    let columns = std.num.max<u64>((w / 6.0).to_u64(), 1)
+                                    let step = w / columns.to_f32()
+                                    let size = std.num.min<f32>(4.4, std.num.max<f32>(step * 0.8, 1.2))
+                                    for j in 0..columns {
+                                        let x = x0 + (j.to_f32() + 0.5) * step
+                                        dot(mut k, x, y, size, ink.scale_alpha(points))
+                                        k.line(pt(x, base), pt(x, y + size), ui.canvas.StrokeStyle { width: size * 0.7, ink: ink.scale_alpha(0.7 * points), dash_period: 7.0, dash_duty: size * 0.1, caps: ui.CAP_DASH })
+                                    }
+                                }
+                                if mist > 0.01 {
+                                    // A skyline in mist. Where one stage runs into the next, the ridge slopes between them.
+                                    let rise = std.num.min<f32>(5.0, w / 2.0)
+                                    let from = y
+                                    if i > 0 && n.phases[i - 1].at + n.phases[i - 1].minutes == p.at { from = base - level(n.phases[i - 1].stage) * room }
+                                    let clear = ink.scale_alpha(0.28 * mist)
+                                    slope(mut k, x0, from, x0 + rise, y, base, ink.scale_alpha(mist), clear)
+                                    slope(mut k, x0 + rise, y, x1, y, base, ink.scale_alpha(mist), clear)
+                                    k.line(pt(x0 + rise, y), pt(x1, y), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink.with_alpha(0.7 * mist) })
+                                }
+                                if band > 0.01 {
+                                    // Panes of light, each lit along its top.
+                                    let right = std.num.max<f32>(x1 - 1.0, x0 + 1.0)
+                                    let lit = ink.scale_alpha(band)
+                                    slope(mut k, x0, y, right, y, base, lit, lit.scale_alpha(0.25))
+                                    k.line(pt(x0, y), pt(right, y), ui.canvas.StrokeStyle { width: 9.0, ink: ink.scale_alpha(0.25 * band) })
+                                    k.line(pt(x0, y), pt(right, y), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink.with_alpha(0.85 * band) })
+                                }
+                            }
                         }
-                        x0 = x1
+                        v.decorative()
                     }
                 }
             }
-            v.canvas("goal", ui.Size { w: wide, h: tall }) { mut k, _ =>
-                k.line(pt(0.0, base + 4.0), pt(wide, base + 4.0), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.22) })
-                k.line(pt(mark, 0.0), pt(mark, base + 6.0), ui.canvas.StrokeStyle { width: 1.6, ink: l.ink.with_alpha(0.9), dash_period: 7.0, dash_duty: 0.5, caps: ui.CAP_DASH })
-            }
-            v.decorative()
         }
-        // The goal's words end at its line.
-        let words = "Goal ${duration(goal)}"
-        let font = l.font(.Meta, .Right)
-        v.stack("goalword", ui.Box { w: .Fixed { pt: std.num.max<f32>(mark, l.pt(l.meta.size) * 6.0) }, h: .Hug }) { mut v =>
-            v.text_box("goal", words, .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font }))
-            v.decorative()
-        }
+    }
+    v.row("ends", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: names } }) { mut v =>
+        kit.text(mut v, l, "from", .Meta, n.from, .Soft)
+        kit.text_end(mut v, l, "to", .Meta, n.to, .Soft)
     }
 }
 
@@ -235,6 +211,11 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
     v.col("chart", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
         v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
             said_as(mut v, c, said)
+            let hours = if f.goal % 60 == 0 { "${f.goal / 60}h" } else { duration(f.goal) }
+            v.stack("goal", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: std.num.max<f32>(line - l.pt(l.meta.size) * l.meta.line / 2.0, 0.0) } }) { mut v =>
+                v.text_box("hours", hours, .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font: l.font(.Meta, .Right) }))
+                v.decorative()
+            }
             v.canvas("nights", ui.Size { w: f.wide, h: tall }) { mut k, _ =>
                 let n = all.len()
                 // 30 nights of three stages, a top and a mark stay inside one canvas's strokes.
@@ -246,13 +227,13 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
                     let high = std.num.min<f32>(night.asleep.to_f32() / f.top, 1.0) * room
                     let staged = night.deep + night.rem + night.light
                     let parts: [u64; 3] = [night.deep, night.rem, night.light]
-                    let inks: [f32; 3] = [1.0, 0.72, 0.46]
+                    let keys = ["deep", "rem", "light"]
                     let y = base
                     for j in 0..3 {
                         let part = if staged == 0 { if j == 0 { 1.0 } else { 0.0 } } else { parts[j].to_f32() / staged.to_f32() }
                         let h = part * high
                         if h <= 0.5 { continue }
-                        let ink = l.ink.with_alpha((if staged == 0 { 0.7 } else { inks[j] }) * seen)
+                        let ink = (if staged == 0 { l.accent.with_alpha(0.8) } else { stage_ink(l, keys[j]) }).scale_alpha(seen)
                         // One stroke a stage, so 30 nights fit one canvas. A column of points has dashes as long as wide.
                         if points > 0.5 {
                             let w = std.num.min<f32>(bar * 0.8, 7.0)
@@ -270,10 +251,11 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
                         let clear = l.ground.with_alpha(0.0)
                         slope(mut k, x - bar / 2.0, y, x + bar / 2.0, y, base, clear, l.ground.with_alpha(0.6 * mist * seen))
                     }
-                    if night.mark != "" {
-                        let size = std.num.min<f32>(step * 0.55, 8.0)
-                        dot(mut k, x, base + 10.0, size, l.ink.with_alpha(0.9 * seen))
-                        if night.mark == "no" { dot(mut k, x, base + 10.0, size - 3.0, l.ground.with_alpha(seen)) }
+                    if night.mark == "yes" {
+                        let r = std.num.min<f32>(step * 0.3, 4.5)
+                        let tick = ui.canvas.StrokeStyle { width: 1.6, ink: l.ink.with_alpha(0.9 * seen) }
+                        k.line(pt(x - r, base + 10.0), pt(x - r * 0.25, base + 10.0 + r * 0.75), tick)
+                        k.line(pt(x - r * 0.25, base + 10.0 + r * 0.75), pt(x + r, base + 10.0 - r * 0.7), tick)
                     }
                 }
                 k.line(pt(0.0, line), pt(f.wide, line), ui.canvas.StrokeStyle { width: 1.3, ink: l.ink.with_alpha(0.85), dash_period: 8.0, dash_duty: 0.55, caps: ui.CAP_DASH })
@@ -281,7 +263,6 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
             v.decorative()
         }
         labels(mut v, c, all, f.wide, f.span)
-        v.text_box("goal", "Dashed line: goal ${duration(f.goal)}", .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font: l.font(.Meta) }))
     }
 }
 
