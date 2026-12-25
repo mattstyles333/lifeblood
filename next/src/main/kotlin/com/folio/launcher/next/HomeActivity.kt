@@ -36,6 +36,7 @@ import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +71,9 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         private set
     protected var bare = false
     private var visible = false
+
+    /** A tapped notice still waiting for the pages. Leaving the screen or a Home press drops it. */
+    private var following: Job? = null
 
     // Both null without a home.
     private var publisher: Publisher? = null
@@ -176,17 +180,19 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
 
     /**
      * A notice was tapped: [page] is a page to show, [action] a line action when [acts]. It waits for the pages to be read
-     * and sent, since before that the interface knows no page but home; a new interface has none of them.
+     * and sent, since before that the interface knows no page but home; a new interface has none of them. [done] runs once it
+     * has acted or been dropped, not when the process dies first.
      */
-    protected fun follow(page: String?, action: String?, acts: Boolean) {
+    protected fun follow(page: String?, action: String?, acts: Boolean, done: () -> Unit) {
         val sender = publisher ?: return
-        scope.launch {
+        following?.cancel()
+        following = scope.launch {
             withTimeoutOrNull(FOLLOW_LIMIT_MS) {
                 Services.viewModel(this@BloodActivity).state.first { it.pageLayoutReady }
                 sender.holds(Bridge.PAGES)
             }
             commands?.notice(page, action, acts)
-        }
+        }.apply { invokeOnCompletion { done() } }
     }
 
     /** From [Bridge.command], on the main thread. */
@@ -273,6 +279,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     override fun onStop() {
         super.onStop()
         visible = false
+        following?.cancel()
         publisher?.stop()
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
@@ -284,6 +291,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     /** Home was pressed while this is the home: everything closes. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        following?.cancel()
         ears.cancel()
         commands?.let {
             Services.viewModel(this).closePeek()

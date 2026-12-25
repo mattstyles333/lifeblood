@@ -23,6 +23,7 @@ import com.folio.launcher.MainActivity
 import com.folio.launcher.data.FolioSessionListener
 import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.notify.HubNotices
+import com.folio.launcher.notify.NoticeOnce
 import com.folio.launcher.power.a11y.OpagentAccessibilityService
 import java.net.URI
 import java.util.Locale
@@ -157,7 +158,7 @@ internal object OpenPageAction : PhoneAction {
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val page = args.stringArg("page") ?: return ActionResult.error("bad_args")
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = NoticeOnce.mark(Intent(context, MainActivity::class.java))
             .putExtra("open_page", page)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try {
