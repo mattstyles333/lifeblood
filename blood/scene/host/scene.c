@@ -15,6 +15,8 @@
 typedef struct Wishes {
     pthread_mutex_t lock;
     OpagentSceneState state;
+    OpagentPanel panels[SCENE_PANELS];
+    uint32_t panel_count;
     bool has_state, has_touch, rest, paused;
     float touch_x, touch_y;
     float scale;
@@ -108,6 +110,8 @@ static Outcome draw(OpagentScene *s) {
     if (picture.kind == SCENE_SIGNAL) {
         if (!scene_world_signal(&s->world, aspect, (float)size.height, &picture.signal)
             || picture.signal.pulse_count > SIGNAL_PULSES) return NO_DEVICE;
+    } else if (picture.kind == SCENE_GLASS) {
+        if (!scene_world_glass(&s->world, aspect, (float)size.height, &picture.glass)) return NO_DEVICE;
     } else if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) {
         return NO_DEVICE;
     }
@@ -115,7 +119,8 @@ static Outcome draw(OpagentScene *s) {
     if (o != DREW) return o;
     s->stats.frames++;
     s->stats.triangles = picture.kind == SCENE_SIGNAL
-        ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u : (uint32_t)WORLD_INDICES / 3u + 3u;
+        ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u
+        : picture.kind == SCENE_GLASS ? picture.glass.vertices / 3u * picture.glass.instances + 1u : (uint32_t)WORLD_INDICES / 3u + 3u;
     s->stats.width = size.width;
     s->stats.height = size.height;
     return DREW;
@@ -207,6 +212,16 @@ void scene_host_touch(OpagentScene *s, float x, float y) {
     s->wishes.touch_y = y;
     // One nobody would see now must not turn up later. NaN is no place at all.
     s->wishes.has_touch = !s->wishes.paused && !s->wishes.state.calm && x == x && y == y;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
+void scene_host_set_panels(OpagentScene *s, const OpagentPanel *panels, uint32_t count) {
+    if (s == NULL) return;
+    if (panels == NULL) count = 0;
+    if (count > SCENE_PANELS) count = SCENE_PANELS;
+    pthread_mutex_lock(&s->wishes.lock);
+    if (count) memcpy(s->wishes.panels, panels, count * sizeof(*panels));
+    s->wishes.panel_count = count;
     pthread_mutex_unlock(&s->wishes.lock);
 }
 

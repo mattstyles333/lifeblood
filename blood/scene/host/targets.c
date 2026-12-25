@@ -198,6 +198,14 @@ static void draw_signal(Gpu *g, VkCommandBuffer c, uint32_t pulses) {
     g->CmdDraw(c, 4, pulses * PULSE_SPRITES, 0, 0);
 }
 
+static void draw_glass(Gpu *g, VkCommandBuffer c, const GlassFrame *f) {
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->back);
+    g->CmdDraw(c, 3, 1, 0, 0);
+    if (f->vertices == 0 || f->instances == 0) return;
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->form);
+    g->CmdDraw(c, f->vertices, f->instances, 0, 0);
+}
+
 static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, const Picture *p) {
     Targets *t = &g->targets;
     VkClearValue clear[3] = { [1] = { .depthStencil = { 1.0f, 0 } } };
@@ -217,6 +225,7 @@ static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, con
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->set, 0, NULL);
 
     if (p->kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
+    else if (p->kind == SCENE_GLASS) draw_glass(g, c, &p->glass);
     else draw_land(g, c, p->land.first_row);
     g->CmdEndRenderPass(c);
 
@@ -245,7 +254,8 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
     }
     // From here a failure leaves an image taken and a semaphore signalled, so it always starts the device again.
     if (picture->kind == SCENE_SIGNAL) memcpy(s->frame.mapped, &picture->signal, sizeof(picture->signal));
-    else memcpy(s->frame.mapped, picture->land.block, sizeof(picture->land.block));
+    else if (picture->kind == SCENE_GLASS) memcpy(s->frame.mapped, &picture->glass, sizeof(picture->glass));
+    else memcpy(s->frame.mapped, &picture->land, sizeof(picture->land));
     const VkCommandBufferBeginInfo once = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     if (g->ResetCommandPool(g->device, s->pool, 0) != VK_SUCCESS

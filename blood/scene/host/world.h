@@ -1,4 +1,4 @@
-// The Blood side, as the host sees it: ../world.blood, ../terrain.blood and ../signal.blood. Every call answers 0 if Blood trapped.
+// The Blood side, as the host sees it: ../world.blood and the file of each scene. Every call answers 0 if Blood trapped.
 #ifndef SCENE_WORLD_H
 #define SCENE_WORLD_H
 
@@ -18,13 +18,14 @@ typedef struct SignalPoint { float x, z, seed; } SignalPoint;
 typedef struct SceneWorld {
     uint64_t last_ns, due_ns;
     OpagentSceneState state;
-    float motion[108]; // Blood's own
     uint32_t started, stale;
+    uint8_t own[4096 - 72]; // Blood's own; it checks that it fits
 } SceneWorld;
 
 typedef struct SceneFrame {
     float block[56]; // the `Frame` block of the shaders
     uint32_t first_row, spare[3];
+    float gusts[16];
 } SceneFrame;
 
 typedef struct SignalFrame {
@@ -33,8 +34,13 @@ typedef struct SignalFrame {
     uint32_t pulse_count, spare[3]; // all of it is the block of the shaders
 } SignalFrame;
 
+typedef struct GlassFrame {
+    uint32_t vertices, instances;
+    uint8_t own[1024 - 8]; // the rest is between Blood and the shaders
+} GlassFrame;
+
 _Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 48, "layout shared with Blood");
-_Static_assert(sizeof(SceneWorld) == 504 && sizeof(SceneFrame) == 240 && sizeof(SignalFrame) == 768, "layout shared with Blood");
+_Static_assert(sizeof(SceneWorld) == 4096 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");
 
 uint32_t scene_world_open(SceneWorld *world, float start);
 uint32_t scene_world_state(SceneWorld *world, const OpagentSceneState *wish);
@@ -42,6 +48,7 @@ uint32_t scene_world_step(SceneWorld *world, uint64_t now_ns, uint32_t fps);
 uint32_t scene_world_rest(SceneWorld *world);
 uint32_t scene_world_frame(const SceneWorld *world, float aspect, SceneFrame *out);
 uint32_t scene_world_signal(const SceneWorld *world, float aspect, float height, SignalFrame *out);
+uint32_t scene_world_glass(const SceneWorld *world, float aspect, float height, GlassFrame *out);
 uint32_t scene_world_touch(SceneWorld *world, float aspect, float x, float y);
 uint32_t scene_world_points(SignalPoint *points, size_t count);
 uint32_t scene_world_mesh(uint32_t seed, SceneVertex *vertices, size_t vertex_count, uint16_t *indices, size_t index_count);
@@ -53,6 +60,7 @@ void scene_host_set_surface(OpagentScene *scene, void *window, uint32_t width, u
 void scene_host_resize(OpagentScene *scene, uint32_t width, uint32_t height);
 void scene_host_set_state(OpagentScene *scene, const OpagentSceneState *state);
 void scene_host_touch(OpagentScene *scene, float x, float y);
+void scene_host_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);
 void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 uint32_t scene_host_tick(OpagentScene *scene, uint64_t frame_time_ns);
 void scene_host_pause(OpagentScene *scene);

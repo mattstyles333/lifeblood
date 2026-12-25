@@ -1,19 +1,29 @@
 #!/bin/sh
-# Compiles shaders/ into host/shaders_spv.h with the glslc of the Android NDK. Run it after editing a shader.
+# tools/shaders.sh [land|signal|glass]...   all of them without a name
+# Compiles shaders/ into host/<kind>_spv.h with the glslc of the Android NDK. Run it after editing a shader. Each kind of
+# scene has a header of its own, so work on one never touches another's.
 set -eu
 cd "$(dirname "$0")/.."
 . tools/env.sh
-out=build/shaders_spv.h
 mkdir -p build
-{
-    echo "// Made by tools/shaders.sh from shaders/. Do not edit."
-    echo "#include <stdint.h>"
-    for name in ground.vert ground.frag water.vert water.frag sky.vert sky.frag signal.vert signal.frag \
-        pulse.vert pulse.frag; do
-        "$NDK/shader-tools/linux-x86_64/glslc" --target-env=vulkan1.1 -O -mfmt=c -o build/spv.inc "shaders/$name"
-        printf 'static const uint32_t SPV_%s[] =\n' "$(echo "$name" | tr '.a-z' '_A-Z')"
-        cat build/spv.inc
-        echo ";"
-    done
-} > "$out"
-mv "$out" host/shaders_spv.h
+[ $# -gt 0 ] || set -- land signal glass
+for kind; do
+    case "$kind" in
+    land) names="ground.vert ground.frag water.vert water.frag sky.vert sky.frag" ;;
+    signal) names="signal.vert signal.frag pulse.vert pulse.frag" ;;
+    glass) names="glass_back.vert glass_back.frag glass.vert glass.frag" ;;
+    *) echo "no such kind: $kind" >&2; exit 2 ;;
+    esac
+    out="build/${kind}_spv.h"
+    {
+        echo "// Made by tools/shaders.sh from shaders/. Do not edit."
+        echo "#include <stdint.h>"
+        for name in $names; do
+            "$NDK/shader-tools/linux-x86_64/glslc" --target-env=vulkan1.1 -O -mfmt=c -o "build/$kind.inc" "shaders/$name"
+            printf 'static const uint32_t SPV_%s[] =\n' "$(echo "$name" | tr '.a-z' '_A-Z')"
+            cat "build/$kind.inc"
+            echo ";"
+        done
+    } > "$out"
+    mv "$out" "host/${kind}_spv.h"
+done

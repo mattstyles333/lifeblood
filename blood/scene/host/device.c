@@ -4,7 +4,10 @@
 #include <dlfcn.h>
 #include <string.h>
 
-#include "shaders_spv.h"
+#include "glass.h"
+#include "glass_spv.h"
+#include "land_spv.h"
+#include "signal_spv.h"
 
 static bool load(PFN_vkVoidFunction found, void *field) {
     memcpy(field, &found, sizeof(found));
@@ -186,6 +189,7 @@ static bool open_mesh(Gpu *g) {
         gpu_buffer_close(g, &g->points);
         return false;
     }
+    if (g->kind == SCENE_GLASS) return true; // its shaders make their own
     if (g->vertices.mapped && g->indices.mapped) return true;
     return gpu_buffer(g, WORLD_VERTICES * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, &g->vertices)
         && gpu_buffer(g, WORLD_INDICES * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, false, &g->indices)
@@ -227,7 +231,7 @@ static bool open_slots(Gpu *g) {
         VkFence done;
         if (g->CreateFence(g->device, &fence, NULL, &done) != VK_SUCCESS) return false;
         s->done = done;
-        if (!gpu_buffer(g, sizeof(SignalFrame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, false, &s->frame)) return false;
+        if (!gpu_buffer(g, sizeof(GlassFrame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, false, &s->frame)) return false;
         const VkDescriptorSetAllocateInfo set = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool = g->descriptors, .descriptorSetCount = 1, .pSetLayouts = &g->set_layout };
         if (g->AllocateDescriptorSets(g->device, &set, &s->set) != VK_SUCCESS) return false;
@@ -240,8 +244,8 @@ static bool open_slots(Gpu *g) {
 }
 
 static void close_pass(Gpu *g) {
-    VkPipeline *pipelines[] = { &g->ground, &g->water, &g->sky, &g->field, &g->pulse };
-    for (uint32_t i = 0; i < 5; i++) {
+    VkPipeline *pipelines[] = { &g->ground, &g->water, &g->sky, &g->field, &g->pulse, &g->back, &g->form };
+    for (uint32_t i = 0; i < 7; i++) {
         if (*pipelines[i]) g->DestroyPipeline(g->device, *pipelines[i], NULL);
         *pipelines[i] = VK_NULL_HANDLE;
     }
@@ -293,7 +297,7 @@ static bool open_pass(Gpu *g, VkFormat format) {
 }
 
 // What a pipeline reads for each vertex, and with it how it draws.
-typedef enum Reads { NOTHING, MESH, LIGHT_POINTS, LIGHTS } Reads;
+typedef enum Reads { NOTHING, MESH, LIGHT_POINTS, LIGHTS, CLEAR } Reads;
 
 static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment,
     size_t fragment_size, Reads reads, bool writes_depth, VkPrimitiveTopology topology, VkPipeline *out) {
@@ -332,9 +336,10 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
     const VkPipelineDepthStencilStateCreateInfo depth = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, .depthTestEnable = !light,
         .depthWriteEnable = writes_depth, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL };
-    const VkPipelineColorBlendAttachmentState paint = { .blendEnable = light,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
-        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .colorWriteMask = 0xf };
+    const VkBlendFactor under = light ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    const VkPipelineColorBlendAttachmentState paint = { .blendEnable = light || reads == CLEAR,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = under,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = under, .colorWriteMask = 0xf };
     const VkPipelineColorBlendStateCreateInfo blend = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1,
         .pAttachments = &paint };
@@ -357,13 +362,18 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
 bool gpu_pass_for(Gpu *g, VkFormat format) {
     if (g->pass && g->format == format && g->pass_kind == g->kind) return true;
     close_pass(g);
-    g->samples = g->kind == SCENE_SIGNAL ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
+    g->samples = g->kind == SCENE_SIGNAL || (g->kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES) ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
     bool ok = open_mesh(g) && open_pass(g, format);
     if (ok && g->kind == SCENE_SIGNAL)
         ok = open_pipeline(g, SPV_SIGNAL_VERT, sizeof(SPV_SIGNAL_VERT), SPV_SIGNAL_FRAG, sizeof(SPV_SIGNAL_FRAG),
                 LIGHT_POINTS, false, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, &g->field)
             && open_pipeline(g, SPV_PULSE_VERT, sizeof(SPV_PULSE_VERT), SPV_PULSE_FRAG, sizeof(SPV_PULSE_FRAG),
                 LIGHTS, false, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, &g->pulse);
+    else if (ok && g->kind == SCENE_GLASS)
+        ok = open_pipeline(g, SPV_GLASS_BACK_VERT, sizeof(SPV_GLASS_BACK_VERT), SPV_GLASS_BACK_FRAG,
+                sizeof(SPV_GLASS_BACK_FRAG), NOTHING, false, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, &g->back)
+            && open_pipeline(g, SPV_GLASS_VERT, sizeof(SPV_GLASS_VERT), SPV_GLASS_FRAG, sizeof(SPV_GLASS_FRAG),
+                CLEAR, true, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, &g->form);
     else if (ok) ok = open_pipeline(g, SPV_GROUND_VERT, sizeof(SPV_GROUND_VERT), SPV_GROUND_FRAG, sizeof(SPV_GROUND_FRAG), MESH,
             true, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, &g->ground)
         && open_pipeline(g, SPV_WATER_VERT, sizeof(SPV_WATER_VERT), SPV_WATER_FRAG, sizeof(SPV_WATER_FRAG), NOTHING,

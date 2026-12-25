@@ -65,6 +65,7 @@ typedef struct Picture {
     union {
         SceneFrame land;
         SignalFrame signal;
+        GlassFrame glass;
     };
 } Picture;
 
@@ -119,7 +120,7 @@ typedef struct Gpu {
     VkQueue queue;
     uint32_t family;
     VkFormat depth_format;
-    uint32_t kind;                       // of scene, SCENE_LAND or SCENE_SIGNAL: what the next targets are for
+    uint32_t kind;                       // of scene: what the next targets are for
     VkSampleCountFlagBits most_samples;  // the land's
     VkSampleCountFlagBits samples;       // of the pass: Signal's points are soft already and need only one
     uint32_t seed;
@@ -136,6 +137,7 @@ typedef struct Gpu {
     VkRenderPass pass;
     VkPipeline ground, water, sky; // the land
     VkPipeline field, pulse;       // Signal
+    VkPipeline back, form;         // Glass
 
     Targets targets;
     uint64_t bytes;
