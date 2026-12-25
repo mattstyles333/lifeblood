@@ -79,7 +79,8 @@ internal object Gym {
     private const val CATALOGUE = 200
     private val scope = MainScope()
 
-    private data class Undo(val token: String, val set: GymSet, val until: Long)
+    /** [restore] is what a press of Undo asked to have written, so a later press can see that it was. */
+    private data class Undo(val token: String, val set: GymSet, val until: Long, val restore: GymSet? = null)
     private data class Held(
         val workout: String = "",
         val added: List<String> = emptyList(),
@@ -89,7 +90,8 @@ internal object Gym {
     )
 
     private val held = MutableStateFlow(Held())
-    private var finished: Workout? = null
+    /** A finished workout and when Finish was pressed, waiting for the write grant. */
+    private var finished: Pair<Workout, Long>? = null
     private var tokens = 0
 
     fun slices(app: FolioApp): Flow<GymSlice> {
@@ -249,13 +251,17 @@ internal object Gym {
     fun undo(app: FolioApp, token: String) {
         val open = app.gym.state.value?.open_workout ?: return
         val now = held.value.takeIf { it.workout == open.id } ?: return
-        val deleted = now.undo.find { it.token == token }?.set ?: return
+        val entry = now.undo.find { it.token == token } ?: return
+        val asked = entry.restore
+        if (asked != null && asked in open.sets) return drop(token)
+        val deleted = entry.set
         val existing = open.sets.filter { it.exercise_id == deleted.exercise_id }
-        val restore = if (existing.none { it.set_index == deleted.set_index }) deleted
-        else deleted.copy(set_index = GymLog.nextIndex(existing))
-        // Gone before the write, so a second press has nothing to restore.
-        drop(token)
-        app.gym.change(open, restore) {}
+        fun free(set: GymSet) = existing.none { it.set_index == set.set_index }
+        val restore = asked?.takeIf(::free)
+            ?: if (free(deleted)) deleted else deleted.copy(set_index = GymLog.nextIndex(existing))
+        held.value = now.copy(undo = now.undo.map { if (it.token == token) it.copy(restore = restore) else it })
+        // The row stays until the set is saved, so a failed write can be tried again.
+        app.gym.change(open, restore) { drop(token) }
     }
 
     fun skipRest() = held.update { it.copy(restUntil = 0, restSeconds = 0) }
@@ -269,7 +275,7 @@ internal object Gym {
     private fun toHealth(activity: Activity, workout: Workout) {
         if (HealthConnectClient.getSdkStatus(activity) != HealthConnectClient.SDK_AVAILABLE) return
         val prefs = activity.getSharedPreferences("gym", Context.MODE_PRIVATE)
-        finished = workout
+        finished = workout to System.currentTimeMillis()
         if (prefs.getBoolean("asked", false)) {
             save(activity)
         } else {
@@ -282,9 +288,9 @@ internal object Gym {
 
     /** Also the answer to the permission dialog; the write checks the grant itself. */
     fun save(activity: Activity) {
-        val workout = finished ?: return
+        val (workout, end) = finished ?: return
         finished = null
         val start = runCatching { Instant.parse(workout.started_at).toEpochMilli() }.getOrNull() ?: return
-        write(activity.applicationContext, workout.id, start, System.currentTimeMillis())
+        write(activity.applicationContext, workout.id, start, end)
     }
 }

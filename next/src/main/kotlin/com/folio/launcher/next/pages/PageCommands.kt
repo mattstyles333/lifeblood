@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewTreeObserver
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.AskStart
 import com.folio.launcher.notify.LineActions
 import java.time.LocalDate
 import kotlinx.serialization.json.JsonObject
@@ -69,7 +70,6 @@ internal class PageCommands(
     private fun stopRecording() {
         if (trial) return
         Notebook.stop()
-        Awake.want("mic", false)
     }
 
     fun show(page: String) {
@@ -99,7 +99,8 @@ internal class PageCommands(
             "ask_start" -> {
                 val token = command.text("token")
                 val ticket = command.text("ticket").toLongOrNull()
-                if (Shown.page.value == "ask" && token.isNotEmpty() && ticket != null) {
+                val started = model.state.value.askOutcome?.start is AskStart.Started
+                if (Shown.page.value == "ask" && !started && token.isNotEmpty() && ticket != null) {
                     model.askOpenCode(command.text("text"), command.text("project"), ticket, askToken(token))
                 }
             }
@@ -120,22 +121,20 @@ internal class PageCommands(
             "note_older" -> Notebook.older()
             "note_reload" -> Notebook.reload()
             "note_retry" -> Notebook.retry(id)
-            "note_open" -> Notebook.open(id)
+            "note_open" -> {
+                // The reader has no record button, so nothing records behind it.
+                stopRecording()
+                Notebook.open(id)
+            }
             "note_close" -> Notebook.close()
             "note_delete" -> Notebook.delete(id)
             "note_undo_delete" -> Notebook.undoDelete()
-            "record" -> {
-                Notebook.record(
-                    activity, c.value("tap")?.booleanOrNull == true,
-                    ready = Shown.page.value == "notebook" && resumed && view.hasWindowFocus(),
-                )
-                Awake.want("mic", Notebook.handsFree())
-            }
+            "record" -> Notebook.record(
+                activity, c.value("tap")?.booleanOrNull == true,
+                ready = Shown.page.value == "notebook" && resumed && view.hasWindowFocus(),
+            )
             "record_stop" -> stopRecording()
-            "record_discard" -> {
-                Notebook.discard()
-                Awake.want("mic", false)
-            }
+            "record_discard" -> Notebook.discard()
             "record_undo" -> Notebook.undoDiscard()
             "record_retry" -> Notebook.saveAgain()
             "feed_seen" -> if (Shown.page.value == "feed") app.feed.markSeen(id)

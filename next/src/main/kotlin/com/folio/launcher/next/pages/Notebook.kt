@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -151,7 +152,8 @@ internal object Notebook {
                         message = mic.message, active = mic.active, handsFree = mic.handsFree,
                         writing = mic.writing, discarded = mic.discarded, retry = mic.retry,
                     )
-                }
+                    // A recording also ends by itself (its time limit, an error): the screen is let go with it.
+                }.onEach { Awake.want("mic", it.active && it.handsFree) }
                 val pending = NotesOutbox.changes.map { withContext(Dispatchers.IO) { box.pending() } }
                 combine(held, micState, pending) { now, voice, waiting ->
                     val zone = ZoneId.systemDefault()
@@ -204,6 +206,7 @@ internal object Notebook {
                 }.distinctUntilChanged().collect { send(it) }
             } finally {
                 writes.dispose()
+                Awake.want("mic", false)
             }
         }
     }
@@ -363,7 +366,4 @@ internal object Notebook {
         recorder?.takeIf { it.retry }?.save()
         Snapshot.sendApplyNotifications()
     }
-
-    /** Recording hands-free holds the screen on. */
-    fun handsFree(): Boolean = recorder?.let { it.active && it.handsFree } == true
 }
