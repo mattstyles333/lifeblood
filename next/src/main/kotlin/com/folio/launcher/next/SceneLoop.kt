@@ -53,6 +53,8 @@ class SceneLoop(private val allowed: Boolean) {
     private var kindStale = true
     private var panels = FloatArray(0)
     private var panelsStale = false
+    private var agents = 0
+    private var agentsStale = false
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -141,6 +143,16 @@ class SceneLoop(private val allowed: Boolean) {
             if (next == kind && !kindStale) return@post
             kind = next
             kindStale = true
+            ask()
+        }
+    }
+
+    /** Wakes a resting scene once, to draw its lights again. */
+    fun agents(count: Int) {
+        handler.post {
+            if (count == agents) return@post
+            agents = count
+            agentsStale = true
             ask()
         }
     }
@@ -257,6 +269,10 @@ class SceneLoop(private val allowed: Boolean) {
         if (kindStale) {
             kindStale = false
             ifThere { Scene.kind(scene, kind) }
+        }
+        if (agentsStale) {
+            agentsStale = false
+            ifThere { Scene.agents(scene, agents) }
         }
         if (panelsStale) {
             panelsStale = false

@@ -20,6 +20,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var calm = true
     private var kind = 1
     private var panels = FloatArray(0)
+    private var agents = 0
 
     /** Between the activity's onStart and onStop, with the screen on. */
     var onScreen = false
@@ -38,6 +39,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         loop = SceneLoop(allowed).also {
             it.kind(kind)
             it.panels(panels)
+            it.agents(agents)
             it.state(day, calm)
         }
         tellShown()
@@ -81,6 +83,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     fun show(theme: Theme) {
         kind = theme.scene
         loop?.kind(kind)
+    }
+
+    fun agents(count: Int) {
+        agents = count
+        loop?.agents(count)
     }
 
     fun panels(values: FloatArray) {

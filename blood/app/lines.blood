@@ -11,6 +11,11 @@ pub struct State {
     dx: f32 = 0.0
     /// The finger has left it and the row has still to be sent home or away.
     loose: bool = false
+    /// The finger's speed as it left.
+    vx: f32 = 0.0
+    /// A dismissed line the shell has not dropped yet, and when it was sent. Empty when there is none.
+    away: str = ""
+    away_ns: u64 = 0
     /// Dismissed here and not yet gone from the slice: not drawn, and never tapped or dismissed again.
     gone: Vec<str> = []
 }
@@ -25,6 +30,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     let still: Vec<str> = []
     for id in s.gone { if at(home.lines, id) is .Some(_) { still.push(id.clone()) } }
     s.gone = move still
+    if !s.away.is_empty() && at(home.lines, s.away) is .None { s.away = "" }
     true
 }
 
@@ -117,6 +123,12 @@ priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64, margi
     }
 }
 
+/// How far apart quiet lines stand. Their touch areas meet half way.
+const QUIET: f32 = 30.0
+/// A dismissed line has this long to fly off, and this long to leave the slice before it comes back.
+const FLIGHT_NS: u64 = 350000000
+const REFUSED_NS: u64 = 2000000000
+
 /// A quiet line: only its words, on the date's edge. One that needs the owner too is in the accent.
 priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64) {
     let look = c.look
@@ -124,10 +136,22 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64) {
     let large = scale(c) > 1.3
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: next.home.edge(look), right: look.page_pad } }) { mut v =>
-        kit.row(mut v, look, "row", "${line.text}${detail}", .Tap { at }) { mut v =>
-            let text = fit(mut v, line.text, look.font(.Body), wide, if large { 2 } else { 1 })
-            if line.kind == NEEDS_OWNER { kit.text(mut v, look, "text", .Body, text, .Accent) }
-            else { kit.text(mut v, look, "text", .Body, text) }
+        v.stack("row", ui.Box { w: .Fill, h: .Hug, min_h: QUIET }) { mut v =>
+            let wash = look.ink.with_alpha(look.wash * 1.5 + 0.06 * look.press_edge)
+            let none = ui.Color.clear()
+            let st = v.style(ui.Style {
+                bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(wash)
+                color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+            })
+            v.button_box("hit", "${line.text}${detail}", .Fill, .Fill, st, .Tap { at })
+            v.col("body", ui.Box { w: .Fill, h: .Hug, min_h: QUIET, justify: .Center, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
+                v.decorative()
+                let text = fit(mut v, line.text, look.font(.Body), wide, if large { 2 } else { 1 })
+                if line.kind == NEEDS_OWNER { kit.text(mut v, look, "text", .Body, text, .Accent) }
+                else if line.live { kit.text(mut v, look, "text", .Body, text, .Live) }
+                else { kit.text(mut v, look, "text", .Body, text) }
+            }
         }
     }
 }
@@ -163,7 +187,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
     match m {
         .Tap { at } => {
             let lines = c.model.home.lines
-            if at < lines.len() && !s.gone.contains(lines[at].id) { out.send(.LineTap { id: lines[at].id.clone() }) }
+            if at < lines.len() && !s.gone.contains(lines[at].id) && s.away != lines[at].id { out.send(.LineTap { id: lines[at].id.clone() }) }
         }
     }
 }
@@ -182,8 +206,11 @@ pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool 
 }
 
 priv fn dismiss(mut s: State, id: str, mut out: next.Out) {
-    if s.gone.contains(id) { return }
-    s.gone.push(id.clone())
+    if s.gone.contains(id) || s.away == id { return }
+    // An earlier one still in flight is dropped where it is.
+    if !s.away.is_empty() { s.gone.push(s.away.clone()) }
+    s.away = id.clone()
+    s.away_ns = 0
     out.send(.LineDismiss { id: id.clone() })
 }
 
@@ -205,6 +232,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         .End => {
             s.drag = id.clone()
             s.loose = true
+            s.vx = t.vx
             if next.gesture.swiped(t.dx, t.vx, c.width, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
                 s.dx = c.width
                 dismiss(mut s, id, mut out)
@@ -217,7 +245,15 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             s.dx = 0.0
             s.loose = true
         }
-        .Act => { if c.action == "Dismiss" { dismiss(mut s, id, mut out) } }
+        .Act => {
+            if c.action == "Dismiss" {
+                s.drag = id.clone()
+                s.dx = c.width
+                s.vx = 0.0
+                s.loose = true
+                dismiss(mut s, id, mut out)
+            }
+        }
         _ => ()
     }
 }
@@ -226,25 +262,52 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     for i in order(s, c) { list.push(ui.android.ReaderAction { id: go_id(c.model.home.lines[i].id), label: "Dismiss" }) }
 }
 
-/// Moves the dragged row with the finger, springs it home when let go short, and fades the lines with the app sheet.
-/// The frame calls this once a frame; none of it rebuilds the tree, except once after a dismissal to close the gap.
-pub fn follow<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>, pull: f32) {
-    next.home.move_to(mut w, next.within(.Lines).child("page"), .Alpha, 1.0 - ui.clamp01(pull / 160.0))
-    if s.drag.is_empty() { return }
-    let id = row_id(s.drag)
-    if !s.loose {
-        next.home.move_to(mut w, id, .X, s.dx)
+/// Takes a dismissed row out once it has flown off, and brings it back if the slice still has it well after.
+priv fn settle<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>) {
+    if s.away.is_empty() { return }
+    if at(c.model.home.lines, s.away) is .None {
+        s.away = ""
         return
     }
-    let away = s.dx > 0.0
-    s.loose = false
-    s.drag = ""
-    if away || c.look.calm {
-        // A dismissed row is dropped by the rebuild; its offset goes too, in case the hub sends the line again.
-        next.home.move_to(mut w, id, .X, 0.0)
-        if away { w.invalidate() }
-    } else {
-        w.motion.animate(id, .X, w.motion.at(id, .X, w.now_ns), 0.0, w.now_ns, .Curve(next.gesture.RISE))
-        w.pending = w.pending.join(.Paint)
+    if s.away_ns == 0 { s.away_ns = w.now_ns }
+    let since = if w.now_ns > s.away_ns { w.now_ns - s.away_ns } else { 0u64 }
+    let id = row_id(s.away)
+    if since >= REFUSED_NS {
+        let still: Vec<str> = []
+        for one in s.gone { if one != s.away { still.push(one.clone()) } }
+        s.gone = move still
+        s.away = ""
+        let from = if c.look.calm { 0.0 } else { c.width }
+        w.motion.animate(id, .X, ui.motion.Pose { x: from, v: 0.0 }, 0.0, w.now_ns, .Curve(next.gesture.RISE))
+        w.invalidate()
+    } else if !s.gone.contains(s.away) && (c.look.calm || since >= FLIGHT_NS || w.motion.at(id, .X, w.now_ns).x >= c.width - 1.0) {
+        s.gone.push(s.away.clone())
+        w.invalidate()
     }
+    w.pending = w.pending.join(.Paint)
+}
+
+/// Moves the dragged row with the finger, sends it off at the finger's speed or home when let go short, and fades the
+/// lines with the app sheet. The frame calls this once a frame.
+pub fn follow<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>, pull: f32) {
+    next.home.move_to(mut w, next.within(.Lines).child("page"), .Alpha, 1.0 - ui.clamp01(pull / 160.0))
+    if !s.drag.is_empty() {
+        let id = row_id(s.drag)
+        if !s.loose {
+            next.home.move_to(mut w, id, .X, s.dx)
+        } else {
+            let away = s.dx > 0.0
+            s.loose = false
+            s.drag = ""
+            if c.look.calm {
+                next.home.move_to(mut w, id, .X, 0.0)
+            } else {
+                let from = w.motion.at(id, .X, w.now_ns).x
+                let speed = if away { std.num.max<f32>(s.vx, 0.0) } else { 0.0 }
+                w.motion.animate(id, .X, ui.motion.Pose { x: from, v: speed }, s.dx, w.now_ns, .Curve(next.gesture.RISE))
+                w.pending = w.pending.join(.Paint)
+            }
+        }
+    }
+    settle(mut s, c, mut w)
 }

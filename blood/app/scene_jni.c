@@ -50,6 +50,7 @@ static OpagentSceneState state;
 static bool told; // the shell has given a state
 static float page;
 static uint32_t kind = SCENE_SIGNAL;
+static uint32_t agents;
 
 void next_set_page(float at) {
     pthread_mutex_lock(&lock);
@@ -113,7 +114,7 @@ static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jflo
     pthread_mutex_lock(&lock);
     const OpagentSceneState now = {
         .time_of_day = day, .pointer_x = x, .pointer_y = y, .page = page, .calm = calm,
-        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = kind, .agents = 0,
+        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = kind, .agents = agents,
     };
     if (showing == scene_of(handle)) {
         state = now;
@@ -131,6 +132,17 @@ static void scene_kind(JNIEnv *env, jclass type, jlong handle, jint next) {
     kind = (uint32_t)next;
     if (showing == scene_of(handle) && told) {
         state.kind = kind;
+        api.set_state(showing, &state);
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void scene_agents(JNIEnv *env, jclass type, jlong handle, jint count) {
+    (void)env, (void)type;
+    pthread_mutex_lock(&lock);
+    agents = count < 0 ? 0 : count > 8 ? 8 : (uint32_t)count;
+    if (showing == scene_of(handle) && told) {
+        state.agents = agents;
         api.set_state(showing, &state);
     }
     pthread_mutex_unlock(&lock);
@@ -210,8 +222,9 @@ void next_scene_register(uint64_t vm_bits) {
     static const JNINativeMethod newer[] = {
         { "kind", "(JI)V", (void *)scene_kind },
         { "panels", "(J[F)V", (void *)scene_panels },
+        { "agents", "(JI)V", (void *)scene_agents },
     };
-    for (int i = 0; type && i < 2; i++) {
+    for (int i = 0; type && i < 3; i++) {
         (*env)->RegisterNatives(env, type, &newer[i], 1);
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     }

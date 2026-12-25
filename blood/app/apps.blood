@@ -175,6 +175,22 @@ pub fn in_view(c: next.Ctx, offset: f32, view: f32) -> (u64, u64) {
     (first, first + fit)
 }
 
+/// The air over the first row at rest.
+const LEAD: f32 = 12.0
+/// A row has gone by the time its name is this near the grid's top edge, and is whole this much further down.
+const GONE: f32 = 6.0
+const FADE: f32 = 32.0
+
+/// Fades each row out as its name nears the search field. Once a frame, and only what is painted changes.
+pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>) {
+    let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
+    let high = row_height(c)
+    for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
+        let name = LEAD + (r.to_f32() + 1.0) * high - offset - 20.0
+        next.home.move_to(mut w, grid_id().child("rows").index(r), .Alpha, ui.clamp01((name - GONE) / FADE))
+    }
+}
+
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let apps = c.model.apps
     let shown = c.model.grid
@@ -187,9 +203,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if s.gone is .Some(g) { undo_bar(mut v, c, g.label, .Undo, .Keep) }
             else { search_line(c, mut v) }
         }
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
+                // At rest the first row starts below the fade.
+                v.spacer("lead", .Fill, .Fixed { pt: LEAD })
                 v.spacer("above", .Fill, .Fixed { pt: from.to_f32() * row_height(c) })
                 for r in from..to {
                     v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
