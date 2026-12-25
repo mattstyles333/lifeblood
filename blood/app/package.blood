@@ -38,6 +38,7 @@ Package {
             "next_set_page",
             "next_command_register",
             "next_command",
+            "next_set_panels",
         ]
         common: Link {
             c_sources: [

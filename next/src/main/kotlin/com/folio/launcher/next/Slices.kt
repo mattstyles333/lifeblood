@@ -153,7 +153,7 @@ internal data class OpensSlice(val opens: Map<String, List<Long>>)
 internal data class GridSlice(val keys: List<String>)
 
 @Serializable
-internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean)
+internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean, val hour: Float)
 
 @Serializable
 internal data class RouteEvent(val page: String, val reset: Boolean)

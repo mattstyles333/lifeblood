@@ -119,7 +119,7 @@ jobs:
           # What scene_jni.c looks up by name: a miss there only shows as a home without its scene.
           check libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
             opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
-            opagent_scene_resume opagent_scene_stats
+            opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels
 
       - uses: actions/upload-artifact@v7
         with:

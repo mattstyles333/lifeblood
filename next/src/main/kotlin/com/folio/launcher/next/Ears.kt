@@ -26,6 +26,9 @@ internal class Ears(
     val state: StateFlow<State> = _state
     private var hex: Hex? = null
 
+    /** Everything this phrase has been so far: the field repeats it a moment later, when more may have been heard. */
+    private val said = HashSet<String>()
+
     /** Hex may have been installed or turned on since. */
     fun look() {
         val found = voiceSource(context).component != null
@@ -39,6 +42,7 @@ internal class Ears(
             askPermission()
             return
         }
+        said.clear()
         _state.update { it.copy(mic = "listening", heard = "", note = "") }
         runCatching {
             val session = Hex(
@@ -69,12 +73,13 @@ internal class Ears(
     fun cancel() {
         hex?.cancel()
         hex = null
+        said.clear()
         _state.update { it.copy(mic = "off", heard = "", note = "") }
     }
 
-    /** The words in the field changed. If they are not the ones just heard, the owner typed, and typing wins. */
+    /** The words in the field changed. If they were never heard, the owner typed or closed Search, and that wins. */
     fun typed(words: String) {
-        if (words.trim() != _state.value.heard) cancel()
+        if (words.trim() !in said) cancel()
     }
 
     /** A send that opened nothing is said where the microphone's notes are. */
@@ -87,5 +92,9 @@ internal class Ears(
         _state.update { it.copy(note = context.getString(if (granted) R.string.mic_ready else R.string.mic_refused)) }
     }
 
-    private fun hear(words: String) = _state.update { it.copy(heard = words.replace('\n', ' ').trim()) }
+    private fun hear(words: String) {
+        val heard = words.replace('\n', ' ').trim()
+        if (heard.isNotEmpty()) said += heard
+        _state.update { it.copy(heard = heard) }
+    }
 }

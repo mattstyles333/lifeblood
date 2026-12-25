@@ -1,7 +1,8 @@
 /// The app sheet: every app in a grid, pulled up from the dock. README.md uses this file as its example.
 namespace next.apps
 
-pub enum Msg { Launch { at: u64 } }
+/// `at` is only where the icon was: the list may have changed since it was drawn.
+pub enum Msg { Launch { key: str, at: u64 } }
 
 pub struct State {}
 
@@ -19,18 +20,20 @@ priv fn cell_id(at: u64) -> ui.Id { grid_id().child("rows").index(at / COLUMNS).
 
 /// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack.
 pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg) {
-    let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: c.look.corner_control, pressed_bg: .Some(c.look.edge) })
+    // Without a ground of its own a button gets Blood's.
+    let go = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), radius: c.look.corner_control, pressed_bg: .Some(c.look.edge) })
     v.button_box("go", app.label, .Fill, .Fill, go, move press)
     v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
         let image = c.icons.image(app.icon)
         let style = v.style(ui.Style { radius: size / 2.0, opacity: if app.paused { 0.45 } else { 1.0 } })
         if image.is_none() {
-            let letter = v.style(ui.Style {
-                radius: size / 2.0, bg: .Some(c.look.edge), color: .Some(c.look.soft),
-                font: c.look.font(.Title, .Center),
-            })
-            v.text_box("letter", first(app.label), .Fixed { pt: size }, .Fixed { pt: size }, letter)
-            v.decorative()
+            let round = v.style(ui.Style { radius: size / 2.0, bg: .Some(c.look.edge) })
+            v.col("blank", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center, style: round }) { mut v =>
+                let font = c.look.font(.Title, .Center)
+                let letter = v.style(ui.Style { color: .Some(c.look.soft), font })
+                v.text_box("letter", first(app.label), .Hug, .Hug, letter)
+                v.decorative()
+            }
         } else {
             v.image_styled("image", ui.Size { w: size, h: size }, image, style)
         }
@@ -58,7 +61,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     for k in 0..COLUMNS {
                         v.stack_ix(k, ui.Box { w: .Fill, h: .Fill }) { mut v =>
                             let at = r * COLUMNS + k
-                            if at < shown.len() { icon(mut v, c, apps[shown[at]], ICON, true, .Launch { at }) }
+                            if at < shown.len() { icon(mut v, c, apps[shown[at]], ICON, true, .Launch { key: apps[shown[at]].key.clone(), at }) }
                         }
                     }
                 }
@@ -67,9 +70,9 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn on(mut _s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+pub fn on(mut _s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
-        .Launch { at } => { if at < c.model.grid.len() { out.launch(c.model.apps[c.model.grid[at]].key, cell_id(at)) } }
+        .Launch { key, at } => out.launch(key, cell_id(at))
     }
 }
 

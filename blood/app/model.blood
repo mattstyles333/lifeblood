@@ -53,7 +53,13 @@ pub struct OpensSlice { pub opens: std.Map<str, Vec<i64>> = std.Map.new() }
 pub struct GridSlice { pub keys: Vec<str> = [] }
 
 @derive(std.Json, std.Eq)
-pub struct LookSlice { pub theme: str = "signal", pub speed: f32 = 1.0, pub calm: bool = false }
+pub struct LookSlice {
+    pub theme: str = "signal"
+    pub speed: f32 = 1.0
+    pub calm: bool = false
+    /// The time of day in hours, 0 to 24, which Land takes its colours from.
+    pub hour: f32 = 12.0
+}
 
 @derive(std.Json, std.Eq)
 pub struct Route { pub page: str = "", pub reset: bool = false }
@@ -143,6 +149,7 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         let .Some(got) = decode<LookSlice>(data) else { return false }
         m.look = move got
         m.look.speed = finite(m.look.speed, 0.65, 1.4, 1.0)
+        m.look.hour = finite(m.look.hour, 0.0, 24.0, 12.0)
         return true
     }
     false

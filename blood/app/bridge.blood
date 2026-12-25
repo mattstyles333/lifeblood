@@ -84,6 +84,7 @@ pub enum Command {
     AskOpenCode { ticket: str, token: str, project: str, text: str }
     Mic { on: bool }
     Theme { to: str }
+    Page { name: str }
     Buzz { kind: str }
     Classic { screen: str }
     LineTap { id: str }
@@ -111,6 +112,7 @@ pub fn Command.json(c: Command) -> str {
         .AskOpenCode { ticket, token, project, text } => "{\"do\":\"ask_opencode\",\"ticket\":${quoted(ticket)},\"token\":${quoted(token)},\"project\":${quoted(project)},\"text\":${quoted(text)}}"
         .Mic { on } => "{\"do\":\"mic\",\"on\":${on}}"
         .Theme { to } => "{\"do\":\"theme\",\"to\":${quoted(to)}}"
+        .Page { name } => "{\"do\":\"page\",\"name\":${quoted(name)}}"
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
