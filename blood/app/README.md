@@ -27,7 +27,7 @@ A screen is one file with one namespace, and a page builder edits only that file
 ```blood
 namespace next.apps
 
-pub enum Msg { Launch { at: u64 } }   // what its controls say
+pub enum Msg { Launch { key: str, at: u64 } }   // what its controls say
 pub struct State {}                   // its own state; every field has a default
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool                 // a slice came; true if it was this screen's
@@ -53,6 +53,8 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
   `"docked"` at the top of the screen, and it rides on the keyboard. New fields are added in `Frame.new`.
 - **A drag of its own.** Answer true in `grabs` for the control and the axis; then `Move`s come and one `End` or `Cancel`.
   `Cancel` has no speed and asks for nothing. The thresholds are in `gesture.blood`.
+- `blood lint .` must end without a warning. `silent_catch` is allowed (`blood-lint.json`) because bad data from the shell is
+  dropped on purpose, and never logged.
 - Nothing of a slice, a text or a command is ever logged.
 
 By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):

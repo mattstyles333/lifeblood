@@ -81,14 +81,16 @@ pub fn Frame.is_leaving(f: Frame, who: Option<Screen>) -> bool {
     false
 }
 
-/// A finger came down. True when it wants every move from the shell.
-pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_ns: u64) -> bool {
+/// A finger came down. `stopped` says that it stopped a list that coasted. True when it wants every move from the shell.
+pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_ns: u64, stopped: bool) -> bool {
     let taps = f.finger.taps
     if w.pressed() != ui.Id.none() && f.is_leaving(owner(w, w.pressed())) { ui.android.cancel(mut w) }
     let id = w.pressed()
     let who = if owner(w, id) is .Some(s) { s } else { f.under(w, x, y) }
     f.finger = Finger { mode: .Watch, x, y, id, who, taps }
     f.finger.track.add(x, y, t_ns)
+    f.finger.caught = stopped
+    if stopped { ui.android.cancel(mut w) }
     if f.top_layer() is .Some(_) { return false }
     let at = f.at(w)
     if std.f32.abs(at - f.page.to_f32()) * f.c.width > 1.0 {
@@ -158,14 +160,16 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
     let step_x = dx
     let step_y = dy
     if f.finger.mode is .Watch {
-        let axis = if raw { gesture.axis(f.finger.dx, f.finger.dy, gesture.SLOP, gesture.SHEET_SLOP) }
+        // Only the way up is early: a tap or a hold that slips a little down is still one.
+        let slop_y = if f.finger.dy < 0.0 { gesture.SHEET_SLOP } else { gesture.SLOP }
+        let axis = if raw { gesture.axis(f.finger.dx, f.finger.dy, gesture.SLOP, slop_y) }
             else { gesture.axis(f.finger.dx, f.finger.dy, 0.01, 0.01) }
         if axis is .Unknown { return false }
         f.choose(mut w, axis)
         // What it went before it was clear is part of it, less the slop, so nothing jumps.
         if raw {
             step_x = past(f.finger.dx, gesture.SLOP)
-            step_y = past(f.finger.dy, gesture.SHEET_SLOP)
+            step_y = past(f.finger.dy, slop_y)
         }
     }
     match f.finger.mode {
@@ -288,6 +292,13 @@ pub fn Frame.drop_finger(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.finger_up(mut w, 0.0, 0.0, true, w.now_ns)
     ui.android.cancel(mut w)
     // The real finger may still be down.
+    f.finger.mode = .Spent
+}
+
+/// What lies under the finger is another thing now, as when an app was installed: neither a tap nor a hold is meant for it.
+pub fn Frame.forget_press(mut f: Frame, mut w: ui.Scene<Msg>) {
+    if !(f.finger.mode is .Watch) { return }
+    ui.android.cancel(mut w)
     f.finger.mode = .Spent
 }
 

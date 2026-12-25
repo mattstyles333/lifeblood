@@ -27,6 +27,8 @@ pub struct App {
     told: f32 = -1.0
     /// The last drag went to one of Blood's lists, so its coasting does too.
     lists: bool = false
+    /// A touch has just stopped what coasted. It holds until the touch itself comes, or the next frame.
+    stopped: bool = false
     reading: bool = false
     reader: Vec<u8> = []
 }
@@ -117,11 +119,17 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
     }
     if ev.kind == ui.android.EV_EDGES {
         if ui.android.Edges.decode(data) is .Some(e) {
-            app.frame.c.top = std.num.max<f32>(e.status.top, e.cutout.top)
-            app.frame.c.bottom = std.num.max<f32>(e.navigation.bottom, e.cutout.bottom)
+            let top = std.num.max<f32>(e.status.top, e.cutout.top)
+            let bottom = std.num.max<f32>(e.navigation.bottom, e.cutout.bottom)
             let keys = std.num.max<f32>(0.0, e.ime.bottom - e.navigation.bottom)
             app.frame.keyboard(mut app.surface.inner.window, keys, keys)
-            app.frame.settle(mut app.surface.inner.window)
+            // The keyboard sends these too, and it moves neither the pages nor the sheet.
+            if top != app.frame.c.top || bottom != app.frame.c.bottom {
+                app.frame.c.top = top
+                app.frame.c.bottom = bottom
+                app.frame.drop_finger(mut app.surface.inner.window)
+                app.frame.settle(mut app.surface.inner.window)
+            }
         }
         return 0
     }
@@ -174,6 +182,7 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         return 0
     }
     if ev.kind == ui.engine.EV_TICK {
+        app.stopped = false
         app.tick(handle, ev)
         // A long press has the finger from now on. The shell heeds this only while one is down.
         return if app.frame.finger.mode is .Given { ui.android.REQ_CAPTURE } else { 0 }
@@ -184,7 +193,9 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         // The closed sheet's first apps lie unseen behind the navigation bar, where nothing may be tapped.
         let unseen = app.frame.sheet == 0.0 && app.frame.top_layer() is .None && y > app.frame.c.height - app.frame.c.bottom
         if !unseen { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
-        return if app.frame.finger_down(mut app.surface.inner.window, x, y, ev.t_ns) { ui.android.REQ_CAPTURE } else { 0 }
+        let stopped = app.stopped
+        app.stopped = false
+        return if app.frame.finger_down(mut app.surface.inner.window, x, y, ev.t_ns, stopped) { ui.android.REQ_CAPTURE } else { 0 }
     }
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     if ev.kind == ui.engine.EV_RESIZE {
@@ -221,6 +232,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         app.frame.heard_look(hour, now_ns)
     }
     let own = app.frame.screens.read(code, data)
+    if shared && (code == APPS || code == DOCK) { app.frame.forget_press(mut app.surface.inner.window) }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
     // The numbers come every second and show only after they were asked for.
     if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
@@ -247,6 +259,7 @@ priv fn App.scrolled(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [
     let dy = ev.b.to_f32() / 16.0
     let coasting = (ev.mods >> 19) & 7
     if coasting != 0 {
+        app.stopped = coasting == ui.android.BACK_CANCEL
         if app.frame.finger.mode != .Idle { return ui.android.REQ_STOP_FLING }
         if app.lists { ui.android.route(mut app.surface.inner.window, mut app.frame, ev); return 0 }
         return if app.frame.coast(mut app.surface.inner.window, dy) { 0 } else { ui.android.REQ_STOP_FLING }
