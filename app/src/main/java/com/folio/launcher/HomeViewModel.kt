@@ -588,11 +588,13 @@ class HomeViewModel(
 
     fun closePeek() = docket.closePeek()
 
-    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>): Boolean =
-        docket.sendFormAnswer(askId, fingerprint, inputs)
+    suspend fun readAsks(openId: String, rootId: String) = docket.readAsks(openId, rootId)
 
-    fun answerPermission(askId: String, fingerprint: String, approve: Boolean): Boolean =
-        docket.answerPermission(askId, fingerprint, approve)
+    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>, done: (Delivery) -> Unit = {}): Boolean =
+        docket.sendFormAnswer(askId, fingerprint, inputs, done)
+
+    fun answerPermission(askId: String, fingerprint: String, approve: Boolean, done: (Delivery) -> Unit = {}): Boolean =
+        docket.answerPermission(askId, fingerprint, approve, done)
 
     fun sendFollowUp(sessionId: String, text: String, done: (Delivery) -> Unit = {}): Boolean =
         docket.sendFollowUp(sessionId, text, done)

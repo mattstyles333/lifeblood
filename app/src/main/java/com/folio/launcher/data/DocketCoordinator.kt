@@ -59,6 +59,18 @@ internal class DocketCoordinator(
         data
     }
 
+    /**
+     * What a session is asking, read now: never from a cache, so it began after the call. Null when it could not be
+     * read whole.
+     */
+    suspend fun readAsks(openId: String, rootId: String): List<PeekAsk>? = peekLock.withLock {
+        val board = extra.value
+        val pair = board.openCodePair ?: return null
+        if (app.connectivity.network.value == Net.None) return null
+        val data = openCode.clientFor(pair.first, pair.second).peek(openId, rootId).data ?: return null
+        if (extra.value.openCodePair != pair || data.asksFailed) null else data.asks
+    }
+
     /** The peek card's own read: cancelled when the card closes and when Opagent stops. */
     private var peekJob: Job? = null
 
@@ -162,7 +174,9 @@ internal class DocketCoordinator(
     private fun delivery(outcome: AnswerOutcome): Delivery = when {
         outcome is AnswerOutcome.Sent -> Delivery.Sent
         uncertain(outcome) -> Delivery.Unknown
-        else -> Delivery.NotSent
+        outcome == AnswerOutcome.Unreachable || outcome == AnswerOutcome.NotSet ||
+            outcome == AnswerOutcome.ServerChanged -> Delivery.NotSent
+        else -> Delivery.Refused
     }
 
     /** It may have arrived: no reply, or a 5xx, which a proxy can send after OpenCode already has the request. */
@@ -323,7 +337,12 @@ internal class DocketCoordinator(
      * what was shown still match the server's read. Nothing here throws into Home, nothing is ever
      * retried, and a press while another answer is in flight is refused, not queued.
      */
-    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>): Boolean {
+    fun sendFormAnswer(
+        askId: String,
+        fingerprint: String,
+        inputs: Map<Int, FieldInput>,
+        done: (Delivery) -> Unit = {},
+    ): Boolean {
         val peek = extra.value.peek ?: return false
         if (answerInFlight != null) {
             noticeStillSending(askId)
@@ -332,11 +351,16 @@ internal class DocketCoordinator(
         if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
         val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Question && it.display().answerable } ?: return false
         val answer = (PeekAnswer.build(ask.fields, inputs) as? PeekAnswerResult.Ready)?.answer ?: return false
-        return startAnswer(ask, fingerprint) { client -> client.replyForm(ask.sessionId, ask.id, fingerprint, answer) }
+        return startAnswer(ask, fingerprint, done = done) { client -> client.replyForm(ask.sessionId, ask.id, fingerprint, answer) }
     }
 
     /** Deny or approve a permission once (never "always"): one POST, only if id and fingerprint match. */
-    fun answerPermission(askId: String, fingerprint: String, approve: Boolean): Boolean {
+    fun answerPermission(
+        askId: String,
+        fingerprint: String,
+        approve: Boolean,
+        done: (Delivery) -> Unit = {},
+    ): Boolean {
         val peek = extra.value.peek ?: return false
         if (answerInFlight != null) {
             noticeStillSending(askId)
@@ -347,7 +371,7 @@ internal class DocketCoordinator(
         // Deny needs only the request id; approve also needs the whole request shown (note 5).
         val usable = ask.display().let { if (approve) it.approvable else it.answerable }
         if (!usable) return false
-        return startAnswer(ask, fingerprint) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
+        return startAnswer(ask, fingerprint, done = done) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
     }
 
     /** Follow-up prompt from the docket: one POST `/prompt`, never retried. */
@@ -398,6 +422,7 @@ internal class DocketCoordinator(
         }
         scope.launch {
             var delivery = Delivery.Unknown
+            var reported = false
             try {
                 val latest = try {
                     prefsStore.data.first()
@@ -420,6 +445,9 @@ internal class DocketCoordinator(
                     }
                 }
                 delivery = delivery(outcome)
+                // Before the card changes, so that a caller's own gate is shut when it does.
+                reported = true
+                done(delivery)
                 try {
                     applyAnswer(ticket, ask, fingerprint, kind, outcome, sentLabel, goneLabel)
                 } catch (e: CancellationException) {
@@ -434,7 +462,7 @@ internal class DocketCoordinator(
             } finally {
                 answerInFlight = null
                 clearSendingId(ticket)
-                done(delivery)
+                if (!reported) done(delivery)
             }
         }
         return true

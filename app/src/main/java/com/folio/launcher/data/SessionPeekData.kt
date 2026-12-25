@@ -469,7 +469,14 @@ data class PeekData(
 data class PeekNotice(val askId: String, val text: String)
 
 /** What became of one press, for a caller that outlives the card. */
-enum class Delivery { Sent, NotSent, Unknown }
+enum class Delivery {
+    Sent,
+    /** Proven: nothing left the phone. */
+    NotSent,
+    /** The server answered, and said no. */
+    Refused,
+    Unknown,
+}
 
 /**
  * The server a peek card's data was read from (brief folio-8b note 3). The answer ticket is built

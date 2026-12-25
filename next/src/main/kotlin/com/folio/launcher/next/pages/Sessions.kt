@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNot
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -56,6 +57,7 @@ private const val UNDO_MS = 3_000L
 private const val SETTLE_MS = 100L
 /** A key's command arrives within this of the key. */
 private const val KEY_MS = 1_000L
+private const val RECHECK_MS = 5_000L
 private const val TICK_MS = 30_000L
 
 /** The finger on the interface, historical samples included. Main thread writes. */
@@ -135,6 +137,21 @@ private data class Reply(val n: Long, val words: String, val state: String)
 private val replies = MutableStateFlow<Map<String, Reply>>(emptyMap())
 private var replyCount = 0L
 
+/**
+ * A request whose answer may or may not have arrived. No button answers it again until a read begun after that result
+ * still shows it open, unchanged. `state` is "checking", "failed" (the last read) or "gone".
+ */
+private data class Doubt(val open: String, val root: String, val ask: String, val print: String, val state: String)
+
+private val doubts = MutableStateFlow<Map<String, Doubt>>(emptyMap())
+
+private fun doubtOf(all: Map<String, Doubt>, open: String, ask: String, print: String) =
+    all["$open/$ask"]?.takeIf { it.print == print }
+
+private fun doubt(open: String, root: String, ask: String, print: String, result: Delivery) {
+    if (result == Delivery.Unknown) doubts.value += "$open/$ask" to Doubt(open, root, ask, print, "checking")
+}
+
 /** Counts docket presses, so that the same failure twice is still news to the interface. */
 private val presses = MutableStateFlow(0L)
 
@@ -180,6 +197,8 @@ private data class Docket(
     val busy: Boolean = false, val installed: Boolean = false, val asks: List<Ask> = emptyList(),
     val asksFailed: Boolean = false, val presses: Long = 0, val replyN: Long = 0, val replyState: String = "",
     val replyWords: String = "",
+    /** "" or why the request up has no buttons: "checking" or "failed". */
+    val check: String = "",
 )
 
 @Serializable
@@ -197,9 +216,12 @@ private fun age(now: Long, since: Long): String {
 /** One number for each session, for as long as the app runs: what a press on its row says. Main thread only. */
 private val numbers = HashMap<String, Long>()
 
-private fun row(b: BoardSession, now: Long): Row {
-    val quick = b.quickAnswer
-    val line = when (b.state) {
+private fun row(b: BoardSession, now: Long, doubted: Map<String, Doubt>): Row {
+    val doubt = b.quickAnswer?.let { doubtOf(doubted, b.openId, it.askId, it.fingerprint) }
+    val quick = b.quickAnswer.takeIf { doubt == null }
+    val line = if (doubt != null) {
+        if (doubt.state == "failed") "Couldn't check your answer yet. Open it to see." else "Checking your answer…"
+    } else when (b.state) {
         SessionState.NeedsYou -> b.stepLine ?: b.askHeadline ?: "Asking…"
         SessionState.Working -> b.nowLine ?: "Working"
         else -> b.saidLine.orEmpty()
@@ -240,38 +262,51 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             delay(TICK_MS)
         }
     }
-    val board = combine(model.state, bar, Press.down, ticks) { s, shown, down, _ -> Triple(s, shown, down) }
+    val answered = combine(bar, doubts) { shown, doubted -> shown to doubted }
+    val board = combine(model.state, answered, Press.down, ticks) { s, more, down, _ -> Triple(s, more, down) }
         .filterNot { it.third }
-        .map { (s, shown, _) ->
+        .map { (s, more, _) ->
+            val (shown, doubted) = more
             val now = System.currentTimeMillis()
             // A board that is not being read keeps the ages it had when it was.
             val at = if (s.homeLink == HomeLink.Live || s.openCodeReadAtMs <= 0L) now else s.openCodeReadAtMs
             Board(
                 link = link(s),
                 held = s.passHeld,
-                waiting = waiting.of(s.sessionGroups.waiting).map { row(it, at) },
-                running = running.of(s.sessionGroups.running).map { row(it, at) },
-                finished = finished.of(s.sessionGroups.finished).map { row(it, at) },
+                waiting = waiting.of(s.sessionGroups.waiting).map { row(it, at, doubted) },
+                running = running.of(s.sessionGroups.running).map { row(it, at, doubted) },
+                finished = finished.of(s.sessionGroups.finished).map { row(it, at, doubted) },
                 undo = shown.undo?.open.orEmpty(),
                 undoLabel = shown.undo?.label.orEmpty(),
                 told = shown.said(),
             )
         }
-    val docket = combine(model.state, Press.down, replies, presses) { s, down, sent, count ->
-        Triple(s, down, sent to count)
-    }
+    val news = combine(replies, presses, doubts) { sent, count, doubted -> Triple(sent, count, doubted) }
+    val docket = combine(model.state, Press.down, news) { s, down, more -> Triple(s, down, more) }
         .filterNot { it.second }
         .map { (s, _, more) ->
-            val (sent, count) = more
+            val (sent, count, doubted) = more
+            // A session dropped from a live board takes its words with it.
+            if (s.homeLink == HomeLink.Live && !s.boardPreRead) {
+                val g = s.sessionGroups
+                val there = (g.waiting + g.running + g.finished).mapTo(HashSet()) { it.openId }
+                if (replies.value.keys.any { it !in there }) replies.value = replies.value.filterKeys { it in there }
+            }
             val d = docket(s)
             val reply = sent[d.open]
             val first = d.asks.firstOrNull()
-            val key = listOf(d.open, first?.id.orEmpty(), first?.print.orEmpty()).joinToString("\u0000")
+            val check = first?.let { doubtOf(doubted, d.open, it.id, it.print)?.state }
+                ?.let { if (it == "failed") it else "checking" }.orEmpty()
+            // Buttons that come back after a check start the clock again.
+            val key = listOf(d.open, first?.id.orEmpty(), first?.print.orEmpty(), check.isEmpty()).joinToString("\u0000")
             if (key != shownKey) {
                 shownAt = SystemClock.uptimeMillis()
                 shownKey = key
             }
-            d.copy(presses = count, replyN = reply?.n ?: 0L, replyState = reply?.state.orEmpty(), replyWords = reply?.words.orEmpty())
+            d.copy(
+                presses = count, replyN = reply?.n ?: 0L, replyState = reply?.state.orEmpty(),
+                replyWords = reply?.words.orEmpty(), check = check,
+            )
         }
     return arrayOf(json(Bridge.SESSIONS, board), json(Bridge.PEEK, docket))
 }
@@ -354,7 +389,7 @@ internal class SessionCommands(
             return when (result) {
                 null -> "$early“$label” is on its way."
                 Delivery.Sent -> "${early}Sent: “$label”."
-                Delivery.NotSent -> "Not sent: “$label” to $title. Open the session to answer."
+                Delivery.NotSent, Delivery.Refused -> "Not sent: “$label” to $title. Open the session to answer."
                 Delivery.Unknown -> "${early}Couldn't tell if “$label” to $title was sent. Check in OpenCode."
             }
         }
@@ -362,10 +397,43 @@ internal class SessionCommands(
 
     init {
         Press.down.value = false
+        scope.launch {
+            while (true) {
+                doubts.first { all -> all.values.any { it.state != "gone" } }
+                // Only while on screen, as every read of OpenCode is.
+                if (view.isShown && view.windowVisibility == View.VISIBLE) {
+                    for ((key, d) in doubts.value) if (d.state != "gone") recheck(key, d)
+                }
+                delay(RECHECK_MS)
+            }
+        }
     }
 
     private val reader: Boolean
         get() = (activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
+
+    private suspend fun recheck(key: String, d: Doubt) {
+        val asks = model.readAsks(d.open, d.root)
+        // Another uncertain result since this read began needs a read of its own.
+        if (doubts.value[key] !== d) return
+        if (asks == null) {
+            if (d.state != "failed") doubts.value += key to d.copy(state = "failed")
+            return
+        }
+        val still = asks.firstOrNull { it.id == d.ask }
+        if (still == null) doubts.value += key to d.copy(state = "gone") else doubts.value -= key
+    }
+
+    /** One docket answer: refused while the last one to this request is in doubt. */
+    private inline fun answer(c: JsonObject, meant: Boolean, send: (String, String, (Delivery) -> Unit) -> Boolean) {
+        val open = c.text("open")
+        val ask = c.text("ask")
+        val print = c.text("print")
+        val root = model.state.value.peek?.rootId.orEmpty()
+        pass(meant && mature(open) && current(c) && doubtOf(doubts.value, open, ask, print) == null) {
+            send(ask, print) { result -> doubt(open, root, ask, print, result) }
+        }
+    }
 
     fun run(c: JsonObject) {
         val open = c.text("open")
@@ -391,19 +459,13 @@ internal class SessionCommands(
                 // What was said has been seen; what happens while away is said on the way back.
                 if (!seen) bar.value = bar.value.copy(told = "", failed = "")
             }
-            "s_answer" -> pass(mature(open) && current(c)) {
-                model.sendFormAnswer(c.text("ask"), c.text("print"), inputs(c))
-            }
-            "s_deny" -> pass(mature(open) && current(c)) {
-                model.answerPermission(c.text("ask"), c.text("print"), approve = false)
-            }
+            "s_answer" -> answer(c, true) { ask, print, done -> model.sendFormAnswer(ask, print, inputs(c), done) }
+            "s_deny" -> answer(c, true) { ask, print, done -> model.answerPermission(ask, print, false, done) }
             "s_approve" -> {
                 // A screen reader, keyboard or switch can't hold; it is asked twice instead. A finger must have held,
                 // still, all 800 ms.
                 val meant = if (c.text("by") == "reader") reader || untouched() || keyed() else Press.heldFully(SystemClock.uptimeMillis())
-                pass(meant && mature(open) && current(c)) {
-                    model.answerPermission(c.text("ask"), c.text("print"), approve = true)
-                }
+                answer(c, meant) { ask, print, done -> model.answerPermission(ask, print, true, done) }
             }
             "s_send" -> reply(open, c.text("text").trim())
         }
@@ -454,6 +516,7 @@ internal class SessionCommands(
                     val state = when (result) {
                         Delivery.Sent -> "sent"
                         Delivery.NotSent -> "failed"
+                        Delivery.Refused -> "refused"
                         Delivery.Unknown -> "unknown"
                     }
                     replies.value += open to Reply(n, words, state)
@@ -491,6 +554,9 @@ internal class SessionCommands(
         if (session == null || quick == null || quick.askId != c.text("ask") || quick.fingerprint != c.text("print")) {
             return tell("Not sent: that question changed.")
         }
+        if (doubtOf(doubts.value, session.openId, quick.askId, quick.fingerprint) != null) {
+            return tell("Not sent: still checking your last answer to that.")
+        }
         val decline = c.text("by") == "decline"
         val label = (if (decline) quick.declineLabel else quick.primaryLabel) ?: return
         gone = null
@@ -514,6 +580,7 @@ internal class SessionCommands(
                 show()
                 val started = model.sendQuickAnswer(session, quick, decline) { result ->
                     going.result = result
+                    doubt(session.openId, session.rootId, quick.askId, quick.fingerprint, result)
                     report(going)
                 }
                 if (!started) {
