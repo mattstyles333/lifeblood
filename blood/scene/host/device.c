@@ -1,8 +1,13 @@
 // Finds the GPU and builds what doesn't depend on the window: mesh, frame slots, render pass and pipelines.
+#define _DEFAULT_SOURCE // fileno, fsync
 #include "gpu.h"
 
 #include <dlfcn.h>
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "glass.h"
 #include "flat_spv.h"
@@ -397,7 +402,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t 
         .layout = kind == FLAT ? g->flat_layout : g->layout, .renderPass = g->passes[kind].shown };
     VkPipeline pipeline;
     bool ok = made == 2
-        && g->CreateGraphicsPipelines(g->device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline) == VK_SUCCESS;
+        && g->CreateGraphicsPipelines(g->device, g->cache, 1, &info, NULL, &pipeline) == VK_SUCCESS;
     if (ok) *out = pipeline;
     while (made > 0) g->DestroyShaderModule(g->device, stages[--made].module, NULL);
     return ok;
@@ -439,9 +444,98 @@ bool gpu_pass(Gpu *g, uint32_t kind) {
         && open_pipelines(g, kind);
 }
 
-bool gpu_open(Gpu *g, bool offscreen, uint32_t seed) {
-    *g = (Gpu){ .offscreen = offscreen, .seed = seed };
-    if (open_instance(g, offscreen) && open_device(g, offscreen) && open_layouts(g) && open_slots(g)) return true;
+// The cache file: this header, then what the driver gave. A driver may not survive damaged data, so anything that is not
+// exactly what was written for this GPU and driver is left alone.
+typedef struct CacheHeader {
+    uint32_t magic, vendor, device, driver;
+    uint8_t uuid[VK_UUID_SIZE];
+    uint32_t size, sum;
+} CacheHeader;
+
+#define CACHE_MAGIC 0x3143504Fu // "OPC1"
+#define CACHE_MOST (8u << 20)
+
+static uint32_t checksum(const uint8_t *data, size_t size) { // FNV-1a
+    uint32_t sum = 2166136261u;
+    for (size_t i = 0; i < size; i++) sum = (sum ^ data[i]) * 16777619u;
+    return sum;
+}
+
+static CacheHeader cache_header(const Gpu *g) {
+    VkPhysicalDeviceProperties about;
+    g->GetPhysicalDeviceProperties(g->physical, &about);
+    CacheHeader h = { .magic = CACHE_MAGIC, .vendor = about.vendorID, .device = about.deviceID, .driver = about.driverVersion };
+    memcpy(h.uuid, about.pipelineCacheUUID, sizeof(h.uuid));
+    return h;
+}
+
+// What the file holds, to be freed, or NULL.
+static uint8_t *cache_read(const Gpu *g, size_t *size) {
+    FILE *file = g->cache_path[0] ? fopen(g->cache_path, "rb") : NULL;
+    if (file == NULL) return NULL;
+    CacheHeader want = cache_header(g), got;
+    uint8_t *data = NULL;
+    if (fread(&got, sizeof(got), 1, file) == 1 && got.size != 0 && got.size <= CACHE_MOST
+        && memcmp(&got, &want, offsetof(CacheHeader, size)) == 0 && (data = malloc(got.size)) != NULL
+        && (fread(data, 1, got.size, file) != got.size || fgetc(file) != EOF || checksum(data, got.size) != got.sum)) {
+        free(data);
+        data = NULL;
+    }
+    fclose(file);
+    if (data) *size = got.size;
+    return data;
+}
+
+// Without a cache the pipelines are only built again, so nothing here can fail the scene.
+static void open_cache(Gpu *g) {
+    size_t size = 0;
+    uint8_t *data = cache_read(g, &size);
+    VkPipelineCacheCreateInfo info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size,
+        .pInitialData = data };
+    VkPipelineCache made;
+    VkResult r = g->CreatePipelineCache(g->device, &info, NULL, &made);
+    if (r != VK_SUCCESS && data) {
+        info.initialDataSize = size = 0;
+        r = g->CreatePipelineCache(g->device, &info, NULL, &made);
+    }
+    if (r == VK_SUCCESS) {
+        g->cache = made;
+        g->cache_saved = size;
+    }
+    free(data);
+}
+
+// Written beside the file and then moved over it, so the file is always whole.
+void gpu_cache_save(Gpu *g) {
+    if (!g->cache || !g->cache_path[0]) return;
+    size_t size = 0;
+    if (g->GetPipelineCacheData(g->device, g->cache, &size, NULL) != VK_SUCCESS || size == 0 || size > CACHE_MOST
+        || size == g->cache_saved) return;
+    uint8_t *data = malloc(size);
+    char beside[520];
+    if (data != NULL && g->GetPipelineCacheData(g->device, g->cache, &size, data) == VK_SUCCESS
+        && (size_t)snprintf(beside, sizeof(beside), "%s.new", g->cache_path) < sizeof(beside)) {
+        CacheHeader h = cache_header(g);
+        h.size = (uint32_t)size;
+        h.sum = checksum(data, size);
+        FILE *file = fopen(beside, "wb");
+        if (file != NULL) {
+            bool ok = fwrite(&h, sizeof(h), 1, file) == 1 && fwrite(data, 1, size, file) == size
+                && fflush(file) == 0 && fsync(fileno(file)) == 0;
+            ok = fclose(file) == 0 && ok;
+            if (ok && rename(beside, g->cache_path) == 0) g->cache_saved = size;
+            else remove(beside);
+        }
+    }
+    free(data);
+}
+
+bool gpu_open(Gpu *g, bool offscreen, uint32_t seed, const char *cache_path) {
+    *g = (Gpu){ .offscreen = offscreen, .seed = seed, .cache_path = cache_path };
+    if (open_instance(g, offscreen) && open_device(g, offscreen) && open_layouts(g) && open_slots(g)) {
+        open_cache(g);
+        return true;
+    }
     gpu_close(g);
     return false;
 }
@@ -453,6 +547,7 @@ void gpu_close(Gpu *g) {
         g->DeviceWaitIdle(g->device); // answers at once on a lost device
         targets_close(g, false);
         close_passes(g);
+        if (g->cache) g->DestroyPipelineCache(g->device, g->cache, NULL);
         for (uint32_t i = 0; i < SLOTS; i++) {
             Slot *s = &g->slots[i];
             gpu_buffer_close(g, &s->frame);

@@ -35,6 +35,7 @@ internal data class HomeSlice(
     val ringer: String,
     val charging: Boolean,
     val charge: Float,
+    val ai: String,
     val music: Boolean,
     val media: Boolean,
     val quote: String,
@@ -42,6 +43,9 @@ internal data class HomeSlice(
     val lines: List<LineRow>,
     val hint: String,
     val onboarding: String,
+    val clock: Boolean,
+    val refused: Boolean,
+    val waiting: Boolean,
 )
 
 @Serializable
@@ -134,6 +138,7 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
         },
         charging = s.charging,
         charge = if (s.charge.isFinite()) s.charge.coerceIn(0f, 1f) else 0f,
+        ai = s.aiLabel,
         music = s.musicPlaying,
         media = s.musicPresent,
         // An agent's quote takes the daily one's place, as on Opagent's own home.
@@ -153,6 +158,9 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
             OnboardingStep.Access -> "access"
             null -> ""
         },
+        clock = s.showClock,
+        refused = s.startOnPass,
+        waiting = s.sessionGroups.waiting.isNotEmpty(),
     )
 }
 

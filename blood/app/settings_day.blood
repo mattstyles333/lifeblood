@@ -166,10 +166,10 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
         kit.section(mut v, c.look, "places", "Places")
         let row = kit.Setting { label: "Behave by place", help: "Changes the ringer and the page next to home" }
         kit.switch_row(mut v, c.look, "notice-places", row, p.on) { want => .Places { on: want } }
-        kit.text(mut v, c.look, "where", .Meta, p.place.clone(), .Soft)
         if slice.agents.control is .Some(_) {
             kit.text(mut v, c.look, "told", .Meta, "On or off, your hub is told when you arrive at or leave a saved place.", .Soft)
         }
+        kit.text(mut v, c.look, "where", .Meta, p.place.clone(), .Soft)
         v.col("here", ui.Box { gap: 8.0 }) { mut v =>
             for i in 0..p.rows.len() {
                 let place = p.rows[i]

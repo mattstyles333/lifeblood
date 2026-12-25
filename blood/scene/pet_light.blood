@@ -1,0 +1,170 @@
+/// How each theme and hour lights Bloody, and the library's calls for him (their names start with `scene_world_`, which
+/// the package already exports).
+namespace scene
+
+/// Light in the space he is drawn in: x right, y up, z towards the eye. Colours are linear. Mirrors the block in
+/// `shaders/pet.glsl`.
+@repr(C)
+@derive(Copy)
+pub struct PetLight {
+    /// Towards the key light, and towards the light behind him that draws his edge.
+    pub key: [f32; 4]
+    pub rim: [f32; 4]
+    pub key_colour: [f32; 4]
+    pub rim_colour: [f32; 4]
+    /// What falls on him from above, and what comes back off the ground.
+    pub sky: [f32; 4]
+    pub ground: [f32; 4]
+    /// Coloured light from each side: the glass's streaks.
+    pub left: [f32; 4]
+    pub right: [f32; 4]
+    /// The kind of scene, how night it is, how low the sun is, and one spare.
+    pub scene: [f32; 4]
+}
+
+fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
+
+fn pet_toward(x: f32, y: f32, z: f32) -> [f32; 4] { pet_vec(math.Vec3.new(x, y, z).normalize_or_zero()) }
+
+/// 1 in full night, 0 in full day.
+fn pet_night(day: f32) -> f32 { 1.0 - smoothstep(-0.16, 0.3, std.f32.sin(std.f32.TAU * (day - 0.25))) }
+
+/// The light of scene `kind` at `day` (0 midnight, 0.5 noon). The key comes from the side the sun or moon is on, the
+/// sky lights from above, the ground gives back from below, and a light behind him draws his edge.
+fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
+    let night = pet_night(day)
+    let turn = std.f32.TAU * (day - 0.25)
+    let up = std.f32.sin(turn)
+    let east = std.f32.cos(turn)
+    let low = 1.0 - smoothstep(0.05, 0.65, up.abs())
+    // Screen right is +x. The sun rises on the left and sets on the right; the moon stands a little right.
+    let from = (-east * 1.5 - 0.28 * smoothstep(0.3, 0.9, up)) * (1.0 - night) + 0.45 * night
+    let high = (0.28 + 0.85 * std.num.max(up, 0.0)) * (1.0 - night) + 0.75 * night
+    let dawn = math.Vec3.new(1.0, 0.50, 0.42)
+    let dusk = math.Vec3.new(1.0, 0.44, 0.05)
+    let sun = math.Vec3.new(1.0, 0.95, 0.90).lerp(if east > 0.0 { dawn } else { dusk }, low)
+    let moon = math.Vec3.new(0.16, 0.28, 0.70)
+    let key_colour = sun.lerp(moon, night).scale((1.65 - 0.10 * low) * (1.0 - night) + 0.55 * night)
+    let key = pet_toward(from, high, 0.62 - 0.34 * low * (1.0 - night))
+    // Behind and across from the key, but round on the sun's own side while it is low.
+    let rim = pet_toward((if from > 0.0 { -0.75 } else { 0.75 }) * (1.0 - 2.0 * low * (1.0 - night)), 0.45, -0.5)
+    let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let low_sun = low * (1.0 - night)
+    let tag: [f32; 4] = [kind.to_f32(), night, low * (1.0 - night), 0.0]
+    if kind == LAND {
+        let l = light_at(day, theme)
+        // The rock and its grass are lit as the hills are, so they need the sun's glow, the ground's own colours and
+        // the air's: the two side lights and three spare numbers carry them.
+        let cool = math.Vec3.new(std.num.min(l.horizon.x, l.horizon.z * 0.66), std.num.min(l.horizon.y, l.horizon.z * 0.84), l.horizon.z)
+        let air = l.zenith.scale(1.25).lerp(cool, 0.42)
+        let grey = air.x * 0.25 + air.y * 0.60 + air.z * 0.15
+        let shade = air.lerp(math.Vec3.splat(grey), 0.25)
+        let glow = pet_vec(l.glow)
+        glow[3] = l.high.x
+        let low = pet_vec(l.low)
+        low[3] = l.high.y
+        let fill = pet_vec(shade.scale(1.1).add(l.horizon.scale(0.12)).scale(1.0 - 0.3 * low_sun).add(math.Vec3.splat(0.008)))
+        fill[3] = l.high.z
+        let tag_land = tag
+        tag_land[3] = l.stars
+        return PetLight {
+            key: pet_toward(l.toward.x * 3.0 + from * 0.5, high, 0.45), rim, key_colour: pet_vec(key_colour)
+            rim_colour: pet_vec(l.glow.scale(0.45).add(l.horizon.scale(0.9)).add(sun.scale(0.9 * low_sun)).add(math.Vec3.new(0.04, 0.08, 0.20).scale(night)))
+            sky: fill
+            ground: pet_vec(l.low.scale(1.6).add(math.Vec3.new(0.08, 0.05, 0.02).scale(1.0 - night)))
+            left: glow, right: low, scene: tag_land
+        }
+    }
+    let dim = 1.0 - 0.8 * night
+    let above = math.Vec3.new(0.34, 0.42, 0.56).lerp(if east > 0.0 { math.Vec3.new(0.22, 0.10, 0.20) } else { math.Vec3.new(0.22, 0.07, 0.05) }, low)
+    if kind == SIGNAL {
+        // Its field gives a mint light from below at every hour, and more of the eye's share at night.
+        PetLight {
+            key, rim, key_colour: pet_vec(key_colour)
+            rim_colour: pet_vec(math.Vec3.new(0.55, 1.20, 1.00).lerp(sun.scale(1.7), low).lerp(math.Vec3.new(0.15, 0.40, 0.95), night))
+            sky: pet_vec(above.scale(0.45 * dim).add(math.Vec3.new(0.004, 0.008, 0.022)))
+            ground: pet_vec(math.Vec3.new(0.02, 0.42, 0.20).scale(1.0 - 0.45 * night))
+            left: none, right: none, scene: tag
+        }
+    } else {
+        // Glass: its own orange, green and violet streaks on his sides and edge.
+        let streak = 1.0 - 0.5 * night
+        PetLight {
+            key, rim: pet_toward(0.7, 0.55, -0.45), key_colour: pet_vec(key_colour)
+            rim_colour: pet_vec(math.Vec3.new(0.90, 0.30, 2.40).lerp(sun.scale(1.8), low).scale(streak))
+            sky: pet_vec(above.scale(0.5 * dim).add(math.Vec3.new(0.006, 0.004, 0.024)))
+            ground: pet_vec(math.Vec3.new(0.05, 0.05, 0.07).scale(streak))
+            left: pet_vec(math.Vec3.new(1.50, 0.55, 0.03).scale(streak))
+            right: pet_vec(math.Vec3.new(0.02, 0.95, 0.62).scale(streak))
+            scene: tag
+        }
+    }
+}
+
+/// How far up the window the wave of `s` holds the field under `x`, `y`, as a part of the window's height.
+fn pet_lift_of(s: Signal, look: Look, x: f32, y: f32) -> f32 {
+    let ray = look.ahead.add(look.right.scale(2.0 * x - 1.0)).add(look.up.scale(1.0 - 2.0 * y))
+    let fall = std.num.max(-ray.y, 0.085)
+    let far = look.eye.y / fall
+    let at = lifted(s, look.eye.x + ray.x * far, look.eye.z + ray.z * far)
+    std.num.clamp(at.y / (far * 2.0 * HALF_VIEW), -0.015, 0.015)
+}
+
+/// For the join: what to take from `PetPlace.y` on Signal, so he rides the waves the host is drawing.
+@export("scene_world_pet_ride")
+pub fn pet_ride(w: World, aspect: f32, x: f32, y: f32) -> f32 {
+    pet_lift_of(w.signal, signal_look(w, sane(aspect, 0.1, 10.0)), sane(x, 0.0, 1.0), sane(y, 0.0, 1.0))
+}
+
+/// The same for a desk, which has no `World`: the waves `seconds` after Signal starts, seen with nothing tilted.
+@export("scene_world_pet_ride_at")
+pub fn pet_ride_at(seconds: f32, aspect: f32, x: f32, y: f32) -> f32 {
+    let s = Signal.new()
+    for i in 0..SWELLS {
+        let (_, _, _, speed) = swell(i)
+        s.phases[i.to_u64()] += speed * sane(seconds, 0.0, 3600.0)
+    }
+    let ahead = math.Vec3.new(0.0, DOWN, 1.0).normalize_or_zero()
+    let right = ahead.cross(math.Vec3.Y).normalize_or_zero()
+    let up = right.cross(ahead)
+    let look = Look { eye: math.Vec3.new(0.0, EYE_HEIGHT, 0.0), ahead, right: right.scale(HALF_VIEW * sane(aspect, 0.1, 10.0)), up: up.scale(HALF_VIEW) }
+    pet_lift_of(s, look, sane(x, 0.0, 1.0), sane(y, 0.0, 1.0))
+}
+
+/// Poses him for a first or a still frame. The host keeps the `PetRig`, at most 1024 bytes.
+@export("scene_world_pet_open")
+pub fn pet_open(mut p: PetRig, input: PetInput) -> u32 {
+    p.settle(input)
+    1
+}
+
+/// Moves him on by `dt` seconds. 0 says he is still and no further frame is due until the input changes.
+@export("scene_world_pet_step")
+pub fn pet_step(mut p: PetRig, input: PetInput, dt: f32) -> u32 {
+    if p.advance(input, dt) { 1 } else { 0 }
+}
+
+/// Fills `out` for him at `place`, lit as scene `kind` at `day` in `theme`.
+@export("scene_world_pet_frame")
+pub fn pet_frame(p: PetRig, place: PetPlace, kind: u32, day: f32, theme: Theme, mut out: PetFrame) -> u32 {
+    out = pet_view(p, place, pet_light(kind, sane(day, 0.0, 1.0), theme), kind)
+    1
+}
+
+/// The triangles of a grid of `cols` by `rows` cells, which every part is made of. Its vertices are counted row by row.
+@export("scene_world_pet_grid")
+pub fn pet_grid(cols: u32, rows: u32, mut indices: [u16]) -> u32 {
+    if cols == 0 || rows == 0 || cols > 254 || rows > 254 { return 0 }
+    if indices.len() != (cols * rows * 6).to_u64() { return 0 }
+    let at: u64 = 0
+    for j in 0..rows {
+        for i in 0..cols {
+            let a = j * (cols + 1) + i
+            let b = a + cols + 1
+            let corners: [u32; 6] = [a, b, a + 1, a + 1, b, b + 1]
+            for k in 0..6u64 { indices[at + k] = (corners[k] & 0xffffu32).to_u16() }
+            at += 6
+        }
+    }
+    1
+}

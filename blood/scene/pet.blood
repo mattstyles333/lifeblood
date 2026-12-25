@@ -1,0 +1,335 @@
+/// Bloody's rig: plain numbers in, a pose out. A state only sets where each channel wants to be; springs take it there,
+/// so any state can change to any other midway without a jump. The same inputs and time steps give the same pose.
+/// `pet_body.blood` turns a pose into shapes.
+namespace scene
+
+/// What he is doing. Anything else counts as idle.
+pub const PET_IDLE: u32 = 0
+pub const PET_ASLEEP: u32 = 1
+pub const PET_WORKING: u32 = 2
+pub const PET_NEEDS_YOU: u32 = 3
+pub const PET_DONE: u32 = 4
+pub const PET_OFFLINE: u32 = 5
+
+/// The weather he dresses for. Unknown shows nothing.
+pub const PET_RAIN: u32 = 1
+pub const PET_SUN: u32 = 2
+pub const PET_COLD: u32 = 3
+pub const PET_SNOW: u32 = 4
+
+/// The channels of a pose, by place.
+const CH_SQUASH: u64 = 0
+const CH_LEAN: u64 = 1
+const CH_YAW: u64 = 2
+const CH_LOOK_X: u64 = 3
+const CH_LOOK_Y: u64 = 4
+const CH_EYES: u64 = 5
+const CH_HAPPY: u64 = 6
+const CH_MOUTH_W: u64 = 7
+const CH_MOUTH_BEND: u64 = 8
+const CH_MOUTH_OPEN: u64 = 9
+const CH_ARM_L: u64 = 10
+const CH_ARM_R: u64 = 11
+const CH_REACH_L: u64 = 12
+const CH_REACH_R: u64 = 13
+const CH_FOOT_L: u64 = 14
+const CH_FOOT_R: u64 = 15
+const CH_UMBRELLA: u64 = 16
+const CH_GLASSES: u64 = 17
+const CH_SCARF: u64 = 18
+const CH_SNOW: u64 = 19
+const CH_HAT: u64 = 20
+const CH_DIM: u64 = 21
+const CH_DESK: u64 = 22
+const CH_ZZZ: u64 = 23
+const CH_SWEAT: u64 = 24
+const CH_BREATH: u64 = 25
+const CH_BREATH_RATE: u64 = 26
+const CH_PITCH: u64 = 27
+const CH_BLUSH: u64 = 28
+/// How hard the work is, for what his props show.
+const CH_BUSY: u64 = 29
+const CHANNELS: u64 = 30
+
+/// How hard a hop pulls him down, and how fast it sends him up, in body half widths.
+priv const GRAVITY: f32 = 9.0
+priv const HOP: f32 = 2.1
+/// The pose a still picture is taken at: the top of a wave, mid tap, eyes open.
+priv const STILL_TIME: f32 = 0.18
+/// How long a touch shows: the first part he looks at the finger, then he is happy, then it is over.
+priv const TOUCH_LOOK: f32 = 0.2
+priv const TOUCH_END: f32 = 0.85
+
+/// Everything the shell says about him. Mirrors `PetInput` in `tools/pet_render.c`.
+@repr(C)
+@derive(Copy)
+pub struct PetInput {
+    pub state: u32 = 0
+    pub weather: u32 = 0
+    /// Not 0: the December hat.
+    pub hat: u32 = 0
+    /// Not 0: calm or reduced motion. One good pose, then no frames.
+    pub calm: u32 = 0
+    /// Counts touches; a new number is a new touch.
+    pub touches: u32 = 0
+    /// While working: 0 one quiet session, 1 as busy as it gets.
+    pub busy: f32 = 0.0
+    /// Where he looks, -1..1 from his middle: right and up.
+    pub look_x: f32 = 0.0
+    pub look_y: f32 = 0.0
+}
+
+/// What he remembers between frames.
+@repr(C)
+pub struct PetRig {
+    at: [Follow; 30]
+    time: f32
+    /// Seconds in the state he is in, and since the last touch.
+    age: f32
+    touched: f32
+    /// Where his breath is, in turns.
+    breath: f32
+    lift: f32
+    rise: f32
+    state: u32
+    touches: u32
+    hops: u32
+}
+
+/// A number in 0..1 that looks random and is always the same for the same `n`.
+fn pet_dice(n: u32) -> f32 {
+    let x = std.f32.sin(n.to_f32() * 12.9898 + 4.1414) * 43758.547
+    x - std.f32.floor(x)
+}
+
+fn pet_wave(t: f32, per_second: f32) -> f32 { std.f32.sin(std.f32.TAU * per_second * t) }
+
+/// Where each channel wants to be.
+fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 30] {
+    let c: [f32; 30] = [0.0; 30]
+    c[CH_SQUASH] = 1.0
+    c[CH_EYES] = 1.0
+    c[CH_MOUTH_W] = 0.17
+    c[CH_ARM_L] = 0.45
+    c[CH_ARM_R] = 0.45
+    c[CH_BREATH] = 0.014
+    c[CH_BREATH_RATE] = 0.26
+    c[CH_LOOK_X] = sane(input.look_x, -1.0, 1.0)
+    c[CH_LOOK_Y] = sane(input.look_y, -1.0, 1.0)
+    c[CH_YAW] = c[CH_LOOK_X] * 0.45
+    let busy = sane(input.busy, 0.0, 1.0)
+    match input.state {
+        PET_ASLEEP => {
+            c[CH_SQUASH] = 0.91
+            c[CH_EYES] = 0.0
+            c[CH_HAPPY] = -1.0
+            c[CH_LEAN] = 0.09
+            c[CH_ARM_L] = 0.25
+            c[CH_ARM_R] = 0.25
+            c[CH_MOUTH_W] = 0.08
+            c[CH_LOOK_X] = 0.0
+            c[CH_LOOK_Y] = -0.5
+            c[CH_ZZZ] = 1.0
+            c[CH_BREATH] = 0.038
+            c[CH_BREATH_RATE] = 0.17
+        }
+        PET_WORKING => {
+            // Calm work is slow taps and sitting back; busy is fast and hard, bent over it, with bits flying.
+            let rate = 1.4 + 4.6 * busy
+            let tap = pet_wave(t, rate)
+            let glance = 0.14 + 0.55 * busy
+            c[CH_DESK] = 1.0
+            c[CH_BUSY] = busy
+            c[CH_LOOK_X] = 0.55 * pet_wave(t, glance)
+            c[CH_LOOK_Y] = -0.55 - 0.35 * busy
+            c[CH_YAW] = 0.07 * pet_wave(t, glance)
+            c[CH_REACH_L] = 1.0
+            c[CH_REACH_R] = 1.0
+            // Down on the keys, lifting in turn: quick off the key and heavy back onto it.
+            let l = std.num.max(tap, 0.0)
+            let r = std.num.max(-tap, 0.0)
+            c[CH_ARM_L] = 0.55 + (0.20 + 0.55 * busy) * l * l
+            c[CH_ARM_R] = 0.55 + (0.20 + 0.55 * busy) * r * r
+            c[CH_PITCH] = 0.01 + 0.23 * busy + 0.022 * busy * pet_wave(t, rate * 2.0)
+            c[CH_MOUTH_W] = 0.13 - 0.05 * busy
+            c[CH_MOUTH_OPEN] = if busy > 0.6 { 0.055 } else { 0.0 }
+            c[CH_SQUASH] = 0.99 - 0.05 * busy + 0.022 * busy * pet_wave(t, rate * 2.0)
+            c[CH_EYES] = 1.0 - 0.38 * busy
+            c[CH_FOOT_L] = 0.07 * busy * std.num.max(pet_wave(t, rate * 0.5), 0.0)
+            c[CH_SWEAT] = if busy > 0.6 { 1.0 } else { 0.0 }
+            c[CH_BREATH_RATE] = 0.26 + 0.6 * busy
+        }
+        PET_NEEDS_YOU => {
+            // He waves in threes and then looks at you, waiting.
+            let beat = t - std.f32.floor(t / 3.2) * 3.2
+            let waving = beat < 1.9
+            c[CH_ARM_R] = if waving { 2.35 + 0.42 * pet_wave(t, 1.9) } else { 1.9 }
+            c[CH_ARM_L] = 0.75
+            c[CH_LEAN] = if waving { -0.07 } else { 0.0 }
+            c[CH_LOOK_X] = 0.0
+            c[CH_LOOK_Y] = 0.15
+            c[CH_MOUTH_W] = 0.1
+            c[CH_MOUTH_OPEN] = if waving { 0.085 } else { 0.0 }
+            c[CH_SQUASH] = 1.035
+            c[CH_FOOT_R] = if waving { 0.05 * std.num.max(pet_wave(t, 1.9), 0.0) } else { 0.0 }
+        }
+        PET_DONE => {
+            let glad = age < 2.6
+            c[CH_EYES] = if glad { 0.0 } else { 1.0 }
+            c[CH_HAPPY] = 1.0
+            c[CH_MOUTH_BEND] = 1.0
+            c[CH_MOUTH_W] = 0.19
+            c[CH_ARM_L] = if glad { 2.1 } else { 0.7 }
+            c[CH_ARM_R] = if glad { 2.1 } else { 0.7 }
+        }
+        PET_OFFLINE => {
+            c[CH_SQUASH] = 0.92
+            c[CH_EYES] = 0.45
+            c[CH_MOUTH_BEND] = -0.55
+            c[CH_MOUTH_W] = 0.12
+            c[CH_ARM_L] = 0.2
+            c[CH_ARM_R] = 0.2
+            c[CH_LOOK_X] = -0.15
+            c[CH_LOOK_Y] = -0.9
+            c[CH_DIM] = 0.75
+            c[CH_BREATH_RATE] = 0.18
+        }
+        _ => {
+            // Idle: now and then a glance somewhere else, and his weight from one foot to the other.
+            let slot = std.f32.floor(t / 4.0).to_u32()
+            if pet_dice(slot) > 0.55 {
+                c[CH_LOOK_X] = std.num.clamp(c[CH_LOOK_X] + (pet_dice(slot + 71) - 0.5) * 1.6, -1.0, 1.0)
+                c[CH_LOOK_Y] += (pet_dice(slot + 137) - 0.5) * 0.6
+                c[CH_YAW] = c[CH_LOOK_X] * 0.3
+            }
+            c[CH_LEAN] = 0.022 * pet_wave(t, 0.085)
+        }
+    }
+    // A touch: wide eyes on the finger for a moment, then a happy face with pink cheeks and his arms up.
+    if touched < TOUCH_END {
+        let first = touched < TOUCH_LOOK
+        c[CH_EYES] = if first { 1.15 } else { 0.0 }
+        c[CH_HAPPY] = 1.0
+        c[CH_MOUTH_BEND] = 1.0
+        c[CH_MOUTH_W] = 0.19
+        c[CH_MOUTH_OPEN] = if first { 0.075 } else { 0.0 }
+        c[CH_BLUSH] = 1.0
+        c[CH_LOOK_X] = sane(input.look_x, -1.0, 1.0)
+        c[CH_LOOK_Y] = sane(input.look_y, -1.0, 1.0)
+        c[CH_YAW] = c[CH_LOOK_X] * 0.55
+        c[CH_PITCH] = -0.06
+        c[CH_ARM_L] += 0.8
+        if input.state != PET_NEEDS_YOU { c[CH_ARM_R] += 0.8 }
+    }
+    match input.weather {
+        PET_RAIN => {
+            c[CH_UMBRELLA] = 1.0
+            // His left arm holds it; the other stays free to wave.
+            c[CH_ARM_L] = 1.75
+            c[CH_REACH_L] = 0.25
+        }
+        PET_SUN => c[CH_GLASSES] = 1.0
+        PET_COLD => c[CH_SCARF] = 1.0
+        PET_SNOW => {
+            c[CH_SNOW] = 1.0
+            c[CH_SCARF] = 1.0
+        }
+        _ => {}
+    }
+    if input.hat != 0 { c[CH_HAT] = 1.0 }
+    c
+}
+
+/// The spring each channel moves on.
+fn pet_spring(i: u64) -> motion.Spring {
+    if i == CH_EYES || i == CH_HAPPY || i == CH_BLUSH { return motion.Spring { duration: 0.11, bounce: 0.0 } }
+    if i == CH_LOOK_X || i == CH_LOOK_Y { return motion.Spring { duration: 0.22, bounce: 0.1 } }
+    if i == CH_MOUTH_W || i == CH_MOUTH_BEND || i == CH_MOUTH_OPEN { return motion.Spring { duration: 0.2, bounce: 0.15 } }
+    if i == CH_SQUASH { return motion.Spring { duration: 0.32, bounce: 0.55 } }
+    if i >= CH_ARM_L && i <= CH_FOOT_R { return motion.Spring { duration: 0.26, bounce: 0.3 } }
+    if i >= CH_UMBRELLA && i <= CH_HAT { return motion.Spring { duration: 0.5, bounce: 0.4 } }
+    motion.Spring { duration: 0.8, bounce: 0.0 }
+}
+
+/// Puts him straight into the pose of `input`: the first frame, and every still one.
+fn PetRig.settle(mut p: PetRig, input: PetInput) {
+    // Still poses are the steady ones: the wave at its height, the hop over, no touch.
+    let age: f32 = if input.state == PET_DONE { 1.0 } else { 10.0 }
+    let wants = pet_wants(input, STILL_TIME, age, 100.0)
+    for i in 0..CHANNELS { p.at[i] = Follow { x: wants[i], v: 0.0 } }
+    p.time = STILL_TIME
+    p.age = age
+    p.touched = 100.0
+    p.breath = 0.25
+    p.lift = 0.0
+    p.rise = 0.0
+    p.state = input.state
+    p.touches = input.touches
+    p.hops = 0
+}
+
+/// Moves him on by `dt` seconds. Answers false when nothing is left to draw: calm, and already in that pose.
+fn PetRig.advance(mut p: PetRig, input: PetInput, dt: f32) -> bool {
+    if input.calm != 0 {
+        // A new wish still needs its one frame.
+        let was = p.at
+        let up = p.lift
+        // A live pose can match channel for channel and still be mid-blink or mid-breath.
+        let live = p.time != STILL_TIME
+        p.settle(input)
+        let changed = live || up != p.lift
+        for i in 0..CHANNELS { if was[i].x != p.at[i].x { changed = true } }
+        return changed
+    }
+    let step = sane(dt, 0.0, 0.05)
+    p.time += step
+    // Far from 0 the sines lose their places; an hour is a whole number of most of them.
+    if p.time >= 3600.0 { p.time -= 3600.0 }
+    p.age += step
+    p.touched += step
+    if input.state != p.state {
+        p.state = input.state
+        p.age = 0.0
+        p.hops = if input.state == PET_DONE { 2 } else { 0 }
+    }
+    if input.touches != p.touches {
+        p.touches = input.touches
+        // Touched again while still glad: he stays glad and only bounces.
+        p.touched = if p.touched < TOUCH_END { TOUCH_LOOK } else { 0.0 }
+        p.at[CH_SQUASH].v = std.num.max(p.at[CH_SQUASH].v - 4.2, -4.2)
+        p.at[CH_LEAN].v = std.num.clamp(p.at[CH_LEAN].v - sane(input.look_x, -1.0, 1.0) * 1.6, -2.0, 2.0)
+    }
+    // A hop is a real fall: crouch, leave the ground, land with a squash. Changing state midway lets it come down.
+    let grounded = p.lift <= 0.0 && p.rise <= 0.0
+    if p.hops > 0 && grounded && p.age > 0.16 {
+        p.hops -= 1
+        p.rise = if p.hops == 1 { HOP } else { HOP * 0.7 }
+        p.at[CH_SQUASH].v += 1.8
+    }
+    if p.lift > 0.0 || p.rise > 0.0 {
+        p.rise -= GRAVITY * step
+        p.lift += p.rise * step
+        if p.lift <= 0.0 {
+            p.at[CH_SQUASH].v += p.rise * 1.1
+            p.lift = 0.0
+            p.rise = 0.0
+        }
+    }
+    let wants = pet_wants(input, p.time, p.age, p.touched)
+    // Crouching before the first hop.
+    if p.hops == 2 { wants[CH_SQUASH] = 0.8 }
+    for i in 0..CHANNELS { p.at[i] = p.at[i].toward(pet_spring(i), wants[i], step) }
+    p.breath += p.at[CH_BREATH_RATE].x * step
+    p.breath -= std.f32.floor(p.breath)
+    true
+}
+
+/// How shut a blink has the eyes: 1 open. About one blink in four seconds, some of them double.
+fn pet_blink(t: f32) -> f32 {
+    let slot = std.f32.floor(t / 3.6)
+    let into = t - slot * 3.6 - 0.4 - 2.6 * pet_dice(slot.to_u32() + 9)
+    let one = 1.0 - std.num.clamp((into - 0.07).abs() / 0.09, 0.0, 1.0)
+    let again = 1.0 - std.num.clamp((into - 0.32).abs() / 0.09, 0.0, 1.0)
+    let twice = if pet_dice(slot.to_u32() + 33) > 0.8 { again } else { 0.0 }
+    1.0 - std.num.max(one, twice)
+}

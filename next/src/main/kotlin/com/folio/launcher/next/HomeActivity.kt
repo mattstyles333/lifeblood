@@ -285,6 +285,8 @@ class HomeActivity : Activity() {
         visible = false
         commands?.away()
         publisher?.stop()
+        commands?.stopped()
+        home?.postEvent(Bridge.STOPPED, ByteArray(0))
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
         main.removeCallbacks(count)
@@ -363,7 +365,7 @@ class HomeActivity : Activity() {
 
     private fun sendNumbers() {
         val view = home ?: return
-        scene?.numbers { view.postEvent(Bridge.NUMBERS, line(it).toByteArray()) }
+        scene?.numbers { view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
     }
 
     private fun line(now: SceneNumbers): String = when (now.state) {
