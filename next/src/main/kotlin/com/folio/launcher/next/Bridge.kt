@@ -30,7 +30,7 @@ object Bridge {
     const val PEEK = 15
     const val SEARCH = 16
 
-    // 17 to 23 belong to the pages that Blood does not draw yet.
+    // 17 to 22 are built in pages/; Settings (23) has no slice yet.
     const val ASK = 17
     const val NOTES = 18
     const val FEED = 19
