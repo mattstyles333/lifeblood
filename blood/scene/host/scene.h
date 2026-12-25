@@ -1,0 +1,72 @@
+// Opagent's living wallpaper: a 3D scene on its own surface, under the interface.
+//
+// Any thread may call any function: calls on one scene wait for each other. When
+// opagent_scene_set_surface(scene, NULL, 0, 0) returns, the old window is no longer in use, so
+// surfaceDestroyed can return too.
+//
+// Call opagent_scene_tick once a vsync while it answers SCENE_WAIT or SCENE_DREW. On SCENE_REST, stop asking for
+// vsyncs until the next set_surface, resize, set_state, set_quality or resume.
+#ifndef OPAGENT_SCENE_H
+#define OPAGENT_SCENE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct OpagentScene OpagentScene;
+
+enum {
+    SCENE_REST = 1, // Nothing to draw: hidden, paused, or calm with its one frame shown.
+    SCENE_WAIT = 2, // Nothing this vsync (the frame limit, or a busy display). Ask again next vsync.
+    SCENE_DREW = 3,
+    SCENE_LOST = 4  // The GPU failed too often. Show something else; the next new surface tries again.
+};
+
+// Mirrors `State` in ../world.blood. Colours are 0xRRGGBB.
+typedef struct OpagentSceneState {
+    float time_of_day;          // 0 is midnight, 0.5 noon
+    float pointer_x, pointer_y; // finger or tilt, -1..1
+    float page;                 // home page position, fractions while swiping
+    uint32_t calm;              // not 0: one still frame, then rest
+    uint32_t sky, horizon, ground, accent;
+    float theme_strength;       // 0 natural colours, 1 all theme
+} OpagentSceneState;
+
+typedef struct OpagentSceneStats {
+    uint64_t frames;       // shown since create
+    uint64_t gpu_bytes;    // allocated now, without the display's own buffers
+    uint32_t triangles;    // in the last frame
+    uint32_t width, height;// of the last picture, after render scale
+    uint32_t recoveries;   // times the device or the surface was lost
+    char device[64];
+} OpagentSceneStats;
+
+// `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.
+OpagentScene *opagent_scene_create(uint32_t seed, float start);
+void opagent_scene_destroy(OpagentScene *scene);
+
+// `window` is an ANativeWindow, or NULL when the surface goes away. The scene takes its own reference.
+void opagent_scene_set_surface(OpagentScene *scene, void *window, uint32_t width, uint32_t height);
+void opagent_scene_resize(OpagentScene *scene, uint32_t width, uint32_t height);
+void opagent_scene_set_state(OpagentScene *scene, const OpagentSceneState *state);
+// `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 30, 60 or 120.
+void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
+
+uint32_t opagent_scene_tick(OpagentScene *scene, uint64_t frame_time_ns);
+void opagent_scene_pause(OpagentScene *scene);
+void opagent_scene_resume(OpagentScene *scene);
+void opagent_scene_stats(OpagentScene *scene, OpagentSceneStats *out);
+
+// Draws to memory instead of a window, for looking at the scene on a desk. A later set_surface goes back to a window.
+void opagent_scene_set_offscreen(OpagentScene *scene, uint32_t width, uint32_t height);
+// Copies the last offscreen picture out as RGBA rows from the top. 0 if there is none or `len` is not width * height * 4.
+uint32_t opagent_scene_read(OpagentScene *scene, uint8_t *rgba, size_t len);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

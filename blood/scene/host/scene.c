@@ -1,0 +1,255 @@
+// The scene as the launcher sees it: one lock, the window, and what to do when drawing fails.
+#include "gpu.h"
+
+#include <dlfcn.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TRIES 5u                    // failures in a row before giving up on a surface
+#define RETRY_NS 250000000ull       // longer after each one
+
+struct OpagentScene {
+    pthread_mutex_t lock;
+    atomic_uint callers;    // waiting for the lock, other than tick
+    SceneWorld world;
+    Gpu gpu;
+    void *window;       // our reference, or NULL
+    bool offscreen;     // draw to memory; never with a window
+    bool paused;
+    bool fits;          // the targets match the window, the size and the scale
+    bool lost;          // gave up until the next surface
+    uint32_t width, height, fps, seed;
+    float scale;
+    uint32_t failures;  // in a row
+    uint64_t retry_ns;
+    OpagentSceneStats stats;
+};
+
+// A mutex is not fair: a render thread that ticks back to back could keep the UI thread waiting for ever. So tick stands
+// back while anyone else is waiting.
+static void enter(OpagentScene *s) {
+    atomic_fetch_add(&s->callers, 1);
+    pthread_mutex_lock(&s->lock);
+    atomic_fetch_sub(&s->callers, 1);
+}
+
+#ifdef __ANDROID__
+// libandroid by name, not by linking: the link flags are shared with the desk build.
+static void hold_window(void *window, bool hold) {
+    static const char *const names[] = { "ANativeWindow_release", "ANativeWindow_acquire" };
+    void *library = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+    void *found = library ? dlsym(library, names[hold]) : NULL;
+    void (*call)(void *);
+    memcpy(&call, &found, sizeof(call));
+    if (call) call(window);
+    if (library) dlclose(library);
+}
+#else
+static void hold_window(void *window, bool hold) { (void)window; (void)hold; }
+#endif
+
+static bool visible(const OpagentScene *s) {
+    return (s->window != NULL || s->offscreen) && !s->paused && !s->lost && s->width != 0 && s->height != 0;
+}
+
+static uint32_t give_up(OpagentScene *s) {
+    gpu_close(&s->gpu);
+    s->fits = false;
+    s->lost = true;
+    return SCENE_LOST;
+}
+
+// Drops what broke and says when to try again.
+static uint32_t recover(OpagentScene *s, Outcome what, uint64_t now_ns) {
+    s->fits = false;
+    if (what == BUSY) { s->fits = true; return SCENE_WAIT; }
+    s->failures++;
+    if (what != OUTDATED) s->stats.recoveries++;
+    if (what == NO_SURFACE) targets_close(&s->gpu, false);
+    if (what == NO_DEVICE) gpu_close(&s->gpu);
+    if (s->failures >= TRIES) return give_up(s);
+    // An outdated swapchain is part of turning the phone; once is no reason to wait.
+    s->retry_ns = what == OUTDATED && s->failures == 1 ? 0 : now_ns + RETRY_NS * s->failures;
+    return SCENE_WAIT;
+}
+
+static Outcome draw(OpagentScene *s) {
+    if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed)) return NO_DEVICE;
+    if (!s->fits) {
+        Outcome o = targets_open(&s->gpu, s->window, s->width, s->height, s->scale);
+        if (o != DREW) return o;
+        s->fits = true;
+    }
+    VkExtent2D size = s->gpu.targets.extent;
+    SceneFrame frame;
+    // The window's own shape, not the scaled one's, which is rounded to whole pixels.
+    if (!scene_world_frame(&s->world, (float)s->width / (float)s->height, &frame) || frame.first_row >= WORLD_ROWS - 1u)
+        return NO_DEVICE;
+    Outcome o = targets_draw(&s->gpu, &frame);
+    if (o != DREW) return o;
+    s->stats.frames++;
+    s->stats.triangles = (uint32_t)WORLD_INDICES / 3u + 3u;
+    s->stats.width = size.width;
+    s->stats.height = size.height;
+    return DREW;
+}
+
+OpagentScene *scene_host_create(uint32_t seed, float start) {
+    OpagentScene *s = calloc(1, sizeof(*s));
+    if (s == NULL) return NULL;
+    s->seed = seed;
+    s->scale = 1.0f;
+    s->fps = 60;
+    if (!scene_world_open(&s->world, start) || pthread_mutex_init(&s->lock, NULL) != 0) {
+        free(s);
+        return NULL;
+    }
+    return s;
+}
+
+// Lets go of the window. The GPU has finished with it when this returns.
+static void leave_window(OpagentScene *s) {
+    if (s->gpu.device) targets_close(&s->gpu, false);
+    if (s->window) hold_window(s->window, false);
+    s->window = NULL;
+    s->fits = false;
+}
+
+void scene_host_destroy(OpagentScene *s) {
+    if (s == NULL) return;
+    enter(s);
+    leave_window(s);
+    gpu_close(&s->gpu);
+    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_destroy(&s->lock);
+    free(s);
+}
+
+static void size_to(OpagentScene *s, uint32_t width, uint32_t height) {
+    if (s->width == width && s->height == height) return;
+    s->width = width;
+    s->height = height;
+    s->fits = false;
+}
+
+void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint32_t height) {
+    if (s == NULL) return;
+    enter(s);
+    if (window != s->window || s->offscreen) {
+        if (s->offscreen) gpu_close(&s->gpu); // made without the display's extensions
+        leave_window(s);
+        s->offscreen = false;
+        if (window) hold_window(window, true);
+        s->window = window;
+    }
+    size_to(s, width, height);
+    s->lost = false;
+    s->failures = 0;
+    s->retry_ns = 0;
+    scene_world_rest(&s->world);
+    pthread_mutex_unlock(&s->lock);
+}
+
+void scene_host_resize(OpagentScene *s, uint32_t width, uint32_t height) {
+    if (s == NULL) return;
+    enter(s);
+    size_to(s, width, height);
+    if (!s->fits) scene_world_rest(&s->world);
+    pthread_mutex_unlock(&s->lock);
+}
+
+void scene_host_set_state(OpagentScene *s, const OpagentSceneState *state) {
+    if (s == NULL || state == NULL) return;
+    enter(s);
+    scene_world_state(&s->world, state);
+    pthread_mutex_unlock(&s->lock);
+}
+
+void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
+    if (s == NULL) return;
+    enter(s);
+    float scale = render_scale >= 0.25f ? (render_scale < 1.0f ? render_scale : 1.0f) : 0.25f; // NaN: 0.25
+    s->fps = fps >= 90 ? 120 : fps >= 45 ? 60 : 30;
+    if (scale != s->scale) {
+        s->scale = scale;
+        s->fits = false;
+        scene_world_rest(&s->world);
+    }
+    pthread_mutex_unlock(&s->lock);
+}
+
+uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
+    if (s == NULL) return SCENE_REST;
+    if (atomic_load(&s->callers) != 0) return SCENE_WAIT;
+    pthread_mutex_lock(&s->lock);
+    uint32_t answer = SCENE_REST;
+    if (s->lost) answer = SCENE_LOST;
+    else if (visible(s)) {
+        // A clock that went back must not hold a retry up for ever.
+        bool wait = now_ns < s->retry_ns && s->retry_ns - now_ns <= RETRY_NS * TRIES;
+        uint32_t step = wait ? WORLD_WAIT : scene_world_step(&s->world, now_ns, s->fps);
+        if (step == WORLD_WAIT) answer = SCENE_WAIT;
+        else if (step == WORLD_DRAW) {
+            Outcome o = draw(s);
+            if (o == DREW) {
+                s->failures = 0;
+                s->world.stale = 0;
+                answer = SCENE_DREW;
+            } else answer = recover(s, o, now_ns);
+        } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
+    }
+    pthread_mutex_unlock(&s->lock);
+    return answer;
+}
+
+void scene_host_pause(OpagentScene *s) {
+    if (s == NULL) return;
+    enter(s);
+    s->paused = true;
+    pthread_mutex_unlock(&s->lock);
+}
+
+void scene_host_resume(OpagentScene *s) {
+    if (s == NULL) return;
+    enter(s);
+    if (s->paused) scene_world_rest(&s->world);
+    s->paused = false;
+    pthread_mutex_unlock(&s->lock);
+}
+
+void scene_host_stats(OpagentScene *s, OpagentSceneStats *out) {
+    if (s == NULL || out == NULL) return;
+    enter(s);
+    s->stats.gpu_bytes = s->gpu.bytes;
+    memcpy(s->stats.device, s->gpu.name, sizeof(s->stats.device));
+    *out = s->stats;
+    pthread_mutex_unlock(&s->lock);
+}
+
+void scene_host_set_offscreen(OpagentScene *s, uint32_t width, uint32_t height) {
+    if (s == NULL) return;
+    enter(s);
+    if (!s->offscreen) {
+        leave_window(s);
+        gpu_close(&s->gpu);
+        s->offscreen = true;
+    }
+    size_to(s, width, height);
+    s->lost = false;
+    s->failures = 0;
+    s->retry_ns = 0;
+    scene_world_rest(&s->world);
+    pthread_mutex_unlock(&s->lock);
+}
+
+uint32_t scene_host_read(OpagentScene *s, uint8_t *rgba, size_t len) {
+    if (s == NULL || rgba == NULL) return 0;
+    enter(s);
+    const Targets *t = &s->gpu.targets;
+    bool ok = t->readable && len == (size_t)t->extent.width * t->extent.height * 4;
+    if (ok) memcpy(rgba, t->copy.mapped, len);
+    pthread_mutex_unlock(&s->lock);
+    return ok;
+}
