@@ -187,14 +187,13 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let b = s.board
     v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        kit.veil(mut v, look, "veil")
+        kit.page_ground(mut v, look, "veil")
         v.col("top", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: look.page_pad, top: c.top + 24.0, right: look.page_pad, bottom: c.bottom } }) { mut v =>
             v.spacer("room", .Fill, .Fixed { pt: 0.0 })
         }
         v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
             v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad, top: 8.0, right: look.page_pad, bottom: c.bottom + 24.0 } }) { mut v =>
-                kit.text(mut v, look, "title", .Title, "Sessions")
-                v.describe_heading()
+                kit.heading(mut v, look, "head", .Title, "Sessions")
                 if b.link == "not_set" {
                     kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
                     kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
@@ -212,9 +211,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                             let first = b.waiting[0]
                             if first.quick != "" && b.undo == "" {
                                 // Keyed by the question: a press can't end on another one's answer.
-                                v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                                    kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
-                                    if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
+                                // Very large text puts the answers one under the other, so neither is cut.
+                                if look.pt(look.body.size) > look.body.size * 1.3 {
+                                    v.col("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+                                } else {
+                                    v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
                                 }
                             }
                         }
@@ -241,6 +242,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if find(b, s.peek) is .Some(r) { peek_card(s, c, mut v, r) }
         }
     }
+}
+
+priv fn answers(mut v: ui.View<Msg>, look: kit.Look, first: Row) {
+    kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
+    if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
 }
 
 priv fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {

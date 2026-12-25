@@ -9,6 +9,8 @@ pub enum Msg {
     Row { at: u64 }
     Google
     Send
+    /// Takes down the line of a send that may not have arrived.
+    Clear
     Answer
     Jev
     Music
@@ -29,8 +31,6 @@ pub struct State {
     pub typed: str = ""
     pub tab: u64 = 0
     open: bool = false
-    /// The next opening starts on the AI page.
-    pub to_ai: bool = false
     /// This opening's name for a send, so that it can't be sent twice and shows only its own result.
     token: str = ""
     pick: str = ""
@@ -127,7 +127,7 @@ fn State.to(s: State, at: u64) -> str {
 
 /// This opening's last send, if it did anything.
 fn State.outcome(s: State) -> Option<OutcomeRow> {
-    if s.slice.outcome is .Some(o) && o.token == s.token { .Some(OutcomeRow { token: o.token.clone(), started: o.started, text: o.text.clone() }) } else { .None }
+    if s.slice.outcome is .Some(o) && o.token == s.token { .Some(OutcomeRow { token: o.token.clone(), started: o.started, text: o.text.clone(), result: o.result.clone() }) } else { .None }
 }
 
 fn State.finished(s: State) -> bool { s.outcome() is .Some(o) && o.started }
@@ -216,11 +216,6 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             out.send(.Query { text: "" })
             next.hold_at(mut w, pager_id(), .X, 0.0)
             hold_mark(mut w, 0.0, 0.0)
-            if s.to_ai {
-                s.to_ai = false
-                s.tab = s.ai_tab()
-                s.settle = true
-            }
             next.hold_at(mut w, line_id(), .X, 0.0)
             // It grows from where it was called: the dock, the sheet's search line or the end of a swipe.
             if !c.look.calm {
@@ -418,6 +413,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
                 out.send(.Mic { on: true })
             }
         }
+        .Clear => out.send(.DoubtClear)
         .Nothing => ()
     }
 }

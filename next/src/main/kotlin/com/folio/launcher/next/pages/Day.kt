@@ -70,8 +70,11 @@ private data class Task(val item: HubConfig.Item, val at: Instant?, val time: St
     val tonight = item.at.routineTime()?.let { it >= LocalTime.NOON } == true
 }
 
-private fun gap(minutes: Long) = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} m"
-private fun duration(minutes: Int) = "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}"
+private fun gap(minutes: Long) = if (minutes < 60) "$minutes min" else duration(minutes.toInt())
+
+/** The one way Day and Health write a length of time: "7h 07m". */
+internal fun duration(minutes: Int) =
+    if (minutes < 60) "${minutes}m" else "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}m"
 private val JsonObject.minutes get() = getValue("minutes").jsonPrimitive.intOrNull ?: 0
 
 /** `home/DayPage.kt` as values. [wake] and [ticks] come from this phone's routine store. */
@@ -113,7 +116,7 @@ private fun day(
             meta = "Bed ${time("start")} → up ${time("end")} · goal 7h"
             stages = listOf("Deep", "REM", "Light", "Awake").mapNotNull { name ->
                 val n = sleep["${name.lowercase()}_min"]?.jsonPrimitive?.intOrNull ?: 0
-                if (n > 0) Stage(name, n, "$name ${if (n < 60) "${n}m" else duration(n)}") else null
+                if (n > 0) Stage(name, n, "$name ${duration(n)}") else null
             }
         } else if (wake != null) {
             title = "Up ${clock.format(wake.atZone(routine.zone))}"
@@ -178,7 +181,7 @@ private fun day(
     val hits = nights.count { it == "on" }
     val count = if (known == 7) "$hits of the last 7 nights" else "$hits of $known nights so far"
     return DaySlice(
-        why = if (trial) TRIAL_WHY else "",
+        why = if (trial) "Your routine comes with Opagent 3.0." else "",
         date = date.toString(),
         heading = (if (night) nightHeading else heading).format(date),
         title = title,

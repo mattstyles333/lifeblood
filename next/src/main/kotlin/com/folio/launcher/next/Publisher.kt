@@ -10,6 +10,7 @@ import com.folio.launcher.next.pages.Notebook
 import com.folio.launcher.next.pages.Onboarding
 import com.folio.launcher.next.pages.SettingsDesk
 import com.folio.launcher.next.pages.Shown
+import com.folio.launcher.next.pages.Doubts
 import com.folio.launcher.next.pages.askSlices
 import com.folio.launcher.next.pages.daySlices
 import com.folio.launcher.next.pages.feedSlices
@@ -128,8 +129,8 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
         Slice(
             Bridge.SEARCH,
             combine(
-                combine(model.state, model.searchHint, model.searchPicks, ears.state) { state, hint, picks, heard ->
-                    searchSlice(state, hint, picks, heard, tokens::theirs)
+                combine(model.state, model.searchHint, model.searchPicks, ears.state, Doubts.state) { state, hint, picks, heard, memory ->
+                    searchSlice(state, hint, picks, heard, tokens::theirs, memory)
                 },
                 Shown.searches,
                 ::Pair,

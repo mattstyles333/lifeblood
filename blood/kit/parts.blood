@@ -36,6 +36,18 @@ pub fn text<Msg>(mut v: ui.View<Msg>, look: Look, key: str, role: Role, words: s
     if role is .Title { v.describe_heading() }
 }
 
+/// Where every page's heading starts, below the status bar.
+pub const HEAD_TOP: f32 = 24.0
+
+/// A page's heading: a box keyed `key`, one finger tall, so that every page's heading stands at one height. The words
+/// are its child "title". The page's own gap goes under it.
+pub fn heading<Msg>(mut v: ui.View<Msg>, look: Look, key: str, role: Role, words: str, tone: Tone = .Ink) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, min_h: TOUCH, justify: .Center }) { mut v =>
+        text(mut v, look, "title", role, words, tone)
+        v.describe_heading()
+    }
+}
+
 /// Something that will be run: Signal's fixed-width face in every theme, so l, 1, O and 0 differ. It wraps and is
 /// never cut.
 pub fn code<Msg>(mut v: ui.View<Msg>, look: Look, key: str, words: str) {

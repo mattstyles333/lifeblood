@@ -20,6 +20,8 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import com.folio.launcher.next.pages.Gym
 import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
@@ -163,6 +165,9 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
         })
         scope.launch { themes.theme.collect(ground::show) }
+        scope.launch {
+            Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
         scope.launch {
             model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }

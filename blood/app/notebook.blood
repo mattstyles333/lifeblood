@@ -1,31 +1,635 @@
-/// The Notebook page.
+/// The Notebook page: write at the top, the notes by day, one note to read, and the voice note under the thumb.
+/// Nothing of a note is ever logged.
 namespace next.notebook
 
-pub enum Msg { Nothing }
+pub enum Msg {
+    Save
+    Open { id: str }
+    Close
+    Original
+    Delete { id: str }
+    Undelete
+    Older
+    Reload
+    Retry { id: str }
+    Talk
+    Stop
+    Discard
+    Undiscard
+    SendAgain
+    Find
+    Unfind
+    Waiting
+    /// A press on what has stepped back behind the listening line.
+    Hush
+}
+
+@derive(std.Json)
+pub struct Row { pub id: str = "", pub group: str = "", pub time: str = "", pub title: str = "", pub preview: str = "", pub tidying: bool = false }
+
+@derive(std.Json)
+pub struct Pending { pub id: str = "", pub label: str = "", pub failed: bool = false }
+
+@derive(std.Json)
+pub struct Open {
+    pub id: str = ""
+    pub stamp: str = ""
+    pub text: str = ""
+    pub clean: str = ""
+    pub tidy: str = ""
+    pub deleting: str = ""
+    pub failed: bool = false
+}
+
+@derive(std.Json)
+pub struct Saved { pub token: str = "", pub ok: bool = false }
+
+@derive(std.Json)
+pub struct Mic {
+    pub message: str = ""
+    pub active: bool = false
+    pub handsFree: bool = false
+    pub writing: bool = false
+    pub discarded: bool = false
+    pub retry: bool = false
+    pub hex: bool = false
+}
+
+/// Code 18, as the shell sends it.
+@derive(std.Json)
+pub struct Slice {
+    pub why: str = ""
+    pub state: str = "loading"
+    pub search: str = ""
+    pub rows: Vec<Row> = []
+    pub more: bool = false
+    pub pending: Vec<Pending> = []
+    pub saving: bool = false
+    pub saved: Option<Saved> = .None
+    pub open: Option<Open> = .None
+    pub mic: Mic = Mic {}
+}
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub slice: Slice = Slice {}
+    /// Notebook is on screen. Off it the shell's slices stop, so nothing here may keep frames coming.
+    open: bool = false
+    /// The words sent to be saved and the name of that press. The field keeps them until the shell says they are safe.
+    pub sent: str = ""
+    pub token: str = ""
+    pub saved: bool = false
+    pub unsaved: bool = false
+    /// The note being read, to start each one on its tidied words.
+    pub reading: str = ""
+    /// The search last sent.
+    pub sought: str = ""
+    /// Search is folded away until asked for, and at large text the waiting notes until opened.
+    pub finding: bool = false
+    pub waiting: bool = false
+    pub original: bool = false
+    /// A finger is holding the talk button: letting go saves.
+    pub holding: bool = false
+    pub since_ns: u64 = 0
+    pub second: u64 = 0
+    /// How long a delete has been counting down, for the words on its Undo.
+    pub going_ns: u64 = 0
+    pub gone: u64 = 0
+    /// A note is expected, from a recording or a save; `fresh` is the one that came, and `step` how far it has settled.
+    pub awaited: bool = false
+    pub fresh: str = ""
+    pub step: u64 = 0
 }
+
+/// The most a note holds, in characters.
+const MOST: u64 = 20000
+const SECOND: u64 = 1000000000
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.NOTES { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Slice>(data) else { return true }
+    if got.saved is .Some(done) {
+        if s.token != "" && done.token == s.token {
+            s.token = ""
+            s.saved = done.ok
+            s.unsaved = !done.ok
+            if done.ok { s.awaited = true }
+        }
+    }
+    if got.mic.active || got.mic.writing { s.awaited = true }
+    let top = newest(got)
+    if s.awaited && top != "" && !has(s.slice, top) {
+        s.fresh = top.clone()
+        s.step = 1
+        s.awaited = got.mic.active || got.mic.writing
+    } else if s.fresh != "" && waited(s.slice, s.fresh) && !waited(got, s.fresh) {
+        // It was sent: its words arrive where the waiting line was.
+        s.step = 1
+    }
+    let id = ""
+    if got.open is .Some(o) { id = o.id.clone() }
+    if id != s.reading {
+        s.reading = id
+        s.original = false
+    }
+    s.slice = move got
     true
 }
 
-pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, top: c.top + 24.0, right: c.look.page_pad, bottom: c.bottom } }) { mut v =>
-        kit.text(mut v, c.look, "title", .Title, "Notebook")
-        v.describe_heading()
+priv fn newest(n: Slice) -> str {
+    if !n.pending.is_empty() { n.pending[0].id.clone() } else if !n.rows.is_empty() { n.rows[0].id.clone() } else { "" }
+}
+
+priv fn waited(n: Slice, id: str) -> bool {
+    for i in 0..n.pending.len() { if n.pending[i].id == id { return true } }
+    false
+}
+
+priv fn has(n: Slice, id: str) -> bool {
+    for i in 0..n.rows.len() { if n.rows[i].id == id { return true } }
+    waited(n, id)
+}
+
+/// Once a frame. The first answer asks for the tree to be drawn again, the second for another frame after this one.
+pub fn beat(mut s: State, c: next.Ctx, mut out: next.Out) -> (bool, bool) {
+    let redraw = false
+    if s.saved {
+        s.saved = false
+        // Words typed since the press stay.
+        if c.fields.text("note") == s.sent { out.go(.Write { field: "note", text: "" }) }
+        s.sent = ""
+    }
+    if s.slice.mic.active {
+        if s.since_ns == 0 { s.since_ns = c.now_ns }
+        let second = c.now_ns.saturating_sub(s.since_ns) / SECOND
+        if second != s.second {
+            s.second = second
+            redraw = true
+        }
+    } else {
+        s.since_ns = 0
+        s.second = 0
+    }
+    let counting = false
+    if s.slice.open is .Some(o) { counting = o.deleting == "counting" }
+    if counting {
+        if s.going_ns == 0 { s.going_ns = c.now_ns }
+        let gone = c.now_ns.saturating_sub(s.going_ns) / SECOND
+        if gone != s.gone {
+            s.gone = gone
+            redraw = true
+        }
+    } else {
+        s.going_ns = 0
+        s.gone = 0
+    }
+    let settling = s.step == 1 || s.step == 2
+    if settling {
+        s.step += 1
+        redraw = true
+    }
+    (redraw, settling || moving(s))
+}
+
+/// A recording or a delete countdown needs frames only while Notebook is on screen: off it, the word that either ended
+/// may never come.
+pub fn moving(s: State) -> bool {
+    if !s.open { return false }
+    if s.slice.mic.active { return true }
+    if s.slice.open is .Some(o) { return o.deleting == "counting" }
+    false
+}
+
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
+    true
+}
+
+/// Text large enough that two things no longer fit side by side.
+priv fn large(c: next.Ctx) -> bool { c.look.pt(10.0) > 14.0 }
+
+priv fn page_id() -> ui.Id { next.within(.Notebook).child("page") }
+priv fn talk_id() -> ui.Id { page_id().child("dock").child("talk").child("hit") }
+
+/// Nothing is recording, waiting or being offered back: the talk button stands.
+priv fn idle(m: Mic) -> bool { !m.active && !m.writing && !m.discarded && !m.retry }
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    kit.page_ground(mut v, c.look, "veil")
+    let pad = c.look.page_pad
+    let typing = c.keyboard > 0.0
+    let listen = s.slice.why == "" && s.slice.open is .None && s.slice.mic.active
+    let box = ui.Box {
+        w: .Fill, h: .Fill, gap: c.look.gap
+        pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + c.keyboard + 8.0 }
+    }
+    v.col("page", box) { mut v =>
+        if s.slice.why != "" {
+            // At the same path as with notes, where TalkBack's page actions look for it.
+            v.row("head", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.heading(mut v, c.look, "name", .Title, "Notebook") }
+            kit.text(mut v, c.look, "why", .Body, s.slice.why, .Soft)
+        } else if s.slice.open is .Some(note) {
+            reader(s, c, mut v, note)
+        } else {
+            head(s, c, mut v)
+            writer(s, c, mut v, listen)
+            list(s, c, mut v)
+            // The keyboard takes the thumb's room.
+            if !listen && (!typing || !idle(s.slice.mic)) { dock(s, c, mut v) }
+        }
+    }
+    if listen {
+        v.decorative()
+        listening(s, c, mut v)
     }
 }
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+priv fn finding(s: State, c: next.Ctx) -> bool { s.finding || s.slice.search != "" || c.fields.text("find") != "" }
+
+priv fn head(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        kit.heading(mut v, c.look, "name", .Title, "Notebook")
+        if finding(s, c) {
+            small(c, mut v, "seek", "Close search", .Unfind)
+        } else if !s.slice.rows.is_empty() || !s.slice.pending.is_empty() {
+            small(c, mut v, "seek", "Search", .Find)
+        }
+    }
+}
+
+/// A quiet press no bigger than its word, still a finger tall.
+priv fn small(c: next.Ctx, mut v: ui.View<Msg>, key: str, label: str, move msg: Msg) {
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()), color: .Some(c.look.soft), font: kit.hugged(c.look, .Meta)
+        radius: c.look.corner_control, pad: ui.Insets { left: 8.0, top: 14.0, right: 8.0, bottom: 0.0 }
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: std.num.max<f32>(48.0, c.look.pt(14.0) + 24.0) }, style, move msg)
+}
+
+/// `kit.field`'s look, as the editor takes it.
+priv fn field(c: next.Ctx, mut v: ui.View<Msg>, name: str, label: str) {
+    let l = c.look
+    let edge = l.ink.with_alpha(0.42 * ui.clamp01(l.edge_w * 3.0))
+    let style = ui.Style {
+        bg: .Some(l.ink.with_alpha(l.wash))
+        border_w: l.edge_w
+        border: .Some(edge)
+        radius: l.corner_control
+        pad: ui.Insets.xy(16.0, 12.0)
+        color: .Some(l.ink)
+        caret_ink: .Some(l.ink)
+        font: l.font(.Body)
+    }
+    v.col("${name}box", ui.Box { w: .Fill, h: .Hug }) { mut v => c.fields.declare(mut v, name, label, style) }
+}
+
+priv fn typed(c: next.Ctx) -> bool { c.fields.text("note").trim() != "" }
+
+priv fn writer(s: State, c: next.Ctx, mut v: ui.View<Msg>, listen: bool) {
+    // A field is Android's own editor and lies over anything drawn: none stands under the listening screen. Its words stay.
+    v.col("write", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        if !listen { field(c, mut v, "note", "Write it down") }
+        if typed(c) {
+            let words = c.fields.text("note")
+            if too_long(words) {
+                kit.text(mut v, c.look, "long", .Meta, "Too long to save. A note holds 20,000 characters.", .Fail)
+            } else {
+                if s.unsaved { kit.text(mut v, c.look, "unsaved", .Meta, "Couldn’t save. Your words are still here.", .Fail) }
+                // One filled button at a time: not while the line below is asking.
+                let weight: kit.Weight = if s.slice.mic.active { .Quiet } else { .Filled }
+                kit.button(mut v, c.look, "save", if s.slice.saving { "Saving…" } else { "Save" }, weight, .Save)
+            }
+        }
+    }
+    if !listen && finding(s, c) { field(c, mut v, "find", "Search notes") }
+}
+
+/// Counted as the shell counts it, in UTF-16 units: an emoji is two.
+priv fn too_long(words: str) -> bool {
+    if words.len() <= MOST { return false }
+    let n: u64 = 0
+    for i in 0..words.len() {
+        let b = words.byte(i)
+        // Every character has one first byte; the four-byte ones take two units.
+        if b >= 0xF0 { n += 2 } else if b < 0x80 || b >= 0xC0 { n += 1 }
+    }
+    n > MOST
+}
+
+priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let n = s.slice
+    // A new name each time, so that it starts from nothing.
+    let settled = v.spring("settle ${s.fresh}", if s.step == 1 || s.step == 2 { 0.0 } else { 1.0 }, c.look.enter)
+    v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            if !n.pending.is_empty() { waiting(s, c, mut v, settled) }
+            for i in 0..n.rows.len() {
+                let row = n.rows[i]
+                if i == 0 || n.rows[i - 1].group != row.group {
+                    // Room above, so that a day belongs to its notes and not to what is over it.
+                    v.col("day ${row.group}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: if i == 0 && n.pending.is_empty() { 8.0 } else { c.look.gap + 8.0 } } }) { mut v =>
+                        kit.text(mut v, c.look, "name", .Meta, row.group, .Soft)
+                    }
+                } else {
+                    v.col("rule ${row.id}", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.divider(mut v, c.look, "line") }
+                }
+                kit.enter(mut v, c.look, "n ${row.id}", 0, if row.id == s.fresh { settled } else { 1.0 }) { mut v =>
+                    note_row(c, mut v, row)
+                    if row.id == s.fresh && settled < 0.98 { settling(c, mut v, settled) }
+                }
+            }
+            foot(s, c, mut v)
+        }
+    }
+}
+
+priv fn waiting(s: State, c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {
+    let n = s.slice
+    v.col("waiting", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
+        if large(c) {
+            let failed: u64 = 0
+            for i in 0..n.pending.len() { if n.pending[i].failed { failed += 1 } }
+            let all = n.pending.len()
+            let count = if failed > 0 { "$all waiting · $failed failed" } else { "$all waiting to send" }
+            let label = if s.waiting { "$count ▴" } else { "$count ▾" }
+            kit.button(mut v, c.look, "count", label, .Quiet, .Waiting)
+            if !s.waiting { return }
+        } else {
+            kit.text(mut v, c.look, "name", .Meta, "Waiting to send", .Soft)
+        }
+        // What needs a press comes first.
+        for failed in [true, false] {
+            for i in 0..n.pending.len() {
+                let p = n.pending[i]
+                if p.failed != failed { continue }
+                kit.enter(mut v, c.look, "p ${p.id}", 0, if p.id == s.fresh { settled } else { 1.0 }) { mut v =>
+                    v.row("item", ui.Box { w: .Fill, h: .Hug, gap: 8.0, min_h: 48.0, align: .Center }) { mut v =>
+                        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "label", .Body, p.label, if p.failed { .Fail } else { .Soft }) }
+                        if p.failed { kit.button(mut v, c.look, "retry", "Retry", .Quiet, .Retry { id: p.id.clone() }, .Hug) }
+                    }
+                    if p.id == s.fresh && settled < 0.98 { settling(c, mut v, settled) }
+                }
+            }
+        }
+    }
+}
+
+priv fn note_row(c: next.Ctx, mut v: ui.View<Msg>, row: Row) {
+    let time = if row.tidying { "${row.time} · tidying" } else { row.time.clone() }
+    let said = "${row.title}. $time. ${row.preview}"
+    kit.row(mut v, c.look, "row", said, .Open { id: row.id.clone() }) { mut v =>
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            if large(c) {
+                kit.text(mut v, c.look, "title", .Body, row.title)
+                kit.text(mut v, c.look, "time", .Meta, time, .Soft)
+            } else {
+                v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.col("name", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "title", .Body, row.title) }
+                    kit.text_end(mut v, c.look, "time", .Meta, time, .Soft)
+                }
+            }
+            if row.preview != "" {
+                let st = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Meta) })
+                v.text_box("preview", one_line(row.preview), .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, st)
+            }
+        }
+    }
+}
+
+priv fn one_line(text: str) -> str { text.replace("\n", " ") }
+
+priv fn foot(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let n = s.slice
+    let none = n.rows.is_empty() && n.pending.is_empty()
+    v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { top: c.look.gap } }) { mut v =>
+        if n.state == "failed" {
+            kit.text(mut v, c.look, "failed", .Body, "Couldn’t load notes.", .Fail)
+            kit.button(mut v, c.look, "reload", "Retry", .Quiet, .Reload)
+        } else if n.state == "loading" {
+            if none { kit.text(mut v, c.look, "loading", .Body, "Loading notes…", .Soft) }
+        } else if none && n.search.trim() != "" {
+            kit.text(mut v, c.look, "nomatch", .Body, "No notes match “${n.search.trim()}”.", .Soft)
+        } else if none {
+            kit.text(mut v, c.look, "empty", .Title, "Nothing written yet. Type above, or hold below to talk.")
+        } else if n.more {
+            kit.button(mut v, c.look, "older", "Older notes", .Quiet, .Older)
+        }
+    }
+}
+
+priv fn reader(s: State, c: next.Ctx, mut v: ui.View<Msg>, note: Open) {
+    v.row("bar", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        small(c, mut v, "back", "‹ Back", .Close)
+        v.spacer("room", .Fill, .Hug)
+        if note.clean != "" && note.deleting == "" {
+            small(c, mut v, "original", if s.original { "Tidied" } else { "Original" }, .Original)
+        }
+    }
+    let marked = !s.original && note.clean != ""
+    let words = if marked { note.clean.clone() } else { note.text.clone() }
+    // A tidied note that opens with a heading has its title; any other goes by when it was made.
+    let titled = marked && words.trim().starts_with("#")
+    v.scroll("words ${note.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("page", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.text(mut v, c.look, "stamp", if titled { .Meta } else { .Title }, note.stamp, if titled { .Soft } else { .Ink })
+            if note.tidy == "pending" { kit.text(mut v, c.look, "tidy", .Meta, "Tidying…", .Live) }
+            if note.tidy == "failed" { kit.text(mut v, c.look, "tidy", .Meta, "Couldn’t tidy this one.", .Soft) }
+            let lines = words.split("\n")
+            for i in 0..lines.len() {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => paragraph(c, mut v, lines[i], marked) }
+            }
+        }
+    }
+    if note.failed { kit.text(mut v, c.look, "kept", .Meta, "Couldn’t delete note.", .Fail) }
+    let label = if note.deleting == "sending" { "Deleting…" } else if note.deleting == "counting" { "Undo delete · ${3 - std.num.min<u64>(s.gone, 2)}" } else { "Delete" }
+    let press: Msg = if note.deleting == "counting" { .Undelete } else { .Delete { id: note.id.clone() } }
+    kit.button(mut v, c.look, "delete", label, .Quiet, press)
+}
+
+/// One line of a note. The tidied words may hold headings, lists and bold marks.
+priv fn paragraph(c: next.Ctx, mut v: ui.View<Msg>, line: str, marked: bool) {
+    if line.trim() == "" {
+        v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
+    } else if !marked {
+        kit.text(mut v, c.look, "line", .Body, line)
+    } else {
+        let (role, shown) = plain(line)
+        kit.text(mut v, c.look, "line", role, shown)
+    }
+}
+
+/// A marked line without its marks, and the role it is set in.
+priv fn plain(line: str) -> (kit.Role, str) {
+    let bare = line.replace("**", "")
+    let role: kit.Role = .Body
+    let at: u64 = 0
+    loop {
+        if at >= bare.len() || (bare.byte(at) != '#' && bare.byte(at) != ' ') { break }
+        if bare.byte(at) == '#' { role = .Title }
+        at += 1
+    }
+    let bullet = role is .Body && at + 1 < bare.len() && (bare.byte(at) == '-' || bare.byte(at) == '*') && bare.byte(at + 1) == ' '
+    if bullet { at += 2 }
+    let rest: str = bare[at..bare.len()].clone()
+    let shown = if bullet { "•  $rest" } else { move rest }
+    (role, move shown)
+}
+
+priv fn dock(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let mic = s.slice.mic
+    v.col("dock", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        if mic.message != "" { kit.text(mut v, c.look, "message", .Meta, mic.message, .Soft) }
+        if mic.discarded {
+            kit.button(mut v, c.look, "undo", "Discarded · Undo", .Quiet, .Undiscard)
+        } else if mic.retry {
+            kit.button(mut v, c.look, "again", "Retry", if typed(c) { .Quiet } else { .Filled }, .SendAgain)
+        } else if mic.writing {
+            kit.panel(mut v, c.look, "writing") { mut v =>
+                kit.text(mut v, c.look, "label", .Body, "Writing…")
+                kit.progress(mut v, c.look, "line", "Writing your note")
+            }
+        } else {
+            kit.button(mut v, c.look, "talk", if large(c) { "Talk" } else { "Hold or tap to talk" }, if typed(c) { .Quiet } else { .Filled }, .Talk)
+            kit.text(mut v, c.look, "where", .Meta, if mic.hex { "Hex writes it on this phone" } else { "Sent to your hub to transcribe" }, .Soft)
+        }
+    }
+}
+
+/// The page steps back and one line has it, from edge to edge.
+priv fn listening(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let second = s.second
+    let zero = if second % 60 < 10 { "0" } else { "" }
+    let time = "${second / 60}:$zero${second % 60}"
+    let back = v.style(ui.Style { bg: .Some(c.look.ground.with_alpha(1.0)), pressed_bg: .Some(c.look.ground.with_alpha(1.0)), color: .Some(ui.Color.clear()) })
+    v.button_box("hush", "Listening", .Fill, .Fill, back, .Hush)
+    let pad = c.look.page_pad
+    v.col("listen", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: 0.0, top: c.top + 24.0, right: 0.0, bottom: c.bottom + 8.0 } }) { mut v =>
+        v.spacer("above", .Fill, .Fill)
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+            kit.text(mut v, c.look, "label", .Title, "Listening", .Live)
+            kit.text(mut v, c.look, "time", .Number, time, .Soft)
+        }
+        kit.listening(mut v, c.look, "voice", std.num.max<f32>(1.0, c.width), WAVE)
+        v.spacer("below", .Fill, .Fill)
+        v.col("keys", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets.xy(pad, 0.0) }) { mut v =>
+            if s.holding {
+                kit.text(mut v, c.look, "release", .Body, "Release to save", .Soft)
+            } else {
+                kit.button(mut v, c.look, "stop", "Save note", .Filled, .Stop)
+                kit.button(mut v, c.look, "discard", "Discard", .Quiet, .Discard)
+            }
+        }
+    }
+}
+
+const WAVE: f32 = 150.0
+
+/// A wave from edge to edge, `bumps` half waves wide and starting `shift` half waves along.
+priv fn wave(mut p: ui.canvas.Ctx, w: f32, y: f32, high: f32, shift: f32, st: ui.canvas.StrokeStyle) {
+    let bumps: f32 = 3.0
+    let half = w / bumps
+    for i in 0..5u64 {
+        let x = (i.to_f32() - shift) * half
+        let way: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        p.quad_bezier(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + half * 0.5, y + way * high * 2.0), ui.canvas.Pt.new(x + half, y), st)
+    }
+}
+
+/// The line coming to rest under the note it became: flatter and fainter as the words arrive.
+priv fn settling(c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {
+    let w = std.num.max<f32>(1.0, c.width - 2.0 * c.look.page_pad)
+    let live = c.look.live
+    let left = ui.clamp01(1.0 - settled)
+    v.canvas("settling", ui.Size { w, h: 16.0 }) { mut p, _ =>
+        wave(mut p, w, 8.0, 7.0 * left, 0.0, ui.canvas.StrokeStyle { width: 2.0, ink: live.with_alpha(left), caps: ui.CAP_ROUND })
+    }
+    v.decorative()
+}
+
+priv fn send(mut out: next.Out, move json: str) { out.send(.Raw { json }) }
+
+priv fn named(mut out: next.Out, what: str) { send(mut out, "{\"do\":\"$what\"}") }
+
+priv fn about(mut out: next.Out, what: str, key: str, value: str) {
+    send(mut out, "{\"do\":\"$what\",\"$key\":${std.json.encode(value)}}")
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Save => {
+            let words = c.fields.text("note")
+            // One save at a time: a second press while the first is out does nothing.
+            if words.trim() == "" || too_long(words) || s.slice.saving || s.token != "" { return }
+            s.token = "note ${c.now_ns}"
+            s.sent = words.clone()
+            s.unsaved = false
+            send(mut out, "{\"do\":\"note_write\",\"token\":${std.json.encode(s.token)},\"text\":${std.json.encode(words)}}")
+        }
+        .Open { id } => {
+            if s.slice.mic.active { named(mut out, "record_stop") }
+            about(mut out, "note_open", "id", id)
+        }
+        .Close => named(mut out, "note_close")
+        .Original => s.original = !s.original
+        .Delete { id } => {
+            // Only the note that is being read.
+            if s.slice.open is .Some(o) { if o.id == id && o.deleting == "" { about(mut out, "note_delete", "id", id) } }
+        }
+        .Undelete => named(mut out, "note_undo_delete")
+        .Older => named(mut out, "note_older")
+        .Reload => named(mut out, "note_reload")
+        .Retry { id } => about(mut out, "note_retry", "id", id)
+        .Talk => { if idle(s.slice.mic) { send(mut out, "{\"do\":\"record\",\"tap\":true}") } }
+        .Stop => named(mut out, "record_stop")
+        .Discard => named(mut out, "record_discard")
+        .Undiscard => named(mut out, "record_undo")
+        .SendAgain => named(mut out, "record_retry")
+        .Find => {
+            s.finding = true
+            out.go(.Focus { field: "find" })
+        }
+        .Unfind => {
+            s.finding = false
+            s.sought = ""
+            out.go(.Write { field: "find", text: "" })
+            about(mut out, "note_search", "text", "")
+        }
+        .Waiting => s.waiting = !s.waiting
+        .Hush => ()
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if t.phase is .Edit {
+        if c.fields.text("note") != s.sent { s.unsaved = false }
+        let sought = c.fields.text("find")
+        if sought != s.sought {
+            s.sought = sought.clone()
+            about(mut out, "note_search", "text", sought)
+        }
+        return
+    }
+    if t.phase is .Hold {
+        // TalkBack's long press has no place and lets go at once: its double tap is the way to talk.
+        if t.id == talk_id() && idle(s.slice.mic) && (t.x != 0.0 || t.y != 0.0) {
+            s.holding = true
+            send(mut out, "{\"do\":\"record\",\"tap\":false}")
+        }
+        return
+    }
+    // However the finger goes, lifted, slid off or taken away, a held recording ends and is kept.
+    if (t.phase is .End || t.phase is .Cancel) && s.holding {
+        s.holding = false
+        named(mut out, "record_stop")
+    }
+}
+
+/// Back closes the note being read.
+pub fn can_back(s: State) -> bool { s.slice.open is .Some(_) }
+
+pub fn back(mut _s: State, mut out: next.Out) { named(mut out, "note_close") }
 
 pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

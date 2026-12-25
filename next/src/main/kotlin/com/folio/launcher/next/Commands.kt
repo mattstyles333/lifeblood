@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.folio.launcher.next.pages.Doubts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -286,7 +287,10 @@ internal class Commands(
         val ticket = c.text("ticket").toLongOrNull() ?: return
         if (token.isEmpty()) return
         ears.cancel()
-        model.askOpenCode(c.text("text"), c.text("project"), ticket, tokens.of(token), fromSearch = true)
+        val number = tokens.of(token)
+        val before = Doubts.sending(number, c.text("text"), search = true)
+        val taken = model.askOpenCode(c.text("text"), c.text("project"), ticket, number, fromSearch = true)
+        if (!taken) Doubts.undo(number, before)
     }
 
     private fun buzz(kind: String) {

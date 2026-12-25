@@ -140,7 +140,26 @@ internal class HealthHistoryReader(private val context: Context) {
         val bed = Duration.between(s.startTime, s.endTime).toMinutes().toInt()
         return SleepNight(s.startTime.toEpochMilli(), s.endTime.toEpochMilli(), bed, (bed - (awake ?: 0)).coerceAtLeast(0),
             minutes(SleepSessionRecord.STAGE_TYPE_DEEP), minutes(SleepSessionRecord.STAGE_TYPE_REM),
-            minutes(SleepSessionRecord.STAGE_TYPE_LIGHT), awake)
+            minutes(SleepSessionRecord.STAGE_TYPE_LIGHT), awake, phases(s, bed))
+    }
+
+    private fun phases(s: SleepSessionRecord, bed: Int): List<SleepPhase> {
+        var edge = 0
+        fun minute(at: java.time.Instant) = Duration.between(s.startTime, at).toMinutes().toInt()
+        return s.stages.sortedBy { it.startTime }.mapNotNull {
+            val name = when (it.stage) {
+                SleepSessionRecord.STAGE_TYPE_DEEP -> "deep"
+                SleepSessionRecord.STAGE_TYPE_REM -> "rem"
+                SleepSessionRecord.STAGE_TYPE_LIGHT -> "light"
+                SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> "awake"
+                else -> return@mapNotNull null
+            }
+            val from = maxOf(edge, minute(it.startTime))
+            val to = minOf(bed, minute(it.endTime))
+            if (to <= from) return@mapNotNull null
+            edge = to
+            SleepPhase(from, to - from, name)
+        }
     }
 
     private suspend fun <T> part(deadline: Long, block: suspend () -> T): T? =

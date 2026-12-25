@@ -26,7 +26,6 @@ pub enum Msg {
     Menu(next.menu.Msg)
     Ringer(next.ringer.Msg)
     Onboarding(next.onboarding.Msg)
-    Waiting(next.waiting.Msg)
 }
 
 pub struct Screens {
@@ -96,11 +95,6 @@ pub fn page_screen(name: str) -> Screen {
     .Home
 }
 
-/// The pages Blood doesn't draw yet: `next.waiting` stands in for them. A finished page leaves this list.
-pub fn waits(s: Screen) -> bool {
-    match s { .Notebook | .Feed | .Day | .Health | .Gym => true, _ => false }
-}
-
 /// The box a screen is drawn in.
 pub fn place(s: Screen) -> ui.Id {
     let root = ui.key("frame")
@@ -129,10 +123,6 @@ pub fn owner(w: ui.Scene<Msg>, id: ui.Id) -> Option<Screen> {
 }
 
 pub fn Screens.draw(s: Screens, which: Screen, c: Ctx, mut v: ui.View<Msg>) {
-    if waits(which) {
-        v.scope("in", |move m: next.waiting.Msg| -> Msg { .Waiting(move m) }, |mut v| { next.waiting.draw(which, c, mut v) })
-        return
-    }
     match which {
         .Home => v.scope("in", |move m: next.home.Msg| -> Msg { .Home(move m) }, |mut v| { next.home.draw(s.home, c, mut v) })
         .Lines => v.scope("in", |move m: next.lines.Msg| -> Msg { .Lines(move m) }, |mut v| { next.lines.draw(s.lines, c, mut v) })
@@ -180,7 +170,6 @@ pub fn pass<Child, Parent>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Parent>, w
 pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
     match m {
         .Away => out.go(.Sheet { open: false })
-        .Waiting(it) => next.waiting.on(it, mut out)
         .Home(it) => {
             let k = ui.Cmds.new<next.home.Msg>()
             next.home.on(mut s.home, c, it, mut k, mut out)
@@ -341,6 +330,36 @@ pub fn Screens.touch(mut s: Screens, which: Screen, c: Ctx, t: Touch, mut out: O
         .Menu => next.menu.touch(mut s.menu, c, t, mut out)
         .Ringer => next.ringer.touch(mut s.ringer, c, t, mut out)
         .Onboarding => next.onboarding.touch(mut s.onboarding, c, t, mut out)
+    }
+}
+
+/// Whether Back has something to close inside a page.
+pub fn Screens.can_back(s: Screens, page: Screen) -> bool { page is .Notebook && next.notebook.can_back(s.notebook) }
+
+pub fn Screens.back(mut s: Screens, page: Screen, mut out: Out) {
+    if page is .Notebook { next.notebook.back(mut s.notebook, mut out) }
+}
+
+/// Once a frame, for every screen that counts time: whether to draw again, and whether another frame is wanted. At rest
+/// it only looks at a few fields.
+pub fn Screens.beat(mut s: Screens, c: Ctx, mut out: Out) -> (bool, bool) {
+    let (redraw, again) = next.notebook.beat(mut s.notebook, c, mut out)
+    if next.gym.counting(s.gym, c) {
+        if next.gym.frame(mut s.gym, c) { redraw = true }
+        if next.gym.counting(s.gym, c) { again = true }
+    }
+    (redraw, again)
+}
+
+/// Tells a page that it has come on screen or left it; a sheet or a layer over it does not count. True when the page
+/// is one that cares and this is news to it.
+pub fn Screens.shown(mut s: Screens, page: Screen, on: bool) -> bool {
+    match page {
+        .Notebook => next.notebook.shown(mut s.notebook, on)
+        .Feed => next.feed.shown(mut s.feed, on)
+        .Day => next.day.shown(mut s.day, on)
+        .Gym => next.gym.shown(mut s.gym, on)
+        _ => false
     }
 }
 

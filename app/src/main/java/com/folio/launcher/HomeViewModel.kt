@@ -20,6 +20,7 @@ import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.DefaultApps
 import com.folio.launcher.data.DocketCoordinator
+import com.folio.launcher.data.PeekNotice
 import com.folio.launcher.data.Delivery
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLine
@@ -599,6 +600,13 @@ class HomeViewModel(
     fun openPeek(session: BoardSession): Long = docket.openPeek(session)
 
     fun closePeek() = docket.closePeek()
+
+    fun noticeShown(token: Long, notice: PeekNotice) = docket.noticeShown(token, notice)
+
+    /** For a screen that calls [noticeShown]. */
+    fun reportsDrawnLines() {
+        docket.reportsDrawn = true
+    }
 
     suspend fun readAsks(openId: String, rootId: String) = docket.readAsks(openId, rootId)
     fun rereadPeek() = docket.rereadPeek()

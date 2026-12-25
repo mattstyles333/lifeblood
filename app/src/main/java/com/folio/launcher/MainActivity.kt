@@ -199,7 +199,10 @@ class MainActivity : BloodActivity() {
                     val now = viewModel.state.value
                     val sessions = now.openCodeSessions +
                         now.sessionGroups.waiting + now.sessionGroups.running + now.sessionGroups.finished
-                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let { viewModel.openPeek(it) }
+                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let {
+                        viewModel.reportsDrawnLines()
+                        viewModel.openPeek(it)
+                    }
                 }
                 // A line tap is already home: null/talk does nothing and a check: line is ticked by
                 // the tap recording, so only the action itself runs. A notification tap can open any
@@ -408,10 +411,14 @@ class MainActivity : BloodActivity() {
                             shortcuts = { viewModel.shortcuts(it) },
                             onShortcut = { viewModel.startShortcut(it) },
                             onOpenPeek = { session ->
+                                viewModel.reportsDrawnLines()
                                 viewModel.openPeek(session)
                             },
                             onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },
-                            onHoldSession = { viewModel.openInOpenCode(this@MainActivity, it) },
+                            onHoldSession = {
+                                viewModel.reportsDrawnLines()
+                                viewModel.openInOpenCode(this@MainActivity, it)
+                            },
                             peekOnce = viewModel::peekOnce,
                             onHomeLineTap = { line -> tapHomeLine(line) },
                             onOpenLink = noticeActions::openLink,
@@ -424,6 +431,7 @@ class MainActivity : BloodActivity() {
                             onServicePlayed = viewModel::markServicePlayed,
                             onQuickAnswer = viewModel::sendQuickAnswer,
                             onClosePeek = { viewModel.closePeek() },
+                            onPeekNoticeShown = viewModel::noticeShown,
                             onPassPageShown = { passPage = it },
                         )
                     }
