@@ -1,0 +1,33 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "flat.glsl"
+layout(location = 0) in flat uint which;
+layout(location = 0) out vec4 colour;
+
+// The small copies are read between their pixels with a smooth curve, or their squares would show.
+vec3 smooth_read(sampler2D from, vec2 at) {
+    vec2 size = vec2(textureSize(from, 0));
+    vec2 p = at * size - 0.5, i = floor(p), x = p - i;
+    vec2 w0 = (1.0 - x) * (1.0 - x) * (1.0 - x) / 6.0, w3 = x * x * x / 6.0;
+    vec2 w1 = 2.0 / 3.0 - 0.5 * x * x * (2.0 - x), w2 = 1.0 - w0 - w1 - w3;
+    vec2 low = w0 + w1, high = w2 + w3;
+    vec2 a = (i - 0.5 + w1 / low) / size, b = (i + 1.5 + w3 / high) / size;
+    return low.y * (low.x * textureLod(from, a, 0.0).rgb + high.x * textureLod(from, vec2(b.x, a.y), 0.0).rgb)
+        + high.y * (low.x * textureLod(from, vec2(a.x, b.y), 0.0).rgb + high.x * textureLod(from, b, 0.0).rgb);
+}
+
+void main() {
+    vec4 box = f.panels[which].box;
+    float corner = f.panels[which].look.x, strength = f.panels[which].look.y;
+    vec2 half_size = 0.5 * box.zw;
+    vec2 q = abs(gl_FragCoord.xy - box.xy - half_size) - half_size + corner;
+    float outside = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - corner;
+    float cover = clamp(0.5 - outside, 0.0, 1.0) * smoothstep(0.0, 0.2, strength);
+    if (cover <= 0.0) discard;
+    // The first copy is a quarter of the picture, the second a sixteenth; both round up.
+    vec3 near = smooth_read(first, gl_FragCoord.xy / 4.0 / vec2(textureSize(first, 0)));
+    vec3 deep = smooth_read(second, gl_FragCoord.xy / 16.0 / vec2(textureSize(second, 0)));
+    vec3 c = mix(near, deep, smoothstep(0.1, 0.7, strength)) * mix(1.0, 0.5, strength);
+    c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
+    colour = vec4(c * cover, cover);
+}

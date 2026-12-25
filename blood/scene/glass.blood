@@ -1,0 +1,50 @@
+/// Glass: one glass form turning in coloured light. For now an empty night; the host already draws what this file and
+/// `shaders/glass*` give it, so the scene can be made without touching any other file:
+///
+/// 1. `glass_back.vert`/`.frag`, 3 vertices, painted first, over the whole picture and behind everything.
+/// 2. `glass.vert`/`.frag`, `vertices` x `instances` of a triangle list, numbered by `gl_VertexIndex` and `gl_InstanceIndex`
+///    alone. Depth is tested and written, no side is culled, and colour is premultiplied by its alpha. 0 draws nothing.
+///
+/// Both read `GlassFrame` as set 0, binding 0. `host/glass.h` says whether edges get four samples.
+namespace scene
+
+/// What Glass remembers between frames. Any fields will do, up to 1 KB.
+@repr(C)
+@derive(Copy)
+pub struct Glass {
+    /// Seconds, wrapped.
+    turn: f32
+}
+
+/// One frame of Glass for the shaders, up to 1 KB; std140. The host reads the first two numbers.
+@repr(C)
+@derive(Copy)
+pub struct GlassFrame {
+    vertices: u32
+    instances: u32
+    spare_a: u32
+    spare_b: u32
+}
+
+fn Glass.new() -> Glass { Glass { turn: 0.0 } }
+
+/// Glass is about to be shown again after another scene: colours jump to the theme's, and old touches are forgotten.
+fn Glass.enter(mut g: Glass, state: State) { g.settle(state) }
+
+/// Moves it on by `dt` seconds.
+fn Glass.advance(mut g: Glass, state: State, dt: f32) {
+    g.turn += dt
+    if g.turn >= 3600.0 { g.turn -= 3600.0 }
+}
+
+/// The still picture for calm.
+fn Glass.settle(mut g: Glass, state: State) { g.turn = 0.0 }
+
+/// A finger came down at `x`, `y` of the window, 0..1 from the top left. Two touches with no `advance` between them were
+/// never seen apart: the second replaces the first.
+fn Glass.touch(mut g: Glass, aspect: f32, x: f32, y: f32) {}
+
+/// `w.page.x`, `w.pointer_x.x` and `w.pointer_y.x` are the eased page and tilt.
+fn glass_view(w: World, aspect: f32, height: f32) -> GlassFrame {
+    GlassFrame { vertices: 0, instances: 0, spare_a: 0, spare_b: 0 }
+}

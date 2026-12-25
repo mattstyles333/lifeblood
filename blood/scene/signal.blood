@@ -259,6 +259,12 @@ fn Signal.advance(mut s: Signal, state: State, dt: f32) {
     }
 }
 
+/// Signal is about to be shown again after another scene.
+fn Signal.enter(mut s: Signal, state: State) {
+    s.inks = inks_for(state.theme)
+    s.rings = [Ring {}; 4]
+}
+
 /// The still picture for calm: no rings, and each pulse at the place chosen for it.
 fn Signal.settle(mut s: Signal, state: State) {
     let fresh = Signal.new()
@@ -288,7 +294,8 @@ fn signal_look(w: World, aspect: f32) -> Look {
     Look { eye, ahead, right: right.scale(HALF_VIEW * aspect), up: up.scale(HALF_VIEW) }
 }
 
-/// Starts a ring where `x`, `y` of the window (0..1 from the top left) meets the waves. The oldest ring makes room.
+/// Starts a ring where `x`, `y` of the window (0..1 from the top left) meets the waves. The oldest ring makes room, or one
+/// no frame has shown yet: ticks without a frame must not save rings up.
 fn Signal.touch(mut s: Signal, look: Look, x: f32, y: f32) {
     let ray = look.ahead.add(look.right.scale(2.0 * x - 1.0)).add(look.up.scale(1.0 - 2.0 * y))
     // A touch above the horizon lands far out on the field.
@@ -306,6 +313,9 @@ fn Signal.touch(mut s: Signal, look: Look, x: f32, y: f32) {
     let at: u64 = 0
     for i in 0..RINGS.to_u64() {
         if s.rings[at].size > 0.0 && (s.rings[i].size <= 0.0 || s.rings[i].age > s.rings[at].age) { at = i }
+    }
+    for i in 0..RINGS.to_u64() {
+        if s.rings[i].size > 0.0 && s.rings[i].age <= 0.0 { at = i }
     }
     s.rings[at] = Ring {
         x: x_at
@@ -423,14 +433,5 @@ pub fn world_signal(w: World, aspect: f32, height: f32, mut out: SignalFrame) ->
 pub fn world_points(mut points: [Point]) -> u32 {
     if points.len() != POINTS.to_u64() { return 0 }
     fill_points(mut points)
-    1
-}
-
-/// Sends a ring out from a place in the window, 0..1 from the top left. The land has no rings, and calm has no motion.
-@export("scene_world_touch")
-pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
-    if w.state.kind != SIGNAL || w.state.calm != 0 { return 1 }
-    let look = signal_look(w, sane(aspect, 0.1, 10.0))
-    w.signal.touch(look, sane(x, 0.0, 1.0), sane(y, 0.0, 1.0))
     1
 }
