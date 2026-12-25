@@ -94,7 +94,12 @@ pub struct State {
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code != next.sessions.DOCKET { return false }
+    // A sample of this press left the slop: whatever it was holding is let go.
+    if code == next.SLIP {
+        s.hold.id = ui.NO_KEY
+        return true
+    }
+    if code != next.PEEK { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
     let print = if got.asks.is_empty() { "" } else { got.asks[0].print.clone() }
     let asked = if got.asks.is_empty() { "" } else { got.asks[0].id.clone() }

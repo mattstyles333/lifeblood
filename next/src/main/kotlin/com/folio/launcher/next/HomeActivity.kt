@@ -315,6 +315,7 @@ class HomeActivity : Activity() {
         if (home != null) {
             scene?.watch(event)
             holds.onTouchEvent(event)
+            com.folio.launcher.next.pages.seeTouch(this, event) { home?.postEvent(Bridge.SLIP, ByteArray(0)) }
         }
         return super.dispatchTouchEvent(event)
     }

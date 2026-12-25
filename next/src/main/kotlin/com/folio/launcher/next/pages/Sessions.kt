@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.BoardSession
@@ -17,6 +18,7 @@ import com.folio.launcher.data.PeekFieldType
 import com.folio.launcher.data.PeekFingerprint
 import com.folio.launcher.data.SessionState
 import com.folio.launcher.home.stableOrder
+import com.folio.launcher.next.Bridge
 import com.folio.launcher.next.Slice
 import com.folio.launcher.next.wireJson
 import kotlinx.coroutines.CoroutineScope
@@ -40,16 +42,13 @@ import kotlinx.serialization.json.intOrNull
 // docket coordinator, with its fingerprints and its one-answer-at-a-time rule. Nothing of a session is logged.
 // The slices and commands are tabled in the build plan under Contract A.
 
-private const val BOARD = 42
-private const val DOCKET = 43
-private const val PEEKED = 44
+private const val PEEKED = 31
 
 private const val HOLD_MS = 800L
 /** The docket ignores presses that began this soon after it opened. */
 private const val EARLY_MS = 350L
 private const val UNDO_MS = 3_000L
 private const val TICK_MS = 30_000L
-private const val SLIP_DP = 8f
 
 /** The finger on the interface, historical samples included. Main thread writes. */
 private object Press {
@@ -60,11 +59,15 @@ private object Press {
     private var x = 0f
     private var y = 0f
 
-    fun see(e: MotionEvent, slop: Float) {
+    /** [left] is called once per press, when a sample first leaves the slop round the down point. */
+    fun see(e: MotionEvent, slop: Float, left: () -> Unit) {
         fun sample(atX: Float, atY: Float) {
             val dx = atX - x
             val dy = atY - y
-            if (dx * dx + dy * dy > slop * slop) slipped = true
+            if (!slipped && dx * dx + dy * dy > slop * slop) {
+                slipped = true
+                left()
+            }
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -91,6 +94,10 @@ private object Press {
 
     fun heldFully(now: Long) = began > 0L && !slipped && (if (ended > 0L) ended else now) - began >= HOLD_MS
 }
+
+/** Every touch on the interface, from the window's dispatch, before Blood merges the moves of a frame. */
+internal fun seeTouch(context: Context, e: MotionEvent, slipped: () -> Unit) =
+    Press.see(e, ViewConfiguration.get(context).scaledTouchSlop.toFloat(), slipped)
 
 private data class Undo(val open: String, val label: String)
 
@@ -208,7 +215,7 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
     val docket = combine(model.state, Press.down) { s, down -> s to down }
         .filterNot { it.second }
         .map { docket(it.first) }
-    return arrayOf(json(BOARD, board), json(DOCKET, docket))
+    return arrayOf(json(Bridge.SESSIONS, board), json(Bridge.PEEK, docket))
 }
 
 private fun link(s: HomeUiState) = when (s.homeLink) {
@@ -276,12 +283,7 @@ internal class SessionCommands(
     private var peeking: Job? = null
 
     init {
-        val slop = SLIP_DP * activity.resources.displayMetrics.density
         Press.down.value = false
-        view.setOnTouchListener { _, e ->
-            Press.see(e, slop)
-            false
-        }
     }
 
     private val reader: Boolean

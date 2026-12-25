@@ -46,6 +46,9 @@ object Bridge {
     /** Go to a page; with "reset", close everything first. */
     const val ROUTE = 40
 
+    /** A sample of this press left the touch slop: a hold to approve no longer counts. Empty. */
+    const val SLIP = 42
+
     /** The answer to the command "shortcuts". */
     const val SHORTCUTS = 41
 

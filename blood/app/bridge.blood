@@ -40,6 +40,7 @@ pub const LOOK: i32 = 24
 pub const ICONS: i32 = 30
 /// Go to a page. With `reset`, everything closes first.
 pub const ROUTE: i32 = 40
+pub const SLIP: i32 = 42
 /// The answer to the command `shortcuts`.
 pub const SHORTCUTS: i32 = 41
 

@@ -1,10 +1,8 @@
 /// The Sessions page: who needs the owner, who is working, what has finished.
 namespace next.sessions
 
-/// The board, the docket and a peek's answer. `next/…/pages/Sessions.kt` writes them.
-pub const BOARD: i32 = 42
-pub const DOCKET: i32 = 43
-pub const PEEKED: i32 = 44
+/// The answer to a peek. The board and the docket come as `next.SESSIONS` and `next.PEEK`.
+pub const PEEKED: i32 = 31
 
 pub enum Msg {
     /// `n` is the row's own number: a `Msg` with text in it is refused by the compiler here.
@@ -76,7 +74,7 @@ pub struct State {
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code == BOARD {
+    if code == next.SESSIONS {
         let .Some(got) = next.decode<Board>(data) else { return false }
         s.board = move got
         return true
