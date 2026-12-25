@@ -1,26 +1,395 @@
-/// Ask, over the pages.
+/// Ask, over the pages: it rises from the finger with the keyboard, and the question becomes what it goes to. A press
+/// sends once under a name of its own, only that name's answer is shown, and a send that fails keeps the words.
 namespace next.ask
 
-pub enum Msg { Nothing }
+pub enum Msg {
+    /// The filled button: a session when OpenCode is connected, else the AI app.
+    Go
+    /// The quiet one: the chosen app, or Google.
+    Other
+    Chip { at: u64 }
+    Project { at: u64 }
+    Sessions
+    Settings
+    Close
+}
+
+@derive(std.Json)
+pub struct Chip { pub label: str = "", pub prompt: str = "" }
+
+@derive(std.Json)
+pub struct Project { pub directory: str = "", pub label: str = "" }
+
+@derive(std.Json)
+pub struct Outcome { pub token: str = "", pub started: bool = false, pub text: str = "" }
+
+@derive(std.Json)
+pub struct Slice {
+    pub ai: str = ""
+    pub why: str = ""
+    pub chips: Vec<Chip> = []
+    pub openCode: bool = false
+    pub projects: Vec<Project> = []
+    pub more: bool = false
+    pub ticket: str = ""
+    pub sending: bool = false
+    pub outcome: Option<Outcome> = .None
+}
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub slice: Slice = Slice {}
+    open: bool = false
+    /// The last press for a session, by its own name. "" is none in this opening.
+    token: str = ""
+    presses: u64 = 0
+    /// What was sent, shown in the row it became, and where to.
+    sent: str = ""
+    place: str = ""
+    /// A session was asked for and has not been answered.
+    pressed: bool = false
+    /// The words went: the next opening starts empty. Until then they are kept.
+    done: bool = false
+    /// A press that was still on its way when Ask closed, its words and its project. Its answer is never shown, only
+    /// settles the words. The shell drops an answer that came while Ask was shut, so until one is seen it may have gone.
+    away: str = ""
+    away_words: str = ""
+    away_place: str = ""
+    wipe: bool = false
+    opened_ns: u64 = 0
+    /// The server pair's number as it was when Ask opened.
+    ticket: str = ""
+    fresh: bool = false
+    /// The project picked, the first one seen until the owner picks another. It is never swapped for another.
+    pick: str = ""
+    refocus: bool = false
+    pull: f32 = 0.0
+    settle: bool = false
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.ASK { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Slice>(data) else { return false }
+    s.slice = move got
+    // An opening with no ticket yet takes the first one that comes, however late.
+    if !s.fresh || s.ticket.is_empty() {
+        s.fresh = true
+        s.ticket = s.slice.ticket.clone()
+    }
+    if s.pick.is_empty() && !s.slice.projects.is_empty() { s.pick = s.slice.projects[0].directory.clone() }
+    if s.slice.outcome is .Some(o) {
+        if !s.away.is_empty() && o.token == s.away {
+            if o.started { s.wipe = true }
+            s.away = ""
+        }
+        if s.pressed && o.token == s.token {
+            s.pressed = false
+            if o.started { s.done = true } else { s.refocus = true }
+        }
+    }
     true
 }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+/// The answer to this opening's last press.
+fn State.answer(s: State) -> Option<(bool, str)> {
+    if !s.token.is_empty() && s.slice.outcome is .Some(o) && o.token == s.token { .Some((o.started, o.text.clone())) } else { .None }
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+fn State.started(s: State) -> bool { s.answer() is .Some(a) && a.0 }
 
-/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+/// The words have left the field and are a row now.
+fn State.gone(s: State) -> bool { s.pressed || s.started() }
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+fn State.project(s: State) -> Option<u64> {
+    for i in 0..s.slice.projects.len() { if s.slice.projects[i].directory == s.pick { return .Some(i) } }
+    .None
+}
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+pub fn root_id() -> ui.Id { next.within(.Ask) }
+fn body_id() -> ui.Id { root_id().child("docked").child("body") }
+fn title_id() -> ui.Id { body_id().child("head").child("title") }
+
+/// Text so large that the choices above the field have to scroll.
+fn large(c: next.Ctx) -> bool { c.look.pt(16.0) > 19.0 }
+
+/// Once after every event: what opening and closing ask of the field, and where the body lies. `from` is the height the
+/// finger was last down at.
+pub fn follow(mut s: State, c: next.Ctx, open: bool, from: f32, mut w: ui.Scene<next.Msg>, mut out: next.Out) {
+    if open != s.open {
+        s.open = open
+        if open {
+            if s.done { out.go(.Write { field: "ask", text: "" }) }
+            s.done = false
+            s.token = ""
+            s.sent = ""
+            s.pressed = false
+            s.refocus = false
+            s.fresh = false
+            s.opened_ns = c.now_ns
+            s.ticket = s.slice.ticket.clone()
+            s.pick = if s.slice.projects.is_empty() { "" } else { s.slice.projects[0].directory.clone() }
+            s.pull = 0.0
+            out.go(.Focus { field: "ask" })
+            // It comes up, or down, from the finger.
+            let rise = if c.look.calm { 0.0 } else { std.num.clamp(from - c.height * 0.6, -c.height * 0.25, c.height * 0.35) }
+            next.hold_at(mut w, body_id(), .Y, rise)
+            next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
+        } else {
+            if s.pressed {
+                s.away = s.token.clone()
+                s.away_words = s.sent.clone()
+                s.away_place = s.place.clone()
+            }
+            s.pressed = false
+            s.token = ""
+        }
+    }
+    if !open { return }
+    // A changed slice comes at once on opening. A later one is a change of server, which keeps the old ticket.
+    if c.now_ns - s.opened_ns > 500000000 { s.fresh = true }
+    if s.wipe {
+        s.wipe = false
+        if c.fields.text("ask").trim() == s.away_words { out.go(.Write { field: "ask", text: "" }) }
+    }
+    if s.refocus {
+        s.refocus = false
+        out.send(.Buzz { kind: "reject" })
+        out.go(.Focus { field: "ask" })
+    }
+    if s.settle {
+        s.settle = false
+        if c.look.calm { next.hold_at(mut w, body_id(), .Y, 0.0) }
+        else { next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET) }
+    } else if s.pull > 0.0 {
+        next.hold_at(mut w, body_id(), .Y, s.pull * 0.6)
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let shade = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.88)) })
+    v.rect("shade", ui.Box { w: .Fill, h: .Fill, style: shade })
+    v.col("docked", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top, right: 0.0, bottom: c.bottom + c.keyboard } }) { mut v =>
+        let side = look.page_pad
+        v.col("body", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: side, top: 8.0, right: side, bottom: look.gap } }) { mut v =>
+            v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: look.gap }) { mut v =>
+                let title = if s.slice.openCode { "New session" } else if s.slice.ai.is_empty() { "Ask" } else { "Ask ${s.slice.ai}" }
+                kit.text(mut v, look, "title", .Title, title)
+                kit.chip(mut v, look, "close", "Close", false, .Close)
+            }
+            if large(c) {
+                v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_choices(s, c, mut v) }
+            } else {
+                let clip = v.style(ui.Style { clip_children: true })
+                v.col("list", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v => draw_choices(s, c, mut v) }
+            }
+            if s.gone() { draw_sent(s, c, mut v) }
+            else if s.slice.why.is_empty() { draw_composer(s, c, mut v) }
+        }
+    }
+}
+
+/// What can be chosen above the field: where a session starts, or words to start from.
+priv fn draw_choices(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
+        if !s.slice.why.is_empty() {
+            kit.text(mut v, look, "why", .Body, s.slice.why, .Soft)
+            kit.button(mut v, look, "settings", "Open settings", .Quiet, .Settings, .Hug)
+            return
+        }
+        if s.gone() { return }
+        if s.slice.openCode {
+            if s.slice.projects.is_empty() { kit.text(mut v, look, "none", .Body, "Open OpenCode to start a session.", .Soft) }
+            else {
+                // With very large text the label would push the picked project under the field.
+                if s.project() is .None { kit.text(mut v, look, "in", .Meta, "Pick a project again", .Soft) }
+                else if !large(c) { kit.text(mut v, look, "in", .Meta, "Start in", .Soft) }
+                let columns: u64 = if large(c) { 1 } else { 2 }
+                v.col("projects", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    for r in 0..(s.slice.projects.len() + columns - 1) / columns {
+                        v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                            for k in 0..columns {
+                                let at = r * columns + k
+                                if at < s.slice.projects.len() {
+                                    v.stack_ix(k, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                                        kit.chip(mut v, look, "go", s.slice.projects[at].label, s.slice.projects[at].directory == s.pick, .Project { at })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else if s.slice.ai == "OpenCode" {
+            kit.text(mut v, look, "unlinked", .Body, "To start a session from here, connect OpenCode in Settings.", .Soft)
+            kit.button(mut v, look, "settings", "Open settings", .Quiet, .Settings, .Hug)
+        }
+        // A chip sends its own words, so it is offered only while there are none to lose.
+        if c.fields.text("ask").trim().is_empty() {
+            let columns: u64 = if large(c) { 1 } else { 2 }
+            v.col("chips", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                let head = if s.slice.openCode { "Or ask in the OpenCode app" } else { "Or start with" }
+                if !s.slice.chips.is_empty() { kit.text(mut v, look, "head", .Meta, head, .Soft) }
+                for r in 0..(s.slice.chips.len() + columns - 1) / columns {
+                    v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                        for k in 0..columns {
+                            let at = r * columns + k
+                            if at < s.slice.chips.len() {
+                                v.stack_ix(k, ui.Box { w: .Hug, h: .Hug }) { mut v => kit.chip(mut v, look, "go", s.slice.chips[at].label, false, .Chip { at }) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_composer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let typed = !c.fields.text("ask").trim().is_empty()
+    if s.answer() is .Some(a) && !a.0 { kit.text(mut v, look, "failed", .Body, a.1, .Fail) }
+    else if s.slice.sending { kit.text(mut v, look, "busy", .Meta, "The last one is still being sent.", .Soft) }
+    else if !s.away.is_empty() && c.fields.text("ask").trim() == s.away_words {
+        kit.text(mut v, look, "unsure", .Body, "This may already have started in ${s.away_place}. Check Sessions before sending it again.", .Fail)
+    }
+    kit.ask_panel(mut v, look, "ask_panel") { mut v =>
+        let high = std.num.max<f32>(48.0, look.pt(look.body.size) * look.body.line + 24.0)
+        v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            let words = ui.Style { color: .Some(look.ink), font: look.font(.Body), bg: .Some(ui.Color.clear()), border_w: 0.0 }
+            let label = if s.slice.openCode { "What should it do?" } else { "Your question" }
+            c.fields.declare(mut v, "ask", label, words)
+        }
+    }
+    let session = s.slice.openCode
+    let main = if session { "Start session" } else if typed { "Ask ${s.slice.ai}" } else { "Open ${s.slice.ai}" }
+    let other = if session { "OpenCode app" } else { "Search Google" }
+    if s.slice.ai.is_empty() { return }
+    let second = session || typed
+    if large(c) {
+        v.col("targets", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.button(mut v, look, "go", main, .Filled, .Go)
+            if second { kit.button(mut v, look, "other", other, .Quiet, .Other) }
+        }
+    } else {
+        v.row("targets", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            if second { kit.button(mut v, look, "other", other, .Quiet, .Other) }
+            kit.button(mut v, look, "go", main, .Filled, .Go)
+        }
+    }
+}
+
+/// The question as the session it is becoming, then the one it became.
+priv fn draw_sent(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let open = v.spring("became", 1.0, look.enter)
+    // As tall as the field and buttons it replaces, so the words stay where they were typed.
+    let high = std.num.max<f32>(48.0, look.pt(look.body.size) * look.body.line + 24.0)
+    let targets = if large(c) { high * 2.0 + 8.0 } else { high }
+    v.col("slot", ui.Box { w: .Fill, h: .Hug, min_h: high + (look.gap + 4.0) * 2.0 + look.gap + targets }) { mut v =>
+        kit.enter(mut v, look, "became", 0, open) { mut v =>
+            let answer = s.answer()
+            kit.panel(mut v, look, "ask_panel") { mut v =>
+                if answer is .Some(a) {
+                    kit.row(mut v, look, "session", "${s.sent}. ${a.1} Open Sessions.", .Sessions) { mut v =>
+                        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                            kit.text(mut v, look, "asked", .Body, s.sent)
+                            kit.text(mut v, look, "state", .Meta, "${a.1} Open in Sessions", .Live)
+                        }
+                    }
+                } else {
+                    kit.text(mut v, look, "asked", .Body, s.sent)
+                    kit.text(mut v, look, "state", .Meta, "Starting in ${s.place}", .Soft)
+                    kit.progress(mut v, look, "live", "Starting the session")
+                }
+            }
+        }
+    }
+}
+
+priv fn State.to_app(mut s: State, prompt: str, mut out: next.Out) {
+    out.send(.Buzz { kind: "press" })
+    out.send(.AskAi { text: "${prompt}" })
+    s.done = true
+    out.go(.Close)
+}
+
+/// One session for one press. Nothing goes while one is on its way or after one has started.
+priv fn State.start(mut s: State, c: next.Ctx, mut out: next.Out) {
+    let typed = c.fields.text("ask")
+    let words = typed.trim()
+    if s.gone() || s.slice.sending || words.is_empty() || s.ticket.is_empty() { return }
+    let .Some(at) = s.project() else { return }
+    s.presses += 1
+    s.token = "ask-${c.now_ns}-${s.presses}"
+    s.pressed = true
+    s.away = ""
+    s.sent = "${words}"
+    s.place = s.slice.projects[at].label.clone()
+    out.send(.Buzz { kind: "press" })
+    out.send(.AskStart { token: s.token.clone(), ticket: s.ticket.clone(), project: s.pick.clone(), text: s.sent.clone() })
+}
+
+priv fn State.press(mut s: State, c: next.Ctx, mut out: next.Out) {
+    if !s.slice.why.is_empty() || s.slice.ai.is_empty() { return }
+    if s.slice.openCode { s.start(c, mut out) }
+    else {
+        let typed = c.fields.text("ask")
+        s.to_app("${typed.trim()}", mut out)
+    }
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Go => s.press(c, mut out)
+        .Other => {
+            if s.gone() { return }
+            let typed = c.fields.text("ask")
+            let words = typed.trim()
+            if s.slice.openCode { s.to_app("${words}", mut out) }
+            else if !words.is_empty() {
+                out.send(.Send { target: "web", text: "${words}" })
+                s.done = true
+                out.go(.Close)
+            }
+        }
+        .Chip { at } => { if at < s.slice.chips.len() && !s.gone() { s.to_app(s.slice.chips[at].prompt, mut out) } }
+        .Project { at } => { if at < s.slice.projects.len() && !s.gone() { s.pick = s.slice.projects[at].directory.clone() } }
+        .Sessions => {
+            out.go(.Close)
+            out.go(.Page { name: "sessions" })
+        }
+        .Settings => out.send(.Classic { screen: "settings" })
+        .Close => out.go(.Close)
+    }
+}
+
+/// A pull down closes. With very large text the choices scroll, and a drag can't be told from a scroll by what it began
+/// on, so there Back and Close do it.
+pub fn grabs(_s: State, c: next.Ctx, _id: ui.Id, axis: next.gesture.Axis) -> bool {
+    axis is .Upright && !large(c)
+}
+
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    match t.phase {
+        .Submit => s.press(c, mut out)
+        .Move => s.pull = std.num.max<f32>(0.0, t.dy)
+        .End => {
+            if s.pull > 56.0 { out.go(.Close) }
+            s.pull = 0.0
+            s.settle = true
+        }
+        .Cancel => {
+            s.pull = 0.0
+            s.settle = true
+        }
+        .Act => { if c.action == CLOSE { out.go(.Close) } }
+        _ => ()
+    }
+}
+
+const CLOSE: str = "Close Ask"
+
+pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    if s.open { list.push(ui.android.ReaderAction { id: title_id(), label: CLOSE }) }
+}

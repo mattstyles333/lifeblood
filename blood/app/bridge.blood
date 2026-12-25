@@ -81,6 +81,8 @@ pub enum Command {
     Pick { text: str, key: str }
     Send { target: str, text: str }
     AskOpenCode { ticket: str, token: str, project: str, text: str }
+    AskAi { text: str }
+    AskStart { token: str, ticket: str, project: str, text: str }
     Mic { on: bool }
     Theme { to: str }
     Page { name: str }
@@ -110,6 +112,8 @@ pub fn Command.json(c: Command) -> str {
         .Pick { text, key } => "{\"do\":\"pick\",\"text\":${quoted(text)},\"key\":${quoted(key)}}"
         .Send { target, text } => "{\"do\":\"send\",\"target\":${quoted(target)},\"text\":${quoted(text)}}"
         .AskOpenCode { ticket, token, project, text } => "{\"do\":\"ask_opencode\",\"ticket\":${quoted(ticket)},\"token\":${quoted(token)},\"project\":${quoted(project)},\"text\":${quoted(text)}}"
+        .AskAi { text } => "{\"do\":\"ask_ai\",\"text\":${quoted(text)}}"
+        .AskStart { token, ticket, project, text } => "{\"do\":\"ask_start\",\"token\":${quoted(token)},\"ticket\":${quoted(ticket)},\"project\":${quoted(project)},\"text\":${quoted(text)}}"
         .Mic { on } => "{\"do\":\"mic\",\"on\":${on}}"
         .Theme { to } => "{\"do\":\"theme\",\"to\":${quoted(to)}}"
         .Page { name } => "{\"do\":\"page\",\"name\":${quoted(name)}}"
