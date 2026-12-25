@@ -57,7 +57,8 @@ pub fn action_row<Msg>(mut v: ui.View<Msg>, look: Look, key: str, s: Setting, mo
 /// asks for. `said` is its screen reader name, with what it acts on. `hold_button`'s rules apply: give `hold` from the
 /// screen's state, pass every step to `Hold.on`, and act only on the item it gives back.
 pub fn held_row<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, said: str, item: u64, hold: Hold, send: |HoldStep| -> Msg from {}) {
-    v.col(key, ui.Box {}) { mut v =>
+    // Fainter than the buttons above it: what takes a connection away is not the thing to reach for.
+    v.col(key, ui.Box { style: v.style(ui.Style { opacity: 0.7 }) }) { mut v =>
         hold_button(mut v, look, "hold", label, item, hold, send, true, said)
     }
 }

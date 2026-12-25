@@ -579,7 +579,7 @@ internal object SettingsDesk {
             changes = s.agentChanges.map {
                 ChangeRow(
                     id = if (it.undone) "" else it.id,
-                    label = if (it.undone) "${it.line} · undone" else it.line,
+                    label = changeWords(it.line).let { line -> if (it.undone) "$line · undone" else line },
                     time = changeTimeLabel(app, it.atMs),
                 )
             },
@@ -682,6 +682,12 @@ internal object SettingsDesk {
     private fun toolDetail(name: String, description: String) = if (name != "settings_set") description else
         "Changes one Opagent setting: home style, motion speed, the clock, the Ask app or pass hold. " +
             "Each change is shown to you and can be undone."
+
+    /** A stored change reads "motion → calm"; the owner reads "Motion set to calm". */
+    private fun changeWords(line: String) = Regex("(^|Hub: |; )([a-z][a-z ]*) → ").replace(line) { match ->
+        val (lead, name) = match.destructured
+        "$lead${name.replaceFirstChar(Char::uppercase)} set to "
+    }
 
     /** Every hub action in the owner's words. An id that isn't a registered action is never shown. */
     private fun actionTitle(id: String): String = when (id) {

@@ -137,7 +137,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
             "$on of ${all.day.sources.len()} line sources on"
         }
         .Links => {
-            let code = if all.links.open_code.ok { "OpenCode connected" } else if all.links.open_code.set { "OpenCode not connected" } else { "OpenCode not set up" }
+            let code = if all.links.open_code.state == "checking" { "Checking…" } else if all.links.open_code.ok { "OpenCode connected" } else if all.links.open_code.set { "OpenCode not connected" } else { "OpenCode not set up" }
             let hub = if all.links.hub is .Some(h) { if h.set { ", hub set up" } else { ", hub not set up" } } else { "" }
             "$code$hub"
         }
@@ -153,7 +153,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
         .Perms => {
             let missing: u64 = 0
             for i in 0..all.perms.len() { if !all.perms[i].granted { missing += 1 } }
-            if missing == 0 { "All allowed" } else { "$missing not allowed" }
+            if all.perms.is_empty() { "Not read yet" } else if missing == 0 { "All allowed" } else { "$missing not allowed" }
         }
         .Health => if all.health.why != "" { all.health.why.clone() } else if all.health.status != "" { all.health.status.clone() } else { "Not read yet" }
         .About => all.version.clone()
@@ -206,16 +206,18 @@ priv fn access_of(fix: str) -> str {
     match fix {
         "now_playing" => "notification_access"
         "ranking" => "usage_access"
+        "background_location" => "background_location"
         _ => ""
     }
 }
 
 priv fn fix_words(s: State, mut v: ui.View<Msg>, c: next.Ctx, it: FixRow, few: bool, open: bool) {
     // What it gives agents is read before the button beside it can be pressed.
-    let gives = next.settings_agents.gives_agents(s.slice, access_of(it.id))
-    let state = if open && gives == "" { it.detail.clone() } else if open { "${it.detail}\n$gives" }
-        else if gives == "" { "What is this?" } else { gives.clone() }
-    kit.value_row(mut v, c.look, "what", kit.Setting { label: it.label.clone(), state, disabled: few }, .FixAbout { id: it.id.clone() })
+    let gives = next.settings_access.gives(s.slice, access_of(it.id))
+    // What it gives is long, so the rest of the words wait for a press.
+    let state = if gives == "" { if open { it.detail.clone() } else { "What is this?" } }
+        else if s.open_fix == it.id { "${it.detail}\n$gives" } else { gives.clone() }
+    kit.value_row(mut v, c.look, "what", kit.Setting { label: it.label.clone(), state, disabled: few && gives == "" }, .FixAbout { id: it.id.clone() })
 }
 
 /// What is missing, each with the way to set it right. With many, the words about each open on a press, so that the
@@ -233,7 +235,8 @@ priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             let open = few || s.open_fix == it.id
             v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                 // With large words the button goes under them, so that no word is split.
-                if c.look.pt(15.0) > 20.0 {
+                // So it does under words too long to stand beside it.
+                if c.look.pt(15.0) > 20.0 || next.settings_access.gives(s.slice, access_of(it.id)).len() > 90u64 {
                     fix_words(s, mut v, c, it, few, open)
                     if it.action != "" { kit.wide_button(mut v, c.look, "act", it.action, .Quiet, .Fix { id: it.id.clone() }, "${it.action}: ${it.label}") }
                 } else {
@@ -243,7 +246,10 @@ priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     }
                 }
                 // Only Samsung's advice can be put away: Android can't say whether it was followed.
-                if it.id == "samsung" { kit.wide_button(mut v, c.look, "dismiss", "Don't show this again", .Quiet, .FixDismiss { id: it.id.clone() }) }
+                if it.id == "samsung" {
+                    kit.wide_button(mut v, c.look, "dismiss", "Don't show this again", .Quiet, .FixDismiss { id: it.id.clone() })
+                    v.spacer("after-dismiss", .Fill, .Fixed { pt: c.look.gap })
+                }
             }
         }
     }
@@ -418,8 +424,8 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     kit.section(mut v, c.look, "dock_head", "Dock")
     kit.action_row(mut v, c.look, "reset", kit.Setting { label: "Reset dock pins", help: "Its four places fill from use again" }, .ResetPins)
     kit.section(mut v, c.look, "access_head", "Access")
-    kit.value_row(mut v, c.look, "usage", kit.Setting { label: "Usage access", help: if home.usage_access { "" } else { next.settings_agents.gives_agents(s.slice, "usage_access") }, state: if home.usage_access { "Allowed. Apps are ranked by use" } else { "Not allowed. Press to allow" }, waiting: !home.usage_access }, .Grant { id: "usage_access" })
-    kit.value_row(mut v, c.look, "media", kit.Setting { label: "Media access", help: if home.media_access { "" } else { next.settings_agents.gives_agents(s.slice, "notification_access") }, state: if home.media_access { "Allowed. Shows what is playing" } else { "Not allowed. Press to allow" }, waiting: !home.media_access }, .Grant { id: "notification_access" })
+    kit.value_row(mut v, c.look, "usage", kit.Setting { label: "Usage access", help: next.settings_access.gives(s.slice, "usage_access"), state: if home.usage_access { "Allowed. Apps are ranked by use" } else { "Not allowed. Press to allow" }, waiting: !home.usage_access }, .Grant { id: "usage_access" })
+    kit.value_row(mut v, c.look, "media", kit.Setting { label: "Media access", help: next.settings_access.gives(s.slice, "notification_access"), state: if home.media_access { "Allowed. Shows what is playing" } else { "Not allowed. Press to allow" }, waiting: !home.media_access }, .Grant { id: "notification_access" })
 }
 
 priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
@@ -561,7 +567,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Agents(it) => {
             let k = ui.Cmds.new<next.settings_agents.Msg>()
             let press = match it { .AskAllow | .AskRemove { list: _, pkg: _ } | .Cancel | .Fold { list: _ }
-                    | .Free { turn: _ } | .Answerable { turn: _ } | .Still { turn: _ } => false, _ => true }
+                    | .Free { turn: _ } | .Answerable { turn: _ } | .Still { turn: _ } | .Said { turn: _ } => false, _ => true }
             next.settings_agents.on(mut s.agents, c, s.slice, it, mut k, mut out)
             if press { s.stale = [] }
             next.pass(move k, mut cmds, |move x| -> Msg { .Agents(move x) })

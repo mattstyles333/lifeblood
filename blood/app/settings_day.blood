@@ -258,6 +258,7 @@ priv fn draw_links(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.
             kit.text(mut v, c.look, "hub-status", .Body, h.status)
         }
         kit.notice_line(mut v, c.look, "hub-said", h.notice, .Accent)
+        kit.text(mut v, c.look, "hub-sends", .Meta, next.settings_access.EVERY_SYNC, .Soft)
         if h.set {
             pick(mut v, c, "hub-change", "Change the hub connection", "Change the connection", false, false, .ConnectHub)
             held(mut v, s, c, "hub-off", "Hold to disconnect", "Hold to disconnect the hub", HUB)
@@ -283,13 +284,6 @@ priv fn removable(slice: next.settings.Slice, item: u64) -> bool {
 
 // Health and sounds.
 
-priv fn health_tool_on(slice: next.settings.Slice) -> bool {
-    if slice.agents.tools is .Some(t) {
-        for i in 0..t.rows.len() { if t.on && t.rows[i].on && t.rows[i].name == "health" { return true } }
-    }
-    false
-}
-
 priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
     let health = slice.health
     let allowed: u64 = 0
@@ -309,9 +303,8 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
         pick(mut v, c, "connect", "Choose readings from Health Connect", "Choose readings", false, false, .HealthConnect)
     }
     if !health.reading { pick(mut v, c, "read", "Read now from Health Connect", "Read now", false, false, .HealthRead) }
-    if health_tool_on(slice) {
-        kit.text(mut v, c.look, "agents", .Body, "The Health phone tool is on, so agents can read what you allow here.")
-    }
+    let gives = next.settings_access.gives(slice, "health")
+    if gives != "" { kit.text(mut v, c.look, "agents", .Body, gives) }
     v.col("readings", ui.Box { gap: 8.0 }) { mut v =>
         for i in 0..health.rows.len() {
             let row = health.rows[i]

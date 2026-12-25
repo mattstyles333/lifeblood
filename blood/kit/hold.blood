@@ -78,7 +78,8 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
     let clip = v.style(ui.Style {
         radius: look.corner_control
         clip_children: true
-        bg: .Some(tint.with_alpha(0.03))
+        // A quiet one has no ground of its own, so that it stands lighter than the buttons beside it.
+        bg: .Some(tint.with_alpha(if quiet { 0.0 } else { 0.03 }))
         border_w: if quiet { 1.0 } else { 1.5 }
         border: .Some(if quiet { tint.with_alpha(0.3) } else { tint })
     })
@@ -88,13 +89,16 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
             enter: ui.motion.Spring { duration: 0.8, bounce: 0.0 }
             exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 }
         }))
-        v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fixed { pt: 2.0 }, .Fr { n: 1.0 - full }]) { mut v =>
-            v.decorative()
-            let bar = v.style(ui.Style { bg: .Some(tint.with_alpha(0.11)) })
-            v.rect("done", ui.Box { w: .Fill, h: .Fill, style: bar })
-            let front = v.style(ui.Style { bg: .Some(tint.with_alpha(ui.clamp01(full * 12.0))) })
-            v.rect("front", ui.Box { w: .Fill, h: .Fill, style: front })
-            v.spacer("left", .Fill, .Fill)
+        // A quiet one draws no fill at rest: an empty share of the grid still painted the whole button.
+        if !quiet || full > 0.001 {
+            v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fixed { pt: 2.0 }, .Fr { n: 1.0 - full }]) { mut v =>
+                v.decorative()
+                let bar = v.style(ui.Style { bg: .Some(tint.with_alpha(0.11)) })
+                v.rect("done", ui.Box { w: .Fill, h: .Fill, style: bar })
+                let front = v.style(ui.Style { bg: .Some(tint.with_alpha(ui.clamp01(full * 12.0))) })
+                v.rect("front", ui.Box { w: .Fill, h: .Fill, style: front })
+                v.spacer("left", .Fill, .Fill)
+            }
         }
         press_target(mut v, look, if said == "" { label.clone() } else { said.clone() }, 0.0, look.corner_control, send(.Tap { id, item }))
         v.on_drag() { ev =>
