@@ -1,0 +1,329 @@
+/// The app sheet: every app in a grid, pulled up from the dock. README.md uses this file as its example.
+/// A cell is keyed by its app, not its place, so a list that changed under a finger can never hand a gesture to another
+/// app. The dock draws its icons with the same parts.
+namespace next.apps
+
+/// A message names its app by `ui.key` of the app's key: a message has to be a plain value.
+@derive(Copy)
+pub enum Msg { Launch { app: ui.Id }, Search, Undo, Keep }
+
+/// An icon following a finger to the right, to be hidden.
+pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0 }
+
+pub struct State {
+    pub swipe: Option<Swipe> = .None
+    /// The finger down now has been held, for the menu: it swipes nothing afterwards.
+    pub held: bool = false
+    /// The app just swiped away, until Undo or OK.
+    pub gone: Option<Swipe> = .None
+    /// When something was last launched, so two quick taps start one.
+    pub launched_ns: u64 = 0
+}
+
+/// Four across, three when the owner's text is large, so names stay whole.
+priv fn columns(c: next.Ctx) -> u64 { if c.look.font(.Meta).size_pt > 18.0 { 3u64 } else { 4u64 } }
+
+const ICON: f32 = 48.0
+const SIDE: f32 = 16.0
+/// The height of one row of the grid.
+pub const ROW: f32 = 92.0
+/// Large text makes the rows taller rather than the pictures smaller.
+priv fn row_height(c: next.Ctx) -> f32 { std.num.max<f32>(ROW, ICON + c.look.font(.Meta).line_height + 22.0) }
+
+/// Two taps closer than this are one.
+pub const AGAIN_NS: u64 = 600000000
+
+pub const HIDE: str = "Hide from home"
+const SHORTCUTS: str = "Shortcuts"
+
+pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
+
+/// The grid that scrolls. At its top a pull down takes the sheet along.
+pub fn grid_id() -> ui.Id { next.within(.Apps).child("sheet").child("grid") }
+
+priv fn cell_id(row: u64, key: str) -> ui.Id { grid_id().child("rows").index(row).child(key) }
+
+/// Asks the frame to draw again after a screen's own state followed a finger: it redraws for any move, and a write to a
+/// field nobody has does nothing else.
+pub fn redraw(mut out: next.Out) { out.go(.Write { field: "", text: "" }) }
+
+/// How far a finger has pushed a control in, 0 to 1, with the theme's own spring.
+priv fn pressed<Msg>(mut v: ui.View<Msg>, c: next.Ctx, id: ui.Id) -> f32 {
+    v.spring("press", if c.look.held == id { 1.0 } else { 0.0 }, c.look.press)
+}
+
+/// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack. A press takes
+/// the theme's character: the edge lights, the icon gives way, or both.
+pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg) {
+    let id = v.scope_id().child("go")
+    let down = pressed(mut v, c, id)
+    let held = std.num.clamp(down, 0.0, 1.0)
+    let go = v.style(ui.Style {
+        color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), radius: c.look.corner_control,
+        bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0 * held)), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0 * held)),
+        border_w: c.look.press_edge, border: .Some(c.look.ink.with_alpha(0.8 * held * c.look.press_edge)),
+    })
+    let label = if app.paused { "${app.label}, paused" } else { app.label.clone() }
+    v.button_box("go", label, .Fill, .Fill, go, move press)
+    let give = 1.0 - 2.5 * c.look.press_scale * down
+    v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+        let image = c.icons.image(app.icon)
+        // Signal's squared corners, Land's and Glass's round ones: an app with no picture still belongs to its theme.
+        let corner = std.num.min<f32>(c.look.corner_panel, size / 2.0)
+        let fade: f32 = if app.paused { 0.45 } else { 1.0 }
+        if image.is_none() {
+            let tile = v.style(ui.Style {
+                radius: corner, bg: .Some(c.look.ink.with_alpha(0.14)),
+                border_w: c.look.edge_w, border: .Some(c.look.edge), opacity: fade, scale: give,
+            })
+            v.col("letter", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center, style: tile }) { mut v =>
+                // Sized by the tile, not by the owner's text size: it stands for a picture.
+                let words = v.style(ui.Style { color: .Some(c.look.ink), opacity: fade, font: ui.Font { size_pt: size * 0.42, line_height: size * 0.55, ..c.look.font(.Title, .Center) } })
+                v.text_box("of", first(app.label), .Fill, .Hug, words)
+            }
+            v.decorative()
+        } else {
+            v.image_styled("image", ui.Size { w: size, h: size }, image, v.style(ui.Style { radius: size / 2.0, opacity: fade, scale: give }))
+        }
+        if named {
+            let ink = if app.paused { c.look.soft.with_alpha(0.6) } else { c.look.ink }
+            v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
+                v.decorative()
+                let name = v.style(ui.Style { color: .Some(ink), font: c.look.font(.Meta, .Center) })
+                v.text_box("name", app.label, .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, name)
+            }
+        }
+    }
+}
+
+/// Where a launch grows from: the picture itself, not its cell. `cell` is the box `icon` was drawn in.
+pub fn picture_id(c: next.Ctx, cell: ui.Id, app: next.AppRow) -> ui.Id {
+    cell.child("face").child(if c.icons.image(app.icon).is_none() { "letter" } else { "image" })
+}
+
+pub fn first(label: str) -> str {
+    if label.len() == 0 { return "?" }
+    let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
+    label[0..step]
+}
+
+/// What was just hidden, with the way back. It stays until answered: nothing here runs out while someone reads it.
+pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Msg, move keep: Msg) {
+    v.row("undo", ui.Box { w: .Fill, h: .Hug, min_h: 52.0, gap: 8.0, align: .Center }) { mut v =>
+        let words = v.style(ui.Style { color: .Some(c.look.ink), font: c.look.font(.Meta) })
+        v.text_box("said", "${label} hidden", .Fill, .Hug, words)
+        kit.button(mut v, c.look, "back", "Undo", .Filled, move undo, .Hug)
+        kit.button(mut v, c.look, "keep", "OK", .Quiet, move keep, .Hug)
+    }
+}
+
+/// The line at the top of the sheet that opens Search: a filled bar, or in a theme of dots, words over a dotted line.
+priv fn search_line(c: next.Ctx, mut v: ui.View<Msg>) {
+    let id = v.scope_id().child("search").child("go")
+    v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 } }) { mut v =>
+        let down = std.num.clamp(pressed(mut v, c, id), 0.0, 1.0)
+        let boxed = 1.0 - std.num.clamp(c.look.dots, 0.0, 1.0)
+        let fill = c.look.ink.with_alpha(c.look.wash * (0.6 * boxed + 2.0 * down))
+        let line = v.style(ui.Style {
+            bg: .Some(fill), pressed_bg: .Some(fill), hover_bg: .Some(fill),
+            color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), hover_color: .Some(ui.Color.clear()),
+            border_w: c.look.edge_w * boxed, border: .Some(c.look.edge), radius: 26.0,
+        })
+        v.button_box("go", "Search apps and the web", .Fill, .Fill, line, .Search)
+        v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(18.0 - 10.0 * (1.0 - boxed), 0.0) }) { mut v =>
+            let words = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) })
+            v.text_box("label", "Search apps", .Fill, .Hug, words)
+        }
+        v.decorative()
+        if boxed < 0.5 {
+            v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                v.decorative()
+                kit.divider(mut v, c.look, "of")
+            }
+        }
+    }
+}
+
+priv fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide: f32) {
+    let dx: f32 = if s.swipe is .Some(w) { if w.key == app.key { w.dx } else { 0.0 } } else { 0.0 }
+    // Follows the finger at once, and springs home with the theme's motion when let go.
+    let at = v.spring("x", dx, if dx > 0.0 { FOLLOW } else { c.look.r#move })
+    let x = std.num.max<f32>(0.0, at)
+    let shown = 1.0 - std.num.clamp(x / wide, 0.0, 0.85)
+    v.stack("shift", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: x }, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
+        v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
+            icon(mut v, c, app, ICON, true, .Launch { app: ui.key(app.key) })
+        }
+    }
+}
+
+/// A spring so short that it is the finger.
+pub const FOLLOW: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
+    exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
+}
+
+priv fn row_count(c: next.Ctx) -> u64 { (c.model.grid.len() + columns(c) - 1) / columns(c) }
+
+/// The rows a grid scrolled by `offset` and no taller than `view` can show. A list that has just become shorter is
+/// still scrolled past its end until the next layout, so the last rows count as in view then.
+pub fn in_view(c: next.Ctx, offset: f32, view: f32) -> (u64, u64) {
+    let rows = row_count(c)
+    let high = row_height(c)
+    let fit = std.num.min<u64>((std.num.max<f32>(view, 0.0) / high).to_u64() + 2, rows)
+    let first = std.num.min<u64>((std.num.max<f32>(offset - 4.0, 0.0) / high).to_u64(), rows - fit)
+    (first, first + fit)
+}
+
+/// The air over the first row at rest.
+const LEAD: f32 = 12.0
+/// A row has gone by the time its name is this near the grid's top edge, and is whole this much further down.
+const GONE: f32 = 6.0
+const FADE: f32 = 32.0
+
+/// Fades each row out as its name nears the search field. Once a frame, and only what is painted changes.
+pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>) {
+    let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
+    let high = row_height(c)
+    for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
+        let name = LEAD + (r.to_f32() + 1.0) * high - offset - 20.0
+        next.home.move_to(mut w, grid_id().child("rows").index(r), .Alpha, ui.clamp01((name - GONE) / FADE))
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let apps = c.model.apps
+    let shown = c.model.grid
+    let rows = row_count(c)
+    let to = std.num.min<u64>(c.rows_to, rows)
+    let from = std.num.min<u64>(c.rows_from, to)
+    let wide = std.num.max<f32>(48.0, (c.width - 2.0 * SIDE) / columns(c).to_f32())
+    v.col("sheet", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("top", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 4.0 } }) { mut v =>
+            if s.gone is .Some(g) { undo_bar(mut v, c, g.label, .Undo, .Keep) }
+            else { search_line(c, mut v) }
+        }
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
+            v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
+                // At rest the first row starts below the fade.
+                v.spacer("lead", .Fill, .Fixed { pt: LEAD })
+                v.spacer("above", .Fill, .Fixed { pt: from.to_f32() * row_height(c) })
+                for r in from..to {
+                    v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
+                        for k in 0..columns(c) {
+                            let at = r * columns(c) + k
+                            if at < shown.len() {
+                                let app = apps[shown[at]]
+                                v.stack(app.key, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v => cell(s, c, mut v, app, wide) }
+                            }
+                        }
+                    }
+                }
+                v.spacer("below", .Fill, .Fixed { pt: (rows - to).to_f32() * row_height(c) })
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Launch { app: asked } => {
+            if c.now_ns >= s.launched_ns && c.now_ns - s.launched_ns < AGAIN_NS && s.launched_ns != 0 { return }
+            if find(c, asked) is .Some((id, app)) {
+                s.launched_ns = c.now_ns
+                out.launch(app.key, picture_id(c, id, app))
+            }
+        }
+        .Search => out.go(.Open { layer: .Search })
+        .Undo => {
+            if s.gone is .Some(g) { out.send(.Unhide { key: g.key.clone() }) }
+            s.gone = .None
+        }
+        .Keep => { s.gone = .None }
+    }
+}
+
+/// The box and the app of `key`, where the grid draws it now.
+priv fn find(c: next.Ctx, asked: ui.Id) -> Option<(ui.Id, next.AppRow)> {
+    for at in 0..c.model.grid.len() {
+        let app = c.model.apps[c.model.grid[at]]
+        if ui.key(app.key) == asked { return .Some((cell_id(at / columns(c), app.key).child("shift").child("cell"), app.clone())) }
+    }
+    .None
+}
+
+/// The app whose button is `id`, or none if the list has changed since it was drawn.
+priv fn under(c: next.Ctx, id: ui.Id) -> Option<next.AppRow> {
+    for at in 0..c.model.grid.len() {
+        let app = c.model.apps[c.model.grid[at]]
+        if cell_id(at / columns(c), app.key).child("shift").child("cell").child("go") == id { return .Some(app.clone()) }
+    }
+    .None
+}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
+    axis is .Sideways && under(c, id).is_some()
+}
+
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    match t.phase {
+        // The menu has its own layer; the finger that opened it does nothing more.
+        .Hold => {
+            if under(c, t.id) is .Some(app) {
+                s.held = true
+                menu(app.key, mut out)
+            }
+        }
+        .Act => {
+            let .Some(app) = under(c, t.id) else { return }
+            if c.action == SHORTCUTS { menu(app.key, mut out) }
+            else if c.action == HIDE {
+                out.send(.Hide { key: app.key.clone() })
+                s.gone = .Some(Swipe { key: app.key.clone(), label: app.label.clone() })
+                redraw(mut out)
+            }
+        }
+        .Move => {
+            if s.held { return }
+            if s.swipe is .Some(w) {
+                s.swipe = .Some(Swipe { key: w.key.clone(), label: w.label.clone(), dx: t.dx })
+                redraw(mut out)
+            } else if t.dx > 0.0 && std.f32.abs(t.dx) > std.f32.abs(t.dy) {
+                if under(c, t.id) is .Some(app) {
+                    s.swipe = .Some(Swipe { key: app.key.clone(), label: app.label.clone(), dx: t.dx })
+                    redraw(mut out)
+                }
+            }
+        }
+        .End | .Cancel => {
+            s.held = false
+            let .Some(w) = std.mem.replace(mut s.swipe, .None) else { return }
+            let wide = (c.width - 2.0 * SIDE) / columns(c).to_f32()
+            if t.phase is .End && next.gesture.swiped(t.dx, t.vx, wide, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
+                out.send(.Hide { key: w.key.clone() })
+                s.gone = .Some(w)
+            }
+            redraw(mut out)
+        }
+        _ => ()
+    }
+}
+
+/// Opens an app's menu and asks the shell for its shortcuts.
+priv fn menu(key: str, mut out: next.Out) {
+    out.send(.Buzz { kind: "hold" })
+    out.send(.Shortcuts { key: key.clone() })
+    out.go(.Open { layer: .Menu })
+}
+
+pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    let end = std.num.min<u64>(c.rows_to * columns(c), c.model.grid.len())
+    for at in std.num.min<u64>(c.rows_from * columns(c), end)..end {
+        let app = c.model.apps[c.model.grid[at]]
+        let id = cell_id(at / columns(c), app.key).child("shift").child("cell").child("go")
+        list.push(ui.android.ReaderAction { id, label: SHORTCUTS })
+        list.push(ui.android.ReaderAction { id, label: HIDE })
+    }
+}

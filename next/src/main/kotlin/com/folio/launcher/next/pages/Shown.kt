@@ -23,6 +23,9 @@ internal val trial: Boolean get() = BuildConfig.TRIAL
 internal object Shown {
     val page = MutableStateFlow("home")
 
+    /** Counts Search opening and closing, which sends its slice again with the time it is then. */
+    val searches = MutableStateFlow(0)
+
     /** [name] is the page on screen: the only time a page reads or refreshes anything. */
     fun active(name: String): Flow<Boolean> = page.map { it == name }.distinctUntilChanged()
 

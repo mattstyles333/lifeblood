@@ -19,3 +19,7 @@
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
 -dontwarn org.slf4j.**
+# The Blood home. Its libraries find these classes and methods by name (RegisterNatives, FindClass, Java_ exports),
+# which R8 cannot see; one missing or renamed name loses the whole home. .github/check-apk.sh checks the APK.
+-keep class org.bloodlang.ui.** { *; }
+-keep class com.folio.launcher.next.** { *; }

@@ -1,7 +1,6 @@
 /// `kit`: the one place that knows Opagent Next's three themes. Screens ask it for a `Look` and draw with its parts.
 Package {
     name: "kit"
-    toolchain: "0.0.23"
     caps: []
     deps: [
         Dep {

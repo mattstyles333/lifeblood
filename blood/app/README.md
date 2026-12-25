@@ -1,14 +1,61 @@
 # Opagent Next's interface, in Blood
 
-Built into `libnext.so` by the Gradle module `next/`; the shell there shows it in a `BloodView`.
+Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in `next/` shows it in a `BloodView`.
 
 | File | Holds |
 |---|---|
-| `app.blood` | the functions Android calls |
-| `home.blood` | the screen |
-| `bridge.blood` | what the shell and the interface say to each other, mirrored in `Bridge.kt` |
-| `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt` |
-| `drawn.c` | whether a frame has reached the screen since last asked, whether the numbers line shows, and where the row is; compiles `native_activity.c` with its present call wrapped |
+| `app.blood` | the functions Android calls, and which event goes where |
+| `frame.blood` | the pager, the app sheet, the layers, Back, routes |
+| `finger.blood` | one finger, from down to up, and what it moves |
+| `gesture.blood` | every threshold and spring, each named once; velocity, taps, hold to approve, rests |
+| `screen.blood` | what a screen gets (`Ctx`) and may ask for (`Out`), touches, text fields |
+| `screens.blood` | all 18 screens wired up, and where each lies |
+| `model.blood` | the shared slices: home, apps, dock, pages, look |
+| `icons.blood` | app icons, from bytes to images |
+| `../kit` | the three themes and their parts; a dependency, through `../workspace.blood` |
+| `bridge.blood` | codes and commands, mirrored in `Bridge.kt` |
+| `settings.blood` | the Look page: the three themes and "All settings"; the last page of the pager when the page order has none |
+| one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
+| `command.c` | the call to `Bridge.command(byte[])` |
+| `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt`, and the place between the pages |
+| `drawn.c` | whether a frame has reached the screen since last asked, whether the numbers line shows, and where the dock is; compiles `native_activity.c` with its present call wrapped |
+
+## A screen
+
+A screen is one file with one namespace, and a page builder edits only that file. `apps.blood` is the worked example:
+
+```blood
+namespace next.apps
+
+pub enum Msg { Launch { key: str, at: u64 } }   // what its controls say
+pub struct State {}                   // its own state; every field has a default
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool                 // a slice came; true if it was this screen's
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>)                  // only from State and Ctx
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out)   // a control was used
+pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool   // take this drag from the frame?
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out)         // holds, grabbed drags, double taps, typing
+pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)     // what TalkBack offers besides a tap
+```
+
+- **Slices.** The shared ones are typed in `Ctx.model`. A page's own (14 to 23) it types itself: a struct with
+  `@derive(std.Json)` and a default for every field, then `next.decode<T>(data)` in `read`. On `.None` keep what you have.
+- **Commands.** `out.send(.Hide { key })` queues one, `out.launch(key, id)` starts an app out of a node, `out.go(.Open {
+  layer: .Menu })` moves the frame. Each happens once. Send only from `on` and `touch`, never from `draw`.
+- **Ids.** `next.within(.Apps).child("grid")` is what the screen drew at its top as `"grid"`.
+- **Theme changes** are the frame's: `kit.Shift` in `frame.blood` makes `c.look` each frame, so a screen draws from
+  `c.look` and does nothing else. A screen's `kit.ask_panel` is keyed `"ask_panel"`, so that the scene softens what
+  lies under it.
+- **Looks.** Only through `c.look` and `kit.text`. Every control needs words for TalkBack, and at least 48 points.
+- **Motion.** What follows a finger is a pinned track (`Frame.slide` shows it), never state that rebuilds the tree.
+- **Text.** `c.fields.declare(mut v, "note", "Note", style)` inside a box of the screen; `out.go(.Focus { field: "note" })`
+  puts the cursor there; `Edit` and `Submit` come to `touch`. Give the box at the bottom `c.keyboard` of room and key it
+  `"docked"` at the top of the screen, and it rides on the keyboard. New fields are added in `Frame.new`.
+- **A drag of its own.** Answer true in `grabs` for the control and the axis; then `Move`s come and one `End` or `Cancel`.
+  `Cancel` has no speed and asks for nothing. The thresholds are in `gesture.blood`.
+- `blood lint .` must end without a warning. `silent_catch` is allowed (`blood-lint.json`) because bad data from the shell is
+  dropped on purpose, and never logged.
+- Nothing of a slice, a text or a command is ever logged.
 
 By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):
 
@@ -28,4 +75,5 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc2
 - `next/src/main/java/org/bloodlang/ui/` from `pkg/ui/android/java/`
 
 Raising Blood means copying all of these again from the new tag, `blood pkg update`, and the version in `package.blood`,
-`next/build.gradle.kts` and `.github/workflows/ci.yml` (with the archive's SHA-256).
+`buildSrc/src/main/kotlin/BloodLibraries.kt`, `.github/actions/blood/action.yml` and `.github/workflows/next-release.yml`
+(with the archive's SHA-256).

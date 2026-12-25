@@ -39,9 +39,11 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           # The action's default adds the retired 'tools' package, which newer sdkmanagers reject.
-          packages: platform-tools platforms;android-37.0
+          packages: platform-tools platforms;android-37.0 ndk;30.0.16248370
 
       - uses: gradle/actions/setup-gradle@v6
+
+      - uses: ./.github/actions/blood
 
       - name: Decode release keystore
         env:
@@ -74,6 +76,10 @@ jobs:
           # Default diagnostics endpoint baked into release builds (repo variable; empty = off).
           FOLIO_DIAGNOSTICS_URL: ${{ vars.FOLIO_DIAGNOSTICS_URL }}
         run: ./gradlew assembleRelease --no-daemon
+
+      # Nothing is published unless the APK has the Blood home's libraries and every name they look up.
+      - name: Check the release APK
+        run: .github/check-apk.sh app/build/outputs/apk/release/app-release.apk
 
       - name: Package APKs
         id: pkg

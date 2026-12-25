@@ -51,7 +51,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `data/OpenCodeClient.kt` holds every request and all four POSTs; `OpenCodeBoardTick.kt` is the board read, `OpenCodeProbe.kt`
   the ask and to-do helpers, `OpenCodeParse.kt` the pure parsers.
 
-Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, debug builds only, reads nothing of Opagent's):
+Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, ships as a prerelease, reads nothing of Opagent's):
 
 - `next/` — its Android shell: `HomeActivity`, `Bridge.kt`, `StartLedger.kt` (no 3D scene after two quick deaths, the plain page after a third) and
   Blood's own Java view under `org/bloodlang/ui/` (vendored, don't edit). `:next:assembleDebug` needs Blood 0.0.23 and the NDK.
@@ -68,7 +68,9 @@ export ANDROID_HOME
 ```
 
 JDK 17, AGP 9 (built-in Kotlin), Gradle 9, compileSdk 37, targetSdk 35, minSdk 31. CI runs the `Version bump` check (a changed
-versionName needs a higher versionCode) and `assembleDebug`, no tests. A build proves nothing on its own: read the diff.
+versionName needs a higher versionCode), `assembleDebug`, `assembleRelease` and `.github/check-apk.sh` on that APK, no tests.
+An APK (not the fast check) needs Blood 0.0.23 and the NDK: `app/` carries the Blood home too, arm64 only, and compiles
+`next/`'s sources beside its own. A build proves nothing on its own: read the diff.
 
 ## Ship
 

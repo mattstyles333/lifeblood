@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# What the Blood home needs from a built APK; a miss would only show on the phone. Needs ANDROID_HOME and the NDK.
+#   check-apk.sh APK              Opagent's minified APK: libraries, names native code looks up, HOME, version
+#   check-apk.sh --libs-only APK  the libraries alone (Opagent Next: no R8, its own manifest)
+# Every failure is reported, then it exits 1.
+set -euo pipefail
+
+libs_only=
+if [ "${1:-}" = "--libs-only" ]; then libs_only=1; shift; fi
+apk=${1:?usage: check-apk.sh [--libs-only] APK}
+test -f "$apk" || { echo "::error::no APK at $apk"; exit 1; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+ndk=$(sed -n 's/^const val BLOOD_NDK = "\(.*\)"$/\1/p' "$root/buildSrc/src/main/kotlin/BloodLibraries.kt")
+llvm="${ANDROID_HOME:?}/ndk/$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+failed=0
+fail() { echo "::error::$*"; failed=1; }
+
+unzip -q "$apk" 'lib/*' 'classes*.dex' -d "$work" || true
+
+# --- The two libraries, with what the other side looks up in them.
+exports() {
+  local library=$1; shift
+  local file="$work/lib/arm64-v8a/$library" names name
+  if [ ! -f "$file" ]; then fail "the APK has no lib/arm64-v8a/$library"; return; fi
+  names=$("$llvm/llvm-nm" -D --defined-only "$file" | awk '{print $3}')
+  for name in "$@"; do
+    grep -qx "$name" <<< "$names" || fail "$library does not export $name"
+  done
+  echo "$library: present, $# exports checked"
+}
+exports libnext.so JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn Java_com_folio_launcher_next_Bridge_flags \
+  Java_com_folio_launcher_next_Bridge_row \
+  blood_android_open blood_android_close blood_android_event blood_android_snapshot blood_android_reader
+# What scene_jni.c looks up by name: a miss there only shows as a home without its scene.
+exports libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
+  opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
+  opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels
+
+# --- Every library: arm64 only, 16 KB pages in the ELF and in the zip, stored so it loads from the APK.
+for abi in "$work"/lib/*; do
+  [ -d "$abi" ] || continue
+  [ "$(basename "$abi")" = arm64-v8a ] || fail "the APK has libraries for $(basename "$abi"); only arm64-v8a ships"
+done
+while IFS= read -r file; do
+  aligns=$("$llvm/llvm-readelf" -lW "$file" | awk '$1 == "LOAD" {print $NF}')
+  [ -n "$aligns" ] || fail "${file#"$work"/} has no LOAD segment"
+  for align in $aligns; do
+    (( align >= 0x4000 )) || { fail "${file#"$work"/} has a LOAD segment aligned to $align, under 16 KB"; break; }
+  done
+done < <(find "$work/lib" -name '*.so' 2>/dev/null)
+packed=$(python3 -I -c '
+import sys, zipfile
+for i in zipfile.ZipFile(sys.argv[1]).infolist():
+    if i.filename.startswith("lib/") and i.compress_type != zipfile.ZIP_STORED: print(i.filename)
+' "$apk")
+[ -z "$packed" ] || fail "compressed libraries, which cannot be loaded from the APK: $packed"
+"$tools/zipalign" -c -P 16 4 "$apk" > /dev/null || fail "the zip is not aligned for 16 KB pages (zipalign -c -P 16 4)"
+
+if [ -z "$libs_only" ]; then
+  # --- Names native code looks up: command.c, scene_jni.c, android/host/view_jni.inc and the Java_ exports.
+  # class | method | signature | native (registered or exported) or java (called from native code)
+  lookups='
+com/folio/launcher/next/Bridge command ([B)V java
+com/folio/launcher/next/Bridge panels ([F)V java
+com/folio/launcher/next/Bridge drawn ()I native
+com/folio/launcher/next/Bridge flags ()I native
+com/folio/launcher/next/Bridge row ()J native
+com/folio/launcher/next/Scene open (IF)J native
+com/folio/launcher/next/Scene close (J)V native
+com/folio/launcher/next/Scene surface (JLandroid/view/Surface;II)V native
+com/folio/launcher/next/Scene state (JFFFZ)V native
+com/folio/launcher/next/Scene touch (JFF)V native
+com/folio/launcher/next/Scene quality (JFI)V native
+com/folio/launcher/next/Scene tick (JJ)I native
+com/folio/launcher/next/Scene shown (JZ)V native
+com/folio/launcher/next/Scene size (J)J native
+com/folio/launcher/next/Scene kind (JI)V native
+com/folio/launcher/next/Scene panels (J[F)V native
+com/folio/launcher/next/Scene agents (JI)V native
+org/bloodlang/ui/BloodView open (Landroid/content/Context;[BZZ)J native
+org/bloodlang/ui/BloodView typeface (JI)Landroid/graphics/Typeface; native
+org/bloodlang/ui/BloodView close (J)V native
+org/bloodlang/ui/BloodView window (JLandroid/view/Surface;IIF)Z native
+org/bloodlang/ui/BloodView event (JIIIIJ[B[ZZ)I native
+org/bloodlang/ui/BloodView readerState (J)[B native
+org/bloodlang/ui/BloodView editorState (J)[B native
+org/bloodlang/ui/BloodView save (J)[B native
+'
+  : > "$work/dex"
+  for dex in "$work"/classes*.dex; do
+    [ -f "$dex" ] || continue
+    "$tools/dexdump" -l plain "$dex" | awk -F"'" '
+      /Class descriptor/ { class = substr($2, 2, length($2) - 2) }
+      /^      name  / { name = $2 }
+      /^      type  / { type = $2 }
+      /^      access  / && type ~ /^\(/ { print class, name, type, ($0 ~ /NATIVE/ ? "native" : "java"), ($0 ~ /STATIC/ ? "static" : "instance") }
+    ' >> "$work/dex"
+  done
+  count=0
+  while read -r class name type kind; do
+    [ -n "$class" ] || continue
+    count=$((count + 1))
+    grep -qxF "$class $name $type $kind static" "$work/dex" ||
+      fail "the dex has no static $kind $class.$name$type (R8 removed or renamed it, or it changed)"
+  done <<< "$lookups"
+  echo "dex: $count methods checked"
+  # A class a library names but the list above does not is a lookup nobody added here.
+  for file in "$work"/lib/arm64-v8a/lib{next,opagent_scene}.so; do
+    [ -f "$file" ] || continue
+    for class in $(grep -aoE '(com/folio/launcher|org/bloodlang)/[A-Za-z0-9_/$]+' "$file" | sort -u); do
+      grep -q "^$class " <<< "$lookups" || fail "$(basename "$file") names $class, which check-apk.sh does not list"
+    done
+  done
+
+  # --- One HOME activity, the same one as ever.
+  "$ANDROID_HOME"/cmdline-tools/latest/bin/apkanalyzer manifest print "$apk" > "$work/manifest.xml"
+  python3 -I - "$work/manifest.xml" <<'PY' || failed=1
+import sys, xml.etree.ElementTree as ET
+A = "{http://schemas.android.com/apk/res/android}"
+homes = [
+    (node.tag, node.get(A + "name"))
+    for node in ET.parse(sys.argv[1]).getroot().find("application")
+    if node.tag in ("activity", "activity-alias")
+    and any(c.get(A + "name") == "android.intent.category.HOME" for c in node.iter("category"))
+]
+if homes != [("activity", "com.folio.launcher.MainActivity")]:
+    sys.exit(f"::error::HOME must be .MainActivity alone, not {homes}")
+print("manifest: one HOME, .MainActivity")
+PY
+
+  # --- The APK says the version the source says.
+  code=$(sed -n 's/^ *versionCode = \([0-9][0-9]*\).*/\1/p' "$root/app/build.gradle.kts" | head -n 1)
+  name=$(sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' "$root/app/build.gradle.kts" | head -n 1)
+  badge=$("$tools/aapt2" dump badging "$apk" | sed -n '/^package:/p')
+  want="package: name='com.folio.launcher' versionCode='$code' versionName='$name'"
+  [[ -n "$code" && -n "$name" && "$badge" == "$want "* ]] || fail "the APK says $badge, not $want"
+  echo "version: $name ($code)"
+fi
+
+echo "size: $(stat -c %s "$apk") bytes; libraries, unpacked:"
+(cd "$work" && find lib -name '*.so' -printf '  %s %p\n' 2>/dev/null | sort -k2) || true
+[ "$failed" = 0 ] || exit 1
+echo "APK OK"

@@ -19,12 +19,13 @@ internal class MediaCoordinator(
 ) {
     fun start() {
         scope.launch {
-            combine(app.signals.charge, app.signals.musicPlaying) { charge, playing -> charge to playing }
-                .collect { (charge, playing) ->
+            combine(app.signals.charge, app.signals.musicPlaying, app.signals.musicPresent, ::Triple)
+                .collect { (charge, playing, present) ->
                     extra.value = extra.value.copy(
                         charging = charge.charging,
                         charge = charge.fraction,
                         musicPlaying = playing,
+                        musicPresent = present,
                     )
                 }
         }

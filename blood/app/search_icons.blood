@@ -1,0 +1,68 @@
+/// Search's small drawings, in the theme's own line: the five places and the microphone.
+namespace next.search
+
+priv fn p(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+/// The pen: finer where the theme draws points, fuller where it draws mist.
+priv fn pen(look: kit.Look, ink: ui.Color) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width: if look.dots > 0.5 { 1.6 } else if look.edge_top > 0.5 { 1.8 } else { 2.2 }, ink, caps: ui.CAP_ROUND }
+}
+
+priv fn seg(mut k: ui.canvas.Ctx, st: ui.canvas.StrokeStyle, ax: f32, ay: f32, bx: f32, by: f32) {
+    k.line(p(ax, ay), p(bx, by), st)
+}
+
+/// A place's mark, 22 points square. `kind` is the tab's `to`.
+pub fn glyph<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, kind: str, ink: ui.Color) {
+    let st = pen(look, ink)
+    let what: u64 = if kind == "apps" { 0 } else if kind == "web" { 1 } else if kind == "maps" { 2 } else if kind == "opencode" { 4 } else { 3 }
+    v.canvas(key, ui.Size { w: 22.0, h: 22.0 }) { mut k, _t =>
+        if what == 0 {
+            for gx in 0..2u64 {
+                for gy in 0..2u64 {
+                    let x = 3.0 + gx.to_f32() * 10.0
+                    let y = 3.0 + gy.to_f32() * 10.0
+                    seg(mut k, st, x, y, x + 6.0, y)
+                    seg(mut k, st, x + 6.0, y, x + 6.0, y + 6.0)
+                    seg(mut k, st, x + 6.0, y + 6.0, x, y + 6.0)
+                    seg(mut k, st, x, y + 6.0, x, y)
+                }
+            }
+        } else if what == 1 {
+            k.arc(p(11.0, 11.0), 8.0, 0.35, 5.6, st)
+            seg(mut k, st, 11.5, 11.0, 19.0, 11.0)
+            seg(mut k, st, 19.0, 11.0, 18.6, 13.8)
+        } else if what == 2 {
+            k.arc(p(11.0, 9.0), 7.0, 2.6, 6.83, st)
+            seg(mut k, st, 5.0, 12.6, 11.0, 20.0)
+            seg(mut k, st, 17.0, 12.6, 11.0, 20.0)
+            k.arc(p(11.0, 9.0), 2.2, 0.0, 6.2832, st)
+        } else if what == 3 {
+            k.quad_bezier(p(11.0, 2.0), p(12.4, 9.6), p(20.0, 11.0), st)
+            k.quad_bezier(p(20.0, 11.0), p(12.4, 12.4), p(11.0, 20.0), st)
+            k.quad_bezier(p(11.0, 20.0), p(9.6, 12.4), p(2.0, 11.0), st)
+            k.quad_bezier(p(2.0, 11.0), p(9.6, 9.6), p(11.0, 2.0), st)
+        } else {
+            seg(mut k, st, 6.0, 6.0, 1.5, 11.0)
+            seg(mut k, st, 1.5, 11.0, 6.0, 16.0)
+            seg(mut k, st, 16.0, 6.0, 20.5, 11.0)
+            seg(mut k, st, 20.5, 11.0, 16.0, 16.0)
+            seg(mut k, st, 13.0, 4.5, 9.0, 17.5)
+        }
+    }
+    v.decorative()
+}
+
+/// The microphone, 32 points square.
+pub fn microphone<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, ink: ui.Color) {
+    let st = pen(look, ink)
+    v.canvas(key, ui.Size { w: 32.0, h: 32.0 }) { mut k, _t =>
+        k.arc(p(16.0, 9.0), 4.5, 3.1416, 6.2832, st)
+        seg(mut k, st, 11.5, 9.0, 11.5, 15.0)
+        seg(mut k, st, 20.5, 9.0, 20.5, 15.0)
+        k.arc(p(16.0, 15.0), 4.5, 0.0, 3.1416, st)
+        k.arc(p(16.0, 15.0), 9.0, 0.0, 3.1416, st)
+        seg(mut k, st, 16.0, 24.0, 16.0, 29.0)
+    }
+    v.decorative()
+}

@@ -44,6 +44,7 @@ val canSignRelease: Boolean =
 android {
     namespace = "com.folio.launcher"
     compileSdk = 37
+    ndkVersion = BLOOD_NDK
 
     defaultConfig {
         applicationId = "com.folio.launcher"
@@ -51,6 +52,7 @@ android {
         targetSdk = 35
         versionCode = 96
         versionName = "2.24.0"
+        ndk { abiFilters += "arm64-v8a" }
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")
     }
@@ -87,6 +89,16 @@ android {
         }
     }
 
+    // The Blood home: its shell, Blood's own Java view and its fonts. They stay in next/ for now, which compiles
+    // app/src/main beside them, so each module lists the other's folders and neither depends on the other.
+    sourceSets.getByName("main") {
+        val next = rootProject.layout.projectDirectory.dir("next/src/main")
+        java.directories += next.dir("java").asFile.path
+        kotlin.directories += next.dir("kotlin").asFile.path
+        res.directories += next.dir("res").asFile.path
+        assets.directories += next.dir("assets").asFile.path
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -101,6 +113,13 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+androidComponents {
+    val libraries = bloodLibraries(sdkComponents.sdkDirectory)
+    onVariants {
+        for (library in libraries) it.sources.jniLibs?.addGeneratedSourceDirectory(library, BloodLibrary::output)
     }
 }
 

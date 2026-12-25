@@ -1,0 +1,260 @@
+/// The ringer switch: a hold on empty home goes sound, vibrate, silent. A wash spreads from the finger, the new state is
+/// said in one word, and nothing is left. It waits for the phone to report the change, so it never shows one that did not
+/// happen. It takes no touches and draws nothing at rest; the frame draws it over everything.
+namespace next.ringer
+
+pub enum Msg { Nothing }
+
+pub struct State {
+    /// What was asked for and not yet reported.
+    asked: str = ""
+    asked_ns: u64 = 0
+    /// When the reveal that shows now began.
+    since_ns: u64 = 0
+    /// The last state the phone reported after being asked, and how many such reports there have been.
+    said: str = ""
+    n: u64 = 0
+    /// Silent was refused: the phone still rings until Do Not Disturb access is given.
+    refused: bool = false
+    x: f32 = 0.0
+    y: f32 = 0.0
+}
+
+/// The wash crosses the screen in 580 ms; the word stays about a second and a half.
+const WASH_NS: f32 = 580000000.0
+const WORD_NS: f32 = 1600000000.0
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.HOME { return false }
+    let .Some(home) = next.decode<next.HomeSlice>(data) else { return false }
+    let refused = home.hint == "silent" && home.ringer == "silent"
+    let took = false
+    if s.asked != "" && home.ringer == s.asked {
+        s.asked = ""
+        s.said = home.ringer.clone()
+        s.n += 1
+        took = true
+    }
+    if refused != s.refused {
+        s.refused = refused
+        took = true
+    }
+    took
+}
+
+/// A report that comes this long after the hold is not its answer.
+const ANSWER_NS: u64 = 2000000000
+
+/// A report has just been taken: the reveal begins.
+pub fn began(mut s: State, now_ns: u64) { s.since_ns = now_ns }
+
+/// Whether the reveal still moves. The frame draws again until it does not: it goes by time and not by a spring,
+/// which with motion removed would jump to its end and never show the word.
+pub fn running(s: State, now_ns: u64) -> bool { s.n != 0 && now_ns < s.since_ns + WORD_NS.to_u64() }
+
+/// Before a slice is read: a change the phone refused must not be shown when a later one matches it.
+pub fn expire(mut s: State, now_ns: u64) {
+    if s.asked != "" && now_ns > s.asked_ns + ANSWER_NS { s.asked = "" }
+}
+
+priv fn after(ringer: str) -> str {
+    if ringer == "sound" { "vibrate" } else if ringer == "vibrate" { "silent" } else { "sound" }
+}
+
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    // Once a press: the shell reports a hold once, and only for a finger that stayed still.
+    if !(t.phase is .Hold) || !t.id.is_none() { return }
+    s.x = t.x
+    s.y = t.y
+    s.asked = after(c.model.home.ringer)
+    s.asked_ns = c.now_ns
+    out.send(.Buzz { kind: "hold" })
+    out.send(.Ringer { to: s.asked.clone() })
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !running(s, c.now_ns) { return }
+    let gone = if c.now_ns > s.since_ns { (c.now_ns - s.since_ns).to_f32() } else { 0.0 }
+    let t = ui.clamp01(gone / WASH_NS)
+    let p = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    let q = ui.clamp01(gone / WORD_NS)
+    let leave = 1.0 - ui.clamp01((q - 0.74) / 0.22)
+    if leave <= 0.0 { return }
+    v.stack("bloom", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.decorative()
+        if p < 0.995 { wash(mut v, s, c, p) }
+        word(mut v, s, c, ui.clamp01(p * 6.0) * leave, p)
+    }
+}
+
+/// The material spreading from the finger. Each theme's own amount says how much of its way of spreading to draw:
+/// points make Signal's ring, having no edges makes Land's mist, the running light makes Glass's ripple.
+priv fn wash<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, p: f32) {
+    let look = c.look
+    let wide = c.width
+    let high = c.height
+    let at = ui.canvas.Pt.new(s.x, s.y)
+    let rings = ui.clamp01(look.dots)
+    let mist = ui.clamp01(1.0 - look.edge_w)
+    let drops = ui.clamp01(look.sweep)
+    let dx = std.num.max<f32>(s.x, wide - s.x)
+    let dy = std.num.max<f32>(s.y, high - s.y)
+    let far = std.f32.sqrt(dx * dx + dy * dy)
+    let ink = look.ink
+    let accent = look.accent
+    // Rises fast to its most at 0.3, then clears.
+    let fill = 0.10 * ui.clamp01(p / 0.3) * ui.clamp01((1.0 - p) / 0.7)
+    let calm = look.calm
+    v.canvas("wash", ui.Size { w: wide, h: high }) { mut k, _t =>
+        if calm {
+            disc(mut k, at, far, ink.with_alpha(fill))
+            return
+        }
+        let r = far * p
+        let gone = 1.0 - p
+        if rings > 0.01 {
+            circle(mut k, at, r, 1.5, ink.with_alpha(0.85 * gone * rings))
+            ticks(mut k, at, r * 0.86, accent.with_alpha(0.9 * gone * rings))
+            circle(mut k, at, r * 0.70, 1.0, ink.with_alpha(0.35 * gone * rings))
+        }
+        if mist > 0.01 {
+            let soft = fill * 0.55 * mist
+            for i in 0..12 { disc(mut k, at, r * (1.12 - 0.05 * i.to_f32()), ink.with_alpha(soft * 0.42)) }
+            // Puffs at the rim, unevenly, so that the edge is a bank of mist and not a circle.
+            for i in 0..11 {
+                let turn = i.to_f32() * 2.39996
+                let out = r * (0.92 + 0.14 * ((i * 7) % 5).to_f32() / 4.0)
+                let size = 26.0 + r * (0.10 + 0.05 * ((i * 3) % 4).to_f32() / 3.0)
+                let puff = ui.canvas.Pt.new(at.x + out * std.f32.cos(turn), at.y + out * std.f32.sin(turn))
+                // Faint discs, one in another, so that no puff has an edge.
+                for j in 0..6 { disc(mut k, puff, size * (1.35 - 0.14 * j.to_f32()), ink.with_alpha(soft * 0.22)) }
+            }
+        }
+        if drops > 0.01 {
+            for i in 0..2 {
+                let lag = 0.17 * i.to_f32()
+                let own = ui.clamp01((p - lag) / (1.0 - lag))
+                if own <= 0.0 { continue }
+                let ring = far * own * (1.0 - 0.12 * i.to_f32())
+                let strength = (1.0 - own) * drops * (1.0 - 0.25 * i.to_f32())
+                // A swell with no edge of its own: faint bands, each wider than the last.
+                for j in 0..5 { circle(mut k, at, ring + 8.0 - 3.0 * j.to_f32(), 4.0 + 5.0 * j.to_f32(), accent.with_alpha(0.04 * strength)) }
+                circle(mut k, at, ring + 11.0, 1.4, ink.with_alpha(0.80 * strength))
+                // Light catches the crest from above.
+                k.arc(at, ring + 9.0, 3.9, 5.5, ui.canvas.StrokeStyle { width: 4.0, ink: ink.with_alpha(0.55 * strength), tail_feather_px: 40.0 })
+            }
+        }
+    }
+}
+
+priv fn circle(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, width: f32, ink: ui.Color) {
+    if r < 1.0 { return }
+    k.arc(at, r, 0.0, 6.2832, ui.canvas.StrokeStyle { width, ink })
+}
+
+/// A ring of marks, as on a dial.
+priv fn ticks(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, ink: ui.Color) {
+    if r < 8.0 { return }
+    let st = ui.canvas.StrokeStyle { width: 2.0, ink }
+    for i in 0..72 {
+        let turn = i.to_f32() * 0.087266
+        let cos = std.f32.cos(turn)
+        let sin = std.f32.sin(turn)
+        let long = if i % 6 == 0 { 12.0 } else { 6.0 }
+        line(mut k, at.x + r * cos, at.y + r * sin, at.x + (r - long) * cos, at.y + (r - long) * sin, st)
+    }
+}
+
+/// A filled circle: a ring as thick as it is wide.
+priv fn disc(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, ink: ui.Color) {
+    if r < 1.0 { return }
+    k.arc(at, r * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: r, ink })
+}
+
+const PILL: f32 = 280.0
+
+/// The new state, above the finger where it can be read: its sign and one word on the theme's surface.
+priv fn word<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, shown: f32, p: f32) {
+    let look = c.look
+    let above = s.y - 120.0
+    let top = std.num.max<f32>(c.top + 16.0, above)
+    // "Still ringing" is the longest word: at large text it takes the page's width, in the smaller size.
+    let slot = if s.refused { std.num.max<f32>(PILL, c.width - 32.0) } else { PILL }
+    let left = std.num.clamp(s.x - slot * 0.5, 0.0, std.num.max<f32>(0.0, c.width - slot))
+    let lift = if look.calm { 0.0 } else { (1.0 - p) * (8.0 + look.rise) }
+    let said = s.said.clone()
+    let refused = s.refused
+    let text = if refused { "Still ringing" } else if said == "sound" { "Sound" } else if said == "vibrate" { "Vibrate" } else { "Silent" }
+    v.col("say", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.spacer("down", .Fill, .Fixed { pt: top + lift })
+        v.row("across", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.spacer("in", .Fixed { pt: left }, .Fixed { pt: 1.0 })
+            v.col("slot", ui.Box { w: .Fixed { pt: slot }, h: .Hug, align: .Center }) { mut v =>
+                let pill = v.style(ui.Style {
+                    bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge)
+                    shadow_blur: look.mist, shadow_alpha: if look.mist > 0.5 { 0.30 } else { 0.0 }
+                    opacity: shown
+                })
+                v.row("pill", ui.Box { w: .Hug, h: .Fixed { pt: std.num.max<f32>(56.0, look.pt(look.title.size) * look.title.line + 28.0) }, gap: 12.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: pill }) { mut v =>
+                    sign(mut v, look, if refused { "sound" } else { said }, p)
+                    let ink = v.style(ui.Style { color: .Some(look.ink), font: kit.hugged(look, if refused { .Body } else { .Title }) })
+                    v.text_box("word", text, .Hug, .Hug, ink)
+                }
+            }
+        }
+    }
+}
+
+/// A bell that rings, a phone that shakes, a bell struck through. Its movement ends as the wash does.
+priv fn sign<Msg>(mut v: ui.View<Msg>, look: kit.Look, what: str, p: f32) {
+    let ink = look.ink
+    let accent = look.accent
+    let width = 1.6 + 0.9 * ui.clamp01(1.0 - look.edge_w)
+    let shake = if look.calm { 0.0 } else { std.f32.sin(p * 25.133) * (1.0 - p) * 3.0 }
+    let draw = if look.calm { 1.0 } else { ui.clamp01(p * 1.6) }
+    let shape = what.clone()
+    v.canvas("sign", ui.Size { w: 28.0, h: 28.0 }) { mut k, _t =>
+        let pen = ui.canvas.StrokeStyle { width, ink, caps: ui.CAP_ROUND }
+        let lit = ui.canvas.StrokeStyle { width, ink: accent, caps: ui.CAP_ROUND }
+        if shape == "vibrate" {
+            let x = 14.0 + shake
+            line(mut k, x - 5.0, 5.0, x + 5.0, 5.0, pen)
+            line(mut k, x + 5.0, 5.0, x + 5.0, 23.0, pen)
+            line(mut k, x + 5.0, 23.0, x - 5.0, 23.0, pen)
+            line(mut k, x - 5.0, 23.0, x - 5.0, 5.0, pen)
+            for side in [-1.0f32, 1.0] {
+                let e = 14.0 + side * 10.5
+                line(mut k, e, 9.0, e + side * 2.0, 12.0, lit)
+                line(mut k, e + side * 2.0, 12.0, e, 16.0, lit)
+                line(mut k, e, 16.0, e + side * 2.0, 19.0, lit)
+            }
+            return
+        }
+        let turn = shake * 0.35
+        // The bell: a dome, its sides, its lip and its clapper.
+        k.arc(ui.canvas.Pt.new(14.0 + turn, 12.0), 6.0, 3.1416, 6.2832, pen)
+        line(mut k, 8.0 + turn, 12.0, 6.5, 19.0, pen)
+        line(mut k, 20.0 + turn, 12.0, 21.5, 19.0, pen)
+        line(mut k, 6.5, 19.0, 21.5, 19.0, pen)
+        line(mut k, 12.5 - turn, 23.0, 15.5 - turn, 23.0, pen)
+        if shape == "sound" {
+            k.arc(ui.canvas.Pt.new(14.0, 13.0), 12.0, -0.65, 0.35, lit)
+            k.arc(ui.canvas.Pt.new(14.0, 13.0), 12.0, 2.79, 3.79, lit)
+        } else {
+            line(mut k, 4.0, 4.0, 4.0 + 20.0 * draw, 4.0 + 20.0 * draw, lit)
+        }
+    }
+    v.decorative()
+}
+
+priv fn line(mut k: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, st: ui.canvas.StrokeStyle) {
+    k.line(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), st)
+}
+
+pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+/// TalkBack's way to change the ringer lies on the home page, with the media controls: see `playback.blood`.
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

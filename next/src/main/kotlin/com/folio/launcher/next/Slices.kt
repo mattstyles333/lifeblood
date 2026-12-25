@@ -1,9 +1,12 @@
 package com.folio.launcher.next
 
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.AskStart
 import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.LaunchableApp
+import com.folio.launcher.data.LocalAnswer
 import com.folio.launcher.data.OnboardingStep
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
@@ -14,6 +17,8 @@ import com.folio.launcher.data.SearchTargets
 import com.folio.launcher.data.SessionPeek
 import com.folio.launcher.search.SearchTab
 import com.folio.launcher.search.searchTabs
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -21,7 +26,7 @@ import kotlinx.serialization.Serializable
 // ignored there. Every one is a whole value, so two equal ones are never sent twice.
 
 @Serializable
-internal data class LineRow(val id: String, val kind: String, val text: String, val detail: String, val action: String)
+internal data class LineRow(val id: String, val kind: String, val text: String, val detail: String, val action: String, val live: Boolean)
 
 @Serializable
 internal data class HomeSlice(
@@ -30,6 +35,7 @@ internal data class HomeSlice(
     val charging: Boolean,
     val charge: Float,
     val music: Boolean,
+    val media: Boolean,
     val quote: String,
     val author: String,
     val lines: List<LineRow>,
@@ -50,7 +56,7 @@ internal data class DockSlot(val key: String, val pinned: Boolean)
 internal data class DockSlice(val slots: List<DockSlot>)
 
 @Serializable
-internal data class PagesSlice(val order: List<String>, val home: Int)
+internal data class PagesSlice(val order: List<String>, val home: Int, val trial: Boolean)
 
 @Serializable
 internal data class SessionItem(
@@ -135,10 +141,21 @@ internal data class SearchSlice(
     /** Hex is installed and on. Without it the mic has nothing to start. */
     val ears: Boolean,
     val note: String,
+    /** Wall clock and the start of today, for ranking and time answers. */
+    val now: Long,
+    val today: Long,
+    /** Each zone a time answer may name: offset in seconds, when it next changes (0: not within days) and the offset after. */
+    val zones: Map<String, List<Long>>,
 )
 
 @Serializable
-internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean)
+internal data class OpensSlice(val opens: Map<String, List<Long>>)
+
+@Serializable
+internal data class GridSlice(val keys: List<String>)
+
+@Serializable
+internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean, val hour: Float)
 
 @Serializable
 internal data class RouteEvent(val page: String, val reset: Boolean)
@@ -161,11 +178,12 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
         charging = s.charging,
         charge = if (s.charge.isFinite()) s.charge.coerceIn(0f, 1f) else 0f,
         music = s.musicPlaying,
+        media = s.musicPresent,
         // An agent's quote takes the daily one's place, as on Opagent's own home.
         quote = agent?.text ?: s.quote,
         author = if (agent != null) agent.detail.orEmpty() else s.quoteAuthor,
         lines = s.homeLines.map {
-            LineRow(it.id, it.kind.name.lowercase(), it.text, it.detail.orEmpty(), it.action.orEmpty())
+            LineRow(it.id, it.kind.name.lowercase(), it.text, it.detail.orEmpty(), it.action.orEmpty(), AGENTS_WORKING.containsMatchIn(it.text))
         },
         hint = when {
             s.silentHint && s.mode == RingerVisual.Silent -> "silent"
@@ -181,9 +199,20 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
     )
 }
 
+/** A hub line about agents at work. The hub doesn't mark them, so its words do. */
+private val AGENTS_WORKING = Regex("\\bagents?\\b.{0,20}\\bworking\\b", RegexOption.IGNORE_CASE)
+
+/** How many sessions work now, for the scene's lights. A board that is old or out of reach counts none. */
+internal fun agentsWorking(s: HomeUiState): Int =
+    if (s.homeLink == HomeLink.Live && !s.boardPreRead) s.sessionGroups.running.size.coerceAtMost(8) else 0
+
 internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?.key.orEmpty(), it.pinned) })
 
-internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex)
+/** As today's Compose grid has it: the dock's and hidden apps left out, most used first, then A to Z. */
+internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: Map<String, List<Long>>, hidden: Set<String>) =
+    GridSlice(Ranking.drawer(apps, rail, launches, hidden = hidden).map { it.key })
+
+internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex, BuildConfig.TRIAL)
 
 internal fun sessionsSlice(s: HomeUiState) = SessionsSlice(
     link = when (s.homeLink) {
@@ -275,4 +304,26 @@ internal fun searchSlice(
     heard = ears.heard,
     ears = ears.available,
     note = ears.note,
+    // Stamped as it is sent: a time in here would make every change of anything look new.
+    now = 0,
+    today = Ranking.startOfDay(System.currentTimeMillis()),
+    zones = zoneTable(System.currentTimeMillis() / 1000),
 )
+
+private var zoneDay = -1L
+private var zones: Map<String, List<Long>> = emptyMap()
+
+/** Read again once a day; a change up to three days either side is in it. */
+private fun zoneTable(now: Long): Map<String, List<Long>> {
+    if (now / 86_400 != zoneDay) {
+        val from = Instant.ofEpochSecond(now - 3 * 86_400)
+        zones = LocalAnswer.zoneIds.associateWith { id ->
+            val rules = ZoneId.of(id).rules
+            val before = rules.getOffset(from).totalSeconds.toLong()
+            val change = rules.nextTransition(from)?.takeIf { it.instant.epochSecond < now + 3 * 86_400 }
+            listOf(before, change?.instant?.epochSecond ?: 0L, change?.offsetAfter?.totalSeconds?.toLong() ?: before)
+        }
+        zoneDay = now / 86_400
+    }
+    return zones
+}
