@@ -4,7 +4,11 @@
 #include <dlfcn.h>
 #include <string.h>
 
-#include "shaders_spv.h"
+#include "glass.h"
+#include "flat_spv.h"
+#include "glass_spv.h"
+#include "land_spv.h"
+#include "signal_spv.h"
 
 static bool load(PFN_vkVoidFunction found, void *field) {
     memcpy(field, &found, sizeof(found));
@@ -176,9 +180,9 @@ void gpu_image_close(Gpu *g, Image *i) {
     *i = (Image){ 0 };
 }
 
-// The mesh or the points of `g->kind`, kept until the device goes, so going back and forth builds nothing twice.
-static bool open_mesh(Gpu *g) {
-    if (g->kind == SCENE_SIGNAL) {
+// The mesh or the points of a kind, kept until the device goes, so going back and forth builds nothing twice.
+static bool open_mesh(Gpu *g, uint32_t kind) {
+    if (kind == SCENE_SIGNAL) {
         if (g->points.mapped) return true;
         gpu_buffer_close(g, &g->points);
         if (gpu_buffer(g, SIGNAL_POINTS * sizeof(SignalPoint), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, &g->points)
@@ -186,32 +190,75 @@ static bool open_mesh(Gpu *g) {
         gpu_buffer_close(g, &g->points);
         return false;
     }
+    if (kind != SCENE_LAND) return true; // Glass is made by its shaders
     if (g->vertices.mapped && g->indices.mapped) return true;
     return gpu_buffer(g, WORLD_VERTICES * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, &g->vertices)
         && gpu_buffer(g, WORLD_INDICES * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, false, &g->indices)
         && scene_world_mesh(g->seed, g->vertices.mapped, WORLD_VERTICES, g->indices.mapped, WORLD_INDICES) != 0;
 }
 
-static bool open_slots(Gpu *g) {
-    const VkDescriptorSetLayoutBinding binding = { .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+static bool open_layouts(Gpu *g) {
+    const VkSamplerCreateInfo smooth = { .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR,
+        .minFilter = VK_FILTER_LINEAR, .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE };
+    VkSampler sampler;
+    if (g->CreateSampler(g->device, &smooth, NULL, &sampler) != VK_SUCCESS) return false;
+    g->sampler = sampler;
+
+    const VkDescriptorSetLayoutBinding block = { .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT };
-    const VkDescriptorSetLayoutCreateInfo set_layout = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = 1, .pBindings = &binding };
+    const VkDescriptorSetLayoutBinding pictures[] = {
+        { 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+        { 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL } };
+    VkDescriptorSetLayoutCreateInfo set_layout = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1, .pBindings = &block };
     VkDescriptorSetLayout made_set;
     if (g->CreateDescriptorSetLayout(g->device, &set_layout, NULL, &made_set) != VK_SUCCESS) return false;
     g->set_layout = made_set;
-    const VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
-        .setLayoutCount = 1, .pSetLayouts = &g->set_layout };
+    set_layout.bindingCount = 2;
+    set_layout.pBindings = pictures;
+    if (g->CreateDescriptorSetLayout(g->device, &set_layout, NULL, &made_set) != VK_SUCCESS) return false;
+    g->pictures_layout = made_set;
+
+    const VkDescriptorSetLayout both[] = { g->set_layout, g->pictures_layout };
+    VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = both };
     VkPipelineLayout made_layout;
     if (g->CreatePipelineLayout(g->device, &layout, NULL, &made_layout) != VK_SUCCESS) return false;
     g->layout = made_layout;
-    const VkDescriptorPoolSize size = { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SLOTS };
+    layout.setLayoutCount = 2;
+    if (g->CreatePipelineLayout(g->device, &layout, NULL, &made_layout) != VK_SUCCESS) return false;
+    g->flat_layout = made_layout;
+
+    const VkDescriptorPoolSize sizes[] = { { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, SLOTS * (FLAT + 1u) },
+        { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SLOTS * READS * 2u } };
     const VkDescriptorPoolCreateInfo pool = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = SLOTS, .poolSizeCount = 1, .pPoolSizes = &size };
+        .maxSets = SLOTS * (FLAT + 1u + READS), .poolSizeCount = 2, .pPoolSizes = sizes };
     VkDescriptorPool made_pool;
     if (g->CreateDescriptorPool(g->device, &pool, NULL, &made_pool) != VK_SUCCESS) return false;
     g->descriptors = made_pool;
+    return true;
+}
 
+static bool open_sets(Gpu *g, Slot *s) {
+    VkDescriptorSetLayout layouts[FLAT + 1 + READS];
+    VkDescriptorSet made[FLAT + 1 + READS];
+    for (uint32_t i = 0; i < FLAT + 1u + READS; i++) layouts[i] = i <= FLAT ? g->set_layout : g->pictures_layout;
+    const VkDescriptorSetAllocateInfo sets = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = g->descriptors, .descriptorSetCount = FLAT + 1u + READS, .pSetLayouts = layouts };
+    if (g->AllocateDescriptorSets(g->device, &sets, made) != VK_SUCCESS) return false;
+    memcpy(s->blocks, made, sizeof(s->blocks));
+    memcpy(s->pictures, made + FLAT + 1, sizeof(s->pictures));
+    for (uint32_t i = 0; i <= FLAT; i++) {
+        const VkDescriptorBufferInfo where = { s->frame.buffer, i * FRAME_ROOM, FRAME_ROOM };
+        const VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blocks[i],
+            .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &where };
+        g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL);
+    }
+    return true;
+}
+
+static bool open_slots(Gpu *g) {
     for (uint32_t i = 0; i < SLOTS; i++) {
         Slot *s = &g->slots[i];
         const VkCommandPoolCreateInfo commands = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -227,40 +274,43 @@ static bool open_slots(Gpu *g) {
         VkFence done;
         if (g->CreateFence(g->device, &fence, NULL, &done) != VK_SUCCESS) return false;
         s->done = done;
-        if (!gpu_buffer(g, sizeof(SignalFrame), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, false, &s->frame)) return false;
-        const VkDescriptorSetAllocateInfo set = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-            .descriptorPool = g->descriptors, .descriptorSetCount = 1, .pSetLayouts = &g->set_layout };
-        if (g->AllocateDescriptorSets(g->device, &set, &s->set) != VK_SUCCESS) return false;
-        const VkDescriptorBufferInfo where = { s->frame.buffer, 0, VK_WHOLE_SIZE };
-        const VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->set,
-            .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &where };
-        g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL);
+        if (!gpu_buffer(g, FRAME_ROOM * (FLAT + 1u), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, false, &s->frame)
+            || !open_sets(g, s)) return false;
     }
     return true;
 }
 
-static void close_pass(Gpu *g) {
-    VkPipeline *pipelines[] = { &g->ground, &g->water, &g->sky, &g->field, &g->pulse };
-    for (uint32_t i = 0; i < 5; i++) {
-        if (*pipelines[i]) g->DestroyPipeline(g->device, *pipelines[i], NULL);
-        *pipelines[i] = VK_NULL_HANDLE;
+static void close_passes(Gpu *g) {
+    for (uint32_t kind = 0; kind <= FLAT; kind++) {
+        Pass *p = &g->passes[kind];
+        for (uint32_t i = 0; i < sizeof(p->draw) / sizeof(p->draw[0]); i++)
+            if (p->draw[i]) g->DestroyPipeline(g->device, p->draw[i], NULL);
+        if (p->shown) g->DestroyRenderPass(g->device, p->shown, NULL);
+        if (p->kept) g->DestroyRenderPass(g->device, p->kept, NULL);
+        *p = (Pass){ 0 };
     }
-    if (g->pass) g->DestroyRenderPass(g->device, g->pass, NULL);
-    g->pass = VK_NULL_HANDLE;
-    g->format = VK_FORMAT_UNDEFINED;
 }
 
-static bool open_pass(Gpu *g, VkFormat format) {
-    bool many = g->samples != VK_SAMPLE_COUNT_1_BIT;
+void gpu_format(Gpu *g, VkFormat format) {
+    if (g->format != format) close_passes(g);
+    g->format = format;
+}
+
+// `kept`: for a texture instead of the display. The two differ in nothing else, so they share their pipelines.
+static bool open_render_pass(Gpu *g, uint32_t kind, bool kept, VkRenderPass *out) {
+    const VkFormat format = g->format;
+    const VkSampleCountFlagBits samples = g->passes[kind].samples;
+    bool many = samples != VK_SAMPLE_COUNT_1_BIT, solid = kind != FLAT;
     // Only the finished picture is stored; depth and samples never leave the GPU's tiles.
     const VkAttachmentDescription shown = { .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
-        .loadOp = g->kind == SCENE_SIGNAL ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        .loadOp = kind == SCENE_SIGNAL ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-        .finalLayout = g->offscreen ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR };
+        .finalLayout = kept ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+            : g->offscreen ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR };
     VkAttachmentDescription depth = shown, sampled = shown;
     depth.format = g->depth_format;
-    depth.samples = sampled.samples = g->samples;
+    depth.samples = sampled.samples = samples;
     depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
     depth.storeOp = sampled.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
     depth.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -271,7 +321,7 @@ static bool open_pass(Gpu *g, VkFormat format) {
     const VkAttachmentReference to_sampled = { 2, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
     const VkSubpassDescription subpass = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
         .colorAttachmentCount = 1, .pColorAttachments = many ? &to_sampled : &to_shown,
-        .pResolveAttachments = many ? &to_shown : NULL, .pDepthStencilAttachment = &to_depth };
+        .pResolveAttachments = many ? &to_shown : NULL, .pDepthStencilAttachment = solid ? &to_depth : NULL };
     const VkPipelineStageFlags drawing = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
         | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
     const VkAccessFlags writes = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -282,20 +332,18 @@ static bool open_pass(Gpu *g, VkFormat format) {
           VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, 0 },
     };
     const VkRenderPassCreateInfo info = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount = many ? 3 : 2, .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &subpass,
+        .attachmentCount = many ? 3 : solid ? 2 : 1, .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &subpass,
         .dependencyCount = g->offscreen ? 2 : 1, .pDependencies = dependencies };
     VkRenderPass pass;
     if (g->CreateRenderPass(g->device, &info, NULL, &pass) != VK_SUCCESS) return false;
-    g->pass = pass;
-    g->format = format;
-    g->pass_kind = g->kind;
+    *out = pass;
     return true;
 }
 
 // What a pipeline reads for each vertex, and with it how it draws.
-typedef enum Reads { NOTHING, MESH, LIGHT_POINTS, LIGHTS } Reads;
+typedef enum Reads { NOTHING, MESH, LIGHT_POINTS, LIGHTS, CLEAR } Reads;
 
-static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment,
+static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment,
     size_t fragment_size, Reads reads, bool writes_depth, VkPrimitiveTopology topology, VkPipeline *out) {
     const uint32_t *code[2] = { vertex, fragment };
     const size_t sizes[2] = { vertex_size, fragment_size };
@@ -328,13 +376,14 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
         .cullMode = mesh ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .lineWidth = 1.0f };
     const VkPipelineMultisampleStateCreateInfo multisample = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = g->samples };
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = g->passes[kind].samples };
     const VkPipelineDepthStencilStateCreateInfo depth = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, .depthTestEnable = !light,
         .depthWriteEnable = writes_depth, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL };
-    const VkPipelineColorBlendAttachmentState paint = { .blendEnable = light,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
-        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .colorWriteMask = 0xf };
+    const VkBlendFactor under = light ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    const VkPipelineColorBlendAttachmentState paint = { .blendEnable = light || reads == CLEAR,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = under,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = under, .colorWriteMask = 0xf };
     const VkPipelineColorBlendStateCreateInfo blend = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1,
         .pAttachments = &paint };
@@ -344,8 +393,8 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
     const VkGraphicsPipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .stageCount = 2, .pStages = stages, .pVertexInputState = &input, .pInputAssemblyState = &assembly,
         .pViewportState = &viewport, .pRasterizationState = &raster, .pMultisampleState = &multisample,
-        .pDepthStencilState = &depth, .pColorBlendState = &blend, .pDynamicState = &dynamic, .layout = g->layout,
-        .renderPass = g->pass };
+        .pDepthStencilState = &depth, .pColorBlendState = &blend, .pDynamicState = &dynamic, 
+        .layout = kind == FLAT ? g->flat_layout : g->layout, .renderPass = g->passes[kind].shown };
     VkPipeline pipeline;
     bool ok = made == 2
         && g->CreateGraphicsPipelines(g->device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline) == VK_SUCCESS;
@@ -354,29 +403,45 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
     return ok;
 }
 
-bool gpu_pass_for(Gpu *g, VkFormat format) {
-    if (g->pass && g->format == format && g->pass_kind == g->kind) return true;
-    close_pass(g);
-    g->samples = g->kind == SCENE_SIGNAL ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
-    bool ok = open_mesh(g) && open_pass(g, format);
-    if (ok && g->kind == SCENE_SIGNAL)
-        ok = open_pipeline(g, SPV_SIGNAL_VERT, sizeof(SPV_SIGNAL_VERT), SPV_SIGNAL_FRAG, sizeof(SPV_SIGNAL_FRAG),
-                LIGHT_POINTS, false, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, &g->field)
-            && open_pipeline(g, SPV_PULSE_VERT, sizeof(SPV_PULSE_VERT), SPV_PULSE_FRAG, sizeof(SPV_PULSE_FRAG),
-                LIGHTS, false, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, &g->pulse);
-    else if (ok) ok = open_pipeline(g, SPV_GROUND_VERT, sizeof(SPV_GROUND_VERT), SPV_GROUND_FRAG, sizeof(SPV_GROUND_FRAG), MESH,
-            true, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, &g->ground)
-        && open_pipeline(g, SPV_WATER_VERT, sizeof(SPV_WATER_VERT), SPV_WATER_FRAG, sizeof(SPV_WATER_FRAG), NOTHING,
-            true, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, &g->water)
-        && open_pipeline(g, SPV_SKY_VERT, sizeof(SPV_SKY_VERT), SPV_SKY_FRAG, sizeof(SPV_SKY_FRAG), NOTHING, false,
-            VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, &g->sky);
-    if (!ok) close_pass(g);
-    return ok;
+#define CODE(vertex, fragment) SPV_##vertex##_VERT, sizeof(SPV_##vertex##_VERT), SPV_##fragment##_FRAG, sizeof(SPV_##fragment##_FRAG)
+
+static bool open_pipelines(Gpu *g, uint32_t kind) {
+    const VkPrimitiveTopology list = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, strip = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    VkPipeline *draw = g->passes[kind].draw;
+    switch (kind) {
+    case SCENE_LAND:
+        return open_pipeline(g, kind, CODE(GROUND, GROUND), MESH, true, list, &draw[LAND_GROUND])
+            && open_pipeline(g, kind, CODE(WATER, WATER), NOTHING, true, strip, &draw[LAND_WATER])
+            && open_pipeline(g, kind, CODE(SKY, SKY), NOTHING, false, list, &draw[LAND_SKY]);
+    case SCENE_SIGNAL:
+        return open_pipeline(g, kind, CODE(SIGNAL, SIGNAL), LIGHT_POINTS, false, VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
+                &draw[SIGNAL_FIELD])
+            && open_pipeline(g, kind, CODE(PULSE, PULSE), LIGHTS, false, strip, &draw[SIGNAL_PULSE]);
+    case SCENE_GLASS:
+        return open_pipeline(g, kind, CODE(GLASS_BACK, GLASS_BACK), NOTHING, false, list, &draw[GLASS_BACK])
+            && open_pipeline(g, kind, CODE(GLASS, GLASS), CLEAR, true, list, &draw[GLASS_FORM]);
+    default:
+        return open_pipeline(g, kind, CODE(FLAT, COPY), NOTHING, false, list, &draw[FLAT_COPY])
+            && open_pipeline(g, kind, CODE(FLAT, JOIN), NOTHING, false, list, &draw[FLAT_JOIN])
+            && open_pipeline(g, kind, CODE(FLAT, SHRINK), NOTHING, false, list, &draw[FLAT_SHRINK])
+            && open_pipeline(g, kind, CODE(FLAT, SOFTEN), NOTHING, false, list, &draw[FLAT_SOFTEN])
+            && open_pipeline(g, kind, CODE(PANEL, PANEL), CLEAR, false, strip, &draw[FLAT_PANEL]);
+    }
+}
+
+bool gpu_pass(Gpu *g, uint32_t kind) {
+    Pass *p = &g->passes[kind];
+    if (p->samples != 0) return true; // half made is never kept: a failure here ends the device
+    // Signal's points are soft already, and finished pictures have no edges to smooth.
+    bool one = kind == SCENE_SIGNAL || kind == FLAT || (kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES);
+    p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
+    return open_mesh(g, kind) && open_render_pass(g, kind, false, &p->shown) && open_render_pass(g, kind, true, &p->kept)
+        && open_pipelines(g, kind);
 }
 
 bool gpu_open(Gpu *g, bool offscreen, uint32_t seed) {
     *g = (Gpu){ .offscreen = offscreen, .seed = seed };
-    if (open_instance(g, offscreen) && open_device(g, offscreen) && open_slots(g)) return true;
+    if (open_instance(g, offscreen) && open_device(g, offscreen) && open_layouts(g) && open_slots(g)) return true;
     gpu_close(g);
     return false;
 }
@@ -387,7 +452,7 @@ void gpu_close(Gpu *g) {
     if (whole) {
         g->DeviceWaitIdle(g->device); // answers at once on a lost device
         targets_close(g, false);
-        close_pass(g);
+        close_passes(g);
         for (uint32_t i = 0; i < SLOTS; i++) {
             Slot *s = &g->slots[i];
             gpu_buffer_close(g, &s->frame);
@@ -396,6 +461,9 @@ void gpu_close(Gpu *g) {
         }
         if (g->descriptors) g->DestroyDescriptorPool(g->device, g->descriptors, NULL);
         if (g->layout) g->DestroyPipelineLayout(g->device, g->layout, NULL);
+        if (g->flat_layout) g->DestroyPipelineLayout(g->device, g->flat_layout, NULL);
+        if (g->pictures_layout) g->DestroyDescriptorSetLayout(g->device, g->pictures_layout, NULL);
+        if (g->sampler) g->DestroySampler(g->device, g->sampler, NULL);
         if (g->set_layout) g->DestroyDescriptorSetLayout(g->device, g->set_layout, NULL);
         gpu_buffer_close(g, &g->points);
         gpu_buffer_close(g, &g->indices);

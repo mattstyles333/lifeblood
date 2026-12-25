@@ -15,7 +15,9 @@
 typedef struct Wishes {
     pthread_mutex_t lock;
     OpagentSceneState state;
-    bool has_state, has_touch, rest, paused;
+    OpagentPanel panels[SCENE_PANELS];
+    uint32_t panel_count;
+    bool has_state, has_touch, has_aim, rest, paused;
     float touch_x, touch_y;
     float scale;
     uint32_t fps;
@@ -33,6 +35,8 @@ struct OpagentScene {
     bool fits;          // the targets match the window, the size and the scale
     bool lost;          // gave up until the next surface
     uint32_t width, height, fps, seed;
+    OpagentPanel panels[SCENE_PANELS];
+    uint32_t panel_count;
     float scale;
     uint32_t failures;  // in a row
     uint32_t busy;      // ticks in a row without a display buffer
@@ -93,29 +97,66 @@ static uint32_t recover(OpagentScene *s, Outcome what, uint64_t now_ns) {
     return SCENE_WAIT;
 }
 
+static bool shows(const Picture *p, uint32_t kind) { return p->hand.to == kind || p->hand.from == kind; }
+
+// The hand-over and the panels in the pixels of this picture. Panels that can't be seen are left out.
+static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
+    const float w = (float)size.width, h = (float)size.height;
+    p->flat.pixels[0] = w;
+    p->flat.pixels[1] = h;
+    p->flat.from[0] = p->hand.x;
+    p->flat.from[1] = p->hand.y;
+    p->flat.progress = p->hand.progress;
+    for (uint32_t i = 0; i < s->panel_count; i++) {
+        const OpagentPanel *from = &s->panels[i];
+        const float left = from->x * w, top = from->y * h, width = from->w * w, height = from->h * h;
+        // Written so that NaN is left out too.
+        if (!(from->strength > 0.0f && width > 0.0f && height > 0.0f && left < w && top < h && left + width > 0.0f
+                && top + height > 0.0f && width < 16.0f * w && height < 16.0f * h)) continue;
+        const float most = 0.5f * (width < height ? width : height), corner = from->corner * w;
+        uint32_t at = p->panels++;
+        p->flat.panels[at].left = left;
+        p->flat.panels[at].top = top;
+        p->flat.panels[at].width = width;
+        p->flat.panels[at].height = height;
+        p->flat.panels[at].corner = corner > 0.0f ? (corner < most ? corner : most) : 0.0f;
+        p->flat.panels[at].strength = from->strength < 1.0f ? from->strength : 1.0f;
+    }
+}
+
 static Outcome draw(OpagentScene *s) {
     if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed)) return NO_DEVICE;
-    if (s->gpu.kind != s->world.state.kind) s->fits = false; // another scene wants other targets
     if (!s->fits) {
-        s->gpu.kind = s->world.state.kind;
         Outcome o = targets_open(&s->gpu, s->window, s->width, s->height, s->scale);
         if (o != DREW) return o;
         s->fits = true;
     }
+    // The picture a hand-over was leaving from can go with the window's size.
+    if (s->world.hand.from == SCENE_STILL && !s->gpu.targets.kept && !scene_world_arrive(&s->world)) return NO_DEVICE;
     VkExtent2D size = s->gpu.targets.extent;
-    Picture picture = { .kind = s->gpu.kind };
+    Picture picture = { .hand = s->world.hand };
+    const uint32_t kind = picture.hand.to;
+    if (kind >= SCENE_KINDS) return NO_DEVICE;
     float aspect = (float)s->width / (float)s->height; // the window's own, not the scaled one's, which is rounded
-    if (picture.kind == SCENE_SIGNAL) {
+    if (shows(&picture, SCENE_SIGNAL)) {
         if (!scene_world_signal(&s->world, aspect, (float)size.height, &picture.signal)
             || picture.signal.pulse_count > SIGNAL_PULSES) return NO_DEVICE;
-    } else if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) {
-        return NO_DEVICE;
     }
+    if (shows(&picture, SCENE_GLASS)) {
+        if (!scene_world_glass(&s->world, aspect, (float)size.height, &picture.glass)) return NO_DEVICE;
+    }
+    if (shows(&picture, SCENE_LAND)) {
+        if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) return NO_DEVICE;
+    }
+    fill_flat(s, &picture, size);
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
-    s->stats.triangles = picture.kind == SCENE_SIGNAL
-        ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u : (uint32_t)WORLD_INDICES / 3u + 3u;
+    // Nothing follows a still, so what it can do without goes at once.
+    if (s->world.state.calm) targets_trim(&s->gpu, false);
+    s->stats.triangles = kind == SCENE_SIGNAL
+        ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u
+        : kind == SCENE_GLASS ? picture.glass.vertices / 3u * picture.glass.instances + 1u : (uint32_t)WORLD_INDICES / 3u + 3u;
     s->stats.width = size.width;
     s->stats.height = size.height;
     return DREW;
@@ -165,7 +206,8 @@ static void size_to(OpagentScene *s, uint32_t width, uint32_t height) {
 void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint32_t height) {
     if (s == NULL) return;
     enter(s);
-    if (window != s->window || s->offscreen) {
+    bool moved = window != s->window || s->offscreen;
+    if (moved) {
         if (s->offscreen) gpu_close(&s->gpu); // made without the display's extensions
         leave_window(s);
         s->offscreen = false;
@@ -178,6 +220,7 @@ void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint3
     s->busy = 0;
     s->retry_ns = 0;
     scene_world_rest(&s->world);
+    if (moved) scene_world_arrive(&s->world);
     pthread_mutex_lock(&s->wishes.lock);
     s->wishes.has_touch = false; // it was for the window before
     pthread_mutex_unlock(&s->wishes.lock);
@@ -203,10 +246,23 @@ void scene_host_set_state(OpagentScene *s, const OpagentSceneState *state) {
 void scene_host_touch(OpagentScene *s, float x, float y) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
-    s->wishes.touch_x = x;
-    s->wishes.touch_y = y;
+    if (x == x && y == y) {
+        s->wishes.touch_x = x;
+        s->wishes.touch_y = y;
+        s->wishes.has_aim = true;
+    }
     // One nobody would see now must not turn up later. NaN is no place at all.
     s->wishes.has_touch = !s->wishes.paused && !s->wishes.state.calm && x == x && y == y;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
+void scene_host_set_panels(OpagentScene *s, const OpagentPanel *panels, uint32_t count) {
+    if (s == NULL) return;
+    if (panels == NULL) count = 0;
+    if (count > SCENE_PANELS) count = SCENE_PANELS;
+    pthread_mutex_lock(&s->wishes.lock);
+    if (count) memcpy(s->wishes.panels, panels, count * sizeof(*panels));
+    s->wishes.panel_count = count;
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
@@ -237,6 +293,7 @@ void scene_host_resume(OpagentScene *s) {
 static void take_wishes(OpagentScene *s) {
     Wishes *w = &s->wishes;
     pthread_mutex_lock(&w->lock);
+    if (w->has_aim) scene_world_aim(&s->world, w->touch_x, w->touch_y); // first: a new kind starts from there
     if (w->has_state) scene_world_state(&s->world, &w->state);
     bool rest = w->rest;
     if (rest) { // shown again: a display that was stalled gets a fresh start, a failing GPU does not
@@ -250,11 +307,23 @@ static void take_wishes(OpagentScene *s) {
     }
     s->fps = w->fps;
     s->paused = w->paused;
-    if (w->has_touch && visible(s))
+    // While the display takes nothing, touches would pile up and all show at once after it. One waits out a short hold-up,
+    // and none a long one.
+    bool stalled = s->busy > 3 || s->failures != 0;
+    if (w->has_touch && visible(s) && s->busy == 0 && !stalled)
         scene_world_touch(&s->world, (float)s->width / (float)s->height, w->touch_x, w->touch_y);
-    w->has_state = w->has_touch = w->rest = false;
+    if (s->busy == 0 || stalled) w->has_touch = false;
+    bool other = s->panel_count != w->panel_count || memcmp(s->panels, w->panels, w->panel_count * sizeof(*w->panels)) != 0;
+    if (other) {
+        memcpy(s->panels, w->panels, sizeof(s->panels));
+        s->panel_count = w->panel_count;
+        if (s->world.state.calm) s->world.stale = 1; // a still picture with other panels is another one
+    }
+    bool back = w->rest;
+    w->has_state = w->has_aim = w->rest = false;
     pthread_mutex_unlock(&w->lock);
     if (rest) scene_world_rest(&s->world);
+    if (back) scene_world_arrive(&s->world); // nobody saw the middle of it
 }
 
 uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
@@ -278,7 +347,7 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 answer = SCENE_DREW;
             } else answer = recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
-    }
+    } else if (s->paused) targets_trim(&s->gpu, true); // only when hidden: it waits for the GPU
     pthread_mutex_unlock(&s->lock);
     return answer;
 }

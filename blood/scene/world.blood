@@ -10,7 +10,11 @@ pub const DRAW: u32 = 3
 /// The scenes to choose from.
 pub const LAND: u32 = 0
 pub const SIGNAL: u32 = 1
+pub const GLASS: u32 = 2
 
+/// Bytes the host keeps for a `World`, and for one frame of any scene.
+priv const WORLD_ROOM: u64 = 4096
+priv const FRAME_ROOM: u64 = 1024
 /// Speed of the flight, world units a second.
 priv const SPEED: f32 = 2.4
 /// After a pause or a stall the world carries on; it doesn't jump.
@@ -36,7 +40,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene: `LAND` or `SIGNAL`.
+    /// Which scene: `LAND`, `SIGNAL` or `GLASS`.
     pub kind: u32 = LAND
     /// Pulses that travel the field of Signal, 0 to 8.
     pub agents: u32 = 0
@@ -53,17 +57,24 @@ pub struct World {
     last_ns: u64
     due_ns: u64
     state: State
+    /// 0 until the first step has a time to count from.
+    started: u32
+    /// Not 0 while the picture on screen is out of date.
+    stale: u32
+    hand: Handover
+    // The host reads no further than this.
+    /// The last touch, where a hand-over starts from.
+    touch_x: f32
+    touch_y: f32
     travel: f32
     ripple: f32
     page: Follow
     pointer_x: Follow
     pointer_y: Follow
     light: Light
+    wind: Wind
     signal: Signal
-    /// 0 until the first step has a time to count from.
-    started: u32
-    /// Not 0 while the picture on screen is out of date.
-    stale: u32
+    glass: Glass
 }
 
 /// One frame for the shaders. Mirrors the `Frame` block in `shaders/common.glsl`.
@@ -85,6 +96,7 @@ pub struct Frame {
     spare_c: u32
     spare_d: u32
     spare_e: u32
+    gusts: [GustLook; 4]
 }
 
 fn sane(x: f32, lo: f32, hi: f32) -> f32 { if x.is_nan() { lo } else { std.num.clamp(x, lo, hi) } }
@@ -115,10 +127,11 @@ fn advance(mut w: World, dt: f32) {
     w.page = w.page.toward(FOLLOW, s.page, dt)
     w.pointer_x = w.pointer_x.toward(TILT, s.pointer_x, dt)
     w.pointer_y = w.pointer_y.toward(TILT, s.pointer_y, dt)
-    if s.kind == SIGNAL {
-        w.signal.advance(s, dt)
-        return
-    }
+    w.hand.advance(dt)
+    if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
+    if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
+    if !w.hand.shows(LAND) { return }
+    w.wind.advance(dt)
     w.travel += SPEED * dt
     if w.travel >= LOOP { w.travel -= LOOP }
     w.ripple += dt
@@ -132,20 +145,54 @@ fn settle(mut w: World) {
     w.page = Follow {}
     w.pointer_x = Follow {}
     w.pointer_y = Follow {}
-    if s.kind == SIGNAL { w.signal.settle(s) } else { w.light = light_at(s.time_of_day, s.theme) }
+    match s.kind {
+        SIGNAL => w.signal.settle(s)
+        GLASS => w.glass.settle(s)
+        _ => {
+            w.wind = Wind.new()
+            w.light = light_at(s.time_of_day, s.theme)
+        }
+    }
+}
+
+/// Makes a scene that wasn't on show ready to be.
+fn enter(mut w: World, kind: u32) {
+    match kind {
+        SIGNAL => w.signal.enter(w.state)
+        GLASS => w.glass.enter(w.state)
+        _ => {
+            w.wind = Wind.new()
+            w.light = light_at(w.state.time_of_day, w.state.theme)
+        }
+    }
+}
+
+/// Ends a hand-over at once: only the scene wanted is on show.
+fn arrive(mut w: World) { w.hand = Handover { to: w.state.kind } }
+
+/// Once the frame of a hand-over that had to be kept is on screen, goes on from it.
+fn go_on(mut w: World) {
+    if w.hand.keep != 0 && w.stale == 0 { w.hand.kept(w.touch_x, w.touch_y) }
 }
 
 /// Whether going from `a` to `b` changes the still picture. The clock counts in steps of five minutes.
 fn still_differs(a: State, b: State) -> bool {
     if a.kind != b.kind || a.theme != b.theme || a.calm != b.calm { return true }
-    // Signal looks the same all day.
+    // Signal and Glass look the same all day.
     if b.kind == SIGNAL { return a.agents != b.agents }
+    if b.kind == GLASS { return false }
     let slot_a = std.f32.floor(a.time_of_day * 288.0)
     let slot_b = std.f32.floor(b.time_of_day * 288.0)
     slot_a != slot_b
 }
 
-fn view(w: World, aspect: f32) -> Frame {
+/// The camera over the valley: its place, and the way ahead, right and up from it with the edges of the view at 1.
+@derive(Copy)
+struct LandLook { eye: math.Vec3, look: math.Vec3, right: math.Vec3, up: math.Vec3 }
+
+priv const LAND_VIEW: f32 = 0.98
+
+fn land_look(w: World) -> LandLook {
     let page = w.page.x
     let z = w.travel
     let bend = river(z + 26.0) - river(z)
@@ -157,12 +204,17 @@ fn view(w: World, aspect: f32) -> Frame {
     // Turning against the slide keeps the far ridges nearly still while the banks move: that is the parallax.
     let look = math.Vec3.new(bend * 0.018 + page * 0.045 + w.pointer_x.x * 0.03, 0.035 - w.pointer_y.x * 0.03, 1.0)
         .normalize_or_zero()
-    let fov: f32 = 0.98
     // Looking along +z in a right-handed world, the right of the screen is -x.
     let right = look.cross(math.Vec3.Y).normalize_or_zero()
-    let up = right.cross(look)
-    let tall = std.f32.tan(fov * 0.5)
-    let clip = math.Mat4.perspective_rh_zo(fov, aspect, 0.5, 420.0).mul(math.Mat4.look_to_rh(eye, look, math.Vec3.Y))
+    LandLook { eye, look, right, up: right.cross(look) }
+}
+
+fn view(w: World, aspect: f32) -> Frame {
+    let z = w.travel
+    let LandLook { eye, look, right, up } = land_look(w)
+    let tall = std.f32.tan(LAND_VIEW * 0.5)
+    let clip = math.Mat4.perspective_rh_zo(LAND_VIEW, aspect, 0.5, 420.0)
+        .mul(math.Mat4.look_to_rh(eye, look, math.Vec3.Y))
     let row = std.f32.floor(z / LOOP * (ROWS - 1).to_f32())
     Frame {
         clip
@@ -179,25 +231,32 @@ fn view(w: World, aspect: f32) -> Frame {
         spare_c: 0
         spare_d: 0
         spare_e: 0
+        gusts: [w.wind.gusts[0].look(), w.wind.gusts[1].look(), w.wind.gusts[2].look(), w.wind.gusts[3].look()]
     }
 }
 
-/// Starts a world at rest. Returns 1, as every export does when it worked: 0 means it trapped.
+/// Starts a world at rest. Refuses to outgrow what the host keeps for it. Returns 1, as every export does when it worked: 0 means it trapped.
 @export("scene_world_open")
 pub fn world_open(mut w: World, start: f32) -> u32 {
+    if std.mem.size_of<World>() > WORLD_ROOM || std.mem.size_of<GlassFrame>() > FRAME_ROOM { return 0 }
     w = World {
         last_ns: 0
         due_ns: 0
         state: State {}
+        started: 0
+        stale: 1
+        hand: Handover {}
+        touch_x: 0.5
+        touch_y: 0.5
         travel: sane(start, 0.0, 0.999) * LOOP
         ripple: 0.0
         page: Follow {}
         pointer_x: Follow {}
         pointer_y: Follow {}
         light: light_at(0.5, Theme {})
+        wind: Wind.new()
         signal: Signal.new()
-        started: 0
-        stale: 1
+        glass: Glass.new()
     }
     1
 }
@@ -211,12 +270,24 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind != SIGNAL { s.kind = LAND }
+    if s.kind > GLASS { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
+    go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
-    // Another scene starts with a frame of its own at once.
-    if s.kind != w.state.kind { w.started = 0 }
+    let other = s.kind != w.state.kind
     w.state = s
+    if s.calm != 0 || w.started == 0 {
+        // Nothing moves now, or nothing is on screen to move from: straight there, with a frame at once.
+        if other {
+            enter(mut w, s.kind)
+            w.started = 0
+        }
+        arrive(mut w)
+    } else if other && w.hand.want(s.kind, w.touch_x, w.touch_y) {
+        enter(mut w, s.kind)
+        // Until the host has shown the frame it is to keep.
+        if w.hand.keep != 0 { w.stale = 1 }
+    }
     1
 }
 
@@ -229,6 +300,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.started = 0
         return DRAW
     }
+    go_on(mut w)
     let period: u64 = 1_000_000_000 / std.num.clamp(fps, 1, 240).to_u64()
     if w.started == 0 {
         // The first frame after a start or a rest: the camera is where it was left, the light is already right.
@@ -260,10 +332,53 @@ pub fn world_rest(mut w: World) -> u32 {
     1
 }
 
+/// Nobody is watching a hand-over, or its kept picture is gone.
+@export("scene_world_arrive")
+pub fn world_arrive(mut w: World) -> u32 {
+    arrive(mut w)
+    1
+}
+
+/// Remembers where the finger last came down, 0..1 from the top left, even if no scene is to answer it.
+@export("scene_world_aim")
+pub fn world_aim(mut w: World, x: f32, y: f32) -> u32 {
+    w.touch_x = sane(x, 0.0, 1.0)
+    w.touch_y = sane(y, 0.0, 1.0)
+    1
+}
+
 /// Fills `out` for a picture `aspect` times as wide as it is high.
 @export("scene_world_frame")
 pub fn world_frame(w: World, aspect: f32, mut out: Frame) -> u32 {
     out = view(w, sane(aspect, 0.1, 10.0))
+    1
+}
+
+/// Fills `out` for a picture `aspect` times as wide as it is high and `height` pixels high.
+@export("scene_world_glass")
+pub fn world_glass(w: World, aspect: f32, height: f32, mut out: GlassFrame) -> u32 {
+    out = glass_view(w, sane(aspect, 0.1, 10.0), height)
+    1
+}
+
+/// A finger came down at a place in the window, 0..1 from the top left. Calm has no motion.
+@export("scene_world_touch")
+pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
+    if w.state.calm != 0 { return 1 }
+    let wide = sane(aspect, 0.1, 10.0)
+    let across = sane(x, 0.0, 1.0)
+    let down = sane(y, 0.0, 1.0)
+    if w.state.kind == SIGNAL {
+        let look = signal_look(w, wide)
+        w.signal.touch(look, across, down)
+    } else if w.state.kind == GLASS {
+        w.glass.touch(wide, across, down)
+    } else {
+        let at = land_look(w)
+        let tall = std.f32.tan(LAND_VIEW * 0.5)
+        let ray = at.look.add(at.right.scale((2.0 * across - 1.0) * tall * wide)).add(at.up.scale((1.0 - 2.0 * down) * tall))
+        w.wind.touch(at.eye, ray)
+    }
     1
 }
 
