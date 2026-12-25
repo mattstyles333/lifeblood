@@ -188,6 +188,7 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
+            "skip_role" -> model.skipRole()
             else -> if (!settings.run(c)) pages.run(c)
         }
     }

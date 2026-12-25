@@ -7,6 +7,7 @@ import com.folio.launcher.data.LaunchableApp
 import com.folio.launcher.next.pages.Gym
 import com.folio.launcher.next.pages.HealthDesk
 import com.folio.launcher.next.pages.Notebook
+import com.folio.launcher.next.pages.Onboarding
 import com.folio.launcher.next.pages.SettingsDesk
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.next.pages.askSlices
@@ -89,6 +90,7 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
     val apps = of { it.apps to it.hiddenPackages }.distinctUntilChanged()
     return listOf(
         json(Bridge.LOOK, look),
+        json(Bridge.ONBOARDING, Onboarding.slices(model)),
         json(Bridge.PAGES, of(::pagesSlice)),
         json(Bridge.HOME, of(::homeSlice)),
         Slice(Bridge.ICONS, apps.map { (all, _) -> book.number(all) }, IconBook::batch),
