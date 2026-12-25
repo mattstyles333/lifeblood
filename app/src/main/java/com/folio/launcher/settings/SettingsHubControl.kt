@@ -125,8 +125,8 @@ internal fun SettingsHubControlPage(
             Text(
                 "Let the hub run actions on this phone: read state, change sound and settings, " +
                     "open apps and pages. The hub's own send actions need your tap for that exact text. With the " +
-                    "Accessibility module on, it can also type and press Send in a browser, or in an app not " +
-                    "guarded below.",
+                    "Accessibility module on, it can also type and press buttons, Send included, in a browser " +
+                    "or an app not guarded below.",
                 color = PrintInk.copy(alpha = 0.45f),
                 fontSize = 13.sp,
             )
@@ -304,9 +304,10 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("MESSAGING APPS")
                 Text(
-                    "The default SMS and dialer roles, WhatsApp, Telegram, Signal, Messenger, Gmail, " +
-                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. " +
-                        "screen_read still works there, and notifications_read still returns their titles and text.",
+                    "Accessibility tap, type, scroll and global refuse while an app on this list is in front, and " +
+                        "always in your default SMS and phone apps and any app allowed to call or send texts. " +
+                        "screen_read still works there, unless an app is also protected, and notifications_read " +
+                        "still returns their titles and text.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )
