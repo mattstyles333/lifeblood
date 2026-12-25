@@ -3,6 +3,7 @@ package com.folio.launcher.next.pages
 import android.app.Activity
 import android.content.Context
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -53,6 +54,8 @@ private const val EARLY_MS = 350L
 private const val UNDO_MS = 3_000L
 /** A release is given this long to turn out to be a press on Undo before a quick answer goes. */
 private const val SETTLE_MS = 100L
+/** A key's command arrives within this of the key. */
+private const val KEY_MS = 1_000L
 private const val TICK_MS = 30_000L
 
 /** The finger on the interface, historical samples included. Main thread writes. */
@@ -100,6 +103,15 @@ private object Press {
     fun heldFully(now: Long) = began > 0L && !slipped && (if (ended > 0L) ended else now) - began >= HOLD_MS
 }
 
+/** When a key that presses a button last went down. Main thread only. */
+private var keyAt = 0L
+
+internal fun seeKey(e: KeyEvent) {
+    val presses = e.keyCode == KeyEvent.KEYCODE_ENTER || e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+        e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_SPACE
+    if (presses && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) keyAt = e.eventTime
+}
+
 /** Every touch on the interface, from the window's dispatch, before Blood merges the moves of a frame. */
 internal fun seeTouch(context: Context, e: MotionEvent, slipped: () -> Unit) =
     Press.see(e, ViewConfiguration.get(context).scaledTouchSlop.toFloat(), slipped)
@@ -107,7 +119,10 @@ internal fun seeTouch(context: Context, e: MotionEvent, slipped: () -> Unit) =
 private data class Undo(val open: String, val label: String)
 
 /** The Undo row, and what the page says became of the last quick answer. */
-private data class Bar(val undo: Undo? = null, val told: String = "")
+private data class Bar(val undo: Undo? = null, val told: String = "", val failed: String = "") {
+    /** A failure outlives the answers queued after it, until the page is left. */
+    fun said() = listOf(failed, told).filter { it.isNotEmpty() }.distinct().joinToString("\n")
+}
 
 private val bar = MutableStateFlow(Bar())
 
@@ -239,7 +254,7 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 finished = finished.of(s.sessionGroups.finished).map { row(it, at) },
                 undo = shown.undo?.open.orEmpty(),
                 undoLabel = shown.undo?.label.orEmpty(),
-                told = shown.told,
+                told = shown.said(),
             )
         }
     val docket = combine(model.state, Press.down, replies, presses) { s, down, sent, count ->
@@ -327,8 +342,10 @@ internal class SessionCommands(
     private var peeking: Job? = null
     /** The quick answer that has left, until the next one is queued. */
     private var gone: Gone? = null
+    /** The session whose docket this page last opened. */
+    private var opened = ""
 
-    private class Gone(val label: String) {
+    private class Gone(val label: String, val title: String) {
         var result: Delivery? = null
         var late = false
 
@@ -337,8 +354,8 @@ internal class SessionCommands(
             return when (result) {
                 null -> "$early“$label” is on its way."
                 Delivery.Sent -> "${early}Sent: “$label”."
-                Delivery.NotSent -> "Not sent: “$label”. Open the session to answer."
-                Delivery.Unknown -> "${early}Couldn't tell if “$label” was sent. Check in OpenCode."
+                Delivery.NotSent -> "Not sent: “$label” to $title. Open the session to answer."
+                Delivery.Unknown -> "${early}Couldn't tell if “$label” to $title was sent. Check in OpenCode."
             }
         }
     }
@@ -354,6 +371,7 @@ internal class SessionCommands(
         val open = c.text("open")
         when (c.text("do")) {
             "s_open" -> find(open, c.text("root"))?.let {
+                opened = it.openId
                 openedAt = SystemClock.uptimeMillis()
                 model.openPeek(it)
             }
@@ -361,14 +379,17 @@ internal class SessionCommands(
             "s_close" -> model.closePeek()
             "s_peek" -> peek(open, c.text("root"))
             "s_peek_end" -> peeking?.cancel()
-            "s_hold" -> model.togglePassHeld()
+            "s_hold" -> {
+                if (!model.state.value.passHeld) drop("Asks are held for later.")
+                model.togglePassHeld()
+            }
             "s_opencode" -> if (mature(open)) model.openSession(activity, open)
             "s_quick" -> quick(c)
             "s_undo" -> undoQuick()
             "s_seen" -> {
                 seen = c.text("by") == "1"
                 // What was said has been seen; what happens while away is said on the way back.
-                if (!seen) tell("")
+                if (!seen) bar.value = bar.value.copy(told = "", failed = "")
             }
             "s_answer" -> pass(mature(open) && current(c)) {
                 model.sendFormAnswer(c.text("ask"), c.text("print"), inputs(c))
@@ -379,7 +400,7 @@ internal class SessionCommands(
             "s_approve" -> {
                 // A screen reader, keyboard or switch can't hold; it is asked twice instead. A finger must have held,
                 // still, all 800 ms.
-                val meant = if (c.text("by") == "reader") reader || untouched() else Press.heldFully(SystemClock.uptimeMillis())
+                val meant = if (c.text("by") == "reader") reader || untouched() || keyed() else Press.heldFully(SystemClock.uptimeMillis())
                 pass(meant && mature(open) && current(c)) {
                     model.answerPermission(c.text("ask"), c.text("print"), approve = true)
                 }
@@ -389,14 +410,18 @@ internal class SessionCommands(
     }
 
     /**
-     * The docket on screen is this one, and the press began after it and its request had settled. A press with no finger
-     * to time (a screen reader, key or switch) is timed by when it arrives.
+     * The docket on screen is this one, and the press began after it and its request had settled. A key is timed by
+     * when it went down. A screen reader's press, or a switch's before any touch, is timed by when it arrives.
      */
     private fun mature(open: String): Boolean {
         if (model.state.value.peek?.openId != open) return false
         val from = maxOf(openedAt, shownAt) + EARLY_MS
         val now = SystemClock.uptimeMillis()
-        return if (reader || untouched()) now >= from else Press.began >= from
+        return when {
+            reader || untouched() -> now >= from
+            keyed() -> keyAt >= from
+            else -> Press.began >= from
+        }
     }
 
     /** The request the press was drawn for is still the one the docket shows. */
@@ -407,6 +432,9 @@ internal class SessionCommands(
 
     /** No finger has come down since the docket opened, so this press was a key or a switch. */
     private fun untouched() = !Press.down.value && Press.began < openedAt
+
+    /** The last thing pressed was a key, just now. */
+    private fun keyed() = !Press.down.value && keyAt > Press.began && SystemClock.uptimeMillis() - keyAt < KEY_MS
 
     private inline fun pass(allowed: Boolean, act: () -> Boolean) {
         presses.value += 1
@@ -467,7 +495,7 @@ internal class SessionCommands(
         val label = (if (decline) quick.declineLabel else quick.primaryLabel) ?: return
         gone = null
         val row = Undo(session.openId, label)
-        bar.value = Bar(row)
+        show(row)
         pending = scope.launch {
             try {
                 var waited = 0L
@@ -477,24 +505,24 @@ internal class SessionCommands(
                     waited += SETTLE_MS
                     // Out of sight there is no Undo to press, so leaving at any moment drops it.
                     if (!seen || model.state.value.peek != null || !view.isShown || view.windowVisibility != View.VISIBLE) {
-                        bar.value = Bar(told = "Not sent: “$label”. You left Sessions before it went.")
+                        show(told = "Not sent: “$label”. You left Sessions before it went.")
                         return@launch
                     }
                 }
-                val going = Gone(label)
+                val going = Gone(label, session.title)
                 gone = going
-                bar.value = Bar()
+                show()
                 val started = model.sendQuickAnswer(session, quick, decline) { result ->
                     going.result = result
-                    if (gone === going) tell(going.said())
+                    report(going)
                 }
                 if (!started) {
                     gone = null
                     tell("Not sent: “$label”. Another answer was still going.")
                 }
             } finally {
-                // A job that died with its screen leaves no Undo behind.
-                if (bar.value.undo === row) bar.value = bar.value.copy(undo = null)
+                // Every other end has taken the row away already: this one died with its screen.
+                if (bar.value.undo === row) show(told = "Not sent: “$label”. Opagent closed before it went.")
             }
         }
     }
@@ -504,13 +532,41 @@ internal class SessionCommands(
         val waiting = pending
         if (waiting?.isActive == true && gone == null) {
             waiting.cancel()
-            bar.value = Bar()
+            show()
             return
         }
         gone?.let {
             it.late = true
-            tell(it.said())
+            report(it)
         }
+    }
+
+    private fun show(undo: Undo? = null, told: String = "") {
+        bar.value = bar.value.copy(undo = undo, told = told)
+    }
+
+    /** A failure is said even when another answer has been queued since; the rest only about the latest. */
+    private fun report(going: Gone) {
+        val failed = going.result != null && going.result != Delivery.Sent
+        if (failed) {
+            bar.value = bar.value.copy(failed = going.said(), told = if (gone === going) "" else bar.value.told)
+        } else if (gone === going) {
+            tell(going.said())
+        }
+    }
+
+    /** Takes back a quick answer that is still waiting, and says why. */
+    private fun drop(why: String) {
+        val waiting = pending
+        val label = bar.value.undo?.label ?: return
+        if (waiting?.isActive != true) return
+        waiting.cancel()
+        show(told = "Not sent: “$label”. $why")
+    }
+
+    /** The screen is going: a docket this page opened goes with it, or it would count as being left open. */
+    fun destroyed() {
+        if (opened.isNotEmpty() && model.state.value.peek?.openId == opened) model.closePeek()
     }
 
     private fun tell(words: String) {

@@ -7,7 +7,8 @@ import java.net.NoRouteToHostException
 import java.net.UnknownHostException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -459,7 +460,8 @@ internal class OpenCodeTransport(
             if (current is UnknownHostException ||
                 current is ConnectException ||
                 current is NoRouteToHostException ||
-                current is SSLException
+                current is SSLHandshakeException ||
+                current is SSLPeerUnverifiedException
             ) {
                 return true
             }

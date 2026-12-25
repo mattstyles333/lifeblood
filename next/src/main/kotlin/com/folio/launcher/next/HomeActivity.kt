@@ -16,6 +16,7 @@ import android.os.Process
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
+import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -291,7 +292,13 @@ class HomeActivity : Activity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        com.folio.launcher.next.pages.seeKey(event)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onDestroy() {
+        commands?.destroyed()
         disconnect()
         super.onDestroy()
     }

@@ -136,6 +136,8 @@ internal class DocketCoordinator(
                 val latest = runCatching { prefsStore.data.first() }.getOrNull() ?: return@launch
                 if (latest.openCodeUrl != pair.first || latest.openCodePassword != pair.second) return@launch
                 val client = openCode.clientFor(pair.first, pair.second)
+                // From here it may have left, whatever stops this.
+                delivery = Delivery.Unknown
                 val outcome = runCatching {
                     client.replyForm(session.openId, quick.askId, quick.fingerprint, answer)
                 }.getOrDefault(AnswerOutcome.Unknown)
@@ -157,11 +159,15 @@ internal class DocketCoordinator(
         return true
     }
 
-    private fun delivery(outcome: AnswerOutcome): Delivery = when (outcome) {
-        is AnswerOutcome.Sent -> Delivery.Sent
-        AnswerOutcome.Unknown -> Delivery.Unknown
+    private fun delivery(outcome: AnswerOutcome): Delivery = when {
+        outcome is AnswerOutcome.Sent -> Delivery.Sent
+        uncertain(outcome) -> Delivery.Unknown
         else -> Delivery.NotSent
     }
+
+    /** It may have arrived: no reply, or a 5xx, which a proxy can send after OpenCode already has the request. */
+    private fun uncertain(outcome: AnswerOutcome): Boolean =
+        outcome == AnswerOutcome.Unknown || (outcome is AnswerOutcome.Refused && outcome.status >= 500)
 
     /**
      * The peek card's button: that session in the OpenCode app, or nothing when it isn't installed
@@ -531,7 +537,7 @@ internal class DocketCoordinator(
             if (sameCard) closePeek()
             return
         }
-        val text = when (outcome) {
+        val text = if (uncertain(outcome)) "Couldn't tell if that was sent. Check in OpenCode." else when (outcome) {
             is AnswerOutcome.Sent -> sentLabel
             is AnswerOutcome.Gone -> goneLabel
             is AnswerOutcome.Changed -> "That changed. Look again."
@@ -557,7 +563,7 @@ internal class DocketCoordinator(
                         sendingId = "",
                         notice = if (text.isEmpty()) card.notice else PeekNotice(ask.id, text),
                         // An uncertain outcome leaves no control live until the card re-reads.
-                        awaitingRefresh = card.awaitingRefresh || outcome == AnswerOutcome.Unknown,
+                        awaitingRefresh = card.awaitingRefresh || uncertain(outcome),
                     ),
                 )
             }
@@ -577,7 +583,7 @@ internal class DocketCoordinator(
     private fun changes(outcome: AnswerOutcome): Boolean = when (outcome) {
         is AnswerOutcome.Sent, is AnswerOutcome.Gone, is AnswerOutcome.Changed, is AnswerOutcome.NotFound -> true
         AnswerOutcome.Unknown -> true
-        else -> false
+        else -> uncertain(outcome)
     }
 
     /**

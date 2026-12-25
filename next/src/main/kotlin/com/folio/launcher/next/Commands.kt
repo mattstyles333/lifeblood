@@ -113,6 +113,9 @@ internal class Commands(
     /** A permission dialog of a page closed. */
     fun answered(request: Int, any: Boolean) = pages.answered(request, any)
 
+    /** The screen is being destroyed. */
+    fun destroyed() = sessions.destroyed()
+
     fun resumed() {
         leftAt = 0L
         if (ringerAccess) {
