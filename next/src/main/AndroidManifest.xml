@@ -34,6 +34,14 @@
     <uses-permission android:name="android.permission.health.READ_VO2_MAX" />
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
+    <!-- The libraries behind the hub, push and Shizuku come with the shared sources and add these. None of them runs here. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" tools:node="remove" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" tools:node="remove" />
+
     <queries>
         <package android:name="com.google.android.apps.healthdata" />
         <intent>
@@ -123,5 +131,29 @@
                 android:name="android.service.notification.default_filter_types"
                 android:value="" />
         </service>
+
+        <!-- Out with their parts too. WorkManager never starts, so nothing here can be scheduled: HubScheduler expects that. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />
+        </provider>
+        <service android:name="androidx.health.platform.client.impl.sdkservice.HealthDataSdkService" tools:ignore="MissingClass" tools:node="remove" />
+        <receiver android:name="com.google.firebase.iid.FirebaseInstanceIdReceiver" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="com.google.firebase.messaging.FirebaseMessagingService" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="com.google.firebase.components.ComponentDiscoveryService" tools:ignore="MissingClass" tools:node="remove" />
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService" tools:ignore="MissingClass" tools:node="remove" />
+        <receiver android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver" tools:ignore="MissingClass" tools:node="remove" />
+        <activity android:name="com.google.android.gms.common.api.GoogleApiActivity" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="androidx.work.impl.background.systemjob.SystemJobService" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="androidx.work.impl.foreground.SystemForegroundService" tools:ignore="MissingClass" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver" tools:ignore="MissingClass" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.background.systemalarm.RescheduleReceiver" tools:ignore="MissingClass" tools:node="remove" />
+        <receiver android:name="androidx.work.impl.diagnostics.DiagnosticsReceiver" tools:ignore="MissingClass" tools:node="remove" />
+        <service android:name="androidx.room.MultiInstanceInvalidationService" tools:ignore="MissingClass" tools:node="remove" />
     </application>
 </manifest>

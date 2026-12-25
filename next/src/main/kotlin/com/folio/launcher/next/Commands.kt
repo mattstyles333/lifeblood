@@ -2,6 +2,7 @@ package com.folio.launcher.next
 
 import android.app.Activity
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.folio.launcher.HomeViewModel
@@ -39,6 +40,12 @@ internal class AskTokens(private val mint: () -> Long) {
     /** Main thread. */
     fun of(name: String): Long = ours.getOrPut(name) { mint().also { names[it] = name } }
 
+    /** Main thread. A new interface counts its openings from the start again. */
+    fun forget() {
+        ours.clear()
+        names.clear()
+    }
+
     /** Any thread. Null for an outcome that belongs to the Compose Ask. */
     fun theirs(token: Long): String? = names[token]
 }
@@ -64,8 +71,8 @@ internal class Commands(
     private var menuKey = ""
     private var menu: List<AppShortcut> = emptyList()
 
-    /** Another app is on its way to the front: a second tap that lands first must not send again. */
-    private var leaving = false
+    /** When another app was last sent to the front: a second tap that lands before it is there must not send again. */
+    private var leftAt = 0L
     private var searching = false
 
     private val lines = LineActions(
@@ -101,7 +108,7 @@ internal class Commands(
     fun answered(request: Int, any: Boolean) = pages.answered(request, any)
 
     fun resumed() {
-        leaving = false
+        leftAt = 0L
     }
 
     fun route(page: String, reset: Boolean) {
@@ -176,9 +183,9 @@ internal class Commands(
     }
 
     private fun send(to: String, text: String) {
-        if (leaving || text.isBlank()) return
+        if (text.isBlank() || (leftAt != 0L && SystemClock.elapsedRealtime() - leftAt < LEAVING_MS)) return
         ears.cancel()
-        leaving = if (to == "music") {
+        val left = if (to == "music") {
             model.playMusic(activity, text)
         } else {
             // A connected OpenCode is never sent to from here: that is a session, and has its own command and checks.
@@ -186,6 +193,7 @@ internal class Commands(
             if (target is SearchTarget.Ai && to == "opencode") return
             model.sendTo(activity, target, text)
         }
+        if (left) leftAt = SystemClock.elapsedRealtime()
     }
 
     private fun ask(c: JsonObject) {
@@ -226,4 +234,8 @@ internal class Commands(
     private fun JsonObject.flag(name: String) = value(name)?.booleanOrNull == true
     private fun JsonObject.px(name: String) =
         value(name)?.doubleOrNull?.takeIf { it.isFinite() }?.let { (it * density).coerceIn(-1e6, 1e6).roundToInt() }
+
+    private companion object {
+        const val LEAVING_MS = 3_000L
+    }
 }
