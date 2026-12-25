@@ -2,6 +2,7 @@
 //   render OUT.png [time_of_day] [start] [page] [calm] [WxH] [seconds] [theme_strength sky horizon ground accent]
 // Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
 // end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times. KIND=2 is Glass.
+// TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
@@ -96,7 +97,8 @@ int main(int argc, char **argv) {
         uint32_t *colour[] = { &state.sky, &state.horizon, &state.ground, &state.accent };
         for (int i = 0; i < 4; i++) *colour[i] = (uint32_t)strtoul(argv[9 + i], NULL, 16);
     }
-    const char *agents = getenv("AGENTS"), *touch = getenv("TOUCH"), *switches = getenv("SWITCH");
+    const char *agents = getenv("AGENTS"), *touch = getenv("TOUCH"), *switches = getenv("SWITCH"), *tilt = getenv("TILT");
+    if (tilt && sscanf(tilt, "%f,%f", &state.pointer_x, &state.pointer_y) != 2) return 2;
     float touch_x = 0.5f, touch_y = 0.6f, touch_left = -1.0f;
     struct { unsigned kind; float left; } to[8];
     uint32_t moves = 0;
