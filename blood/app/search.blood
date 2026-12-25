@@ -42,6 +42,17 @@ pub struct State {
     settle: bool = false
 }
 
+/// A pick can change its app without changing how many there are.
+priv fn same_picks(a: std.Map<str, str>, b: std.Map<str, str>) -> bool {
+    if a.len() != b.len() { return false }
+    for k in a.keys_view() {
+        let .Some(new) = a.get_view(k) else { return false }
+        let .Some(old) = b.get_view(k) else { return false }
+        if new != old { return false }
+    }
+    true
+}
+
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code == next.APPS {
         let .Some(got) = next.decode<next.AppsSlice>(data) else { return false }
@@ -60,7 +71,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     }
     if code != next.SEARCH { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
-    let again = got.picks.len() != s.slice.picks.len() || got.today != s.slice.today || got.suggestions != s.slice.suggestions
+    let again = !same_picks(got.picks, s.slice.picks) || got.today != s.slice.today || got.suggestions != s.slice.suggestions
     s.slice = move got
     if again { s.ranked.remember(s.opens, s.slice) }
     if again { s.refresh(s.typed.clone()) }
@@ -298,11 +309,14 @@ fn State.row_of(s: State, id: ui.Id) -> Option<u64> {
     .None
 }
 
-/// Sideways draws the pages anywhere. Down closes, except on the list, which scrolls.
+/// Sideways draws the pages anywhere. Down closes from the words, and from a page with nothing to scroll.
 pub fn grabs(s: State, _c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
     match axis {
         .Sideways => true
-        .Upright => s.row_of(id) is .None && id != rows_id()
+        .Upright => {
+            let to = s.to(s.at())
+            id == field_box().child("search") || (to != "apps" && to != "opencode")
+        }
         .Unknown => false
     }
 }
