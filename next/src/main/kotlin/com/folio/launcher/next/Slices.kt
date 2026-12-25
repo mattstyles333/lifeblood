@@ -1,8 +1,6 @@
 package com.folio.launcher.next
 
 import com.folio.launcher.data.AskStart
-import com.folio.launcher.data.BoardSession
-import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.OnboardingStep
 import com.folio.launcher.data.Ranking
@@ -11,7 +9,6 @@ import com.folio.launcher.data.SearchHint
 import com.folio.launcher.data.SearchRoute
 import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.SearchTargets
-import com.folio.launcher.data.SessionPeek
 import com.folio.launcher.search.SearchTab
 import com.folio.launcher.search.searchTabs
 import kotlinx.serialization.SerialName
@@ -52,52 +49,6 @@ internal data class DockSlice(val slots: List<DockSlot>)
 
 @Serializable
 internal data class PagesSlice(val order: List<String>, val home: Int)
-
-@Serializable
-internal data class SessionItem(
-    val root: String,
-    val open: String,
-    val title: String,
-    val state: String,
-    /** Wall-clock ms, as every time here. */
-    val since: Long,
-    val project: String,
-    val children: Int,
-    val ask: String,
-    val headline: String,
-    val unread: Boolean,
-)
-
-@Serializable
-internal data class SessionsSlice(
-    val link: String,
-    val summary: String,
-    val read: Long,
-    /** The rows are from before this start: their timers stand still at [read]. */
-    val old: Boolean,
-    val held: Boolean,
-    val more: Boolean,
-    val waiting: List<SessionItem>,
-    val running: List<SessionItem>,
-    val finished: List<SessionItem>,
-)
-
-/** `open` is "" when no docket is open. */
-@Serializable
-internal data class PeekSlice(
-    val open: String = "",
-    val root: String = "",
-    val title: String = "",
-    val project: String = "",
-    val state: String = "",
-    val since: Long = 0,
-    val loading: Boolean = false,
-    val failed: Boolean = false,
-    val said: String = "",
-    val asks: Int = 0,
-    val sending: Boolean = false,
-    val notice: String = "",
-)
 
 /** `to` is what the command `send` takes, or "apps" and "opencode", which it doesn't. */
 @Serializable
@@ -186,52 +137,6 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
 internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?.key.orEmpty(), it.pinned) })
 
 internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex)
-
-internal fun sessionsSlice(s: HomeUiState) = SessionsSlice(
-    link = when (s.homeLink) {
-        HomeLink.NotSet -> "not_set"
-        HomeLink.Live -> "live"
-        is HomeLink.Offline -> "offline"
-        is HomeLink.NotAnswering -> "not_answering"
-        HomeLink.Refused -> "refused"
-    },
-    summary = s.openCodeSummary,
-    read = s.openCodeReadAtMs,
-    old = s.boardPreRead,
-    held = s.passHeld,
-    more = s.sessionGroups.more,
-    waiting = s.sessionGroups.waiting.map(::item),
-    running = s.sessionGroups.running.map(::item),
-    finished = s.sessionGroups.finished.map(::item),
-)
-
-private fun item(b: BoardSession) = SessionItem(
-    root = b.rootId,
-    open = b.openId,
-    title = b.title,
-    state = b.state.name.lowercase(),
-    since = b.sinceMs,
-    project = b.project.orEmpty(),
-    children = b.runningChildren,
-    ask = b.askKind?.name?.lowercase().orEmpty(),
-    headline = b.askHeadline.orEmpty(),
-    unread = b.unread,
-)
-
-internal fun peekSlice(p: SessionPeek?) = if (p == null) PeekSlice() else PeekSlice(
-    open = p.openId,
-    root = p.rootId,
-    title = p.title,
-    project = p.project,
-    state = p.state.name.lowercase(),
-    since = p.sinceMs,
-    loading = p.loading,
-    failed = p.failed,
-    said = p.said,
-    asks = p.asks.size,
-    sending = p.sendingId.isNotEmpty(),
-    notice = p.notice?.text.orEmpty(),
-)
 
 internal fun searchTargets(s: HomeUiState): List<SearchTarget> =
     SearchTargets.available(s.apps, s.aiPackage, openCodeConnected = s.searchOpenCode)

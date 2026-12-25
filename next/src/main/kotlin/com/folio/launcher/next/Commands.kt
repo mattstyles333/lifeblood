@@ -180,7 +180,7 @@ internal class Commands(
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
-            "s_approve", "s_send",
+            "s_approve", "s_send", "s_seen",
             -> sessions.run(c)
             else -> pages.run(c)
         }

@@ -468,6 +468,9 @@ data class PeekData(
 /** What the last answer attempt said, for the card to show once (kept across the card's refreshes). */
 data class PeekNotice(val askId: String, val text: String)
 
+/** What became of one press, for a caller that outlives the card. */
+enum class Delivery { Sent, NotSent, Unknown }
+
 /**
  * The server a peek card's data was read from (brief folio-8b note 3). The answer ticket is built
  * from this, never from a fresh preferences read, so a press can't be sent to a server the card

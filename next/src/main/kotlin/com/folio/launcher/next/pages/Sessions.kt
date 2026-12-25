@@ -9,6 +9,7 @@ import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.BoardSession
+import com.folio.launcher.data.Delivery
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
@@ -50,6 +51,8 @@ private const val HOLD_MS = 800L
 /** The docket ignores presses that began this soon after it opened. */
 private const val EARLY_MS = 350L
 private const val UNDO_MS = 3_000L
+/** A release is given this long to turn out to be a press on Undo before a quick answer goes. */
+private const val SETTLE_MS = 100L
 private const val TICK_MS = 30_000L
 
 /** The finger on the interface, historical samples included. Main thread writes. */
@@ -103,7 +106,29 @@ internal fun seeTouch(context: Context, e: MotionEvent, slipped: () -> Unit) =
 
 private data class Undo(val open: String, val label: String)
 
-private val undo = MutableStateFlow<Undo?>(null)
+/** The Undo row, and what the page says became of the last quick answer. */
+private data class Bar(val undo: Undo? = null, val told: String = "")
+
+private val bar = MutableStateFlow(Bar())
+
+/** The interface says the Sessions page is in front with nothing over it: the only place Undo can be seen. */
+private var seen = false
+
+/** One typed reply and what became of it, kept past its docket. In memory only, never logged. */
+private data class Reply(val n: Long, val words: String, val state: String)
+
+private val replies = MutableStateFlow<Map<String, Reply>>(emptyMap())
+private var replyCount = 0L
+
+/** Counts docket presses, so that the same failure twice is still news to the interface. */
+private val presses = MutableStateFlow(0L)
+
+/** The docket and request last sent to the interface, and when that began: presses count from then. */
+@Volatile
+private var shownKey = ""
+
+@Volatile
+private var shownAt = 0L
 
 @Serializable
 private data class Row(
@@ -115,7 +140,7 @@ private data class Row(
 @Serializable
 private data class Board(
     val link: String, val held: Boolean, val waiting: List<Row>, val running: List<Row>,
-    val finished: List<Row>, val undo: String, val undoLabel: String,
+    val finished: List<Row>, val undo: String, val undoLabel: String, val told: String,
 )
 
 @Serializable
@@ -138,6 +163,8 @@ private data class Docket(
     val open: String = "", val title: String = "", val project: String = "", val state: String = "",
     val loading: Boolean = false, val failed: Boolean = false, val said: String = "", val notice: String = "",
     val busy: Boolean = false, val installed: Boolean = false, val asks: List<Ask> = emptyList(),
+    val asksFailed: Boolean = false, val presses: Long = 0, val replyN: Long = 0, val replyState: String = "",
+    val replyWords: String = "",
 )
 
 @Serializable
@@ -198,9 +225,9 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             delay(TICK_MS)
         }
     }
-    val board = combine(model.state, undo, Press.down, ticks) { s, pending, down, _ -> Triple(s, pending, down) }
+    val board = combine(model.state, bar, Press.down, ticks) { s, shown, down, _ -> Triple(s, shown, down) }
         .filterNot { it.third }
-        .map { (s, pending, _) ->
+        .map { (s, shown, _) ->
             val now = System.currentTimeMillis()
             // A board that is not being read keeps the ages it had when it was.
             val at = if (s.homeLink == HomeLink.Live || s.openCodeReadAtMs <= 0L) now else s.openCodeReadAtMs
@@ -210,13 +237,27 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 waiting = waiting.of(s.sessionGroups.waiting).map { row(it, at) },
                 running = running.of(s.sessionGroups.running).map { row(it, at) },
                 finished = finished.of(s.sessionGroups.finished).map { row(it, at) },
-                undo = pending?.open.orEmpty(),
-                undoLabel = pending?.label.orEmpty(),
+                undo = shown.undo?.open.orEmpty(),
+                undoLabel = shown.undo?.label.orEmpty(),
+                told = shown.told,
             )
         }
-    val docket = combine(model.state, Press.down) { s, down -> s to down }
+    val docket = combine(model.state, Press.down, replies, presses) { s, down, sent, count ->
+        Triple(s, down, sent to count)
+    }
         .filterNot { it.second }
-        .map { docket(it.first) }
+        .map { (s, _, more) ->
+            val (sent, count) = more
+            val d = docket(s)
+            val reply = sent[d.open]
+            val first = d.asks.firstOrNull()
+            val key = listOf(d.open, first?.id.orEmpty(), first?.print.orEmpty()).joinToString("\u0000")
+            if (key != shownKey) {
+                shownAt = SystemClock.uptimeMillis()
+                shownKey = key
+            }
+            d.copy(presses = count, replyN = reply?.n ?: 0L, replyState = reply?.state.orEmpty(), replyWords = reply?.words.orEmpty())
+        }
     return arrayOf(json(Bridge.SESSIONS, board), json(Bridge.PEEK, docket))
 }
 
@@ -242,6 +283,7 @@ private fun docket(s: HomeUiState): Docket {
         busy = p.sendingId.isNotEmpty() || p.awaitingRefresh,
         installed = p.openInstalled,
         asks = p.asks.map(::ask),
+        asksFailed = p.asksFailed,
     )
 }
 
@@ -283,6 +325,23 @@ internal class SessionCommands(
     private var openedAt = 0L
     private var pending: Job? = null
     private var peeking: Job? = null
+    /** The quick answer that has left, until the next one is queued. */
+    private var gone: Gone? = null
+
+    private class Gone(val label: String) {
+        var result: Delivery? = null
+        var late = false
+
+        fun said(): String {
+            val early = if (late) "Too late to undo. " else ""
+            return when (result) {
+                null -> "$early“$label” is on its way."
+                Delivery.Sent -> "${early}Sent: “$label”."
+                Delivery.NotSent -> "Not sent: “$label”. Open the session to answer."
+                Delivery.Unknown -> "${early}Couldn't tell if “$label” was sent. Check in OpenCode."
+            }
+        }
+    }
 
     init {
         Press.down.value = false
@@ -305,32 +364,76 @@ internal class SessionCommands(
             "s_hold" -> model.togglePassHeld()
             "s_opencode" -> if (mature(open)) model.openSession(activity, open)
             "s_quick" -> quick(c)
-            "s_undo" -> {
-                pending?.cancel()
-                undo.value = null
+            "s_undo" -> undoQuick()
+            "s_seen" -> {
+                seen = c.text("by") == "1"
+                // What was said has been seen; what happens while away is said on the way back.
+                if (!seen) tell("")
             }
-            "s_answer" -> pass(mature(open)) { model.sendFormAnswer(c.text("ask"), c.text("print"), inputs(c)) }
-            "s_deny" -> pass(mature(open)) { model.answerPermission(c.text("ask"), c.text("print"), approve = false) }
+            "s_answer" -> pass(mature(open) && current(c)) {
+                model.sendFormAnswer(c.text("ask"), c.text("print"), inputs(c))
+            }
+            "s_deny" -> pass(mature(open) && current(c)) {
+                model.answerPermission(c.text("ask"), c.text("print"), approve = false)
+            }
             "s_approve" -> {
                 // A screen reader, keyboard or switch can't hold; it is asked twice instead. A finger must have held,
                 // still, all 800 ms.
                 val meant = if (c.text("by") == "reader") reader || untouched() else Press.heldFully(SystemClock.uptimeMillis())
-                pass(meant && mature(open)) { model.answerPermission(c.text("ask"), c.text("print"), approve = true) }
+                pass(meant && mature(open) && current(c)) {
+                    model.answerPermission(c.text("ask"), c.text("print"), approve = true)
+                }
             }
-            "s_send" -> pass(mature(open)) { model.sendFollowUp(open, c.text("text")) }
+            "s_send" -> reply(open, c.text("text").trim())
         }
     }
 
-    /** The docket on screen is this one, and the press began after it had settled. */
-    private fun mature(open: String) = model.state.value.peek?.openId == open &&
-        (reader || Press.began >= openedAt + EARLY_MS ||
-            (untouched() && SystemClock.uptimeMillis() >= openedAt + EARLY_MS))
+    /**
+     * The docket on screen is this one, and the press began after it and its request had settled. A press with no finger
+     * to time (a screen reader, key or switch) is timed by when it arrives.
+     */
+    private fun mature(open: String): Boolean {
+        if (model.state.value.peek?.openId != open) return false
+        val from = maxOf(openedAt, shownAt) + EARLY_MS
+        val now = SystemClock.uptimeMillis()
+        return if (reader || untouched()) now >= from else Press.began >= from
+    }
+
+    /** The request the press was drawn for is still the one the docket shows. */
+    private fun current(c: JsonObject): Boolean {
+        val d = model.state.value.peek?.asks?.firstOrNull()?.display() ?: return false
+        return d.id == c.text("ask") && PeekFingerprint.of(d) == c.text("print")
+    }
 
     /** No finger has come down since the docket opened, so this press was a key or a switch. */
     private fun untouched() = !Press.down.value && Press.began < openedAt
 
     private inline fun pass(allowed: Boolean, act: () -> Boolean) {
+        presses.value += 1
         if (!allowed || !act()) post(REFUSED, ByteArray(0))
+    }
+
+    private fun reply(open: String, words: String) {
+        val peek = model.state.value.peek
+        // A session that waits on something that could not be read is not offered a reply.
+        val asking = peek != null && (peek.asks.isNotEmpty() || (peek.state == SessionState.NeedsYou && peek.asksFailed))
+        pass(mature(open) && !asking) {
+            val before = replies.value[open]
+            val n = ++replyCount
+            replies.value += open to Reply(n, words, "sending")
+            val started = model.sendFollowUp(open, words) { result ->
+                if (replies.value[open]?.n == n) {
+                    val state = when (result) {
+                        Delivery.Sent -> "sent"
+                        Delivery.NotSent -> "failed"
+                        Delivery.Unknown -> "unknown"
+                    }
+                    replies.value += open to Reply(n, words, state)
+                }
+            }
+            if (!started) replies.value = if (before == null) replies.value - open else replies.value + (open to before)
+            started
+        }
     }
 
     private fun find(open: String, root: String): BoardSession? {
@@ -353,26 +456,65 @@ internal class SessionCommands(
     }
 
     private fun quick(c: JsonObject) {
-        if (pending?.isActive == true) return
-        val session = find(c.text("open"), c.text("root")) ?: return
-        val quick = session.quickAnswer ?: return
+        if (pending?.isActive == true) return tell("Not sent: one answer at a time.")
+        val session = find(c.text("open"), c.text("root"))
+        val quick = session?.quickAnswer
         // Only the question the row showed.
-        if (quick.askId != c.text("ask") || quick.fingerprint != c.text("print")) return
+        if (session == null || quick == null || quick.askId != c.text("ask") || quick.fingerprint != c.text("print")) {
+            return tell("Not sent: that question changed.")
+        }
         val decline = c.text("by") == "decline"
-        val label = if (decline) quick.declineLabel ?: return else quick.primaryLabel
-        undo.value = Undo(session.openId, label)
+        val label = (if (decline) quick.declineLabel else quick.primaryLabel) ?: return
+        gone = null
+        val row = Undo(session.openId, label)
+        bar.value = Bar(row)
         pending = scope.launch {
             try {
-                // Out of sight there is no Undo to press, so leaving at any moment drops it.
-                repeat((UNDO_MS / 100L).toInt()) {
-                    delay(100L)
-                    if (!view.isShown || view.windowVisibility != View.VISIBLE) return@launch
+                var waited = 0L
+                // Never under a finger, and not right after one: it may be on its way to Undo.
+                while (waited < UNDO_MS || Press.down.value || SystemClock.uptimeMillis() - Press.ended < SETTLE_MS) {
+                    delay(SETTLE_MS)
+                    waited += SETTLE_MS
+                    // Out of sight there is no Undo to press, so leaving at any moment drops it.
+                    if (!seen || model.state.value.peek != null || !view.isShown || view.windowVisibility != View.VISIBLE) {
+                        bar.value = Bar(told = "Not sent: “$label”. You left Sessions before it went.")
+                        return@launch
+                    }
                 }
-                model.sendQuickAnswer(session, quick, decline)
+                val going = Gone(label)
+                gone = going
+                bar.value = Bar()
+                val started = model.sendQuickAnswer(session, quick, decline) { result ->
+                    going.result = result
+                    if (gone === going) tell(going.said())
+                }
+                if (!started) {
+                    gone = null
+                    tell("Not sent: “$label”. Another answer was still going.")
+                }
             } finally {
-                undo.value = null
+                // A job that died with its screen leaves no Undo behind.
+                if (bar.value.undo === row) bar.value = bar.value.copy(undo = null)
             }
         }
+    }
+
+    /** Only an answer that has not gone is undone; one that has is said to have. */
+    private fun undoQuick() {
+        val waiting = pending
+        if (waiting?.isActive == true && gone == null) {
+            waiting.cancel()
+            bar.value = Bar()
+            return
+        }
+        gone?.let {
+            it.late = true
+            tell(it.said())
+        }
+    }
+
+    private fun tell(words: String) {
+        bar.value = bar.value.copy(told = words)
     }
 
     private fun inputs(c: JsonObject): Map<Int, FieldInput> = (c["inputs"] as? JsonArray).orEmpty()

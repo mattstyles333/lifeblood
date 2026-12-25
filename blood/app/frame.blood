@@ -39,6 +39,7 @@ pub struct Frame {
     told_panels: u64 = 49
     /// The page the shell was last told is on screen.
     told_page: str = ""
+    told_seen: bool = false
 }
 
 /// What an unfinished Back would close.
@@ -590,6 +591,12 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 /// Sends `page` once for each change of the page on screen, so that the shell reads what that page and its neighbours
 /// show. Ask counts as a page while it is open.
 pub fn Frame.tell_page(mut f: Frame) {
+    // A quick answer goes only while its Undo can be seen: Sessions in front, with nothing over it.
+    let seen = f.top_layer() is .None && f.sheet == 0.0 && f.pages[f.page] == .Sessions
+    if seen != f.told_seen {
+        f.told_seen = seen
+        next.sessions.send(mut f.out, next.sessions.Ask { act: "s_seen", by: if seen { "1" } else { "" } })
+    }
     let name = if f.open[Layer.Ask.rank()] { "ask" } else { f.pages[f.page].name() }
     if name == f.told_page { return }
     f.told_page = name.clone()

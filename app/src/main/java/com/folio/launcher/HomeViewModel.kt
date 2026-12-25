@@ -20,6 +20,7 @@ import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.DefaultApps
 import com.folio.launcher.data.DocketCoordinator
+import com.folio.launcher.data.Delivery
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.HomeLineKind
@@ -497,8 +498,8 @@ class HomeViewModel(
         }
     }
 
-    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false) =
-        docket.sendQuickAnswer(session, quick, decline)
+    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false, done: (Delivery) -> Unit = {}) =
+        docket.sendQuickAnswer(session, quick, decline, done)
 
     fun cycleAi() = ask.cycleAi()
 
@@ -593,7 +594,8 @@ class HomeViewModel(
     fun answerPermission(askId: String, fingerprint: String, approve: Boolean): Boolean =
         docket.answerPermission(askId, fingerprint, approve)
 
-    fun sendFollowUp(sessionId: String, text: String): Boolean = docket.sendFollowUp(sessionId, text)
+    fun sendFollowUp(sessionId: String, text: String, done: (Delivery) -> Unit = {}): Boolean =
+        docket.sendFollowUp(sessionId, text, done)
 
     fun skipRole() = access.skipRole()
 

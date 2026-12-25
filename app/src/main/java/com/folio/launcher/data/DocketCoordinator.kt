@@ -105,26 +105,33 @@ internal class DocketCoordinator(
 
     /**
      * Swipe-to-answer on a simple waiting ticket (called only after the 3 s Undo bar expires):
-     * sends one validated form reply with the exact fingerprint shown, never retried.
+     * sends one validated form reply with the exact fingerprint shown, never retried. False means
+     * nothing was started; [done] hears what became of one that was.
      */
-    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false) {
-        val pair = extra.value.openCodePair ?: return
-        if (answerInFlight != null) return
+    fun sendQuickAnswer(
+        session: BoardSession,
+        quick: QuickAnswer,
+        decline: Boolean = false,
+        done: (Delivery) -> Unit = {},
+    ): Boolean {
+        val pair = extra.value.openCodePair ?: return false
+        if (answerInFlight != null) return false
         val answer = buildJsonObject {
             if (decline) {
-                val boolVal = quick.declineBool ?: return
+                val boolVal = quick.declineBool ?: return false
                 put(quick.fieldKey, boolVal)
             } else {
                 when {
                     quick.primaryBool != null -> put(quick.fieldKey, quick.primaryBool)
                     quick.primaryText != null -> put(quick.fieldKey, quick.primaryText)
-                    else -> return
+                    else -> return false
                 }
             }
         }
         val ticket = AnswerTicket(-1L, session.openId, pair.first, pair.second)
         answerInFlight = ticket
         scope.launch {
+            var delivery = Delivery.NotSent
             try {
                 val latest = runCatching { prefsStore.data.first() }.getOrNull() ?: return@launch
                 if (latest.openCodeUrl != pair.first || latest.openCodePassword != pair.second) return@launch
@@ -132,6 +139,7 @@ internal class DocketCoordinator(
                 val outcome = runCatching {
                     client.replyForm(session.openId, quick.askId, quick.fingerprint, answer)
                 }.getOrDefault(AnswerOutcome.Unknown)
+                delivery = delivery(outcome)
                 if (outcome == AnswerOutcome.Unauthorized) {
                     openCode.noteUnauthorized()
                     return@launch
@@ -143,8 +151,16 @@ internal class DocketCoordinator(
                 }
             } finally {
                 answerInFlight = null
+                done(delivery)
             }
         }
+        return true
+    }
+
+    private fun delivery(outcome: AnswerOutcome): Delivery = when (outcome) {
+        is AnswerOutcome.Sent -> Delivery.Sent
+        AnswerOutcome.Unknown -> Delivery.Unknown
+        else -> Delivery.NotSent
     }
 
     /**
@@ -329,7 +345,7 @@ internal class DocketCoordinator(
     }
 
     /** Follow-up prompt from the docket: one POST `/prompt`, never retried. */
-    fun sendFollowUp(sessionId: String, text: String): Boolean {
+    fun sendFollowUp(sessionId: String, text: String, done: (Delivery) -> Unit = {}): Boolean {
         val prompt = text.trim()
         if (prompt.isEmpty()) return false
         val peek = extra.value.peek ?: return false
@@ -346,6 +362,7 @@ internal class DocketCoordinator(
             kindOverride = "followup",
             sentLabel = "Sent.",
             goneLabel = "Session is no longer active.",
+            done = done,
         ) { client ->
             client.sendFollowUp(sessionId, prompt)
         }
@@ -357,6 +374,7 @@ internal class DocketCoordinator(
         kindOverride: String? = null,
         sentLabel: String = "Sent.",
         goneLabel: String = "Already answered.",
+        done: (Delivery) -> Unit = {},
         call: suspend (OpenCodeClient) -> AnswerOutcome,
     ): Boolean {
         val peek = extra.value.peek ?: return false
@@ -373,6 +391,7 @@ internal class DocketCoordinator(
             state.copy(peek = card.copy(sendingId = ask.id, notice = null))
         }
         scope.launch {
+            var delivery = Delivery.Unknown
             try {
                 val latest = try {
                     prefsStore.data.first()
@@ -394,6 +413,7 @@ internal class DocketCoordinator(
                         AnswerOutcome.Unknown
                     }
                 }
+                delivery = delivery(outcome)
                 try {
                     applyAnswer(ticket, ask, fingerprint, kind, outcome, sentLabel, goneLabel)
                 } catch (e: CancellationException) {
@@ -408,6 +428,7 @@ internal class DocketCoordinator(
             } finally {
                 answerInFlight = null
                 clearSendingId(ticket)
+                done(delivery)
             }
         }
         return true

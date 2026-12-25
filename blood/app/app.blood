@@ -238,7 +238,9 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     next.ringer.expire(mut app.frame.screens.ringer, now_ns)
     let said = app.frame.screens.ringer.n
     let own = app.frame.screens.read(code, data)
-    if app.frame.screens.docket.take_stale() { app.frame.out.go(.Write { field: "reply", text: "" }) }
+    if app.frame.screens.docket.rewrite(app.frame.c.fields.text("reply")) is .Some(words) {
+        app.frame.out.go(.Write { field: "reply", text: words })
+    }
     if app.frame.screens.ringer.n != said {
         next.ringer.began(mut app.frame.screens.ringer, now_ns)
         app.ringing = true

@@ -39,6 +39,8 @@ pub struct Board {
     pub finished: Vec<Row> = []
     pub undo: str = ""
     pub undoLabel: str = ""
+    /// What became of the last quick answer.
+    pub told: str = ""
 }
 
 @derive(std.Json, std.Eq)
@@ -71,6 +73,8 @@ pub struct State {
     pub armed: bool = false
     /// A row being swiped, and how far.
     pub swipe: str = ""
+    /// The question that row asked when the swipe began.
+    pub swipe_print: str = ""
     pub dx: f32 = 0.0
 }
 
@@ -195,6 +199,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
                     kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
                 } else {
+                    if b.told != "" { kit.text(mut v, look, "told", .Body, b.told, .Accent) }
                     if note(b.link) != "" { kit.text(mut v, look, "note", .Body, note(b.link), if b.link == "refused" { .Fail } else { .Soft }) }
                     if b.link == "refused" { kit.button(mut v, look, "connect", "Connect", .Filled, .Connect) }
                     let asks = b.waiting.len()
@@ -206,7 +211,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         kit.ask_panel(mut v, look, "lead") { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
                             let first = b.waiting[0]
                             if first.quick != "" && b.undo == "" {
-                                v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                                // Keyed by the question: a press can't end on another one's answer.
+                                v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                                     kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
                                     if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
                                 }
@@ -307,6 +313,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                 }
             } else if under(s.board, t.id) is .Some(r) {
                 let most = c.width * next.gesture.ANSWER_MOST
+                if s.swipe != r.open { s.swipe_print = r.print.clone() }
                 s.swipe = r.open.clone()
                 s.dx = std.num.clamp(t.dx, if r.decline == "" { 0.0 } else { -most }, most)
                 redraw(mut out)
@@ -325,7 +332,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                     if find(s.board, s.swipe) is .Some(r) {
                         let yes = next.gesture.swiped(s.dx, t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
                         let no = r.decline != "" && next.gesture.swiped(-s.dx, -t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
-                        if yes || no {
+                        if (yes || no) && r.print == s.swipe_print {
                             send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
                             out.send(.Buzz { kind: "confirm" })
                         }
