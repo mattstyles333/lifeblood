@@ -10,11 +10,21 @@ extern service Host {
     fn set_row(bounds: u64) = "next_set_row"
     fn row() -> u64 = "next_row"
     fn register_scene(vm: u64) = "next_scene_register"
+    /// The place between the pages, for the scene. It takes it up with its next picture.
+    fn set_page(at: f32) = "next_set_page"
+    fn register_command(vm: u64) = "next_command_register"
+    fn command(json: [u8]) -> u32 = "next_command"
 }
 
 pub struct App {
     surface: ui.android.Surface<Msg>
-    home: Home
+    frame: Frame
+    /// The faces are bound and the tracks lie at rest: done once, before anything is drawn.
+    ready: bool = false
+    /// The scene was last told this place.
+    told: f32 = -1.0
+    /// The last drag went to one of Blood's lists, so its coasting does too.
+    lists: bool = false
     reading: bool = false
     reader: Vec<u8> = []
 }
@@ -22,6 +32,7 @@ pub struct App {
 @export("JNI_OnLoad")
 pub fn load(vm: u64, _reserved: u64) -> i32 needs { Host } {
     Host.register_scene(vm)
+    Host.register_command(vm)
     Host.register(vm)
 }
 
@@ -33,16 +44,16 @@ pub fn drawn(_env: u64, _class: u64) -> i32 needs { Host } { Host.drawn().to_i32
 @export("Java_com_folio_launcher_next_Bridge_flags")
 pub fn flags(_env: u64, _class: u64) -> i32 needs { Host } { Host.counting().to_i32() }
 
-/// `Bridge.row()`: where the row is, packed by `pack_rect`.
+/// `Bridge.row()`: where the dock is while the app sheet is closed, packed by `pack_rect`.
 @export("Java_com_folio_launcher_next_Bridge_row")
 pub fn row(_env: u64, _class: u64) -> i64 needs { Host } { Host.row().to_i64() }
 
 @export("blood_android_open")
-pub fn open(snapshot: [u8]) -> u64 needs { Host } {
+pub fn open(_snapshot: [u8]) -> u64 needs { Host } {
     Host.set_counting(0)
     Host.set_row(0)
-    let lit = snapshot.len() == 1 && snapshot[0] == 1
-    std.hot.box_new<App>(App { surface: ui.android.Surface.new<Msg>(32, .Dark), home: Home { lit } })
+    let look = kit.Look.of(.Signal, 12.0)
+    std.hot.box_new<App>(App { surface: ui.android.Surface.new<Msg>(2048, .Dark), frame: Frame.new(look) })
 }
 
 @export("blood_android_close")
@@ -55,68 +66,277 @@ needs { Host, ui.WindowHost } {
     defer { std.hot.box_put<App>(handle, move app) }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
     app.surface.inner.window.prefer(if reduce_motion { .Reduced } else { .Full })
-    if kind == ui.android.EV_EXTERNAL {
-        if a == CLOCK && read_clock(text) is .Some((clock, line)) {
-            app.home.clock = clock
-            app.home.line = line
-            app.surface.inner.window.invalidate()
-        }
-        if a == HOLD && read_point(text) is .Some((x, y)) {
-            if app.surface.inner.window.rect_of(clock_id()) is .Some(clock) {
-                if clock.contains(x, y) {
-                    app.home.counting = !app.home.counting
-                    Host.set_counting(if app.home.counting { 1 } else { 0 })
-                    app.surface.inner.window.invalidate()
-                }
-            }
-        }
-        if a == NUMBERS {
-            app.home.numbers = try { std.text.from_utf8_slice(text)? } catch { _ => "" }
-            if app.home.counting { app.surface.inner.window.invalidate() }
-        }
-        return app.surface.requests(0, false)
+    app.frame.c.look.calm = reduce_motion || app.frame.c.model.look.calm
+    if !app.ready {
+        app.ready = true
+        let _ = kit.fonts(handle)
     }
-    if kind == ui.android.EV_EDGES {
-        if ui.android.Edges.decode(text) is .Some(edges) {
-            let all = edges.combined()
-            app.home.top = all.top
-            app.home.bottom = all.bottom
-            app.surface.inner.window.invalidate()
-        }
-        return app.surface.requests(0, false)
-    }
-    if kind == ui.android.EV_TEXT_SCALE {
-        app.home.curve = text.to_vec()
-        app.surface.inner.window.invalidate()
-        return app.surface.requests(0, false)
-    }
-    if kind == ui.android.EV_ACCESS {
-        app.reading = app.surface.reader_enabled(ev)
-        app.reader.clear()
-        return app.surface.requests(0, false)
-    }
-    let was_lit = app.home.lit
-    ui.android.route(mut app.surface.inner.window, mut app.home, ev)
-    let held = app.surface.inner.window.pressed() == row_id()
-    if held != app.home.held {
-        app.home.held = held
-        app.surface.inner.window.invalidate()
-    }
-    if kind == ui.engine.EV_TICK {
-        app.surface.frame(app.home, handle)
-        if app.surface.inner.window.rect_of(row_id()) is .Some(r) { Host.set_row(pack_rect(r.x, r.y, r.w, r.h)) }
-        if app.reading { app.reader = app.surface.project_reader([]) }
-    }
-    app.surface.requests(0, app.home.lit != was_lit)
+    let more = app.take(handle, ev, text)
+    app.frame.obey(mut app.surface.inner.window)
+    app.send()
+    app.reply(more)
 }
 
-@export("blood_android_snapshot")
-pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
-    let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
-    defer { std.hot.box_put<App>(handle, move app) }
-    if out.len() > 0 { out[0] = if app.home.lit { 1 } else { 0 } }
-    1
+/// What the shell is told after every event, with `more` bits that only this one asks for.
+priv fn App.reply(app: App, more: u32) -> u32 {
+    let bytes: u32 = if app.field() is .Some((i, _)) { app.frame.c.fields.budget(i) } else { 0 }
+    let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
+    // A double tap waits for a third without anything moving.
+    let wait = if app.frame.finger.taps.waiting() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    app.surface.requests(bytes, false) | back | wait | more
 }
+
+/// Each command and launch leaves the queue before it is sent, so nothing is sent twice.
+priv fn App.send(mut app: App) needs { Host } {
+    for command in app.frame.out.take_commands() { let _ = Host.command(std.bytes.of_str(command.json()).view_of()) }
+    for (key, from) in app.frame.out.take_launches() {
+        let at = if app.surface.inner.window.rect_of(from) is .Some(r) { r } else { ui.Rect.zero() }
+        let _ = Host.command(std.bytes.of_str(Command.Launch { key: key.clone(), at }.json()).view_of())
+    }
+}
+
+/// The text field with the cursor, and its node.
+priv fn App.field(app: App) -> Option<(u64, ui.Id)> {
+    let id = app.surface.inner.window.focused()
+    if id.is_none() { return .None }
+    let d = app.surface.inner.window.slab.v.decl
+    let .Some(at) = d.find(id) else { return .None }
+    let up = d.parent[at.to_u64()]
+    if up == ui.NO_NODE { return .None }
+    if app.frame.c.fields.find(d.id[up.to_u64()], id) is .Some(i) { .Some((i, id)) } else { .None }
+}
+
+/// Handles one event. Answers the bits only it needs.
+priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -> u32 needs { Host, ui.WindowHost } {
+    if ev.kind == ui.android.EV_EXTERNAL {
+        app.hear(handle, ev.a, data)
+        return 0
+    }
+    if ev.kind == ui.android.EV_EDGES {
+        if ui.android.Edges.decode(data) is .Some(e) {
+            app.frame.c.top = std.num.max<f32>(e.status.top, e.cutout.top)
+            app.frame.c.bottom = std.num.max<f32>(e.navigation.bottom, e.cutout.bottom)
+            let keys = std.num.max<f32>(0.0, e.ime.bottom - e.navigation.bottom)
+            app.frame.keyboard(mut app.surface.inner.window, keys, keys)
+            app.frame.settle(mut app.surface.inner.window)
+        }
+        return 0
+    }
+    if ev.kind == ui.android.EV_IME {
+        let now = std.num.max<f32>(0.0, ev.a.to_f32() / 16.0)
+        let high = if ev.mods == 1 && data.len() == 4 { std.bytes.load_u32_le(data, 0).to_f32() / 16.0 } else { now }
+        app.frame.keyboard(mut app.surface.inner.window, now, std.num.max<f32>(now, finite(high, 0.0, 4096.0, now)))
+        return 0
+    }
+    if ev.kind == ui.android.EV_TEXT_SCALE {
+        app.frame.c.look.text_sizes(data)
+        app.frame.c.fields.dress(app.frame.c.look)
+        app.surface.inner.window.invalidate()
+        return 0
+    }
+    if ev.kind == ui.android.EV_BACK {
+        app.frame.on_back(mut app.surface.inner.window, ev.mods, ev.a.to_f32() / 10000.0)
+        return 0
+    }
+    if ev.kind == ui.android.EV_ACCESS {
+        app.reading = app.surface.reader_enabled(ev)
+        app.reader.clear()
+        return 0
+    }
+    if ev.kind == ui.android.EV_ACCESS_ACTION {
+        app.read_action(ev, data)
+        return 0
+    }
+    if ev.kind == ui.android.EV_EDIT || ev.kind == ui.android.EV_EDITOR_HEIGHT || ev.kind == ui.android.EV_SUBMIT {
+        app.typed(ev, data)
+        return 0
+    }
+    if ev.kind == ui.engine.EV_SCROLL { return app.scrolled(handle, ev, data) }
+    if ev.kind == ui.engine.EV_MOVE && app.frame.finger.mode != .Idle {
+        let x = ev.a.to_f32() / 16.0
+        let y = ev.b.to_f32() / 16.0
+        let g = app.frame.finger
+        app.frame.finger_move(mut app.surface.inner.window, x - g.x - g.dx, y - g.y - g.dy, ev.t_ns, true)
+        // Until it is clear what it does, a control under it may follow it too.
+        if app.frame.finger.mode is .Watch { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
+        return 0
+    }
+    if ev.kind == ui.engine.EV_UP || ev.kind == ui.engine.EV_BLUR {
+        let g = app.frame.finger
+        let cancelled = ev.kind == ui.engine.EV_BLUR
+        // Only a finger that never went anywhere may tap.
+        if g.mode is .Idle | .Watch || cancelled { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
+        let (vx, vy) = g.track.speed(ev.t_ns)
+        app.frame.finger_up(mut app.surface.inner.window, vx, vy, cancelled, ev.t_ns)
+        return 0
+    }
+    if ev.kind == ui.engine.EV_TICK {
+        app.tick(handle, ev)
+        // A long press has the finger from now on. The shell heeds this only while one is down.
+        return if app.frame.finger.mode is .Given { ui.android.REQ_CAPTURE } else { 0 }
+    }
+    if ev.kind == ui.engine.EV_DOWN {
+        let x = ev.a.to_f32() / 16.0
+        let y = ev.b.to_f32() / 16.0
+        // The closed sheet's first apps lie unseen behind the navigation bar, where nothing may be tapped.
+        let unseen = app.frame.sheet == 0.0 && app.frame.top_layer() is .None && y > app.frame.c.height - app.frame.c.bottom
+        if !unseen { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
+        return if app.frame.finger_down(mut app.surface.inner.window, x, y, ev.t_ns) { ui.android.REQ_CAPTURE } else { 0 }
+    }
+    ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
+    if ev.kind == ui.engine.EV_RESIZE {
+        let size = app.surface.inner.window.vp()
+        app.frame.c.width = size.w
+        app.frame.c.height = size.h
+        app.frame.drop_finger(mut app.surface.inner.window)
+        app.frame.settle(mut app.surface.inner.window)
+    }
+    0
+}
+
+/// A slice, or something else the shell has to say.
+priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8]) needs { Host, ui.WindowHost } {
+    if code == HOLD {
+        if read_point(data) is .Some((x, y)) { app.held(x, y) }
+        return
+    }
+    if code == ROUTE {
+        if decode<Route>(data) is .Some(to) {
+            if to.reset { app.frame.reset(mut app.surface.inner.window) }
+            if to.page != "" { app.frame.go(mut app.surface.inner.window, to.page) }
+        }
+        return
+    }
+    if code == ICONS {
+        if app.frame.c.icons.read(handle, data) { app.surface.inner.window.invalidate() }
+        return
+    }
+    let shared = app.frame.c.model.read(code, data)
+    let own = app.frame.screens.read(code, data)
+    if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
+    // The numbers come every second and show only after they were asked for.
+    if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
+}
+
+/// A long press. On the clock it shows the scene's numbers or hides them.
+priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
+    let clock = app.surface.inner.window.rect_of(next.home.clock_id())
+    let bare = app.frame.top_layer() is .None && app.frame.sheet == 0.0 && app.frame.finger.mode is .Watch
+    if bare && clock is .Some(r) {
+        if r.contains(x, y) {
+            app.frame.c.counting = !app.frame.c.counting
+            Host.set_counting(if app.frame.c.counting { 1 } else { 0 })
+            app.surface.inner.window.invalidate()
+        }
+    }
+    app.frame.finger_held(mut app.surface.inner.window)
+    app.surface.inner.window.invalidate()
+}
+
+/// Android's scrolling: what a finger does past the slop, and the coasting after it.
+priv fn App.scrolled(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -> u32 needs { ui.WindowHost } {
+    let dx = ev.a.to_f32() / 16.0
+    let dy = ev.b.to_f32() / 16.0
+    let coasting = (ev.mods >> 19) & 7
+    if coasting != 0 {
+        if app.frame.finger.mode != .Idle { return ui.android.REQ_STOP_FLING }
+        if app.lists { ui.android.route(mut app.surface.inner.window, mut app.frame, ev); return 0 }
+        return if app.frame.coast(mut app.surface.inner.window, dy) { 0 } else { ui.android.REQ_STOP_FLING }
+    }
+    let phase = (ev.mods >> 16) & 7
+    if phase == 0 {
+        // A mouse wheel.
+        ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
+        return 0
+    }
+    if phase == ui.android.BACK_COMMIT || phase == ui.android.BACK_CANCEL {
+        app.lists = app.frame.finger.mode is .List
+        if app.lists { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
+        let slot: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+        let _ = ui.WindowHost.window_display(handle, mut slot)
+        let scale = if slot[0].scale > 0.0 { slot[0].scale } else { 3.0 }
+        // The view tells how fast what it shows moves, which is the other way.
+        let (vx, vy) = ui.android.scroll_velocity(data)
+        let cancelled = phase == ui.android.BACK_CANCEL
+        app.frame.finger_up(mut app.surface.inner.window, finite(-vx / scale, -20000.0, 20000.0, 0.0), finite(-vy / scale, -20000.0, 20000.0, 0.0), cancelled, ev.t_ns)
+        return if app.lists || app.frame.finger.coasts { 0 } else { ui.android.REQ_STOP_FLING }
+    }
+    if app.frame.finger_move(mut app.surface.inner.window, dx, dy, ev.t_ns, false) {
+        ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
+    }
+    0
+}
+
+/// The native editor's side of a text field.
+priv fn App.typed(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
+    let .Some((i, id)) = app.field() else { return }
+    let phase: Phase = if ev.kind == ui.android.EV_SUBMIT {
+        if data.len() < 8 || std.bytes.load_u64_le(data, 0) != id.bits { return }
+        .Submit
+    } else {
+        if !app.frame.c.fields.receive(i, id, ev, data) { return }
+        app.surface.inner.window.invalidate()
+        if ev.kind != ui.android.EV_EDIT { return }
+        .Edit
+    }
+    if owner(app.surface.inner.window, id) is .Some(who) {
+        app.frame.screens.touch(who, app.frame.c, Touch { phase, id }, mut app.frame.out)
+    }
+}
+
+/// What TalkBack asks for: a page of a list, a long press, or a screen's own action by its name.
+priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
+    if app.surface.scroll_page(ev) { return }
+    let id = ui.engine.a11y_event_id(ev)
+    let .Some(who) = owner(app.surface.inner.window, id) else { return }
+    if app.frame.is_leaving(.Some(who)) { return }
+    app.surface.inner.window.invalidate()
+    if ev.mods == ui.android.LONG_CLICK {
+        app.frame.screens.touch(who, app.frame.c, Touch { phase: .Hold, id }, mut app.frame.out)
+        app.frame.screens.touch(who, app.frame.c, Touch { phase: .End, id }, mut app.frame.out)
+        return
+    }
+    if ev.mods != ui.android.CUSTOM { return }
+    let name = try { std.text.from_utf8_slice(data)? } catch { _ => return }
+    if app.frame.page_action(mut app.surface.inner.window, id, name) { return }
+    app.frame.c.action = name.clone()
+    app.frame.screens.touch(who, app.frame.c, Touch { phase: .Act, id }, mut app.frame.out)
+}
+
+priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Host, ui.WindowHost } {
+    ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
+    app.frame.c.now_ns = app.surface.inner.window.now_ns
+    app.frame.finger_tick(ev.t_ns)
+    app.frame.obey(mut app.surface.inner.window)
+    app.frame.follow(mut app.surface.inner.window)
+    let held = app.surface.inner.window.pressed()
+    if held != app.frame.c.look.held {
+        app.frame.c.look.held = held
+        app.surface.inner.window.invalidate()
+    }
+    app.surface.step(app.frame, handle)
+    if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
+    app.surface.show(handle)
+
+    let at = app.frame.at(app.surface.inner.window)
+    if at != app.told {
+        app.told = at
+        Host.set_page(at)
+    }
+    let dock = app.surface.inner.window.rect_of(place(.Dock))
+    let resting = app.frame.sheet == 0.0 && app.frame.page == app.frame.home && app.frame.top_layer() is .None
+    Host.set_row(if resting && dock is .Some(r) { pack_rect(r.x, r.y, r.w, r.h) } else { 0 })
+    if app.reading {
+        let actions = app.frame.screens.actions(app.frame.c)
+        app.frame.page_actions(mut actions)
+        app.reader = app.surface.project_reader(actions.view_of())
+    }
+}
+
+/// Nothing is kept from one start to the next: the shell sends every slice again.
+@export("blood_android_snapshot")
+pub fn snapshot(_handle: u64, mut _out: [u8]) -> u64 { 0 }
 
 @export("blood_android_reader")
 pub fn reader(handle: u64, mut out: [u8]) -> u64 {
@@ -125,4 +345,13 @@ pub fn reader(handle: u64, mut out: [u8]) -> u64 {
     let len = app.reader.len()
     if out.len() >= len { for i in 0..len { out[i] = app.reader[i] } }
     len
+}
+
+/// The field Android's editor lies over, as `Editor.write` puts it.
+@export("blood_android_editor")
+pub fn editor(handle: u64, mut out: [u8]) -> u64 {
+    let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
+    defer { std.hot.box_put<App>(handle, move app) }
+    let .Some((i, id)) = app.field() else { return 0 }
+    app.frame.c.fields.describe(i, app.surface, id, mut out)
 }

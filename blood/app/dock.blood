@@ -1,0 +1,44 @@
+/// The row of apps at the bottom of the home page, on top of the app sheet. Tap launches, hold opens the menu.
+namespace next.dock
+
+pub enum Msg { Launch { slot: u64 }, All }
+
+pub struct State {}
+
+/// The row without the navigation bar's room.
+pub const HEIGHT: f32 = 84.0
+const ICON: f32 = 52.0
+const GRIP: f32 = 24.0
+
+pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
+
+priv fn slot_id(at: u64) -> ui.Id { next.within(.Dock).child("row").index(at).child("go") }
+
+pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let grip = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+    v.button_box("all", "All apps", .Fill, .Fixed { pt: GRIP }, grip, .All)
+    v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT - GRIP }, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        for i in 0..c.model.dock.len() {
+            v.stack_ix(i, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let app = c.model.app(c.model.dock[i].key)
+                if app is .Some(a) {
+                    next.apps.icon(mut v, c, a, ICON, false, .Launch { slot: i })
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut _s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Launch { slot } => { if slot < c.model.dock.len() { out.launch(c.model.dock[slot].key, slot_id(slot)) } }
+        .All => out.go(.Sheet { open: true })
+    }
+}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

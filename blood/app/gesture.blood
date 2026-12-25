@@ -1,0 +1,244 @@
+/// The numbers behind the gestures, each named once, and the small machines that need no window: which way a finger goes,
+/// how fast it goes, taps in a row, a hold to approve, and where the app sheet comes to rest.
+/// Distances are points, speeds points a second.
+namespace next.gesture
+
+/// Android's touch slop. The shell's view has already taken it off a scroll; a captured touch takes it here.
+pub const SLOP: f32 = 8.0
+/// The app sheet follows after this much, less than the slop, so it seems to be under the finger at once.
+pub const SHEET_SLOP: f32 = 4.0
+/// A finger that wanders this far is no longer holding still.
+pub const HOLD_SLOP: f32 = 4.0 * SLOP
+/// A pull down on the home page this long opens the notification shade.
+pub const SHADE: f32 = 56.0
+
+/// Faster than this moves the sheet one rest on, and `SHEET_SKIP` all the way closed.
+pub const SHEET_STEP: f32 = 800.0 / 3.0
+pub const SHEET_SKIP: f32 = 2200.0 / 3.0
+/// From the top of the full list, a pull faster than this takes the sheet along.
+pub const LIST_HANDOFF: f32 = 350.0 / 3.0
+/// How far a rest is left before a fling counts as leaving it.
+const NEAR: f32 = 8.0 / 3.0
+
+/// Compose's pager: half a page, or a flick this fast, turns it.
+pub const PAGE_TURN: f32 = 0.5
+pub const PAGE_FLICK: f32 = 400.0
+
+/// Print swipe: this share of the width, or this far and this fast.
+pub const PRINT_SHARE: f32 = 0.18
+pub const PRINT_FAR: f32 = 48.0
+pub const PRINT_FAST: f32 = 900.0 / 3.0
+
+/// Swiping an icon away: this share of the width or this fast, to the right only.
+pub const HIDE_SHARE: f32 = 0.38
+pub const HIDE_FAST: f32 = 900.0 / 3.0
+
+/// Swiping a ticket to answer it: this share of the width; the drag stops at `ANSWER_MOST`; the undo stays `UNDO_MS`.
+pub const ANSWER_SHARE: f32 = 0.36
+pub const ANSWER_MOST: f32 = 0.50
+pub const UNDO_MS: u64 = 3000
+
+/// Hold to peek, then slide up this far to open.
+pub const PEEK_OPEN: f32 = 72.0
+pub const PEEK_IN_MS: u64 = 150
+pub const PEEK_OUT_MS: u64 = 100
+
+/// Hold to approve for this long, without leaving the slop.
+pub const APPROVE_MS: u64 = 800
+/// The docket ignores a tap beside it for this long after it rises, so the tap that opened it can't close it.
+pub const EARLY_TAP_MS: u64 = 350
+
+/// Android's own double-tap time. A double tap waits this long for a third.
+pub const TAP_MS: u64 = 300
+/// How far apart taps in a row may land.
+pub const TAP_NEAR: f32 = 48.0
+pub const RINGER_REVEAL_MS: u64 = 580
+
+/// Damping 0.88 and stiffness 400, as Blood writes it: a duration of 2π/√400 and 1 - 0.88 of bounce.
+pub const SHEET: ui.motion.Spring = ui.motion.Spring { duration: 0.314, bounce: 0.12 }
+/// The same stiffness without bounce: Compose's pager snap.
+pub const PAGER: ui.motion.Spring = ui.motion.Spring { duration: 0.314, bounce: 0.0 }
+/// Overlays: in over about 220 ms, out sooner.
+pub const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.24, bounce: 0.0 }
+pub const FALL: ui.motion.Spring = ui.motion.Spring { duration: 0.18, bounce: 0.0 }
+
+const NS: f32 = 1000000000.0
+pub const MS: u64 = 1000000
+
+@derive(Copy, Eq)
+pub enum Axis { Unknown, Sideways, Upright }
+
+/// Which way a finger went once it has gone `slop` from where it began. The first answer holds for the whole gesture.
+pub fn axis(dx: f32, dy: f32, slop_x: f32, slop_y: f32) -> Axis {
+    let x = std.f32.abs(dx)
+    let y = std.f32.abs(dy)
+    if x < slop_x && y < slop_y { .Unknown }
+    else if x > y { if x < slop_x { .Unknown } else { .Sideways } }
+    else if y < slop_y { .Unknown }
+    else { .Upright }
+}
+
+const SAMPLES: u64 = 12
+/// Only the last stretch says how fast a finger is; one that rested before it lifted has no speed.
+const WINDOW: u64 = 80 * MS
+const RESTED: u64 = 40 * MS
+
+@derive(Copy)
+pub struct Sample { t: u64 = 0, x: f32 = 0.0, y: f32 = 0.0 }
+
+/// The speed of a captured finger, from its last few places. It holds a fixed number of them and never allocates.
+@derive(Copy)
+pub struct Tracker {
+    pub at: [Sample; 12] = [Sample {}; 12]
+    pub count: u64 = 0
+}
+
+pub fn Tracker.add(mut s: Tracker, x: f32, y: f32, t_ns: u64) {
+    if s.count > 0 {
+        let last = s.at[(s.count - 1) % SAMPLES]
+        if t_ns < last.t { s.count = 0 }
+        else if t_ns == last.t { s.count -= 1 }
+    }
+    s.at[s.count % SAMPLES] = Sample { t: t_ns, x, y }
+    s.count += 1
+}
+
+pub fn Tracker.speed(s: Tracker, now_ns: u64) -> (f32, f32) {
+    if s.count < 2 { return (0.0, 0.0) }
+    let last = s.at[(s.count - 1) % SAMPLES]
+    if now_ns > last.t && now_ns - last.t > RESTED { return (0.0, 0.0) }
+    let first = last
+    for i in 1..std.num.min<u64>(s.count, SAMPLES) {
+        let older = s.at[(s.count - 1 - i) % SAMPLES]
+        if last.t - older.t > WINDOW { break }
+        first = older
+    }
+    if last.t - first.t < MS { return (0.0, 0.0) }
+    let span = (last.t - first.t).to_f32() / NS
+    ((last.x - first.x) / span, (last.y - first.y) / span)
+}
+
+/// Taps in a row on the bare ground. One is told at once by nobody, two after `TAP_MS` without a third, three at once.
+@derive(Copy)
+pub struct Taps {
+    pub count: u32 = 0
+    pub due: u64 = 0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+}
+
+@derive(Copy, Eq)
+pub enum Row { Nothing, Double, Triple }
+
+pub fn Taps.tap(mut s: Taps, x: f32, y: f32, t_ns: u64) -> Row {
+    let near = std.f32.abs(x - s.x) <= TAP_NEAR && std.f32.abs(y - s.y) <= TAP_NEAR
+    s.count = if s.count > 0 && t_ns <= s.due && near { s.count + 1 } else { 1 }
+    s.x = x
+    s.y = y
+    s.due = t_ns + TAP_MS * MS
+    if s.count < 3 { return .Nothing }
+    s.count = 0
+    .Triple
+}
+
+/// Asks once a frame while `waiting`.
+pub fn Taps.tick(mut s: Taps, now_ns: u64) -> Row {
+    if s.count == 0 || now_ns <= s.due { return .Nothing }
+    let double = s.count == 2
+    s.count = 0
+    if double { .Double } else { .Nothing }
+}
+
+pub fn Taps.waiting(s: Taps) -> bool { s.count > 0 }
+pub fn Taps.forget(mut s: Taps) { s.count = 0 }
+
+/// A press held to approve something. It is told every place the finger was, and once it has left the slop it can't be
+/// taken up again: coming back is not holding still. `done` answers true once.
+@derive(Copy)
+pub struct Approve {
+    pub since: u64 = 0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub live: bool = false
+}
+
+pub fn Approve.begin(mut s: Approve, x: f32, y: f32, t_ns: u64) {
+    s = Approve { since: t_ns, x, y, live: true }
+}
+
+pub fn Approve.sample(mut s: Approve, x: f32, y: f32) {
+    let dx = x - s.x
+    let dy = y - s.y
+    if !(dx * dx + dy * dy <= SLOP * SLOP) { s.live = false }
+}
+
+pub fn Approve.cancel(mut s: Approve) { s.live = false }
+pub fn Approve.holding(s: Approve) -> bool { s.live }
+
+/// 0 to 1, for the ring that fills.
+pub fn Approve.filled(s: Approve, now_ns: u64) -> f32 {
+    if !s.live || now_ns <= s.since { return 0.0 }
+    std.num.min<f32>(1.0, (now_ns - s.since).to_f32() / (APPROVE_MS * MS).to_f32())
+}
+
+pub fn Approve.done(mut s: Approve, now_ns: u64) -> bool {
+    if !s.live || now_ns < s.since + APPROVE_MS * MS { return false }
+    s.live = false
+    true
+}
+
+/// Whether a sideways swipe that let go at `dx` with speed `v` did it.
+pub fn swiped(dx: f32, v: f32, width: f32, share: f32, fast: f32) -> bool {
+    dx > 0.0 && (dx >= width * share || v >= fast)
+}
+
+/// How far the sheet shows for a pull of `x`: past `most` it gives less and less.
+pub fn band(x: f32, most: f32) -> f32 {
+    if !(x > 0.0) { return 0.0 }
+    if x <= most { return x }
+    let extra = x - most
+    most + extra * GIVE / (GIVE + extra)
+}
+
+/// The pull that shows as `y`, the inverse of `band`: a sheet caught past its end stays under the finger.
+pub fn unband(y: f32, most: f32) -> f32 {
+    if y <= most { return if y > 0.0 { y } else { 0.0 } }
+    let extra = std.num.min<f32>(y - most, GIVE * 0.95)
+    most + extra * GIVE / (GIVE - extra)
+}
+
+const GIVE: f32 = 520.0 / 3.0
+
+/// The sheet's first rest: two rows of apps and a sliver of the next.
+pub fn sheet_peek(row: f32, most: f32) -> f32 {
+    if !(row > 0.0) || !(most > 0.0) { return 0.0 }
+    let high = most * 0.45
+    let low = row * 1.7
+    if low >= high { high } else { std.num.clamp(row * 2.28, low, high) }
+}
+
+/// Where the sheet goes when it is let go at `pull` with `v` (down is positive): closed, its first rest or full. Opening
+/// never skips the first rest; a hard fling down from above it closes.
+pub fn sheet_rest(pull: f32, peek: f32, most: f32, v: f32) -> f32 {
+    let speed = std.f32.abs(v)
+    let opening = v < 0.0
+    if !opening && speed >= SHEET_SKIP && pull > peek + NEAR { return 0.0 }
+    if speed >= SHEET_STEP {
+        if opening { return if pull + NEAR < peek { peek } else { most } }
+        return if pull - NEAR > peek { peek } else { 0.0 }
+    }
+    let low = std.f32.abs(pull)
+    let mid = std.f32.abs(pull - peek)
+    let high = std.f32.abs(pull - most)
+    if mid <= low && mid <= high { peek } else if high <= low { most } else { 0.0 }
+}
+
+/// The page to settle on from `at` with `v` pages a second: the one a flick points at, else the nearest. Never more than
+/// one page from where the finger went down.
+pub fn page_rest(at: f32, from: f32, v: f32, width: f32, last: f32) -> f32 {
+    let flick = PAGE_FLICK / std.num.max<f32>(width, 1.0)
+    let to = if v >= flick { std.f32.floor(at) + 1.0 }
+        else if v <= -flick { std.f32.ceil(at) - 1.0 }
+        else { std.f32.floor(at + PAGE_TURN) }
+    std.num.clamp(std.num.clamp(to, from - 1.0, from + 1.0), 0.0, last)
+}

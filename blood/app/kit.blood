@@ -1,0 +1,91 @@
+/// Stand-in for the package `kit` (Contract B) with the same names, so every screen already says `kit.Look`. When
+/// `blood/kit` lands: delete this file and name `kit` in package.blood.
+namespace kit
+
+@derive(Copy, Eq)
+pub enum Theme { Signal, Land, Glass }
+
+@derive(Copy, Eq)
+pub enum Role { Display, Title, Body, Meta, Number }
+
+@derive(Copy, Eq)
+pub enum Tone { Ink, Soft, Accent, Live, Fail }
+
+/// Size in sp, line height as a multiple of it, tracking in ems.
+@derive(Copy, Eq)
+pub struct Type { pub face: u8, pub size: f32, pub line: f32, pub tracking: f32 }
+
+@derive(Copy)
+pub struct Look {
+    pub ground: ui.Color
+    pub ink: ui.Color
+    pub soft: ui.Color
+    pub accent: ui.Color
+    pub live: ui.Color
+    pub fail: ui.Color
+    pub panel: ui.Color
+    pub edge: ui.Color
+    pub corner_panel: f32 = 28.0
+    pub corner_control: f32 = 16.0
+    pub gap: f32 = 12.0
+    pub page_pad: f32 = 24.0
+    pub display: Type = Type { face: ui.FACE_LIGHT, size: 76.0, line: 1.05, tracking: -0.02 }
+    pub title: Type = Type { face: ui.FACE_MEDIUM, size: 22.0, line: 1.27, tracking: 0.0 }
+    pub body: Type = Type { face: ui.FACE_REGULAR, size: 16.0, line: 1.375, tracking: 0.0 }
+    pub meta: Type = Type { face: ui.FACE_REGULAR, size: 12.0, line: 1.33, tracking: 0.01 }
+    pub number: Type = Type { face: ui.FACE_MEDIUM, size: 16.0, line: 1.375, tracking: 0.0 }
+    pub held: ui.Id = ui.NO_KEY
+    pub calm: bool = false
+    pub curve: [f32; 101] = [0.0; 101]
+}
+
+pub fn Look.of(_theme: Theme, _hour: f32) -> Look {
+    Look {
+        ground: ui.Color.from_rgb(0x0B0D10, 1.0),
+        ink: ui.Color.from_rgb(0xE8E0D4, 1.0),
+        soft: ui.Color.from_rgb(0xE8E0D4, 0.72),
+        accent: ui.Color.from_rgb(0xFF8A3B, 1.0),
+        live: ui.Color.from_rgb(0x7FD1AE, 1.0),
+        fail: ui.Color.from_rgb(0xF07A6A, 1.0),
+        panel: ui.Color.from_rgb(0x14171C, 0.94),
+        edge: ui.Color.from_rgb(0xE8E0D4, 0.12),
+    }
+}
+
+pub fn Look.text_sizes(mut l: Look, curve: [u8]) {
+    if curve.len() != 404 { return }
+    for i in 0..101 { l.curve[i] = std.f32.from_bits(std.bytes.load_u32_le(curve, i * 4)) }
+}
+
+/// `sp` in points at the phone's own text size.
+pub fn Look.pt(l: Look, sp: f32) -> f32 {
+    if !(sp > 0.0) || !(l.curve[100] > 0.0) { return sp }
+    if sp >= 100.0 { return sp * l.curve[100] / 100.0 }
+    let whole = sp.to_u64()
+    l.curve[whole] + (l.curve[whole + 1] - l.curve[whole]) * (sp - whole.to_f32())
+}
+
+pub fn Look.type_of(l: Look, role: Role) -> Type {
+    match role { .Display => l.display, .Title => l.title, .Body => l.body, .Meta => l.meta, .Number => l.number }
+}
+
+pub fn Look.font(l: Look, role: Role, align: ui.TextAlign = .Left) -> ui.Font {
+    let t = l.type_of(role)
+    let size = l.pt(t.size)
+    ui.Font {
+        line_height: size * t.line, letter_spacing: size * t.tracking, tabular_digits: role is .Display | .Number,
+        ..ui.Font.aligned(size, t.face, align)
+    }
+}
+
+pub fn Look.colour(l: Look, tone: Tone) -> ui.Color {
+    match tone { .Ink => l.ink, .Soft => l.soft, .Accent => l.accent, .Live => l.live, .Fail => l.fail }
+}
+
+pub fn text<Msg>(mut v: ui.View<Msg>, look: Look, key: str, role: Role, words: str, tone: Tone = .Ink) {
+    let style = v.style(ui.Style { color: .Some(look.colour(tone)), font: look.font(role) })
+    v.text_box(key, words, .Fill, .Hug, style)
+}
+
+/// Binds the bundled faces. Called once for each host, before anything is measured.
+pub fn fonts(_handle: u64) -> bool needs { ui.WindowHost } { true }
