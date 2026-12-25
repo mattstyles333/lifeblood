@@ -81,6 +81,9 @@ pub struct State {
     pub holding: bool = false
     pub since_ns: u64 = 0
     pub second: u64 = 0
+    /// How long a delete has been counting down, for the words on its Undo.
+    pub going_ns: u64 = 0
+    pub gone: u64 = 0
     /// A note is expected, from a recording or a save; `fresh` is the one that came, and `step` how far it has settled.
     pub awaited: bool = false
     pub fresh: str = ""
@@ -156,12 +159,25 @@ pub fn beat(mut s: State, c: next.Ctx, mut out: next.Out) -> (bool, bool) {
         s.since_ns = 0
         s.second = 0
     }
+    let counting = false
+    if s.slice.open is .Some(o) { counting = o.deleting == "counting" }
+    if counting {
+        if s.going_ns == 0 { s.going_ns = c.now_ns }
+        let gone = c.now_ns.saturating_sub(s.going_ns) / SECOND
+        if gone != s.gone {
+            s.gone = gone
+            redraw = true
+        }
+    } else {
+        s.going_ns = 0
+        s.gone = 0
+    }
     let settling = s.step == 1 || s.step == 2
     if settling {
         s.step += 1
         redraw = true
     }
-    (redraw, settling || s.slice.mic.active)
+    (redraw, settling || counting || s.slice.mic.active)
 }
 
 /// Text large enough that two things no longer fit side by side.
@@ -222,7 +238,7 @@ priv fn writer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             kit.text(mut v, c.look, "long", .Meta, "Too long to save. A note holds 20,000 characters.", .Fail)
         } else {
             if s.unsaved { kit.text(mut v, c.look, "unsaved", .Meta, "Couldn’t save. Your words are still here.", .Fail) }
-            kit.button(mut v, c.look, "save", if s.slice.saving { "Saving…" } else { "Save" }, .Quiet, .Save)
+            kit.button(mut v, c.look, "save", if s.slice.saving { "Saving…" } else { "Save" }, .Filled, .Save)
         }
     }
 }
@@ -339,7 +355,7 @@ priv fn reader(s: State, c: next.Ctx, mut v: ui.View<Msg>, note: Open) {
         }
     }
     if note.failed { kit.text(mut v, c.look, "kept", .Meta, "Couldn’t delete note.", .Fail) }
-    let label = if note.deleting == "sending" { "Deleting…" } else if note.deleting == "counting" { "Deleting… · Undo" } else { "Delete" }
+    let label = if note.deleting == "sending" { "Deleting…" } else if note.deleting == "counting" { "Undo delete · ${3 - std.num.min<u64>(s.gone, 2)}" } else { "Delete" }
     let press: Msg = if note.deleting == "counting" { .Undelete } else { .Delete { id: note.id.clone() } }
     kit.button(mut v, c.look, "delete", label, .Quiet, press)
 }
@@ -429,7 +445,6 @@ priv fn voice_line(c: next.Ctx, mut v: ui.View<Msg>, second: u64) {
     let live = c.look.live
     let dots = c.look.dots
     let mist = c.look.mist
-    let edge = c.look.edge_top
     let calm = c.look.calm
     let done = (second + 1).to_f32() / 60.0
     v.canvas("voice", ui.Size { w, h }) { mut p, _ =>
@@ -445,19 +460,22 @@ priv fn voice_line(c: next.Ctx, mut v: ui.View<Msg>, second: u64) {
             p.line(a, b, ui.canvas.StrokeStyle { dash_period: period, dash_duty: 0.45, caps: ui.CAP_DASH, ..bed })
             p.line(a, at, ui.canvas.StrokeStyle { width: 4.0, dash_period: period, dash_duty: 0.45, caps: ui.CAP_DASH, ..lit })
         } else {
+            let soft = ui.canvas.StrokeStyle { caps: ui.CAP_ROUND, ..lit }
             if mist > 20.0 {
-                p.line(a, at, ui.canvas.StrokeStyle { width: 20.0, ink: live.with_alpha(0.10) })
-                p.line(a, at, ui.canvas.StrokeStyle { width: 10.0, ink: live.with_alpha(0.18) })
-            }
-            p.line(a, b, bed)
-            p.line(a, at, lit)
-            if edge > 0.5 {
-                p.line(ui.canvas.Pt.new(a.x, y - 5.0), ui.canvas.Pt.new(at.x, y - 5.0), ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(0xFFFFFF, 0.45) })
+                // Land: a round glow in the mist, no hard edge.
+                p.line(a, at, ui.canvas.StrokeStyle { width: 22.0, ink: live.with_alpha(0.08), ..soft })
+                p.line(a, at, ui.canvas.StrokeStyle { width: 13.0, ink: live.with_alpha(0.16), ..soft })
+                p.line(a, b, ui.canvas.StrokeStyle { width: 6.0, caps: ui.CAP_ROUND, ..bed })
+                p.line(a, at, ui.canvas.StrokeStyle { width: 6.0, ..soft })
+            } else {
+                // Glass: one rounded channel, filled from the left.
+                p.line(a, b, ui.canvas.StrokeStyle { width: 6.0, caps: ui.CAP_ROUND, ..bed })
+                p.line(a, at, ui.canvas.StrokeStyle { width: 6.0, ..soft })
             }
         }
         if !calm {
             p.line(a, b, ui.canvas.StrokeStyle {
-                width: 6.0, ink: live.with_alpha(0.55), s0: 0.0, s1: 0.18, tail_feather_px: 70.0, drift: .Slide { period_ns: 1600000000 }
+                width: 6.0, ink: live.with_alpha(0.55), caps: ui.CAP_ROUND, s0: 0.0, s1: 0.18, tail_feather_px: 70.0, drift: .Slide { period_ns: 1600000000 }
             })
         }
     }
