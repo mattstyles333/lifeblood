@@ -507,11 +507,16 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
         val messages = (message as? WireReply.Body)?.let { parseMessages(it.text) }
         val forms = (form as? WireReply.Body)?.let { parseForms(it.text, sessionId) }
         val permissions = (permission as? WireReply.Body)?.let { parsePermissions(it.text, sessionId) }
-        if (messages == null && forms == null && permissions == null) throw ReadFailure()
+        val forbidden = listOf(message, form, permission).any { it is WireReply.Forbidden }
+        if (messages == null && forms == null && permissions == null) {
+            if (forbidden) return PeekFetch(OpenCodeLink.Unreachable, null, forbidden = true)
+            throw ReadFailure()
+        }
         val directory = directoryCache[sessionId].orEmpty().ifEmpty { directoryCache[rootId].orEmpty() }
         return PeekFetch(
             OpenCodeLink.Ok,
-            PeekData(
+            forbidden = forbidden,
+            data = PeekData(
                 project = projectOf(directory),
                 said = messages?.let { PeekText.lastSaid(it) }.orEmpty(),
                 saidSignal = messages?.let(PeekText::lastSaidSignal) ?: SessionSignal.None,
@@ -558,7 +563,7 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
                         return@withContext AnswerOutcome.Changed
                     }
                 }
-                WireReply.Failed, WireReply.TooLarge -> return@withContext AnswerOutcome.Unreachable
+                WireReply.Failed, WireReply.Forbidden, WireReply.TooLarge -> return@withContext AnswerOutcome.Unreachable
             }
             val body = buildJsonObject { put("answer", answer) }.toString()
             when (val post = post("/api/session/$sessionId/form/$formId/reply", body)) {
@@ -612,7 +617,7 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
                         return@withContext AnswerOutcome.Changed
                     }
                 }
-                WireReply.Failed, WireReply.TooLarge -> return@withContext AnswerOutcome.Unreachable
+                WireReply.Failed, WireReply.Forbidden, WireReply.TooLarge -> return@withContext AnswerOutcome.Unreachable
             }
             val body = buildJsonObject {
                 put("decision", if (approve) "once" else "reject")

@@ -16,6 +16,7 @@ import android.os.Process
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
+import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
@@ -130,7 +131,10 @@ class HomeActivity : Activity() {
             override fun onLongPress(e: MotionEvent) = heldAt(e.x, e.y)
         })
         connect(view, ground)
-        setContentView(FrameLayout(this).apply {
+        // The keyboard's own route skips the activity: repeats are stopped there too.
+        setContentView(object : FrameLayout(this) {
+            override fun dispatchKeyEventPreIme(event: KeyEvent) = swallow(event) || super.dispatchKeyEventPreIme(event)
+        }.apply {
             addView(ground)
             addView(view)
         })
@@ -292,7 +296,15 @@ class HomeActivity : Activity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        return swallow(event) || super.dispatchKeyEvent(event)
+    }
+
+    private fun swallow(event: KeyEvent) =
+        com.folio.launcher.next.pages.swallowKey(event, currentFocus?.onCheckIsTextEditor() == true)
+
     override fun onDestroy() {
+        commands?.destroyed()
         disconnect()
         super.onDestroy()
     }
@@ -321,12 +333,14 @@ class HomeActivity : Activity() {
         if (hasFocus) tellScene()
         // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
         if (!hasFocus) ears.off()
+        if (!hasFocus) com.folio.launcher.next.pages.forgetKeys()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (home != null) {
             scene?.watch(event)
             holds.onTouchEvent(event)
+            com.folio.launcher.next.pages.seeTouch(this, event) { home?.postEvent(Bridge.SLIP, ByteArray(0)) }
         }
         return super.dispatchTouchEvent(event)
     }
