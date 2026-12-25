@@ -30,7 +30,7 @@ object Bridge {
     const val PEEK = 15
     const val SEARCH = 16
 
-    // 17 to 22 are built in pages/; Settings (23) has no slice yet.
+    // 17 to 23 are built in pages/.
     const val ASK = 17
     const val NOTES = 18
     const val FEED = 19

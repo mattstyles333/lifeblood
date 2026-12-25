@@ -18,6 +18,7 @@ import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.SettingsCommands
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
@@ -102,17 +103,25 @@ internal class Commands(
         askToken = tokens::of,
     )
 
+    private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
+
     /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
     private fun openPage(wire: String) {
         val page = HomePage.fromWire(wire) ?: return
         if (state.pageLayout.indexOf(page) >= 0) route(wire, reset = false) else ClassicActivity.open(activity, wire)
     }
 
-    /** A permission dialog of a page closed. */
-    fun answered(request: Int, any: Boolean) = pages.answered(request, any)
+    /** A permission dialog of a page or of Settings closed. */
+    fun answered(
+        request: Int,
+        any: Boolean,
+        permissions: Array<out String> = emptyArray(),
+        grantResults: IntArray = IntArray(0),
+    ) = pages.answered(request, any).also { settings.answered(request, permissions, grantResults) }
 
     fun resumed() {
         leftAt = 0L
+        settings.resumed()
         if (ringerAccess) {
             ringerAccess = false
             model.onAccessReturned()
@@ -179,7 +188,7 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
-            else -> pages.run(c)
+            else -> if (!settings.run(c)) pages.run(c)
         }
     }
 

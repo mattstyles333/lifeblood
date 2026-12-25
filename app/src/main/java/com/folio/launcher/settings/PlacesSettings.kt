@@ -34,7 +34,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private fun Profile?.words(): String = buildString {
+internal fun Profile?.words(): String = buildString {
     append(when (this@words?.ringer) {
         "sound" -> "sound on"
         "silent" -> "silent"
@@ -45,7 +45,7 @@ private fun Profile?.words(): String = buildString {
     this@words?.firstRightPage?.let { append(" · ${it.replaceFirstChar(Char::uppercase)} next to home") }
 }
 
-private fun Float.away() = if (this < 1000) "${roundToInt()} m away"
+internal fun Float.away() = if (this < 1000) "${roundToInt()} m away"
     else String.format(Locale.UK, "%.1f km away", this / 1000)
 
 @Composable
@@ -80,11 +80,7 @@ internal fun ColumnScope.PlacesSettings(accent: Color, back: () -> Unit) {
         if (!status.configured || config == null) {
             Text("Places come from your hub. Connect it in Settings › Hub.", color = PrintInk, fontSize = 17.sp)
         } else {
-            val where = when {
-                !precise -> "Location is off"
-                !background -> "Location is off in the background"
-                else -> places.find { it.id == current }?.let { "You're at ${it.name}" } ?: "Not at a known place"
-            }
+            val where = placeWhere(precise, background, places.find { it.id == current }?.name)
             Text(where, color = PrintInk, fontSize = 17.sp)
             Spacer(Modifier.height(8.dp))
             SwitchRow("Behave by place", "Changes the ringer and the page next to home", enabled, accent,
@@ -116,20 +112,33 @@ internal fun ColumnScope.PlacesSettings(accent: Color, back: () -> Unit) {
     }
     SettingsBack(accent, back)
     selection?.let { (place, here) ->
-        val title = place.id.replaceFirstChar(Char::uppercase)
-        AlertDialog(
-            onDismissRequest = { selection = null },
-            text = { Text(if (here == null) "Can't get a location right now. Try again outside."
-                else "Set $title to where you are now? (±${here.accuracy.roundToInt()} m)") },
-            confirmButton = {
-                TextButton(onClick = {
-                    if (here != null) tracker.set(place, here)
-                    selection = null
-                }) { Text(if (here == null) "OK" else "Set") }
-            },
-            dismissButton = {
-                if (here != null) TextButton(onClick = { selection = null }) { Text("Cancel") }
-            },
-        )
+        PlaceConfirm(place, here, onSet = { tracker.set(place, it) }, onDismiss = { selection = null })
     }
+}
+
+/** Where the phone is, in the words Places uses. */
+internal fun placeWhere(precise: Boolean, background: Boolean, name: String?): String = when {
+    !precise -> "Location is off"
+    !background -> "Location is off in the background"
+    else -> name?.let { "You're at $it" } ?: "Not at a known place"
+}
+
+/** The one press that moves a place to where the phone is. */
+@Composable
+internal fun PlaceConfirm(place: Place, here: Location?, onSet: (Location) -> Unit, onDismiss: () -> Unit) {
+    val title = place.id.replaceFirstChar(Char::uppercase)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = { Text(if (here == null) "Can't get a location right now. Try again outside."
+            else "Set $title to where you are now? (±${here.accuracy.roundToInt()} m)") },
+        confirmButton = {
+            TextButton(onClick = {
+                if (here != null) onSet(here)
+                onDismiss()
+            }) { Text(if (here == null) "OK" else "Set") }
+        },
+        dismissButton = {
+            if (here != null) TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
 }

@@ -108,6 +108,27 @@ internal class PhoneToolsCoordinator(
         }
     }
 
+    /**
+     * Stores every tool that needs one of [permissions] as off. Safe before prefs are read, as when a permission answer
+     * arrives in a new process: only the store is written then, so no default stands in for what the owner chose.
+     */
+    fun refuse(permissions: Set<String>) {
+        val names = allTools.filter { tool -> tool.needs.any { it in permissions } }.mapTo(HashSet()) { it.name }
+        if (names.isEmpty()) return
+        val base = currentPrefs
+        if (base != null) {
+            applyPrefs(base.copy(phoneToolsOff = base.phoneToolsOff + names), fromStore = false)
+            pendingPhoneWrites++
+        }
+        scope.launch {
+            try {
+                runCatching { prefsStore.update { it.copy(phoneToolsOff = it.phoneToolsOff + names) } }
+            } finally {
+                if (base != null) pendingPhoneWrites--
+            }
+        }
+    }
+
     /** A permission granted or revoked in system settings: re-read grants and reconcile now. */
     fun refreshPermissions() {
         val prefs = currentPrefs
