@@ -26,7 +26,6 @@ Package {
             "blood_android_reader",
             "blood_android_register_view",
             "next_drawn",
-            "next_drawn_set",
         ]
         common: Link {
             c_sources: [

@@ -7,7 +7,7 @@ object Bridge {
 
     fun clock(time: String, line: String): ByteArray = "$time\n$line".toByteArray()
 
-    /** 1 once Blood has drawn a frame since its view opened. Blood exports this one itself. */
+    /** 1 if a frame reached the screen since the last call. The library exports this one itself. */
     @JvmStatic
     external fun drawn(): Int
 }

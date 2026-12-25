@@ -34,6 +34,8 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // BloodView keeps clear of the bars itself.
+        window.setDecorFitsSystemWindows(false)
         ledger = StartLedger(this)
         if (ledger.mayStart()) showHome() else showPlain("died twice")
     }
@@ -97,9 +99,15 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // View.post waits until the view is attached: before that it takes no events.
+        // The clock always draws a frame, so clearing the flag here checks this return to the screen.
+        if (home != null) Bridge.drawn()
         home?.post(::sendClock)
         main.postDelayed(checkDrawn, DRAW_LIMIT_MS)
     }
+
+    /** There is nowhere to go back to from home. */
+    @Deprecated("Used because the manifest does not opt in to predictive back")
+    override fun onBackPressed() = Unit
 
     override fun onPause() {
         main.removeCallbacks(checkDrawn)

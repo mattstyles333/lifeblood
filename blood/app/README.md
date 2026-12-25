@@ -7,7 +7,7 @@ Built into `libnext.so` by the Gradle module `next/`; the shell there shows it i
 | `app.blood` | the functions Android calls |
 | `home.blood` | the screen |
 | `bridge.blood` | what the shell and the interface say to each other, mirrored in `Bridge.kt` |
-| `drawn.c` | whether a frame has reached the screen; compiles `native_activity.c` with its present call wrapped |
+| `drawn.c` | whether a frame has reached the screen since last asked; compiles `native_activity.c` with its present call wrapped |
 
 By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):
 

@@ -5,7 +5,6 @@ namespace next
 extern service Host {
     fn register(vm: u64) -> i32 = "blood_android_register_view"
     fn drawn() -> u32 = "next_drawn"
-    fn set_drawn(value: u32) = "next_drawn_set"
 }
 
 pub struct App {
@@ -18,13 +17,12 @@ pub struct App {
 @export("JNI_OnLoad")
 pub fn load(vm: u64, _reserved: u64) -> i32 needs { Host } { Host.register(vm) }
 
-/// `Bridge.drawn()`: 1 once a frame has been drawn since the last open.
+/// `Bridge.drawn()`: 1 if a frame reached the screen since the last call.
 @export("Java_com_folio_launcher_next_Bridge_drawn")
 pub fn drawn(_env: u64, _class: u64) -> i32 needs { Host } { Host.drawn().to_i32() }
 
 @export("blood_android_open")
-pub fn open(snapshot: [u8]) -> u64 needs { Host } {
-    Host.set_drawn(0)
+pub fn open(snapshot: [u8]) -> u64 {
     let lit = snapshot.len() == 1 && snapshot[0] == 1
     std.hot.box_new<App>(App { surface: ui.android.Surface.new<Msg>(32, .Dark), home: Home { lit } })
 }
@@ -34,7 +32,7 @@ pub fn close(handle: u64) -> bool { std.hot.try_box_drop<App>(handle) }
 
 @export("blood_android_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32
-needs { Host, ui.WindowHost } {
+needs { ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }

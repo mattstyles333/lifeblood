@@ -1,4 +1,4 @@
-// Whether a frame has reached the screen yet. Blood's host knows, but its interface library drops
+// Whether a frame has reached the screen since the last time of asking. Blood's host knows, but its interface library drops
 // the answer, so this compiles the host with its present call renamed and puts one in front that
 // keeps it. The render thread sets the flag and the main thread reads it.
 #define blood_ui_present_frame next_host_present_frame
@@ -9,8 +9,7 @@
 
 static _Atomic uint32_t drawn;
 
-uint32_t next_drawn(void) { return atomic_load(&drawn); }
-void next_drawn_set(uint32_t value) { atomic_store(&drawn, value); }
+uint32_t next_drawn(void) { return atomic_exchange(&drawn, 0); }
 
 BLOOD_ANDROID_EXPORT uint64_t blood_ui_present_frame(
     uint64_t host, const QuadInst *quads, uint64_t quads_len, const TriInst *tris, uint64_t tris_len,
@@ -22,6 +21,6 @@ BLOOD_ANDROID_EXPORT uint64_t blood_ui_present_frame(
     uint64_t us = next_host_present_frame(host, quads, quads_len, tris, tris_len, icons, icons_len, runs,
                                           runs_len, text, text_len, strokes, strokes_len, images, images_len,
                                           clips, clips_len, flags, sidebar_w_milli);
-    if (us != 0) next_drawn_set(1);
+    if (us != 0) atomic_store(&drawn, 1);
     return us;
 }
