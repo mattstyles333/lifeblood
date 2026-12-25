@@ -9,6 +9,8 @@ pub struct Line {
     pub text: str = ""
     pub detail: str = ""
     pub action: str = ""
+    /// It is about agents working now.
+    pub live: bool = false
 }
 
 @derive(std.Json, std.Eq)

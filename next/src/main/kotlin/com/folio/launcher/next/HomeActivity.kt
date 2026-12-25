@@ -161,6 +161,7 @@ class HomeActivity : Activity() {
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
         })
         scope.launch { themes.theme.collect(ground::show) }
+        scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
         scope.launch {
             model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }
         }

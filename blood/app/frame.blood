@@ -383,6 +383,9 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         }
     }
     if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
+    next.apps.follow(f.c, mut w)
+    next.home.follow(mut w, f.pull(w))
+    next.lines.follow(mut f.screens.lines, f.c, mut w, f.pull(w))
     let _ = f.window_rows(mut w)
 }
 

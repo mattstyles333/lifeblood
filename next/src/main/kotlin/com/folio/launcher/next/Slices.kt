@@ -18,7 +18,7 @@ import kotlinx.serialization.Serializable
 // ignored there. Every one is a whole value, so two equal ones are never sent twice.
 
 @Serializable
-internal data class LineRow(val id: String, val kind: String, val text: String, val detail: String, val action: String)
+internal data class LineRow(val id: String, val kind: String, val text: String, val detail: String, val action: String, val live: Boolean)
 
 @Serializable
 internal data class HomeSlice(
@@ -118,7 +118,7 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
         quote = agent?.text ?: s.quote,
         author = if (agent != null) agent.detail.orEmpty() else s.quoteAuthor,
         lines = s.homeLines.map {
-            LineRow(it.id, it.kind.name.lowercase(), it.text, it.detail.orEmpty(), it.action.orEmpty())
+            LineRow(it.id, it.kind.name.lowercase(), it.text, it.detail.orEmpty(), it.action.orEmpty(), AGENTS_WORKING.containsMatchIn(it.text))
         },
         hint = when {
             s.silentHint && s.mode == RingerVisual.Silent -> "silent"
@@ -133,6 +133,13 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
         },
     )
 }
+
+/** A hub line about agents at work. The hub doesn't mark them, so its words do. */
+private val AGENTS_WORKING = Regex("\\bagents?\\b.{0,20}\\bworking\\b", RegexOption.IGNORE_CASE)
+
+/** How many sessions work now, for the scene's lights. A board that is old or out of reach counts none. */
+internal fun agentsWorking(s: HomeUiState): Int =
+    if (s.homeLink == HomeLink.Live && !s.boardPreRead) s.sessionGroups.running.size.coerceAtMost(8) else 0
 
 internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?.key.orEmpty(), it.pinned) })
 

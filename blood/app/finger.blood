@@ -133,8 +133,8 @@ priv fn Frame.tell(mut f: Frame, phase: Phase, vx: f32, vy: f32) {
 priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
     ui.android.cancel(mut w)
     f.finger.taps.forget()
-    // A drag to the left off an app icon turns the page: only to the right hides.
-    let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps)
+    // A drag to the left off an app icon or a line turns the page: only to the right hides.
+    let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
     if !leftward && f.screens.grabs(f.finger.who, f.c, f.finger.id, axis) {
         f.finger.mode = .Given
         return
