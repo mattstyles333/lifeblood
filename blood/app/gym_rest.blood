@@ -1,0 +1,99 @@
+/// The rest timer, in whatever the look is made of: points of light drain, mist stands in a valley, light runs round a
+/// pane's edge. Each is drawn as much as the look has of it, so a theme change fades one into the next.
+namespace next.gym
+
+const TALL: f32 = 340.0
+
+fn rest(s: State, c: next.Ctx, left: u64, mut v: ui.View<Msg>) {
+    let l = c.look
+    let wide = std.num.max<f32>(c.width - 2.0 * l.page_pad, 1.0)
+    let whole = std.num.max<u64>(s.slice.restSeconds, 1)
+    let share = ui.clamp01(left.to_f32() / whole.to_f32())
+    let st = v.style(ui.Style { bg: .Some(l.panel), radius: l.corner_panel, clip_children: true, border_w: l.edge_w, border: .Some(l.edge) })
+    v.stack("rest", ui.Box { w: .Fill, h: .Fixed { pt: TALL }, style: st }) { mut v =>
+        let points = l.dots
+        // Glass has a soft shadow too; only a look without a lit edge is mist.
+        let mist = ui.clamp01(l.mist / 40.0) * ui.clamp01(1.0 - l.edge_top * 2.0)
+        let light = l.edge_top
+        let calm = l.calm
+        let ink = l.ink
+        let glow = l.accent
+        let live = l.live
+        let corner = l.corner_panel
+        v.canvas("material", ui.Size { w: wide, h: TALL }) { mut d, _ =>
+            let level = TALL * (1.0 - share)
+            if points > 0.02 {
+                let step: f32 = 14.0
+                for row in 0u64..24u64 {
+                    let y = 8.0 + row.to_f32() * step
+                    let lit = y >= level
+                    d.line(ui.canvas.Pt.new(10.0, y), ui.canvas.Pt.new(wide - 8.0, y), ui.canvas.StrokeStyle {
+                        width: 2.4, ink: (if lit { live } else { ink }).with_alpha(points * if lit { 0.5 } else { 0.10 })
+                        dash_period: step, dash_duty: 2.4 / step, caps: ui.CAP_DASH
+                        drift: if calm || !lit { .Still } else { .Breathe { period_ns: 2400000000u64 + row % 5 * 310000000u64, low: 0.45 } }
+                    })
+                }
+            }
+            if mist > 0.02 {
+                // Soft banks, each three strokes wide to thin, that fill from the valley floor up as the rest runs out.
+                let top = TALL * share
+                for band in 0u64..10u64 {
+                    let y = top + 30.0 + band.to_f32() * 34.0
+                    if y > TALL + 30.0 { break }
+                    let lift: f32 = if band % 2 == 0 { -34.0 } else { 30.0 }
+                    let from = ui.canvas.Pt.new(-40.0, y)
+                    let over = ui.canvas.Pt.new(wide * (0.2 + 0.07 * (band % 7).to_f32()), y + lift)
+                    let to = ui.canvas.Pt.new(wide + 40.0, y - lift * 0.4)
+                    for soft in 0u64..3u64 {
+                        d.quad_bezier(from, over, to, ui.canvas.StrokeStyle {
+                            width: 66.0 - soft.to_f32() * 22.0, ink: ink.with_alpha(mist * 0.028)
+                            drift: if calm { .Still } else { .Breathe { period_ns: 3600000000u64 + band * 500000000u64, low: 0.4 } }
+                        })
+                    }
+                }
+            }
+            if light > 0.02 {
+                let inset: f32 = 3.0
+                let r = std.num.max<f32>(corner - inset, 2.0)
+                let x0 = inset
+                let y0 = inset
+                let x1 = wide - inset
+                let y1 = TALL - inset
+                // Clockwise from the top left; each side has its own light running along it.
+                let sides: [(f32, f32, f32, f32); 4] = [(x0 + r, y0, x1 - r, y0), (x1, y0 + r, x1, y1 - r), (x1 - r, y1, x0 + r, y1), (x0, y1 - r, x0, y0 + r)]
+                for i in 0u64..4u64 {
+                    let (ax, ay, bx, by) = sides[i]
+                    let a = ui.canvas.Pt.new(ax, ay)
+                    let b = ui.canvas.Pt.new(bx, by)
+                    // What is left of the rest stays lit, side by side.
+                    let part = ui.clamp01(share * 4.0 - i.to_f32())
+                    d.line(a, b, ui.canvas.StrokeStyle { width: 1.5, ink: ink.with_alpha(light * 0.18) })
+                    if part > 0.0 { d.line(a, b, ui.canvas.StrokeStyle { width: 3.0, ink: glow.with_alpha(light * 0.9), s1: part }) }
+                    // The corner this side ends in, going the same way round.
+                    let (cx, cy) = match i { 0 => (x1 - r, y0 + r), 1 => (x1 - r, y1 - r), 2 => (x0 + r, y1 - r), _ => (x0 + r, y0 + r) }
+                    let from = (i.to_f32() - 1.0) * 1.5707964
+                    let done = ui.clamp01(share * 4.0 - i.to_f32() - 0.999) * 1000.0
+                    d.arc(ui.canvas.Pt.new(cx, cy), r, from, from + 1.5707964, ui.canvas.StrokeStyle { width: 2.0, ink: (if done >= 1.0 { glow } else { ink }).with_alpha(light * if done >= 1.0 { 0.9 } else { 0.18 }) })
+                    if !calm { d.line(a, b, ui.canvas.StrokeStyle { width: 4.0, ink: ink.with_alpha(light), s1: 0.35, tail_feather_px: 80.0, drift: .Slide { period_ns: 1800000000u64 } }) }
+                }
+            }
+        }
+        v.decorative()
+        let pad = ui.Insets.all(20.0)
+        v.col("words", ui.Box { w: .Fill, h: .Fill, pad, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+            let seconds = left % 60
+            let clock = "${left / 60}:${if seconds < 10 { "0" } else { "" }}${seconds}"
+            let number = v.style(ui.Style { color: .Some(l.ink), font: l.font(.Display, .Center) })
+            v.text_box("left", clock, .Fill, .Hug, number)
+            let soft = v.style(ui.Style { color: .Some(l.soft), font: l.font(.Body, .Center) })
+            v.text_box("hint", "Rest · tap to skip", .Fill, .Hug, soft)
+        }
+        let none = ui.Color.clear()
+        let hit = v.style(ui.Style {
+            bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(l.ink.with_alpha(0.06))
+            color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+            radius: corner, font: ui.Font.sized(1.0, l.body.face)
+        })
+        v.button_box("hit", "Skip rest, ${left} seconds left", .Fill, .Fill, hit, .Skip)
+    }
+}
