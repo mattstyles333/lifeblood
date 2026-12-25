@@ -50,6 +50,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.PeekNotice
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.PeekAsk
 import com.folio.launcher.data.PeekAskKind
@@ -178,6 +180,7 @@ fun SessionPeekCard(
     onDenyPermission: (String, String) -> Unit = { _, _ -> },
     onApprovePermission: (String, String) -> Unit = { _, _ -> },
     onSendFollowUp: (String, String) -> Unit = { _, _ -> },
+    onNoticeShown: (Long, PeekNotice) -> Unit = { _, _ -> },
 ) {
     val dismissNow = rememberUpdatedState(onDismiss)
     val openedAt = remember(peek.token) { SystemClock.uptimeMillis() }
@@ -191,9 +194,15 @@ fun SessionPeekCard(
     val scroll = rememberScrollState()
     // "Couldn't tell" is brought into view, and no press already on its way down can send again past it.
     LaunchedEffect(peek.notice) {
-        if (peek.notice?.text?.startsWith("Couldn't tell") != true) return@LaunchedEffect
+        val notice = peek.notice?.takeIf { it.text.startsWith("Couldn't tell") } ?: return@LaunchedEffect
         graceAt.longValue = SystemClock.uptimeMillis()
-        scroll.animateScrollTo(0)
+        withFrameNanos {}
+        try {
+            scroll.animateScrollTo(0)
+        } finally {
+            // A finger can stop the scroll: the line has been drawn all the same.
+            onNoticeShown(peek.token, notice)
+        }
     }
     var pull by remember(peek.token) { mutableFloatStateOf(0f) }
     val density = LocalDensity.current

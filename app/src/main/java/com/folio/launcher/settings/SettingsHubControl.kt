@@ -139,7 +139,7 @@ internal fun SettingsHubControlPage(
                     subtitle = if (enabled) {
                         "On · the hub can run the actions below"
                     } else {
-                        "Off · the hub cannot run actions on this phone"
+                        "Off · no hub actions; syncs, hub notices and hub settings changes carry on"
                     },
                     checked = enabled,
                     accent = accent,
@@ -283,7 +283,9 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.",
+                    "Wallets, PayPal and UK banks. Accessibility refuses in these apps, screen_read too, and so does " +
+                        "force_stop. A shell command is not checked against this list; it waits for your tap on " +
+                        "that exact command. Their notifications can still be read.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )
@@ -300,7 +302,8 @@ internal fun SettingsHubControlPage(
                 SectionLabel("MESSAGING APPS")
                 Text(
                     "The default SMS and dialer roles, WhatsApp, Telegram, Signal, Messenger, Gmail, " +
-                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front.",
+                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. " +
+                        "screen_read still works there, and notifications_read still returns their titles and text.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )

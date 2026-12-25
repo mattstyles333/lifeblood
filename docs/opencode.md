@@ -88,7 +88,9 @@ client-MCP phone socket and writes on a press.
 - Outcomes: Sent / Already answered / That changed. Look again. / Not sent: OpenCode no longer has
   that. Check there. / refused(status) / "Couldn't tell if that was sent. Check in OpenCode." (no
   reply, or any 5xx; controls off until the docket re-reads, the line scrolled into view, and kept
-  for the session's next docket if it wasn't on screen).
+  for a later docket on the same root if it wasn't on screen, also when the session leaves the board
+  first). Kept lines are per server, root, session and request, in memory only; each docket opening
+  shows the oldest. "Read again" on a subagent's card after a refused password reads the board first.
 
 ### What OpenCode receives while Opagent is on screen
 

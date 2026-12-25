@@ -74,7 +74,7 @@ pub fn of(id: str) -> Access {
 }
 
 /// What every sync sends whatever the switches say, where it is allowed.
-pub const EVERY_SYNC: str = "Hub control on or off, each sync sends your hub this phone's screen, battery, ringer, Do Not Disturb and place and, where allowed, location, the next day's calendar, who has notified you, what is playing and health."
+pub const EVERY_SYNC: str = "Hub control on or off, each sync sends your hub this phone's screen, battery, ringer, Do Not Disturb, place and which permissions and switches are on and, where allowed, location, the next day's calendar, who has notified you, what is playing and health."
 
 /// What the hub does on its own request while hub control is off.
 pub const CONTROL_OFF: str = "While hub control is off the hub can't run these. It can still send you a notification and change Opagent's own settings and layout."
