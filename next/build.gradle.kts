@@ -84,8 +84,8 @@ android {
         applicationId = "com.folio.launcher.next"
         minSdk = 31
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 4
+        versionName = "0.4.0"
         ndk { abiFilters += "arm64-v8a" }
         // Opagent keeps the hub, the phone tools, the alarms and the updates. This app never starts them.
         buildConfigField("boolean", "TRIAL", "true")

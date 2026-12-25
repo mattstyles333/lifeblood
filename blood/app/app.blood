@@ -2,6 +2,11 @@
 /// render thread, so the app lives in a box pinned to that thread.
 namespace next
 
+/// libc's wall clock, in seconds; a null argument only asks.
+extern service Wall {
+    fn seconds(into: u64) -> i64 = "time"
+}
+
 extern service Host {
     fn register(vm: u64) -> i32 = "blood_android_register_view"
     fn drawn() -> u32 = "next_drawn"
@@ -67,10 +72,11 @@ pub fn close(handle: u64) -> bool { std.hot.try_box_drop<App>(handle) }
 
 @export("blood_android_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32
-needs { Host, ui.WindowHost } {
+needs { Host, Wall, ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    app.frame.c.wall_ms = std.num.max<i64>(Wall.seconds(0), 0).to_u64() * 1000
     app.frame.c.look.calm = reduce_motion || app.frame.c.model.look.calm
     // Every spring of every screen follows the same setting.
     app.surface.inner.window.prefer(if app.frame.c.look.calm { .Reduced } else { .Full })
@@ -93,7 +99,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.ringing || next.lines.waiting(app.frame.screens.lines) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -367,6 +373,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.c.now_ns = app.surface.inner.window.now_ns
     app.frame.finger_tick(ev.t_ns)
     let rows = app.frame.screens.search.rows()
+    let (redraw, again) = app.frame.screens.beat(app.frame.c, mut app.frame.out)
+    if redraw { app.surface.inner.window.invalidate() }
     app.frame.obey(mut app.surface.inner.window)
     if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
@@ -375,6 +383,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
         app.surface.inner.window.invalidate()
     }
     app.frame.follow(mut app.surface.inner.window)
+    if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
     let held = app.surface.inner.window.pressed()
     if held != app.frame.c.look.held {
         app.frame.c.look.held = held
@@ -388,6 +397,10 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
         app.surface.inner.window.input(mut app.frame, .Focus { id })
         app.surface.step(app.frame, handle)
     }
+    // A new card on Feed is seen after a second in view; frames keep coming while one is being timed.
+    let watching = app.frame.watch(app.surface.inner.window)
+    // Asked again after `arrive`: a page that landed in this very tick must keep its rest or recording moving.
+    app.frame.busy = watching || again || next.notebook.moving(app.frame.screens.notebook) || next.gym.counting(app.frame.screens.gym, app.frame.c)
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }

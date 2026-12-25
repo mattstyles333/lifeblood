@@ -1,27 +1,336 @@
-/// The Day page.
+/// The Day page: what comes next, the day's line, today's checklist, last night and the week.
 namespace next.day
 
-pub enum Msg { Nothing }
+/// A tick carries the day its row showed, so one made on yesterday's list never counts for today.
+pub enum Msg {
+    Tick { id: str, done: bool, date: str }
+    Connect
+    More
+    /// The shell has had its time to say a tick back.
+    Expire { id: str, n: u32 }
+}
+
+@derive(std.Json)
+struct Stage { name: str = "", minutes: u32 = 0, label: str = "" }
+
+@derive(std.Json)
+struct Task { id: str = "", time: str = "", label: str = "", done: bool = false, next: bool = false }
+
+@derive(std.Json)
+struct Stat { value: str = "", label: str = "" }
+
+@derive(std.Json)
+struct Slice {
+    why: str = ""
+    date: str = ""
+    heading: str = ""
+    title: str = ""
+    line: str = ""
+    meta: str = ""
+    stages: Vec<Stage> = []
+    section: str = ""
+    tasks: Vec<Task> = []
+    more: bool = false
+    note: str = ""
+    loading: bool = false
+    connect: bool = false
+    stats: Vec<Stat> = []
+    bed: str = ""
+    nights: Vec<str> = []
+}
+
+/// A tick pressed here that the shell has not said back yet.
+struct Pending { id: str, done: bool, n: u32 = 0, heard: u32 = 0 }
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    slice: Slice = Slice {}
+    came: bool = false
+    /// The page is on screen, so what is on it has arrived.
+    open: bool = false
+    /// Numbers each press, so an old timer can't drop a newer tick.
+    presses: u32 = 0
+    /// "More" was tapped, on this day's list.
+    all: bool = false
+    pending: Vec<Pending> = []
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.DAY { return false }
-    s.raw = data.to_vec()
+    if next.decode<Slice>(data) is .Some(slice) {
+        let still: Vec<Pending> = []
+        if slice.date == s.slice.date {
+            for p in s.pending {
+                // The shell's word wins once it agrees, or after two slices that don't.
+                for t in slice.tasks {
+                    if t.id == p.id && t.done != p.done && p.heard < 1 {
+                        still.push(Pending { id: p.id.clone(), done: p.done, n: p.n, heard: p.heard + 1 })
+                    }
+                }
+            }
+        }
+        s.pending = move still
+        if slice.date != s.slice.date { s.all = false }
+        s.slice = move slice
+        s.came = true
+    }
     true
 }
 
-pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, top: c.top + 24.0, right: c.look.page_pad, bottom: c.bottom } }) { mut v =>
-        kit.text(mut v, c.look, "title", .Title, "Day")
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
+    true
+}
+
+/// A tick the shell has not said back in this long was refused, and goes back.
+priv const ANSWER_MS: i64 = 2000
+/// Tasks shown until "More" is tapped; the next one and the two after it always are.
+priv const ROWS: u64 = 6
+
+priv fn shown_tasks(s: State) -> u64 {
+    let n = s.slice.tasks.len()
+    if s.all { return n }
+    let room = ROWS
+    for i in 0..n { if s.slice.tasks[i].next { room = std.num.max<u64>(room, i + 3) } }
+    std.num.min<u64>(room, n)
+}
+
+priv fn done_now(s: State, t: Task) -> bool {
+    for p in s.pending { if p.id == t.id { return p.done } }
+    t.done
+}
+
+/// The day as one line, a stretch for each task in its order. A tick runs through its stretch.
+priv fn day_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let n = s.slice.tasks.len()
+    if n == 0 { return }
+    let look = c.look
+    v.row("line", ui.Box { gap: 4.0, h: .Fixed { pt: 8.0 }, align: .Center }) { mut v =>
+        for i in 0..n {
+            let t = s.slice.tasks[i]
+            v.stack("stretch:${t.id}", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }) { mut v =>
+                let ran = ui.clamp01(v.spring("ran", if done_now(s, t) { 1.0 } else { 0.0 }, look.r#move))
+                let bed = v.style(ui.Style { bg: .Some(look.ink.with_alpha(0.22)), radius: 1.5 })
+                v.col("bed", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 2.5) }) { mut v =>
+                    v.rect("shape", ui.Box { w: .Fill, h: .Fixed { pt: 3.0 }, style: bed })
+                }
+                let ink = if t.next && !done_now(s, t) { look.accent } else { look.ink }
+                let fill = v.style(ui.Style { bg: .Some(ink), radius: 3.0 })
+                let share = if t.next && !done_now(s, t) { 0.16 } else { ran }
+                if share > 0.005 {
+                    v.grid("run", ui.Box { w: .Fill, h: .Fixed { pt: 8.0 } }, [.Fr { n: share }, .Fr { n: 1.001 - share }]) { mut v =>
+                        v.col("part", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(0.0, 1.0) }) { mut v =>
+                            v.rect("shape", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: fill })
+                        }
+                        v.spacer("rest", .Fill, .Fill)
+                    }
+                }
+            }
+        }
+    }
+    v.decorative()
+}
+
+/// A ring that fills, with a tick in it.
+pub fn mark<M>(mut v: ui.View<M>, c: next.Ctx, key: str, done: bool, next_one: bool) {
+    let look = c.look
+    v.stack(key, ui.Box.fixed(24.0, 24.0)) { mut v =>
+        let lit = ui.clamp01(v.spring("lit", if done { 1.0 } else { 0.0 }, look.r#move))
+        let edge = if done { look.ink } else if next_one { look.accent } else { look.soft }
+        let ring = v.style(ui.Style {
+            bg: .Some(look.ink.with_alpha(lit)), border_w: 1.5, border: .Some(edge), radius: 12.0
+        })
+        v.rect("ring", ui.Box.fixed(24.0, 24.0))
+        v.rect("fill", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, style: ring })
+        if lit > 0.02 {
+            let ink = look.ground.scale_alpha(lit)
+            v.canvas("tick", ui.Size { w: 24.0, h: 24.0 }) { mut p, _ =>
+                let line = ui.canvas.StrokeStyle { width: 2.2, ink }
+                p.line(ui.canvas.Pt.new(6.5, 12.5), ui.canvas.Pt.new(10.5, 16.5), line)
+                p.line(ui.canvas.Pt.new(10.5, 16.5), ui.canvas.Pt.new(17.5, 8.5), line)
+            }
+        }
+    }
+    v.decorative()
+}
+
+priv fn tasks(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    if s.slice.section != "" {
+        kit.text(mut v, look, "section", .Meta, s.slice.section, .Soft)
         v.describe_heading()
+    }
+    day_line(s, c, mut v)
+    v.col("tasks", ui.Box {}) { mut v =>
+        for i in 0..shown_tasks(s) {
+            let t = s.slice.tasks[i]
+            let done = done_now(s, t)
+            let said = "${t.label}, ${t.time}, ${if done { "done. Press to undo" } else { "not done. Press to tick" }}"
+            v.col("task:${t.id}", ui.Box {}) { mut v =>
+                if i > 0 { kit.divider(mut v, look, "line") }
+                kit.row(mut v, look, "row", said, .Tick { id: t.id.clone(), done: !done, date: s.slice.date.clone() }) { mut v =>
+                    mark(mut v, c, "mark", done, t.next)
+                    let tone: kit.Tone = if done { .Soft } else { .Ink }
+                    let when: kit.Tone = if t.next && !done { .Accent } else { .Soft }
+                    // At very large text the time goes under its task, which keeps the whole width.
+                    if look.pt(look.body.size) > look.body.size * 1.5 {
+                        v.col("words", ui.Box { w: .Fill }) { mut v =>
+                            kit.text(mut v, look, "label", .Body, t.label, tone)
+                            if t.time != "" { kit.text(mut v, look, "time", .Number, t.time, when) }
+                        }
+                    } else {
+                        kit.text(mut v, look, "label", .Body, t.label, tone)
+                        if t.time != "" { kit.text_end(mut v, look, "time", .Number, t.time, when) }
+                    }
+                }
+            }
+        }
+    }
+    let held = s.slice.tasks.len() - shown_tasks(s)
+    if held > 0 { kit.button(mut v, look, "show", "${held} more", .Quiet, .More) }
+    if s.slice.more && held == 0 { kit.text(mut v, look, "more", .Meta, "Later tasks show as these are done.", .Soft) }
+}
+
+/// Last night as one thin shape, deep to awake, with its words under it.
+priv fn sleep(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let stages = s.slice.stages
+    if stages.is_empty() { return }
+    let look = c.look
+    let widths: Vec<ui.GridTrack> = []
+    let words = ""
+    for stage in stages {
+        widths.push(.Fr { n: std.num.max<u32>(stage.minutes, 1).to_f32() })
+        // No-break spaces, so that a stage never parts from its time.
+        let pair = stage.label.replace(" ", "\u{a0}")
+        words = if words == "" { pair } else { "${words}\u{a0}· ${pair}" }
+    }
+    v.col("night", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => night(mut v, look, stages, widths, words) }
+}
+
+priv fn night<Msg>(mut v: ui.View<Msg>, look: kit.Look, stages: Vec<Stage>, widths: Vec<ui.GridTrack>, words: str) {
+    kit.text(mut v, look, "slept_over", .Meta, "Sleep", .Soft)
+    v.describe_heading()
+    v.grid("sleep", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }, widths.view_of()) { mut v =>
+        for stage in stages {
+            let strength: f32 = if stage.name == "Deep" { 1.0 } else if stage.name == "REM" { 0.7 } else if stage.name == "Light" { 0.45 } else { 0.2 }
+            let st = v.style(ui.Style { bg: .Some(look.ink.with_alpha(strength)), radius: 2.0 })
+            v.col(stage.name, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { right: 2.0 } }) { mut v =>
+                v.rect("shape", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 }, style: st })
+            }
+        }
+    }
+    v.decorative()
+    kit.text(mut v, look, "stages", .Meta, words, .Soft)
+}
+
+/// Seven nights, oldest first: a full mark for in bed on time, a ring for late, a point for no record.
+priv fn week(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    if !s.slice.nights.is_empty() {
+        v.row("week", ui.Box { gap: 10.0, h: .Fixed { pt: 14.0 }, align: .Center }) { mut v =>
+            for i in 0..s.slice.nights.len() {
+                let night = s.slice.nights[i]
+                let side: f32 = if night == "none" { 4.0 } else { 14.0 }
+                let st = v.style(ui.Style {
+                    bg: .Some(if night == "on" { look.ink } else if night == "late" { ui.Color.clear() } else { look.ink.with_alpha(0.4) })
+                    border_w: if night == "late" { 1.5 } else { 0.0 }
+                    border: .Some(look.soft)
+                    radius: side * 0.5
+                })
+                v.col_ix(i, ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, pad: ui.Insets.all((14.0 - side) * 0.5) }) { mut v =>
+                    v.rect("night", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: st })
+                }
+            }
+        }
+        v.decorative()
+    }
+    if s.slice.bed != "" { kit.text(mut v, look, "bed", .Meta, s.slice.bed, .Soft) }
+}
+
+/// What leads the page: the next thing and when, or how the night went.
+priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let slice = s.slice
+    let look = c.look
+    if slice.title == "" { return }
+    // A time or a length of sleep is short enough to be drawn large.
+    let big: kit.Role = if slice.title.len() <= 7 { .Display } else { .Title }
+    let asks = slice.line != ""
+    if asks {
+        kit.ask_panel(mut v, look, "ask_panel") { mut v =>
+            kit.text(mut v, look, "title", big, slice.title)
+            // At very large text the task gives way to its time.
+            let size: kit.Role = if look.pt(look.body.size) > look.body.size * 1.5 { .Body } else { .Title }
+            kit.text(mut v, look, "line", size, slice.line)
+            if slice.meta != "" { kit.text(mut v, look, "meta", .Meta, slice.meta, .Accent) }
+        }
+    } else {
+        v.col("lead", ui.Box { gap: 6.0, pad: ui.Insets.xy(0.0, look.gap) }) { mut v =>
+            kit.text(mut v, look, "title", big, slice.title)
+            // A length of sleep, "7h 07m", would read as a time of day without its word.
+            if slice.title.len() <= 7 && slice.title.contains("h ") { kit.text(mut v, look, "slept", .Title, "slept") }
+            if slice.meta != "" { kit.text(mut v, look, "meta", .Body, slice.meta, .Soft) }
+        }
     }
 }
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let pad = look.page_pad
+    kit.page_ground(mut v, look, "ground")
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
+        let day = if s.slice.heading == "" { "Day" } else { s.slice.heading.clone() }
+        kit.heading(mut v, look, "head", .Title, day)
+        if !s.came { return }
+        // Why the page can't do all it should stands above whatever did come.
+        if s.slice.why != "" { kit.text(mut v, look, "why", .Body, s.slice.why, .Soft) }
+        let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, look.enter)
+        kit.enter(mut v, look, "lead-in", 0, open) { mut v => lead(s, c, mut v) }
+        kit.enter(mut v, look, "sleep-in", 1, open) { mut v => sleep(s, c, mut v) }
+        kit.enter(mut v, look, "tasks-in", 2, open) { mut v => tasks(s, c, mut v) }
+        if s.slice.note != "" { kit.text(mut v, look, "note", .Meta, s.slice.note, .Soft) }
+        if s.slice.loading { kit.progress(mut v, look, "loading", "Reading Health Connect") }
+        if s.slice.connect { kit.button(mut v, look, "connect", "Connect Health", .Quiet, .Connect) }
+        if !s.slice.stats.is_empty() {
+            v.row("stats", ui.Box { gap: look.gap * 2.0, pad: ui.Insets { top: look.gap } }) { mut v =>
+                for i in 0..s.slice.stats.len() {
+                    let stat = s.slice.stats[i]
+                    v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        kit.text(mut v, look, "value", .Title, stat.value)
+                        kit.text(mut v, look, "label", .Meta, if stat.label == "sleep" { "slept" } else { stat.label.clone() }, .Soft)
+                    }
+                }
+            }
+        }
+        week(s, c, mut v)
+    }
+}
+
+/// Forgets the tick held for `id`: any, or only the press numbered `n`.
+priv fn drop_pending(mut s: State, id: str, n: Option<u32>) {
+    let kept: Vec<Pending> = []
+    for p in s.pending {
+        let gone = p.id == id && (if n is .Some(k) { p.n == k } else { true })
+        if !gone { kept.push(Pending { id: p.id.clone(), done: p.done, n: p.n, heard: p.heard }) }
+    }
+    s.pending = move kept
+}
+
+pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Tick { id, done, date } => {
+            // The list may have turned to another day since this row was drawn.
+            if date != s.slice.date { return }
+            s.presses += 1
+            drop_pending(mut s, id, .None)
+            s.pending.push(Pending { id: id.clone(), done, n: s.presses })
+            out.send(.Tick { id: id.clone(), done, date: date.clone() })
+            cmds.after(std.time.millis(ANSWER_MS), .Expire { id: id.clone(), n: s.presses })
+        }
+        .Expire { id, n } => drop_pending(mut s, id, .Some(n))
+        .More => s.all = true
+        .Connect => out.send(.HealthConnect)
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
