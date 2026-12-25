@@ -367,7 +367,9 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             // A board that is not being read keeps the ages it had when it was.
             val at = if (s.homeLink == HomeLink.Live || s.openCodeReadAtMs <= 0L) now else s.openCodeReadAtMs
             val g = s.sessionGroups
-            val there = (g.waiting + g.running + g.finished).mapTo(HashSet()) { it.openId }
+            // Held asks have no rows drawn.
+            val drawn = (if (s.passHeld) emptyList() else g.waiting) + g.running + g.finished
+            val there = drawn.mapTo(HashSet()) { it.openId }
             val failed = shown.failed.values
             // A line with no row to stand on is said at the top; one with a row only there.
             val loose = failed.filter { it.open !in there }.map { it.words }
@@ -562,7 +564,10 @@ internal class SessionCommands(
         if (why != null) {
             doubts.value -= key
             if (d.state != "gone") {
-                fail(Failure(d.open, d.ask, d.print, "Couldn't check your answer to ${d.title}: $why.", unknown = false))
+                // Giving up on the check settles nothing: a line of unknown fate stays one.
+                val words = "Couldn't check your answer to ${d.title}: $why."
+                val failure = Failure(d.open, d.ask, d.print, words, unknown = false)
+                fail(failure.copy(unknown = bar.value.failed[failure.key]?.unknown == true))
             }
             return true
         }
