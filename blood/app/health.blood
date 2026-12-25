@@ -161,8 +161,10 @@ priv fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
     let parts = h.heading.split(" · ")
     // At large text the date goes under the name, which would otherwise break inside its word.
     if large(c) {
-        kit.heading(mut v, c.look, "name", .Title, "Health")
-        if parts.len() == 2 { kit.text(mut v, c.look, "date", .Meta, parts[1], .Soft) }
+        v.col("head", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
+            kit.heading(mut v, c.look, "name", .Title, "Health")
+            if parts.len() == 2 { kit.text(mut v, c.look, "date", .Meta, parts[1], .Soft) }
+        }
     } else {
         v.row("head", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
             kit.heading(mut v, c.look, "name", .Title, "Health")

@@ -72,6 +72,8 @@ pub struct Slice {
 
 pub struct State {
     pub slice: Slice = Slice {}
+    /// Notebook is on screen. Off it the shell's slices stop, so nothing here may keep frames coming.
+    open: bool = false
     /// The words sent to be saved and the name of that press. The field keeps them until the shell says they are safe.
     pub sent: str = ""
     pub token: str = ""
@@ -185,7 +187,22 @@ pub fn beat(mut s: State, c: next.Ctx, mut out: next.Out) -> (bool, bool) {
         s.step += 1
         redraw = true
     }
-    (redraw, settling || counting || s.slice.mic.active)
+    (redraw, settling || moving(s))
+}
+
+/// A recording or a delete countdown needs frames only while Notebook is on screen: off it, the word that either ended
+/// may never come.
+pub fn moving(s: State) -> bool {
+    if !s.open { return false }
+    if s.slice.mic.active { return true }
+    if s.slice.open is .Some(o) { return o.deleting == "counting" }
+    false
+}
+
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
+    true
 }
 
 /// Text large enough that two things no longer fit side by side.
@@ -208,7 +225,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
     v.col("page", box) { mut v =>
         if s.slice.why != "" {
-            kit.heading(mut v, c.look, "head", .Title, "Notebook")
+            // At the same path as with notes, where TalkBack's page actions look for it.
+            v.row("head", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.heading(mut v, c.look, "name", .Title, "Notebook") }
             kit.text(mut v, c.look, "why", .Body, s.slice.why, .Soft)
         } else if s.slice.open is .Some(note) {
             reader(s, c, mut v, note)

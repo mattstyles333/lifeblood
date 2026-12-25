@@ -366,6 +366,7 @@ pub fn Screens.beat(mut s: Screens, c: Ctx, mut out: Out) -> (bool, bool) {
 /// is one that cares and this is news to it.
 pub fn Screens.shown(mut s: Screens, page: Screen, on: bool) -> bool {
     match page {
+        .Notebook => next.notebook.shown(mut s.notebook, on)
         .Feed => next.feed.shown(mut s.feed, on)
         .Day => next.day.shown(mut s.day, on)
         .Gym => next.gym.shown(mut s.gym, on)

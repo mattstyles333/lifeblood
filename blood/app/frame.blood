@@ -301,6 +301,8 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
             return
         }
     }
+    // Sessions can be left out of the order; today's screen still shows them.
+    if name == "sessions" { f.out.send(.Classic { screen: name.clone() }) }
 }
 
 /// Does what the screens asked the frame for.

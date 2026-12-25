@@ -214,12 +214,15 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if !s.once(c, "log/${exercise}/${index}") { return }
             command(mut out, "{\"do\":\"gym_log\",\"exercise\":${quoted(exercise)},\"index\":${index},\"kg\":${weight(kg)},\"reps\":${reps}}")
             out.send(.Buzz { kind: "tick" })
+            // The rest, then the next weight, are at the top.
+            s.scrolls += 1
         }
         .Save { exercise, index, kg, reps } => {
             if !s.once(c, "save/${exercise}/${index}/${weight(kg)}/${reps}") { return }
             command(mut out, "{\"do\":\"gym_save\",\"exercise\":${quoted(exercise)},\"index\":${index},\"kg\":${weight(kg)},\"reps\":${reps}}")
             s.editing = 0
             s.draft = ""
+            s.scrolls += 1
         }
         .Edit { exercise, index } => {
             if s.shown() is .Some(l) { if s.slice.lifts[l].id != exercise { return } }
@@ -250,6 +253,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Add { exercise } => {
             if !s.picker { return }
             s.picker = false
+            s.scrolls += 1
             s.selected = exercise.clone()
             s.editing = 0
             s.draft = ""
