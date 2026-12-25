@@ -29,7 +29,8 @@ priv fn level(stage: str) -> f32 {
 priv fn axis(l: kit.Look) -> f32 { l.pt(l.meta.size) * 2.2 }
 
 priv fn duration(minutes: u64) -> str {
-    "${minutes / 60}h ${if minutes % 60 < 10 { "0" } else { "" }}${minutes % 60}m"
+    if minutes < 60 { "${minutes}m" }
+    else { "${minutes / 60}h ${if minutes % 60 < 10 { "0" } else { "" }}${minutes % 60}m" }
 }
 
 /// "6h 5m asleep" is read oddly: a screen reader gets "6 hours 5 minutes".
