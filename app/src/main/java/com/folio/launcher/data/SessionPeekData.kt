@@ -134,11 +134,12 @@ data class PeekDisplay(
  * True when a resource holds a character that can render as a line of its own or as an invisible
  * control (brief folio-8h): CONTROL, LINE_SEPARATOR, PARAGRAPH_SEPARATOR, FORMAT or an unpaired
  * SURROGATE. That covers `\n`, `\r`, tab, U+2028, U+2029, the bidi overrides/isolates and the tag
- * characters; the card still shows it as received, but never offers the approve hold. Read by code
- * point, since format characters above U+FFFF are two UTF-16 units that each look harmless.
+ * characters, and everything in [INVISIBLE]; the card still shows it as received, but never offers
+ * the approve hold. Read by code point, since format characters above U+FFFF are two UTF-16 units
+ * that each look harmless.
  */
 private fun deceptiveResource(text: String): Boolean = text.codePoints().anyMatch { point ->
-    when (Character.getType(point)) {
+    invisible(point) || when (Character.getType(point)) {
         Character.CONTROL.toInt(),
         Character.LINE_SEPARATOR.toInt(),
         Character.PARAGRAPH_SEPARATOR.toInt(),
@@ -150,17 +151,46 @@ private fun deceptiveResource(text: String): Boolean = text.codePoints().anyMatc
 }
 
 /**
- * True when an action or message holds a FORMAT character, an unpaired SURROGATE or a CONTROL other
- * than `\n` and `\t` (brief folio-8h): a plain newline or tab in the message is harmless, a bidi
- * override is not. Read by code point, as [deceptiveResource] is.
+ * True when an action or message holds something in [INVISIBLE], a FORMAT character, an unpaired
+ * SURROGATE or a CONTROL other than `\n` and `\t` (brief folio-8h): a plain newline or tab in the
+ * message is harmless, a bidi override is not. Read by code point, as [deceptiveResource] is.
  */
 private fun deceptiveLine(text: String): Boolean = text.codePoints().anyMatch { point ->
-    when (Character.getType(point)) {
+    invisible(point) || when (Character.getType(point)) {
         Character.FORMAT.toInt(), Character.SURROGATE.toInt() -> true
         Character.CONTROL.toInt() -> point != '\n'.code && point != '\t'.code
         else -> false
     }
 }
+
+/**
+ * Code points that draw as nothing, or break a line unseen, whatever their type says: Unicode's
+ * default ignorables and a few blanks. U+FE0E and U+FE0F are left out, as ordinary emoji use them.
+ */
+private val INVISIBLE = listOf(
+    0x00AD..0x00AD, // soft hyphen
+    0x034F..0x034F, // combining grapheme joiner
+    0x061C..0x061C, // Arabic letter mark
+    0x115F..0x1160, // Hangul choseong and jungseong fillers
+    0x17B4..0x17B5, // Khmer inherent vowels
+    0x180B..0x180F, // Mongolian variation selectors and vowel separator
+    0x200B..0x200F, // zero-width space and joiners, direction marks
+    0x2028..0x202E, // line and paragraph separators, bidi embeddings and overrides
+    0x2060..0x206F, // word joiner, invisible operators, bidi isolates, deprecated controls
+    0x2800..0x2800, // blank Braille pattern
+    0x3164..0x3164, // Hangul filler
+    0xFE00..0xFE0D, // variation selectors 1 to 14
+    0xFEFF..0xFEFF, // zero-width no-break space
+    0xFFA0..0xFFA0, // halfwidth Hangul filler
+    0xFFF0..0xFFFB, // reserved ignorables and interlinear annotation controls
+    0x16FE4..0x16FE4, // Khitan small script filler
+    0x1BCA0..0x1BCA3, // shorthand format controls
+    0x1D159..0x1D159, // musical null notehead
+    0x1D173..0x1D17A, // invisible musical beams and slurs
+    0xE0000..0xE0FFF, // tags, variation selectors 17 to 256, reserved ignorables
+)
+
+private fun invisible(point: Int): Boolean = INVISIBLE.any { point in it }
 
 /** What the user put in one field of a form, as the card keeps it while it is open. */
 data class FieldInput(

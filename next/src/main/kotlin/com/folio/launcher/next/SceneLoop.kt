@@ -9,10 +9,14 @@ import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
+/** The longest step of building ahead since the process began. Scene threads write it. */
+@Volatile private var longestStepNs = 0L
+
 /**
  * How smooth it has been, for the theme on screen, since the start or since the numbers line was last turned on: late
  * frames of all frames and the worst one, for the interface and then the scene. Numbers only, kept in memory, never sent
- * or logged. From any thread; empty without the library. The numbers line shows it, and a Settings › About row can.
+ * or logged. Then the longest step of building ahead, which a surface going away may have to sit out. From any thread;
+ * empty without the library. The numbers line shows it, and a Settings › About row can.
  */
 fun smoothness(): String {
     val n = LongArray(6)
@@ -22,7 +26,7 @@ fun smoothness(): String {
         return ""
     }
     fun part(name: String, at: Int) = "$name ${n[at + 1]}/${n[at]} late, worst ${(n[at + 2] + 500) / 1000} ms"
-    return part("ui", 0) + " · " + part("scene", 3)
+    return part("ui", 0) + " · " + part("scene", 3) + " · step ${(longestStepNs + 500_000) / 1_000_000} ms"
 }
 
 /** For the numbers line. [fps] counts only while RUNNING. */
@@ -55,6 +59,11 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     @Volatile private var pointerX = 0f
     @Volatile private var pointerY = 0f
     @Volatile private var movedNs = Long.MIN_VALUE / 2
+
+    // Written by the main thread as soon as it knows, ahead of what it posts: neither a frame nor a step of building starts
+    // after them.
+    @Volatile private var going = false
+    @Volatile private var hiding = false
 
     // From here down, the scene thread only.
     private var scene = 0L
@@ -94,6 +103,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
 
     /** A new surface, or a new size for this one. */
     fun surface(next: Surface, width: Int, height: Int) {
+        going = false
         handler.post {
             if (!opened) {
                 opened = true
@@ -104,7 +114,8 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
                 }
             }
             surface = next
-            voted = 0f
+            // Unknown: the same surface at a new size keeps its vote, which calm has yet to take back.
+            voted = Float.NaN
             if (scene == 0L || lost) {
                 paintPlain()
             } else {
@@ -120,6 +131,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
      * Posted behind anything that came before, so an earlier [surface] can't bring a dead one back.
      */
     fun surfaceGone() {
+        going = true
         val done = CountDownLatch(1)
         handler.post {
             stop()
@@ -142,6 +154,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
 
     /** Hidden means no ticks at all, not ticks that draw nothing. */
     fun shown(now: Boolean) {
+        hiding = !now
         handler.post {
             if (now == shown) return@post
             shown = now
@@ -258,7 +271,8 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
 
     private val frame = Choreographer.FrameCallback { ns ->
         scheduled = false
-        if (!canDraw()) return@FrameCallback
+        // A frame may have to build all a scene needs: not one while the main thread waits, or is about to.
+        if (going || hiding || !canDraw()) return@FrameCallback
         if (drewNs == 0L) drewNs = ns // counts a wait for the very first picture too
         sendWishes(ns)
         when (Scene.tick(scene, ns)) {
@@ -285,9 +299,13 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     /** Builds what will likely be needed next, a piece at a time while nothing moves, then stops asking. */
     private val prepare = object : Runnable {
         override fun run() {
-            if (!canDraw() || calm) return
+            if (going || hiding || !canDraw() || calm) return
             var more = System.nanoTime() - lastMoved(System.nanoTime()) < SECOND_NS
-            if (!more) ifThere { more = Scene.prepare(scene) }
+            if (!more) {
+                val from = System.nanoTime()
+                ifThere { more = Scene.prepare(scene) }
+                longestStepNs = maxOf(longestStepNs, System.nanoTime() - from)
+            }
             if (more) handler.postDelayed(this, PREPARE_STEP_MS)
         }
     }

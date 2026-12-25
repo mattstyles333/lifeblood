@@ -292,9 +292,9 @@ uint32_t scene_host_prepare(OpagentScene *s) {
         const uint32_t on = s->world.hand.to;
         const uint32_t likely[] = { FLAT, (on + 1u) % SCENE_KINDS, (on + 2u) % SCENE_KINDS }; // panels, the next theme
         uint32_t i = 0;
-        while (i < 3 && s->gpu.passes[likely[i]].samples != 0) i++;
+        while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
         if (i == 3) gpu_cache_save(&s->gpu);
-        else if (gpu_pass(&s->gpu, likely[i])) more = 1;
+        else if (gpu_pass_step(&s->gpu, likely[i])) more = 1;
         else { // half made is never kept
             gpu_close(&s->gpu);
             s->fits = false;
