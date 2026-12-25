@@ -98,7 +98,7 @@ pub fn page_screen(name: str) -> Screen {
 
 /// The pages Blood doesn't draw yet: `next.waiting` stands in for them. A finished page leaves this list.
 pub fn waits(s: Screen) -> bool {
-    match s { .Sessions | .Notebook | .Feed | .Day | .Health | .Gym => true, _ => false }
+    match s { .Notebook | .Feed | .Day | .Health | .Gym => true, _ => false }
 }
 
 /// The box a screen is drawn in.

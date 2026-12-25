@@ -113,8 +113,7 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
                 .distinctUntilChanged()
                 .map { gridSlice(it.apps, it.rail, it.launches, it.hidden.toSet()) },
         ),
-        json(Bridge.SESSIONS, of(::sessionsSlice)),
-        json(Bridge.PEEK, of { peekSlice(it.peek) }),
+        *com.folio.launcher.next.pages.sessionSlices(model),
         Slice(
             Bridge.SEARCH,
             combine(

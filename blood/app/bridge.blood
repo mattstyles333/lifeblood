@@ -44,6 +44,7 @@ pub const ONBOARDING: i32 = 27
 pub const ICONS: i32 = 30
 /// Go to a page. With `reset`, everything closes first.
 pub const ROUTE: i32 = 40
+pub const SLIP: i32 = 42
 /// The answer to the command `shortcuts`.
 pub const SHORTCUTS: i32 = 41
 
@@ -94,6 +95,8 @@ pub enum Command {
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
+    /// A command a page wrote itself, whole.
+    Raw { json: str }
     // Settings, as `pages/SettingsCommands.kt` reads them. A switch carries the value wanted, never "toggle".
     SetMotion { to: str }
     SetClock { on: bool }
@@ -184,6 +187,7 @@ pub fn Command.json(c: Command) -> str {
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"
+        .Raw { json } => json.clone()
         .SetMotion { to } => "{\"do\":\"set_motion\",\"to\":${quoted(to)}}"
         .SetClock { on } => "{\"do\":\"set_clock\",\"on\":${on}}"
         .Photo { act } => "{\"do\":\"photo\",\"act\":${quoted(act)}}"
