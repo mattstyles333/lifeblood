@@ -1,26 +1,139 @@
-/// The home page: the clock and the date. The 3D scene shows through everything it leaves clear.
+/// The home page: the clock and the date over the 3D scene, on a ground that keeps them readable over a bright sky.
+/// The quote is drawn here too, in the room lines.blood leaves under the home lines.
 namespace next.home
 
+@derive(Copy)
 pub enum Msg { Nothing }
 
+@derive(Copy)
 pub struct State {}
+
+/// How far below the status bar the clock starts.
+const TOP: f32 = 24.0
+/// How far the ground's lower edge takes to fade into the scene.
+pub const FADE: f32 = 56.0
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
 /// The clock's node. Holding it shows the scene's numbers.
-pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("clock") }
+pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
+
+/// The one left edge of the page's words: the page's own, or further in where a panel's words can't reach it.
+pub fn edge(look: kit.Look) -> f32 { std.num.max<f32>(look.page_pad, 8.0 + look.gap + 4.0) }
+
+/// A panel's margin, so that the words inside it start on `edge`.
+pub fn panel_margin(look: kit.Look) -> f32 { edge(look) - look.gap - 4.0 }
+
+/// The ground under words that stand on the scene: solid, with a fading lower edge where `fade` asks for one. It
+/// takes its material from the look, and is denser where the look's air is brighter (`mist`), so that small white
+/// text keeps 4.5:1 over cloud at midday.
+pub fn ground<Msg>(mut v: ui.View<Msg>, look: kit.Look, fade: bool) {
+    let dense = look.panel.with_alpha(0.45 + 0.36 * ui.clamp01(look.mist / 26.0))
+    v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.rect("solid", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(dense) }) })
+        if fade {
+            let out = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dense, to: dense.with_alpha(0.0), vertical: true }) })
+            v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: FADE }, style: out })
+        }
+    }
+    v.decorative()
+}
+
+/// One character of the clock. A new one takes the old one's place with the theme's own motion: it fades in from as
+/// far below and with as much bounce as the look gives an arrival. Nothing runs between two minutes.
+priv fn glyph<Msg>(mut v: ui.View<Msg>, look: kit.Look, ch: str) {
+    let moving = v.style(ui.Style {
+        color: .Some(look.ink)
+        font: ui.Font { letter_spacing: 0.0, ..look.font(.Display) }
+        fade_enter: true
+        fade_exit: true
+        enter_dy: if look.calm { 0.0 } else { look.rise }
+        transition: .Curve(look.enter.enter)
+    })
+    v.text_box(ch, ch, .Hug, .Hug, moving)
+}
+
+priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str) {
+    v.stack("clock", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+        // The whole time, unseen: it is what TalkBack reads and what gives the clock its size.
+        let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font { letter_spacing: 0.0, ..look.font(.Display) } })
+        v.text_box("time", time, .Hug, .Hug, unseen)
+        v.row("glyphs", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+            let bytes = std.bytes.of_str(time)
+            let at: u64 = 0
+            let i: u64 = 0
+            loop {
+                if at >= time.len() { break }
+                let (_, step) = ui.utf8_scalar(bytes.view_of(), at, time.len())
+                if step == 0 { break }
+                v.stack_ix(i, ui.Box { w: .Hug, h: .Hug }) { mut v => glyph(mut v, look, time[at..at + step]) }
+                at += step
+                i += 1
+            }
+            v.decorative()
+        }
+    }
+}
 
 pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
-    v.col("home", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: look.page_pad, top: c.top + 72.0, right: look.page_pad, bottom: 0.0 } }) { mut v =>
-        let clock = v.style(ui.Style { color: .Some(look.ink), font: look.font(.Display) })
-        v.text_box("clock", c.model.clock, .Fill, .Hug, clock)
-        kit.text(mut v, c.look, "line", .Body, c.model.line, .Soft)
-        if c.counting {
-            v.spacer("gap", .Fill, .Fixed { pt: look.gap })
-            kit.text(mut v, c.look, "numbers", .Meta, c.model.numbers, .Soft)
+    let followed = next.lines.shows(c)
+    v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        // With lines under it, the ground runs on into theirs, and fades there.
+        ground(mut v, look, !followed)
+        let room = ui.Insets { left: edge(look), top: c.top + TOP, right: look.page_pad, bottom: if followed { look.gap } else { FADE } }
+        v.col("words", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
+            clock(mut v, look, c.model.clock)
+            let date = match c.model.home.ringer {
+                "vibrate" => "${c.model.line} · Vibrate"
+                "silent" => "${c.model.line} · Silent"
+                _ => c.model.line.clone()
+            }
+            kit.text(mut v, look, "date", .Body, date)
+            if c.counting {
+                v.spacer("gap", .Fill, .Fixed { pt: look.gap })
+                kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft)
+            }
         }
     }
+}
+
+/// The quote and who said it, on its own panel near the thumb. It arrives in the theme's own time and leaves the same
+/// way when a line needs the owner.
+pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
+    let look = c.look
+    let words = c.model.home.quote
+    let shown = wanted && !words.is_empty()
+    let open = v.spring("quote", if shown { 1.0 } else { 0.0 }, if shown { look.enter } else { look.exit })
+    if open <= 0.01 || words.is_empty() { return }
+    let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
+    kit.enter(mut v, look, "arrival", 0, open) { mut v =>
+        v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(panel_margin(look), look.gap) }) { mut v =>
+            kit.panel(mut v, look, "quote") { mut v =>
+                let said = next.lines.fit(mut v, "“${words}”", look.font(.Body), wide, 4)
+                kit.text(mut v, look, "words", .Body, said)
+                if !c.model.home.author.is_empty() {
+                    let who = next.lines.fit(mut v, c.model.home.author, look.font(.Meta), wide, 1)
+                    kit.text(mut v, look, "author", .Meta, who, .Soft)
+                }
+            }
+        }
+    }
+}
+
+/// The clock and the date rise and fade as the app sheet comes up, so the sheet never cuts them. `pull` is how far the
+/// sheet shows. The frame calls this once a frame: it only moves what is drawn, and never rebuilds it.
+pub fn follow<Msg>(mut w: ui.Scene<Msg>, pull: f32) {
+    let id = next.within(.Home).child("home")
+    move_to(mut w, id, .Y, -pull * 0.5)
+    move_to(mut w, id, .Alpha, 1.0 - ui.clamp01(pull / 160.0))
+}
+
+/// Holds a node at `x`, asking for a repaint only when it isn't there already.
+pub fn move_to<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, x: f32) {
+    if w.motion.is_pinned(id, prop) && w.motion.at(id, prop, w.now_ns).x == x { return }
+    w.motion.animate(id, prop, ui.motion.Pose { x, v: 0.0 }, x, w.now_ns, .Curve(next.gesture.RISE))
+    w.pending = w.pending.join(.Paint)
 }
 
 pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}

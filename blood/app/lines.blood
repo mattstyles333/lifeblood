@@ -1,20 +1,250 @@
-/// The hub's lines on the home page.
+/// The hub's lines under the date. A line that needs the owner leads on the page's one panel; the others are quiet
+/// rows on one edge. A tap runs a line's action, a swipe to the right dismisses it. Nothing of a line is logged.
 namespace next.lines
 
-pub enum Msg { Nothing }
+@derive(Copy)
+pub enum Msg { Tap { at: u64 } }
 
 pub struct State {
+    /// The line under the finger, or the one let go of last.
+    drag: str = ""
+    dx: f32 = 0.0
+    /// The finger has left it and the row has still to be sent home or away.
+    loose: bool = false
+    /// Dismissed here and not yet gone from the slice: not drawn, and never tapped or dismissed again.
+    gone: Vec<str> = []
 }
 
-pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
+/// The kind of line that asks for the owner.
+const NEEDS_OWNER: str = "session"
+const DOT: f32 = 6.0
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.HOME { return false }
+    let .Some(home) = next.decode<next.HomeSlice>(data) else { return false }
+    let still: Vec<str> = []
+    for id in s.gone { if at(home.lines, id) is .Some(_) { still.push(id.clone()) } }
+    s.gone = move still
+    true
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+/// A hint takes the lines' place, as on the classic home.
+pub fn shows(c: next.Ctx) -> bool { c.model.home.hint.is_empty() && !c.model.home.lines.is_empty() }
 
-/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+priv fn at(lines: [next.Line], id: str) -> Option<u64> {
+    for i in 0..lines.len() { if lines[i].id == id { return .Some(i) } }
+    .None
+}
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+/// Android's text size as a factor, from what the look makes of 15 sp.
+priv fn scale(c: next.Ctx) -> f32 { c.look.pt(15.0) / 15.0 }
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+priv fn lead(c: next.Ctx) -> Option<u64> {
+    let lines = c.model.home.lines
+    for i in 0..lines.len() { if lines[i].kind == NEEDS_OWNER { return .Some(i) } }
+    .None
+}
+
+/// Which lines are drawn, in order: the one that needs the owner first, then the rest as they came; three of them, or
+/// fewer at large text.
+priv fn order(s: State, c: next.Ctx) -> Vec<u64> {
+    let list: Vec<u64> = []
+    if !shows(c) { return list }
+    let lines = c.model.home.lines
+    let most: u64 = if scale(c) <= 1.3 { 3 } else if scale(c) <= 2.0 { 2 } else { 1 }
+    let first = lead(c)
+    if first is .Some(i) { if !s.gone.contains(lines[i].id) { list.push(i) } }
+    for i in 0..lines.len() {
+        if list.len() >= most { break }
+        if first != .Some(i) && !s.gone.contains(lines[i].id) { list.push(i) }
+    }
+    list
+}
+
+priv fn row_id(id: str) -> ui.Id { next.within(.Lines).child("page").child("top").child("rows").child(id) }
+
+priv fn go_id(id: str) -> ui.Id { row_id(id).child("margin").child("row").child("hit") }
+
+/// `words` cut with an ellipsis to about `lines` lines of `wide` points.
+pub fn fit<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font, wide: f32, lines: u64) -> str {
+    // Wrapping at spaces wastes a little of every line but the last.
+    let room = wide * (lines.to_f32() - 0.12 * (lines - 1).to_f32())
+    if v.measure_text(words, font) <= room { return words.clone() }
+    let low: u64 = 0
+    let high = words.len()
+    while low + 1 < high {
+        let mid = words.floor_char_boundary((low + high) / 2)
+        if mid <= low { break }
+        let cut = "${words[0..mid]}…"
+        if v.measure_text(cut, font) <= room { low = mid } else { high = mid }
+    }
+    // Back to the last whole word, unless that loses half of what fits.
+    let end = low
+    while end > low / 2 {
+        let before = words.floor_char_boundary(end - 1)
+        if words[before..end] == " " { break }
+        end = before
+    }
+    let kept = if end > low / 2 { end } else { low }
+    "${words[0..kept].trim()}…"
+}
+
+priv fn dot<Msg>(mut v: ui.View<Msg>, colour: ui.Color) {
+    v.rect("dot", ui.Box { w: .Fixed { pt: DOT }, h: .Fixed { pt: DOT }, style: v.style(ui.Style { bg: .Some(colour), radius: DOT / 2.0 }) })
+}
+
+priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64, margin: f32) {
+    let look = c.look
+    let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(margin, 0.0) }) { mut v =>
+        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { at }) { mut v =>
+            v.col("wide", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.ask_panel(mut v, look, "ask_panel") { mut v =>
+                    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        dot(mut v, look.accent)
+                        kit.text(mut v, look, "label", .Meta, "Needs you", .Accent)
+                    }
+                    let text = fit(mut v, line.text, look.font(.Body), wide, 3)
+                    kit.text(mut v, look, "text", .Body, text)
+                    if !line.detail.is_empty() {
+                        let more = fit(mut v, line.detail, look.font(.Meta), wide, 2)
+                        kit.text(mut v, look, "detail", .Meta, more, .Soft)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A quiet line: only its words, on the date's edge. One that needs the owner too is in the accent.
+priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64) {
+    let look = c.look
+    let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
+    let large = scale(c) > 1.3
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: next.home.edge(look), right: look.page_pad } }) { mut v =>
+        kit.row(mut v, look, "row", "${line.text}${detail}", .Tap { at }) { mut v =>
+            let text = fit(mut v, line.text, look.font(.Body), wide, if large { 2 } else { 1 })
+            if line.kind == NEEDS_OWNER { kit.text(mut v, look, "text", .Body, text, .Accent) }
+            else { kit.text(mut v, look, "text", .Body, text) }
+        }
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let lines = c.model.home.lines
+    let shown = order(s, c)
+    let needs = shown.len() > 0 && lines[shown[0]].kind == NEEDS_OWNER
+    let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if shows(c) {
+            v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                next.home.ground(mut v, look, true)
+                v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0, pad: ui.Insets { bottom: next.home.FADE } }) { mut v =>
+                    for k in 0..shown.len() {
+                        let line = lines[shown[k]]
+                        kit.enter(mut v, look, line.id, k, open) { mut v =>
+                            if k == 0 && needs { asking(c, mut v, line, shown[k], next.home.panel_margin(look)) }
+                            else { quiet(c, mut v, line, shown[k]) }
+                        }
+                    }
+                }
+            }
+        }
+        v.spacer("room", .Fill, .Fill)
+        // The quote steps back for a line that needs the owner, and for any line once text is large.
+        next.home.quote(c, mut v, !needs && (shown.is_empty() || scale(c) <= 1.3))
+    }
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Tap { at } => {
+            let lines = c.model.home.lines
+            if at < lines.len() && !s.gone.contains(lines[at].id) { out.send(.LineTap { id: lines[at].id.clone() }) }
+        }
+    }
+}
+
+priv fn line_at(s: State, c: next.Ctx, id: ui.Id) -> Option<str> {
+    for i in order(s, c) {
+        let line = c.model.home.lines[i].id
+        if go_id(line) == id { return .Some(line.clone()) }
+    }
+    .None
+}
+
+/// A sideways drag that began on a line is the line's, so it never turns the page.
+pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
+    axis is .Sideways && line_at(s, c, id) is .Some(_)
+}
+
+priv fn dismiss(mut s: State, id: str, mut out: next.Out) {
+    if s.gone.contains(id) { return }
+    s.gone.push(id.clone())
+    out.send(.LineDismiss { id: id.clone() })
+}
+
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    let .Some(id) = line_at(s, c, t.id) else {
+        // The hub moved the dragged line out of sight before the finger left it: its offset still has to go.
+        if !s.drag.is_empty() && (t.phase is .End || t.phase is .Cancel) {
+            s.dx = 0.0
+            s.loose = true
+        }
+        return
+    }
+    match t.phase {
+        .Move => {
+            s.drag = id.clone()
+            s.dx = std.num.max<f32>(t.dx, 0.0)
+            s.loose = false
+        }
+        .End => {
+            s.drag = id.clone()
+            s.loose = true
+            if next.gesture.swiped(t.dx, t.vx, c.width, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
+                s.dx = c.width
+                dismiss(mut s, id, mut out)
+            } else {
+                s.dx = 0.0
+            }
+        }
+        .Cancel => {
+            s.drag = id.clone()
+            s.dx = 0.0
+            s.loose = true
+        }
+        .Act => { if c.action == "Dismiss" { dismiss(mut s, id, mut out) } }
+        _ => ()
+    }
+}
+
+pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    for i in order(s, c) { list.push(ui.android.ReaderAction { id: go_id(c.model.home.lines[i].id), label: "Dismiss" }) }
+}
+
+/// Moves the dragged row with the finger, springs it home when let go short, and fades the lines with the app sheet.
+/// The frame calls this once a frame; none of it rebuilds the tree, except once after a dismissal to close the gap.
+pub fn follow<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>, pull: f32) {
+    next.home.move_to(mut w, next.within(.Lines).child("page"), .Alpha, 1.0 - ui.clamp01(pull / 160.0))
+    if s.drag.is_empty() { return }
+    let id = row_id(s.drag)
+    if !s.loose {
+        next.home.move_to(mut w, id, .X, s.dx)
+        return
+    }
+    let away = s.dx > 0.0
+    s.loose = false
+    s.drag = ""
+    if away || c.look.calm {
+        // A dismissed row is dropped by the rebuild; its offset goes too, in case the hub sends the line again.
+        next.home.move_to(mut w, id, .X, 0.0)
+        if away { w.invalidate() }
+    } else {
+        w.motion.animate(id, .X, w.motion.at(id, .X, w.now_ns), 0.0, w.now_ns, .Curve(next.gesture.RISE))
+        w.pending = w.pending.join(.Paint)
+    }
+}

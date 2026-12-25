@@ -265,7 +265,8 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
     let empty = bare && app.frame.page == app.frame.home && app.frame.finger.id.is_none() && app.frame.finger.who != .Dock
     let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
-    if empty && !on_clock { app.frame.finger.who = .Ringer }
+    // Nor behind the navigation bar.
+    if empty && !on_clock && y <= app.frame.c.height - app.frame.c.bottom { app.frame.finger.who = .Ringer }
     app.frame.finger_held(mut app.surface.inner.window)
     app.surface.inner.window.invalidate()
 }
