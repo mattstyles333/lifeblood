@@ -288,6 +288,7 @@ static bool open_slots(Gpu *g) {
 }
 
 static void close_passes(Gpu *g) {
+    pet_forget_passes(g);
     for (uint32_t kind = 0; kind <= FLAT; kind++) {
         Pass *p = &g->passes[kind];
         for (uint32_t i = 0; i < sizeof(p->draw) / sizeof(p->draw[0]); i++)
@@ -597,6 +598,7 @@ void gpu_close(Gpu *g) {
     if (whole) {
         g->DeviceWaitIdle(g->device); // answers at once on a lost device
         targets_close(g, false);
+        pet_close(g);
         close_passes(g);
         if (g->cache) g->DestroyPipelineCache(g->device, g->cache, NULL);
         for (uint32_t i = 0; i < SLOTS; i++) {

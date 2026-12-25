@@ -67,6 +67,21 @@ uint32_t scene_world_touch(SceneWorld *world, float aspect, float x, float y);
 uint32_t scene_world_points(SignalPoint *points, size_t count);
 uint32_t scene_world_mesh(uint32_t seed, SceneVertex *vertices, size_t vertex_count, uint16_t *indices, size_t index_count);
 
+// Bloody: `PetInput`, `PetPlace`, `PetFrame` and `Theme` in Blood.
+typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; } PetInput;
+typedef struct PetPlace { float x, y, tall, aspect; } PetPlace;
+typedef struct PetTheme { uint32_t sky, horizon, ground, accent; float strength; } PetTheme;
+// The shaders' block, then how many to draw.
+enum { PET_BLOCK = (1 + 3 + 1 + 1 + 9 + 4 + 64 * 4) * 16, PET_RIG = 1024 };
+typedef struct PetFrame { _Alignas(16) uint8_t block[PET_BLOCK]; uint32_t beans, tubes, eggs, mirror; } PetFrame;
+
+uint32_t scene_world_pet_open(void *rig, const PetInput *input);
+uint32_t scene_world_pet_step(void *rig, const PetInput *input, float dt);
+uint32_t scene_world_pet_frame(const void *rig, const PetPlace *place, uint32_t kind, float day, const PetTheme *theme,
+    PetFrame *out);
+float scene_world_pet_ride(const SceneWorld *world, float aspect, float x, float y);
+uint32_t scene_world_pet_grid(uint32_t cols, uint32_t rows, uint16_t *indices, size_t count);
+
 // What ../library.blood passes the calls of scene.h on to.
 OpagentScene *scene_host_create(uint32_t seed, float start);
 void scene_host_destroy(OpagentScene *scene);
@@ -74,6 +89,7 @@ void scene_host_set_surface(OpagentScene *scene, void *window, uint32_t width, u
 void scene_host_resize(OpagentScene *scene, uint32_t width, uint32_t height);
 void scene_host_set_state(OpagentScene *scene, const OpagentSceneState *state);
 void scene_host_touch(OpagentScene *scene, float x, float y);
+void scene_host_set_pet(OpagentScene *scene, const OpagentPet *pet);
 void scene_host_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);
 void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 uint32_t scene_host_tick(OpagentScene *scene, uint64_t frame_time_ns);

@@ -1,5 +1,5 @@
 #!/bin/sh
-# tools/pet.sh shaders    after editing shaders/pet*: makes tools/pet_spv.h, which is committed
+# tools/pet.sh shaders    after editing shaders/pet* or over*: makes host/pet_spv.h, which is committed
 # tools/pet.sh build      the desk build of the scene (which has Bloody in it) and build/pet_render
 # tools/pet.sh show       both of the above, then the sheet and the clip into build/pet/
 set -eu
@@ -12,14 +12,14 @@ shaders() {
     {
         echo "// Made by tools/pet.sh shaders from shaders/. Do not edit."
         echo "#include <stdint.h>"
-        for name in pet.vert pet.frag; do
+        for name in pet.vert pet.frag over.vert over.frag; do
             "$NDK/shader-tools/linux-x86_64/glslc" --target-env=vulkan1.1 -O -mfmt=c -o build/pet.inc "shaders/$name"
             printf 'static const uint32_t SPV_%s[] =\n' "$(echo "$name" | tr '.a-z' '_A-Z')"
             cat build/pet.inc
             echo ";"
         done
     } > "$out"
-    mv "$out" tools/pet_spv.h
+    mv "$out" host/pet_spv.h
 }
 
 build() {

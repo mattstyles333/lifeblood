@@ -83,6 +83,9 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private var agents = 0
     // A new loop tells its count, even none: the scene's C side keeps the last one.
     private var agentsStale = true
+    private var petInput: PetInput? = null
+    private var petPlace = PetPlace()
+    private var petStale = false
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -226,7 +229,21 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     fun hot(now: Boolean) {
         handler.post {
             hot = now
+            petStale = petStale || petInput != null
             ask()
+        }
+    }
+
+    /** The pet and where Home has room for him; a null [input] is no pet. */
+    internal fun pet(input: PetInput?, place: PetPlace) {
+        handler.post {
+            if (input == petInput && place == petPlace) return@post
+            petInput = input
+            petPlace = place
+            petStale = true
+            ask()
+            // What draws him is built a piece at a time, as the themes are.
+            prepareSoon()
         }
     }
 
@@ -368,6 +385,10 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
             // The one place that calls opagent_scene_set_panels.
             ifThere { Scene.panels(scene, panels) }
         }
+        if (petStale) {
+            petStale = false
+            ifThere { Scene.pet(scene, petInput?.let { petValues(it) }) }
+        }
         val x = pointerX
         val y = pointerY
         if (stateStale || x != sentX || y != sentY) {
@@ -391,6 +412,12 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
         // Never under 60: the display would slow the interface down with it.
         vote(if (calm) 0f else maxOf(wanted, FPS).toFloat())
     }
+
+    /** `OpagentPet`, field for field. A warm phone gets the coarser him. */
+    private fun petValues(him: PetInput): FloatArray = floatArrayOf(
+        him.state.toFloat(), him.weather.toFloat(), him.hat.toFloat(), him.calm.toFloat(), him.touches.toFloat(),
+        him.busy, him.lookX, him.lookY, petPlace.feet, petPlace.tall, if (petPlace.shown) 1f else 0f, if (hot) 1f else 0f,
+    )
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */
     private fun vote(hz: Float) {

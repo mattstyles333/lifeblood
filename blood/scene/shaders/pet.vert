@@ -35,15 +35,17 @@ vec3 face_point(float x, float y) {
     return vec3(x, y, HALF_D * t * sqrt(max(1.0 - nx * nx - ny * ny, 0.0)));
 }
 
-// The land's near ground: one rounded, uneven rock under his feet, its foot spreading into the land. `turn` goes
-// round it, `lat` from its foot (below 0) over its shoulder to its top.
+// The land's near ground: a rounded, uneven rise under his feet that comes up from below the bottom of the view, so it
+// is the foreground of the near hill and nothing floats. `turn` goes round it, `lat` from its foot (below 0) over its
+// shoulder to its top. Narrow at his feet, so the river shows beside him.
 vec3 rock_point(float turn, float lat) {
-    float s = sin(lat), ring = lat > 0.0 ? cos(lat) : 1.0 - 0.34 * s;
+    float s = sin(lat), down = max(-s, 0.0), ring = lat > 0.0 ? cos(lat) : 1.0 + 0.25 * down + 1.5 * down * down;
     // Uneven round its sides, smooth in the middle of its top, where he stands. Only slow bumps, so no face folds.
     float free = 1.0 - smoothstep(0.45, 0.95, s);
     float bump = 0.12 * sin(3.0 * turn + 1.3 + lat) + 0.07 * sin(5.0 * turn - lat + 0.4) + 0.03 * sin(9.0 * turn + 2.0 * lat);
     vec3 p = vec3(sin(turn), 0.0, cos(turn)) * ring * vec3(1.30, 0.0, 0.92) * (1.0 + bump * (0.3 + 0.7 * free));
     p.y = -0.43 + 0.52 * s * (s > 0.0 ? 1.0 + 0.10 * sin(2.0 * turn + 2.0) * free : 1.0);
+    p.y -= 3.6 * down * down * down; // down past the bottom of the window
     p.x += 0.08 * max(s, 0.0);
     return p;
 }
