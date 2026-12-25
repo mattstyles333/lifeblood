@@ -145,7 +145,7 @@ pub fn ask_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.V
 
 /// How far a mist's edge spreads either side of the panel's place, in points. Words sit far enough in to be on the
 /// dense part.
-priv const MIST_BLUR: f32 = 24.0
+priv const MIST_BLUR: f32 = 20.0
 
 /// 0 where a panel has a side to it, 1 where it is only mist, and between the two during a theme change.
 @budget(max_heap_allocs: 0)
@@ -164,7 +164,7 @@ fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, ed
         border_w: edge_w
         border: .Some(edge)
         shadow_blur: lerp(look.mist, MIST_BLUR, soft)
-        shadow_alpha: if look.mist > 0.5 { lerp(0.45, std.num.min<f32>(look.panel.a, 0.90), soft) } else { 0.0 }
+        shadow_alpha: if look.mist > 0.5 { lerp(0.45, look.panel.a, soft) } else { 0.0 }
     })
     let outer = v.open_stack(key, ui.Box { style: st })
     let inner = v.open_col("body", ui.Box { gap: look.gap * 0.75, pad: ui.Insets.all(look.gap + 4.0) })
