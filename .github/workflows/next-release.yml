@@ -88,6 +88,10 @@ jobs:
           FOLIO_KEY_PASSWORD: ${{ secrets.FOLIO_KEY_PASSWORD }}
         run: ./gradlew :next:assembleRelease -Pnext.release=true --no-daemon
 
+      # R8 is on: a name the libraries look up that it removed or renamed would show only on the phone.
+      - name: Check the APK
+        run: bash .github/check-apk.sh --next next/build/outputs/apk/release/next-release.apk
+
       - name: Package APK
         id: pkg
         env:
@@ -100,12 +104,16 @@ jobs:
           signer="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$signer" verify --verbose --print-certs "$apk"
           echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          # R8's names: what turns a stack trace from this build back into the source's.
+          cp next/build/outputs/mapping/release/mapping.txt "opagent-next-$VERSION.mapping.txt"
+          echo "map=opagent-next-$VERSION.mapping.txt" >> "$GITHUB_OUTPUT"
 
       # Always a prerelease and never "latest": Opagent's own updater reads `releases/latest`.
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           APK: ${{ steps.pkg.outputs.apk }}
+          MAP: ${{ steps.pkg.outputs.map }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
@@ -117,5 +125,6 @@ jobs:
             --title "Opagent Next $VERSION" \
             --notes "Trial build of Opagent Next. It installs beside Opagent, and over an earlier Opagent Next release. Download: $link" \
             "$APK" \
-            "$APK.sha256"
+            "$APK.sha256" \
+            "$MAP"
           echo "$link" >> "$GITHUB_STEP_SUMMARY"
