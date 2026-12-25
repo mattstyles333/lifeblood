@@ -140,8 +140,7 @@ pub fn Command.json(c: Command) -> str {
         .HealthRange { days } => "{\"do\":\"health_range\",\"days\":${days}}"
         .HealthRefresh => "{\"do\":\"health_refresh\"}"
         .HealthConnect => "{\"do\":\"health_connect\"}"
-    /// A page's own command, already as its JSON object.
-    Raw { json: str }
+        .Raw { json } => json.clone()
     }
 }
 
