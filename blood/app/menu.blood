@@ -66,26 +66,30 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     v.col("low", ui.Box { w: .Fill, h: .Fill, justify: if above { .End } else { .Start }, pad: ui.Insets { left, top, right: 0.0, bottom } }) { mut v =>
         v.col("card", ui.Box { w: .Fixed { pt: wide }, h: .Hug }) { mut v =>
             kit.enter(mut v, c.look, "in", 0, open) { mut v =>
-                kit.panel(mut v, c.look, "panel") { mut v =>
-                    v.row("app", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 14.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-                        let image = c.icons.image(app.icon)
-                        if !image.is_none() {
-                            v.image_styled("image", ui.Size { w: 48.0, h: 48.0 }, image, v.style(ui.Style { radius: 24.0 }))
+                // Nearly solid under the glass of the panel: the card lies over a grid of names.
+                let back = v.style(ui.Style { bg: .Some(c.look.ground.with_alpha(0.92)), radius: c.look.corner_panel })
+                v.col("back", ui.Box { w: .Fill, h: .Hug, style: back }) { mut v =>
+                    kit.panel(mut v, c.look, "panel") { mut v =>
+                        v.row("app", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 14.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+                            let image = c.icons.image(app.icon)
+                            if !image.is_none() {
+                                v.image_styled("image", ui.Size { w: 48.0, h: 48.0 }, image, v.style(ui.Style { radius: 24.0 }))
+                            }
+                            kit.text(mut v, c.look, "name", if c.look.font(.Title).size_pt > 28.0 { .Body } else { .Title }, app.label)
                         }
-                        kit.text(mut v, c.look, "name", if c.look.font(.Title).size_pt > 28.0 { .Body } else { .Title }, app.label)
-                    }
-                    kit.divider(mut v, c.look, "under")
-                    v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max<f32>(120.0, room - 100.0) }) { mut v =>
-                        v.col("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                            if s.hidden {
-                                line(c, mut v, 1, open, "Hidden. Undo", .Undo)
-                                line(c, mut v, 2, open, "Done", .Away)
-                            } else {
-                                let n = std.num.min<u64>(shown.items.len(), MOST)
-                                for i in 0..n { line(c, mut v, i + 1, open, shown.items[i].label, .Shortcut { at: i }) }
-                                line(c, mut v, n + 1, open, "App info", .Info)
-                                line(c, mut v, n + 2, open, "Hide from home", .Hide)
-                                slots(c, mut v, app.key, open)
+                        kit.divider(mut v, c.look, "under")
+                        v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max<f32>(120.0, room - 100.0) }) { mut v =>
+                            v.col("list", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                                if s.hidden {
+                                    line(c, mut v, 1, open, "Hidden. Undo", .Undo)
+                                    line(c, mut v, 2, open, "Done", .Away)
+                                } else {
+                                    let n = std.num.min<u64>(shown.items.len(), MOST)
+                                    for i in 0..n { line(c, mut v, i + 1, open, shown.items[i].label, .Shortcut { at: i }) }
+                                    line(c, mut v, n + 1, open, "App info", .Info)
+                                    line(c, mut v, n + 2, open, "Hide from home", .Hide)
+                                    slots(c, mut v, app.key, open)
+                                }
                             }
                         }
                     }
