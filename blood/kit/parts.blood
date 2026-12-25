@@ -310,7 +310,6 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bo
 }
 
 /// The words of a stepper. `less` and `more` are what a screen reader calls its buttons, such as "Fewer reps".
-@derive(Copy)
 pub struct StepperWords { label: str, value: str, less: str, more: str }
 
 /// A number with a button on each side.
