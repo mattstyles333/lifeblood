@@ -67,8 +67,8 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   registered in `phone/actions/`. Each action runs at most once under `NonCancellable` with its time
   limit (10 s), returns a code and ≤ 16 KB data (truncated by UTF-8 compact JSON with
   `"truncated":true`), and acks carry at most 128 KB of data per request (the rest waits for the
-  next `ack` sync). No money: no payment actions; protected apps (default wallets, PayPal and UK
-  banks, editable on the phone) are refused by the Accessibility and Shizuku modules. Messages and
+  next `ack` sync). No money: no payment actions; protected apps (by default wallets, PayPal, UK banks, money apps,
+  password managers and authenticators, editable on the phone) are refused by the Accessibility and Shizuku modules. Messages and
   calls to people need the owner's tap on the phone for that exact text or command: send actions
   post an approval notification showing the recipient and exact text (or command), Cancel or expiry
   is `failed` `not_approved`, and Send opens a no-UI, non-exported activity through a
