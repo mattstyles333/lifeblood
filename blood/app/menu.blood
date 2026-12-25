@@ -2,6 +2,7 @@
 /// about by name, and everything on it acts on that app only.
 namespace next.menu
 
+@derive(Copy)
 pub enum Msg { Away, Shortcut { at: u64 }, Info, Pin { slot: u64 }, Hide, Undo }
 
 @derive(std.Json)
@@ -64,7 +65,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         if !image.is_none() {
                             v.image_styled("image", ui.Size { w: 48.0, h: 48.0 }, image, v.style(ui.Style { radius: 24.0 }))
                         }
-                        kit.text(mut v, c.look, "name", .Title, app.label)
+                        kit.text(mut v, c.look, "name", if c.look.font(.Title).size_pt > 28.0 { .Body } else { .Title }, app.label)
                     }
                     kit.divider(mut v, c.look, "under")
                     v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max<f32>(120.0, c.height * 0.5) }) { mut v =>
@@ -93,7 +94,7 @@ priv fn slots(c: next.Ctx, mut v: ui.View<Msg>, key: str, open: f32) {
     if n == 0 { return }
     v.col("dock", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(8.0, 4.0) }) { mut v =>
         kit.text(mut v, c.look, "title", .Meta, "Pin to dock", .Soft)
-        v.row("places", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 } }) { mut v =>
+        v.row("places", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 4.0 }) { mut v =>
             for i in 0..n {
                 let there = c.model.dock[i]
                 let other = c.model.app(there.key)

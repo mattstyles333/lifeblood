@@ -2,7 +2,8 @@
 /// sheet rises. Tap launches, hold pins, a held drag reorders, a swipe right hides.
 namespace next.dock
 
-pub enum Msg { Launch { key: str }, All, Undo, Keep }
+@derive(Copy)
+pub enum Msg { Launch { app: ui.Id }, All, Undo, Keep }
 
 /// The icon a finger has: which app, the place it came from and how far it has gone.
 pub struct Drag { pub key: str = "", pub label: str = "", pub from: u64 = 0, pub dx: f32 = 0.0, pub held: bool = false }
@@ -26,7 +27,7 @@ const PIN: str = "Pin here"
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
-priv fn slot_id(at: u64, key: str) -> ui.Id { next.within(.Dock).child("row").child("slots").index(at).child(key).child("cell") }
+priv fn slot_id(at: u64, key: str) -> ui.Id { next.within(.Dock).child("dock").child("row").child("slots").index(at).child(key).child("cell") }
 
 priv fn wide(c: next.Ctx) -> f32 {
     std.num.max<f32>(48.0, (c.width - 2.0 * SIDE) / std.num.max<u64>(c.model.dock.len(), 1).to_f32())
@@ -66,19 +67,22 @@ priv fn handle(c: next.Ctx, mut v: ui.View<Msg>) {
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let grip = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-    v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: GRIP } }) { mut v =>
-        v.button_box("all", "All apps", .Fill, .Fill, grip, .All)
-        handle(c, mut v)
-    }
-    v.stack("row", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT - GRIP } }) { mut v =>
-        if s.gone is .Some(g) {
-            v.col("said", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-                next.apps.undo_bar(mut v, c, g.label, .Undo, .Keep)
-            }
-        } else {
-            v.stack("slots", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                for i in 0..c.model.dock.len() { slot(s, c, mut v, i) }
+    let none = ui.Color.clear()
+    let grip = v.style(ui.Style { bg: .Some(none), pressed_bg: .Some(none), hover_bg: .Some(none), color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none) })
+    v.col("dock", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: GRIP } }) { mut v =>
+            v.button_box("all", "All apps", .Fill, .Fill, grip, .All)
+            handle(c, mut v)
+        }
+        v.stack("row", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT - GRIP } }) { mut v =>
+            if s.gone is .Some(g) {
+                v.col("said", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+                    next.apps.undo_bar(mut v, c, g.label, .Undo, .Keep)
+                }
+            } else {
+                v.stack("slots", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    for i in 0..c.model.dock.len() { slot(s, c, mut v, i) }
+                }
             }
         }
     }
@@ -111,7 +115,7 @@ priv fn slot(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64) {
             v.stack("cell", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(0.0, x) } }) { mut v =>
                 v.stack("cell", ui.Box { w: .Fixed { pt: each }, h: .Fill, style: see }) { mut v =>
                     if c.model.app(entry.key) is .Some(a) {
-                        next.apps.icon(mut v, c, a, ICON, false, .Launch { key: entry.key.clone() })
+                        next.apps.icon(mut v, c, a, ICON, false, .Launch { app: ui.key(entry.key) })
                         // A small mark: this one stays.
                         if entry.pinned {
                             v.col("pin", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v =>
@@ -129,13 +133,23 @@ priv fn slot(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64) {
     }
 }
 
+/// A free place: a faint plus, in the theme's own corner.
 priv fn empty(c: next.Ctx, mut v: ui.View<Msg>) {
+    let none = ui.Color.clear()
     let ring = v.style(ui.Style {
-        bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)), radius: 22.0, color: .Some(c.look.soft),
-        border_w: c.look.edge_w, border: .Some(c.look.edge), font: c.look.font(.Title, .Center),
+        bg: .Some(c.look.ink.with_alpha(c.look.wash)), radius: std.num.min<f32>(c.look.corner_panel, 24.0),
+        color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none),
+        border_w: c.look.edge_w, border: .Some(c.look.edge),
     })
     v.col("add", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.button_box("go", "Empty slot, all apps", .Fixed { pt: 48.0 }, .Fixed { pt: 48.0 }, ring, .All)
+        v.stack("tile", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fixed { pt: 48.0 } }) { mut v =>
+            v.button_box("go", "Empty slot, all apps", .Fill, .Fill, ring, .All)
+            v.col("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.decorative()
+                let plus = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Title, .Center) })
+                v.text_box("plus", "+", .Fill, .Hug, plus)
+            }
+        }
     }
 }
 
@@ -152,10 +166,11 @@ priv fn under(c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
-        .Launch { key } => {
+        .Launch { app: asked } => {
             if s.launched_ns != 0 && c.now_ns >= s.launched_ns && c.now_ns - s.launched_ns < next.apps.AGAIN_NS { return }
             for i in 0..c.model.dock.len() {
-                if c.model.dock[i].key != key { continue }
+                let key = c.model.dock[i].key
+                if ui.key(key) != asked { continue }
                 if c.model.app(key) is .Some(a) {
                     s.launched_ns = c.now_ns
                     out.launch(key, next.apps.picture_id(c, slot_id(i, key).child("cell"), a))
