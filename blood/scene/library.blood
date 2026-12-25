@@ -13,6 +13,8 @@ extern service Host {
     fn set_panels(scene: u64, panels: u64, count: u32) = "scene_host_set_panels"
     fn set_quality(scene: u64, render_scale: f32, fps: u32) = "scene_host_set_quality"
     fn tick(scene: u64, frame_time_ns: u64) -> u32 = "scene_host_tick"
+    fn set_cache(scene: u64, path: u64) = "scene_host_set_cache"
+    fn prepare(scene: u64) -> u32 = "scene_host_prepare"
     fn pause(scene: u64) = "scene_host_pause"
     fn resume(scene: u64) = "scene_host_resume"
     fn stats(scene: u64, out: u64) = "scene_host_stats"
@@ -49,6 +51,12 @@ pub fn set_panels(scene: u64, panels: u64, count: u32) needs { Host } { Host.set
 pub fn set_quality(scene: u64, render_scale: f32, fps: u32) needs { Host } {
     Host.set_quality(scene, render_scale, fps)
 }
+
+@export("opagent_scene_set_cache")
+pub fn set_cache(scene: u64, path: u64) needs { Host } { Host.set_cache(scene, path) }
+
+@export("opagent_scene_prepare")
+pub fn prepare(scene: u64) -> u32 needs { Host } { Host.prepare(scene) }
 
 @export("opagent_scene_tick")
 pub fn tick(scene: u64, frame_time_ns: u64) -> u32 needs { Host } { Host.tick(scene, frame_time_ns) }
