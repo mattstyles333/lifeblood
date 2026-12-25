@@ -97,7 +97,7 @@ priv fn initial(label: str) -> str {
 /// One row: a picture, a name and a line under it. The whole row is pressed.
 priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: str, icon: u32, big: bool, move press: Msg) {
     let look = c.look
-    let side: f32 = if big { 64.0 } else { 40.0 }
+    let side: f32 = if big { 48.0 } else { 40.0 }
     let role: kit.Role = if big { .Title } else { .Body }
     let words = line_of(c, role) + if detail.is_empty() { 0.0 } else { line_of(c, .Meta) }
     let high = std.num.max<f32>(if big { 88.0 } else { ROW }, words + 20.0)
@@ -105,8 +105,8 @@ priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: st
         // The one Enter takes wears the theme's panel.
         let go = v.style(ui.Style {
             color: .Some(ui.Color.clear()), radius: look.corner_control,
-            bg: .Some(if big { look.panel } else { ui.Color.clear() }),
-            border: .Some(if big { look.edge } else { ui.Color.clear() }), border_w: if big { look.edge_w } else { 0.0 },
+            bg: .Some(if big { look.ink.with_alpha(0.07) } else { ui.Color.clear() }),
+            border: .Some(if big { look.accent.with_alpha(0.7) } else { ui.Color.clear() }), border_w: if big { 1.5 } else { 0.0 },
             pressed_bg: .Some(look.edge),
         })
         let name = if detail.is_empty() { title.clone() } else { "${title}, ${detail}" }
