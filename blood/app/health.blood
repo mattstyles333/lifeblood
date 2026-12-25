@@ -101,10 +101,13 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         }
         let had = s.dates.len()
         s.nights = longer(s.nights, got.sleep, had, keep)
+        // A tile that drops out loses its older days, so they can't come back out of step.
+        let series: std.Map<str, Vec<i64>> = std.Map.new()
         for tile in got.tiles {
             let old = s.series.get_cloned(tile.label) ?? []
-            s.series.insert(tile.label.clone(), longer(old, tile.series, had, keep))
+            series.insert(tile.label.clone(), longer(old, tile.series, had, keep))
         }
+        s.series = move series
         s.dates = longer(s.dates, got.dates, had, keep)
         if got.range == s.asked { s.asked = 0 }
     } else {
@@ -252,6 +255,7 @@ priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32) {
         let said = "Last night, ${n.from} to ${n.to}, ${spoken(n.title)} asleep against a goal of ${spoken(duration(h.goal))}.${stages_said(n.stages)}"
         if n.phases.is_empty() || n.span == 0 {
             plain(mut v, c, asleep, h.goal, wide, "$said No record of how the night went.")
+            kit.text(mut v, c.look, "nostages", .Meta, "${n.from} to ${n.to} · No stages recorded", .Soft)
         } else {
             phases(mut v, c, n, wide, said)
             let totals = ""
