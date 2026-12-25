@@ -2,8 +2,11 @@
 //   render OUT.png [time_of_day] [start] [page] [calm] [WxH] [seconds] [theme_strength sky horizon ground accent]
 // Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
 // end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times. KIND=2 is Glass.
+// TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
+// PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <time.h>
 
 #include "../host/scene.h"
@@ -94,6 +97,21 @@ int main(int argc, char **argv) {
     }
     const char *agents = getenv("AGENTS"), *touch = getenv("TOUCH"), *switches = getenv("SWITCH");
     float touch_x = 0.5f, touch_y = 0.6f, touch_left = -1.0f;
+    struct { unsigned kind; float left; } to[8];
+    uint32_t moves = 0;
+    for (const char *at = getenv("TO"); at && moves < 8 && sscanf(at, "%u,%f", &to[moves].kind, &to[moves].left) == 2; moves++) {
+        at = strchr(at, ' ');
+        if (at++ == NULL) { moves++; break; }
+    }
+    OpagentPanel panels[SCENE_PANELS];
+    uint32_t panel_count = 0;
+    for (const char *at = getenv("PANELS"); at && panel_count < SCENE_PANELS;) {
+        OpagentPanel *p = &panels[panel_count];
+        if (sscanf(at, "%f,%f,%f,%f,%f,%f", &p->x, &p->y, &p->w, &p->h, &p->corner, &p->strength) != 6) return 2;
+        panel_count++;
+        at = strchr(at, ' ');
+        if (at) at++;
+    }
     if (agents) { state.kind = SCENE_SIGNAL; state.agents = (uint32_t)strtoul(agents, NULL, 10); }
     if (getenv("KIND")) state.kind = (uint32_t)strtoul(getenv("KIND"), NULL, 10);
     if (touch && sscanf(touch, "%f,%f,%f", &touch_x, &touch_y, &touch_left) != 3) return 2;
@@ -104,6 +122,7 @@ int main(int argc, char **argv) {
     opagent_scene_set_state(scene, &state);
     opagent_scene_set_offscreen(scene, w, h);
     opagent_scene_set_quality(scene, 1.0f, 60);
+    opagent_scene_set_panels(scene, panels, panel_count);
 
     uint64_t now = 1000000000ull;
     double begun = ms_now();
@@ -114,6 +133,11 @@ int main(int argc, char **argv) {
     while (answer == SCENE_DREW && (float)frames < seconds * 60.0f) {
         now += 16666667ull;
         if (touch && frames == (uint32_t)((seconds - touch_left) * 60.0f)) opagent_scene_touch(scene, touch_x, touch_y);
+        for (uint32_t i = 0; i < moves; i++) {
+            if (frames != (uint32_t)((seconds - to[i].left) * 60.0f + 0.5f)) continue;
+            state.kind = to[i].kind;
+            opagent_scene_set_state(scene, &state);
+        }
         if (film && opagent_scene_read(scene, rgba, size)) fwrite(rgba, 1, size, film);
         answer = opagent_scene_tick(scene, now);
         if (answer == SCENE_DREW) frames++;
