@@ -170,6 +170,8 @@ internal class Commands(
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
             "theme" -> themes.choose(c.text("to"))
             "buzz" -> buzz(c.text("kind"))
+            "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
             "classic" -> ClassicActivity.open(activity, c.text("screen"))
             "line_tap" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { line ->
                 model.tapHomeLine(line.id)
@@ -215,7 +217,13 @@ internal class Commands(
             if (target is SearchTarget.Ai && to == "opencode") return
             model.sendTo(activity, target, text)
         }
-        if (left) leftAt = SystemClock.elapsedRealtime()
+        // Opened: Search closes. Not: it keeps the words and says so.
+        if (left) {
+            leftAt = SystemClock.elapsedRealtime()
+            route("", reset = true)
+        } else {
+            ears.failed(to)
+        }
     }
 
     private fun ask(c: JsonObject) {

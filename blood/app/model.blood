@@ -50,6 +50,12 @@ pub struct DockSlice { pub slots: Vec<DockSlot> = [] }
 @derive(std.Json, std.Eq)
 pub struct PagesSlice { pub order: Vec<str> = ["home"], pub home: u64 = 0 }
 
+@derive(std.Json)
+pub struct OpensSlice { pub opens: std.Map<str, Vec<i64>> = std.Map.new() }
+
+@derive(std.Json)
+pub struct GridSlice { pub keys: Vec<str> = [] }
+
 @derive(std.Json, std.Eq)
 pub struct LookSlice {
     pub theme: str = "signal"
@@ -79,6 +85,10 @@ pub struct Model {
     pub dock: Vec<DockSlot> = []
     pub pages: PagesSlice = PagesSlice {}
     pub look: LookSlice = LookSlice {}
+    /// When each package was opened, in wall-clock ms.
+    pub opens: std.Map<str, Vec<i64>> = std.Map.new()
+    /// The app sheet's order, by key: most used first, then A to Z; the dock's and hidden apps left out.
+    pub sheet_order: Vec<str> = []
     /// Where each app is in `apps`, by key.
     pub by_key: std.Map<str, u64> = std.Map.new()
 }
@@ -121,6 +131,16 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
     if code == DOCK {
         let .Some(got) = decode<DockSlice>(data) else { return false }
         m.dock = move got.slots
+        return true
+    }
+    if code == OPENS {
+        let .Some(got) = decode<OpensSlice>(data) else { return false }
+        m.opens = move got.opens
+        return true
+    }
+    if code == GRID {
+        let .Some(got) = decode<GridSlice>(data) else { return false }
+        m.sheet_order = move got.keys
         return true
     }
     if code == PAGES {

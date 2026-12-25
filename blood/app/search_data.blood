@@ -1,0 +1,123 @@
+/// Search's slice and its results, worked out on the phone on every key.
+namespace next.search
+
+@derive(std.Json)
+pub struct TabRow {
+    pub to: str = ""
+    pub name: str = ""
+    pub hint: str = ""
+}
+
+@derive(std.Json)
+pub struct ProjectRow {
+    pub directory: str = ""
+    pub label: str = ""
+}
+
+@derive(std.Json)
+pub struct AnswerRow {
+    pub query: str = ""
+    pub text: str = ""
+    pub waiting: bool = false
+    pub app: str = ""
+    pub music: str = ""
+}
+
+@derive(std.Json)
+pub struct OutcomeRow {
+    pub token: str = ""
+    pub started: bool = false
+    pub text: str = ""
+}
+
+@derive(std.Json)
+pub struct Slice {
+    pub tabs: Vec<TabRow> = []
+    pub ai: str = ""
+    pub picks: std.Map<str, str> = std.Map.new()
+    pub answer: AnswerRow = AnswerRow {}
+    pub suggestions: Vec<str> = []
+    pub projects: Vec<ProjectRow> = []
+    pub ticket: str = ""
+    pub sending: bool = false
+    pub outcome: Option<OutcomeRow> = .None
+    pub mic: str = "off"
+    pub heard: str = ""
+    pub ears: bool = false
+    pub note: str = ""
+    /// Wall clock and the start of the phone's day, in ms.
+    pub now: i64 = 0
+    pub today: i64 = 0
+    /// For each zone a time answer may name: its offset in seconds, when it next changes (0: not soon) and the offset after.
+    pub zones: std.Map<str, Vec<i64>> = std.Map.new()
+}
+
+/// The app list as ranking needs it. Made when the list changes, never for a key or a frame of its own.
+pub struct Ranked {
+    pub index: core.Index = core.Index.of([])
+    pub apps: Vec<next.AppRow> = []
+    pub rows: std.Map<str, u64> = std.Map.new()
+    pub found: core.Found = core.Found.new()
+}
+
+pub fn Ranked.rebuild(mut r: Ranked, apps: Vec<next.AppRow>) {
+    let list: Vec<core.App> = Vec.with_capacity(apps.len())
+    r.rows.clear()
+    for i in 0..apps.len() {
+        list.push(core.App { key: apps[i].key.clone(), label: apps[i].label.clone(), hidden: apps[i].hidden })
+        r.rows.insert(apps[i].key.clone(), i)
+    }
+    r.index = core.Index.of(list)
+    r.apps = apps.clone()
+}
+
+/// A rebuild loses both of these, so they follow it every time.
+pub fn Ranked.remember(mut r: Ranked, opens: std.Map<str, Vec<i64>>, s: Slice) {
+    for i in 0..r.apps.len() {
+        let key = r.apps[i].key
+        let package = "${key[0..key.find("/") ?? key.len()]}"
+        if opens.get_view(package) is .Some(stamps) { r.index.set_opens(i.to_u32(), core.opens_of(stamps.clone(), s.now, s.today)) }
+    }
+    let picks: Vec<(str, str)> = []
+    for k in s.picks.keys_view() {
+        if s.picks.get_view(k) is .Some(to) { picks.push((k.clone(), to.to_owned())) }
+    }
+    r.index.set_picks(picks)
+}
+
+/// What the Apps page shows: `top` is what Enter opens (none: Google), `rest` the rows under it.
+pub struct Shown {
+    pub query: str = ""
+    pub top: Option<u64> = .None
+    pub rest: Vec<u64> = []
+    /// A sum, a unit or a time.
+    pub answer: str = ""
+}
+
+priv const MOST: u64 = 24
+
+priv fn offset(zones: std.Map<str, Vec<i64>>, zone: str, at: i64) -> Option<i64> {
+    let .Some(z) = zones.get_view(zone) else { return .None }
+    if z.len() != 3 { return .None }
+    .Some(if z[1] != 0 && at >= z[1] { z[2] } else { z[0] })
+}
+
+pub fn Ranked.look(mut r: Ranked, typed: str, s: Slice) -> Shown {
+    let out = Shown { query: typed.clone() }
+    if typed.is_empty() {
+        for key in s.suggestions {
+            if r.rows.get_cloned(key) is .Some(at) {
+                if out.top is .None { out.top = .Some(at) } else { out.rest.push(at) }
+            }
+        }
+        return out
+    }
+    r.index.find(typed, mut r.found)
+    let top = r.found.top()
+    if top is .Some(row) { out.top = .Some(row.to_u64()) }
+    let n = std.num.min<u64>(r.found.hits.len(), MOST)
+    for i in (if top is .Some(_) { 1u64 } else { 0u64 })..n { out.rest.push(r.found.hits[i].row.to_u64()) }
+    let zones = s.zones
+    out.answer = core.answer(typed, s.now / 1000, { zone, at => offset(zones, zone, at) }) ?? ""
+    out
+}

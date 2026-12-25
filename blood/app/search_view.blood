@@ -1,0 +1,482 @@
+/// How Search looks. Only from State and Ctx, and only through the theme.
+namespace next.search
+
+const MIC: f32 = 56.0
+const ROW: f32 = 58.0
+const MARK: f32 = 44.0
+/// How tall the line that listens is.
+const LINE: f32 = 72.0
+
+/// Android's text size as a factor.
+priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
+
+/// Roughly how wide `words` are in ems: enough to choose a size, and Android wraps the rest.
+priv fn ems(words: str) -> (f32, f32) {
+    let all: f32 = 0.0
+    let longest: f32 = 0.0
+    let word: f32 = 0.0
+    let bytes = std.bytes.of_str(words).view_of()
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if (b & 192u8) == 128u8 { continue }
+        let w: f32 = if b == 32u8 { 0.24 }
+            else if b == 105u8 || b == 108u8 || b == 106u8 || b == 46u8 || b == 44u8 || b == 39u8 { 0.27 }
+            else if b == 102u8 || b == 116u8 || b == 114u8 || b == 73u8 { 0.37 }
+            else if b == 109u8 || b == 119u8 || b == 77u8 || b == 87u8 { 0.80 }
+            else if b >= 65u8 && b <= 90u8 { 0.66 }
+            else { 0.52 }
+        all += w
+        word = if b == 32u8 { 0.0 } else { word + w }
+        longest = std.num.max<f32>(longest, word)
+    }
+    (all, longest)
+}
+
+/// The largest of the three sizes, as parts of `big`, at which `words` fit two lines with `spare` of the room.
+priv fn step_for(c: next.Ctx, words: str, spare: f32) -> u64 {
+    let big = std.num.min<f32>(c.look.pt(48.0), 64.0)
+    let room = line_room(c) * spare
+    let (all, longest) = measure(c, words)
+    for step in 0..2u64 {
+        let size = std.f32.floor(big * part(step))
+        if longest * size <= room && all * size <= room * 1.66 { return step }
+    }
+    2
+}
+
+priv fn part(step: u64) -> f32 { if step == 0 { 1.0 } else if step == 1 { 0.75 } else { 0.58 } }
+
+priv fn line_room(c: next.Ctx) -> f32 { std.num.max<f32>(80.0, c.width - 16.0 - MIC - 20.0) }
+
+/// `ems`, as the theme's face sets them: Signal's gives every letter the same room.
+priv fn measure(c: next.Ctx, words: str) -> (f32, f32) {
+    let (all, longest) = ems(words)
+    if c.look.dots > 0.5 { (words.len().to_f32() * 0.6, longest * 1.2) } else { (all, longest) }
+}
+
+/// Chooses the typed words' size. Android restarts the keyboard each time its field changes size, which would cut a word
+/// in the middle, so while one may be being written the size stays and the word wraps or scrolls.
+fn State.fit(mut s: State, c: next.Ctx) {
+    let room = (line_room(c), c.look.pt(48.0), c.look.dots > 0.5)
+    let same = room.0 == s.fitted_room && room.1 == s.fitted_text && room.2 == s.fitted_points
+    if !s.rest && same { return }
+    s.rest = false
+    s.fitted_room = room.0
+    s.fitted_text = room.1
+    s.fitted_points = room.2
+    let words = "${s.typed.trim()}"
+    let step = step_for(c, words, 1.0)
+    // Back up only with room to spare, so that a letter or two at the edge can't flip the size to and fro.
+    s.step = if words.is_empty() || !same || step > s.step { step } else { std.num.min<u64>(s.step, step_for(c, words, 0.9)) }
+}
+
+/// The typed words' size and how many lines they take: huge, a step smaller only once two lines can't hold them.
+pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
+    let size = std.f32.floor(std.num.min<f32>(c.look.pt(48.0), 64.0) * part(s.step))
+    let (all, _) = measure(c, "${s.typed.trim()}")
+    (size, if all * size > line_room(c) * 0.94 { 2.0 } else { 1.0 })
+}
+
+pub fn line_font(s: State, c: next.Ctx) -> ui.Font {
+    let (size, _) = line_size(s, c)
+    ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.14), ..c.look.font(.Title) }
+}
+
+/// A tab takes an equal share of the row, or what its name needs, and then the row runs on past the edge.
+pub fn tab_width(c: next.Ctx, tabs: u64, longest: u64) -> f32 {
+    let share = (c.width - 16.0) / std.num.max<u64>(tabs, 1).to_f32()
+    // The widest letters of the three themes' faces are about two thirds of the size.
+    std.num.max<f32>(share, longest.to_f32() * c.look.font(.Meta).size_pt * 0.58 + 6.0)
+}
+
+/// How far the row of tabs has run on to keep tab `at` in sight.
+pub fn tab_shift(c: next.Ctx, tabs: u64, longest: u64, at: f32) -> f32 {
+    let tab = tab_width(c, tabs, longest)
+    let seen = c.width - 16.0
+    std.num.clamp(at * tab + tab / 2.0 - seen / 2.0, 0.0, std.num.max<f32>(0.0, tab * tabs.to_f32() - seen))
+}
+
+priv fn line_of(c: next.Ctx, role: kit.Role) -> f32 { c.look.font(role).line_height }
+
+priv fn dock_height(c: next.Ctx) -> f32 { c.look.font(.Meta).line_height + 46.0 }
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    // The scene shows softly through.
+    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.85)) })
+    v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
+    let foot = c.keyboard + c.bottom + dock_height(c)
+    let at = s.at()
+    let tabs = s.tabs()
+    let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, if s.open { look.enter } else { look.exit })
+    let still = v.style(ui.Style { transition: .Snap })
+    v.col("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 12.0, right: 0.0, bottom: foot }, style: still }) { mut v =>
+        draw_line(s, c, mut v)
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("window", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+            v.row("pages", ui.Box { w: .Fixed { pt: c.width * tabs.to_f32() }, h: .Fill, style: still }) { mut v =>
+                for i in 0..tabs {
+                    v.stack_ix(i, ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
+                        // Only the pages a finger can reach from here have anything on them.
+                        if i + 1 >= at && i <= at + 1 {
+                            if i == 0 {
+                                draw_apps(s, c, open, mut v)
+                                v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                                    v.decorative()
+                                    let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.9), vertical: true }) })
+                                    v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, style: into })
+                                }
+                            }
+                            else if s.to(i) == "opencode" { draw_session(s, c, mut v) }
+                            else { draw_send(s, c, i, mut v) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    v.col("docked", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v =>
+        v.spacer("above", .Fill, .Fill)
+        v.col("dock", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: c.keyboard + c.bottom } }) { mut v =>
+            draw_tabs(s, c, mut v)
+        }
+    }
+}
+
+/// The typed words and the microphone. The words are by far the largest on the page, and Android's editor lies over them.
+priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let font = line_font(s, c)
+    let (_, lines) = line_size(s, c)
+    let high = std.num.max<f32>(56.0, font.line_height * lines + 24.0)
+    let listening = s.slice.mic == "listening"
+    v.stack("typed", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0, pad: ui.Insets { left: look.page_pad - 8.0, top: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
+            v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+                let words = ui.Style { color: .Some(look.ink), font, bg: .Some(ui.Color.clear()), border_w: 0.0 }
+                let label = if s.slice.tabs.len() > s.at() { s.slice.tabs[s.at()].hint.clone() } else { "Search apps" }
+                c.fields.declare(mut v, "search", label, words)
+            }
+            if s.slice.ears {
+                if listening {
+                    v.stack("mic", ui.Box { w: .Fixed { pt: MIC + 20.0 * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
+                        kit.chip(mut v, look, "press", "Stop", true, .Mic)
+                    }
+                } else {
+                    v.stack("mic", ui.Box { w: .Fixed { pt: MIC }, h: .Fixed { pt: MIC } }) { mut v =>
+                        let none = ui.Color.clear()
+                        let st = v.style(ui.Style { bg: .Some(none), color: .Some(none), pressed_bg: .Some(look.edge), radius: MIC / 2.0 })
+                        v.button_box("press", "Speak", .Fill, .Fill, st, .Mic)
+                        v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy((MIC - 32.0) / 2.0, 0.0) }) { mut v =>
+                            v.decorative()
+                            microphone(mut v, look, "icon", look.ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if listening {
+        v.col("alive", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+            kit.listening(mut v, look, "line", c.width, LINE)
+        }
+    }
+    if on_words(s) {
+        v.row("state", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 2.0) }) { mut v =>
+            let words = if listening { "Listening…" } else { s.slice.note.clone() }
+            kit.text(mut v, look, "words", .Meta, words, if listening { .Live } else { .Soft })
+        }
+    }
+}
+
+priv fn on_words(s: State) -> bool { s.slice.mic == "listening" || !s.slice.note.is_empty() }
+
+priv fn initial(label: str) -> str {
+    if label.is_empty() { return "" }
+    let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
+    "${label[0..step]}"
+}
+
+priv fn sized(c: next.Ctx, role: kit.Role, size: f32) -> ui.Font {
+    let px = std.num.min<f32>(c.look.pt(size), size * 1.6)
+    ui.Font { size_pt: px, line_height: std.f32.ceil(px * 1.25), ..c.look.font(role) }
+}
+
+/// One row: a picture, a name and a line under it, with no box round it. The one Enter takes is simply far larger.
+priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: str, icon: u32, big: bool, move press: Msg) {
+    let look = c.look
+    let side: f32 = if big { 66.0 } else { 40.0 }
+    let name_font = sized(c, if big { .Title } else { .Body }, if big { 34.0 } else { 20.0 })
+    let words = name_font.line_height + if detail.is_empty() { 0.0 } else { line_of(c, .Meta) }
+    let high = std.num.max<f32>(if big { 92.0 } else { ROW }, words + 16.0)
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+        let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: look.corner_control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge) })
+        let name = if detail.is_empty() { title.clone() } else { "${title}, ${detail}" }
+        v.button_box("go", name, .Fill, .Fill, go, move press)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(if big { 8.0 } else { 10.0 }, 0.0) }) { mut v =>
+            v.decorative()
+            v.col("picture", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+                let image = c.icons.image(icon)
+                if image.is_none() {
+                    let high = std.num.min<f32>(name_font.line_height, side)
+                    let disc = v.style(ui.Style { radius: side / 2.0, bg: .Some(look.ink.with_alpha(0.14)) })
+                    v.col("letter", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: disc }) { mut v =>
+                        v.spacer("above", .Fill, .Fill)
+                        let ink = v.style(ui.Style { color: .Some(look.ink), font: ui.Font { align: .Center, ..name_font } })
+                        v.text_box("char", initial(title), .Fill, .Fixed { pt: high }, ink)
+                        v.spacer("below", .Fill, .Fill)
+                    }
+                } else {
+                    v.image_styled("image", ui.Size { w: side, h: side }, image, v.style(ui.Style { radius: side / 2.0 }))
+                }
+            }
+            v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let big_name = v.style(ui.Style { color: .Some(look.ink), font: name_font })
+                v.text_box("title", title, .Fill, .Fixed { pt: name_font.line_height }, big_name)
+                if !detail.is_empty() {
+                    let small = v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) })
+                    v.text_box("detail", detail, .Fill, .Fixed { pt: line_of(c, .Meta) }, small)
+                }
+            }
+        }
+    }
+}
+
+priv fn app_entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, app: next.AppRow, detail: str, big: bool, move press: Msg) {
+    entry(mut v, c, key, app.label, detail, app.icon, big, move press)
+}
+
+/// A sum or a fact is the answer: the biggest thing on the page. A tap copies it.
+priv fn draw_sum(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let text = s.shown.answer.clone()
+    let (all, _) = ems(text)
+    let room = c.width - 2.0 * look.page_pad
+    let most = std.num.min<f32>(c.look.pt(76.0), 96.0)
+    let size = std.num.clamp(room / std.num.max<f32>(all, 0.1), 32.0, most)
+    let lines = std.num.min<f32>(std.f32.ceil(all * size / room), 3.0)
+    let font = ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.14), ..look.font(.Title) }
+    let high = font.line_height * lines + line_of(c, .Meta) + 24.0
+    v.stack("sum", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+        let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: look.corner_control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge) })
+        v.button_box("copy", "${text}, copy", .Fill, .Fill, go, .Copy)
+        v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.decorative()
+            let big = v.style(ui.Style { color: .Some(look.ink), font })
+            v.text_box("value", text, .Fill, .Fixed { pt: font.line_height * lines }, big)
+            let small = v.style(ui.Style { color: .Some(if s.copied { look.accent } else { look.soft }), font: look.font(.Meta) })
+            v.text_box("hint", if s.copied { "Copied" } else { "Tap to copy" }, .Fill, .Fixed { pt: line_of(c, .Meta) }, small)
+        }
+    }
+}
+
+/// Google under a sum: there for Enter, and far quieter than the answer.
+priv fn quiet_google(mut v: ui.View<Msg>, c: next.Ctx, query: str) {
+    let look = c.look
+    v.stack("google", ui.Box { w: .Fill, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 16.0) } }) { mut v =>
+        let st = v.style(ui.Style {
+            color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge), radius: look.corner_control,
+        })
+        v.button_box("go", "Search Google, ${query}", .Fill, .Fill, st, .Google)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 10.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+            v.decorative()
+            v.col("mark", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 } }) { mut v => glyph(mut v, look, "icon", "web", look.soft) }
+            v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, look, "label", .Meta, "Search Google", .Soft) }
+        }
+    }
+}
+
+/// Apps: a sum first, the row Enter takes, the others, and under all of them what came later, so nothing moves.
+/// They arrive in turn when Search opens, and never again for a key.
+priv fn draw_apps(s: State, c: next.Ctx, open: f32, mut v: ui.View<Msg>) {
+    let look = c.look
+    let shown = s.shown
+    v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(look.page_pad - 8.0, 4.0) }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            if !shown.answer.is_empty() { draw_sum(s, c, mut v) }
+            v.col("first", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.enter(mut v, look, "in", 0, open) { mut v =>
+                    if shown.top is .Some(row) && row < s.ranked.apps.len() {
+                        app_entry(mut v, c, "top", s.ranked.apps[row], "", true, .Top)
+                    } else if !shown.answer.is_empty() {
+                        quiet_google(mut v, c, shown.query)
+                    } else if !shown.query.is_empty() {
+                        entry(mut v, c, "google", "Google", shown.query, 0, true, .Google)
+                    } else {
+                        kit.empty(mut v, look, "none", "Type to search", "Apps, sums and times answer as you type.")
+                    }
+                }
+            }
+            v.col("rest", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                for i in 0..shown.rest.len() {
+                    if shown.rest[i] < s.ranked.apps.len() {
+                        v.stack_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            kit.enter(mut v, look, "in", i + 1, open) { mut v =>
+                                app_entry(mut v, c, "go", s.ranked.apps[shown.rest[i]], "", false, .Row { at: i })
+                            }
+                        }
+                    }
+                }
+            }
+            // What Jev adds, for these words only. It lies below and never changes what Enter does.
+            let later = s.slice.answer
+            if later.query == shown.query && !shown.query.is_empty() {
+                if s.ranked.rows.get_cloned(later.app) is .Some(row) && !listed(shown, row) {
+                    app_entry(mut v, c, "jev", s.ranked.apps[row], "Suggested", false, .Jev)
+                }
+                if !later.music.is_empty() {
+                    entry(mut v, c, "music", "Play in Spotify", later.music, 0, false, .Music)
+                }
+                if later.waiting { kit.progress(mut v, look, "asking", "Asking") }
+                if !later.text.is_empty() {
+                    let (_, name) = s.answers_to()
+                    v.col("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                        kit.text(mut v, look, "text", .Body, later.text)
+                        kit.button(mut v, look, "more", "Continue in ${name}", .Quiet, .Answer)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn listed(shown: Shown, row: u64) -> bool {
+    if shown.top is .Some(top) && top == row { return true }
+    shown.rest.contains(row)
+}
+
+/// A page with its one button at the foot, over the tabs.
+priv fn draw_send(s: State, c: next.Ctx, i: u64, mut v: ui.View<Msg>) {
+    let look = c.look
+    let to = s.to(i)
+    let name = if i < s.slice.tabs.len() { s.slice.tabs[i].name.clone() } else { "" }
+    let typed = s.typed.trim()
+    let button = if to == "maps" { "Open in Maps" }
+        else if to == "web" { "Search Google" }
+        else if name == "OpenCode" { "Open OpenCode" }
+        else { "Ask ${name}" }
+    v.col("send", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.xy(look.page_pad, 8.0) }) { mut v =>
+        v.spacer("above", .Fill, .Fill)
+        if typed.is_empty() {
+            kit.text(mut v, look, "wait", .Body, "Type or speak, then press.", .Soft)
+        }
+        kit.button(mut v, look, "go", button, if typed.is_empty() { .Quiet } else { .Filled }, .Send)
+    }
+}
+
+/// OpenCode through its server: the project, then one button.
+priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let project = s.project()
+    let finished = s.finished()
+    let sending = s.slice.sending || s.pressed
+    v.col("session", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.xy(look.page_pad, 8.0) }) { mut v =>
+        v.scroll("projects", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                if s.slice.projects.is_empty() {
+                    kit.empty(mut v, look, "none", "No projects", "Open OpenCode to start a session.")
+                } else {
+                    kit.text(mut v, look, "in", .Meta, "Start in", .Soft)
+                    let rows = flow(s, c, mut v)
+                    let from: u64 = 0
+                    for r in 0..rows.len() {
+                        v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                            for i in from..rows[r] {
+                                v.stack_ix(i, ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                                    let on = if project is .Some(p) { p == i } else { false }
+                                    kit.chip(mut v, look, "project", s.slice.projects[i].label, on, .Project { at: i })
+                                }
+                            }
+                        }
+                        from = rows[r]
+                    }
+                }
+            }
+        }
+        let status = if s.outcome() is .Some(o) { o.text.clone() }
+            else if project is .None && !s.slice.projects.is_empty() { "Pick a project again." }
+            else { "" }
+        if !status.is_empty() {
+            v.col("status", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.text(mut v, look, "words", .Body, status, if finished { .Ink } else { .Fail })
+            }
+        }
+        if !finished {
+            let ready = !s.typed.trim().is_empty() && !sending && project is .Some(_)
+            kit.button(mut v, look, "go", if sending { "Starting…" } else { "Start session" }, if ready { .Filled } else { .Quiet }, .Send)
+        }
+    }
+}
+
+/// Where each row of project chips ends, so that they flow and wrap.
+priv fn flow(s: State, c: next.Ctx, mut v: ui.View<Msg>) -> Vec<u64> {
+    let room = c.width - 2.0 * c.look.page_pad
+    let ends: Vec<u64> = []
+    let used: f32 = 0.0
+    for i in 0..s.slice.projects.len() {
+        let wide = std.num.max<f32>(48.0, v.measure_text(s.slice.projects[i].label, c.look.font(.Meta)) + 36.0)
+        if used > 0.0 && used + wide > room {
+            ends.push(i)
+            used = 0.0
+        }
+        used += wide + 8.0
+    }
+    ends.push(s.slice.projects.len())
+    ends
+}
+
+/// The places, each an icon over its word, with the mark under the word. The mark has two ends that travel apart, so
+/// it stretches between tabs with the finger. The row scrolls, and fades at the edge, once the words need more.
+priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let tabs = s.tabs()
+    let wide = tab_width(c, tabs, s.longest())
+    let high = dock_height(c)
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("tabs", ui.Box { w: .Fill, h: .Fixed { pt: high }, style: clip }) { mut v =>
+        let run = v.style(ui.Style { transition: .Snap })
+        v.stack("line", ui.Box { w: .Fixed { pt: wide * tabs.to_f32() }, h: .Fill, style: run }) { mut v =>
+            v.row("names", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for i in 0..tabs {
+                    let on = i == s.at()
+                    let name = if i < s.slice.tabs.len() { s.slice.tabs[i].name.clone() } else { "Apps" }
+                    v.stack_ix(i, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
+                        let none = ui.Color.clear()
+                        let st = v.style(ui.Style { bg: .Some(none), color: .Some(none), pressed_bg: .Some(look.edge), radius: look.corner_control })
+                        v.button_box("tab", name, .Fill, .Fill, st, .Tab { at: i })
+                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                        let ink = if on { look.ink } else { look.soft }
+                        v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                            v.decorative()
+                            v.col("mark", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy((wide - 22.0) / 2.0, 0.0) }) { mut v =>
+                                glyph(mut v, look, "icon", s.to(i), ink)
+                            }
+                            let word = v.style(ui.Style { color: .Some(ink), font: look.font(.Meta, .Center) })
+                            v.text_box("word", name, .Fill, .Fixed { pt: line_of(c, .Meta) }, word)
+                        }
+                    }
+                }
+            }
+            for end in 0..2u64 {
+                v.col_ix(end, ui.Box { w: .Fixed { pt: wide }, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(0.0, (wide - MARK) / 2.0), top: high - 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                    v.decorative()
+                    let accent = v.style(ui.Style { bg: .Some(look.accent), radius: 1.5 })
+                    v.rect("bar", ui.Box { w: .Fixed { pt: MARK }, h: .Fixed { pt: 3.0 }, style: accent })
+                }
+            }
+        }
+        let over = wide * tabs.to_f32() - (c.width - 16.0)
+        if over > 1.0 {
+            let shift = tab_shift(c, tabs, s.longest(), s.at().to_f32())
+            let solid = look.ground.with_alpha(0.95)
+            v.row("fades", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.decorative()
+                let left = v.style(ui.Style { gradient: .Some(ui.Gradient { from: solid, to: solid.with_alpha(0.0) }) })
+                v.rect("left", ui.Box { w: .Fixed { pt: if shift > 1.0 { 28.0 } else { 0.0 } }, h: .Fill, style: left })
+                v.spacer("between", .Fill, .Fill)
+                let right = v.style(ui.Style { gradient: .Some(ui.Gradient { from: solid.with_alpha(0.0), to: solid }) })
+                v.rect("right", ui.Box { w: .Fixed { pt: if shift < over - 1.0 { 28.0 } else { 0.0 } }, h: .Fill, style: right })
+            }
+        }
+    }
+}
