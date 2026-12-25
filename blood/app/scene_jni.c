@@ -61,6 +61,25 @@ void next_set_page(float at) {
     pthread_mutex_unlock(&lock);
 }
 
+// The panels go the long way, through `Bridge.panels` and the scene's own thread: only that thread can start its
+// vsyncs again after SCENE_REST, and it looks the scene's function up.
+static JavaVM *machine;
+static jclass bridge;
+static jmethodID panels_to;
+
+void next_set_panels(const float *values, uint64_t count) {
+    JNIEnv *env = NULL;
+    // The interface's thread is Java's, so it is attached already.
+    if (!panels_to || count > 48 || (*machine)->GetEnv(machine, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
+    jfloatArray array = (*env)->NewFloatArray(env, (jsize)count);
+    if (array) {
+        if (count) (*env)->SetFloatArrayRegion(env, array, 0, (jsize)count, values);
+        (*env)->CallStaticVoidMethod(env, bridge, panels_to, array);
+        (*env)->DeleteLocalRef(env, array);
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
 static jlong scene_open(JNIEnv *env, jclass type, jint seed, jfloat start) {
     (void)env, (void)type;
     if (!load_scene()) return 0;
@@ -163,6 +182,16 @@ void next_scene_register(uint64_t vm_bits) {
     JavaVM *vm = (JavaVM *)(uintptr_t)vm_bits;
     JNIEnv *env = NULL;
     if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
+    jclass shell = (*env)->FindClass(env, "com/folio/launcher/next/Bridge");
+    if (shell) {
+        panels_to = (*env)->GetStaticMethodID(env, shell, "panels", "([F)V");
+        if (panels_to) {
+            bridge = (*env)->NewGlobalRef(env, shell);
+            machine = vm;
+        }
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (shell) (*env)->DeleteLocalRef(env, shell);
     static const JNINativeMethod methods[] = {
         { "open", "(IF)J", (void *)scene_open },
         { "close", "(J)V", (void *)scene_close },

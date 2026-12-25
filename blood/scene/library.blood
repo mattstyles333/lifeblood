@@ -10,6 +10,7 @@ extern service Host {
     fn resize(scene: u64, width: u32, height: u32) = "scene_host_resize"
     fn set_state(scene: u64, state: u64) = "scene_host_set_state"
     fn touch(scene: u64, x: f32, y: f32) = "scene_host_touch"
+    fn set_panels(scene: u64, panels: u64, count: u32) = "scene_host_set_panels"
     fn set_quality(scene: u64, render_scale: f32, fps: u32) = "scene_host_set_quality"
     fn tick(scene: u64, frame_time_ns: u64) -> u32 = "scene_host_tick"
     fn pause(scene: u64) = "scene_host_pause"
@@ -40,6 +41,9 @@ pub fn set_state(scene: u64, state: u64) needs { Host } { Host.set_state(scene, 
 
 @export("opagent_scene_touch")
 pub fn touch(scene: u64, x: f32, y: f32) needs { Host } { Host.touch(scene, x, y) }
+
+@export("opagent_scene_set_panels")
+pub fn set_panels(scene: u64, panels: u64, count: u32) needs { Host } { Host.set_panels(scene, panels, count) }
 
 @export("opagent_scene_set_quality")
 pub fn set_quality(scene: u64, render_scale: f32, fps: u32) needs { Host } {

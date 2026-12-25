@@ -26,7 +26,7 @@ pub fn Gallery.on(mut g: Gallery, msg: GalleryMsg, now_ns: u64, mut cmds: ui.Cmd
         .Less => g.reps = g.reps.saturating_sub(1)
         .More => g.reps += 1
         .Nothing => ()
-        .Hold { step } => if g.hold.on(step, now_ns, mut cmds, |s| GalleryMsg.Hold { step: s }) is .Some(_) { g.sent += 1 }
+        .Hold { step } => if g.hold.on(step, now_ns, mut cmds, |_| true, |s| GalleryMsg.Hold { step: s }) is .Some(_) { g.sent += 1 }
     }
 }
 
@@ -114,7 +114,7 @@ priv fn forms<Msg>(mut v: ui.View<Msg>, l: Look, g: Gallery, send: |GalleryMsg| 
     v.col("forms", ui.Box { gap: l.gap }) { mut v =>
         let spec = field(mut v, l, false)
         v.platform_field_with_hint("field", "Ask", "Ask or search", "", ui.FieldSelection {}, 0, false, spec)
-        hold_button(mut v, l, "send", if g.sent > 0 { "Sent" } else { "Hold to send" }, g.hold, |step| send(.Hold { step }))
+        hold_button(mut v, l, "send", if g.sent > 0 { "Sent" } else { "Hold to send" }, 1, g.hold, |step| send(.Hold { step }))
         empty(mut v, l, "empty", "No notes yet", "Hold the button below to say one.")
     }
 }

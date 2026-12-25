@@ -1,27 +1,172 @@
 #version 450
 #include "common.glsl"
-layout(location = 0) in vec4 at_patch;
-layout(location = 1) in vec4 normal_open;
+layout(location = 0) in vec4 at_open;      // open to the sky, 0..1; below 0 on a tree
+layout(location = 1) in vec3 normal_lit;   // x and z of the normal, and how far the light clears the skyline
 layout(location = 0) out vec4 colour;
-void main() {
-    vec3 at = at_patch.xyz;
-    vec3 n = normalize(normal_open.xyz);
-    float open = normal_open.w;
-    float patchy = at_patch.w - 0.5;
-    float flat_ground = smoothstep(0.55, 0.86, n.y + patchy * 0.3);
-    vec3 rock = f.high * (0.75 + 0.6 * at_patch.w);
-    vec3 base = mix(rock, f.low * (0.8 + 0.7 * at_patch.w), flat_ground * (1.0 - smoothstep(15.0, 27.0, at.y + patchy * 12.0)));
-    float snow = smoothstep(21.0, 31.0, at.y + patchy * 14.0) * smoothstep(0.42, 0.72, n.y);
-    base = mix(base, vec3(0.74, 0.78, 0.84), snow);
-    base *= mix(0.45, 1.0, smoothstep(0.0, 0.9, at.y));
 
-    // Light wraps a little round the slopes, as it does in haze.
-    float lit = max((dot(n, f.toward) + 0.18) / 1.18, 0.0);
-    vec3 fill = mix(f.horizon * 0.35, mix(f.zenith, f.horizon, 0.45), n.y * 0.5 + 0.5) * open;
-    vec3 c = base * (f.glow * lit * mix(0.55, 1.0, open) + fill * 1.15);
-    // A bright edge where a ridge stands against the light.
-    vec3 ray = normalize(at - f.eye);
-    float edge = pow(1.0 - max(dot(n, -ray), 0.0), 4.0) * max(dot(ray, f.toward), 0.0);
-    c += f.glow * edge * 0.10 * open;
-    colour = finish(mist(c, at), gl_FragCoord.xy);
+// Mirrors `stream` in terrain.blood.
+float stream(float z) {
+    float turn = TAU * z / LOOP;
+    return 8.0 * sin(turn) + 3.2 * sin(2.0 * turn + 1.3) - 17.0 + 15.0 * sin(5.0 * turn + 0.7) + 6.0 * sin(8.0 * turn + 2.0);
+}
+
+// How much of a pattern of this size is left when one pixel covers `pixel` of the ground: none before it could sparkle.
+float seen(float size, float pixel) { return 1.0 - smoothstep(0.12, 0.45, pixel / size); }
+
+vec3 water(vec3 ray, float pixel, vec2 p) {
+    // Two slow, uneven swells instead of waves in rows.
+    vec2 w = noised(vec2(p.x * 0.5, p.y * 0.25) + drift(3.0), LOOP * 0.25).yz * 0.030
+        + noised(p + drift(-5.0).yx, LOOP).yz * 0.022 * seen(1.0, pixel);
+    vec3 n = normalize(vec3(-w.x, 1.0, -w.y));
+    vec3 back = reflect(ray, n);
+    back.y = abs(back.y);
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, -ray), 0.0), 4.0);
+    float glint = max(dot(back, f.toward), 0.0);
+    return mix(f.zenith * 0.22, sky(vec3(back.x, back.y * 0.8, back.z)), min(fresnel + 0.22, 1.0)) * 0.85 + f.glow * 0.5 * pow(glint, 90.0);
+}
+
+void main() {
+    vec3 at = at_open.xyz;
+    vec3 path = at - f.eye;
+    float far = length(path);
+    vec3 ray = path / far;
+    vec2 p = at.xz;
+    vec2 across = fwidth(p);
+    float pixel = max(max(across.x, across.y), fwidth(p.y + at.y)); // small patterns use the height too
+    float lit = smoothstep(0.0, 1.0, normal_lit.z);
+
+    // The wind: long slow waves of it always, and a front where a finger came down.
+    vec3 air = noised(p / 32.0 + drift(1.6), LOOP / 32.0);
+    float gust = 0.0;
+    vec2 push = vec2(0.0);
+    for (int i = 0; i < 4; i++) {
+        if (f.gusts[i].w <= 0.0) continue;
+        vec2 from = p - f.gusts[i].xy;
+        from.y -= LOOP * floor(from.y / LOOP + 0.5); // the strip may have started over since the touch
+        float away = length(from);
+        float behind = (f.gusts[i].z - away) / (5.0 + 0.16 * f.gusts[i].z);
+        float front = f.gusts[i].w * exp(-behind * behind * (behind < 0.0 ? 3.0 : 0.35));
+        gust += front;
+        push += from / max(away, 1.0) * front;
+    }
+
+    vec3 c;
+    vec3 n = vec3(normal_lit.x, 0.0, normal_lit.y);
+    n.y = sqrt(max(1.0 - dot(n, n), 0.02));
+    vec3 fill = mix(f.horizon * 0.40, shade_air() * 1.35, 0.5 + 0.5 * n.y);
+    if (at_open.w < 0.0) {
+        // Needles let little light through; the edges against it glow.
+        float rim = pow(max(dot(ray, f.toward), 0.0), 8.0);
+        vec3 needles = f.low * vec3(0.34, 0.42, 0.75);
+        c = needles * (fill * 0.75 + f.glow * lit * (0.30 + 0.55 * rim)) * -at_open.w * 1.3;
+    } else {
+        float open = at_open.w;
+        vec3 big = noised(p / 16.0 + 40.0, LOOP / 16.0);
+        // Height goes in too, or small patterns would smear down steep slopes.
+        vec2 on = vec2(p.x, p.y + at.y);
+        vec3 mid = askew(on / 5.12, LOOP / 5.12);
+        float mid_seen = seen(4.0, pixel), fine_seen = seen(1.0, pixel), blade_seen = seen(0.3, pixel), crown_seen = seen(0.57, pixel);
+        // What has faded out is not worked out.
+        vec3 fine = vec3(0.5, 0.0, 0.0), crown = fine;
+        if (fine_seen > 0.0) fine = mix(fine, askew(on * 0.75, LOOP * 0.75), fine_seen);
+        if (crown_seen > 0.0) crown = askew(on.yx * 1.75 + mid.x * 1.5, LOOP * 1.75);
+        mid = mix(vec3(0.5, 0.0, 0.0), mid, mid_seen);
+        float steep = 1.0 - n.y;
+
+        // Rock breaks through where it is steep, and in outcrops along the crests.
+        float rocky = smoothstep(0.34, 0.44, steep * 0.80 + (big.x - 0.5) * 0.55 + (mid.x - 0.5) * 0.30 + (open - 0.72) * 0.75);
+        // Woods lie on the damp lower slopes, with ragged edges.
+        float wood = smoothstep(0.46, 0.55, noise(p / 32.0 + 7.3, LOOP / 32.0) * 0.75 + mid.x * 0.22 + (0.72 - open) * 0.5 + steep * 0.15);
+        wood *= (1.0 - rocky) * smoothstep(WATER + 1.0, WATER + 5.0, at.y);
+
+        vec3 grass = f.low * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), big.x * 0.6 + mid.x * 0.4);
+        float blades = blade_seen > 0.0 ? mix(0.5, noise(on * 4.0 + fine.yz * 0.5 + 3.0, LOOP * 4.0), blade_seen) : 0.5;
+        grass *= 0.45 + 0.60 * fine.x + 0.50 * blades;
+        vec3 base = mix(grass, f.low * vec3(0.30, 0.40, 0.62) * (0.25 + 0.7 * fine.x + 1.2 * mix(0.3, crown.x * crown.x, crown_seen) + 0.5 * (mid.x - 0.5)), wood);
+        vec3 bump = vec3(mid.yz * 0.13 + big.yz * 0.05, 0.0) + vec3(fine.yz * mix(0.16, 0.24, wood) + crown.zy * 0.22 * wood * crown_seen, 0.0);
+        if (rocky > 0.0) {
+            // Slabs of stone lean one way, each with a lit top and a dark gap under the next, and are broken across.
+            vec3 warp = noised(vec2(p.x * 0.30 + at.y * 0.10, p.y * 0.25), LOOP * 0.25);
+            float slab = at.y * 0.30 + p.x * 0.34 + p.y * 0.125 + warp.x * 0.9 + (mid.x - 0.5) * 0.8 + fine.x * 0.45;
+            float slab_seen = seen(2.4, pixel), t = fract(slab);
+            // Cracks run down across the slabs, and each slab breaks in its own places.
+            float split = fract(p.y * 0.1875 + p.x * 0.13 - at.y * 0.12 + warp.x + 0.375 * floor(slab));
+            float face = t * (1.0 - smoothstep(0.86, 1.0, t)) * mix(0.55, 1.0, smoothstep(0.0, 0.10, split)) * (0.75 + 0.5 * split);
+            vec3 stone = f.high * mix(0.62, 0.22 + 1.05 * face, slab_seen) * (0.55 + 0.9 * mid.x) * (0.80 + 0.40 * fine.x);
+            base = mix(base, stone, rocky);
+            vec2 rough = (vec2(0.40, 0.12) * (t - 0.45) + vec2(-0.10, 0.34) * (split - 0.5)) * slab_seen + warp.yz * 0.25 + mid.yz * 0.22;
+            bump.xy = mix(bump.xy, rough + fine.yz * 0.12, rocky);
+        }
+        // Grass bends away from the wind and shows its paler side.
+        float sway = (0.35 * smoothstep(0.55, 0.85, air.x) + 2.0 * gust) * (1.0 - rocky) * (1.0 - 0.6 * wood);
+        float streak = 0.55 + 0.9 * (blade_seen > 0.0 ? mix(0.5, noise(vec2(p.x * 2.0, p.y * 0.75) - push * 1.2 + drift(4.0), LOOP * 0.75), blade_seen) : 0.5);
+        n = normalize(n - vec3(bump.x, 0.0, bump.y) + vec3(push.x, 0.0, push.y) * 0.18 * (1.0 - rocky));
+
+        float facing = dot(n, f.toward);
+        float direct = max((facing + 0.12) / 1.12, 0.0);
+        // Light through the blades, looking towards it.
+        float through = (1.0 - rocky) * (1.0 - 0.7 * wood) * pow(max(dot(ray, f.toward), 0.0), 6.0) * smoothstep(-0.35, 0.25, facing);
+        c = base * (f.glow * lit * (direct * 1.5 + through * vec3(1.0, 0.85, 0.30)) + fill * open * (1.30 + 0.80 * facing));
+        c += (grass * 1.2 + f.low * 0.35) * (fill + f.glow * lit * 0.7) * sway * streak;
+
+        float bank = abs(p.x - stream(p.y));
+        float edge = 0.35 + across.x;
+        if (bank < 5.8 + edge) {
+            float shore = 1.5 + 1.9 * big.x + 1.2 * (mid.x - 0.5);
+            c *= mix(0.45, 1.0, smoothstep(shore, shore + 1.8, bank));
+            c = mix(water(ray, pixel, p), c, smoothstep(shore - edge, shore + edge, bank));
+        }
+    }
+
+    // By moonlight the eye sees little colour.
+    c = mix(c, dot(c, vec3(0.25, 0.60, 0.15)) * vec3(0.72, 0.98, 1.25), 0.62 * f.stars);
+
+    // Air: blue with distance, gold towards the sun.
+    vec3 haze = hazy(ray);
+    float thick = far * f.haze;
+    c = mix(haze, c, exp(-thick * thick * 1.1 - thick * 0.25));
+
+    // Mist lies in the valleys up to a top that rises and falls. What counts is how much of it the view passes through.
+    vec2 q = p - path.xz * 0.12 + push * -9.0;
+    float swell = noise(q / 64.0 + drift(0.7), LOOP / 64.0) * 0.62 + noise(q / 16.0 + drift(-1.3), LOOP / 16.0) * 0.27
+        + mix(0.5, noise(q / 4.0 + drift(2.2), LOOP / 4.0), seen(4.0, pixel)) * 0.11;
+    float top = WATER - 9.0 + 40.0 * swell * (0.75 + 0.25 * smoothstep(60.0, 260.0, far));
+    float deep = max(top - at.y, 0.0);
+    float through_mist = deep / max(f.eye.y - at.y, 1.0) * far;
+    float mist = 1.0 - exp(-through_mist * 0.035 * smoothstep(0.0, 9.0, deep));
+    // The noon sun dries most of it up.
+    mist *= (1.0 - 0.85 * min(gust, 1.0)) * (1.0 - 0.45 * smoothstep(0.20, 0.55, f.toward.y) * f.sun);
+    float ahead = max(dot(ray, f.toward), 0.0);
+    vec3 mist_colour = shade_air() * 1.05 + f.glow * (0.030 + 0.17 * pow(ahead, 14.0)) * mix(0.45, 1.0, lit);
+    mist_colour *= 0.68 + 0.75 * swell;
+    c = mix(c, mix(mist_colour, haze, smoothstep(120.0, 420.0, far)), mist);
+    // The end of what is built looks like the painted hills behind it (sky.frag), so nothing appears there.
+    c = mix(c, mix(haze, far_hill(), 0.55 * smoothstep(-48.0, 6.0, at.y)), smoothstep(330.0, 500.0, far));
+
+    // Lamps: one for each working agent, going down the valley over the water. A count below 0 is a still picture.
+    bool still = f.lamps < 0.0;
+    for (int i = 0; i < 8; i++) {
+        float power = clamp(abs(f.lamps) - float(i), 0.0, 1.0);
+        if (power <= 0.0) break;
+        // Each keeps its own place in the line, so no two start together and none of a few starts faded.
+        float place = float(i) * 0.618 + 0.3;
+        float along, ends = 1.0;
+        if (still) {
+            // Evenly down the screen, however far that is along the valley.
+            along = 1.0 / mix(1.0 / 110.0, 1.0 / 270.0, fract(place));
+        } else {
+            // Moving on through the view, and fading at both ends of it.
+            along = 100.0 + 200.0 * fract(place + f.ripple * (i % 2 == 0 ? 2.0 : 3.0) / (10.0 * TAU));
+            ends = smoothstep(100.0, 125.0, along) * (1.0 - smoothstep(265.0, 300.0, along));
+        }
+        vec3 lamp = vec3(stream(f.eye.z + along), WATER + 3.5, f.eye.z + along) - f.eye;
+        // A still one has to be seen: it stays within the screen's width and no hill hides it.
+        float middle = along * f.ahead.x / f.ahead.z;
+        if (still) lamp.x = clamp(lamp.x, middle - 0.19 * along, middle + 0.19 * along);
+        float reach = dot(lamp, ray);
+        vec3 off = lamp - ray * (still ? reach : min(reach, far));
+        float near = dot(off, off);
+        c += vec3(1.0, 0.52, 0.16) * power * ends * (1.6 / (1.0 + near * 5.0) + 0.16 * exp(-near * 0.045));
+    }
+    colour = finish(c, gl_FragCoord.xy);
 }
