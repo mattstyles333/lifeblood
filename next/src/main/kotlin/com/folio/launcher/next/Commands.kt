@@ -155,6 +155,7 @@ internal class Commands(
 
     fun stopped() {
         away = true
+        ScreenSource.detach(activity)
         drawn(emptyList(), quote = false)
     }
 
@@ -171,6 +172,7 @@ internal class Commands(
 
     fun resumed() {
         away = false
+        ScreenSource.attach(activity, screen)
         leftAt = 0L
         settings.resumed()
         if (ringerAccess) {
@@ -248,7 +250,7 @@ internal class Commands(
             }
             "screen" -> {
                 screen = c.text("name")
-                ScreenSource.setLabel(activity, screen)
+                ScreenSource.attach(activity, screen)
             }
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",

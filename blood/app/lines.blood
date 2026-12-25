@@ -167,7 +167,10 @@ priv fn quote_wanted(s: State, c: next.Ctx) -> bool {
     !needs && (shown.is_empty() || scale(c) <= 1.3)
 }
 
-/// Which lines, and whether the quote, the last frame really showed: each line laid out whole above `floor`. Only ids.
+/// Where home.blood puts the quote's words.
+priv fn quote_id() -> ui.Id { next.within(.Lines).child("page").child("arrival").child("said").child("margin").child("words") }
+
+/// Which lines, and whether the quote, the last frame really showed: each laid out whole above `floor`. Only ids.
 pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<str>, bool) {
     let ids: Vec<str> = []
     for i in order(s, c) {
@@ -175,6 +178,7 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
         if w.rect_of(row_id(id)) is .Some(r) { if r.h > 0.0 && r.y + r.h <= floor + 0.5 { ids.push(id.clone()) } }
     }
     let quote = !c.model.home.quote.is_empty() && quote_wanted(s, c)
+        && (if w.rect_of(quote_id()) is .Some(r) { r.h > 0.0 && r.y + r.h <= floor + 0.5 } else { false })
     (move ids, quote)
 }
 
