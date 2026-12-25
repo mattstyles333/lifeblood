@@ -165,7 +165,7 @@ int main(int argc, char **argv) {
     OK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipe_info, NULL, &pipeline));
 
     // The grids, coarser at DETAIL 1: the ground, the egg, beans and domes, tubes. A bean's rows are odd: see pet.vert.
-    const uint32_t grids[2][4][2] = { { { 1, 1 }, { 56, 40 }, { 20, 15 }, { 32, 8 } }, { { 1, 1 }, { 32, 22 }, { 12, 9 }, { 16, 6 } } };
+    const uint32_t grids[2][4][2] = { { { 1, 1 }, { 56, 40 }, { 18, 13 }, { 32, 8 } }, { { 1, 1 }, { 32, 22 }, { 12, 9 }, { 32, 8 } } };
     VkBuffer index_buffer[4], uniform, back;
     for (int i = 0; i < 4; i++) {
         uint32_t cols = grids[detail][i][0], rows = grids[detail][i][1];
