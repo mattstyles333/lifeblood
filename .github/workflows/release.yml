@@ -16,6 +16,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # From the tagged commit, and before the build: a bad value must never reach the publish step.
+      - name: Read release channel
+        id: channel
+        run: |
+          set -euo pipefail
+          CHANNEL="$(cat .github/release-channel)"
+          case "$CHANNEL" in
+            stable | prerelease) ;;
+            *)
+              echo "::error::.github/release-channel must say stable or prerelease"
+              exit 1
+              ;;
+          esac
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -91,8 +106,16 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ steps.channel.outputs.channel }}
         run: |
+          set -euo pipefail
+          # Only an exact "stable" may take `releases/latest`, which the phone's updater reads.
+          flags=(--prerelease --latest=false)
+          if [[ "$CHANNEL" == stable ]]; then
+            flags=()
+          fi
           gh release create "$GITHUB_REF_NAME" \
+            "${flags[@]}" \
             --title "${{ steps.ver.outputs.version }}" \
             --generate-notes \
             "${{ steps.pkg.outputs.apk }}" \
