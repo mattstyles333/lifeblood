@@ -10,6 +10,9 @@ pub enum Msg {
     Answer { item: u64 }
     Deny { item: u64 }
     Send
+    /// Closes an earlier reply's line.
+    Forget { n: u64 }
+    Reread
     Hold(kit.HoldStep)
 }
 
@@ -71,13 +74,16 @@ pub struct Asked {
 }
 
 @derive(std.Json, std.Eq)
+pub struct Earlier { pub n: u64 = 0, pub words: str = "" }
+
+@derive(std.Json, std.Eq)
 pub struct Slice {
     pub open: str = ""
     pub title: str = ""
     pub project: str = ""
     pub state: str = ""
     pub loading: bool = false
-    /// What the card has been read: "never", "loading", "ok", or "failed" after a good read.
+    /// What the card has been read: "never", "loading", "ok", "failed" after a good read, or "stopped" with no further read planned.
     pub read: str = ""
     pub said: str = ""
     pub busy: bool = false
@@ -97,6 +103,10 @@ pub struct Slice {
     pub answer: str = ""
     /// The same for an answer to another request than the one up.
     pub past: str = ""
+    /// Replies before the last one whose fate is unknown, oldest first.
+    pub earlier: Vec<Earlier> = []
+    /// The password was refused.
+    pub refused: bool = false
 }
 
 /// The values picked for one question. `flag`: 1 yes, 0 no, -1 not chosen.
@@ -228,13 +238,14 @@ priv fn request(s: State) -> str {
     if s.at.asks.is_empty() { return "none" }
     if s.at.check == "failed" { return "unchecked" }
     if s.at.check == "gone" { return "gone" }
+    if s.at.check == "refused" { return "refused" }
     if s.at.check != "" { return "checking" }
     if s.at.answer == "sending" || s.sent == s.at.asks[0].id { return "sending" }
     if s.at.answer == "sent" { "sent" } else { "open" }
 }
 
 /// Whether the request up can be answered now.
-priv fn live(s: State) -> bool { request(s) == "open" && !s.at.busy }
+priv fn live(s: State) -> bool { request(s) == "open" && !s.at.busy && s.at.read != "stopped" }
 
 /// A session that waits on something unread gets no reply box, as in the daily app.
 priv fn unread(p: Slice) -> bool { p.asks.is_empty() && p.state == "needsyou" && p.asksFailed }
@@ -245,6 +256,10 @@ priv fn may_send(s: State) -> bool { boxed(s.at) && says(s).held == "" }
 
 /// Every sentence about a send or a read. "" says nothing.
 pub struct Says {
+    /// Over each earlier reply of unknown fate.
+    pub earlier: str = ""
+    /// In place of the reply box when what the session asks couldn't be read.
+    pub unread: str = ""
     /// The last press.
     pub refused: str = ""
     pub read: str = ""
@@ -272,7 +287,11 @@ priv fn says(s: State) -> Says {
         else if p.replyState == "refused" { "OpenCode refused your reply." }
         else if p.replyState == "unknown" { "Couldn't tell if your reply arrived." }
         else { "" }
-    let answer = if at == "checking" { "Checking whether your answer arrived…" }
+    let password = "OpenCode refused the password. Check the connection in Settings."
+    let answer = if at == "refused" {
+            if p.refused { "Couldn't check whether your answer arrived." } else { "Couldn't check whether your answer arrived. $password" }
+        }
+        else if at == "checking" { "Checking whether your answer arrived…" }
         else if at == "unchecked" { "Couldn't check whether your answer arrived. Checking again soon." }
         else if at == "gone" { "That request is no longer open." }
         else if at == "sending" || p.answer == "sending" { "Sending your answer…" }
@@ -287,23 +306,30 @@ priv fn says(s: State) -> Says {
         else if p.past == "refused" { "Your answer to an earlier request didn't go through." }
         else if p.past == "unknown" { "Couldn't tell if your answer to an earlier request arrived." }
         else { "" }
-    let read = if p.read == "loading" { "Reading…" }
+    let read = if p.refused { password.clone() }
+        else if p.read == "stopped" { "Stopped reading this session." }
+        else if p.read == "loading" { "Reading…" }
         else if p.read == "never" { "Couldn't read this session. Trying again." }
         else if p.read == "failed" { "Couldn't read it just now. Trying again." }
         else { "" }
     let held = if going { "Sending…" }
         else if p.read == "loading" { "Send waits until the session has been read." }
         else if p.read == "never" { "Can't send until the session has been read." }
-        else if p.read != "ok" { "Can't send until a read works again." }
+        else if p.read == "stopped" { "Can't send until the session is read again." }
+        else if p.read != "ok" || p.refused { "Can't send until a read works again." }
         else if p.busy { "Can't send until the last send is settled." }
         else { "" }
     Says {
+        earlier: if p.earlier.is_empty() { "" } else { "Couldn't tell if an earlier reply arrived." }
+        unread: if !unread(p) { "" } else if p.read == "stopped" || p.refused { "Couldn't read what it asks." }
+            else { "Couldn't read what it asks. Trying again." }
         refused: if s.refused { "That last press sent nothing." } else { "" }
         read
         reply
         past
         answer
-        wait: if at == "open" && p.busy { "Can't answer until the last send is settled." } else { "" }
+        wait: if at != "open" { "" } else if p.read == "stopped" { "Can't answer until the session is read again." }
+            else if p.busy { "Can't answer until the last send is settled." } else { "" }
         held
     }
 }
@@ -312,7 +338,7 @@ priv fn says(s: State) -> Says {
 priv fn answered(s: State, c: next.Ctx, mut v: ui.View<Msg>, words: Says) {
     if words.answer != "" {
         let at = request(s)
-        let bad = at == "unchecked" || (at == "open" || at == "none") && s.at.answer != "sent" && s.at.answer != "sending"
+        let bad = at == "unchecked" || at == "refused" || (at == "open" || at == "none") && s.at.answer != "sent" && s.at.answer != "sending"
         kit.text(mut v, c.look, "answered", .Body, words.answer, if bad { .Fail } else { .Soft })
     }
     if words.wait != "" { kit.text(mut v, c.look, "wait", .Body, words.wait, .Soft) }
@@ -400,7 +426,9 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
                 v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets.all(look.page_pad) }) { mut v =>
                     if p.open == "" {
-                        kit.empty(mut v, look, "gone", "No session here", "It may have finished or been closed. Go back to the list.")
+                        let why = if p.refused { "OpenCode refused the password. Check the connection in Settings." }
+                            else { "It may have finished or been closed. Go back to the list." }
+                        kit.empty(mut v, look, "gone", "No session here", why)
                     } else {
                         kit.text(mut v, look, "title", .Title, p.title)
                         let state = if p.state == "needsyou" { "Needs you" } else if p.state == "working" { "Working" }
@@ -413,6 +441,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         if words.reply != "" {
                             let fine = p.replyState == "sent" || p.replyState == "sending"
                             kit.text(mut v, look, "replied", .Body, words.reply, if fine { .Soft } else { .Fail })
+                        }
+                        if p.read == "stopped" { kit.button(mut v, look, "reread", "Read again", .Quiet, .Reread) }
+                        for i in 0..p.earlier.len() {
+                            let e = p.earlier[i]
+                            v.col("earlier${e.n}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                                kit.text(mut v, look, "line", .Body, words.earlier, .Fail)
+                                kit.text(mut v, look, "wrote", .Body, "You wrote: ${e.words}")
+                                kit.button(mut v, look, "forget", "Clear this line", .Quiet, .Forget { n: e.n })
+                            }
                         }
                         if words.past != "" { kit.text(mut v, look, "past", .Body, words.past, if p.past == "sent" { .Soft } else { .Fail }) }
                         if p.asks.is_empty() { answered(s, c, mut v, words) }
@@ -438,9 +475,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         if p.replyState == "unknown" || p.replyState == "refused" || p.replyState == "failed" && (!p.asks.is_empty() || unread(p)) {
                             kit.text(mut v, look, "unsent", .Body, "You wrote: ${p.replyWords}")
                         }
-                        if unread(p) {
-                            kit.text(mut v, look, "unread", .Body, "Couldn't read what it asks. Trying again.", .Soft)
-                        }
+                        if words.unread != "" { kit.text(mut v, look, "unread", .Body, words.unread, .Soft) }
                         if boxed(p) {
                             box(c, mut v, "Reply to session")
                             if words.held == "" {
@@ -450,7 +485,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                                 kit.text(mut v, look, "held", .Body, words.held, .Soft)
                             }
                         }
-                        let doubted = p.replyState == "unknown" || p.check != "" || p.answer == "unknown"
+                        let doubted = p.replyState == "unknown" || !p.earlier.is_empty() || p.check != "" || p.answer == "unknown"
                         if p.installed { kit.button(mut v, look, "open", "Open in OpenCode", if doubted { .Filled } else { .Quiet }, .OpenCode) }
                     }
                 }
@@ -509,6 +544,8 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             send(mut out, Command { act: "s_deny", open: s.at.open.clone(), ask: a.id.clone(), print: a.print.clone() })
             out.send(.Buzz { kind: "press" })
         }
+        .Forget { n } => send(mut out, Command { act: "s_forget", open: s.at.open.clone(), text: "$n" })
+        .Reread => send(mut out, Command { act: "s_reread", open: s.at.open.clone() })
         .Send => {
             let words = "${c.fields.text("reply").trim()}"
             if words == "" || !may_send(s) { return }

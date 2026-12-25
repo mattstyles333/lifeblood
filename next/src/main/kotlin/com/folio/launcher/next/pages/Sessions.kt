@@ -158,7 +158,8 @@ private var seen = false
  */
 private data class Outcome(val n: Long, val state: String, val words: String = "", val ask: String = "", val print: String = "")
 
-private val replies = MutableStateFlow<Map<String, Outcome>>(emptyMap())
+/** Oldest first: the last reply, and before it up to two of unknown fate (and any still on their way). */
+private val replies = MutableStateFlow<Map<String, List<Outcome>>>(emptyMap())
 private val answers = MutableStateFlow<Map<String, Outcome>>(emptyMap())
 private var sends = 0L
 
@@ -166,6 +167,22 @@ private var sends = 0L
 private fun MutableStateFlow<Map<String, Outcome>>.note(open: String, outcome: Outcome) = update { all ->
     val had = all[open]?.n ?: 0L
     if (had < outcome.n || (had == outcome.n && outcome.state != "sending")) all + (open to outcome) else all
+}
+
+/** As [note], but a later reply doesn't make an unknown one forgotten. */
+private fun noteReply(open: String, outcome: Outcome) = replies.update { all ->
+    val list = all[open].orEmpty()
+    if (outcome.state == "sending" && list.any { it.n == outcome.n }) return@update all
+    val merged = (list.filter { it.n != outcome.n } + outcome).sortedBy { it.n }
+    val older = merged.dropLast(1)
+    val kept = older.filter { it.state == "sending" } + older.filter { it.state == "unknown" }.takeLast(2)
+    all + (open to kept.sortedBy { it.n } + merged.last())
+}
+
+/** The owner closed an earlier line. The latest reply is never taken. */
+private fun forgetReply(open: String, n: Long) = replies.update { all ->
+    val list = all[open] ?: return@update all
+    all + (open to list.filter { it.n != n || it === list.last() })
 }
 
 private fun state(result: Delivery) = when (result) {
@@ -177,11 +194,12 @@ private fun state(result: Delivery) = when (result) {
 
 /**
  * A request whose answer may or may not have arrived. No button answers it again until a read begun after that result
- * still shows it open, unchanged. `state` is "checking", "failed" (the last read) or "gone". [ticket] is the server's.
+ * still shows it open, unchanged. `state` is "checking", "failed" (the last read), "refused" (the password) or
+ * "gone". [url] is the server's address.
  */
 private data class Doubt(
     val open: String, val root: String, val ask: String, val print: String, val state: String,
-    val title: String, val ticket: Long,
+    val title: String, val url: String,
 )
 
 private val doubts = MutableStateFlow<Map<String, Doubt>>(emptyMap())
@@ -232,6 +250,9 @@ private data class Ask(
 )
 
 @Serializable
+private data class Earlier(val n: Long, val words: String)
+
+@Serializable
 private data class Docket(
     val open: String = "", val title: String = "", val project: String = "", val state: String = "",
     val loading: Boolean = false, val read: String = "", val said: String = "",
@@ -242,6 +263,9 @@ private data class Docket(
     val check: String = "",
     /** The last answer to the request up, or to any when none is up; [past] is one to another request. */
     val answer: String = "", val past: String = "",
+    val earlier: List<Earlier> = emptyList(),
+    /** The last read or the link was refused the password. */
+    val refused: Boolean = false,
 )
 
 @Serializable
@@ -337,7 +361,8 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 answers.update { all -> all.filterKeys { it in there } }
             }
             val d = docket(s)
-            val reply = sent[d.open]
+            val mine = sent[d.open].orEmpty()
+            val reply = mine.lastOrNull()
             val first = d.asks.firstOrNull()
             val check = first?.let { doubtOf(doubted, d.open, it.id, it.print)?.state }.orEmpty()
             val answer = told[d.open]
@@ -353,13 +378,14 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 replyWords = reply?.words.orEmpty(), check = check,
                 answer = if (same) answer?.state.orEmpty() else "",
                 past = if (same) "" else answer?.state.orEmpty(),
+                earlier = mine.dropLast(1).filter { it.state == "unknown" }.map { Earlier(it.n, it.words) },
             )
         }
     return arrayOf(json(Bridge.SESSIONS, board), json(Bridge.PEEK, docket))
 }
 
 private data class News(
-    val replies: Map<String, Outcome>, val answers: Map<String, Outcome>, val presses: Long, val doubts: Map<String, Doubt>,
+    val replies: Map<String, List<Outcome>>, val answers: Map<String, Outcome>, val presses: Long, val doubts: Map<String, Doubt>,
 )
 
 private fun link(s: HomeUiState) = when (s.homeLink) {
@@ -371,7 +397,8 @@ private fun link(s: HomeUiState) = when (s.homeLink) {
 }
 
 private fun docket(s: HomeUiState): Docket {
-    val p = s.peek ?: return Docket()
+    val refused = s.homeLink == HomeLink.Refused
+    val p = s.peek ?: return Docket(refused = refused)
     return Docket(
         open = p.openId,
         title = p.title,
@@ -379,7 +406,9 @@ private fun docket(s: HomeUiState): Docket {
         state = p.state.name.lowercase(),
         loading = p.loading,
         // A card holds its server only once a read has worked.
+        refused = refused || p.forbidden,
         read = when {
+            p.stopped || refused -> "stopped"
             p.loading -> "loading"
             p.server == null -> "never"
             p.failed -> "failed"
@@ -458,6 +487,11 @@ internal class SessionCommands(
                 doubts.first { it.isNotEmpty() }
                 for ((key, d) in doubts.value) {
                     if (ended(key, d) || d.state == "gone") continue
+                    // No read is made with a refused password; the doubt stays for when one is accepted.
+                    if (model.state.value.homeLink == HomeLink.Refused) {
+                        if (d.state != "refused" && doubts.value[key] === d) doubts.value += key to d.copy(state = "refused")
+                        continue
+                    }
                     // Only while on screen, as every read of OpenCode is.
                     if (view.isShown && view.windowVisibility == View.VISIBLE) recheck(key, d)
                 }
@@ -470,12 +504,14 @@ internal class SessionCommands(
         get() = (activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
 
     /** Drops a doubt there is nothing left to look for, saying why when the answer is still unknown. */
-    private fun ended(key: String, d: Doubt): Boolean {
+    private suspend fun ended(key: String, d: Doubt): Boolean {
+        val url = model.openCodeAddress()
         val s = model.state.value
         val g = s.sessionGroups
         val rows = g.waiting + g.running + g.finished
         val why = when {
-            s.askTicket != d.ticket -> "the OpenCode server changed"
+            url.isEmpty() -> "the OpenCode connection was removed"
+            url != d.url -> "the OpenCode server changed"
             s.homeLink == HomeLink.Live && !s.boardPreRead && rows.none { it.openId == d.open } -> "it is no longer listed"
             else -> null
         }
@@ -494,11 +530,13 @@ internal class SessionCommands(
     }
 
     private suspend fun recheck(key: String, d: Doubt) {
-        val asks = model.readAsks(d.open, d.root)
+        val read = model.readAsks(d.open, d.root)
+        val asks = read.asks
         // Another uncertain result since this read began needs a read of its own.
         if (doubts.value[key] !== d) return
         if (asks == null) {
-            if (d.state != "failed") doubts.value += key to d.copy(state = "failed")
+            val state = if (read.refused) "refused" else "failed"
+            if (d.state != state) doubts.value += key to d.copy(state = state)
             return
         }
         val still = asks.firstOrNull { it.id == d.ask }
@@ -512,7 +550,7 @@ internal class SessionCommands(
         val print = c.text("print")
         val peek = model.state.value.peek
         val doubted = Doubt(
-            open, peek?.rootId.orEmpty(), ask, print, "checking", peek?.title.orEmpty(), model.state.value.askTicket,
+            open, peek?.rootId.orEmpty(), ask, print, "checking", peek?.title.orEmpty(), peek?.server?.url.orEmpty(),
         )
         pass(meant && mature(open) && current(c) && doubtOf(doubts.value, open, ask, print) == null) {
             val n = ++sends
@@ -557,6 +595,9 @@ internal class SessionCommands(
                 val meant = if (c.text("by") == "reader") reader || keyed() || untouched() else Press.heldFully(SystemClock.uptimeMillis())
                 answer(c, meant) { ask, print, done -> model.answerPermission(ask, print, true, done) }
             }
+            // Neither sends anything.
+            "s_forget" -> c.text("text").toLongOrNull()?.let { forgetReply(open, it) }
+            "s_reread" -> model.rereadPeek()
             // As Blood sent it: the box is emptied only when it still holds exactly this.
             "s_send" -> reply(open, c.text("text"))
         }
@@ -603,9 +644,9 @@ internal class SessionCommands(
         val asking = peek != null && (peek.asks.isNotEmpty() || (peek.state == SessionState.NeedsYou && peek.asksFailed))
         pass(mature(open) && !asking) {
             val n = ++sends
-            val started = model.sendFollowUp(open, words) { replies.note(open, Outcome(n, state(it), words)) }
+            val started = model.sendFollowUp(open, words) { noteReply(open, Outcome(n, state(it), words)) }
             // Only a reply that was taken replaces what is said about the one before.
-            if (started) replies.note(open, Outcome(n, "sending", words))
+            if (started) noteReply(open, Outcome(n, "sending", words))
             started
         }
     }
@@ -643,7 +684,7 @@ internal class SessionCommands(
         val decline = c.text("by") == "decline"
         val label = (if (decline) quick.declineLabel else quick.primaryLabel) ?: return
         gone = null
-        val ticket = model.state.value.askTicket
+        val url = model.openCodeAddressRead()
         val row = Undo(session.openId, label)
         show(row)
         pending = scope.launch {
@@ -667,7 +708,7 @@ internal class SessionCommands(
                 val started = model.sendQuickAnswer(session, quick, decline) { result ->
                     going.result = result
                     doubt(
-                        Doubt(session.openId, session.rootId, quick.askId, quick.fingerprint, "checking", session.title, ticket),
+                        Doubt(session.openId, session.rootId, quick.askId, quick.fingerprint, "checking", session.title, url),
                         result,
                     )
                     answers.note(session.openId, answer.copy(state = state(result)))
@@ -676,7 +717,7 @@ internal class SessionCommands(
                 if (started) answers.note(session.openId, answer)
                 if (!started) {
                     gone = null
-                    tell("Not sent: “$label”. Another answer was still going.")
+                    tell("Not sent: “$label”. Open the session to answer.")
                 }
             } finally {
                 // Every other end has taken the row away already: this one died with its screen.

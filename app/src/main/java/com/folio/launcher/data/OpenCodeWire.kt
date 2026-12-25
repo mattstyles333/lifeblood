@@ -48,7 +48,7 @@ data class SessionFetch(
  * What one peek read found: the text and asks it shows, why there aren't any, or that the session
  * itself is gone (a 404: the card closes rather than retrying).
  */
-data class PeekFetch(val link: OpenCodeLink, val data: PeekData?, val gone: Boolean = false)
+data class PeekFetch(val link: OpenCodeLink, val data: PeekData?, val gone: Boolean = false, val forbidden: Boolean = false)
 
 /**
  * One connect check's outcome (brief folio-13), with the detail Settings' form shows. The status is
@@ -167,6 +167,8 @@ sealed interface AnswerOutcome {
 internal sealed interface WireReply {
     class Body(val text: String) : WireReply
     data object Unauthorized : WireReply
+    /** 403: refused, without the 401 that stops the reads. */
+    data object Forbidden : WireReply
     /** 404: the id is gone. */
     data object Gone : WireReply
     /** Response exceeded the read's byte cap. */
@@ -258,7 +260,7 @@ internal class OpenCodeTransport(
                             404 -> WireReply.Gone
                             else -> {
                                 onFail?.invoke(mapOf("call" to label, "http_status" to status.toString()))
-                                WireReply.Failed
+                                if (status == 403) WireReply.Forbidden else WireReply.Failed
                             }
                         }
                         if (continuation.isActive) continuation.resume(reply)

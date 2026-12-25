@@ -63,12 +63,27 @@ internal class DocketCoordinator(
      * What a session is asking, read now: never from a cache, so it began after the call. Null when it could not be
      * read whole.
      */
-    suspend fun readAsks(openId: String, rootId: String): List<PeekAsk>? = peekLock.withLock {
+    suspend fun readAsks(openId: String, rootId: String): AsksRead = peekLock.withLock {
         val board = extra.value
-        val pair = board.openCodePair ?: return null
-        if (app.connectivity.network.value == Net.None) return null
-        val data = openCode.clientFor(pair.first, pair.second).peek(openId, rootId).data ?: return null
-        if (extra.value.openCodePair != pair || data.asksFailed) null else data.asks
+        if (board.openCodeLink == OpenCodeLink.Unauthorized) return AsksRead(null, refused = true)
+        val pair = board.openCodePair ?: return AsksRead(null)
+        if (app.connectivity.network.value == Net.None) return AsksRead(null)
+        val fetch = openCode.clientFor(pair.first, pair.second).peek(openId, rootId)
+        val refused = fetch.link == OpenCodeLink.Unauthorized || fetch.forbidden
+        val data = fetch.data ?: return AsksRead(null, refused)
+        if (extra.value.openCodePair != pair || data.asksFailed) AsksRead(null, refused) else AsksRead(data.asks)
+    }
+
+    /** Starts the open card's reads again, by hand, after they stopped. */
+    fun rereadPeek() {
+        if (extra.value.peek == null || peekJob?.isActive == true) return
+        extra.update { it.copy(peek = it.peek?.copy(stopped = false, loading = true)) }
+        peekJob = scope.launch { peekLoop() }
+    }
+
+    /** The loop is ending on a refused password with the card still up: the card must not promise a read. */
+    private fun markPeekStopped() {
+        extra.update { it.copy(peek = it.peek?.copy(stopped = true, loading = false)) }
     }
 
     /** The peek card's own read: cancelled when the card closes and when Opagent stops. */
@@ -627,12 +642,12 @@ internal class DocketCoordinator(
                     if (!peek.loading && peek.failed) state else state.copy(peek = peek.copy(loading = false, failed = true))
                 }
                 app.connectivity.network.first { it != Net.None }
-                if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return
+                if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return markPeekStopped()
                 continue
             }
             refreshPeek()
             // The card closed, or the link was refused: this read's job is done.
-            if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return
+            if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return markPeekStopped()
             delay(OPENCODE_TICK_MS)
         }
     }
@@ -698,6 +713,7 @@ internal class DocketCoordinator(
                                 readAtMs = System.currentTimeMillis(),
                                 loading = false,
                                 failed = false,
+                                forbidden = fetch.forbidden,
                                 // Only a read where both the forms and the permissions landed
                                 // clears an uncertain outcome (folio-8b note 7).
                                 awaitingRefresh = if (data.asksFailed) peek.awaitingRefresh else false,
@@ -718,7 +734,8 @@ internal class DocketCoordinator(
             OpenCodeLink.NotSet -> closePeek()
             else -> extra.update {
                 val peek = it.peek
-                if (peek == null || peek.token != opened.token) it else it.copy(peek = peek.copy(loading = false, failed = true))
+                if (peek == null || peek.token != opened.token) it
+                else it.copy(peek = peek.copy(loading = false, failed = true, forbidden = fetch.forbidden))
             }
         }
     }

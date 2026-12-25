@@ -521,6 +521,10 @@ data class SessionPeek(
     val openInstalled: Boolean = false,
     val loading: Boolean = true,
     val failed: Boolean = false,
+    /** No further read is planned: the password was refused while this card was up. */
+    val stopped: Boolean = false,
+    /** The last read got a 403. */
+    val forbidden: Boolean = false,
     val said: String = "",
     val saidSignal: SessionSignal = SessionSignal.None,
     val saidFailed: Boolean = false,
@@ -831,3 +835,6 @@ object PeekText {
 
 /** An ask's capped text: what the card draws, and whether a "… more in OpenCode" line follows. */
 data class PeekTextChunk(val text: String, val more: Boolean)
+
+/** What a session asks, read now. [asks] is null when it couldn't be read whole; [refused] on a 401 or 403. */
+class AsksRead(val asks: List<PeekAsk>?, val refused: Boolean = false)

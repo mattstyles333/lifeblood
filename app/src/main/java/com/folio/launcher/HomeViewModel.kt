@@ -589,6 +589,11 @@ class HomeViewModel(
     fun closePeek() = docket.closePeek()
 
     suspend fun readAsks(openId: String, rootId: String) = docket.readAsks(openId, rootId)
+    fun rereadPeek() = docket.rereadPeek()
+    /** The saved OpenCode address, "" when none. */
+    suspend fun openCodeAddress(): String = prefsStore.data.first().openCodeUrl
+    /** The address the last good board read used, "" when there is none. */
+    fun openCodeAddressRead(): String = extra.value.openCodePair?.first.orEmpty()
 
     fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>, done: (Delivery) -> Unit = {}): Boolean =
         docket.sendFormAnswer(askId, fingerprint, inputs, done)
