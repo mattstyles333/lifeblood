@@ -122,7 +122,7 @@ impl ui.App<Msg> for Frame {
 priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
     let closed = std.num.max<f32>(0.0, c.height - next.dock.HEIGHT - c.bottom)
-    let away = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+    let away = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
     if f.sheet > 0.0 { v.button_box("away", "Close all apps", .Fill, .Fixed { pt: closed }, away, .Away) }
     else { v.spacer("away", .Fill, .Fixed { pt: closed }) }
     let high = next.dock.HEIGHT + f.most() + c.bottom
@@ -316,6 +316,11 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         // A pinned track, or the first frames would show the grid behind the navigation bar.
         if !w.motion.is_pinned(id, .Alpha) || w.motion.at(id, .Alpha, w.now_ns).x != shown { hold_at(mut w, id, .Alpha, shown) }
     }
+    // Past its first rest the sheet covers the page, which would show through it.
+    let first = f.peek()
+    let covered = std.num.clamp((f.pull(w) - first) / std.num.max<f32>(f.most() - first, 1.0) * 2.0, 0.0, 1.0)
+    let page = pages_id().child("home")
+    if !w.motion.is_pinned(page, .Alpha) || w.motion.at(page, .Alpha, w.now_ns).x != 1.0 - covered { hold_at(mut w, page, .Alpha, 1.0 - covered) }
     for rank in 0..LAYERS {
         if f.drawn[rank] && !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 {
             f.drawn[rank] = false

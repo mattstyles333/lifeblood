@@ -145,27 +145,121 @@ pub fn Screens.draw(s: Screens, which: Screen, c: Ctx, mut v: ui.View<Msg>) {
     }
 }
 
+/// Hands a screen's own effects on, in their order, as the frame's.
+priv fn pass<Child>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Msg>, wrap: |move Child| -> Msg) {
+    let last_first: Vec<ui.Effect<Child>> = []
+    loop {
+        let .Some(e) = from.pop() else { break }
+        last_first.push(move e)
+    }
+    loop {
+        if last_first.is_empty() { break }
+        let e = try { last_first.pop()? } catch { std.NotFound { .. } => break }
+        to.push(match move e {
+            .Send { msg } => .Send { msg: wrap(move msg) }
+            .After { delay_ns, msg } => .After { delay_ns, msg: wrap(move msg) }
+            .Focus { key } => .Focus { key }
+            .Animate { key, prop, to, token } => .Animate { key, prop, to, token }
+            .Quit => .Quit
+            .Fullscreen => .Fullscreen
+            .Authority { change } => .Authority { change }
+        })
+    }
+}
+
 pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
     match m {
         .Away => out.go(.Sheet { open: false })
-        .Home(m) => cmds.scope(|move x: next.home.Msg| -> Msg { .Home(move x) }, |mut k| { next.home.on(mut s.home, c, m, mut k, mut out) })
-        .Lines(m) => cmds.scope(|move x: next.lines.Msg| -> Msg { .Lines(move x) }, |mut k| { next.lines.on(mut s.lines, c, m, mut k, mut out) })
-        .Playback(m) => cmds.scope(|move x: next.playback.Msg| -> Msg { .Playback(move x) }, |mut k| { next.playback.on(mut s.playback, c, m, mut k, mut out) })
-        .Dock(m) => cmds.scope(|move x: next.dock.Msg| -> Msg { .Dock(move x) }, |mut k| { next.dock.on(mut s.dock, c, m, mut k, mut out) })
-        .Apps(m) => cmds.scope(|move x: next.apps.Msg| -> Msg { .Apps(move x) }, |mut k| { next.apps.on(mut s.apps, c, m, mut k, mut out) })
-        .Sessions(m) => cmds.scope(|move x: next.sessions.Msg| -> Msg { .Sessions(move x) }, |mut k| { next.sessions.on(mut s.sessions, c, m, mut k, mut out) })
-        .Notebook(m) => cmds.scope(|move x: next.notebook.Msg| -> Msg { .Notebook(move x) }, |mut k| { next.notebook.on(mut s.notebook, c, m, mut k, mut out) })
-        .Feed(m) => cmds.scope(|move x: next.feed.Msg| -> Msg { .Feed(move x) }, |mut k| { next.feed.on(mut s.feed, c, m, mut k, mut out) })
-        .Day(m) => cmds.scope(|move x: next.day.Msg| -> Msg { .Day(move x) }, |mut k| { next.day.on(mut s.day, c, m, mut k, mut out) })
-        .Health(m) => cmds.scope(|move x: next.health.Msg| -> Msg { .Health(move x) }, |mut k| { next.health.on(mut s.health, c, m, mut k, mut out) })
-        .Gym(m) => cmds.scope(|move x: next.gym.Msg| -> Msg { .Gym(move x) }, |mut k| { next.gym.on(mut s.gym, c, m, mut k, mut out) })
-        .Settings(m) => cmds.scope(|move x: next.settings.Msg| -> Msg { .Settings(move x) }, |mut k| { next.settings.on(mut s.settings, c, m, mut k, mut out) })
-        .Search(m) => cmds.scope(|move x: next.search.Msg| -> Msg { .Search(move x) }, |mut k| { next.search.on(mut s.search, c, m, mut k, mut out) })
-        .Ask(m) => cmds.scope(|move x: next.ask.Msg| -> Msg { .Ask(move x) }, |mut k| { next.ask.on(mut s.ask, c, m, mut k, mut out) })
-        .Docket(m) => cmds.scope(|move x: next.docket.Msg| -> Msg { .Docket(move x) }, |mut k| { next.docket.on(mut s.docket, c, m, mut k, mut out) })
-        .Menu(m) => cmds.scope(|move x: next.menu.Msg| -> Msg { .Menu(move x) }, |mut k| { next.menu.on(mut s.menu, c, m, mut k, mut out) })
-        .Ringer(m) => cmds.scope(|move x: next.ringer.Msg| -> Msg { .Ringer(move x) }, |mut k| { next.ringer.on(mut s.ringer, c, m, mut k, mut out) })
-        .Onboarding(m) => cmds.scope(|move x: next.onboarding.Msg| -> Msg { .Onboarding(move x) }, |mut k| { next.onboarding.on(mut s.onboarding, c, m, mut k, mut out) })
+        .Home(it) => {
+            let k = ui.Cmds.new<next.home.Msg>()
+            next.home.on(mut s.home, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Home(move x) })
+        }
+        .Lines(it) => {
+            let k = ui.Cmds.new<next.lines.Msg>()
+            next.lines.on(mut s.lines, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Lines(move x) })
+        }
+        .Playback(it) => {
+            let k = ui.Cmds.new<next.playback.Msg>()
+            next.playback.on(mut s.playback, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Playback(move x) })
+        }
+        .Dock(it) => {
+            let k = ui.Cmds.new<next.dock.Msg>()
+            next.dock.on(mut s.dock, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Dock(move x) })
+        }
+        .Apps(it) => {
+            let k = ui.Cmds.new<next.apps.Msg>()
+            next.apps.on(mut s.apps, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Apps(move x) })
+        }
+        .Sessions(it) => {
+            let k = ui.Cmds.new<next.sessions.Msg>()
+            next.sessions.on(mut s.sessions, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Sessions(move x) })
+        }
+        .Notebook(it) => {
+            let k = ui.Cmds.new<next.notebook.Msg>()
+            next.notebook.on(mut s.notebook, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Notebook(move x) })
+        }
+        .Feed(it) => {
+            let k = ui.Cmds.new<next.feed.Msg>()
+            next.feed.on(mut s.feed, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Feed(move x) })
+        }
+        .Day(it) => {
+            let k = ui.Cmds.new<next.day.Msg>()
+            next.day.on(mut s.day, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Day(move x) })
+        }
+        .Health(it) => {
+            let k = ui.Cmds.new<next.health.Msg>()
+            next.health.on(mut s.health, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Health(move x) })
+        }
+        .Gym(it) => {
+            let k = ui.Cmds.new<next.gym.Msg>()
+            next.gym.on(mut s.gym, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Gym(move x) })
+        }
+        .Settings(it) => {
+            let k = ui.Cmds.new<next.settings.Msg>()
+            next.settings.on(mut s.settings, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Settings(move x) })
+        }
+        .Search(it) => {
+            let k = ui.Cmds.new<next.search.Msg>()
+            next.search.on(mut s.search, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Search(move x) })
+        }
+        .Ask(it) => {
+            let k = ui.Cmds.new<next.ask.Msg>()
+            next.ask.on(mut s.ask, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Ask(move x) })
+        }
+        .Docket(it) => {
+            let k = ui.Cmds.new<next.docket.Msg>()
+            next.docket.on(mut s.docket, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Docket(move x) })
+        }
+        .Menu(it) => {
+            let k = ui.Cmds.new<next.menu.Msg>()
+            next.menu.on(mut s.menu, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Menu(move x) })
+        }
+        .Ringer(it) => {
+            let k = ui.Cmds.new<next.ringer.Msg>()
+            next.ringer.on(mut s.ringer, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Ringer(move x) })
+        }
+        .Onboarding(it) => {
+            let k = ui.Cmds.new<next.onboarding.Msg>()
+            next.onboarding.on(mut s.onboarding, c, it, mut k, mut out)
+            pass(move k, mut cmds, |move x| -> Msg { .Onboarding(move x) })
+        }
     }
 }
 

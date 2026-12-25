@@ -26,7 +26,7 @@ A screen is one file with one namespace, and a page builder edits only that file
 ```blood
 namespace next.apps
 
-pub enum Msg { Launch { at: u64 } }   // what its controls say
+pub enum Msg { Launch { key: str, at: u64 } }   // what its controls say
 pub struct State {}                   // its own state; every field has a default
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool                 // a slice came; true if it was this screen's
