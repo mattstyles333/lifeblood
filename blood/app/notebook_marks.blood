@@ -232,7 +232,7 @@ priv fn words_of(c: next.Ctx, mut v: ui.View<Msg>, text: str, role: kit.Role, wi
         for i in 0..parts.len() {
             if parts[i].mark != .Link { continue }
             let run = Run { text: parts[i].text.clone(), mark: .Link, w: wide, space: false }
-            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => draw_run(c, mut v, run, role, c.look.font(role).line_height, true) }
+            v.row_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => draw_run(c, mut v, run, role, c.look.font(role).line_height, true) }
         }
         return
     }
@@ -277,7 +277,17 @@ priv fn words_of(c: next.Ctx, mut v: ui.View<Msg>, text: str, role: kit.Role, wi
     }
     if !row.is_empty() { rows.push(move row) }
     // The line is read once, whole. Its links are pressed where they stand.
-    unseen(c, mut v, "all", said)
+    v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let from: u64 = 0
+        let n: u64 = 0
+        while from < said.len() {
+            let to = cut(said, from)
+            let piece: str = said[from..to].clone()
+            v.col_ix(n, ui.Box { w: .Fill, h: .Hug }) { mut v => unseen(c, mut v, "said", piece) }
+            from = to
+            n += 1
+        }
+    }
     let tall = c.look.font(role).line_height
     for r in 0..rows.len() {
         v.row_ix(r, ui.Box { w: .Fill, h: .Hug }) { mut v =>
