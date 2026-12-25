@@ -33,7 +33,12 @@ import com.folio.launcher.phone.actions.PhoneActions
 import com.folio.launcher.places.background
 import com.folio.launcher.places.distance
 import com.folio.launcher.places.precise
+import com.folio.launcher.power.a11y.NEED_ACCESSIBILITY_TOGGLE
+import com.folio.launcher.power.a11y.NEED_MODULE_ACCESSIBILITY
 import com.folio.launcher.power.a11y.OpagentAccessibilityService
+import com.folio.launcher.power.shizuku.NEED_MODULE_SHIZUKU
+import com.folio.launcher.power.shizuku.NEED_SHIZUKU
+import com.folio.launcher.power.shizuku.NEED_SHIZUKU_PERMISSION
 import com.folio.launcher.power.shizuku.ShizukuState
 import com.folio.launcher.settings.DIAGNOSTICS_PRIVACY
 import com.folio.launcher.settings.PERMISSION_ROWS
@@ -750,6 +755,11 @@ internal object SettingsDesk {
         Needs.DND_ACCESS -> "Do Not Disturb access"
         Needs.USAGE_ACCESS -> "usage access"
         Needs.WRITE_SETTINGS -> "access to system settings"
+        NEED_MODULE_ACCESSIBILITY -> "the Accessibility module switch"
+        NEED_ACCESSIBILITY_TOGGLE -> "Opagent turned on in Android's Accessibility settings"
+        NEED_MODULE_SHIZUKU -> "the Shizuku module switch"
+        NEED_SHIZUKU -> "Shizuku running"
+        NEED_SHIZUKU_PERMISSION -> "permission from Shizuku"
         "READ_CALENDAR", "WRITE_CALENDAR" -> "calendar access"
         "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION" -> "location access"
         "ACCESS_BACKGROUND_LOCATION" -> "location access all the time"
@@ -780,8 +790,14 @@ internal object SettingsDesk {
         code.startsWith("needs:") -> "Refused: needed " + needWords(code.removePrefix("needs:"))
         code == "bad_args" -> "Failed: the request was incomplete"
         code == "unknown_action" -> "Failed: this phone doesn't know it"
-        code == "timeout" -> "Failed: took too long"
-        code == "failed:interrupted" -> "Failed: interrupted"
+        code == "timeout" || code == "failed:interrupted" -> "May not have finished"
+        code == "refused:protected_app" -> "Refused: that app is protected"
+        code == "refused:own_app" -> "Refused: it doesn't act on Opagent itself"
+        code == "refused:messaging_app" -> "Refused: a messaging or calling app was in front"
+        code == "refused:systemui" -> "Refused: one of Android's own panels was in front"
+        code == "refused:approval_open" -> "Refused: a send was waiting for your tap"
+        code == "refused:window" -> "Refused: the screen changed or something was in the way"
+        code.startsWith("refused") -> "Refused"
         else -> "Failed"
     }
 
