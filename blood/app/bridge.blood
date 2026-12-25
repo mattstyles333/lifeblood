@@ -92,9 +92,67 @@ pub enum Command {
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
+    // Settings, as `pages/SettingsCommands.kt` reads them. A switch carries the value wanted, never "toggle".
+    SetMotion { to: str }
+    SetClock { on: bool }
+    /// "choose", "roll", "bing" or "previous".
+    Photo { act: str }
+    ClassicHome { on: bool }
+    SetDefault
+    SetAi { key: str }
+    ResetPins
+    /// "opencode" or "hub"; `Disconnect` only from a held press.
+    Connect { which: str }
+    Disconnect { which: str }
+    SyncNow
+    JevPaste
+    /// Only from a held press.
+    JevRemove
+    LineSource { id: str, on: bool }
+    /// Seven, Monday first.
+    GymDays { days: Vec<bool> }
+    Rain { pct: u64 }
+    AutoFile { on: bool }
+    Routine { on: bool }
+    Places { on: bool }
+    PlaceHere { id: str }
+    /// "hex" or "hub".
+    Voice { to: str }
+    Tools { on: bool }
+    Tool { name: str, on: bool }
+    ToolsAllow
+    ChangeUndo { id: str }
+    Control { on: bool }
+    A11y { on: bool }
+    Shizuku { on: bool }
+    ShizukuGrant
+    /// `list` is "protected" or "messaging"; adding opens the native picker and ignores `pkg`.
+    AppGuard { list: str, pkg: str, on: bool }
+    Fix { id: str }
+    FixDismiss { id: str }
+    Grant { id: str }
+    GrantAll
+    HealthConnect
+    HealthRefresh
+    SoundPlay { id: str }
+    SoundOpen { id: str }
+    SoundsAdd
+    UpdatesAuto { on: bool }
+    /// "check", "download" or "install".
+    Update { act: str }
+    Diagnostics { on: bool }
 }
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
+
+priv fn booleans(all: Vec<bool>) -> str {
+    let out = ""
+    for i in 0..all.len() {
+        if i > 0 { out.push(",") }
+        out.push(if all[i] { "true" } else { "false" })
+    }
+    out
+}
 
 pub fn Command.json(c: Command) -> str {
     match c {
@@ -122,6 +180,47 @@ pub fn Command.json(c: Command) -> str {
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"
+        .SetMotion { to } => "{\"do\":\"set_motion\",\"to\":${quoted(to)}}"
+        .SetClock { on } => "{\"do\":\"set_clock\",\"on\":${on}}"
+        .Photo { act } => "{\"do\":\"photo\",\"act\":${quoted(act)}}"
+        .ClassicHome { on } => "{\"do\":\"classic_home\",\"on\":${on}}"
+        .SetDefault => "{\"do\":\"set_default\"}"
+        .SetAi { key } => "{\"do\":\"set_ai\",\"key\":${quoted(key)}}"
+        .ResetPins => "{\"do\":\"reset_pins\"}"
+        .Connect { which } => "{\"do\":\"connect\",\"which\":${quoted(which)}}"
+        .Disconnect { which } => "{\"do\":\"disconnect\",\"which\":${quoted(which)}}"
+        .SyncNow => "{\"do\":\"sync_now\"}"
+        .JevPaste => "{\"do\":\"jev_paste\"}"
+        .JevRemove => "{\"do\":\"jev_remove\"}"
+        .LineSource { id, on } => "{\"do\":\"line_source\",\"id\":${quoted(id)},\"on\":${on}}"
+        .GymDays { days } => "{\"do\":\"gym_days\",\"days\":[${booleans(days)}]}"
+        .Rain { pct } => "{\"do\":\"rain\",\"pct\":${pct}}"
+        .AutoFile { on } => "{\"do\":\"auto_file\",\"on\":${on}}"
+        .Routine { on } => "{\"do\":\"routine\",\"on\":${on}}"
+        .Places { on } => "{\"do\":\"places\",\"on\":${on}}"
+        .PlaceHere { id } => "{\"do\":\"place_here\",\"id\":${quoted(id)}}"
+        .Voice { to } => "{\"do\":\"voice\",\"to\":${quoted(to)}}"
+        .Tools { on } => "{\"do\":\"tools\",\"on\":${on}}"
+        .Tool { name, on } => "{\"do\":\"tool\",\"name\":${quoted(name)},\"on\":${on}}"
+        .ToolsAllow => "{\"do\":\"tools_allow\"}"
+        .ChangeUndo { id } => "{\"do\":\"change_undo\",\"id\":${quoted(id)}}"
+        .Control { on } => "{\"do\":\"control\",\"on\":${on}}"
+        .A11y { on } => "{\"do\":\"a11y\",\"on\":${on}}"
+        .Shizuku { on } => "{\"do\":\"shizuku\",\"on\":${on}}"
+        .ShizukuGrant => "{\"do\":\"shizuku_grant\"}"
+        .AppGuard { list, pkg, on } => "{\"do\":\"app_guard\",\"list\":${quoted(list)},\"pkg\":${quoted(pkg)},\"on\":${on}}"
+        .Fix { id } => "{\"do\":\"fix\",\"id\":${quoted(id)}}"
+        .FixDismiss { id } => "{\"do\":\"fix_dismiss\",\"id\":${quoted(id)}}"
+        .Grant { id } => "{\"do\":\"grant\",\"id\":${quoted(id)}}"
+        .GrantAll => "{\"do\":\"grant_all\"}"
+        .HealthConnect => "{\"do\":\"health_connect\"}"
+        .HealthRefresh => "{\"do\":\"health_refresh\"}"
+        .SoundPlay { id } => "{\"do\":\"sound_play\",\"id\":${quoted(id)}}"
+        .SoundOpen { id } => "{\"do\":\"sound_open\",\"id\":${quoted(id)}}"
+        .SoundsAdd => "{\"do\":\"sounds_add\"}"
+        .UpdatesAuto { on } => "{\"do\":\"updates_auto\",\"on\":${on}}"
+        .Update { act } => "{\"do\":\"update\",\"act\":${quoted(act)}}"
+        .Diagnostics { on } => "{\"do\":\"diagnostics\",\"on\":${on}}"
     }
 }
 
