@@ -35,7 +35,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: ROOM }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-            v.text_box("ringer", spoken(home.ringer), .Fill, .Fill, unseen)
+            v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
             if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
         }
         v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: CHARGE }, align: .Center }) { mut v =>
@@ -54,8 +54,8 @@ priv fn middle(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
     }
 }
 
-priv fn spoken(ringer: str) -> str {
-    if ringer == "vibrate" { "Ringer: vibrate" } else if ringer == "silent" { "Ringer: silent" } else { "Ringer: sound" }
+priv fn spoken(ringer: str, hint: str) -> str {
+    if ringer == "vibrate" { "Ringer: vibrate" } else if ringer == "silent" && hint == "silent" { "Ringer: still ringing, Silent needs access" } else if ringer == "silent" { "Ringer: silent" } else { "Ringer: sound" }
 }
 
 /// Previous, play or pause, next. They come out from behind the middle one and go back into it.
