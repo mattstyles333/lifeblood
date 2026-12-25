@@ -200,6 +200,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Settings and the other screens the Blood home doesn't draw, on top of it in the same task. -->
+        <activity
+            android:name="com.folio.launcher.next.ClassicActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|density"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Folio"
+            android:windowSoftInputMode="adjustNothing" />
+
         <!-- Push wake only (contract v2.3): FCM data {"t":"sync"} asks for one expedited hub sync.
              Runtime Firebase options come from the hub; no Firebase values live in this build. -->
         <service

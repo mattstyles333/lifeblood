@@ -58,8 +58,17 @@ object Bridge {
 
     private val main = Handler(Looper.getMainLooper())
 
+    /** What the home on screen hears from Blood's thread. Main thread only. */
+    interface Home {
+        /** [command]'s JSON. */
+        fun command(json: ByteArray)
+
+        /** [panels]' numbers. */
+        fun panels(values: FloatArray)
+    }
+
     /** The home on screen. Main thread only. */
-    internal var home: HomeActivity? = null
+    internal var home: Home? = null
 
     /** Blood calls this from its own thread: one JSON object, `{"do": …}`, for one press. Commands.kt has them all. */
     @JvmStatic

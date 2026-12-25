@@ -24,6 +24,8 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
 import com.folio.launcher.FolioApp
 import com.folio.launcher.R
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
@@ -35,15 +37,21 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.bloodlang.ui.BloodView
 
-/** Shows the home that Blood draws over the 3D scene, and gives both the time. If Blood can't run, a plain page with a way out. */
-class HomeActivity : Activity() {
-    private val main = Handler(Looper.getMainLooper())
-    private lateinit var ledger: StartLedger
-    private var home: BloodView? = null
+/**
+ * The home that Blood draws over the 3D scene: the view, the scene, the two directions between them and Opagent's services,
+ * and the clock. Opagent Next's [HomeActivity], below, and Opagent's `MainActivity` are built on it; each brings its own
+ * judge of whether it may show and what happens when it can't. Until [showHome] every callback here does nothing.
+ */
+open class BloodActivity : ComponentActivity(), Bridge.Home {
+    protected val main = Handler(Looper.getMainLooper())
+    protected var home: BloodView? = null
+        private set
     private var scene: SceneView? = null
     private lateinit var holds: GestureDetector
 
@@ -54,13 +62,28 @@ class HomeActivity : Activity() {
     private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
     }
-    private var resumed = false
-    private var bare = false
+    protected var resumed = false
+        private set
+    protected var bare = false
     private var visible = false
 
-    // Both null on the plain page.
+    // Both null without a home.
     private var publisher: Publisher? = null
     private var commands: Commands? = null
+
+    /** Blood is about to be on screen: at [showHome], before its library loads, and at every later start. False: don't load it. */
+    protected open fun opened(): Boolean = true
+
+    /** Blood left the screen. */
+    protected open fun closed() = Unit
+
+    /** The interface's library can't be loaded. */
+    protected open fun failed(why: String) = Unit
+
+    /** This return to the screen should put a frame on it: called before anything that makes one. */
+    protected open fun watchDrawn() = Unit
+
+    protected open fun unwatchDrawn() = Unit
 
     private val changes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -85,38 +108,12 @@ class HomeActivity : Activity() {
         }
     }
 
-    // A renderer that fails without crashing leaves an empty screen, so ask whether anything was drawn.
-    private val checkDrawn = Runnable { if (home != null && Bridge.drawn() == 0) showPlain("nothing drawn") }
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        // BloodView keeps clear of the bars itself.
-        window.setDecorFitsSystemWindows(false)
-        ledger = StartLedger(this)
-        val app = application as FolioApp
-        if (app.safeMode) {
-            // Opagent's services died twice before any activity came up, and were not built this time.
-            bare = true
-            showPlain("services died")
-            return
-        }
-        // While this ledger still has something to leave out, it alone counts, or Opagent's would give up first. A death
-        // on the plain page is the services' own: Opagent's ledger counts that one, and the next start goes without them.
-        val start = ledger.next()
-        if (start != StartLedger.Start.PLAIN) SafeStartLedger(this).markHealthy()
-        when (start) {
-            StartLedger.Start.FULL -> showHome(withScene = true)
-            StartLedger.Start.NO_SCENE -> showHome(withScene = false)
-            StartLedger.Start.PLAIN -> showPlain("died again")
-        }
-    }
-
-    private fun showHome(withScene: Boolean) {
-        ledger.open()
+    protected fun showHome(withScene: Boolean) {
+        if (!opened()) return
         try {
             System.loadLibrary("next")
         } catch (e: LinkageError) {
-            showPlain(e.javaClass.simpleName)
+            failed(e.javaClass.simpleName)
             return
         }
         val view = BloodView(this, BloodView.Blending.SRGB, BloodView.SurfaceMode.TRANSLUCENT)
@@ -134,6 +131,7 @@ class HomeActivity : Activity() {
             addView(ground)
             addView(view)
         })
+        drawsHere = true
     }
 
     /** Joins the interface to Opagent's services, both ways. */
@@ -166,13 +164,36 @@ class HomeActivity : Activity() {
         }
     }
 
+    /**
+     * A notice was tapped: [page] is a page to show, [action] a line action when [acts]. It waits for the pages to be read
+     * and sent, since before that the interface knows no page but home; a new interface has none of them.
+     */
+    protected fun follow(page: String?, action: String?, acts: Boolean) {
+        val sender = publisher ?: return
+        scope.launch {
+            withTimeoutOrNull(FOLLOW_LIMIT_MS) {
+                Services.viewModel(this@BloodActivity).state.first { it.pageLayoutReady }
+                sender.holds(Bridge.PAGES)
+            }
+            commands?.notice(page, action, acts)
+        }
+    }
+
     /** From [Bridge.command], on the main thread. */
-    internal fun command(json: ByteArray) {
+    override fun command(json: ByteArray) {
         commands?.run(json)
     }
 
-    internal fun panels(values: FloatArray) {
+    override fun panels(values: FloatArray) {
         scene?.panels(values)
+    }
+
+    /** Takes the home down for good: nothing is sent or heard after this. */
+    protected fun dropHome() {
+        main.removeCallbacks(count)
+        disconnect()
+        home = null
+        scene = null
     }
 
     private fun disconnect() {
@@ -185,47 +206,11 @@ class HomeActivity : Activity() {
         if (!bare) Services.stopped(this)
     }
 
-    private fun showPlain(why: String) {
-        Log.w("OpagentNext", "plain home: $why")
-        main.removeCallbacks(checkDrawn)
-        main.removeCallbacks(count)
-        disconnect()
-        home = null
-        scene = null
-        ledger.close()
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-        }
-        page.addView(TextView(this).apply {
-            setText(R.string.plain_reason)
-            textSize = 17f
-            gravity = Gravity.CENTER
-        })
-        page.addView(Button(this).apply {
-            setText(R.string.plain_choose_home)
-            setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
-        })
-        page.addView(Button(this).apply {
-            setText(R.string.plain_retry)
-            setOnClickListener {
-                ledger.forget()
-                if (!bare) {
-                    recreate()
-                } else if (SafeStartLedger(this@HomeActivity).tryNormal()) {
-                    // The services are built as the process starts, so only a new one can try them again.
-                    Process.killProcess(Process.myPid())
-                }
-            }
-        })
-        setContentView(page)
-    }
-
     override fun onStart() {
         super.onStart()
         visible = true
         if (home == null) return
-        ledger.open()
+        opened()
         Services.started(this)
         Bridge.home = this
         // Not attached yet at the first start: attaching starts it then.
@@ -253,20 +238,24 @@ class HomeActivity : Activity() {
             ears.look()
             Services.viewModel(this).refreshSystemState()
         }
-        // View.post waits until the view is attached: before that it takes no events.
-        // The clock always draws a frame, so clearing the flag here checks this return to the screen.
-        if (home != null) Bridge.drawn()
-        home?.post(::sendClock)
-        main.postDelayed(checkDrawn, DRAW_LIMIT_MS)
+        // The clock always draws a frame, so this return to the screen can be checked.
+        watchDrawn()
+        sayTime()
     }
 
-    /** There is nowhere to go back to from home. */
-    @Deprecated("Used because the manifest does not opt in to predictive back")
-    override fun onBackPressed() = Unit
+    /** View.post waits until the view is attached: before that it takes no events. */
+    protected fun sayTime() {
+        home?.post(::sendClock)
+    }
+
+    /** Takes over the home's place as the one Blood talks to, when another instance of it has gone. */
+    protected fun takeBridge() {
+        if (home != null) Bridge.home = this
+    }
 
     override fun onPause() {
         resumed = false
-        main.removeCallbacks(checkDrawn)
+        unwatchDrawn()
         ears.cancel()
         super.onPause()
     }
@@ -278,7 +267,7 @@ class HomeActivity : Activity() {
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
         main.removeCallbacks(count)
-        ledger.close()
+        closed()
         runCatching { unregisterReceiver(changes) }
     }
 
@@ -297,8 +286,9 @@ class HomeActivity : Activity() {
         super.onDestroy()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (home == null) return
         if (requestCode == MIC && grantResults.isNotEmpty()) {
             ears.answered(grantResults[0] == PackageManager.PERMISSION_GRANTED)
         } else if (requestCode != MIC) {
@@ -312,12 +302,14 @@ class HomeActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (home == null) return
         commands?.answered(requestCode, resultCode == RESULT_OK)
     }
 
     /** "Remove animations" can change in quick settings, over this window, and nothing is broadcast. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (home == null) return
         if (hasFocus) tellScene()
         // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
         if (!hasFocus) ears.off()
@@ -371,10 +363,100 @@ class HomeActivity : Activity() {
         tellScene()
     }
 
+    companion object {
+        /** This process has shown the Blood home, so [ClassicActivity] may stand on it. */
+        internal var drawsHere = false
+            private set
+
+        private const val SECOND_MS = 1_000L
+        private const val FOLLOW_LIMIT_MS = 5_000L
+        private const val MIC = 1
+        private const val DAY_SECONDS = 86_400f
+    }
+}
+
+/** Opagent Next's home. If Blood can't run, a plain page with a way out. */
+class HomeActivity : BloodActivity() {
+    private lateinit var ledger: StartLedger
+
+    // A renderer that fails without crashing leaves an empty screen, so ask whether anything was drawn.
+    private val checkDrawn = Runnable { if (home != null && Bridge.drawn() == 0) showPlain("nothing drawn") }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // BloodView keeps clear of the bars itself.
+        window.setDecorFitsSystemWindows(false)
+        // There is nowhere to go back to from home.
+        onBackPressedDispatcher.addCallback(this) {}
+        ledger = StartLedger(this)
+        val app = application as FolioApp
+        if (app.safeMode) {
+            // Opagent's services died twice before any activity came up, and were not built this time.
+            bare = true
+            showPlain("services died")
+            return
+        }
+        // While this ledger still has something to leave out, it alone counts, or Opagent's would give up first. A death
+        // on the plain page is the services' own: Opagent's ledger counts that one, and the next start goes without them.
+        val start = ledger.next()
+        if (start != StartLedger.Start.PLAIN) SafeStartLedger(this).markHealthy()
+        when (start) {
+            StartLedger.Start.FULL -> showHome(withScene = true)
+            StartLedger.Start.NO_SCENE -> showHome(withScene = false)
+            StartLedger.Start.PLAIN -> showPlain("died again")
+        }
+    }
+
+    override fun opened(): Boolean {
+        ledger.open()
+        return true
+    }
+
+    override fun closed() = ledger.close()
+
+    override fun failed(why: String) = showPlain(why)
+
+    override fun watchDrawn() {
+        if (home != null) Bridge.drawn()
+        main.postDelayed(checkDrawn, DRAW_LIMIT_MS)
+    }
+
+    override fun unwatchDrawn() = main.removeCallbacks(checkDrawn)
+
+    private fun showPlain(why: String) {
+        Log.w("OpagentNext", "plain home: $why")
+        main.removeCallbacks(checkDrawn)
+        dropHome()
+        ledger.close()
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+        }
+        page.addView(TextView(this).apply {
+            setText(R.string.plain_reason)
+            textSize = 17f
+            gravity = Gravity.CENTER
+        })
+        page.addView(Button(this).apply {
+            setText(R.string.plain_choose_home)
+            setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+        })
+        page.addView(Button(this).apply {
+            setText(R.string.plain_retry)
+            setOnClickListener {
+                ledger.forget()
+                if (!bare) {
+                    recreate()
+                } else if (SafeStartLedger(this@HomeActivity).tryNormal()) {
+                    // The services are built as the process starts, so only a new one can try them again.
+                    Process.killProcess(Process.myPid())
+                }
+            }
+        })
+        setContentView(page)
+    }
+
     private companion object {
         const val DRAW_LIMIT_MS = 5_000L
-        const val SECOND_MS = 1_000L
-        const val MIC = 1
-        const val DAY_SECONDS = 86_400f
     }
 }

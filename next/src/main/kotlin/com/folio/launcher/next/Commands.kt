@@ -81,21 +81,43 @@ internal class Commands(
     private var leftAt = 0L
     private var searching = false
 
+    private val openApp = { name: String ->
+        state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) }
+        Unit
+    }
+
+    private val openSession = { id: String ->
+        val groups = state.sessionGroups
+        (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
+            .firstOrNull { it.openId == id || it.rootId == id }
+            ?.let(model::openPeek)
+        // A session that has left the board still opens Sessions.
+        ClassicActivity.open(activity, "sessions")
+    }
+
     private val lines = LineActions(
         context = activity,
         openPage = ::openPage,
         openHome = {},
-        openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
-        openSession = { id ->
-            val groups = state.sessionGroups
-            (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
-                .firstOrNull { it.openId == id || it.rootId == id }
-                ?.let(model::openPeek)
-            // A session that has left the board still opens Sessions.
-            ClassicActivity.open(activity, "sessions")
-        },
+        openApp = openApp,
+        openSession = openSession,
         onCheck = {},
     )
+
+    /** A notification can carry any action: a check opens Day without ticking it, and no action goes home. */
+    private val notices = LineActions(
+        context = activity,
+        openPage = ::openPage,
+        openHome = { route("home", reset = true) },
+        openApp = openApp,
+        openSession = openSession,
+        onCheck = { openPage("day") },
+    )
+
+    fun notice(page: String?, action: String?, acts: Boolean) {
+        page?.let(::openPage)
+        if (acts) notices.perform(action)
+    }
 
     private val pages = PageCommands(
         activity, view, model, scope, lines,

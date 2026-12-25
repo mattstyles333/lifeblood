@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.location.Location
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.HomeUiState
@@ -47,6 +49,7 @@ import com.folio.launcher.home.PageLayout
 import com.folio.launcher.next.pages.trial
 import com.folio.launcher.notify.LineActions
 import com.folio.launcher.onboarding.AccessScreen
+import com.folio.launcher.phone.ScreenSource
 import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.roleRefusedWithoutAsking
 import com.folio.launcher.search.AppPicker
@@ -55,6 +58,7 @@ import com.folio.launcher.settings.OpenCodeConnectForm
 import com.folio.launcher.settings.PlaceConfirm
 import com.folio.launcher.settings.SettingsScreen
 import com.folio.launcher.ui.FolioTheme
+import com.folio.launcher.update.HomeInFront
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,7 +77,9 @@ class ClassicActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         bare = (application as FolioApp).safeMode
         val screen = intent.getStringExtra(SCREEN).orEmpty()
-        if (bare || !known(screen)) {
+        // In Opagent it stands only on a Blood home this process has shown: restored after a restart into Classic it would
+        // bring a second state owner with it.
+        if (bare || !known(screen) || (!BuildConfig.TRIAL && !BloodActivity.drawsHere)) {
             bare = true
             finish()
             return
@@ -84,18 +90,30 @@ class ClassicActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!bare) Services.started(this)
+        if (bare) return
+        Services.started(this)
+        if (!BuildConfig.TRIAL) {
+            HomeInFront.set(this, false)
+            ScreenSource.attach(this, "settings")
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (bare) return
+        // Today's update check happens on every screen of Opagent's.
+        if (!BuildConfig.TRIAL) runCatching { (application as FolioApp).updates.onResume() }
         Services.viewModel(this).refreshSystemState()
         Services.viewModel(this).ensureTodaysPrint()
     }
 
     override fun onStop() {
         if (!bare) {
+            if (!BuildConfig.TRIAL) {
+                ScreenSource.detach(this)
+                // The display sleeping on an Opagent screen: an update installed asleep may bring it back.
+                if (getSystemService(PowerManager::class.java)?.isInteractive == false) HomeInFront.set(this, true)
+            }
             Services.stopped(this)
             // The docket belongs to this screen: it must not be waiting behind the Blood home.
             if (isFinishing) Services.viewModel(this).closePeek()

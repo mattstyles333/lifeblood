@@ -78,3 +78,7 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc2
 Raising Blood means copying all of these again from the new tag, `blood pkg update`, and the version in `package.blood`,
 `buildSrc/src/main/kotlin/BloodLibraries.kt`, `.github/actions/blood/action.yml` and `.github/workflows/next-release.yml`
 (with the archive's SHA-256).
+
+One line of Opagent's own is in the vendored `next/src/main/java/org/bloodlang/ui/BloodView.java`: the teardown that
+`onDetachedFromWindow` runs on the view's thread catches `RuntimeException`, so that a home being closed never ends the
+process. Keep it when the file is copied again.

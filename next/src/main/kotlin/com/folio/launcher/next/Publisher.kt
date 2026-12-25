@@ -17,12 +17,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -60,6 +62,11 @@ internal class Publisher(
         job = null
     }
 
+    /** Returns once the interface has had the slice [code]. */
+    suspend fun holds(code: Int) {
+        while (!withContext(line) { code in has }) delay(HOLDS_MS)
+    }
+
     /** The view has a new interface behind it, which knows nothing yet. */
     fun again() {
         stop()
@@ -70,6 +77,10 @@ internal class Publisher(
     private suspend fun <T : Any> follow(slice: Slice<T>) = slice.values.distinctUntilChanged().conflate().collect { value ->
         if (has[slice.code] == value) return@collect
         if (post(slice.code, slice.write(value))) has[slice.code] = value else has.remove(slice.code)
+    }
+
+    private companion object {
+        const val HOLDS_MS = 50L
     }
 }
 
