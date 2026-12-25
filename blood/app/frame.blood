@@ -37,6 +37,8 @@ pub struct Frame {
     panels: [f32; 48] = [0.0; 48]
     /// How many of those numbers count. More than there is room for until the first telling.
     told_panels: u64 = 49
+    /// The page the shell was last told is on screen.
+    told_page: str = ""
 }
 
 /// What an unfinished Back would close.
@@ -550,4 +552,13 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.panels = out
     f.told_panels = n
     true
+}
+
+/// Sends `page` once for each change of the page on screen, so that the shell reads what that page and its neighbours
+/// show. Ask counts as a page while it is open.
+pub fn Frame.tell_page(mut f: Frame) {
+    let name = if f.open[Layer.Ask.rank()] { "ask" } else { f.pages[f.page].name() }
+    if name == f.told_page { return }
+    f.told_page = name.clone()
+    f.out.send(.Page { name: name.clone() })
 }

@@ -93,6 +93,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
 
 /// Each command and launch leaves the queue before it is sent, so nothing is sent twice.
 priv fn App.send(mut app: App) needs { Host } {
+    app.frame.tell_page()
     for command in app.frame.out.take_commands() { let _ = Host.command(std.bytes.of_str(command.json()).view_of()) }
     for (key, from) in app.frame.out.take_launches() {
         let at = if app.surface.inner.window.rect_of(from) is .Some(r) { r } else { ui.Rect.zero() }
