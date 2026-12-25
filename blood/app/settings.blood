@@ -485,7 +485,7 @@ pub fn back(mut s: State) {
 /// a refusal that opens Android's page is read on the way back.
 pub fn end_questions(mut s: State) {
     next.settings_day.leave(mut s.day)
-    s.agents.hold.id = ui.NO_KEY
+    next.settings_agents.leave(mut s.agents)
 }
 
 /// What was begun or said on the page being left stays there: on Back and on a swipe to another page.
@@ -570,7 +570,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         }
         .Agents(it) => {
             let k = ui.Cmds.new<next.settings_agents.Msg>()
+            let press = match it { .AskAllow | .AskRemove { list: _, pkg: _ } | .Cancel | .Fold { list: _ }
+                    | .Free { turn: _ } | .Answerable { turn: _ } | .Still { turn: _ } => false, _ => true }
             next.settings_agents.on(mut s.agents, c, s.slice, it, mut k, mut out)
+            if press { s.stale = [] }
             next.pass(move k, mut cmds, |move x| -> Msg { .Agents(move x) })
         }
     }

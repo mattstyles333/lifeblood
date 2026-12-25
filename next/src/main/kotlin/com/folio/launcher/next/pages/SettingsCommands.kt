@@ -135,7 +135,8 @@ internal class SettingsCommands(
             }
             "place_here" -> if (!trial && app.places.store.places.value.any { it.id == id }) open("place_$id")
             "voice" -> voice(c.text("to"))
-            "tools" -> if (toolsReady() && on != null) model.setPhoneTools(on)
+            // Off needs no OpenCode.
+            "tools" -> if (on != null && ((!on && !trial) || toolsReady())) model.setPhoneTools(on)
             "tool" -> if (toolsReady() && on != null) tool(c.text("name"), on)
             "tools_allow" -> if (toolsReady()) allowTools()
             "change_undo" -> if (!trial && id.isNotEmpty()) model.undoAgentChange(id)
