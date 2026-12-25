@@ -1,0 +1,73 @@
+/// The Look page, for now all that Settings is here: the three themes, each shown in its own material, and the way to
+/// every other setting. A swipe past the last page finds it.
+namespace next.settings
+
+pub enum Msg {
+    Pick { to: kit.Theme }
+    All
+}
+
+pub struct State {
+    /// The slice as it came, until this screen types it.
+    pub raw: Vec<u8> = []
+}
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.SETTINGS { return false }
+    s.raw = data.to_vec()
+    true
+}
+
+/// One theme as a choice, drawn with its own look, so that it is what you will get.
+priv fn choice<Msg>(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, name: str, about: str, move msg: Msg) {
+    let own = kit.Look.of(theme, c.model.look.hour)
+    own.curve = c.look.curve
+    own.held = c.look.held
+    own.calm = c.look.calm
+    let on = next.theme_of(c.model.look.theme) == theme
+    let said = if on { "$name, in use. $about" } else { "$name. $about" }
+    kit.panel(mut v, own, key) { mut v =>
+        kit.row(mut v, own, "pick", said, move msg) { mut v =>
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                kit.text(mut v, own, "name", .Title, name)
+                kit.text(mut v, own, "about", .Meta, about, .Soft)
+                // The colours that mean something: asks for you, at work, and the choice.
+                v.row("colours", ui.Box { w: .Hug, h: .Fixed { pt: 16.0 }, gap: 8.0, align: .Center }) { mut v =>
+                    dot(mut v, "accent", own.accent)
+                    dot(mut v, "live", own.live)
+                    dot(mut v, "ink", own.ink)
+                    if on { kit.text_end(mut v, own, "used", .Meta, "In use", .Accent) }
+                }
+            }
+        }
+    }
+}
+
+priv fn dot<Msg>(mut v: ui.View<Msg>, key: str, colour: ui.Color) {
+    v.rect(key, ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: v.style(ui.Style { bg: .Some(colour), radius: 5.0 }) })
+}
+
+pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let pad = c.look.page_pad
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Look")
+        choice(mut v, c, "signal", .Signal, "Signal", "Points of light. Quick and exact.", .Pick { to: .Signal })
+        choice(mut v, c, "land", .Land, "Land", "The valley at this hour. Slow and soft.", .Pick { to: .Land })
+        choice(mut v, c, "glass", .Glass, "Glass", "Light through a prism. It has weight.", .Pick { to: .Glass })
+        kit.button(mut v, c.look, "all", "All settings", .Quiet, .All)
+    }
+}
+
+pub fn on(mut _s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Pick { to } => out.go(.Theme { to })
+        .All => out.send(.Classic { screen: "settings" })
+    }
+}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

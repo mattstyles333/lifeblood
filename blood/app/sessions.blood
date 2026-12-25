@@ -1,0 +1,31 @@
+/// The Sessions page.
+namespace next.sessions
+
+pub enum Msg { Nothing }
+
+pub struct State {
+    /// The slice as it came, until this screen types it.
+    pub raw: Vec<u8> = []
+}
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.SESSIONS { return false }
+    s.raw = data.to_vec()
+    true
+}
+
+pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, top: c.top + 24.0, right: c.look.page_pad, bottom: c.bottom } }) { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Sessions")
+        v.describe_heading()
+    }
+}
+
+pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

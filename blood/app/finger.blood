@@ -1,0 +1,329 @@
+/// One finger, from the moment it comes down until it is let go, and what it moves: the pages, the sheet, a screen's own
+/// thing or nothing. What it does is settled once a direction is clear, and then holds until it lifts.
+namespace next
+
+@derive(Copy, Eq)
+pub enum Mode {
+    Idle
+    /// Down, and not clear yet.
+    Watch
+    Pages
+    Sheet
+    /// Pulled down on the home page, for the notification shade.
+    Shade
+    /// The screen it began on has it: a long press, or a drag it asked for.
+    Given
+    /// Blood's own lists have it.
+    List
+    /// It has done what it could. Whatever else it does is ignored.
+    Spent
+}
+
+@derive(Copy)
+pub struct Finger {
+    pub mode: Mode = .Idle
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+    /// The control it came down on.
+    pub id: ui.Id = ui.Id.none()
+    pub who: Screen = .Home
+    /// It stopped something that moved, so letting go is never a tap.
+    pub caught: bool = false
+    /// Every move comes from the shell, not only what is left after its own slop.
+    pub all: bool = false
+    pub track: gesture.Tracker = gesture.Tracker {}
+    /// The place between the pages, or the pull of the sheet, that the finger holds: without the give at the ends.
+    pub held: f32 = 0.0
+    pub from: f32 = 0.0
+    /// The last of the drag scrolled the grid, and the grid gave way to the sheet.
+    pub grid: bool = false
+    pub handed: bool = false
+    /// The grid may coast on after the finger.
+    pub coasts: bool = false
+    pub taps: gesture.Taps = gesture.Taps {}
+}
+
+/// Past the first and the last page they give this much of their width at most.
+const PAGE_GIVE: f32 = 0.16
+
+priv fn edge_give(at: f32, last: f32) -> f32 {
+    if at < 0.0 { return at * PAGE_GIVE / (PAGE_GIVE - at) }
+    if at > last { return last + (at - last) * PAGE_GIVE / (PAGE_GIVE + at - last) }
+    at
+}
+
+priv fn edge_ungive(shown: f32, last: f32) -> f32 {
+    let over = std.num.min<f32>(if shown < 0.0 { -shown } else if shown > last { shown - last } else { 0.0 }, PAGE_GIVE * 0.95)
+    if over <= 0.0 { return shown }
+    let pulled = over * PAGE_GIVE / (PAGE_GIVE - over)
+    if shown < 0.0 { -pulled } else { last + pulled }
+}
+
+priv fn Frame.last(f: Frame) -> f32 { (f.pages.len() - 1).to_f32() }
+
+/// The screen under a point, for a finger that came down on no control.
+priv fn Frame.under(f: Frame, w: ui.Scene<Msg>, x: f32, y: f32) -> Screen {
+    if f.top_layer() is .Some(rank) { return layer_screen(rank) }
+    let page = f.pages[f.page]
+    if page != .Home { return page }
+    for s in [Screen.Dock, .Apps, .Lines, .Playback] {
+        if s == .Apps && f.sheet == 0.0 { continue }
+        if w.rect_of(place(s)) is .Some(r) { if r.contains(x, y) { return s } }
+    }
+    .Home
+}
+
+/// Whether a screen is a layer that was closed and only still fades: a second tap on its button must do nothing.
+pub fn Frame.is_leaving(f: Frame, who: Option<Screen>) -> bool {
+    for rank in 0..LAYERS { if f.drawn[rank] && !f.open[rank] && who == .Some(layer_screen(rank)) { return true } }
+    false
+}
+
+/// A finger came down. `stopped` says that it stopped a list that coasted. True when it wants every move from the shell.
+pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_ns: u64, stopped: bool) -> bool {
+    let taps = f.finger.taps
+    if w.pressed() != ui.Id.none() && f.is_leaving(owner(w, w.pressed())) { ui.android.cancel(mut w) }
+    let id = w.pressed()
+    let who = if owner(w, id) is .Some(s) { s } else { f.under(w, x, y) }
+    f.finger = Finger { mode: .Watch, x, y, id, who, taps }
+    f.finger.track.add(x, y, t_ns)
+    f.finger.caught = stopped
+    if stopped { ui.android.cancel(mut w) }
+    if f.top_layer() is .Some(_) { return false }
+    let at = f.at(w)
+    if std.f32.abs(at - f.page.to_f32()) * f.c.width > 1.0 {
+        f.finger.caught = true
+        f.take_pages(mut w)
+    } else if std.f32.abs(f.pull(w) - f.sheet) > 1.0 {
+        f.finger.caught = true
+        f.take_sheet(mut w)
+    }
+    if f.finger.caught { ui.android.cancel(mut w) }
+    // Lists elsewhere need the shell's own scrolling and its coasting. On the closed home page nothing scrolls, so the
+    // sheet can start before the shell's slop is used up.
+    f.finger.all = f.page == f.home && f.sheet == 0.0 && !w.has_pointer_capture()
+    f.finger.all
+}
+
+priv fn Frame.take_pages(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let at = f.at(w)
+    f.finger.mode = .Pages
+    f.finger.held = edge_ungive(at, f.last())
+    // Never more than one page from the nearest one.
+    f.finger.from = std.num.clamp(std.f32.floor(at + 0.5), 0.0, f.last())
+    f.keep(mut w, std.num.min<u64>(f.page, f.finger.from.to_u64()), std.num.max<u64>(f.page, f.finger.from.to_u64()))
+    f.slide(mut w, at, 0.0, at)
+}
+
+priv fn Frame.take_sheet(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let pull = f.pull(w)
+    f.finger.mode = .Sheet
+    f.finger.held = gesture.unband(pull, f.most())
+    hold_at(mut w, sheet_id(), .Y, -pull)
+}
+
+priv fn Frame.tell(mut f: Frame, phase: Phase, vx: f32, vy: f32) {
+    let g = f.finger
+    f.screens.touch(g.who, f.c, Touch { phase, id: g.id, x: g.x, y: g.y, dx: g.dx, dy: g.dy, vx, vy }, mut f.out)
+}
+
+/// Decides what the finger moves, now that its direction is clear.
+priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
+    ui.android.cancel(mut w)
+    f.finger.taps.forget()
+    // A drag to the left off an app icon or a line turns the page: only to the right hides.
+    let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
+    if !leftward && f.screens.grabs(f.finger.who, f.c, f.finger.id, axis) {
+        f.finger.mode = .Given
+        return
+    }
+    if f.top_layer() is .Some(_) {
+        f.finger.mode = .List
+        return
+    }
+    if f.sheet > 0.0 {
+        if axis is .Upright { f.take_sheet(mut w) } else { f.finger.mode = .Spent }
+        return
+    }
+    if axis is .Sideways { f.take_pages(mut w) }
+    else if f.page != f.home { f.finger.mode = .List }
+    else if f.finger.dy < 0.0 { f.take_sheet(mut w) }
+    else { f.finger.mode = .Shade }
+}
+
+/// The finger went `dx`, `dy` further. `raw` says that no slop has been taken off yet.
+/// True if Blood's lists should have the same event.
+pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t_ns: u64, raw: bool) -> bool {
+    f.finger.dx += dx
+    f.finger.dy += dy
+    f.finger.track.add(f.finger.x + f.finger.dx, f.finger.y + f.finger.dy, t_ns)
+    let step_x = dx
+    let step_y = dy
+    if f.finger.mode is .Watch {
+        // Only the way up is early: a tap or a hold that slips a little down is still one.
+        let slop_y = if f.finger.dy < 0.0 { gesture.SHEET_SLOP } else { gesture.SLOP }
+        let axis = if raw { gesture.axis(f.finger.dx, f.finger.dy, gesture.SLOP, slop_y) }
+            else { gesture.axis(f.finger.dx, f.finger.dy, 0.01, 0.01) }
+        if axis is .Unknown { return false }
+        f.choose(mut w, axis)
+        // What it went before it was clear is part of it, less the slop, so nothing jumps.
+        if raw {
+            step_x = past(f.finger.dx, gesture.SLOP)
+            step_y = past(f.finger.dy, slop_y)
+        }
+    }
+    match f.finger.mode {
+        .Pages => {
+            f.finger.held -= step_x / std.num.max<f32>(f.c.width, 1.0)
+            f.finger.held = std.num.clamp(f.finger.held, f.finger.from - 1.0, f.finger.from + 1.0)
+            let at = edge_give(f.finger.held, f.last())
+            f.slide(mut w, at, 0.0, at)
+        }
+        .Sheet => f.pull_by(mut w, step_y)
+        .Shade => {
+            if f.finger.dy >= gesture.SHADE {
+                f.finger.mode = .Spent
+                f.out.send(.Shade)
+            }
+        }
+        .Given => f.tell(.Move, 0.0, 0.0)
+        .List => return true
+        _ => ()
+    }
+    false
+}
+
+priv fn past(x: f32, slop: f32) -> f32 {
+    if x > slop { x - slop } else if x < -slop { x + slop } else { 0.0 }
+}
+
+/// Moves the sheet and the grid in it as one: up, the sheet first and then the grid; down, the grid first.
+priv fn Frame.pull_by(mut f: Frame, mut w: ui.Scene<Msg>, dy: f32) {
+    let most = f.most()
+    let left = dy
+    f.finger.grid = false
+    if left < 0.0 {
+        if f.finger.held < most {
+            let use = std.num.max<f32>(left, f.finger.held - most)
+            f.finger.held -= use
+            left -= use
+        }
+        if left < 0.0 { left += grid_by(mut w, -left) }
+    } else {
+        if f.finger.held > most {
+            let use = std.num.min<f32>(left, f.finger.held - most)
+            f.finger.held -= use
+            left -= use
+        }
+        let took = grid_by(mut w, -left)
+        left += took
+        if left > 0.0 && f.finger.held >= most { f.finger.handed = true }
+    }
+    if left == 0.0 && f.finger.held == most { f.finger.grid = true }
+    f.finger.held = std.num.max<f32>(0.0, f.finger.held - left)
+    hold_at(mut w, sheet_id(), .Y, -gesture.band(f.finger.held, most))
+}
+
+/// Scrolls the grid by `dy` (positive shows what is further down) and answers how much of it there was room for.
+priv fn grid_by(mut w: ui.Scene<Msg>, dy: f32) -> f32 {
+    let id = next.apps.grid_id()
+    for range in w.routing.displayed.scrolls {
+        if range.key != id.bits { continue }
+        let was = w.eph.scroll_at(id, w.now_ns).x
+        if w.eph.scroll_by(id, dy, range.most, w.now_ns) {
+            w.scroll_moved = true
+            w.pending = w.pending.join(.Paint)
+        }
+        return w.eph.scroll_at(id, w.now_ns).x - was
+    }
+    0.0
+}
+
+/// The grid coasts on. False when there is no more of it.
+pub fn Frame.coast(mut f: Frame, mut w: ui.Scene<Msg>, dy: f32) -> bool {
+    f.finger.coasts && (dy == 0.0 || grid_by(mut w, -dy) != 0.0)
+}
+
+/// The finger is gone: let go with a speed in points a second, or taken away by the system, which has none.
+pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, cancelled: bool, t_ns: u64) {
+    let g = f.finger
+    let fast_x: f32 = if cancelled { 0.0 } else { vx }
+    let fast_y: f32 = if cancelled { 0.0 } else { vy }
+    f.finger.mode = .Idle
+    f.finger.coasts = false
+    match g.mode {
+        .Pages => {
+            let wide = std.num.max<f32>(f.c.width, 1.0)
+            let at = f.at(w)
+            let to = gesture.page_rest(at, g.from, -fast_x / wide, wide, f.last()).to_u64()
+            f.turn_to(mut w, to, fast_x)
+        }
+        .Sheet => f.let_go(mut w, g, fast_y, cancelled)
+        .Given => f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
+        .Watch => {
+            if cancelled || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
+            else if f.finger.taps.tap(g.x, g.y, t_ns) is .Triple {
+                // Three taps on the empty home page ask: Search, on its AI page, until Blood draws Ask.
+                if f.bare_home() {
+                    f.screens.search.to_ai = true
+                    f.open_layer(mut w, .Search)
+                } else { f.tell(.Triple, 0.0, 0.0) }
+            }
+        }
+        _ => ()
+    }
+}
+
+priv fn Frame.let_go(mut f: Frame, mut w: ui.Scene<Msg>, g: Finger, v: f32, cancelled: bool) {
+    let most = f.most()
+    let peek = f.peek()
+    if g.grid && !cancelled {
+        // The sheet stayed full and the grid moved: it coasts, and the sheet has nothing to do.
+        f.finger.coasts = true
+        f.sheet_to(mut w, most, 0.0)
+        return
+    }
+    let to = if g.handed && v > gesture.LIST_HANDOFF && v < gesture.SHEET_SKIP { if g.held > peek { peek } else { 0.0 } }
+        else { gesture.sheet_rest(g.held, peek, most, v) }
+    f.sheet_to(mut w, to, v)
+}
+
+/// Takes the finger away from whatever it had, as the system does.
+pub fn Frame.drop_finger(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let mode = f.finger.mode
+    if mode is .Idle | .Spent { return }
+    f.finger_up(mut w, 0.0, 0.0, true, w.now_ns)
+    ui.android.cancel(mut w)
+    // The real finger may still be down.
+    f.finger.mode = .Spent
+}
+
+/// What lies under the finger is another thing now, as when an app was installed: neither a tap nor a hold is meant for it.
+pub fn Frame.forget_press(mut f: Frame, mut w: ui.Scene<Msg>) {
+    if !(f.finger.mode is .Watch) { return }
+    ui.android.cancel(mut w)
+    f.finger.mode = .Spent
+}
+
+/// The shell saw a long press. Whoever is under the finger has it from now on.
+pub fn Frame.finger_held(mut f: Frame, mut w: ui.Scene<Msg>) {
+    // A control that follows its own press, like a hold to approve, keeps it.
+    if !(f.finger.mode is .Watch) || w.has_pointer_capture() { return }
+    ui.android.cancel(mut w)
+    f.finger.taps.forget()
+    f.finger.mode = .Given
+    f.tell(.Hold, 0.0, 0.0)
+}
+
+/// Once a frame: a double tap is one only when no third has come. On the empty home page it is the next theme.
+pub fn Frame.finger_tick(mut f: Frame, now_ns: u64) {
+    if !(f.finger.mode is .Idle) || !(f.finger.taps.tick(now_ns) is .Double) { return }
+    if !f.bare_home() {
+        f.tell(.Double, 0.0, 0.0)
+        return
+    }
+    let next: kit.Theme = match f.shift.theme { .Signal => .Land, .Land => .Glass, .Glass => .Signal }
+    f.choose_theme(next, f.finger.x, f.finger.y, now_ns)
+}

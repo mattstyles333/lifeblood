@@ -84,8 +84,8 @@ android {
         applicationId = "com.folio.launcher.next"
         minSdk = 31
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk { abiFilters += "arm64-v8a" }
         // Opagent keeps the hub, the phone tools, the alarms and the updates. This app never starts them.
         buildConfigField("boolean", "TRIAL", "true")
@@ -160,6 +160,12 @@ androidComponents {
     home.configure {
         // scene_jni.c reads the scene's header.
         sources.from(rootProject.layout.projectDirectory.file("blood/scene/host/scene.h"))
+        // The packages it names, and the workspace that lets it.
+        sources.from(rootProject.layout.projectDirectory.file("blood/workspace.blood"))
+        sources.from(rootProject.layout.projectDirectory.file("blood/package.lock"))
+        for (beside in listOf("blood/core", "blood/kit")) {
+            sources.from(rootProject.layout.projectDirectory.dir(beside).asFileTree.matching { include("**/*.blood") })
+        }
         // One at a time: both fetch packages into the same place.
         mustRunAfter(scene)
     }
