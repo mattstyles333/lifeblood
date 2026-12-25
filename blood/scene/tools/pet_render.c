@@ -20,12 +20,13 @@ typedef struct PetPlace { float x, y, tall, aspect; } PetPlace;
 typedef struct Theme { uint32_t sky, horizon, ground, accent; float strength; } Theme;
 
 // `PetFrame` of ../pet_body.blood: the shaders' block, then how many to draw.
-enum { BLOCK = (1 + 3 + 1 + 1 + 6 + 4 + 64 * 4) * 16 };
-typedef struct PetFrame { _Alignas(16) uint8_t block[BLOCK]; uint32_t beans, tubes, spare[2]; } PetFrame;
+enum { BLOCK = (1 + 3 + 1 + 1 + 9 + 4 + 64 * 4) * 16 };
+typedef struct PetFrame { _Alignas(16) uint8_t block[BLOCK]; uint32_t beans, tubes, eggs, mirror; } PetFrame;
 
 uint32_t scene_world_pet_open(void *rig, const PetInput *input);
 uint32_t scene_world_pet_step(void *rig, const PetInput *input, float dt);
 uint32_t scene_world_pet_frame(const void *rig, const PetPlace *place, uint32_t kind, float day, const Theme *theme, PetFrame *out);
+float scene_world_pet_ride_at(float seconds, float aspect, float x, float y);
 uint32_t scene_world_pet_grid(uint32_t cols, uint32_t rows, uint16_t *indices, size_t count);
 
 #define OK(call) do { VkResult r_ = (call); if (r_ != VK_SUCCESS) { fprintf(stderr, "%s:%d Vulkan %d\n", __FILE__, __LINE__, r_); exit(1); } } while (0)
@@ -134,7 +135,7 @@ int main(int argc, char **argv) {
     VkDescriptorSetLayoutCreateInfo set_info = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 1, .pBindings = &binding };
     VkDescriptorSetLayout set_layout;
     OK(vkCreateDescriptorSetLayout(device, &set_info, NULL, &set_layout));
-    VkPushConstantRange push = { VK_SHADER_STAGE_VERTEX_BIT, 0, 8 };
+    VkPushConstantRange push = { VK_SHADER_STAGE_VERTEX_BIT, 0, 12 };
     VkPipelineLayoutCreateInfo layout_info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
         .pSetLayouts = &set_layout, .pushConstantRangeCount = 1, .pPushConstantRanges = &push };
     VkPipelineLayout layout;
@@ -195,6 +196,7 @@ int main(int argc, char **argv) {
 
     _Alignas(16) static uint8_t rig[1024];
     bool opened = false;
+    uint32_t drawn = 0;
     char line[512];
     while (fgets(line, sizeof(line), stdin)) {
         PetInput in;
@@ -207,9 +209,16 @@ int main(int argc, char **argv) {
                 &in.calm, &in.touches, &in.busy, &in.look_x, &in.look_y, &place.x, &place.y, &place.tall, &kind, &day,
                 &theme.strength, &theme.sky, &theme.horizon, &theme.ground, &theme.accent, &dt, &draw) != 20) return 2;
         if (!opened) opened = scene_world_pet_open(rig, &in) != 0;
-        else scene_world_pet_step(rig, &in, dt);
+        else {
+            uint32_t due = scene_world_pet_step(rig, &in, dt);
+            if (getenv("PET_STEP")) fprintf(stderr, "step %u\n", due);
+        }
         if (!draw) continue;
         static PetFrame frame;
+        // On Signal the wave under him carries him: `PET_SECONDS` says how far on its waves are.
+        const char *seconds = getenv("PET_SECONDS");
+        if (kind == 1 && seconds) place.y -= scene_world_pet_ride_at(strtof(seconds, NULL) + (float)drawn / 30.0f, place.aspect, place.x, place.y);
+        drawn++;
         if (!scene_world_pet_frame(rig, &place, kind, day, &theme, &frame)) return 1;
         memcpy(mapped, &frame, sizeof(frame));
 
@@ -221,15 +230,22 @@ int main(int argc, char **argv) {
         vkCmdBeginRenderPass(cmd, &start, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, NULL);
-        const uint32_t instances[4] = { 1, 1, frame.beans, frame.tubes };
-        uint32_t first = 0, triangles = 0;
-        for (int i = 0; i < 4; i++) {
-            const uint32_t *cells = grids[detail][i];
-            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 8, cells);
-            vkCmdBindIndexBuffer(cmd, index_buffer[i], 0, VK_INDEX_TYPE_UINT16);
-            if (instances[i]) vkCmdDrawIndexed(cmd, cells[0] * cells[1] * 6, instances[i], 0, 0, first);
-            first += instances[i];
-            triangles += cells[0] * cells[1] * 2 * instances[i];
+        const uint32_t instances[4] = { 1, frame.eggs, frame.beans, frame.tubes };
+        uint32_t triangles = 0;
+        // The floor's likeness of him first, then him.
+        for (uint32_t mirrored = frame.mirror ? 1 : 0;; mirrored--) {
+            uint32_t first = 0;
+            for (int i = 0; i < 4; i++) {
+                const uint32_t cells[3] = { grids[detail][i][0], grids[detail][i][1], mirrored };
+                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 12, cells);
+                vkCmdBindIndexBuffer(cmd, index_buffer[i], 0, VK_INDEX_TYPE_UINT16);
+                if (instances[i] && !(mirrored && i == 0)) {
+                    vkCmdDrawIndexed(cmd, cells[0] * cells[1] * 6, instances[i], 0, 0, first);
+                    triangles += cells[0] * cells[1] * 2 * instances[i];
+                }
+                first += instances[i];
+            }
+            if (!mirrored) break;
         }
         vkCmdEndRenderPass(cmd);
         VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };

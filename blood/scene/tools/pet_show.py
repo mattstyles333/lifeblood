@@ -21,9 +21,19 @@ def line(state=IDLE, weather=0, hat=0, calm=0, touches=0, busy=0.0, lx=0.0, ly=0
             f"0 0 0 0 0 {dt} {draw}\n")
 
 
-def run(lines, w, h, samples=4, detail=0):
+# Where he stands in each scene, in parts of the window: x, his feet's y, his body's height. The top third is the
+# clock's and everything under DOCK the dock's.
+PLACE = {0: (0.50, 0.735, 0.105), 1: (0.56, 0.665, 0.105), 2: (0.50, 0.690, 0.105)}
+CLOCK, DOCK = 1 / 3, 0.81
+SECONDS = 1.5  # how long each background has run
+
+
+def run(lines, w, h, samples=4, detail=0, step=False):
+    env = {**os.environ, "PET_SECONDS": str(SECONDS)}
+    if step:
+        env["PET_STEP"] = "1"
     done = subprocess.run(["build/pet_render", str(w), str(h), str(samples), str(detail)],
-                          input="".join(lines).encode(), capture_output=True)
+                          input="".join(lines).encode(), capture_output=True, env=env)
     if done.returncode:
         sys.exit(done.stderr.decode()[-2000:])
     size = w * h * 4
@@ -33,9 +43,10 @@ def run(lines, w, h, samples=4, detail=0):
 
 def still(w, h, **wish):
     """One settled picture of him: a second and a half of steps, then draw."""
-    steps = wish.pop("steps", 90)
-    lead = [line(**{**wish, "draw": 0})] * steps
-    frames, log = run(lead + [line(**wish)], w, h)
+    steps = wish.pop("steps", 130)  # not mid-blink
+    x, y, tall = PLACE[wish.get("kind", 1)]
+    wish = {"x": x, "y": y, "tall": tall, **wish}
+    frames, log = run([line(**{**wish, "draw": 0})] * steps + [line(**wish)], w, h)
     return frames[-1], log[-1]
 
 
@@ -75,12 +86,12 @@ def grid(cells, across, path):
     sheet.save(path)
 
 
-# The states and the weather, close: each cropped round him from a phone-sized picture.
-def close(name, kind="Signal", day=0.5, **wish):
-    w, h = 720, 1560
-    wish = {"x": 0.5, "y": 0.6, "tall": 0.19, "kind": KINDS[kind], "day": day, **wish}
-    him, _ = still(w, h, **wish)
-    cut = (100, int(h * 0.6) - 500, 620, int(h * 0.6) + 60)
+def close(name, kind="Signal", day=0.5, w=1080, h=2340, **wish):
+    k = KINDS[kind]
+    him, _ = still(w, h, kind=k, day=day, **wish)
+    x, y = int(PLACE[k][0] * w), int(PLACE[k][1] * h)
+    s = w / 1080
+    cut = (x - int(270 * s), y - int(430 * s), x + int(270 * s), y + int(170 * s))
     return label(over(scene(kind, day, w, h), him).crop(cut), name)
 
 
@@ -88,9 +99,10 @@ states = [
     close("idle"), close("asleep", state=ASLEEP, day=0.0), close("working, calm", state=WORKING, busy=0.1),
     close("working, busy", state=WORKING, busy=1.0, steps=97), close("needs you", state=NEEDS, steps=78),
     close("done", state=DONE, steps=30), close("offline", state=OFFLINE), close("touched", touches=1, steps=20),
-    close("rain", weather=RAIN), close("sun", weather=SUN), close("cold", weather=COLD),
-    close("snow", weather=SNOW), close("December hat", hat=1), close("waving in rain", state=NEEDS, weather=RAIN, steps=78),
-    close("asleep, cold", state=ASLEEP, weather=COLD), close("three-quarter", lx=0.9, ly=0.0, steps=60),
+    close("rain, Land", kind="Land", weather=RAIN), close("sun", kind="Land", weather=SUN),
+    close("cold, Glass", kind="Glass", weather=COLD), close("snow", kind="Land", weather=SNOW),
+    close("December hat", kind="Glass", hat=1), close("waving in rain", kind="Glass", state=NEEDS, weather=RAIN, steps=78),
+    close("working, Land", kind="Land", state=WORKING, busy=0.4), close("three-quarter", kind="Glass", lx=0.9, steps=60),
 ]
 grid(states, 4, f"{OUT}/states.png")
 
@@ -98,53 +110,91 @@ grid(states, 4, f"{OUT}/states.png")
 grid([close(f"still: {n}", state=s, calm=1, steps=1) for s, n in
       enumerate(["idle", "asleep", "working", "needs you", "done", "offline"])], 6, f"{OUT}/still.png")
 
-# Each theme at noon, dawn, dusk and night, as on the home screen.
+# The whole phone, each theme at noon, dawn, dusk and night, with the clock's and the dock's room outlined.
 themes = []
 for kind in KINDS:
     for name, day in (("noon", 0.5), ("dawn", 0.27), ("dusk", 0.75), ("night", 0.0)):
-        him, log = still(540, 1170, x=0.5, y=0.76, tall=0.2, kind=KINDS[kind], day=day)
-        themes.append(label(over(scene(kind, day, 540, 1170), him), f"{kind} {name}"))
+        him, log = still(540, 1170, kind=KINDS[kind], day=day)
+        picture = over(scene(kind, day, 540, 1170), him)
+        d = ImageDraw.Draw(picture)
+        d.rectangle((4, 34, 535, int(1170 * CLOCK)), outline=(255, 255, 255), width=2)
+        d.rectangle((4, int(1170 * DOCK), 535, 1165), outline=(255, 255, 255), width=2)
+        d.text((200, 200), "clock", fill=(255, 255, 255), font=FONT)
+        d.text((245, 1040), "dock", fill=(255, 255, 255), font=FONT)
+        themes.append(label(picture, f"{kind} {name}"))
 grid(themes, 4, f"{OUT}/themes.png")
 
-# Cost: how much of the window he and his shadow cover, and what is drawn.
-for name, tall, y in (("wallpaper", 0.2, 0.76), ("page", 0.36, 0.68)):
-    for detail in (0, 1):
-        for what, wish in (("idle", {}), ("most", {"state": WORKING, "busy": 1.0, "weather": SNOW, "hat": 1})):
-            frames, log = run([line(tall=tall, y=y, **wish)], 1080, 2340, 1, detail)
-            alpha = frames[0].getchannel("a")
-            hist = alpha.histogram()
-            solid = sum(hist[250:])
-            print(f"cost {name} detail {detail} {what}: {solid} solid px, {sum(hist[1:250])} see-through px, {log[-1]}")
+# The cheaper level for heat and battery: three quarters of the size, stretched back, beside full size.
+cheap = []
+for kind in KINDS:
+    for w, h, what in ((1080, 2340, "full"), (810, 1755, "0.75 scale")):
+        k = KINDS[kind]
+        him, _ = still(w, h, kind=k, weather=RAIN)
+        him = him.resize((1080, 2340), Image.BILINEAR)
+        x, y = int(PLACE[k][0] * 1080), int(PLACE[k][1] * 2340)
+        cheap.append(label(over(scene(kind, 0.5, 1080, 2340), him).crop((x - 270, y - 430, x + 270, y + 170)), f"{kind}, {what}"))
+grid(cheap, 2, f"{OUT}/cheap.png")
 
-# The clip: one rig all the way through, so every change of state is seen midway.
+# Calm mode on the desk: what `step` answers for each line after the first. 1 asks for one frame, 0 for none.
+asked = [("idle", {}), ("idle again", {}), ("working", {"state": WORKING}), ("working again", {"state": WORKING}),
+         ("a touch", {"state": WORKING, "touches": 1}), ("rain", {"state": WORKING, "weather": RAIN, "touches": 1}),
+         ("rain again", {"state": WORKING, "weather": RAIN, "touches": 1}), ("asleep", {"state": ASLEEP}),
+         ("asleep a day later", {"state": ASLEEP, "dt": 86400}), ("idle", {})]
+_, log = run([line(calm=1, draw=0, **w) for _, w in [("first", {})] + asked], 64, 64, step=True)
+print("calm step: " + ", ".join(f"{n}={l.split()[1]}" for (n, _), l in zip(asked, log)))
+
+# Cost: how much of the window each part covers, and what is drawn.
+for kind in KINDS:
+    for scale, w, h in (("full", 1080, 2340), ("0.75", 810, 1755)):
+        for what, wish in (("idle", {}), ("most", {"state": WORKING, "busy": 1.0, "weather": SNOW, "hat": 1})):
+            x, y, tall = PLACE[KINDS[kind]]
+            frames, log = run([line(x=x, y=y, tall=tall, kind=KINDS[kind], **wish)], w, h, 1)
+            hist = frames[0].getchannel("a").histogram()
+            print(f"cost {kind} {scale} {what}: {sum(hist[250:])} solid px, {sum(hist[1:250])} see-through px, {log[-1]}")
+
+# The clip: one rig all the way through on Signal's moving field, so every change of state is seen midway.
 film = [
-    (2.0, {}), (0.4, {"lx": 0.9}), (1.2, {"lx": -0.9, "ly": 0.3}), (0.6, {}), (0.2, {"touches": 1}), (1.6, {"touches": 1}),
-    (3.0, {"state": WORKING, "busy": 0.15}), (2.6, {"state": WORKING, "busy": 1.0}), (3.6, {"state": NEEDS}),
-    (3.0, {"state": DONE}), (1.4, {}), (1.6, {"weather": RAIN}), (1.4, {"weather": SUN}), (1.6, {"weather": SNOW}),
-    (1.2, {"hat": 1}), (3.4, {"state": ASLEEP}), (2.6, {"state": OFFLINE}), (1.0, {"state": NEEDS}),
-    (0.25, {"state": ASLEEP}), (1.6, {}),
+    (1.5, {}), (0.4, {"lx": 0.9}), (1.0, {"lx": -0.9, "ly": 0.3}), (1.6, {"touches": 1}),
+    (2.6, {"state": WORKING, "busy": 0.15}), (2.6, {"state": WORKING, "busy": 1.0}), (3.0, {"state": NEEDS}),
+    (2.6, {"state": DONE}), (1.0, {}), (2.0, {"weather": RAIN}), (1.2, {"weather": SUN}), (1.6, {"weather": SNOW}),
+    (1.2, {"hat": 1}), (2.6, {"state": ASLEEP}), (2.0, {"state": OFFLINE}), (1.6, {}),
 ]
 names = ["idle", "asleep", "working", "needs you", "done", "offline"]
 weathers = ["", "rain", "sun", "cold", "snow"]
 lines, said, touches, step = [], [], 0, 0
+x, y, tall = PLACE[1]
 for seconds, wish in film:
     touches = max(touches, wish.get("touches", 0))
     for _ in range(round(seconds * 60)):
         draw = step % 2 == 0
-        lines.append(line(**{**wish, "touches": touches, "x": 0.5, "y": 0.6, "tall": 0.19, "draw": int(draw)}))
+        lines.append(line(**{**wish, "touches": touches, "x": x, "y": y, "tall": tall, "draw": int(draw)}))
         if draw:
             state = wish.get("state", IDLE)
             said.append(" ".join(filter(None, [names[state], "busy" if wish.get("busy", 0) > 0.5 else "",
                                                weathers[wish.get("weather", 0)]])))
         step += 1
-frames, _ = run(lines, 720, 1560)
-back = scene("Signal", 0.5, 720, 1560)
-movie = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "520x560", "-r",
-                          "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "22",
+W, H = 540, 1170
+SECONDS = 0.0
+frames, _ = run(lines, W, H)
+# The field behind him, every frame of it, read through a pipe.
+pipe = f"{OUT}/field.raw"
+if os.path.exists(pipe):
+    os.remove(pipe)
+os.mkfifo(pipe)
+field = subprocess.Popen(["build/render", pipe, "0.5", "0.55", "0", "0", f"{W}x{H}", str(len(said) * 2 / 60 + 1)],
+                         env={**os.environ, "KIND": "1", "FRAMES": "1"}, stdout=subprocess.DEVNULL)
+movie = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r",
+                          "30", "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "23",
                           "-movflags", "+faststart", f"{OUT}/bloody.mp4"], stdin=subprocess.PIPE)
-for i, him in enumerate(frames):
-    y = int(1560 * 0.6)
-    movie.stdin.write(label(over(back, him).crop((100, y - 500, 620, y + 60)), said[i]).tobytes())
+with open(pipe, "rb") as source:
+    for i, him in enumerate(frames):
+        source.read(W * H * 4)
+        back = Image.frombytes("RGBA", (W, H), source.read(W * H * 4))
+        movie.stdin.write(label(over(back, him), said[i]).tobytes())
+    while source.read(1 << 20):
+        pass
+field.wait()
+os.remove(pipe)
 movie.stdin.close()
 movie.wait()
-print(f"wrote {OUT}/states.png themes.png bloody.mp4: {len(frames)} frames")
+print(f"wrote {OUT}/states.png still.png themes.png cheap.png bloody.mp4: {len(frames)} frames")

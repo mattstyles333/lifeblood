@@ -2,13 +2,14 @@
 #extension GL_GOOGLE_include_directive : require
 #include "pet.glsl"
 // Every part is a grid of cells bent into shape here; there is no vertex buffer. `cells` is the grid of this draw.
-layout(push_constant) uniform Grid { uvec2 cells; } grid;
+layout(push_constant) uniform Grid { uvec2 cells; uint mirrored; } grid;
 
 layout(location = 0) out vec3 normal;
 layout(location = 1) out vec3 at;         // posed, in his units
 layout(location = 2) flat out vec4 ink;
 layout(location = 3) out float open_sky;  // 1 in the clear, less where another part is close
 layout(location = 4) flat out int kind;
+layout(location = 5) flat out float mirrored;
 
 vec3 egg_normal(vec3 p) {
     float ny = (p.y - MID) / HALF_H, t = 1.0 - TAPER * ny;
@@ -33,7 +34,18 @@ vec3 face_point(float x, float y) {
     return vec3(x, y, HALF_D * t * sqrt(max(1.0 - nx * nx - ny * ny, 0.0)));
 }
 
+// The land's near rise: flat where he stands, falling away to the sides and down past the bottom of the window.
+float knoll(vec2 p) {
+    float front = max(p.y - 0.45, 0.0), back = max(-p.y - 0.25, 0.0);
+    float rough = smoothstep(0.5, 1.6, length(p * vec2(0.9, 1.2)));
+    float bumps = 0.20 * sin(1.7 * p.x + 0.6) * sin(2.1 * p.y + 1.0) + 0.09 * sin(4.3 * p.x + 2.0 * p.y) + 0.035 * sin(11.0 * p.x - 7.0 * p.y);
+    // He stands on a flat rock; the ground drops away round it.
+    float ledge = smoothstep(0.9, 1.35, length(p * vec2(0.85, 1.15)) + 0.10 * sin(5.0 * atan(p.y, p.x) + 1.0));
+    return -0.30 * ledge - 0.9 * front * front - 0.30 * back * back - 0.018 * p.x * p.x - 0.03 * p.x + rough * bumps - 0.015;
+}
+
 void main() {
+    mirrored = float(grid.mirrored);
     Part part = f.parts[gl_InstanceIndex];
     int code = int(part.s.w);
     bool body = code >= 10;
@@ -45,7 +57,14 @@ void main() {
     vec3 p, n;
     open_sky = 1.0;
 
-    if (kind == GROUND) {
+    if (kind == KNOLL) {
+        vec2 q = vec2((uv.x - 0.5) * 13.0, -1.3 + 4.3 * uv.y);
+        p = vec3(q.x, knoll(q), q.y);
+        const float E = 0.05;
+        n = normalize(vec3(knoll(q - vec2(E, 0.0)) - knoll(q + vec2(E, 0.0)), 2.0 * E, knoll(q - vec2(0.0, E)) - knoll(q + vec2(0.0, E))));
+        at = p;
+        normal = n;
+    } else if (kind == GROUND) {
         p = vec3((uv.x - 0.5) * 5.0, 0.0, (uv.y - 0.5) * 2.4);
         at = p;
         normal = vec3(0.0, 1.0, 0.0);
@@ -61,10 +80,10 @@ void main() {
     } else if (kind == CAP) {
         // Snow on his head: the top of the egg again, a little outside it, with an uneven edge that lies down on it.
         float turn = uv.x * TAU;
-        float edge = 1.0 - part.a.w * (1.0 + 0.22 * sin(3.0 * turn + 1.0) + 0.08 * sin(5.0 * turn));
+        float edge = 1.0 - part.a.w * (1.0 + 0.20 * sin(3.0 * turn + 1.0) + 0.07 * sin(5.0 * turn));
         p = egg_point(mix(edge, 1.0, uv.y), turn);
         n = egg_normal(p);
-        p += n * part.b.w * sqrt(clamp(uv.y * 3.0, 0.0, 1.0));
+        p += n * (0.012 + part.b.w * sqrt(clamp(uv.y * 3.0, 0.0, 1.0)));
     } else if (kind == BEAN || kind == DOME) {
         vec3 axis = part.b.xyz - part.a.xyz;
         vec3 w = dot(axis, axis) > 1e-8 ? normalize(axis) : vec3(0.0, 1.0, 0.0);
@@ -85,8 +104,8 @@ void main() {
         p = middle + (p - middle) * part.s.xyz;
         n = normalize(n / part.s.xyz);
         // Where a limb meets the egg its normals turn to the egg's, so there is no crease: one soft body.
-        if (part.ink.w > 0.25 && part.ink.w < 0.35) {
-            float near = 1.0 - smoothstep(-0.02, 0.17, egg_far(p));
+        if (part.ink.w > 0.25 && part.ink.w < 0.35 && part.a.w > 0.15) {
+            float near = 1.0 - smoothstep(-0.02, 0.26, egg_far(p));
             n = normalize(mix(n, egg_normal(p), near));
             open_sky = 1.0 - 0.16 * near * (1.0 - near) * 4.0;
         }
@@ -112,16 +131,17 @@ void main() {
                 float ny = (part.a.y - part.b.x * cos(round) - MID) / HALF_H;
                 centre = egg_point(ny, round);
                 out_way = egg_normal(centre);
-                centre += out_way * 0.025;
+                centre += out_way * 0.008;
             }
             side_way = vec3(0.0, 1.0, 0.0);
             radius = part.b.w;
         }
         n = normalize(out_way * cos(turn) + side_way * sin(turn));
-        p = centre + (out_way * cos(turn) * (kind == LINE ? 0.5 : 1.0) + side_way * sin(turn)) * radius;
+        // Flat against him: a line or a scarf hardly stands off.
+        p = centre + (out_way * cos(turn) * (part.a.w > 0.0 || kind == LINE ? (kind == LINE ? 0.5 : 1.0) : 0.4) + side_way * sin(turn)) * radius;
     }
 
-    if (kind != GROUND) {
+    if (kind != GROUND && kind != KNOLL) {
         if (body) {
             vec3 pivot = vec3(0.0, 0.2, 0.0);
             p = (p - pivot) * f.size.xyz + pivot;
@@ -135,8 +155,11 @@ void main() {
         }
         p.y += f.size.w;
         normal = n;
+        if (grid.mirrored != 0u) p.y = -p.y;
         at = p;
     }
+    // The shadow's quad is tipped towards us, so it reads as a patch of floor.
+    if (kind == GROUND) p.y = -0.22 * p.z;
 
     // A long lens looking a little down.
     const float FAR_OFF = 14.0, DOWN_C = 0.9928, DOWN_S = 0.1197;
