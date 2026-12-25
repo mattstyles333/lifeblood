@@ -61,7 +61,11 @@ pub struct World {
     started: u32
     /// Not 0 while the picture on screen is out of date.
     stale: u32
+    hand: Handover
     // The host reads no further than this.
+    /// The last touch, where a hand-over starts from.
+    touch_x: f32
+    touch_y: f32
     travel: f32
     ripple: f32
     page: Follow
@@ -123,14 +127,10 @@ fn advance(mut w: World, dt: f32) {
     w.page = w.page.toward(FOLLOW, s.page, dt)
     w.pointer_x = w.pointer_x.toward(TILT, s.pointer_x, dt)
     w.pointer_y = w.pointer_y.toward(TILT, s.pointer_y, dt)
-    if s.kind == SIGNAL {
-        w.signal.advance(s, dt)
-        return
-    }
-    if s.kind == GLASS {
-        w.glass.advance(s, dt)
-        return
-    }
+    w.hand.advance(dt)
+    if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
+    if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
+    if !w.hand.shows(LAND) { return }
     w.wind.advance(dt)
     w.travel += SPEED * dt
     if w.travel >= LOOP { w.travel -= LOOP }
@@ -153,6 +153,26 @@ fn settle(mut w: World) {
             w.light = light_at(s.time_of_day, s.theme)
         }
     }
+}
+
+/// Makes a scene that wasn't on show ready to be.
+fn enter(mut w: World, kind: u32) {
+    match kind {
+        SIGNAL => w.signal.enter(w.state)
+        GLASS => w.glass.enter(w.state)
+        _ => {
+            w.wind = Wind.new()
+            w.light = light_at(w.state.time_of_day, w.state.theme)
+        }
+    }
+}
+
+/// Ends a hand-over at once: only the scene wanted is on show.
+fn arrive(mut w: World) { w.hand = Handover { to: w.state.kind } }
+
+/// Once the frame of a hand-over that had to be kept is on screen, goes on from it.
+fn go_on(mut w: World) {
+    if w.hand.keep != 0 && w.stale == 0 { w.hand.kept(w.touch_x, w.touch_y) }
 }
 
 /// Whether going from `a` to `b` changes the still picture. The clock counts in steps of five minutes.
@@ -225,6 +245,9 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         state: State {}
         started: 0
         stale: 1
+        hand: Handover {}
+        touch_x: 0.5
+        touch_y: 0.5
         travel: sane(start, 0.0, 0.999) * LOOP
         ripple: 0.0
         page: Follow {}
@@ -250,9 +273,21 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     if s.kind > GLASS { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     if still_differs(w.state, s) { w.stale = 1 }
-    // Another scene starts with a frame of its own at once.
-    if s.kind != w.state.kind { w.started = 0 }
+    let other = s.kind != w.state.kind
+    go_on(mut w)
     w.state = s
+    if s.calm != 0 || w.started == 0 {
+        // Nothing moves now, or nothing is on screen to move from: straight there, with a frame at once.
+        if other {
+            enter(mut w, s.kind)
+            w.started = 0
+        }
+        arrive(mut w)
+    } else if other && w.hand.want(s.kind, w.touch_x, w.touch_y) {
+        enter(mut w, s.kind)
+        // Until the host has shown the frame it is to keep.
+        if w.hand.keep != 0 { w.stale = 1 }
+    }
     1
 }
 
@@ -265,6 +300,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.started = 0
         return DRAW
     }
+    go_on(mut w)
     let period: u64 = 1_000_000_000 / std.num.clamp(fps, 1, 240).to_u64()
     if w.started == 0 {
         // The first frame after a start or a rest: the camera is where it was left, the light is already right.
@@ -293,6 +329,21 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
 pub fn world_rest(mut w: World) -> u32 {
     w.started = 0
     w.stale = 1
+    1
+}
+
+/// Nobody is watching a hand-over, or its kept picture is gone.
+@export("scene_world_arrive")
+pub fn world_arrive(mut w: World) -> u32 {
+    arrive(mut w)
+    1
+}
+
+/// Remembers where the finger last came down, 0..1 from the top left, even if no scene is to answer it.
+@export("scene_world_aim")
+pub fn world_aim(mut w: World, x: f32, y: f32) -> u32 {
+    w.touch_x = sane(x, 0.0, 1.0)
+    w.touch_y = sane(y, 0.0, 1.0)
     1
 }
 

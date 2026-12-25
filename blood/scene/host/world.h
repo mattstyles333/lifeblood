@@ -15,11 +15,23 @@ typedef struct SceneVertex { float position[3], patch, normal[3], open; } SceneV
 enum { SIGNAL_POINTS = 36000, SIGNAL_PULSES = 8 };
 typedef struct SignalPoint { float x, z, seed; } SignalPoint;
 
+// Mirrors `Handover` in ../handover.blood.
+enum { SCENE_KINDS = 3 };
+#define SCENE_NONE 0xffffffffu
+#define SCENE_STILL 0xfffffffeu
+typedef struct SceneHandover {
+    uint32_t from, to; // the scene that leaves (or SCENE_STILL, the kept picture, or SCENE_NONE) and the one that arrives
+    uint32_t keep;     // keep this frame's picture: it is the next move's SCENE_STILL
+    uint32_t next;
+    float progress, x, y, speed, way;
+} SceneHandover;
+
 typedef struct SceneWorld {
     uint64_t last_ns, due_ns;
     OpagentSceneState state;
     uint32_t started, stale;
-    uint8_t own[4096 - 72]; // Blood's own; it checks that it fits
+    SceneHandover hand;
+    uint8_t own[4096 - 112]; // Blood's own; it checks that it fits
 } SceneWorld;
 
 typedef struct SceneFrame {
@@ -40,12 +52,14 @@ typedef struct GlassFrame {
 } GlassFrame;
 
 _Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 48, "layout shared with Blood");
-_Static_assert(sizeof(SceneWorld) == 4096 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");
+_Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 4096 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");
 
 uint32_t scene_world_open(SceneWorld *world, float start);
 uint32_t scene_world_state(SceneWorld *world, const OpagentSceneState *wish);
 uint32_t scene_world_step(SceneWorld *world, uint64_t now_ns, uint32_t fps);
 uint32_t scene_world_rest(SceneWorld *world);
+uint32_t scene_world_arrive(SceneWorld *world);
+uint32_t scene_world_aim(SceneWorld *world, float x, float y);
 uint32_t scene_world_frame(const SceneWorld *world, float aspect, SceneFrame *out);
 uint32_t scene_world_signal(const SceneWorld *world, float aspect, float height, SignalFrame *out);
 uint32_t scene_world_glass(const SceneWorld *world, float aspect, float height, GlassFrame *out);

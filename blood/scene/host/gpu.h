@@ -1,10 +1,14 @@
 // The Vulkan side of the scene. scene.c decides when; this draws.
 //
 // Three layers, each destroyed before the one under it:
-//   Gpu device part (device.c)   instance, device, frame slots, and the mesh or points of each kind once shown. Lives until destroy or device loss.
-//   Pass part (device.c)         render pass and pipelines. For one kind of scene; rebuilt for another, or for another
-//                                pixel format.
-//   Targets (targets.c)          surface, swapchain, depth and multisample images. Gone whenever there is no window.
+//   Gpu device part (device.c)   instance, device, frame slots, and the mesh or points of each kind once shown. Lives until
+//                                destroy or device loss.
+//   Passes (device.c)            render passes and pipelines, for each kind of scene and for finished pictures. Made when
+//                                first needed, kept until the pixel format changes.
+//   Targets (targets.c)          surface, swapchain, and the images drawn to. Gone whenever there is no window.
+//
+// Most frames are one pass, straight to the window. Only a hand-over or a panel draws the scenes to textures first; see
+// `targets_draw`. Those textures go once KEEP_FRAMES frames have done without them.
 // Every handle is VK_NULL_HANDLE until it is made and again after it is destroyed, so each `_close` can run on a part
 // that was only half built, or twice.
 #ifndef SCENE_GPU_H
@@ -20,6 +24,7 @@
 
 #define SLOTS 2u       // frames the CPU may be ahead of the GPU
 #define MAX_IMAGES 8u
+#define KEEP_FRAMES 30u  // at least SLOTS, so the GPU has finished with what goes
 #define GPU_WAIT_NS 1000000000ull    // a GPU silent for this long counts as lost
 #define DISPLAY_WAIT_NS 50000000ull  // for a display buffer; then give the vsync up
 
@@ -44,7 +49,7 @@
 #define DEVICE_FNS(X) \
     X(DestroyDevice) X(DeviceWaitIdle) X(GetDeviceQueue) X(QueueSubmit) \
     X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) \
-    X(CreateImageView) X(DestroyImageView) X(CreateFramebuffer) X(DestroyFramebuffer) \
+    X(CreateImageView) X(DestroyImageView) X(CreateSampler) X(DestroySampler) X(CreateFramebuffer) X(DestroyFramebuffer) \
     X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) \
     X(AllocateMemory) X(FreeMemory) X(MapMemory) \
     X(CreateRenderPass) X(DestroyRenderPass) X(CreateShaderModule) X(DestroyShaderModule) \
@@ -59,14 +64,20 @@
 // The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
 #define PULSE_SPRITES 65u
 
-// One frame, for the kind of scene it shows.
+// The hand-over and the panels, for the shaders. Mirrors the block in shaders/flat.glsl.
+typedef struct FlatFrame {
+    float pixels[2], from[2], progress, spare[3];
+    struct { float left, top, width, height, corner, strength, spare[2]; } panels[SCENE_PANELS];
+} FlatFrame;
+
+// One frame. Only the scenes on show are filled in.
 typedef struct Picture {
-    uint32_t kind;
-    union {
-        SceneFrame land;
-        SignalFrame signal;
-        GlassFrame glass;
-    };
+    SceneHandover hand;
+    SceneFrame land;
+    SignalFrame signal;
+    GlassFrame glass;
+    FlatFrame flat;
+    uint32_t panels; // how many of `flat.panels`
 } Picture;
 
 typedef struct Buffer {
@@ -83,25 +94,61 @@ typedef struct Image {
     VkImageView view;
 } Image;
 
+// Which finished pictures a step reads.
+typedef enum Read { READ_JOIN, READ_WHOLE, READ_QUARTER, READ_SMALL, READ_PANELS, READS } Read;
+enum { FLAT = SCENE_KINDS };                                             // the pass for finished pictures,
+enum { FLAT_COPY, FLAT_JOIN, FLAT_SHRINK, FLAT_SOFTEN, FLAT_PANEL };      // its pipelines,
+enum { LAND_GROUND, LAND_WATER, LAND_SKY };                              // and those of the scenes
+enum { SIGNAL_FIELD, SIGNAL_PULSE };
+enum { GLASS_BACK, GLASS_FORM };
+#define FRAME_ROOM 1024u // the biggest block, and a multiple of every GPU's alignment
+
 typedef struct Slot {
     VkCommandPool pool;
     VkCommandBuffer commands;
     VkFence done;
     VkSemaphore acquired;
-    Buffer frame;
-    VkDescriptorSet set;
+    Buffer frame;                      // FRAME_ROOM for each kind and one for FLAT
+    VkDescriptorSet blocks[FLAT + 1];  // those parts
+    VkDescriptorSet pictures[READS];   // textures; written anew for each frame that uses them
 } Slot;
+
+// How one kind of scene is drawn, or finished pictures.
+typedef struct Pass {
+    VkRenderPass shown, kept;      // the same but for what the picture is ready for after: the display, or more drawing
+    VkSampleCountFlagBits samples;
+    VkPipeline draw[5];
+} Pass;
+
+typedef struct Texture {
+    Image image;
+    VkFramebuffer framebuffer; // in the `kept` pass of its kind
+    VkExtent2D extent;
+    uint32_t idle;             // frames since it was last used
+} Texture;
+
+// What a kind of scene is drawn with besides the picture itself.
+typedef struct Stage {
+    Image depth, multisample;
+    VkFramebuffer framebuffers[MAX_IMAGES]; // straight to the window
+    uint32_t idle;
+} Stage;
 
 typedef struct Targets {
     VkSurfaceKHR surface;
     VkSwapchainKHR swapchain;
     Image picture;  // instead of a swapchain, offscreen
     Buffer copy;    // the last offscreen picture, readable by the CPU
-    Image depth, multisample;
+    Stage stages[SCENE_KINDS];
+    Texture scenes[SCENE_KINDS];     // each scene as a picture
+    Texture joined[2];               // a hand-over as a picture; one of the two may be the still that the next leaves from
+    Texture quarter, small, soft;    // for the panels
+    uint32_t still;                  // which of `joined`,
+    bool kept;                       // if there is one
     uint32_t count;
     VkImage images[MAX_IMAGES];
     VkImageView views[MAX_IMAGES];
-    VkFramebuffer framebuffers[MAX_IMAGES];
+    VkFramebuffer framebuffers[MAX_IMAGES]; // for finished pictures
     VkSemaphore drawn[MAX_IMAGES];
     VkExtent2D extent;
     bool readable;  // `copy` holds a finished picture
@@ -120,24 +167,20 @@ typedef struct Gpu {
     VkQueue queue;
     uint32_t family;
     VkFormat depth_format;
-    uint32_t kind;                       // of scene: what the next targets are for
-    VkSampleCountFlagBits most_samples;  // the land's
-    VkSampleCountFlagBits samples;       // of the pass: Signal's points are soft already and need only one
+    VkSampleCountFlagBits most_samples;
     uint32_t seed;
     Buffer vertices, indices, points;    // empty until their kind is first shown
     VkDescriptorSetLayout set_layout;
+    VkDescriptorSetLayout pictures_layout;
+    VkSampler sampler;
     VkDescriptorPool descriptors;
-    VkPipelineLayout layout;
+    VkPipelineLayout layout, flat_layout;
     Slot slots[SLOTS];
     uint32_t slot;
 
-    VkFormat format; // the pass and the pipelines are for this one,
-    uint32_t pass_kind; // and for this kind of scene
+    VkFormat format; // the passes are for this one
     bool offscreen;
-    VkRenderPass pass;
-    VkPipeline ground, water, sky; // the land
-    VkPipeline field, pulse;       // Signal
-    VkPipeline back, form;         // Glass
+    Pass passes[FLAT + 1];
 
     Targets targets;
     uint64_t bytes;
@@ -155,7 +198,8 @@ typedef enum Outcome {
 // device.c
 bool gpu_open(Gpu *gpu, bool offscreen, uint32_t seed);
 void gpu_close(Gpu *gpu);
-bool gpu_pass_for(Gpu *gpu, VkFormat format); // for `gpu->kind`; also its mesh or points
+void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
+bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);
 void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
@@ -163,6 +207,7 @@ bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBi
 void gpu_image_close(Gpu *gpu, Image *image);
 
 // targets.c. `window` NULL means offscreen.
+void targets_trim(Gpu *gpu, bool all);       // lets go now of what the last frame didn't use, or of every texture
 Outcome targets_open(Gpu *gpu, void *window, uint32_t width, uint32_t height, float scale);
 void targets_close(Gpu *gpu, bool keep_surface);
 Outcome targets_draw(Gpu *gpu, const Picture *picture);
