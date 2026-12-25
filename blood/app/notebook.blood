@@ -243,10 +243,15 @@ priv fn writer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
 }
 
+/// Counted as the shell counts it, in UTF-16 units: an emoji is two.
 priv fn too_long(words: str) -> bool {
     if words.len() <= MOST { return false }
     let n: u64 = 0
-    for _ch in words.chars() { n += 1 }
+    for i in 0..words.len() {
+        let b = words.byte(i)
+        // Every character has one first byte; the four-byte ones take two units.
+        if b >= 0xF0 { n += 2 } else if b < 0x80 || b >= 0xC0 { n += 1 }
+    }
     n > MOST
 }
 
@@ -495,7 +500,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
         .Save => {
             let words = c.fields.text("note")
             // One save at a time: a second press while the first is out does nothing.
-            if words.trim() == "" || too_long(words) || s.slice.saving { return }
+            if words.trim() == "" || too_long(words) || s.slice.saving || s.token != "" { return }
             s.token = "note ${c.now_ns}"
             s.sent = words.clone()
             s.unsaved = false
