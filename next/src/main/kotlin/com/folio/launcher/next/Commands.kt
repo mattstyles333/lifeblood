@@ -17,6 +17,7 @@ import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
+import com.folio.launcher.next.pages.PageCommands
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -98,6 +99,18 @@ internal class Commands(
         onCheck = {},
     )
 
+    private val pages = PageCommands(
+        activity, view, model, scope, lines,
+        openPage = { wire ->
+            val page = HomePage.fromWire(wire)
+            if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)
+        },
+        askToken = tokens::of,
+    )
+
+    /** A permission dialog of a page closed. */
+    fun answered(request: Int, any: Boolean) = pages.answered(request, any)
+
     fun resumed() {
         leftAt = 0L
         if (ringerAccess) {
@@ -119,8 +132,10 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean) =
+    fun route(page: String, reset: Boolean) {
+        if (reset) pages.show("home")
         post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset)).toByteArray())
+    }
 
     fun run(bytes: ByteArray) {
         val c = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull() ?: return
@@ -162,6 +177,7 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
+            else -> pages.run(c)
         }
     }
 

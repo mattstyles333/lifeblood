@@ -44,7 +44,7 @@ internal fun rememberGymFinish(): (Workout) -> Unit {
     }
 }
 
-private fun write(app: Context, id: String, start: Long, end: Long) = writes.launch {
+internal fun write(app: Context, id: String, start: Long, end: Long) = writes.launch {
     runCatching {
         val client = HealthConnectClient.getOrCreate(app)
         if (permission !in client.permissionController.getGrantedPermissions() || start >= end) return@launch
