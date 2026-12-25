@@ -307,7 +307,8 @@ class HomeActivity : Activity() {
         if (requestCode == MIC && grantResults.isNotEmpty()) {
             ears.answered(grantResults[0] == PackageManager.PERMISSION_GRANTED)
         } else if (requestCode != MIC) {
-            commands?.answered(requestCode, grantResults.any { it == PackageManager.PERMISSION_GRANTED })
+            val any = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+            commands?.answered(requestCode, any, permissions, grantResults)
         }
     }
 

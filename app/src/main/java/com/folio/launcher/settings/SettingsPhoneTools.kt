@@ -239,7 +239,7 @@ private fun AgentChangeRow(
 }
 
 /** "14:02" today, "yesterday 18:40", or "12 Dec 18:40", in the phone's locale. */
-private fun changeTimeLabel(context: Context, atMs: Long): String {
+internal fun changeTimeLabel(context: Context, atMs: Long): String {
     val zone = ZoneId.systemDefault()
     val locale = Locale.getDefault()
     val at = Instant.ofEpochMilli(atMs).atZone(zone)
@@ -260,7 +260,7 @@ private fun changeTimeLabel(context: Context, atMs: Long): String {
 }
 
 /** "Last read 14:02", "Last read yesterday 18:40", or "Never read", in the phone's locale. */
-private fun lastReadLabel(context: Context, atMs: Long?): String {
+internal fun lastReadLabel(context: Context, atMs: Long?): String {
     if (atMs == null) return "Never read"
     val zone = ZoneId.systemDefault()
     val locale = Locale.getDefault()

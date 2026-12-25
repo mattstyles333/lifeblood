@@ -1,0 +1,286 @@
+/// Slice 23 as `next/…/pages/Settings.kt` sends it. A null block stays `.None`, a missing field keeps its default and an
+/// unknown one is ignored. Text is ready to draw: "" or an empty list means don't draw it.
+namespace next.settings
+
+@derive(std.Json)
+pub struct FixRow {
+    pub id: str = ""
+    pub label: str = ""
+    pub detail: str = ""
+    pub action: str = ""
+}
+
+@derive(std.Json)
+pub struct Photo {
+    pub note: str = ""
+    @std.Json(rename: "rollSize") pub roll_size: i64 = 0
+    @std.Json(rename: "rollMax") pub roll_max: i64 = 0
+    @std.Json(rename: "hasPrevious") pub has_previous: bool = false
+    pub busy: bool = false
+}
+
+@derive(std.Json)
+pub struct Looking {
+    pub clock: bool = false
+    /// "calm", "normal" or "lively".
+    pub motion: str = ""
+    pub classic: bool = false
+    pub photo: Photo = Photo {}
+}
+
+@derive(std.Json)
+pub struct KeyLabel {
+    pub key: str = ""
+    pub label: str = ""
+}
+
+@derive(std.Json)
+pub struct AiChoice {
+    pub key: str = ""
+    pub label: str = ""
+    pub on: bool = false
+}
+
+@derive(std.Json)
+pub struct HomeBlock {
+    @std.Json(rename: "isDefault") pub is_default: bool = false
+    @std.Json(rename: "aiLabel") pub ai_label: str = ""
+    pub ais: Vec<AiChoice> = []
+    pub hidden: Vec<KeyLabel> = []
+    @std.Json(rename: "usageAccess") pub usage_access: bool = false
+    @std.Json(rename: "mediaAccess") pub media_access: bool = false
+}
+
+@derive(std.Json)
+pub struct OpenCode {
+    pub set: bool = false
+    pub status: str = ""
+    pub ok: bool = false
+}
+
+@derive(std.Json)
+pub struct Hub {
+    pub set: bool = false
+    pub status: str = ""
+    pub syncing: bool = false
+    pub notice: str = ""
+}
+
+@derive(std.Json)
+pub struct Jev {
+    /// "off", "checking", "ready", "unverified", "rejected", "no_credit" or "no_clip".
+    pub state: str = ""
+    pub status: str = ""
+}
+
+@derive(std.Json)
+pub struct Links {
+    @std.Json(rename: "openCode") pub open_code: OpenCode = OpenCode {}
+    pub hub: Option<Hub> = .None
+    pub jev: Jev = Jev {}
+}
+
+@derive(std.Json)
+pub struct Source {
+    pub id: str = ""
+    pub label: str = ""
+    pub on: bool = false
+}
+
+@derive(std.Json)
+pub struct Routine {
+    pub on: bool = false
+    pub summary: str = ""
+}
+
+@derive(std.Json)
+pub struct Place {
+    pub id: str = ""
+    pub label: str = ""
+    pub detail: str = ""
+}
+
+@derive(std.Json)
+pub struct Places {
+    pub on: bool = false
+    @std.Json(rename: "where") pub place: str = ""
+    pub rows: Vec<Place> = []
+}
+
+/// With `sources` empty, only `why` means anything.
+@derive(std.Json)
+pub struct Day {
+    pub why: str = ""
+    pub saving: str = ""
+    pub busy: bool = false
+    pub sources: Vec<Source> = []
+    /// Seven, Monday first.
+    @std.Json(rename: "gymDays") pub gym_days: Vec<bool> = []
+    @std.Json(rename: "rainPct") pub rain_pct: i64 = 60
+    @std.Json(rename: "autoFile") pub auto_file: bool = false
+    pub routine: Option<Routine> = .None
+    pub places: Option<Places> = .None
+    /// "hex" or "hub".
+    pub voice: str = ""
+    @std.Json(rename: "voiceWhy") pub voice_why: str = ""
+}
+
+@derive(std.Json)
+pub struct Tool {
+    pub name: str = ""
+    pub title: str = ""
+    pub detail: str = ""
+    pub on: bool = false
+    /// What it lacks, in words.
+    pub needs: str = ""
+    /// Stored on, and not live until its permission is granted.
+    pub waiting: bool = false
+}
+
+@derive(std.Json)
+pub struct Tools {
+    pub on: bool = false
+    pub status: str = ""
+    pub rows: Vec<Tool> = []
+    pub lacking: i64 = 0
+}
+
+/// `id` is "" once undone.
+@derive(std.Json)
+pub struct Change {
+    pub id: str = ""
+    pub label: str = ""
+    pub time: str = ""
+}
+
+@derive(std.Json)
+pub struct Module {
+    pub on: bool = false
+    pub status: str = ""
+}
+
+@derive(std.Json)
+pub struct Shizuku {
+    pub on: bool = false
+    pub status: str = ""
+    pub action: str = ""
+}
+
+@derive(std.Json)
+pub struct Guard {
+    pub pkg: str = ""
+    pub label: str = ""
+}
+
+@derive(std.Json)
+pub struct Action {
+    pub id: str = ""
+    pub label: str = ""
+    pub missing: str = ""
+    pub grantable: bool = false
+}
+
+@derive(std.Json)
+pub struct Recent {
+    pub label: str = ""
+    pub time: str = ""
+}
+
+@derive(std.Json)
+pub struct Control {
+    pub on: bool = false
+    pub a11y: Module = Module {}
+    pub shizuku: Shizuku = Shizuku {}
+    @std.Json(rename: "protected") pub guarded: Vec<Guard> = []
+    pub messaging: Vec<Guard> = []
+    pub actions: Vec<Action> = []
+    pub recent: Vec<Recent> = []
+}
+
+@derive(std.Json)
+pub struct Agents {
+    pub tools: Option<Tools> = .None
+    pub changes: Vec<Change> = []
+    pub control: Option<Control> = .None
+}
+
+@derive(std.Json)
+pub struct Perm {
+    pub id: str = ""
+    pub label: str = ""
+    pub detail: str = ""
+    pub granted: bool = false
+    pub blocked: bool = false
+}
+
+@derive(std.Json)
+pub struct Granted {
+    pub label: str = ""
+    pub granted: bool = false
+}
+
+/// Empty `status` and `why` mean not read yet.
+@derive(std.Json)
+pub struct Health {
+    pub why: str = ""
+    pub status: str = ""
+    pub rows: Vec<Granted> = []
+    pub last: str = ""
+    pub reading: bool = false
+}
+
+@derive(std.Json)
+pub struct Role {
+    pub id: str = ""
+    pub label: str = ""
+    pub off: bool = false
+}
+
+@derive(std.Json)
+pub struct Sounds {
+    pub notice: str = ""
+    pub roles: Vec<Role> = []
+    pub adding: bool = false
+    pub added: str = ""
+}
+
+@derive(std.Json)
+pub struct Updates {
+    pub auto: bool = false
+    pub status: str = ""
+    pub busy: bool = false
+    @std.Json(rename: "canCheck") pub can_check: bool = false
+    @std.Json(rename: "canDownload") pub can_download: bool = false
+    @std.Json(rename: "canInstall") pub can_install: bool = false
+}
+
+@derive(std.Json)
+pub struct Diagnostics {
+    pub on: bool = false
+    @std.Json(rename: "builtIn") pub built_in: bool = false
+    pub text: str = ""
+}
+
+@derive(std.Json)
+pub struct About {
+    pub updates: Option<Updates> = .None
+    pub diagnostics: Diagnostics = Diagnostics {}
+}
+
+@derive(std.Json)
+pub struct Slice {
+    pub trial: bool = false
+    pub version: str = ""
+    /// Why the last press was refused.
+    pub notice: str = ""
+    pub fix: Vec<FixRow> = []
+    pub look: Looking = Looking {}
+    pub home: HomeBlock = HomeBlock {}
+    pub links: Links = Links {}
+    pub day: Day = Day {}
+    pub agents: Agents = Agents {}
+    pub perms: Vec<Perm> = []
+    pub health: Health = Health {}
+    pub sounds: Option<Sounds> = .None
+    pub about: About = About {}
+}

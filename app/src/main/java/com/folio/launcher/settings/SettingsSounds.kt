@@ -1,5 +1,6 @@
 package com.folio.launcher.settings
 
+import android.content.Context
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Intent
@@ -73,7 +74,7 @@ internal fun ColumnScope.SettingsSounds(
     var notice by remember { mutableStateOf("") }
     var addResult by remember { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
-    val player = remember { mutableStateOf<MediaPlayer?>(null) }
+    val preview = remember { SoundPreview(context) }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         tick++
     }
@@ -86,10 +87,7 @@ internal fun ColumnScope.SettingsSounds(
         tick++
     }
     DisposableEffect(Unit) {
-        onDispose {
-            runCatching { player.value?.release() }
-            player.value = null
-        }
+        onDispose { preview.release() }
     }
 
     fun open(intent: Intent) {
@@ -99,36 +97,6 @@ internal fun ColumnScope.SettingsSounds(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()),
                 )
             }
-        }
-    }
-
-    fun play(role: SoundRole) {
-        val audio = context.getSystemService(AudioManager::class.java)
-        if (audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) {
-            notice = "Phone is on silent"
-            return
-        }
-        runCatching { player.value?.release() }
-        player.value = null
-        val mp = runCatching {
-            MediaPlayer.create(context.applicationContext, role.raw)?.also { created ->
-                created.setOnCompletionListener { done ->
-                    runCatching { done.release() }
-                    if (player.value === done) player.value = null
-                }
-                created.setOnErrorListener { bad, _, _ ->
-                    runCatching { bad.release() }
-                    if (player.value === bad) player.value = null
-                    true
-                }
-                created.start()
-            }
-        }.getOrNull()
-        if (mp == null) {
-            notice = "Couldn't play the sound"
-        } else {
-            player.value = mp
-            notice = ""
         }
     }
 
@@ -200,7 +168,7 @@ internal fun ColumnScope.SettingsSounds(
             SoundRoleRow(
                 role = role,
                 off = off,
-                onPlay = { play(role) },
+                onPlay = { notice = preview.play(role) },
                 onOpen = {
                     open(
                         Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
@@ -236,6 +204,39 @@ internal fun ColumnScope.SettingsSounds(
     }
     Spacer(Modifier.height(12.dp))
     SettingsBack(accent, onBackToSettings)
+}
+
+/** Plays one role's sound at a time. Main thread. */
+internal class SoundPreview(private val context: Context) {
+    private var player: MediaPlayer? = null
+
+    fun release() {
+        runCatching { player?.release() }
+        player = null
+    }
+
+    /** What to say about it; "" when it plays. */
+    fun play(role: SoundRole): String {
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (audio != null && audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return "Phone is on silent"
+        release()
+        val mp = runCatching {
+            MediaPlayer.create(context.applicationContext, role.raw)?.also { created ->
+                created.setOnCompletionListener { done ->
+                    runCatching { done.release() }
+                    if (player === done) player = null
+                }
+                created.setOnErrorListener { bad, _, _ ->
+                    runCatching { bad.release() }
+                    if (player === bad) player = null
+                    true
+                }
+                created.start()
+            }
+        }.getOrNull() ?: return "Couldn't play the sound"
+        player = mp
+        return ""
+    }
 }
 
 @Composable
