@@ -143,16 +143,28 @@ void main() {
     // The end of what is built looks like the painted hills behind it (sky.frag), so nothing appears there.
     c = mix(c, mix(haze, far_hill(), 0.55 * smoothstep(-48.0, 6.0, at.y)), smoothstep(330.0, 500.0, far));
 
-    // Lamps: one for each working agent, going down the valley over the water.
+    // Lamps: one for each working agent, going down the valley over the water. A count below 0 is a still picture.
+    bool still = f.lamps < 0.0;
     for (int i = 0; i < 8; i++) {
-        float power = clamp(f.lamps - float(i), 0.0, 1.0);
+        float power = clamp(abs(f.lamps) - float(i), 0.0, 1.0);
         if (power <= 0.0) break;
-        // Each keeps its place along the view, so all stay in sight, and moves on through it.
-        float along = 100.0 + 200.0 * fract((float(i) * 0.618 + f.ripple * (i % 2 == 0 ? 2.0 : 3.0) / (10.0 * TAU)));
-        float ends = smoothstep(100.0, 125.0, along) * (1.0 - smoothstep(265.0, 300.0, along));
+        // Each keeps its own place in the line, so no two start together and none of a few starts faded.
+        float place = float(i) * 0.618 + 0.3;
+        float along, ends = 1.0;
+        if (still) {
+            // Evenly down the screen, however far that is along the valley.
+            along = 1.0 / mix(1.0 / 110.0, 1.0 / 270.0, fract(place));
+        } else {
+            // Moving on through the view, and fading at both ends of it.
+            along = 100.0 + 200.0 * fract(place + f.ripple * (i % 2 == 0 ? 2.0 : 3.0) / (10.0 * TAU));
+            ends = smoothstep(100.0, 125.0, along) * (1.0 - smoothstep(265.0, 300.0, along));
+        }
         vec3 lamp = vec3(stream(f.eye.z + along), WATER + 3.5, f.eye.z + along) - f.eye;
+        // A still one has to be seen: it stays within the screen's width and no hill hides it.
+        float middle = along * f.ahead.x / f.ahead.z;
+        if (still) lamp.x = clamp(lamp.x, middle - 0.19 * along, middle + 0.19 * along);
         float reach = dot(lamp, ray);
-        vec3 off = lamp - ray * min(reach, far);
+        vec3 off = lamp - ray * (still ? reach : min(reach, far));
         float near = dot(off, off);
         c += vec3(1.0, 0.52, 0.16) * power * ends * (1.6 / (1.0 + near * 5.0) + 0.16 * exp(-near * 0.045));
     }

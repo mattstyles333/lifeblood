@@ -42,7 +42,7 @@ pub struct State {
     pub theme: Theme = Theme {}
     /// Which scene: `LAND`, `SIGNAL` or `GLASS`.
     pub kind: u32 = LAND
-    /// Pulses that travel the field of Signal, 0 to 8.
+    /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
 }
 
@@ -132,6 +132,7 @@ fn advance(mut w: World, dt: f32) {
     if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
     if !w.hand.shows(LAND) { return }
     w.wind.advance(dt)
+    w.wind.light_lamps(s.agents, dt)
     w.travel += SPEED * dt
     if w.travel >= LOOP { w.travel -= LOOP }
     w.ripple += dt
@@ -150,6 +151,7 @@ fn settle(mut w: World) {
         GLASS => w.glass.settle(s)
         _ => {
             w.wind = Wind.new()
+            w.wind.lamps.x = s.agents.to_f32()
             w.light = light_at(s.time_of_day, s.theme)
         }
     }
@@ -162,6 +164,7 @@ fn enter(mut w: World, kind: u32) {
         GLASS => w.glass.enter(w.state)
         _ => {
             w.wind = Wind.new()
+            w.wind.lamps.x = w.state.agents.to_f32()
             w.light = light_at(w.state.time_of_day, w.state.theme)
         }
     }
@@ -183,7 +186,7 @@ fn still_differs(a: State, b: State) -> bool {
     if b.kind == GLASS { return false }
     let slot_a = std.f32.floor(a.time_of_day * 288.0)
     let slot_b = std.f32.floor(b.time_of_day * 288.0)
-    slot_a != slot_b
+    slot_a != slot_b || a.agents != b.agents
 }
 
 /// The camera over the valley: its place, and the way ahead, right and up from it with the edges of the view at 1.
@@ -210,6 +213,8 @@ fn land_look(w: World) -> LandLook {
 }
 
 fn view(w: World, aspect: f32) -> Frame {
+    // The spring only creeps to 0: a lamp too faint to see is out, so the shader skips it.
+    let lit = if w.wind.lamps.x < 0.002 { 0.0 } else { w.wind.lamps.x }
     let z = w.travel
     let LandLook { eye, look, right, up } = land_look(w)
     let tall = std.f32.tan(LAND_VIEW * 0.5)
@@ -223,7 +228,8 @@ fn view(w: World, aspect: f32) -> Frame {
         right: right.scale(tall * aspect)
         loop_length: LOOP
         up: up.scale(tall)
-        spare_a: 0.0
+        // Below 0 tells the shader the picture is a still one.
+        spare_a: if w.state.calm != 0 { -lit } else { lit }
         ahead: look
         spare_b: 0.0
         light: w.light.clone()
