@@ -42,6 +42,9 @@ internal data class HomeSlice(
     val lines: List<LineRow>,
     val hint: String,
     val onboarding: String,
+    val clock: Boolean,
+    val refused: Boolean,
+    val waiting: Boolean,
 )
 
 @Serializable
@@ -153,6 +156,9 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
             OnboardingStep.Access -> "access"
             null -> ""
         },
+        clock = s.showClock,
+        refused = s.startOnPass,
+        waiting = s.sessionGroups.waiting.isNotEmpty(),
     )
 }
 

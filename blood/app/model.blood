@@ -27,6 +27,12 @@ pub struct HomeSlice {
     pub lines: Vec<Line> = []
     pub hint: str = ""
     pub onboarding: str = ""
+    /// "Show clock".
+    pub clock: bool = true
+    /// OpenCode refused the password: home starts on Sessions.
+    pub refused: bool = false
+    /// A session needs the owner, for the page marks.
+    pub waiting: bool = false
 }
 
 @derive(std.Json, std.Eq)

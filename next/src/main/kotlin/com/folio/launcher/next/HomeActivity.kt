@@ -284,6 +284,8 @@ class HomeActivity : Activity() {
         super.onStop()
         visible = false
         publisher?.stop()
+        commands?.stopped()
+        home?.postEvent(Bridge.STOPPED, ByteArray(0))
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
         main.removeCallbacks(count)
