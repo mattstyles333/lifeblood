@@ -422,14 +422,13 @@ pub fn follow<M>(mut s: State, mut w: ui.Scene<M>) -> bool {
     let .Some(at) = w.slab.shown.find(body) else { return false }
     let window = w.slab.shown.presented[at]
     if window.h <= 0.0 { return false }
-    // The request ends with its message, or with what it names when it says nothing.
-    let last = if s.at.asks[0].message != "" { "message" } else { "what" }
-    let under = if s.at.asks[0].message == "" && s.at.asks[0].resources == "" { 0.0 } else {
-        let .Some(mark) = w.slab.shown.find(body.child("ask").child(last)) else { return false }
-        let end = w.slab.shown.presented[mark]
-        if end.h <= 0.0 { return false }
-        end.y + end.h - (window.y + window.h)
-    }
+    // The request ends with its message, else with what it names, else with its title, which may then be below the fold.
+    let a = s.at.asks[0]
+    let last = if a.message != "" { "message" } else if a.resources != "" { "what" } else { "what_title" }
+    let .Some(mark) = w.slab.shown.find(body.child("ask").child(last)) else { return false }
+    let end = w.slab.shown.presented[mark]
+    if end.h <= 0.0 { return false }
+    let under = end.y + end.h - (window.y + window.h)
     if under <= 0.0 {
         s.read = true
         s.onward = false
@@ -462,6 +461,15 @@ priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked, words: 
 priv fn approval(s: State, look: kit.Look, mut v: ui.View<Msg>) {
     if s.read { kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step)) }
     else { kit.button(mut v, look, "read_first", "Read it first", .Filled, .ReadFirst) }
+}
+
+/// Approve and Deny, each keyed by the request, so focus and a first confirming press end with it.
+priv fn buttons(s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    let a = s.at.asks[0]
+    if a.approvable { v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v => approval(s, look, mut v) } }
+    if a.answerable {
+        v.col("deny${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
+    }
 }
 
 priv fn close(look: kit.Look, mut v: ui.View<Msg>) { kit.button(mut v, look, "close", "Close", .Quiet, .Close) }
@@ -502,21 +510,14 @@ priv fn foot(s: State, c: next.Ctx, mut v: ui.View<Msg>, f: Fit) {
             close(look, mut v)
             return
         }
-        let a = s.at.asks[0]
-        // Keyed by the request, so focus and a first confirming press end with it.
+        // One grid either way, so that turning the phone leaves Approve and Deny with the ids they had.
         if f.side {
             v.grid("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, [.Fr { n: 1.5 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
-                if a.approvable { v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v => approval(s, look, mut v) } }
-                if a.answerable {
-                    v.col("deny${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
-                }
+                buttons(s, look, mut v)
                 close(look, mut v)
             }
         } else {
-            v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                if a.approvable { approval(s, look, mut v) }
-                if a.answerable { kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
-            }
+            v.grid("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, [.Fr { n: 1.0 }]) { mut v => buttons(s, look, mut v) }
             if !f.close_below { close(look, mut v) }
         }
     }
