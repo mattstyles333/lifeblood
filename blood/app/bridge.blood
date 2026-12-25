@@ -47,6 +47,8 @@ pub const ROUTE: i32 = 40
 pub const SLIP: i32 = 42
 /// The answer to the command `shortcuts`.
 pub const SHORTCUTS: i32 = 41
+/// Opagent went out of sight: another app, or the screen went off. Empty.
+pub const STOPPED: i32 = 43
 
 priv fn sixteenths(points: f32) -> u64 { std.num.clamp(points * 16.0, 0.0, 32767.0).to_u64() }
 
@@ -92,6 +94,10 @@ pub enum Command {
     Mic { on: bool }
     Theme { to: str }
     Page { name: str }
+    /// The page or layer on screen, by name, for the `screen` phone tool. Never a title.
+    Screen { name: str }
+    /// What a frame really showed: home's lines and quote, and the open card's line about an unsure send.
+    Drawn { lines: Vec<str>, quote: bool, notice: bool }
     Buzz { kind: str }
     Copy { text: str }
     Classic { screen: str }
@@ -161,6 +167,15 @@ pub enum Command {
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
 
+priv fn strings(all: Vec<str>) -> str {
+    let out = ""
+    for i in 0..all.len() {
+        if i > 0 { out.push(",") }
+        out.push(quoted(all[i]))
+    }
+    out
+}
+
 priv fn booleans(all: Vec<bool>) -> str {
     let out = ""
     for i in 0..all.len() {
@@ -193,6 +208,8 @@ pub fn Command.json(c: Command) -> str {
         .Mic { on } => "{\"do\":\"mic\",\"on\":${on}}"
         .Theme { to } => "{\"do\":\"theme\",\"to\":${quoted(to)}}"
         .Page { name } => "{\"do\":\"page\",\"name\":${quoted(name)}}"
+        .Screen { name } => "{\"do\":\"screen\",\"name\":${quoted(name)}}"
+        .Drawn { lines, quote, notice } => "{\"do\":\"drawn\",\"lines\":[${strings(lines)}],\"quote\":${quote},\"notice\":${notice}}"
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
         .Copy { text } => "{\"do\":\"copy\",\"text\":${quoted(text)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"

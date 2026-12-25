@@ -42,6 +42,14 @@ pub struct Frame {
     /// A page is counting time (a card in view, a rest, a recording), so frames keep coming.
     busy: bool = false
     told_seen: bool = false
+    /// The screen's name the shell was last told.
+    told_screen: str = ""
+    /// What the shell was last told a frame showed; "" for nothing.
+    told_drawn: str = ""
+    /// The refused password has been acted on.
+    refused: bool = false
+    /// A home slice has come: before it there is nowhere to slide from.
+    heard_home: bool = false
 }
 
 /// What an unfinished Back would close.
@@ -61,7 +69,14 @@ const SHRINK: f32 = 0.08
 const SINK: f32 = 0.18
 const LEAN: f32 = 0.14
 
+/// The page marks: how far apart, and where their middle is above the navigation bar, with and without the dock.
+const MARK_APART: f32 = 22.0
+const MARK_LOW: f32 = 10.0
+const MARK_DOCKED: f32 = next.dock.HEIGHT - 12.0
+
 fn root() -> ui.Id { ui.key("frame") }
+fn marks_id() -> ui.Id { root().child("marks") }
+fn mark_row_id() -> ui.Id { marks_id().child("row") }
 fn pages_id() -> ui.Id { root().child("pages") }
 fn shelf_id() -> ui.Id { root().child("shelf") }
 fn sheet_id() -> ui.Id { shelf_id().child("sheet") }
@@ -136,6 +151,8 @@ impl ui.App<Msg> for Frame {
                 }
             }
             v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
+            // Over the dock they stand on, under every layer. They take no touches.
+            if !bare { draw_marks(f, mut v) }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
             f.end_sign(mut v)
             // Over everything, and it takes no touches.
@@ -146,6 +163,126 @@ impl ui.App<Msg> for Frame {
     }
 
     fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) { f.screens.on(f.c, msg, mut cmds, mut f.out) }
+}
+
+/// One mark for each page, in the theme's own shape: a short line under points in Signal, lit drops in Glass, soft
+/// dots in Land. The accent is only for a session that needs the owner. Both shapes of each are always there and
+/// `follow` fades one into the other, so nothing is drawn again while the pager moves or rests.
+priv fn draw_marks(f: Frame, mut v: ui.View<Msg>) {
+    let c = f.c
+    let look = c.look
+    v.col("marks", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { bottom: c.bottom + MARK_LOW - MARK_APART * 0.5 }, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
+        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: MARK_APART }, align: .Center }) { mut v =>
+            v.spacer("left", .Fill, .Fixed { pt: 1.0 })
+            for i in 0..f.pages.len() {
+                let page = f.pages[i]
+                let asks = page is .Sessions && c.model.home.waiting
+                v.stack(page.name(), ui.Box { w: .Fixed { pt: MARK_APART }, h: .Fixed { pt: MARK_APART } }) { mut v =>
+                    let rest = if asks { look.accent } else { look.ink.with_alpha(0.62) }
+                    // A waiting one is larger too, so that colour is not the only sign.
+                    let small: f32 = if asks { 8.0 } else if look.underline > 0.5 { 4.0 } else { 6.0 }
+                    mark(mut v, "off", small, small, rest, look.rule > 0.5 && !asks)
+                    let lit = if asks { look.accent } else { look.ink }
+                    let (wide, high): (f32, f32) = if look.underline > 0.5 { (14.0, 4.0) } else if look.rule > 0.5 { (18.0, 7.0) } else { (10.0, 10.0) }
+                    mark(mut v, "on", wide, high, lit, false)
+                }
+            }
+            v.spacer("right", .Fill, .Fixed { pt: 1.0 })
+        }
+        v.decorative()
+    }
+}
+
+/// One shape in the middle of its place, with a dark edge below it so that it shows over a bright sky.
+priv fn mark(mut v: ui.View<Msg>, key: str, wide: f32, high: f32, ink: ui.Color, hollow: bool) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        let shade = ui.Color.from_rgb(0x000000, 0.55)
+        let st = if hollow {
+            v.style(ui.Style { bg: .Some(shade), border_w: 1.5, border: .Some(ink), radius: high * 0.5, transition: .Snap })
+        } else {
+            v.style(ui.Style { bg: .Some(ink), border_w: 1.0, border: .Some(shade), radius: high * 0.5, transition: .Snap })
+        }
+        v.rect("shape", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, style: st })
+    }
+}
+
+/// The marks ride above the dock on home, drop to the foot beside it, and are gone on the pages they would disturb.
+priv fn Frame.follow_marks(f: Frame, mut w: ui.Scene<Msg>) {
+    let at = f.at(w)
+    let shown = 0.0
+    let docked = 0.0
+    for i in 0..f.pages.len() {
+        let near = ui.clamp01(1.0 - std.f32.abs(at - i.to_f32()))
+        let page = f.pages[i]
+        if page is .Home | .Sessions { shown += near }
+        if page is .Home { docked += near }
+        let id = mark_row_id().child(page.name())
+        next.home.move_to(mut w, id.child("on"), .Alpha, near)
+        next.home.move_to(mut w, id.child("off"), .Alpha, 1.0 - near)
+    }
+    let covered = ui.clamp01(f.pull(w) / APPEAR)
+    next.home.move_to(mut w, marks_id(), .Alpha, ui.clamp01(shown) * (1.0 - covered))
+    next.home.move_to(mut w, marks_id(), .Y, -ui.clamp01(docked) * (MARK_DOCKED - MARK_LOW))
+}
+
+/// Where home starts: Sessions while OpenCode refuses the password, as that is where it says so.
+priv fn Frame.start_page(f: Frame) -> u64 {
+    if f.c.model.home.refused && f.sheet == 0.0 {
+        for i in 0..f.pages.len() { if f.pages[i] is .Sessions { return i } }
+    }
+    f.home
+}
+
+/// Opagent went out of sight: the next look starts on the start page, without a slide. Only the page changes: what is
+/// open over it, and every word typed, stays. Settings stays too, as the classic one does over the pager.
+pub fn Frame.left(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.drop_finger(mut w)
+    f.back = .None
+    f.told_drawn = ""
+    if f.pages[f.page] is .Settings { return }
+    let to = f.start_page()
+    if to == f.page { return }
+    if f.top_layer() is .None { f.blur(mut w) }
+    f.page = to
+    f.settle(mut w)
+}
+
+/// A refused password is shown once when it is learned. It never moves an owner who is doing something else.
+pub fn Frame.heard_refused(mut f: Frame, mut w: ui.Scene<Msg>) {
+    if !f.c.model.home.refused {
+        f.refused = false
+        return
+    }
+    let to = f.start_page()
+    if f.refused || f.pages[to] != .Sessions { return }
+    f.refused = true
+    if f.bare_home() { f.turn_to(mut w, to, 0.0) }
+}
+
+/// Tells the shell what the frame just drawn showed, once for each change: home's lines and quote while home is at
+/// rest with nothing over it, and the open card's word about an unsure send.
+pub fn Frame.tell_drawn(mut f: Frame, w: ui.Scene<Msg>) {
+    let ids: Vec<str> = []
+    let quote = false
+    let over = false
+    for i in 0..LAYERS { if f.drawn[i] && i != Layer.Ringer.rank() { over = true } }
+    if !over && f.page == f.home && f.sheet == 0.0 && f.pull(w) < 1.0 && std.f32.abs(f.at(w) - f.home.to_f32()) < 0.002 {
+        let floor = if w.rect_of(within(.Playback).child("playback")) is .Some(r) { r.y } else { f.c.height - f.c.bottom - next.dock.HEIGHT }
+        let (seen, said) = next.lines.drawn(f.screens.lines, f.c, w, floor)
+        ids = move seen
+        quote = said
+    }
+    let card = f.screens.docket.at
+    let notice = f.open[Layer.Docket.rank()] && f.top_layer() == .Some(Layer.Docket.rank())
+        && w.motion.at(layer_id(Layer.Docket.rank()), .Alpha, w.now_ns).x > 0.99
+        && (card.kept || card.answer == "unknown" || card.replyState == "unknown" || !card.earlier.is_empty())
+    let now = ""
+    for id in ids { now.push("${id}\n") }
+    if quote { now.push("\nquote ${f.c.model.home.quote}") }
+    if notice { now.push("\nnotice ${card.open}") }
+    if now == f.told_drawn { return }
+    f.told_drawn = now.clone()
+    f.out.send(.Drawn { lines: move ids, quote, notice })
 }
 
 /// Laid out closed: only the dock is above the lower edge of the screen.
@@ -417,6 +554,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.home.follow(mut w, f.pull(w))
     next.lines.follow(mut f.screens.lines, f.c, mut w, f.pull(w))
     next.settings.follow(mut f.screens.settings, f.c, mut w)
+    f.follow_marks(mut w)
     let _ = f.window_rows(mut w)
 }
 
@@ -510,7 +648,7 @@ fn Frame.heading(f: Frame) -> ui.Id {
     let page = f.pages[f.page]
     let in = within(page)
     match page {
-        .Home => next.home.clock_id()
+        .Home => next.home.heading(f.c)
         // An open note has no heading: its way back stands for it.
         .Notebook => if f.screens.notebook.slice.open is .Some(_) { in.child("page").child("bar").child("back") }
             else { in.child("page").child("head").child("name").child("title") }
@@ -683,6 +821,11 @@ pub fn Frame.tell_page(mut f: Frame) {
     if seen != f.told_seen {
         f.told_seen = seen
         next.sessions.send(mut f.out, next.sessions.Ask { act: "s_seen", by: if seen { "1" } else { "" } })
+    }
+    let screen = if f.top_layer() is .Some(rank) { layer_screen(rank).name() } else if f.sheet > 0.0 { "apps" } else { f.pages[f.page].name() }
+    if screen != f.told_screen {
+        f.told_screen = screen.clone()
+        f.out.send(.Screen { name: screen.clone() })
     }
     let name = if f.open[Layer.Ask.rank()] { "ask" } else { f.pages[f.page].name() }
     if name == f.told_page { return }

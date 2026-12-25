@@ -227,6 +227,10 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if read_point(data) is .Some((x, y)) { app.held(x, y) }
         return
     }
+    if code == STOPPED {
+        app.frame.left(mut app.surface.inner.window)
+        return
+    }
     if code == ROUTE {
         if decode<Route>(data) is .Some(to) {
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
@@ -260,6 +264,12 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         app.frame.forget_press(mut app.surface.inner.window)
     }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
+    if shared && code == HOME {
+        // The first one moves home to its start page before anything is seen there.
+        if !app.frame.heard_home && app.frame.c.model.home.refused { app.frame.left(mut app.surface.inner.window) }
+        app.frame.heard_home = true
+    }
+    if shared && (code == HOME || code == PAGES) { app.frame.heard_refused(mut app.surface.inner.window) }
     if code == ONBOARDING && own {
         if app.frame.screens.onboarding.offer { app.frame.open_layer(mut app.surface.inner.window, .Onboarding) }
         else { app.frame.close_layer(mut app.surface.inner.window, Layer.Onboarding.rank()) }
@@ -416,6 +426,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
+    app.frame.tell_drawn(app.surface.inner.window)
 
     let at = app.frame.at(app.surface.inner.window)
     if at != app.told {

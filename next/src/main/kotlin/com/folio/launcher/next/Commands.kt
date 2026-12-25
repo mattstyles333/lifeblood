@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.Toast
+import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.onboarding.AccessScreen
@@ -23,6 +24,7 @@ import com.folio.launcher.next.pages.PageCommands
 import com.folio.launcher.next.pages.SettingsCommands
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
+import com.folio.launcher.phone.ScreenSource
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.folio.launcher.next.pages.Doubts
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -83,6 +86,18 @@ internal class Commands(
     /** When another app was last sent to the front: a second tap that lands before it is there must not send again. */
     private var leftAt = 0L
     private var searching = false
+
+    /** Out of sight: a frame reported from before counts for nothing. */
+    private var away = false
+
+    /** The page or layer on screen, by name only, for the `screen` phone tool. */
+    var screen = "home"
+        private set
+
+    init {
+        // The interface says when it has drawn an open card's line, so one that was never drawn is kept.
+        model.reportsDrawnLines()
+    }
 
     private val sessions = com.folio.launcher.next.pages.SessionCommands(activity, view, model, scope, post)
 
@@ -138,7 +153,26 @@ internal class Commands(
     /** The screen is being destroyed. */
     fun destroyed() = sessions.destroyed()
 
+    fun stopped() {
+        away = true
+        ScreenSource.detach(activity)
+        drawn(emptyList(), quote = false)
+    }
+
+    /** The hub hears of the lines and the quote a frame showed, and of nothing else. Session ids stay on the phone. */
+    private fun drawn(ids: List<String>, quote: Boolean) {
+        val hub = (activity.application as FolioApp).hubOrNull ?: return
+        val lines = state.homeLines.filter { it.id in ids }.filterNot { line ->
+            val session = line.id.removePrefix("session-")
+            session != line.id && line.action == "open_session:$session"
+        }.map { it.id }
+        if (lines.isEmpty()) hub.onLinesHidden() else hub.onLinesDrawn(lines)
+        if (quote) hub.onQuoteDrawn() else hub.onQuoteHidden()
+    }
+
     fun resumed() {
+        away = false
+        ScreenSource.attach(activity, screen)
         leftAt = 0L
         settings.resumed()
         if (ringerAccess) {
@@ -214,6 +248,18 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
+            "drawn" -> if (!away) {
+                drawn(
+                    (c["lines"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+                    c.flag("quote"),
+                )
+                if (c.flag("notice")) state.peek?.let { card -> card.notice?.let { model.noticeShown(card.token, it) } }
+            }
+            "screen" -> {
+                screen = c.text("name")
+                // The name still arrives as Next leaves; only one in sight is attached.
+                if (!away) ScreenSource.attach(activity, screen)
+            }
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
             -> sessions.run(c)
