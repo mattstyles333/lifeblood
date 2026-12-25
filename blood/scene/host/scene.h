@@ -1,7 +1,7 @@
 // Opagent's living wallpaper: a 3D scene on its own surface, under the interface.
 //
 // Any thread may call any function but opagent_scene_destroy, which must be the last call: stop ticking first.
-// set_state, set_quality, pause and resume never wait for the GPU; the next tick takes them up. When
+// set_state, touch, set_quality, pause and resume never wait for the GPU; the next tick takes them up. When
 // opagent_scene_set_surface(scene, NULL, 0, 0) returns, the old window is no longer in use, so
 // surfaceDestroyed can return too.
 //
@@ -27,6 +27,8 @@ enum {
     SCENE_LOST = 4  // The GPU failed too often. Show something else; the next new surface tries again.
 };
 
+enum { SCENE_LAND = 0, SCENE_SIGNAL = 1 };
+
 // Mirrors `State` in ../world.blood. Colours are 0xRRGGBB.
 typedef struct OpagentSceneState {
     float time_of_day;          // 0 is midnight, 0.5 noon
@@ -35,12 +37,14 @@ typedef struct OpagentSceneState {
     uint32_t calm;              // not 0: one still frame, then rest
     uint32_t sky, horizon, ground, accent;
     float theme_strength;       // 0 natural colours, 1 all theme
+    uint32_t kind;              // SCENE_LAND or SCENE_SIGNAL; may change at any time
+    uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
 } OpagentSceneState;
 
 typedef struct OpagentSceneStats {
     uint64_t frames;       // shown since create
     uint64_t gpu_bytes;    // allocated now, without the display's own buffers
-    uint32_t triangles;    // in the last frame
+    uint32_t triangles;    // in the last frame; for Signal, points and glows
     uint32_t width, height;// of the last picture, after render scale
     uint32_t recoveries;   // times the device or the surface was lost
     char device[64];
@@ -54,6 +58,9 @@ void opagent_scene_destroy(OpagentScene *scene);
 void opagent_scene_set_surface(OpagentScene *scene, void *window, uint32_t width, uint32_t height);
 void opagent_scene_resize(OpagentScene *scene, uint32_t width, uint32_t height);
 void opagent_scene_set_state(OpagentScene *scene, const OpagentSceneState *state);
+// Signal sends one ring out from x, y: 0..1 of the window from the top left. Nothing happens in the land, when calm or
+// while hidden.
+void opagent_scene_touch(OpagentScene *scene, float x, float y);
 // `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 30, 60 or 120.
 void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 

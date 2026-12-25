@@ -1,0 +1,436 @@
+/// Signal: a dark field of light points rolling to the horizon. Pulses travel it and leave glowing trails; a touch sends
+/// a ring out. Everything that moves is worked out here; `shaders/signal*` only place and colour the points.
+namespace scene
+
+/// Points in the field, laid out once.
+pub const POINTS: u32 = 36_000
+/// Most pulses at a time. An array's length must be written out, so these three are repeated in the structs below.
+pub const PULSES: u32 = 8
+const SWELLS: u32 = 5
+const RINGS: u32 = 4
+
+/// The camera's height, how far down it looks, and half its view, as slopes.
+priv const EYE_HEIGHT: f32 = 7.0
+priv const DOWN: f32 = -0.232
+priv const HALF_VIEW: f32 = 0.5334
+/// Where the field starts, and how much wider than the view it is on each side, for sliding the camera.
+priv const NEAREST: f32 = 6.0
+priv const MARGIN: f32 = 4.5
+/// The golden ratio's fraction: neighbours in the count land far apart, so no rows show and nothing shimmers in step.
+priv const GOLDEN: f64 = 0.6180339887498949
+/// A ring is gone after this long.
+priv const RING_LIFE: f32 = 4.2
+priv const HEAVE: motion.Spring = motion.Spring { duration: 1.5, bounce: 0.45 }
+priv const WAKE: motion.Spring = motion.Spring { duration: 1.1, bounce: 0.0 }
+
+/// One point at rest on the ground plane. Mirrors `SignalPoint` in `host/world.h`.
+@repr(C)
+@derive(Copy)
+pub struct Point { pub x: f32, pub z: f32, pub seed: f32 }
+
+/// One long wave: its direction times its tightness, where it is in its turn, and its height.
+@repr(C)
+@derive(Copy)
+struct Swell { kx: f32, kz: f32, phase: f32, height: f32 }
+
+/// A ring as the shaders see it.
+@repr(C)
+@derive(Copy)
+struct RingLook { x: f32 = 0.0, z: f32 = 0.0, radius: f32 = 0.0, heave: f32 = 0.0, width: f32 = 1.0, light: f32 = 0.0, spare_a: f32 = 0.0, spare_b: f32 = 0.0 }
+
+/// A pulse as the shaders see it: a path from `x`, `z` along `dx`, `dz` that sways by `sway`, and where the head is on it.
+@repr(C)
+@derive(Copy)
+struct PulseLook {
+    x: f32 = 0.0
+    z: f32 = 0.0
+    dx: f32 = 0.0
+    dz: f32 = 0.0
+    head: f32 = 0.0
+    sway: f32 = 0.0
+    turn: f32 = 0.0
+    phase: f32 = 0.0
+    trail: f32 = 1.0
+    power: f32 = 0.0
+    length: f32 = 1.0
+    head_power: f32 = 0.0
+}
+
+@repr(C)
+@derive(Copy)
+struct Ring { x: f32 = 0.0, z: f32 = 0.0, age: f32 = 0.0, size: f32 = 0.0, heave: Follow = Follow {} }
+
+@repr(C)
+@derive(Copy)
+struct Pulse { head: f32 = 0.0, power: Follow = Follow {}, trip: u32 = 0 }
+
+/// The colours of the field, ready for the display (sRGB, 0..1).
+@repr(C)
+@derive(Copy)
+struct Inks { night: math.Vec3, close: math.Vec3, middle: math.Vec3, far: math.Vec3, accent: math.Vec3 }
+
+/// What Signal remembers between frames.
+@repr(C)
+pub struct Signal {
+    phases: [f32; 5]
+    inks: Inks
+    rings: [Ring; 4]
+    pulses: [Pulse; 8]
+}
+
+/// One frame of Signal for the shaders. Mirrors the block in `shaders/signal.glsl`.
+@repr(C)
+pub struct SignalFrame {
+    clip: math.Mat4
+    eye: math.Vec3
+    /// Pixels a world unit covers at distance 1.
+    pixels: f32
+    night: math.Vec3
+    /// Widens the field for windows wider than a phone.
+    spread: f32
+    close: math.Vec3
+    spare_a: f32
+    middle: math.Vec3
+    spare_b: f32
+    far: math.Vec3
+    spare_c: f32
+    accent: math.Vec3
+    spare_d: f32
+    swells: [Swell; 5]
+    rings: [RingLook; 4]
+    pulses: [PulseLook; 8]
+    /// How many of `pulses` are in use.
+    pulse_count: u32
+    spare_e: u32
+    spare_f: u32
+    spare_g: u32
+}
+
+/// The waves, by the way they run. Angles are from straight ahead; the first two make the ridges that cross the picture.
+fn swell(i: u32) -> (f32, f32, f32, f32) {
+    // Length, direction, height, turns of the clock in radians a second.
+    match i {
+        0 => (29.0, 0.42, 0.74, 0.36)
+        1 => (19.0, -0.66, 0.50, 0.43)
+        2 => (13.5, 1.15, 0.30, 0.50)
+        3 => (47.0, -1.05, 0.80, 0.21)
+        _ => (8.3, 0.12, 0.13, 0.62)
+    }
+}
+
+fn swell_now(i: u32, phase: f32) -> Swell {
+    let (length, way, height, _) = swell(i)
+    let k = std.f32.TAU / length
+    Swell { kx: k * std.f32.sin(way), kz: k * std.f32.cos(way), phase, height }
+}
+
+/// How strongly points crowd towards the crests. The shaders use the same number.
+priv const CROWDING: f32 = 1.25
+
+/// Where the waves carry the point that rests at `x`, `z`: up or down, and a little towards the crests.
+fn lifted(s: Signal, x: f32, z: f32) -> math.Vec3 {
+    let at = math.Vec3.new(x, 0.0, z)
+    for i in 0..SWELLS {
+        let w = swell_now(i, s.phases[i.to_u64()])
+        let turn = w.kx * x + w.kz * z + w.phase
+        let push = CROWDING * w.height * std.f32.cos(turn) / std.f32.sqrt(w.kx * w.kx + w.kz * w.kz)
+        at.x += w.kx * push
+        at.y += w.height * std.f32.sin(turn)
+        at.z += w.kz * push
+    }
+    at
+}
+
+/// One crossing of the field, given as it is seen: `right` of the middle and `z` ahead, from one place to the other.
+@derive(Copy)
+struct Lane { right: f32, z: f32, to_right: f32, to_z: f32, sway: f32, turn: f32, trail: f32, speed: f32, poise: f32 }
+
+/// `poise` is where on its lane a pulse first shows, chosen so that any number of them makes a good still.
+fn lane(i: u32) -> Lane {
+    match i {
+        0 => Lane { right: -6.6, z: 14.0, to_right: 12.0, to_z: 47.0, sway: 0.45, turn: 0.30, trail: 22.0, speed: 2.4, poise: 0.38 }
+        1 => Lane { right: -19.0, z: 74.0, to_right: 19.0, to_z: 52.0, sway: 2.4, turn: 0.17, trail: 28.0, speed: 3.6, poise: 0.68 }
+        2 => Lane { right: 8.5, z: 22.0, to_right: -12.0, to_z: 40.0, sway: 1.0, turn: 0.33, trail: 15.0, speed: 2.4, poise: 0.55 }
+        3 => Lane { right: 5.0, z: 12.0, to_right: -3.0, to_z: 34.0, sway: 0.8, turn: 0.36, trail: 13.0, speed: 2.1, poise: 0.30 }
+        4 => Lane { right: 24.0, z: 88.0, to_right: -22.0, to_z: 66.0, sway: 2.6, turn: 0.15, trail: 26.0, speed: 4.2, poise: 0.72 }
+        5 => Lane { right: -13.0, z: 36.0, to_right: 14.0, to_z: 43.0, sway: 1.3, turn: 0.27, trail: 16.0, speed: 2.8, poise: 0.40 }
+        6 => Lane { right: -6.0, z: 17.0, to_right: 7.5, to_z: 21.0, sway: 0.8, turn: 0.42, trail: 10.0, speed: 1.9, poise: 0.62 }
+        _ => Lane { right: 2.0, z: 96.0, to_right: 12.0, to_z: 34.0, sway: 1.8, turn: 0.20, trail: 22.0, speed: 3.4, poise: 0.50 }
+    }
+}
+
+/// The path pulse `i` takes on its `trip`: its lane, moved and swayed a little differently each time.
+fn path(i: u32, trip: u32) -> PulseLook {
+    let l = lane(i)
+    let wander = trip.to_f32() * 2.399963
+    let ahead = std.f32.sin(wander) * l.z * 0.10
+    // The right of the screen is -x.
+    let dx = l.right - l.to_right
+    let dz = l.to_z - l.z
+    let length = std.f32.sqrt(dx * dx + dz * dz)
+    PulseLook {
+        x: -l.right
+        z: l.z + std.num.max(ahead, 9.5 - l.z)
+        dx: dx / length
+        dz: dz / length
+        sway: l.sway
+        turn: l.turn
+        phase: i.to_f32() * 1.7 + wander
+        trail: l.trail
+        length
+    }
+}
+
+fn Signal.new() -> Signal {
+    Signal {
+        phases: [0.9, 2.6, 4.4, 1.2, 0.0]
+        inks: inks_for(Theme {})
+        rings: [Ring {}; 4]
+        pulses: [Pulse {}; 8]
+    }
+}
+
+fn shown(c: f32) -> f32 {
+    let x = std.num.clamp(c, 0.0, 1.0)
+    if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f32.pow(x, 1.0 / 2.4) - 0.055 }
+}
+
+/// A natural display colour, taken towards the theme's hue at the same brightness.
+fn ink(natural: u32, wanted: u32, strength: f32) -> math.Vec3 {
+    let c = tint(linear(natural), wanted, strength)
+    math.Vec3.new(shown(c.x), shown(c.y), shown(c.z))
+}
+
+fn inks_for(t: Theme) -> Inks {
+    Inks {
+        night: ink(0x050607, t.sky, t.strength)
+        close: ink(0x4f957a, t.ground, t.strength)
+        middle: ink(0xaae0c8, t.horizon, t.strength * 0.75)
+        far: ink(0x5ca68c, t.horizon, t.strength)
+        accent: ink(0xff6a18, t.accent, t.strength)
+    }
+}
+
+fn Inks.toward(a: Inks, b: Inks, t: f32) -> Inks {
+    Inks {
+        night: a.night.lerp(b.night, t)
+        close: a.close.lerp(b.close, t)
+        middle: a.middle.lerp(b.middle, t)
+        far: a.far.lerp(b.far, t)
+        accent: a.accent.lerp(b.accent, t)
+    }
+}
+
+/// Moves the field on by `dt` seconds.
+fn Signal.advance(mut s: Signal, state: State, dt: f32) {
+    for i in 0..SWELLS {
+        let (_, _, _, speed) = swell(i)
+        let at = i.to_u64()
+        s.phases[at] += speed * dt
+        if s.phases[at] >= std.f32.TAU { s.phases[at] -= std.f32.TAU }
+    }
+    s.inks = s.inks.toward(inks_for(state.theme), 1.0 - (-(dt * 3.0)).exp())
+    for ring in mut s.rings {
+        if ring.size > 0.0 {
+            ring.age += dt
+            ring.heave = ring.heave.toward(HEAVE, 0.0, dt)
+            if ring.age >= RING_LIFE { ring = Ring {} }
+        }
+    }
+    for i in 0..PULSES {
+        let p = s.pulses[i.to_u64()]
+        let wanted = i < state.agents
+        if wanted || p.power.x > 0.0 {
+            let l = lane(i)
+            let way = path(i, p.trip)
+            if p.power.x <= 0.0 {
+                p.trip = 0
+                p.head = way.length * l.poise
+            }
+            p.power = p.power.toward(WAKE, if wanted { 1.0 } else { 0.0 }, dt)
+            if !wanted && p.power.x < 0.004 { p.power = Follow {} }
+            p.head += l.speed * dt * (1.0 + 0.3 * std.f32.sin(p.head * 0.35))
+            if p.head > way.length + l.trail {
+                p.head = 0.0
+                p.trip = (p.trip + 1) & 0xffu32
+            }
+            s.pulses[i.to_u64()] = p
+        }
+    }
+}
+
+/// The still picture for calm: no rings, and each pulse at the place chosen for it.
+fn Signal.settle(mut s: Signal, state: State) {
+    let fresh = Signal.new()
+    s.phases = fresh.phases
+    s.rings = fresh.rings
+    s.inks = inks_for(state.theme)
+    for i in 0..PULSES {
+        let on = i < state.agents
+        s.pulses[i.to_u64()] = Pulse {
+            head: path(i, 0).length * lane(i).poise
+            power: Follow { x: if on { 1.0 } else { 0.0 } }
+        }
+    }
+}
+
+/// The camera of Signal: its place, and the way ahead, right and up from it with the edges of the view at 1.
+@derive(Copy)
+struct Look { eye: math.Vec3, ahead: math.Vec3, right: math.Vec3, up: math.Vec3 }
+
+fn signal_look(w: World, aspect: f32) -> Look {
+    let page = w.page.x
+    let eye = math.Vec3.new(-page * 0.95 - w.pointer_x.x * 0.55, EYE_HEIGHT + w.pointer_y.x * 0.35, 0.0)
+    // Turning back a little against the slide holds the horizon while the near points pass.
+    let ahead = math.Vec3.new(page * 0.012 + w.pointer_x.x * 0.010, DOWN - w.pointer_y.x * 0.010, 1.0).normalize_or_zero()
+    let right = ahead.cross(math.Vec3.Y).normalize_or_zero()
+    let up = right.cross(ahead)
+    Look { eye, ahead, right: right.scale(HALF_VIEW * aspect), up: up.scale(HALF_VIEW) }
+}
+
+/// Starts a ring where `x`, `y` of the window (0..1 from the top left) meets the waves. The oldest ring makes room.
+fn Signal.touch(mut s: Signal, look: Look, x: f32, y: f32) {
+    let ray = look.ahead.add(look.right.scale(2.0 * x - 1.0)).add(look.up.scale(1.0 - 2.0 * y))
+    // A touch above the horizon lands far out on the field.
+    let fall = std.num.max(-ray.y, 0.085)
+    let far = look.eye.y / fall
+    let x_at = look.eye.x + ray.x * far
+    let z_at = look.eye.z + ray.z * far
+    // Finds the point the waves have carried under the finger.
+    for _ in 0..6 {
+        let now = lifted(s, x_at, z_at)
+        far = (look.eye.y - now.y) / fall
+        x_at += look.eye.x + ray.x * far - now.x
+        z_at += (look.eye.z + ray.z * far - now.z) * 0.6
+    }
+    let at: u64 = 0
+    for i in 0..RINGS.to_u64() {
+        if s.rings[at].size > 0.0 && (s.rings[i].size <= 0.0 || s.rings[i].age > s.rings[at].age) { at = i }
+    }
+    s.rings[at] = Ring {
+        x: x_at
+        z: z_at
+        age: 0.0
+        size: 0.45 + far / 42.0
+        heave: Follow { x: 1.0 }
+    }
+}
+
+fn Ring.look(r: Ring) -> RingLook {
+    if r.size <= 0.0 { return RingLook {} }
+    let left = 1.0 - r.age / RING_LIFE
+    RingLook {
+        x: r.x
+        z: r.z
+        radius: r.size * 5.6 * r.age / (1.0 + 0.16 * r.age)
+        heave: r.heave.x * 0.75 * std.f32.sqrt(r.size)
+        width: r.size * (0.65 + 0.30 * r.age)
+        light: 1.0 * left * smoothstep(0.0, 0.12, r.age)
+    }
+}
+
+fn Pulse.look(p: Pulse, i: u32) -> PulseLook {
+    let look = path(i, p.trip)
+    look.head = p.head
+    look.power = p.power.x
+    look.head_power = smoothstep(0.0, 3.0, p.head) * (1.0 - smoothstep(look.length - 5.0, look.length, p.head))
+    look
+}
+
+fn signal_view(w: World, aspect: f32, height: f32) -> SignalFrame {
+    let s = w.signal
+    let look = signal_look(w, aspect)
+    let fov = 2.0 * std.f32.atan(HALF_VIEW)
+    let pulses = [PulseLook {}; 8]
+    let count: u32 = 0
+    for i in 0..PULSES {
+        if s.pulses[i.to_u64()].power.x > 0.0 {
+            pulses[count.to_u64()] = s.pulses[i.to_u64()].look(i)
+            count += 1
+        }
+    }
+    SignalFrame {
+        clip: math.Mat4.perspective_rh_zo(fov, aspect, 0.5, 420.0)
+            .mul(math.Mat4.look_to_rh(look.eye, look.ahead, math.Vec3.Y))
+        eye: look.eye
+        pixels: height * 0.5 / HALF_VIEW
+        night: s.inks.night
+        spread: std.num.max(aspect / 0.5, 1.0)
+        close: s.inks.close
+        spare_a: 0.0
+        middle: s.inks.middle
+        spare_b: 0.0
+        far: s.inks.far
+        spare_c: 0.0
+        accent: s.inks.accent
+        spare_d: 0.0
+        swells: [
+            swell_now(0, s.phases[0])
+            swell_now(1, s.phases[1])
+            swell_now(2, s.phases[2])
+            swell_now(3, s.phases[3])
+            swell_now(4, s.phases[4])
+        ]
+        rings: [s.rings[0].look(), s.rings[1].look(), s.rings[2].look(), s.rings[3].look()]
+        pulses
+        pulse_count: count
+        spare_e: 0
+        spare_f: 0
+        spare_g: 0
+    }
+}
+
+/// A number that has nothing to do with its neighbours'.
+@overflow(wrap)
+fn scramble(i: u32) -> u32 {
+    let x = (i ^ (i >> 15)) * 0x2c1b3c6du32
+    let y = (x ^ (x >> 12)) * 0x297a2d39u32
+    y ^ (y >> 15)
+}
+
+/// Lays the points out from near to far, thinning with distance so they never merge into a haze.
+fn fill_points(mut out: [Point]) {
+    let z = NEAREST
+    let turn: f64 = 0.0
+    for i in 0..out.len() {
+        turn += GOLDEN
+        if turn >= 1.0 { turn -= 1.0 }
+        let across = turn.to_f32() - 0.5
+        let width = z * 0.56 + 2.0 * MARGIN
+        // Points on a square unit.
+        let crowd = 15.0 * smoothstep(2.0, 25.0, z) / (1.0 + std.f32.pow(z / 34.0, 1.6))
+        z += 1.0 / (crowd * width)
+        // A nudge off the lattice, or the eye finds its rows.
+        let gap = 0.13 / std.f32.sqrt(crowd)
+        let nudge = scramble(i.to_u32())
+        out[i] = Point {
+            x: across * width + gap * (((nudge >> 8) & 0xffu32).to_f32() / 127.5 - 1.0)
+            z: z + gap * (((nudge >> 16) & 0xffu32).to_f32() / 127.5 - 1.0)
+            seed: ((nudge >> 24) & 0xffu32).to_f32() / 255.0
+        }
+    }
+}
+
+/// Fills `out` for a picture `aspect` times as wide as it is high and `height` pixels high.
+@export("scene_world_signal")
+pub fn world_signal(w: World, aspect: f32, height: f32, mut out: SignalFrame) -> u32 {
+    out = signal_view(w, sane(aspect, 0.1, 10.0), height)
+    1
+}
+
+/// Fills the field. Refuses a buffer that is not exactly the right size.
+@export("scene_world_points")
+pub fn world_points(mut points: [Point]) -> u32 {
+    if points.len() != POINTS.to_u64() { return 0 }
+    fill_points(mut points)
+    1
+}
+
+/// Sends a ring out from a place in the window, 0..1 from the top left. The land has no rings, and calm has no motion.
+@export("scene_world_touch")
+pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
+    if w.state.kind != SIGNAL || w.state.calm != 0 { return 1 }
+    let look = signal_look(w, sane(aspect, 0.1, 10.0))
+    w.signal.touch(look, sane(x, 0.0, 1.0), sane(y, 0.0, 1.0))
+    1
+}
