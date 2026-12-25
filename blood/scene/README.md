@@ -35,7 +35,7 @@ clang 16 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa
 
 One pass and one draw of 30,720 triangles: 19,200 of ground, 1,920 of trees, the rest empty. Trees, river and rock need no
 pass, texture or blending of their own, and the sky is drawn last, only where no land is. The noise is worked out per
-pixel: about twelve lookups on grass, thirteen on rock, up to 24 in the sky. Small patterns fade out before they get
+pixel: about twelve lookups on grass, thirteen on rock, up to 29 in the sky, just above the far ranges. Small patterns fade out before they get
 smaller than two pixels, so nothing sparkles far away.
 
 `stream` in `terrain.blood` is copied in `shaders/ground.frag`, and everything there has to repeat every `LOOP` units of z.

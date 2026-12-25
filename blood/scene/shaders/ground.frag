@@ -32,7 +32,7 @@ void main() {
     vec3 ray = path / far;
     vec2 p = at.xz;
     vec2 across = fwidth(p);
-    float pixel = max(across.x, across.y);
+    float pixel = max(max(across.x, across.y), fwidth(p.y + at.y)); // small patterns use the height too
     float lit = smoothstep(0.0, 1.0, normal_lit.z);
 
     // The wind: long slow waves of it always, and a front where a finger came down.
