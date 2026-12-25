@@ -5,7 +5,7 @@ namespace next.apps
 
 /// A message names its app by `ui.key` of the app's key: a message has to be a plain value.
 @derive(Copy)
-pub enum Msg { Launch { app: ui.Id }, Search, Undo, Keep }
+pub enum Msg { Launch { app: ui.Id }, Undo, Keep }
 
 /// An icon following a finger to the right, to be hidden.
 pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0 }
@@ -117,33 +117,6 @@ pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Ms
     }
 }
 
-/// The line at the top of the sheet that opens Search: a filled bar, or in a theme of dots, words over a dotted line.
-priv fn search_line(c: next.Ctx, mut v: ui.View<Msg>) {
-    let id = v.scope_id().child("search").child("go")
-    v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 } }) { mut v =>
-        let down = std.num.clamp(pressed(mut v, c, id), 0.0, 1.0)
-        let boxed = 1.0 - std.num.clamp(c.look.dots, 0.0, 1.0)
-        let fill = c.look.ink.with_alpha(c.look.wash * (0.6 * boxed + 2.0 * down))
-        let line = v.style(ui.Style {
-            bg: .Some(fill), pressed_bg: .Some(fill), hover_bg: .Some(fill),
-            color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), hover_color: .Some(ui.Color.clear()),
-            border_w: c.look.edge_w * boxed, border: .Some(c.look.edge), radius: 26.0,
-        })
-        v.button_box("go", "Search apps and the web", .Fill, .Fill, line, .Search)
-        v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(18.0 - 10.0 * (1.0 - boxed), 0.0) }) { mut v =>
-            let words = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) })
-            v.text_box("label", "Search apps", .Fill, .Hug, words)
-        }
-        v.decorative()
-        if boxed < 0.5 {
-            v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-                v.decorative()
-                kit.divider(mut v, c.look, "of")
-            }
-        }
-    }
-}
-
 priv fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide: f32) {
     let dx: f32 = if s.swipe is .Some(w) { if w.key == app.key { w.dx } else { 0.0 } } else { 0.0 }
     // Follows the finger at once, and springs home with the theme's motion when let go.
@@ -200,8 +173,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let wide = std.num.max<f32>(48.0, (c.width - 2.0 * SIDE) / columns(c).to_f32())
     v.col("sheet", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("top", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 4.0 } }) { mut v =>
+            // Search is in the dock, just above.
             if s.gone is .Some(g) { undo_bar(mut v, c, g.label, .Undo, .Keep) }
-            else { search_line(c, mut v) }
         }
         v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
@@ -235,7 +208,6 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
                 out.launch(app.key, picture_id(c, id, app))
             }
         }
-        .Search => out.go(.Open { layer: .Search })
         .Undo => {
             if s.gone is .Some(g) { out.send(.Unhide { key: g.key.clone() }) }
             s.gone = .None

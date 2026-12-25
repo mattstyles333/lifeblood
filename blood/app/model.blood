@@ -19,6 +19,8 @@ pub struct HomeSlice {
     pub ringer: str = "sound"
     pub charging: bool = false
     pub charge: f32 = 0.0
+    /// The chosen AI app's name, "" with none.
+    pub ai: str = ""
     pub music: bool = false
     /// Some app has music playing or paused.
     pub media: bool = false

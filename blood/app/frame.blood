@@ -137,6 +137,7 @@ impl ui.App<Msg> for Frame {
             }
             v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
+            f.end_sign(mut v)
             // Over everything, and it takes no touches.
             v.stack("ringer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, transition: .Snap }) }) { mut v =>
                 v.stack("ringer", ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(.Ringer, c, mut v) }

@@ -43,10 +43,22 @@ pub struct Finger {
     /// The grid may coast on after the finger.
     pub coasts: bool = false
     pub taps: gesture.Taps = gesture.Taps {}
+    /// This drag began with the pages at rest, clear of the sides that Back is swiped from.
+    pub clear: bool = false
+    /// How far past an end the finger has pulled, in pages: under 0 before the first, over 0 after the last.
+    pub past_end: f32 = 0.0
 }
 
 /// Past the first and the last page they give this much of their width at most.
 const PAGE_GIVE: f32 = 0.16
+/// This far past an end, as a share of the width, a release opens Google or the AI app.
+const END_PULL: f32 = 0.25
+/// The strips at the sides where a swipe is Android's Back.
+const BACK_EDGE: f32 = 32.0
+/// A release faster than this, in points a second, is a flick through the pages and opens nothing.
+const END_FLING: f32 = 1500.0
+/// Nor one already on its way back this fast.
+const END_RETURN: f32 = 300.0
 
 priv fn edge_give(at: f32, last: f32) -> f32 {
     if at < 0.0 { return at * PAGE_GIVE / (PAGE_GIVE - at) }
@@ -115,8 +127,64 @@ priv fn Frame.take_pages(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.finger.held = edge_ungive(at, f.last())
     // Never more than one page from the nearest one.
     f.finger.from = std.num.clamp(std.f32.floor(at + 0.5), 0.0, f.last())
+    f.finger.clear = !f.finger.caught && f.finger.x > BACK_EDGE && f.finger.x < f.c.width - BACK_EDGE
     f.keep(mut w, std.num.min<u64>(f.page, f.finger.from.to_u64()), std.num.max<u64>(f.page, f.finger.from.to_u64()))
     f.slide(mut w, at, 0.0, at)
+}
+
+/// How far past an end this drag is. Only one that began at rest on that end page counts, so turning to it never does.
+priv fn Frame.beyond(f: Frame) -> f32 {
+    let g = f.finger
+    if !g.clear { return 0.0 }
+    if g.from == 0.0 && g.held < 0.0 { return g.held }
+    // With no AI app there is nothing after the last page.
+    if g.from == f.last() && g.held > f.last() && f.c.model.home.ai != "" { return g.held - f.last() }
+    0.0
+}
+
+priv fn Frame.pull_end(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let was = f.finger.past_end
+    let now = f.beyond()
+    f.finger.past_end = now
+    if std.f32.abs(now) >= END_PULL && std.f32.abs(was) < END_PULL { f.out.send(.Buzz { kind: "hold" }) }
+    if now != 0.0 || was != 0.0 { w.invalidate() }
+}
+
+/// Says what a pull past an end will open, and whether letting go now opens it: by its words and its fill.
+pub fn Frame.end_sign(f: Frame, mut v: ui.View<Msg>) {
+    let past = f.finger.past_end
+    if !(f.finger.mode is .Pages) || past == 0.0 { return }
+    let look = f.c.look
+    let armed = std.f32.abs(past) >= END_PULL
+    let name = if past < 0.0 { "Google" } else { f.c.model.home.ai.clone() }
+    let words = if armed { "Release for $name" } else { "Pull for $name" }
+    let over = v.style(ui.Style { overlay: true, opacity: std.num.min<f32>(1.0, std.f32.abs(past) / END_PULL * 2.0), transition: .Snap })
+    v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: over }) { mut v =>
+        v.row("side", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            if past > 0.0 { v.spacer("left", .Fill, .Fixed { pt: 1.0 }) }
+            let fill = if armed { look.ink } else { look.panel.with_alpha(1.0) }
+            let pane = v.style(ui.Style { bg: .Some(fill), radius: look.corner_control, border_w: 1.0, border: .Some(look.ink) })
+            v.col("sign", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(16.0, 12.0), style: pane }) { mut v =>
+                let st = v.style(ui.Style { color: .Some(if armed { look.panel.with_alpha(1.0) } else { look.ink }), font: kit.hugged(look, .Body) })
+                v.text_box("words", words, .Hug, .Hug, st)
+            }
+            if past < 0.0 { v.spacer("right", .Fill, .Fixed { pt: 1.0 }) }
+        }
+    }
+}
+
+/// The empty ground of the Sessions page: no row, button or ticket under the finger, nothing over the page, and no list
+/// that was still coasting.
+pub fn Frame.sessions_ground(f: Frame, w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    let g = f.finger
+    if !(f.pages[f.page] is .Sessions) || g.who != .Sessions || !g.id.is_none() || g.caught { return false }
+    if f.top_layer() is .Some(_) || f.sheet > 0.0 || f.screens.sessions.peek != "" || y > f.c.height - f.c.bottom { return false }
+    let list = next.within(.Sessions).child("page").child("over").child("list")
+    // The ticket that asks has room inside it, and so does a row waiting on Undo.
+    if w.rect_of(list.child("asked")) is .Some(r) { if r.contains(x, y) { return false } }
+    let undo = f.screens.sessions.board.undo
+    if undo != "" { if w.rect_of(list.child(undo)) is .Some(r) { if r.contains(x, y) { return false } } }
+    true
 }
 
 priv fn Frame.take_sheet(mut f: Frame, mut w: ui.Scene<Msg>) {
@@ -182,6 +250,7 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
             f.finger.held = std.num.clamp(f.finger.held, f.finger.from - 1.0, f.finger.from + 1.0)
             let at = edge_give(f.finger.held, f.last())
             f.slide(mut w, at, 0.0, at)
+            f.pull_end(mut w)
         }
         .Sheet => f.pull_by(mut w, step_y)
         .Shade => {
@@ -261,14 +330,23 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
             let at = f.at(w)
             let to = gesture.page_rest(at, g.from, -fast_x / wide, wide, f.last()).to_u64()
             f.turn_to(mut w, to, fast_x)
+            let past = g.past_end
+            if past != 0.0 {
+                f.finger.past_end = 0.0
+                w.invalidate()
+                let outward = if past > 0.0 { -fast_x } else { fast_x }
+                if !cancelled && std.f32.abs(past) >= END_PULL && outward < END_FLING && outward > -END_RETURN {
+                    f.out.send(.Raw { json: if past < 0.0 { "{\"do\":\"end_google\"}" } else { "{\"do\":\"end_ai\"}" } })
+                }
+            }
         }
         .Sheet => f.let_go(mut w, g, fast_y, cancelled)
         .Given => f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
         .Watch => {
-            if cancelled || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
+            if cancelled || g.caught || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
             else if f.finger.taps.tap(g.x, g.y, t_ns) is .Triple {
-                // Three taps on the empty home page ask.
-                if f.bare_home() { f.open_layer(mut w, .Ask) }
+                // Three taps on the empty ground of home or Sessions ask.
+                if f.bare_home() || f.sessions_ground(w, g.x, g.y) { f.open_layer(mut w, .Ask) }
                 else { f.tell(.Triple, 0.0, 0.0) }
             }
         }
