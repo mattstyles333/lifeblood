@@ -1,0 +1,189 @@
+package com.folio.launcher.face
+
+import android.annotation.SuppressLint
+import android.app.ActivityManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Process
+import com.folio.launcher.safemode.ExitObserved
+
+/** How long the Blood host waits for a first frame, and for a sign of life after Home, before [FaceLedger.silentFailure]. */
+internal const val DRAW_DEADLINE_MS = 5_000L
+internal const val HOME_DEADLINE_MS = 3_000L
+
+/** Vulkan 1.1, as `PackageManager` encodes it. */
+private const val VULKAN_1_1 = 0x401000
+
+/** More than safe mode reads: background starts add records before a late one is looked for. */
+private const val MAX_EXITS = 16
+
+/**
+ * The home's choice and its death count, in their own `folio_face` SharedPreferences, written with
+ * `commit()`. [begin] runs at process start, before anything native. Blood is only ever chosen or
+ * opened when the write succeeded, so storage that refuses writes gives classic, never a loop.
+ *
+ * The Blood host passes itself as `host`: an older activity stopping late can't clear a newer one's
+ * marker. Call [opening] on every start of the Blood home, the first before `loadLibrary`; [drew] on
+ * its first frame; [stopped] on every stop; [silentFailure] when it fails without dying, a library
+ * that doesn't load included.
+ */
+internal class FaceLedger(context: Context) {
+    private val app = context.applicationContext ?: context
+    private val prefs = app.getSharedPreferences("folio_face", Context.MODE_PRIVATE)
+
+    /** This process's face. Classic until [begin] says otherwise. */
+    @Volatile
+    var face: Face = Face.CLASSIC
+        private set
+
+    /** Whether the open Blood home has drawn anything. */
+    @Volatile
+    var drawn = false
+        private set
+
+    private var holder: Any? = null
+
+    /** Judge the previous processes and decide this one's face. Never throws: any failure is classic. */
+    @Synchronized
+    fun begin(versionCode: Int, crashMarked: Boolean): Judgement = try {
+        val judged = judgeStart(read(), versionCode, System.currentTimeMillis(), exits(), crashMarked)
+        if (write(judged.state)) {
+            face = chooseFace(judged.state, vulkan())
+            judged
+        } else {
+            // Nothing was recorded, so nothing is claimed: safe mode counts as if this never ran.
+            Judgement(FaceState())
+        }
+    } catch (_: Exception) {
+        Judgement(FaceState())
+    }
+
+    /** Set the marker. False: don't load or show Blood, draw classic. */
+    @Synchronized
+    fun opening(host: Any): Boolean = try {
+        val open = Opened(Process.myPid(), System.currentTimeMillis())
+        (face == Face.BLOOD && write(read().copy(open = open))).also {
+            if (it) {
+                holder = host
+                drawn = false
+            }
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    @Synchronized
+    fun drew(host: Any) {
+        if (holder === host) drawn = true
+    }
+
+    /** The Blood home left the screen alive. */
+    @Synchronized
+    fun stopped(host: Any) {
+        if (holder !== host) return
+        holder = null
+        runCatching { write(read().left()) }
+    }
+
+    /**
+     * Nothing drawn after [DRAW_DEADLINE_MS], or Home pressed and no sign of life within
+     * [HOME_DEADLINE_MS]: classic, in a new process. Safe to call from a watchdog thread. The process
+     * ends even when the write fails: the next start gives Blood only if it can write again.
+     */
+    @Synchronized
+    fun silentFailure(host: Any) {
+        if (holder !== host) return
+        holder = null
+        runCatching { write(read().silentFailure(System.currentTimeMillis())) }
+        restart()
+    }
+
+    /** The owner picks a home; the process restarts into it. False, and no restart, if it couldn't be saved. */
+    @Synchronized
+    fun choose(choice: Face): Boolean {
+        val saved = runCatching { write(read().chosen(choice)) }.getOrDefault(false)
+        if (saved) restart()
+        return saved
+    }
+
+    /** What to tell the owner about a fallback, once; null when there is nothing to say. */
+    @Synchronized
+    fun takeNote(): String? = try {
+        val state = read()
+        if (!FORCE_CLASSIC && face == Face.CLASSIC && state.note && write(state.copy(note = false))) {
+            "The new home kept failing, so this is Classic home until the next update."
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    /** Our own kill: Android records it as signalled, which neither ledger counts. */
+    private fun restart() = Process.killProcess(Process.myPid())
+
+    private fun vulkan(): Boolean = runCatching {
+        app.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1)
+    }.getOrDefault(false)
+
+    private fun exits(): List<ExitObserved> = try {
+        app.getSystemService(ActivityManager::class.java)
+            ?.getHistoricalProcessExitReasons(app.packageName, 0, MAX_EXITS)
+            ?.map { ExitObserved(timestampMs = it.timestamp, reason = it.reason, pid = it.pid) }
+            .orEmpty()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    /** Values that can't be read are a first install's, and the next write replaces them. */
+    private fun read(): FaceState = try {
+        stored()
+    } catch (_: Exception) {
+        FaceState()
+    }
+
+    private fun stored(): FaceState = FaceState(
+        versionCode = prefs.getInt(KEY_VERSION, 0),
+        choice = Face.entries.firstOrNull { it.name == prefs.getString(KEY_CHOICE, null) } ?: FaceState().choice,
+        fallback = prefs.getBoolean(KEY_FALLBACK, false),
+        note = prefs.getBoolean(KEY_NOTE, false),
+        open = opened(prefs.getString(KEY_OPEN, null).orEmpty()).firstOrNull(),
+        pending = opened(prefs.getString(KEY_PENDING, null).orEmpty()),
+        deaths = prefs.getString(KEY_DEATHS, null).orEmpty().split(',').mapNotNull { entry ->
+            val parts = entry.split(':')
+            Death(parts[0].toLongOrNull() ?: return@mapNotNull null, parts.getOrNull(1) == "true")
+        },
+    )
+
+    private fun opened(text: String): List<Opened> = text.split(',').mapNotNull { entry ->
+        val parts = entry.split(':')
+        Opened(
+            pid = parts[0].toIntOrNull() ?: return@mapNotNull null,
+            atMs = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null,
+            quick = parts.getOrNull(2) == "true",
+        )
+    }
+
+    private fun text(opened: List<Opened>): String = opened.joinToString(",") { "${it.pid}:${it.atMs}:${it.quick}" }
+
+    @SuppressLint("ApplySharedPref", "UseKtx")
+    private fun write(state: FaceState): Boolean = prefs.edit()
+        .putInt(KEY_VERSION, state.versionCode)
+        .putString(KEY_CHOICE, state.choice.name)
+        .putBoolean(KEY_FALLBACK, state.fallback)
+        .putBoolean(KEY_NOTE, state.note)
+        .putString(KEY_OPEN, text(listOfNotNull(state.open)))
+        .putString(KEY_PENDING, text(state.pending))
+        .putString(KEY_DEATHS, state.deaths.joinToString(",") { "${it.atMs}:${it.quick}" })
+        .commit()
+
+    private companion object {
+        const val KEY_VERSION = "version_code"
+        const val KEY_CHOICE = "choice"
+        const val KEY_FALLBACK = "fallback"
+        const val KEY_NOTE = "note"
+        const val KEY_OPEN = "open"
+        const val KEY_PENDING = "pending"
+        const val KEY_DEATHS = "deaths"
+    }
+}

@@ -13,6 +13,7 @@ import com.folio.launcher.places.PlaceTracker
 import com.folio.launcher.data.SearchPicks
 import com.folio.launcher.data.UsageStore
 import com.folio.launcher.data.DeviceSignals
+import com.folio.launcher.face.FaceLedger
 import com.folio.launcher.data.WallpaperRepository
 import com.folio.launcher.health.HealthReader
 import com.folio.launcher.hub.HubSync
@@ -64,6 +65,10 @@ class FolioApp : Application() {
 
     /** True when this process shows the bare home: two starts in a row died before the home was up. */
     var safeMode: Boolean = false
+        private set
+
+    /** Classic or Blood outside safe mode, and the count of Blood's deaths; null only if it couldn't be built. */
+    internal var face: FaceLedger? = null
         private set
 
     lateinit var prefsStore: PrefsStore
@@ -124,10 +129,22 @@ class FolioApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // First, before Telemetry and before anything else is constructed: the start ledger decides
-        // normal or bare (rules A, D). It never throws; any failure is normal mode.
-        val start = runCatching { StartLedger(this).also { ledger = it }.begin(BuildConfig.VERSION_CODE) }
-            .getOrNull() ?: StartDecision.NORMAL
+        // First, before Telemetry and before anything else is constructed or any native library
+        // loads: the home's ledger picks the face and claims the deaths that were Blood's, then the
+        // start ledger decides normal or bare from the rest (rules A, D). Neither throws; any
+        // failure is classic and normal mode.
+        val safe = runCatching { StartLedger(this).also { ledger = it } }.getOrNull()
+        val judged = runCatching {
+            FaceLedger(this).also { face = it }.begin(BuildConfig.VERSION_CODE, safe?.crashMarked() == true)
+        }.getOrNull()
+        val start = runCatching {
+            safe?.begin(
+                BuildConfig.VERSION_CODE,
+                judged?.claimed.orEmpty(),
+                judged?.claimsMark == true,
+                judged?.seen,
+            )
+        }.getOrNull() ?: StartDecision.NORMAL
         diagnosticsEnabled = runCatching { ledger?.diagnostics() }.getOrNull() ?: true
         safeMode = start.bare
         // Still first, so a crash anywhere below is caught. The endpoint is asked on the telemetry

@@ -9,6 +9,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
@@ -542,6 +543,7 @@ class MainActivity : ComponentActivity() {
         // (contract 3, 10). The controller is safe when the process was just rebuilt for a result.
         runCatching { (application as FolioApp).updates.onResume() }
         if (bare) return
+        (application as FolioApp).face?.takeNote()?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         if (!startReported) {
             startReported = true
             // Process start to the first resumed home screen (cold start when the process is new).

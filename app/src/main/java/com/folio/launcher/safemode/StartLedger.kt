@@ -39,11 +39,22 @@ class StartLedger(context: Context) {
      * Read the previous process's ledger, judge its exits, write this process's ledger and hook the
      * crash mark in front of Telemetry's handler. Never throws: any failure is normal mode.
      */
-    internal fun begin(currentVersionCode: Int): StartDecision = try {
+    internal fun begin(
+        currentVersionCode: Int,
+        faceExits: Set<ExitObserved> = emptySet(),
+        faceOwnsMark: Boolean = false,
+        seen: List<ExitObserved>? = null,
+    ): StartDecision = try {
         val snapshot = read()
         crashMarked = false
         armElapsed = SystemClock.elapsedRealtime()
-        val decision = decideStart(snapshot, currentVersionCode, exits())
+        val decision = decideStart(
+            snapshot,
+            currentVersionCode,
+            seen?.take(MAX_EXITS) ?: exits(),
+            faceExits,
+            faceOwnsMark,
+        )
         val fresh = LedgerSnapshot(
             versionCode = currentVersionCode,
             count = decision.count,
@@ -66,6 +77,13 @@ class StartLedger(context: Context) {
         }
     } catch (_: Exception) {
         StartDecision.NORMAL
+    }
+
+    /** The crash mark the previous process left, for the home's ledger to judge before [begin] clears it. */
+    fun crashMarked(): Boolean = try {
+        prefs.getBoolean(KEY_CRASH, false)
+    } catch (_: Exception) {
+        false
     }
 
     /**
@@ -166,7 +184,7 @@ class StartLedger(context: Context) {
     private fun exits(): List<ExitObserved> = try {
         val am = app.getSystemService(ActivityManager::class.java)
         am?.getHistoricalProcessExitReasons(app.packageName, 0, MAX_EXITS)
-            ?.map { ExitObserved(timestampMs = it.timestamp, reason = it.reason) }
+            ?.map { ExitObserved(timestampMs = it.timestamp, reason = it.reason, pid = it.pid) }
             .orEmpty()
     } catch (_: Exception) {
         emptyList()

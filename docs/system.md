@@ -8,6 +8,7 @@ guard, and the diagnostics that carry names and codes only.
 | Area | Where |
 |---|---|
 | Safe mode | `safemode/` — `StartLedger` (the start ledger: its own `folio_safe_mode` SharedPreferences, `commit()`, independent of DataStore, read and written first in `FolioApp.onCreate`), `decideStart` (the pure decision), `SafeModeHome` (the bare home) and `BareApps` (its own `LauncherApps`/`PackageManager` query). |
+| Home face | `face/` — `FaceDecision` (pure: the judgement and the choice) and `FaceLedger` (the `folio_face` SharedPreferences, `commit()`, run in `FolioApp.onCreate` before `StartLedger`). |
 | Diagnostics | `app/src/main/java/com/folio/launcher/telemetry/`, installed first in `FolioApp.onCreate` as service `folio`. Endpoint = release `BuildConfig.DIAGNOSTICS_URL` (from the release CI variable `FOLIO_DIAGNOSTICS_URL`; `""` in debug and local builds) unless Settings › Advanced › Diagnostics (`Prefs.diagnostics`, on by default) is off; `FolioApp.diagnosticsEndpoint`. Bare mode uses the Settings › Advanced › Diagnostics copy the last healthy start left in the safe-mode ledger. Events: `home.start` (start_ms), `safe_mode.enter` (failures), `bing.fetch_failed` (what + http_status), `jev.error` (call + http_status/type), `opencode.error` (call + http_status/type), `opencode.answer` (kind + result + http_status), `opencode.ask` (result + http_status; never the text or a project), `prefs.corrupt` / `usage.corrupt` (type: a store file that couldn't be parsed started over empty), `prefs.decode_failed` (type), crashes and previous exits (ANR, native). Reports carry event names, codes and stack traces, tagged with app version, phone model, Android version and a random install ID; local and debug builds have no endpoint and send nothing. Names and codes only — never typed text, answers, prompts, keys or URLs. |
 
 ### Updates
@@ -104,3 +105,24 @@ guard, and the diagnostics that carry names and codes only.
   whatever the mode — checks, downloads, verifies and installs a fixed release), so a crash loop can
   never leave the phone silenced and a fixed release can be ready. CI's "Version bump" step fails a PR whose versionName moved
   without a higher versionCode.
+
+## Home face: classic or Blood
+
+Outside safe mode `MainActivity` draws classic or Blood. **Blood is not built in yet**: `FORCE_CLASSIC`
+makes every start classic, nothing calls the Blood host's methods and no note shows.
+
+- `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
+  death times and the versionCode. It is judged in `FolioApp.onCreate` before any native library
+  loads. No Vulkan 1.1, a fallback or a write the disk refused gives classic.
+- A death is a marker still set at the next start plus a crash, native crash, ANR or initialisation
+  failure or a self-exit recorded for that pid (or safe mode's crash mark). Force-stop, reboot, update, low memory,
+  "user requested" and a death while Blood wasn't on screen are none. A marker with no record waits
+  up to an hour for a late one.
+- Two deaths within 60 s of opening, or four in an hour, give classic until an update or the owner's
+  own choice, and classic says so once. So does a silent failure, at once: nothing drawn after 5 s,
+  or Home pressed with no sign of life within 3 s. Where no exit is recorded at all, four unexplained
+  quick restarts in a row do the same.
+- One judge: a death counted for the face is not counted by safe mode. Classic never sets the marker,
+  so its deaths reach the bare home as before.
+- The host calls `opening` (on every start, first before `loadLibrary`; false means draw classic),
+  `drew`, `stopped` and `silentFailure`. `choose` saves the owner's home and restarts the process.
