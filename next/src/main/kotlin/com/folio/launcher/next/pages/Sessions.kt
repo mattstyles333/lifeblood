@@ -271,7 +271,7 @@ private data class Row(
 private data class Board(
     val link: String, val held: Boolean, val waiting: List<Row>, val running: List<Row>,
     val finished: List<Row>, val undo: String, val undoLabel: String, val told: String,
-    /** "Last seen 4 min ago" while OpenCode can't be read, else "". */
+    /** "Last seen 4m ago" while OpenCode can't be read, else "". */
     val seen: String,
     /** Finished more than a day ago and folded away. */
     val earlier: Int,
