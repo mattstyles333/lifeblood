@@ -19,7 +19,9 @@ import com.folio.launcher.data.PeekAsk
 import com.folio.launcher.data.PeekAskKind
 import com.folio.launcher.data.PeekFieldType
 import com.folio.launcher.data.PeekFingerprint
+import com.folio.launcher.data.SessionRules
 import com.folio.launcher.data.SessionState
+import com.folio.launcher.home.passSeen
 import com.folio.launcher.home.stableOrder
 import com.folio.launcher.next.Bridge
 import com.folio.launcher.next.Slice
@@ -150,12 +152,20 @@ private data class Undo(val open: String, val label: String)
  * What went wrong with an answer to one request. One that may or may not have arrived ([unknown]) stays until a newer
  * read settles it or the docket says it; any other until the page is left.
  */
-private data class Failure(val open: String, val ask: String, val print: String, val words: String, val unknown: Boolean) {
+private data class Failure(
+    val open: String, val ask: String, val print: String,
+    /** [words] names the session, for the top of the page; [own] is for its row, under the title. */
+    val words: String, val own: String, val unknown: Boolean,
+) {
     val key get() = "$open\u0000$ask\u0000$print"
 }
 
 /** The Undo row, what the page says became of the last quick answer, and each request's own failure. */
-private data class Bar(val undo: Undo? = null, val told: String = "", val failed: Map<String, Failure> = emptyMap())
+private data class Bar(
+    val undo: Undo? = null, val told: String = "", val failed: Map<String, Failure> = emptyMap(),
+    /** "Show N earlier" was pressed, this visit. */
+    val earlier: Boolean = false,
+)
 
 private val bar = MutableStateFlow(Bar())
 
@@ -171,6 +181,9 @@ private fun settled(open: String, ask: String, print: String) =
 /** A session off the board keeps only what may or may not have arrived. */
 private fun <T> Map<String, T>.stillThere(there: Set<String>, unknown: (T) -> T?): Map<String, T> =
     mapNotNull { (open, had) -> (if (open in there) had else unknown(had))?.let { open to it } }.toMap()
+
+/** The sessions that have a row now; a failure about any other is said at the top. */
+private var listed = emptySet<String>()
 
 /** The interface says the Sessions page is in front with nothing over it: the only place Undo can be seen. */
 private var seen = false
@@ -251,12 +264,20 @@ private data class Row(
     val ask: String, val print: String, val quick: String, val decline: String,
     /** What went wrong with an answer to this session, "" for nothing. */
     val note: String,
+    /** The oldest ask, once it has waited [HomeViewModel.RUSH_WAIT_MS]. */
+    val rush: Boolean,
 )
 
 @Serializable
 private data class Board(
     val link: String, val held: Boolean, val waiting: List<Row>, val running: List<Row>,
     val finished: List<Row>, val undo: String, val undoLabel: String, val told: String,
+    /** "Last seen 4m ago" while OpenCode can't be read, else "". */
+    val seen: String,
+    /** Finished more than a day ago and folded away. */
+    val earlier: Int,
+    /** A line at the top may or may not have arrived: command `s_clear` takes it down. */
+    val clear: Boolean,
 )
 
 @Serializable
@@ -311,7 +332,9 @@ private fun age(now: Long, since: Long): String {
 /** One number for each session, for as long as the app runs: what a press on its row says. Main thread only. */
 private val numbers = HashMap<String, Long>()
 
-private fun row(b: BoardSession, now: Long, doubted: Map<String, Doubt>, failed: Collection<Failure>): Row {
+private fun row(
+    b: BoardSession, now: Long, doubted: Map<String, Doubt>, failed: Collection<Failure>, rush: String = "",
+): Row {
     val doubt = b.quickAnswer?.let { doubtOf(doubted, b.openId, it.askId, it.fingerprint) }
     val quick = b.quickAnswer.takeIf { doubt == null }
     val line = if (doubt != null) {
@@ -330,7 +353,8 @@ private fun row(b: BoardSession, now: Long, doubted: Map<String, Doubt>, failed:
         numbers.getOrPut(b.openId + "/" + b.rootId) { numbers.size + 1L }, b.openId, b.rootId, b.title, b.project.orEmpty(), line, since?.let { age(now, it) }.orEmpty(), b.unread,
         b.state == SessionState.Failed, quick?.askId.orEmpty(), quick?.fingerprint.orEmpty(),
         quick?.primaryLabel.orEmpty(), quick?.declineLabel.orEmpty(),
-        failed.filter { it.open == b.openId }.joinToString("\n") { it.words },
+        failed.filter { it.open == b.openId }.joinToString("\n") { it.own },
+        b.openId == rush,
     )
 }
 
@@ -372,16 +396,36 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             val there = drawn.mapTo(HashSet()) { it.openId }
             val failed = shown.failed.values
             // A line with no row to stand on is said at the top; one with a row only there.
-            val loose = failed.filter { it.open !in there }.map { it.words }
+            listed = there
+            val loose = failed.filter { it.open !in there }
+            // As Opagent's page: only the single oldest waiting ask earns RUSH.
+            val rush = if (s.passHeld) null else g.waiting.filter { it.waitingSinceMs != null }
+                .minByOrNull { it.waitingSinceMs!! }
+                ?.takeIf { at - it.waitingSinceMs!! >= HomeViewModel.RUSH_WAIT_MS }
+            val results = finished.of(g.finished)
+            // Older than a day is folded, unless something is still to be said about it.
+            val folded = if (shown.earlier) emptyList() else results.filter { b ->
+                SessionRules.ageMs(at, b.finishedMs ?: b.sinceMs) > SessionRules.PASS_WINDOW_MS &&
+                    failed.none { it.open == b.openId }
+            }
+            val seen = when (s.homeLink) {
+                is HomeLink.Offline, is HomeLink.NotAnswering ->
+                    if (s.openCodeReadAtMs <= 0L) "" else passSeen(now - s.openCodeReadAtMs).replaceFirstChar { it.uppercase() }
+                else -> ""
+            }
             Board(
                 link = link(s),
                 held = s.passHeld,
-                waiting = waiting.of(s.sessionGroups.waiting).map { row(it, at, doubted, failed) },
+                waiting = waiting.of(s.sessionGroups.waiting)
+                    .map { row(it, at, doubted, failed, rush?.openId.orEmpty()) },
                 running = running.of(s.sessionGroups.running).map { row(it, at, doubted, failed) },
-                finished = finished.of(s.sessionGroups.finished).map { row(it, at, doubted, failed) },
+                finished = (results - folded.toSet()).map { row(it, at, doubted, failed) },
                 undo = shown.undo?.open.orEmpty(),
                 undoLabel = shown.undo?.label.orEmpty(),
-                told = (loose + shown.told).filter { it.isNotEmpty() }.distinct().joinToString("\n"),
+                told = (loose.map { it.words } + shown.told).filter { it.isNotEmpty() }.distinct().joinToString("\n"),
+                seen = seen,
+                earlier = folded.size,
+                clear = loose.any { it.unknown },
             )
         }
     val news = combine(replies, answers, presses, doubts) { sent, told, count, doubted -> News(sent, told, count, doubted) }
@@ -514,14 +558,15 @@ internal class SessionCommands(
         var result: Delivery? = null
         var late = false
 
-        fun said(): String {
+        fun said(titled: Boolean = true): String {
+            val to = if (titled) " to $title" else ""
             val early = if (late) "Too late to undo. " else ""
             return when (result) {
                 null -> "$early“$label” is on its way."
                 Delivery.Sent -> "${early}Sent: “$label”."
-                Delivery.NotSent -> "Not sent: “$label” to $title. Open the session to answer."
-                Delivery.Refused -> "$early“$label” to $title didn't go through. Open the session to check."
-                Delivery.Unknown -> "${early}Couldn't tell if “$label” to $title was sent. Check in OpenCode."
+                Delivery.NotSent -> "Not sent: “$label”$to. Open the session to answer."
+                Delivery.Refused -> "$early“$label”$to didn't go through. Open the session to check."
+                Delivery.Unknown -> "${early}Couldn't tell if “$label”$to was sent. Check in OpenCode."
             }
         }
     }
@@ -566,7 +611,8 @@ internal class SessionCommands(
             if (d.state != "gone") {
                 // Giving up on the check settles nothing: a line of unknown fate stays one.
                 val words = "Couldn't check your answer to ${d.title}: $why."
-                val failure = Failure(d.open, d.ask, d.print, words, unknown = false)
+                val own = "Couldn't check your answer: $why."
+                val failure = Failure(d.open, d.ask, d.print, words, own, unknown = false)
                 fail(failure.copy(unknown = bar.value.failed[failure.key]?.unknown == true))
             }
             return true
@@ -640,9 +686,11 @@ internal class SessionCommands(
                 // What was said has been seen; what happens while away is said on the way back.
                 if (!seen) {
                     unfail { !it.unknown }
-                    bar.update { it.copy(told = "") }
+                    bar.update { it.copy(told = "", earlier = false) }
                 }
             }
+            "s_earlier" -> bar.update { it.copy(earlier = true) }
+            "s_clear" -> unfail { it.unknown && it.open !in listed }
             "s_answer" -> answer(c, true) { ask, print, done -> model.sendFormAnswer(ask, print, inputs(c), done) }
             "s_deny" -> answer(c, true) { ask, print, done -> model.answerPermission(ask, print, false, done) }
             "s_approve" -> {
@@ -819,7 +867,8 @@ internal class SessionCommands(
     private fun report(going: Gone) {
         val failed = going.result != null && going.result != Delivery.Sent
         if (failed) {
-            fail(Failure(going.open, going.ask, going.print, going.said(), going.result == Delivery.Unknown))
+            val unknown = going.result == Delivery.Unknown
+            fail(Failure(going.open, going.ask, going.print, going.said(), going.said(titled = false), unknown))
             if (gone === going) tell("")
         } else {
             if (going.result == Delivery.Sent) unfail { it.open == going.open && it.ask == going.ask && it.print == going.print }

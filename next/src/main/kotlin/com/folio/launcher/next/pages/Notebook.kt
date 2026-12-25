@@ -2,10 +2,13 @@ package com.folio.launcher.next.pages
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.edit
+import androidx.core.net.toUri
 import com.folio.launcher.FolioApp
 import com.folio.launcher.notebook.Note
 import com.folio.launcher.notebook.NotesOutbox
@@ -74,6 +77,8 @@ internal data class NotesSlice(
     val rows: List<NoteRowSlice> = emptyList(),
     /** There are older notes: command `note_older`. */
     val more: Boolean = false,
+    /** Which stretch of [rows] this is, 0 the newest: command `note_newer` goes back one. */
+    val page: Int = 0,
     val pending: List<PendingRow> = emptyList(),
     val saving: Boolean = false,
     val saved: SavedRow? = null,
@@ -97,6 +102,9 @@ internal object Notebook {
         val before: String? = null,
         val next: String? = null,
         val notes: List<Note> = emptyList(),
+        /** The stretch of [notes] on screen, and whether it moves on once the older ones asked for arrive. */
+        val page: Int = 0,
+        val turn: Boolean = false,
         val saving: Boolean = false,
         val saved: SavedRow? = null,
         val open: Note? = null,
@@ -159,10 +167,13 @@ internal object Notebook {
                     val zone = ZoneId.systemDefault()
                     val today = LocalDate.now(zone)
                     val sent = waiting.mapTo(HashSet()) { it.id }
+                    val listed = now.notes.filterNot { it.id in sent }
+                    val page = now.page.coerceAtMost((listed.size - 1).coerceAtLeast(0) / ROWS)
                     NotesSlice(
                         state = now.state,
                         search = now.search,
-                        rows = now.notes.filterNot { it.id in sent }.take(ROWS).map { note ->
+                        page = page,
+                        rows = listed.drop(page * ROWS).take(ROWS).map { note ->
                             val at = note.time.atZone(zone)
                             val date = at.toLocalDate()
                             val first = preview(note.clean ?: note.text)
@@ -174,12 +185,13 @@ internal object Notebook {
                                     else -> (if (date.year == today.year) day else dated).format(date)
                                 },
                                 clock.format(at), note.title,
-                                if (first != note.title) first.take(200) else "",
+                                if (first != note.title) first.cut(200) else "",
                                 note.cleanState == "pending",
                             )
                         },
-                        more = now.next != null && now.notes.size < ROWS,
-                        pending = waiting.take(ROWS).map {
+                        more = listed.size > (page + 1) * ROWS || now.next != null,
+                        // What needs a press is never left out.
+                        pending = waiting.filterIndexed { i, it -> i < ROWS || it.failed }.map {
                             val kind = if (it.file.extension != "txt") "Voice note" else "Written note"
                             val state = if (it.failed) "couldn't send" else "sending"
                             PendingRow(it.id, "$kind · ${clock.format(it.time.atZone(zone))} · $state", it.failed)
@@ -188,8 +200,9 @@ internal object Notebook {
                         saved = now.saved,
                         open = now.open?.let { note ->
                             NoteOpen(
-                                note.id, stamp.format(note.time.atZone(zone)), note.text.take(TEXT),
-                                note.clean?.takeIf { it != note.text }.orEmpty().take(TEXT),
+                                // Whole: the reader draws it in pieces.
+                                note.id, stamp.format(note.time.atZone(zone)), note.text,
+                                note.clean?.takeIf { it != note.text }.orEmpty(),
                                 when (note.cleanState) {
                                     "pending" -> "pending"
                                     "failed" -> "failed"
@@ -226,6 +239,7 @@ internal object Notebook {
                 val again = changed != revision || (active && !wasActive)
                 revision = changed
                 wasActive = active
+                if (again) held.update { it.copy(page = 0, turn = false) }
                 if (again && query.before != null) {
                     held.update { it.copy(before = null) }
                     return@collectLatest
@@ -236,24 +250,32 @@ internal object Notebook {
                 val page = box.api.list(query.search.trim(), query.before)
                 held.update { now ->
                     if (page == null) {
-                        now.copy(state = "failed")
+                        now.copy(state = "failed", turn = false)
                     } else {
+                        val notes = ((if (query.before == null) emptyList() else now.notes) + page.items)
+                            .distinctBy { it.id }
+                        val full = now.turn && notes.size > (now.page + 1) * ROWS
                         now.copy(
                             state = "ready",
-                            notes = ((if (query.before == null) emptyList() else now.notes) + page.items)
-                                .distinctBy { it.id },
+                            notes = notes,
                             next = page.before,
+                            page = if (full) now.page + 1 else now.page,
+                            turn = false,
                         )
                     }
                 }
             }
     }
 
+    /** Every press with a token gets an answer, or the page would wait for it and Save would do nothing. */
     fun write(token: String, text: String) {
-        val box = queue ?: return
+        val box = queue
         val now = held.value
-        if (token.isEmpty() || now.saving || now.saved?.takeIf { it.ok }?.token == token) return
-        if (text.isBlank() || text.length > TEXT) return
+        if (token.isEmpty() || now.saved?.takeIf { it.ok }?.token == token) return
+        if (box == null || now.saving || text.isBlank() || text.length > TEXT) {
+            held.update { it.copy(saved = SavedRow(token, false)) }
+            return
+        }
         held.update { it.copy(saving = true, saved = null) }
         scope.launch {
             val ok = box.write(text)
@@ -262,10 +284,30 @@ internal object Notebook {
     }
 
     fun search(text: String) = held.update {
-        if (it.search == text) it else it.copy(search = text.take(200), before = null, next = null, notes = emptyList())
+        if (it.search == text) it
+        else it.copy(search = text.cut(200), before = null, next = null, notes = emptyList(), page = 0, turn = false)
     }
 
-    fun older() = held.update { if (it.next == null || it.state == "loading") it else it.copy(before = it.next) }
+    fun older() = held.update {
+        val listed = it.notes.size
+        if (listed > (it.page + 1) * ROWS) it.copy(page = it.page + 1)
+        else if (it.next == null || it.state == "loading") it
+        else it.copy(before = it.next, turn = true)
+    }
+
+    fun newer() = held.update { it.copy(page = (it.page - 1).coerceAtLeast(0), turn = false) }
+
+    /** A link of the note being read, pressed. Only an address that is in that note is opened. */
+    fun link(context: Context, url: String) {
+        val note = held.value.open ?: return
+        if (!url.startsWith("https://") && !url.startsWith("http://")) return
+        if (url !in note.text && note.clean?.contains(url) != true) return
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    }
+
+    /** At most [n] units, never half a character. */
+    private fun String.cut(n: Int) =
+        if (length <= n) this else substring(0, if (this[n - 1].isHighSurrogate()) n - 1 else n)
 
     fun reload() = held.update { it.copy(refresh = it.refresh + 1) }
 
