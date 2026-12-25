@@ -189,6 +189,12 @@ fun SessionPeekCard(
     val graceAt = remember(peek.token) { mutableLongStateOf(SystemClock.uptimeMillis()) }
     LaunchedEffect(askKeys) { graceAt.longValue = SystemClock.uptimeMillis() }
     val scroll = rememberScrollState()
+    // "Couldn't tell" is brought into view, and no press already on its way down can send again past it.
+    LaunchedEffect(peek.notice) {
+        if (peek.notice?.text?.startsWith("Couldn't tell") != true) return@LaunchedEffect
+        graceAt.longValue = SystemClock.uptimeMillis()
+        scroll.animateScrollTo(0)
+    }
     var pull by remember(peek.token) { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
     val dismissPx = with(density) { SheetDismissHeight.toPx() }
