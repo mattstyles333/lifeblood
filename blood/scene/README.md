@@ -3,7 +3,8 @@
 Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under the interface. It builds one library,
 `libopagent_scene.so`. The interface to it is `host/scene.h`. `kind` in the state picks what it shows, at any time:
 
-- Land (0): a valley with water, sky and the light of the hour.
+- Land (0): green hills, mist and a river under the sky of the hour, with sun, moon and stars where the time puts them.
+  `opagent_scene_touch` sends a gust over the grass and the mist.
 - Signal (1): a dark field of 36,000 light points on slow waves. Each working agent is an orange pulse with a trail, up to
   eight, and `opagent_scene_touch` sends out a ring.
 
@@ -11,7 +12,7 @@ Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under 
   is due. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
 - `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw.
-- `shaders/` is GLSL. `host/shaders_spv.h` is made from it and committed, so a build needs no shader compiler.
+- `shaders/` is GLSL. `host/*_spv.h` is made from it and committed, so a build needs no shader compiler.
 
 To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For
 the land, edit `terrain.blood`, `light.blood`, the camera in `world.blood` (`view`) and `shaders/`. The host
@@ -29,6 +30,15 @@ AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists TOUCH
 
 Needs Blood 0.0.23 at `~/.local/opt/blood-0.0.23` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
 clang 16 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
+
+## What a frame of the land costs
+
+One pass and one draw of 30,720 triangles: 19,200 of ground, 1,920 of trees, the rest empty. Trees, river and rock need no
+pass, texture or blending of their own, and the sky is drawn last, only where no land is. The noise is worked out per
+pixel: about twelve lookups on grass, thirteen on rock, up to 22 in the sky. Small patterns fade out before they get
+smaller than two pixels, so nothing sparkles far away.
+
+`stream` in `terrain.blood` is copied in `shaders/ground.frag`, and everything there has to repeat every `LOOP` units of z.
 
 ## What a frame of Signal costs
 

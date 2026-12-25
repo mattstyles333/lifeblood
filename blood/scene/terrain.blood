@@ -1,25 +1,40 @@
-/// The ground: one strip of fjord that repeats every `LOOP` units along +z, so the camera can fly for ever over a mesh
-/// that is built once.
+/// The ground: one strip of valley that repeats every `LOOP` units along +z, so the camera can fly for ever over a mesh
+/// that is built once. The eye flies at about y = 7; everything here lies below or around it, the water at `WATER`.
+/// Small things (grass, rock, the river and its banks) are drawn by `shaders/ground.frag`, not built.
 namespace scene
 
-/// Length of the repeating strip, in world units. Every function of z below has this period.
-pub const LOOP: f32 = 256.0
-/// Grid lines across the valley and along it. The last row repeats the first one `LOOP` further on.
+/// Length of the repeating strip, in world units. Every function of z below has this period. `shaders/common.glsl`
+/// repeats it, and `stream`.
+pub const LOOP: f32 = 512.0
+/// The size of the grid the host draws. The last row repeats the first one `LOOP` further on.
 pub const COLS: u32 = 97
 pub const ROWS: u32 = 161
-priv const HALF_WIDTH: f32 = 150.0
-priv const LATTICE: f32 = 32.0
+/// Of each row's points the first `GROUND` are ground, across the valley; the rest are `TREES` trees that stand between
+/// this row and the next.
+priv const GROUND: u32 = 61
+priv const TREES: u32 = 6
+/// A tree is two flat triangles, one behind the other, facing the camera.
+priv const TREE_POINTS: u32 = 6
+priv const HALF_WIDTH: f32 = 250.0
+/// How much of the columns' width is spread evenly; the rest crowds them towards the camera's line.
+priv const EVEN: f32 = 0.30
+pub const WATER: f32 = -58.0
+/// Sideways slope of the two directions `Vertex` keeps a skyline for. The sun and moon stay between them.
+priv const SIDEWAYS: f32 = 0.30
 
 /// One mesh vertex, as the vertex shader reads it.
 @repr(C)
 @derive(Copy)
 pub struct Vertex {
     pub position: math.Vec3
-    /// Large slow patches in 0..1, for colour.
-    pub patch: f32
-    pub normal: math.Vec3
-    /// How open the spot is to the sky, 0..1.
+    /// How open the spot is to the sky, 0..1. Below 0 for a tree.
     pub open: f32
+    /// The normal's x and z. Its y is what is left, and never negative.
+    pub normal_x: f32
+    pub normal_z: f32
+    /// Slope up to the skyline ahead, looking left and right of straight on: light lower than this doesn't reach here.
+    pub sky_left: f32
+    pub sky_right: f32
 }
 
 pub fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
@@ -27,74 +42,193 @@ pub fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Where the middle of the water runs at `z`.
+/// The line the camera follows (`view` in `world.blood` stays at 0.8 of it). The water runs to its right, at `stream`.
 pub fn river(z: f32) -> f32 {
     let turn = std.f32.TAU * z / LOOP
-    9.0 * std.f32.sin(turn) + 4.0 * std.f32.sin(2.0 * turn + 1.3)
+    10.0 * std.f32.sin(turn) + 4.0 * std.f32.sin(2.0 * turn + 1.3)
 }
 
-/// Height above the water, which lies at 0.
+/// Where the middle of the water runs at `z`. The right of the screen is -x.
+fn stream(z: f32) -> f32 {
+    let turn = std.f32.TAU * z / LOOP
+    0.8 * river(z) - 17.0 + 15.0 * std.f32.sin(5.0 * turn + 0.7) + 6.0 * std.f32.sin(8.0 * turn + 2.0)
+}
+
+/// The lower of two heights, with a rounded join `soft` wide.
+fn lower_of(a: f32, b: f32, soft: f32) -> f32 {
+    let h = std.num.clamp(0.5 + 0.5 * (b - a) / soft, 0.0, 1.0)
+    b + (a - b) * h - soft * h * (1.0 - h)
+}
+
+/// A crest where the noise crosses zero, rounded as weather leaves it.
+fn crest(n: f32, round: f32) -> f32 { 1.0 - std.f32.sqrt(n * n * 5.0 + round) }
+
 fn height(seed: u32, x: f32, z: f32) -> f32 {
-    let away = (x - river(z)).abs()
-    let u = x / LATTICE
-    let v = z / LATTICE
+    let away = std.num.max((x - stream(z)).abs() - 5.0, 0.0) / 46.0
+    let valley = away * away / (1.0 + away * away)
+    // Bending the plane first is what turns stripes of noise into spurs and side valleys.
+    let bend_x = noise.periodic_fbm2(x / 128.0, z / 128.0, 64, 4, 2, 0.5, seed + 4)
+    let bend_z = noise.periodic_fbm2(x / 128.0 + 9.5, z / 128.0, 64, 4, 2, 0.5, seed + 5)
+    let u = (x + 34.0 * bend_x) / 64.0
+    let v = (z + 34.0 * bend_z) / 64.0
     let broad = noise.periodic_fbm2(u * 0.5, v * 0.5, 64, 4, 2, 0.5, seed)
-    let folds = 1.0 - (noise.periodic_fbm2(u, v, 128, 8, 5, 0.48, seed + 1) * 1.9).abs()
-    let ridge = std.num.max(folds, 0.0)
-    let rough = noise.periodic_fbm2(u * 4.0, v * 4.0, 512, 32, 2, 0.5, seed + 2)
-    let bank = smoothstep(4.0, 26.0, away) * 0.22 + smoothstep(14.0, 78.0, away) * 0.78
-    bank * (5.0 + (24.0 + 20.0 * broad) * ridge * ridge + 9.0 * broad + 1.6 * rough) - 1.4 + 0.5 * rough * bank
+    let spurs = crest(noise.periodic_fbm2(u, v, 128, 8, 2, 0.4, seed + 1), 0.03)
+    let gullies = crest(noise.periodic_fbm2(u * 4.0, v * 4.0, 512, 32, 2, 0.45, seed + 2), 0.05)
+    let aside = (x - 0.8 * river(z)).abs()
+    let tall = 1.0 + 0.45 * smoothstep(60.0, 190.0, aside)
+    let hill = (27.0 + 25.0 * spurs + 24.0 * broad) * tall + 6.0 * gullies * (0.4 + 0.6 * std.num.max(spurs, 0.0))
+    let land = WATER + 0.9 + valley * std.num.max(hill, 6.0)
+    // Never into the camera.
+    let ceiling = -15.0 + aside * aside * 0.010
+    lower_of(land, ceiling, 9.0)
 }
 
-/// Columns sit closer together near the water, where the camera is.
-fn column_x(col: u32) -> f32 {
-    let t = 2.0 * col.to_f32() / (COLS - 1).to_f32() - 1.0
-    HALF_WIDTH * t * (0.3 + 0.7 * t.abs())
+/// Columns sit closer together near the camera's line, which they follow.
+fn column_x(col: u32, z: f32) -> f32 {
+    let t = 2.0 * col.to_f32() / (GROUND - 1).to_f32() - 1.0
+    0.8 * river(z) + HALF_WIDTH * t * (EVEN + (1.0 - EVEN) * t.abs())
+}
+
+/// The ground's height at `x` on row `row` as it was built, from the points on either side.
+fn built_height(points: [Vertex], row: u32, x: f32) -> f32 {
+    let line = row % (ROWS - 1)
+    let z = LOOP * line.to_f32() / (ROWS - 1).to_f32()
+    let off = (x - 0.8 * river(z)) / HALF_WIDTH
+    let rest = 1.0 - EVEN
+    let t = (std.f32.sqrt(EVEN * EVEN + 4.0 * rest * off.abs()) - EVEN) / (2.0 * rest)
+    let signed = if off < 0.0 { -t } else { t }
+    let place = std.num.clamp((signed + 1.0) * 0.5 * (GROUND - 1).to_f32(), 0.0, (GROUND - 1).to_f32() - 0.001)
+    let col = place.to_u32()
+    let at = (line * COLS + col).to_u64()
+    let a = points[at].position.y
+    a + (points[at + 1].position.y - a) * (place - col.to_f32())
+}
+
+/// Slope up to the highest ground on the way from `from` along +z, `sideways` units of x for each of z.
+fn skyline(points: [Vertex], row: u32, from: math.Vec3, sideways: f32) -> f32 {
+    let highest: f32 = -1.0
+    let pitch = LOOP / (ROWS - 1).to_f32()
+    for ahead in [1u32, 2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 44] {
+        let run = pitch * ahead.to_f32()
+        let y = built_height(points, row + ahead, from.x + sideways * run)
+        highest = std.num.max(highest, (y - from.y) / run)
+    }
+    highest
 }
 
 fn vertex_at(seed: u32, x: f32, z: f32) -> Vertex {
-    let step: f32 = 0.9
+    let step: f32 = 1.3
     let y = height(seed, x, z)
-    let left = height(seed, x - step, z)
-    let right = height(seed, x + step, z)
-    let back = height(seed, x, z - step)
-    let front = height(seed, x, z + step)
-    let normal = math.Vec3.new(left - right, 2.0 * step, back - front).normalize_or_zero()
-    let wide: f32 = 7.0
+    let across = height(seed, x - step, z) - height(seed, x + step, z)
+    let along = height(seed, x, z - step) - height(seed, x, z + step)
+    let normal = math.Vec3.new(across, 2.0 * step, along).normalize_or_zero()
+    let wide: f32 = 12.0
     let around = (height(seed, x - wide, z) + height(seed, x + wide, z)
         + height(seed, x, z - wide) + height(seed, x, z + wide)) * 0.25
-    let patch = noise.periodic_fbm2(x / 16.0, z / 16.0, 256, 16, 3, 0.5, seed + 3) * 0.5 + 0.5
     Vertex {
         position: math.Vec3.new(x, y, z)
-        patch
-        normal
-        open: std.num.clamp(0.72 + (y - around) * 0.09, 0.25, 1.0)
+        open: std.num.clamp(0.72 + (y - around) * 0.055, 0.30, 1.0)
+        normal_x: normal.x
+        normal_z: normal.z
+        sky_left: 0.0
+        sky_right: 0.0
+    }
+}
+
+/// How thick the woods are, about -0.5..0.5. `shaders/ground.frag` has its own, finer idea of where trees stand.
+fn woods(seed: u32, x: f32, z: f32) -> f32 { noise.periodic_fbm2(x / 32.0, z / 32.0, 256, 16, 2, 0.5, seed + 6) }
+
+/// The next number of a simple random sequence, and what it is as 0..1.
+fn draw(mut state: u64) -> f32 {
+    state = (state * 1_103_515_245 + 12_345) & 0x7fff_ffff
+    (state >> 8).to_f32() / 8_388_608.0
+}
+
+/// Plants the trees of one row in the places its ground points leave free. A tree with no good place is left as a dot.
+fn plant(seed: u32, row: u32, mut out: [Vertex]) {
+    let state: u64 = seed.to_u64() * 7919 + row.to_u64() * 104_729 + 1
+    let pitch = LOOP / (ROWS - 1).to_f32()
+    for tree in 0..TREES {
+        let first = (row * COLS + GROUND + tree * TREE_POINTS).to_u64()
+        let best = math.Vec3.ZERO
+        let found = -1.0
+        for _ in 0..7 {
+            let z = (row.to_f32() + draw(mut state)) * pitch
+            let t = draw(mut state) * 2.0 - 1.0
+            let x = 0.8 * river(z) - 6.0 + 66.0 * t * (0.5 + 0.5 * t.abs())
+            let wood = woods(seed, x, z) + 0.10 * draw(mut state)
+            if (x - stream(z)).abs() < 9.0 || wood < found { continue }
+            found = wood
+            best = math.Vec3.new(x, 0.0, z)
+        }
+        let size = 1.4 + 1.3 * draw(mut state)
+        if found < -0.06 { size = 0.0 }
+        best.y = built_height_between(out, row, best) - 0.25
+        for i in 0..TREE_POINTS { out[first + i.to_u64()] = tree_point(best, size, i) }
+    }
+}
+
+/// The built ground's height at a place between `row` and the next. Works only once both are filled.
+fn built_height_between(points: [Vertex], row: u32, at: math.Vec3) -> f32 {
+    let part = at.z / LOOP * (ROWS - 1).to_f32() - row.to_f32()
+    let a = built_height(points, row, at.x)
+    a + (built_height(points, row + 1, at.x) - a) * part
+}
+
+/// Point `i` of a tree: the lower branches, then the top, which stands a little nearer.
+fn tree_point(foot: math.Vec3, size: f32, i: u32) -> Vertex {
+    let (x, y, z): (f32, f32, f32) = match i {
+        0 => (0.0, 0.80, 0.0)
+        1 => (0.25, 0.0, 0.0)
+        2 => (-0.25, 0.0, 0.0)
+        3 => (0.0, 1.12, -0.03)
+        4 => (0.17, 0.42, -0.03)
+        _ => (-0.17, 0.42, -0.03)
+    }
+    Vertex {
+        position: foot.add(math.Vec3.new(x, y, z).scale(size))
+        // Dark at the foot, where the trees stand together.
+        open: -(0.35 + 0.6 * y)
+        normal_x: x * 3.0
+        normal_z: -0.35
+        sky_left: 0.0
+        sky_right: 0.0
     }
 }
 
 /// Fills `out` row by row, z rising. The seam row is a copy of row 0, moved on by `LOOP`.
 fn fill_vertices(seed: u32, mut out: [Vertex]) {
-    for row in 0..ROWS {
+    for row in 0..ROWS - 1 {
         let z = LOOP * row.to_f32() / (ROWS - 1).to_f32()
+        for col in 0..GROUND { out[(row * COLS + col).to_u64()] = vertex_at(seed, column_x(col, z), z) }
+    }
+    for row in 0..ROWS - 1 {
+        plant(seed, row, mut out)
         for col in 0..COLS {
             let at = (row * COLS + col).to_u64()
-            if row == ROWS - 1 {
-                let first = out[col.to_u64()]
-                first.position.z = LOOP
-                out[at] = first
-            } else {
-                out[at] = vertex_at(seed, column_x(col), z)
-            }
+            let v = out[at]
+            v.sky_left = skyline(out, row, v.position, SIDEWAYS)
+            v.sky_right = skyline(out, row, v.position, -SIDEWAYS)
+            out[at] = v
         }
+    }
+    for col in 0..COLS {
+        let v = out[col.to_u64()]
+        v.position.z += LOOP
+        out[((ROWS - 1) * COLS + col).to_u64()] = v
     }
 }
 
-/// Two triangles a cell, a whole row after another, so a range of rows is one range of indices.
+/// The triangles of one row after another, so a range of rows is one range of indices: its ground, then its trees. What
+/// is left of the row's share is empty triangles.
 fn fill_indices(mut out: [u16]) {
-    let at: u64 = 0
+    let share = ((COLS - 1) * 6).to_u64()
     for row in 0..ROWS - 1 {
-        for col in 0..COLS - 1 {
-            let a = (row * COLS + col).to_u16()
+        let start = row * COLS
+        let at = row.to_u64() * share
+        let end = at + share
+        for col in 0..GROUND - 1 {
+            let a = (start + col).to_u16()
             let b = a + 1
             let c = a + COLS.to_u16()
             let d = c + 1
@@ -102,6 +236,14 @@ fn fill_indices(mut out: [u16]) {
                 out[at] = corner
                 at += 1
             }
+        }
+        for point in 0..TREES * TREE_POINTS {
+            out[at] = (start + GROUND + point).to_u16()
+            at += 1
+        }
+        while at < end {
+            out[at] = start.to_u16()
+            at += 1
         }
     }
 }
