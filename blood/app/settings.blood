@@ -471,10 +471,16 @@ pub fn back(mut s: State) {
     put_away(mut s)
 }
 
-/// What was begun or said on the page being left stays there: on Back, on a swipe to another page, with the screen off.
-pub fn put_away(mut s: State) {
+/// Ends what was begun and not finished. Alone, this is for when Opagent goes out of sight: what was said stays, since
+/// a refusal that opens Android's page is read on the way back.
+pub fn end_questions(mut s: State) {
     next.settings_day.leave(mut s.day)
     next.settings_agents.leave(mut s.agents)
+}
+
+/// What was begun or said on the page being left stays there: on Back and on a swipe to another page.
+pub fn put_away(mut s: State) {
+    end_questions(mut s)
     let stale: Vec<str> = []
     stale.push(s.slice.notice.clone())
     if s.slice.sounds is .Some(x) {

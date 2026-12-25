@@ -656,7 +656,7 @@ internal object SettingsDesk {
         special(Manifest.permission.PACKAGE_USAGE_STATS, "usage_access", "Usage access", "Count app opens and time in apps for ranking. Phone tools and hub control can give agents today's minutes and the last app used.") {
             Needs.hasUsageAccess(app)
         }
-        special(Manifest.permission.ACCESS_NOTIFICATION_POLICY, "dnd", "Do Not Disturb access", "Let Silent switch Do Not Disturb.") {
+        special(Manifest.permission.ACCESS_NOTIFICATION_POLICY, "dnd", "Do Not Disturb access", "Let Silent switch Do Not Disturb. Hub control can switch it too.") {
             Needs.hasDndAccess(app)
         }
         special(
