@@ -64,3 +64,57 @@ jobs:
 
       - name: Lint and assemble debug
         run: ./gradlew :app:lintDebug :app:assembleDebug --no-daemon
+
+  # Opagent Next: its interface is a Blood library, so it needs the Blood compiler and the NDK. Its own job, beside `build`.
+  next:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BLOOD_VERSION: 0.0.23
+      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+      NDK_VERSION: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-37.0 ndk;${{ env.NDK_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install Blood
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $archive" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          echo "BLOOD_BIN=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
+
+      - name: Lint and assemble debug
+        run: ./gradlew :next:lintDebug :next:assembleDebug --no-daemon
+
+      - name: Check the library in the APK
+        run: |
+          set -euo pipefail
+          unzip -o -q next/build/outputs/apk/debug/next-debug.apk 'lib/arm64-v8a/libnext.so' -d "$RUNNER_TEMP/apk"
+          nm="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          names=$("$nm" -D --defined-only "$RUNNER_TEMP/apk/lib/arm64-v8a/libnext.so" | awk '{print $3}')
+          echo "$names"
+          for name in JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn blood_android_open blood_android_close \
+            blood_android_event blood_android_snapshot blood_android_reader; do
+            grep -qx "$name" <<< "$names" || { echo "::error::libnext.so does not export $name"; exit 1; }
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: opagent-next-debug
+          path: next/build/outputs/apk/debug/next-debug.apk
+          if-no-files-found: error
