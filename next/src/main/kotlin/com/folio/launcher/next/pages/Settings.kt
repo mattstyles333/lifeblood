@@ -160,9 +160,18 @@ internal data class ShizukuRow(val on: Boolean, val status: String, val action: 
 @Serializable
 internal data class GuardRow(val pkg: String, val label: String)
 
-/** [missing] is "" when the hub can run it; [grantable] means `grant {id:"action:<id>"}` does something. */
+/**
+ * [missing] is "" when the hub can run it, else what it needs in words; [grantable] means `grant {id:"action:<id>"}`
+ * does something. [access] names what it lacks, as the permission rows' ids.
+ */
 @Serializable
-internal data class ActionRow(val id: String, val label: String, val missing: String, val grantable: Boolean)
+internal data class ActionRow(
+    val id: String,
+    val label: String,
+    val missing: String,
+    val grantable: Boolean,
+    val access: List<String>,
+)
 
 @Serializable
 internal data class RecentRow(val label: String, val time: String)
@@ -182,7 +191,7 @@ internal data class ControlBlock(
 internal data class AgentsBlock(val tools: ToolsBlock?, val changes: List<ChangeRow>, val control: ControlBlock?)
 
 @Serializable
-internal data class PermRow(val id: String, val label: String, val detail: String, val granted: Boolean, val blocked: Boolean)
+internal data class PermRow(val id: String, val label: String, val detail: String, val granted: Boolean, val blocked: Boolean, val partial: Boolean = false)
 
 @Serializable
 internal data class GrantedRow(val label: String, val granted: Boolean)
@@ -555,7 +564,7 @@ internal object SettingsDesk {
                         ToolRow(
                             name = tool.name,
                             title = tool.title,
-                            detail = tool.description + "\n" +
+                            detail = toolDetail(tool.name, tool.description) + "\n" +
                                 if (needs) "Needs permission: tap to allow" else lastReadLabel(app, tool.lastReadAtMs),
                             on = tool.on && !needs,
                             needs = if (needs) "Needs permission" else "",
@@ -567,7 +576,7 @@ internal object SettingsDesk {
             changes = s.agentChanges.map {
                 ChangeRow(
                     id = if (it.undone) "" else it.id,
-                    label = if (it.undone) "${it.line} · undone" else it.line,
+                    label = changeWords(it.line).let { line -> if (it.undone) "$line · undone" else line },
                     time = changeTimeLabel(app, it.atMs),
                 )
             },
@@ -586,7 +595,11 @@ internal object SettingsDesk {
             a11y = ModuleRow(control.accessibilityEnabled(), OpagentAccessibilityService.statusLabel(app)),
             shizuku = ShizukuRow(
                 on = shizukuOn,
-                status = if (!shizukuOn) "Off ($shizuku)" else ShizukuState.statusLabel(),
+                status = if (shizukuOn) ShizukuState.statusLabel() else "Off. " + when (shizuku) {
+                    "ready" -> "Shizuku is ready."
+                    "denied" -> "Shizuku hasn't allowed Opagent."
+                    else -> "Shizuku isn't running."
+                },
                 action = when (shizuku) {
                     "ready" -> "Ready · Shizuku permission is granted"
                     "denied" -> "Tap to ask Shizuku for permission"
@@ -599,12 +612,15 @@ internal object SettingsDesk {
                 val missing = action.needs(app)
                 ActionRow(
                     id = action.id,
-                    label = "${action.id} · ${action.kind.wire}",
-                    missing = missing.joinToString(", "),
+                    label = actionTitle(action.id),
+                    missing = needsWords(missing),
                     grantable = missing.any(::hubGrantable),
+                    access = missing.mapNotNull(::needAccess).distinct(),
                 )
             },
-            recent = control.recent().map { RecentRow("${it.id} · ${it.result}", actionTimeLabel(app, it.atMs)) },
+            recent = control.recent().map {
+                RecentRow(actionTitle(it.id), "${resultWords(it.result)} · ${actionTimeLabel(app, it.atMs)}")
+            },
         )
     }
 
@@ -616,7 +632,8 @@ internal object SettingsDesk {
             val stuck = missing.any { it in blocked }
             val detail = if (!stuck) group.explanation else
                 "Android blocked this; open App info › ⋮ › Allow restricted settings, then try again"
-            add(PermRow(permId(group.title), group.title, detail, missing.isEmpty(), stuck))
+            val partial = !stuck && missing.isNotEmpty() && missing.size < asks.size
+            add(PermRow(permId(group.title), group.title, detail, missing.isEmpty(), stuck, partial))
         }
         fun special(permission: String?, id: String, label: String, detail: String, granted: () -> Boolean) {
             if (permission == null || permission in declared) {
@@ -627,20 +644,20 @@ internal object SettingsDesk {
             Manifest.permission.ACCESS_BACKGROUND_LOCATION, "background_location", "Location all the time",
             "Background syncs can include location.",
         ) { app.background() }
-        special(null, "notification_access", "Notification access", "Read what's playing and notification groups, never message text.") {
+        special(null, "notification_access", "Notification access", "Read what's playing and your notifications. Phone tools and hub control can give agents their titles and text.") {
             Needs.hasNotificationListener(app)
         }
-        special(Manifest.permission.PACKAGE_USAGE_STATS, "usage_access", "Usage access", "Count app opens and usage time for ranking.") {
+        special(Manifest.permission.PACKAGE_USAGE_STATS, "usage_access", "Usage access", "Count app opens and time in apps for ranking. Phone tools and hub control can give agents today's minutes and the last app used.") {
             Needs.hasUsageAccess(app)
         }
-        special(Manifest.permission.ACCESS_NOTIFICATION_POLICY, "dnd", "Do Not Disturb access", "Let Silent switch Do Not Disturb.") {
+        special(Manifest.permission.ACCESS_NOTIFICATION_POLICY, "dnd", "Do Not Disturb access", "Let Silent switch Do Not Disturb. Hub control can switch it too.") {
             Needs.hasDndAccess(app)
         }
         special(
             Manifest.permission.SYSTEM_ALERT_WINDOW, "overlay", "Display over other apps",
             "Allow overlays; declared for the all-permissions ask, no overlay is drawn yet.",
         ) { android.provider.Settings.canDrawOverlays(app) }
-        special(Manifest.permission.WRITE_SETTINGS, "write_settings", "Modify system settings", "Let brightness_set change the screen brightness.") {
+        special(Manifest.permission.WRITE_SETTINGS, "write_settings", "Modify system settings", "Let agents change the screen brightness.") {
             Needs.hasWriteSettings(app)
         }
         special(Manifest.permission.SCHEDULE_EXACT_ALARM, "exact_alarms", "Exact alarms", "Deliver routine nudges at their exact time.") {
@@ -653,6 +670,119 @@ internal object SettingsDesk {
         special(null, "default_home", "Default Home", "Make Opagent the home app so background starts are allowed.") {
             com.folio.launcher.data.RingerController.isDefaultHome(app)
         }
+    }
+
+    /** The agent-facing description names settings as agents write them; the owner reads this instead. */
+    private fun toolDetail(name: String, description: String) = if (name != "settings_set") description else
+        "Changes one Opagent setting: home style, motion speed, the clock, the Ask app or pass hold. " +
+            "Each change is shown to you and can be undone."
+
+    /** A stored change reads "motion → calm"; the owner reads "Motion set to calm". */
+    private fun changeWords(line: String) = Regex("(^|Hub: |; )([a-z][a-z ]*) → ").replace(line) { match ->
+        val (lead, name) = match.destructured
+        "$lead${name.replaceFirstChar(Char::uppercase)} set to "
+    }
+
+    /** Every hub action in the owner's words. An id that isn't a registered action is never shown. */
+    private fun actionTitle(id: String): String = when (id) {
+        "state" -> "Read the phone's state"
+        "location" -> "Read location"
+        "notifications_read" -> "Read notifications"
+        "apps_list" -> "List apps"
+        "usage_today" -> "Read today's app use"
+        "calendar_read" -> "Read the calendar"
+        "ringer_set" -> "Change the ringer"
+        "dnd_set" -> "Switch Do Not Disturb"
+        "volume_set" -> "Change the volume"
+        "open_page" -> "Open an Opagent page"
+        "open_app" -> "Open an app"
+        "open_url" -> "Open a web page"
+        "notify" -> "Show a notification"
+        "vibrate" -> "Vibrate"
+        "torch" -> "Switch the torch"
+        "speak" -> "Speak out loud"
+        "media" -> "Control what's playing"
+        "timer_start" -> "Start a timer"
+        "alarm_set" -> "Set an alarm"
+        "notification_reply" -> "Reply to a notification"
+        "contacts_find" -> "Find a contact"
+        "calls_recent" -> "Read recent calls"
+        "sms_recent" -> "Read recent texts"
+        "bt_devices" -> "List Bluetooth devices"
+        "wifi_info" -> "Read Wi-Fi details"
+        "brightness_set" -> "Change the brightness"
+        "calendar_add" -> "Add to calendar"
+        "sms_send" -> "Send a text"
+        "call_start" -> "Make a call"
+        "screen_read" -> "Read the screen"
+        "tap" -> "Tap the screen"
+        "type" -> "Type text"
+        "scroll" -> "Scroll"
+        "global" -> "Back, Home and system panels"
+        "shell" -> "Run a shell command"
+        "force_stop" -> "Stop an app"
+        "wifi_set" -> "Switch Wi-Fi"
+        "bt_set" -> "Switch Bluetooth"
+        else -> PhoneActions.find(id)?.id?.replace('_', ' ')?.replaceFirstChar(Char::uppercase) ?: "Unknown action"
+    }
+
+    private fun needAccess(need: String): String? = when (need) {
+        Needs.HOME_ROLE -> "default_home"
+        Needs.NOTIFICATION_LISTENER -> "notification_access"
+        Needs.DND_ACCESS -> "dnd"
+        Needs.USAGE_ACCESS -> "usage_access"
+        Needs.WRITE_SETTINGS -> "write_settings"
+        "READ_CALENDAR", "WRITE_CALENDAR" -> "calendar"
+        "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION" -> "location"
+        "ACCESS_BACKGROUND_LOCATION" -> "background_location"
+        "POST_NOTIFICATIONS" -> "notifications"
+        "READ_CONTACTS" -> "contacts"
+        "READ_CALL_LOG", "CALL_PHONE" -> "phone_and_call_log"
+        "READ_SMS", "SEND_SMS" -> "sms"
+        "BLUETOOTH_CONNECT" -> "nearby_devices"
+        else -> null
+    }
+
+    /** One grant an action lacks, as the thing to allow. */
+    private fun needWords(need: String): String = when (need) {
+        Needs.HOME_ROLE -> "Opagent as the home app"
+        Needs.NOTIFICATION_LISTENER -> "notification access"
+        Needs.DND_ACCESS -> "Do Not Disturb access"
+        Needs.USAGE_ACCESS -> "usage access"
+        Needs.WRITE_SETTINGS -> "access to system settings"
+        "READ_CALENDAR", "WRITE_CALENDAR" -> "calendar access"
+        "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION" -> "location access"
+        "ACCESS_BACKGROUND_LOCATION" -> "location access all the time"
+        "POST_NOTIFICATIONS" -> "permission to show notifications"
+        "VIBRATE" -> "permission to vibrate"
+        "READ_CONTACTS" -> "contacts access"
+        "READ_CALL_LOG" -> "call history access"
+        "READ_SMS" -> "access to texts"
+        "SEND_SMS" -> "permission to send texts"
+        "CALL_PHONE" -> "permission to make calls"
+        "BLUETOOTH_CONNECT" -> "access to nearby devices"
+        else -> "another permission"
+    }
+
+    private fun needsWords(needs: List<String>): String {
+        val words = needs.map(::needWords).distinct()
+        return if (words.size < 2) words.joinToString() else words.dropLast(1).joinToString() + " and " + words.last()
+    }
+
+    /** A hub action's result code, in words. */
+    private fun resultWords(code: String): String = when {
+        code == "done" || code == "ok" -> "Done"
+        code == "awaiting" -> "Waiting for your tap"
+        code == "not_approved" -> "Not approved"
+        code == "off:hub_control" -> "Refused: hub control was off"
+        code == "off:accessibility" -> "Refused: the accessibility module was off"
+        code == "off:shizuku" -> "Refused: the Shizuku module was off"
+        code.startsWith("needs:") -> "Refused: needed " + needWords(code.removePrefix("needs:"))
+        code == "bad_args" -> "Failed: the request was incomplete"
+        code == "unknown_action" -> "Failed: this phone doesn't know it"
+        code == "timeout" -> "Failed: took too long"
+        code == "failed:interrupted" -> "Failed: interrupted"
+        else -> "Failed"
     }
 
     fun permId(title: String): String = title.lowercase().replace(' ', '_')
