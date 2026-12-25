@@ -57,6 +57,7 @@ import com.folio.launcher.next.Services
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.home.HomeScreen
 import com.folio.launcher.notify.LineActions
+import com.folio.launcher.notify.NoticeOnce
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.phone.ScreenSource
 import com.folio.launcher.safemode.SafeModeHome
@@ -151,6 +152,12 @@ class MainActivity : BloodActivity() {
             return
         }
 
+        // A restored or recents launch brings the intent the activity was first started with: its notice has acted.
+        NoticeOnce.admit(
+            this, intent,
+            relaunch = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
+        )
+
         // Outside bare mode: the face this process was given, before anything native is loaded.
         if (app.face?.face == Face.BLOOD && !classicForProcess) {
             if (showBlood()) {
@@ -243,6 +250,7 @@ class MainActivity : BloodActivity() {
                         // An open_session: action opens its docket, which the idle reset would close.
                         if (hubAction?.startsWith("open_session:") != true) idleEpoch++
                         if (hasHubAction) noticeActions.perform(hubAction)
+                        NoticeOnce.use(this@MainActivity, intent)
                     }
                     if (intent.hasExtra("open_page") || intent.action?.startsWith("open_page:") == true ||
                         intent.hasExtra("hub_action")
@@ -585,7 +593,7 @@ class MainActivity : BloodActivity() {
         intent.removeExtra("hub_action")
         intent.removeExtra("open_page")
         if (intent.action?.startsWith("open_page:") == true) intent.action = null
-        follow(page, action, acts)
+        follow(page, action, acts) { NoticeOnce.use(this, intent) }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -620,6 +628,7 @@ class MainActivity : BloodActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!bare) NoticeOnce.admit(this, intent, relaunch = false)
         // The system's own Home start routed to this instance (singleTask): it is home now, so it
         // must never be retired as the repair one. A repair broadcast that reaches it again carries
         // the extra and changes nothing.

@@ -16,13 +16,14 @@ private val looking by lazy { Handler(HandlerThread("face-look").apply { start()
 
 /**
  * Whether the last frame on [view], Blood's own surface and not the scene under it, is one flat colour. [reply] gets
- * true only when that is certain, on another thread; a copy that fails or can't be made is false. Every pixel is read,
+ * true only when that is certain, on another thread; a copy that fails or can't be made is null. Every pixel is read,
  * at full size: scaling down would step over thin ink. The picture is dropped here, never kept, logged or sent.
  *
- * A home that drew has opaque words (the clock at least) on a ground that is see-through or another colour, far more
- * than [TOLERANCE] apart in every theme. A frame with nothing in it, clear or one fill, is flat.
+ * A home that drew has something over a ground that is see-through or another colour, far more than [TOLERANCE] apart
+ * in every theme: the sheet's handle over the dock, with an empty dock too, and the clock's opaque words or, where the
+ * clock is off, the page marks. A frame with nothing in it, clear or one fill, is flat.
  */
-internal fun lookBlank(view: SurfaceView, reply: (Boolean) -> Unit) {
+internal fun lookBlank(view: SurfaceView, reply: (Boolean?) -> Unit) {
     looking.post {
         var picture: Bitmap? = null
         try {
@@ -32,13 +33,13 @@ internal fun lookBlank(view: SurfaceView, reply: (Boolean) -> Unit) {
             copy.setPixel(0, 0, Color.MAGENTA)
             copy.setPixel(copy.width - 1, copy.height - 1, Color.GREEN)
             PixelCopy.request(view, copy, { result ->
-                reply(result == PixelCopy.SUCCESS && runCatching { flat(copy) }.getOrDefault(false))
+                reply(if (result == PixelCopy.SUCCESS) runCatching { flat(copy) }.getOrNull() else null)
                 copy.recycle()
             }, looking)
         } catch (_: Throwable) {
             // No surface, or no memory for its picture: nothing is known.
             picture?.recycle()
-            reply(false)
+            reply(null)
         }
     }
 }

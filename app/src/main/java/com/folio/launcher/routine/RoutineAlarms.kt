@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.folio.launcher.FolioApp
 import com.folio.launcher.MainActivity
+import com.folio.launcher.notify.NoticeOnce
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.notify.SoundRole
 import java.time.Instant
@@ -159,12 +160,16 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
         val done = Intent(app, RoutineReceiver::class.java).setIdentifier(nudge.key)
             .putExtra("date", date.toString()).putExtra("item", nudge.item.id)
-        val open = Intent(app, MainActivity::class.java).putExtra("open_page", "day")
+        // One PendingIntent for each reminder, as for Done: a shared one would give every reminder in the shade one id.
+        val open = NoticeOnce.mark(Intent(app, MainActivity::class.java).setIdentifier(nudge.key).putExtra("open_page", "day"))
         val notification = Notification.Builder(app, SoundChannels.id(SoundRole.Nudge))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(nudge.item.label)
             .setContentText(RoutinePlanner.body(nudge.item.id, config?.routine ?: return))
-            .setContentIntent(PendingIntent.getActivity(app, 2, open, PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(
+                // Updated, so that a reminder posted again carries its new id.
+                PendingIntent.getActivity(app, 2, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
+            )
             .setTimeoutAfter((end.toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(1))
             .setAutoCancel(true)
             .addAction(Notification.Action.Builder(null, "Done",

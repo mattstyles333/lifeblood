@@ -26,7 +26,8 @@ that way — a reflective `serializer(KType)` lookup needs new keep rules. `prof
 compiles `app/src/main`: folder lists, not a module dependency. Both APKs get `libnext.so` and `libopagent_scene.so` from
 the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.23 (at
 `~/.local/opt/blood-0.0.23/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
-neither. Opagent is arm64-v8a only. The manifest declares none of Next's activities, so nothing loads either library yet.
+neither. Opagent is arm64-v8a only. The manifest declares one of Next's activities, `ClassicActivity`; `MainActivity` is
+the Blood host and loads the libraries only on a Blood start, which `FORCE_CLASSIC` rules out for now.
 
 R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` keeps `org.bloodlang.ui.**` and
 `com.folio.launcher.next.**` whole. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the

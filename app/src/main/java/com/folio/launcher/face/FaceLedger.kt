@@ -136,10 +136,11 @@ internal class FaceLedger(context: Context) {
     /**
      * The "Classic home" shortcut: the owner's way back when the Blood home shows nothing. This process is Classic from
      * here; with Blood already [loaded] in it, it ends too. Ends it even when the write fails, as [silentFailure] does.
+     * While every start is forced to classic nothing is saved: a try of the shortcut must not outlast that.
      */
     @Synchronized
     fun chooseClassic(loaded: Boolean) {
-        runCatching { write(read().chosen(Face.CLASSIC)) }
+        if (!FORCE_CLASSIC) runCatching { write(read().chosen(Face.CLASSIC)) }
         face = Face.CLASSIC
         holder = null
         if (loaded) restart()

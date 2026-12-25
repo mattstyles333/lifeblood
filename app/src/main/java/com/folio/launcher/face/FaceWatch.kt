@@ -13,6 +13,9 @@ private const val LOOK_MS = 200L
 private const val SETTLE_MS = 3_000L
 private const val AGAIN_MS = 1_000L
 
+/** Copies that may fail before an opening is left unjudged. */
+private const val FAILED_LOOKS = 3
+
 /** One for the process, however often the home is rebuilt. */
 private val watching by lazy { Handler(HandlerThread("face-watch").apply { start() }.looper) }
 
@@ -23,7 +26,8 @@ private val watching by lazy { Handler(HandlerThread("face-watch").apply { start
  * over.
  *
  * The third is a frame that reached the screen with nothing in it, which counts as drawn above. Once per [opening], while
- * [front] and not [away], [surface] is looked at twice ([lookBlank]); blank both times is the same silent failure.
+ * [front] and not [away], [surface] is looked at twice ([lookBlank]); blank both times is the same silent failure. A copy that fails says nothing
+ * either way and is tried again, [FAILED_LOOKS] in all.
  * Everything here is main thread only.
  */
 internal class FaceWatch(
@@ -80,24 +84,30 @@ internal class FaceWatch(
 
     /** A frame is on screen: judge it once it has settled, unless this opening's has been. [cancel] and [arm] stop it. */
     fun look(host: Any) {
-        if (!judged) lookLater(host, turn, ++looks, SETTLE_MS, blankOnce = false)
+        if (!judged) lookLater(host, turn, ++looks, SETTLE_MS, blankOnce = false, failed = 0)
     }
 
-    private fun lookLater(host: Any, mine: Int, chain: Int, afterMs: Long, blankOnce: Boolean) {
+    private fun lookLater(host: Any, mine: Int, chain: Int, afterMs: Long, blankOnce: Boolean, failed: Int) {
         fun current() = turn == mine && looks == chain && !judged
         fun seen() = front() && !away()
         main.postDelayed({
             if (!current()) return@postDelayed
             // Out of sight: start over, two looks in front of the owner or none.
-            if (!seen()) return@postDelayed lookLater(host, mine, chain, AGAIN_MS, blankOnce = false)
+            if (!seen()) return@postDelayed lookLater(host, mine, chain, AGAIN_MS, blankOnce = false, failed)
             val view = surface() ?: return@postDelayed
             lookBlank(view) { blank ->
                 main.post {
                     if (!current()) return@post
                     when {
-                        !seen() -> lookLater(host, mine, chain, AGAIN_MS, blankOnce = false)
+                        !seen() -> lookLater(host, mine, chain, AGAIN_MS, blankOnce = false, failed)
+                        blank == null ->
+                            if (failed + 1 < FAILED_LOOKS) {
+                                lookLater(host, mine, chain, AGAIN_MS, blankOnce, failed + 1)
+                            } else {
+                                judged = true
+                            }
                         !blank -> judged = true
-                        !blankOnce -> lookLater(host, mine, chain, AGAIN_MS, blankOnce = true)
+                        !blankOnce -> lookLater(host, mine, chain, AGAIN_MS, blankOnce = true, failed)
                         else -> {
                             judged = true
                             ledger()?.silentFailure(host)

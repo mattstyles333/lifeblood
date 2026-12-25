@@ -77,7 +77,7 @@ internal object HubNotices {
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return false
         val requestCode = outboxId.hashCode()
-        val open = Intent(context, MainActivity::class.java).putExtra("hub_action", action.orEmpty())
+        val open = NoticeOnce.mark(Intent(context, MainActivity::class.java).putExtra("hub_action", action.orEmpty()))
         val content = PendingIntent.getActivity(
             context, requestCode, open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,

@@ -132,5 +132,14 @@ makes every start classic, so no start reaches the Blood host and no note shows.
   `drew`, `lasted`, `stopped` and `silentFailure`. `choose` saves the owner's home and restarts the process.
 - The host is `next/`'s `BloodActivity`; `MainActivity` is built on it and, on a Blood start, takes its one
   state owner from `Services`. `face/FaceWatch` runs the 5 s and 3 s timers off the main thread; they start over
-  while the screen is off, locked or covered. A frame that is presented but black counts as drawn.
+  while the screen is off, locked or covered.
+- A frame that is presented with nothing in it (one flat colour) is a silent failure too: Blood's own surface, not the
+  scene under it, is copied after 3 s and again 1 s later. A copy that fails says nothing and is tried three times in all.
+  A working home always has the sheet's handle and the clock (or, with the clock off, the page marks) on it.
+- A hang in giving the scene's surface up is an ANR with the marker still set, so it counts: Android destroys the
+  surface in `Activity.performStop` before `onStop` clears the marker (not on a relaunch that keeps the window).
+- The "Classic home" shortcut on Opagent's icon is the way back that needs nothing drawn. While every start is forced
+  to classic it saves no choice.
+- A tapped notice (`notify/NoticeOnce`) acts once, also when Android relaunches the activity with its old intent, and
+  is dropped if Opagent leaves the screen or Home is pressed while it still waits for Blood's pages.
 - Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood.
