@@ -67,7 +67,7 @@ fn layer_id(rank: u64) -> ui.Id { root().child(layer_screen(rank).name()) }
 pub fn Frame.new(look: kit.Look) -> Frame {
     let f = Frame { c: Ctx { look }, shift: kit.Shift.new(.Signal, 12.0) }
     // Every text field there is. Its screen declares it by this name.
-    f.c.fields.add("search", "Search", .Text, .Search, true)
+    f.c.fields.add("search", "Search", .Message, .Search, true)
     f.c.fields.add("ask", "Ask", .Message, .Send, true)
     f.c.fields.add("reply", "Reply", .Message, .Send, true)
     f.c.fields.add("note", "Note", .Message, .Newline, true)
@@ -233,6 +233,8 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     let rank = layer.rank()
     if f.open[rank] { return }
     // A menu opened again must not come up with the app before.
+    // Search grows out of where it was called.
+    if layer is .Search { f.c.at_y = f.finger.y }
     if layer is .Menu {
         f.screens.menu = next.menu.State {}
         f.c.at_x = f.finger.x

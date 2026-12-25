@@ -12,6 +12,8 @@ pub enum Msg {
     Answer
     Jev
     Music
+    /// The sum, to the clipboard.
+    Copy
     Project { at: u64 }
     Mic
     Nothing
@@ -30,6 +32,7 @@ pub struct State {
     pick: str = ""
     /// A session was asked for and the shell has not answered yet.
     pressed: bool = false
+    copied: bool = false
     /// The words being heard go into the field.
     hearing: bool = false
     heard: str = ""
@@ -124,11 +127,12 @@ pub fn root_id() -> ui.Id { next.within(.Search) }
 fn body_id() -> ui.Id { root_id().child("body") }
 fn pager_id() -> ui.Id { body_id().child("window").child("pages") }
 fn line_id() -> ui.Id { root_id().child("docked").child("dock").child("tabs").child("line") }
-fn mark_id() -> ui.Id { root_id().child("docked").child("dock").child("tabs").child("line").child("mark") }
+/// One of the two ends of the tab mark.
+fn end_id(end: u64) -> ui.Id { line_id().index(end) }
 fn rows_id() -> ui.Id { pager_id().index(0).child("list") }
-fn top_id() -> ui.Id { rows_id().child("rows").child("top").child("go") }
-fn row_id(at: u64) -> ui.Id { rows_id().child("rows").child("rest").index(at).child("go").child("go") }
-fn field_box() -> ui.Id { body_id().child("line").child("field") }
+fn top_id() -> ui.Id { rows_id().child("rows").child("first").child("in").child("top").child("go") }
+fn row_id(at: u64) -> ui.Id { rows_id().child("rows").child("rest").index(at).child("in").child("go").child("go") }
+fn field_box() -> ui.Id { body_id().child("typed").child("line").child("field") }
 
 /// Once after every event: what opening, closing and the microphone ask of the field and the shell, and where the pages
 /// and the tab's mark lie. The only place that moves them, so a finger or a spring never rebuilds the tree.
@@ -139,6 +143,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             s.tab = 0
             s.pick = ""
             s.pressed = false
+            s.copied = false
             s.hearing = false
             s.drag = 0.0
             s.pull = 0.0
@@ -148,20 +153,23 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             out.go(.Focus { field: "search" })
             out.send(.Query { text: "" })
             next.hold_at(mut w, pager_id(), .X, 0.0)
-            next.hold_at(mut w, mark_id(), .X, 0.0)
+            hold_mark(mut w, 0.0, 0.0)
             next.hold_at(mut w, line_id(), .X, 0.0)
-            // It rises from where it was called: the dock, the sheet and the swipe are all below.
+            // It grows from where it was called: the dock, the sheet's search line or the end of a swipe.
             if !c.look.calm {
-                next.hold_at(mut w, body_id(), .Y, c.look.rise * 3.0 + 24.0)
+                next.hold_at(mut w, body_id(), .Y, called_from(c))
                 next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
             } else { next.hold_at(mut w, body_id(), .Y, 0.0) }
         } else {
             s.hush(mut out)
             out.send(.Query { text: "" })
+            // And goes back the way it came.
+            if !c.look.calm { next.send_to(mut w, body_id(), .Y, called_from(c), next.gesture.SHEET) }
         }
     }
     if !open { return }
-    c.fields.enlarge("search", c.look.font(.Title))
+    let (_, lines) = line_size(s, c)
+    c.fields.enlarge("search", line_font(s, c), lines)
     if s.write {
         s.write = false
         out.go(.Write { field: "search", text: s.heard.clone() })
@@ -181,21 +189,34 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
         if c.look.calm {
             next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, longest, to))
             next.hold_at(mut w, pager_id(), .X, -to * wide)
-            next.hold_at(mut w, mark_id(), .X, to * tab)
+            hold_mark(mut w, to * tab, to * tab)
             next.hold_at(mut w, body_id(), .Y, 0.0)
         } else {
             next.pin(mut w, pager_id(), .X, ui.motion.Pose { x: w.motion.at(pager_id(), .X, w.now_ns).x, v: s.speed }, -to * wide, next.gesture.PAGER)
-            next.send_to(mut w, mark_id(), .X, to * tab, next.gesture.PAGER)
+            next.send_to(mut w, end_id(0), .X, to * tab, next.gesture.PAGER)
+            next.send_to(mut w, end_id(1), .X, to * tab, next.gesture.PAGER)
             next.send_to(mut w, line_id(), .X, -tab_shift(c, tabs, longest, to), next.gesture.PAGER)
             next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
         }
     } else if s.drag != 0.0 || s.pull != 0.0 {
         next.hold_at(mut w, pager_id(), .X, -at * wide)
-        next.hold_at(mut w, mark_id(), .X, std.num.clamp(at, 0.0, (tabs - 1).to_f32()) * tab)
+        // One end runs ahead and one hangs back, most half way.
+        let place = std.num.clamp(at, 0.0, (tabs - 1).to_f32())
+        let base = std.f32.floor(place)
+        let part = place - base
+        hold_mark(mut w, (base + part * part) * tab, (base + part * (2.0 - part)) * tab)
         next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, longest, std.num.clamp(at, 0.0, (tabs - 1).to_f32())))
         next.hold_at(mut w, body_id(), .Y, s.pull * 0.35)
     }
 }
+
+priv fn hold_mark(mut w: ui.Scene<next.Msg>, a: f32, b: f32) {
+    next.hold_at(mut w, end_id(0), .X, a)
+    next.hold_at(mut w, end_id(1), .X, b)
+}
+
+/// How far below its place the typed line starts, so that it comes from the finger that called it.
+priv fn called_from(c: next.Ctx) -> f32 { std.num.clamp(c.at_y - c.top - 48.0, c.look.rise * 3.0, c.height * 0.8) }
 
 /// Closes the microphone and drops what it may still send.
 priv fn State.hush(mut s: State, mut out: next.Out) {
@@ -289,6 +310,13 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
             }
         }
         .Music => s.send("music", s.slice.answer.music.clone(), mut out)
+        .Copy => {
+            if !s.shown.answer.is_empty() {
+                s.copied = true
+                out.send(.Buzz { kind: "tick" })
+                out.send(.Copy { text: s.shown.answer.clone() })
+            }
+        }
         .Project { at } => { if at < s.slice.projects.len() && !s.finished() { s.pick = s.slice.projects[at].directory.clone() } }
         .Mic => {
             if s.slice.mic == "listening" { out.send(.Mic { on: false }) }
@@ -329,6 +357,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             // Typing wins over the microphone.
             if typed != s.heard { s.hush(mut out) }
             s.pressed = false
+            s.copied = false
             s.refresh(typed.clone())
             out.send(.Query { text: typed })
         }

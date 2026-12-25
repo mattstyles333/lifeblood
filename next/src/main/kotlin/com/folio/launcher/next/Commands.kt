@@ -155,6 +155,8 @@ internal class Commands(
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
             "theme" -> themes.choose(c.text("to"))
             "buzz" -> buzz(c.text("kind"))
+            "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
             "classic" -> ClassicActivity.open(activity, c.text("screen"))
             "line_tap" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { line ->
                 model.tapHomeLine(line.id)
