@@ -11,7 +11,7 @@ pub fn draw(page: next.Screen, c: next.Ctx, mut v: ui.View<Msg>) {
     let name = "Sessions"
     let pad = c.look.page_pad
     // The words stand on the scene, so the ground goes under them.
-    kit.veil(mut v, c.look, "ground")
+    kit.page_ground(mut v, c.look, "ground")
     v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         kit.heading(mut v, c.look, "head", .Title, name)
         kit.text(mut v, c.look, "why", .Body, "$name still opens on today's screen.")

@@ -198,7 +198,7 @@ priv fn talk_id() -> ui.Id { page_id().child("dock").child("talk").child("hit") 
 priv fn idle(m: Mic) -> bool { !m.active && !m.writing && !m.discarded && !m.retry }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    kit.veil(mut v, c.look, "veil")
+    kit.page_ground(mut v, c.look, "veil")
     let pad = c.look.page_pad
     let typing = c.keyboard > 0.0
     let listen = s.slice.why == "" && s.slice.open is .None && s.slice.mic.active

@@ -134,10 +134,10 @@ priv fn large(c: next.Ctx) -> bool { c.look.pt(c.look.body.size) > c.look.body.s
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let pad = c.look.page_pad
     let h = s.now
+    // One ground behind the whole page, instead of a frame round each part.
+    kit.page_ground(mut v, c.look, "ground")
     v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        // One soft veil behind the whole page, from the very top, instead of a frame round each part.
         v.stack("sheet", ui.Box { w: .Fill, h: .Hug, min_h: c.height }) { mut v =>
-            if h.state == "ready" { kit.veil(mut v, c.look, "veil") }
             v.col("all", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
                 head(mut v, c, h)
                 v.col("body", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap * 2.0 }) { mut v =>

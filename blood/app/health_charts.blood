@@ -29,13 +29,15 @@ priv fn level(stage: str) -> f32 {
 priv fn axis(l: kit.Look) -> f32 { l.pt(l.meta.size) * 2.2 }
 
 priv fn duration(minutes: u64) -> str {
-    "${minutes / 60}h ${minutes % 60}m"
+    "${minutes / 60}h ${if minutes % 60 < 10 { "0" } else { "" }}${minutes % 60}m"
 }
 
 /// "6h 5m asleep" is read oddly: a screen reader gets "6 hours 5 minutes".
 priv fn spoken(words: str) -> str {
     let out = words.replace("h ", " hours ").replace("Avg", "Average").replace(" · ", ", ")
     for d in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+        // "7h 07m" is heard as "7 minutes", not "oh 7".
+        out = out.replace(" 0${d}m", " ${d}m")
         for after in [" ", ",", "."] { out = out.replace("${d}m$after", "$d minutes$after") }
         if out.ends_with("${d}m") { out = "${out[0..out.len() - 1]} minutes" }
     }

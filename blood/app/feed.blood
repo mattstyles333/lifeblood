@@ -248,14 +248,16 @@ priv fn draw_lead(s: State, c: next.Ctx, mut v: ui.View<Msg>, open: f32) {
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
-    v.col("veil", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v => kit.veil(mut v, look, "ground") }
+    kit.page_ground(mut v, look, "ground")
     v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, look.enter)
         let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading.clone() }
-        kit.heading(mut v, look, "head", .Body, day, .Soft)
+        let bare = s.slice.why != ""
+        // With nothing under it but why, the heading is the other pages'.
+        kit.heading(mut v, look, "head", if bare { .Title } else { .Body }, day, if bare { .Ink } else { .Soft })
         if !s.came { return }
         if s.slice.why != "" {
-            kit.empty(mut v, look, "why", "No cards", s.slice.why)
+            kit.text(mut v, look, "why", .Body, s.slice.why, .Soft)
             return
         }
         draw_lead(s, c, mut v, open)

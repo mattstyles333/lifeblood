@@ -393,12 +393,19 @@ priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        let status = if s.outcome() is .Some(o) { o.text.clone() }
+        let doubt = doubt_of(s.slice.doubts, "${s.typed.trim()}")
+        let standing = if s.slice.standing is .Some(d) { d.line.clone() } else { "" }
+        // An unknown result is the doubt's to say, so that clearing it takes it down.
+        let status = if s.outcome() is .Some(o) && o.result != "unknown" { o.text.clone() }
+            else if !doubt.is_empty() { doubt }
+            else if !standing.is_empty() { standing.clone() }
             else if project is .None && !s.slice.projects.is_empty() { "Pick a project again." }
             else { "" }
+        let clearable = !standing.is_empty() && status == standing
         if !status.is_empty() {
             v.col("status", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 kit.text(mut v, look, "words", .Body, status, if finished { .Ink } else { .Fail })
+                if clearable { kit.chip(mut v, look, "clear", "Clear", false, .Clear) }
             }
         }
         if !finished {

@@ -10,7 +10,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let l = c.look
     let g = s.slice
     v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        kit.veil(mut v, l, "veil")
+        kit.page_ground(mut v, l, "veil")
         let pad = ui.Insets { left: l.page_pad, top: c.top + kit.HEAD_TOP, right: l.page_pad, bottom: c.bottom + 12.0 }
         v.col("page", ui.Box { w: .Fill, h: .Fill, pad, gap: l.gap }) { mut v =>
             let open = g.workout != ""
@@ -24,7 +24,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             let role: kit.Role = if g.why == "" && !open { .Meta } else { .Title }
             kit.heading(mut v, l, "head", role, title, if role is .Meta { .Soft } else { .Ink })
             if g.why != "" {
-                v.col("none", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v => kit.empty(mut v, l, "why", "No workout", g.why) }
+                kit.text(mut v, l, "why", .Body, g.why, .Soft)
                 return
             }
             v.col("body", ui.Box { w: .Fill, h: .Fill, gap: l.gap * 0.75 }) { mut v =>

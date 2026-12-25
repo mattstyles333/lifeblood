@@ -70,8 +70,9 @@ private data class Task(val item: HubConfig.Item, val at: Instant?, val time: St
     val tonight = item.at.routineTime()?.let { it >= LocalTime.NOON } == true
 }
 
-private fun gap(minutes: Long) = if (minutes < 60) "$minutes min" else "${minutes / 60} h ${minutes % 60} m"
-private fun duration(minutes: Int) = "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}"
+private fun gap(minutes: Long) =
+    if (minutes < 60) "$minutes min" else "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}m"
+private fun duration(minutes: Int) = "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}m"
 private val JsonObject.minutes get() = getValue("minutes").jsonPrimitive.intOrNull ?: 0
 
 /** `home/DayPage.kt` as values. [wake] and [ticks] come from this phone's routine store. */

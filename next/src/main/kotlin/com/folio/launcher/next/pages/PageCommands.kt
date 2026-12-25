@@ -42,7 +42,12 @@ internal class PageCommands(
     private val opening = HashSet<Long>()
 
     init {
-        scope.launch { model.state.map { it.askOutcome }.distinctUntilChanged().collect(AskDesk::take) }
+        scope.launch {
+            model.state.map { it.askOutcome }.distinctUntilChanged().collect {
+                Doubts.take(it)
+                AskDesk.take(it)
+            }
+        }
         Shown.page.value = "home"
         Awake.on(view)
         activity.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
@@ -114,12 +119,14 @@ internal class PageCommands(
                 if (Shown.page.value == "ask" && !started && ticket != null) {
                     val number = askToken(token)
                     AskDesk.sent(number)
+                    val kept = Doubts.sending(number, command.text("text"), search = false)
                     taken = model.askOpenCode(command.text("text"), command.text("project"), ticket, number)
-                    if (taken) opening.add(number)
+                    if (taken) opening.add(number) else if (kept) Doubts.drop(number)
                 }
                 // Every press gets an answer, or Ask would stay on "Starting".
                 if (!taken) AskDesk.refuse(token, started)
             }
+            "doubt_clear" -> Doubts.clear()
             "health_connect" -> HealthDesk.connect(activity)
             "health_range" -> command.int("days")?.let(HealthDesk::range)
             "health_refresh" -> HealthDesk.refresh()

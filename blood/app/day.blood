@@ -204,6 +204,10 @@ priv fn sleep(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         let pair = stage.label.replace(" ", "\u{a0}")
         words = if words == "" { pair } else { "${words}\u{a0}· ${pair}" }
     }
+    v.col("night", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(0.0, 4.0) }) { mut v => night(mut v, look, stages, widths, words) }
+}
+
+priv fn night<Msg>(mut v: ui.View<Msg>, look: kit.Look, stages: Vec<Stage>, widths: Vec<ui.GridTrack>, words: str) {
     kit.text(mut v, look, "slept_over", .Meta, "Sleep", .Soft)
     v.describe_heading()
     v.grid("sleep", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }, widths.view_of()) { mut v =>
@@ -249,7 +253,7 @@ priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     if slice.title == "" { return }
     // A time or a length of sleep is short enough to be drawn large.
-    let big: kit.Role = if slice.title.len() <= 6 { .Display } else { .Title }
+    let big: kit.Role = if slice.title.len() <= 7 { .Display } else { .Title }
     let asks = slice.line != ""
     if asks {
         kit.ask_panel(mut v, look, "ask_panel") { mut v =>
@@ -262,8 +266,8 @@ priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     } else {
         v.col("lead", ui.Box { gap: 6.0, pad: ui.Insets.xy(0.0, look.gap) }) { mut v =>
             kit.text(mut v, look, "title", big, slice.title)
-            // A length of sleep, "7h 07", would read as a time of day without its word.
-            if slice.title.len() <= 6 && slice.title.contains("h ") { kit.text(mut v, look, "slept", .Title, "slept") }
+            // A length of sleep, "7h 07m", would read as a time of day without its word.
+            if slice.title.len() <= 7 && slice.title.contains("h ") { kit.text(mut v, look, "slept", .Title, "slept") }
             if slice.meta != "" { kit.text(mut v, look, "meta", .Body, slice.meta, .Soft) }
         }
     }
@@ -272,7 +276,7 @@ priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
-    v.col("veil", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v => kit.veil(mut v, look, "ground") }
+    kit.page_ground(mut v, look, "ground")
     v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let day = if s.slice.heading == "" { "Day" } else { s.slice.heading.clone() }
         kit.heading(mut v, look, "head", .Title, day)
