@@ -1,7 +1,15 @@
 package com.folio.launcher.next
 
+import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.next.pages.Gym
+import com.folio.launcher.next.pages.HealthDesk
+import com.folio.launcher.next.pages.Notebook
+import com.folio.launcher.next.pages.Shown
+import com.folio.launcher.next.pages.askSlices
+import com.folio.launcher.next.pages.daySlices
+import com.folio.launcher.next.pages.feedSlices
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,9 +70,10 @@ internal class Publisher(
     }
 }
 
-/** Every slice there is so far. The pages that Blood does not draw yet have none; [ClassicActivity] shows those. */
+/** Every slice there is so far. Settings has none. A page's own is sent only while it or its neighbour is on screen. */
 internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
     val book = IconBook()
+    val app = model.getApplication<FolioApp>()
     fun <T : Any> of(pick: (HomeUiState) -> T): Flow<T> = model.state.map { pick(it) }
     // Before the first list is read there is nothing to say; an empty one would blank the dock. Both slices below number
     // their icons in the same book on the same thread, so they agree.
@@ -94,5 +103,11 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
                 searchSlice(state, hint, picks, heard, tokens::theirs)
             },
         ),
+        json(Bridge.ASK, Shown.near(model, "ask") { askSlices(model, tokens::theirs) }),
+        json(Bridge.NOTES, Shown.near(model, "notebook") { Notebook.slices(app) }),
+        json(Bridge.FEED, Shown.near(model, "feed") { feedSlices(app) }),
+        json(Bridge.DAY, Shown.near(model, "day") { daySlices(app) }),
+        json(Bridge.HEALTH, Shown.near(model, "health") { HealthDesk.slices(app) }),
+        json(Bridge.GYM, Shown.near(model, "gym") { Gym.slices(app) }),
     )
 }
