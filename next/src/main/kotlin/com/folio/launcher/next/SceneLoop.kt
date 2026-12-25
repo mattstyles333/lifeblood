@@ -54,7 +54,8 @@ class SceneLoop(private val allowed: Boolean) {
     private var panels = FloatArray(0)
     private var panelsStale = false
     private var agents = 0
-    private var agentsStale = false
+    // A new loop tells its count, even none: the scene's C side keeps the last one.
+    private var agentsStale = true
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE

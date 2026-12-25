@@ -5,6 +5,9 @@ namespace next.lines
 @derive(Copy)
 pub enum Msg { Tap { at: u64 } }
 
+/// A dismissed line and the first frame after it was sent; 0 until then.
+struct Sent { id: str, ns: u64 }
+
 pub struct State {
     /// The line under the finger, or the one let go of last.
     drag: str = ""
@@ -13,9 +16,8 @@ pub struct State {
     loose: bool = false
     /// The finger's speed as it left.
     vx: f32 = 0.0
-    /// A dismissed line the shell has not dropped yet, and when it was sent. Empty when there is none.
-    away: str = ""
-    away_ns: u64 = 0
+    /// Dismissals the shell has not acted on yet, each timed on its own.
+    sent: Vec<Sent> = []
     /// Dismissed here and not yet gone from the slice: not drawn, and never tapped or dismissed again.
     gone: Vec<str> = []
 }
@@ -30,7 +32,9 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     let still: Vec<str> = []
     for id in s.gone { if at(home.lines, id) is .Some(_) { still.push(id.clone()) } }
     s.gone = move still
-    if !s.away.is_empty() && at(home.lines, s.away) is .None { s.away = "" }
+    let waiting: Vec<Sent> = []
+    for one in s.sent { if at(home.lines, one.id) is .Some(_) { waiting.push(Sent { id: one.id.clone(), ns: one.ns }) } }
+    s.sent = move waiting
     true
 }
 
@@ -187,7 +191,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
     match m {
         .Tap { at } => {
             let lines = c.model.home.lines
-            if at < lines.len() && !s.gone.contains(lines[at].id) && s.away != lines[at].id { out.send(.LineTap { id: lines[at].id.clone() }) }
+            if at < lines.len() && !s.gone.contains(lines[at].id) && !pending(s, lines[at].id) { out.send(.LineTap { id: lines[at].id.clone() }) }
         }
     }
 }
@@ -205,12 +209,17 @@ pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool 
     axis is .Sideways && line_at(s, c, id) is .Some(_)
 }
 
+/// Whether a dismissal is still with the shell; the frames go on until none is.
+pub fn waiting(s: State) -> bool { !s.sent.is_empty() }
+
+priv fn pending(s: State, id: str) -> bool {
+    for one in s.sent { if one.id == id { return true } }
+    false
+}
+
 priv fn dismiss(mut s: State, id: str, mut out: next.Out) {
-    if s.gone.contains(id) || s.away == id { return }
-    // An earlier one still in flight is dropped where it is.
-    if !s.away.is_empty() { s.gone.push(s.away.clone()) }
-    s.away = id.clone()
-    s.away_ns = 0
+    if s.gone.contains(id) || pending(s, id) { return }
+    s.sent.push(Sent { id: id.clone(), ns: 0 })
     out.send(.LineDismiss { id: id.clone() })
 }
 
@@ -262,28 +271,31 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     for i in order(s, c) { list.push(ui.android.ReaderAction { id: go_id(c.model.home.lines[i].id), label: "Dismiss" }) }
 }
 
-/// Takes a dismissed row out once it has flown off, and brings it back if the slice still has it well after.
+/// Takes each dismissed row out once it has flown off, and brings it back if the slice still has it well after.
 priv fn settle<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>) {
-    if s.away.is_empty() { return }
-    if at(c.model.home.lines, s.away) is .None {
-        s.away = ""
-        return
+    if s.sent.is_empty() { return }
+    let waiting: Vec<Sent> = []
+    for one in s.sent {
+        if at(c.model.home.lines, one.id) is .None { continue }
+        let sent = if one.ns == 0 { w.now_ns } else { one.ns }
+        let since = if w.now_ns > sent { w.now_ns - sent } else { 0u64 }
+        let id = row_id(one.id)
+        if since >= REFUSED_NS {
+            let still: Vec<str> = []
+            for other in s.gone { if other != one.id { still.push(other.clone()) } }
+            s.gone = move still
+            let from = if c.look.calm { 0.0 } else { c.width }
+            w.motion.animate(id, .X, ui.motion.Pose { x: from, v: 0.0 }, 0.0, w.now_ns, .Curve(next.gesture.RISE))
+            w.invalidate()
+            continue
+        }
+        if !s.gone.contains(one.id) && (c.look.calm || since >= FLIGHT_NS || w.motion.at(id, .X, w.now_ns).x >= c.width - 1.0) {
+            s.gone.push(one.id.clone())
+            w.invalidate()
+        }
+        waiting.push(Sent { id: one.id.clone(), ns: sent })
     }
-    if s.away_ns == 0 { s.away_ns = w.now_ns }
-    let since = if w.now_ns > s.away_ns { w.now_ns - s.away_ns } else { 0u64 }
-    let id = row_id(s.away)
-    if since >= REFUSED_NS {
-        let still: Vec<str> = []
-        for one in s.gone { if one != s.away { still.push(one.clone()) } }
-        s.gone = move still
-        s.away = ""
-        let from = if c.look.calm { 0.0 } else { c.width }
-        w.motion.animate(id, .X, ui.motion.Pose { x: from, v: 0.0 }, 0.0, w.now_ns, .Curve(next.gesture.RISE))
-        w.invalidate()
-    } else if !s.gone.contains(s.away) && (c.look.calm || since >= FLIGHT_NS || w.motion.at(id, .X, w.now_ns).x >= c.width - 1.0) {
-        s.gone.push(s.away.clone())
-        w.invalidate()
-    }
+    s.sent = move waiting
     w.pending = w.pending.join(.Paint)
 }
 
