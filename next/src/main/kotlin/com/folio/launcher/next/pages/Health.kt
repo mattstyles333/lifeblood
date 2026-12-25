@@ -102,6 +102,8 @@ internal object HealthDesk {
 
     fun connect(activity: Activity) {
         val wanted = HealthReader.PERMISSIONS.toMutableSet()
+        // Nothing here reads in the background, and Next's manifest doesn't declare it.
+        wanted.remove(HealthReader.BACKGROUND_PERMISSION)
         optional.forEach { wanted.add("android.permission.health.READ_${it.uppercase(Locale.ROOT)}") }
         wanted.add("android.permission.health.READ_HEALTH_DATA_HISTORY")
         requestedAt = SystemClock.elapsedRealtime()
