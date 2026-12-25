@@ -87,7 +87,8 @@ import com.folio.launcher.data.QuickAnswer
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.data.SearchHint
-import com.folio.launcher.data.SearchRoute
+import com.folio.launcher.data.SearchTarget
+import com.folio.launcher.data.SearchTargets
 import com.folio.launcher.data.SessionPeek
 import com.folio.launcher.data.Spotify
 import com.folio.launcher.data.StatusShade
@@ -96,7 +97,10 @@ import com.folio.launcher.recents.DockRowHeight
 import com.folio.launcher.recents.ExpandingDock
 import com.folio.launcher.search.AppPicker
 import com.folio.launcher.search.AskOverlay
+import com.folio.launcher.search.SearchFound
+import com.folio.launcher.search.SearchOpenCode
 import com.folio.launcher.search.SearchOverlay
+import com.folio.launcher.search.findInSearch
 import com.folio.launcher.ui.FrostScrim
 import com.folio.launcher.ui.FrostedGround
 import com.folio.launcher.ui.PassOrange
@@ -106,9 +110,11 @@ import com.folio.launcher.ui.rememberFrostedPrint
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(
@@ -117,7 +123,8 @@ fun HomeScreen(
     requestedPage: String?,
     onPageHandled: () -> Unit,
     launches: Map<String, List<Long>>,
-    onLaunch: (LaunchableApp) -> Unit,
+    /** False when it did not open. */
+    onLaunch: (LaunchableApp) -> Boolean,
     onAppInfo: (LaunchableApp) -> Unit,
     onPin: (Int, LaunchableApp) -> Unit,
     onReorder: (Int, Int) -> Unit,
@@ -145,7 +152,14 @@ fun HomeScreen(
     onSearchQuery: (String) -> Unit = {},
     /** Search is opening: Jev's connection can be opened ahead of the first keystroke. */
     onSearchOpen: () -> Unit = {},
-    onSearchRoute: (SearchRoute, String) -> Unit = { _, _ -> },
+    /** Folded search → the app opened for it last time. */
+    searchPicks: Map<String, String> = emptyMap(),
+    onSearchPick: (String, LaunchableApp) -> Unit = { _, _ -> },
+    /** The typed words to one place; false when nothing opened. */
+    onSearchSend: (SearchTarget, String) -> Boolean = { _, _ -> false },
+    onSearchMusic: (String) -> Boolean = { false },
+    /** [onAskOpenCode] from Search's OpenCode tab, whatever the chosen AI app is. */
+    onSearchOpenCode: (String, String, Long, Long) -> Unit = { _, _, _, _ -> },
     /** Swipe down on idle: the notification shade, unless a test listens in. */
     onExpandShade: (() -> Unit)? = null,
     /** A held app's shortcuts for its menu (none unless Opagent is Home); read off the main thread. */
@@ -226,6 +240,11 @@ fun HomeScreen(
     var askToken by remember { mutableLongStateOf(0L) }
     /** The board's server ticket the chips were drawn from, fixed when the overlay opened. */
     var askTicket by remember { mutableLongStateOf(0L) }
+    /** This opening of Search, from the same count as Ask's, so neither shows the other's result. */
+    var searchToken by remember { mutableLongStateOf(0L) }
+    /** The ticket of the board Search's projects were first drawn from; null until there is one. */
+    var searchTicket by remember { mutableStateOf<Long?>(null) }
+    var found by remember { mutableStateOf(SearchFound()) }
     var pinSlot by remember { mutableIntStateOf(-1) }
     var lookOverride by remember { mutableStateOf<RingerVisual?>(null) }
     var flashLook by remember { mutableStateOf(false) }
@@ -295,6 +314,21 @@ fun HomeScreen(
     val gymShown = settled == HomePage.Gym
     val passPageShown = rememberUpdatedState(onPassPageShown)
     LaunchedEffect(showPass) { passPageShown.value(showPass) }
+
+    fun closeSearch() {
+        searchOpen = false
+        query = ""
+        onAskResultShown()
+    }
+
+    /** What the phone itself finds for [typed] (trimmed), as things stand now. */
+    fun find(typed: String): SearchFound = findInSearch(typed, state.apps, launches, searchPicks) {
+        Ranking.suggest(
+            apps = state.apps.filter { it.packageName !in state.hiddenPackages },
+            rail = state.rail.mapNotNull { it.app },
+            launches = launches,
+        )
+    }
 
     fun moveToPage(page: Int) {
         val ps = pagerState ?: return
@@ -463,6 +497,12 @@ fun HomeScreen(
         fun openSearch() {
             view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             askOpen = false
+            query = ""
+            // The first frame already has its rows, never the last search's.
+            found = find("")
+            onAskResultShown()
+            searchToken = onNewAskToken()
+            searchTicket = if (state.searchOpenCode) state.askTicket else null
             searchOpen = true
             onSearchOpen()
         }
@@ -564,10 +604,7 @@ fun HomeScreen(
                     askQuery = ""
                     onAskResultShown()
                 }
-                searchOpen -> {
-                    searchOpen = false
-                    query = ""
-                }
+                searchOpen -> closeSearch()
                 pull.locked -> animateSheetTo(peekSheetPx)
                 pull.showing -> collapse()
                 // After the overlays (and the sheet), Back on the pass page returns to the print.
@@ -1051,50 +1088,68 @@ fun HomeScreen(
             }
         }
 
-        val results = remember(query, state.apps, launches, state.rail, state.hiddenPackages) {
-            if (query.isBlank()) {
-                Ranking.suggest(
-                    apps = state.apps.filter { it.packageName !in state.hiddenPackages },
-                    rail = state.rail.mapNotNull { it.app },
-                    launches = launches,
-                )
-            } else {
-                Ranking.search(query, state.apps, launches)
-            }
+        // However Search closed, a question still on its way to Jev is let go.
+        LaunchedEffect(searchOpen) { if (!searchOpen) onSearchQuery("") }
+        // Ranked off the frame. A newer keystroke cancels the older look, so rows only ever move
+        // forward; use counts and picks arriving meanwhile wait for the next keystroke.
+        LaunchedEffect(searchOpen, query, state.apps) {
+            if (!searchOpen) return@LaunchedEffect
+            val typed = query.trim()
+            if (found.query == typed && found.source === state.apps) return@LaunchedEffect
+            found = withContext(Dispatchers.Default) { find(typed) }
         }
-        LaunchedEffect(searchOpen, query) { onSearchQuery(if (searchOpen) query else "") }
-        val aiApp = remember(state.apps, state.aiPackage) {
-            state.apps.firstOrNull { it.packageName == state.aiPackage }
+        val searchTargets = remember(state.apps, state.aiPackage, state.searchOpenCode) {
+            SearchTargets.available(state.apps, state.aiPackage, openCodeConnected = state.searchOpenCode)
+        }
+        // The projects belong to the first board this opening could show, and so does the ticket.
+        LaunchedEffect(searchOpen, state.searchOpenCode, state.askTicket) {
+            if (searchOpen && searchTicket == null && state.searchOpenCode) searchTicket = state.askTicket
         }
         val webApp = remember(state.apps) { state.apps.firstOrNull { it.packageName == GoogleSearch.PACKAGE } }
         val musicApp = remember(state.apps) { state.apps.firstOrNull { it.packageName == Spotify.PACKAGE } }
         SearchOverlay(
             visible = searchOpen,
+            opening = searchToken,
             query = query,
-            onQueryChange = { query = it },
-            results = results,
+            onQueryChange = { if (searchOpen) query = it },
+            found = found,
+            findNow = { find(it) },
+            onThink = onSearchQuery,
+            hint = searchHint,
+            targets = searchTargets,
+            openCodeNow = SearchOpenCode(
+                connected = state.searchOpenCode,
+                projects = state.searchProjects,
+                sending = state.askSending,
+                outcome = state.askOutcome?.takeIf { it.token == searchToken }?.start,
+            ),
             accent = state.accent,
             iconSaturation = iconSat,
-            hint = searchHint,
-            aiApp = aiApp,
-            webApp = webApp,
-            musicApp = musicApp,
-            onRoute = { route ->
-                val typed = query.trim()
-                searchOpen = false
-                query = ""
-                onSearchRoute(route, typed)
+            webIcon = webApp?.icon,
+            musicIcon = musicApp?.icon,
+            still = motion.still,
+            // Each press closes Search as it lands, so a second one on the way out finds it closed
+            // and does nothing.
+            onLaunch = { app, words ->
+                !searchOpen || onLaunch(app).also { opened ->
+                    if (opened) {
+                        onSearchPick(words, app)
+                        closeSearch()
+                    }
+                }
             },
-            onLaunch = {
-                onLaunch(it)
-                searchOpen = false
-                query = ""
+            onMenu = { app, anchor -> if (searchOpen) openMenu(app, anchor) },
+            onSend = { target, text ->
+                !searchOpen || onSearchSend(target, text).also { opened -> if (opened) closeSearch() }
             },
-            onMenu = { app, anchor -> openMenu(app, anchor) },
-            onDismiss = {
-                searchOpen = false
-                query = ""
+            onMusic = { term ->
+                !searchOpen || onSearchMusic(term).also { opened -> if (opened) closeSearch() }
             },
+            onStartSession = { text, directory ->
+                val ticket = searchTicket
+                if (searchOpen && ticket != null) onSearchOpenCode(text, directory, ticket, searchToken)
+            },
+            onDismiss = { if (searchOpen) closeSearch() },
         )
 
         // The menu belongs to the sheet or search result it was opened on: when that goes (or the
@@ -1162,6 +1217,13 @@ fun HomeScreen(
             askOpen = false
             askQuery = ""
             onAskResultShown()
+        }
+        LaunchedEffect(askOutcome) {
+            if (askOutcome == null || askOutcome.token != searchToken) return@LaunchedEffect
+            if (askOutcome.start !is AskStart.Started) return@LaunchedEffect
+            val at = searchToken
+            delay(1200)
+            if (searchOpen && searchToken == at) closeSearch()
         }
 
         // The peek card (brief folio-7): a docket that rises from the bottom of the screen and is

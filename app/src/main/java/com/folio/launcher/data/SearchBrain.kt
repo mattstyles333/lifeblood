@@ -14,7 +14,7 @@ sealed interface SearchRoute {
     data class Music(val term: String) : SearchRoute
 }
 
-/** What search shows on top of the local matches, for [query] only. */
+/** What Jev adds under the local matches, for [query] only. It never changes what Enter does. */
 data class SearchHint(
     val query: String = "",
     val route: SearchRoute? = null,

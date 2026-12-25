@@ -6,7 +6,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
 
 - Car surfaces: Android Auto, the car board and Call OpenCode were removed in 2.8.0. Do not bring
   them back, and do not add any of the things they needed: no widget host (nothing is ever drawn on
-  the home screen), no foreground service, no media3, and no car templates or voice search. Owner ask
+  the home screen), no foreground service, no media3, and no car templates or car voice search. Owner ask
   2026-12-21: "give opagent full access to all android permissions period - then expose em all to
   hub" — `SYSTEM_ALERT_WINDOW` is declared and asked for on Settings › Permissions; no overlay UI is
   drawn yet. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front, and Search (one spoken phrase through Hex, after a press), only while Search is on screen and Opagent is in front.
@@ -31,7 +31,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   and password entered in Settings → OpenCode, plain-https GETs (plus `/api/event` SSE while on
   screen) plus exactly four POSTs (a form answer, a permission decision once or reject — never
   "always" — a session create, and a prompt / follow-up prompt),
-  only on a press: Send, Deny, a full approve-hold on the docket, or Ask's Send with
+  only on a press: Send, Deny, a full approve-hold on the docket, Search's Start session, or Ask's Send with
   OpenCode chosen, with Basic auth; plus the client-MCP WebSocket (`/api/experimental/client-mcp`,
   wss, saved server only, saved pair only, only while Opagent is on screen, on by default and
   answering only the phone tools the owner has left on and permitted); the owner's own hub, which supplies home lines

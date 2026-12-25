@@ -10,6 +10,7 @@ import com.folio.launcher.data.Connectivity
 import com.folio.launcher.data.PrefsStore
 import com.folio.launcher.data.RingerController
 import com.folio.launcher.places.PlaceTracker
+import com.folio.launcher.data.SearchPicks
 import com.folio.launcher.data.UsageStore
 import com.folio.launcher.data.DeviceSignals
 import com.folio.launcher.data.WallpaperRepository
@@ -68,6 +69,8 @@ class FolioApp : Application() {
     lateinit var prefsStore: PrefsStore
         private set
     lateinit var usageStore: UsageStore
+        private set
+    lateinit var searchPicks: SearchPicks
         private set
     internal lateinit var tidbitsStore: TidbitsStore
         private set
@@ -159,6 +162,7 @@ class FolioApp : Application() {
             }
         }
         usageStore = UsageStore(this)
+        searchPicks = SearchPicks(this)
         healthyScope.launch {
             val migrations = getSharedPreferences("folio_migrations", MODE_PRIVATE)
             if (!migrations.getBoolean("repliesRemoved", false)) {
