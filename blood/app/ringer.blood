@@ -195,7 +195,7 @@ priv fn word<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, shown: f32, p: f32
                 })
                 v.row("pill", ui.Box { w: .Hug, h: .Fixed { pt: std.num.max<f32>(56.0, look.pt(look.title.size) * look.title.line + 28.0) }, gap: 12.0, align: .Center, pad: ui.Insets.xy(20.0, 0.0), style: pill }) { mut v =>
                     sign(mut v, look, if refused { "sound" } else { said }, p)
-                    let ink = v.style(ui.Style { color: .Some(look.ink), font: look.font(.Title) })
+                    let ink = v.style(ui.Style { color: .Some(look.ink), font: kit.hugged(look, .Title) })
                     v.text_box("word", text, .Hug, .Hug, ink)
                 }
             }

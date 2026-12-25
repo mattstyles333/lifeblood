@@ -154,7 +154,7 @@ priv fn charge(mut v: ui.View<Msg>, look: kit.Look, level: f32, lit: f32) {
             k.line(from, ui.canvas.Pt.new(3.0 + 42.0 * level, 4.0), ui.canvas.StrokeStyle { ink: fill, ..base })
         }
         v.decorative()
-        let words = v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) })
+        let words = v.style(ui.Style { color: .Some(look.soft), font: kit.hugged(look, .Meta) })
         v.text_box("percent", "${percent}%", .Hug, .Hug, words)
         v.describe(0, "Charging")
     }
