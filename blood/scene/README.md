@@ -1,15 +1,20 @@
 # scene
 
 Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under the interface. It builds one library,
-`libopagent_scene.so`. The interface to it is `host/scene.h`.
+`libopagent_scene.so`. The interface to it is `host/scene.h`. `kind` in the state picks what it shows, at any time:
 
-- Blood (`world.blood`, `terrain.blood`, `light.blood`) owns the world: mesh, camera, light, motion, and whether a frame
+- Land (0): a valley with water, sky and the light of the hour.
+- Signal (1): a dark field of 36,000 light points on slow waves. Each working agent is an orange pulse with a trail, up to
+  eight, and `opagent_scene_touch` sends out a ring.
+
+- Blood (`world.blood`, `terrain.blood`, `light.blood`, `signal.blood`) owns the world: mesh, points, camera, light, motion, and whether a frame
   is due. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
 - `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw.
 - `shaders/` is GLSL. `host/shaders_spv.h` is made from it and committed, so a build needs no shader compiler.
 
-To change the look, edit `terrain.blood`, `light.blood`, the camera in `world.blood` (`view`) and `shaders/`. The host
+To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For
+the land, edit `terrain.blood`, `light.blood`, the camera in `world.blood` (`view`) and `shaders/`. The host
 needs to know only the vertex and `Frame` layouts, which `host/world.h` mirrors.
 
 ## Build
@@ -19,10 +24,17 @@ tools/build.sh android   # build/libopagent_scene.so, arm64
 tools/build.sh desk      # the same code for this machine, and build/render
 tools/shaders.sh         # after editing shaders/
 build/render out.png 0.75 0.55   # time of day, where along the valley
+AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists TOUCH, FRAMES and SWITCH
 ```
 
 Needs Blood 0.0.23 at `~/.local/opt/blood-0.0.23` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
 clang 16 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
+
+## What a frame of Signal costs
+
+One pass, one sample per pixel, no depth test and no blur pass: 36,000 points, then 97 small glows for each pulse. At
+1080x2340 each pixel is painted 1.8 times on average with no agents, 2.3 with two, 3.5 with five and 4.6 with eight; the
+worst pixel about 48 times. Measured on the desk build, not on a phone.
 
 ## When it draws
 

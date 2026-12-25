@@ -1,5 +1,7 @@
 // Draws the scene to a PNG on a desk, through the same calls the phone makes, and prints what a frame costs here.
 //   render OUT.png [time_of_day] [start] [page] [calm] [WxH] [seconds] [theme_strength sky horizon ground accent]
+// Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
+// end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times.
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -90,6 +92,13 @@ int main(int argc, char **argv) {
         uint32_t *colour[] = { &state.sky, &state.horizon, &state.ground, &state.accent };
         for (int i = 0; i < 4; i++) *colour[i] = (uint32_t)strtoul(argv[9 + i], NULL, 16);
     }
+    const char *agents = getenv("AGENTS"), *touch = getenv("TOUCH"), *switches = getenv("SWITCH");
+    float touch_x = 0.5f, touch_y = 0.6f, touch_left = -1.0f;
+    if (agents) { state.kind = SCENE_SIGNAL; state.agents = (uint32_t)strtoul(agents, NULL, 10); }
+    if (touch && sscanf(touch, "%f,%f,%f", &touch_x, &touch_y, &touch_left) != 3) return 2;
+    size_t size = (size_t)w * h * 4;
+    uint8_t *rgba = malloc(size);
+    FILE *film = getenv("FRAMES") ? fopen(argv[1], "wb") : NULL;
     OpagentScene *scene = opagent_scene_create(7, number[1]);
     opagent_scene_set_state(scene, &state);
     opagent_scene_set_offscreen(scene, w, h);
@@ -103,15 +112,26 @@ int main(int argc, char **argv) {
     begun = ms_now();
     while (answer == SCENE_DREW && (float)frames < seconds * 60.0f) {
         now += 16666667ull;
+        if (touch && frames == (uint32_t)((seconds - touch_left) * 60.0f)) opagent_scene_touch(scene, touch_x, touch_y);
+        if (film && opagent_scene_read(scene, rgba, size)) fwrite(rgba, 1, size, film);
         answer = opagent_scene_tick(scene, now);
         if (answer == SCENE_DREW) frames++;
+    }
+    uint32_t turns = switches ? (uint32_t)strtoul(switches, NULL, 10) * 2u : 0u;
+    for (uint32_t i = 0; i < turns; i++) {
+        state.kind ^= 1u;
+        opagent_scene_set_state(scene, &state);
+        now += 16666667ull;
+        answer = opagent_scene_tick(scene, now);
+        OpagentSceneStats at;
+        opagent_scene_stats(scene, &at);
+        printf("kind %u: answer %u, %llu bytes on the GPU\n", state.kind, answer, (unsigned long long)at.gpu_bytes);
     }
     double each = frames ? (ms_now() - begun) / frames : 0.0;
     OpagentSceneStats stats;
     opagent_scene_stats(scene, &stats);
-    size_t size = (size_t)w * h * 4;
-    uint8_t *rgba = malloc(size);
-    bool ok = rgba && opagent_scene_read(scene, rgba, size) && write_png(argv[1], rgba, w, h);
+    bool ok = film ? fclose(film) == 0
+        : rgba && opagent_scene_read(scene, rgba, size) && write_png(argv[1], rgba, w, h);
     printf("%s: %s, %ux%u, %u triangles, %llu frames, first %.0f ms, then %.1f ms each, %.1f MB, %u recoveries, last answer %u\n",
         ok ? argv[1] : "FAILED", stats.device, stats.width, stats.height, stats.triangles,
         (unsigned long long)stats.frames, first, each, (double)stats.gpu_bytes / 1e6, stats.recoveries, answer);

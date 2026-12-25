@@ -54,6 +54,7 @@ Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, debug bu
 
 - `next/` — its Android shell: `HomeActivity`, `Bridge.kt`, `StartLedger.kt` (the plain page after two quick deaths) and
   Blood's own Java view under `org/bloodlang/ui/` (vendored, don't edit). `:next:assembleDebug` needs Blood 0.0.23 and the NDK.
+- `blood/scene/` — the living 3D background in Blood and Vulkan (`libopagent_scene.so`): the land and Signal; its `README.md` has the build.
 - `blood/app/` — its interface in Blood, built into `libnext.so`; the vendored host files are listed in its `README.md`.
 
 ## The fast check

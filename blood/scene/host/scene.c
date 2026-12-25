@@ -15,7 +15,8 @@
 typedef struct Wishes {
     pthread_mutex_t lock;
     OpagentSceneState state;
-    bool has_state, rest, paused;
+    bool has_state, has_touch, rest, paused;
+    float touch_x, touch_y;
     float scale;
     uint32_t fps;
 } Wishes;
@@ -94,20 +95,27 @@ static uint32_t recover(OpagentScene *s, Outcome what, uint64_t now_ns) {
 
 static Outcome draw(OpagentScene *s) {
     if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed)) return NO_DEVICE;
+    if (s->gpu.kind != s->world.state.kind) s->fits = false; // another scene wants other targets
     if (!s->fits) {
+        s->gpu.kind = s->world.state.kind;
         Outcome o = targets_open(&s->gpu, s->window, s->width, s->height, s->scale);
         if (o != DREW) return o;
         s->fits = true;
     }
     VkExtent2D size = s->gpu.targets.extent;
-    SceneFrame frame;
-    // The window's own shape, not the scaled one's, which is rounded to whole pixels.
-    if (!scene_world_frame(&s->world, (float)s->width / (float)s->height, &frame) || frame.first_row >= WORLD_ROWS - 1u)
+    Picture picture = { .kind = s->gpu.kind };
+    float aspect = (float)s->width / (float)s->height; // the window's own, not the scaled one's, which is rounded
+    if (picture.kind == SCENE_SIGNAL) {
+        if (!scene_world_signal(&s->world, aspect, (float)size.height, &picture.signal)
+            || picture.signal.pulse_count > SIGNAL_PULSES) return NO_DEVICE;
+    } else if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) {
         return NO_DEVICE;
-    Outcome o = targets_draw(&s->gpu, &frame);
+    }
+    Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
-    s->stats.triangles = (uint32_t)WORLD_INDICES / 3u + 3u;
+    s->stats.triangles = picture.kind == SCENE_SIGNAL
+        ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u : (uint32_t)WORLD_INDICES / 3u + 3u;
     s->stats.width = size.width;
     s->stats.height = size.height;
     return DREW;
@@ -189,6 +197,15 @@ void scene_host_set_state(OpagentScene *s, const OpagentSceneState *state) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_touch(OpagentScene *s, float x, float y) {
+    if (s == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.touch_x = x;
+    s->wishes.touch_y = y;
+    s->wishes.has_touch = !s->wishes.paused;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
 void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
@@ -201,6 +218,7 @@ void scene_host_pause(OpagentScene *s) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
     s->wishes.paused = true;
+    s->wishes.has_touch = false;
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
@@ -228,7 +246,9 @@ static void take_wishes(OpagentScene *s) {
     }
     s->fps = w->fps;
     s->paused = w->paused;
-    w->has_state = w->rest = false;
+    if (w->has_touch && visible(s))
+        scene_world_touch(&s->world, (float)s->width / (float)s->height, w->touch_x, w->touch_y);
+    w->has_state = w->has_touch = w->rest = false;
     pthread_mutex_unlock(&w->lock);
     if (rest) scene_world_rest(&s->world);
 }

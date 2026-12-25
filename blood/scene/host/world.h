@@ -1,4 +1,4 @@
-// The Blood side, as the host sees it: ../world.blood and ../terrain.blood. Every call answers 0 if Blood trapped.
+// The Blood side, as the host sees it: ../world.blood, ../terrain.blood and ../signal.blood. Every call answers 0 if Blood trapped.
 #ifndef SCENE_WORLD_H
 #define SCENE_WORLD_H
 
@@ -12,10 +12,13 @@ enum { WORLD_COLS = 97, WORLD_ROWS = 161 };
 
 typedef struct SceneVertex { float position[3], patch, normal[3], open; } SceneVertex;
 
+enum { SIGNAL_POINTS = 36000, SIGNAL_PULSES = 8 };
+typedef struct SignalPoint { float x, z, seed; } SignalPoint;
+
 typedef struct SceneWorld {
     uint64_t last_ns, due_ns;
     OpagentSceneState state;
-    float motion[32]; // Blood's own
+    float motion[108]; // Blood's own
     uint32_t started, stale;
 } SceneWorld;
 
@@ -24,14 +27,23 @@ typedef struct SceneFrame {
     uint32_t first_row, spare[3];
 } SceneFrame;
 
-_Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 40, "layout shared with Blood");
-_Static_assert(sizeof(SceneWorld) == 192 && sizeof(SceneFrame) == 240, "layout shared with Blood");
+typedef struct SignalFrame {
+    float clip[16], eye[3], pixels, night[3], rest[17];
+    float moving[20 + 32 + 96];
+    uint32_t pulse_count, spare[3]; // all of it is the block of the shaders
+} SignalFrame;
+
+_Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 48, "layout shared with Blood");
+_Static_assert(sizeof(SceneWorld) == 504 && sizeof(SceneFrame) == 240 && sizeof(SignalFrame) == 768, "layout shared with Blood");
 
 uint32_t scene_world_open(SceneWorld *world, float start);
 uint32_t scene_world_state(SceneWorld *world, const OpagentSceneState *wish);
 uint32_t scene_world_step(SceneWorld *world, uint64_t now_ns, uint32_t fps);
 uint32_t scene_world_rest(SceneWorld *world);
 uint32_t scene_world_frame(const SceneWorld *world, float aspect, SceneFrame *out);
+uint32_t scene_world_signal(const SceneWorld *world, float aspect, float height, SignalFrame *out);
+uint32_t scene_world_touch(SceneWorld *world, float aspect, float x, float y);
+uint32_t scene_world_points(SignalPoint *points, size_t count);
 uint32_t scene_world_mesh(uint32_t seed, SceneVertex *vertices, size_t vertex_count, uint16_t *indices, size_t index_count);
 
 // What ../library.blood passes the calls of scene.h on to.
@@ -40,6 +52,7 @@ void scene_host_destroy(OpagentScene *scene);
 void scene_host_set_surface(OpagentScene *scene, void *window, uint32_t width, uint32_t height);
 void scene_host_resize(OpagentScene *scene, uint32_t width, uint32_t height);
 void scene_host_set_state(OpagentScene *scene, const OpagentSceneState *state);
+void scene_host_touch(OpagentScene *scene, float x, float y);
 void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 uint32_t scene_host_tick(OpagentScene *scene, uint64_t frame_time_ns);
 void scene_host_pause(OpagentScene *scene);

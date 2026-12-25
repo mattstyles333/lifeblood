@@ -7,6 +7,10 @@ pub const REST: u32 = 1
 pub const WAIT: u32 = 2
 pub const DRAW: u32 = 3
 
+/// The scenes to choose from.
+pub const LAND: u32 = 0
+pub const SIGNAL: u32 = 1
+
 /// Speed of the flight, world units a second.
 priv const SPEED: f32 = 2.4
 /// After a pause or a stall the world carries on; it doesn't jump.
@@ -32,6 +36,10 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
+    /// Which scene: `LAND` or `SIGNAL`.
+    pub kind: u32 = LAND
+    /// Pulses that travel the field of Signal, 0 to 8.
+    pub agents: u32 = 0
 }
 
 /// A value on its way to where the launcher wants it.
@@ -51,6 +59,7 @@ pub struct World {
     pointer_x: Follow
     pointer_y: Follow
     light: Light
+    signal: Signal
     /// 0 until the first step has a time to count from.
     started: u32
     /// Not 0 while the picture on screen is out of date.
@@ -103,13 +112,17 @@ fn ease_light(a: Light, b: Light, t: f32) -> Light {
 /// Moves the world on by `dt` seconds.
 fn advance(mut w: World, dt: f32) {
     let s = w.state
+    w.page = w.page.toward(FOLLOW, s.page, dt)
+    w.pointer_x = w.pointer_x.toward(TILT, s.pointer_x, dt)
+    w.pointer_y = w.pointer_y.toward(TILT, s.pointer_y, dt)
+    if s.kind == SIGNAL {
+        w.signal.advance(s, dt)
+        return
+    }
     w.travel += SPEED * dt
     if w.travel >= LOOP { w.travel -= LOOP }
     w.ripple += dt
     if w.ripple >= RIPPLE_WRAP { w.ripple -= RIPPLE_WRAP }
-    w.page = w.page.toward(FOLLOW, s.page, dt)
-    w.pointer_x = w.pointer_x.toward(TILT, s.pointer_x, dt)
-    w.pointer_y = w.pointer_y.toward(TILT, s.pointer_y, dt)
     w.light = ease_light(w.light, light_at(s.time_of_day, s.theme), 1.0 - (-(dt * 3.0)).exp())
 }
 
@@ -119,14 +132,17 @@ fn settle(mut w: World) {
     w.page = Follow {}
     w.pointer_x = Follow {}
     w.pointer_y = Follow {}
-    w.light = light_at(s.time_of_day, s.theme)
+    if s.kind == SIGNAL { w.signal.settle(s) } else { w.light = light_at(s.time_of_day, s.theme) }
 }
 
 /// Whether going from `a` to `b` changes the still picture. The clock counts in steps of five minutes.
 fn still_differs(a: State, b: State) -> bool {
+    if a.kind != b.kind || a.theme != b.theme || a.calm != b.calm { return true }
+    // Signal looks the same all day.
+    if b.kind == SIGNAL { return a.agents != b.agents }
     let slot_a = std.f32.floor(a.time_of_day * 288.0)
     let slot_b = std.f32.floor(b.time_of_day * 288.0)
-    slot_a != slot_b || a.theme != b.theme || a.calm != b.calm
+    slot_a != slot_b
 }
 
 fn view(w: World, aspect: f32) -> Frame {
@@ -179,6 +195,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         pointer_x: Follow {}
         pointer_y: Follow {}
         light: light_at(0.5, Theme {})
+        signal: Signal.new()
         started: 0
         stale: 1
     }
@@ -194,7 +211,11 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
+    if s.kind != SIGNAL { s.kind = LAND }
+    s.agents = std.num.min(s.agents, PULSES)
     if still_differs(w.state, s) { w.stale = 1 }
+    // Another scene starts with a frame of its own at once.
+    if s.kind != w.state.kind { w.started = 0 }
     w.state = s
     1
 }
@@ -213,6 +234,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         // The first frame after a start or a rest: the camera is where it was left, the light is already right.
         w.started = 1
         w.light = light_at(w.state.time_of_day, w.state.theme)
+        w.signal.inks = inks_for(w.state.theme)
         w.last_ns = now_ns
         w.due_ns = now_ns + period
         w.stale = 1

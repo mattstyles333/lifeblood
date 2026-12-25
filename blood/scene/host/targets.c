@@ -173,20 +173,7 @@ void targets_close(Gpu *g, bool keep_surface) {
     *t = (Targets){ 0 };
 }
 
-static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, uint32_t first_row) {
-    Targets *t = &g->targets;
-    const VkClearValue clear[3] = { [1] = { .depthStencil = { 1.0f, 0 } } };
-    const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = g->pass,
-        .framebuffer = t->framebuffers[image], .renderArea = { { 0, 0 }, t->extent }, .clearValueCount = 3,
-        .pClearValues = clear };
-    g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
-    float w = (float)t->extent.width, h = (float)t->extent.height;
-    const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f }; // y up, as the world has it
-    const VkRect2D all = { { 0, 0 }, t->extent };
-    g->CmdSetViewport(c, 0, 1, &viewport);
-    g->CmdSetScissor(c, 0, 1, &all);
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->set, 0, NULL);
-
+static void draw_land(Gpu *g, VkCommandBuffer c, uint32_t first_row) {
     // Near to far, and the sky last, so hidden pixels are never shaded.
     const VkDeviceSize start = 0;
     g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->ground);
@@ -199,6 +186,38 @@ static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, uin
     g->CmdDraw(c, 4, 1, 0, 0);
     g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->sky);
     g->CmdDraw(c, 3, 1, 0, 0);
+}
+
+static void draw_signal(Gpu *g, VkCommandBuffer c, uint32_t pulses) {
+    const VkDeviceSize start = 0;
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->field);
+    g->CmdBindVertexBuffers(c, 0, 1, &g->points.buffer, &start);
+    g->CmdDraw(c, SIGNAL_POINTS, 1, 0, 0);
+    if (pulses == 0) return;
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pulse);
+    g->CmdDraw(c, 4, pulses * PULSE_SPRITES, 0, 0);
+}
+
+static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, const Picture *p) {
+    Targets *t = &g->targets;
+    VkClearValue clear[3] = { [1] = { .depthStencil = { 1.0f, 0 } } };
+    if (p->kind == SCENE_SIGNAL) {
+        const float *night = p->signal.night;
+        clear[0].color = (VkClearColorValue){ .float32 = { night[0], night[1], night[2], 1.0f } };
+    }
+    const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = g->pass,
+        .framebuffer = t->framebuffers[image], .renderArea = { { 0, 0 }, t->extent }, .clearValueCount = 3,
+        .pClearValues = clear };
+    g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    float w = (float)t->extent.width, h = (float)t->extent.height;
+    const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f }; // y up, as the world has it
+    const VkRect2D all = { { 0, 0 }, t->extent };
+    g->CmdSetViewport(c, 0, 1, &viewport);
+    g->CmdSetScissor(c, 0, 1, &all);
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->set, 0, NULL);
+
+    if (p->kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
+    else draw_land(g, c, p->land.first_row);
     g->CmdEndRenderPass(c);
 
     if (!g->offscreen) return;
@@ -212,7 +231,7 @@ static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, uin
     g->CmdPipelineBarrier(c, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &to_cpu, 0, NULL);
 }
 
-Outcome targets_draw(Gpu *g, const SceneFrame *frame) {
+Outcome targets_draw(Gpu *g, const Picture *picture) {
     Targets *t = &g->targets;
     Slot *s = &g->slots[g->slot];
     if (g->WaitForFences(g->device, 1, &s->done, VK_TRUE, GPU_WAIT_NS) != VK_SUCCESS) return NO_DEVICE;
@@ -225,12 +244,13 @@ Outcome targets_draw(Gpu *g, const SceneFrame *frame) {
         if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return failed(r);
     }
     // From here a failure leaves an image taken and a semaphore signalled, so it always starts the device again.
-    memcpy(s->frame.mapped, frame->block, sizeof(frame->block));
+    if (picture->kind == SCENE_SIGNAL) memcpy(s->frame.mapped, &picture->signal, sizeof(picture->signal));
+    else memcpy(s->frame.mapped, picture->land.block, sizeof(picture->land.block));
     const VkCommandBufferBeginInfo once = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     if (g->ResetCommandPool(g->device, s->pool, 0) != VK_SUCCESS
         || g->BeginCommandBuffer(s->commands, &once) != VK_SUCCESS) return NO_DEVICE;
-    record(g, s->commands, s, image, frame->first_row);
+    record(g, s->commands, s, image, picture);
     if (g->EndCommandBuffer(s->commands) != VK_SUCCESS
         || g->ResetFences(g->device, 1, &s->done) != VK_SUCCESS) return NO_DEVICE;
 

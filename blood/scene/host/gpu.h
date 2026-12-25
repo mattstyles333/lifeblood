@@ -1,8 +1,9 @@
 // The Vulkan side of the scene. scene.c decides when; this draws.
 //
 // Three layers, each destroyed before the one under it:
-//   Gpu device part (device.c)   instance, device, mesh, frame slots. Lives until destroy or device loss.
-//   Pass part (device.c)         render pass and pipelines. Rebuilt only if the surface wants another pixel format.
+//   Gpu device part (device.c)   instance, device, frame slots, and the mesh or points of each kind once shown. Lives until destroy or device loss.
+//   Pass part (device.c)         render pass and pipelines. For one kind of scene; rebuilt for another, or for another
+//                                pixel format.
 //   Targets (targets.c)          surface, swapchain, depth and multisample images. Gone whenever there is no window.
 // Every handle is VK_NULL_HANDLE until it is made and again after it is destroyed, so each `_close` can run on a part
 // that was only half built, or twice.
@@ -29,7 +30,7 @@
 #endif
 
 #define INSTANCE_FNS(X) \
-    X(DestroyInstance) X(GetDeviceProcAddr) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties) \
+    X(DestroyInstance) X(GetDeviceProcAddr) X(EnumeratePhysicalDevices) X(GetPhysicalDeviceProperties) X(GetPhysicalDeviceFeatures) \
     X(GetPhysicalDeviceFormatProperties) X(GetPhysicalDeviceMemoryProperties) \
     X(GetPhysicalDeviceQueueFamilyProperties) X(CreateDevice)
 
@@ -54,6 +55,18 @@
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CmdBeginRenderPass) X(CmdEndRenderPass) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) \
     X(CmdBindIndexBuffer) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier)
+
+// The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
+#define PULSE_SPRITES 97u
+
+// One frame, for the kind of scene it shows.
+typedef struct Picture {
+    uint32_t kind;
+    union {
+        SceneFrame land;
+        SignalFrame signal;
+    };
+} Picture;
 
 typedef struct Buffer {
     VkBuffer buffer;
@@ -106,18 +119,23 @@ typedef struct Gpu {
     VkQueue queue;
     uint32_t family;
     VkFormat depth_format;
-    VkSampleCountFlagBits samples;
-    Buffer vertices, indices;
+    uint32_t kind;                       // of scene, SCENE_LAND or SCENE_SIGNAL: what the next targets are for
+    VkSampleCountFlagBits most_samples;  // the land's
+    VkSampleCountFlagBits samples;       // of the pass: Signal's points are soft already and need only one
+    uint32_t seed;
+    Buffer vertices, indices, points;    // empty until their kind is first shown
     VkDescriptorSetLayout set_layout;
     VkDescriptorPool descriptors;
     VkPipelineLayout layout;
     Slot slots[SLOTS];
     uint32_t slot;
 
-    VkFormat format; // the pass and the pipelines are for this one
+    VkFormat format; // the pass and the pipelines are for this one,
+    uint32_t pass_kind; // and for this kind of scene
     bool offscreen;
     VkRenderPass pass;
-    VkPipeline ground, water, sky;
+    VkPipeline ground, water, sky; // the land
+    VkPipeline field, pulse;       // Signal
 
     Targets targets;
     uint64_t bytes;
@@ -135,7 +153,7 @@ typedef enum Outcome {
 // device.c
 bool gpu_open(Gpu *gpu, bool offscreen, uint32_t seed);
 void gpu_close(Gpu *gpu);
-bool gpu_pass_for(Gpu *gpu, VkFormat format);
+bool gpu_pass_for(Gpu *gpu, VkFormat format); // for `gpu->kind`; also its mesh or points
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);
 void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
@@ -145,6 +163,6 @@ void gpu_image_close(Gpu *gpu, Image *image);
 // targets.c. `window` NULL means offscreen.
 Outcome targets_open(Gpu *gpu, void *window, uint32_t width, uint32_t height, float scale);
 void targets_close(Gpu *gpu, bool keep_surface);
-Outcome targets_draw(Gpu *gpu, const SceneFrame *frame);
+Outcome targets_draw(Gpu *gpu, const Picture *picture);
 
 #endif
