@@ -37,6 +37,13 @@ pub struct State {
     from: f32 = 0.0
     laid_wide: f32 = 0.0
     laid_tabs: u64 = 0
+    /// The typed words' size: 0 the largest of three.
+    step: u64 = 0
+    /// No word is being written, so the size may change; and what it was last chosen for: room, text size, face.
+    rest: bool = false
+    fitted_room: f32 = 0.0
+    fitted_text: f32 = 0.0
+    fitted_points: bool = false
     /// The words being heard go into the field.
     hearing: bool = false
     heard: str = ""
@@ -125,6 +132,33 @@ priv fn State.refresh(mut s: State, typed: str) {
     s.shown = s.ranked.look("${typed.trim()}", s.slice)
 }
 
+/// Whether the edit from `old` to `new` leaves no word half written: nothing left, a space just typed, or many
+/// letters at once, as a paste brings. A keyboard that is still writing a word changes it a letter or a few at a time.
+priv fn at_rest(old: str, new: str) -> bool {
+    if new.is_empty() { return true }
+    let a = std.bytes.of_str(old).view_of()
+    let b = std.bytes.of_str(new).view_of()
+    let most = std.num.min<u64>(a.len(), b.len())
+    let head: u64 = 0
+    loop {
+        if head >= most || a[head] != b[head] { break }
+        head += 1
+    }
+    let tail: u64 = 0
+    loop {
+        if tail >= most - head || a[a.len() - 1 - tail] != b[b.len() - 1 - tail] { break }
+        tail += 1
+    }
+    let end = b.len() - tail
+    if end <= head { return false }
+    if b[end - 1] == 32u8 || b[end - 1] == 10u8 { return true }
+    let letters: u64 = 0
+    for i in head..end { if (b[i] & 192u8) != 128u8 { letters += 1 } }
+    letters >= PASTE
+}
+
+const PASTE: u64 = 8u64
+
 // Ids. Everything hangs in a stack of the screen's own.
 
 pub fn root_id() -> ui.Id { next.within(.Search) }
@@ -153,6 +187,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             s.pull = 0.0
             s.token = "search-${c.now_ns}"
             s.refresh("")
+            s.rest = true
             out.go(.Write { field: "search", text: "" })
             out.go(.Focus { field: "search" })
             out.send(.Query { text: "" })
@@ -173,18 +208,21 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
         }
     }
     if !open { return }
-    let (_, lines) = line_size(s, c)
-    c.fields.enlarge("search", line_font(s, c), lines)
     if s.write {
         s.write = false
         s.copied = false
         out.go(.Write { field: "search", text: s.heard.clone() })
         out.send(.Query { text: s.heard.clone() })
         s.refresh(s.heard.clone())
+        // The field is written over, which restarts the keyboard anyway.
+        s.rest = true
     }
     if s.hearing && s.slice.mic == "off" && !s.heard.is_empty() { s.hearing = false }
     let wide = c.width
     if wide <= 0.0 { return }
+    s.fit(c)
+    let (_, lines) = line_size(s, c)
+    c.fields.enlarge("search", line_font(s, c), lines)
     let tabs = s.tabs()
     let at = s.at().to_f32() - s.drag / wide
     let longest = s.longest()
@@ -371,6 +409,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             if typed != s.heard { s.hush(mut out) }
             s.pressed = false
             s.copied = false
+            s.rest = at_rest(s.typed, typed)
             s.refresh(typed.clone())
             out.send(.Query { text: typed })
         }
