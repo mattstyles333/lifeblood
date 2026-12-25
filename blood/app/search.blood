@@ -33,6 +33,10 @@ pub struct State {
     /// A session was asked for and the shell has not answered yet.
     pressed: bool = false
     copied: bool = false
+    /// Where this opening grew from, below its place; and the room the pages were last laid for.
+    from: f32 = 0.0
+    laid_wide: f32 = 0.0
+    laid_tabs: u64 = 0
     /// The words being heard go into the field.
     hearing: bool = false
     heard: str = ""
@@ -157,14 +161,15 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             next.hold_at(mut w, line_id(), .X, 0.0)
             // It grows from where it was called: the dock, the sheet's search line or the end of a swipe.
             if !c.look.calm {
-                next.hold_at(mut w, body_id(), .Y, called_from(c))
+                s.from = called_from(c)
+                next.hold_at(mut w, body_id(), .Y, s.from)
                 next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
             } else { next.hold_at(mut w, body_id(), .Y, 0.0) }
         } else {
             s.hush(mut out)
             out.send(.Query { text: "" })
             // And goes back the way it came.
-            if !c.look.calm { next.send_to(mut w, body_id(), .Y, called_from(c), next.gesture.SHEET) }
+            if !c.look.calm { next.send_to(mut w, body_id(), .Y, s.from, next.gesture.SHEET) }
         }
     }
     if !open { return }
@@ -172,6 +177,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
     c.fields.enlarge("search", line_font(s, c), lines)
     if s.write {
         s.write = false
+        s.copied = false
         out.go(.Write { field: "search", text: s.heard.clone() })
         out.send(.Query { text: s.heard.clone() })
         s.refresh(s.heard.clone())
@@ -183,6 +189,12 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
     let at = s.at().to_f32() - s.drag / wide
     let longest = s.longest()
     let tab = tab_width(c, tabs, longest)
+    // A turned phone or a new list of places: lay the pages again.
+    if s.laid_wide != wide || s.laid_tabs != tabs {
+        s.laid_wide = wide
+        s.laid_tabs = tabs
+        s.settle = true
+    }
     if s.settle {
         s.settle = false
         let to = s.at().to_f32()
@@ -333,6 +345,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
 /// The app whose row is `id`.
 fn State.row_of(s: State, id: ui.Id) -> Option<u64> {
     if id == top_id() { return s.shown.top }
+    if id == rows_id().child("rows").child("jev").child("go") { return s.ranked.rows.get_cloned(s.slice.answer.app) }
     for i in 0..s.shown.rest.len() { if row_id(i) == id { return .Some(s.shown.rest[i]) } }
     .None
 }

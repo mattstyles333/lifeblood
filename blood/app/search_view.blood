@@ -30,10 +30,10 @@ priv fn ems(words: str) -> (f32, f32) {
     (all, longest)
 }
 
-/// The typed words' size and how many lines they take: huge, smaller as they grow, and never past two lines.
-/// Under a sum they step back, so that the sum is the biggest thing on the page.
+/// The typed words' size and how many lines they take: huge, a step smaller only once two lines can't hold them.
+/// Steps, not a slide: Android restarts the keyboard each time its field changes size.
 pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
-    let big = std.num.min<f32>(c.look.pt(if s.shown.answer.is_empty() || s.at() != 0 { 48.0 } else { 28.0 }), 64.0)
+    let big = std.num.min<f32>(c.look.pt(48.0), 64.0)
     let room = std.num.max<f32>(80.0, c.width - 16.0 - MIC - 20.0)
     let (all, longest) = ems(s.typed)
     // Signal's face gives every letter the same room.
@@ -42,9 +42,10 @@ pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
         longest = longest * 1.2
     }
     let size = big
-    if longest * size > room { size = room / longest }
-    if all * size > room * 1.66 { size = room * 1.66 / all }
-    size = std.num.clamp(std.f32.floor(size), 24.0, big)
+    for step in [1.0f32, 0.75, 0.58] {
+        size = std.f32.floor(big * step)
+        if longest * size <= room && all * size <= room * 1.66 { break }
+    }
     (size, if all * size > room * 0.94 { 2.0 } else { 1.0 })
 }
 
@@ -74,7 +75,7 @@ priv fn dock_height(c: next.Ctx) -> f32 { c.look.font(.Meta).line_height + 46.0 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     // The scene shows softly through.
-    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.80)) })
+    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.85)) })
     v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
     let foot = c.keyboard + c.bottom + dock_height(c)
     let at = s.at()
@@ -90,7 +91,14 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     v.stack_ix(i, ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
                         // Only the pages a finger can reach from here have anything on them.
                         if i + 1 >= at && i <= at + 1 {
-                            if i == 0 { draw_apps(s, c, open, mut v) }
+                            if i == 0 {
+                                draw_apps(s, c, open, mut v)
+                                v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                                    v.decorative()
+                                    let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.9), vertical: true }) })
+                                    v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, style: into })
+                                }
+                            }
                             else if s.to(i) == "opencode" { draw_session(s, c, mut v) }
                             else { draw_send(s, c, i, mut v) }
                         }

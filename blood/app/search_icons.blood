@@ -93,12 +93,14 @@ pub fn alive<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, w: f32, h: f32)
                 let swell: f32 = if light { 0.0 } else { 14.0 - n * 3.0 }
                 let base = ui.canvas.StrokeStyle {
                     width: if light { 2.6 - n } else { 9.0 - n * 2.5 }, caps: ui.CAP_ROUND,
-                    ink: live.with_alpha(if light { 0.95 - n * 0.35 } else { 0.22 + n * 0.16 }),
+                    ink: live.with_alpha(if light { 0.95 - n * 0.35 } else { 0.10 + n * 0.11 }),
                 }
                 let st = if calm { base } else {
                     ui.canvas.StrokeStyle { drift: .Slide { period_ns: (2600 + i * 900) * 1000000 }, s1: 0.55, tail_feather_px: 160.0, ..base }
                 }
                 let half = w * 0.5
+                // Light spills round its line.
+                if light && i == 0 { k.line(p(0.0, y), p(w, y), ui.canvas.StrokeStyle { width: 14.0, caps: ui.CAP_ROUND, ink: live.with_alpha(0.14) }) }
                 k.quad_bezier(p(0.0, y), p(half * 0.5, y - swell), p(half, y), st)
                 k.quad_bezier(p(half, y), p(half * 1.5, y + swell), p(w, y), st)
             }
