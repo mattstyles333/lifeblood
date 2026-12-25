@@ -69,14 +69,15 @@ internal class DocketCoordinator(
         val pair = board.openCodePair ?: return AsksRead(null)
         if (app.connectivity.network.value == Net.None) return AsksRead(null)
         val fetch = openCode.clientFor(pair.first, pair.second).peek(openId, rootId)
-        val refused = fetch.link == OpenCodeLink.Unauthorized || fetch.forbidden
+        val refused = fetch.link == OpenCodeLink.Unauthorized
         val data = fetch.data ?: return AsksRead(null, refused)
         if (extra.value.openCodePair != pair || data.asksFailed) AsksRead(null, refused) else AsksRead(data.asks)
     }
 
     /** Starts the open card's reads again, by hand, after they stopped. */
     fun rereadPeek() {
-        if (extra.value.peek == null || peekJob?.isActive == true) return
+        if (extra.value.peek == null) return
+        peekJob?.cancel()
         extra.update { it.copy(peek = it.peek?.copy(stopped = false, loading = true)) }
         peekJob = scope.launch { peekLoop() }
     }
@@ -119,6 +120,7 @@ internal class DocketCoordinator(
     private data class AnswerTicket(
         val token: Long,
         val openId: String,
+        val rootId: String,
         val url: String,
         val password: String,
     )
@@ -155,7 +157,7 @@ internal class DocketCoordinator(
                 }
             }
         }
-        val ticket = AnswerTicket(-1L, session.openId, pair.first, pair.second)
+        val ticket = AnswerTicket(-1L, session.openId, session.rootId, pair.first, pair.second)
         answerInFlight = ticket
         scope.launch {
             var delivery = Delivery.NotSent
@@ -174,6 +176,8 @@ internal class DocketCoordinator(
                     return@launch
                 }
                 if (outcome is AnswerOutcome.Sent) FolioBuzz.tear(app)
+                if (outcome is AnswerOutcome.Sent) unseen.remove(pair.first to session.rootId)
+                if (uncertain(outcome)) holdUnseen(pair.first, session.rootId, PeekNotice(quick.askId, UNSURE))
                 if (changes(outcome)) {
                     client.reprobeNextTick()
                     openCode.wake()
@@ -197,6 +201,19 @@ internal class DocketCoordinator(
     /** It may have arrived: no reply, or a 5xx, which a proxy can send after OpenCode already has the request. */
     private fun uncertain(outcome: AnswerOutcome): Boolean =
         outcome == AnswerOutcome.Unknown || (outcome is AnswerOutcome.Refused && outcome.status >= 500)
+
+    /** "Couldn't tell" lines the owner may not have seen, by server and root session: the next docket opens with it. */
+    private val unseen = HashMap<Pair<String, String>, PeekNotice>()
+
+    /** Puts [notice] on the open card for that session, or keeps it for the next one opened. */
+    private fun holdUnseen(url: String, rootId: String, notice: PeekNotice) {
+        val card = extra.value.peek
+        if (openCode.started && card != null && card.rootId == rootId) {
+            extra.update { it.copy(peek = it.peek?.copy(notice = notice)) }
+        } else {
+            unseen[url to rootId] = notice
+        }
+    }
 
     /**
      * The peek card's button: that session in the OpenCode app, or nothing when it isn't installed
@@ -283,6 +300,7 @@ internal class DocketCoordinator(
                     openInstalled = installed,
                     readAtMs = System.currentTimeMillis(),
                     token = token,
+                    notice = it.openCodePair?.let { pair -> unseen.remove(pair.first to session.rootId) },
                 ),
             )
         }
@@ -430,7 +448,7 @@ internal class DocketCoordinator(
             noticeStillSending(ask.id)
             return false
         }
-        val ticket = AnswerTicket(peek.token, peek.openId, server.url, server.password)
+        val ticket = AnswerTicket(peek.token, peek.openId, peek.rootId, server.url, server.password)
         answerInFlight = ticket
         extra.update { state ->
             val card = state.peek ?: return@update state
@@ -581,13 +599,13 @@ internal class DocketCoordinator(
             if (sameCard) closePeek()
             return
         }
-        val text = if (uncertain(outcome)) "Couldn't tell if that was sent. Check in OpenCode." else when (outcome) {
+        val text = if (uncertain(outcome)) UNSURE else when (outcome) {
             is AnswerOutcome.Sent -> sentLabel
             is AnswerOutcome.Gone -> goneLabel
             is AnswerOutcome.Changed -> "That changed. Look again."
-            is AnswerOutcome.NotFound -> "Not sent: OpenCode no longer has that. Check there."
+            is AnswerOutcome.NotFound -> "Didn't go through: OpenCode no longer has that. Check there."
             is AnswerOutcome.Refused -> "OpenCode refused that (${outcome.status})."
-            AnswerOutcome.Unknown -> "Couldn't tell if that was sent. Check in OpenCode."
+            AnswerOutcome.Unknown -> UNSURE
             AnswerOutcome.Unreachable -> "OpenCode isn't answering."
             AnswerOutcome.Unauthorized, AnswerOutcome.NotSet, AnswerOutcome.ServerChanged -> ""
         }
@@ -597,7 +615,11 @@ internal class DocketCoordinator(
             openCode.wake()
         }
         // Only the card instance the press came from is written to, and only its own server; a
-        // card closed and reopened (or a paste in between) is a different one, and is left alone.
+        // card closed and reopened (or a paste in between) is a different one, and is left alone,
+        // except for "couldn't tell", which the owner has to see before pressing again.
+        if (sameServer && uncertain(outcome) && (!sameCard || !openCode.started)) {
+            holdUnseen(ticket.url, ticket.rootId, PeekNotice(ask.id, text))
+        }
         if (sameCard && sameServer) {
             extra.update { state ->
                 val card = state.peek ?: return@update state
@@ -648,7 +670,15 @@ internal class DocketCoordinator(
             refreshPeek()
             // The card closed, or the link was refused: this read's job is done.
             if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return markPeekStopped()
-            delay(OPENCODE_TICK_MS)
+            val waiting = extra.value.peek?.takeIf { it.awaitingBoard }
+            if (waiting == null) {
+                delay(OPENCODE_TICK_MS)
+            } else {
+                // Read as soon as the board is there.
+                extra.first {
+                    it.openCode != null || it.peek?.token != waiting.token || it.openCodeLink == OpenCodeLink.Unauthorized
+                }
+            }
         }
     }
 
@@ -656,7 +686,14 @@ internal class DocketCoordinator(
     private suspend fun refreshPeek() {
         val opened = extra.value.peek ?: return
         // A restored cross-session card has no live ask binding yet.
-        if (opened.rootId != opened.openId && extra.value.openCode == null) return
+        val unbound = opened.rootId != opened.openId && extra.value.openCode == null
+        if (unbound != opened.awaitingBoard) {
+            extra.update {
+                val peek = it.peek
+                if (peek == null || peek.token != opened.token) it else it.copy(peek = peek.copy(awaitingBoard = unbound))
+            }
+        }
+        if (unbound) return
         val prefs = try {
             prefsStore.data.first()
         } catch (e: CancellationException) {
@@ -697,6 +734,11 @@ internal class DocketCoordinator(
         when (fetch.link) {
             OpenCodeLink.Ok -> {
                 val data = fetch.data ?: return
+                // The saved password reads again: the refusal is over.
+                if (extra.value.openCodeLink == OpenCodeLink.Unauthorized) {
+                    extra.update { it.copy(openCodeLink = null) }
+                    openCode.pollNow()
+                }
                 extra.update {
                     val peek = it.peek
                     if (peek == null || peek.token != opened.token) {
@@ -748,6 +790,10 @@ internal class DocketCoordinator(
         val current = extra.value.peek ?: return
         val row = board.all.firstOrNull { it.rootId == current.rootId && it.openId == current.openId }
         if (row == null) {
+            // A subagent's question goes with its answer: keep "couldn't tell" for the root's next docket.
+            val kept = current.notice?.takeIf { it.text == UNSURE && current.openId != current.rootId }
+            val url = current.server?.url
+            if (kept != null && url != null) unseen[url to current.rootId] = kept
             closePeek()
             return
         }
@@ -817,6 +863,8 @@ internal class DocketCoordinator(
 
         /** A press while one answer is already on its way, refused rather than queued (folio-8-fix note 3). */
         private const val STILL_SENDING = "Still sending the last one."
+        /** The kept line: a send that may or may not have arrived. */
+        const val UNSURE = "Couldn't tell if that was sent. Check in OpenCode."
         private const val SERVER_CHANGED = "OpenCode's address changed. Open the card again."
     }
 }

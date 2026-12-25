@@ -34,7 +34,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val sources = listOf(
+internal val lineSources = listOf(
     Triple("routine", "Routine", "Today’s plan"),
     Triple("sleep", "Sleep", "Last night’s sleep"),
     Triple("weather", "Weather", "Forecast and rain warnings"),
@@ -83,7 +83,7 @@ internal fun ColumnScope.LinesSettings(accent: Color, back: () -> Unit) {
     }, color = PrintInk, fontSize = 12.sp)
     Spacer(Modifier.height(16.dp))
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        for ((key, title, subtitle) in sources) {
+        for ((key, title, subtitle) in lineSources) {
             SwitchRow(title, subtitle, lines.enabled(key), accent, enabled, "lines_$key", { checked ->
                 save(JSONObject().put("sources", JSONObject().put(key, checked)),
                     lines.copy(sources = lines.sources + (key to checked)))

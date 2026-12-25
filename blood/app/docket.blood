@@ -83,7 +83,7 @@ pub struct Slice {
     pub project: str = ""
     pub state: str = ""
     pub loading: bool = false
-    /// What the card has been read: "never", "loading", "ok", "failed" after a good read, or "stopped" with no further read planned.
+    /// What the card has been read: "never", "loading", "ok", "failed" after a good read, "waiting" for the session list, or "stopped" with no further read planned.
     pub read: str = ""
     pub said: str = ""
     pub busy: bool = false
@@ -107,6 +107,10 @@ pub struct Slice {
     pub earlier: Vec<Earlier> = []
     /// The password was refused.
     pub refused: bool = false
+    /// The last read was refused for another reason.
+    pub forbidden: bool = false
+    /// An earlier send from here may not have arrived, and no other line says so.
+    pub kept: bool = false
 }
 
 /// The values picked for one question. `flag`: 1 yes, 0 no, -1 not chosen.
@@ -260,6 +264,8 @@ pub struct Says {
     pub earlier: str = ""
     /// In place of the reply box when what the session asks couldn't be read.
     pub unread: str = ""
+    /// A send this screen has no record of, which may not have arrived.
+    pub kept: str = ""
     /// The last press.
     pub refused: str = ""
     pub read: str = ""
@@ -307,22 +313,25 @@ priv fn says(s: State) -> Says {
         else if p.past == "unknown" { "Couldn't tell if your answer to an earlier request arrived." }
         else { "" }
     let read = if p.refused { password.clone() }
+        else if p.forbidden { "OpenCode refused that read." }
         else if p.read == "stopped" { "Stopped reading this session." }
+        else if p.read == "waiting" { "Waiting for the session list before reading this." }
         else if p.read == "loading" { "Reading…" }
         else if p.read == "never" { "Couldn't read this session. Trying again." }
         else if p.read == "failed" { "Couldn't read it just now. Trying again." }
         else { "" }
     let held = if going { "Sending…" }
-        else if p.read == "loading" { "Send waits until the session has been read." }
+        else if p.read == "loading" || p.read == "waiting" { "Send waits until the session has been read." }
         else if p.read == "never" { "Can't send until the session has been read." }
         else if p.read == "stopped" { "Can't send until the session is read again." }
-        else if p.read != "ok" || p.refused { "Can't send until a read works again." }
+        else if p.read != "ok" || p.refused || p.forbidden { "Can't send until a read works again." }
         else if p.busy { "Can't send until the last send is settled." }
         else { "" }
     Says {
         earlier: if p.earlier.is_empty() { "" } else { "Couldn't tell if an earlier reply arrived." }
         unread: if !unread(p) { "" } else if p.read == "stopped" || p.refused { "Couldn't read what it asks." }
             else { "Couldn't read what it asks. Trying again." }
+        kept: if p.kept { "Couldn't tell if something you sent here earlier arrived." } else { "" }
         refused: if s.refused { "That last press sent nothing." } else { "" }
         read
         reply
@@ -437,11 +446,12 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         kit.text(mut v, look, "state", .Meta, line, if p.state == "needsyou" { .Accent } else if p.state == "working" { .Live } else if p.state == "failed" { .Fail } else { .Soft })
                         if p.state == "working" { kit.progress(mut v, look, "live", "Working") }
                         if words.refused != "" { kit.text(mut v, look, "refused", .Body, words.refused, .Fail) }
-                        if words.read != "" { kit.text(mut v, look, "read", .Body, words.read, if p.read == "loading" { .Soft } else { .Fail }) }
+                        if words.read != "" { kit.text(mut v, look, "read", .Body, words.read, if p.read == "loading" || p.read == "waiting" { .Soft } else { .Fail }) }
                         if words.reply != "" {
                             let fine = p.replyState == "sent" || p.replyState == "sending"
                             kit.text(mut v, look, "replied", .Body, words.reply, if fine { .Soft } else { .Fail })
                         }
+                        if words.kept != "" { kit.text(mut v, look, "kept", .Body, words.kept, .Fail) }
                         if p.read == "stopped" { kit.button(mut v, look, "reread", "Read again", .Quiet, .Reread) }
                         for i in 0..p.earlier.len() {
                             let e = p.earlier[i]
@@ -485,7 +495,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                                 kit.text(mut v, look, "held", .Body, words.held, .Soft)
                             }
                         }
-                        let doubted = p.replyState == "unknown" || !p.earlier.is_empty() || p.check != "" || p.answer == "unknown"
+                        let doubted = p.replyState == "unknown" || !p.earlier.is_empty() || p.check != "" || p.answer == "unknown" || p.kept
                         if p.installed { kit.button(mut v, look, "open", "Open in OpenCode", if doubted { .Filled } else { .Quiet }, .OpenCode) }
                     }
                 }

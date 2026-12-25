@@ -7,7 +7,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Toast
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.HomeLink
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.AppShortcut
 import com.folio.launcher.data.HomeUiState
@@ -18,6 +20,7 @@ import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.SettingsCommands
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
@@ -89,11 +92,22 @@ internal class Commands(
         openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
         openSession = { id ->
             val groups = state.sessionGroups
-            (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
+            val found = (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
                 .firstOrNull { it.openId == id || it.rootId == id }
-                ?.let(model::openPeek)
-            // A session that has left the board still opens Sessions.
-            ClassicActivity.open(activity, "sessions")
+            val page = if (state.pageLayout.indexOf(HomePage.Sessions) >= 0) HomePage.Sessions.wire else ""
+            if (found != null) {
+                sessions.open(found)
+                route(page, reset = false, docket = true)
+            } else {
+                val why = if (state.homeLink == HomeLink.Live && !state.boardPreRead) "That session is no longer listed."
+                    else "Couldn't find that session. The list hasn't been read just now."
+                if (page.isEmpty()) {
+                    Toast.makeText(activity, why, Toast.LENGTH_LONG).show()
+                } else {
+                    sessions.tell(why)
+                    route(page, reset = false)
+                }
+            }
         },
         onCheck = {},
     )
@@ -104,20 +118,28 @@ internal class Commands(
         askToken = tokens::of,
     )
 
+    private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
+
     /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
     private fun openPage(wire: String) {
         val page = HomePage.fromWire(wire) ?: return
         if (state.pageLayout.indexOf(page) >= 0) route(wire, reset = false) else ClassicActivity.open(activity, wire)
     }
 
-    /** A permission dialog of a page closed. */
-    fun answered(request: Int, any: Boolean) = pages.answered(request, any)
+    /** A permission dialog of a page or of Settings closed. */
+    fun answered(
+        request: Int,
+        any: Boolean,
+        permissions: Array<out String> = emptyArray(),
+        grantResults: IntArray = IntArray(0),
+    ) = pages.answered(request, any).also { settings.answered(request, permissions, grantResults) }
 
     /** The screen is being destroyed. */
     fun destroyed() = sessions.destroyed()
 
     fun resumed() {
         leftAt = 0L
+        settings.resumed()
         if (ringerAccess) {
             ringerAccess = false
             model.onAccessReturned()
@@ -137,9 +159,9 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean) {
+    fun route(page: String, reset: Boolean, docket: Boolean = false) {
         if (reset) pages.show("home")
-        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset)).toByteArray())
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket)).toByteArray())
     }
 
     fun run(bytes: ByteArray) {
@@ -187,7 +209,7 @@ internal class Commands(
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
             -> sessions.run(c)
-            else -> pages.run(c)
+            else -> if (!settings.run(c)) pages.run(c)
         }
     }
 

@@ -9,7 +9,6 @@ pub enum Msg {
 
 pub fn draw(page: next.Screen, c: next.Ctx, mut v: ui.View<Msg>) {
     let name = match page {
-        .Sessions => "Sessions"
         .Notebook => "Notebook"
         .Feed => "Feed"
         .Day => "Day"

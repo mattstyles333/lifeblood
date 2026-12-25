@@ -503,6 +503,16 @@ class HomeViewModel(
 
     fun cycleAi() = ask.cycleAi()
 
+    /** Next's Settings names the app instead of cycling to it; one that isn't installed changes nothing. */
+    fun setAi(name: String) {
+        val kind = state.value.aiInstalled.firstOrNull { it.name == name } ?: return
+        viewModelScope.launch { app.prefsStore.update { it.copy(aiPackage = kind.packages.first()) } }
+    }
+
+    fun setMotionSpeed(speed: MotionSpeed) {
+        viewModelScope.launch { app.prefsStore.update { it.copy(motionSpeed = speed) } }
+    }
+
     fun openAi(host: Context, prompt: String) = ask.openAi(host, prompt)
 
     /** Search's press: the typed words to one place, leaving the default AI app alone. False: nothing opened. */
@@ -559,6 +569,8 @@ class HomeViewModel(
     fun setPhoneTools(on: Boolean) = phone.setPhoneTools(on)
 
     fun setPhoneTool(name: String, on: Boolean) = phone.setPhoneTool(name, on)
+
+    fun refusePhoneTools(permissions: Set<String>) = phone.refuse(permissions)
 
     fun refreshPhonePermissions() = phone.refreshPermissions()
 

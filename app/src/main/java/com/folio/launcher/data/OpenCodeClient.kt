@@ -653,13 +653,13 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
             return@withContext AskStart.NotSet
         }
         val sessionId = newId("ses")
-        // null: the create's fate is unknown (reply lost, or a gateway answered for the server),
+        // null: the create's fate is unknown (reply lost, or a 5xx),
         // so the id decides it with one GET — never a second POST (brief folio-9c note 4).
         val created: Boolean? = when (val reply = post(SESSION, createBody(sessionId, directory))) {
             is WirePost.Status -> when {
                 reply.code in 200..299 -> true
                 reply.code == 401 -> return@withContext AskStart.Unauthorized
-                reply.code == 502 || reply.code == 504 -> null
+                reply.code >= 500 -> null
                 else -> return@withContext AskStart.Refused(reply.code)
             }
             // Nothing was written: DNS, refused, TLS. No session exists, so say that.
@@ -677,8 +677,8 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
             is WirePost.Status -> when {
                 reply.code in 200..299 -> AskStart.Started(directory)
                 reply.code == 401 -> AskStart.Unauthorized
-                // A gateway answered for the server: the message may or may not have arrived.
-                reply.code == 502 || reply.code == 504 -> AskStart.EmptyLost(directory)
+                // A 5xx can come after the server has the message: it may or may not have arrived.
+                reply.code >= 500 -> AskStart.EmptyLost(directory)
                 else -> AskStart.EmptyRefused(directory, reply.code)
             }
             // The session is there; whether the message went is what the user is told, exactly.

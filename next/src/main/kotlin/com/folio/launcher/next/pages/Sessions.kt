@@ -11,6 +11,7 @@ import android.view.accessibility.AccessibilityManager
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.Delivery
+import com.folio.launcher.data.DocketCoordinator
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
@@ -118,7 +119,11 @@ private fun presses(code: Int) = code == KeyEvent.KEYCODE_ENTER || code == KeyEv
  * So every press it counts began after the last was let go. A text field keeps its repeats. Safe to ask twice.
  */
 internal fun swallowKey(e: KeyEvent, typing: Boolean): Boolean {
-    if (typing || !presses(e.keyCode)) return false
+    if (!presses(e.keyCode)) return false
+    if (typing) {
+        if (e.action == KeyEvent.ACTION_UP && keyDown == e.keyCode) keyDown = 0
+        return false
+    }
     if (e.action == KeyEvent.ACTION_DOWN) {
         if (e.repeatCount > 0 || (keyDown != 0 && keyDown != e.keyCode)) return true
         keyDown = e.keyCode
@@ -264,8 +269,12 @@ private data class Docket(
     /** The last answer to the request up, or to any when none is up; [past] is one to another request. */
     val answer: String = "", val past: String = "",
     val earlier: List<Earlier> = emptyList(),
-    /** The last read or the link was refused the password. */
+    /** The link was refused the password (401). */
     val refused: Boolean = false,
+    /** The last read got a 403. */
+    val forbidden: Boolean = false,
+    /** An earlier send from here may not have arrived, and no line above says so. */
+    val kept: Boolean = false,
 )
 
 @Serializable
@@ -364,7 +373,9 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             val mine = sent[d.open].orEmpty()
             val reply = mine.lastOrNull()
             val first = d.asks.firstOrNull()
-            val check = first?.let { doubtOf(doubted, d.open, it.id, it.print)?.state }.orEmpty()
+            val doubt = first?.let { doubtOf(doubted, d.open, it.id, it.print)?.state }.orEmpty()
+            // A new password is in: the old refusal goes without waiting for the recheck.
+            val check = if (doubt == "refused" && s.homeLink != HomeLink.Refused) "checking" else doubt
             val answer = told[d.open]
             val same = first == null || (answer?.ask == first.id && answer.print == first.print)
             // Buttons that come back after a check start the clock again.
@@ -379,6 +390,9 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 answer = if (same) answer?.state.orEmpty() else "",
                 past = if (same) "" else answer?.state.orEmpty(),
                 earlier = mine.dropLast(1).filter { it.state == "unknown" }.map { Earlier(it.n, it.words) },
+                // The daily app's kept line, for a send this screen has no record of.
+                kept = s.peek?.notice?.text == DocketCoordinator.UNSURE && answer?.state != "unknown" &&
+                    mine.none { it.state == "unknown" },
             )
         }
     return arrayOf(json(Bridge.SESSIONS, board), json(Bridge.PEEK, docket))
@@ -405,11 +419,13 @@ private fun docket(s: HomeUiState): Docket {
         project = p.project,
         state = p.state.name.lowercase(),
         loading = p.loading,
-        // A card holds its server only once a read has worked.
-        refused = refused || p.forbidden,
+        refused = refused,
+        forbidden = p.forbidden,
         read = when {
             p.stopped || refused -> "stopped"
+            p.awaitingBoard -> "waiting"
             p.loading -> "loading"
+            // A card holds its server only once a read has worked.
             p.server == null -> "never"
             p.failed -> "failed"
             else -> "ok"
@@ -474,7 +490,8 @@ internal class SessionCommands(
             return when (result) {
                 null -> "$early“$label” is on its way."
                 Delivery.Sent -> "${early}Sent: “$label”."
-                Delivery.NotSent, Delivery.Refused -> "Not sent: “$label” to $title. Open the session to answer."
+                Delivery.NotSent -> "Not sent: “$label” to $title. Open the session to answer."
+                Delivery.Refused -> "$early“$label” to $title didn't go through. Open the session to check."
                 Delivery.Unknown -> "${early}Couldn't tell if “$label” to $title was sent. Check in OpenCode."
             }
         }
@@ -567,10 +584,7 @@ internal class SessionCommands(
     fun run(c: JsonObject) {
         val open = c.text("open")
         when (c.text("do")) {
-            "s_open" -> find(open, c.text("root"))?.let {
-                openedAt = SystemClock.uptimeMillis()
-                opened = model.openPeek(it)
-            }
+            "s_open" -> find(open, c.text("root"))?.let(::open)
             // A tap beside a docket that has only just risen is the tap that opened it.
             "s_close" -> model.closePeek()
             "s_peek" -> peek(open, c.text("root"))
@@ -601,6 +615,12 @@ internal class SessionCommands(
             // As Blood sent it: the box is emptied only when it still holds exactly this.
             "s_send" -> reply(open, c.text("text"))
         }
+    }
+
+    /** Opens the docket's card: a row here, or "Needs you" on home. */
+    fun open(session: BoardSession) {
+        openedAt = SystemClock.uptimeMillis()
+        opened = model.openPeek(session)
     }
 
     /**
@@ -768,7 +788,7 @@ internal class SessionCommands(
         if (opened != 0L && model.state.value.peek?.token == opened) model.closePeek()
     }
 
-    private fun tell(words: String) {
+    fun tell(words: String) {
         bar.value = bar.value.copy(told = words)
     }
 

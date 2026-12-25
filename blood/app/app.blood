@@ -225,6 +225,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if decode<Route>(data) is .Some(to) {
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
             if to.page != "" { app.frame.go(mut app.surface.inner.window, to.page) }
+            if to.docket { app.frame.open_layer(mut app.surface.inner.window, .Docket) }
         }
         return
     }
