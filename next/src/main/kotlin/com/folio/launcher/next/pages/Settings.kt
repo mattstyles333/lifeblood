@@ -172,6 +172,8 @@ internal data class ActionRow(
     val grantable: Boolean,
     val calendar: Boolean,
     val location: Boolean,
+    val notifications: Boolean,
+    val usage: Boolean,
 )
 
 @Serializable
@@ -192,7 +194,7 @@ internal data class ControlBlock(
 internal data class AgentsBlock(val tools: ToolsBlock?, val changes: List<ChangeRow>, val control: ControlBlock?)
 
 @Serializable
-internal data class PermRow(val id: String, val label: String, val detail: String, val granted: Boolean, val blocked: Boolean)
+internal data class PermRow(val id: String, val label: String, val detail: String, val granted: Boolean, val blocked: Boolean, val partial: Boolean = false)
 
 @Serializable
 internal data class GrantedRow(val label: String, val granted: Boolean)
@@ -618,6 +620,8 @@ internal object SettingsDesk {
                     grantable = missing.any(::hubGrantable),
                     calendar = Needs.READ_CALENDAR in missing,
                     location = missing.any { it.endsWith("_LOCATION") },
+                    notifications = Needs.NOTIFICATION_LISTENER in missing,
+                    usage = Needs.USAGE_ACCESS in missing,
                 )
             },
             recent = control.recent().map {
@@ -634,7 +638,8 @@ internal object SettingsDesk {
             val stuck = missing.any { it in blocked }
             val detail = if (!stuck) group.explanation else
                 "Android blocked this; open App info › ⋮ › Allow restricted settings, then try again"
-            add(PermRow(permId(group.title), group.title, detail, missing.isEmpty(), stuck))
+            val partial = !stuck && missing.isNotEmpty() && missing.size < asks.size
+            add(PermRow(permId(group.title), group.title, detail, missing.isEmpty(), stuck, partial))
         }
         fun special(permission: String?, id: String, label: String, detail: String, granted: () -> Boolean) {
             if (permission == null || permission in declared) {
@@ -645,10 +650,10 @@ internal object SettingsDesk {
             Manifest.permission.ACCESS_BACKGROUND_LOCATION, "background_location", "Location all the time",
             "Background syncs can include location.",
         ) { app.background() }
-        special(null, "notification_access", "Notification access", "Read what's playing and notification groups, never message text.") {
+        special(null, "notification_access", "Notification access", "Read what's playing and your notifications. Phone tools and hub control can give agents their titles and text.") {
             Needs.hasNotificationListener(app)
         }
-        special(Manifest.permission.PACKAGE_USAGE_STATS, "usage_access", "Usage access", "Count app opens and usage time for ranking.") {
+        special(Manifest.permission.PACKAGE_USAGE_STATS, "usage_access", "Usage access", "Count app opens and time in apps for ranking. Phone tools and hub control can give agents today's minutes and the last app used.") {
             Needs.hasUsageAccess(app)
         }
         special(Manifest.permission.ACCESS_NOTIFICATION_POLICY, "dnd", "Do Not Disturb access", "Let Silent switch Do Not Disturb.") {

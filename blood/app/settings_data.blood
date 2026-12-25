@@ -183,6 +183,9 @@ pub struct Action {
     /// The grant covers one a waiting phone tool needs too.
     pub calendar: bool = false
     pub location: bool = false
+    /// The grant covers notification or usage access, which phone tools read with.
+    pub notifications: bool = false
+    pub usage: bool = false
 }
 
 @derive(std.Json)
@@ -216,6 +219,8 @@ pub struct Perm {
     pub detail: str = ""
     pub granted: bool = false
     pub blocked: bool = false
+    /// Some of the group is allowed and some isn't.
+    pub partial: bool = false
 }
 
 @derive(std.Json)

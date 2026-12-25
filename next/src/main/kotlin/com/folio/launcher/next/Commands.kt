@@ -146,6 +146,11 @@ internal class Commands(
         post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset)).toByteArray())
     }
 
+    /** Opagent is no longer in sight: questions that were open end. */
+    fun away() {
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent("", false, true)).toByteArray())
+    }
+
     fun run(bytes: ByteArray) {
         val c = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull() ?: return
         when (c.text("do")) {

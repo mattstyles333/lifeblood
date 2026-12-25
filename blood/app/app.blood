@@ -223,6 +223,11 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     }
     if code == ROUTE {
         if decode<Route>(data) is .Some(to) {
+            // The screen went off or something else came in front.
+            if to.away {
+                next.settings.put_away(mut app.frame.screens.settings)
+                app.surface.inner.window.invalidate()
+            }
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
             if to.page != "" { app.frame.go(mut app.surface.inner.window, to.page) }
         }

@@ -158,7 +158,7 @@ internal data class GridSlice(val keys: List<String>)
 internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean, val hour: Float)
 
 @Serializable
-internal data class RouteEvent(val page: String, val reset: Boolean)
+internal data class RouteEvent(val page: String, val reset: Boolean, val away: Boolean = false)
 
 @Serializable
 internal data class ShortcutRow(val id: String, val label: String)

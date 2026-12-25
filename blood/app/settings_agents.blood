@@ -4,11 +4,14 @@
 ///
 /// Three rules keep a press to what was seen. A switch's node is keyed by the value it shows, so a press that began on
 /// the other value, or a held key, finds nothing once the slice changes. A confirmation is keyed by what it names, so it
-/// ends when that changes. One row sends at most once within `AGAIN_NS`, whichever way it asks.
+/// ends when that changes. One row sends at most once within `AGAIN`, whichever way it asks; turning something off is
+/// never held back. Rows move when a question opens or closes, so for `SETTLE` nothing that a second tap could land on
+/// by chance is taken: not the answer to a question just opened, and nothing turned on after one closed. Both waits end
+/// on a timer, which needs no new frame.
 namespace next.settings_agents
 
-/// Longer than the wait before a held key starts to repeat, and each repeat starts it again.
-priv const AGAIN_NS: u64 = 800000000
+priv const AGAIN: i64 = 800
+priv const SETTLE: i64 = 500
 
 pub enum Msg {
     Tools { on: bool }
@@ -28,6 +31,12 @@ pub enum Msg {
     Cancel
     /// Shows or hides one of the lists of guarded apps.
     Fold { list: str }
+    /// The wait after the send numbered `turn` is over.
+    Free { turn: u64 }
+    /// The question numbered `turn` has been up long enough to answer.
+    Answerable { turn: u64 }
+    /// The rows that moved at `turn` have been still long enough.
+    Still { turn: u64 }
 }
 
 @derive(Copy)
@@ -35,7 +44,11 @@ pub struct State {
     /// The confirmation that is open, as the node it names. `Settings` drops it on Back and on leaving the page.
     pub hold: kit.Hold = kit.no_hold()
     sent: ui.Id = ui.NO_KEY
-    sent_ns: u64 = 0
+    sent_turn: u64 = 0
+    asked_new: bool = false
+    asked_turn: u64 = 0
+    moved: bool = false
+    moved_turn: u64 = 0
     protected_open: bool = false
     messaging_open: bool = false
 }
@@ -80,12 +93,51 @@ priv fn tool_waits_for(slice: next.settings.Slice, name: str) -> str {
     ""
 }
 
+/// The phone tool of this name, if phone tools and it are on.
+priv fn live_tool(slice: next.settings.Slice, name: str) -> str {
+    if slice.agents.tools is .Some(t) {
+        for i in 0..t.rows.len() { if t.on && t.rows[i].on && t.rows[i].name == name { return t.rows[i].title.clone() } }
+    }
+    ""
+}
+
+/// The tools a waiting permission would make live.
 priv fn turns_on(slice: next.settings.Slice, perm: str) -> str {
     match perm {
         "calendar" => tool_waits_for(slice, "calendar")
         "location" | "background_location" => tool_waits_for(slice, "location")
         _ => ""
     }
+}
+
+/// The tools that are on already and would read more with this access.
+priv fn reads_more(slice: next.settings.Slice, perm: str) -> str {
+    let names = ""
+    match perm {
+        "notification_access" => {
+            for tool in ["notifications", "media"] {
+                let t = live_tool(slice, tool)
+                if t != "" { add_name(mut names, t) }
+            }
+        }
+        "usage_access" => names = live_tool(slice, "apps")
+        _ => ()
+    }
+    names
+}
+
+/// What allowing `perm` gives agents besides, as a sentence; "" for nothing.
+pub fn gives_agents(slice: next.settings.Slice, perm: str) -> str {
+    let on = turns_on(slice, perm)
+    if on != "" { return "Also turns on $on" }
+    let more = reads_more(slice, perm)
+    if more == "" { "" } else { "Also lets agents read more through these phone tools, which are on: $more" }
+}
+
+/// Whether the access is known to be missing.
+priv fn lacks(slice: next.settings.Slice, perm: str) -> bool {
+    for i in 0..slice.perms.len() { if slice.perms[i].id == perm { return !slice.perms[i].granted } }
+    false
 }
 
 priv fn guards_have(list: Vec<next.settings.Guard>, pkg: str) -> bool {
@@ -121,21 +173,24 @@ priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v:
         control_line = if k.on { "The hub can control this phone." } else { "The hub can't control this phone." }
     }
     if tools_line == "" && control_line == "" {
-        kit.headline(mut v, look, "headline", "Agents can't act from here.",
-            if slice.trial { "This trial app has no phone tools and no hub control. Opagent itself answers for this phone, with its own settings." }
-            else { "Phone tools and hub control have nothing to show yet." })
+        if slice.trial {
+            kit.headline(mut v, look, "headline", "Agents can't act from here.",
+                "This trial app has no phone tools and no hub control. Opagent itself answers for this phone, with its own settings.")
+        } else {
+            kit.headline(mut v, look, "headline", "Not read yet.")
+        }
     } else if tools_line == "" {
         kit.headline(mut v, look, "headline", control_line)
     } else {
         kit.headline(mut v, look, "headline", tools_line, control_line)
     }
 
-    if slice.agents.tools is .Some(t) { draw_tools(s, look, t, mut v) }
+    if slice.agents.tools is .Some(t) { draw_tools(s, look, slice, t, mut v) }
     draw_changes(look, slice, mut v)
     if slice.agents.control is .Some(k) { draw_control(s, look, slice, k, mut v) }
 }
 
-priv fn draw_tools(s: State, look: kit.Look, t: next.settings.Tools, mut v: ui.View<Msg>) {
+priv fn draw_tools(s: State, look: kit.Look, slice: next.settings.Slice, t: next.settings.Tools, mut v: ui.View<Msg>) {
     kit.section(mut v, look, "tools", "Phone tools",
         "Lets your agents ask this phone things while Opagent is showing. Nothing is sent unless an agent asks, and only for what you leave on.")
     let master: kit.Setting = kit.Setting { label: "Phone tools", help: t.status.clone() }
@@ -161,6 +216,12 @@ priv fn draw_tools(s: State, look: kit.Look, t: next.settings.Tools, mut v: ui.V
         let state = if !t.on { if on { "On, but phone tools are off" } else if waits { "Waiting, and phone tools are off" } else { "Off" } }
             else if waits { "Waiting for Android to allow it" }
             else if t.rows[i].needs != "" { "Off. ${t.rows[i].needs}." }
+            else if on && (name == "notifications" || name == "media") && lacks(slice, "notification_access") {
+                "On. It reads nothing until notification access is allowed in Permissions."
+            }
+            else if on && name == "apps" && lacks(slice, "usage_access") {
+                "On. Today's minutes and the last app used need usage access, in Permissions."
+            }
             else if on { "On" } else { "Off" }
         let row: kit.Setting = kit.Setting {
             label: title.clone(), help: t.rows[i].detail.clone(), state: state.clone(), disabled: !t.on, waiting: waits && t.on
@@ -237,12 +298,16 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
         let grantable = k.actions[i].grantable
         let state = if missing == "" { "Ready" } else if grantable { "Needs $missing · Allow ›" } else { "Needs $missing" }
         let also = ""
+        let more = ""
         if grantable {
             if k.actions[i].calendar { let t = turns_on(slice, "calendar"); if t != "" { add_name(mut also, t) } }
             if k.actions[i].location { let t = turns_on(slice, "location"); if t != "" { add_name(mut also, t) } }
+            if k.actions[i].notifications { more = gives_agents(slice, "notification_access") }
+            if k.actions[i].usage { more = gives_agents(slice, "usage_access") }
         }
+        let help = if also == "" { more.clone() } else if more == "" { "Also turns on $also" } else { "Also turns on $also\n$more" }
         let row: kit.Setting = kit.Setting {
-            label: k.actions[i].label.clone(), help: if also == "" { "" } else { "Also turns on $also" }, state: state.clone()
+            label: k.actions[i].label.clone(), help: help.clone(), state: state.clone()
             disabled: !grantable, waiting: grantable && k.on
         }
         kit.value_row(mut v, look, "action:$id:${onoff(grantable)}", row, .Grant { id: "action:$id" })
@@ -250,7 +315,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
 
     kit.section(mut v, look, "guards", "Apps the hub leaves alone")
     draw_guards(s, look, mut v, "protected", "Protected apps",
-        "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.", k.guarded, s.protected_open)
+        "Wallets, PayPal and UK banks. Accessibility actions refuse while these are in front, and Shizuku won't stop them. A shell command isn't checked: it waits for your tap on that exact command.", k.guarded, s.protected_open)
     draw_guards(s, look, mut v, "messaging", "Messaging apps",
         "The default SMS and phone apps, WhatsApp, Telegram, Signal, Messenger, Gmail, Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front.",
         k.messaging, s.messaging_open)
@@ -339,9 +404,9 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
         if slice.perms[i].granted { continue }
         let id = slice.perms[i].id.clone()
         let blocked = slice.perms[i].blocked
-        let tool = turns_on(slice, id)
+        let gives = gives_agents(slice, id)
         let help = slice.perms[i].detail.clone()
-        if tool != "" { help.push("\nAlso turns on "); help.push(tool) }
+        if gives != "" { help.push("\n"); help.push(gives) }
         if blocked {
             let row: kit.Setting = kit.Setting {
                 label: slice.perms[i].label.clone(), help: help.clone(), state: "Blocked by Android · Open App info ›", waiting: true
@@ -351,7 +416,8 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
             kit.value_row(mut v, look, "again:$id", again, .Grant { id: id.clone() })
         } else {
             let row: kit.Setting = kit.Setting {
-                label: slice.perms[i].label.clone(), help: help.clone(), state: "Not allowed · Allow ›", waiting: true
+                label: slice.perms[i].label.clone(), help: help.clone(), waiting: true
+                state: if slice.perms[i].partial { "Not fully allowed · Allow ›" } else { "Not allowed · Allow ›" }
             }
             kit.value_row(mut v, look, "need:$id", row, .Grant { id: id.clone() })
         }
@@ -374,82 +440,138 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
     }
 }
 
-/// False for the same row again so soon: a held key, or a finger twice before the slice answered.
-priv fn fresh(mut s: State, c: next.Ctx, what: str) -> bool {
+/// False for the same row again so soon: a held key, or a finger twice before the slice answered. A press that is
+/// refused here doesn't start the wait again.
+priv fn fresh(mut s: State, mut cmds: ui.Cmds<Msg>, what: str) -> bool {
     let id = named(what)
-    let soon = s.sent == id && c.now_ns.saturating_sub(s.sent_ns) < AGAIN_NS
+    if s.sent == id { return false }
     s.sent = id
-    s.sent_ns = c.now_ns
-    !soon
+    s.sent_turn += 1
+    cmds.after(std.time.millis(AGAIN), .Free { turn: s.sent_turn })
+    true
+}
+
+/// Rows have just moved under the finger.
+priv fn settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.moved = true
+    s.moved_turn += 1
+    cmds.after(std.time.millis(SETTLE), .Still { turn: s.moved_turn })
+}
+
+priv fn ask(mut s: State, mut cmds: ui.Cmds<Msg>, what: str) {
+    s.hold.id = named(what)
+    s.asked_new = true
+    s.asked_turn += 1
+    cmds.after(std.time.millis(SETTLE), .Answerable { turn: s.asked_turn })
+}
+
+priv fn turns_something_on(m: Msg) -> bool {
+    match m {
+        .Tools { on } => on
+        .Tool { name: _, on } => on
+        .Control { on } => on
+        .A11y { on } => on
+        .Shizuku { on } => on
+        _ => false
+    }
 }
 
 /// Each arm checks the slice again: what no longer holds sends nothing.
-pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+pub fn on(mut s: State, _c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    // The timers are no press: they leave an open question alone.
+    match m {
+        .Free { turn } => { if turn == s.sent_turn { s.sent = ui.NO_KEY }; return }
+        .Answerable { turn } => { if turn == s.asked_turn { s.asked_new = false }; return }
+        .Still { turn } => { if turn == s.moved_turn { s.moved = false }; return }
+        _ => ()
+    }
+    // The second half of a double tap: the question stays as it is.
+    if s.asked_new && s.hold.id != ui.NO_KEY && (m is .Allow { waiting: _ } | .Remove { list: _, pkg: _ }) { return }
     let asked = s.hold.id
     // Any press ends an open confirmation.
     s.hold = kit.no_hold()
+    if s.moved && turns_something_on(m) { return }
     match m {
         .Tools { on } => {
             if slice.agents.tools is .Some(t) {
-                if t.on != on && fresh(mut s, c, "tools") { out.send(.Tools { on }) }
+                if t.on != on {
+                    let first = fresh(mut s, mut cmds, "tools")
+                    if first || !on { out.send(.Tools { on }) }
+                }
             }
         }
         .Tool { name, on } => {
             if slice.agents.tools is .Some(t) {
                 for i in 0..t.rows.len() {
                     if !t.on || t.rows[i].name != name || (t.rows[i].on == on && !t.rows[i].waiting) { continue }
-                    if fresh(mut s, c, "tool $name") { out.send(.Tool { name: name.clone(), on }) }
+                    let first = fresh(mut s, mut cmds, "tool $name")
+                    if first || !on {
+                        // "Stop waiting" goes with this press, and the rows under it move up.
+                        if !on && t.rows[i].waiting { settle(mut s, mut cmds) }
+                        out.send(.Tool { name: name.clone(), on })
+                    }
                 }
             }
         }
-        .AskAllow => s.hold.id = named(allowance(waiting_tools(slice)))
+        .AskAllow => ask(mut s, mut cmds, allowance(waiting_tools(slice)))
         .Allow { waiting } => {
             if slice.agents.tools is .Some(t) {
                 let what = allowance(waiting)
-                if t.on && t.lacking > 0 && waiting == waiting_tools(slice) && asked == named(what) && fresh(mut s, c, what) {
+                if t.on && t.lacking > 0 && waiting == waiting_tools(slice) && asked == named(what) && fresh(mut s, mut cmds, what) {
                     out.send(.ToolsAllow)
                 }
             }
         }
         .Undo { id } => {
             for i in 0..slice.agents.changes.len() {
-                if id != "" && slice.agents.changes[i].id == id && fresh(mut s, c, "undo $id") { out.send(.ChangeUndo { id: id.clone() }) }
+                if id != "" && slice.agents.changes[i].id == id && fresh(mut s, mut cmds, "undo $id") { out.send(.ChangeUndo { id: id.clone() }) }
             }
         }
         .Control { on } => {
             if slice.agents.control is .Some(k) {
-                if k.on != on && fresh(mut s, c, "control") { out.send(.Control { on }) }
+                if k.on != on {
+                    let first = fresh(mut s, mut cmds, "control")
+                    if first || !on { out.send(.Control { on }) }
+                }
             }
         }
         .A11y { on } => {
             if slice.agents.control is .Some(k) {
-                if k.a11y.on != on && fresh(mut s, c, "a11y") { out.send(.A11y { on }) }
+                if k.a11y.on != on {
+                    let first = fresh(mut s, mut cmds, "a11y")
+                    if first || !on { out.send(.A11y { on }) }
+                }
             }
         }
         .Shizuku { on } => {
             if slice.agents.control is .Some(k) {
-                if k.shizuku.on != on && fresh(mut s, c, "shizuku") { out.send(.Shizuku { on }) }
+                if k.shizuku.on != on {
+                    let first = fresh(mut s, mut cmds, "shizuku")
+                    if first || !on { out.send(.Shizuku { on }) }
+                }
             }
         }
-        .ShizukuGrant => { if fresh(mut s, c, "shizuku_grant") { out.send(.ShizukuGrant) } }
-        .AskRemove { list, pkg } => s.hold.id = named(removal(list, pkg))
+        .ShizukuGrant => { if fresh(mut s, mut cmds, "shizuku_grant") { out.send(.ShizukuGrant) } }
+        .AskRemove { list, pkg } => ask(mut s, mut cmds, removal(list, pkg))
         .Remove { list, pkg } => {
             if slice.agents.control is .Some(k) {
                 let there = if list == "protected" { guards_have(k.guarded, pkg) } else { guards_have(k.messaging, pkg) }
                 let what = removal(list, pkg)
-                if there && asked == named(what) && fresh(mut s, c, what) {
+                if there && asked == named(what) && fresh(mut s, mut cmds, what) {
                     out.send(.AppGuard { list: list.clone(), pkg: pkg.clone(), on: false })
                 }
             }
         }
-        .Add { list } => { if fresh(mut s, c, "add $list") { out.send(.AppGuard { list: list.clone(), pkg: "", on: true }) } }
-        .Grant { id } => { if fresh(mut s, c, "grant $id") { out.send(.Grant { id: id.clone() }) } }
-        .GrantAll => { if fresh(mut s, c, "grant_all") { out.send(.GrantAll) } }
+        .Add { list } => { if fresh(mut s, mut cmds, "add $list") { out.send(.AppGuard { list: list.clone(), pkg: "", on: true }) } }
+        .Grant { id } => { if fresh(mut s, mut cmds, "grant $id") { out.send(.Grant { id: id.clone() }) } }
+        .GrantAll => { if fresh(mut s, mut cmds, "grant_all") { out.send(.GrantAll) } }
         .Cancel => ()
         .Fold { list } => {
             if list == "protected" { s.protected_open = !s.protected_open } else { s.messaging_open = !s.messaging_open }
         }
+        .Free { turn: _ } | .Answerable { turn: _ } | .Still { turn: _ } => ()
     }
+    if asked != ui.NO_KEY && s.hold.id != asked { settle(mut s, mut cmds) }
 }
 
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }

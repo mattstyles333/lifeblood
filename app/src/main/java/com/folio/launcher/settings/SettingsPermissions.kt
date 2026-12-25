@@ -301,14 +301,14 @@ internal fun SettingsPermissionsPage(
             PermissionStatusRow(
                 "Notification access",
                 notificationListener,
-                "Read what's playing and notification groups, never message text.",
+                "Read what's playing and your notifications. Phone tools and hub control can give agents their titles and text.",
             ) {
                 open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
             PermissionStatusRow(
                 "Usage access",
                 usageAccess,
-                "Count app opens and usage time for ranking and usage_today.",
+                "Count app opens and time in apps for ranking. Phone tools and hub control can give agents today's minutes and the last app used.",
             ) {
                 open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             }

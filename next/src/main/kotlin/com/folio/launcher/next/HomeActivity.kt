@@ -274,6 +274,7 @@ class HomeActivity : Activity() {
     override fun onStop() {
         super.onStop()
         visible = false
+        commands?.away()
         publisher?.stop()
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
