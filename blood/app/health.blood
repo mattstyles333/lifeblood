@@ -138,17 +138,19 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         // One soft veil behind the whole page, from the very top, instead of a frame round each part.
         v.stack("sheet", ui.Box { w: .Fill, h: .Hug, min_h: c.height }) { mut v =>
             if h.state == "ready" { kit.veil(mut v, c.look, "veil") }
-            v.col("all", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap * 2.0, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
+            v.col("all", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
                 head(mut v, c, h)
-                if h.state == "ready" {
-                    ready(mut v, s, c)
-                } else if h.state == "connect" {
-                    connect(mut v, c, h)
-                } else if h.state == "unavailable" {
-                    message(mut v, c, "Health Connect isn't on this phone", "Install or update Health Connect, then open this page again.")
-                } else {
-                    kit.progress(mut v, c.look, "reading", "Reading Health Connect")
-                    message(mut v, c, "Reading Health Connect", "This takes a few seconds. You can swipe away and come back.")
+                v.col("body", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap * 2.0 }) { mut v =>
+                    if h.state == "ready" {
+                        ready(mut v, s, c)
+                    } else if h.state == "connect" {
+                        connect(mut v, c, h)
+                    } else if h.state == "unavailable" {
+                        message(mut v, c, "Health Connect isn't on this phone", "Install or update Health Connect, then open this page again.")
+                    } else {
+                        kit.progress(mut v, c.look, "reading", "Reading Health Connect")
+                        message(mut v, c, "Reading Health Connect", "This takes a few seconds. You can swipe away and come back.")
+                    }
                 }
             }
         }
@@ -157,9 +159,9 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 priv fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
     let parts = h.heading.split(" · ")
-    v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-        kit.text(mut v, c.look, "title", .Title, "Health")
-        if parts.len() == 2 { kit.text(mut v, c.look, "date", .Meta, parts[1], .Soft) }
+    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
+        kit.heading(mut v, c.look, "name", .Title, "Health")
+        if parts.len() == 2 { kit.text_end(mut v, c.look, "date", .Meta, parts[1], .Soft) }
     }
 }
 

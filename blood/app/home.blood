@@ -44,38 +44,26 @@ pub fn ground<Msg>(mut v: ui.View<Msg>, look: kit.Look, fade: bool) {
 priv fn face(look: kit.Look) -> ui.Font {
     let font = look.font(.Display)
     // Land's thinnest face is lost over its bright sky.
-    ui.Font { letter_spacing: 0.0, face: if font.face == kit.LAND_LIGHT { kit.LAND_PLAIN } else { font.face }, ..font }
-}
-
-priv fn glyph<Msg>(mut v: ui.View<Msg>, look: kit.Look, ch: str) {
-    let moving = v.style(ui.Style {
-        color: .Some(look.ink)
-        font: face(look)
-        fade_enter: true
-        fade_exit: true
-        enter_dy: if look.calm { 0.0 } else { look.rise }
-        transition: .Curve(look.enter.enter)
-    })
-    v.text_box(ch, ch, .Hug, .Hug, moving)
+    ui.Font { face: if font.face == kit.LAND_LIGHT { kit.LAND_PLAIN } else { font.face }, ..font }
 }
 
 priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str) {
-    v.stack("clock", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-        // The whole time, unseen: it is what TalkBack reads and what gives the clock its size.
+    v.stack("clock", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        // Unseen and only as wide as the time: what TalkBack reads and where a hold counts.
         let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: face(look) })
         v.text_box("time", time, .Hug, .Hug, unseen)
-        v.row("glyphs", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-            let bytes = std.bytes.of_str(time)
-            let at: u64 = 0
-            let i: u64 = 0
-            loop {
-                if at >= time.len() { break }
-                let (_, step) = ui.utf8_scalar(bytes.view_of(), at, time.len())
-                if step == 0 { break }
-                v.stack_ix(i, ui.Box { w: .Hug, h: .Hug }) { mut v => glyph(mut v, look, time[at..at + step]) }
-                at += step
-                i += 1
-            }
+        // The time as one text in all the width there is. A box only as wide as its words gets "…" instead of them
+        // as soon as the draw step measures a hair wider than the layout did. Keyed by the time, so a minute fades.
+        v.stack("seen", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            let moving = v.style(ui.Style {
+                color: .Some(look.ink)
+                font: face(look)
+                fade_enter: true
+                fade_exit: true
+                enter_dy: if look.calm { 0.0 } else { look.rise }
+                transition: .Curve(look.enter.enter)
+            })
+            v.text_box(time, time, .Fill, .Hug, moving)
             v.decorative()
         }
     }

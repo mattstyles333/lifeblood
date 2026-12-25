@@ -249,11 +249,10 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
     v.col("veil", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v => kit.veil(mut v, look, "ground") }
-    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, look.enter)
         let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading.clone() }
-        kit.text(mut v, look, "title", .Body, day, .Soft)
-        v.describe_heading()
+        kit.heading(mut v, look, "head", .Body, day, .Soft)
         if !s.came { return }
         if s.slice.why != "" {
             kit.empty(mut v, look, "why", "Feed", s.slice.why)

@@ -109,7 +109,7 @@ pub fn first(label: str) -> str {
 
 /// What was just hidden, with the way back. It stays until answered: nothing here runs out while someone reads it.
 pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Msg, move keep: Msg) {
-    v.row("undo", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 }, gap: 8.0, align: .Center }) { mut v =>
+    v.row("undo", ui.Box { w: .Fill, h: .Hug, min_h: 52.0, gap: 8.0, align: .Center }) { mut v =>
         let words = v.style(ui.Style { color: .Some(c.look.ink), font: c.look.font(.Meta) })
         v.text_box("said", "${label} hidden", .Fill, .Hug, words)
         kit.button(mut v, c.look, "back", "Undo", .Filled, move undo, .Hug)

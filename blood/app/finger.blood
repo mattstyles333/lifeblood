@@ -268,7 +268,8 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
             if cancelled || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
             else if f.finger.taps.tap(g.x, g.y, t_ns) is .Triple {
                 // Three taps on the empty home page ask.
-                if f.bare_home() { f.open_layer(mut w, .Ask) } else { f.tell(.Triple, 0.0, 0.0) }
+                if f.bare_home() { f.open_layer(mut w, .Ask) }
+                else { f.tell(.Triple, 0.0, 0.0) }
             }
         }
         _ => ()

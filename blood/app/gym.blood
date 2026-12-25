@@ -175,17 +175,16 @@ fn State.rest_left(s: State, c: next.Ctx) -> u64 {
 }
 
 /// True while the frame has a rest to count, or one to end.
-pub fn counting(s: State, c: next.Ctx) -> bool { s.resting || s.rest_left(c) > 0 }
+/// A rest needs frames only while Gym is on screen. Off it nothing is drawn: the shell times the buzz.
+pub fn counting(s: State, c: next.Ctx) -> bool { s.open && (s.resting || s.rest_left(c) > 0) }
 
-/// Once a frame while `counting`. True when the page must be drawn again. A rest that runs out buzzes; a skipped one not.
-pub fn frame(mut s: State, c: next.Ctx, mut out: next.Out) -> bool {
+/// Once a frame while `counting`. True when the page must be drawn again.
+pub fn frame(mut s: State, c: next.Ctx) -> bool {
     let left = s.rest_left(c)
     if left == s.drawn_left && s.resting == (left > 0) { return false }
-    if left == 0 && s.resting { out.send(.Buzz { kind: "tick" }) }
     s.resting = left > 0
     s.drawn_left = left
-    // Off the page only the buzz matters; coming back draws it anew.
-    s.open
+    true
 }
 
 pub fn shown(mut s: State, on: bool) -> bool {

@@ -1,0 +1,26 @@
+/// Stands in for a page that Blood doesn't draw yet: its name, one sentence, and the way to today's screen. Which
+/// pages those are is `waits` in screens.blood; a finished page leaves that list.
+namespace next.waiting
+
+pub enum Msg {
+    /// Today's screen for this page, by its wire name.
+    Open { screen: str }
+}
+
+pub fn draw(page: next.Screen, c: next.Ctx, mut v: ui.View<Msg>) {
+    let name = "Sessions"
+    let pad = c.look.page_pad
+    // The words stand on the scene, so the ground goes under them.
+    kit.veil(mut v, c.look, "ground")
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
+        kit.heading(mut v, c.look, "head", .Title, name)
+        kit.text(mut v, c.look, "why", .Body, "$name still opens on today's screen.")
+        kit.button(mut v, c.look, "open", "Open $name", .Filled, .Open { screen: page.name() })
+    }
+}
+
+pub fn on(m: Msg, mut out: next.Out) {
+    match m {
+        .Open { screen } => out.send(.Classic { screen: screen.clone() })
+    }
+}

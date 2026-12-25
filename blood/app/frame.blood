@@ -69,7 +69,7 @@ fn layer_id(rank: u64) -> ui.Id { root().child(layer_screen(rank).name()) }
 pub fn Frame.new(look: kit.Look) -> Frame {
     let f = Frame { c: Ctx { look }, shift: kit.Shift.new(.Signal, 12.0) }
     // Every text field there is. Its screen declares it by this name.
-    f.c.fields.add("search", "Search", .Text, .Search, true)
+    f.c.fields.add("search", "Search", .Message, .Search, true)
     f.c.fields.add("ask", "Ask", .Message, .Send, true)
     f.c.fields.add("reply", "Reply", .Message, .Send, true)
     f.c.fields.add("note", "Write it down…", .Message, .Newline, false)
@@ -237,6 +237,8 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     let rank = layer.rank()
     if f.open[rank] { return }
     // A menu opened again must not come up with the app before.
+    // Search grows out of where it was called.
+    if layer is .Search { f.c.at_y = f.finger.y }
     if layer is .Menu {
         f.screens.menu = next.menu.State {}
         f.c.at_x = f.finger.x
@@ -247,6 +249,8 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
         hold_at(mut w, layer_id(rank), .Alpha, 0.0)
         hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0)
     }
+    // The menu covers the field it was opened from, so the keyboard goes.
+    if layer is .Menu { f.blur(mut w) }
     f.open[rank] = true
     f.drawn[rank] = true
     send_to(mut w, layer_id(rank), .Alpha, 1.0, gesture.RISE)
@@ -259,9 +263,14 @@ pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     f.open[rank] = false
     send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
     send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
-    // The keyboard goes with the field.
-    if !w.focused().is_none() { w.input(mut f, .Focus { id: ui.Id.none() }) }
+    f.blur(mut w)
     w.invalidate()
+}
+
+/// The keyboard goes with the field, and with a cursor still on its way to one.
+priv fn Frame.blur(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.wants = ""
+    if !w.focused().is_none() { w.input(mut f, .Focus { id: ui.Id.none() }) }
 }
 
 /// Closes everything and goes home.
@@ -288,6 +297,7 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
 /// Does what the screens asked the frame for.
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
+    next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     for m in f.out.take_moves() {
         match m {
             .Page { name } => f.go(mut w, name)
@@ -311,6 +321,7 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
 /// Takes the pages in a new order. The one that shows stays, if it is still there.
 pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
     let was = f.pages[f.page]
+    let before = f.pages.clone()
     let list: Vec<Screen> = []
     for i in 0..f.c.model.pages.order.len() {
         let name = f.c.model.pages.order[i]
@@ -329,6 +340,8 @@ pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
     if list == f.pages { return }
     f.drop_finger(mut w)
     f.pages = move list
+    // A page taken out of the order while on screen is told it left: `arrive` only asks the pages there are.
+    for page in before { if !f.pages.contains(page) { let _ = f.screens.shown(page, false) } }
     f.home = 0
     for i in 0..f.pages.len() { if f.pages[i] is .Home { f.home = i } }
     f.page = f.home
@@ -469,7 +482,15 @@ const PREVIOUS: str = "Previous page"
 
 /// The heading of a page, where TalkBack finds the way to the pages beside it.
 fn heading(page: Screen) -> ui.Id {
-    if page is .Home { next.home.clock_id() } else { within(page).child("page").child("title") }
+    let in = within(page)
+    match page {
+        .Home => next.home.clock_id()
+        .Notebook => in.child("page").child("head").child("name").child("title")
+        .Health => in.child("page").child("sheet").child("all").child("head").child("name").child("title")
+        .Gym => in.child("root").child("page").child("head").child("title")
+        .Settings => in.child("page").child("title")
+        _ => in.child("page").child("head").child("title")
+    }
 }
 
 pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
@@ -554,6 +575,9 @@ pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     if !f.shift.moving(now_ns) && (f.asked != "" || theme_of(f.c.model.look.theme) == f.shift.theme) {
         f.turning = false
         f.c.fields.dress(f.c.look)
+        // Dressing puts every field back to the body's size. Search's words are larger, and a size that changes for one
+        // frame restarts the keyboard.
+        if f.open[Layer.Search.rank()] { next.search.size(f.screens.search, mut f.c) }
     }
     w.invalidate()
 }

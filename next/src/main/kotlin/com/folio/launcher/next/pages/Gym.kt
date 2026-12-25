@@ -21,7 +21,9 @@ import java.util.Locale
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -78,6 +80,10 @@ internal object Gym {
     const val HEALTH_REQUEST = 4
     private const val CATALOGUE = 200
     private val scope = MainScope()
+
+    /** A rest ran out. Home buzzes it if it is in front; Blood draws no frame for a page that isn't on screen. */
+    private val over = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val restOver: SharedFlow<Unit> = over
 
     /** [restore] is what a press of Undo asked to have written, so a later press can see that it was. */
     private data class Undo(val token: String, val set: GymSet, val until: Long, val restore: GymSet? = null)
@@ -219,6 +225,8 @@ internal object Gym {
                 held.value = mine(open.id).copy(restUntil = until, restSeconds = lift.rest_s)
                 scope.launch {
                     delay(lift.rest_s * 1000L)
+                    // A skipped or replaced rest has another end, and says nothing.
+                    if (held.value.restUntil == until) over.tryEmit(Unit)
                     held.update { if (it.restUntil == until) it.copy(restUntil = 0, restSeconds = 0) else it }
                 }
             }

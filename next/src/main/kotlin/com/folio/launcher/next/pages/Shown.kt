@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /** What a hub page says in the trial app, whose hub stores stay empty. */
-internal const val TRIAL_WHY = "This page fills once Opagent itself runs this version."
+internal const val TRIAL_WHY = "This page needs your hub and comes with Opagent 3.0."
 
 /** True in the app that must never act on the hub: nothing of the hub pages is read or written there. */
 internal val trial: Boolean get() = BuildConfig.TRIAL
@@ -22,6 +22,9 @@ internal val trial: Boolean get() = BuildConfig.TRIAL
 /** Which page the interface shows, as its command `page` last said: a wire name, or "ask" for the Ask overlay. */
 internal object Shown {
     val page = MutableStateFlow("home")
+
+    /** Counts Search opening and closing, which sends its slice again with the time it is then. */
+    val searches = MutableStateFlow(0)
 
     /** [name] is the page on screen: the only time a page reads or refreshes anything. */
     fun active(name: String): Flow<Boolean> = page.map { it == name }.distinctUntilChanged()

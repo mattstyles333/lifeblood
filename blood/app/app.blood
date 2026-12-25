@@ -85,7 +85,10 @@ needs { Host, Wall, ui.WindowHost } {
         let _ = kit.fonts(handle)
     }
     let more = app.take(handle, ev, text)
+    // Search may rebuild its list here, under a finger that has just come down on a row.
+    let rows = app.frame.screens.search.rows()
     app.frame.obey(mut app.surface.inner.window)
+    if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.send()
     app.reply(more)
 }
@@ -95,8 +98,8 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let bytes: u32 = if app.field() is .Some((i, _)) { app.frame.c.fields.budget(i) } else { 0 }
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
-    // So does a change of theme, to its last frame.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    // So does a change of theme, to its last frame, and a dismissal until it is settled.
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -243,12 +246,15 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     }
     next.ringer.expire(mut app.frame.screens.ringer, now_ns)
     let said = app.frame.screens.ringer.n
+    let rows = app.frame.screens.search.rows()
     let own = app.frame.screens.read(code, data)
     if app.frame.screens.ringer.n != said {
         next.ringer.began(mut app.frame.screens.ringer, now_ns)
         app.ringing = true
     }
-    if shared && (code == APPS || code == DOCK) { app.frame.forget_press(mut app.surface.inner.window) }
+    if (shared && (code == APPS || code == DOCK || code == GRID)) || rows != app.frame.screens.search.rows() {
+        app.frame.forget_press(mut app.surface.inner.window)
+    }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
     // The numbers come every second and show only after they were asked for.
     if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
@@ -353,9 +359,11 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     app.frame.c.now_ns = app.surface.inner.window.now_ns
     app.frame.finger_tick(ev.t_ns)
+    let rows = app.frame.screens.search.rows()
     let (redraw, again) = app.frame.screens.beat(app.frame.c, mut app.frame.out)
     if redraw { app.surface.inner.window.invalidate() }
     app.frame.obey(mut app.surface.inner.window)
+    if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
     if app.ringing {
         app.ringing = next.ringer.running(app.frame.screens.ringer, app.frame.c.now_ns)

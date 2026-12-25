@@ -36,6 +36,8 @@ pub const HEALTH: i32 = 21
 pub const GYM: i32 = 22
 pub const SETTINGS: i32 = 23
 pub const LOOK: i32 = 24
+pub const OPENS: i32 = 25
+pub const GRID: i32 = 26
 /// App icons, as icons.blood reads them.
 pub const ICONS: i32 = 30
 /// Go to a page. With `reset`, everything closes first.
@@ -87,6 +89,7 @@ pub enum Command {
     Theme { to: str }
     Page { name: str }
     Buzz { kind: str }
+    Copy { text: str }
     Classic { screen: str }
     LineTap { id: str }
     LineDismiss { id: str }
@@ -128,6 +131,7 @@ pub fn Command.json(c: Command) -> str {
         .Theme { to } => "{\"do\":\"theme\",\"to\":${quoted(to)}}"
         .Page { name } => "{\"do\":\"page\",\"name\":${quoted(name)}}"
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
+        .Copy { text } => "{\"do\":\"copy\",\"text\":${quoted(text)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"

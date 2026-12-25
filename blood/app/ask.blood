@@ -54,6 +54,8 @@ pub struct State {
     away: str = ""
     away_words: str = ""
     away_place: str = ""
+    /// What came of it, once that is known and it did not start. Stands over the same words until they are sent again.
+    away_line: str = ""
     wipe: bool = false
     opened_ns: u64 = 0
     /// The server pair's number as it was when Ask opened.
@@ -78,8 +80,11 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if s.pick.is_empty() && !s.slice.projects.is_empty() { s.pick = s.slice.projects[0].directory.clone() }
     if s.slice.outcome is .Some(o) {
         if !s.away.is_empty() && o.token == s.away {
-            if o.started { s.wipe = true }
-            s.away = ""
+            if o.started {
+                s.wipe = true
+                s.away = ""
+            } else if o.text == "" { s.away = "" }
+            else { s.away_line = o.text.clone() }
         }
         if s.pressed && o.token == s.token {
             s.pressed = false
@@ -138,6 +143,12 @@ pub fn follow(mut s: State, c: next.Ctx, open: bool, from: f32, mut w: ui.Scene<
                 s.away = s.token.clone()
                 s.away_words = s.sent.clone()
                 s.away_place = s.place.clone()
+                s.away_line = ""
+            } else if s.answer() is .Some(a) && !a.0 && a.1 != "" {
+                // "Couldn't tell if it started" must be on screen at the next press too, not only until Ask closes.
+                s.away = s.token.clone()
+                s.away_words = s.sent.clone()
+                s.away_line = a.1.clone()
             }
             s.pressed = false
             s.token = ""
@@ -170,7 +181,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     v.rect("shade", ui.Box { w: .Fill, h: .Fill, style: shade })
     v.col("docked", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top, right: 0.0, bottom: c.bottom + c.keyboard } }) { mut v =>
         let side = look.page_pad
-        v.col("body", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: side, top: 8.0, right: side, bottom: look.gap } }) { mut v =>
+        v.col("body", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: side, top: kit.HEAD_TOP, right: side, bottom: look.gap } }) { mut v =>
             v.row("head", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: look.gap }) { mut v =>
                 let title = if s.slice.openCode { "New session" } else if s.slice.ai.is_empty() { "Ask" } else { "Ask ${s.slice.ai}" }
                 kit.text(mut v, look, "title", .Title, title)
@@ -251,7 +262,8 @@ priv fn draw_composer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if s.answer() is .Some(a) && !a.0 { kit.text(mut v, look, "failed", .Body, a.1, .Fail) }
     else if s.slice.sending { kit.text(mut v, look, "busy", .Meta, "The last one is still being sent.", .Soft) }
     else if !s.away.is_empty() && c.fields.text("ask").trim() == s.away_words {
-        kit.text(mut v, look, "unsure", .Body, "This may already have started in ${s.away_place}. Check Sessions before sending it again.", .Fail)
+        let line = if s.away_line != "" { s.away_line.clone() } else { "This may already have started in ${s.away_place}. Check in OpenCode before sending it again." }
+        kit.text(mut v, look, "unsure", .Body, line, .Fail)
     }
     kit.ask_panel(mut v, look, "ask_panel") { mut v =>
         let high = std.num.max<f32>(48.0, look.pt(look.body.size) * look.body.line + 24.0)
