@@ -132,29 +132,32 @@ data class PeekDisplay(
 
 /**
  * True when a resource holds a character that can render as a line of its own or as an invisible
- * control (brief folio-8h): CONTROL, LINE_SEPARATOR, PARAGRAPH_SEPARATOR or FORMAT. That covers
- * `\n`, `\r`, tab, U+2028, U+2029 and the bidi overrides/isolates; the card still shows it as
- * received, but never offers the approve hold.
+ * control (brief folio-8h): CONTROL, LINE_SEPARATOR, PARAGRAPH_SEPARATOR, FORMAT or an unpaired
+ * SURROGATE. That covers `\n`, `\r`, tab, U+2028, U+2029, the bidi overrides/isolates and the tag
+ * characters; the card still shows it as received, but never offers the approve hold. Read by code
+ * point, since format characters above U+FFFF are two UTF-16 units that each look harmless.
  */
-private fun deceptiveResource(text: String): Boolean = text.any { ch ->
-    when (Character.getType(ch)) {
+private fun deceptiveResource(text: String): Boolean = text.codePoints().anyMatch { point ->
+    when (Character.getType(point)) {
         Character.CONTROL.toInt(),
         Character.LINE_SEPARATOR.toInt(),
         Character.PARAGRAPH_SEPARATOR.toInt(),
         Character.FORMAT.toInt(),
+        Character.SURROGATE.toInt(),
         -> true
         else -> false
     }
 }
 
 /**
- * True when an action or message holds a FORMAT character or a CONTROL other than `\n` and `\t`
- * (brief folio-8h): a plain newline or tab in the message is harmless, a bidi override is not.
+ * True when an action or message holds a FORMAT character, an unpaired SURROGATE or a CONTROL other
+ * than `\n` and `\t` (brief folio-8h): a plain newline or tab in the message is harmless, a bidi
+ * override is not. Read by code point, as [deceptiveResource] is.
  */
-private fun deceptiveLine(text: String): Boolean = text.any { ch ->
-    when (Character.getType(ch)) {
-        Character.FORMAT.toInt() -> true
-        Character.CONTROL.toInt() -> ch != '\n' && ch != '\t'
+private fun deceptiveLine(text: String): Boolean = text.codePoints().anyMatch { point ->
+    when (Character.getType(point)) {
+        Character.FORMAT.toInt(), Character.SURROGATE.toInt() -> true
+        Character.CONTROL.toInt() -> point != '\n'.code && point != '\t'.code
         else -> false
     }
 }
