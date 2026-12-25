@@ -1,7 +1,7 @@
 # core
 
-Opagent's pure logic in Blood. It has no clock, files, network or C. For now it holds Search's instant offline
-answers, ported from `app/src/main/java/com/folio/launcher/data/LocalAnswer.kt`:
+Opagent's pure logic in Blood. It has no clock, files, network or C. It holds [Search's app ranking](#app-ranking)
+and its instant offline answers. The answers are ported from `app/src/main/java/com/folio/launcher/data/LocalAnswer.kt`:
 
 | Typed | Answer |
 |---|---|
@@ -37,6 +37,38 @@ the hour that clocks skip or repeat, is worked out here by `java.time`'s rules.
   here. Both texts stand for the same stored value.
 - Digits from other scripts (`٥`) are never read as numbers. On Android, Kotlin accepts them in a time such as
   `٥ london to tokyo`.
+
+## App ranking
+
+`rank*.blood` is the app search from `data/Ranking.kt` and `data/AppWords.kt`, with the same results in the same order.
+
+```blood
+let index = core.Index.of(apps)                               // when the app list changes
+index.set_opens(row, core.opens_of(stamps, now, today))       // for each app, when opens change
+index.set_picks(picks)                                        // when a pick is recorded
+index.find(typed, mut found)                                  // on each key; keep `found` for the next one
+let enter = found.top()                                       // `.None`: Enter searches Google
+```
+
+- `found.hits` is best first, and `hit.row` is the app's place in `apps`. With nothing typed it is empty: use
+  `index.suggest(dock_keys, 16, mut rows)`.
+- `apps` must come in the phone's A-Z order, which `AppRepository` already gives. Blood has no copy of the phone's
+  sorting rules, so apps that rank the same keep the order they came in.
+- `stamps` are the package's times from `Ranking.combinedLaunches`. If the phone sends its own sums instead, `score` is
+  `Ranking.score`, and `last` is the latest open in the last 30 days.
+- Hidden apps are left out of `suggest` but `find` still finds them, as in the Kotlin app. Paused apps rank like any
+  other, so `App` has no field for it.
+- While the Kotlin app is in use, a new everyday word goes in both `AppWords.kt` and `rank_words.blood`.
+
+`find` allocates nothing once `found` has grown to size.
+
+It differs from Kotlin only in characters that app names hardly use:
+
+- The 460 compatibility ideographs (U+F900 to U+FAFF) aren't turned into their ordinary forms.
+- Combining marks above U+FFFF, which belong to historic and minority scripts, are kept, except variation selectors.
+- Vowel signs of Indian scripts typed in two parts aren't joined into one. Accents and Korean letters are.
+- Accents and letters follow Unicode 15.0; Kotlin follows the phone's version.
+- Only a label's first 64 words count towards words typed in another order.
 
 ## Check it
 
