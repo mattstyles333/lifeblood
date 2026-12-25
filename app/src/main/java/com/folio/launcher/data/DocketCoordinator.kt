@@ -223,6 +223,12 @@ internal class DocketCoordinator(
     /** The line the open card has drawn, so closing that card doesn't keep it for a second showing. */
     private var shownNotice: PeekNotice? = null
 
+    /**
+     * True when the screen calls [noticeShown]. Next's doesn't (it shares this class), so there a kept line counts as
+     * shown once a card opens with it; without that it would come back on every opening.
+     */
+    var reportsDrawn = false
+
     /** The docket drew [notice] on the card [token]. */
     fun noticeShown(token: Long, notice: PeekNotice) {
         val card = extra.value.peek?.takeIf { it.token == token } ?: return
@@ -328,9 +334,9 @@ internal class DocketCoordinator(
         peekSeen = session.finishedMs?.let { PeekSeen(token, session.rootId, it) }
         if (session.stepLine != null) markPeekSeen(token)
         keepUnshown()
-        shownNotice = null
         val url = extra.value.openCodePair?.first
         val kept = unseen.keys.firstOrNull { it.url == url && it.rootId == session.rootId }?.let { unseen.remove(it) }
+        shownNotice = kept.takeUnless { reportsDrawn }
         extra.update {
             it.copy(
                 peek = SessionPeek(

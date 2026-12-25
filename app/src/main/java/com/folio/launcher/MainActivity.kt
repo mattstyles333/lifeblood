@@ -371,6 +371,7 @@ class MainActivity : ComponentActivity() {
                             shortcuts = { viewModel.shortcuts(it) },
                             onShortcut = { viewModel.startShortcut(it) },
                             onOpenPeek = { session ->
+                                viewModel.reportsDrawnLines()
                                 viewModel.openPeek(session)
                             },
                             onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },

@@ -603,6 +603,11 @@ class HomeViewModel(
 
     fun noticeShown(token: Long, notice: PeekNotice) = docket.noticeShown(token, notice)
 
+    /** For a screen that calls [noticeShown]. */
+    fun reportsDrawnLines() {
+        docket.reportsDrawn = true
+    }
+
     suspend fun readAsks(openId: String, rootId: String) = docket.readAsks(openId, rootId)
     fun rereadPeek() = docket.rereadPeek()
     /** The saved OpenCode address, "" when none. */
