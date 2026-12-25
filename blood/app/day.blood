@@ -131,6 +131,7 @@ priv fn tasks(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.text(mut v, look, "section", .Meta, s.slice.section, .Soft)
         v.describe_heading()
     }
+    day_line(s, c, mut v)
     v.col("tasks", ui.Box {}) { mut v =>
         for i in 0..s.slice.tasks.len() {
             let t = s.slice.tasks[i]
@@ -160,7 +161,9 @@ priv fn sleep(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let words = ""
     for stage in stages {
         widths.push(.Fr { n: std.num.max<u32>(stage.minutes, 1).to_f32() })
-        words = if words == "" { stage.label.clone() } else { "${words} · ${stage.label}" }
+        // No-break spaces, so that a stage never parts from its time.
+        let pair = stage.label.replace(" ", "\u{a0}")
+        words = if words == "" { pair } else { "${words}\u{a0}· ${pair}" }
     }
     v.grid("sleep", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }, widths.view_of()) { mut v =>
         for stage in stages {
@@ -210,7 +213,9 @@ priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if asks {
         kit.ask_panel(mut v, look, "ask_panel") { mut v =>
             kit.text(mut v, look, "title", big, slice.title)
-            kit.text(mut v, look, "line", .Title, slice.line)
+            // At very large text the task gives way to its time.
+            let size: kit.Role = if look.pt(look.body.size) > look.body.size * 1.5 { .Body } else { .Title }
+            kit.text(mut v, look, "line", size, slice.line)
             if slice.meta != "" { kit.text(mut v, look, "meta", .Meta, slice.meta, .Accent) }
         }
     } else {
@@ -233,7 +238,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if s.slice.why != "" { kit.text(mut v, look, "why", .Body, s.slice.why, .Soft) }
         lead(s, c, mut v)
         sleep(s, c, mut v)
-        day_line(s, c, mut v)
         tasks(s, c, mut v)
         if s.slice.note != "" { kit.text(mut v, look, "note", .Meta, s.slice.note, .Soft) }
         if s.slice.loading { kit.progress(mut v, look, "loading", "Reading Health Connect") }
