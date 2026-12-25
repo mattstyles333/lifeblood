@@ -362,7 +362,7 @@ class HomeActivity : Activity() {
 
     private fun sendNumbers() {
         val view = home ?: return
-        scene?.numbers { view.postEvent(Bridge.NUMBERS, line(it).toByteArray()) }
+        scene?.numbers { view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
     }
 
     private fun line(now: SceneNumbers): String = when (now.state) {

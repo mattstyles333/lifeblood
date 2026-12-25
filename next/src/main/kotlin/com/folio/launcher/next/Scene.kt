@@ -45,6 +45,23 @@ object Scene {
 
     @JvmStatic external fun shown(scene: Long, shown: Boolean)
 
+    // The rest came later and is registered one by one, as [kind] is.
+
+    /** When something last moved on screen, on the clock of [System.nanoTime]; 0 for never. [now] is that clock now. */
+    @JvmStatic external fun moved(now: Long): Long
+
+    /** One picture for the meter: whether it was late, and the time since the one before. */
+    @JvmStatic external fun counted(late: Boolean, us: Int)
+
+    /** Six numbers, for the theme on screen: frames, late ones and the worst in µs, for the interface and then the scene. */
+    @JvmStatic external fun meter(out: LongArray)
+
+    /** The file the GPU's pipelines are kept in. Before the first [surface]. */
+    @JvmStatic external fun cache(scene: Long, path: String)
+
+    /** Builds one thing likely to be needed next. True if there is more. */
+    @JvmStatic external fun prepare(scene: Long): Boolean
+
     /** The last picture's width in the high half and height in the low half. */
     @JvmStatic external fun size(scene: Long): Long
 }
