@@ -92,11 +92,13 @@ internal fun quickAnswerOf(ask: PeekAsk?): QuickAnswer? {
         )
         field.type == PeekFieldType.Text && field.options.isNotEmpty() && !field.custom -> {
             val first = field.options.first()
+            // Never half an emoji: a cut that would split a surrogate pair stops before it.
+            val cut = if (first.label.getOrNull(27)?.isHighSurrogate() == true) 27 else 28
             QuickAnswer(
                 askId = display.id,
                 fingerprint = fingerprint,
                 fieldKey = field.key,
-                primaryLabel = first.label.take(28),
+                primaryLabel = first.label.take(cut),
                 primaryText = first.value,
             )
         }
