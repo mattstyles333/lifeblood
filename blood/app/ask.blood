@@ -70,7 +70,8 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.ASK { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
     s.slice = move got
-    if !s.fresh {
+    // An opening with no ticket yet takes the first one that comes, however late.
+    if !s.fresh || s.ticket.is_empty() {
         s.fresh = true
         s.ticket = s.slice.ticket.clone()
     }
