@@ -89,7 +89,9 @@ priv fn slope(mut k: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, base: f3
 priv struct Bands { ends: [f32; 4], tall: [f32; 4], ink: [f32; 4], end: f32 }
 
 priv fn bands(n: Sleep, per_minute: f32) -> Bands {
-    let parts: [u64; 4] = [n.deep, n.rem, n.light, n.awake]
+    // Time asleep that no stage claims counts as light sleep, so the shape is as long as the night.
+    let rest = n.asleep.saturating_sub(n.deep + n.rem + n.light)
+    let parts: [u64; 4] = [n.deep, n.rem, n.light + rest, n.awake]
     let tall: [f32; 4] = [1.0, 0.78, 0.56, 0.24]
     let ink: [f32; 4] = [1.0, 0.68, 0.42, 0.22]
     // Without stages the night is one even stretch.

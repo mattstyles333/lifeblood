@@ -166,10 +166,12 @@ priv fn ready(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
     kit.panel(mut v, c.look, "nights") { mut v =>
         kit.text(mut v, c.look, "title", .Title, "Sleep")
         kit.tabs(mut v, c.look, "range", ["7 days", "30 days"], if range == 30 { 1 } else { 0 }, |at| Msg.Range { at })
-        if tallest(s.nights, range, 0) == 0.0 {
+        if s.asked != 0 && tallest(s.nights, range, 0) == 0.0 {
+            kit.text(mut v, c.look, "wait", .Body, "Reading $range days", .Soft)
+        } else if tallest(s.nights, range, 0) == 0.0 {
             kit.text(mut v, c.look, "none", .Body, "No sleep recorded in these $range days. Wear your watch or band to bed.", .Soft)
         } else {
-            let said = "Sleep each night, last $range days. ${spoken(h.sleepSummary)}. Goal ${duration(h.goal)}.${missing(empty_nights(s.nights, range), "night")}"
+            let said = "Sleep each night, last $range days. ${spoken(h.sleepSummary)}. Goal ${spoken(duration(h.goal))}.${missing(empty_nights(s.nights, range), "night")}"
             kit.text(mut v, c.look, "summary", .Body, h.sleepSummary)
             nights(mut v, c, s.nights, Frame { wide, span, top, goal: h.goal }, said)
             let gaps = empty_nights(s.nights, range)
@@ -207,7 +209,7 @@ priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32) {
             kit.text(mut v, c.look, "asleep", .Display, n.title)
             kit.text(mut v, c.look, "meta", .Meta, n.meta, .Soft)
         }
-        let said = "Last night's sleep as one shape, ${spoken(n.title)} asleep against a goal of ${duration(h.goal)}.${stages_said(n.stages)}"
+        let said = "Last night's sleep as one shape, ${spoken(n.title)} asleep against a goal of ${spoken(duration(h.goal))}.${stages_said(n.stages)}"
         shape(mut v, c, last, h.goal, wide, said)
         if !n.stages.is_empty() { legend(mut v, c, n.stages) }
     }
