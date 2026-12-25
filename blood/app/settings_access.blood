@@ -45,7 +45,7 @@ pub fn of(id: str) -> Access {
         "background_location" => Access {
             tools: ["location"]
             control: "the hub is told when the Wi-Fi changes"
-            sync: "where this phone is, from the background too"
+            sync: "where this phone is, from the background too, and when you arrive at or leave a saved place"
         }
         "health" => Access {
             tools: ["health"]
