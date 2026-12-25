@@ -12,7 +12,8 @@ enum class AiKind(
     ChatGpt("ChatGPT", listOf("com.openai.chatgpt")),
     Gemini(
         "Gemini",
-        listOf("com.google.android.apps.gemini", "com.google.android.apps.bard"),
+        // bard is the real app's package. The other stays: Settings saved it as the default when it came first.
+        listOf("com.google.android.apps.bard", "com.google.android.apps.gemini"),
     ),
     Claude("Claude", listOf("com.anthropic.claude")),
     OpenCode("OpenCode", listOf("ai.opencode.mobilecode", "ai.opencode.mobilecode.debug")),
@@ -74,19 +75,21 @@ object AiApps {
         return launch != null && start(host, launch)
     }
 
+    /**
+     * Links tried before ACTION_SEND. [open] stops at the first one that resolves, so a link an app
+     * claims but ignores would lose the question: only links expected to prefill it belong here.
+     */
     internal fun viewUris(kind: AiKind, encoded: String): List<String> = when (kind) {
         AiKind.Grok -> listOf(
             "https://grok.com/?q=$encoded",
-            "xai-grok://chat?q=$encoded",
         )
         AiKind.ChatGpt -> listOf(
-            "chatgpt://new-chat?prompt=$encoded",
             "https://chatgpt.com/?q=$encoded",
         )
-        AiKind.Gemini -> listOf(
-            "https://gemini.google.com/app?q=$encoded",
-        )
+        // Gemini takes shared text; it has no link that carries a question.
+        AiKind.Gemini -> emptyList()
         AiKind.Claude -> listOf(
+            "claude://claude.ai/new?q=$encoded",
             "https://claude.ai/new?q=$encoded",
         )
         // OpenCode Mobile documents no prompt deep link, so it gets none: a typed prompt is

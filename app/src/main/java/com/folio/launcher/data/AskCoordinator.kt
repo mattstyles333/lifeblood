@@ -48,6 +48,31 @@ internal class AskCoordinator(
         // state.aiPackage is the resolved app's package, so this lands on the same app the UI shows.
         val kind = AiApps.resolve(aiPackageNow(), AiApps.installedFrom(packages)) ?: return
         val pkg = AiApps.matchedPackage(kind, packages) ?: return
+        openAiApp(host, kind, prompt, pkg)
+    }
+
+    /**
+     * Search's press: hand [text] to [target] only. The default AI app in Settings is neither read
+     * nor written. OpenCode here is its app; a connected server is [askOpenCode]'s.
+     */
+    fun sendTo(host: Context, target: SearchTarget, text: String) {
+        val typed = text.trim()
+        if (typed.isEmpty()) return
+        when (target) {
+            SearchTarget.Web -> if (GoogleSearch.search(host, typed)) {
+                scope.launch { usageStore.record(GoogleSearch.PACKAGE) }
+            }
+            SearchTarget.Maps -> if (MapsSearch.search(host, typed) && !appsRepo.isPaused(MapsSearch.PACKAGE)) {
+                scope.launch { usageStore.record(MapsSearch.PACKAGE) }
+            }
+            // OpenCode through its server alone has no package: nothing to open here.
+            is SearchTarget.Ai -> if (target.packageName in target.kind.packages) {
+                openAiApp(host, target.kind, typed, target.packageName)
+            }
+        }
+    }
+
+    private fun openAiApp(host: Context, kind: AiKind, prompt: String, pkg: String) {
         if (AiApps.open(host, kind, prompt, pkg) && !appsRepo.isPaused(pkg)) {
             scope.launch { usageStore.record(pkg) }
         }
@@ -59,9 +84,16 @@ internal class AskCoordinator(
      * server pair and the overlay's open token — and nothing goes out unless that pair is still the
      * saved one, OpenCode is still the chosen app, the directory is still offered, and the ticket is
      * still the current one. [text] is passed straight to the client and kept nowhere: not in the
-     * state, a log or an event.
+     * state, a log or an event. [fromSearch]: the press named OpenCode itself, so it need not be the
+     * chosen app; every other check is the same.
      */
-    fun askOpenCode(text: String, project: String, ticket: Long, openToken: Long) {
+    fun askOpenCode(
+        text: String,
+        project: String,
+        ticket: Long,
+        openToken: Long,
+        fromSearch: Boolean = false,
+    ) {
         val typed = text.trim()
         if (typed.isEmpty() || project.isEmpty() || askInFlight) return
         // A session has started from *this* overlay: nothing else is sent until it closes. Another
@@ -80,7 +112,7 @@ internal class AskCoordinator(
                 // The chips belong to one board on one server: anything else and nothing is sent.
                 val fresh = pair != null && ticket == extra.value.openCodeTicket &&
                     pair.first == prefs.openCodeUrl && pair.second == prefs.openCodePassword &&
-                    chosen == AiKind.OpenCode && offered
+                    (fromSearch || chosen == AiKind.OpenCode) && offered
                 when {
                     // The board is held through a failed poll, so the link says whether it is live
                     // (brief folio-9c note 1): nothing is sent to a server that isn't answering.
