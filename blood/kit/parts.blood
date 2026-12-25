@@ -78,38 +78,72 @@ priv fn fade<Msg>(mut v: ui.View<Msg>, key: str, from: ui.Color, to: ui.Color, w
     v.rect(key, ui.Box { w, h: .Fill, style: st })
 }
 
-/// The theme's surface. `asks` marks the one panel on a page that needs an answer.
-pub fn panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> (), asks: bool = false) {
-    let edge = if asks { look.accent.with_alpha(0.75) } else { look.edge }
+/// The theme's surface.
+@inline
+pub fn panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let g = open_panel(mut v, look, key, look.edge, look.edge_w)
+    body(mut v)
+    close_panel(mut v, look, move g)
+}
+
+/// The one panel on a page that needs an answer: a `panel` with an accent edge.
+@inline
+pub fn ask_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+    let g = open_panel(mut v, look, key, look.accent.with_alpha(0.8), std.num.max<f32>(look.edge_w, 1.0))
+    body(mut v)
+    close_panel(mut v, look, move g)
+}
+
+/// A part that wraps others: the outer group and the one its contents go in.
+struct Pair { outer: ui.Group, inner: ui.Group }
+
+fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, edge_w: f32) -> Pair {
     let st = v.style(ui.Style {
         bg: .Some(look.panel)
         radius: look.corner_panel
-        border_w: std.num.max<f32>(look.edge_w, if asks { 1.0 } else { 0.0 })
+        border_w: edge_w
         border: .Some(edge)
         shadow_blur: look.mist
         shadow_alpha: if look.mist > 0.5 { 0.30 } else { 0.0 }
     })
-    v.stack(key, ui.Box { style: st }) { mut v =>
-        let pad = look.gap + 4.0
-        v.col("body", ui.Box { gap: look.gap * 0.75, pad: ui.Insets.all(pad) }) { mut v => body(mut v) }
-        edge_light(mut v, look, look.corner_panel, 0.0)
-    }
+    let outer = v.open_stack(key, ui.Box { style: st })
+    let inner = v.open_col("body", ui.Box { gap: look.gap * 0.75, pad: ui.Insets.all(look.gap + 4.0) })
+    Pair { outer: move outer, inner: move inner }
+}
+
+fn close_panel<Msg>(mut v: ui.View<Msg>, look: Look, move g: Pair) {
+    let Pair { outer, inner } = move g
+    v.end(move inner)
+    edge_light(mut v, look, look.corner_panel, 0.0)
+    v.end(move outer)
 }
 
 /// A whole row that can be pressed. `label` is all a screen reader says, so put everything the row shows in it; `body`
 /// draws what is seen, left to right.
+@inline
 pub fn row<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, move msg: Msg, body: |mut ui.View<Msg>| -> ()) {
+    let g = open_row_part(mut v, look, key, label, move msg)
+    body(mut v)
+    close_row_part(mut v, move g)
+}
+
+fn open_row_part<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, move msg: Msg) -> Pair {
     let id = hit_id(v, key)
-    v.stack(key, ui.Box { min_h: TOUCH + 8.0 }) { mut v =>
-        let press = held(mut v, look, id)
-        let size = give(mut v, look, id, press * 0.5)
-        press_target(mut v, look, label, press, look.corner_control, move msg)
-        let body_box = ui.Box { min_h: TOUCH + 8.0, gap: look.gap, align: .Center, pad: pads(0.0, 8.0) }
-        v.row("body", ui.Box { style: v.style(ui.Style { scale: size }), ..body_box }) { mut v =>
-            v.decorative()
-            body(mut v)
-        }
-    }
+    let tall = TOUCH + 8.0
+    let outer = v.open_stack(key, ui.Box { min_h: tall })
+    let press = held(mut v, look, id)
+    let size = give(mut v, look, id, press * 0.5)
+    press_target(mut v, look, label, press, look.corner_control, move msg)
+    let st = v.style(ui.Style { scale: size })
+    let inner = v.open_row("body", ui.Box { min_h: tall, gap: look.gap, align: .Center, pad: pads(0.0, 8.0), style: st })
+    v.decorative()
+    Pair { outer: move outer, inner: move inner }
+}
+
+fn close_row_part<Msg>(mut v: ui.View<Msg>, move g: Pair) {
+    let Pair { outer, inner } = move g
+    v.end(move inner)
+    v.end(move outer)
 }
 
 /// The invisible button under a row or a tab, with a faint wash while it is held.
@@ -231,7 +265,7 @@ pub fn chip<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool
 }
 
 /// Equal tabs with one mark that slides between them. It can be sent back half way.
-pub fn tabs<Msg>(mut v: ui.View<Msg>, look: Look, key: str, labels: [str], active: u64, pick: |u64| -> Msg) {
+pub fn tabs<Msg>(mut v: ui.View<Msg>, look: Look, key: str, labels: [str], active: u64, pick: |u64| -> Msg from {}) {
     let n = labels.len()
     if n == 0 { return }
     let h = control_h(look, .Meta)
@@ -410,7 +444,14 @@ priv const ORDERED: f32 = 8.0
 
 /// Something arriving in its turn. `i` counts from the top, and `open` is the screen's own spring or drag, 0 to 1, so an
 /// arrival can be caught and sent back with the page. Use `look.enter` and `look.exit` for that spring.
+@inline
 pub fn enter<Msg>(mut v: ui.View<Msg>, look: Look, key: str, i: u64, open: f32, body: |mut ui.View<Msg>| -> ()) {
+    let g = open_arrival(mut v, look, key, i, open)
+    body(mut v)
+    v.end(move g)
+}
+
+fn open_arrival<Msg>(mut v: ui.View<Msg>, look: Look, key: str, i: u64, open: f32) -> ui.Group {
     let t = arrival(look, i, open)
     let shown = ui.clamp01(t)
     let st = v.style(ui.Style {
@@ -418,7 +459,7 @@ pub fn enter<Msg>(mut v: ui.View<Msg>, look: Look, key: str, i: u64, open: f32, 
         scale: if look.calm { 1.0 } else { 1.0 - look.grow * (1.0 - t) }
     })
     let down = if look.calm { 0.0 } else { look.rise * (1.0 - shown) }
-    v.col(key, ui.Box { pad: ui.Insets { top: down }, style: st }) { mut v => body(mut v) }
+    v.open_col(key, ui.Box { pad: ui.Insets { top: down }, style: st })
 }
 
 /// Where arrival `i` is, given how far the screen has opened. Past 1 while a spring overshoots.

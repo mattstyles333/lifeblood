@@ -22,7 +22,7 @@ pub struct Hold {
 }
 
 /// Takes a step in the screen's `on`. Gives the button's id once, at the moment the action should happen.
-pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, send: |HoldStep| -> Msg) -> Option<ui.Id> {
+pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, send: |HoldStep| -> Msg from {}) -> Option<ui.Id> {
     match step {
         .Down { id } => {
             h.id = id
@@ -56,7 +56,7 @@ pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<
 
 /// `label` says what holding does, such as "Hold to send". Give `hold` from the screen's state and send every step back
 /// to `Hold.on`.
-pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, hold: Hold, send: |HoldStep| -> Msg) {
+pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, hold: Hold, send: |HoldStep| -> Msg from {}) {
     let id = hit_id(v, key)
     let on = hold.id == id
     let h = control_h(look, .Body)
