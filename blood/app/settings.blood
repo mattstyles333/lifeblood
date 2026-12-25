@@ -1,21 +1,127 @@
-/// The Look page, for now all that Settings is here: the three themes, each shown in its own material, and the way to
-/// every other setting. A swipe past the last page finds it.
+/// Settings: the first page, one row a group, and the way one step in and out. A swipe past the last page finds it. The
+/// first page stays built under a group, moved out of the way, so its place in the list is kept.
 namespace next.settings
+
+/// `Top` is the first page. `Day`, `Links` and `Health` are drawn in `settings_day.blood`, `Agents` and `Perms` in
+/// `settings_agents.blood`, the rest here.
+@derive(Copy, Eq)
+pub enum Group { Top, Look, Home, Day, Links, Agents, Perms, Health, About }
+
+const GROUPS: [Group; 8] = [.Look, .Home, .Day, .Links, .Agents, .Perms, .Health, .About]
 
 pub enum Msg {
     Pick { to: kit.Theme }
-    All
+    Open { group: Group }
+    Back
+    /// Today's Settings.
+    Classic
+    Day(next.settings_day.Msg)
+    Agents(next.settings_agents.Msg)
 }
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    /// The slice, once one has come.
+    pub slice: Slice = Slice {}
+    pub have: bool = false
+    pub at: Group = .Top
+    pub day: next.settings_day.State = next.settings_day.State {}
+    pub agents: next.settings_agents.State = next.settings_agents.State {}
+    /// The page has just changed and has yet to arrive.
+    arriving: bool = false
+    /// Where TalkBack should go, once.
+    read_at: Option<ui.Id> = .None
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.SETTINGS { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Slice>(data) else { return false }
+    s.slice = move got
+    s.have = true
     true
+}
+
+fn Group.title(g: Group) -> str {
+    match g {
+        .Top => "Settings"
+        .Look => "Look"
+        .Home => "Home and apps"
+        .Day => "Home lines and day"
+        .Links => "Connections"
+        .Agents => "Agents on this phone"
+        .Perms => "Permissions"
+        .Health => "Health and sounds"
+        .About => "About"
+    }
+}
+
+fn Group.key(g: Group) -> str {
+    match g {
+        .Top => "page"
+        .Look => "look"
+        .Home => "home"
+        .Day => "day"
+        .Links => "links"
+        .Agents => "agents"
+        .Perms => "perms"
+        .Health => "health"
+        .About => "about"
+    }
+}
+
+/// Whether a group has a page here yet.
+priv fn drawn(g: Group) -> bool {
+    match g {
+        .Look => true
+        .Day | .Links | .Health => next.settings_day.drawn(g)
+        .Agents | .Perms => next.settings_agents.drawn(g)
+        .Top | .Home | .About => false
+    }
+}
+
+/// The trial app leaves out a group where nothing would work.
+priv fn shown(s: State, g: Group) -> bool {
+    if !s.slice.trial { return true }
+    match g {
+        .Day => !s.slice.day.sources.is_empty()
+        .Agents => s.slice.agents.tools is .Some(_) || s.slice.agents.control is .Some(_)
+        _ => true
+    }
+}
+
+/// A group's state in words for its row.
+priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
+    if g is .Look {
+        return match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
+    }
+    if !s.have { return "" }
+    let all = s.slice
+    match g {
+        .Top | .Look => ""
+        .Home => if !all.home.is_default { "Opagent isn't your home app yet" } else { "${all.home.hidden.len()} hidden apps" }
+        .Day => {
+            if all.day.why != "" { return all.day.why.clone() }
+            let on: u64 = 0
+            for i in 0..all.day.sources.len() { if all.day.sources[i].on { on += 1 } }
+            "$on of ${all.day.sources.len()} line sources on"
+        }
+        .Links => {
+            let code = if all.links.open_code.ok { "OpenCode connected" } else if all.links.open_code.set { "OpenCode not connected" } else { "OpenCode not set up" }
+            let hub = if all.links.hub is .Some(h) { if h.set { ", hub set up" } else { ", hub not set up" } } else { "" }
+            "$code$hub"
+        }
+        .Agents => {
+            let tools = if all.agents.tools is .Some(t) { if t.on { "Phone tools on" } else { "Phone tools off" } } else { "" }
+            let control = if all.agents.control is .Some(k) { if k.on { ", hub control on" } else { ", hub control off" } } else { "" }
+            "$tools$control"
+        }
+        .Perms => {
+            let missing: u64 = 0
+            for i in 0..all.perms.len() { if !all.perms[i].granted { missing += 1 } }
+            if missing == 0 { "All allowed" } else { "$missing not allowed" }
+        }
+        .Health => if all.health.why != "" { all.health.why.clone() } else if all.health.status != "" { all.health.status.clone() } else { "Not read yet" }
+        .About => all.version.clone()
+    }
 }
 
 /// One theme as a choice, drawn with its own look, so that it is what you will get.
@@ -32,12 +138,12 @@ priv fn choice<Msg>(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme
                 kit.text(mut v, own, "name", .Title, name)
                 kit.text(mut v, own, "about", .Meta, about, .Soft)
                 // The colours that mean something: asks for you, at work, and the choice.
-                v.row("colours", ui.Box { w: .Hug, h: .Fixed { pt: 16.0 }, gap: 8.0, align: .Center }) { mut v =>
+                v.row("colours", ui.Box { w: .Fill, h: .Fixed { pt: 16.0 }, gap: 8.0, align: .Center }) { mut v =>
                     dot(mut v, "accent", own.accent)
                     dot(mut v, "live", own.live)
                     dot(mut v, "ink", own.ink)
-                    if on { kit.text_end(mut v, own, "used", .Meta, "In use", .Accent) }
                 }
+                if on { kit.text(mut v, own, "used", .Meta, "In use", .Accent) }
             }
         }
     }
@@ -47,27 +153,146 @@ priv fn dot<Msg>(mut v: ui.View<Msg>, key: str, colour: ui.Color) {
     v.rect(key, ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: v.style(ui.Style { bg: .Some(colour), radius: 5.0 }) })
 }
 
-pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+priv fn room(c: next.Ctx) -> ui.Insets {
     let pad = c.look.page_pad
-    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
-        kit.text(mut v, c.look, "title", .Title, "Look")
-        choice(mut v, c, "signal", .Signal, "Signal", "Points of light. Quick and exact.", .Pick { to: .Signal })
-        choice(mut v, c, "land", .Land, "Land", "The valley at this hour. Slow and soft.", .Pick { to: .Land })
-        choice(mut v, c, "glass", .Glass, "Glass", "Light through a prism. It has weight.", .Pick { to: .Glass })
-        kit.button(mut v, c.look, "all", "All settings", .Quiet, .All)
+    ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + next.dock.HEIGHT + 24.0 }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let pad = room(c)
+    v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
+    if s.at is .Top { return }
+    let g = s.at
+    v.scroll(g.key(), ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad }) { mut v =>
+        let said = "${g.title()}. Back to Settings"
+        kit.row(mut v, c.look, "title", said, .Back) { mut v =>
+            v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.text(mut v, c.look, "back", .Meta, "‹ Settings", .Soft)
+                kit.text(mut v, c.look, "name", .Title, g.title())
+            }
+        }
+        kit.notice_line(mut v, c.look, "notice", s.slice.notice)
+        match g {
+            .Look => {
+                choice(mut v, c, "signal", .Signal, "Signal", "Points of light. Quick and exact.", .Pick { to: .Signal })
+                choice(mut v, c, "land", .Land, "Land", "The valley at this hour. Slow and soft.", .Pick { to: .Land })
+                choice(mut v, c, "glass", .Glass, "Glass", "Light through a prism. It has weight.", .Pick { to: .Glass })
+                kit.value_row(mut v, c.look, "more", kit.Setting { label: "Motion, clock and photo", state: "In today's Settings" }, .Classic)
+            }
+            .Day | .Links | .Health => v.scope("sub", |move m: next.settings_day.Msg| -> Msg { .Day(move m) }, |mut v| { next.settings_day.draw(s.day, c, s.slice, g, mut v) })
+            .Agents | .Perms => v.scope("sub", |move m: next.settings_agents.Msg| -> Msg { .Agents(move m) }, |mut v| { next.settings_agents.draw(s.agents, c, s.slice, g, mut v) })
+            .Top | .Home | .About => ()
+        }
     }
 }
 
-pub fn on(mut _s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
+    // Unseen under a group: `follow` has moved it off the screen.
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad, style: v.style(ui.Style { opacity: if s.at is .Top { 1.0 } else { 0.0 } }) }) { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Settings")
+        v.describe_heading()
+        kit.notice_line(mut v, c.look, "notice", s.slice.notice)
+        for g in GROUPS {
+            if !shown(s, g) { continue }
+            let msg: Msg = if drawn(g) { .Open { group: g } } else { .Classic }
+            kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, move msg)
+        }
+    }
+}
+
+/// The node of `draw`'s page: the scope every part of this screen hangs under.
+priv fn root() -> ui.Id { next.within(.Settings) }
+
+pub fn inside(s: State) -> bool { !(s.at is .Top) }
+
+priv fn top_id() -> ui.Id { root().child("pages").child("page") }
+
+/// The heading on screen, where TalkBack finds the way to the pages beside it.
+pub fn heading(s: State) -> ui.Id {
+    if s.at is .Top { top_id().child("title") } else { group_id(s).child("title").child("hit") }
+}
+
+/// The group's node, for Back's preview.
+pub fn group_id(s: State) -> ui.Id { root().child(s.at.key()) }
+
+/// One step out.
+pub fn back(mut s: State) {
+    if s.at is .Top { return }
+    // TalkBack returns to the row it left.
+    s.read_at = .Some(top_id().child(s.at.key()).child("hit"))
+    s.at = .Top
+    s.arriving = true
+    s.day.hold = kit.no_hold()
+    s.agents.hold = kit.no_hold()
+}
+
+/// The Home button: straight out, with nothing to watch.
+pub fn close(mut s: State) {
+    back(mut s)
+    s.read_at = .None
+}
+
+/// Where TalkBack should go, asked once after a layout.
+pub fn take_read(mut s: State) -> Option<ui.Id> {
+    let at = s.read_at
+    s.read_at = .None
+    at
+}
+
+/// The frame calls this once a frame: moves the first page out from under a group, and starts an arrival.
+pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
+    let top = top_id()
+    next.home.move_to(mut w, top, .Y, if s.at is .Top { 0.0 } else { c.height * 2.0 })
+    if !s.arriving { return }
+    s.arriving = false
+    let id = if s.at is .Top { top } else { group_id(s) }
+    w.motion.animate(id, .Alpha, ui.motion.Pose { x: 0.01, v: 0.0 }, 1.0, w.now_ns, .Curve(c.look.enter.enter))
+    if !c.look.calm && !(s.at is .Top) {
+        w.motion.animate(id, .Y, ui.motion.Pose { x: 24.0, v: 0.0 }, 0.0, w.now_ns, .Curve(c.look.enter.enter))
+    }
+    w.pending = w.pending.join(.Paint)
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
         .Pick { to } => out.go(.Theme { to })
-        .All => out.send(.Classic { screen: "settings" })
+        .Open { group } => {
+            s.at = group
+            s.arriving = true
+            s.read_at = .Some(group_id(s).child("title").child("hit"))
+        }
+        .Back => back(mut s)
+        .Classic => out.send(.Classic { screen: "settings" })
+        .Day(it) => {
+            let k = ui.Cmds.new<next.settings_day.Msg>()
+            next.settings_day.on(mut s.day, c, s.slice, it, mut k, mut out)
+            next.pass(move k, mut cmds, |move x| -> Msg { .Day(move x) })
+        }
+        .Agents(it) => {
+            let k = ui.Cmds.new<next.settings_agents.Msg>()
+            next.settings_agents.on(mut s.agents, c, s.slice, it, mut k, mut out)
+            next.pass(move k, mut cmds, |move x| -> Msg { .Agents(move x) })
+        }
     }
 }
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
+    next.settings_day.grabs(s.day, c, id, axis) || next.settings_agents.grabs(s.agents, c, id, axis)
+}
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    match s.at {
+        .Day | .Links | .Health => next.settings_day.touch(mut s.day, c, t, mut out)
+        .Agents | .Perms => next.settings_agents.touch(mut s.agents, c, t, mut out)
+        _ => ()
+    }
+}
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    match s.at {
+        .Day | .Links | .Health => next.settings_day.actions(s.day, c, mut list)
+        .Agents | .Perms => next.settings_agents.actions(s.agents, c, mut list)
+        _ => ()
+    }
+}

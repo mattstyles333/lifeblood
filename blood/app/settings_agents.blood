@@ -1,0 +1,28 @@
+/// Agents and Permissions: one step in from Settings, which draws the heading and the way back above what `draw` adds. S4
+/// fills this file. A safety switch sends only from a real press on its own row.
+namespace next.settings_agents
+
+pub enum Msg {
+    Hold(kit.HoldStep)
+}
+
+pub struct State {
+    pub hold: kit.Hold = kit.no_hold()
+}
+
+/// Whether the group's page is here. Until it is, its row opens today's Settings.
+pub fn drawn(_group: next.settings.Group) -> bool { false }
+
+pub fn draw(_s: State, _c: next.Ctx, _slice: next.settings.Slice, _group: next.settings.Group, mut _v: ui.View<Msg>) {}
+
+pub fn on(mut s: State, c: next.Ctx, _slice: next.settings.Slice, m: Msg, mut cmds: ui.Cmds<Msg>, mut _out: next.Out) {
+    match m {
+        .Hold(step) => { let _ = s.hold.on(step, c.now_ns, mut cmds, |_item| false, |x| .Hold(x)) }
+    }
+}
+
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

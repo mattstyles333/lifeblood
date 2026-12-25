@@ -43,7 +43,7 @@ pub struct Frame {
 
 /// What an unfinished Back would close.
 @derive(Copy, Eq)
-pub enum Leaving { Layer { rank: u64 }, Sheet, Page }
+pub enum Leaving { Layer { rank: u64 }, Sheet, Inner, Page }
 
 /// The sheet stops this far under the status bar.
 const GAP: f32 = 8.0
@@ -94,6 +94,8 @@ pub fn Frame.can_leave(f: Frame) -> bool { f.leaving() is .Some(_) }
 fn Frame.leaving(f: Frame) -> Option<Leaving> {
     if f.top_layer() is .Some(rank) { return .Some(.Layer { rank }) }
     if f.sheet > 0.0 { return .Some(.Sheet) }
+    // A step taken inside Settings is undone before the page is left.
+    if f.pages[f.page] is .Settings && next.settings.inside(f.screens.settings) { return .Some(.Inner) }
     if f.page != f.home { .Some(.Page) } else { .None }
 }
 
@@ -273,6 +275,8 @@ priv fn Frame.blur(mut f: Frame, mut w: ui.Scene<Msg>) {
 pub fn Frame.reset(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.drop_finger(mut w)
     f.back = .None
+    next.settings.close(mut f.screens.settings)
+    w.invalidate()
     for rank in 0..LAYERS { f.close_layer(mut w, rank) }
     if f.sheet > 0.0 || f.pull(w) > 0.0 { f.sheet_to(mut w, 0.0, 0.0) }
     if f.at(w) != f.home.to_f32() { f.turn_to(mut w, f.home, 0.0) }
@@ -394,6 +398,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.apps.follow(f.c, mut w)
     next.home.follow(mut w, f.pull(w))
     next.lines.follow(mut f.screens.lines, f.c, mut w, f.pull(w))
+    next.settings.follow(mut f.screens.settings, f.c, mut w)
     let _ = f.window_rows(mut w)
 }
 
@@ -430,6 +435,12 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
             if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
         }
         .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
+        .Inner => {
+            // Taken before the step out: the group that was leaning, which must not stay small.
+            let group = next.settings.group_id(f.screens.settings)
+            if done { next.settings.back(mut f.screens.settings); w.invalidate() }
+            send_to(mut w, group, .Scale, 1.0, gesture.RISE)
+        }
         .Page => f.turn_to(mut w, if done { f.home } else { f.page }, 0.0)
     }
 }
@@ -439,6 +450,7 @@ priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
         .Layer { rank } => { if f.open[rank] { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
         .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
+        .Inner => hold_at(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0 - SHRINK * by)
         .Page => {
             let way = if f.page > f.home { -LEAN } else { LEAN }
             let at = f.page.to_f32() + way * by
@@ -466,19 +478,21 @@ const NEXT: str = "Next page"
 const PREVIOUS: str = "Previous page"
 
 /// The heading of a page, where TalkBack finds the way to the pages beside it.
-fn heading(page: Screen) -> ui.Id {
+fn Frame.heading(f: Frame) -> ui.Id {
+    let page = f.pages[f.page]
+    if page is .Settings { return next.settings.heading(f.screens.settings) }
     if page is .Home { next.home.clock_id() } else { within(page).child("page").child("title") }
 }
 
 pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
-    let id = heading(f.pages[f.page])
+    let id = f.heading()
     if f.page + 1 < f.pages.len() { list.push(ui.android.ReaderAction { id, label: NEXT }) }
     if f.page > 0 { list.push(ui.android.ReaderAction { id, label: PREVIOUS }) }
 }
 
 /// True if the action was one of `page_actions`.
 pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: str) -> bool {
-    if id != heading(f.pages[f.page]) { return false }
+    if id != f.heading() { return false }
     if name == NEXT && f.page + 1 < f.pages.len() { f.turn_to(mut w, f.page + 1, 0.0) }
     else if name == PREVIOUS && f.page > 0 { f.turn_to(mut w, f.page - 1, 0.0) }
     else { return false }
