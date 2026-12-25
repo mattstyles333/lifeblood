@@ -1,0 +1,284 @@
+package com.folio.launcher.next
+
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import android.util.Log
+import android.view.Choreographer
+import android.view.Surface
+import java.util.concurrent.CountDownLatch
+import kotlin.math.roundToInt
+
+/** For the numbers line. [fps] is 0 while the picture is still. */
+class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: Int) {
+    enum class State { RUNNING, OFF, LOST }
+}
+
+/**
+ * The thread the scene ticks on, and every call into it: the public functions only post there, so nothing else needs a
+ * lock. Without a scene ([allowed] false, no library, or a GPU that gave up) it paints the surface one plain colour.
+ */
+class SceneLoop(private val allowed: Boolean) {
+    private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+    private val handler = Handler(thread.looper)
+
+    // The finger, written by the main thread and read once a frame.
+    @Volatile private var pointerX = 0f
+    @Volatile private var pointerY = 0f
+    @Volatile private var movedNs = Long.MIN_VALUE / 2
+
+    // From here down, the scene thread only.
+    private var scene = 0L
+    private var opened = false
+    private var surface: Surface? = null
+    private var shown = false
+    private var lost = false
+    private var day = 0.5f
+    private var calm = true
+    private var stateStale = true
+    private var sentX = 0f
+    private var sentY = 0f
+    private var scale = FIRST_SCALE
+    private var sentScale = 0f
+    private var sentFps = 0
+    private var voted = 0f
+    private var scheduled = false
+
+    // How the frames are running.
+    private var lastNs = 0L
+    private var seen = 0
+    private var late = 0
+    private var secondNs = 0L
+    private var secondFrames = 0
+    private var fps = 0
+
+    /** A new surface, or a new size for this one. */
+    fun surface(next: Surface, width: Int, height: Int) {
+        handler.post {
+            if (!opened) {
+                opened = true
+                scene = if (allowed) open() else 0
+                if (scene != 0L) Scene.shown(scene, shown)
+            }
+            surface = next
+            voted = 0f
+            if (scene == 0L || lost) {
+                paintPlain()
+            } else {
+                Scene.surface(scene, next, width, height)
+                ask()
+            }
+        }
+    }
+
+    /**
+     * Waits until the scene has let go of the surface, however long that takes: Android frees it when the caller returns.
+     * Posted behind anything that came before, so an earlier [surface] can't bring a dead one back.
+     */
+    fun surfaceGone() {
+        val done = CountDownLatch(1)
+        handler.post {
+            stop()
+            if (scene != 0L) Scene.surface(scene, null, 0, 0)
+            surface = null
+            lost = false
+            done.countDown()
+        }
+        var interrupted = false
+        while (true) {
+            try {
+                done.await()
+                break
+            } catch (_: InterruptedException) {
+                interrupted = true
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
+    }
+
+    /** Hidden means no ticks at all, not ticks that draw nothing. */
+    fun shown(now: Boolean) {
+        handler.post {
+            if (now == shown) return@post
+            shown = now
+            if (scene != 0L) Scene.shown(scene, now)
+            if (now) ask() else stop()
+        }
+    }
+
+    fun state(day: Float, calm: Boolean) {
+        handler.post {
+            if (day == this.day && calm == this.calm && !stateStale) return@post
+            this.day = day
+            this.calm = calm
+            stateStale = true
+            ask()
+        }
+    }
+
+    /** Main thread. Doesn't wake a resting scene: at rest it is calm and ignores the finger. */
+    fun pointer(x: Float, y: Float, moving: Boolean) {
+        pointerX = x
+        pointerY = y
+        if (moving) movedNs = System.nanoTime()
+    }
+
+    /** Answers on the scene thread. */
+    fun numbers(answer: (SceneNumbers) -> Unit) {
+        handler.post {
+            val size = if (scene != 0L) Scene.size(scene) else 0
+            val state = when {
+                lost -> SceneNumbers.State.LOST
+                scene == 0L -> SceneNumbers.State.OFF
+                else -> SceneNumbers.State.RUNNING
+            }
+            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt()))
+        }
+    }
+
+    /** The last call. Ticking has stopped before the scene is destroyed because both happen on this thread. */
+    fun close() {
+        handler.post {
+            stop()
+            if (scene != 0L) Scene.close(scene)
+            scene = 0
+            surface = null
+        }
+        thread.quitSafely()
+    }
+
+    private fun open(): Long = try {
+        Scene.open(SEED, START)
+    } catch (e: LinkageError) {
+        Log.w("OpagentNext", "no scene: ${e.javaClass.simpleName}")
+        0
+    }
+
+    private val frame = Choreographer.FrameCallback { ns ->
+        scheduled = false
+        if (!canDraw()) return@FrameCallback
+        sendWishes(ns)
+        when (Scene.tick(scene, ns)) {
+            Scene.DREW -> {
+                count(ns)
+                ask()
+            }
+            Scene.WAIT -> ask()
+            Scene.LOST -> {
+                stop()
+                lost = true
+                Log.w("OpagentNext", "scene lost")
+                paintPlain()
+            }
+            else -> stop()
+        }
+    }
+
+    private fun canDraw() = scene != 0L && surface != null && shown && !lost
+
+    private fun ask() {
+        if (scheduled || !canDraw()) return
+        scheduled = true
+        Choreographer.getInstance().postFrameCallback(frame)
+    }
+
+    private fun stop() {
+        if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
+        scheduled = false
+        fps = 0
+        restartCounts()
+        vote(0f)
+    }
+
+    private fun sendWishes(ns: Long) {
+        val x = pointerX
+        val y = pointerY
+        if (stateStale || x != sentX || y != sentY) {
+            Scene.state(scene, day, x, y, calm)
+            stateStale = false
+            sentX = x
+            sentY = y
+        }
+        val wanted = if (ns - movedNs < FINGER_NS) FAST_FPS else FPS
+        if (wanted != sentFps || scale != sentScale) {
+            Scene.quality(scene, scale, wanted)
+            sentFps = wanted
+            sentScale = scale
+            restartCounts()
+        }
+        vote(if (calm) 0f else wanted.toFloat())
+    }
+
+    /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */
+    private fun vote(hz: Float) {
+        val target = surface ?: return
+        if (hz == voted || !target.isValid) return
+        target.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        voted = hz
+    }
+
+    private fun restartCounts() {
+        lastNs = 0
+        seen = 0
+        late = 0
+        secondNs = 0
+    }
+
+    private fun count(ns: Long) {
+        if (secondNs == 0L) {
+            secondNs = ns
+            secondFrames = 0
+        } else {
+            secondFrames++
+            val passed = ns - secondNs
+            if (passed >= SECOND_NS) {
+                fps = (secondFrames * SECOND_NS.toDouble() / passed).roundToInt()
+                secondNs = ns
+                secondFrames = 0
+            }
+        }
+        // Only judged at 60: a display that stays at 60 makes every frame of 120 look late.
+        if (lastNs != 0L && sentFps == FPS) {
+            seen++
+            if (ns - lastNs > LATE_NS) late++
+            if (seen == JUDGED_FRAMES) {
+                if (late > LATE_ALLOWED && scale > LEAST_SCALE) scale -= SCALE_STEP
+                seen = 0
+                late = 0
+            }
+        }
+        lastNs = ns
+    }
+
+    private fun paintPlain() {
+        val target = surface ?: return
+        try {
+            val canvas = target.lockCanvas(null)
+            canvas.drawColor(PLAIN)
+            target.unlockCanvasAndPost(canvas)
+        } catch (e: RuntimeException) {
+            // Still black behind the interface, which is near enough.
+            Log.w("OpagentNext", "no plain ground: ${e.javaClass.simpleName}")
+        }
+    }
+
+    private companion object {
+        const val SEED = 7
+        const val START = 0.55f
+        const val PLAIN = 0xFF050607.toInt()
+
+        const val FPS = 60
+        const val FAST_FPS = 120
+        const val SECOND_NS = 1_000_000_000L
+        const val FINGER_NS = 250_000_000L
+
+        const val FIRST_SCALE = 0.75f
+        const val LEAST_SCALE = 0.5f
+        const val SCALE_STEP = 0.125f
+
+        /** One and a half frames at 60: the next one was missed. */
+        const val LATE_NS = 25_000_000L
+        const val JUDGED_FRAMES = 120
+        const val LATE_ALLOWED = 18
+    }
+}

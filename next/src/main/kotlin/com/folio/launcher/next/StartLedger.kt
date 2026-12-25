@@ -4,23 +4,36 @@ import android.content.Context
 
 /**
  * Stops a home app that dies on screen from being restarted for ever. A start is open while the home is on screen;
- * finding one still open at the next start means the last one died. Two in a row, each within a minute, and the plain
- * home shows until the owner taps Try again or installs another build. A start this same process left open is no death:
+ * finding one still open at the next start means the last one died. Two in a row, each within a minute, and the home
+ * starts without its 3D scene, the likelier of the two to crash. If it dies once more the same way, the plain home
+ * shows. Both last until the owner taps Try again there or installs another build. A start this same process left open is no death:
  * Android may create the next activity before it stops the last one.
  */
 class StartLedger(context: Context) {
     private val prefs = context.getSharedPreferences("start_ledger", Context.MODE_PRIVATE)
     private val build = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
 
-    /** False when the home should not be tried. Call once per activity start. */
-    fun mayStart(): Boolean {
+    enum class Start { FULL, NO_SCENE, PLAIN }
+
+    /** What to try this time. Call once per activity start. */
+    fun next(): Start {
         if (prefs.getLong(BUILD, 0) != build) prefs.edit().clear().putLong(BUILD, build).commit()
         val openedAt = prefs.getLong(OPENED, 0)
         if (openedAt != 0L && holder == null) {
             val quick = System.currentTimeMillis() - openedAt in 0..QUICK_MS
-            prefs.edit().remove(OPENED).putInt(DEATHS, if (quick) prefs.getInt(DEATHS, 0) + 1 else 0).commit()
+            var deaths = if (quick) prefs.getInt(DEATHS, 0) + 1 else 0
+            val edit = prefs.edit().remove(OPENED)
+            if (deaths >= MAX_DEATHS && !prefs.getBoolean(NO_SCENE, false)) {
+                edit.putBoolean(NO_SCENE, true)
+                deaths = MAX_DEATHS - 1
+            }
+            edit.putInt(DEATHS, deaths).commit()
         }
-        return prefs.getInt(DEATHS, 0) < MAX_DEATHS
+        return when {
+            prefs.getInt(DEATHS, 0) >= MAX_DEATHS -> Start.PLAIN
+            prefs.getBoolean(NO_SCENE, false) -> Start.NO_SCENE
+            else -> Start.FULL
+        }
     }
 
     /** On disk before returning: a native crash gives no second chance to write. */
@@ -38,7 +51,7 @@ class StartLedger(context: Context) {
 
     fun forget() {
         holder = null
-        prefs.edit().remove(OPENED).remove(DEATHS).commit()
+        prefs.edit().remove(OPENED).remove(DEATHS).remove(NO_SCENE).commit()
     }
 
     private companion object {
@@ -48,6 +61,7 @@ class StartLedger(context: Context) {
         const val BUILD = "build"
         const val OPENED = "opened"
         const val DEATHS = "deaths"
+        const val NO_SCENE = "no_scene"
         const val QUICK_MS = 60_000L
         const val MAX_DEATHS = 2
     }

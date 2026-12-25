@@ -1,0 +1,111 @@
+package com.folio.launcher.next
+
+import android.content.Context
+import android.graphics.PixelFormat
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.ViewConfiguration
+import kotlin.math.hypot
+
+/**
+ * The surface the 3D scene draws on, under the interface. A SurfaceView's surface is a layer behind the window, seen
+ * through a hole in it. This one keeps the usual place, the lowest; a translucent BloodView asks for "media overlay",
+ * one above. So the order is scene, interface, window, whatever order the views are in.
+ */
+class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(context), SurfaceHolder.Callback {
+    private var loop: SceneLoop? = null
+    private var aggregated = false
+    private var day = 0.5f
+    private var calm = true
+
+    /** Between the activity's onStart and onStop, with the screen on. */
+    var onScreen = false
+        set(value) {
+            field = value
+            tellShown()
+        }
+
+    init {
+        holder.setFormat(PixelFormat.RGBX_8888)
+        holder.addCallback(this)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+
+    override fun onAttachedToWindow() {
+        loop = SceneLoop(allowed).also { it.state(day, calm) }
+        tellShown()
+        super.onAttachedToWindow()
+    }
+
+    /** SurfaceView gives its surface up in here, so [surfaceDestroyed] has run before the loop ends. */
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        loop?.close()
+        loop = null
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        aggregated = isVisible
+        tellShown()
+    }
+
+    private fun tellShown() {
+        loop?.shown(onScreen && aggregated)
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) = Unit
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        loop?.surface(holder.surface, width, height)
+    }
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        loop?.surfaceGone()
+    }
+
+    /** [day] is 0 at midnight and 0.5 at noon. [calm] shows one still picture. */
+    fun set(day: Float, calm: Boolean) {
+        this.day = day
+        this.calm = calm
+        loop?.state(day, calm)
+    }
+
+    fun numbers(answer: (SceneNumbers) -> Unit) {
+        loop?.numbers(answer)
+    }
+
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dragging = false
+
+    /** Watches the window's touches without taking them. The scene leans after a drag that began on empty home. */
+    fun watch(event: MotionEvent) {
+        val x = event.x
+        val y = event.y
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = x
+                downY = y
+                dragging = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                // Blood has had the press since the finger came down, long before it gets past the slop.
+                if (!dragging && hypot(x - downX, y - downY) > slop) dragging = !Bridge.pressedRow()
+                if (dragging && width > 0 && height > 0 && (x != lastX || y != lastY)) {
+                    loop?.pointer(2 * x / width - 1, 1 - 2 * y / height, moving = true)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (dragging) loop?.pointer(0f, 0f, moving = false)
+                dragging = false
+            }
+        }
+        lastX = x
+        lastY = y
+    }
+}

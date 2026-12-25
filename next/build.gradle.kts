@@ -14,7 +14,7 @@ fun signingValue(name: String): String =
     providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
         ?: throw GradleException("-Pnext.release=true signs the APK, so $name must be set.")
 
-/** Builds `blood/app` into the arm64 library the shell loads. */
+/** Builds one Blood package into an arm64 library for the APK. */
 abstract class BloodLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -22,6 +22,12 @@ abstract class BloodLibrary @Inject constructor(private val exec: ExecOperations
 
     @get:Internal
     abstract val packageDir: DirectoryProperty
+
+    @get:Input
+    abstract val entry: Property<String>
+
+    @get:Input
+    abstract val libraryName: Property<String>
 
     @get:Input
     abstract val version: Property<String>
@@ -46,11 +52,11 @@ abstract class BloodLibrary @Inject constructor(private val exec: ExecOperations
         check(File(ndk.get()).isDirectory) {
             "Android NDK ${ndkVersion.get()} is not at ${ndk.get()}. Install it with: sdkmanager \"ndk;${ndkVersion.get()}\""
         }
-        val library = output.file("arm64-v8a/libnext.so").get().asFile
+        val library = output.file("arm64-v8a/${libraryName.get()}").get().asFile
         library.parentFile.mkdirs()
         // Gets the packages package.lock pins; does nothing once they are here.
         blood("pkg", "fetch")
-        blood("build", "next.load", "--emit", "cdylib", "--target", "android-arm64", "-o", library.path)
+        blood("build", entry.get(), "--emit", "cdylib", "--target", "android-arm64", "-o", library.path)
     }
 
     private fun blood(vararg args: String) {
@@ -59,6 +65,8 @@ abstract class BloodLibrary @Inject constructor(private val exec: ExecOperations
             // The compiler is chosen by path: never let a pin or this machine's default swap it.
             environment("BLOOD_TOOLCHAIN", "local")
             environment("ANDROID_NDK_HOME", ndk.get())
+            // Blood finds the NDK's own C compiler; one set for this machine would be used instead of it.
+            environment.remove("BLOOD_CC")
             commandLine(compiler.get(), *args)
         }
     }
@@ -73,8 +81,8 @@ android {
         applicationId = "com.folio.launcher.next"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
     }
 
@@ -103,10 +111,12 @@ androidComponents {
     beforeVariants(selector().withBuildType("release")) { it.enable = nextRelease }
 
     val sdk = sdkComponents.sdkDirectory
-    val library = tasks.register<BloodLibrary>("bloodLibrary") {
-        val dir = rootProject.layout.projectDirectory.dir("blood/app")
+    fun library(task: String, path: String, from: String, name: String) = tasks.register<BloodLibrary>(task) {
+        val dir = rootProject.layout.projectDirectory.dir(path)
         packageDir.set(dir)
-        sources.from(dir.asFileTree.matching { exclude("**/*.md") })
+        sources.from(dir.asFileTree.matching { exclude("**/*.md", "build/**", "tools/**") })
+        entry.set(from)
+        libraryName.set(name)
         version.set(bloodVersion)
         compiler.set(
             providers.environmentVariable("BLOOD_BIN")
@@ -115,5 +125,16 @@ androidComponents {
         ndkVersion.set(nextNdk)
         ndk.set(sdk.map { it.dir("ndk/$nextNdk").asFile.path })
     }
-    onVariants { it.sources.jniLibs?.addGeneratedSourceDirectory(library, BloodLibrary::output) }
+    val scene = library("bloodScene", "blood/scene", "scene.tick", "libopagent_scene.so")
+    val home = library("bloodLibrary", "blood/app", "next.load", "libnext.so")
+    home.configure {
+        // scene_jni.c reads the scene's header.
+        sources.from(rootProject.layout.projectDirectory.file("blood/scene/host/scene.h"))
+        // One at a time: both fetch packages into the same place.
+        mustRunAfter(scene)
+    }
+    onVariants {
+        it.sources.jniLibs?.addGeneratedSourceDirectory(home, BloodLibrary::output)
+        it.sources.jniLibs?.addGeneratedSourceDirectory(scene, BloodLibrary::output)
+    }
 }
