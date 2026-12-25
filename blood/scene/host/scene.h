@@ -78,8 +78,9 @@ void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.
 // Without it, or with a file that doesn't fit this GPU and driver, they are built from nothing.
 void opagent_scene_set_cache(OpagentScene *scene, const char *path);
-// Builds one thing that will likely be needed next, the pipelines for panels or for another theme, and at the end saves
-// the cache. Call it from the ticking thread while nothing moves: it can take as long as a shader compile. Not 0: there
+// Builds one piece of what will likely be needed next, for panels or for another theme: a mesh or one pipeline. At the
+// end it has the cache saved, on a thread of its own. Call it from the ticking thread while nothing moves: it can take as
+// long as a shader compile. Not 0: there
 // is more, ask again later.
 uint32_t opagent_scene_prepare(OpagentScene *scene);
 
