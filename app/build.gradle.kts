@@ -50,8 +50,8 @@ android {
         applicationId = "com.folio.launcher"
         minSdk = 31
         targetSdk = 35
-        versionCode = 96
-        versionName = "2.24.0"
+        versionCode = 97
+        versionName = "2.24.1"
         ndk { abiFilters += "arm64-v8a" }
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")

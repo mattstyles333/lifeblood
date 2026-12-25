@@ -30,7 +30,7 @@ object Bridge {
     const val PEEK = 15
     const val SEARCH = 16
 
-    // 17 to 22 are built in pages/; Settings (23) has no slice yet.
+    // 17 to 23 are built in pages/.
     const val ASK = 17
     const val NOTES = 18
     const val FEED = 19
@@ -43,6 +43,9 @@ object Bridge {
     const val OPENS = 25
     /** The app sheet's order. */
     const val GRID = 26
+
+    /** Whether to offer to become the home app. */
+    const val ONBOARDING = 27
 
     /** Every app icon in one binary batch, as Icons.kt writes it. An id it doesn't list is gone. */
     const val ICONS = 30

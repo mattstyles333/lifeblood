@@ -1,16 +1,52 @@
-/// The first steps, over everything.
+/// The first step, over everything: one offer to become the home app. The shell says when to make it (`pages/Onboarding.kt`);
+/// Set as home, Not now and Back are all there is to do with it. No slice, or one that can't be read, offers nothing.
 namespace next.onboarding
 
-pub enum Msg { Nothing }
-
-pub struct State {
+@derive(std.Json)
+pub struct Offer {
+    pub offer: bool = false
 }
 
-pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
+pub enum Msg { SetDefault, NotNow }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+pub struct State {
+    pub offer: bool = false
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.ONBOARDING { return false }
+    let .Some(to) = next.decode<Offer>(data) else { return false }
+    if to.offer == s.offer { return false }
+    s.offer = to.offer
+    true
+}
+
+/// Low on the screen, so the scene keeps the sky. It scrolls only when large text leaves it no room.
+pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let pad = c.look.page_pad
+    let room = std.num.max<f32>(kit.TOUCH, c.height - c.top - c.bottom - pad * 2.0)
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad, top: c.top + pad, right: pad, bottom: c.bottom + pad } }) { mut v =>
+        v.spacer("sky", .Fill, .Fill)
+        v.scroll("card", ui.Box { w: .Fill, h: .Hug, max_h: room }) { mut v =>
+            kit.ask_panel(mut v, c.look, "ask_panel") { mut v =>
+                kit.text(mut v, c.look, "title", .Title, "Make Opagent your home")
+                kit.text(mut v, c.look, "why", .Body, "It will open whenever you go to your home screen.")
+                kit.button(mut v, c.look, "set", "Set as home", .Filled, .SetDefault)
+                kit.button(mut v, c.look, "later", "Not now", .Quiet, .NotNow)
+            }
+        }
+    }
+}
+
+pub fn on(mut _s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .SetDefault => out.send(.SetDefault)
+        .NotNow => {
+            out.send(.SkipRole)
+            out.go(.Close)
+        }
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
