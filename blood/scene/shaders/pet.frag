@@ -54,7 +54,9 @@ vec3 as_land(vec3 c) {
 vec3 ground_light(vec3 n) {
     float facing = dot(n, f.key.xyz);
     vec3 fill = mix(f.ground.rgb * 0.5, f.sky.rgb, 0.5 + 0.5 * n.y);
-    return f.left.rgb * max((facing + 0.12) / 1.12, 0.0) * 1.5 + fill * max(1.30 + 0.80 * facing, 0.6);
+    // A little less gold than the sun gives: a bright orange patch under him would read as a warning.
+    vec3 sun = mix(f.left.rgb, vec3(dot(f.left.rgb, vec3(0.25, 0.60, 0.15))), 0.35);
+    return sun * max((facing + 0.12) / 1.12, 0.0) * 1.5 + fill * max(1.30 + 0.80 * facing, 0.6);
 }
 
 void main() {
@@ -99,7 +101,7 @@ void main() {
         float seam = 1.0 - smoothstep(0.0, 0.07, abs(noise(q * vec2(2.2, 3.4) + 3.0) - 0.5));
         vec3 stone = high * (0.45 + 0.75 * broad + 0.35 * fine) * (0.8 + 0.4 * grit) * (1.0 - 0.25 * seam);
         float moss = smoothstep(0.50, 0.68, broad * 0.45 + fine * 0.25 + 0.55 * clamp(n.y, 0.0, 1.0) - 0.12);
-        moss = max(moss, smoothstep(-0.40, -0.68, at.y + 0.3 * (broad - 0.5))); // turf at its foot, as the land's
+        moss = max(moss, 1.0 - smoothstep(-0.68, -0.40, at.y + 0.3 * (broad - 0.5))); // turf at its foot, as the land's
         vec3 grass = f.right.rgb * mix(vec3(0.60, 0.74, 0.8), vec3(1.15, 1.05, 0.85), fine) * (0.45 + 0.8 * grit);
         vec3 base = mix(stone, grass, moss);
         n = normalize(n + 0.35 * vec3(fine - 0.5, grit - 0.5, noise(q * 9.0) - 0.5));
@@ -143,13 +145,14 @@ void main() {
     c *= mix(vec3(1.0), mix(vec3(0.42, 0.55, 1.15), vec3(1.12, 1.0, 0.9), wrap), low);
     c += (f.key_colour.rgb * 0.13 * wrap * wrap * wrap + f.sky.rgb * 0.17 * (1.0 - wrap)) * low * open;
     // The keys' mint light, on the underside of his front and his arms only.
-    if (ink.w < 0.55) c += vec3(0.001, 0.024, 0.015) * f.ground.w * max(n.z - n.y, 0.0) * smoothstep(1.2, 0.45, at.y);
+    if (ink.w < 0.55) c += vec3(0.001, 0.024, 0.015) * f.ground.w * max(n.z - n.y, 0.0) * (1.0 - smoothstep(0.45, 1.2, at.y));
     float edge = 1.0 - clamp(n.z, 0.0, 1.0);
     float behind = clamp(dot(n, f.rim.xyz) * 0.9 + 0.35, 0.0, 1.0);
     c += f.rim_colour.rgb * (base * 1.6 + 0.045) * edge * edge * behind * 1.15;
     // Coloured streaks on his sides, stronger low on the green side.
     float l = max(-n.x, 0.0), r = max(n.x, 0.0);
-    c += (f.left.rgb * l * l * l + f.right.rgb * r * r * r * clamp(0.6 - n.y, 0.0, 1.0)) * (base * 1.3 + 0.025);
+    // In the land these two carry the ground's light (see pet_light.blood), so there are no streaks there.
+    if (scene != LAND) c += (f.left.rgb * l * l * l + f.right.rgb * r * r * r * clamp(0.6 - n.y, 0.0, 1.0)) * (base * 1.3 + 0.025);
     vec3 half_way = normalize(f.key.xyz + vec3(0.0, 0.0, 1.0));
     float shine = max(dot(n, half_way), 0.0);
     if (ink.w > 0.55) { // glossy: beads and glass, with one small catchlight that never leaves them

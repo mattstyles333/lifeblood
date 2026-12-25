@@ -74,7 +74,9 @@ void main() {
         normal = n;
     } else if (kind == TUFT) {
         // Blades in small rings round the rock's foot, and a few in its cracks: every other cell is one blade.
-        float ring = float(j / 2u), blade = float(i / 2u);
+        // The twenty rings are spread over however many the grid has.
+        float row = float(j / 2u), blade = float(i / 2u);
+        float ring = floor(row * 20.0 / float((grid.cells.y + 1u) / 2u));
         float tip = float(j % 2u), side = float(i % 2u) - 0.5;
         float clump = hash1(ring * 7.0 + 1.0), seed = ring * 31.0 + blade;
         float turn = (ring + 0.3 * clump) / 20.0 * TAU + (hash1(seed) - 0.5) * 0.42;
@@ -84,7 +86,7 @@ void main() {
         float tall = (ring < 17.0 ? 0.08 + 0.13 * clump : 0.05 + 0.04 * clump) * (0.55 + 0.75 * hash1(seed + 9.0));
         vec2 lean = vec2(hash1(seed + 11.0) - 0.5, hash1(seed + 13.0) - 0.5) * 0.9;
         p = root + vec3(lean.x * tall * tip + side * 0.07 * (1.0 - tip), tall * tip - 0.02, lean.y * tall * tip);
-        strip = vec2(blade, ring);
+        strip = vec2(blade, row);
         open_sky = tip;
         n = normalize(vec3(root.x * 0.35 + lean.x * 0.3, 0.8, 0.45));
         at = p;
