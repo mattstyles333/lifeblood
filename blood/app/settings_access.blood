@@ -22,7 +22,7 @@ pub fn of(id: str) -> Access {
         "notification_access" => Access {
             used: "Shows what is playing."
             tools: ["notifications", "media"]
-            control: "the hub reads titles and text and replies after your tap"
+            control: "the hub reads titles and text, replies after your tap and plays, pauses and skips what is playing"
             sync: "app and conversation names and what is playing"
         }
         "usage_access" => Access {
@@ -60,7 +60,7 @@ pub fn of(id: str) -> Access {
         "camera" => Access { used: "No hub action takes pictures yet." }
         "body_sensors" => Access { used: "No hub action reads body sensors yet." }
         "notifications" => Access { used: "For reminders, hub notices and send approvals." }
-        "dnd" => Access { used: "Lets Silent switch Do Not Disturb.", control: "the hub switches it too" }
+        "dnd" => Access { used: "Lets Silent switch Do Not Disturb.", control: "the hub switches Do Not Disturb too" }
         "overlay" => Access { used: "Nothing draws over other apps yet." }
         "write_settings" => Access { control: "the hub changes the screen brightness" }
         "exact_alarms" => Access { used: "Routine nudges arrive on time." }

@@ -162,7 +162,7 @@ internal data class GuardRow(val pkg: String, val label: String)
 
 /**
  * [missing] is "" when the hub can run it, else what it needs in words; [grantable] means `grant {id:"action:<id>"}`
- * does something. [calendar] and [location] say that the grant covers one a waiting phone tool needs too.
+ * does something. [access] names what it lacks, as the permission rows' ids.
  */
 @Serializable
 internal data class ActionRow(
@@ -170,10 +170,7 @@ internal data class ActionRow(
     val label: String,
     val missing: String,
     val grantable: Boolean,
-    val calendar: Boolean,
-    val location: Boolean,
-    val notifications: Boolean,
-    val usage: Boolean,
+    val access: List<String>,
 )
 
 @Serializable
@@ -618,10 +615,7 @@ internal object SettingsDesk {
                     label = actionTitle(action.id),
                     missing = needsWords(missing),
                     grantable = missing.any(::hubGrantable),
-                    calendar = Needs.READ_CALENDAR in missing,
-                    location = missing.any { it.endsWith("_LOCATION") },
-                    notifications = Needs.NOTIFICATION_LISTENER in missing,
-                    usage = Needs.USAGE_ACCESS in missing,
+                    access = missing.mapNotNull(::needAccess).distinct(),
                 )
             },
             recent = control.recent().map {
@@ -730,6 +724,23 @@ internal object SettingsDesk {
         "wifi_set" -> "Switch Wi-Fi"
         "bt_set" -> "Switch Bluetooth"
         else -> PhoneActions.find(id)?.id?.replace('_', ' ')?.replaceFirstChar(Char::uppercase) ?: "Unknown action"
+    }
+
+    private fun needAccess(need: String): String? = when (need) {
+        Needs.HOME_ROLE -> "default_home"
+        Needs.NOTIFICATION_LISTENER -> "notification_access"
+        Needs.DND_ACCESS -> "dnd"
+        Needs.USAGE_ACCESS -> "usage_access"
+        Needs.WRITE_SETTINGS -> "write_settings"
+        "READ_CALENDAR", "WRITE_CALENDAR" -> "calendar"
+        "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION" -> "location"
+        "ACCESS_BACKGROUND_LOCATION" -> "background_location"
+        "POST_NOTIFICATIONS" -> "notifications"
+        "READ_CONTACTS" -> "contacts"
+        "READ_CALL_LOG", "CALL_PHONE" -> "phone_and_call_log"
+        "READ_SMS", "SEND_SMS" -> "sms"
+        "BLUETOOTH_CONNECT" -> "nearby_devices"
+        else -> null
     }
 
     /** One grant an action lacks, as the thing to allow. */

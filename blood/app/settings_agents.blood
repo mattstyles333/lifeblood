@@ -169,7 +169,7 @@ priv fn draw_tools(s: State, look: kit.Look, slice: next.settings.Slice, t: next
     kit.section(mut v, look, "tools", "Phone tools",
         "Lets your agents ask this phone things while Opagent is showing. Through these tools an agent gets only what it asks for and you leave on. Hub syncs are separate.")
     let said = t.status.clone()
-    if s.untaken == named("tools") { said = "$said\n$UNTAKEN" }
+    if s.untaken == named("tools") && !t.on { said = "$said\n$UNTAKEN" }
     let master: kit.Setting = kit.Setting { label: "Phone tools", help: said }
     kit.switch_row(mut v, look, "tools:${onoff(t.on)}", master, t.on, |on: bool| -> Msg { .Tools { on } })
 
@@ -250,10 +250,10 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
     kit.section(mut v, look, "control", "Hub control")
     let hub: kit.Setting = kit.Setting {
         label: "Let the hub control this phone"
-        help: "The hub can run actions here: read state, location, messages, calls, contacts, calendar and notifications, change sound and settings, open apps and pages. Sending needs your tap on the phone for that exact text. The hub can't turn this on.\n${next.settings_access.EVERY_SYNC}"
+        help: "The hub can run actions here: read state, location, messages, calls, contacts, calendar and notifications, change sound and settings, open apps and pages. The hub's own send actions need your tap for that exact text. With the Accessibility module on, it can also type and press Send in a browser, or in an app not guarded below. The hub can't turn this on.\n${next.settings_access.EVERY_SYNC}"
     }
     kit.switch_row(mut v, look, "hub:${onoff(k.on)}", hub, k.on, |on: bool| -> Msg { .Control { on } })
-    if s.untaken == named("control") { line(mut v, look, "hub-untaken", UNTAKEN) }
+    if s.untaken == named("control") && !k.on { line(mut v, look, "hub-untaken", UNTAKEN) }
 
     let off = if k.on { "" } else { " · hub control is off, so the hub can't use it" }
     let a11y: kit.Setting = kit.Setting {
@@ -262,7 +262,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
         state: "${if k.a11y.on { "On" } else { "Off" }}$off"
     }
     kit.switch_row(mut v, look, "a11y:${onoff(k.a11y.on)}", a11y, k.a11y.on, |on: bool| -> Msg { .A11y { on } })
-    if s.untaken == named("a11y") { line(mut v, look, "a11y-untaken", UNTAKEN) }
+    if s.untaken == named("a11y") && !k.a11y.on { line(mut v, look, "a11y-untaken", UNTAKEN) }
     let screen: kit.Setting = kit.Setting { label: "Android's Accessibility settings", state: "Turn Opagent on there ›" }
     kit.value_row(mut v, look, "a11y_settings", screen, .Grant { id: "a11y_settings" })
     let info: kit.Setting = kit.Setting {
@@ -276,7 +276,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
         state: "${if k.shizuku.on { "On" } else { "Off" }}$off"
     }
     kit.switch_row(mut v, look, "shizuku:${onoff(k.shizuku.on)}", shizuku, k.shizuku.on, |on: bool| -> Msg { .Shizuku { on } })
-    if s.untaken == named("shizuku") { line(mut v, look, "shizuku-untaken", UNTAKEN) }
+    if s.untaken == named("shizuku") && !k.shizuku.on { line(mut v, look, "shizuku-untaken", UNTAKEN) }
     let grant: kit.Setting = kit.Setting { label: "Grant Shizuku", state: "${k.shizuku.action} ›" }
     kit.value_row(mut v, look, "shizuku_grant", grant, .ShizukuGrant)
     let get: kit.Setting = kit.Setting {
@@ -293,14 +293,8 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
         let state = if missing == "" { "Ready" } else if grantable { "Needs $missing · Allow ›" } else { "Needs $missing" }
         let help = ""
         if grantable {
-            let needed = [
-                (k.actions[i].calendar, "calendar"), (k.actions[i].location, "location")
-                (k.actions[i].notifications, "notification_access"), (k.actions[i].usage, "usage_access")
-            ]
-            for n in 0..4u64 {
-                let (wanted, access) = needed[n]
-                if !wanted { continue }
-                let words = next.settings_access.gives(slice, access)
+            for n in 0..k.actions[i].access.len() {
+                let words = next.settings_access.gives(slice, k.actions[i].access[n])
                 if words == "" { continue }
                 if help != "" { help.push("\n") }
                 help.push(words)
@@ -315,7 +309,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
 
     kit.section(mut v, look, "guards", "Guarded apps")
     draw_guards(s, look, mut v, "protected", "Protected apps",
-        "Wallets, PayPal and UK banks. Accessibility actions refuse while these are in front, and Shizuku won't stop them. A shell command isn't checked: it waits for your tap on that exact command. Their notifications can still be read.", k.guarded, s.protected_open)
+        "Google Wallet, Samsung Wallet, Starling, Revolut, HSBC, Barclays, Halifax, NatWest and First Direct at first, and any you add. PayPal, Monzo, Lloyds, Santander, Nationwide and Chase UK may be listed here but aren't recognised: add each one yourself. Accessibility actions refuse while a protected app is in front, and Shizuku won't stop it. A shell command isn't checked: it waits for your tap on that exact command. Their notifications can still be read.", k.guarded, s.protected_open)
     draw_guards(s, look, mut v, "messaging", "Messaging apps",
         "The default SMS and phone apps, WhatsApp, Telegram, Signal, Messenger, Gmail, Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. The hub can still read the screen in these. Their notifications can still be read.",
         k.messaging, s.messaging_open)
@@ -346,7 +340,8 @@ priv fn draw_guards(s: State, look: kit.Look, mut v: ui.View<Msg>, list: str, na
         kit.value_row(mut v, look, "$list:$pkg", row, .AskRemove { list: list.clone(), pkg: pkg.clone() })
         let what = removal(list, pkg)
         if s.hold.id == named(what) {
-            kit.confirm_block(mut v, look, what, "Remove $label from ${name}? Accessibility actions will no longer refuse in it for this reason.",
+            let stop = if list == "protected" { " Shizuku will be able to stop it." } else { "" }
+            kit.confirm_block(mut v, look, what, "Remove $label from ${name}? Accessibility actions will no longer refuse in it for this reason.$stop",
                 "Remove $label", .Remove { list: list.clone(), pkg: pkg.clone() }, .Cancel)
         }
     }
@@ -513,6 +508,8 @@ pub fn on(mut s: State, _c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cm
     if s.moved && waits_for_rows(m) {
         let row = turned_on(m)
         if row != "" { refuse(mut s, mut cmds, row) }
+        // The question this press closed was above these rows.
+        else if asked != ui.NO_KEY { settle(mut s, mut cmds) }
         return
     }
     match m {

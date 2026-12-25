@@ -201,12 +201,13 @@ priv fn window(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, abo
     kit.look_window(mut v, own, key, name, on, said, w, art, .Pick { to: theme })
 }
 
-/// The access a "needs you" row asks for, where phone tools read with it.
+/// The access a "needs you" row asks for, where it gives agents or the hub something.
 priv fn access_of(fix: str) -> str {
     match fix {
         "now_playing" => "notification_access"
         "ranking" => "usage_access"
         "background_location" => "background_location"
+        "default_home" => "default_home"
         _ => ""
     }
 }
@@ -395,6 +396,9 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.headline(mut v, c.look, "headline", "Opagent is your home app.")
     } else {
         kit.headline(mut v, c.look, "headline", "Opagent isn't your home app yet.")
+        // What it gives is read before the button can be pressed.
+        let gives = next.settings_access.gives(s.slice, "default_home")
+        if gives != "" { kit.text(mut v, c.look, "default_gives", .Body, gives) }
         kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set Opagent as your home app")
     }
     kit.section(mut v, c.look, "ask_head", "Ask app")

@@ -180,12 +180,8 @@ pub struct Action {
     pub label: str = ""
     pub missing: str = ""
     pub grantable: bool = false
-    /// The grant covers one a waiting phone tool needs too.
-    pub calendar: bool = false
-    pub location: bool = false
-    /// The grant covers notification or usage access, which phone tools read with.
-    pub notifications: bool = false
-    pub usage: bool = false
+    /// The `settings_access` ids of what the action lacks.
+    pub access: Vec<str> = []
 }
 
 @derive(std.Json)

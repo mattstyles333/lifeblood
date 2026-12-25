@@ -124,7 +124,9 @@ internal fun SettingsHubControlPage(
             Spacer(Modifier.height(6.dp))
             Text(
                 "Let the hub run actions on this phone: read state, change sound and settings, " +
-                    "open apps and pages. Sending needs your tap on the phone for that exact text.",
+                    "open apps and pages. The hub's own send actions need your tap for that exact text. With the " +
+                    "Accessibility module on, it can also type and press Send in a browser, or in an app not " +
+                    "guarded below.",
                 color = PrintInk.copy(alpha = 0.45f),
                 fontSize = 13.sp,
             )
@@ -283,8 +285,10 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Wallets, PayPal and UK banks. Accessibility refuses in these apps, screen_read too, and so does " +
-                        "force_stop. A shell command is not checked against this list; it waits for your tap on " +
+                    "Google Wallet, Samsung Wallet, Starling, Revolut, HSBC, Barclays, Halifax, NatWest and First " +
+                        "Direct at first, and any you add. PayPal, Monzo, Lloyds, Santander, Nationwide and Chase " +
+                        "UK may be listed here but aren't recognised: add each one yourself. Accessibility refuses " +
+                        "in a protected app, screen_read too, and so does force_stop. A shell command is not checked against this list; it waits for your tap on " +
                         "that exact command. Their notifications can still be read.",
                     color = PrintMute,
                     fontSize = 12.sp,
