@@ -100,9 +100,11 @@ class HomeActivity : Activity() {
             showPlain("services died")
             return
         }
-        // They are up, so this start is no failure of theirs. From here on the ledger of this activity counts.
-        SafeStartLedger(this).markHealthy()
-        when (ledger.next()) {
+        // While this ledger still has something to leave out, it alone counts, or Opagent's would give up first. A death
+        // on the plain page is the services' own: Opagent's ledger counts that one, and the next start goes without them.
+        val start = ledger.next()
+        if (start != StartLedger.Start.PLAIN) SafeStartLedger(this).markHealthy()
+        when (start) {
             StartLedger.Start.FULL -> showHome(withScene = true)
             StartLedger.Start.NO_SCENE -> showHome(withScene = false)
             StartLedger.Start.PLAIN -> showPlain("died again")
@@ -148,7 +150,11 @@ class HomeActivity : Activity() {
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             // The view starts its own thread as it is attached, with nothing in it. Posted, so that the thread is there.
             override fun onViewAttachedToWindow(v: View) {
-                v.post { if (publisher === sender && visible) sender.again() }
+                v.post {
+                    if (publisher !== sender) return@post
+                    tokens.forget()
+                    if (visible) sender.again()
+                }
             }
 
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
