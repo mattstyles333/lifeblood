@@ -378,7 +378,10 @@ class MainActivity : ComponentActivity() {
                                 viewModel.openPeek(session)
                             },
                             onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },
-                            onHoldSession = { viewModel.openInOpenCode(this@MainActivity, it) },
+                            onHoldSession = {
+                                viewModel.reportsDrawnLines()
+                                viewModel.openInOpenCode(this@MainActivity, it)
+                            },
                             peekOnce = viewModel::peekOnce,
                             onHomeLineTap = { line -> tapHomeLine(line) },
                             onOpenLink = noticeActions::openLink,

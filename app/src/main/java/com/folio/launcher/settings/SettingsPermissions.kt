@@ -222,8 +222,10 @@ internal fun SettingsPermissionsPage(
         Spacer(Modifier.height(6.dp))
         Text(
             "Every permission Opagent can ask Android for. With Settings › Hub control on, your hub can read " +
-                "and act on this phone. Even with it off, a connected hub gets battery, sound, place, location, " +
-                "calendar, health, what's playing and who has notified you, as allowed, when Opagent syncs.",
+                "and act on this phone. Even with it off, a connected hub gets this phone's status (battery, " +
+                "charging, screen, sound, Do Not Disturb, which permissions and switches are on), place, " +
+                "location, calendar, health, what's playing and who has notified you, as allowed, when " +
+                "Opagent syncs.",
             color = PrintInk.copy(alpha = 0.45f),
             fontSize = 13.sp,
         )
@@ -302,10 +304,10 @@ internal fun SettingsPermissionsPage(
             PermissionStatusRow(
                 "Notification access",
                 notificationListener,
-                "Your agents can read each notification's app, title and text; turn off Phone tools › " +
-                    "Notifications to stop that. What's playing shows on the print and to agents (Phone tools › " +
-                    "Media). A connected hub is sent app and conversation names and what's playing; with Hub " +
-                    "control on it can also read titles and text.",
+                "Your agents can read each notification's app, title and text through Phone tools › " +
+                    "Notifications, and through your hub with Hub control on; turn off both to stop that. " +
+                    "What's playing shows on the print and to agents (Phone tools › Media). A connected hub is " +
+                    "sent app and conversation names and what's playing even with both off.",
             ) {
                 open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
