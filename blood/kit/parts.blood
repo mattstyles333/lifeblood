@@ -36,6 +36,14 @@ pub fn text<Msg>(mut v: ui.View<Msg>, look: Look, key: str, role: Role, words: s
     if role is .Title { v.describe_heading() }
 }
 
+/// Something that will be run: Signal's fixed-width face in every theme, so l, 1, O and 0 differ. It wraps and is
+/// never cut.
+pub fn code<Msg>(mut v: ui.View<Msg>, look: Look, key: str, words: str) {
+    let size = look.pt(look.body.size)
+    let font = ui.Font { line_height: size * 1.45, ..ui.Font.sized(size, SIGNAL_PLAIN) }
+    v.text_box(key, words, .Fill, .Hug, v.style(ui.Style { color: .Some(faded(look, look.ink)), font }))
+}
+
 /// Like `text`, as wide as its words: for a time or a count at the end of a row.
 pub fn text_end<Msg>(mut v: ui.View<Msg>, look: Look, key: str, role: Role, words: str, tone: Tone = .Ink) {
     let st = v.style(ui.Style { color: .Some(faded(look, look.colour(tone))), font: hugged(look, role, .Right) })

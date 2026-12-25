@@ -420,7 +420,7 @@ internal suspend fun OpenCodeClient.resolveParents(
                 }
                 WireReply.Unauthorized -> throw AuthFailure()
                 // A 404 is an id still in the active map but gone: dropped, and never cached (contract §1).
-                WireReply.Gone, WireReply.Failed, WireReply.TooLarge -> Unit
+                WireReply.Gone, WireReply.Failed, WireReply.Forbidden, WireReply.TooLarge -> Unit
             }
         }
         frontier = next.toList()
