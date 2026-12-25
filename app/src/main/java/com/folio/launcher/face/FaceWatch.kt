@@ -7,6 +7,9 @@ import com.folio.launcher.next.Bridge
 
 private const val LOOK_MS = 200L
 
+/** One for the process, however often the home is rebuilt. */
+private val watching by lazy { Handler(HandlerThread("face-watch").apply { start() }.looper) }
+
 /**
  * The Blood home's two silent failures, judged off the main thread so a stuck one is still seen: nothing drawn after an
  * opening, or no frame after Home. It reports the first frame presented since [arm] to the ledger, once; without one by
@@ -14,8 +17,6 @@ private const val LOOK_MS = 200L
  * over. [arm] and [cancel] are main thread only.
  */
 internal class FaceWatch(private val ledger: () -> FaceLedger?, private val away: () -> Boolean) {
-    private val handler by lazy { Handler(HandlerThread("face-watch").apply { start() }.looper) }
-
     /** Raised by every [arm] and [cancel]: a look from before either does nothing. */
     @Volatile
     private var turn = 0
@@ -25,7 +26,7 @@ internal class FaceWatch(private val ledger: () -> FaceLedger?, private val away
         // A frame from before doesn't count.
         frame()
         var deadline = SystemClock.elapsedRealtime() + limitMs
-        handler.post(object : Runnable {
+        watching.post(object : Runnable {
             override fun run() {
                 if (turn != mine) return
                 val face = ledger() ?: return
@@ -36,7 +37,7 @@ internal class FaceWatch(private val ledger: () -> FaceLedger?, private val away
                     // Once more: the main thread may have left while this looked.
                     else -> return if (turn == mine) face.silentFailure(host) else Unit
                 }
-                handler.postDelayed(this, LOOK_MS)
+                watching.postDelayed(this, LOOK_MS)
             }
         })
     }

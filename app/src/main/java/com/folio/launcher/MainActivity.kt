@@ -633,6 +633,8 @@ class MainActivity : BloodActivity() {
     }
 
     override fun onStart() {
+        // Focus lost on the way out says nothing about this return: a hang before it comes back must still be judged.
+        covered = false
         super.onStart()
         // Visible again, in normal and bare mode alike: an update installed from here must never
         // pull Opagent over the app in front (see AfterUpdateReceiver).
