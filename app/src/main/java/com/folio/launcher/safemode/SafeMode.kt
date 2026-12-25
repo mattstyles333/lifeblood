@@ -36,7 +36,7 @@ internal data class LedgerSnapshot(
 )
 
 /** The previous process's exit as Android recorded it (`ActivityManager.getHistoricalProcessExitReasons`). */
-internal data class ExitObserved(val timestampMs: Long, val reason: Int)
+internal data class ExitObserved(val timestampMs: Long, val reason: Int, val pid: Int = 0)
 
 /** What this start must do. */
 internal data class StartDecision(
@@ -81,11 +81,15 @@ internal val COUNTED_EXIT_REASONS: Set<Int> = setOf(
  *   is already sticky.
  * - Every exit newer than [LedgerSnapshot.lastExitMs] is judged here, counted or not, so none is
  *   judged twice.
+ * - One judge: a death the home's own ledger counted ([faceExits], and the crash mark when
+ *   [faceOwnsMark]) is not counted here as well (`face/`).
  */
 internal fun decideStart(
     ledger: LedgerSnapshot,
     currentVersionCode: Int,
     exits: List<ExitObserved>,
+    faceExits: Set<ExitObserved> = emptySet(),
+    faceOwnsMark: Boolean = false,
 ): StartDecision {
     val newestJudged = maxOf(ledger.lastExitMs, exits.maxOfOrNull { it.timestampMs } ?: 0L)
     if (ledger.versionCode != currentVersionCode) {
@@ -95,13 +99,14 @@ internal fun decideStart(
     val eligible = !ledger.bare && !ledger.selfExit
     val windowEnd = ledger.armWallMs + START_WINDOW_MS
     val wrecksRecorded = exits.count { exit ->
-        exit.timestampMs > ledger.lastExitMs &&
+        exit !in faceExits &&
+            exit.timestampMs > ledger.lastExitMs &&
             exit.reason in COUNTED_EXIT_REASONS &&
             exit.timestampMs >= ledger.armWallMs &&
             exit.timestampMs <= windowEnd
     }
     // The mark and the exit record are two views of one death: the larger, never the sum.
-    val wrecks = if (!eligible) 0 else maxOf(wrecksRecorded, if (ledger.crashMarked) 1 else 0)
+    val wrecks = if (!eligible) 0 else maxOf(wrecksRecorded, if (ledger.crashMarked && !faceOwnsMark) 1 else 0)
     val count = ledger.count + wrecks
     val bare = ledger.bare || count >= FAILURES_FOR_BARE
     return StartDecision(
