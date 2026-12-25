@@ -23,9 +23,8 @@ private const val MAX_EXITS = 16
  * opened when the write succeeded, so storage that refuses writes gives classic, never a loop.
  *
  * The Blood host passes itself as `host`: an older activity stopping late can't clear a newer one's
- * marker. Call [opening] on every start of the Blood home, the first before `loadLibrary`; [drew] on
- * its first frame; [stopped] on every stop; [silentFailure] when it fails without dying, a library
- * that doesn't load included.
+ * marker. It checks `FolioApp.safeMode` first, then [opening], and only then loads native code. It
+ * calls `FolioApp.armStart` on create and never `StartLedger.markHealthy`.
  */
 internal class FaceLedger(context: Context) {
     private val app = context.applicationContext ?: context
@@ -61,7 +60,11 @@ internal class FaceLedger(context: Context) {
         Judgement(FaceState())
     }
 
-    /** Set the marker. False: don't load or show Blood, draw classic. */
+    /**
+     * Set the marker: on every start of the Blood home, the first before `loadLibrary`. False: don't
+     * load or show Blood, draw classic for the whole process. False on a later start, with Blood
+     * already drawn: [restart] the process. It resets [drawn].
+     */
     @Synchronized
     fun opening(host: Any): Boolean = try {
         val open = Opened(Process.myPid(), System.currentTimeMillis())
@@ -75,23 +78,29 @@ internal class FaceLedger(context: Context) {
         false
     }
 
+    /** A frame was really presented. Every [opening] forgets it, so report one after each start. */
     @Synchronized
     fun drew(host: Any) {
         if (holder === host) drawn = true
     }
 
-    /** The Blood home left the screen alive. */
+    /**
+     * The Blood home left the screen alive: from `onStop` and from `onDestroy`. If a second instance
+     * closes while the first is still visible, call [opening] again for the first.
+     */
     @Synchronized
     fun stopped(host: Any) {
         if (holder !== host) return
         holder = null
-        runCatching { write(read().left()) }
+        runCatching { write(read().left(System.currentTimeMillis())) }
     }
 
     /**
      * Nothing drawn after [DRAW_DEADLINE_MS], or Home pressed and no sign of life within
-     * [HOME_DEADLINE_MS]: classic, in a new process. Safe to call from a watchdog thread. The process
-     * ends even when the write fails: the next start gives Blood only if it can write again.
+     * [HOME_DEADLINE_MS]: classic, in a new process. Any `Throwable` from loading or building the
+     * view comes here too. It does not look at [drawn]: the caller must. Run that timer off the main
+     * thread, start it before `loadLibrary`, cancel it on pause and stop. The process ends even when
+     * the write fails: the next start gives Blood only if it can write again.
      */
     @Synchronized
     fun silentFailure(host: Any) {
@@ -122,8 +131,11 @@ internal class FaceLedger(context: Context) {
         null
     }
 
-    /** Our own kill: Android records it as signalled, which neither ledger counts. */
-    private fun restart() = Process.killProcess(Process.myPid())
+    /**
+     * A new process, by our own kill. Android records it as signalled; safe mode never counts that,
+     * and the face only when it repeats with the marker set, which [silentFailure] and [choose] clear.
+     */
+    fun restart() = Process.killProcess(Process.myPid())
 
     private fun vulkan(): Boolean = runCatching {
         app.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1)
@@ -146,11 +158,12 @@ internal class FaceLedger(context: Context) {
 
     private fun stored(): FaceState = FaceState(
         versionCode = prefs.getInt(KEY_VERSION, 0),
-        choice = Face.entries.firstOrNull { it.name == prefs.getString(KEY_CHOICE, null) } ?: FaceState().choice,
+        choice = Face.entries.firstOrNull { it.name == prefs.getString(KEY_CHOICE, null) },
         fallback = prefs.getBoolean(KEY_FALLBACK, false),
         note = prefs.getBoolean(KEY_NOTE, false),
         open = opened(prefs.getString(KEY_OPEN, null).orEmpty()).firstOrNull(),
         pending = opened(prefs.getString(KEY_PENDING, null).orEmpty()),
+        gone = opened(prefs.getString(KEY_GONE, null).orEmpty()).firstOrNull(),
         deaths = prefs.getString(KEY_DEATHS, null).orEmpty().split(',').mapNotNull { entry ->
             val parts = entry.split(':')
             Death(parts[0].toLongOrNull() ?: return@mapNotNull null, parts.getOrNull(1) == "true")
@@ -163,19 +176,27 @@ internal class FaceLedger(context: Context) {
             pid = parts[0].toIntOrNull() ?: return@mapNotNull null,
             atMs = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null,
             quick = parts.getOrNull(2) == "true",
+            killed = parts.getOrNull(3) == "true",
+            leftMs = parts.getOrNull(4)?.toLongOrNull() ?: 0L,
         )
     }
 
-    private fun text(opened: List<Opened>): String = opened.joinToString(",") { "${it.pid}:${it.atMs}:${it.quick}" }
+    private fun text(opened: List<Opened>): String = opened.joinToString(",") {
+        "${it.pid}:${it.atMs}:${it.quick}:${it.killed}:${it.leftMs}"
+    }
 
     @SuppressLint("ApplySharedPref", "UseKtx")
     private fun write(state: FaceState): Boolean = prefs.edit()
         .putInt(KEY_VERSION, state.versionCode)
-        .putString(KEY_CHOICE, state.choice.name)
+        // A choice never made stays unstored (null removes), so a later default still reaches this phone.
+        .putString(KEY_CHOICE, state.choice?.name)
+        // A commit that changes nothing succeeds without touching the disk; this one always writes.
+        .putLong(KEY_STAMP, System.nanoTime())
         .putBoolean(KEY_FALLBACK, state.fallback)
         .putBoolean(KEY_NOTE, state.note)
         .putString(KEY_OPEN, text(listOfNotNull(state.open)))
         .putString(KEY_PENDING, text(state.pending))
+        .putString(KEY_GONE, text(listOfNotNull(state.gone)))
         .putString(KEY_DEATHS, state.deaths.joinToString(",") { "${it.atMs}:${it.quick}" })
         .commit()
 
@@ -186,6 +207,8 @@ internal class FaceLedger(context: Context) {
         const val KEY_NOTE = "note"
         const val KEY_OPEN = "open"
         const val KEY_PENDING = "pending"
+        const val KEY_GONE = "gone"
+        const val KEY_STAMP = "written"
         const val KEY_DEATHS = "deaths"
     }
 }

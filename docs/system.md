@@ -114,10 +114,12 @@ makes every start classic, nothing calls the Blood host's methods and no note sh
 - `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
   death times and the versionCode. It is judged in `FolioApp.onCreate` before any native library
   loads. No Vulkan 1.1, a fallback or a write the disk refused gives classic.
-- A death is a marker still set at the next start plus a crash, native crash, ANR or initialisation
-  failure or a self-exit recorded for that pid (or safe mode's crash mark). Force-stop, reboot, update, low memory,
-  "user requested" and a death while Blood wasn't on screen are none. A marker with no record waits
-  up to an hour for a late one.
+- A death is a marker still set at the next start plus a crash, native crash, ANR, initialisation
+  failure or self-exit recorded for that pid (or safe mode's crash mark), or a native crash of that pid
+  within 10 s of Blood leaving the screen (its teardown). Force-stop, reboot, update, "user requested"
+  and any other death while Blood wasn't on screen are none. A marker with no record waits up to an
+  hour for a late one. A kill for memory or resources, or by signal, within 60 s of opening is no death,
+  but four in a row without leaving the screen give classic.
 - Two deaths within 60 s of opening, or four in an hour, give classic until an update or the owner's
   own choice, and classic says so once. So does a silent failure, at once: nothing drawn after 5 s,
   or Home pressed with no sign of life within 3 s. Where no exit is recorded at all, four unexplained
