@@ -211,7 +211,7 @@ priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 } else {
                     v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
                         v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => fix_words(mut v, c, it, few, open) }
-                        if it.action != "" { kit.named_button(mut v, c.look, "act", it.action, "${it.action}: ${it.label}", .Fix { id: it.id.clone() }, .Fixed { pt: 84.0 }) }
+                        if it.action != "" { kit.named_button(mut v, c.look, "act", it.action, "${it.action}: ${it.label}", .Fix { id: it.id.clone() }, .Fixed { pt: std.num.max<f32>(84.0, c.look.pt(c.look.body.size) * 5.5) }) }
                     }
                 }
                 // Only Samsung's advice can be put away: Android can't say whether it was followed.
@@ -228,6 +228,8 @@ priv fn room(c: next.Ctx) -> ui.Insets {
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let pad = room(c)
+    // While a refusal shows, a page can be scrolled clear of it.
+    if s.slice.notice != "" { pad.bottom += c.look.pt(c.look.meta.size) * 6.0 }
     // The page's own ground, so that every word reads over any sky at any hour.
     v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground", c.top) }
     v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }

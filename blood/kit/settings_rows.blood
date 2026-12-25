@@ -112,8 +112,10 @@ pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, key: str, name: str, cho
                 v.canvas_static("art", ui.Size { w, h: art }) { mut c => picture(mut c, own, w, art) }
                 v.col("plate", ui.Box { w: .Fill, h: .Hug, gap: 2.0, pad: pads(10.0, 10.0), style: v.style(ui.Style { bg: .Some(own.panel.with_alpha(1.0)) }) }) { mut v =>
                     text(mut v, own, "name", .Body, name)
+                    v.decorative()
                     // The line is there either way, so the windows stay one height.
                     text(mut v, own, "used", .Meta, if chosen { "In use" } else { " " }, .Accent)
+                    v.decorative()
                 }
             }
         }
