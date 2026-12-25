@@ -44,9 +44,13 @@ void main() {
     for (int i = 0; i < 4; i++) {
         vec2 id = cell + vec2(i & 1, i >> 1);
         float chance = hash(id + 3.7), other = hash(id * 1.7 + 41.3);
-        vec2 home = (id + 0.5 + 0.8 * (vec2(chance, other) - 0.5)) / GRAINS;
+        vec2 home = (id + 0.5 + 0.7 * (vec2(chance, other) - 0.5)) / GRAINS;
         float t = passed(home) * (1.0 + LATE) - LATE * other;
         float lit = smoothstep(0.02, 0.30, t) * (1.0 - smoothstep(0.50, 1.0, t));
+        float tight = lit;
+        // A pixel looks at four grains only, so each has to be gone where it stops being one of them.
+        vec2 rim = 1.0 - smoothstep(0.65, 1.0, abs(p * GRAINS - 0.5 - id));
+        lit *= rim.x * rim.y;
         if (lit <= 0.0) continue;
         vec2 swing = vec2(out_to.y, -out_to.x) * (chance - 0.5);
         vec2 at = home + (out_to + swing) * (t - 0.5) * 0.55 / GRAINS;
@@ -55,7 +59,7 @@ void main() {
         ink = max(ink, 0.55 * max(a, b));
         float bright = max(ink.r, max(ink.g, ink.b));
         ink /= max(bright, 0.05) / (0.12 + 0.88 * sqrt(bright)); // dark places give fainter sparks of the same hue
-        float size = mix(0.50, 0.10 + 0.13 * chance * chance, lit);
+        float size = mix(0.50, 0.10 + 0.13 * chance * chance, tight);
         float r = distance(p, at) * GRAINS / size;
         float near = distance(p, at) * GRAINS;
         light += ink * lit * (exp(-r * r) * (0.55 + 0.9 * chance * chance) + 0.10 * exp(-near * near * 5.0));
