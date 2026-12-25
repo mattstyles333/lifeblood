@@ -84,8 +84,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     } else {
         "{\"do\":\"pet_place\",\"shown\":false}"
     }
-    // A shell that has heard of no place takes him as not shown.
-    if now != f.c.pet.told && (shown || !f.c.pet.told.is_empty()) {
+    // A new view says he has no room too: the shell may hold an older view's place.
+    if now != f.c.pet.told && (shown || !f.c.pet.told.is_empty() || f.c.model.pet.on) {
         f.c.pet.told = now.clone()
         f.out.send(.Raw { json: now.clone() })
     }

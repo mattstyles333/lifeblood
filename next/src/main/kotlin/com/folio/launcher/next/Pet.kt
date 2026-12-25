@@ -69,13 +69,13 @@ internal data class PetMood(val state: Int, val word: String, val busy: Float = 
 /**
  * From the board the app already reads while on screen, and the hour. In order: the server out of reach says offline;
  * a session that needs the owner; work; a finish not yet seen; then asleep at night, else idle. With no board, a
- * refused password or a board from before this start's first read, only the night is known.
+ * refused password a board from before this start's first read or none read yet, only the night is known.
  */
 internal fun petMood(s: HomeUiState, hour: Float): PetMood {
     val night = hour >= 22f || hour < 7f
     val asleep = PetMood(ASLEEP, "asleep")
     if (s.homeLink is HomeLink.Offline || s.homeLink is HomeLink.NotAnswering) return PetMood(OFFLINE, "offline")
-    if (s.homeLink != HomeLink.Live || s.boardPreRead) return if (night) asleep else PetMood(IDLE, "")
+    if (s.homeLink != HomeLink.Live || s.boardPreRead || s.openCodeReadAtMs == 0L) return if (night) asleep else PetMood(IDLE, "")
     val board = s.sessionGroups
     val working = board.running.size
     return when {
