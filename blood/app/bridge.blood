@@ -38,6 +38,8 @@ pub const SETTINGS: i32 = 23
 pub const LOOK: i32 = 24
 pub const OPENS: i32 = 25
 pub const GRID: i32 = 26
+/// Whether to offer to become the home app.
+pub const ONBOARDING: i32 = 27
 /// App icons, as icons.blood reads them.
 pub const ICONS: i32 = 30
 /// Go to a page. With `reset`, everything closes first.
@@ -99,6 +101,8 @@ pub enum Command {
     Photo { act: str }
     ClassicHome { on: bool }
     SetDefault
+    /// "Not now" to being the home app.
+    SkipRole
     SetAi { key: str }
     ResetPins
     /// "opencode" or "hub"; `Disconnect` only from a held press.
@@ -185,6 +189,7 @@ pub fn Command.json(c: Command) -> str {
         .Photo { act } => "{\"do\":\"photo\",\"act\":${quoted(act)}}"
         .ClassicHome { on } => "{\"do\":\"classic_home\",\"on\":${on}}"
         .SetDefault => "{\"do\":\"set_default\"}"
+        .SkipRole => "{\"do\":\"skip_role\"}"
         .SetAi { key } => "{\"do\":\"set_ai\",\"key\":${quoted(key)}}"
         .ResetPins => "{\"do\":\"reset_pins\"}"
         .Connect { which } => "{\"do\":\"connect\",\"which\":${quoted(which)}}"
