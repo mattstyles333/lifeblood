@@ -45,7 +45,7 @@ static uint64_t frame_period(uint64_t vsync) {
     static _Thread_local uint64_t last, steps[8], at;
     const uint64_t step = vsync - last;
     last = vsync;
-    if (step > 4000000ull && step < 40000000ull) steps[at++ % 8] = step;
+    if (step > 8000000ull && step < 40000000ull) steps[at++ % 8] = step;
     uint64_t least = 0;
     for (int i = 0; i < 8; i++)
         if (steps[i] && (!least || steps[i] < least)) least = steps[i];

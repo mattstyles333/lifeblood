@@ -146,13 +146,19 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
             if (now == shown) return@post
             shown = now
             if (scene != 0L) Scene.shown(scene, now)
-            if (now) ask() else stop()
+            if (now) {
+                ask()
+                prepareSoon()
+            } else {
+                stop()
+            }
         }
     }
 
     fun state(day: Float, calm: Boolean) {
         handler.post {
             if (day == this.day && calm == this.calm && !stateStale) return@post
+            if (this.calm && !calm) prepareSoon()
             this.day = day
             this.calm = calm
             stateStale = true
