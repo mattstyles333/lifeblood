@@ -137,6 +137,9 @@ internal class DocketCoordinator(
                     return@launch
                 }
                 if (outcome is AnswerOutcome.Sent) FolioBuzz.tear(app)
+                if (uncertain(outcome)) {
+                    holdUnseen(pair.first, session.openId, PeekNotice(quick.askId, "Couldn't tell if that was sent. Check in OpenCode."))
+                }
                 if (changes(outcome)) {
                     client.reprobeNextTick()
                     openCode.wake()
@@ -144,6 +147,23 @@ internal class DocketCoordinator(
             } finally {
                 answerInFlight = null
             }
+        }
+    }
+
+    /** It may have arrived: no reply, or a 5xx, which a proxy can send after OpenCode already has the request. */
+    private fun uncertain(outcome: AnswerOutcome): Boolean =
+        outcome == AnswerOutcome.Unknown || (outcome is AnswerOutcome.Refused && outcome.status >= 500)
+
+    /** "Couldn't tell" lines the owner may not have seen, by server and session: the next docket opens with it. */
+    private val unseen = HashMap<Pair<String, String>, PeekNotice>()
+
+    /** Puts [notice] on the open card for that session, or keeps it for the next one opened. */
+    private fun holdUnseen(url: String, openId: String, notice: PeekNotice) {
+        val card = extra.value.peek
+        if (openCode.started && card != null && card.openId == openId) {
+            extra.update { it.copy(peek = it.peek?.copy(notice = notice)) }
+        } else {
+            unseen[url to openId] = notice
         }
     }
 
@@ -232,6 +252,7 @@ internal class DocketCoordinator(
                     openInstalled = installed,
                     readAtMs = System.currentTimeMillis(),
                     token = token,
+                    notice = it.openCodePair?.let { pair -> unseen.remove(pair.first to session.openId) },
                 ),
             )
         }
@@ -509,7 +530,7 @@ internal class DocketCoordinator(
             if (sameCard) closePeek()
             return
         }
-        val text = when (outcome) {
+        val text = if (uncertain(outcome)) "Couldn't tell if that was sent. Check in OpenCode." else when (outcome) {
             is AnswerOutcome.Sent -> sentLabel
             is AnswerOutcome.Gone -> goneLabel
             is AnswerOutcome.Changed -> "That changed. Look again."
@@ -525,7 +546,11 @@ internal class DocketCoordinator(
             openCode.wake()
         }
         // Only the card instance the press came from is written to, and only its own server; a
-        // card closed and reopened (or a paste in between) is a different one, and is left alone.
+        // card closed and reopened (or a paste in between) is a different one, and is left alone,
+        // except for "couldn't tell", which the owner has to see before pressing again.
+        if (sameServer && uncertain(outcome) && (!sameCard || !openCode.started)) {
+            holdUnseen(ticket.url, ticket.openId, PeekNotice(ask.id, text))
+        }
         if (sameCard && sameServer) {
             extra.update { state ->
                 val card = state.peek ?: return@update state
@@ -535,7 +560,7 @@ internal class DocketCoordinator(
                         sendingId = "",
                         notice = if (text.isEmpty()) card.notice else PeekNotice(ask.id, text),
                         // An uncertain outcome leaves no control live until the card re-reads.
-                        awaitingRefresh = card.awaitingRefresh || outcome == AnswerOutcome.Unknown,
+                        awaitingRefresh = card.awaitingRefresh || uncertain(outcome),
                     ),
                 )
             }
@@ -555,7 +580,7 @@ internal class DocketCoordinator(
     private fun changes(outcome: AnswerOutcome): Boolean = when (outcome) {
         is AnswerOutcome.Sent, is AnswerOutcome.Gone, is AnswerOutcome.Changed, is AnswerOutcome.NotFound -> true
         AnswerOutcome.Unknown -> true
-        else -> false
+        else -> uncertain(outcome)
     }
 
     /**
