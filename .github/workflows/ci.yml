@@ -68,7 +68,7 @@ jobs:
   # Opagent Next: its interface is a Blood library, so it needs the Blood compiler and the NDK. Its own job, beside `build`.
   next:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       BLOOD_VERSION: 0.0.23
       BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
@@ -101,25 +101,20 @@ jobs:
       - name: Lint and assemble debug
         run: ./gradlew :next:lintDebug :next:assembleDebug --no-daemon
 
-      - name: Check the libraries in the APK
+      # The release build as next-release.yml makes it, signed with a key that lives for this job: R8 runs only there,
+      # and a name the libraries look up that it removed or renamed would show only on the phone.
+      - name: Assemble and check the release
+        env:
+          FOLIO_STORE_FILE: ${{ runner.temp }}/throwaway.keystore
+          FOLIO_STORE_PASSWORD: throwaway
+          FOLIO_KEY_ALIAS: throwaway
+          FOLIO_KEY_PASSWORD: throwaway
         run: |
           set -euo pipefail
-          unzip -o -q next/build/outputs/apk/debug/next-debug.apk 'lib/arm64-v8a/*' -d "$RUNNER_TEMP/apk"
-          nm="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          check() {
-            library=$1; shift
-            names=$("$nm" -D --defined-only "$RUNNER_TEMP/apk/lib/arm64-v8a/$library" | awk '{print $3}')
-            echo "$names"
-            for name in "$@"; do
-              grep -qx "$name" <<< "$names" || { echo "::error::$library does not export $name"; exit 1; }
-            done
-          }
-          check libnext.so JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn Java_com_folio_launcher_next_Bridge_flags \
-            blood_android_open blood_android_close blood_android_event blood_android_snapshot blood_android_reader
-          # What scene_jni.c looks up by name: a miss there only shows as a home without its scene.
-          check libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
-            opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
-            opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels
+          keytool -genkeypair -keystore "$FOLIO_STORE_FILE" -storepass throwaway -keypass throwaway -alias throwaway \
+            -keyalg RSA -keysize 2048 -validity 1 -dname CN=throwaway
+          ./gradlew :next:assembleRelease -Pnext.release=true --no-daemon
+          bash .github/check-apk.sh --next next/build/outputs/apk/release/next-release.apk
 
       - uses: actions/upload-artifact@v7
         with:
