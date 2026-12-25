@@ -75,6 +75,10 @@ Bump `versionCode` / `versionName` in `app/build.gradle.kts`, push `main`, then 
 tag. The workflow builds and signs `folio-X.Y.Z.apk` and publishes a GitHub Release with its SHA-256 and R8 map. Pull a bad
 release by marking it prerelease (or deleting it); a phone drops it at its next check. Detail: `docs/build-and-release.md`.
 
+`.github/release-channel` says `stable` or `prerelease` (a test build no phone takes by itself; anything else fails the run).
+Making a prerelease latest is the owner's step: `gh release edit`, no rebuild. 3.0 starts at `versionCode` 200 and 2.24.x stays
+below it.
+
 Opagent Next ships alone: bump both numbers in `next/build.gradle.kts`, push `main`, then push the tag `next-vX.Y.Z`. It becomes
 a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Opagent's updater reads `releases/latest`.
 

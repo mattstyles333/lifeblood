@@ -46,6 +46,52 @@ SHA-256 and R8's map, `folio-X.Y.Z-mapping.txt`; retrace a diagnostics stack tra
 release's map (`retrace <map> <trace>`, cmdline-tools). Local `assembleRelease` needs
 `keystore.properties` (see `keystore.properties.example`).
 
+### Release channel
+
+`.github/release-channel` holds one word, and `release.yml` reads it from the tagged commit:
+
+- `stable`: the release is published as above and can become latest, so phones take it.
+- `prerelease`: published as a prerelease and not latest. No phone's updater sees it; install the APK by hand from the
+  release page.
+
+Anything else, or no file, stops the run before the build. A commit whose `release.yml` predates this file (a 2.24.x
+branch) always publishes a normal release, so never tag a 3.x version there.
+
+### Test release, then promote (Opagent 3.0)
+
+3.0.0 has `versionCode` 200. A 2.24.x fix stays below 200, so 3.0 still installs over it.
+
+1. Test: with the channel at `prerelease`, tag `v3.0.0` as above. Check that
+   `gh api repos/mattstyles333/folio-launcher/releases/latest --jq .tag_name` still names the 2.24 release. On the phone,
+   download `folio-3.0.0.apk` from the `v3.0.0` release page and install it over 2.24. A later test build needs a new
+   version and a higher code (3.0.1, 201), also installed by hand.
+2. Promote, only on the owner's go. The same release and APK become latest, with no rebuild (use the tag that was tested):
+
+   ```bash
+   gh release edit v3.0.0 --repo mattstyles333/folio-launcher --prerelease=false --latest
+   ```
+
+   Then set the channel to `stable` in the next commit, so later 3.x releases reach phones. Do not clear the prerelease
+   mark any other way: without `--latest` or `--latest=false`, GitHub chooses what is latest.
+3. Pull back:
+
+   ```bash
+   gh release edit v3.0.0 --repo mattstyles333/folio-launcher --prerelease --latest=false
+   ```
+
+   Then check `releases/latest` as in step 1.
+
+| Phone | Before promoting | After promoting | After pulling back |
+|---|---|---|---|
+| 2.24.x | Sees the 2.24 release; 3.0.0 is never offered | Offered 3.0.0; with Automatic on, installs at a screen-off 6 hours after first seeing it | Not offered 3.0.0; a downloaded copy is deleted at the next check or just before installing |
+| 3.0.0 | Nothing to take: latest is lower | Nothing to take: it has that version | Stays on 3.0.0; nothing to take |
+
+Pulling back does not undo an install. Android will not install a lower `versionCode` without an uninstall, which loses
+Opagent's data: the way back is Classic home, or a fixed release with a higher number.
+
+A 2.24.x fix published after the promotion comes from a branch without the channel file and may take latest from 3.0.0.
+Run `gh release edit v3.0.0 --repo mattstyles333/folio-launcher --latest` after it.
+
 v1.2.7 and earlier were debug-signed. The first release-keyed APK will not overlay those installs —
 uninstall Opagent on the phone, then install from the new Release and set Home again.
 
