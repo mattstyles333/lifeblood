@@ -217,6 +217,10 @@ static void take_wishes(OpagentScene *s) {
     pthread_mutex_lock(&w->lock);
     if (w->has_state) scene_world_state(&s->world, &w->state);
     bool rest = w->rest;
+    if (rest) { // shown again: a display that was stalled gets a fresh start, a failing GPU does not
+        s->busy = 0;
+        if (s->failures == 0) s->retry_ns = 0;
+    }
     if (w->scale != s->scale) {
         s->scale = w->scale;
         s->fits = false;
