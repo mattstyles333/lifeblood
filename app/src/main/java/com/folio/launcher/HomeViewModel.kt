@@ -50,6 +50,7 @@ import com.folio.launcher.data.resolvedHomeStyle
 import com.folio.launcher.data.SearchCoordinator
 import com.folio.launcher.data.SearchHint
 import com.folio.launcher.data.SearchRoute
+import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.SessionBoard
 import com.folio.launcher.data.SessionGroups
 import com.folio.launcher.data.SessionPeek
@@ -502,8 +503,16 @@ class HomeViewModel(
 
     fun openAi(host: Context, prompt: String) = ask.openAi(host, prompt)
 
-    fun askOpenCode(text: String, project: String, ticket: Long, openToken: Long) =
-        ask.askOpenCode(text, project, ticket, openToken)
+    /** Search's press: the typed words to one place, leaving the default AI app alone. */
+    fun sendTo(host: Context, target: SearchTarget, text: String) = ask.sendTo(host, target, text)
+
+    fun askOpenCode(
+        text: String,
+        project: String,
+        ticket: Long,
+        openToken: Long,
+        fromSearch: Boolean = false,
+    ) = ask.askOpenCode(text, project, ticket, openToken, fromSearch)
 
     fun clearAskResult() = ask.clearAskResult()
 
@@ -809,6 +818,9 @@ class HomeViewModel(
             } else {
                 emptyList()
             },
+            // Search names OpenCode itself, so the same board counts whatever the chosen app is.
+            searchOpenCode = openCode == OpenCodeLink.Ok,
+            searchProjects = if (openCode == OpenCodeLink.Ok) extraState.openCode?.projects.orEmpty() else emptyList(),
             askTicket = extraState.openCodeTicket,
             askSending = extraState.askSending,
             askOutcome = extraState.askOutcome,

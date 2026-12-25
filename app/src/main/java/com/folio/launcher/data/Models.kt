@@ -237,6 +237,10 @@ data class HomeUiState(
     val askOpenCode: Boolean = false,
     /** The projects Ask can start in, newest first; empty = none known. */
     val askProjects: List<AskProject> = emptyList(),
+    /** Search can start an OpenCode session: pair saved and the last read Ok, whatever the chosen AI app is. */
+    val searchOpenCode: Boolean = false,
+    /** The projects Search can start in, newest first; empty = none known. */
+    val searchProjects: List<AskProject> = emptyList(),
     /** The board's server identity these chips belong to (an opaque number, never the pair). */
     val askTicket: Long = 0L,
     /** A Send is on its way: the button is disabled and a second press does nothing. */
