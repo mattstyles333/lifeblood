@@ -569,6 +569,8 @@ class HomeViewModel(
 
     fun setPhoneTool(name: String, on: Boolean) = phone.setPhoneTool(name, on)
 
+    fun refusePhoneTools(permissions: Set<String>) = phone.refuse(permissions)
+
     fun refreshPhonePermissions() = phone.refreshPermissions()
 
     fun tapHomeLine(id: String) {

@@ -112,7 +112,12 @@ internal class Commands(
     private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
 
     /** A permission dialog of a page or of Settings closed. */
-    fun answered(request: Int, any: Boolean) = pages.answered(request, any).also { settings.answered(request) }
+    fun answered(
+        request: Int,
+        any: Boolean,
+        permissions: Array<out String> = emptyArray(),
+        grantResults: IntArray = IntArray(0),
+    ) = pages.answered(request, any).also { settings.answered(request, permissions, grantResults) }
 
     fun resumed() {
         leftAt = 0L

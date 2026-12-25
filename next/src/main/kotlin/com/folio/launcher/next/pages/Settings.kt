@@ -6,6 +6,7 @@ import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Location
 import android.os.Build
 import android.os.PowerManager
 import androidx.health.connect.client.HealthConnectClient
@@ -20,6 +21,7 @@ import com.folio.launcher.data.MotionSpeed
 import com.folio.launcher.data.OpenCodeLink
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.health.HealthReader
+import com.folio.launcher.health.HealthStatus
 import com.folio.launcher.hub.HubConfig
 import com.folio.launcher.hub.HubText
 import com.folio.launcher.notebook.voiceSource
@@ -55,11 +57,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -135,7 +140,7 @@ internal data class DayBlock(
 internal data class ToolRow(val name: String, val title: String, val detail: String, val on: Boolean, val needs: String)
 
 @Serializable
-internal data class ToolsBlock(val on: Boolean, val status: String, val rows: List<ToolRow>)
+internal data class ToolsBlock(val on: Boolean, val status: String, val rows: List<ToolRow>, val lacking: Int)
 
 /** `id` is "" for a change already undone. */
 @Serializable
@@ -222,7 +227,7 @@ internal data class SettingsSlice(
     val agents: AgentsBlock,
     val perms: List<PermRow>,
     val health: HealthBlock,
-    val sounds: SoundsBlock,
+    val sounds: SoundsBlock?,
     val about: AboutBlock,
 )
 
@@ -240,16 +245,36 @@ internal object SettingsDesk {
         val added: String = "",
         val reading: Boolean = false,
         val healthNote: String = "",
-        /** Permissions Android will no longer ask for. */
+        /** Permissions Android refused without asking. */
         val blocked: Set<String> = emptySet(),
+        /** The last reads of what is too slow for a rebuild; null until the first. */
+        val fix: Location? = null,
+        val health: Result<HealthStatus>? = null,
     )
+
+    /** One permission request: [tool] is the tool that press wants on, [wasOn] how it was stored before. */
+    data class Ask(val permissions: List<String>, val tool: String?, val wasOn: Boolean, val at: Long)
 
     val local = MutableStateFlow(Local())
 
-    /** What the open permission dialog was asked. Main thread only. */
-    var asked: List<String> = emptyList()
+    /** The last request not yet answered, and whether its dialog is still up. Main thread only. */
+    var asked: Ask? = null
+    var dialogOpen = false
 
     fun change(edit: (Local) -> Local) = local.update(edit)
+
+    /** Off Settings: nothing said or read there is still true next time. */
+    private fun leave() = change {
+        Local(tick = it.tick, pending = it.pending, adding = it.adding, reading = it.reading)
+    }
+
+    /** Reads on each of [triggers], apart from the rebuild, so a slow read holds nothing back. */
+    private fun <T> reads(triggers: Flow<Any?>, read: suspend () -> T, keep: (Local, T) -> Local): Flow<Nothing> = flow {
+        triggers.conflate().collect {
+            val value = read()
+            change { keep(it, value) }
+        }
+    }
 
     /** Something outside this app's flows may have changed: read again. */
     fun touch() = change { it.copy(tick = it.tick + 1) }
@@ -277,7 +302,10 @@ internal object SettingsDesk {
     /** Settings is read only while it is on screen, and off the main thread. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun slices(model: HomeViewModel): Flow<SettingsSlice> = Shown.active("settings").flatMapLatest { on ->
-        if (!on) return@flatMapLatest emptyFlow()
+        if (!on) {
+            leave()
+            return@flatMapLatest emptyFlow()
+        }
         val app = model.getApplication<FolioApp>()
         val others = buildList<Flow<Any?>> {
             add(local)
@@ -293,13 +321,23 @@ internal object SettingsDesk {
                 add(ShizukuState.statusFlow)
             }
         }
-        combine(model.state, merge(*others.toTypedArray())) { state, _ -> state }
+        val slices = combine(model.state, merge(*others.toTypedArray())) { state, _ -> state }
+            .onStart { if (!trial) runCatching { SoundChannels.ensure(app) } }
             .conflate()
             .map { slice(app, it, local.value) }
-            .flowOn(Dispatchers.IO)
+        val tick = local.map { it.tick }.distinctUntilChanged()
+        val health = reads(merge(tick, HealthDesk.granted), { runCatching { app.healthReader.status() } }) { now, read ->
+            now.copy(health = read)
+        }
+        val places = app.places.store
+        val fix = if (trial) emptyFlow() else reads(
+            merge(tick, places.current, places.places),
+            { if (app.precise()) app.places.fix(false) else null },
+        ) { now, read -> now.copy(fix = read) }
+        merge(slices, health, fix).flowOn(Dispatchers.IO)
     }
 
-    private suspend fun slice(app: FolioApp, s: HomeUiState, now: Local): SettingsSlice {
+    private fun slice(app: FolioApp, s: HomeUiState, now: Local): SettingsSlice {
         val declared = declared(app)
         return SettingsSlice(
             trial = trial,
@@ -313,7 +351,7 @@ internal object SettingsDesk {
             agents = agents(app, s),
             perms = perms(app, declared, now.blocked),
             health = health(app, declared, now),
-            sounds = sounds(app, now),
+            sounds = if (trial) null else sounds(app, now),
             about = about(app, s),
         )
     }
@@ -416,7 +454,7 @@ internal object SettingsDesk {
             ),
             hub = status?.let {
                 var line = HubText.statusLine(it, System.currentTimeMillis())
-                if (it.configured) line += "\nPush wake: ${app.push.state.value.text}"
+                if (it.configured) line += "\n${app.push.state.value.text}"
                 HubRow(it.configured, line, it.syncing, "")
             },
             jev = JevRow(
@@ -433,7 +471,7 @@ internal object SettingsDesk {
         )
     }
 
-    private suspend fun day(app: FolioApp, s: HomeUiState, now: Local): DayBlock {
+    private fun day(app: FolioApp, s: HomeUiState, now: Local): DayBlock {
         if (trial) return DayBlock(why = TRIAL_WHY)
         val base = app.hubConfig.state.value
         val shown = now.pending ?: base
@@ -448,18 +486,17 @@ internal object SettingsDesk {
             rainPct = lines.rainPct,
             autoFile = shown?.notes?.autoFile == true,
             routine = RoutineRow(app.routine.store.enabled, routineSummary(hub, base?.routine)),
-            places = places(app, hub && base != null),
+            places = places(app, hub && base != null, now.fix),
             voice = if (voice.hex == null) "hub" else "hex",
             voiceWhy = if (voice.component == null) hexWhy(voice.installed) else "",
         )
     }
 
-    private suspend fun places(app: FolioApp, connected: Boolean): PlacesBlock? {
+    private fun places(app: FolioApp, connected: Boolean, fix: Location?): PlacesBlock? {
         if (!connected) return null
         val precise = app.precise()
         val places = app.places.store.places.value
         val current = app.places.current.value
-        val fix = if (precise) app.places.fix(false) else null
         val config = app.hubConfig.state.value
         return PlacesBlock(
             on = app.places.store.enabled.value,
@@ -469,7 +506,7 @@ internal object SettingsDesk {
                     "Not set — tap here when you're home"
                 } else {
                     listOfNotNull(
-                        fix?.let(place::distance)?.away(),
+                        fix?.takeIf { precise }?.let(place::distance)?.away(),
                         config?.profiles?.find { it.place == place.id }.words(),
                     ).joinToString(" · ")
                 }
@@ -486,6 +523,7 @@ internal object SettingsDesk {
         return AgentsBlock(
             tools = ToolsBlock(
                 on = phone.on,
+                lacking = if (!set || !phone.on) 0 else phone.tools.count { it.on && it.needs.isNotEmpty() && !it.granted },
                 status = phoneToolsStatus(s.openCodeLink, phone),
                 rows = if (!set) {
                     emptyList()
@@ -602,8 +640,9 @@ internal object SettingsDesk {
             HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
     }.getOrDefault(false)
 
-    private suspend fun health(app: FolioApp, declared: Set<String>, now: Local): HealthBlock {
-        val status = runCatching { app.healthReader.status() }.getOrNull()
+    private fun health(app: FolioApp, declared: Set<String>, now: Local): HealthBlock {
+        val read = now.health ?: return HealthBlock("", "", emptyList(), "", now.reading)
+        val status = read.getOrNull()
             ?: return HealthBlock("", "Could not read Health Connect.", emptyList(), "", now.reading)
         val line = when (status.availability) {
             HealthReader.SDK_AVAILABLE -> "Health Connect is available"
@@ -627,7 +666,6 @@ internal object SettingsDesk {
     }
 
     private fun sounds(app: FolioApp, now: Local): SoundsBlock {
-        runCatching { SoundChannels.ensure(app) }
         val manager = app.getSystemService(NotificationManager::class.java)
         return SoundsBlock(
             notice = now.soundNotice,
