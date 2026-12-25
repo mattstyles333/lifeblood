@@ -39,6 +39,8 @@ pub struct Frame {
     told_panels: u64 = 49
     /// The page the shell was last told is on screen.
     told_page: str = ""
+    /// Feed is timing a card in view, so frames keep coming.
+    timing: bool = false
 }
 
 /// What an unfinished Back would close.
@@ -552,6 +554,13 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.panels = out
     f.told_panels = n
     true
+}
+
+/// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.
+pub fn Frame.watch(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let clear = f.pages[f.page] is .Feed && f.sheet == 0.0 && f.top_layer() is .None
+    let timing = next.feed.watch(mut f.screens.feed, f.c, clear, w, mut f.out)
+    timing
 }
 
 /// Sends `page` once for each change of the page on screen, so that the shell reads what that page and its neighbours

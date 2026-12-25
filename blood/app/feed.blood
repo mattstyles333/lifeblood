@@ -1,27 +1,233 @@
-/// The Feed page.
+/// The Feed page: cards from the owner's own hub. One leads, the rest lie under their group, and Done folds a card away.
 namespace next.feed
 
-pub enum Msg { Nothing }
+/// Every press names its card by id, so it can't land on another one after the list has changed.
+pub enum Msg {
+    Done { id: str }
+    /// The fold is over; only now does the shell hear of it.
+    Folded { id: str }
+    Act { id: str }
+    Retry
+}
+
+@derive(std.Json)
+struct Card {
+    id: str = ""
+    title: str = ""
+    body: str = ""
+    meta: str = ""
+    new: bool = false
+    action: str = ""
+}
+
+@derive(std.Json)
+struct Group { label: str = "", cards: Vec<Card> = [] }
+
+@derive(std.Json)
+struct Lead { title: str = "", body: str = "", meta: str = "", card: Option<Card> = .None }
+
+@derive(std.Json)
+struct Slice {
+    why: str = ""
+    heading: str = ""
+    read: str = ""
+    failed: bool = false
+    lead: Lead = Lead {}
+    groups: Vec<Group> = []
+    more: bool = false
+}
+
+/// A new card that is in view, and since when.
+struct Watched { id: str, since: u64 }
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    slice: Slice = Slice {}
+    came: bool = false
+    /// Cards finished here that the shell still sends.
+    gone: Vec<str> = []
+    watched: Vec<Watched> = []
+    /// Told to the shell already.
+    seen: Vec<str> = []
+    last_ns: u64 = 0
+}
+
+/// A card counts as seen after this long fully in view.
+priv const SEEN_NS: u64 = 1000000000
+/// A longer pause between two looks means the page was not being shown in between.
+priv const PAUSE_NS: u64 = 250000000
+priv const FOLD_MS: i64 = 200
+
+priv fn cards(s: Slice) -> Vec<Card> {
+    let all: Vec<Card> = []
+    if s.lead.card is .Some(card) { all.push(card.clone()) }
+    for g in s.groups { for card in g.cards { all.push(card.clone()) } }
+    all
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.FEED { return false }
-    s.raw = data.to_vec()
+    if next.decode<Slice>(data) is .Some(slice) {
+        let here = cards(slice)
+        let still: Vec<str> = []
+        for id in s.gone { for card in here { if card.id == id { still.push(id.clone()) } } }
+        s.gone = move still
+        s.slice = move slice
+        s.came = true
+    }
     true
 }
 
-pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, top: c.top + 24.0, right: c.look.page_pad, bottom: c.bottom } }) { mut v =>
-        kit.text(mut v, c.look, "title", .Title, "Feed")
-        v.describe_heading()
+priv fn key_of(id: str) -> str { "card:${id}" }
+
+fn list_id() -> ui.Id { next.within(.Feed).child("page").child("list") }
+
+/// Looks once a frame at which new cards are wholly in view; `clear` says nothing lies over the page. True while a card
+/// is being timed, so that frames keep coming.
+pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out: next.Out) -> bool {
+    let paused = c.now_ns.saturating_sub(s.last_ns) > PAUSE_NS
+    s.last_ns = c.now_ns
+    if paused || !clear { s.watched = [] }
+    if !clear { return false }
+    let .Some(area) = w.rect_of(list_id()) else { return false }
+    if area.x < -1.0 || area.x + area.w > c.width + 1.0 { s.watched = []; return false }
+    let top = area.y
+    let bottom = std.num.min<f32>(area.y + area.h, c.height - c.bottom)
+    let next_watched: Vec<Watched> = []
+    for card in cards(s.slice) {
+        if !card.new || s.seen.contains(card.id) || s.gone.contains(card.id) { continue }
+        let .Some(r) = w.rect_of(list_id().child(key_of(card.id))) else { continue }
+        // One taller than the room has been seen when it fills it.
+        let inside = r.h > 0.0 && ((r.y >= top - 1.0 && r.y + r.h <= bottom + 1.0) || (r.y <= top && r.y + r.h >= bottom))
+        if !inside { continue }
+        let since = c.now_ns
+        for seen in s.watched { if seen.id == card.id { since = seen.since } }
+        if c.now_ns.saturating_sub(since) >= SEEN_NS {
+            s.seen.push(card.id.clone())
+            out.send(.FeedSeen { id: card.id.clone() })
+        } else {
+            next_watched.push(Watched { id: card.id.clone(), since })
+        }
+    }
+    s.watched = move next_watched
+    !s.watched.is_empty()
+}
+
+/// Rows glide to where they belong when one above them goes, and a leaving one fades where it was.
+priv fn glide<Msg>(mut v: ui.View<Msg>, c: next.Ctx) -> ui.StyleId {
+    v.style(ui.Style { transition: if c.look.calm { .Snap } else { .Curve(c.look.exit.exit) } })
+}
+
+priv fn said(card: Card) -> str {
+    if card.new { if card.meta == "" { "New" } else { "New · ${card.meta}" } } else { card.meta.clone() }
+}
+
+priv fn draw_card(mut v: ui.View<Msg>, c: next.Ctx, card: Card, big: bool) {
+    let look = c.look
+    v.col("words", ui.Box { gap: 4.0 }) { mut v =>
+        kit.text(mut v, look, "title", if big { .Title } else { .Body }, card.title)
+        if card.body != "" { kit.text(mut v, look, "body", .Body, card.body, .Soft) }
+        let meta = said(card)
+        if meta != "" { kit.text(mut v, look, "meta", .Meta, meta, .Soft) }
+    }
+    // Side by side at their own width; one under the other once the text is very large.
+    let tall = look.pt(look.body.size) > look.body.size * 1.5
+    if tall {
+        v.col("acts", ui.Box { gap: 8.0 }) { mut v => acts(mut v, c, card, .Fill) }
+    } else {
+        v.row("acts", ui.Box { gap: 8.0, align: .Center, min_h: kit.TOUCH }) { mut v => acts(mut v, c, card, .Hug) }
     }
 }
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+priv fn acts(mut v: ui.View<Msg>, c: next.Ctx, card: Card, w: ui.Sizing) {
+    if card.action != "" {
+        kit.button(mut v, c.look, "act", card.action, .Quiet, .Act { id: card.id.clone() }, w)
+    }
+    kit.button(mut v, c.look, "done", "Done", .Quiet, .Done { id: card.id.clone() }, w)
+}
+
+priv fn draw_lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let lead = s.slice.lead
+    if lead.card is .Some(card) {
+        if s.gone.contains(card.id) { return }
+        v.col(key_of(card.id), ui.Box { style: glide(mut v, c) }) { mut v =>
+            // Only one that asks for a press takes the accent's edge.
+            if card.action != "" {
+                kit.ask_panel(mut v, c.look, "ask_panel") { mut v => draw_card(mut v, c, card, true) }
+            } else {
+                kit.panel(mut v, c.look, "ask_panel") { mut v => draw_card(mut v, c, card, true) }
+            }
+        }
+        return
+    }
+    v.col("lead", ui.Box { gap: 4.0, pad: ui.Insets.xy(0.0, c.look.gap), style: glide(mut v, c) }) { mut v =>
+        // A bare count is the biggest thing on the page.
+        let count = lead.title.len() <= 3
+        kit.text(mut v, c.look, "title", if count { .Display } else { .Title }, lead.title, if count { .Accent } else { .Ink })
+        if lead.body != "" { kit.text(mut v, c.look, "body", .Body, lead.body, .Soft) }
+        if lead.meta != "" { kit.text(mut v, c.look, "meta", .Meta, lead.meta, .Soft) }
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let pad = look.page_pad
+    v.col("veil", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v => kit.veil(mut v, look, "ground") }
+    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom } }) { mut v =>
+        let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading.clone() }
+        kit.text(mut v, look, "title", .Title, day)
+        v.describe_heading()
+        v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
+            if !s.came { return }
+            if s.slice.why != "" {
+                kit.empty(mut v, look, "why", "Feed", s.slice.why)
+                return
+            }
+            draw_lead(s, c, mut v)
+            if s.slice.failed { kit.button(mut v, look, "retry", "Try again", .Quiet, .Retry) }
+            let place: u64 = 0
+            for g in s.slice.groups {
+                let left = 0u64
+                for card in g.cards { if !s.gone.contains(card.id) { left += 1 } }
+                if left == 0 { continue }
+                v.col("group:${g.label}", ui.Box { pad: ui.Insets { top: look.gap }, style: glide(mut v, c) }) { mut v =>
+                    kit.text(mut v, look, "label", .Meta, g.label, .Soft)
+                    v.describe_heading()
+                }
+                for card in g.cards {
+                    if s.gone.contains(card.id) { continue }
+                    v.col(key_of(card.id), ui.Box { gap: 8.0, style: glide(mut v, c) }) { mut v =>
+                        kit.divider(mut v, look, "line")
+                        draw_card(mut v, c, card, false)
+                    }
+                    place += 1
+                }
+            }
+            if s.slice.more {
+                v.col("more", ui.Box { style: glide(mut v, c) }) { mut v =>
+                    kit.text(mut v, look, "words", .Meta, "More cards wait on your hub.", .Soft)
+                }
+            }
+            if s.slice.read != "" {
+                v.col("read", ui.Box { style: glide(mut v, c) }) { mut v =>
+                    kit.text(mut v, look, "words", .Meta, s.slice.read, if s.slice.failed { .Fail } else { .Soft })
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Done { id } => {
+            if s.gone.contains(id) { return }
+            s.gone.push(id.clone())
+            cmds.after(std.time.millis(FOLD_MS), .Folded { id: id.clone() })
+        }
+        .Folded { id } => out.send(.FeedDone { id: id.clone() })
+        .Act { id } => out.send(.FeedOpen { id: id.clone() })
+        .Retry => out.send(.FeedRetry)
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
