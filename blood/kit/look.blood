@@ -227,7 +227,7 @@ priv fn glass(hour: f32) -> Look {
         number: Type { face: GLASS_MEDIUM, size: 16.5, line: 1.3, tracking: 0.0 }
         press: token(0.18, 0.0, 0.45, 0.34), r#move: token(0.38, 0.20, 0.30, 0.10), sheet: token(0.42, 0.14, 0.34, 0.0)
         enter: token(0.46, 0.24, 0.30, 0.0), exit: token(0.24, 0.0, 0.20, 0.0), stagger_ms: 38.0
-        edge_w: 1.0, edge_top: 1.0, mist: 14.0, wash: 0.030, dots: 0.0, rule: 1.0, underline: 0.0
+        edge_w: 1.0, edge_top: 1.0, mist: 14.0, wash: 0.003, dots: 0.0, rule: 1.0, underline: 0.0
         press_scale: 0.045, press_edge: 0.35, sweep: 1.0, give: 0.012, rise: 8.0, grow: 0.06, from_touch: 0.0
     }
 }
