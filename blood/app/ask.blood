@@ -57,6 +57,10 @@ pub struct State {
     /// What came of it, once that is known and it did not start. Stands over the same words until they are sent again.
     away_line: str = ""
     wipe: bool = false
+    /// Words that may already have started a session, and the line saying so. It outlasts every later press that
+    /// only failed: only a start of these words, or another unknown send, takes its place.
+    doubt_words: str = ""
+    doubt_line: str = ""
     opened_ns: u64 = 0
     /// The server pair's number as it was when Ask opened.
     ticket: str = ""
@@ -79,6 +83,8 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     }
     if s.pick.is_empty() && !s.slice.projects.is_empty() { s.pick = s.slice.projects[0].directory.clone() }
     if s.slice.outcome is .Some(o) {
+        if !s.away.is_empty() && o.token == s.away { s.learn(s.away_words.clone(), o.started, o.text.clone()) }
+        else if !s.token.is_empty() && o.token == s.token { s.learn(s.sent.clone(), o.started, o.text.clone()) }
         if !s.away.is_empty() && o.token == s.away {
             if o.started {
                 s.wipe = true
@@ -92,6 +98,16 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         }
     }
     true
+}
+
+/// Keeps or settles the doubt about `words` from what the shell said came of sending them.
+priv fn State.learn(mut s: State, words: str, started: bool, text: str) {
+    if started {
+        if words == s.doubt_words { s.doubt_words = ""; s.doubt_line = "" }
+    } else if text.contains("ouldn't tell") {
+        s.doubt_words = words.clone()
+        s.doubt_line = text.clone()
+    }
 }
 
 /// The answer to this opening's last press.
@@ -259,8 +275,13 @@ priv fn draw_choices(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 priv fn draw_composer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let typed = !c.fields.text("ask").trim().is_empty()
-    if s.answer() is .Some(a) && !a.0 { kit.text(mut v, look, "failed", .Body, a.1, .Fail) }
+    let doubted = !s.doubt_words.is_empty() && c.fields.text("ask").trim() == s.doubt_words
+    if s.answer() is .Some(a) && !a.0 {
+        kit.text(mut v, look, "failed", .Body, a.1, .Fail)
+        if doubted && a.1 != s.doubt_line { kit.text(mut v, look, "doubt", .Body, s.doubt_line, .Fail) }
+    }
     else if s.slice.sending { kit.text(mut v, look, "busy", .Meta, "The last one is still being sent.", .Soft) }
+    else if doubted { kit.text(mut v, look, "unsure", .Body, s.doubt_line, .Fail) }
     else if !s.away.is_empty() && c.fields.text("ask").trim() == s.away_words {
         let line = if s.away_line != "" { s.away_line.clone() } else { "This may already have started in ${s.away_place}. Check in OpenCode before sending it again." }
         kit.text(mut v, look, "unsure", .Body, line, .Fail)
@@ -335,6 +356,11 @@ priv fn State.start(mut s: State, c: next.Ctx, mut out: next.Out) {
     s.presses += 1
     s.token = "ask-${c.now_ns}-${s.presses}"
     s.pressed = true
+    // A send that was never answered stays in doubt, whatever comes of this one.
+    if !s.away.is_empty() && s.away_line == "" {
+        s.doubt_words = s.away_words.clone()
+        s.doubt_line = "This may already have started in ${s.away_place}. Check in OpenCode before sending it again."
+    }
     s.away = ""
     s.sent = "${words}"
     s.place = s.slice.projects[at].label.clone()

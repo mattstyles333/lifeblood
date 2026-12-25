@@ -226,7 +226,9 @@ internal object Gym {
                 scope.launch {
                     delay(lift.rest_s * 1000L)
                     // A skipped or replaced rest has another end, and says nothing.
-                    if (held.value.restUntil == until) over.tryEmit(Unit)
+                    // The wait stands still while the phone sleeps; a buzz long after the rest says nothing true.
+                    val late = System.currentTimeMillis() - until
+                    if (held.value.restUntil == until && late < 2000) over.tryEmit(Unit)
                     held.update { if (it.restUntil == until) it.copy(restUntil = 0, restSeconds = 0) else it }
                 }
             }
