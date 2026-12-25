@@ -85,8 +85,8 @@ internal fun ColumnScope.PlacesSettings(accent: Color, back: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             SwitchRow("Behave by place", "Changes the ringer and the page next to home", enabled, accent,
                 enabled = true, tag = "places", onChange = tracker::enable,
+                detail = "On or off, your hub is told when you arrive at or leave a saved place.",
                 onClick = { tracker.enable(!enabled) })
-            Text("On or off, your hub is told when you arrive at or leave a saved place.", color = PrintInk, fontSize = 12.sp)
             SectionLabel("Places")
             for (place in places) {
                 val title = place.id.replaceFirstChar(Char::uppercase)
