@@ -1,0 +1,121 @@
+name: Opagent Next release
+
+# `next-v0.1.0` starts with "next", so the main app's Release workflow (`v*`) never sees it.
+on:
+  push:
+    tags:
+      - 'next-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # The same compiler and NDK as the `next` job in ci.yml: move them together.
+    env:
+      BLOOD_VERSION: 0.0.23
+      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
+      NDK_VERSION: 30.0.16248370
+    steps:
+      - uses: actions/checkout@v7
+
+      # The tag names the version, and Android only installs over an older one if versionCode went up.
+      - name: Check the version
+        id: ver
+        run: |
+          set -euo pipefail
+          name_of() { sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' | head -n 1; }
+          code_of() { sed -n 's/^ *versionCode = \([0-9][0-9]*\).*/\1/p' | head -n 1; }
+          name=$(name_of < next/build.gradle.kts)
+          code=$(code_of < next/build.gradle.kts)
+          if ! [[ "$name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$code" =~ ^[0-9]+$ ]]; then
+            echo "::error::Could not read versionName and versionCode from next/build.gradle.kts"
+            exit 1
+          fi
+          if [ "$GITHUB_REF_NAME" != "next-v$name" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match versionName $name in next/build.gradle.kts"
+            exit 1
+          fi
+          git fetch --depth=1 origin 'refs/tags/next-v*:refs/tags/next-v*'
+          for tag in $(git tag -l 'next-v*'); do
+            [ "$tag" != "$GITHUB_REF_NAME" ] || continue
+            old=$(git show "$tag:next/build.gradle.kts" | code_of)
+            if [ "$code" -le "$old" ]; then
+              echo "::error::versionCode $code is not above $tag's $old, so it would not install over it"
+              exit 1
+            fi
+          done
+          echo "version=$name" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v4
+        with:
+          # The action's default adds the retired 'tools' package, which newer sdkmanagers reject.
+          packages: platform-tools platforms;android-37.0 ndk;${{ env.NDK_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Install Blood
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/blood.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
+          echo "$BLOOD_SHA256  $archive" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
+          echo "BLOOD_BIN=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
+
+      - name: Decode release keystore
+        env:
+          FOLIO_KEYSTORE_BASE64: ${{ secrets.FOLIO_KEYSTORE_BASE64 }}
+        run: |
+          test -n "$FOLIO_KEYSTORE_BASE64"
+          printenv FOLIO_KEYSTORE_BASE64 | base64 -d > "$RUNNER_TEMP/folio-release.keystore"
+          chmod 600 "$RUNNER_TEMP/folio-release.keystore"
+
+      - name: Assemble release
+        env:
+          FOLIO_STORE_FILE: ${{ runner.temp }}/folio-release.keystore
+          FOLIO_STORE_PASSWORD: ${{ secrets.FOLIO_STORE_PASSWORD }}
+          FOLIO_KEY_ALIAS: folio
+          FOLIO_KEY_PASSWORD: ${{ secrets.FOLIO_KEY_PASSWORD }}
+        run: ./gradlew :next:assembleRelease -Pnext.release=true --no-daemon
+
+      - name: Package APK
+        id: pkg
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          apk="opagent-next-$VERSION.apk"
+          cp next/build/outputs/apk/release/next-release.apk "$apk"
+          sha256sum "$apk" | tee "$apk.sha256"
+          signer="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
+          "$signer" verify --verbose --print-certs "$apk"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+
+      # Always a prerelease and never "latest": Opagent's own updater reads `releases/latest`.
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.pkg.outputs.apk }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$APK"
+          gh release create "$GITHUB_REF_NAME" \
+            --verify-tag \
+            --prerelease \
+            --latest=false \
+            --title "Opagent Next $VERSION" \
+            --notes "Trial build of Opagent Next. It installs beside Opagent, and over an earlier Opagent Next release. Download: $link" \
+            "$APK" \
+            "$APK.sha256"
+          echo "$link" >> "$GITHUB_STEP_SUMMARY"

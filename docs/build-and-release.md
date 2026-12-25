@@ -48,3 +48,31 @@ release's map (`retrace <map> <trace>`, cmdline-tools). Local `assembleRelease` 
 
 v1.2.7 and earlier were debug-signed. The first release-keyed APK will not overlay those installs —
 uninstall Opagent on the phone, then install from the new Release and set Home again.
+
+## Ship Opagent Next
+
+Opagent Next (`next/`) is its own app beside Opagent, with its own version and tag. Bump `versionCode` and `versionName` in
+`next/build.gradle.kts`, push `main`, then:
+
+```bash
+git tag next-vX.Y.Z
+git push origin next-vX.Y.Z
+```
+
+`next-release.yml` stops if the tag and `versionName` differ, or if `versionCode` is not above every earlier `next-v*` tag's. It
+signs with the Opagent release key and publishes a prerelease with a SHA-256 and this APK:
+
+`https://github.com/mattstyles333/folio-launcher/releases/download/next-vX.Y.Z/opagent-next-X.Y.Z.apk`
+
+Each one installs over the last. A debug build has another key, so uninstall that first. It does not update itself. It must stay
+a prerelease and never be marked latest: Opagent's updater reads `releases/latest`.
+
+The release variant exists only with `-Pnext.release=true`, so `release.yml`'s `assembleRelease` builds nothing here and needs
+neither Blood nor the NDK. A keystore alone does not turn it on, because `release.yml` has one too. To build it locally, set
+`FOLIO_STORE_FILE`, `FOLIO_STORE_PASSWORD`, `FOLIO_KEY_ALIAS` and `FOLIO_KEY_PASSWORD`, then:
+
+```bash
+./gradlew :next:assembleRelease -Pnext.release=true
+```
+
+R8 is off: the Blood library calls `BloodView` by name through JNI.

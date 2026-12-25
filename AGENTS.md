@@ -74,6 +74,9 @@ Bump `versionCode` / `versionName` in `app/build.gradle.kts`, push `main`, then 
 tag. The workflow builds and signs `folio-X.Y.Z.apk` and publishes a GitHub Release with its SHA-256 and R8 map. Pull a bad
 release by marking it prerelease (or deleting it); a phone drops it at its next check. Detail: `docs/build-and-release.md`.
 
+Opagent Next ships alone: bump both numbers in `next/build.gradle.kts`, push `main`, then push the tag `next-vX.Y.Z`. It becomes
+a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Opagent's updater reads `releases/latest`.
+
 ## Gotchas
 
 - Values that change every frame are read in layout/draw, never in composition (`SheetPull.px`, the pass motion).
