@@ -352,6 +352,8 @@ fn Frame.slide(f: Frame, mut w: ui.Scene<Msg>, at: f32, v: f32, to: f32) {
 
 /// Goes to a page. Everything on the way has content until it is there.
 pub fn Frame.turn_to(mut f: Frame, mut w: ui.Scene<Msg>, to: u64, v: f32) {
+    // A question open in Settings ends when its page is left.
+    if f.pages[f.page] is .Settings && to != f.page { next.settings.put_away(mut f.screens.settings) }
     let at = f.at(w)
     f.keep(mut w, std.num.min<u64>(f.page, to), std.num.max<u64>(f.page, to))
     f.page = to

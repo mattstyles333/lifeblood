@@ -1,0 +1,150 @@
+/// What each access gives: the one place Settings says what agents and the hub can read or do. Every page that offers
+/// or describes an access takes its words from here, and none writes its own.
+///
+/// Checked against `HubSnapshot` and `OutboxPart` (every sync, hub control on or off), `phone/actions` and
+/// `PhoneEvents` (only with hub control on), `PlaceTracker` and `RoutineAlarms` (events of their own, hub control on or
+/// off) and the phone tools (only with phone tools and that tool on). Change them together.
+namespace next.settings_access
+
+pub struct Access {
+    /// What the phone itself does with it.
+    pub used: str = ""
+    /// The phone tools that read with it.
+    pub tools: Vec<str> = []
+    /// What the hub can do with it while hub control is on.
+    pub control: str = ""
+    /// What every hub sync sends with it, hub control on or off.
+    pub sync: str = ""
+    /// What else it gets, outside the sync's own readings, hub control on or off.
+    pub also: str = ""
+}
+
+pub fn of(id: str) -> Access {
+    match id {
+        "notification_access" => Access {
+            used: "Shows what is playing."
+            tools: ["notifications", "media"]
+            control: "the hub reads titles and text, replies after your tap and plays, pauses and skips what is playing"
+            sync: "app and conversation names and what is playing"
+        }
+        "usage_access" => Access {
+            used: "Ranks apps by use."
+            tools: ["apps"]
+            control: "the hub reads today's app use and the app in front"
+        }
+        "calendar" => Access {
+            tools: ["calendar"]
+            control: "the hub reads the calendar and adds events"
+            sync: "the next day's event titles, times and places"
+        }
+        "location" => Access {
+            tools: ["location"]
+            control: "the hub can ask where you are and the Wi-Fi name"
+            sync: "where this phone is, and when you arrive at or leave a saved place"
+        }
+        "background_location" => Access {
+            tools: ["location"]
+            control: "the hub is told when the Wi-Fi changes"
+            sync: "where this phone is, from the background too, and when you arrive at or leave a saved place"
+        }
+        "health" => Access {
+            tools: ["health"]
+            sync: "your health readings, once all the main ones are allowed"
+            also: "With Nudges on and a routine, your hub is also told when you woke: from your sleep if Opagent can read it from Health Connect, or else from when you opened Opagent that morning."
+        }
+        "contacts" => Access { control: "the hub searches contacts and gets names for calls and texts" }
+        "phone_and_call_log" => Access {
+            control: "the hub reads recent calls, hears of missed ones and calls after your tap"
+        }
+        "sms" => Access { control: "the hub reads texts, hears when one arrives and sends its own after your tap; with Accessibility on it can also press Send in a browser or an app that isn't guarded" }
+        "activity" => Access { control: "the hub hears when you walk, run, cycle, drive or stop" }
+        "nearby_devices" => Access { control: "the hub lists Bluetooth devices and hears them connect" }
+        "photos" => Access { used: "No hub action reads your photos yet." }
+        "camera" => Access { used: "No hub action takes pictures yet." }
+        "body_sensors" => Access { used: "No hub action reads body sensors yet." }
+        "notifications" => Access { used: "For reminders, hub notices and send approvals." }
+        "dnd" => Access { used: "Lets Silent switch Do Not Disturb.", control: "the hub switches Do Not Disturb too" }
+        "overlay" => Access { used: "Nothing draws over other apps yet." }
+        "write_settings" => Access { control: "the hub changes the screen brightness" }
+        "exact_alarms" => Access { used: "Routine nudges arrive on time." }
+        "battery" => Access { used: "Lets a hub push wake Opagent for a sync." }
+        "default_home" => Access {
+            used: "Makes Opagent the home app."
+            control: "the hub opens apps, pages and web links and sets alarms and timers"
+        }
+        _ => Access {}
+    }
+}
+
+/// What every sync sends whatever the switches say, where it is allowed.
+pub const EVERY_SYNC: str = "Hub control on or off, each sync sends your hub this phone's screen, battery, ringer, Do Not Disturb, place and which permissions and switches are on and, where allowed, location, the next day's calendar, who has notified you, what is playing and health."
+
+/// What the hub does on its own request while hub control is off.
+pub const CONTROL_OFF: str = "While hub control is off the hub can't run these. It can still send you a notification and change Opagent's own settings and layout."
+
+fn joined(words: Vec<str>) -> str {
+    let all = ""
+    for i in 0..words.len() {
+        if i > 0u64 { all.push(if i + 1u64 == words.len() { " and " } else { ", " }) }
+        all.push(words[i])
+    }
+    all
+}
+
+/// The titles of the phone tools that read with `id` now, and of those a permission would turn on.
+fn tools_of(slice: next.settings.Slice, id: str) -> (str, str) {
+    let live: Vec<str> = []
+    let waiting: Vec<str> = []
+    let names = of(id).tools
+    if slice.agents.tools is .Some(t) {
+        for n in 0..names.len() {
+            for i in 0..t.rows.len() {
+                if t.rows[i].name != names[n] { continue }
+                if t.rows[i].waiting { waiting.push(t.rows[i].title.clone()) }
+                else if t.on && t.rows[i].on { live.push(t.rows[i].title.clone()) }
+            }
+        }
+    }
+    (joined(live), joined(waiting))
+}
+
+priv fn add_sentence(mut all: str, words: str) {
+    if words == "" { return }
+    if all != "" { all.push(" ") }
+    all.push(words)
+}
+
+/// What the hub gets from `id` with the switches as they are; "" for nothing, and in the trial app, which has no hub.
+pub fn hub_gets(slice: next.settings.Slice, id: str) -> str {
+    let access = of(id)
+    let all = ""
+    if slice.agents.control is .Some(k) {
+        if access.sync != "" { add_sentence(mut all, "Every hub sync sends ${access.sync}.") }
+        add_sentence(mut all, access.also)
+        if k.on && access.control != "" { add_sentence(mut all, "With hub control on, ${access.control}.") }
+    }
+    all
+}
+
+/// What allowing `id` gives agents and the hub; "" for nothing.
+pub fn gives(slice: next.settings.Slice, id: str) -> str {
+    let (live, waiting) = tools_of(slice, id)
+    let all = ""
+    if waiting != "" { add_sentence(mut all, "Turns on phone tools: $waiting.") }
+    if live != "" { add_sentence(mut all, "Your agents read it with: $live.") }
+    add_sentence(mut all, hub_gets(slice, id))
+    all
+}
+
+/// A permission's row: what the phone does with it, then what it gives away. With nothing else to say, what hub
+/// control would do with it.
+pub fn about(slice: next.settings.Slice, id: str) -> str {
+    let access = of(id)
+    let given = gives(slice, id)
+    let used = access.used.clone()
+    if given == "" && slice.agents.control is .Some(_) && access.control != "" {
+        let off = if used == "" { "Only for hub control, which is off." } else { "Hub control is off." }
+        given = "$off With it on, ${access.control}."
+    }
+    if used == "" { given } else if given == "" { used } else { "$used $given" }
+}
