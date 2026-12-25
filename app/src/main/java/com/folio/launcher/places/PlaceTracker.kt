@@ -16,6 +16,10 @@ import com.google.android.gms.location.Priority
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -23,6 +27,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+
+/** Where the phone is among the saved places. [Unknown]: no fix, no permission or too old. */
+internal sealed interface PlaceState {
+    data class At(val id: String, val name: String) : PlaceState
+    data object Out : PlaceState
+    data object Unknown : PlaceState
+    data object NotSetUp : PlaceState
+}
 
 internal class PlaceTracker(private val app: FolioApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -45,6 +57,8 @@ internal class PlaceTracker(private val app: FolioApp) {
                     store.load(config)
                     if (config == null || connected && (!app.precise() ||
                         store.places.value.none { it.id == current.value && it.lat != null })) {
+                        // With no place held this also runs while out, which stays known.
+                        if (current.value != null || !app.precise()) store.check(false)
                         transition(null)
                     }
                     if (connected || config == null) scope.launch { register() }
@@ -64,7 +78,10 @@ internal class PlaceTracker(private val app: FolioApp) {
 
     fun resume() = scope.launch {
         if (!app.hub.status.value.configured) return@launch
-        if (!app.precise()) transition(null) else checkLast()
+        if (!app.precise()) {
+            store.check(false)
+            transition(null)
+        } else checkLast()
         register()
     }
 
@@ -111,12 +128,41 @@ internal class PlaceTracker(private val app: FolioApp) {
             if (dwelled != null && place.id !in dwelled) return@mapNotNull null
             val distance = place.distance(fix) ?: return@mapNotNull null
             val radius = place.radiusM ?: return@mapNotNull null
-            if (margin > 0 && place.id == current.value && distance <= radius + margin) return
+            if (margin > 0 && place.id == current.value && distance <= radius + margin) {
+                store.check(true)
+                return
+            }
             if (distance + margin <= radius) place.id to distance else null
         }.minByOrNull { it.second }
         if (dwelled != null && nearest == null) return
         transition(nearest?.first)
+        // Matching no place is only "out" if the fix is clear of every boundary by its own error.
+        store.check(nearest != null || store.located().all { (it.distance(fix) ?: 0f) - margin > (it.radiusM ?: 0) })
     }
+
+    /**
+     * Where the phone is, from what's already known: no location read. A verdict lasts 12 h while
+     * geofences can watch it (background location), else 30 min.
+     */
+    fun state(): PlaceState {
+        val located = store.located()
+        if (located.isEmpty()) return PlaceState.NotSetUp
+        val checked = store.checked.value
+        val maxAge = if (app.background()) WATCHED_MS else UNWATCHED_MS
+        if (!app.precise() || checked.places != store.signature() ||
+            System.currentTimeMillis() - checked.atMs !in 0L..maxAge) return PlaceState.Unknown
+        val id = current.value ?: return PlaceState.Out
+        val place = located.find { it.id == id } ?: return PlaceState.Unknown
+        return PlaceState.At(place.id, place.name)
+    }
+
+    /** [state], re-read on every change and each minute while collected (age and permission). */
+    val states: Flow<PlaceState> = combine(store.places, current, store.checked, flow {
+        while (true) {
+            emit(Unit)
+            delay(60.seconds)
+        }
+    }) { _, _, _, _ -> state() }.distinctUntilChanged()
 
     private fun transition(next: String?) {
         val previous = current.value
@@ -149,11 +195,15 @@ internal class PlaceTracker(private val app: FolioApp) {
                     if (place != null && (place.distance(latest) ?: Float.MAX_VALUE) <= (place.radiusM ?: 0)) return
                 } else if (exit != null) newest = exit
                 transition(null)
+                store.check(true)
             }
         }
     }
 
     companion object {
+        private const val WATCHED_MS = 12L * 60 * 60 * 1000
+        private const val UNWATCHED_MS = 30L * 60 * 1000
+
         suspend fun onBoot(context: Context) {
             val app = context.applicationContext as FolioApp
             if (app.hubOrNull == null || app.hubConfig.state.value == null) return

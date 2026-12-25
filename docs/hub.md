@@ -29,6 +29,17 @@ stores the transcript, not the recording. Only a 201 or 200 with the same id cle
 Foreground and successful sync retry with increasing delays. After seven days tap Retry.
 Disconnect leaves files for that hub. No note content, audio or search terms go to diagnostics.
 
+## Weather and place as data
+
+Nothing draws these yet. A phone sync reply may carry `weather` (contract v2.4). `WeatherPart`
+keeps the last one in the private `folio_weather` prefs; a reply without it clears it. It is
+unknown two hours after the hub fetched it, and on Disconnect or a new hub address. Its content
+is never logged.
+
+`PlaceTracker.state()` answers at a saved place, out, unknown or not set up, from the fixes and
+geofence events Opagent already gets. A verdict lasts 12 hours with background location, else 30
+minutes. A fix too vague to clear a boundary, lost permission or changed places make it unknown.
+
 ## Settings › Places
 
 Confirm a current fix to set Home, Work or Gym. `folio_places` holds it until the hub echoes
