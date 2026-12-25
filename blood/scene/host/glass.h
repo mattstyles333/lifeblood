@@ -5,6 +5,6 @@
 #include <stdbool.h>
 
 // Four samples for each pixel, as the land has. false suits a form whose shader softens its own edges.
-static const bool GLASS_SMOOTH_EDGES = true;
+static const bool GLASS_SMOOTH_EDGES = false;
 
 #endif

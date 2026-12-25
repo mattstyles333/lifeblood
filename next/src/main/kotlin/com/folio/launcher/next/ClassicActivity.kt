@@ -301,7 +301,13 @@ class ClassicActivity : ComponentActivity() {
 
         /** Does nothing for a screen there isn't. */
         fun open(from: Context, screen: String) {
-            if (known(screen)) from.startActivity(Intent(from, ClassicActivity::class.java).putExtra(SCREEN, screen))
+            if (!known(screen)) return
+            // A second quick tap must not put a second copy on top.
+            from.startActivity(
+                Intent(from, ClassicActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(SCREEN, screen),
+            )
         }
     }
 }
