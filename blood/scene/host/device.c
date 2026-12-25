@@ -3,6 +3,8 @@
 #include "gpu.h"
 
 #include <dlfcn.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -410,38 +412,60 @@ static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t 
 
 #define CODE(vertex, fragment) SPV_##vertex##_VERT, sizeof(SPV_##vertex##_VERT), SPV_##fragment##_FRAG, sizeof(SPV_##fragment##_FRAG)
 
-static bool open_pipelines(Gpu *g, uint32_t kind) {
+static const uint32_t PIPELINES[FLAT + 1] = { [SCENE_LAND] = 3, [SCENE_SIGNAL] = 2, [SCENE_GLASS] = 2, [FLAT] = 5 };
+
+// Pipeline `at` of a kind.
+static bool open_nth(Gpu *g, uint32_t kind, uint32_t at) {
     const VkPrimitiveTopology list = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, strip = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
-    VkPipeline *draw = g->passes[kind].draw;
+    VkPipeline *out = &g->passes[kind].draw[at];
     switch (kind) {
     case SCENE_LAND:
-        return open_pipeline(g, kind, CODE(GROUND, GROUND), MESH, true, list, &draw[LAND_GROUND])
-            && open_pipeline(g, kind, CODE(WATER, WATER), NOTHING, true, strip, &draw[LAND_WATER])
-            && open_pipeline(g, kind, CODE(SKY, SKY), NOTHING, false, list, &draw[LAND_SKY]);
+        if (at == LAND_GROUND) return open_pipeline(g, kind, CODE(GROUND, GROUND), MESH, true, list, out);
+        if (at == LAND_WATER) return open_pipeline(g, kind, CODE(WATER, WATER), NOTHING, true, strip, out);
+        return open_pipeline(g, kind, CODE(SKY, SKY), NOTHING, false, list, out);
     case SCENE_SIGNAL:
-        return open_pipeline(g, kind, CODE(SIGNAL, SIGNAL), LIGHT_POINTS, false, VK_PRIMITIVE_TOPOLOGY_POINT_LIST,
-                &draw[SIGNAL_FIELD])
-            && open_pipeline(g, kind, CODE(PULSE, PULSE), LIGHTS, false, strip, &draw[SIGNAL_PULSE]);
+        if (at == SIGNAL_FIELD)
+            return open_pipeline(g, kind, CODE(SIGNAL, SIGNAL), LIGHT_POINTS, false, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, out);
+        return open_pipeline(g, kind, CODE(PULSE, PULSE), LIGHTS, false, strip, out);
     case SCENE_GLASS:
-        return open_pipeline(g, kind, CODE(GLASS_BACK, GLASS_BACK), NOTHING, false, list, &draw[GLASS_BACK])
-            && open_pipeline(g, kind, CODE(GLASS, GLASS), CLEAR, true, list, &draw[GLASS_FORM]);
+        if (at == GLASS_BACK) return open_pipeline(g, kind, CODE(GLASS_BACK, GLASS_BACK), NOTHING, false, list, out);
+        return open_pipeline(g, kind, CODE(GLASS, GLASS), CLEAR, true, list, out);
     default:
-        return open_pipeline(g, kind, CODE(FLAT, COPY), NOTHING, false, list, &draw[FLAT_COPY])
-            && open_pipeline(g, kind, CODE(FLAT, JOIN), NOTHING, false, list, &draw[FLAT_JOIN])
-            && open_pipeline(g, kind, CODE(FLAT, SHRINK), NOTHING, false, list, &draw[FLAT_SHRINK])
-            && open_pipeline(g, kind, CODE(FLAT, SOFTEN), NOTHING, false, list, &draw[FLAT_SOFTEN])
-            && open_pipeline(g, kind, CODE(PANEL, PANEL), CLEAR, false, strip, &draw[FLAT_PANEL]);
+        if (at == FLAT_COPY) return open_pipeline(g, kind, CODE(FLAT, COPY), NOTHING, false, list, out);
+        if (at == FLAT_JOIN) return open_pipeline(g, kind, CODE(FLAT, JOIN), NOTHING, false, list, out);
+        if (at == FLAT_SHRINK) return open_pipeline(g, kind, CODE(FLAT, SHRINK), NOTHING, false, list, out);
+        if (at == FLAT_SOFTEN) return open_pipeline(g, kind, CODE(FLAT, SOFTEN), NOTHING, false, list, out);
+        return open_pipeline(g, kind, CODE(PANEL, PANEL), CLEAR, false, strip, out);
     }
 }
 
-bool gpu_pass(Gpu *g, uint32_t kind) {
+static bool has_mesh(const Gpu *g, uint32_t kind) {
+    if (kind == SCENE_SIGNAL) return g->points.mapped != NULL;
+    return kind != SCENE_LAND || (g->vertices.mapped != NULL && g->indices.mapped != NULL);
+}
+
+// A failure leaves the pass half made: it ends the device.
+bool gpu_pass_step(Gpu *g, uint32_t kind) {
     Pass *p = &g->passes[kind];
-    if (p->samples != 0) return true; // half made is never kept: a failure here ends the device
+    if (p->whole) return true;
+    if (!has_mesh(g, kind)) return open_mesh(g, kind);
     // Signal's points are soft already, and finished pictures have no edges to smooth.
     bool one = kind == SCENE_SIGNAL || kind == FLAT || (kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES);
     p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
-    return open_mesh(g, kind) && open_render_pass(g, kind, false, &p->shown) && open_render_pass(g, kind, true, &p->kept)
-        && open_pipelines(g, kind);
+    // The render passes compile nothing, so they go with the first pipeline.
+    if (!p->shown && !open_render_pass(g, kind, false, &p->shown)) return false;
+    if (!p->kept && !open_render_pass(g, kind, true, &p->kept)) return false;
+    uint32_t at = 0;
+    while (at < PIPELINES[kind] && p->draw[at]) at++;
+    if (at < PIPELINES[kind] && !open_nth(g, kind, at)) return false;
+    p->whole = at + 1u >= PIPELINES[kind];
+    return true;
+}
+
+bool gpu_pass(Gpu *g, uint32_t kind) {
+    while (!g->passes[kind].whole)
+        if (!gpu_pass_step(g, kind)) return false;
+    return true;
 }
 
 // The cache file: this header, then what the driver gave. A driver may not survive damaged data, so anything that is not
@@ -505,29 +529,56 @@ static void open_cache(Gpu *g) {
     free(data);
 }
 
+// Writing to flash can take long, and the main thread waits for the scene's thread when the surface goes away. So the
+// file is written by a thread of its own, which holds copies of all it needs and is never waited for.
+typedef struct CacheWrite {
+    CacheHeader header;
+    uint8_t *data;
+    char path[512];
+} CacheWrite;
+
+static atomic_bool writing; // one at a time: they share the file beside
+
 // Written beside the file and then moved over it, so the file is always whole.
+static void *cache_write(void *given) {
+    CacheWrite *w = given;
+    char beside[520];
+    snprintf(beside, sizeof(beside), "%s.new", w->path);
+    w->header.sum = checksum(w->data, w->header.size);
+    FILE *file = fopen(beside, "wb");
+    if (file != NULL) {
+        bool ok = fwrite(&w->header, sizeof(w->header), 1, file) == 1
+            && fwrite(w->data, 1, w->header.size, file) == w->header.size && fflush(file) == 0 && fsync(fileno(file)) == 0;
+        ok = fclose(file) == 0 && ok;
+        if (!ok || rename(beside, w->path) != 0) remove(beside);
+    }
+    free(w->data);
+    free(w);
+    atomic_store(&writing, false);
+    return NULL;
+}
+
 void gpu_cache_save(Gpu *g) {
     if (!g->cache || !g->cache_path[0]) return;
     size_t size = 0;
     if (g->GetPipelineCacheData(g->device, g->cache, &size, NULL) != VK_SUCCESS || size == 0 || size > CACHE_MOST
-        || size == g->cache_saved) return;
-    uint8_t *data = malloc(size);
-    char beside[520];
-    if (data != NULL && g->GetPipelineCacheData(g->device, g->cache, &size, data) == VK_SUCCESS
-        && (size_t)snprintf(beside, sizeof(beside), "%s.new", g->cache_path) < sizeof(beside)) {
-        CacheHeader h = cache_header(g);
-        h.size = (uint32_t)size;
-        h.sum = checksum(data, size);
-        FILE *file = fopen(beside, "wb");
-        if (file != NULL) {
-            bool ok = fwrite(&h, sizeof(h), 1, file) == 1 && fwrite(data, 1, size, file) == size
-                && fflush(file) == 0 && fsync(fileno(file)) == 0;
-            ok = fclose(file) == 0 && ok;
-            if (ok && rename(beside, g->cache_path) == 0) g->cache_saved = size;
-            else remove(beside);
+        || size == g->cache_saved || atomic_exchange(&writing, true)) return;
+    CacheWrite *w = calloc(1, sizeof(*w));
+    pthread_t thread;
+    if (w != NULL && (w->data = malloc(size)) != NULL && strlen(g->cache_path) < sizeof(w->path)
+        && g->GetPipelineCacheData(g->device, g->cache, &size, w->data) == VK_SUCCESS) {
+        strcpy(w->path, g->cache_path);
+        w->header = cache_header(g);
+        w->header.size = (uint32_t)size;
+        if (pthread_create(&thread, NULL, cache_write, w) == 0) {
+            pthread_detach(thread);
+            g->cache_saved = size; // a failed write is left to the next start
+            return;
         }
     }
-    free(data);
+    if (w != NULL) free(w->data);
+    free(w);
+    atomic_store(&writing, false);
 }
 
 bool gpu_open(Gpu *g, bool offscreen, uint32_t seed, const char *cache_path) {

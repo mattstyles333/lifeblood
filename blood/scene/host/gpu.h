@@ -118,6 +118,7 @@ typedef struct Pass {
     VkRenderPass shown, kept;      // the same but for what the picture is ready for after: the display, or more drawing
     VkSampleCountFlagBits samples;
     VkPipeline draw[5];
+    bool whole; // everything it needs is built
 } Pass;
 
 typedef struct Texture {
@@ -205,6 +206,7 @@ void gpu_cache_save(Gpu *gpu);
 void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
+bool gpu_pass_step(Gpu *gpu, uint32_t kind); // the next piece of that alone: its mesh, or one pipeline
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);
 void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,

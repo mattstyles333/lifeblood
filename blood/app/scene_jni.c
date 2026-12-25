@@ -141,7 +141,6 @@ static jlong scene_open(JNIEnv *env, jclass type, jint seed, jfloat start) {
     pthread_mutex_lock(&lock);
     showing = scene;
     told = false;
-    give_panels();
     pthread_mutex_unlock(&lock);
     return (jlong)(uintptr_t)scene;
 }
