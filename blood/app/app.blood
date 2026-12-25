@@ -275,6 +275,8 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
     if bare && on_clock && app.frame.page == app.frame.home {
         app.frame.out.send(.Buzz { kind: "hold" })
+        // A drag after the hold turns no page and pulls past no end.
+        app.frame.finger.mode = .Spent
         app.frame.go(mut app.surface.inner.window, "settings")
         return
     }
