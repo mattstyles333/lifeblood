@@ -18,6 +18,7 @@ import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.SettingsCommands
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -108,11 +109,14 @@ internal class Commands(
         askToken = tokens::of,
     )
 
-    /** A permission dialog of a page closed. */
-    fun answered(request: Int, any: Boolean) = pages.answered(request, any)
+    private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
+
+    /** A permission dialog of a page or of Settings closed. */
+    fun answered(request: Int, any: Boolean) = pages.answered(request, any).also { settings.answered(request) }
 
     fun resumed() {
         leftAt = 0L
+        settings.resumed()
         if (ringerAccess) {
             ringerAccess = false
             model.onAccessReturned()
@@ -177,7 +181,7 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
-            else -> pages.run(c)
+            else -> if (!settings.run(c)) pages.run(c)
         }
     }
 

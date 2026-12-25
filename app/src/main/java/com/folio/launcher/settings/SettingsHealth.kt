@@ -51,9 +51,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class HealthPermissionRow(val label: String, val permission: String)
+internal data class HealthPermissionRow(val label: String, val permission: String)
 
-private val PERMISSION_ROWS = listOf(
+internal val PERMISSION_ROWS = listOf(
     HealthPermissionRow("Steps", HealthReader.PERMISSION_STEPS),
     HealthPermissionRow("Sleep", HealthReader.PERMISSION_SLEEP),
     HealthPermissionRow("Heart rate", HealthReader.PERMISSION_HEART_RATE),
@@ -249,7 +249,7 @@ private fun HealthCheckRow(label: String, granted: Boolean, detail: String?) {
 }
 
 /** "Last read 14:02 · 5321 steps · 310 kcal · …", numbers only, or "Never read". */
-private fun lastReadLine(context: Context, summary: HealthSummary?): String {
+internal fun lastReadLine(context: Context, summary: HealthSummary?): String {
     if (summary == null) return "Never read"
     val zone = ZoneId.systemDefault()
     val locale = Locale.getDefault()

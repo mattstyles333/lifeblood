@@ -44,13 +44,13 @@ import com.folio.launcher.power.a11y.OpagentAccessibilityService
 import com.folio.launcher.power.shizuku.ShizukuState
 import com.folio.launcher.ui.PrintInk
 
-private data class RuntimeGroup(
+internal data class RuntimeGroup(
     val title: String,
     val explanation: String,
     val permissions: List<String>,
 )
 
-private fun runtimeGroups(): List<RuntimeGroup> {
+internal fun runtimeGroups(): List<RuntimeGroup> {
     val groups = ArrayList<RuntimeGroup>()
     groups += RuntimeGroup(
         "Contacts",

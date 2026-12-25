@@ -465,10 +465,13 @@ private fun VoiceSettings(accent: Color) {
                 color = if (enabled) PrintInk else PrintMute, fontSize = 16.sp)
             if (selected) Text("✓", color = accent)
         }
-        if (!enabled) Text(if (source.installed) "Turn on Hex › Labs › Speech recognizer for apps"
-            else "Install Hex from anoma.ly/hex/android", color = PrintMute, fontSize = 13.sp)
+        if (!enabled) Text(hexWhy(source.installed), color = PrintMute, fontSize = 13.sp)
     }
 }
+
+/** Why Hex can't be chosen. */
+internal fun hexWhy(installed: Boolean): String = if (installed) "Turn on Hex › Labs › Speech recognizer for apps"
+    else "Install Hex from anoma.ly/hex/android"
 
 private fun granted(context: Context, permission: String): Boolean = try {
     context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED

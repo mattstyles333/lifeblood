@@ -6,6 +6,7 @@ import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.next.pages.Gym
 import com.folio.launcher.next.pages.HealthDesk
 import com.folio.launcher.next.pages.Notebook
+import com.folio.launcher.next.pages.SettingsDesk
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.next.pages.askSlices
 import com.folio.launcher.next.pages.daySlices
@@ -70,7 +71,7 @@ internal class Publisher(
     }
 }
 
-/** Every slice there is so far. Settings has none. A page's own is sent only while it or its neighbour is on screen. */
+/** Every slice there is. Settings' is sent only while it is on screen. A page's own is sent only while it or its neighbour is on screen. */
 internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
     val book = IconBook()
     val app = model.getApplication<FolioApp>()
@@ -109,5 +110,6 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
         json(Bridge.DAY, Shown.near(model, "day") { daySlices(app) }),
         json(Bridge.HEALTH, Shown.near(model, "health") { HealthDesk.slices(app) }),
         json(Bridge.GYM, Shown.near(model, "gym") { Gym.slices(app) }),
+        json(Bridge.SETTINGS, SettingsDesk.slices(model)),
     )
 }
