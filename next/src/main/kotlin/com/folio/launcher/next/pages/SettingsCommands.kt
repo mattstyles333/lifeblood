@@ -176,11 +176,13 @@ internal class SettingsCommands(
     /**
      * A permission dialog, the role dialog or a system screen opened from here closed. A permission answer is read from
      * [permissions] and [grantResults] alone: what was remembered is gone in a new process. Empty means interrupted,
-     * which is no answer.
+     * which is no answer. The request code, which outlives the process, says whether a tool press or a permission row
+     * asked.
      */
     fun answered(request: Int, permissions: Array<out String>, grantResults: IntArray) {
         when (request) {
-            PERMISSIONS -> permissionAnswer(permissions, grantResults)
+            TOOL_PERMISSIONS, ROW_PERMISSIONS ->
+                permissionAnswer(request == TOOL_PERMISSIONS, permissions, grantResults)
             ROLE -> {
                 model.refreshSystemState()
                 val waited = SystemClock.elapsedRealtime() - roleAskedAt
@@ -193,7 +195,7 @@ internal class SettingsCommands(
         SettingsDesk.touch()
     }
 
-    private fun permissionAnswer(permissions: Array<out String>, grantResults: IntArray) {
+    private fun permissionAnswer(forTools: Boolean, permissions: Array<out String>, grantResults: IntArray) {
         val ask = SettingsDesk.asked
         SettingsDesk.asked = null
         SettingsDesk.dialogOpen = false
@@ -214,15 +216,22 @@ internal class SettingsCommands(
         }
         SettingsDesk.change { it.copy(blocked = it.blocked - permissions.toSet() + forGood) }
         if (!trial) {
-            // A tool whose permission was refused is stored off.
-            model.refusePhoneTools(denied)
+            // A tool whose permission was refused is stored off. A permission row leaves tools as stored, as in the
+            // daily app.
+            if (forTools) model.refusePhoneTools(denied)
             val tool = mine?.tool?.let { name -> model.state.value.phoneTools.tools.firstOrNull { it.name == name } }
-            if (tool != null) {
-                if (tool.needs.all { it in granted }) model.setPhoneTool(tool.name, true)
-                else SettingsDesk.notice("Not allowed, so the tool stays off")
-            }
+            if (tool != null && tool.needs.all { it in granted }) model.setPhoneTool(tool.name, true)
             model.refreshPhonePermissions()
             write { PhoneEventMonitors.syncActivityTransitions(app) }
+        }
+        // Said for every refusal: a lasting one that took a while looks like a dialog's "no".
+        if (denied.isNotEmpty()) {
+            val what = when {
+                !forTools || trial -> "Not allowed."
+                mine?.tool != null -> "Not allowed, so the tool stays off."
+                else -> "Not allowed, so the tools that need it were switched off."
+            }
+            SettingsDesk.notice("$what If Android didn't ask, allow it in App info.")
         }
         if (forGood.isNotEmpty()) start(appInfo())
     }
@@ -249,12 +258,12 @@ internal class SettingsCommands(
      * [tool] is the tool this press wants on. It is stored off while the dialog is up, so that nothing but a grant that
      * comes back to this press turns it on, even if this process dies under the dialog.
      */
-    private fun ask(permissions: List<String>, tool: String? = null, wasOn: Boolean = false) {
+    private fun ask(request: Int, permissions: List<String>, tool: String? = null, wasOn: Boolean = false) {
         if (permissions.isEmpty() || SettingsDesk.dialogOpen) return
         SettingsDesk.asked = SettingsDesk.Ask(permissions, tool, wasOn, SystemClock.elapsedRealtime())
         SettingsDesk.dialogOpen = true
         if (tool != null && wasOn) model.setPhoneTool(tool, false)
-        activity.requestPermissions(permissions.toTypedArray(), PERMISSIONS)
+        activity.requestPermissions(permissions.toTypedArray(), request)
     }
 
     private fun setDefault() {
@@ -353,13 +362,15 @@ internal class SettingsCommands(
     }
 
     private fun tool(name: String, on: Boolean) {
+        // Off wins: an answer or interruption still to come must not turn it back on.
+        if (!on) SettingsDesk.asked?.takeIf { it.tool == name }?.let { SettingsDesk.asked = it.copy(tool = null) }
         val phone = model.state.value.phoneTools
         val tool = phone.tools.firstOrNull { it.name == name }
         if (tool == null || !phone.on) {
             SettingsDesk.notice(if (tool == null) "No such tool" else "Phone tools are off")
             return
         }
-        if (on && tool.needs.isNotEmpty() && !tool.granted) ask(tool.needs, name, tool.on)
+        if (on && tool.needs.isNotEmpty() && !tool.granted) ask(TOOL_PERMISSIONS, tool.needs, name, tool.on)
         else model.setPhoneTool(name, on)
     }
 
@@ -370,7 +381,8 @@ internal class SettingsCommands(
             SettingsDesk.notice("Phone tools are off")
             return
         }
-        ask(phone.tools.filter { it.on && it.needs.isNotEmpty() && !it.granted }.flatMap { it.needs }.distinct())
+        val needed = phone.tools.filter { it.on && it.needs.isNotEmpty() && !it.granted }.flatMap { it.needs }
+        ask(TOOL_PERMISSIONS, needed.distinct())
     }
 
     private fun guard(list: String, pkg: String, on: Boolean) {
@@ -405,7 +417,7 @@ internal class SettingsCommands(
         val permission = Manifest.permission.POST_NOTIFICATIONS
         if (!has(permission) && !store.askedForNotifications) {
             store.askedForNotifications = true
-            ask(listOf(permission))
+            ask(ROW_PERMISSIONS, listOf(permission))
         } else {
             start(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -419,7 +431,8 @@ internal class SettingsCommands(
         val declared = SettingsDesk.declared(activity)
         val own = "package:${activity.packageName}".toUri()
         // Always asks: App info opens only when the refusal comes back at once.
-        fun runtime(permissions: List<String>) = ask(permissions.filter { it in declared && !has(it) })
+        fun runtime(permissions: List<String>) =
+            ask(ROW_PERMISSIONS, permissions.filter { it in declared && !has(it) })
         val group = runtimeGroups().firstOrNull { SettingsDesk.permId(it.title) == id }
         when {
             group != null -> runtime(group.permissions)
@@ -468,7 +481,8 @@ internal class SettingsCommands(
 
     private fun grantAll() {
         val declared = SettingsDesk.declared(activity)
-        ask(runtimeGroups().flatMap { it.permissions }.distinct().filter { it in declared && !has(it) })
+        val all = runtimeGroups().flatMap { it.permissions }.distinct()
+        ask(ROW_PERMISSIONS, all.filter { it in declared && !has(it) })
     }
 
     private fun role(id: String) = SoundRole.entries.firstOrNull { it.wire == id }
@@ -525,8 +539,9 @@ internal class SettingsCommands(
 
     private companion object {
         /** Request codes, apart from the pages' own. */
-        const val PERMISSIONS = 31
+        const val TOOL_PERMISSIONS = 31
         const val ROLE = 32
+        const val ROW_PERMISSIONS = 33
 
         var roleAskedAt = 0L
 

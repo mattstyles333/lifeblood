@@ -51,6 +51,7 @@ import com.folio.launcher.settings.placeWhere
 import com.folio.launcher.settings.routineSummary
 import com.folio.launcher.settings.runtimeGroups
 import com.folio.launcher.settings.words
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +67,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -125,6 +127,8 @@ internal data class PlacesBlock(val on: Boolean, val where: String, val rows: Li
 internal data class DayBlock(
     val why: String,
     val saving: String = "",
+    /** A save is on its way: [saving] also holds why the last one failed. */
+    val busy: Boolean = false,
     val sources: List<SourceRow> = emptyList(),
     val gymDays: List<Boolean> = emptyList(),
     val rainPct: Int = 60,
@@ -135,9 +139,9 @@ internal data class DayBlock(
     val voiceWhy: String = "",
 )
 
-/** [needs] is "" when nothing is missing. */
+/** [needs] is "" when nothing is missing. [waiting] is stored on, and not live until its permission is granted. */
 @Serializable
-internal data class ToolRow(val name: String, val title: String, val detail: String, val on: Boolean, val needs: String)
+internal data class ToolRow(val name: String, val title: String, val detail: String, val on: Boolean, val needs: String, val waiting: Boolean)
 
 @Serializable
 internal data class ToolsBlock(val on: Boolean, val status: String, val rows: List<ToolRow>, val lacking: Int)
@@ -281,6 +285,7 @@ internal object SettingsDesk {
 
     fun notice(text: String) = change { it.copy(notice = text, tick = it.tick + 1) }
 
+    private const val FIX_TIMEOUT_MS = 3_000L
     private const val PREFS = "next_settings"
     private const val SAMSUNG = "samsung_dismissed"
 
@@ -326,13 +331,21 @@ internal object SettingsDesk {
             .conflate()
             .map { slice(app, it, local.value) }
         val tick = local.map { it.tick }.distinctUntilChanged()
-        val health = reads(merge(tick, HealthDesk.granted), { runCatching { app.healthReader.status() } }) { now, read ->
+        val health = reads(merge(tick, HealthDesk.granted), {
+            try {
+                Result.success(app.healthReader.status())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }) { now, read ->
             now.copy(health = read)
         }
         val places = app.places.store
         val fix = if (trial) emptyFlow() else reads(
             merge(tick, places.current, places.places),
-            { if (app.precise()) app.places.fix(false) else null },
+            { if (app.precise()) withTimeoutOrNull(FIX_TIMEOUT_MS) { app.places.fix(false) } else null },
         ) { now, read -> now.copy(fix = read) }
         merge(slices, health, fix).flowOn(Dispatchers.IO)
     }
@@ -481,6 +494,7 @@ internal object SettingsDesk {
         return DayBlock(
             why = if (base == null) "Needs the hub" else "",
             saving = if (now.pending != null) "Saving…" else now.saving,
+            busy = now.pending != null,
             sources = lineSources.map { (id, title, _) -> SourceRow(id, title, lines.enabled(id)) },
             gymDays = (1..7).map { it in lines.gymDays },
             rainPct = lines.rainPct,
@@ -537,6 +551,7 @@ internal object SettingsDesk {
                                 if (needs) "Needs permission: tap to allow" else lastReadLabel(app, tool.lastReadAtMs),
                             on = tool.on && !needs,
                             needs = if (needs) "Needs permission" else "",
+                            waiting = tool.on && needs,
                         )
                     }
                 },
