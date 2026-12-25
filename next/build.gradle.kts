@@ -107,7 +107,7 @@ android {
 
     lint {
         // Opagent's sources ask for permissions that only its own manifest has. :app:lintDebug checks them against that one.
-        disable += "MissingPermission"
+        disable += listOf("MissingPermission", "NotificationPermission")
     }
 
     packaging {
