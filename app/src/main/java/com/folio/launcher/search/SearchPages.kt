@@ -30,8 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -66,8 +64,6 @@ internal val SearchMargin = 20.dp
 /** The top row's icon; smaller icons sit in the same column, so every name starts at one edge. */
 private val IconColumn = 64.dp
 
-private class LastQuery(var value: String)
-
 /**
  * The Apps page. The large row is what Enter opens. What Jev finds later ([hint]) goes under
  * everything already here, so no row moves for it.
@@ -89,14 +85,6 @@ internal fun AppsPage(
     onAnswer: () -> Unit,
     onMusic: (String) -> Unit,
 ) {
-    // New words start at the top row, in the same frame, wherever the last list was scrolled to.
-    val last = remember { LastQuery(found.query) }
-    SideEffect {
-        if (last.value != found.query) {
-            last.value = found.query
-            list.requestScrollToItem(0)
-        }
-    }
     val live = hint.takeIf { found.query.isNotEmpty() && it.query == found.query }
     val jevApp = live?.app?.takeUnless(found::lists)
     val jevAnswer = live?.takeIf { found.answer == null && it.route == SearchRoute.Answer }

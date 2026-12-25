@@ -31,7 +31,7 @@ export ANDROID_HOME
 
 | Gesture | What |
 |---|---|
-| Tap Search | Spotlight finds apps, forgives one typo, answers maths, units and time zones offline. With a key, Jev routes to app, web, answer, Ask or Spotify. |
+| Tap Search | Type or speak, then pick a tab: Apps, Google, Maps, your AI app or OpenCode. Apps forgives one typo and answers maths, units and time zones offline. With a key, Jev adds an app, an answer or Spotify under the rows. |
 | Triple-tap print, or long-press Search | Ask: Grok, ChatGPT, Gemini, Claude or OpenCode. Settings → Ask picks one. With OpenCode chosen, pick a project and Send starts a session there. |
 | Swipe left / right on home | Print style: AI app / Google Search. Sessions style: left for pass, right for Google; on pass, right returns. |
 | Drag the four icons up | App sheet, most-used first. Short swipe peeks; pull further to scroll. Swipe an icon right to hide; long-press for shortcuts and App info. |

@@ -92,7 +92,8 @@ internal fun SearchField(
     /** A session has started from these words: nothing more can be typed or spoken into them. */
     readOnly: Boolean,
     onQueryChange: (String) -> Unit,
-    onEnter: () -> Unit,
+    /** Enter, with the words as they are now: perhaps newer than the last frame's [query]. */
+    onEnter: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -100,17 +101,24 @@ internal fun SearchField(
     // Words from the mic replace the field's, with the cursor after them.
     val value = if (held.text == query) held else TextFieldValue(query, TextRange(query.length))
 
+    // The keyboard can type and press Enter between two frames, so neither waits for [query].
+    val latest = remember { arrayOf(query) }
+    latest[0] = query
+
     fun take(next: TextFieldValue) {
         val clean = oneLine(next.text)
         if (clean != next.text) {
             // A keyboard that types its Enter instead of pressing Search: one break, at the cursor.
             val at = next.selection.start - 1
-            val enter = next.text.length == value.text.length + 1 && next.selection.collapsed &&
-                next.text.getOrNull(at) == '\n' && next.text.removeRange(at, at + 1) == value.text
-            if (enter) return onEnter()
+            val enter = next.text.length == latest[0].length + 1 && next.selection.collapsed &&
+                next.text.getOrNull(at) == '\n' && next.text.removeRange(at, at + 1) == latest[0]
+            if (enter) return onEnter(latest[0])
         }
         held = if (clean == next.text) next else TextFieldValue(clean, TextRange(clean.length))
-        if (clean != query) onQueryChange(clean)
+        if (clean != latest[0]) {
+            latest[0] = clean
+            onQueryChange(clean)
+        }
     }
 
     Column(modifier.fillMaxWidth()) {
@@ -137,7 +145,7 @@ internal fun SearchField(
                             // A real Enter key would write a line break in a field that wraps.
                             val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
                             if (enter && event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) {
-                                onEnter()
+                                onEnter(latest[0])
                             }
                             enter
                         }
@@ -155,7 +163,7 @@ internal fun SearchField(
                     cursorBrush = SolidColor(accent),
                     textStyle = style,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { onEnter() }),
+                    keyboardActions = KeyboardActions(onSearch = { onEnter(latest[0]) }),
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (query.isEmpty()) {

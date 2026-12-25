@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -159,6 +160,15 @@ internal fun SearchOverlay(
             val tab = tabs[selected.coerceIn(0, tabs.lastIndex)]
 
             val list = remember { LazyListState() }
+            // New words start at the top row, in the same frame, wherever the last list was scrolled
+            // to and whichever page is showing.
+            val listed = remember { arrayOf(found.query) }
+            SideEffect {
+                if (listed[0] != found.query) {
+                    listed[0] = found.query
+                    list.requestScrollToItem(0)
+                }
+            }
             var failed by remember { mutableStateOf<Pair<SearchTab, String>?>(null) }
             fun failure(on: SearchTab) = failed?.takeIf { it.first == on }?.let { "Couldn't open ${it.second}" }.orEmpty()
 
@@ -178,6 +188,7 @@ internal fun SearchOverlay(
                 if (heardOn[0] != tab) voice.cancel()
                 heardOn[0] = tab
             }
+            LaunchedEffect(finished) { if (finished) voice.cancel() }
             val focus = remember { FocusRequester() }
             LaunchedEffect(visible) { if (visible) focus.requestFocus() }
             LaunchedEffect(visible, typed, tab.target == null) {
@@ -196,22 +207,25 @@ internal fun SearchOverlay(
                 failed = if (onSend(target, text)) null else on to SearchTab(target).name
             }
 
-            fun press(on: SearchTab) {
+            fun press(on: SearchTab, text: String) {
                 val target = on.target
                 when {
                     target == null -> {
                         // Rows still catching up are not what was typed: look again, now.
-                        val now = if (found.query == typed) found else findNow(typed)
+                        val now = if (found.query == text) found else findNow(text)
                         val top = now.top
-                        if (top != null) launchApp(top, now.query) else send(on, SearchTarget.Web, typed)
+                        if (top != null) launchApp(top, now.query) else send(on, SearchTarget.Web, text)
                     }
-                    on.openCode && finished -> Unit
-                    on.openCode && openCode.connected -> if (typed.isNotEmpty() && project != null && !openCode.sending) {
+                    // A send on its way is the only one, even if the server drops out meanwhile.
+                    on.openCode && (finished || openCode.sending) -> Unit
+                    on.openCode && openCode.connected -> if (text.isNotEmpty() && project != null) {
                         voice.cancel()
                         failed = null
-                        onStartSession(typed, project.directory)
+                        onStartSession(text, project.directory)
                     }
-                    else -> send(on, target, typed)
+                    // No server and no app: the page already says so.
+                    on.openCode && (target as? SearchTarget.Ai)?.packageName.isNullOrEmpty() -> Unit
+                    else -> send(on, target, text)
                 }
             }
 
@@ -245,7 +259,7 @@ internal fun SearchOverlay(
                             failed = null
                             onQueryChange(it)
                         },
-                        onEnter = { press(tab) },
+                        onEnter = { press(tab, it.trim()) },
                         onClose = onDismiss,
                         modifier = Modifier.padding(start = SearchMargin, end = 12.dp, top = 16.dp, bottom = 8.dp),
                     )
@@ -291,7 +305,7 @@ internal fun SearchOverlay(
                                 picked = pick != null,
                                 failure = failure(page),
                                 onPick = { pick = it },
-                                onPress = { press(page) },
+                                onPress = { press(page, typed) },
                             )
                             else -> SendPage(
                                 button = when (page.target) {
@@ -300,7 +314,7 @@ internal fun SearchOverlay(
                                 },
                                 enabled = typed.isNotEmpty(),
                                 status = failure(page),
-                                onSend = { press(page) },
+                                onSend = { press(page, typed) },
                             )
                         }
                     }
