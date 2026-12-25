@@ -246,7 +246,7 @@ internal class DocketCoordinator(
      * is drawn from the row at once and filled by [peekLoop]; opening it while another is open
      * replaces it (and cancels the read for the one before).
      */
-    fun openPeek(session: BoardSession) {
+    fun openPeek(session: BoardSession): Long {
         peekJob?.cancel()
         peekJob = null
         peekTotalsJob?.cancel()
@@ -277,6 +277,7 @@ internal class DocketCoordinator(
         if (session.state != SessionState.NeedsYou) {
             peekTotalsJob = scope.launch { readPeekTotals(token, session) }
         }
+        return token
     }
 
     /** The card's drag down, a tap outside it, Back, or Home: the read stops with it. */

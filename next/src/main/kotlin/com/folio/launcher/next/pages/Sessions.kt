@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.filterNot
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -105,13 +106,33 @@ private object Press {
     fun heldFully(now: Long) = began > 0L && !slipped && (if (ended > 0L) ended else now) - began >= HOLD_MS
 }
 
-/** When a key that presses a button last went down. Main thread only. */
+/** When a key that presses a button last went down, and the one that is still down. Main thread only. */
 private var keyAt = 0L
+private var keyDown = 0
 
-internal fun seeKey(e: KeyEvent) {
-    val presses = e.keyCode == KeyEvent.KEYCODE_ENTER || e.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
-        e.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || e.keyCode == KeyEvent.KEYCODE_SPACE
-    if (presses && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) keyAt = e.eventTime
+private fun presses(code: Int) = code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+    code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_BUTTON_A
+
+/**
+ * True for a key event the interface must not get: a repeat of a held key, or another pressing key while one is down.
+ * So every press it counts began after the last was let go. A text field keeps its repeats. Safe to ask twice.
+ */
+internal fun swallowKey(e: KeyEvent, typing: Boolean): Boolean {
+    if (typing || !presses(e.keyCode)) return false
+    if (e.action == KeyEvent.ACTION_DOWN) {
+        if (e.repeatCount > 0 || (keyDown != 0 && keyDown != e.keyCode)) return true
+        keyDown = e.keyCode
+        keyAt = e.eventTime
+    } else if (e.action == KeyEvent.ACTION_UP) {
+        if (keyDown != 0 && keyDown != e.keyCode) return true
+        keyDown = 0
+    }
+    return false
+}
+
+/** An up can be lost with the window's focus. */
+internal fun forgetKeys() {
+    keyDown = 0
 }
 
 /** Every touch on the interface, from the window's dispatch, before Blood merges the moves of a frame. */
@@ -131,25 +152,45 @@ private val bar = MutableStateFlow(Bar())
 /** The interface says the Sessions page is in front with nothing over it: the only place Undo can be seen. */
 private var seen = false
 
-/** One typed reply and what became of it, kept past its docket. In memory only, never logged. */
-private data class Reply(val n: Long, val words: String, val state: String)
+/**
+ * The last reply to a session, or the last answer to one of its requests, and what became of it: kept past its docket,
+ * in memory only, never logged. [n] orders them. The publisher and the main thread both write, so only with `update`.
+ */
+private data class Outcome(val n: Long, val state: String, val words: String = "", val ask: String = "", val print: String = "")
 
-private val replies = MutableStateFlow<Map<String, Reply>>(emptyMap())
-private var replyCount = 0L
+private val replies = MutableStateFlow<Map<String, Outcome>>(emptyMap())
+private val answers = MutableStateFlow<Map<String, Outcome>>(emptyMap())
+private var sends = 0L
+
+/** "sending" never replaces its own result, and nothing replaces a later one. */
+private fun MutableStateFlow<Map<String, Outcome>>.note(open: String, outcome: Outcome) = update { all ->
+    val had = all[open]?.n ?: 0L
+    if (had < outcome.n || (had == outcome.n && outcome.state != "sending")) all + (open to outcome) else all
+}
+
+private fun state(result: Delivery) = when (result) {
+    Delivery.Sent -> "sent"
+    Delivery.NotSent -> "failed"
+    Delivery.Refused -> "refused"
+    Delivery.Unknown -> "unknown"
+}
 
 /**
  * A request whose answer may or may not have arrived. No button answers it again until a read begun after that result
- * still shows it open, unchanged. `state` is "checking", "failed" (the last read) or "gone".
+ * still shows it open, unchanged. `state` is "checking", "failed" (the last read) or "gone". [ticket] is the server's.
  */
-private data class Doubt(val open: String, val root: String, val ask: String, val print: String, val state: String)
+private data class Doubt(
+    val open: String, val root: String, val ask: String, val print: String, val state: String,
+    val title: String, val ticket: Long,
+)
 
 private val doubts = MutableStateFlow<Map<String, Doubt>>(emptyMap())
 
 private fun doubtOf(all: Map<String, Doubt>, open: String, ask: String, print: String) =
     all["$open/$ask"]?.takeIf { it.print == print }
 
-private fun doubt(open: String, root: String, ask: String, print: String, result: Delivery) {
-    if (result == Delivery.Unknown) doubts.value += "$open/$ask" to Doubt(open, root, ask, print, "checking")
+private fun doubt(d: Doubt, result: Delivery) {
+    if (result == Delivery.Unknown) doubts.value += "${d.open}/${d.ask}" to d
 }
 
 /** Counts docket presses, so that the same failure twice is still news to the interface. */
@@ -193,12 +234,14 @@ private data class Ask(
 @Serializable
 private data class Docket(
     val open: String = "", val title: String = "", val project: String = "", val state: String = "",
-    val loading: Boolean = false, val failed: Boolean = false, val said: String = "", val notice: String = "",
+    val loading: Boolean = false, val read: String = "", val said: String = "",
     val busy: Boolean = false, val installed: Boolean = false, val asks: List<Ask> = emptyList(),
     val asksFailed: Boolean = false, val presses: Long = 0, val replyN: Long = 0, val replyState: String = "",
     val replyWords: String = "",
-    /** "" or why the request up has no buttons: "checking" or "failed". */
+    /** "" or why the request up has no buttons: "checking", "failed" or "gone". */
     val check: String = "",
+    /** The last answer to the request up, or to any when none is up; [past] is one to another request. */
+    val answer: String = "", val past: String = "",
 )
 
 @Serializable
@@ -281,22 +324,24 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 told = shown.said(),
             )
         }
-    val news = combine(replies, presses, doubts) { sent, count, doubted -> Triple(sent, count, doubted) }
+    val news = combine(replies, answers, presses, doubts) { sent, told, count, doubted -> News(sent, told, count, doubted) }
     val docket = combine(model.state, Press.down, news) { s, down, more -> Triple(s, down, more) }
         .filterNot { it.second }
         .map { (s, _, more) ->
-            val (sent, count, doubted) = more
+            val (sent, told, count, doubted) = more
             // A session dropped from a live board takes its words with it.
             if (s.homeLink == HomeLink.Live && !s.boardPreRead) {
                 val g = s.sessionGroups
                 val there = (g.waiting + g.running + g.finished).mapTo(HashSet()) { it.openId }
-                if (replies.value.keys.any { it !in there }) replies.value = replies.value.filterKeys { it in there }
+                replies.update { all -> all.filterKeys { it in there } }
+                answers.update { all -> all.filterKeys { it in there } }
             }
             val d = docket(s)
             val reply = sent[d.open]
             val first = d.asks.firstOrNull()
-            val check = first?.let { doubtOf(doubted, d.open, it.id, it.print)?.state }
-                ?.let { if (it == "failed") it else "checking" }.orEmpty()
+            val check = first?.let { doubtOf(doubted, d.open, it.id, it.print)?.state }.orEmpty()
+            val answer = told[d.open]
+            val same = first == null || (answer?.ask == first.id && answer.print == first.print)
             // Buttons that come back after a check start the clock again.
             val key = listOf(d.open, first?.id.orEmpty(), first?.print.orEmpty(), check.isEmpty()).joinToString("\u0000")
             if (key != shownKey) {
@@ -306,10 +351,16 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             d.copy(
                 presses = count, replyN = reply?.n ?: 0L, replyState = reply?.state.orEmpty(),
                 replyWords = reply?.words.orEmpty(), check = check,
+                answer = if (same) answer?.state.orEmpty() else "",
+                past = if (same) "" else answer?.state.orEmpty(),
             )
         }
     return arrayOf(json(Bridge.SESSIONS, board), json(Bridge.PEEK, docket))
 }
+
+private data class News(
+    val replies: Map<String, Outcome>, val answers: Map<String, Outcome>, val presses: Long, val doubts: Map<String, Doubt>,
+)
 
 private fun link(s: HomeUiState) = when (s.homeLink) {
     HomeLink.NotSet -> "not_set"
@@ -327,9 +378,14 @@ private fun docket(s: HomeUiState): Docket {
         project = p.project,
         state = p.state.name.lowercase(),
         loading = p.loading,
-        failed = p.failed,
+        // A card holds its server only once a read has worked.
+        read = when {
+            p.loading -> "loading"
+            p.server == null -> "never"
+            p.failed -> "failed"
+            else -> "ok"
+        },
         said = p.said,
-        notice = p.notice?.text.orEmpty(),
         busy = p.sendingId.isNotEmpty() || p.awaitingRefresh,
         installed = p.openInstalled,
         asks = p.asks.map(::ask),
@@ -377,8 +433,8 @@ internal class SessionCommands(
     private var peeking: Job? = null
     /** The quick answer that has left, until the next one is queued. */
     private var gone: Gone? = null
-    /** The session whose docket this page last opened. */
-    private var opened = ""
+    /** The docket this page last opened. */
+    private var opened = 0L
 
     private class Gone(val label: String, val title: String) {
         var result: Delivery? = null
@@ -399,10 +455,11 @@ internal class SessionCommands(
         Press.down.value = false
         scope.launch {
             while (true) {
-                doubts.first { all -> all.values.any { it.state != "gone" } }
-                // Only while on screen, as every read of OpenCode is.
-                if (view.isShown && view.windowVisibility == View.VISIBLE) {
-                    for ((key, d) in doubts.value) if (d.state != "gone") recheck(key, d)
+                doubts.first { it.isNotEmpty() }
+                for ((key, d) in doubts.value) {
+                    if (ended(key, d) || d.state == "gone") continue
+                    // Only while on screen, as every read of OpenCode is.
+                    if (view.isShown && view.windowVisibility == View.VISIBLE) recheck(key, d)
                 }
                 delay(RECHECK_MS)
             }
@@ -411,6 +468,30 @@ internal class SessionCommands(
 
     private val reader: Boolean
         get() = (activity.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager).isTouchExplorationEnabled
+
+    /** Drops a doubt there is nothing left to look for, saying why when the answer is still unknown. */
+    private fun ended(key: String, d: Doubt): Boolean {
+        val s = model.state.value
+        val g = s.sessionGroups
+        val rows = g.waiting + g.running + g.finished
+        val why = when {
+            s.askTicket != d.ticket -> "the OpenCode server changed"
+            s.homeLink == HomeLink.Live && !s.boardPreRead && rows.none { it.openId == d.open } -> "it is no longer listed"
+            else -> null
+        }
+        if (why != null) {
+            doubts.value -= key
+            if (d.state != "gone") bar.value = bar.value.copy(failed = "Couldn't check your answer to ${d.title}: $why.")
+            return true
+        }
+        // Gone for good once neither the docket nor a row still offers it.
+        val shown = s.peek?.let { p -> p.openId == d.open && p.asks.any { it.id == d.ask } } == true
+        if (d.state == "gone" && !shown && rows.none { it.openId == d.open && it.quickAnswer?.askId == d.ask }) {
+            doubts.value -= key
+            return true
+        }
+        return false
+    }
 
     private suspend fun recheck(key: String, d: Doubt) {
         val asks = model.readAsks(d.open, d.root)
@@ -429,9 +510,19 @@ internal class SessionCommands(
         val open = c.text("open")
         val ask = c.text("ask")
         val print = c.text("print")
-        val root = model.state.value.peek?.rootId.orEmpty()
+        val peek = model.state.value.peek
+        val doubted = Doubt(
+            open, peek?.rootId.orEmpty(), ask, print, "checking", peek?.title.orEmpty(), model.state.value.askTicket,
+        )
         pass(meant && mature(open) && current(c) && doubtOf(doubts.value, open, ask, print) == null) {
-            send(ask, print) { result -> doubt(open, root, ask, print, result) }
+            val n = ++sends
+            val started = send(ask, print) { result ->
+                // The doubt first: no slice may show this answer as unknown with its buttons live.
+                doubt(doubted, result)
+                answers.note(open, Outcome(n, state(result), ask = ask, print = print))
+            }
+            if (started) answers.note(open, Outcome(n, "sending", ask = ask, print = print))
+            started
         }
     }
 
@@ -439,9 +530,8 @@ internal class SessionCommands(
         val open = c.text("open")
         when (c.text("do")) {
             "s_open" -> find(open, c.text("root"))?.let {
-                opened = it.openId
                 openedAt = SystemClock.uptimeMillis()
-                model.openPeek(it)
+                opened = model.openPeek(it)
             }
             // A tap beside a docket that has only just risen is the tap that opened it.
             "s_close" -> model.closePeek()
@@ -464,10 +554,11 @@ internal class SessionCommands(
             "s_approve" -> {
                 // A screen reader, keyboard or switch can't hold; it is asked twice instead. A finger must have held,
                 // still, all 800 ms.
-                val meant = if (c.text("by") == "reader") reader || untouched() || keyed() else Press.heldFully(SystemClock.uptimeMillis())
+                val meant = if (c.text("by") == "reader") reader || keyed() || untouched() else Press.heldFully(SystemClock.uptimeMillis())
                 answer(c, meant) { ask, print, done -> model.answerPermission(ask, print, true, done) }
             }
-            "s_send" -> reply(open, c.text("text").trim())
+            // As Blood sent it: the box is emptied only when it still holds exactly this.
+            "s_send" -> reply(open, c.text("text"))
         }
     }
 
@@ -480,8 +571,9 @@ internal class SessionCommands(
         val from = maxOf(openedAt, shownAt) + EARLY_MS
         val now = SystemClock.uptimeMillis()
         return when {
-            reader || untouched() -> now >= from
+            reader -> now >= from
             keyed() -> keyAt >= from
+            untouched() -> now >= from
             else -> Press.began >= from
         }
     }
@@ -499,8 +591,10 @@ internal class SessionCommands(
     private fun keyed() = !Press.down.value && keyAt > Press.began && SystemClock.uptimeMillis() - keyAt < KEY_MS
 
     private inline fun pass(allowed: Boolean, act: () -> Boolean) {
+        val taken = allowed && act()
+        // Counted after, so the slice with this count already has the record.
         presses.value += 1
-        if (!allowed || !act()) post(REFUSED, ByteArray(0))
+        if (!taken) post(REFUSED, ByteArray(0))
     }
 
     private fun reply(open: String, words: String) {
@@ -508,21 +602,10 @@ internal class SessionCommands(
         // A session that waits on something that could not be read is not offered a reply.
         val asking = peek != null && (peek.asks.isNotEmpty() || (peek.state == SessionState.NeedsYou && peek.asksFailed))
         pass(mature(open) && !asking) {
-            val before = replies.value[open]
-            val n = ++replyCount
-            replies.value += open to Reply(n, words, "sending")
-            val started = model.sendFollowUp(open, words) { result ->
-                if (replies.value[open]?.n == n) {
-                    val state = when (result) {
-                        Delivery.Sent -> "sent"
-                        Delivery.NotSent -> "failed"
-                        Delivery.Refused -> "refused"
-                        Delivery.Unknown -> "unknown"
-                    }
-                    replies.value += open to Reply(n, words, state)
-                }
-            }
-            if (!started) replies.value = if (before == null) replies.value - open else replies.value + (open to before)
+            val n = ++sends
+            val started = model.sendFollowUp(open, words) { replies.note(open, Outcome(n, state(it), words)) }
+            // Only a reply that was taken replaces what is said about the one before.
+            if (started) replies.note(open, Outcome(n, "sending", words))
             started
         }
     }
@@ -560,6 +643,7 @@ internal class SessionCommands(
         val decline = c.text("by") == "decline"
         val label = (if (decline) quick.declineLabel else quick.primaryLabel) ?: return
         gone = null
+        val ticket = model.state.value.askTicket
         val row = Undo(session.openId, label)
         show(row)
         pending = scope.launch {
@@ -578,11 +662,18 @@ internal class SessionCommands(
                 val going = Gone(label, session.title)
                 gone = going
                 show()
+                val n = ++sends
+                val answer = Outcome(n, "sending", ask = quick.askId, print = quick.fingerprint)
                 val started = model.sendQuickAnswer(session, quick, decline) { result ->
                     going.result = result
-                    doubt(session.openId, session.rootId, quick.askId, quick.fingerprint, result)
+                    doubt(
+                        Doubt(session.openId, session.rootId, quick.askId, quick.fingerprint, "checking", session.title, ticket),
+                        result,
+                    )
+                    answers.note(session.openId, answer.copy(state = state(result)))
                     report(going)
                 }
+                if (started) answers.note(session.openId, answer)
                 if (!started) {
                     gone = null
                     tell("Not sent: “$label”. Another answer was still going.")
@@ -633,7 +724,7 @@ internal class SessionCommands(
 
     /** The screen is going: a docket this page opened goes with it, or it would count as being left open. */
     fun destroyed() {
-        if (opened.isNotEmpty() && model.state.value.peek?.openId == opened) model.closePeek()
+        if (opened != 0L && model.state.value.peek?.token == opened) model.closePeek()
     }
 
     private fun tell(words: String) {

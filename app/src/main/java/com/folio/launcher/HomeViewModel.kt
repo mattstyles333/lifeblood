@@ -584,7 +584,7 @@ class HomeViewModel(
 
     fun markSeen(rootId: String, finishedMs: Long) = docket.markSeen(rootId, finishedMs)
 
-    fun openPeek(session: BoardSession) = docket.openPeek(session)
+    fun openPeek(session: BoardSession): Long = docket.openPeek(session)
 
     fun closePeek() = docket.closePeek()
 

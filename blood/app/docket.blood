@@ -77,9 +77,9 @@ pub struct Slice {
     pub project: str = ""
     pub state: str = ""
     pub loading: bool = false
-    pub failed: bool = false
+    /// What the card has been read: "never", "loading", "ok", or "failed" after a good read.
+    pub read: str = ""
     pub said: str = ""
-    pub notice: str = ""
     pub busy: bool = false
     pub installed: bool = false
     pub asks: Vec<Asked> = []
@@ -90,8 +90,13 @@ pub struct Slice {
     pub replyN: u64 = 0
     pub replyState: str = ""
     pub replyWords: str = ""
-    /// "" or why the request up has no buttons: "checking" or "failed".
+    /// "" or why the request up has no buttons: "checking", "failed" or "gone".
     pub check: str = ""
+    /// The last answer from here to the request up (to any, when none is up): "", "sending", "sent", "failed",
+    /// "refused" or "unknown".
+    pub answer: str = ""
+    /// The same for an answer to another request than the one up.
+    pub past: str = ""
 }
 
 /// The values picked for one question. `flag`: 1 yes, 0 no, -1 not chosen.
@@ -169,8 +174,11 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         }
     }
     // The press counter moves with a refusal too, so a slice that carries a new count leaves the refusal up.
-    if got.presses == s.at.presses && got != s.at { s.refused = false }
-    if got.check != "" || (got.notice != "" && got.notice != "Sent.") || got.replyN != s.at.replyN { s.sent = "" }
+    if got.open != s.at.open || (got.presses == s.at.presses && got != s.at) { s.refused = false }
+    // The shell has dealt with the press: from here its own record says what became of it.
+    if got.presses != s.at.presses { s.sent = "" }
+    // Buttons that went and come back are new ones: a half-made confirmation ends.
+    if got.check != s.at.check || got.answer != s.at.answer || got.busy != s.at.busy { s.serial += 1 }
     s.at = move got
     true
 }
@@ -215,23 +223,109 @@ priv fn missing(s: State, a: Asked, words: str) -> u64 {
     if n == 0 && !any { 1 } else { n }
 }
 
-priv fn resting(s: State, a: Asked) -> bool { s.at.busy || s.sent == a.id }
-
-/// In place of the buttons while an answer that may have arrived is looked for.
-priv fn checking(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let failed = s.at.check == "failed"
-    let words = if failed { "Couldn't check whether your answer arrived. It tries again by itself." } else { "Checking whether your answer arrived…" }
-    kit.text(mut v, c.look, "checking", .Body, words, if failed { .Fail } else { .Soft })
+/// Where the request up stands: "none", "open", "sending", "sent", "checking", "unchecked" or "gone".
+priv fn request(s: State) -> str {
+    if s.at.asks.is_empty() { return "none" }
+    if s.at.check == "failed" { return "unchecked" }
+    if s.at.check == "gone" { return "gone" }
+    if s.at.check != "" { return "checking" }
+    if s.at.answer == "sending" || s.sent == s.at.asks[0].id { return "sending" }
+    if s.at.answer == "sent" { "sent" } else { "open" }
 }
 
-priv fn question(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked) {
+/// Whether the request up can be answered now.
+priv fn live(s: State) -> bool { request(s) == "open" && !s.at.busy }
+
+/// A session that waits on something unread gets no reply box, as in the daily app.
+priv fn unread(p: Slice) -> bool { p.asks.is_empty() && p.state == "needsyou" && p.asksFailed }
+
+priv fn boxed(p: Slice) -> bool { p.open != "" && p.asks.is_empty() && !p.loading && !unread(p) }
+
+priv fn may_send(s: State) -> bool { boxed(s.at) && says(s).held == "" }
+
+/// Every sentence about a send or a read. "" says nothing.
+pub struct Says {
+    /// The last press.
+    pub refused: str = ""
+    pub read: str = ""
+    /// The last reply that was taken to be sent.
+    pub reply: str = ""
+    /// The answer to a request that is no longer the one up.
+    pub past: str = ""
+    /// The request up, or the last answer when none is.
+    pub answer: str = ""
+    /// Why there are no buttons to answer with, when `answer` doesn't say.
+    pub wait: str = ""
+    /// Why there is no Send button. "" when there is one.
+    pub held: str = ""
+}
+
+/// The one place the docket's words about sends and reads come from: the earlier reply, the last press, what has been
+/// read, and the request. The last press and what came before it are separate lines, and neither changes the other.
+priv fn says(s: State) -> Says {
+    let p = s.at
+    let at = request(s)
+    let going = p.replyState == "sending" || s.sent == "reply"
+    let reply = if p.replyState == "sending" { if boxed(p) { "" } else { "Sending your reply…" } }
+        else if p.replyState == "sent" { "Your reply was sent." }
+        else if p.replyState == "failed" { "Your reply wasn't sent." }
+        else if p.replyState == "refused" { "OpenCode refused your reply." }
+        else if p.replyState == "unknown" { "Couldn't tell if your reply arrived." }
+        else { "" }
+    let answer = if at == "checking" { "Checking whether your answer arrived…" }
+        else if at == "unchecked" { "Couldn't check whether your answer arrived. Checking again soon." }
+        else if at == "gone" { "That request is no longer open." }
+        else if at == "sending" || p.answer == "sending" { "Sending your answer…" }
+        else if p.answer == "sent" { "Your answer was sent." }
+        else if p.answer == "failed" { "Your answer wasn't sent." }
+        else if p.answer == "refused" { "Your answer didn't go through." }
+        else if p.answer == "unknown" { "Couldn't tell if your answer arrived." }
+        else { "" }
+    let past = if p.past == "sending" { "Your answer to an earlier request is still on its way." }
+        else if p.past == "sent" { "Your answer to an earlier request was sent." }
+        else if p.past == "failed" { "Your answer to an earlier request wasn't sent." }
+        else if p.past == "refused" { "Your answer to an earlier request didn't go through." }
+        else if p.past == "unknown" { "Couldn't tell if your answer to an earlier request arrived." }
+        else { "" }
+    let read = if p.read == "loading" { "Reading…" }
+        else if p.read == "never" { "Couldn't read this session. Trying again." }
+        else if p.read == "failed" { "Couldn't read it just now. Trying again." }
+        else { "" }
+    let held = if going { "Sending…" }
+        else if p.read == "loading" { "Send waits until the session has been read." }
+        else if p.read == "never" { "Can't send until the session has been read." }
+        else if p.read != "ok" { "Can't send until a read works again." }
+        else if p.busy { "Can't send until the last send is settled." }
+        else { "" }
+    Says {
+        refused: if s.refused { "That last press sent nothing." } else { "" }
+        read
+        reply
+        past
+        answer
+        wait: if at == "open" && p.busy { "Can't answer until the last send is settled." } else { "" }
+        held
+    }
+}
+
+/// In place of the buttons, or above them: what became of an answer to the request up.
+priv fn answered(s: State, c: next.Ctx, mut v: ui.View<Msg>, words: Says) {
+    if words.answer != "" {
+        let at = request(s)
+        let bad = at == "unchecked" || (at == "open" || at == "none") && s.at.answer != "sent" && s.at.answer != "sending"
+        kit.text(mut v, c.look, "answered", .Body, words.answer, if bad { .Fail } else { .Soft })
+    }
+    if words.wait != "" { kit.text(mut v, c.look, "wait", .Body, words.wait, .Soft) }
+}
+
+priv fn question(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked, words: Says) {
     let look = c.look
     for i in 0..a.fields.len() {
         let f = a.fields[i]
         v.col("q$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
             kit.text(mut v, look, "title", .Body, f.title)
             if f.detail != "" { kit.text(mut v, look, "detail", .Meta, f.detail, .Soft) }
-            if a.answerable && s.at.check == "" && i < s.inputs.len() {
+            if a.answerable && live(s) && i < s.inputs.len() {
                 let x = s.inputs[i]
                 if f.kind == "bool" {
                     v.row("flag", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
@@ -248,43 +342,36 @@ priv fn question(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked) {
             }
         }
     }
-    if s.at.check != "" {
-        checking(s, c, mut v)
-    } else if a.answerable && fits(a) {
+    answered(s, c, mut v, words)
+    if !live(s) { return }
+    if a.answerable && fits(a) {
         if typed(a) is .Some(_) { box(c, mut v, "Your answer") }
         let n = missing(s, a, c.fields.text("reply"))
-        let label = if resting(s, a) { "Sending…" } else if n == 0 { "Send answer" } else { "Answer $n more" }
+        let label = if n == 0 { "Send answer" } else { "Answer $n more" }
         // Keyed by the request: a press that began on the last one's button can't end on this one's.
         v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            kit.button(mut v, look, "answer", label, if n == 0 && !resting(s, a) { .Filled } else { .Quiet }, .Answer { item: s.serial })
+            kit.button(mut v, look, "answer", label, if n == 0 { .Filled } else { .Quiet }, .Answer { item: s.serial })
         }
     } else {
         kit.text(mut v, look, "elsewhere", .Body, "Answer this one in OpenCode.", .Soft)
     }
 }
 
-priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked) {
+priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked, words: Says) {
     let look = c.look
     // The whole request comes first and the buttons after it, so it has been passed before it can be approved.
     if a.resources != "" { kit.panel(mut v, look, "what") { mut v => kit.code(mut v, look, "code", a.resources) } }
     if a.message != "" { kit.text(mut v, look, "message", .Body, a.message) }
-    if s.at.check != "" {
-        checking(s, c, mut v)
-        return
-    }
-    if resting(s, a) {
-        kit.text(mut v, look, "sending", .Body, "Sending…", .Soft)
-        return
-    }
-    if a.approvable {
-        kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step))
-    } else {
-        kit.text(mut v, look, "cut", .Body, "Not all of it fits here. Open it in OpenCode to approve.", .Soft)
-    }
-    if a.answerable {
-        v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial })
+    answered(s, c, mut v, words)
+    if !live(s) { return }
+    // Keyed by the request, so focus and a first confirming press end with it.
+    v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
+        if a.approvable {
+            kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step))
+        } else {
+            kit.text(mut v, look, "cut", .Body, "Not all of it fits here. Open it in OpenCode to approve.", .Soft)
         }
+        if a.answerable { kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
     }
 }
 
@@ -301,6 +388,7 @@ priv fn box(c: next.Ctx, mut v: ui.View<Msg>, label: str) {
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let p = s.at
+    let words = says(s)
     let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(1.0)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + 40.0, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
@@ -320,20 +408,14 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         let line = if p.project == "" { state.clone() } else { "$state · ${p.project}" }
                         kit.text(mut v, look, "state", .Meta, line, if p.state == "needsyou" { .Accent } else if p.state == "working" { .Live } else if p.state == "failed" { .Fail } else { .Soft })
                         if p.state == "working" { kit.progress(mut v, look, "live", "Working") }
-                        // The line about the reply below says more than the general one.
-                        let doubled = p.replyState == "unknown" && p.notice == "Couldn't tell if that was sent. Check in OpenCode."
-                        // A refusal is the latest news: no older result beside it.
-                        if p.notice != "" && !s.refused && !doubled { kit.text(mut v, look, "notice", .Body, p.notice, .Accent) }
-                        if s.refused { kit.text(mut v, look, "refused", .Body, "Nothing was sent. Try again.", .Fail) }
-                        if p.failed { kit.text(mut v, look, "failed", .Body, "Couldn't read it just now. It tries again by itself.", .Fail) }
-                        let replied = if s.refused { "" }
-                            else if p.replyState == "failed" { "Your reply wasn't sent." }
-                            else if p.replyState == "unknown" { "Couldn't tell if your reply arrived." }
-                            else if p.replyState == "refused" { "OpenCode refused your reply." }
-                            else if p.replyState == "sent" && p.notice != "Sent." { "Your reply was sent." }
-                            else { "" }
-                        if replied != "" { kit.text(mut v, look, "replied", .Body, replied, if p.replyState == "sent" { .Soft } else { .Fail }) }
-                        if p.loading { kit.text(mut v, look, "loading", .Body, "Reading…", .Soft) }
+                        if words.refused != "" { kit.text(mut v, look, "refused", .Body, words.refused, .Fail) }
+                        if words.read != "" { kit.text(mut v, look, "read", .Body, words.read, if p.read == "loading" { .Soft } else { .Fail }) }
+                        if words.reply != "" {
+                            let fine = p.replyState == "sent" || p.replyState == "sending"
+                            kit.text(mut v, look, "replied", .Body, words.reply, if fine { .Soft } else { .Fail })
+                        }
+                        if words.past != "" { kit.text(mut v, look, "past", .Body, words.past, if p.past == "sent" { .Soft } else { .Fail }) }
+                        if p.asks.is_empty() { answered(s, c, mut v, words) }
                         if !p.asks.is_empty() {
                             let a = p.asks[0]
                             v.col("ask", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
@@ -344,7 +426,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                                 let head = if asks != "" && count != "" { "$asks · $count" } else { "$asks$count" }
                                 if head != "" { kit.text(mut v, look, "asks", .Meta, head, .Accent) }
                                 if a.title != "" { kit.text(mut v, look, "what_title", .Title, a.title) }
-                                if a.kind == "permission" { permission(s, c, mut v, a) } else { question(s, c, mut v, a) }
+                                if a.kind == "permission" { permission(s, c, mut v, a, words) } else { question(s, c, mut v, a, words) }
                             }
                         }
                         if p.said != "" {
@@ -352,23 +434,23 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                             kit.text(mut v, look, "said_label", .Meta, "Last said", .Soft)
                             kit.text(mut v, look, "said", .Body, p.said)
                         }
-                        // As the daily app does it: a session that waits on something unread gets no reply box.
-                        let unread = p.state == "needsyou" && p.asksFailed
                         // What was sent, wherever the box does not hold it.
-                        if p.replyState == "unknown" || p.replyState == "refused" || p.replyState == "failed" && (!p.asks.is_empty() || unread) {
+                        if p.replyState == "unknown" || p.replyState == "refused" || p.replyState == "failed" && (!p.asks.is_empty() || unread(p)) {
                             kit.text(mut v, look, "unsent", .Body, "You wrote: ${p.replyWords}")
                         }
-                        if p.asks.is_empty() && unread {
-                            kit.text(mut v, look, "unread", .Body, "Couldn't read what it asks. It tries again by itself.", .Soft)
+                        if unread(p) {
+                            kit.text(mut v, look, "unread", .Body, "Couldn't read what it asks. Trying again.", .Soft)
                         }
-                        if p.asks.is_empty() && !p.loading && !unread {
+                        if boxed(p) {
                             box(c, mut v, "Reply to session")
-                            let words = "${c.fields.text("reply").trim()}"
-                            let going = p.replyState == "sending" || s.sent == "reply"
-                            let label = if going { "Sending…" } else { "Send" }
-                            kit.button(mut v, look, "send", label, if words != "" && !going && !p.busy { .Filled } else { .Quiet }, .Send)
+                            if words.held == "" {
+                                let typed = "${c.fields.text("reply").trim()}"
+                                kit.button(mut v, look, "send", "Send", if typed != "" { .Filled } else { .Quiet }, .Send)
+                            } else {
+                                kit.text(mut v, look, "held", .Body, words.held, .Soft)
+                            }
                         }
-                        let doubted = p.replyState == "unknown" || p.check != ""
+                        let doubted = p.replyState == "unknown" || p.check != "" || p.answer == "unknown"
                         if p.installed { kit.button(mut v, look, "open", "Open in OpenCode", if doubted { .Filled } else { .Quiet }, .OpenCode) }
                     }
                 }
@@ -404,7 +486,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if s.at.asks.is_empty() || item != s.serial { return }
             let a = s.at.asks[0]
             let words = c.fields.text("reply")
-            if s.at.check != "" || !a.answerable || resting(s, a) || missing(s, a, words) != 0 { return }
+            if !live(s) || !a.answerable || missing(s, a, words) != 0 { return }
             let box = typed(a)
             let inputs: Vec<Input> = []
             for i in 0..s.inputs.len() {
@@ -421,7 +503,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Deny { item } => {
             if s.at.asks.is_empty() || item != s.serial { return }
             let a = s.at.asks[0]
-            if s.at.check != "" || !a.answerable || resting(s, a) { return }
+            if !live(s) || !a.answerable { return }
             s.sent = a.id.clone()
             s.refused = false
             send(mut out, Command { act: "s_deny", open: s.at.open.clone(), ask: a.id.clone(), print: a.print.clone() })
@@ -429,7 +511,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         }
         .Send => {
             let words = "${c.fields.text("reply").trim()}"
-            if words == "" || s.at.busy || s.sent == "reply" || s.at.replyState == "sending" || !s.at.asks.is_empty() { return }
+            if words == "" || !may_send(s) { return }
             s.sent = "reply"
             s.refused = false
             send(mut out, Command { act: "s_send", open: s.at.open.clone(), text: words })
@@ -438,7 +520,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if s.at.asks.is_empty() { return }
             let a = s.at.asks[0]
             let serial = s.serial
-            let ready = s.at.check == "" && a.approvable && !resting(s, a)
+            let ready = live(s) && a.approvable
             let by = match step { .Tap { .. } => "reader", _ => "" }
             // Only the request that was under the finger from press to release, and still is.
             let fired = s.hold.on(step, c.now_ns, mut cmds, |item| ready && item == serial, |x| .Hold(x))
