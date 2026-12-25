@@ -112,19 +112,21 @@ Outside safe mode `MainActivity` draws classic or Blood. **Blood is not built in
 makes every start classic, nothing calls the Blood host's methods and no note shows.
 
 - `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
-  death times and the versionCode. It is judged in `FolioApp.onCreate` before any native library
+  death times, the openings count and the versionCode. It is judged in `FolioApp.onCreate` before any native library
   loads. No Vulkan 1.1, a fallback or a write the disk refused gives classic.
 - A death is a marker still set at the next start plus a crash, native crash, ANR, initialisation
   failure or self-exit recorded for that pid (or safe mode's crash mark), or a native crash of that pid
-  within 10 s of Blood leaving the screen (its teardown). Force-stop, reboot, update, "user requested"
-  and any other death while Blood wasn't on screen are none. A marker with no record waits up to an
-  hour for a late one. A kill for memory or resources, or by signal, within 60 s of opening is no death,
-  but four in a row without leaving the screen give classic.
+  within 10 s of Blood leaving the screen (its teardown). A marker or teardown with no record waits up
+  to an hour for a late one.
 - Two deaths within 60 s of opening, or four in an hour, give classic until an update or the owner's
   own choice, and classic says so once. So does a silent failure, at once: nothing drawn after 5 s,
-  or Home pressed with no sign of life within 3 s. Where no exit is recorded at all, four unexplained
-  quick restarts in a row do the same.
-- One judge: a death counted for the face is not counted by safe mode. Classic never sets the marker,
-  so its deaths reach the bare home as before.
+  or Home pressed with no sign of life within 3 s.
+- Four openings in a row that didn't last also give classic. An opening lasted when Blood was visible
+  for 60 s (`elapsedRealtime`) or was left normally; either sets the count to 0. One that did neither
+  counts at the next start for every exit reason and for none, a reboot included; only user requested,
+  user stopped and an update don't count. This rule reads no clock.
+- One judge: an exit counted as a death is not counted by safe mode. The openings count claims no
+  exit, so safe mode judges those as it always has. Classic never sets the marker, so its deaths reach
+  the bare home as before.
 - The host calls `opening` (on every start, first before `loadLibrary`; false means draw classic),
-  `drew`, `stopped` and `silentFailure`. `choose` saves the owner's home and restarts the process.
+  `drew`, `lasted`, `stopped` and `silentFailure`. `choose` saves the owner's home and restarts the process.

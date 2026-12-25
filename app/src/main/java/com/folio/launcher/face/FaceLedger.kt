@@ -5,6 +5,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Process
+import android.os.SystemClock
 import com.folio.launcher.safemode.ExitObserved
 
 /** How long the Blood host waits for a first frame, and for a sign of life after Home, before [FaceLedger.silentFailure]. */
@@ -41,6 +42,7 @@ internal class FaceLedger(context: Context) {
         private set
 
     private var holder: Any? = null
+    private var openedElapsed = 0L
 
     /** Judge the previous processes and decide this one's face. Never throws: any failure is classic. */
     @Synchronized
@@ -73,6 +75,7 @@ internal class FaceLedger(context: Context) {
             if (it) {
                 holder = host
                 drawn = false
+                openedElapsed = SystemClock.elapsedRealtime()
             }
         }
     } catch (_: Exception) {
@@ -83,6 +86,17 @@ internal class FaceLedger(context: Context) {
     @Synchronized
     fun drew(host: Any) {
         if (holder === host) drawn = true
+    }
+
+    /**
+     * Blood has been visible for [LASTED_MS]: call it from a main-thread timer of that length, started
+     * after each [opening] and cancelled on stop. Earlier calls do nothing. Without it, every death
+     * of an opening counts towards four in a row.
+     */
+    @Synchronized
+    fun lasted(host: Any) {
+        if (holder !== host || SystemClock.elapsedRealtime() - openedElapsed < LASTED_MS) return
+        runCatching { write(read().lasted()) }
     }
 
     /**
@@ -165,6 +179,7 @@ internal class FaceLedger(context: Context) {
         open = opened(prefs.getString(KEY_OPEN, null).orEmpty()).firstOrNull(),
         pending = opened(prefs.getString(KEY_PENDING, null).orEmpty()),
         gone = opened(prefs.getString(KEY_GONE, null).orEmpty()).firstOrNull(),
+        unsettled = prefs.getInt(KEY_UNSETTLED, 0),
         deaths = prefs.getString(KEY_DEATHS, null).orEmpty().split(',').mapNotNull { entry ->
             val parts = entry.split(':')
             Death(parts[0].toLongOrNull() ?: return@mapNotNull null, parts.getOrNull(1) == "true")
@@ -176,14 +191,13 @@ internal class FaceLedger(context: Context) {
         Opened(
             pid = parts[0].toIntOrNull() ?: return@mapNotNull null,
             atMs = parts.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null,
-            quick = parts.getOrNull(2) == "true",
-            killed = parts.getOrNull(3) == "true",
-            leftMs = parts.getOrNull(4)?.toLongOrNull() ?: 0L,
+            lasted = parts.getOrNull(2) == "true",
+            leftMs = parts.getOrNull(3)?.toLongOrNull() ?: 0L,
         )
     }
 
     private fun text(opened: List<Opened>): String = opened.joinToString(",") {
-        "${it.pid}:${it.atMs}:${it.quick}:${it.killed}:${it.leftMs}"
+        "${it.pid}:${it.atMs}:${it.lasted}:${it.leftMs}"
     }
 
     @SuppressLint("ApplySharedPref", "UseKtx")
@@ -198,6 +212,7 @@ internal class FaceLedger(context: Context) {
         .putString(KEY_OPEN, text(listOfNotNull(state.open)))
         .putString(KEY_PENDING, text(state.pending))
         .putString(KEY_GONE, text(listOfNotNull(state.gone)))
+        .putInt(KEY_UNSETTLED, state.unsettled)
         .putString(KEY_DEATHS, state.deaths.joinToString(",") { "${it.atMs}:${it.quick}" })
         .commit()
 
@@ -209,6 +224,7 @@ internal class FaceLedger(context: Context) {
         const val KEY_OPEN = "open"
         const val KEY_PENDING = "pending"
         const val KEY_GONE = "gone"
+        const val KEY_UNSETTLED = "unsettled"
         const val KEY_STAMP = "written"
         const val KEY_DEATHS = "deaths"
     }
