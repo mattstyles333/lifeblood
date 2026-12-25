@@ -119,6 +119,10 @@ internal object Notebook {
     private var recorder: NotesRecorder? = null
     private var removal: Job? = null
 
+    /** The ids still waiting to send: their notes stand under Waiting, not in a page of rows. */
+    @Volatile
+    private var unsent: Set<String> = emptySet()
+
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
     private val stamp = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm")
     private val day = DateTimeFormatter.ofPattern("d MMM")
@@ -167,6 +171,7 @@ internal object Notebook {
                     val zone = ZoneId.systemDefault()
                     val today = LocalDate.now(zone)
                     val sent = waiting.mapTo(HashSet()) { it.id }
+                    unsent = sent
                     val listed = now.notes.filterNot { it.id in sent }
                     val page = now.page.coerceAtMost((listed.size - 1).coerceAtLeast(0) / ROWS)
                     NotesSlice(
@@ -254,7 +259,7 @@ internal object Notebook {
                     } else {
                         val notes = ((if (query.before == null) emptyList() else now.notes) + page.items)
                             .distinctBy { it.id }
-                        val full = now.turn && notes.size > (now.page + 1) * ROWS
+                        val full = now.turn && listed(notes) > (now.page + 1) * ROWS
                         now.copy(
                             state = "ready",
                             notes = notes,
@@ -289,11 +294,12 @@ internal object Notebook {
     }
 
     fun older() = held.update {
-        val listed = it.notes.size
-        if (listed > (it.page + 1) * ROWS) it.copy(page = it.page + 1)
+        if (listed(it.notes) > (it.page + 1) * ROWS) it.copy(page = it.page + 1)
         else if (it.next == null || it.state == "loading") it
         else it.copy(before = it.next, turn = true)
     }
+
+    private fun listed(notes: List<Note>) = notes.count { it.id !in unsent }
 
     fun newer() = held.update { it.copy(page = (it.page - 1).coerceAtLeast(0), turn = false) }
 

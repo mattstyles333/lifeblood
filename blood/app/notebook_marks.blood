@@ -229,10 +229,13 @@ priv fn words_of(c: next.Ctx, mut v: ui.View<Msg>, text: str, role: kit.Role, wi
     // Words laid left to right by hand would put a right-to-left line backwards: Android sets it whole, its links under it.
     if right_to_left(said) {
         pieces(c, mut v, said, role)
-        for i in 0..parts.len() {
-            if parts[i].mark != .Link { continue }
-            let run = Run { text: parts[i].text.clone(), mark: .Link, w: wide, space: false }
-            v.row_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => draw_run(c, mut v, run, role, c.look.font(role).line_height, true) }
+        // Their own column: each link's words and line stand one over the other, and no key meets a piece's.
+        v.col("links", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            for i in 0..parts.len() {
+                if parts[i].mark != .Link { continue }
+                let run = Run { text: parts[i].text.clone(), mark: .Link, w: wide, space: false }
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => draw_run(c, mut v, run, role, c.look.font(role).line_height, true) }
+            }
         }
         return
     }

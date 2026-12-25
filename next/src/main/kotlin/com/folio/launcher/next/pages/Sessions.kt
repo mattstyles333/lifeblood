@@ -21,7 +21,6 @@ import com.folio.launcher.data.PeekFieldType
 import com.folio.launcher.data.PeekFingerprint
 import com.folio.launcher.data.SessionRules
 import com.folio.launcher.data.SessionState
-import com.folio.launcher.home.passSeen
 import com.folio.launcher.home.stableOrder
 import com.folio.launcher.next.Bridge
 import com.folio.launcher.next.Slice
@@ -272,7 +271,7 @@ private data class Row(
 private data class Board(
     val link: String, val held: Boolean, val waiting: List<Row>, val running: List<Row>,
     val finished: List<Row>, val undo: String, val undoLabel: String, val told: String,
-    /** "Last seen 4m ago" while OpenCode can't be read, else "". */
+    /** "Last seen 4 min ago" while OpenCode can't be read, else "". */
     val seen: String,
     /** Finished more than a day ago and folded away. */
     val earlier: Int,
@@ -410,7 +409,10 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             }
             val seen = when (s.homeLink) {
                 is HomeLink.Offline, is HomeLink.NotAnswering ->
-                    if (s.openCodeReadAtMs <= 0L) "" else passSeen(now - s.openCodeReadAtMs).replaceFirstChar { it.uppercase() }
+                    if (s.openCodeReadAtMs <= 0L) "" else {
+                        val since = age(now, s.openCodeReadAtMs)
+                        if (since == "now") "Last seen just now" else "Last seen $since ago"
+                    }
                 else -> ""
             }
             Board(
