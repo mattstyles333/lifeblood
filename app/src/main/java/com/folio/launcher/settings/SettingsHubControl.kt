@@ -285,10 +285,8 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Google Wallet, Samsung Wallet, Starling, Revolut, HSBC, Barclays, Halifax, NatWest and First " +
-                        "Direct at first, and any you add. PayPal, Monzo, Lloyds, Santander, Nationwide and Chase " +
-                        "UK may be listed here but aren't recognised: add each one yourself. Accessibility refuses " +
-                        "in a protected app, screen_read too, and so does force_stop. A shell command is not checked against this list; it waits for your tap on " +
+                    "Accessibility refuses in the apps on this list, screen_read too, and so does force_stop. Check that " +
+                        "your bank is here. A shell command is not checked against this list; it waits for your tap on " +
                         "that exact command. Their notifications can still be read.",
                     color = PrintMute,
                     fontSize = 12.sp,
