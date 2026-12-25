@@ -46,7 +46,10 @@ internal class FaceLedger(context: Context) {
     /** Judge the previous processes and decide this one's face. Never throws: any failure is classic. */
     @Synchronized
     fun begin(versionCode: Int, crashMarked: Boolean): Judgement = try {
-        val judged = judgeStart(read(), versionCode, System.currentTimeMillis(), exits(), crashMarked)
+        val exits = exits()
+        val judged = judgeStart(read(), versionCode, System.currentTimeMillis(), exits.orEmpty(), crashMarked)
+            // Exits that couldn't be read aren't passed on as none: safe mode then asks for itself.
+            .copy(seen = exits)
         if (write(judged.state)) {
             face = chooseFace(judged.state, vulkan())
             judged
@@ -126,13 +129,12 @@ internal class FaceLedger(context: Context) {
         app.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1)
     }.getOrDefault(false)
 
-    private fun exits(): List<ExitObserved> = try {
+    private fun exits(): List<ExitObserved>? = try {
         app.getSystemService(ActivityManager::class.java)
             ?.getHistoricalProcessExitReasons(app.packageName, 0, MAX_EXITS)
             ?.map { ExitObserved(timestampMs = it.timestamp, reason = it.reason, pid = it.pid) }
-            .orEmpty()
     } catch (_: Exception) {
-        emptyList()
+        null
     }
 
     /** Values that can't be read are a first install's, and the next write replaces them. */

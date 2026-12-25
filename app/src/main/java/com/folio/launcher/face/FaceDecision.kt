@@ -58,7 +58,7 @@ internal data class Judgement(
     val claimed: Set<ExitObserved> = emptySet(),
     /** Safe mode's crash mark is one of these deaths, so safe mode must not count it either. */
     val claimsMark: Boolean = false,
-    /** The exits this was judged on, for safe mode to judge the same ones; null: it reads its own. */
+    /** Set by the ledger: the exits read, for safe mode to judge the same ones; null: it reads its own. */
     val seen: List<ExitObserved>? = null,
 )
 
@@ -75,7 +75,7 @@ internal fun judgeStart(
     crashMarked: Boolean,
 ): Judgement {
     // An update is a fresh chance; only the owner's choice survives it.
-    if (saved.versionCode != versionCode) return Judgement(FaceState(versionCode, saved.choice), seen = exits)
+    if (saved.versionCode != versionCode) return Judgement(FaceState(versionCode, saved.choice))
     val claimed = mutableSetOf<ExitObserved>()
     var claimsMark = false
     val deaths = saved.deaths.toMutableList()
@@ -99,7 +99,7 @@ internal fun judgeStart(
         }
     }
     val state = saved.copy(open = null, pending = pending.takeLast(UNEXPLAINED), deaths = recent(deaths))
-    return Judgement(if (failing(state)) state.fallen() else state, claimed, claimsMark, exits)
+    return Judgement(if (failing(state)) state.fallen() else state, claimed, claimsMark)
 }
 
 /** Deaths within an hour of the newest, either way round, so a clock change can't keep old ones. */
