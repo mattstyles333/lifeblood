@@ -12,6 +12,7 @@ Built into `libnext.so` by the Gradle module `next/`; the shell there shows it i
 By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):
 
 ```bash
+~/.local/opt/blood-0.0.23/blood pkg fetch
 ~/.local/opt/blood-0.0.23/blood check .
 ~/.local/opt/blood-0.0.23/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```

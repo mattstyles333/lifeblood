@@ -41,15 +41,18 @@ abstract class BloodLibrary @Inject constructor(private val exec: ExecOperations
         }
         val library = output.file("arm64-v8a/libnext.so").get().asFile
         library.parentFile.mkdirs()
+        // Gets the packages package.lock pins; does nothing once they are here.
+        blood("pkg", "fetch")
+        blood("build", "next.load", "--emit", "cdylib", "--target", "android-arm64", "-o", library.path)
+    }
+
+    private fun blood(vararg args: String) {
         exec.exec {
             workingDir(packageDir)
             // The compiler is chosen by path: never let a pin or this machine's default swap it.
             environment("BLOOD_TOOLCHAIN", "local")
             environment("ANDROID_NDK_HOME", ndk.get())
-            commandLine(
-                compiler.get(), "build", "next.load", "--emit", "cdylib",
-                "--target", "android-arm64", "-o", library.path,
-            )
+            commandLine(compiler.get(), *args)
         }
     }
 }
