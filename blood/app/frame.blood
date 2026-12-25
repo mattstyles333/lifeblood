@@ -43,7 +43,7 @@ pub struct Frame {
 
 /// What an unfinished Back would close.
 @derive(Copy, Eq)
-pub enum Leaving { Layer { rank: u64 }, Sheet, Page }
+pub enum Leaving { Layer { rank: u64 }, Sheet, Screen, Page }
 
 /// The sheet stops this far under the status bar.
 const GAP: f32 = 8.0
@@ -68,7 +68,8 @@ pub fn Frame.new(look: kit.Look) -> Frame {
     f.c.fields.add("search", "Search", .Text, .Search, true)
     f.c.fields.add("ask", "Ask", .Message, .Send, true)
     f.c.fields.add("reply", "Reply", .Message, .Send, true)
-    f.c.fields.add("note", "Note", .Message, .Newline, true)
+    f.c.fields.add("note", "Write it down…", .Message, .Newline, false)
+    f.c.fields.add("find", "Search notes", .Text, .Search, false)
     f.c.fields.dress(f.c.look)
     f
 }
@@ -92,6 +93,7 @@ pub fn Frame.can_leave(f: Frame) -> bool { f.leaving() is .Some(_) }
 fn Frame.leaving(f: Frame) -> Option<Leaving> {
     if f.top_layer() is .Some(rank) { return .Some(.Layer { rank }) }
     if f.sheet > 0.0 { return .Some(.Sheet) }
+    if f.screens.can_back(f.pages[f.page]) { return .Some(.Screen) }
     if f.page != f.home { .Some(.Page) } else { .None }
 }
 
@@ -385,6 +387,12 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
             if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
         }
         .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
+        .Screen => {
+            if done {
+                f.screens.back(f.pages[f.page], mut f.out)
+                w.invalidate()
+            }
+        }
         .Page => f.turn_to(mut w, if done { f.home } else { f.page }, 0.0)
     }
 }
@@ -394,6 +402,7 @@ priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
         .Layer { rank } => { if f.open[rank] { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
         .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
+        .Screen => ()
         .Page => {
             let way = if f.page > f.home { -LEAN } else { LEAN }
             let at = f.page.to_f32() + way * by

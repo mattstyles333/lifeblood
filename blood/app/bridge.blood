@@ -88,6 +88,8 @@ pub enum Command {
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
+    /// A page's own command, already as `{"do": …}`.
+    Raw { json: str }
 }
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
@@ -116,6 +118,7 @@ pub fn Command.json(c: Command) -> str {
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"
+        .Raw { json } => json.clone()
     }
 }
 

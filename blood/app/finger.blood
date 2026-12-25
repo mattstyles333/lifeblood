@@ -83,6 +83,8 @@ pub fn Frame.is_leaving(f: Frame, who: Option<Screen>) -> bool {
 
 /// A finger came down. `stopped` says that it stopped a list that coasted. True when it wants every move from the shell.
 pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_ns: u64, stopped: bool) -> bool {
+    // A second press must not swallow the first one's end: a held recording waits for it.
+    if f.finger.mode is .Given { f.tell(.Cancel, 0.0, 0.0) }
     let taps = f.finger.taps
     if w.pressed() != ui.Id.none() && f.is_leaving(owner(w, w.pressed())) { ui.android.cancel(mut w) }
     let id = w.pressed()

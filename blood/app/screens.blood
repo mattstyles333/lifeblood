@@ -333,6 +333,16 @@ pub fn Screens.touch(mut s: Screens, which: Screen, c: Ctx, t: Touch, mut out: O
     }
 }
 
+/// Whether Back has something to close inside a page.
+pub fn Screens.can_back(s: Screens, page: Screen) -> bool { page is .Notebook && next.notebook.can_back(s.notebook) }
+
+pub fn Screens.back(mut s: Screens, page: Screen, mut out: Out) {
+    if page is .Notebook { next.notebook.back(mut s.notebook, mut out) }
+}
+
+/// Once a frame: whether to draw again, and whether another frame is wanted.
+pub fn Screens.beat(mut s: Screens, c: Ctx, mut out: Out) -> (bool, bool) { next.notebook.beat(mut s.notebook, c, mut out) }
+
 pub fn Screens.actions(s: Screens, c: Ctx) -> Vec<ui.android.ReaderAction> {
     let list: Vec<ui.android.ReaderAction> = []
     next.home.actions(s.home, c, mut list)
