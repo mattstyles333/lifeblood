@@ -20,6 +20,9 @@ static struct {
     __typeof__(&opagent_scene_stats) stats;
 } api;
 
+// What only a newer scene has: Glass and panels. The engine takes six numbers a panel, in the order the shell sends them.
+static void (*set_panels)(OpagentScene *, const float *, uint32_t);
+
 // The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
     if (api.create) return true;
@@ -36,9 +39,6 @@ static bool load_scene(void) {
     else set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
     return whole;
 }
-
-// What only a newer scene has: Glass and panels. The engine takes six numbers a panel, in the order the shell sends them.
-static void (*set_panels)(OpagentScene *, const float *, uint32_t);
 
 static OpagentScene *scene_of(jlong handle) { return (OpagentScene *)(uintptr_t)handle; }
 
