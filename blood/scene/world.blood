@@ -181,9 +181,8 @@ fn go_on(mut w: World) {
 /// Whether going from `a` to `b` changes the still picture. The clock counts in steps of five minutes.
 fn still_differs(a: State, b: State) -> bool {
     if a.kind != b.kind || a.theme != b.theme || a.calm != b.calm { return true }
-    // Signal and Glass look the same all day.
-    if b.kind == SIGNAL { return a.agents != b.agents }
-    if b.kind == GLASS { return false }
+    // Signal and Glass look the same all day, and show a light for each working agent.
+    if b.kind == SIGNAL || b.kind == GLASS { return a.agents != b.agents }
     let slot_a = std.f32.floor(a.time_of_day * 288.0)
     let slot_b = std.f32.floor(b.time_of_day * 288.0)
     slot_a != slot_b || a.agents != b.agents
