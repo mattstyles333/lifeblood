@@ -173,6 +173,8 @@ data class HomeUiState(
     val charging: Boolean = false,
     val charge: Float = 0f,
     val musicPlaying: Boolean = false,
+    /** A media session is playing or paused. */
+    val musicPresent: Boolean = false,
     val hasNowPlayingAccess: Boolean = false,
     val quote: String = "",
     val quoteAuthor: String = "",
