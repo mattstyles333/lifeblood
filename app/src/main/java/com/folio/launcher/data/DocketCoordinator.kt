@@ -301,46 +301,46 @@ internal class DocketCoordinator(
      * what was shown still match the server's read. Nothing here throws into Home, nothing is ever
      * retried, and a press while another answer is in flight is refused, not queued.
      */
-    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>) {
-        val peek = extra.value.peek ?: return
+    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>): Boolean {
+        val peek = extra.value.peek ?: return false
         if (answerInFlight != null) {
             noticeStillSending(askId)
-            return
+            return false
         }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
-        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Question && it.display().answerable } ?: return
-        val answer = (PeekAnswer.build(ask.fields, inputs) as? PeekAnswerResult.Ready)?.answer ?: return
-        startAnswer(ask, fingerprint) { client -> client.replyForm(ask.sessionId, ask.id, fingerprint, answer) }
+        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
+        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Question && it.display().answerable } ?: return false
+        val answer = (PeekAnswer.build(ask.fields, inputs) as? PeekAnswerResult.Ready)?.answer ?: return false
+        return startAnswer(ask, fingerprint) { client -> client.replyForm(ask.sessionId, ask.id, fingerprint, answer) }
     }
 
     /** Deny or approve a permission once (never "always"): one POST, only if id and fingerprint match. */
-    fun answerPermission(askId: String, fingerprint: String, approve: Boolean) {
-        val peek = extra.value.peek ?: return
+    fun answerPermission(askId: String, fingerprint: String, approve: Boolean): Boolean {
+        val peek = extra.value.peek ?: return false
         if (answerInFlight != null) {
             noticeStillSending(askId)
-            return
+            return false
         }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
-        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Permission } ?: return
+        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
+        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Permission } ?: return false
         // Deny needs only the request id; approve also needs the whole request shown (note 5).
         val usable = ask.display().let { if (approve) it.approvable else it.answerable }
-        if (!usable) return
-        startAnswer(ask, fingerprint) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
+        if (!usable) return false
+        return startAnswer(ask, fingerprint) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
     }
 
     /** Follow-up prompt from the docket: one POST `/prompt`, never retried. */
-    fun sendFollowUp(sessionId: String, text: String) {
+    fun sendFollowUp(sessionId: String, text: String): Boolean {
         val prompt = text.trim()
-        if (prompt.isEmpty()) return
-        val peek = extra.value.peek ?: return
-        if (peek.openId != sessionId) return
+        if (prompt.isEmpty()) return false
+        val peek = extra.value.peek ?: return false
+        if (peek.openId != sessionId) return false
         if (answerInFlight != null) {
             noticeStillSending(HomeViewModel.FOLLOWUP_ACTION_ID)
-            return
+            return false
         }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
+        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
         val syntheticAsk = PeekAsk(kind = PeekAskKind.Question, title = "", id = HomeViewModel.FOLLOWUP_ACTION_ID, sessionId = sessionId)
-        startAnswer(
+        return startAnswer(
             syntheticAsk,
             "",
             kindOverride = "followup",
@@ -358,13 +358,13 @@ internal class DocketCoordinator(
         sentLabel: String = "Sent.",
         goneLabel: String = "Already answered.",
         call: suspend (OpenCodeClient) -> AnswerOutcome,
-    ) {
-        val peek = extra.value.peek ?: return
-        val server = peek.server ?: return
+    ): Boolean {
+        val peek = extra.value.peek ?: return false
+        val server = peek.server ?: return false
         val kind = kindOverride ?: if (ask.kind == PeekAskKind.Permission) "permission" else "form"
         if (answerInFlight != null) {
             noticeStillSending(ask.id)
-            return
+            return false
         }
         val ticket = AnswerTicket(peek.token, peek.openId, server.url, server.password)
         answerInFlight = ticket
@@ -410,6 +410,7 @@ internal class DocketCoordinator(
                 clearSendingId(ticket)
             }
         }
+        return true
     }
 
     /** The last-resort outcome: "couldn't tell", itself unable to throw out of the launched job. */

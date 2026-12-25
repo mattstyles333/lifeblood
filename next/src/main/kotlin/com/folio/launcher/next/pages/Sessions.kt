@@ -329,8 +329,8 @@ internal class SessionCommands(
     /** No finger has come down since the docket opened, so this press was a key or a switch. */
     private fun untouched() = !Press.down.value && Press.began < openedAt
 
-    private inline fun pass(allowed: Boolean, act: () -> Unit) {
-        if (allowed) act() else post(REFUSED, ByteArray(0))
+    private inline fun pass(allowed: Boolean, act: () -> Boolean) {
+        if (!allowed || !act()) post(REFUSED, ByteArray(0))
     }
 
     private fun find(open: String, root: String): BoardSession? {

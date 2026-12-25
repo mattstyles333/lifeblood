@@ -139,7 +139,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         let went = got.notice == "Sent." && s.at.notice != "Sent."
         if target != s.target || went {
             if s.target != "" || went { s.stale = true }
-            if target != s.target { s.replied = "" }
+            if target != s.target || went { s.replied = "" }
             s.target = move target
         }
     }

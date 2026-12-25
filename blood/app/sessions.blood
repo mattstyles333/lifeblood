@@ -205,7 +205,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         kit.text(mut v, look, "needs", .Meta, "Needs you", .Accent)
                         kit.ask_panel(mut v, look, "lead") { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
                             let first = b.waiting[0]
-                            if first.quick != "" && b.undo != first.open {
+                            if first.quick != "" && b.undo == "" {
                                 v.row("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                                     kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
                                     if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
