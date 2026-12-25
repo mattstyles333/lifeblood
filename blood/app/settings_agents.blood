@@ -232,7 +232,9 @@ priv fn draw_tools(s: State, look: kit.Look, slice: next.settings.Slice, t: next
         if waits && t.on {
             v.row("drop:$key", ui.Box { pad: ui.Insets { bottom: 8.0 } }) { mut v =>
                 kit.wide_button(mut v, look, "stop", "Stop waiting", .Quiet, .Tool { name: key.clone(), on: false },
-                    "Stop waiting: don't turn $title on", .Fixed { pt: std.num.max<f32>(160.0, look.pt(look.body.size) * 10.0) })
+                    "Stop waiting: don't turn $title on",
+                    // At large text a width of its own would run off the page.
+                    if look.pt(look.body.size) > look.body.size * 1.4 { .Fill } else { .Fixed { pt: 160.0 } })
             }
         }
     }

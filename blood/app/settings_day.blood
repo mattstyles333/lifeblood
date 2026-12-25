@@ -115,11 +115,21 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
 
     if day.gym_days.len() == 7 {
         kit.section(mut v, c.look, "gym", "Gym days")
-        v.grid("week", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
-            for i in 0..7u64 {
-                let chosen = day.gym_days[i]
-                let name = "${DAYS[i]}, ${if chosen { "a gym day" } else { "not a gym day" }}"
-                v.col_ix(i, ui.Box {}) { mut v => pick(mut v, c, "day", name, SHORT[i], chosen, off, .GymDay { i }) }
+        // Large text takes fewer to a line, so no day's name is broken in two.
+        let large = c.look.pt(c.look.body.size) > c.look.body.size * 1.4
+        v.col("week", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            let across: u64 = if large { 3 } else { 4 }
+            let each = (c.width - c.look.page_pad * 2.0 - 8.0 * (across.to_f32() - 1.0)) / across.to_f32()
+            for r in 0..(7 + across - 1) / across {
+                v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    for k in 0..across {
+                        let i = r * across + k
+                        if i >= 7 { break }
+                        let chosen = day.gym_days[i]
+                        let name = "${DAYS[i]}, ${if chosen { "a gym day" } else { "not a gym day" }}"
+                        v.col_ix(i, ui.Box { w: .Fixed { pt: each } }) { mut v => pick(mut v, c, "day", name, SHORT[i], chosen, off, .GymDay { i }) }
+                    }
+                }
             }
         }
     }
