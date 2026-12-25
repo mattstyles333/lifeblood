@@ -2,10 +2,12 @@ package com.folio.launcher.next
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.PowerManager
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
+import java.io.File
 import kotlin.math.hypot
 
 /**
@@ -35,13 +37,23 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
+    private var hot = false
+
+    // Called once on registering and then only on a change.
+    private val thermal = PowerManager.OnThermalStatusChangedListener { status ->
+        hot = status >= PowerManager.THERMAL_STATUS_MODERATE
+        loop?.hot(hot)
+    }
+
     override fun onAttachedToWindow() {
-        loop = SceneLoop(allowed).also {
+        loop = SceneLoop(allowed, File(context.cacheDir, "scene.pipelines").path).also {
+            it.hot(hot)
             it.kind(kind)
             it.panels(panels)
             it.agents(agents)
             it.state(day, calm)
         }
+        context.getSystemService(PowerManager::class.java)?.addThermalStatusListener(context.mainExecutor, thermal)
         tellShown()
         super.onAttachedToWindow()
     }
@@ -49,6 +61,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     /** SurfaceView gives its surface up in here, so [surfaceDestroyed] has run before the loop ends. */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
+        context.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(thermal)
         loop?.close()
         loop = null
     }
@@ -109,7 +122,8 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
 
     /**
      * Watches the window's touches without taking them. Every press sends one ring, from the row or from empty home, when
-     * the first finger comes down and at no other time. The scene leans after a drag that began on empty home.
+     * the first finger comes down and at no other time. The scene leans after a drag that began on empty home; a drag
+     * from anywhere runs it at the display's full rate.
      */
     fun watch(event: MotionEvent) {
         val x = event.x
@@ -123,13 +137,14 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
                 if (width > 0 && height > 0) loop?.touch(x / width, y / height)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging && !fromRow) dragging = hypot(x - downX, y - downY) > slop
+                if (!dragging) dragging = hypot(x - downX, y - downY) > slop
                 if (dragging && width > 0 && height > 0 && (x != lastX || y != lastY)) {
-                    loop?.pointer(2 * x / width - 1, 1 - 2 * y / height, moving = true)
+                    loop?.dragged()
+                    if (!fromRow) loop?.pointer(2 * x / width - 1, 1 - 2 * y / height)
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (dragging) loop?.pointer(0f, 0f, moving = false)
+                if (dragging && !fromRow) loop?.pointer(0f, 0f)
                 dragging = false
             }
         }

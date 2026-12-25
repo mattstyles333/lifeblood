@@ -19,7 +19,8 @@ Built into `libnext.so` by the Gradle module `next/`; the shell there shows it i
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |
 | `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt`, and the place between the pages |
-| `drawn.c` | whether a frame has reached the screen since last asked, whether the numbers line shows, and where the dock is; compiles `native_activity.c` with its present call wrapped |
+| `hint.h` | Android's performance hints for the interface's thread and the scene's, from API 33 |
+| `drawn.c` | whether a frame has reached the screen since last asked, whether the numbers line shows, where the dock is and the smoothness meter; compiles `native_activity.c` with three of its calls wrapped |
 
 ## A screen
 
