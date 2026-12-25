@@ -3,6 +3,7 @@ package com.folio.launcher.next
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.LaunchableApp
 import com.folio.launcher.next.pages.Gym
 import com.folio.launcher.next.pages.HealthDesk
 import com.folio.launcher.next.pages.Notebook
@@ -70,6 +71,13 @@ internal class Publisher(
     }
 }
 
+private data class GridInput(
+    val apps: List<LaunchableApp>,
+    val rail: Set<String>,
+    val launches: Map<String, List<Long>>,
+    val hidden: Collection<String>,
+)
+
 /** Every slice there is so far. Settings has none. A page's own is sent only while it or its neighbour is on screen. */
 internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
     val book = IconBook()
@@ -95,6 +103,13 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
             },
         ),
         json(Bridge.DOCK, of(::dockSlice)),
+        json(Bridge.OPENS, of { OpensSlice(it.launches) }),
+        json(
+            Bridge.GRID,
+            of { s -> GridInput(s.apps, s.rail.mapNotNull { it.app?.packageName }.toSet(), s.launches, s.hiddenPackages) }
+                .distinctUntilChanged()
+                .map { gridSlice(it.apps, it.rail, it.launches, it.hidden.toSet()) },
+        ),
         *com.folio.launcher.next.pages.sessionSlices(model),
         json(
             Bridge.SEARCH,

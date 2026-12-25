@@ -50,6 +50,12 @@ pub struct DockSlice { pub slots: Vec<DockSlot> = [] }
 @derive(std.Json, std.Eq)
 pub struct PagesSlice { pub order: Vec<str> = ["home"], pub home: u64 = 0 }
 
+@derive(std.Json)
+pub struct OpensSlice { pub opens: std.Map<str, Vec<i64>> = std.Map.new() }
+
+@derive(std.Json)
+pub struct GridSlice { pub keys: Vec<str> = [] }
+
 @derive(std.Json, std.Eq)
 pub struct LookSlice {
     pub theme: str = "signal"
@@ -74,11 +80,15 @@ pub struct Model {
     pub numbers: str = ""
     pub home: HomeSlice = HomeSlice {}
     pub apps: Vec<AppRow> = []
-    /// Which of `apps` the app sheet shows: all but the hidden ones.
+    /// Which of `apps` the app sheet shows, in its order: as `sheet_order` has them, or all but the hidden ones in
+    /// label order until the shell has said.
     pub grid: Vec<u64> = []
     pub dock: Vec<DockSlot> = []
     pub pages: PagesSlice = PagesSlice {}
     pub look: LookSlice = LookSlice {}
+    /// The app sheet's order, by key: most used first, then A to Z; the dock's and hidden apps left out.
+    pub sheet_order: Vec<str> = []
+    ordered: bool = false
     /// Where each app is in `apps`, by key.
     pub by_key: std.Map<str, u64> = std.Map.new()
 }
@@ -111,16 +121,20 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         let .Some(got) = decode<AppsSlice>(data) else { return false }
         m.apps = move got.apps
         m.by_key.clear()
-        m.grid.clear()
-        for i in 0..m.apps.len() {
-            m.by_key.insert(m.apps[i].key.clone(), i)
-            if !m.apps[i].hidden { m.grid.push(i) }
-        }
+        for i in 0..m.apps.len() { m.by_key.insert(m.apps[i].key.clone(), i) }
+        m.arrange_grid()
         return true
     }
     if code == DOCK {
         let .Some(got) = decode<DockSlice>(data) else { return false }
         m.dock = move got.slots
+        return true
+    }
+    if code == GRID {
+        let .Some(got) = decode<GridSlice>(data) else { return false }
+        m.sheet_order = move got.keys
+        m.ordered = true
+        m.arrange_grid()
         return true
     }
     if code == PAGES {
@@ -137,6 +151,18 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         return true
     }
     false
+}
+
+/// `grid` is places in `apps`, so it is made again whenever either list changes.
+priv fn Model.arrange_grid(mut m: Model) {
+    m.grid.clear()
+    if !m.ordered {
+        for i in 0..m.apps.len() { if !m.apps[i].hidden { m.grid.push(i) } }
+        return
+    }
+    for k in 0..m.sheet_order.len() {
+        if m.by_key.get_cloned(m.sheet_order[k]) is .Some(i) { if !m.apps[i].hidden { m.grid.push(i) } }
+    }
 }
 
 /// `x` kept between `low` and `high`, or `other` when it isn't a number.

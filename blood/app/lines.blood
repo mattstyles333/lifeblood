@@ -212,6 +212,14 @@ pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool 
 /// Whether a dismissal is still with the shell; the frames go on until none is.
 pub fn waiting(s: State) -> bool { !s.sent.is_empty() }
 
+/// Whether this is the line in the "Needs you" panel, which can't be dismissed.
+priv fn needs_you(s: State, c: next.Ctx, id: str) -> bool {
+    let shown = order(s, c)
+    if shown.is_empty() { return false }
+    let first = c.model.home.lines[shown[0]]
+    first.kind == NEEDS_OWNER && first.id == id
+}
+
 priv fn pending(s: State, id: str) -> bool {
     for one in s.sent { if one.id == id { return true } }
     false
@@ -232,17 +240,21 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         }
         return
     }
+    // "Needs you" stays: a drag to the right does nothing to it, one to the left has already turned the page.
+    let stays = needs_you(s, c, id)
     match t.phase {
         .Move => {
+            if stays && s.drag != id { return }
             s.drag = id.clone()
-            s.dx = std.num.max<f32>(t.dx, 0.0)
+            s.dx = if stays { 0.0 } else { std.num.max<f32>(t.dx, 0.0) }
             s.loose = false
         }
         .End => {
+            if stays && s.drag != id { return }
             s.drag = id.clone()
             s.loose = true
             s.vx = t.vx
-            if next.gesture.swiped(t.dx, t.vx, c.width, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
+            if !stays && next.gesture.swiped(t.dx, t.vx, c.width, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
                 s.dx = c.width
                 dismiss(mut s, id, mut out)
             } else {
@@ -255,7 +267,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             s.loose = true
         }
         .Act => {
-            if c.action == "Dismiss" {
+            if c.action == "Dismiss" && !stays {
                 s.drag = id.clone()
                 s.dx = c.width
                 s.vx = 0.0
@@ -268,7 +280,10 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
 }
 
 pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
-    for i in order(s, c) { list.push(ui.android.ReaderAction { id: go_id(c.model.home.lines[i].id), label: "Dismiss" }) }
+    for i in order(s, c) {
+        let line = c.model.home.lines[i].id
+        if !needs_you(s, c, line) { list.push(ui.android.ReaderAction { id: go_id(line), label: "Dismiss" }) }
+    }
 }
 
 /// Takes each dismissed row out once it has flown off, and brings it back if the slice still has it well after.

@@ -79,7 +79,10 @@ needs { Host, ui.WindowHost } {
         let _ = kit.fonts(handle)
     }
     let more = app.take(handle, ev, text)
+    // Search may rebuild its list here, under a finger that has just come down on a row.
+    let rows = app.frame.screens.search.rows()
     app.frame.obey(mut app.surface.inner.window)
+    if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.send()
     app.reply(more)
 }
@@ -237,6 +240,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     }
     next.ringer.expire(mut app.frame.screens.ringer, now_ns)
     let said = app.frame.screens.ringer.n
+    let rows = app.frame.screens.search.rows()
     let own = app.frame.screens.read(code, data)
     if app.frame.screens.docket.rewrite(app.frame.c.fields.text("reply")) is .Some(words) {
         app.frame.out.go(.Write { field: "reply", text: words })
@@ -245,7 +249,9 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         next.ringer.began(mut app.frame.screens.ringer, now_ns)
         app.ringing = true
     }
-    if shared && (code == APPS || code == DOCK) { app.frame.forget_press(mut app.surface.inner.window) }
+    if (shared && (code == APPS || code == DOCK || code == GRID)) || rows != app.frame.screens.search.rows() {
+        app.frame.forget_press(mut app.surface.inner.window)
+    }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
     // The numbers come every second and show only after they were asked for.
     if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
@@ -350,7 +356,9 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     app.frame.c.now_ns = app.surface.inner.window.now_ns
     app.frame.finger_tick(ev.t_ns)
+    let rows = app.frame.screens.search.rows()
     app.frame.obey(mut app.surface.inner.window)
+    if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
     if app.ringing {
         app.ringing = next.ringer.running(app.frame.screens.ringer, app.frame.c.now_ns)

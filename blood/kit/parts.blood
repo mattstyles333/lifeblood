@@ -58,10 +58,15 @@ priv fn give<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, press: f32) -> f32 {
 /// The light a pane catches: strongest along its top edge, following the corners and gone a little way down its sides.
 priv fn rim<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, ink: ui.Color) {
     if l.edge_top < 0.01 { return }
-    // The same outline three times, each cut off lower and fainter than the last.
-    rim_cut(mut v, "near", corner, corner * 0.30, ink.scale_alpha(0.55 * l.edge_top))
-    rim_cut(mut v, "mid", corner, corner * 0.65, ink.scale_alpha(0.28 * l.edge_top))
-    rim_cut(mut v, "far", corner, corner * 1.10, ink.scale_alpha(0.14 * l.edge_top))
+    arc(mut v, corner, ink.scale_alpha(1.2 * l.edge_top))
+}
+
+/// One outline three times, each cut off lower and fainter than the last, so the light runs out down the sides with no
+/// step to see.
+priv fn arc<Msg>(mut v: ui.View<Msg>, corner: f32, ink: ui.Color) {
+    rim_cut(mut v, "near", corner, corner * 0.24, ink.scale_alpha(0.40))
+    rim_cut(mut v, "mid", corner, corner * 0.62, ink.scale_alpha(0.18))
+    rim_cut(mut v, "far", corner, corner * 1.15, ink.scale_alpha(0.06))
 }
 
 priv fn rim_cut<Msg>(mut v: ui.View<Msg>, key: str, corner: f32, tall: f32, ink: ui.Color) {
@@ -70,6 +75,30 @@ priv fn rim_cut<Msg>(mut v: ui.View<Msg>, key: str, corner: f32, tall: f32, ink:
         v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: corner * 3.0 }, style: st })
     }
     v.decorative()
+}
+
+/// A clear control: a rim that is bright along the top and fades round the sides, over the faint outline of its own
+/// style, and light resting inside its bottom edge. A held one's light leaves the top and fills the pane under the
+/// finger. `h` is the control's height; `strength` fades the whole thing.
+priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32, strength: f32 = 1.0) {
+    let k = l.edge_top * strength
+    if k < 0.01 { return }
+    let p = ui.clamp01(press)
+    let r = std.num.min<f32>(corner, h * 0.5)
+    let tall = lerp(r * 2.0, h, p)
+    v.col("inner", ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
+        // Nothing here may fill sideways: in a control sized by its words, that costs the words their room.
+        v.spacer("above", .Fixed { pt: 0.0 }, .Fixed { pt: h - tall })
+        let st = v.style(ui.Style {
+            gradient: .Some(ui.Gradient {
+                from: l.ink.with_alpha(0.035 * p * k), to: l.ink.with_alpha((0.012 + 0.063 * p) * k), vertical: true
+            })
+            radii: .Some(ui.CornerRadii { tl: r * p, tr: r * p, br: r, bl: r })
+        })
+        v.rect("light", ui.Box { w: .Fill, h: .Fixed { pt: tall }, style: st })
+    }
+    v.decorative()
+    arc(mut v, r, l.ink.with_alpha(k * (1.0 - 0.6 * p) * 0.9))
 }
 
 /// A press sends a bright patch of light along the top edge.
@@ -223,9 +252,30 @@ fn control_h(l: Look, role: Role) -> f32 {
     std.num.max<f32>(TOUCH, l.pt(t.size) * t.line + 22.0)
 }
 
-/// How strong a resting control's outline is: 3:1 or more where the theme has edges, nothing where it has none.
+/// How strong a resting control's outline is: 3:1 or more where the theme has edges, nothing where it has none. Clear
+/// controls keep it only that strong, because their rim does the rest.
 @budget(max_heap_allocs: 0)
-priv fn edge_ink(l: Look) -> f32 { 0.42 * ui.clamp01(l.edge_w * 3.0) }
+priv fn edge_ink(l: Look) -> f32 { lerp(0.42, 0.12, ui.clamp01(l.edge_top)) * ui.clamp01(l.edge_w * 3.0) }
+
+/// The wash under the kit's own quiet controls: nearly none where they are clear, because `pane` draws them. `wash`
+/// itself stays whole for screens that draw their own.
+@budget(max_heap_allocs: 0)
+priv fn quiet_wash(l: Look) -> f32 { l.wash * lerp(1.0, 0.1, ui.clamp01(l.edge_top)) }
+
+/// A quiet control's fill. Where the theme has mist, grey reads as switched off, so it is the hour's own panel colour
+/// lifted into the light, and solid: its words read the same over any sky.
+@budget(max_heap_allocs: 0)
+priv fn quiet_bg(l: Look, p: f32) -> ui.Color {
+    let wash = l.ink.with_alpha(quiet_wash(l) * (1.0 + 1.6 * p))
+    let misty = ui.clamp01((l.mist - 14.0) / 30.0)
+    if misty < 0.01 { return wash }
+    let hour = ui.Color { r: l.panel.r * 5.0, g: l.panel.g * 5.0, b: l.panel.b * 5.0, a: 1.0 }
+    let lit = ui.Color.mix_srgb(hour, l.ink, 0.12 * p)
+    // Weighted by how solid each is: the nearly clear white must not show through a theme change as light grey.
+    let a = lerp(wash.a, 1.0, misty)
+    let w = wash.a * (1.0 - misty) / a
+    ui.Color { r: lerp(lit.r, wash.r, w), g: lerp(lit.g, wash.g, w), b: lerp(lit.b, wash.b, w), a }
+}
 
 @derive(Copy)
 priv struct Fill { bg: ui.Color, ink: ui.Color, edge: ui.Color, edge_w: f32, words: f32 }
@@ -239,7 +289,7 @@ priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
             edge: ui.Color.mix_srgb(l.accent, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
         }
         .Quiet => Fill {
-            bg: l.ink.with_alpha(l.wash * (1.0 + 1.6 * p)), ink: l.ink
+            bg: quiet_bg(l, p), ink: l.ink
             edge: l.ink.with_alpha(lerp(edge_ink(l), 1.0, l.press_edge * p)), edge_w: l.edge_w, words: l.words
         }
     }
@@ -262,7 +312,7 @@ priv fn face<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, label: str, role: Rol
         v.row("middle", ui.Box { w: box.w, h: .Fill, align: .Center, pad: pads(if box.w is .Hug { 16.0 } else { 6.0 }, 0.0) }) { mut v =>
             v.text_box("label", label, box.w, .Hug, v.style(words))
         }
-        rim(mut v, l, l.corner_control, l.ink.with_alpha(0.6))
+        pane(mut v, l, l.corner_control, h, press)
         edge_light(mut v, l, l.corner_control, press)
     }
     v.decorative()
@@ -300,7 +350,10 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, look: Look, key: str, labels: [str], activ
     let n = labels.len()
     if n == 0 { return }
     let h = control_h(look, .Meta)
-    let st = v.style(ui.Style { bg: .Some(look.ink.with_alpha(look.wash * 0.4 * (1.0 - look.underline))), radius: look.corner_control })
+    let st = v.style(ui.Style {
+        bg: .Some(look.ink.with_alpha(quiet_wash(look) * 0.4 * (1.0 - look.underline))), radius: look.corner_control
+        border_w: look.edge_w * look.edge_top, border: .Some(look.ink.with_alpha(0.05 * look.edge_top))
+    })
     v.stack(key, ui.Box { h: .Fixed { pt: h }, style: st }) { mut v =>
         let last = (n - 1).to_f32()
         let at = std.num.clamp(v.spring("at", std.num.min<u64>(active, n - 1).to_f32(), look.r#move), 0.0, last)
@@ -309,12 +362,17 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, look: Look, key: str, labels: [str], activ
             v.spacer("before", .Fill, .Fill)
             // A filled shape and a line under it: a theme shows one, a theme change fades between them.
             v.stack("slot", ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
+                let corner = std.num.max<f32>(look.corner_control - 4.0, 0.0)
+                let chosen = 1.0 - look.underline
                 let filled = v.style(ui.Style {
-                    bg: .Some(look.ink.with_alpha(look.wash * 1.1 * (1.0 - look.underline)))
-                    radius: std.num.max<f32>(look.corner_control - 4.0, 0.0)
+                    bg: .Some(look.ink.with_alpha(quiet_wash(look) * 1.1 * chosen)), radius: corner
+                    border_w: look.edge_w * look.edge_top, border: .Some(look.ink.with_alpha(edge_ink(look) * chosen))
                 })
                 v.col("filled", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(4.0) }) { mut v =>
-                    v.rect("shape", ui.Box { w: .Fill, h: .Fixed { pt: h - 8.0 }, style: filled })
+                    v.stack("glass", ui.Box { w: .Fill, h: .Fixed { pt: h - 8.0 } }) { mut v =>
+                        v.rect("shape", ui.Box { w: .Fill, h: .Fixed { pt: h - 8.0 }, style: filled })
+                        pane(mut v, look, corner, h - 8.0, 0.0, chosen)
+                    }
                 }
                 let line = v.style(ui.Style { bg: .Some(look.ink.with_alpha(look.underline)) })
                 v.col("line", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: h - 2.0 } }) { mut v =>
@@ -357,7 +415,7 @@ pub fn switch<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bo
             text(mut v, look, "label", .Body, label)
             let r = std.num.min<f32>(look.corner_control, tall * 0.5)
             let track = v.style(ui.Style {
-                bg: .Some(ui.Color.mix_srgb(look.ink.with_alpha(look.wash), look.ink, lit))
+                bg: .Some(ui.Color.mix_srgb(look.ink.with_alpha(quiet_wash(look)), look.ink, lit))
                 border_w: 1.5
                 border: .Some(ui.Color.mix_srgb(look.soft, look.ink, lit))
                 radius: r
@@ -415,6 +473,7 @@ priv fn step<Msg>(mut v: ui.View<Msg>, l: Look, key: str, label: str, plus: bool
             if plus { c.line(ui.canvas.Pt.new(mid, mid - arm), ui.canvas.Pt.new(mid, mid + arm), line) }
         }
         v.decorative()
+        pane(mut v, l, l.corner_control, TOUCH, press)
     }
 }
 
@@ -460,8 +519,16 @@ pub fn empty<Msg>(mut v: ui.View<Msg>, look: Look, key: str, title: str, line: s
 /// keyboard; `lines` is how many it shows.
 pub fn field<Msg>(mut v: ui.View<Msg>, look: Look, open: bool, lines: f32 = 1.0) -> ui.FieldSpec {
     let edge = if open { look.ink } else { look.ink.with_alpha(edge_ink(look)) }
+    let fill = look.ink.with_alpha(quiet_wash(look) * if open { 1.6 } else { 1.0 })
+    // A clear field has its light inside the bottom edge. It can hold nothing, so the light is its own fill.
+    let inner: Option<ui.Gradient> = if look.edge_top < 0.01 {
+        .None
+    } else {
+        .Some(ui.Gradient { from: fill, to: look.ink.with_alpha(fill.a + 0.009 * look.edge_top), vertical: true })
+    }
     let st = v.style(ui.Style {
-        bg: .Some(look.ink.with_alpha(look.wash * if open { 1.6 } else { 1.0 }))
+        bg: .Some(fill)
+        gradient: inner
         border_w: if open { 1.5 } else { look.edge_w }
         border: .Some(edge)
         radius: look.corner_control
