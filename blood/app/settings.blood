@@ -108,6 +108,11 @@ priv fn shown(s: State, g: Group) -> bool {
 }
 
 /// A group's state in words for its row.
+/// Why a group has nothing to count.
+priv fn unset(all: Slice, why: str) -> str {
+    if all.trial { "Comes with Opagent 3.0" } else if why != "" { why.clone() } else { "Not set up" }
+}
+
 priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
     if g is .Look {
         return match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
@@ -121,6 +126,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
             if !all.home.is_default { "Opagent isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
         }
         .Day => {
+            if all.day.sources.is_empty() { return unset(all, all.day.why) }
             if all.day.why != "" { return all.day.why.clone() }
             let on: u64 = 0
             for i in 0..all.day.sources.len() { if all.day.sources[i].on { on += 1 } }
@@ -132,9 +138,13 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
             "$code$hub"
         }
         .Agents => {
-            let tools = if all.agents.tools is .Some(t) { if t.on { "Phone tools on" } else { "Phone tools off" } } else { "" }
-            let control = if all.agents.control is .Some(k) { if k.on { ", hub control on" } else { ", hub control off" } } else { "" }
-            "$tools$control"
+            let tools = if all.agents.tools is .Some(t) {
+                let n: u64 = 0
+                for i in 0..t.rows.len() { if t.rows[i].on && !t.rows[i].waiting { n += 1 } }
+                if !t.on { "Phone tools off" } else if n == 1 { "1 tool on" } else { "$n tools on" }
+            } else { "" }
+            let control = if all.agents.control is .Some(k) { if k.on { "hub control on" } else { "hub control off" } } else { "" }
+            if tools == "" && control == "" { unset(all, "") } else if control == "" { tools.clone() } else if tools == "" { "H${control[1..]}" } else { "$tools, $control" }
         }
         .Perms => {
             let missing: u64 = 0
@@ -223,20 +233,21 @@ priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 priv fn room(c: next.Ctx) -> ui.Insets {
     let pad = c.look.page_pad
-    ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + next.dock.HEIGHT + 24.0 }
+    ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 }
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let pad = room(c)
-    // While a refusal shows, a page can be scrolled clear of it.
-    if s.slice.notice != "" { pad.bottom += c.look.pt(c.look.meta.size) * 6.0 }
+    // Why a press was refused sits above the gesture bar, seen wherever the press was. The pages scroll with that much
+    // more room, so that their ends come clear of it.
+    let said = s.slice.notice != ""
+    if said { pad.bottom += c.look.pt(c.look.meta.size) * 6.0 }
     // The page's own ground, so that every word reads over any sky at any hour.
-    v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground", c.top) }
+    v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground") }
     v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
     if !(s.at is .Top) { draw_group(s, c, pad, mut v) }
-    // Over the foot of the page, so that why a press was refused is seen wherever the press was.
-    if s.slice.notice != "" {
-        v.col("said", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, right: c.look.page_pad, bottom: c.bottom + next.dock.HEIGHT + 8.0 } }) { mut v =>
+    if said {
+        v.col("said", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, right: c.look.page_pad, bottom: c.bottom + 8.0 } }) { mut v =>
             v.spacer("above", .Fill, .Fill)
             v.col("box", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 6.0), style: v.style(ui.Style { bg: .Some(c.look.ground), radius: c.look.corner_control, border_w: 1.5, border: .Some(c.look.accent) }) }) { mut v =>
                 kit.notice_line(mut v, c.look, "notice", s.slice.notice)
@@ -275,7 +286,7 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         looks(mut v, c)
         let in_use = match next.theme_of(c.model.look.theme) { .Signal => "Signal: points of light, quick and exact.", .Land => "Land: the valley at this hour, slow and soft.", .Glass => "Glass: light through a prism, with weight." }
         // The looks' own line: what the one in use is like, and the way to the rest of them.
-        kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: "Motion, clock and photo", help: in_use }, .Open { group: .Look })
+        kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" }, help: in_use }, .Open { group: .Look })
         v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
             for g in GROUPS {
                 if g is .Look || !shown(s, g) { continue }
@@ -308,6 +319,12 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
     kit.switch_row(mut v, c.look, "clock", kit.Setting { label: "Show the clock", help: "Time and date on Home" }, look.clock, |on| .Clock { on })
 
+    // The trial has no classic home, so nothing about it is shown there.
+    if !s.slice.trial { classic(s, c, mut v) }
+}
+
+priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = s.slice.look
     section(mut v, c, "photo_head", "Photo for the classic home")
     let photo = look.photo
     let held = if photo.busy { "Working…" } else { "" }

@@ -202,14 +202,10 @@ priv fn prism(mut c: ui.canvas.Ctx, l: Look, w: f32, h: f32) {
     c.line(right, top, edge)
 }
 
-/// The ground under a whole page of words, solid from the foot of the status bar down, so that every tone reads at
-/// 4.5:1 or better over any sky at any hour. `top` is the status bar's room, where the scene runs into it.
-pub fn page_ground<Msg>(mut v: ui.View<Msg>, look: Look, key: str, top: f32) {
-    let whole = look.panel
-    v.col(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: top }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: whole.with_alpha(0.0), to: whole, vertical: true }) }) })
-        v.rect("rest", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(whole) }) })
-    }
+/// The ground under a whole page of words, to every edge of the screen, so that every tone reads at 4.5:1 or better over
+/// any sky at any hour.
+pub fn page_ground<Msg>(mut v: ui.View<Msg>, look: Look, key: str) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.panel) }) })
     v.decorative()
 }
 
@@ -219,6 +215,7 @@ pub fn named_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, 
     v.stack(key, ui.Box { w, h: .Fixed { pt: control_h(look, .Body) } }) { mut v =>
         press_target(mut v, look, said, 0.0, look.corner_control, move msg)
         let press = held(mut v, look, id)
-        face(mut v, look, id, label, .Body, fill_of(look, .Quiet, press), ui.Box { w })
+        // Filled, not `w`: a fixed width inside the face's padding would push the word off centre.
+        face(mut v, look, id, label, .Body, fill_of(look, .Quiet, press), ui.Box { w: .Fill })
     }
 }
