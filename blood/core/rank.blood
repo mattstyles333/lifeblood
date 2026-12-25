@@ -1,0 +1,366 @@
+namespace core
+
+/// How an app was found, best first. `AllWords`: every typed word starts a different word of the label, in
+/// any order, or the label was typed with other spaces and punctuation. `Alias`: an everyday word for the
+/// app. `Fuzzy`: its letters, scattered. `Typo`: one slip away, or only remembered.
+@derive(Copy, Eq) pub enum Kind { Prefix, WordPrefix, Acronym, AllWords, Alias, Fuzzy, Typo }
+
+/// An app as the phone lists it. `key` is `package/activity`, and no two apps share one.
+pub struct App { pub key: str, pub label: str, pub hidden: bool }
+
+/// A package's opens: `score` is how much it is used, `last` its latest open in the last 30 days, or 0.
+@derive(Copy) pub struct Opens { pub score: u32, pub last: i64 }
+
+/// `row` is the app's place in the list the index was made from. `remembered`: opened from this search before.
+@derive(Copy) pub struct Hit { pub row: u32, pub kind: Kind, pub remembered: bool, priv order: u64 }
+
+/// The app list made ready for searching. It changes only when the apps, opens or picks do.
+pub struct Index {
+    /// Every row's folded text end to end, which all spans but the picks' point into.
+    priv units: Vec<u16>
+    priv words: Vec<Span>
+    priv rows: Vec<Row>
+    priv keys: Map<str, u32>
+    priv most_words: u64
+    priv pick_units: Vec<u16>
+    priv picks: Vec<Pick>
+}
+
+/// One search's results. Keep it between searches: its memory is used again.
+pub struct Found {
+    pub hits: Vec<Hit>
+    priv text: Vec<u16>
+    priv compact: Vec<u16>
+    priv words: Vec<Span>
+    /// For each row, whether a pick for this search names it.
+    priv picked: Vec<Picked>
+}
+
+@derive(Copy) priv struct Span { from: u64, to: u64 }
+
+/// The row's words are `words[first..named]`, its everyday words `words[named..end]`.
+priv struct Row {
+    text: Span
+    compact: Span
+    acronym: Span
+    first: u64
+    named: u64
+    end: u64
+    hidden: bool
+    opens: Opens
+}
+
+@derive(Copy) priv struct Pick { text: Span, row: u32 }
+
+@derive(Copy, Eq) priv enum Picked { No, Started, Exact }
+
+/// The shortest search a slip is forgiven in: in three letters, one wrong changes too much.
+priv const TYPO_MIN: u64 = 4
+
+/// The shortest start of an everyday word that counts: `br` isn't `browser` yet.
+priv const ALIAS_MIN: u64 = 3
+
+/// The shortest search compared with its spaces and punctuation left out: `c++` isn't `c`.
+priv const COMPACT_MIN: u64 = 3
+
+priv const DAY_MS: i64 = 86_400_000
+
+/// `apps` must be in the phone's A-Z order: apps that rank the same keep it.
+pub fn Index.of(apps: Vec<App>) -> Index {
+    let index = Index {
+        units: [], words: [], rows: Vec.with_capacity(apps.len()), keys: Map.new(), most_words: 0,
+        pick_units: [], picks: [],
+    }
+    for app in apps { index.add(app) }
+    index
+}
+
+priv fn Index.add(mut index: Index, app: App) {
+    let start = index.units.len()
+    push_folded(mut index.units, app.label, false)
+    let text = Span { from: start, to: index.units.len() }
+
+    let first = index.words.len()
+    let at = text.from
+    while next_word(index.units, at, text.to) is .Some(word) {
+        index.words.push(word)
+        at = word.to
+    }
+    let named = index.words.len()
+    for i in text.from..text.to {
+        let unit = index.units[i]
+        if is_letter_or_digit(unit) { index.units.push(unit) }
+    }
+    let compact = Span { from: text.to, to: index.units.len() }
+    for i in first..named {
+        let initial = index.units[index.words[i].from]
+        index.units.push(initial)
+    }
+    let acronym = Span { from: compact.to, to: index.units.len() }
+
+    for word in everyday_words(app.key[0..app.key.find("/") ?? app.key.len()]) {
+        let from = index.units.len()
+        push_folded(mut index.units, word, false)
+        index.words.push(Span { from, to: index.units.len() })
+    }
+    let end = index.words.len()
+    index.most_words = std.num.max(index.most_words, end - first)
+    index.keys.insert(app.key.clone(), index.rows.len().to_u32())
+    index.rows.push(Row {
+        text, compact, acronym, first, named, end, hidden: app.hidden, opens: Opens { score: 0, last: 0 },
+    })
+}
+
+/// How much the app in `row` is used. A new index starts with none.
+pub fn Index.set_opens(mut index: Index, row: u32, opens: Opens) {
+    if row.to_u64() < index.rows.len() { index.rows[row.to_u64()].opens = opens }
+}
+
+/// Which app was opened last for each search: `(folded search, app key)`, as the phone's `SearchPicks` keeps them.
+pub fn Index.set_picks(mut index: Index, picks: Vec<(str, str)>) {
+    index.pick_units.clear()
+    index.picks.clear()
+    for pick in picks {
+        if index.keys.get_view_str(pick.1) is .Some(row) {
+            let from = index.pick_units.len()
+            push_folded(mut index.pick_units, pick.0, false)
+            index.picks.push(Pick { text: Span { from, to: index.pick_units.len() }, row: row.to_owned() })
+        }
+    }
+}
+
+/// Sums up a package's open times. `now`, `today` (when the phone's day began) and `stamps` are in
+/// milliseconds since 1970.
+pub fn opens_of(stamps: Vec<i64>, now: i64, today: i64) -> Opens {
+    let opens = Opens { score: 0, last: 0 }
+    let used_today = false
+    for t in stamps {
+        if t >= now - 30 * DAY_MS {
+            opens.score += if t >= now - 7 * DAY_MS { 5 } else { 1 }
+            opens.last = std.num.max(opens.last, t)
+            if t >= today { used_today = true }
+        }
+    }
+    if used_today { opens.score += 2 }
+    opens
+}
+
+pub fn Found.new() -> Found { Found { hits: [], text: [], compact: [], words: [], picked: [] } }
+
+/// The row Enter opens, or `.None` when nothing is a sure match and Enter searches Google.
+pub fn Found.top(found: Found) -> Option<u32> {
+    if found.hits.len() > 0 && found.hits[0].is_sure() { .Some(found.hits[0].row) } else { .None }
+}
+
+/// Enter may open it: it was picked for this before, or its name or an everyday word for it was typed.
+pub fn Hit.is_sure(hit: Hit) -> bool { hit.remembered || (hit.kind != .Fuzzy && hit.kind != .Typo) }
+
+/// Fills `found.hits` with the apps `typed` finds, best first: the one picked for exactly this, others picked
+/// for a search that starts like this, then by kind, most used, and A-Z. Nothing typed finds nothing: see
+/// `suggest`.
+pub fn Index.find(index: Index, typed: str, mut found: Found) {
+    found.hits.clear()
+    found.read(typed, index.most_words)
+    if found.text.len() == 0 { return }
+    index.mark_picked(mut found)
+    for i in 0..index.rows.len() {
+        let picked = found.picked[i]
+        let kind = match index.match_row(index.rows[i], found) {
+            .Some(kind) => kind,
+            .None => if picked == .Exact { Kind.Typo } else { continue },
+        }
+        found.hits.push(Hit {
+            row: i.to_u32(), kind, remembered: picked != .No,
+            order: order_of(picked, kind, index.rows[i].opens.score, i),
+        })
+    }
+    found.hits.sort_by { a, b => a.order.cmp(b.order) }
+}
+
+/// Fills `rows` with what Search lists before anything is typed: the apps in the dock, then the most used that
+/// aren't hidden, at most `limit` in all.
+pub fn Index.suggest(index: Index, dock_keys: Vec<str>, limit: u64, mut rows: Vec<u32>) {
+    rows.clear()
+    for key in dock_keys {
+        if index.keys.get_view_str(key) is .Some(found) {
+            let row = found.to_owned()
+            if rows.len() < limit && !rows.contains(row) { rows.push(row) }
+        }
+    }
+    while rows.len() < limit {
+        let best: Option<u32> = .None
+        for i in 0..index.rows.len() {
+            let row = i.to_u32()
+            if index.rows[i].hidden || rows.contains(row) { continue }
+            let better = if best is .Some(b) {
+                more_used(index.rows[i].opens, index.rows[b.to_u64()].opens)
+            } else { true }
+            if better { best = .Some(row) }
+        }
+        let .Some(row) = best else { return }
+        rows.push(row)
+    }
+}
+
+priv fn more_used(a: Opens, b: Opens) -> bool {
+    a.score > b.score || (a.score == b.score && a.last > b.last)
+}
+
+/// Every reason to rank higher in one number, lowest first.
+priv fn order_of(picked: Picked, kind: Kind, score: u32, row: u64) -> u64 {
+    let pick: u64 = match picked { .Exact => 0, .Started => 1, .No => 2 }
+    let rank: u64 = match kind {
+        .Prefix => 0, .WordPrefix => 1, .Acronym => 2, .AllWords => 3, .Alias => 4, .Fuzzy => 5, .Typo => 6,
+    }
+    let unused = 0xFF_FFFF - std.num.min(score.to_u64(), 0xFF_FFFF)
+    (pick << 60) | (rank << 56) | (unused << 32) | row
+}
+
+/// Takes `typed` apart once per search. More words than any app has can't match, so it stops one past `most_words`.
+priv fn Found.read(mut found: Found, typed: str, most_words: u64) {
+    found.text.clear()
+    found.compact.clear()
+    found.words.clear()
+    push_folded(mut found.text, typed, true)
+    for unit in found.text {
+        if is_letter_or_digit(unit) { found.compact.push(unit) }
+    }
+    let at: u64 = 0
+    while found.words.len() <= most_words && next_word(found.text, at, found.text.len()) is .Some(word) {
+        // Longest first: see `each_starts_its_own`.
+        found.words.push(word)
+        let i = found.words.len() - 1
+        while i > 0 && found.words[i - 1].len() < word.len() {
+            let shorter = found.words[i - 1]
+            found.words[i] = shorter
+            i -= 1
+        }
+        found.words[i] = word
+        at = word.to
+    }
+}
+
+/// A pick counts when the same search is typed again, and while it is still being typed.
+priv fn Index.mark_picked(index: Index, mut found: Found) {
+    found.picked.clear()
+    for _ in 0..index.rows.len() { found.picked.push(.No) }
+    for pick in index.picks {
+        if starts(index.pick_units, pick.text, found.text) {
+            let row = pick.row.to_u64()
+            if pick.text.len() == found.text.len() {
+                found.picked[row] = .Exact
+            } else if found.picked[row] == .No {
+                found.picked[row] = .Started
+            }
+        }
+    }
+}
+
+priv fn Index.match_row(index: Index, row: Row, typed: Found) -> Option<Kind> {
+    let units: [u16] = index.units
+    let text: [u16] = typed.text
+    if starts(units, row.text, text) { return .Some(.Prefix) }
+    for i in row.first..row.named {
+        if starts(units, index.words[i], text) { return .Some(.WordPrefix) }
+    }
+    if starts(units, row.acronym, text) { return .Some(.Acronym) }
+    if typed.words.len() > 1 && index.each_starts_its_own(row, row.named, typed) { return .Some(.AllWords) }
+    if typed.compact.len() >= COMPACT_MIN && starts(units, row.compact, typed.compact) { return .Some(.AllWords) }
+    if row.end > row.named && index.each_starts_its_own(row, row.end, typed) { return .Some(.Alias) }
+    if is_scattered(text, units[row.text.from..row.text.to]) { return .Some(.Fuzzy) }
+    if text.len() >= TYPO_MIN {
+        if slip_from_start(text, units[row.text.from..row.text.to]) { return .Some(.Typo) }
+        for i in row.first..row.named {
+            let word = index.words[i]
+            if slip_from_start(text, units[word.from..word.to]) { return .Some(.Typo) }
+        }
+    }
+    .None
+}
+
+/// Every typed word (longest first) starts a different one of the row's words up to `end`. Longest first, and
+/// everyday words before the label's (a short typed word can't use most of them), so a word is never taken by
+/// one that had another choice. Only a row's first 64 words count.
+priv fn Index.each_starts_its_own(index: Index, row: Row, end: u64, typed: Found) -> bool {
+    let named = row.named - row.first
+    let count = end - row.first
+    let aliases = count - named
+    if typed.words.len() == 0 || typed.words.len() > count { return false }
+    let taken: u64 = 0
+    for word in typed.words {
+        let text = typed.text.view_of()[word.from..word.to]
+        let found = for i in 0..std.num.min(count, 64) {
+            if taken & (1 << i) != 0 { continue }
+            let is_alias = i < aliases
+            let other = index.words[if is_alias { row.named + i } else { row.first + i - aliases }]
+            if is_alias && text.len() < ALIAS_MIN && other.len() != text.len() { continue }
+            if starts(index.units, other, text) {
+                taken |= 1 << i
+                break true
+            }
+        } else { false }
+        if !found { return false }
+    }
+    true
+}
+
+/// `typed`'s letters are all in `label`, in order.
+priv fn is_scattered(typed: [u16], label: [u16]) -> bool {
+    let i: u64 = 0
+    for unit in label {
+        if i < typed.len() && unit == typed[i] { i += 1 }
+    }
+    i == typed.len()
+}
+
+/// `typed` is one slip from the start of `text`: a letter wrong, missing or extra, or two swapped (`spitify`,
+/// `sptoify` and `spotiffy` all start `spotify`). Looked for where the two first differ: a slip further on can
+/// always be moved back to there. In `TYPO_MIN` letters a wrong last letter, or one too many, doesn't count:
+/// what's left is just a three-letter start (`film` would find `files`).
+priv fn slip_from_start(typed: [u16], text: [u16]) -> bool {
+    let n = typed.len()
+    let m = text.len()
+    let i: u64 = 0
+    while i < n && i < m && typed[i] == text[i] { i += 1 }
+    if i == n { return true }
+    let loose = n > TYPO_MIN
+    if m >= n {
+        let wrong = (loose || i < n - 1) && same_from(text, i + 1, typed, i + 1)
+        if wrong { return true }
+        let swapped = i + 1 < n && typed[i] == text[i + 1] && typed[i + 1] == text[i]
+        if swapped && same_from(text, i + 2, typed, i + 2) { return true }
+    }
+    let extra = loose && m + 1 >= n && same_from(text, i, typed, i + 1)
+    extra || (m > n && same_from(text, i + 1, typed, i))
+}
+
+/// All of `typed` from `j` on is in `text` at `i`.
+priv fn same_from(text: [u16], i: u64, typed: [u16], j: u64) -> bool {
+    let count = typed.len() - j
+    if i + count > text.len() { return false }
+    for k in 0..count {
+        if text[i + k] != typed[j + k] { return false }
+    }
+    true
+}
+
+priv fn Span.len(span: Span) -> u64 { span.to - span.from }
+
+/// The text at `span` in `units` starts with `start`.
+priv fn starts(units: [u16], span: Span, start: [u16]) -> bool {
+    if span.len() < start.len() { return false }
+    for i in 0..start.len() {
+        if units[span.from + i] != start[i] { return false }
+    }
+    true
+}
+
+/// The next word in `units` from `at`, ending by `end`.
+priv fn next_word(units: [u16], at: u64, end: u64) -> Option<Span> {
+    let from = at
+    while from < end && splits_words(units[from]) { from += 1 }
+    if from == end { return .None }
+    let to = from
+    while to < end && !splits_words(units[to]) { to += 1 }
+    .Some(Span { from, to })
+}

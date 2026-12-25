@@ -1,0 +1,98 @@
+namespace core
+
+priv struct Everyday { words: str, packages: str }
+
+/// Everyday words for the app `package`, so `browser` finds Chrome and `bank` finds Monzo, with its maker's
+/// name (`google maps` is labelled just `Maps`).
+priv fn everyday_words(package: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for row in EVERYDAY {
+        if !lists(row.packages, package) { continue }
+        for word in row.words.split(" ") {
+            if !out.contains(word) { out.push(word.clone()) }
+        }
+    }
+    if package.starts_with("com.google.android.") {
+        out.push("google")
+    } else if package.starts_with("com.samsung.android.") || package.starts_with("com.sec.android.") {
+        out.push("samsung")
+    } else if package.starts_with("com.microsoft.") {
+        out.push("microsoft")
+    }
+    out
+}
+
+/// `packages`, split by single spaces, has `package`.
+priv fn lists(packages: str, package: str) -> bool {
+    let at: u64 = 0
+    while (try packages.find_from(package, at)) is .Ok(from) {
+        let end = from + package.len()
+        let whole = (from == 0 || packages.byte(from - 1) == ' ') && (end == packages.len() || packages.byte(end) == ' ')
+        if whole { return package.len() > 0 }
+        at = from + 1
+    }
+    false
+}
+
+/// The same table as `AppWords.kt`. Single lowercase words, and only ones the app's own name doesn't have.
+priv const EVERYDAY: [Everyday; 59] = [
+    Everyday { words: "browser web internet", packages: "com.android.chrome com.brave.browser org.mozilla.firefox com.microsoft.emmx com.duckduckgo.mobile.android com.sec.android.app.sbrowser com.opera.browser com.vivaldi.browser" },
+    Everyday { words: "google", packages: "com.android.chrome com.android.vending" },
+    Everyday { words: "search", packages: "com.google.android.googlequicksearchbox" },
+    Everyday { words: "email mail inbox", packages: "com.google.android.gm com.microsoft.office.outlook com.samsung.android.email.provider ch.protonmail.android com.yahoo.mobile.client.android.mail com.fsck.k9 net.thunderbird.android" },
+    Everyday { words: "camera photo selfie", packages: "com.sec.android.app.camera com.google.android.GoogleCamera" },
+    Everyday { words: "photos pictures gallery", packages: "com.google.android.apps.photos com.sec.android.gallery3d" },
+    Everyday { words: "maps navigation directions satnav", packages: "com.google.android.apps.maps com.waze com.citymapper.app.release" },
+    Everyday { words: "bank banking money", packages: "co.uk.getmondo com.starlingbank.android com.revolut.revolut com.chase.intl com.barclays.android.barclaysmobilebanking com.grppl.android.shell.CMBlloydsTSB73 com.grppl.android.shell.halifax com.grppl.android.shell.BOS com.rbs.mobile.android.natwest com.rbs.mobile.android.rbs uk.co.santander.santanderUK co.uk.Nationwide.Mobile uk.co.hsbc.hsbcukmobilebanking uk.co.tsb.newmobilebank com.firstdirect.bankingonthego" },
+    Everyday { words: "money pay", packages: "com.paypal.android.p2pmobile com.transferwise.android" },
+    Everyday { words: "pay cards tickets", packages: "com.google.android.apps.walletnfcrel com.samsung.android.spay" },
+    Everyday { words: "music songs", packages: "com.spotify.music com.google.android.apps.youtube.music com.apple.android.music com.amazon.mp3 deezer.android.app com.aspiro.tidal com.soundcloud.android" },
+    Everyday { words: "podcasts", packages: "com.spotify.music au.com.shiftyjelly.pocketcasts com.bbc.sounds" },
+    Everyday { words: "radio", packages: "com.bbc.sounds" },
+    Everyday { words: "books audiobooks", packages: "com.audible.application" },
+    Everyday { words: "books reading", packages: "com.amazon.kindle" },
+    Everyday { words: "messages texts sms", packages: "com.google.android.apps.messaging com.samsung.android.messaging" },
+    Everyday { words: "messages chat", packages: "com.whatsapp com.whatsapp.w4b org.telegram.messenger org.thoughtcrime.securesms com.facebook.orca com.discord" },
+    Everyday { words: "chat work", packages: "com.Slack com.microsoft.teams com.mattermost.rn" },
+    Everyday { words: "meeting video call", packages: "us.zoom.videomeetings com.google.android.apps.tachyon com.microsoft.teams" },
+    Everyday { words: "phone call dialler dialer", packages: "com.google.android.dialer com.samsung.android.dialer" },
+    Everyday { words: "contacts people", packages: "com.google.android.contacts com.samsung.android.app.contacts" },
+    Everyday { words: "taxi cab ride", packages: "com.ubercab ee.mtakso.client taxi.android.client me.lyft.android" },
+    Everyday { words: "food takeaway delivery", packages: "com.ubercab.eats com.deliveroo.orderapp com.justeat.app.uk" },
+    Everyday { words: "groceries supermarket", packages: "com.tesco.grocery.view com.sainsburys.gol" },
+    Everyday { words: "trains tickets railway", packages: "com.thetrainline uk.co.nationalrail.google" },
+    Everyday { words: "trains tube bus underground", packages: "uk.gov.tfl.tflgo com.citymapper.app.release" },
+    Everyday { words: "hotels travel holiday", packages: "com.booking com.airbnb.android" },
+    Everyday { words: "flights travel holiday", packages: "net.skyscanner.android.main com.ryanair.cheapflights com.mttnow.droid.easyjet" },
+    Everyday { words: "video videos tube", packages: "com.google.android.youtube" },
+    Everyday { words: "tv films movies", packages: "com.netflix.mediaclient com.amazon.avod.thirdpartyclient com.disney.disneyplus bbc.iplayer.android air.ITVMobilePlayer com.channel4.ondemand com.plexapp.android" },
+    Everyday { words: "flix", packages: "com.netflix.mediaclient" },
+    Everyday { words: "video player", packages: "org.videolan.vlc" },
+    Everyday { words: "shopping shop", packages: "com.amazon.mShop.android.shopping com.ebay.mobile fr.vinted com.etsy.android" },
+    Everyday { words: "social", packages: "com.facebook.katana com.instagram.android com.twitter.android com.zhiliaoapp.musically com.snapchat.android com.reddit.frontpage com.linkedin.android com.instagram.barcelona" },
+    Everyday { words: "twitter tweets", packages: "com.twitter.android" },
+    Everyday { words: "jobs work", packages: "com.linkedin.android" },
+    Everyday { words: "news headlines", packages: "bbc.mobile.news.uk com.guardian com.google.android.apps.magazines" },
+    Everyday { words: "notes notepad", packages: "com.google.android.keep com.samsung.android.app.notes com.microsoft.office.onenote notion.id md.obsidian" },
+    Everyday { words: "todo tasks reminders list", packages: "com.google.android.apps.tasks com.todoist com.microsoft.todos com.ticktick.task com.samsung.android.app.reminder" },
+    Everyday { words: "calendar diary schedule", packages: "com.google.android.calendar com.samsung.android.calendar" },
+    Everyday { words: "alarm timer stopwatch", packages: "com.google.android.deskclock com.sec.android.app.clockpackage" },
+    Everyday { words: "sums maths", packages: "com.google.android.calculator com.sec.android.app.popupcalculator" },
+    Everyday { words: "downloads documents", packages: "com.google.android.apps.nbu.files com.sec.android.app.myfiles" },
+    Everyday { words: "files cloud storage", packages: "com.google.android.apps.docs com.dropbox.android com.microsoft.skydrive" },
+    Everyday { words: "documents writing", packages: "com.google.android.apps.docs.editors.docs com.microsoft.office.word" },
+    Everyday { words: "spreadsheet", packages: "com.google.android.apps.docs.editors.sheets com.microsoft.office.excel" },
+    Everyday { words: "presentation", packages: "com.google.android.apps.docs.editors.slides com.microsoft.office.powerpoint" },
+    Everyday { words: "wifi bluetooth preferences", packages: "com.android.settings" },
+    Everyday { words: "apps store", packages: "com.android.vending com.sec.android.app.samsungapps" },
+    Everyday { words: "weather forecast", packages: "com.sec.android.daemonapp uk.gov.metoffice.weather.android bbc.mobile.weather" },
+    Everyday { words: "health steps", packages: "com.sec.android.app.shealth com.google.android.apps.fitness com.fitbit.FitbitMobile" },
+    Everyday { words: "running cycling fitness", packages: "com.strava com.garmin.android.apps.connectmobile" },
+    Everyday { words: "doctor health prescriptions", packages: "com.nhs.online.nhsonline" },
+    Everyday { words: "codes 2fa", packages: "com.google.android.apps.authenticator2 com.azure.authenticator" },
+    Everyday { words: "passwords", packages: "com.x8bit.bitwarden com.onepassword.android" },
+    Everyday { words: "language", packages: "com.google.android.apps.translate" },
+    Everyday { words: "lights smart", packages: "com.google.android.apps.chromecast.app com.samsung.android.oneconnect com.philips.lighting.hue2" },
+    Everyday { words: "recorder memo", packages: "com.sec.android.app.voicenote com.google.android.apps.recorder" },
+    Everyday { words: "ai assistant", packages: "ai.x.grok com.openai.chatgpt com.google.android.apps.bard com.google.android.apps.gemini com.anthropic.claude ai.opencode.mobilecode ai.opencode.mobilecode.debug" },
+]

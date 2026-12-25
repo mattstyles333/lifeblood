@@ -1,0 +1,104 @@
+namespace core
+
+/// Adds `text` to `out` as search compares it: lower case without accents, so `pokemon` finds `Pokémon GO`, in
+/// UTF-16 units, so lengths are the ones Kotlin counts. `trim` leaves out white space at both ends.
+priv fn push_folded(mut out: Vec<u16>, text: str, trim: bool) {
+    let start = out.len()
+    let end = start
+    let seen = !trim
+    // The last unit is a Greek sigma that takes its word-end form unless a letter follows.
+    let sigma = false
+    let cased = false
+    for c in text.chars() {
+        let blank = is_blank(c)
+        if blank && !seen { continue }
+        seen = true
+        if c < 0x80 {
+            if sigma && !is_ascii_letter(c) { end_word(mut out) }
+            sigma = false
+            cased = is_ascii_letter(c)
+            out.push(lower(c).to_u16())
+        } else if !is_mark(c) {
+            let is_cased = std.text.lower_char(c) != c || std.text.upper_char(c) != c
+            if sigma && !is_cased { end_word(mut out) }
+            sigma = c == 0x3A3 && cased
+            cased = is_cased
+            push_plain(mut out, start, without_accent(std.text.lower_char(c)))
+        }
+        if !blank { end = out.len() }
+    }
+    if sigma { end_word(mut out) }
+    if trim { out.truncate(end) }
+}
+
+/// Turns the sigma `out` ends with into its word-end form.
+priv fn end_word(mut out: Vec<u16>) {
+    let last = out.len() - 1
+    out[last] = 0x3C2
+}
+
+/// Adds one folded character, joining Korean letters typed one by one into whole syllables.
+priv fn push_plain(mut out: Vec<u16>, start: u64, c: u32) {
+    if c > 0xFFFF {
+        out.push((0xD800 + ((c - 0x1_0000) >> 10)).to_u16())
+        out.push((0xDC00 + ((c - 0x1_0000) & 0x3FF)).to_u16())
+        return
+    }
+    if c == 0xCCB {
+        // Kannada OO: Kotlin drops the first of its three parts as a mark.
+        out.push(0xCC2)
+        out.push(0xCD5)
+        return
+    }
+    if out.len() > start && c >= 0x1161 && c <= 0x11C2 {
+        let last = out.len() - 1
+        let before = out[last].to_u32()
+        if c <= 0x1175 && before >= 0x1100 && before <= 0x1112 {
+            out[last] = (0xAC00 + ((before - 0x1100) * 21 + c - 0x1161) * 28).to_u16()
+            return
+        }
+        if c >= 0x11A8 && before >= 0xAC00 && before <= 0xD7A3 && (before - 0xAC00) % 28 == 0 {
+            out[last] = (before + c - 0x11A7).to_u16()
+            return
+        }
+    }
+    out.push(c.to_u16())
+}
+
+priv fn is_ascii_letter(c: u32) -> bool { (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) }
+
+/// White space as Kotlin's `trim` has it.
+priv fn is_blank(c: u32) -> bool { is_space(c) || (c >= 0x1C && c <= 0x1F) }
+
+/// What stands between two words of a label.
+priv fn splits_words(unit: u16) -> bool {
+    match unit {
+        '.' | '_' | '-' | '+' | '/' => true,
+        _ => is_space(unit.to_u32()),
+    }
+}
+
+priv fn is_letter_or_digit(unit: u16) -> bool {
+    if unit < 0x80 {
+        return is_ascii_letter(unit.to_u32()) || (unit >= '0' && unit <= '9')
+    }
+    in_ranges(RANK_LETTERS, unit.to_u32())
+}
+
+/// An accent, or a sign that only changes how the character before it looks.
+priv fn is_mark(c: u32) -> bool {
+    if c > 0xFFFF { c >= 0xE_0100 && c <= 0xE_01EF } else { in_ranges(RANK_MARKS, c) }
+}
+
+/// `c`, in lower case already, without its accents.
+priv fn without_accent(c: u32) -> u32 {
+    if c > 0xFFFF { return c }
+    let at = RANK_PLAIN.partition_point { pair => pair >> 16 < c }
+    if at < RANK_PLAIN.len() && RANK_PLAIN[at] >> 16 == c { RANK_PLAIN[at] & 0xFFFF } else { c }
+}
+
+/// `ranges` holds the first and last character of each range in one number, in order.
+priv fn in_ranges(ranges: [u32], c: u32) -> bool {
+    let after = ranges.partition_point { range => range >> 16 <= c }
+    after > 0 && c <= ranges[after - 1] & 0xFFFF
+}
