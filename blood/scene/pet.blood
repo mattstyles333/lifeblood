@@ -53,8 +53,6 @@ priv const GRAVITY: f32 = 9.0
 priv const HOP: f32 = 2.1
 /// The pose a still picture is taken at: the top of a wave, mid tap, eyes open.
 priv const STILL_TIME: f32 = 0.18
-/// Under this a channel counts as arrived.
-priv const QUIET: f32 = 0.002
 
 /// Everything the shell says about him. Mirrors `PetInput` in `tools/pet_render.c`.
 @repr(C)
@@ -259,8 +257,10 @@ fn PetRig.advance(mut p: PetRig, input: PetInput, dt: f32) -> bool {
         // A new wish still needs its one frame.
         let was = p.at
         let up = p.lift
+        // A live pose can match channel for channel and still be mid-blink or mid-breath.
+        let live = p.time != STILL_TIME
         p.settle(input)
-        let changed = up != p.lift
+        let changed = live || up != p.lift
         for i in 0..CHANNELS { if was[i].x != p.at[i].x { changed = true } }
         return changed
     }

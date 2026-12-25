@@ -232,20 +232,21 @@ int main(int argc, char **argv) {
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, NULL);
         const uint32_t instances[4] = { 1, frame.eggs, frame.beans, frame.tubes };
         uint32_t triangles = 0;
-        // The floor's likeness of him first, then him.
-        for (uint32_t mirrored = frame.mirror ? 1 : 0;; mirrored--) {
+        // His shadow first, so the floor's likeness of him cannot cut holes in it; then the likeness, then him.
+        for (int pass_of = 0; pass_of < 3; pass_of++) {
+            const uint32_t mirrored = pass_of == 1;
+            if (mirrored && !frame.mirror) continue;
             uint32_t first = 0;
             for (int i = 0; i < 4; i++) {
-                const uint32_t cells[3] = { grids[detail][i][0], grids[detail][i][1], mirrored };
-                vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 12, cells);
-                vkCmdBindIndexBuffer(cmd, index_buffer[i], 0, VK_INDEX_TYPE_UINT16);
-                if (instances[i] && !(mirrored && i == 0)) {
+                if (instances[i] && (i == 0) == (pass_of == 0)) {
+                    const uint32_t cells[3] = { grids[detail][i][0], grids[detail][i][1], mirrored };
+                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, 12, cells);
+                    vkCmdBindIndexBuffer(cmd, index_buffer[i], 0, VK_INDEX_TYPE_UINT16);
                     vkCmdDrawIndexed(cmd, cells[0] * cells[1] * 6, instances[i], 0, 0, first);
                     triangles += cells[0] * cells[1] * 2 * instances[i];
                 }
                 first += instances[i];
             }
-            if (!mirrored) break;
         }
         vkCmdEndRenderPass(cmd);
         VkBufferImageCopy copy = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { w, h, 1 } };

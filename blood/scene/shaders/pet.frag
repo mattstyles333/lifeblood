@@ -85,7 +85,8 @@ void main() {
     }
     vec3 n = normalize(normal);
     if (ink.w > 1.5) { // gives its own light
-        colour = vec4(encode(ink.rgb * (0.75 + 0.25 * n.z)) * (1.0 - 0.3 * dim), 1.0);
+        float a = mirrored > 0.5 ? 0.42 * exp(at.y * 1.5) : 1.0; // no brighter in the floor than the rest of him
+        colour = vec4(encode(ink.rgb * (0.75 + 0.25 * n.z)) * (1.0 - 0.3 * dim) * a, a);
         return;
     }
     vec3 base = ink.rgb;
