@@ -27,9 +27,12 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           # The action's default adds the retired 'tools' package, which newer sdkmanagers reject.
-          packages: platform-tools platforms;android-37.0
+          packages: platform-tools platforms;android-37.0 ndk;30.0.16248370
 
       - uses: gradle/actions/setup-gradle@v6
+
+      # The APK carries the Blood home's two libraries, so it needs Blood and the NDK.
+      - uses: ./.github/actions/blood
 
       # The phone updates in place, so a new versionName must come with a higher versionCode.
       - name: Version bump
@@ -65,14 +68,29 @@ jobs:
       - name: Lint and assemble debug
         run: ./gradlew :app:lintDebug :app:assembleDebug --no-daemon
 
+      # The minified APK, as a release builds it, signed with a key made for this run.
+      - name: Assemble release
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.keystore" -storepass ci-only-key -keypass ci-only-key \
+            -alias folio -keyalg RSA -keysize 2048 -validity 1 -dname CN=CI
+          FOLIO_STORE_FILE="$RUNNER_TEMP/ci.keystore" FOLIO_STORE_PASSWORD=ci-only-key FOLIO_KEY_PASSWORD=ci-only-key \
+            ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Check the release APK
+        run: .github/check-apk.sh app/build/outputs/apk/release/app-release.apk
+
+      - name: Size of the APK phones have now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            --jq '.assets[] | select(.name | endswith(".apk")) | "\(.name): \(.size) bytes"'
+
   # Opagent Next: its interface is a Blood library, so it needs the Blood compiler and the NDK. Its own job, beside `build`.
   next:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      BLOOD_VERSION: 0.0.23
-      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
-      NDK_VERSION: 30.0.16248370
     steps:
       - uses: actions/checkout@v7
 
@@ -83,43 +101,17 @@ jobs:
 
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools platforms;android-37.0 ndk;${{ env.NDK_VERSION }}
+          packages: platform-tools platforms;android-37.0 ndk;30.0.16248370
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Install Blood
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/blood.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
-          echo "$BLOOD_SHA256  $archive" | sha256sum -c
-          mkdir "$RUNNER_TEMP/blood"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
-          echo "BLOOD_BIN=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/blood
 
       - name: Lint and assemble debug
         run: ./gradlew :next:lintDebug :next:assembleDebug --no-daemon
 
       - name: Check the libraries in the APK
-        run: |
-          set -euo pipefail
-          unzip -o -q next/build/outputs/apk/debug/next-debug.apk 'lib/arm64-v8a/*' -d "$RUNNER_TEMP/apk"
-          nm="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          check() {
-            library=$1; shift
-            names=$("$nm" -D --defined-only "$RUNNER_TEMP/apk/lib/arm64-v8a/$library" | awk '{print $3}')
-            echo "$names"
-            for name in "$@"; do
-              grep -qx "$name" <<< "$names" || { echo "::error::$library does not export $name"; exit 1; }
-            done
-          }
-          check libnext.so JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn Java_com_folio_launcher_next_Bridge_flags \
-            blood_android_open blood_android_close blood_android_event blood_android_snapshot blood_android_reader
-          # What scene_jni.c looks up by name: a miss there only shows as a home without its scene.
-          check libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
-            opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
-            opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels
+        run: .github/check-apk.sh --libs-only next/build/outputs/apk/debug/next-debug.apk
 
       - uses: actions/upload-artifact@v7
         with:

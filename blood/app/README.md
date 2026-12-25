@@ -1,6 +1,6 @@
 # Opagent Next's interface, in Blood
 
-Built into `libnext.so` by the Gradle module `next/`; the shell there shows it in a `BloodView`.
+Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in `next/` shows it in a `BloodView`.
 
 | File | Holds |
 |---|---|
@@ -75,4 +75,5 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc2
 - `next/src/main/java/org/bloodlang/ui/` from `pkg/ui/android/java/`
 
 Raising Blood means copying all of these again from the new tag, `blood pkg update`, and the version in `package.blood`,
-`next/build.gradle.kts` and `.github/workflows/ci.yml` (with the archive's SHA-256).
+`buildSrc/src/main/kotlin/BloodLibraries.kt`, `.github/actions/blood/action.yml` and `.github/workflows/next-release.yml`
+(with the archive's SHA-256).

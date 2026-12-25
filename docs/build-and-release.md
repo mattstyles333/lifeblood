@@ -20,6 +20,19 @@ that way — a reflective `serializer(KType)` lookup needs new keep rules. `prof
 `src/main/baseline-prof.txt` precompile Opagent's code for sideloaded installs. Never commit
 `keystore.properties` or the `.keystore`.
 
+### The Blood home in Opagent's APK
+
+`app/` compiles `next/src/main` (shell, Blood's Java view, resources, fonts) beside its own sources, and `next/` still
+compiles `app/src/main`: folder lists, not a module dependency. Both APKs get `libnext.so` and `libopagent_scene.so` from
+the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.23 (at
+`~/.local/opt/blood-0.0.23/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
+neither. Opagent is arm64-v8a only. The manifest declares none of Next's activities, so nothing loads either library yet.
+
+R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` keeps `org.bloodlang.ui.**` and
+`com.folio.launcher.next.**` whole. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
+ELF and the zip, every looked-up method still in the dex, one HOME activity and the version. CI runs it on every PR (with
+a key made for the run) and `release.yml` before publishing. A new native lookup goes into its list.
+
 ## Ship
 
 The S23 is installed from **GitHub Releases**, not from a local `adb` on this machine. Do not `gh
@@ -114,11 +127,11 @@ Each one installs over the last. A debug build has another key, so uninstall tha
 a prerelease and never be marked latest: Opagent's updater reads `releases/latest`.
 
 The release variant exists only with `-Pnext.release=true`, so `release.yml`'s `assembleRelease` builds nothing here and needs
-neither Blood nor the NDK. A keystore alone does not turn it on, because `release.yml` has one too. To build it locally, set
+neither Blood nor the NDK for `next/` (it needs both for `app/`). A keystore alone does not turn it on, because `release.yml` has one too. To build it locally, set
 `FOLIO_STORE_FILE`, `FOLIO_STORE_PASSWORD`, `FOLIO_KEY_ALIAS` and `FOLIO_KEY_PASSWORD`, then:
 
 ```bash
 ./gradlew :next:assembleRelease -Pnext.release=true
 ```
 
-R8 is off: the Blood library calls `BloodView` by name through JNI.
+R8 is off for Next: the Blood library calls `BloodView` by name through JNI. Opagent's APK has R8 on and keeps the names.

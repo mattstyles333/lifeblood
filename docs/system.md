@@ -108,7 +108,7 @@ guard, and the diagnostics that carry names and codes only.
 
 ## Home face: classic or Blood
 
-Outside safe mode `MainActivity` draws classic or Blood. **Blood is not built in yet**: `FORCE_CLASSIC`
+Outside safe mode `MainActivity` draws classic or Blood. **Blood is in the APK but not drawn yet**: `FORCE_CLASSIC`
 makes every start classic, nothing calls the Blood host's methods and no note shows.
 
 - `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
