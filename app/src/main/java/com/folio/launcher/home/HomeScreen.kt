@@ -206,6 +206,9 @@ fun HomeScreen(
      * it, so an Activity re-creation never hands out a number an earlier overlay used.
      */
     onNewAskToken: () -> Long = { 0L },
+    /** The page to start on instead of home, for Opagent Next, which opens one page at a time. */
+    openOn: HomePage? = null,
+    onPageSettled: (HomePage) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -269,7 +272,8 @@ fun HomeScreen(
     val multiPage = pages.size > 1
     val homeIndex = layout.homeIndex
     val sessionsIndex = pages.indexOf(HomePage.Sessions)
-    val startPage = if (state.startOnPass && sessionsIndex >= 0) sessionsIndex else homeIndex
+    val openIndex = openOn?.let(pages::indexOf) ?: -1
+    val startPage = if (openIndex >= 0) openIndex else if (state.startOnPass && sessionsIndex >= 0) sessionsIndex else homeIndex
     // Bumped synchronously in ON_STOP: an unlock or return rebuilds the pager settled on its start
     // page, so the first frame back is the photograph with no flash of the pass and no slide.
     var homeStartEpoch by remember { mutableIntStateOf(0) }
@@ -314,6 +318,8 @@ fun HomeScreen(
     val gymShown = settled == HomePage.Gym
     val passPageShown = rememberUpdatedState(onPassPageShown)
     LaunchedEffect(showPass) { passPageShown.value(showPass) }
+    val pageSettled = rememberUpdatedState(onPageSettled)
+    LaunchedEffect(settled) { pageSettled.value(settled) }
 
     fun closeSearch() {
         searchOpen = false

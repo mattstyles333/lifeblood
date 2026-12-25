@@ -10,5 +10,8 @@
     <string name="scene_waiting">Waiting for the display</string>
     <string name="scene_off">3D scene is off</string>
     <string name="scene_lost">3D scene stopped</string>
+    <string name="mic_failed">Couldn\'t start Hex</string>
+    <string name="mic_ready">Tap the mic to talk</string>
+    <string name="mic_refused">Allow microphone in App info to talk</string>
     <item name="blood" type="id" />
 </resources>

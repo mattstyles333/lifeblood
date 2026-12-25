@@ -1,5 +1,7 @@
 package com.folio.launcher.next
 
+import android.os.Handler
+import android.os.Looper
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -18,6 +20,54 @@ object Bridge {
 
     /** The scene's numbers as one line of UTF-8. */
     const val NUMBERS = 3
+
+    // The slices, each a whole UTF-8 JSON object, sent only when it changed. Slices.kt has their fields.
+    const val HOME = 10
+    const val APPS = 11
+    const val DOCK = 12
+    const val PAGES = 13
+    const val SESSIONS = 14
+    const val PEEK = 15
+    const val SEARCH = 16
+
+    // 17 to 23 belong to the pages that Blood does not draw yet.
+    const val ASK = 17
+    const val NOTES = 18
+    const val FEED = 19
+    const val DAY = 20
+    const val HEALTH = 21
+    const val GYM = 22
+    const val SETTINGS = 23
+    const val LOOK = 24
+
+    /** Every app icon in one binary batch, as Icons.kt writes it. An id it doesn't list is gone. */
+    const val ICONS = 30
+
+    /** Go to a page; with "reset", close everything first. */
+    const val ROUTE = 40
+
+    /** The answer to the command "shortcuts". */
+    const val SHORTCUTS = 41
+
+    private val main = Handler(Looper.getMainLooper())
+
+    /** The home on screen. Main thread only. */
+    internal var home: HomeActivity? = null
+
+    /** Blood calls this from its own thread: one JSON object, `{"do": …}`, for one press. Commands.kt has them all. */
+    @JvmStatic
+    fun command(json: ByteArray) {
+        main.post { home?.command(json) }
+    }
+
+    /**
+     * Blood calls this from its own thread when its panels move: x, y, width, height, corner and strength for each, as
+     * `OpagentPanel` in `scene.h` has them. For the scene to soften what lies under them.
+     */
+    @JvmStatic
+    fun panels(values: FloatArray) {
+        main.post { home?.panels(values) }
+    }
 
     /** The numbers line is showing. */
     fun counting() = flags() != 0
