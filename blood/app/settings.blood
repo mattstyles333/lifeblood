@@ -15,6 +15,23 @@ pub enum Msg {
     Back
     /// Today's Settings.
     Classic
+    // One press each, sent as it is. A switch carries the value wanted.
+    Fix { id: str }
+    FixDismiss { id: str }
+    /// Shows or hides what a fix is about, when there are too many to say it for all.
+    FixAbout { id: str }
+    Motion { to: u64 }
+    Clock { on: bool }
+    Photo { act: str }
+    ClassicHome { on: bool }
+    SetDefault
+    SetAi { key: str }
+    Unhide { key: str }
+    ResetPins
+    Grant { id: str }
+    UpdatesAuto { on: bool }
+    Update { act: str }
+    Diagnostics { on: bool }
     Day(next.settings_day.Msg)
     Agents(next.settings_agents.Msg)
 }
@@ -26,6 +43,8 @@ pub struct State {
     pub at: Group = .Top
     pub day: next.settings_day.State = next.settings_day.State {}
     pub agents: next.settings_agents.State = next.settings_agents.State {}
+    /// The fix whose words are open.
+    open_fix: str = ""
     /// The page has just changed and has yet to arrive.
     arriving: bool = false
     /// Where TalkBack should go, once.
@@ -71,10 +90,10 @@ fn Group.key(g: Group) -> str {
 /// Whether a group has a page here yet.
 priv fn drawn(g: Group) -> bool {
     match g {
-        .Look => true
+        .Look | .Home | .About => true
         .Day | .Links | .Health => next.settings_day.drawn(g)
         .Agents | .Perms => next.settings_agents.drawn(g)
-        .Top | .Home | .About => false
+        .Top => false
     }
 }
 
@@ -89,6 +108,11 @@ priv fn shown(s: State, g: Group) -> bool {
 }
 
 /// A group's state in words for its row.
+/// Why a group has nothing to count.
+priv fn unset(all: Slice, why: str) -> str {
+    if all.trial { "Comes with Opagent 3.0" } else if why != "" { why.clone() } else { "Not set up" }
+}
+
 priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
     if g is .Look {
         return match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
@@ -97,8 +121,12 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
     let all = s.slice
     match g {
         .Top | .Look => ""
-        .Home => if !all.home.is_default { "Opagent isn't your home app yet" } else { "${all.home.hidden.len()} hidden apps" }
+        .Home => {
+            let n = all.home.hidden.len()
+            if !all.home.is_default { "Opagent isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
+        }
         .Day => {
+            if all.day.sources.is_empty() { return unset(all, all.day.why) }
             if all.day.why != "" { return all.day.why.clone() }
             let on: u64 = 0
             for i in 0..all.day.sources.len() { if all.day.sources[i].on { on += 1 } }
@@ -110,9 +138,13 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
             "$code$hub"
         }
         .Agents => {
-            let tools = if all.agents.tools is .Some(t) { if t.on { "Phone tools on" } else { "Phone tools off" } } else { "" }
-            let control = if all.agents.control is .Some(k) { if k.on { ", hub control on" } else { ", hub control off" } } else { "" }
-            "$tools$control"
+            let tools = if all.agents.tools is .Some(t) {
+                let n: u64 = 0
+                for i in 0..t.rows.len() { if t.rows[i].on && !t.rows[i].waiting { n += 1 } }
+                if !t.on { "Phone tools off" } else if n == 1 { "1 tool on" } else { "$n tools on" }
+            } else { "" }
+            let control = if all.agents.control is .Some(k) { if k.on { "hub control on" } else { "hub control off" } } else { "" }
+            if tools == "" && control == "" { unset(all, "") } else if control == "" { tools.clone() } else if tools == "" { "H${control[1..]}" } else { "$tools, $control" }
         }
         .Perms => {
             let missing: u64 = 0
@@ -124,44 +156,107 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
     }
 }
 
-/// One theme as a choice, drawn with its own look, so that it is what you will get.
-priv fn choice<Msg>(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, name: str, about: str, move msg: Msg) {
-    let own = kit.Look.of(theme, c.model.look.hour)
-    own.curve = c.look.curve
-    own.held = c.look.held
-    own.calm = c.look.calm
-    let on = next.theme_of(c.model.look.theme) == theme
-    let said = if on { "$name, in use. $about" } else { "$name. $about" }
-    kit.panel(mut v, own, key) { mut v =>
-        kit.row(mut v, own, "pick", said, move msg) { mut v =>
-            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                kit.text(mut v, own, "name", .Title, name)
-                kit.text(mut v, own, "about", .Meta, about, .Soft)
-                // The colours that mean something: asks for you, at work, and the choice.
-                v.row("colours", ui.Box { w: .Fill, h: .Fixed { pt: 16.0 }, gap: 8.0, align: .Center }) { mut v =>
-                    dot(mut v, "accent", own.accent)
-                    dot(mut v, "live", own.live)
-                    dot(mut v, "ink", own.ink)
-                }
-                if on { kit.text(mut v, own, "used", .Meta, "In use", .Accent) }
+/// The three themes as windows, the one in use the widest. Side by side while the words are small enough, else one
+/// under another. One press changes the whole interface.
+priv fn looks(mut v: ui.View<Msg>, c: next.Ctx) {
+    let inner = c.width - 2.0 * c.look.page_pad
+    let now = next.theme_of(c.model.look.theme)
+    let stacked = c.look.pt(15.0) > 20.0
+    let gap: f32 = 8.0
+    v.stack("looks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let signal = v.spring("signal", if now is .Signal { 1.0 } else { 0.0 }, c.look.r#move)
+        let land = v.spring("land", if now is .Land { 1.0 } else { 0.0 }, c.look.r#move)
+        let glass = v.spring("glass", if now is .Glass { 1.0 } else { 0.0 }, c.look.r#move)
+        let share = [1.0 + 0.6 * ui.clamp01(signal), 1.0 + 0.6 * ui.clamp01(land), 1.0 + 0.6 * ui.clamp01(glass)]
+        let each = (inner - 2.0 * gap) / (share[0u64] + share[1u64] + share[2u64])
+        let side = ui.Box { w: .Fill, h: .Hug, gap }
+        if stacked {
+            v.col("list", side) { mut v =>
+                window(mut v, c, "signal", .Signal, "Points of light. Quick and exact.", inner, 72.0)
+                window(mut v, c, "land", .Land, "The valley at this hour. Slow and soft.", inner, 72.0)
+                window(mut v, c, "glass", .Glass, "Light through a prism. It has weight.", inner, 72.0)
+            }
+        } else {
+            v.row("list", side) { mut v =>
+                window(mut v, c, "signal", .Signal, "Points of light. Quick and exact.", each * share[0u64], 168.0)
+                window(mut v, c, "land", .Land, "The valley at this hour. Slow and soft.", each * share[1u64], 168.0)
+                window(mut v, c, "glass", .Glass, "Light through a prism. It has weight.", each * share[2u64], 168.0)
             }
         }
     }
 }
 
-priv fn dot<Msg>(mut v: ui.View<Msg>, key: str, colour: ui.Color) {
-    v.rect(key, ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: v.style(ui.Style { bg: .Some(colour), radius: 5.0 }) })
+priv fn window(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, about: str, w: f32, art: f32) {
+    let own = kit.Look.of(theme, c.model.look.hour)
+    own.curve = c.look.curve
+    own.held = c.look.held
+    own.calm = c.look.calm
+    let on = next.theme_of(c.model.look.theme) == theme
+    let name = match theme { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
+    let said = if on { "$name, in use. $about" } else { "$name. $about" }
+    kit.look_window(mut v, own, key, name, on, said, w, art, .Pick { to: theme })
+}
+
+priv fn fix_words(mut v: ui.View<Msg>, c: next.Ctx, it: FixRow, few: bool, open: bool) {
+    let state = if open { it.detail.clone() } else { "What is this?" }
+    kit.value_row(mut v, c.look, "what", kit.Setting { label: it.label.clone(), state, disabled: few }, .FixAbout { id: it.id.clone() })
+}
+
+/// What is missing, each with the way to set it right. With many, the words about each open on a press, so that the
+/// looks stay in sight.
+priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if s.slice.fix.is_empty() { return }
+    let few = s.slice.fix.len() <= 2u64
+    v.col("fix", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        kit.text(mut v, c.look, "head", .Body, "Needs fixing", .Accent)
+        v.describe_heading()
+        for i in 0..s.slice.fix.len() {
+            let it = s.slice.fix[i]
+            let open = few || s.open_fix == it.id
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                // With large words the button goes under them, so that no word is split.
+                if c.look.pt(15.0) > 20.0 {
+                    fix_words(mut v, c, it, few, open)
+                    if it.action != "" { kit.named_button(mut v, c.look, "act", it.action, "${it.action}: ${it.label}", .Fix { id: it.id.clone() }) }
+                } else {
+                    v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => fix_words(mut v, c, it, few, open) }
+                        if it.action != "" { kit.named_button(mut v, c.look, "act", it.action, "${it.action}: ${it.label}", .Fix { id: it.id.clone() }, .Fixed { pt: std.num.max<f32>(84.0, c.look.pt(c.look.body.size) * 5.5) }) }
+                    }
+                }
+                // Only Samsung's advice can be put away: Android can't say whether it was followed.
+                if it.id == "samsung" { kit.button(mut v, c.look, "dismiss", "Don't show this again", .Quiet, .FixDismiss { id: it.id.clone() }) }
+            }
+        }
+    }
 }
 
 priv fn room(c: next.Ctx) -> ui.Insets {
     let pad = c.look.page_pad
-    ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + next.dock.HEIGHT + 24.0 }
+    ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 }
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let pad = room(c)
+    // Why a press was refused sits above the gesture bar, seen wherever the press was. The pages scroll with that much
+    // more room, so that their ends come clear of it.
+    let said = s.slice.notice != ""
+    if said { pad.bottom += c.look.pt(c.look.meta.size) * 6.0 }
+    // The page's own ground, so that every word reads over any sky at any hour.
+    v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground") }
     v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
-    if s.at is .Top { return }
+    if !(s.at is .Top) { draw_group(s, c, pad, mut v) }
+    if said {
+        v.col("said", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, right: c.look.page_pad, bottom: c.bottom + 8.0 } }) { mut v =>
+            v.spacer("above", .Fill, .Fill)
+            v.col("box", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 6.0), style: v.style(ui.Style { bg: .Some(c.look.ground), radius: c.look.corner_control, border_w: 1.5, border: .Some(c.look.accent) }) }) { mut v =>
+                kit.notice_line(mut v, c.look, "notice", s.slice.notice)
+            }
+        }
+    }
+}
+
+priv fn draw_group(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
     let g = s.at
     v.scroll(g.key(), ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad }) { mut v =>
         let said = "${g.title()}. Back to Settings"
@@ -171,17 +266,13 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 kit.text(mut v, c.look, "name", .Title, g.title())
             }
         }
-        kit.notice_line(mut v, c.look, "notice", s.slice.notice)
         match g {
-            .Look => {
-                choice(mut v, c, "signal", .Signal, "Signal", "Points of light. Quick and exact.", .Pick { to: .Signal })
-                choice(mut v, c, "land", .Land, "Land", "The valley at this hour. Slow and soft.", .Pick { to: .Land })
-                choice(mut v, c, "glass", .Glass, "Glass", "Light through a prism. It has weight.", .Pick { to: .Glass })
-                kit.value_row(mut v, c.look, "more", kit.Setting { label: "Motion, clock and photo", state: "In today's Settings" }, .Classic)
-            }
+            .Look => look_page(s, c, mut v)
+            .Home => home_page(s, c, mut v)
+            .About => about_page(s, c, mut v)
             .Day | .Links | .Health => v.scope("sub", |move m: next.settings_day.Msg| -> Msg { .Day(move m) }, |mut v| { next.settings_day.draw(s.day, c, s.slice, g, mut v) })
             .Agents | .Perms => v.scope("sub", |move m: next.settings_agents.Msg| -> Msg { .Agents(move m) }, |mut v| { next.settings_agents.draw(s.agents, c, s.slice, g, mut v) })
-            .Top | .Home | .About => ()
+            .Top => ()
         }
     }
 }
@@ -191,11 +282,121 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
     v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad, style: v.style(ui.Style { opacity: if s.at is .Top { 1.0 } else { 0.0 } }) }) { mut v =>
         kit.text(mut v, c.look, "title", .Title, "Settings")
         v.describe_heading()
-        kit.notice_line(mut v, c.look, "notice", s.slice.notice)
-        for g in GROUPS {
-            if !shown(s, g) { continue }
-            let msg: Msg = if drawn(g) { .Open { group: g } } else { .Classic }
-            kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, move msg)
+        fixes(s, c, mut v)
+        looks(mut v, c)
+        let in_use = match next.theme_of(c.model.look.theme) { .Signal => "Signal: points of light, quick and exact.", .Land => "Land: the valley at this hour, slow and soft.", .Glass => "Glass: light through a prism, with weight." }
+        // The looks' own line: what the one in use is like, and the way to the rest of them.
+        kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" }, help: in_use }, .Open { group: .Look })
+        v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
+            for g in GROUPS {
+                if g is .Look || !shown(s, g) { continue }
+                let msg: Msg = if drawn(g) { .Open { group: g } } else { .Classic }
+                kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, move msg)
+            }
+        }
+    }
+}
+
+/// A group of rows' name.
+priv fn section(mut v: ui.View<Msg>, c: next.Ctx, key: str, words: str) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
+        kit.text(mut v, c.look, "name", .Body, words, .Soft)
+        v.describe_heading()
+    }
+}
+
+priv const MOTIONS: [str; 3] = ["calm", "normal", "lively"]
+
+priv fn motion_at(wire: str) -> u64 { if wire == "calm" { 0u64 } else if wire == "lively" { 2u64 } else { 1u64 } }
+
+priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    looks(mut v, c)
+    if !s.have { return }
+    let look = s.slice.look
+    if look.motion != "" {
+        section(mut v, c, "motion_head", "Motion")
+        kit.tabs(mut v, c.look, "motion", ["Calm", "Normal", "Lively"], motion_at(look.motion), |i| .Motion { to: i })
+    }
+    kit.switch_row(mut v, c.look, "clock", kit.Setting { label: "Show the clock", help: "Time and date on Home" }, look.clock, |on| .Clock { on })
+
+    // The trial has no classic home, so nothing about it is shown there.
+    if !s.slice.trial { classic(s, c, mut v) }
+}
+
+priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = s.slice.look
+    section(mut v, c, "photo_head", "Photo for the classic home")
+    let photo = look.photo
+    let held = if photo.busy { "Working…" } else { "" }
+    kit.notice_line(mut v, c.look, "note", photo.note, .Soft)
+    kit.value_row(mut v, c.look, "choose", kit.Setting { label: "Choose a photo", state: held.clone(), disabled: photo.busy }, .Photo { act: "choose" })
+    let roll = if photo.roll_size > 0 { "${photo.roll_size} photos, one a day" } else { "Up to ${photo.roll_max}, one a day" }
+    kit.value_row(mut v, c.look, "roll", kit.Setting { label: "Choose a roll of photos", state: roll, disabled: photo.busy }, .Photo { act: "roll" })
+    kit.value_row(mut v, c.look, "bing", kit.Setting { label: "Bing picture", state: if photo.roll_size > 0 { "Back to Bing's pictures" } else { "Show the next one" }, disabled: photo.busy }, .Photo { act: "bing" })
+    if photo.has_previous {
+        kit.value_row(mut v, c.look, "previous", kit.Setting { label: "Previous picture", state: "The one before this", disabled: photo.busy }, .Photo { act: "previous" })
+    }
+    section(mut v, c, "classic_head", "Classic home")
+    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Today's home instead of this one" }, look.classic, |on| .ClassicHome { on })
+}
+
+priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !s.have { return }
+    let home = s.slice.home
+    if home.is_default {
+        kit.value_row(mut v, c.look, "default", kit.Setting { label: "Home app", state: "Opagent is your home app", disabled: true }, .SetDefault)
+    } else {
+        kit.action_row(mut v, c.look, "default", kit.Setting { label: "Set as home app", state: "Opagent isn't your home app yet", waiting: true }, .SetDefault)
+    }
+    section(mut v, c, "ask_head", "Ask app")
+    if home.ais.is_empty() {
+        kit.value_row(mut v, c.look, "no_ai", kit.Setting { label: "No Ask app found", state: "Install Grok, ChatGPT, Gemini, Claude or OpenCode", disabled: true }, .SetDefault)
+    }
+    for i in 0..home.ais.len() {
+        let ai = home.ais[i]
+        v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            kit.value_row(mut v, c.look, "ai", kit.Setting { label: ai.label.clone(), state: if ai.on { "In use" } else { "" } }, .SetAi { key: if ai.on { "" } else { ai.key.clone() } })
+        }
+    }
+    section(mut v, c, "hidden_head", "Hidden apps")
+    if home.hidden.is_empty() {
+        kit.value_row(mut v, c.look, "none", kit.Setting { label: "None hidden", state: "Hold an app to hide it", disabled: true }, .SetDefault)
+    }
+    v.col("hidden", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..home.hidden.len() {
+            let app = home.hidden[i]
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.value_row(mut v, c.look, "app", kit.Setting { label: app.label.clone(), state: "Show again" }, .Unhide { key: app.key.clone() })
+            }
+        }
+    }
+    section(mut v, c, "dock_head", "Dock")
+    kit.action_row(mut v, c.look, "reset", kit.Setting { label: "Reset dock pins", help: "Its four places fill from use again" }, .ResetPins)
+    section(mut v, c, "access_head", "Access")
+    kit.value_row(mut v, c.look, "usage", kit.Setting { label: "Usage access", state: if home.usage_access { "Allowed. Apps are ranked by use" } else { "Not allowed. Press to allow" }, waiting: !home.usage_access }, .Grant { id: "usage_access" })
+    kit.value_row(mut v, c.look, "media", kit.Setting { label: "Media access", state: if home.media_access { "Allowed. Shows what is playing" } else { "Not allowed. Press to allow" }, waiting: !home.media_access }, .Grant { id: "notification_access" })
+}
+
+priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !s.have { return }
+    kit.value_row(mut v, c.look, "version", kit.Setting { label: "Version", state: s.slice.version.clone(), disabled: true }, .Back)
+    if s.slice.about.updates is .Some(u) {
+        section(mut v, c, "updates_head", "Updates")
+        kit.switch_row(mut v, c.look, "auto", kit.Setting { label: "Automatic updates" }, u.auto, |on| .UpdatesAuto { on })
+        kit.notice_line(mut v, c.look, "status", u.status, .Soft)
+        if u.busy { kit.notice_line(mut v, c.look, "busy", "Working…", .Soft) }
+        if u.can_check { kit.action_row(mut v, c.look, "check", kit.Setting { label: "Check for updates" }, .Update { act: "check" }) }
+        if u.can_download { kit.action_row(mut v, c.look, "download", kit.Setting { label: "Download the update" }, .Update { act: "download" }) }
+        if u.can_install { kit.action_row(mut v, c.look, "install", kit.Setting { label: "Install the update" }, .Update { act: "install" }) }
+    }
+    // The trial never starts diagnostics, so it has no row for them.
+    let d = s.slice.about.diagnostics
+    if !s.slice.trial && d.text != "" {
+        section(mut v, c, "diagnostics_head", "Diagnostics")
+        if d.built_in {
+            kit.switch_row(mut v, c.look, "diagnostics", kit.Setting { label: "Send diagnostics", help: d.text.clone() }, d.on, |on| .Diagnostics { on })
+        } else {
+            kit.notice_line(mut v, c.look, "none", d.text, .Soft)
         }
     }
 }
@@ -255,7 +456,7 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
-        .Pick { to } => out.go(.Theme { to })
+        .Pick { to } => if to != next.theme_of(c.model.look.theme) { out.go(.Theme { to }) }
         .Open { group } => {
             s.at = group
             s.arriving = true
@@ -263,6 +464,22 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         }
         .Back => back(mut s)
         .Classic => out.send(.Classic { screen: "settings" })
+        .Fix { id } => out.send(.Fix { id: id.clone() })
+        .FixDismiss { id } => out.send(.FixDismiss { id: id.clone() })
+        .FixAbout { id } => s.open_fix = if s.open_fix == id { "" } else { id.clone() }
+        // The tab already chosen asks for nothing.
+        .Motion { to } => if to < 3u64 && to != motion_at(s.slice.look.motion) { out.send(.SetMotion { to: MOTIONS[to].clone() }) }
+        .Clock { on } => out.send(.SetClock { on })
+        .Photo { act } => out.send(.Photo { act: act.clone() })
+        .ClassicHome { on } => out.send(.ClassicHome { on })
+        .SetDefault => out.send(.SetDefault)
+        .SetAi { key } => if key != "" { out.send(.SetAi { key: key.clone() }) }
+        .Unhide { key } => out.send(.Unhide { key: key.clone() })
+        .ResetPins => out.send(.ResetPins)
+        .Grant { id } => out.send(.Grant { id: id.clone() })
+        .UpdatesAuto { on } => out.send(.UpdatesAuto { on })
+        .Update { act } => out.send(.Update { act: act.clone() })
+        .Diagnostics { on } => out.send(.Diagnostics { on })
         .Day(it) => {
             let k = ui.Cmds.new<next.settings_day.Msg>()
             next.settings_day.on(mut s.day, c, s.slice, it, mut k, mut out)
