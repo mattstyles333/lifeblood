@@ -14,6 +14,8 @@ priv const PET_RING: f32 = 4.0
 priv const PET_GROUND: f32 = 5.0
 priv const PET_CAP: f32 = 6.0
 priv const PET_KNOLL: f32 = 7.0
+priv const PET_ARM: f32 = 8.0
+priv const PET_TUFT: f32 = 9.0
 
 /// The egg: middle height, half sizes, and how much narrower it gets towards the top. `shaders/pet.vert` too.
 priv const PET_MID: f32 = 1.13
@@ -61,9 +63,9 @@ struct PetPart {
 pub struct PetPlace {
     /// His feet's middle, 0..1 from the top left.
     pub x: f32 = 0.5
-    pub y: f32 = 0.8
+    pub y: f32 = 0.775
     /// His body's height as a part of the window's.
-    pub tall: f32 = 0.25
+    pub tall: f32 = 0.14
     /// Window width by height.
     pub aspect: f32 = 0.4615
 }
@@ -149,7 +151,7 @@ fn pet_stroke(x: f32, y: f32, half: f32, bend: f32, thick: f32, colour: math.Vec
 
 fn pet_line(x: f32, y: f32, half: f32, bend: f32, thick: f32) -> PetPart { pet_stroke(x, y, half, bend, thick, PET_INK, 0.15) }
 
-fn pet_face(mut l: PetList, c: [f32; 28], blink: f32) {
+fn pet_face(mut l: PetList, c: [f32; 30], blink: f32) {
     let lx = c[CH_LOOK_X] * 0.11
     let ly = c[CH_LOOK_Y] * 0.085
     let open = std.num.clamp(c[CH_EYES], 0.0, 1.15) * blink
@@ -174,7 +176,7 @@ fn pet_face(mut l: PetList, c: [f32; 28], blink: f32) {
     let gape = std.num.max(c[CH_MOUTH_OPEN], 0.0)
     let bend = c[CH_MOUTH_BEND]
     if gape > 0.012 {
-        let at = v3(mx, my - gape * 0.4, pet_front(mx, my) - 0.05)
+        let at = v3(mx, my - gape * 0.4, pet_front(mx, my) - gape * 0.35)
         l.add(pet_ball(at, gape, v3(0.95, 1.1, 0.75), PET_BEAN + 10.0, PET_INK, 0.0))
     }
     let line = std.num.clamp(1.0 - gape * 16.0, 0.0, 1.0)
@@ -183,7 +185,7 @@ fn pet_face(mut l: PetList, c: [f32; 28], blink: f32) {
 
 /// A shoulder and its hand, in the body's own space. `angle` is from hanging straight down, out to the side; `reach`
 /// takes the hand to the keys, where `angle` lifts it off them. In the rain the left one goes to the umbrella.
-fn pet_arm(c: [f32; 28], i: u64) -> (math.Vec3, math.Vec3) {
+fn pet_arm(c: [f32; 30], i: u64) -> (math.Vec3, math.Vec3, math.Vec3) {
     let side: f32 = if i == 0 { -1.0 } else { 1.0 }
     let angle = c[if i == 0 { CH_ARM_L } else { CH_ARM_R }]
     let r = sane(c[if i == 0 { CH_REACH_L } else { CH_REACH_R }], 0.0, 1.0)
@@ -195,29 +197,34 @@ fn pet_arm(c: [f32; 28], i: u64) -> (math.Vec3, math.Vec3) {
     // The keys do not lean with him, so take his lean out of where they are.
     let pitch = c[CH_PITCH]
     let (cp, sp) = (std.f32.cos(pitch), std.f32.sin(pitch))
-    let ky: f32 = 0.52 + (angle - 0.55) * 0.45
-    let kz: f32 = 1.27
-    let key = v3(side * 0.46, 0.2 + ky * cp + kz * sp, kz * cp - ky * sp)
-    root = root.lerp(v3(side * 0.88, 0.90, 0.30), r)
+    let ky: f32 = 0.42 + (angle - 0.55) * 0.55
+    let kz: f32 = 1.22
+    let key = v3(side * 0.42, 0.2 + ky * cp + kz * sp, kz * cp - ky * sp)
+    // The elbow: a soft bow outwards and down, the other way up when the arm is raised.
+    let elbow = root.lerp(hand, 0.5).add(v3(side * 0.035, -0.02 + 0.08 * up, 0.04))
+    root = root.lerp(v3(side * 0.82, 0.92, 0.22), r)
     hand = hand.lerp(key, r)
+    elbow = elbow.lerp(v3(side * 0.94, 0.60, 0.72), r)
     if i == 0 {
         let u = std.num.clamp(c[CH_UMBRELLA], 0.0, 1.0)
         root = root.lerp(v3(-0.82, 1.08, 0.22), u)
         hand = hand.lerp(v3(-1.10, 1.02, 0.50), u)
+        elbow = elbow.lerp(v3(-1.14, 0.90, 0.30), u)
     }
-    (root, hand)
+    (root, elbow, hand)
 }
 
 /// Lists him, posed as `c`, in the props of scene `kind`.
-fn pet_parts(mut l: PetList, c: [f32; 28], kind: u32, lift: f32, t: f32, blink: f32) {
+fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: f32) {
     pet_face(mut l, c, blink)
     let one = math.Vec3.ONE
     let desk = c[CH_DESK]
     for i in 0..2u64 {
         let side: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let (root, hand) = pet_arm(c, i)
-        // Thick at the shoulder, where `pet.vert` runs it into the body.
-        l.add(pet_bean(root, 0.20, hand, 0.145, one, PET_BEAN + 10.0, PET_SKIN, 0.3))
+        let (root, elbow, hand) = pet_arm(c, i)
+        // Soft and broad at the shoulder, where `pet.vert` runs it into the body, narrow at the wrist, a round hand.
+        // The stretch slot is the elbow it bends through.
+        l.add(pet_bean(root, 0.25, hand, 0.16, elbow, PET_ARM + 10.0, PET_SKIN, 0.3))
         // Feet stay on the ground while the body squashes; they tuck a little in a hop, and part for the keyboard.
         let up = std.num.max(c[if i == 0 { CH_FOOT_L } else { CH_FOOT_R }], 0.0) + std.num.min(lift * 0.15, 0.06)
         let apart = 0.10 * std.num.clamp(desk, 0.0, 1.0)
@@ -225,51 +232,80 @@ fn pet_parts(mut l: PetList, c: [f32; 28], kind: u32, lift: f32, t: f32, blink: 
     }
 
     if desk > 0.02 {
-        // A small keyboard on a stem in front of him, narrow enough to leave his feet in sight.
+        // A small keyboard held low in front of him, narrow enough to leave his feet in sight at its ends.
         let drop = (desk - 1.0) * 0.35
-        l.add(pet_bean(v3(0.0, 0.02, 1.27), 0.11 * desk, v3(0.0, 0.50 + drop, 1.27), 0.065 * desk, one, PET_BEAN, PET_SLATE, 0.5))
-        l.add(pet_bean(v3(-0.52, 0.50 + drop, 1.34), 0.13 * desk, v3(0.52, 0.50 + drop, 1.34), 0.13 * desk, v3(1.0, 0.46, 1.7), PET_BEAN, PET_SLATE, 0.6))
-        l.add(pet_bean(v3(-0.50, 0.57 + drop, 1.22), 0.09 * desk, v3(0.50, 0.57 + drop, 1.22), 0.09 * desk, v3(1.0, 0.5, 1.0), PET_BEAN, PET_SLATE, 0.6))
+        let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0)
+        l.add(pet_bean(v3(-0.50, 0.34 + drop, 1.24), 0.14 * desk, v3(0.50, 0.34 + drop, 1.24), 0.14 * desk, v3(1.0, 0.55, 1.75), PET_BEAN, PET_SLATE, 0.6))
         for i in 0..6u32 {
-            let x = (i.to_f32() - 2.5) * 0.18
-            let near: f32 = if i % 2 == 0 { 1.45 } else { 1.22 }
-            let top: f32 = if i % 2 == 0 { 0.562 } else { 0.625 }
-            // The half under a hand that is down is lit.
+            let x = (i.to_f32() - 2.5) * 0.19
+            let near: f32 = if i % 2 == 0 { 1.36 } else { 1.14 }
+            let top: f32 = if i % 2 == 0 { 0.425 } else { 0.475 }
+            // The half under a hand that is down is lit, and all of it far brighter the busier he is.
             let angle = c[if i < 3 { CH_ARM_L } else { CH_ARM_R }]
             let hit = 1.0 - std.num.clamp((angle - 0.55) * 9.0, 0.0, 1.0)
-            let glow = PET_LIVE.scale(0.22 + 0.55 * hit * (0.5 + 0.5 * pet_wave(t + i.to_f32() * 0.37, 2.0)))
-            l.add(pet_bean(v3(x - 0.04, top + drop, near), 0.030 * desk, v3(x + 0.04, top + drop, near), 0.030 * desk, v3(1.0, 0.6, 1.3), PET_BEAN, glow, 2.0))
+            let glow = PET_LIVE.scale(0.10 + 0.35 * busy + (0.25 + 0.55 * busy) * hit * (0.5 + 0.5 * pet_wave(t + i.to_f32() * 0.37, 2.0)))
+            l.add(pet_bean(v3(x - 0.05, top + drop, near), 0.038 * desk, v3(x + 0.05, top + drop, near), 0.038 * desk, v3(1.0, 0.6, 1.4), PET_BEAN, glow, 2.0))
+        }
+        // Bits of work flying up off the keys when there is a lot of it.
+        let bits = std.num.clamp((busy - 0.5) * 2.0, 0.0, 1.0) * desk
+        if bits > 0.05 {
+            for i in 0..5u32 {
+                let run = t * (0.55 + 0.25 * pet_dice(i)) + i.to_f32() * 0.2 + 0.11
+                let up = run - std.f32.floor(run)
+                let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+                let at = v3(side * (0.95 + 0.35 * up + 0.25 * pet_dice(i + 5)), 0.55 + 1.35 * up, 0.9)
+                let size = 0.042 * bits * (1.0 - smoothstep(0.65, 1.0, up))
+                if size < 0.02 { continue }
+                l.add(pet_bean(at, size, at.add(v3(0.10 + 0.14 * pet_dice(i + 9), 0.0, 0.0)), size, one, PET_BEAN, PET_LIVE.scale(0.8), 2.0))
+            }
+        }
+    }
+
+    let blush = c[CH_BLUSH]
+    if blush > 0.05 {
+        for i in 0..2u64 {
+            let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+            let x = side * 0.64 + c[CH_LOOK_X] * 0.11
+            let y = 1.23 + c[CH_LOOK_Y] * 0.07
+            l.add(pet_ball(v3(x, y, pet_front(x, y) - 0.022), 0.13 * blush, v3(1.2, 0.6, 0.3), PET_BEAN + 10.0, v3(0.70, 0.075, 0.13), 0.0))
         }
     }
 
     let glasses = c[CH_GLASSES]
     if glasses > 0.02 {
-        // Drawn on the skin like the mouth, so they sit on his face wherever it turns.
+        // Big dark lenses in a lighter rim, a bridge arched between them and arms going back round his sides.
         let y = 1.43 + c[CH_LOOK_Y] * 0.085 + (1.0 - glasses) * 0.45
-        let dark = PET_SLATE.scale(0.3)
+        let rim = v3(0.075, 0.095, 0.13)
         for i in 0..2u64 {
             let side: f32 = if i == 0 { -1.0 } else { 1.0 }
             let x = side * 0.43 + c[CH_LOOK_X] * 0.11
-            l.add(pet_ball(v3(x, y, pet_front(x, y) + 0.05), 0.175 * glasses, v3(1.12, 0.92, 0.42), PET_BEAN + 10.0, dark, 1.0))
-            l.add_tube(pet_stroke(side * 0.70, y + 0.06, 0.12 * glasses, 0.01, 0.024 * glasses, PET_INK, 0.8))
+            let z = pet_front(x, y)
+            l.add(pet_ball(v3(x, y, z + 0.035), 0.295 * glasses, v3(1.06, 0.92, 0.22), PET_BEAN + 10.0, rim, 1.0))
+            l.add(pet_ball(v3(x, y, z + 0.075), 0.235 * glasses, v3(1.06, 0.92, 0.22), PET_BEAN + 10.0, v3(0.003, 0.006, 0.012), 1.0))
+            l.add_tube(pet_stroke(side * 0.80 + c[CH_LOOK_X] * 0.05, y + 0.06, 0.10 * glasses, 0.012, 0.034 * glasses, rim, 0.8))
         }
-        l.add_tube(pet_stroke(c[CH_LOOK_X] * 0.08, y + 0.05, 0.22 * glasses, 0.025, 0.026 * glasses, PET_INK, 0.8))
+        l.add_tube(pet_stroke(c[CH_LOOK_X] * 0.11, y + 0.03, 0.15 * glasses, 0.075, 0.04 * glasses, rim, 0.8))
     }
 
     let scarf = c[CH_SCARF]
     if scarf > 0.02 {
-        let y = 0.80 + (1.0 - scarf) * 0.3
-        l.add_tube(PetPart { ay: y, bx: 0.05, br: 0.125 * scarf, kind: PET_RING + 10.0, r: PET_CLOTH.x, g: PET_CLOTH.y, b: PET_CLOTH.z })
-        let x: f32 = 0.42
-        let z = pet_front(x, y) + 0.09
+        // Wound where a neck would be, under his mouth, knotted to one side with a short end hanging.
+        let y = 1.28 + (1.0 - scarf) * 0.3
+        // Two turns of wool, one over the other.
+        l.add_tube(PetPart { ay: y, bx: 0.37, br: 0.14 * scarf, kind: PET_RING + 10.0, r: PET_CLOTH.x, g: PET_CLOTH.y, b: PET_CLOTH.z })
+        l.add_tube(PetPart { ay: y - 0.13, bx: 0.34, br: 0.11 * scarf, kind: PET_RING + 10.0, r: PET_CLOTH.x * 0.7, g: PET_CLOTH.y * 0.7, b: PET_CLOTH.z * 0.7 })
+        let x: f32 = 0.30
+        let z = pet_front(x, y - 0.36) + 0.13
         let sway = 0.03 * pet_wave(t, 0.4)
-        l.add(pet_bean(v3(x, y - 0.03, z), 0.12 * scarf, v3(x + 0.10 + sway, y - 0.45 * scarf, z - 0.04), 0.135 * scarf, v3(1.0, 1.0, 0.55), PET_BEAN + 10.0, PET_CLOTH, 0.0))
+        let knot = v3(x, y - 0.36, z)
+        l.add(pet_ball(knot, 0.17 * scarf, v3(1.05, 0.9, 0.75), PET_BEAN + 10.0, PET_CLOTH, 0.0))
+        l.add(pet_bean(knot, 0.09 * scarf, v3(x + 0.14 + sway, y - 0.80 * scarf, z + 0.03), 0.15 * scarf, v3(1.0, 1.0, 0.45), PET_BEAN + 10.0, PET_CLOTH.scale(1.25), 0.0))
     }
 
     let snow = c[CH_SNOW]
     if snow > 0.02 {
         // Lies on the top of the egg: `ar` is how far down it reaches, as a part of the egg's height, `br` how thick.
-        l.add_tube(PetPart { ar: 0.34 * snow, br: 0.085 * snow, kind: PET_CAP + 10.0, r: 0.50, g: 0.56, b: 0.66, gloss: 0.25 })
+        l.add_tube(PetPart { ar: 0.30 * snow, br: 0.14 * snow, kind: PET_CAP + 10.0, r: 0.34, g: 0.41, b: 0.55, gloss: 0.1 })
         for i in 0..7u32 {
             let fall = t * (0.16 + 0.07 * pet_dice(i)) + pet_dice(i + 20)
             let down = fall - std.f32.floor(fall)
@@ -280,7 +316,7 @@ fn pet_parts(mut l: PetList, c: [f32; 28], kind: u32, lift: f32, t: f32, blink: 
 
     let umbrella = c[CH_UMBRELLA]
     if umbrella > 0.02 {
-        let (_, hand) = pet_arm(c, 0)
+        let (_, _, hand) = pet_arm(c, 0)
         // Calm colours, one for each scene: orange and amber are kept for "needs you".
         let cloth = if kind == LAND { v3(0.010, 0.090, 0.085) } else if kind == SIGNAL { v3(0.022, 0.070, 0.190) } else { v3(0.115, 0.045, 0.300) }
         let cap = hand.lerp(v3(-0.18, 2.42, 0.10), umbrella)
@@ -290,7 +326,8 @@ fn pet_parts(mut l: PetList, c: [f32; 28], kind: u32, lift: f32, t: f32, blink: 
         l.add(pet_bean(hand, 0.04 * umbrella, heel, 0.04 * umbrella, one, PET_BEAN + 10.0, PET_INK, 0.8))
         l.add(pet_bean(heel, 0.04 * umbrella, heel.add(v3(0.12, -0.03, 0.0)), 0.04 * umbrella, one, PET_BEAN + 10.0, PET_INK, 0.8))
         l.add(pet_bean(hand.add(v3(-0.09, 0.04, 0.13)), 0.07 * umbrella, hand.add(v3(0.07, -0.02, 0.14)), 0.055 * umbrella, one, PET_BEAN + 10.0, PET_SKIN, 0.3))
-        l.add(pet_ball(cap, 1.30 * umbrella, v3(1.0, 0.46, 0.85), PET_DOME + 10.0, cloth, 0.45))
+        // Eight ribs and a scalloped edge: `pet.vert` makes it on the tubes' grid.
+        l.add_tube(pet_ball(cap, 1.34 * umbrella, v3(1.0, 0.60, 0.85), PET_DOME + 10.0, cloth, 0.3))
         l.add(pet_ball(cap.add(v3(0.0, 0.60 * umbrella, 0.0)), 0.055 * umbrella, one, PET_BEAN + 10.0, PET_SLATE, 0.8))
     }
 
@@ -335,15 +372,18 @@ fn pet_parts(mut l: PetList, c: [f32; 28], kind: u32, lift: f32, t: f32, blink: 
 
 /// The frame of `p` as it stands.
 fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame {
-    let c: [f32; 28] = [0.0; 28]
+    let c: [f32; 30] = [0.0; 30]
     for i in 0..CHANNELS { c[i] = p.at[i].x }
     let breath = c[CH_BREATH] * std.f32.sin(std.f32.TAU * p.breath)
     let squash = std.num.clamp(c[CH_SQUASH] + breath, 0.6, 1.35)
     let blink = if p.state == PET_ASLEEP { 1.0 } else { pet_blink(p.time) }
     let l = PetList { solid: [PetPart {}; 64], solids: 1, tube: [PetPart {}; 16], tubes: 0 }
     l.solid[0] = PetPart { kind: PET_GROUND, ar: 1.0 }
-    // The land has no near ground, so he brings his own rise.
-    if kind == LAND { l.add(PetPart { kind: PET_KNOLL }) }
+    // The land has no near ground, so he brings a rock with grass at its foot.
+    if kind == LAND {
+        l.add(PetPart { kind: PET_KNOLL })
+        l.add(PetPart { kind: PET_TUFT })
+    }
     l.add(PetPart { kind: PET_EGG + 10.0, r: PET_SKIN.x, g: PET_SKIN.y, b: PET_SKIN.z, gloss: 0.3 })
     let eggs = l.solids - 1
     pet_parts(mut l, c, kind, p.lift, p.time, blink)
@@ -361,8 +401,8 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     let shade: [f32; 16] = [0.0; 16]
     for i in 0..2u64 {
         let side: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let (root, hand) = pet_arm(c, i)
-        let mid = root.lerp(hand, 0.55)
+        let (_, elbow, hand) = pet_arm(c, i)
+        let mid = elbow.lerp(hand, 0.3)
         shade[i * 4] = mid.x
         shade[i * 4 + 1] = mid.y
         shade[i * 4 + 2] = mid.z
@@ -372,6 +412,9 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
         shade[8 + i * 4 + 2] = 0.08
         shade[8 + i * 4 + 3] = 0.24
     }
+    // The keys light his front, more the harder he works.
+    let lit = light
+    lit.ground[3] = std.num.clamp(c[CH_DESK], 0.0, 1.0) * (0.15 + 0.85 * std.num.clamp(c[CH_BUSY], 0.0, 1.0))
     PetFrame {
         ax: 2.0 * sane(place.x, -1.0, 2.0) - 1.0
         ay: 1.0 - 2.0 * sane(place.y, -1.0, 2.0)
@@ -391,7 +434,7 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
         yaw_sin: ys
         dim: std.num.clamp(c[CH_DIM], 0.0, 1.0)
         time: p.time
-        light
+        light: lit
         shade
         parts: l.solid
         beans: beans.to_u32()

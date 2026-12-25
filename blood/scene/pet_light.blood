@@ -49,15 +49,30 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
     // Behind and across from the key, but round on the sun's own side while it is low.
     let rim = pet_toward((if from > 0.0 { -0.75 } else { 0.75 }) * (1.0 - 2.0 * low * (1.0 - night)), 0.45, -0.5)
     let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let low_sun = low * (1.0 - night)
     let tag: [f32; 4] = [kind.to_f32(), night, low * (1.0 - night), 0.0]
     if kind == LAND {
         let l = light_at(day, theme)
+        // The rock and its grass are lit as the hills are, so they need the sun's glow, the ground's own colours and
+        // the air's: the two side lights and three spare numbers carry them.
+        let cool = math.Vec3.new(std.num.min(l.horizon.x, l.horizon.z * 0.66), std.num.min(l.horizon.y, l.horizon.z * 0.84), l.horizon.z)
+        let air = l.zenith.scale(1.25).lerp(cool, 0.42)
+        let grey = air.x * 0.25 + air.y * 0.60 + air.z * 0.15
+        let shade = air.lerp(math.Vec3.splat(grey), 0.25)
+        let glow = pet_vec(l.glow)
+        glow[3] = l.high.x
+        let low = pet_vec(l.low)
+        low[3] = l.high.y
+        let fill = pet_vec(shade.scale(1.1).add(l.horizon.scale(0.12)).scale(1.0 - 0.3 * low_sun).add(math.Vec3.splat(0.008)))
+        fill[3] = l.high.z
+        let tag_land = tag
+        tag_land[3] = l.stars
         return PetLight {
-            key, rim, key_colour: pet_vec(key_colour)
-            rim_colour: pet_vec(l.glow.scale(0.45).add(l.horizon.scale(0.9)).add(sun.scale(0.9 * low * (1.0 - night))).add(math.Vec3.new(0.04, 0.08, 0.20).scale(night)))
-            sky: pet_vec(l.zenith.scale(1.1).add(l.horizon.scale(0.35)).scale(1.0 - 0.45 * low).add(math.Vec3.splat(0.008)))
+            key: pet_toward(l.toward.x * 3.0 + from * 0.5, high, 0.45), rim, key_colour: pet_vec(key_colour)
+            rim_colour: pet_vec(l.glow.scale(0.45).add(l.horizon.scale(0.9)).add(sun.scale(0.9 * low_sun)).add(math.Vec3.new(0.04, 0.08, 0.20).scale(night)))
+            sky: fill
             ground: pet_vec(l.low.scale(1.6).add(math.Vec3.new(0.08, 0.05, 0.02).scale(1.0 - night)))
-            left: none, right: none, scene: tag
+            left: glow, right: low, scene: tag_land
         }
     }
     let dim = 1.0 - 0.8 * night
@@ -92,7 +107,7 @@ fn pet_lift_of(s: Signal, look: Look, x: f32, y: f32) -> f32 {
     let fall = std.num.max(-ray.y, 0.085)
     let far = look.eye.y / fall
     let at = lifted(s, look.eye.x + ray.x * far, look.eye.z + ray.z * far)
-    std.num.clamp(at.y / (far * 2.0 * HALF_VIEW), -0.03, 0.03)
+    std.num.clamp(at.y / (far * 2.0 * HALF_VIEW), -0.015, 0.015)
 }
 
 /// For the join: what to take from `PetPlace.y` on Signal, so he rides the waves the host is drawing.
