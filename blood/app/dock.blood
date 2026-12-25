@@ -98,7 +98,6 @@ const ASK: str = "Ask"
 
 /// A filled bar, or in a theme of dots a lighter one over a line, so that the words read on any scene.
 priv fn find(c: next.Ctx, mut v: ui.View<Msg>) {
-    let id = find_id()
     v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: FIND }, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 4.0 } }) { mut v =>
         v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             let fill = c.look.panel
