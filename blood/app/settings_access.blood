@@ -139,7 +139,8 @@ pub fn about(slice: next.settings.Slice, id: str) -> str {
     let given = gives(slice, id)
     let used = access.used.clone()
     if given == "" && slice.agents.control is .Some(_) && access.control != "" {
-        given = "Only for hub control, which is off. With it on, ${access.control}."
+        let off = if used == "" { "Only for hub control, which is off." } else { "Hub control is off." }
+        given = "$off With it on, ${access.control}."
     }
     if used == "" { given } else if given == "" { used } else { "$used $given" }
 }
