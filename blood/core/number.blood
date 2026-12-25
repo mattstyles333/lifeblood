@@ -1,0 +1,84 @@
+namespace core
+
+/// Where the number starting at `at` ends: an optional `-`, digits, then optionally a point and more digits.
+priv fn number_end(q: str, at: u64) -> Option<u64> {
+    let start = if q.matches_at(at, "-") { at + 1 } else { at }
+    let whole = digits_end(q, start)
+    if whole == start { return .None }
+    if !q.matches_at(whole, ".") { return .Some(whole) }
+    let end = digits_end(q, whole + 1)
+    .Some(if end == whole + 1 { whole } else { end })
+}
+
+priv fn digits_end(q: str, at: u64) -> u64 {
+    q.skip_bytes(at) { b => is_digit(b) }
+}
+
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// Past the one space `tidy` may have left at `at`.
+priv fn skip_space(q: str, at: u64) -> u64 {
+    if q.matches_at(at, " ") { at + 1 } else { at }
+}
+
+/// The value of text `number_end` has already accepted.
+priv fn to_number(text: str) -> f64 {
+    std.num.parse_f64(text) catch { std.Malformed { .. } => 0.0 }
+}
+
+/// `value` in plain digits, never an exponent, to at most four decimal places. Rounds the shortest decimal
+/// that reads back as `value`, halves away from zero, as `BigDecimal.valueOf(value)` with `HALF_UP` does.
+priv fn format_number(value: f64) -> str {
+    if value.abs() < 1e-12 { return "0" }
+    let shortest = ""
+    shortest.push_f64_shortest(value.abs())
+
+    // The value is 0.DIGITS times ten to the power of `point`. The first digit is a spare 0 for rounding up.
+    let digits: Vec<u8> = [0]
+    let point: i64 = 1
+    let seen_point = false
+    let i: u64 = 0
+    while i < shortest.len() && shortest.byte(i) != 'e' {
+        let b = shortest.byte(i)
+        if b == '.' {
+            seen_point = true
+        } else {
+            digits.push(b - '0')
+            if !seen_point { point += 1 }
+        }
+        i += 1
+    }
+    if i < shortest.len() { point += std.num.parse_i64(shortest[i + 1..shortest.len()]) ?? 0 }
+
+    let keep = point + 4
+    if keep < 0 { return "0" }
+    if keep.to_u64() < digits.len() {
+        let up = digits[keep.to_u64()] >= 5
+        while digits.len() > keep.to_u64() { let _ = digits.pop() ?? 0 }
+        if up { round_up(mut digits) }
+    }
+    while digits.len() > 0 && digits[digits.len() - 1] == 0 { let _ = digits.pop() ?? 0 }
+    if digits.len() == 0 { return "0" }
+
+    let count = digits.len().to_i64()
+    let out = if value < 0.0 { "-" } else { "" }
+    let first: i64 = 0
+    while first < point - 1 && digits[first.to_u64()] == 0 { first += 1 }
+    if point <= 0 { out.push("0") }
+    for at in std.num.min(point, first)..std.num.max(point, count) {
+        if at == point { out.push(".") }
+        let digit = if at >= 0 && at < count { digits[at.to_u64()] } else { 0 }
+        std.text.push_u64(mut out, digit.to_u64())
+    }
+    out
+}
+
+/// Adds one to the last digit, carrying left. The first digit is never 9.
+priv fn round_up(mut digits: Vec<u8>) {
+    let i = digits.len() - 1
+    while digits[i] == 9 {
+        digits[i] = 0
+        i -= 1
+    }
+    digits[i] += 1
+}

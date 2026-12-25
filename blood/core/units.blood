@@ -1,0 +1,62 @@
+namespace core
+
+@derive(Copy, Eq) priv enum Measure { Celsius, Fahrenheit, Length, Mass, Volume }
+
+/// `size` is in metres, grams or millilitres. Temperatures don't use it.
+@derive(Copy) priv struct Unit { label: view str, measure: Measure, size: f64 }
+
+/// `5 km to miles`, `20°c in f`.
+priv fn convert_units(q: str) -> Option<str> {
+    let .Some(end) = number_end(q, 0) else { return .None }
+    let rest = q[skip_space(q, end)..q.len()].clone()
+    let words = rest.split(" ")
+    if words.len() != 3 || (words[1] != "to" && words[1] != "in") { return .None }
+    let .Some(from) = unit(words[0]) else { return .None }
+    let .Some(to) = unit(words[2]) else { return .None }
+    let value = to_number(q[0..end])
+    let result = if from.label == to.label {
+        value
+    } else {
+        match (from.measure, to.measure) {
+            (.Celsius, .Fahrenheit) => value * 9.0 / 5.0 + 32.0,
+            (.Fahrenheit, .Celsius) => (value - 32.0) * 5.0 / 9.0,
+            (.Length, .Length) | (.Mass, .Mass) | (.Volume, .Volume) => value * from.size / to.size,
+            _ => return .None,
+        }
+    }
+    .Some("${format_number(result)} ${to.label}")
+}
+
+priv fn unit(word: str) -> Option<Unit> {
+    let at: u64 = 0
+    while word.matches_at(at, "°") { at += "°".len() }
+    match word[at..word.len()] {
+        "c" | "celsius" => .Some(Unit { label: "°C", measure: .Celsius, size: 1.0 }),
+        "f" | "fahrenheit" => .Some(Unit { label: "°F", measure: .Fahrenheit, size: 1.0 }),
+        "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => .Some(length("mm", 0.001)),
+        "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => .Some(length("cm", 0.01)),
+        "m" | "meter" | "meters" | "metre" | "metres" => .Some(length("m", 1.0)),
+        "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => .Some(length("km", 1000.0)),
+        "in" | "inch" | "inches" => .Some(length("in", 0.0254)),
+        "ft" | "foot" | "feet" => .Some(length("ft", 0.3048)),
+        "yd" | "yard" | "yards" => .Some(length("yd", 0.9144)),
+        "mi" | "mile" | "miles" => .Some(length("mi", 1609.344)),
+        "g" | "gram" | "grams" => .Some(mass("g", 1.0)),
+        "kg" | "kilogram" | "kilograms" | "kilo" | "kilos" => .Some(mass("kg", 1000.0)),
+        "oz" | "ounce" | "ounces" => .Some(mass("oz", 28.349523125)),
+        "lb" | "lbs" | "pound" | "pounds" => .Some(mass("lb", 453.59237)),
+        "st" | "stone" | "stones" => .Some(mass("st", 6350.29318)),
+        "ml" | "milliliter" | "milliliters" | "millilitre" | "millilitres" => .Some(volume("ml", 1.0)),
+        "l" | "liter" | "liters" | "litre" | "litres" => .Some(volume("l", 1000.0)),
+        // A UK pint, but a US gallon, as in the Kotlin app.
+        "pt" | "pint" | "pints" => .Some(volume("pt", 568.26125)),
+        "gal" | "gallon" | "gallons" => .Some(volume("gal", 3785.411784)),
+        _ => .None,
+    }
+}
+
+priv fn length(label: view str, size: f64) -> Unit { Unit { label, measure: .Length, size } }
+
+priv fn mass(label: view str, size: f64) -> Unit { Unit { label, measure: .Mass, size } }
+
+priv fn volume(label: view str, size: f64) -> Unit { Unit { label, measure: .Volume, size } }

@@ -1,0 +1,74 @@
+namespace core
+
+/// The instant offline answer to `raw`, or `.None` when Search should look elsewhere: percentages, unit
+/// conversions, times in other places, then sums.
+///
+/// `now` is seconds since 1970 in UTC. `offset_at(zone, at)` is how many seconds the IANA zone is ahead
+/// of UTC at that instant, or `.None` for a zone the phone doesn't know.
+pub fn answer(raw: str, now: i64, offset_at: (str, i64) -> Option<i64>) -> Option<str> {
+    let .Some(query) = tidy(raw) else { return .None }
+    if percent(query) is .Some(text) { return .Some(text) }
+    if convert_units(query) is .Some(text) { return .Some(text) }
+    if convert_time(query, now, offset_at) is .Some(text) { return .Some(text) }
+    arithmetic(query)
+}
+
+/// `raw` trimmed, in lower case, with each run of spaces as one. `.None` outside 2 to 80 UTF-16 units, the
+/// length Kotlin counts; stops reading there, so a huge paste costs no more than a long question.
+priv fn tidy(raw: str) -> Option<str> {
+    let out = ""
+    let units: u64 = 0
+    let gap = false
+    for c in raw.chars() {
+        if is_space(c) {
+            gap = units > 0
+        } else {
+            if gap {
+                out.push(" ")
+                units += 1
+                gap = false
+            }
+            out.push_scalar(lower(c))
+            units += if c > 0xFFFF { 2 } else { 1 }
+            if units > 80 { return .None }
+        }
+    }
+    if units < 2 { .None } else { .Some(out) }
+}
+
+/// Unicode white space, as Android's `\s` has it.
+priv fn is_space(c: u32) -> bool {
+    match c {
+        0x20 | 0xA0 | 0x1680 | 0x2028 | 0x2029 | 0x202F | 0x205F | 0x3000 => true,
+        _ => (c >= 0x09 && c <= 0x0D) || (c >= 0x2000 && c <= 0x200A),
+    }
+}
+
+/// ASCII lower case, plus the Kelvin sign, which Kotlin also reads as a `k`.
+priv fn lower(c: u32) -> u32 {
+    if c >= 0x41 && c <= 0x5A { c + 32 } else if c == 0x212A { 0x6B } else { c }
+}
+
+/// `20% of 50` and `80 + 20%`.
+priv fn percent(q: str) -> Option<str> {
+    let .Some(end) = number_end(q, 0) else { return .None }
+    let first = to_number(q[0..end])
+    let at = skip_space(q, end)
+    if q.matches_at(at, "%") {
+        let of = skip_space(q, at + 1)
+        if !q.matches_at(of, "of") { return .None }
+        let from = skip_space(q, of + 2)
+        let .Some(to) = number_end(q, from) else { return .None }
+        if to != q.len() { return .None }
+        return .Some(format_number(to_number(q[from..to]) * first / 100.0))
+    }
+    let minus = q.matches_at(at, "-")
+    if !minus && !q.matches_at(at, "+") { return .None }
+    let from = skip_space(q, at + 1)
+    if q.matches_at(from, "-") { return .None }
+    let .Some(to) = number_end(q, from) else { return .None }
+    let sign = skip_space(q, to)
+    if !q.matches_at(sign, "%") || sign + 1 != q.len() { return .None }
+    let change = to_number(q[from..to]) / 100.0
+    .Some(format_number(first * (if minus { 1.0 - change } else { 1.0 + change })))
+}

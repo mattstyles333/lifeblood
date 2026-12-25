@@ -1,0 +1,5 @@
+/// `core`: Opagent's pure logic. Instant offline answers for Search, with no clock, files, network or C.
+Package {
+    name: "core"
+    caps: []
+}

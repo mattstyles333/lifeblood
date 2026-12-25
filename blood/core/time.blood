@@ -1,0 +1,117 @@
+namespace core
+
+priv const DAY: i64 = 86_400
+
+/// What to call a place in the answer, and its IANA zone.
+@derive(Copy) priv struct Place { label: view str, zone: view str }
+
+/// `time in tokyo` and `5pm london to new york`.
+priv fn convert_time(q: str, now: i64, offset_at: (str, i64) -> Option<i64>) -> Option<str> {
+    for prefix in ["what time is it in ", "time in "] {
+        if q.starts_with(prefix) { return time_in(q[prefix.len()..q.len()], now, offset_at) }
+    }
+    let .Some((minutes, route)) = clock_time(q) else { return .None }
+    let to = std.num.min(q.find_from(" to ", route) ?? q.len(), q.find_from(" in ", route) ?? q.len())
+    if to == q.len() { return .None }
+    let .Some(source) = place(q[route..to]) else { return .None }
+    let .Some(target) = place(q[to + 4..q.len()]) else { return .None }
+
+    let .Some(today) = offset_at(source.zone, now) else { return .None }
+    let wall = std.i64.div_floor(now + today, DAY) * DAY + minutes * 60
+    let .Some(at) = instant_of(wall, today, source.zone, offset_at) else { return .None }
+    let .Some(there) = offset_at(target.zone, at) else { return .None }
+    let .Some(here) = offset_at(source.zone, at) else { return .None }
+    let days = std.i64.div_floor(at + there, DAY) - std.i64.div_floor(at + here, DAY)
+    let shift = if days > 0 { " (+1d)" } else if days < 0 { " (-1d)" } else { "" }
+    .Some("${clock(at + there)}$shift · ${target.label}")
+}
+
+priv fn time_in(question: str, now: i64, offset_at: (str, i64) -> Option<i64>) -> Option<str> {
+    let end = if question.ends_with("?") { question.len() - 1 } else { question.len() }
+    let .Some(there) = place(question[0..end].trim_view()) else { return .None }
+    let .Some(offset) = offset_at(there.zone, now) else { return .None }
+    let local = now + offset
+    .Some("${clock(local)}, ${weekday(local)} · ${there.label}")
+}
+
+/// The time `q` opens with, in minutes after midnight, and where the text after it starts.
+priv fn clock_time(q: str) -> Option<(i64, u64)> {
+    let end = digits_end(q, 0)
+    if end == 0 || end > 2 { return .None }
+    let hour = std.num.parse_i64(q[0..end]) ?? 24
+    let minute: i64 = 0
+    if q.matches_at(end, ":") {
+        let from = end + 1
+        end = digits_end(q, from)
+        if end != from + 2 { return .None }
+        minute = std.num.parse_i64(q[from..end]) ?? 60
+    }
+    let half = skip_space(q, end)
+    let am = q.matches_at(half, "am ")
+    let pm = q.matches_at(half, "pm ")
+    if am || pm {
+        if hour < 1 || hour > 12 { return .None }
+        hour = hour % 12 + (if pm { 12 } else { 0 })
+        end = half + 2
+    }
+    if hour > 23 || minute > 59 || !q.matches_at(end, " ") { return .None }
+    .Some((hour * 60 + minute, end + 1))
+}
+
+/// The instant a clock in `zone` shows `wall` (seconds since 1970 on that clock), by `java.time`'s rules.
+/// When clocks go back and show it twice, `preferred` picks if it fits, else the first. When they go
+/// forward and skip it, it moves on by the skipped time.
+priv fn instant_of(wall: i64, preferred: i64, zone: str, offset_at: (str, i64) -> Option<i64>) -> Option<i64> {
+    // No zone is a day from UTC, so these are the offsets either side of any change near `wall`.
+    let .Some(before) = offset_at(zone, wall - DAY) else { return .None }
+    let .Some(after) = offset_at(zone, wall + DAY) else { return .None }
+    for offset in [preferred, before, after] {
+        if offset_at(zone, wall - offset) is .Some(found) && found == offset { return .Some(wall - offset) }
+    }
+    .Some(wall - before)
+}
+
+/// `HH:mm` for seconds since 1970 on a local clock.
+priv fn clock(local: i64) -> str {
+    let minutes = std.i64.rem_floor(local, DAY) / 60
+    "${two_digits(minutes / 60)}:${two_digits(minutes % 60)}"
+}
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+priv fn weekday(local: i64) -> view str {
+    // 1 January 1970 was a Thursday.
+    match std.i64.rem_floor(std.i64.div_floor(local, DAY), 7) {
+        0 => "Thu",
+        1 => "Fri",
+        2 => "Sat",
+        3 => "Sun",
+        4 => "Mon",
+        5 => "Tue",
+        _ => "Wed",
+    }
+}
+
+priv fn place(name: str) -> Option<Place> {
+    match name {
+        "uk" | "london" | "bst" => .Some(Place { label: "London", zone: "Europe/London" }),
+        "gmt" => .Some(Place { label: "GMT", zone: "UTC" }),
+        "utc" => .Some(Place { label: "UTC", zone: "UTC" }),
+        "est" | "edt" | "et" | "ny" | "nyc" | "new york" => .Some(Place { label: "New York", zone: "America/New_York" }),
+        "cst" | "cdt" | "chicago" => .Some(Place { label: "Chicago", zone: "America/Chicago" }),
+        "mst" => .Some(Place { label: "Denver", zone: "America/Denver" }),
+        "pst" | "pdt" | "pt" | "la" | "los angeles" => .Some(Place { label: "Los Angeles", zone: "America/Los_Angeles" }),
+        "sf" => .Some(Place { label: "San Francisco", zone: "America/Los_Angeles" }),
+        "cet" | "cest" | "paris" => .Some(Place { label: "Paris", zone: "Europe/Paris" }),
+        "berlin" => .Some(Place { label: "Berlin", zone: "Europe/Berlin" }),
+        "amsterdam" => .Some(Place { label: "Amsterdam", zone: "Europe/Amsterdam" }),
+        "dubai" => .Some(Place { label: "Dubai", zone: "Asia/Dubai" }),
+        "ist" | "india" => .Some(Place { label: "India", zone: "Asia/Kolkata" }),
+        "singapore" | "sgt" => .Some(Place { label: "Singapore", zone: "Asia/Singapore" }),
+        "hong kong" => .Some(Place { label: "Hong Kong", zone: "Asia/Hong_Kong" }),
+        "tokyo" | "jst" | "japan" => .Some(Place { label: "Tokyo", zone: "Asia/Tokyo" }),
+        "sydney" | "aest" => .Some(Place { label: "Sydney", zone: "Australia/Sydney" }),
+        "auckland" => .Some(Place { label: "Auckland", zone: "Pacific/Auckland" }),
+        _ => .None,
+    }
+}
