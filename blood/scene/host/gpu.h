@@ -57,7 +57,7 @@
     X(CmdBindIndexBuffer) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier)
 
 // The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
-#define PULSE_SPRITES 97u
+#define PULSE_SPRITES 65u
 
 // One frame, for the kind of scene it shows.
 typedef struct Picture {

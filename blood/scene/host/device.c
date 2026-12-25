@@ -77,7 +77,7 @@ static bool open_device(Gpu *g, bool offscreen) {
 
     VkPhysicalDeviceFeatures has;
     g->GetPhysicalDeviceFeatures(g->physical, &has);
-    const VkPhysicalDeviceFeatures wants = { .largePoints = has.largePoints }; // without it points stay one pixel wide
+    const VkPhysicalDeviceFeatures wants = { .largePoints = has.largePoints }; // Vulkan phones have it; Signal needs it
 
     const float priority = 1.0f;
     const VkDeviceQueueCreateInfo queue = { .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,

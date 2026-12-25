@@ -178,6 +178,9 @@ void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint3
     s->busy = 0;
     s->retry_ns = 0;
     scene_world_rest(&s->world);
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.has_touch = false; // it was for the window before
+    pthread_mutex_unlock(&s->wishes.lock);
     pthread_mutex_unlock(&s->lock);
 }
 
@@ -202,7 +205,8 @@ void scene_host_touch(OpagentScene *s, float x, float y) {
     pthread_mutex_lock(&s->wishes.lock);
     s->wishes.touch_x = x;
     s->wishes.touch_y = y;
-    s->wishes.has_touch = !s->wishes.paused;
+    // One nobody would see now must not turn up later. NaN is no place at all.
+    s->wishes.has_touch = !s->wishes.paused && !s->wishes.state.calm && x == x && y == y;
     pthread_mutex_unlock(&s->wishes.lock);
 }
 

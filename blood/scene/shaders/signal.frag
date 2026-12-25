@@ -7,7 +7,7 @@ layout(location = 0) out vec4 light;
 void main() {
     float out_to = length(gl_PointCoord * 2.0 - 1.0), r = out_to / shape.x;
     float bead = exp(-r * r * 1.1);
-    float disc = 1.0 - smoothstep(0.35, 1.3, r);
+    float disc = 1.0 - smoothstep(0.2, 1.4, r);
     vec3 c = colour * mix(bead, disc, shape.y);
     if (shape.z > 0.0) {
         float edge = max(1.0 - out_to, 0.0);

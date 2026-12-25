@@ -16,11 +16,11 @@ void main() {
     // A point smaller than a pixel is drawn a pixel wide and fainter, so it never flickers.
     float least = max(sharp, 0.95);
     float core = length(vec2(least, soft));
-    float light = 2.2 * (sharp / least) * mix(1.0, 0.30, smoothstep(2.0, 13.0, soft));
+    float light = 2.15 * mix(0.85, 1.35, smoothstep(20.0, 45.0, d)) * (sharp / least) * mix(1.0, 0.30, smoothstep(2.0, 13.0, soft));
 
     float height = at.y / 2.2;
     float crest = smoothstep(-0.9, 1.0, height);
-    light *= 0.38 + 0.80 * crest;
+    light *= 0.36 + 0.60 * crest + 0.75 * pow(crest, 4.0) * smoothstep(16.0, 34.0, d); // fine bright ridges far off
     // Broad slow patches of brighter field, so it is never even.
     light *= 0.85 + 0.35 * sin(dot(p, vec2(0.071, 0.052)) + f.swells[3].z) * sin(dot(p, vec2(-0.043, 0.083)) - f.swells[0].z);
     light *= seen(at);
@@ -28,7 +28,7 @@ void main() {
 
     vec3 c = mix(f.close, f.middle, smoothstep(9.0, 24.0, d));
     c = mix(c, f.far, smoothstep(30.0, 75.0, d));
-    c = c * light * (1.0 + 2.2 * ring) + f.middle * ring * 0.9 * light;
+    c = c * light * (1.0 + 2.6 * ring) + f.middle * ring * 1.6 * light;
 
     // Light from the trails and the heads.
     for (uint i = 0u; i < f.pulse_count; i++) {
@@ -49,8 +49,9 @@ void main() {
 
     float size = core * 1.7 + 0.8;
     // A few points on the crests carry a wide faint glow for their neighbours.
-    float haze = point.z < 0.2 ? 0.09 * crest * crest * smoothstep(8.0, 18.0, d) / (1.0 + 5.0 * ring) : 0.0;
+    float haze = point.z < 0.2 ? 0.07 * crest * crest * smoothstep(8.0, 18.0, d) / (1.0 + 5.0 * ring) : 0.0;
     if (haze > 0.012) size = max(size, clamp(f.pixels * 0.50 / d, 12.0, 46.0));
+    c /= max(1.0, max(c.r, max(c.g, c.b)) / 0.92); // keeps its hue instead of clipping to white
     colour = c;
     shape = vec3(core / size, smoothstep(1.0, 5.0, soft), haze);
     gl_PointSize = 2.0 * size;

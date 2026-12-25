@@ -204,9 +204,9 @@ fn ink(natural: u32, wanted: u32, strength: f32) -> math.Vec3 {
 fn inks_for(t: Theme) -> Inks {
     Inks {
         night: ink(0x050607, t.sky, t.strength)
-        close: ink(0x4f927a, t.ground, t.strength)
+        close: ink(0x4f957a, t.ground, t.strength)
         middle: ink(0xaae0c8, t.horizon, t.strength * 0.75)
-        far: ink(0x5fa890, t.horizon, t.strength)
+        far: ink(0x5ca68c, t.horizon, t.strength)
         accent: ink(0xff6a18, t.accent, t.strength)
     }
 }
@@ -325,7 +325,7 @@ fn Ring.look(r: Ring) -> RingLook {
         radius: r.size * 5.6 * r.age / (1.0 + 0.16 * r.age)
         heave: r.heave.x * 0.75 * std.f32.sqrt(r.size)
         width: r.size * (0.65 + 0.30 * r.age)
-        light: 1.25 * left * smoothstep(0.0, 0.12, r.age)
+        light: 1.0 * left * smoothstep(0.0, 0.12, r.age)
     }
 }
 

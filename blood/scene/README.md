@@ -32,9 +32,9 @@ clang 16 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa
 
 ## What a frame of Signal costs
 
-One pass, one sample per pixel, no depth test and no blur pass: 36,000 points, then 97 small glows for each pulse. At
-1080x2340 each pixel is painted 1.8 times on average with no agents, 2.3 with two, 3.5 with five and 4.6 with eight; the
-worst pixel about 48 times. Measured on the desk build, not on a phone.
+One pass, one sample per pixel, no depth test and no blur pass: 36,000 points, then 65 small glows for each pulse. At
+1080x2340 each pixel is painted 1.6 times on average with no agents, 2.0 with two, 2.8 with five and 3.6 with eight; the
+worst pixel about 39 times. Measured on the desk build, not on a phone.
 
 ## When it draws
 

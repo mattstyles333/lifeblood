@@ -1,8 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "signal.glsl"
-// For each pulse, its trail as a row of beads that stay where they are lit, then the head. Mirrors `PULSE_BEADS` in gpu.h.
-const int BEADS = 96;
+// For each pulse, its trail as a row of beads that stay where they are lit, then the head. `PULSE_SPRITES` in gpu.h is one more than `BEADS`.
+const int BEADS = 64;
 layout(location = 0) out vec2 corner;
 layout(location = 1) out vec3 colour;
 layout(location = 2) out vec4 shape; // core radius as a part of the sprite, softness, halo, white heat
@@ -16,7 +16,7 @@ void main() {
     float ring;
     vec3 at = lifted(at_rest, ring) + vec3(0.0, 0.06, 0.0);
     float d = max((f.clip * vec4(at, 1.0)).w, 0.6);
-    float soft = blur(d) * 0.75;
+    float soft = blur(d) * 0.55;
     corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 2.0 - 1.0;
 
     float light, size;
@@ -26,8 +26,8 @@ void main() {
         light = p.head_power * p.power;
         shape = vec4(1.0 / 13.0, 0.0, 1.0, 1.0);
     } else {
-        float sharp = f.pixels * 0.044 / d;
-        float least = max(sharp, 2.0);
+        float sharp = f.pixels * 0.042 / d;
+        float least = max(sharp, 1.7);
         float core = length(vec2(least, soft));
         float behind = p.head - s;
         light = trail_light(p, behind) * p.power * step(0.0, s) * smoothstep(0.0, 1.5, s) * step(s, p.len);
@@ -39,7 +39,7 @@ void main() {
         shape = vec4(core / size, smoothstep(1.0, 5.0, soft), glows ? 0.32 : 0.0, 0.45 * light);
     }
     light *= mix(seen(at), 1.0, head ? 0.8 : 0.35);
-    colour = f.accent * light * (head ? 1.0 : 1.6);
+    colour = f.accent * light * (head ? 1.0 : 1.9);
     if (light < 0.004) size = 0.0;
     vec4 centre = f.clip * vec4(at, 1.0);
     // `pixels` is the pixels a unit covers at distance 1, and clip[1] holds the matching scale of the camera.
