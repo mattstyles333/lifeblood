@@ -59,6 +59,7 @@ internal class PhoneToolsCoordinator(
      * directory (at most [SessionRules.MAX_PROJECTS]); a different client closes all and opens fresh.
      */
     fun linkLive(client: OpenCodeClient, directories: List<String>) {
+        if (BuildConfig.TRIAL) return // Opagent itself answers for this phone
         if (liveClient != null && liveClient !== client) closeAllLinks()
         liveClient = client
         liveDirectories = directories.distinct().take(SessionRules.MAX_PROJECTS)

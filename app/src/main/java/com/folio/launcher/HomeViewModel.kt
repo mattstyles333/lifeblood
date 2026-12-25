@@ -297,7 +297,7 @@ class HomeViewModel(
 
     fun refreshSystemState() {
         ringer.refresh()
-        app.places.resume()
+        if (!BuildConfig.TRIAL) app.places.resume()
         // Callbacks lag in doze: a return re-reads the network now (brief folio-off-1), and reads
         // OpenCode again at once, cancelling any pending backoff (brief folio-off-1b note 2).
         app.connectivity.refresh()
@@ -520,8 +520,9 @@ class HomeViewModel(
     fun mintAskToken(): Long = ask.mintAskToken()
 
     fun onStarted(isStarted: Boolean) {
-        app.routine.foreground(isStarted)
         openCode.onStarted(isStarted)
+        if (BuildConfig.TRIAL) return
+        app.routine.foreground(isStarted)
         if (isStarted) {
             app.hub.onForeground()
             viewModelScope.launch { com.folio.launcher.notebook.NotesOutbox.flush(app) }

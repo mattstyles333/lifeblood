@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Opagent Next</string>
+    <string name="next_name">Opagent Next</string>
     <string name="plain_reason">Opagent Next couldn\'t draw its home.</string>
     <string name="plain_choose_home">Choose another home app</string>
     <string name="plain_retry">Try again</string>

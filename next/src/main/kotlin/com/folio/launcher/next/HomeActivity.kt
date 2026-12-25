@@ -20,6 +20,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.folio.launcher.R
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
