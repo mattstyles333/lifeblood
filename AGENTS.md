@@ -51,7 +51,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `data/OpenCodeClient.kt` holds every request and all four POSTs; `OpenCodeBoardTick.kt` is the board read, `OpenCodeProbe.kt`
   the ask and to-do helpers, `OpenCodeParse.kt` the pure parsers.
 
-Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, debug builds only, reads nothing of Opagent's):
+Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, ships as a prerelease, reads nothing of Opagent's):
 
 - `next/` — its Android shell: `HomeActivity`, `Bridge.kt`, `StartLedger.kt` (no 3D scene after two quick deaths, the plain page after a third) and
   Blood's own Java view under `org/bloodlang/ui/` (vendored, don't edit). `:next:assembleDebug` needs Blood 0.0.23 and the NDK.

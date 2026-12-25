@@ -33,6 +33,9 @@ object Scene {
     /** Six numbers for each panel, in the order of `OpagentPanel`. */
     @JvmStatic external fun panels(scene: Long, values: FloatArray)
 
+    /** How many agents work now, 0 to 8. Registered on its own, as [kind] is. */
+    @JvmStatic external fun agents(scene: Long, count: Int)
+
     /** One ring out from [x], [y]: 0..1 of the window from the top left. */
     @JvmStatic external fun touch(scene: Long, x: Float, y: Float)
 

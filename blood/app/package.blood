@@ -2,7 +2,6 @@
 /// `android/`, `mac/` and the root `ui_*.h` files are Blood's own host sources: see README.md.
 Package {
     name: "next"
-    toolchain: "0.0.23"
     entry: "next.load"
     caps: []
     deps: [
@@ -14,6 +13,8 @@ Package {
         },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
         Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "kit", source: .Path { path: "../kit" } },
+        Dep { name: "core", source: .Path { path: "../core" } },
     ]
     ffi: Ffi {
         symbols: [
@@ -26,6 +27,7 @@ Package {
             "blood_android_event",
             "blood_android_snapshot",
             "blood_android_reader",
+            "blood_android_editor",
             "blood_android_register_view",
             "next_drawn",
             "next_set_counting",
@@ -33,11 +35,16 @@ Package {
             "next_set_row",
             "next_row",
             "next_scene_register",
+            "next_set_page",
+            "next_command_register",
+            "next_command",
+            "next_set_panels",
         ]
         common: Link {
             c_sources: [
                 "drawn.c", // compiles android/host/native_activity.c
                 "scene_jni.c",
+                "command.c",
                 "android/host/vulkan_android.c",
                 "android/host/vulkan_text_android.c",
                 "android/host/text_android.c",

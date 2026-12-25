@@ -1,11 +1,14 @@
 package com.folio.launcher.next
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.AppShortcut
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
@@ -13,13 +16,15 @@ import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
-import com.folio.launcher.notify.LineActions
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.Shown
+import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -77,38 +82,54 @@ internal class Commands(
 
     private val lines = LineActions(
         context = activity,
-        openPage = { wire ->
-            val page = HomePage.fromWire(wire)
-            if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)
-        },
+        openPage = ::openPage,
         openHome = {},
         openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
         openSession = { id ->
             val groups = state.sessionGroups
             (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
                 .firstOrNull { it.openId == id || it.rootId == id }
-                ?.let {
-                    model.openPeek(it)
-                    ClassicActivity.open(activity, "sessions")
-                }
+                ?.let(model::openPeek)
+            // A session that has left the board still opens Sessions.
+            ClassicActivity.open(activity, "sessions")
         },
         onCheck = {},
     )
 
     private val pages = PageCommands(
         activity, view, model, scope, lines,
-        openPage = { wire ->
-            val page = HomePage.fromWire(wire)
-            if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)
-        },
+        openPage = ::openPage,
         askToken = tokens::of,
     )
+
+    /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
+    private fun openPage(wire: String) {
+        val page = HomePage.fromWire(wire) ?: return
+        if (state.pageLayout.indexOf(page) >= 0) route(wire, reset = false) else ClassicActivity.open(activity, wire)
+    }
 
     /** A permission dialog of a page closed. */
     fun answered(request: Int, any: Boolean) = pages.answered(request, any)
 
     fun resumed() {
         leftAt = 0L
+        if (ringerAccess) {
+            ringerAccess = false
+            model.onAccessReturned()
+        }
+    }
+
+    /** Android's Do Not Disturb access screen; the services hear the answer when home is back. */
+    private var ringerAccess = false
+
+    private fun askRingerAccess() {
+        if (ringerAccess) return
+        ringerAccess = true
+        model.openAccess(AccessScreen.Dnd)
+        scope.launch {
+            model.accessRequests.first()
+            runCatching { activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+        }
     }
 
     fun route(page: String, reset: Boolean) {
@@ -135,6 +156,7 @@ internal class Commands(
                 "vibrate" -> model.setRinger(RingerVisual.Vibrate)
                 "silent" -> model.setRinger(RingerVisual.Silent)
             }
+            "ringer_access" -> askRingerAccess()
             "media" -> when (c.text("act")) {
                 "toggle" -> model.playPause(activity)
                 "next" -> model.skipTrack()
@@ -148,6 +170,8 @@ internal class Commands(
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
             "theme" -> themes.choose(c.text("to"))
             "buzz" -> buzz(c.text("kind"))
+            "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
             "classic" -> ClassicActivity.open(activity, c.text("screen"))
             "line_tap" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { line ->
                 model.tapHomeLine(line.id)
@@ -174,6 +198,7 @@ internal class Commands(
     private fun query(text: String) {
         ears.typed(text)
         if (text.isBlank()) {
+            Shown.searches.value++
             searching = false
         } else if (!searching) {
             searching = true
@@ -193,7 +218,13 @@ internal class Commands(
             if (target is SearchTarget.Ai && to == "opencode") return
             model.sendTo(activity, target, text)
         }
-        if (left) leftAt = SystemClock.elapsedRealtime()
+        // Opened: Search closes. Not: it keeps the words and says so.
+        if (left) {
+            leftAt = SystemClock.elapsedRealtime()
+            route("", reset = true)
+        } else {
+            ears.failed(to)
+        }
     }
 
     private fun ask(c: JsonObject) {
