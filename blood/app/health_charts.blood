@@ -39,7 +39,7 @@ priv fn spoken(words: str) -> str {
         for after in [" ", ",", "."] { out = out.replace("${d}m$after", "$d minutes$after") }
         if out.ends_with("${d}m") { out = "${out[0..out.len() - 1]} minutes" }
     }
-    out
+    out.replace(" 1 minutes", " 1 minute").replace(" 1 hours", " 1 hour")
 }
 
 priv fn missing(n: u64, what: str) -> str {
