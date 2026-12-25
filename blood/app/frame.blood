@@ -443,7 +443,8 @@ pub fn Frame.bare_home(f: Frame) -> bool {
 /// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.
 pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64) {
     if theme == f.shift.theme { return }
-    f.shift.go(theme, f.c.model.look.hour, x, y, now_ns, f.c.look.calm)
+    // A change that has only just begun cannot be turned yet: the press does nothing.
+    if !f.shift.go(theme, f.c.model.look.hour, x, y, now_ns, f.c.look.calm) { return }
     f.turning = true
     f.themed = true
     f.asked = theme_wire(theme)
@@ -467,6 +468,7 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
         return
     }
     if f.asked == "" && theme != f.shift.theme {
+        // If this is refused, `retint` asks again.
         f.shift.go(theme, hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
         f.turning = true
     } else if hour != was && !f.shift.moving(now_ns) {
@@ -478,13 +480,18 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
 /// Before a frame is drawn: the look as it is now. The whole tree is drawn again only while the theme is on the move.
 pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     if !f.turning { return }
+    // A theme the shell named while another change had only just begun.
+    let named = theme_of(f.c.model.look.theme)
+    if f.asked == "" && named != f.shift.theme {
+        f.shift.go(named, f.c.model.look.hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
+    }
     let look = f.shift.look(now_ns)
     look.held = f.c.look.held
     look.calm = f.c.look.calm
     look.curve = f.c.look.curve
     f.c.look = look
     // The native editors take their ink and face once, at the end.
-    if !f.shift.moving(now_ns) {
+    if !f.shift.moving(now_ns) && (f.asked != "" || theme_of(f.c.model.look.theme) == f.shift.theme) {
         f.turning = false
         f.c.fields.dress(f.c.look)
     }
