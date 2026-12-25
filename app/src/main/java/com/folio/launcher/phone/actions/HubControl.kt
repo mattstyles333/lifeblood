@@ -41,10 +41,27 @@ internal class HubControl(context: Context) {
 
     fun protectedApps(): Set<String> = synchronized(HubControl::class.java) {
         val stored = prefs.getStringSet(KEY_PROTECTED, null)
-        if (stored != null) return stored
-        val defaults = DEFAULT_PROTECTED.keys.toSet()
-        prefs.edit { putStringSet(KEY_PROTECTED, defaults) }
-        defaults
+        if (stored != null && prefs.getInt(KEY_PROTECTED_VERSION, 1) >= PROTECTED_VERSION) return stored
+        val next = if (stored == null) DEFAULT_PROTECTED.keys.toSet() else repairProtected(stored)
+        // One edit, so the list and its version are never saved apart and the repair runs once.
+        prefs.edit {
+            putStringSet(KEY_PROTECTED, next)
+            putInt(KEY_PROTECTED_VERSION, PROTECTED_VERSION)
+        }
+        next
+    }
+
+    /**
+     * A list saved by 2.24.2 or earlier: each wrong default still in it becomes the real app, and the
+     * defaults added since come in. A wrong entry the owner removed is not put back.
+     */
+    private fun repairProtected(stored: Set<String>): Set<String> {
+        val out = HashSet(stored)
+        for ((wrong, right) in RENAMED_PROTECTED) {
+            if (out.remove(wrong)) out.add(right)
+        }
+        out.addAll(ADDED_PROTECTED)
+        return out
     }
 
     fun setProtectedApps(packages: Set<String>) {
@@ -123,27 +140,63 @@ internal class HubControl(context: Context) {
         private const val KEY_ACCESSIBILITY_ENABLED = "accessibility_enabled"
         private const val KEY_SHIZUKU_ENABLED = "shizuku_enabled"
         private const val KEY_PROTECTED = "protected_apps"
+        private const val KEY_PROTECTED_VERSION = "protected_apps_version"
+        private const val PROTECTED_VERSION = 2
         private const val KEY_MESSAGING = "messaging_apps"
         private const val KEY_RECENT = "recent_actions"
         private const val MAX_RECENT = 50
 
-        /** Wallets, PayPal and UK banks (contract invariant 2). Editable on the phone; p17 enforces. */
+        /**
+         * Wallets, PayPal, UK banks, money apps, password managers and authenticators (contract
+         * invariant 2). Each name is checked against its Google Play page. Editable on the phone.
+         * A change here reaches saved lists only through [repairProtected] and [PROTECTED_VERSION].
+         */
         internal val DEFAULT_PROTECTED: Map<String, String> = linkedMapOf(
             "com.google.android.apps.walletnfcrel" to "Google Wallet",
             "com.samsung.android.spay" to "Samsung Wallet",
-            "com.paypal.android.p2pl.payment" to "PayPal",
-            "com.monzo.android" to "Monzo",
+            "com.paypal.android.p2pmobile" to "PayPal",
+            "co.uk.getmondo" to "Monzo",
             "com.starlingbank.android" to "Starling",
             "com.revolut.revolut" to "Revolut",
             "uk.co.hsbc.hsbcukmobilebanking" to "HSBC",
             "com.barclays.android.barclaysmobilebanking" to "Barclays",
-            "com.grppl.android.shell.CMBlloydsTSBCom" to "Lloyds",
+            "com.grppl.android.shell.CMBlloydsTSB73" to "Lloyds",
             "com.grppl.android.shell.halifax" to "Halifax",
             "com.rbs.mobile.android.natwest" to "NatWest",
-            "com.santander.app" to "Santander",
-            "com.nationwide.mobile" to "Nationwide",
+            "uk.co.santander.santanderUK" to "Santander",
+            "co.uk.Nationwide.Mobile" to "Nationwide",
             "com.firstdirect.bankingonthego" to "First Direct",
-            "com.chase.sig.android" to "Chase UK",
+            "com.chase.intl" to "Chase UK",
+            "com.grppl.android.shell.BOS" to "Bank of Scotland",
+            "com.rbs.mobile.android.rbs" to "Royal Bank of Scotland",
+            "uk.co.tsb.newmobilebank" to "TSB",
+            "com.transferwise.android" to "Wise",
+            "com.x8bit.bitwarden" to "Bitwarden",
+            "com.onepassword.android" to "1Password",
+            "com.google.android.apps.authenticator2" to "Google Authenticator",
+            "com.azure.authenticator" to "Microsoft Authenticator",
+        )
+
+        /** Defaults up to 2.24.2 that are no app at all, or another country's, and the app meant. */
+        private val RENAMED_PROTECTED: Map<String, String> = mapOf(
+            "com.paypal.android.p2pl.payment" to "com.paypal.android.p2pmobile",
+            "com.monzo.android" to "co.uk.getmondo",
+            "com.grppl.android.shell.CMBlloydsTSBCom" to "com.grppl.android.shell.CMBlloydsTSB73",
+            "com.santander.app" to "uk.co.santander.santanderUK",
+            "com.nationwide.mobile" to "co.uk.Nationwide.Mobile",
+            "com.chase.sig.android" to "com.chase.intl",
+        )
+
+        /** Defaults that 2.24.2 and earlier did not have. */
+        private val ADDED_PROTECTED: Set<String> = setOf(
+            "com.grppl.android.shell.BOS",
+            "com.rbs.mobile.android.rbs",
+            "uk.co.tsb.newmobilebank",
+            "com.transferwise.android",
+            "com.x8bit.bitwarden",
+            "com.onepassword.android",
+            "com.google.android.apps.authenticator2",
+            "com.azure.authenticator",
         )
 
         /** Messaging apps from the contract guards; the default SMS and dialer roles are added. */

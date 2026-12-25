@@ -37,7 +37,7 @@ a key made for the run) and `release.yml` before publishing. A new native lookup
 ## Ship
 
 The S23 is installed from **GitHub Releases**, not from a local `adb` on this machine. Do not `gh
-release create` by hand. Settings › Updates can also take a release once on the phone: with
+release create` by hand (one exception, in `AGENTS.md`: the old `folio-launcher` repo's copy of v2.24.4). Settings › Updates can also take a release once on the phone: with
 "Automatic updates" on, Opagent checks GitHub once a day, downloads and verifies the release APK,
 and installs it by itself at the first screen-off after the release has been known 6 hours; with the
 switch off, the check, download and install buttons do each step by hand (the bare home's Update
@@ -76,13 +76,13 @@ branch) always publishes a normal release, so never tag a 3.x version there.
 3.0.0 has `versionCode` 200. A 2.24.x fix stays below 200, so 3.0 still installs over it.
 
 1. Test: with the channel at `prerelease`, tag `v3.0.0` as above. Check that
-   `gh api repos/mattstyles333/folio-launcher/releases/latest --jq .tag_name` still names the 2.24 release. On the phone,
+   `gh api repos/mattstyles333/lifeblood/releases/latest --jq .tag_name` still names the 2.24 release. On the phone,
    download `folio-3.0.0.apk` from the `v3.0.0` release page and install it over 2.24. A later test build needs a new
    version and a higher code (3.0.1, 201), also installed by hand.
 2. Promote, only on the owner's go. The same release and APK become latest, with no rebuild (use the tag that was tested):
 
    ```bash
-   gh release edit v3.0.0 --repo mattstyles333/folio-launcher --prerelease=false --latest
+   gh release edit v3.0.0 --repo mattstyles333/lifeblood --prerelease=false --latest
    ```
 
    Then set the channel to `stable` in the next commit, so later 3.x releases reach phones. Do not clear the prerelease
@@ -90,7 +90,7 @@ branch) always publishes a normal release, so never tag a 3.x version there.
 3. Pull back:
 
    ```bash
-   gh release edit v3.0.0 --repo mattstyles333/folio-launcher --prerelease --latest=false
+   gh release edit v3.0.0 --repo mattstyles333/lifeblood --prerelease --latest=false
    ```
 
    Then check `releases/latest` as in step 1.
@@ -104,7 +104,7 @@ Pulling back does not undo an install. Android will not install a lower `version
 Opagent's data: the way back is Classic home, or a fixed release with a higher number.
 
 A 2.24.x fix published after the promotion comes from a branch without the channel file and may take latest from 3.0.0.
-Run `gh release edit v3.0.0 --repo mattstyles333/folio-launcher --latest` after it.
+Run `gh release edit v3.0.0 --repo mattstyles333/lifeblood --latest` after it.
 
 v1.2.7 and earlier were debug-signed. The first release-keyed APK will not overlay those installs —
 uninstall Opagent on the phone, then install from the new Release and set Home again.
@@ -122,7 +122,7 @@ git push origin next-vX.Y.Z
 `next-release.yml` stops if the tag and `versionName` differ, or if `versionCode` is not above every earlier `next-v*` tag's. It
 signs with the Opagent release key and publishes a prerelease with a SHA-256 and this APK:
 
-`https://github.com/mattstyles333/folio-launcher/releases/download/next-vX.Y.Z/opagent-next-X.Y.Z.apk`
+`https://github.com/mattstyles333/lifeblood/releases/download/next-vX.Y.Z/opagent-next-X.Y.Z.apk`
 
 Each one installs over the last. A debug build has another key, so uninstall that first. It does not update itself. It must stay
 a prerelease and never be marked latest: Opagent's updater reads `releases/latest`.
@@ -135,4 +135,7 @@ neither Blood nor the NDK for `next/` (it needs both for `app/`). A keystore alo
 ./gradlew :next:assembleRelease -Pnext.release=true
 ```
 
-R8 is off for Next: the Blood library calls `BloodView` by name through JNI. Opagent's APK has R8 on and keeps the names.
+R8 and resource shrinking are on, with Opagent's own `app/proguard-rules.pro`. The libraries find some classes and methods by
+name, which R8 cannot see and which would break only on the phone, so CI and `next-release.yml` check the built APK with
+`bash .github/check-apk.sh --next APK`. A new lookup from native code goes in both the rules and that script. The release
+also carries R8's map, `opagent-next-X.Y.Z.mapping.txt`. Opagent's `baseline-prof.txt` is linked into `next/`.

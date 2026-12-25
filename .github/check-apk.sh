@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # What the Blood home needs from a built APK; a miss would only show on the phone. Needs ANDROID_HOME and the NDK.
-#   check-apk.sh APK              Opagent's minified APK: libraries, names native code looks up, HOME, version
-#   check-apk.sh --libs-only APK  the libraries alone (Opagent Next: no R8, its own manifest)
+#   check-apk.sh APK              Opagent's minified APK: libraries, names native code looks up, HOME, version, files
+#   check-apk.sh --next APK       the same for Opagent Next's minified APK: its package, version and HOME
+#   check-apk.sh --libs-only APK  the libraries alone (a debug APK)
 # Every failure is reported, then it exits 1.
 set -euo pipefail
 
 libs_only=
-if [ "${1:-}" = "--libs-only" ]; then libs_only=1; shift; fi
-apk=${1:?usage: check-apk.sh [--libs-only] APK}
+module=app package=com.folio.launcher home=com.folio.launcher.MainActivity
+if [ "${1:-}" = "--libs-only" ]; then libs_only=1; shift
+elif [ "${1:-}" = "--next" ]; then module=next package=com.folio.launcher.next home=com.folio.launcher.next.HomeActivity; shift; fi
+apk=${1:?usage: check-apk.sh [--next|--libs-only] APK}
 test -f "$apk" || { echo "::error::no APK at $apk"; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 ndk=$(sed -n 's/^const val BLOOD_NDK = "\(.*\)"$/\1/p' "$root/buildSrc/src/main/kotlin/BloodLibraries.kt")
@@ -19,7 +22,7 @@ trap 'rm -rf "$work"' EXIT
 failed=0
 fail() { echo "::error::$*"; failed=1; }
 
-unzip -q "$apk" 'lib/*' 'classes*.dex' -d "$work" || true
+unzip -q "$apk" 'lib/*' 'classes*.dex' 'assets/*' -d "$work" || true
 
 # --- The two libraries, with what the other side looks up in them.
 exports() {
@@ -38,7 +41,8 @@ exports libnext.so JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn Java_com
 # What scene_jni.c looks up by name: a miss there only shows as a home without its scene.
 exports libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
   opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
-  opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels
+  opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels \
+  opagent_scene_set_cache opagent_scene_prepare
 
 # --- Every library: arm64 only, 16 KB pages in the ELF and in the zip, stored so it loads from the APK.
 for abi in "$work"/lib/*; do
@@ -81,6 +85,11 @@ com/folio/launcher/next/Scene size (J)J native
 com/folio/launcher/next/Scene kind (JI)V native
 com/folio/launcher/next/Scene panels (J[F)V native
 com/folio/launcher/next/Scene agents (JI)V native
+com/folio/launcher/next/Scene moved (J)J native
+com/folio/launcher/next/Scene counted (ZI)V native
+com/folio/launcher/next/Scene meter ([J)V native
+com/folio/launcher/next/Scene cache (JLjava/lang/String;)V native
+com/folio/launcher/next/Scene prepare (J)Z native
 org/bloodlang/ui/BloodView open (Landroid/content/Context;[BZZ)J native
 org/bloodlang/ui/BloodView typeface (JI)Landroid/graphics/Typeface; native
 org/bloodlang/ui/BloodView close (J)V native
@@ -116,34 +125,59 @@ org/bloodlang/ui/BloodView save (J)[B native
     done
   done
 
+  # --- What is read by file name, which nothing else would miss: fonts, quotes and the baseline profile.
+  files=0
+  # Opagent carries next/'s assets too: its build file names that folder.
+  dirs=("$root/app/src/main/assets" "$root/next/src/main/assets")
+  for dir in "${dirs[@]}"; do
+    while IFS= read -r file; do
+      files=$((files + 1))
+      cmp -s "$dir/$file" "$work/assets/$file" || fail "the APK has no assets/$file, or another one"
+    done < <(cd "$dir" && find . -type f -printf '%P\n')
+  done
+  [ -s "$work/assets/dexopt/baseline.prof" ] || fail "the APK has no baseline profile"
+  echo "assets: $files files checked"
+
   # --- One HOME activity, the same one as ever.
   "$ANDROID_HOME"/cmdline-tools/latest/bin/apkanalyzer manifest print "$apk" > "$work/manifest.xml"
-  python3 -I - "$work/manifest.xml" <<'PY' || failed=1
+  # Android makes each component by its name, so every class the manifest names must be in the dex under it.
+  for dex in "$work"/classes*.dex; do "$tools/dexdump" "$dex" | sed -n "s/^ *Class descriptor *: 'L\(.*\);'$/\1/p"; done | tr / . > "$work/classes"
+  python3 -I - "$work/manifest.xml" "$home" "$work/classes" "$module" <<'PY' || failed=1
 import sys, xml.etree.ElementTree as ET
 A = "{http://schemas.android.com/apk/res/android}"
+root = ET.parse(sys.argv[1]).getroot()
+app = root.find("application")
 homes = [
     (node.tag, node.get(A + "name"))
-    for node in ET.parse(sys.argv[1]).getroot().find("application")
+    for node in app
     if node.tag in ("activity", "activity-alias")
     and any(c.get(A + "name") == "android.intent.category.HOME" for c in node.iter("category"))
 ]
-if homes != [("activity", "com.folio.launcher.MainActivity")]:
-    sys.exit(f"::error::HOME must be .MainActivity alone, not {homes}")
-print("manifest: one HOME, .MainActivity")
-back = [n for n in ET.parse(sys.argv[1]).getroot().find("application").findall("activity")
-        if n.get(A + "name") == "com.folio.launcher.face.ClassicHomeActivity"]
-if len(back) != 1 or back[0].get(A + "exported") != "false" or list(back[0].iter("intent-filter")):
-    sys.exit("::error::the Classic home shortcut's activity must be there once, not exported, with no intent filter")
-if not any(m.get(A + "name") == "android.app.shortcuts" for m in ET.parse(sys.argv[1]).getroot().iter("meta-data")):
-    sys.exit("::error::MainActivity has no shortcuts, so a black Blood home has no way back")
-print("manifest: Classic home shortcut, not exported")
+if homes != [("activity", sys.argv[2])]:
+    sys.exit(f"::error::HOME must be {sys.argv[2]} alone, not {homes}")
+print(f"manifest: one HOME, {sys.argv[2]}")
+named = {n.get(A + "name") for n in app if n.tag in ("activity", "service", "receiver", "provider")}
+named |= {app.get(A + "name")} | {n.get(A + "targetActivity") for n in app.findall("activity-alias")}
+named |= {m.get(A + "name") for m in app.iter("meta-data") if m.get(A + "value") == "androidx.startup"}
+classes = set(open(sys.argv[3]).read().split())
+missing = sorted(named - classes - {None})
+if missing:
+    sys.exit(f"::error::the manifest names classes the dex does not have: {missing}")
+print(f"manifest: {len(named - {None})} classes it names are in the dex")
+if sys.argv[4] == "app":
+    back = [n for n in app.findall("activity") if n.get(A + "name") == "com.folio.launcher.face.ClassicHomeActivity"]
+    if len(back) != 1 or back[0].get(A + "exported") != "false" or list(back[0].iter("intent-filter")):
+        sys.exit("::error::the Classic home shortcut's activity must be there once, not exported, with no intent filter")
+    if not any(m.get(A + "name") == "android.app.shortcuts" for m in root.iter("meta-data")):
+        sys.exit("::error::MainActivity has no shortcuts, so a black Blood home has no way back")
+    print("manifest: Classic home shortcut, not exported")
 PY
 
   # --- The APK says the version the source says.
-  code=$(sed -n 's/^ *versionCode = \([0-9][0-9]*\).*/\1/p' "$root/app/build.gradle.kts" | head -n 1)
-  name=$(sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' "$root/app/build.gradle.kts" | head -n 1)
+  code=$(sed -n 's/^ *versionCode = \([0-9][0-9]*\).*/\1/p' "$root/$module/build.gradle.kts" | head -n 1)
+  name=$(sed -n 's/^ *versionName = "\([^"]*\)".*/\1/p' "$root/$module/build.gradle.kts" | head -n 1)
   badge=$("$tools/aapt2" dump badging "$apk" | sed -n '/^package:/p')
-  want="package: name='com.folio.launcher' versionCode='$code' versionName='$name'"
+  want="package: name='$package' versionCode='$code' versionName='$name'"
   [[ -n "$code" && -n "$name" && "$badge" == "$want "* ]] || fail "the APK says $badge, not $want"
   echo "version: $name ($code)"
 fi

@@ -11,6 +11,8 @@ pub enum Msg {
     Connect
     Release
     Undo
+    Earlier
+    Clear
 }
 
 @derive(std.Json, std.Eq)
@@ -28,6 +30,9 @@ pub struct Row {
     pub print: str = ""
     pub quick: str = ""
     pub decline: str = ""
+    /// What went wrong with an answer to this session.
+    pub note: str = ""
+    pub rush: bool = false
 }
 
 @derive(std.Json, std.Eq)
@@ -41,6 +46,9 @@ pub struct Board {
     pub undoLabel: str = ""
     /// What became of the last quick answer.
     pub told: str = ""
+    pub seen: str = ""
+    pub earlier: u64 = 0
+    pub clear: bool = false
 }
 
 @derive(std.Json, std.Eq)
@@ -73,7 +81,8 @@ pub struct State {
     pub armed: bool = false
     /// A row being swiped, and how far.
     pub swipe: str = ""
-    /// The question that row asked when the swipe began.
+    /// The request that row showed when the swipe began, and its wording.
+    pub swipe_ask: str = ""
     pub swipe_print: str = ""
     pub dx: f32 = 0.0
 }
@@ -94,7 +103,15 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
 
 priv fn page_id() -> ui.Id { next.within(.Sessions).child("page") }
 priv fn list_id() -> ui.Id { page_id().child("over").child("list") }
-priv fn row_id(open: str) -> ui.Id { list_id().child(open).child("hit") }
+/// A row's button is keyed by what it asks too: focus on it, and its quick answers, never pass to another request.
+priv fn hit_key(r: Row) -> str { "hit ${r.ask} ${r.print}" }
+
+/// The first ask stands inside its panel, unless asks are held; every other row is the list's own child.
+priv fn row_id(b: Board, r: Row) -> ui.Id {
+    let lead = !b.held && !b.waiting.is_empty() && b.waiting[0].open == r.open
+    let at = if lead { list_id().child("asked").child("lead").child("body") } else { list_id() }
+    at.child(r.open).child(hit_key(r))
+}
 
 priv fn find(b: Board, open: str) -> Option<Row> {
     for r in b.waiting { if r.open == open { return .Some(r.clone()) } }
@@ -111,16 +128,18 @@ priv fn numbered(b: Board, n: u64) -> Option<Row> {
 }
 
 priv fn under(b: Board, id: ui.Id) -> Option<Row> {
-    for r in b.waiting { if row_id(r.open) == id { return .Some(r.clone()) } }
-    for r in b.running { if row_id(r.open) == id { return .Some(r.clone()) } }
-    for r in b.finished { if row_id(r.open) == id { return .Some(r.clone()) } }
+    for r in b.waiting { if row_id(b, r) == id { return .Some(r.clone()) } }
+    for r in b.running { if row_id(b, r) == id { return .Some(r.clone()) } }
+    for r in b.finished { if row_id(b, r) == id { return .Some(r.clone()) } }
     .None
 }
 
 priv fn spoken(r: Row, state: str) -> str {
     let said = "${r.title}, $state"
+    if r.rush { said.push(", rush") }
     if r.project != "" { said.push(", ${r.project}") }
     if r.line != "" { said.push(", ${r.line}") }
+    if r.note != "" { said.push(", ${r.note}") }
     if r.since != "" { said.push(", ${r.since}") }
     if r.quick != "" { said.push(". Swipe actions: ${r.quick}") }
     said
@@ -132,15 +151,40 @@ priv fn meta(r: Row) -> str {
     "${r.project} · ${r.since}"
 }
 
+/// The room between a row's words and the edge of what is pressed. What stands between rows is set in by as much.
+const INSET: f32 = 12.0
+const ABOVE: f32 = 8.0
+
+priv fn set_in(mut v: ui.View<Msg>, look: kit.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: ui.Insets.xy(INSET, 0.0) }) { mut v => body(mut v) }
+}
+
 /// The words of one row. `lead` is the one that needs an answer most.
 priv fn words(mut v: ui.View<Msg>, look: kit.Look, r: Row, tone: kit.Tone, lead: bool, live: bool) {
-    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(INSET, ABOVE) }) { mut v =>
         v.decorative()
         let title = if r.unread { "${r.title} · new" } else { r.title.clone() }
         kit.text(mut v, look, "title", if lead { .Title } else { .Body }, title)
+        if r.rush { rush(mut v, look) }
         if r.line != "" { kit.text(mut v, look, "line", if lead { .Body } else { .Meta }, r.line, tone) }
+        if r.note != "" { kit.text(mut v, look, "failed", .Meta, r.note, .Fail) }
         if meta(r) != "" { kit.text(mut v, look, "meta", .Meta, meta(r), .Soft) }
         if live { kit.progress(mut v, look, "live", "Working") }
+    }
+}
+
+/// The oldest ask has waited long. A tag in the theme's own edge and wash, in plain ink: the accent is "needs you".
+priv fn rush(mut v: ui.View<Msg>, look: kit.Look) {
+    v.row("rush", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let plate = v.style(ui.Style {
+            radius: look.corner_control
+            bg: .Some(look.ink.with_alpha(std.num.max<f32>(look.wash, 0.08)))
+            border_w: 1.0, border: .Some(look.ink.with_alpha(0.25 + 0.25 * ui.clamp01(look.edge_w)))
+        })
+        v.col("tag", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(8.0, 2.0), style: plate }) { mut v =>
+            let word = v.style(ui.Style { color: .Some(look.ink), font: kit.hugged(look, .Meta) })
+            v.text_box("word", "RUSH", .Hug, .Hug, word)
+        }
     }
 }
 
@@ -150,7 +194,7 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
     let dx = if swiping { s.dx } else { 0.0 }
     v.stack(r.open, ui.Box { w: .Fill, h: .Hug, min_h: kit.TOUCH + 8.0 }) { mut v =>
         if s.board.undo == r.open {
-            v.row("undo", ui.Box { w: .Fill, h: .Hug, gap: look.gap, align: .Center }) { mut v =>
+            v.row("undo", ui.Box { w: .Fill, h: .Hug, gap: look.gap, align: .Center, pad: ui.Insets.xy(INSET, 0.0) }) { mut v =>
                 v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     kit.text(mut v, look, "label", .Body, "Sending “${s.board.undoLabel}”", .Accent)
                 }
@@ -159,12 +203,12 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
         } else {
             let clear = ui.Color.clear()
             let hit = v.style(ui.Style { bg: .Some(clear), color: .Some(clear), pressed_bg: .Some(look.ink.with_alpha(look.wash)), radius: look.corner_control })
-            v.button_box("hit", spoken(r, state), .Fill, .Fill, hit, .Open { n: r.n })
+            v.button_box(hit_key(r), spoken(r, state), .Fill, .Fill, hit, .Open { n: r.n })
             let slid = ui.Insets { left: std.num.max<f32>(dx, 0.0), right: std.num.max<f32>(-dx, 0.0) }
             v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: slid }) { mut v =>
                 if swiping && dx != 0.0 {
                     let choice = if dx > 0.0 { "→ ${r.quick}" } else { "← ${r.decline}" }
-                    kit.text(mut v, look, "choice", .Meta, choice, .Accent)
+                    set_in(mut v, look, "way") { mut v => kit.text(mut v, look, "choice", .Meta, choice, .Accent) }
                 }
                 words(mut v, look, r, tone, lead, live)
                 v.decorative()
@@ -192,49 +236,68 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             v.spacer("room", .Fill, .Fixed { pt: 0.0 })
         }
         v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad, top: 8.0, right: look.page_pad, bottom: c.bottom + 24.0 } }) { mut v =>
-                kit.heading(mut v, look, "head", .Title, "Sessions")
-                if b.link == "not_set" {
-                    kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
-                    kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
-                } else {
-                    if b.told != "" { kit.text(mut v, look, "told", .Body, b.told, .Accent) }
-                    if note(b.link) != "" { kit.text(mut v, look, "note", .Body, note(b.link), if b.link == "refused" { .Fail } else { .Soft }) }
-                    if b.link == "refused" { kit.button(mut v, look, "connect", "Connect", .Filled, .Connect) }
-                    let asks = b.waiting.len()
-                    if b.held && asks > 0 {
-                        let many = if asks == 1 { "1 ask held. Release it" } else { "$asks asks held. Release them" }
-                        kit.button(mut v, look, "held", many, .Quiet, .Release)
-                    } else if asks > 0 {
-                        kit.text(mut v, look, "needs", .Meta, "Needs you", .Accent)
-                        kit.ask_panel(mut v, look, "lead") { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
-                            let first = b.waiting[0]
-                            if first.quick != "" && b.undo == "" {
-                                // Keyed by the question: a press can't end on another one's answer.
-                                // Very large text puts the answers one under the other, so neither is cut.
-                                if look.pt(look.body.size) > look.body.size * 1.3 {
-                                    v.col("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
-                                } else {
-                                    v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad - INSET, top: 8.0, right: look.page_pad - INSET, bottom: c.bottom + 24.0 } }) { mut v =>
+                let asks = b.waiting.len()
+                set_in(mut v, look, "above") { mut v =>
+                    kit.heading(mut v, look, "head", .Title, "Sessions")
+                    if b.link == "not_set" {
+                        kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
+                        kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
+                    } else {
+                        if b.told != "" { kit.text(mut v, look, "told", .Body, b.told, .Accent) }
+                        if b.clear { kit.button(mut v, look, "clear", "Clear", .Quiet, .Clear, .Hug) }
+                        if note(b.link) != "" {
+                            let said = if b.seen == "" { note(b.link) } else { "${note(b.link)} ${b.seen}." }
+                            kit.text(mut v, look, "note", .Body, said, if b.link == "refused" { .Fail } else { .Soft })
+                        }
+                        if b.link == "refused" { kit.button(mut v, look, "connect", "Connect", .Filled, .Connect) }
+                        if b.held && asks > 0 {
+                            let many = if asks == 1 { "1 ask held. Release it" } else { "$asks asks held. Release them" }
+                            kit.button(mut v, look, "held", many, .Quiet, .Release)
+                        } else if asks > 0 {
+                            kit.text(mut v, look, "needs", .Meta, "Needs you", .Accent)
+                        }
+                    }
+                }
+                if b.link != "not_set" {
+                    if !b.held && asks > 0 {
+                        set_in(mut v, look, "asked") { mut v =>
+                            kit.ask_panel_around(mut v, look, "lead", INSET, ABOVE) { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
+                                let first = b.waiting[0]
+                                if first.quick != "" && b.undo == "" {
+                                    set_in(mut v, look, "quick") { mut v =>
+                                        // Keyed by the session and request: a press or focus can't pass to another's answer.
+                                        // Very large text puts the answers one under the other, so neither is cut.
+                                        if look.pt(look.body.size) > look.body.size * 1.3 {
+                                            v.col("answers ${first.open} ${first.ask} ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+                                        } else {
+                                            v.row("answers ${first.open} ${first.ask} ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+                                        }
+                                    }
                                 }
                             }
                         }
                         for i in 1..asks { row(s, c, mut v, b.waiting[i], "needs you", .Accent, false, false) }
                     }
                     if !b.running.is_empty() {
-                        kit.text(mut v, look, "working", .Meta, "Working", .Live)
+                        set_in(mut v, look, "working") { mut v => kit.text(mut v, look, "label", .Meta, "Working", .Live) }
                         for i in 0..b.running.len() {
                             row(s, c, mut v, b.running[i], "working", .Live, false, true)
                         }
                     }
-                    if !b.finished.is_empty() {
-                        kit.text(mut v, look, "finished", .Meta, "Finished", .Soft)
+                    if !b.finished.is_empty() || b.earlier > 0 {
+                        set_in(mut v, look, "finished") { mut v => kit.text(mut v, look, "label", .Meta, "Finished", .Soft) }
                         for r in b.finished { row(s, c, mut v, r, if r.failed { "failed" } else { "finished" }, if r.failed { .Fail } else { .Soft }, false, false) }
+                        if b.earlier > 0 {
+                            set_in(mut v, look, "earlier") { mut v => kit.button(mut v, look, "show", "Show ${b.earlier} earlier", .Quiet, .Earlier) }
+                        }
                     }
-                    if asks == 0 && b.running.is_empty() && b.finished.is_empty() {
-                        kit.empty(mut v, look, "none", "All quiet", "Start a session in OpenCode and it shows here.")
+                    set_in(mut v, look, "below") { mut v =>
+                        if asks == 0 && b.running.is_empty() && b.finished.is_empty() && b.earlier == 0 {
+                            kit.empty(mut v, look, "none", "All quiet", "Start a session in OpenCode and it shows here.")
+                        }
+                        if !b.held && asks > 0 { kit.button(mut v, look, "hold", "Hold asks for later", .Quiet, .Release) }
                     }
-                    if !b.held && asks > 0 { kit.button(mut v, look, "hold", "Hold asks for later", .Quiet, .Release) }
                 }
             }
         }
@@ -287,6 +350,8 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
         .Connect => out.send(.Classic { screen: "connect" })
         .Release => send(mut out, Ask { act: "s_hold" })
         .Undo => send(mut out, Ask { act: "s_undo" })
+        .Earlier => send(mut out, Ask { act: "s_earlier" })
+        .Clear => send(mut out, Ask { act: "s_clear" })
     }
 }
 
@@ -319,7 +384,10 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                 }
             } else if under(s.board, t.id) is .Some(r) {
                 let most = c.width * next.gesture.ANSWER_MOST
-                if s.swipe != r.open { s.swipe_print = r.print.clone() }
+                if s.swipe != r.open {
+                    s.swipe_ask = r.ask.clone()
+                    s.swipe_print = r.print.clone()
+                }
                 s.swipe = r.open.clone()
                 s.dx = std.num.clamp(t.dx, if r.decline == "" { 0.0 } else { -most }, most)
                 redraw(mut out)
@@ -338,7 +406,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                     if find(s.board, s.swipe) is .Some(r) {
                         let yes = next.gesture.swiped(s.dx, t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
                         let no = r.decline != "" && next.gesture.swiped(-s.dx, -t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
-                        if (yes || no) && r.print == s.swipe_print {
+                        if (yes || no) && r.ask == s.swipe_ask && r.print == s.swipe_print {
                             send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
                             out.send(.Buzz { kind: "confirm" })
                         }
@@ -363,7 +431,7 @@ pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     if s.board.undo != "" { return }
     for r in s.board.waiting {
         if r.quick == "" { continue }
-        list.push(ui.android.ReaderAction { id: row_id(r.open), label: "Answer yes or first choice" })
-        if r.decline != "" { list.push(ui.android.ReaderAction { id: row_id(r.open), label: "Answer no" }) }
+        list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: "Answer yes or first choice" })
+        if r.decline != "" { list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: "Answer no" }) }
     }
 }

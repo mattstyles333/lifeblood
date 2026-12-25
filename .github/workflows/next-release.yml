@@ -13,11 +13,6 @@ jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # The same compiler and NDK as the `next` job in ci.yml: move them together.
-    env:
-      BLOOD_VERSION: 0.0.23
-      BLOOD_SHA256: 22bc7b4896607dfc0d69dab91db54416b94367b81646e77d12054f682866ec9a
-      NDK_VERSION: 30.0.16248370
     steps:
       - uses: actions/checkout@v7
 
@@ -57,20 +52,11 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           # The action's default adds the retired 'tools' package, which newer sdkmanagers reject.
-          packages: platform-tools platforms;android-37.0 ndk;${{ env.NDK_VERSION }}
+          packages: platform-tools platforms;android-37.0 ndk;30.0.16248370
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Install Blood
-        run: |
-          set -euo pipefail
-          archive="$RUNNER_TEMP/blood.tar.gz"
-          curl -fsSL --retry 3 -o "$archive" \
-            "https://github.com/anomalyco/blood/releases/download/v$BLOOD_VERSION/blood-$BLOOD_VERSION-linux-x86_64.tar.gz"
-          echo "$BLOOD_SHA256  $archive" | sha256sum -c
-          mkdir "$RUNNER_TEMP/blood"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/blood"
-          echo "BLOOD_BIN=$RUNNER_TEMP/blood/blood" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/blood
 
       - name: Decode release keystore
         env:
@@ -88,6 +74,10 @@ jobs:
           FOLIO_KEY_PASSWORD: ${{ secrets.FOLIO_KEY_PASSWORD }}
         run: ./gradlew :next:assembleRelease -Pnext.release=true --no-daemon
 
+      # R8 is on: a name the libraries look up that it removed or renamed would show only on the phone.
+      - name: Check the APK
+        run: bash .github/check-apk.sh --next next/build/outputs/apk/release/next-release.apk
+
       - name: Package APK
         id: pkg
         env:
@@ -100,12 +90,16 @@ jobs:
           signer="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)"
           "$signer" verify --verbose --print-certs "$apk"
           echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          # R8's names: what turns a stack trace from this build back into the source's.
+          cp next/build/outputs/mapping/release/mapping.txt "opagent-next-$VERSION.mapping.txt"
+          echo "map=opagent-next-$VERSION.mapping.txt" >> "$GITHUB_OUTPUT"
 
       # Always a prerelease and never "latest": Opagent's own updater reads `releases/latest`.
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           APK: ${{ steps.pkg.outputs.apk }}
+          MAP: ${{ steps.pkg.outputs.map }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
@@ -117,5 +111,6 @@ jobs:
             --title "Opagent Next $VERSION" \
             --notes "Trial build of Opagent Next. It installs beside Opagent, and over an earlier Opagent Next release. Download: $link" \
             "$APK" \
-            "$APK.sha256"
+            "$APK.sha256" \
+            "$MAP"
           echo "$link" >> "$GITHUB_STEP_SUMMARY"

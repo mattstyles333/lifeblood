@@ -20,6 +20,22 @@ internal class PlacesStore(context: Context) {
     val current = MutableStateFlow(prefs.getString("current", null))
     val places = MutableStateFlow<List<Place>>(emptyList())
 
+    /** When a fix last settled where the phone is, and the saved places it was judged against. */
+    data class Checked(val atMs: Long, val places: Int)
+
+    val checked = MutableStateFlow(Checked(prefs.getLong("checked_at", 0L), prefs.getInt("checked_places", 0)))
+
+    fun check(known: Boolean) {
+        val next = if (known) Checked(System.currentTimeMillis(), signature()) else Checked(0L, 0)
+        prefs.edit { putLong("checked_at", next.atMs).putInt("checked_places", next.places) }
+        checked.value = next
+    }
+
+    /** Saved places that can be matched: with coordinates and a radius. */
+    fun located(): List<Place> = places.value.filter { it.lat != null && it.lon != null && (it.radiusM ?: 0) > 0 }
+
+    fun signature(): Int = located().map { listOf(it.id, it.lat, it.lon, it.radiusM) }.hashCode()
+
     fun enable(on: Boolean) {
         prefs.edit { putBoolean("enabled", on) }
         enabled.value = on

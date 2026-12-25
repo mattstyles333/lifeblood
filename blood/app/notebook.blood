@@ -10,6 +10,8 @@ pub enum Msg {
     Delete { id: str }
     Undelete
     Older
+    Newer
+    Link { url: str }
     Reload
     Retry { id: str }
     Talk
@@ -63,6 +65,8 @@ pub struct Slice {
     pub search: str = ""
     pub rows: Vec<Row> = []
     pub more: bool = false
+    /// Which stretch of the notes `rows` is, 0 the newest: command `note_newer` goes back one.
+    pub page: u64 = 0
     pub pending: Vec<Pending> = []
     pub saving: bool = false
     pub saved: Option<Saved> = .None
@@ -320,8 +324,9 @@ priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let n = s.slice
     // A new name each time, so that it starts from nothing.
     let settled = v.spring("settle ${s.fresh}", if s.step == 1 || s.step == 2 { 0.0 } else { 1.0 }, c.look.enter)
-    v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.scroll("list ${n.page}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            if n.page > 0 { kit.button(mut v, c.look, "newer", "Newer notes", .Quiet, .Newer) }
             if !n.pending.is_empty() { waiting(s, c, mut v, settled) }
             for i in 0..n.rows.len() {
                 let row = n.rows[i]
@@ -425,8 +430,9 @@ priv fn reader(s: State, c: next.Ctx, mut v: ui.View<Msg>, note: Open) {
             small(c, mut v, "original", if s.original { "Tidied" } else { "Original" }, .Original)
         }
     }
-    let marked = !s.original && note.clean != ""
-    let words = if marked { note.clean.clone() } else { note.text.clone() }
+    // The words as they were written are shown as written; any others are drawn with their marks.
+    let marked = !(s.original && note.clean != "")
+    let words = if marked && note.clean != "" { note.clean.clone() } else { note.text.clone() }
     // A tidied note that opens with a heading has its title; any other goes by when it was made.
     let titled = marked && words.trim().starts_with("#")
     v.scroll("words ${note.id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -434,45 +440,13 @@ priv fn reader(s: State, c: next.Ctx, mut v: ui.View<Msg>, note: Open) {
             kit.text(mut v, c.look, "stamp", if titled { .Meta } else { .Title }, note.stamp, if titled { .Soft } else { .Ink })
             if note.tidy == "pending" { kit.text(mut v, c.look, "tidy", .Meta, "Tidying…", .Live) }
             if note.tidy == "failed" { kit.text(mut v, c.look, "tidy", .Meta, "Couldn’t tidy this one.", .Soft) }
-            let lines = words.split("\n")
-            for i in 0..lines.len() {
-                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => paragraph(c, mut v, lines[i], marked) }
-            }
+            v.col("body", ui.Box { w: .Fill, h: .Hug }) { mut v => body(c, mut v, words, marked) }
         }
     }
     if note.failed { kit.text(mut v, c.look, "kept", .Meta, "Couldn’t delete note.", .Fail) }
     let label = if note.deleting == "sending" { "Deleting…" } else if note.deleting == "counting" { "Undo delete · ${3 - std.num.min<u64>(s.gone, 2)}" } else { "Delete" }
     let press: Msg = if note.deleting == "counting" { .Undelete } else { .Delete { id: note.id.clone() } }
     kit.button(mut v, c.look, "delete", label, .Quiet, press)
-}
-
-/// One line of a note. The tidied words may hold headings, lists and bold marks.
-priv fn paragraph(c: next.Ctx, mut v: ui.View<Msg>, line: str, marked: bool) {
-    if line.trim() == "" {
-        v.spacer("gap", .Fill, .Fixed { pt: 4.0 })
-    } else if !marked {
-        kit.text(mut v, c.look, "line", .Body, line)
-    } else {
-        let (role, shown) = plain(line)
-        kit.text(mut v, c.look, "line", role, shown)
-    }
-}
-
-/// A marked line without its marks, and the role it is set in.
-priv fn plain(line: str) -> (kit.Role, str) {
-    let bare = line.replace("**", "")
-    let role: kit.Role = .Body
-    let at: u64 = 0
-    loop {
-        if at >= bare.len() || (bare.byte(at) != '#' && bare.byte(at) != ' ') { break }
-        if bare.byte(at) == '#' { role = .Title }
-        at += 1
-    }
-    let bullet = role is .Body && at + 1 < bare.len() && (bare.byte(at) == '-' || bare.byte(at) == '*') && bare.byte(at + 1) == ' '
-    if bullet { at += 2 }
-    let rest: str = bare[at..bare.len()].clone()
-    let shown = if bullet { "•  $rest" } else { move rest }
-    (role, move shown)
 }
 
 priv fn dock(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
@@ -577,6 +551,8 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
         }
         .Undelete => named(mut out, "note_undo_delete")
         .Older => named(mut out, "note_older")
+        .Newer => named(mut out, "note_newer")
+        .Link { url } => about(mut out, "note_link", "url", url)
         .Reload => named(mut out, "note_reload")
         .Retry { id } => about(mut out, "note_retry", "id", id)
         .Talk => { if idle(s.slice.mic) { send(mut out, "{\"do\":\"record\",\"tap\":true}") } }

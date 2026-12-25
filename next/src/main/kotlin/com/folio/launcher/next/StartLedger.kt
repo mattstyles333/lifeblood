@@ -1,6 +1,10 @@
 package com.folio.launcher.next
 
 import android.content.Context
+import java.io.File
+
+/** Where the GPU's built pipelines are kept between starts. */
+fun pipelineCache(context: Context) = File(context.cacheDir, "scene.pipelines")
 
 /**
  * Stops a home app that dies on screen from being restarted for ever. A start is open while the home is on screen;
@@ -9,16 +13,21 @@ import android.content.Context
  * shows. Both last until the owner taps Try again there or installs another build. A start this same process left open is no death:
  * Android may create the next activity before it stops the last one.
  *
+ * Any death also throws away the scene's pipeline cache: one that passes its checksum can still crash the driver.
+ *
  * Opagent's own ledger (`safemode/StartLedger.kt`) covers what this can't: a death before any activity.
  */
 class StartLedger(context: Context) {
     private val prefs = context.getSharedPreferences("start_ledger", Context.MODE_PRIVATE)
+    private val cache = pipelineCache(context)
     private val build = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
 
     enum class Start { FULL, NO_SCENE, PLAIN }
 
     /** What to try this time. Call once per activity start. */
     fun next(): Start {
+        // Before a new build clears the marks, and before any scene opens.
+        if (prefs.getLong(OPENED, 0) != 0L && holder == null) cache.delete()
         if (prefs.getLong(BUILD, 0) != build) prefs.edit().clear().putLong(BUILD, build).commit()
         val openedAt = prefs.getLong(OPENED, 0)
         if (openedAt != 0L && holder == null) {
@@ -53,6 +62,7 @@ class StartLedger(context: Context) {
 
     fun forget() {
         holder = null
+        cache.delete()
         prefs.edit().remove(OPENED).remove(DEATHS).remove(NO_SCENE).commit()
     }
 

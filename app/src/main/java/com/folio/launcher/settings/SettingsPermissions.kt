@@ -225,7 +225,8 @@ internal fun SettingsPermissionsPage(
                 "and act on this phone. Even with it off, a connected hub gets this phone's status (battery, " +
                 "charging, screen, sound, Do Not Disturb, which permissions and switches are on), place, " +
                 "location, calendar, health, what's playing and who has notified you, as allowed, when " +
-                "Opagent syncs.",
+                "Opagent syncs. With Routine nudges on, it is also told when you woke: from your sleep once sleep is " +
+                "allowed, or else from when you opened Opagent that morning.",
             color = PrintInk.copy(alpha = 0.45f),
             fontSize = 13.sp,
         )

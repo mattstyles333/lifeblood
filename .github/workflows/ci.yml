@@ -90,7 +90,7 @@ jobs:
   # Opagent Next: its interface is a Blood library, so it needs the Blood compiler and the NDK. Its own job, beside `build`.
   next:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -110,8 +110,20 @@ jobs:
       - name: Lint and assemble debug
         run: ./gradlew :next:lintDebug :next:assembleDebug --no-daemon
 
-      - name: Check the libraries in the APK
-        run: .github/check-apk.sh --libs-only next/build/outputs/apk/debug/next-debug.apk
+      # The release build as next-release.yml makes it, signed with a key that lives for this job: R8 runs only there,
+      # and a name the libraries look up that it removed or renamed would show only on the phone.
+      - name: Assemble and check the release
+        env:
+          FOLIO_STORE_FILE: ${{ runner.temp }}/throwaway.keystore
+          FOLIO_STORE_PASSWORD: throwaway
+          FOLIO_KEY_ALIAS: throwaway
+          FOLIO_KEY_PASSWORD: throwaway
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$FOLIO_STORE_FILE" -storepass throwaway -keypass throwaway -alias throwaway \
+            -keyalg RSA -keysize 2048 -validity 1 -dname CN=throwaway
+          ./gradlew :next:assembleRelease -Pnext.release=true --no-daemon
+          bash .github/check-apk.sh --next next/build/outputs/apk/release/next-release.apk
 
       - uses: actions/upload-artifact@v7
         with:
