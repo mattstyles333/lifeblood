@@ -272,9 +272,9 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
     if s.kind > GLASS { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
+    go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
     let other = s.kind != w.state.kind
-    go_on(mut w)
     w.state = s
     if s.calm != 0 || w.started == 0 {
         // Nothing moves now, or nothing is on screen to move from: straight there, with a frame at once.
