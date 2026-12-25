@@ -49,8 +49,8 @@ android {
         applicationId = "com.folio.launcher"
         minSdk = 31
         targetSdk = 35
-        versionCode = 98
-        versionName = "2.24.2"
+        versionCode = 99
+        versionName = "2.24.3"
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")
     }
