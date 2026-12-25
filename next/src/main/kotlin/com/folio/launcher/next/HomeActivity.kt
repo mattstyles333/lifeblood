@@ -293,7 +293,17 @@ class HomeActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == MIC && grantResults.isNotEmpty()) {
             ears.answered(grantResults[0] == PackageManager.PERMISSION_GRANTED)
+        } else if (requestCode != MIC) {
+            commands?.answered(requestCode, grantResults.any { it == PackageManager.PERMISSION_GRANTED })
         }
+    }
+
+    /** Health Connect below Android 14 asks on a screen of its own. */
+    @Deprecated("A plain Activity has no result registry")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        commands?.answered(requestCode, resultCode == RESULT_OK)
     }
 
     /** "Remove animations" can change in quick settings, over this window, and nothing is broadcast. */
