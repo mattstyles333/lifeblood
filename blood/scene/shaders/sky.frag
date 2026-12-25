@@ -79,7 +79,7 @@ void main() {
             float near = float(i), size = 5.0 + 1.3 * near;
             // Lower and further apart the nearer they are, and tall and flat stretches take turns.
             float base = 0.006 - 0.016 * near - 0.0075 * near * near;
-            if (level > base + 0.087 + 0.020 * near) continue; // over its highest crest
+            if (level > base + 0.088 + 0.0205 * near) continue; // over its highest crest
             float tall = 0.045 + 0.065 * noise(vec2(way * 2.2 + 9.0 * near, 1.5), FREE) * (0.35 + 0.25 * near);
             float broad = base + tall * noise(vec2(way * size + 20.0 + 31.0 * near, 0.5), FREE);
             float crest = broad + (0.014 + 0.004 * near) * noise(vec2(way * size * 4.1 + 50.0 * near, 3.5), FREE)
