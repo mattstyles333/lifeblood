@@ -72,7 +72,7 @@ priv fn tool_waits_for(slice: next.settings.Slice, name: str) -> str {
 priv fn turns_on(slice: next.settings.Slice, perm: str) -> str {
     match perm {
         "calendar" => tool_waits_for(slice, "calendar")
-        "location" => tool_waits_for(slice, "location")
+        "location" | "background_location" => tool_waits_for(slice, "location")
         _ => ""
     }
 }
@@ -209,14 +209,14 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
     section(mut v, look, "control", "Hub control", "")
     let hub: kit.Setting = kit.Setting {
         label: "Let the hub control this phone"
-        help: "The hub can run actions here: read state, change sound and settings, open apps and pages. Sending needs your tap on the phone for that exact text. The hub can't turn this on."
+        help: "The hub can run actions here: read state, location, messages, calls, contacts, calendar and notifications, change sound and settings, open apps and pages. Sending needs your tap on the phone for that exact text. The hub can't turn this on."
     }
     kit.switch_row(mut v, look, "hub:${onoff(k.on)}", hub, k.on, |on: bool| -> Msg { .Control { on } })
 
     let off = if k.on { "" } else { " · hub control is off, so the hub can't use it" }
     let a11y: kit.Setting = kit.Setting {
         label: "Accessibility module"
-        help: "Lets the hub read the screen, and tap, type and scroll. It won't read protected apps, or tap, type or scroll in messaging or protected apps.\n${k.a11y.status}"
+        help: "Lets the hub read the screen, tap, type and scroll, go Back or Home, open recent apps, notifications and quick settings, and lock the phone. It won't read protected apps, or tap, type or scroll in messaging or protected apps.\n${k.a11y.status}"
         state: "${if k.a11y.on { "On" } else { "Off" }}$off"
     }
     kit.switch_row(mut v, look, "a11y:${onoff(k.a11y.on)}", a11y, k.a11y.on, |on: bool| -> Msg { .A11y { on } })
@@ -316,8 +316,9 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
     for i in 0..slice.perms.len() {
         if slice.perms[i].granted { continue }
         missing += 1
-        if !special(slice.perms[i].id) && !slice.perms[i].blocked {
-            askable = true
+        if !special(slice.perms[i].id) {
+            // Android is asked for a blocked one too, so its tool is named as well.
+            if !slice.perms[i].blocked { askable = true }
             let t = turns_on(slice, slice.perms[i].id)
             if t != "" { add_name(mut also, t) }
         }
