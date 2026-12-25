@@ -366,9 +366,7 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.section(mut v, c.look, "motion_head", "Motion")
         kit.tabs(mut v, c.look, "motion", ["Calm", "Normal", "Lively"], motion_at(look.motion), |i| .Motion { to: i })
     }
-    let clock = if s.slice.trial { "Not used yet: this home always shows the time and date" }
-        else { "Off hides the time on today's home only. This home always shows the time and date." }
-    kit.switch_row(mut v, c.look, "clock", kit.Setting { label: "Show the clock", help: clock }, look.clock, |on| .Clock { on })
+    kit.switch_row(mut v, c.look, "clock", kit.Setting { label: "Show the clock", help: "Time and date on Home" }, look.clock, |on| .Clock { on })
 
     // The trial has no classic home, so nothing about it is shown there.
     if !s.slice.trial { classic(s, c, mut v) }
