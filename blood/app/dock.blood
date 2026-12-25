@@ -137,7 +137,7 @@ priv fn slot(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64) {
 priv fn empty(c: next.Ctx, mut v: ui.View<Msg>) {
     let none = ui.Color.clear()
     let ring = v.style(ui.Style {
-        bg: .Some(c.look.ink.with_alpha(c.look.wash)), radius: std.num.min<f32>(c.look.corner_panel, 24.0),
+        bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)), radius: std.num.min<f32>(c.look.corner_panel, 24.0),
         color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none),
         border_w: c.look.edge_w, border: .Some(c.look.edge),
     })
@@ -146,7 +146,7 @@ priv fn empty(c: next.Ctx, mut v: ui.View<Msg>) {
             v.button_box("go", "Empty slot, all apps", .Fill, .Fill, ring, .All)
             v.col("mark", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
                 v.decorative()
-                let plus = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Title, .Center) })
+                let plus = v.style(ui.Style { color: .Some(c.look.ink), font: c.look.font(.Title, .Center) })
                 v.text_box("plus", "+", .Fill, .Hug, plus)
             }
         }

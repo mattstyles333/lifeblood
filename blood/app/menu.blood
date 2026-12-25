@@ -106,8 +106,10 @@ priv fn slots(c: next.Ctx, mut v: ui.View<Msg>, key: str, open: f32) {
                     let mine = there.key == key
                     let style = v.style(ui.Style {
                         color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none),
-                        bg: .Some(c.look.ink.with_alpha(if mine { 0.18 } else { c.look.wash })), pressed_bg: .Some(c.look.edge),
+                        bg: .Some(c.look.ink.with_alpha(c.look.wash)), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 3.0)),
                         radius: c.look.corner_control,
+                        // Every place is the same cell; the one this app is in has the bright edge.
+                        border_w: if mine { 2.0 } else { 1.0 }, border: .Some(c.look.ink.with_alpha(if mine { 1.0 } else { 0.22 })),
                     })
                     v.button_box("go", label, .Fill, .Fill, style, .Pin { slot: i })
                     v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
@@ -117,7 +119,9 @@ priv fn slots(c: next.Ctx, mut v: ui.View<Msg>, key: str, open: f32) {
                             v.image_styled("image", ui.Size { w: 36.0, h: 36.0 }, image, v.style(ui.Style { radius: 18.0 }))
                         } else {
                             let words = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body, .Center) })
-                            v.text_box("number", "${i + 1}", .Fill, .Hug, words)
+                            // An app with no picture shows its first letter; a free place a plus.
+                            let mark: str = if other is .Some(o) { next.apps.first(o.label).clone() } else { "+" }
+                            v.text_box("mark", mark, .Fill, .Hug, words)
                         }
                     }
                 }

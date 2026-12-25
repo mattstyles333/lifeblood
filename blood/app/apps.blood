@@ -27,6 +27,9 @@ const ICON: f32 = 48.0
 const SIDE: f32 = 16.0
 /// The height of one row of the grid.
 pub const ROW: f32 = 92.0
+/// Large text makes the rows taller rather than the pictures smaller.
+priv fn row_height(c: next.Ctx) -> f32 { std.num.max<f32>(ROW, ICON + c.look.font(.Meta).line_height + 22.0) }
+
 /// Two taps closer than this are one.
 pub const AGAIN_NS: u64 = 600000000
 
@@ -98,7 +101,7 @@ pub fn picture_id(c: next.Ctx, cell: ui.Id, app: next.AppRow) -> ui.Id {
     cell.child("face").child(if c.icons.image(app.icon).is_none() { "letter" } else { "image" })
 }
 
-priv fn first(label: str) -> str {
+pub fn first(label: str) -> str {
     if label.len() == 0 { return "?" }
     let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
     label[0..step]
@@ -120,11 +123,11 @@ priv fn search_line(c: next.Ctx, mut v: ui.View<Msg>) {
     v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: 52.0 } }) { mut v =>
         let down = std.num.clamp(pressed(mut v, c, id), 0.0, 1.0)
         let boxed = 1.0 - std.num.clamp(c.look.dots, 0.0, 1.0)
-        let fill = c.look.ink.with_alpha(c.look.wash * (1.5 * boxed + 2.0 * down))
+        let fill = c.look.ink.with_alpha(c.look.wash * (0.6 * boxed + 2.0 * down))
         let line = v.style(ui.Style {
             bg: .Some(fill), pressed_bg: .Some(fill), hover_bg: .Some(fill),
             color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), hover_color: .Some(ui.Color.clear()),
-            border_w: c.look.edge_w * boxed, border: .Some(c.look.edge), radius: c.look.corner_control,
+            border_w: c.look.edge_w * boxed, border: .Some(c.look.edge), radius: 26.0,
         })
         v.button_box("go", "Search apps and the web", .Fill, .Fill, line, .Search)
         v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(18.0 - 10.0 * (1.0 - boxed), 0.0) }) { mut v =>
@@ -149,8 +152,7 @@ priv fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide:
     let shown = 1.0 - std.num.clamp(x / wide, 0.0, 0.85)
     v.stack("shift", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: x }, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
         v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
-            let size = std.num.clamp(ROW - c.look.font(.Meta).line_height - 18.0, 32.0, ICON)
-            icon(mut v, c, app, size, true, .Launch { app: ui.key(app.key) })
+            icon(mut v, c, app, ICON, true, .Launch { app: ui.key(app.key) })
         }
     }
 }
@@ -174,7 +176,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 for r in 0..rows {
-                    v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: ROW } }) { mut v =>
+                    v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
                         for k in 0..columns(c) {
                             let at = r * columns(c) + k
                             if at < shown.len() {
