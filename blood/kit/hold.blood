@@ -63,7 +63,7 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, h
     let clip = v.style(ui.Style {
         radius: look.corner_control
         clip_children: true
-        bg: .Some(look.accent.with_alpha(0.20))
+        bg: .Some(look.accent.with_alpha(0.03))
         border_w: 1.5
         border: .Some(look.accent)
     })
@@ -73,20 +73,15 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, h
             enter: ui.motion.Spring { duration: 0.8, bounce: 0.0 }
             exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 }
         }))
-        v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fr { n: 1.0 - full }]) { mut v =>
+        v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fixed { pt: 2.0 }, .Fr { n: 1.0 - full }]) { mut v =>
             v.decorative()
-            let bar = v.style(ui.Style { bg: .Some(look.accent.with_alpha(0.55)) })
+            let bar = v.style(ui.Style { bg: .Some(look.accent.with_alpha(0.11)) })
             v.rect("done", ui.Box { w: .Fill, h: .Fill, style: bar })
+            let front = v.style(ui.Style { bg: .Some(look.accent.with_alpha(ui.clamp01(full * 12.0))) })
+            v.rect("front", ui.Box { w: .Fill, h: .Fill, style: front })
             v.spacer("left", .Fill, .Fill)
         }
-        let clear = ui.Color.clear()
-        let ink = look.ink.scale_alpha(look.words)
-        let st = v.style(ui.Style {
-            bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear)
-            color: .Some(ink), hover_color: .Some(ink), pressed_color: .Some(ink)
-            font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) }
-        })
-        v.button_box("hit", label, .Fill, .Fill, st, send(.Tap { id }))
+        press_target(mut v, look, label, 0.0, look.corner_control, send(.Tap { id }))
         v.on_drag() { ev =>
             match ev.kind {
                 .Start => .Some(send(.Down { id }))
@@ -95,5 +90,10 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, h
             }
         }
         if hold.asked == id { v.describe(0u8, "Tap twice again to confirm") }
+        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+            let words = ui.Style { color: .Some(faded(look, look.ink)), font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) } }
+            v.text_box("label", label, .Fill, .Hug, v.style(words))
+        }
+        v.decorative()
     }
 }

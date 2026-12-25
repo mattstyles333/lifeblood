@@ -33,20 +33,23 @@ pub fn Gallery.on(mut g: Gallery, msg: GalleryMsg, now_ns: u64, mut cmds: ui.Cmd
 /// Draws the page. `at` gives the look for a height on it: `|y| shift.look_at(now, 0.0, y)`, or one look for all.
 pub fn gallery<Msg: std.Clone>(mut v: ui.View<Msg>, g: Gallery, at: |f32| -> Look, send: |GalleryMsg| -> Msg from {}) {
     let look = at(0.0)
-    v.scroll("gallery", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.col("page", ui.Box { gap: look.gap * 1.4, pad: ui.Insets { left: look.page_pad, top: g.top, right: look.page_pad, bottom: 40.0 } }) { mut v =>
-            enter(mut v, look, "head", 0, g.open) { mut v =>
-                text(mut v, look, "clock", .Display, "17:42")
-                text(mut v, look, "day", .Body, "Friday 25 December", .Soft)
+    v.stack("all", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("ground", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: 170.0 } }) { mut v => veil(mut v, at(400.0), "veil") }
+        v.scroll("gallery", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("page", ui.Box { gap: look.gap * 1.4, pad: ui.Insets { left: look.page_pad, top: g.top, right: look.page_pad, bottom: 40.0 } }) { mut v =>
+                enter(mut v, look, "head", 0, g.open) { mut v =>
+                    text(mut v, look, "clock", .Display, "17:42")
+                    text(mut v, look, "day", .Body, "Friday 25 December", .Soft)
+                }
+                let l = at(230.0)
+                enter(mut v, l, "asks", 1, g.open) { mut v => asks(mut v, l, send) }
+                let l = at(420.0)
+                enter(mut v, l, "working", 2, g.open) { mut v => working(mut v, l, send) }
+                let l = at(640.0)
+                enter(mut v, l, "choices", 3, g.open) { mut v => choices(mut v, l, g, send) }
+                let l = at(860.0)
+                enter(mut v, l, "forms", 4, g.open) { mut v => forms(mut v, l, g, send) }
             }
-            let l = at(230.0)
-            enter(mut v, l, "asks", 1, g.open) { mut v => asks(mut v, l, send) }
-            let l = at(420.0)
-            enter(mut v, l, "working", 2, g.open) { mut v => working(mut v, l, send) }
-            let l = at(640.0)
-            enter(mut v, l, "choices", 3, g.open) { mut v => choices(mut v, l, g, send) }
-            let l = at(860.0)
-            enter(mut v, l, "forms", 4, g.open) { mut v => forms(mut v, l, g, send) }
         }
     }
 }
@@ -70,7 +73,6 @@ priv fn working<Msg>(mut v: ui.View<Msg>, l: Look, send: |GalleryMsg| -> Msg fro
     v.col("rows", ui.Box { gap: 4.0 }) { mut v =>
         agent(mut v, l, "one", "Draw the search tabs", "Reading 14 files", .Live, "4 min", send(.Nothing))
         progress(mut v, l, "one-line", "Working")
-        divider(mut v, l, "after-one")
         agent(mut v, l, "two", "Weekly orders sheet", "Stopped: no sign-in", .Fail, "18:05", send(.Nothing))
         divider(mut v, l, "after-two")
         agent(mut v, l, "three", "Photo backup", "Done", .Soft, "16:20", send(.Nothing))

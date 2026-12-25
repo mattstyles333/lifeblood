@@ -55,6 +55,8 @@ pub struct Look {
     edge_top: f32
     /// How far a panel's own shade spreads past its corners.
     mist: f32
+    /// Strength of the ink laid over the panel for quiet controls.
+    wash: f32
     /// How much a divider is points of light, and how much a thin line. Neither leaves only space.
     dots: f32
     rule: f32
@@ -174,17 +176,17 @@ priv fn token(enter_s: f32, enter_bounce: f32, exit_s: f32, exit_bounce: f32) ->
 priv fn signal() -> Look {
     Look {
         ground: rgb(0x050607), ink: rgb(0xF3EADC), soft: rgb(0xB9B0A3)
-        accent: rgb(0xFF8A3D), live: rgb(0x5EDB8A), fail: rgb(0xFF7272)
-        panel: rgb(0x0A0C0E, 0.94), edge: rgb(0xF3EADC, 0.24)
+        accent: rgb(0xFF8A3D), live: rgb(0x5EDB8A), fail: rgb(0xFF8484)
+        panel: rgb(0x0A0C0E, 0.96), edge: rgb(0xF3EADC, 0.24)
         corner_panel: 6.0, corner_control: 6.0, gap: 12.0, page_pad: 20.0
         display: Type { face: SIGNAL_LIGHT, size: 72.0, line: 1.0, tracking: -0.05 }
-        title: Type { face: SIGNAL_STRONG, size: 18.0, line: 1.3, tracking: -0.01 }
+        title: Type { face: SIGNAL_STRONG, size: 21.0, line: 1.25, tracking: -0.01 }
         body: Type { face: SIGNAL_PLAIN, size: 15.0, line: 1.4, tracking: -0.01 }
         meta: Type { face: SIGNAL_PLAIN, size: 12.5, line: 1.35, tracking: 0.0 }
         number: Type { face: SIGNAL_PLAIN, size: 15.0, line: 1.3, tracking: 0.0 }
         press: token(0.09, 0.0, 0.16, 0.0), r#move: token(0.22, 0.0, 0.18, 0.0), sheet: token(0.28, 0.0, 0.24, 0.0)
         enter: token(0.20, 0.0, 0.16, 0.0), exit: token(0.14, 0.0, 0.12, 0.0), stagger_ms: 22.0
-        edge_w: 1.0, edge_top: 0.0, mist: 0.0, dots: 1.0, rule: 0.0, underline: 1.0
+        edge_w: 1.0, edge_top: 0.0, mist: 0.0, wash: 0.010, dots: 1.0, rule: 0.0, underline: 1.0
         press_scale: 0.0, press_edge: 1.0, sweep: 0.0, give: 0.0, rise: 0.0, grow: 0.0, from_touch: 1.0
     }
 }
@@ -194,17 +196,17 @@ priv fn signal() -> Look {
 priv fn land(hour: f32) -> Look {
     let (ground, panel, accent) = land_colours(hour)
     Look {
-        ground, ink: rgb(0xFFFFFF), soft: rgb(0xD9DFE4), accent, live: rgb(0x8FE6A2), fail: rgb(0xFFAAA0)
+        ground, ink: rgb(0xFFFFFF), soft: rgb(0xD9DFE4), accent, live: rgb(0x9BEFAD), fail: rgb(0xFFC2BA)
         panel, edge: rgb(0xFFFFFF, 0.0)
         corner_panel: 28.0, corner_control: 24.0, gap: 18.0, page_pad: 24.0
         display: Type { face: LAND_LIGHT, size: 100.0, line: 1.0, tracking: -0.025 }
-        title: Type { face: LAND_STRONG, size: 21.0, line: 1.25, tracking: 0.0 }
+        title: Type { face: LAND_STRONG, size: 25.0, line: 1.25, tracking: 0.0 }
         body: Type { face: LAND_PLAIN, size: 17.5, line: 1.35, tracking: 0.0 }
         meta: Type { face: LAND_PLAIN, size: 14.5, line: 1.35, tracking: 0.005 }
         number: Type { face: LAND_PLAIN, size: 17.5, line: 1.25, tracking: 0.0 }
         press: token(0.30, 0.0, 0.65, 0.0), r#move: token(0.55, 0.0, 0.45, 0.0), sheet: token(0.55, 0.0, 0.45, 0.0)
         enter: token(0.80, 0.0, 0.50, 0.0), exit: token(0.40, 0.0, 0.35, 0.0), stagger_ms: 70.0
-        edge_w: 0.0, edge_top: 0.0, mist: 26.0, dots: 0.0, rule: 0.0, underline: 0.0
+        edge_w: 0.0, edge_top: 0.0, mist: 26.0, wash: 0.055, dots: 0.0, rule: 0.0, underline: 0.0
         press_scale: 0.025, press_edge: 0.0, sweep: 0.0, give: 0.0, rise: 22.0, grow: 0.0, from_touch: 0.0
     }
 }
@@ -214,29 +216,29 @@ priv fn land(hour: f32) -> Look {
 priv fn glass(hour: f32) -> Look {
     Look {
         ground: rgb(0x07080C), ink: rgb(0xFFFFFF), soft: rgb(0xD3D8E4), accent: glass_accent(hour)
-        live: rgb(0x7DF0A2), fail: rgb(0xFF8E9A)
-        panel: rgb(0x12151F, 0.80), edge: rgb(0xFFFFFF, 0.20)
+        live: rgb(0x7DF0A2), fail: rgb(0xFFAEB7)
+        panel: rgb(0x0C0E16, 0.93), edge: rgb(0xFFFFFF, 0.20)
         corner_panel: 22.0, corner_control: 18.0, gap: 14.0, page_pad: 20.0
-        display: Type { face: GLASS_MEDIUM, size: 84.0, line: 1.0, tracking: -0.03 }
-        title: Type { face: GLASS_MEDIUM, size: 20.0, line: 1.25, tracking: -0.005 }
+        display: Type { face: GLASS_PLAIN, size: 84.0, line: 1.0, tracking: -0.03 }
+        title: Type { face: GLASS_MEDIUM, size: 23.0, line: 1.25, tracking: -0.005 }
         body: Type { face: GLASS_PLAIN, size: 16.5, line: 1.35, tracking: 0.005 }
         meta: Type { face: GLASS_PLAIN, size: 13.5, line: 1.35, tracking: 0.01 }
         number: Type { face: GLASS_MEDIUM, size: 16.5, line: 1.25, tracking: 0.0 }
         press: token(0.18, 0.0, 0.45, 0.34), r#move: token(0.38, 0.20, 0.30, 0.10), sheet: token(0.42, 0.14, 0.34, 0.0)
         enter: token(0.46, 0.24, 0.30, 0.0), exit: token(0.24, 0.0, 0.20, 0.0), stagger_ms: 38.0
-        edge_w: 1.0, edge_top: 0.85, mist: 14.0, dots: 0.0, rule: 1.0, underline: 0.0
+        edge_w: 1.0, edge_top: 0.85, mist: 14.0, wash: 0.030, dots: 0.0, rule: 1.0, underline: 0.0
         press_scale: 0.045, press_edge: 0.35, sweep: 1.0, give: 0.012, rise: 8.0, grow: 0.06, from_touch: 0.0
     }
 }
 
-/// Ground, mist and accent through the day. The mist stays dark and dense at noon, so small white text can be read
-/// over a bright sky.
+/// Ground, mist and accent through the day. The mist is dark and dense enough for small text to be read with the sun
+/// itself behind it.
 @budget(max_heap_allocs: 0)
 priv fn land_colours(hour: f32) -> (ui.Color, ui.Color, ui.Color) {
-    let night = (rgb(0x0A1220), rgb(0x141D2C, 0.84), rgb(0xFFD27A))
-    let dawn = (rgb(0x33283A), rgb(0x3A2E3C, 0.90), rgb(0xFFC46B))
-    let noon = (rgb(0x24404F), rgb(0x223B48, 0.92), rgb(0xFFD166))
-    let dusk = (rgb(0x33222A), rgb(0x3D2A30, 0.90), rgb(0xFFBE63))
+    let night = (rgb(0x0A1220), rgb(0x0C1420, 0.92), rgb(0xFFD27A))
+    let dawn = (rgb(0x2A2C40), rgb(0x1B1C2B, 0.93), rgb(0xFFCE80))
+    let noon = (rgb(0x24404F), rgb(0x10202B, 0.93), rgb(0xFFD166))
+    let dusk = (rgb(0x262A3A), rgb(0x1A1C2A, 0.93), rgb(0xFFCB78))
     if hour < 4.5 { night }
     else if hour < 6.5 { blend(night, dawn, (hour - 4.5) / 2.0) }
     else if hour < 9.5 { blend(dawn, noon, (hour - 6.5) / 3.0) }
@@ -256,7 +258,7 @@ priv fn blend(a: (ui.Color, ui.Color, ui.Color), b: (ui.Color, ui.Color, ui.Colo
 priv fn glass_accent(hour: f32) -> ui.Color {
     let amber = rgb(0xFFB454)
     let teal = rgb(0x45D9EA)
-    let violet = rgb(0xBFA6FF)
+    let violet = rgb(0xCDB9FF)
     if hour < 8.0 { mix_colour(amber, teal, hour / 8.0) }
     else if hour < 16.0 { mix_colour(teal, violet, (hour - 8.0) / 8.0) }
     else { mix_colour(violet, amber, (hour - 16.0) / 8.0) }

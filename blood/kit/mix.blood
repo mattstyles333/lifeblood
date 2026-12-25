@@ -30,6 +30,7 @@ pub fn Look.mix(a: Look, b: Look, t: f32) -> Look {
     l.edge_w = lerp(a.edge_w, b.edge_w, u)
     l.edge_top = lerp(a.edge_top, b.edge_top, u)
     l.mist = lerp(a.mist, b.mist, u)
+    l.wash = lerp(a.wash, b.wash, u)
     l.dots = lerp(a.dots, b.dots, u)
     l.rule = lerp(a.rule, b.rule, u)
     l.underline = lerp(a.underline, b.underline, u)
