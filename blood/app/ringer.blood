@@ -102,33 +102,32 @@ priv fn wash<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, p: f32) {
         let r = far * p
         let gone = 1.0 - p
         if rings > 0.01 {
-            disc(mut k, at, r, ink.with_alpha(fill * 0.6 * rings))
             circle(mut k, at, r, 1.5, ink.with_alpha(0.85 * gone * rings))
             ticks(mut k, at, r * 0.86, accent.with_alpha(0.9 * gone * rings))
             circle(mut k, at, r * 0.70, 1.0, ink.with_alpha(0.35 * gone * rings))
         }
         if mist > 0.01 {
             let soft = fill * 0.55 * mist
-            for i in 0..5 { disc(mut k, at, r * (1.12 - 0.13 * i.to_f32()), ink.with_alpha(soft)) }
+            for i in 0..12 { disc(mut k, at, r * (1.12 - 0.05 * i.to_f32()), ink.with_alpha(soft * 0.42)) }
             // Puffs at the rim, unevenly, so that the edge is a bank of mist and not a circle.
             for i in 0..11 {
                 let turn = i.to_f32() * 2.39996
                 let out = r * (0.92 + 0.14 * ((i * 7) % 5).to_f32() / 4.0)
                 let size = 26.0 + r * (0.10 + 0.05 * ((i * 3) % 4).to_f32() / 3.0)
                 let puff = ui.canvas.Pt.new(at.x + out * std.f32.cos(turn), at.y + out * std.f32.sin(turn))
-                // Three faint discs, one in another, so that no puff has an edge.
-                for j in 0..3 { disc(mut k, puff, size * (1.25 - 0.3 * j.to_f32()), ink.with_alpha(soft * 0.45)) }
+                // Faint discs, one in another, so that no puff has an edge.
+                for j in 0..6 { disc(mut k, puff, size * (1.35 - 0.14 * j.to_f32()), ink.with_alpha(soft * 0.22)) }
             }
         }
         if drops > 0.01 {
-            for i in 0..3 {
+            for i in 0..2 {
                 let lag = 0.17 * i.to_f32()
                 let own = ui.clamp01((p - lag) / (1.0 - lag))
                 if own <= 0.0 { continue }
                 let ring = far * own * (1.0 - 0.12 * i.to_f32())
                 let strength = (1.0 - own) * drops * (1.0 - 0.25 * i.to_f32())
-                circle(mut k, at, ring, 22.0, accent.with_alpha(0.11 * strength))
-                circle(mut k, at, ring + 6.0, 9.0, accent.with_alpha(0.16 * strength))
+                // A swell with no edge of its own: faint bands, each wider than the last.
+                for j in 0..5 { circle(mut k, at, ring + 8.0 - 3.0 * j.to_f32(), 4.0 + 5.0 * j.to_f32(), accent.with_alpha(0.04 * strength)) }
                 circle(mut k, at, ring + 11.0, 1.4, ink.with_alpha(0.80 * strength))
                 // Light catches the crest from above.
                 k.arc(at, ring + 9.0, 3.9, 5.5, ui.canvas.StrokeStyle { width: 4.0, ink: ink.with_alpha(0.55 * strength), tail_feather_px: 40.0 })
@@ -145,7 +144,7 @@ priv fn circle(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, width: f32, ink: 
 /// A ring of marks, as on a dial.
 priv fn ticks(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, ink: ui.Color) {
     if r < 8.0 { return }
-    let st = ui.canvas.StrokeStyle { width: 1.5, ink }
+    let st = ui.canvas.StrokeStyle { width: 2.0, ink }
     for i in 0..72 {
         let turn = i.to_f32() * 0.087266
         let cos = std.f32.cos(turn)
