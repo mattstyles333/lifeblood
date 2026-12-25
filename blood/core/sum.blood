@@ -1,0 +1,72 @@
+namespace core
+
+/// A sum with `+ - * / × ÷` and brackets. A number on its own is no answer, so typing one isn't echoed back.
+priv fn arithmetic(q: str) -> Option<str> {
+    let sum = q.replace("×", "*").replace("÷", "/").replace(" ", "")
+    let operator = false
+    for i in 0..sum.len() {
+        match sum.byte(i) {
+            '+' | '-' | '*' | '/' => { operator = true }
+            '(' | ')' | '.' => {}
+            b => { if !is_digit(b) { return .None } }
+        }
+    }
+    if !operator { return .None }
+    let unsigned: u64 = if sum.matches_at(0, "+") { 1 } else { 0 }
+    if number_end(sum, unsigned) is .Some(end) && end == sum.len() && !sum.starts_with("+-") { return .None }
+
+    let p = Parser { text: sum, at: 0 }
+    let value = p.expression() catch { NotFound { .. } => return .None }
+    if p.at != p.text.len() || !value.is_finite() { return .None }
+    .Some(format_number(value))
+}
+
+/// Reads a sum from left to right. Each step fails when the text there isn't a sum.
+priv struct Parser { text: str, at: u64 }
+
+priv fn Parser.take(mut p: Parser, symbol: str) -> bool {
+    let found = p.text.matches_at(p.at, symbol)
+    if found { p.at += symbol.len() }
+    found
+}
+
+priv fn Parser.expression(mut p: Parser) -> f64 fails { NotFound } {
+    let left = p.term()?
+    loop {
+        if p.take("+") { left += p.term()? } else if p.take("-") { left -= p.term()? } else { return left }
+    }
+}
+
+priv fn Parser.term(mut p: Parser) -> f64 fails { NotFound } {
+    let left = p.factor()?
+    loop {
+        if p.take("*") {
+            left *= p.factor()?
+        } else if p.take("/") {
+            let right = p.factor()?
+            if right == 0.0 { fail NotFound {} }
+            left /= right
+        } else {
+            return left
+        }
+    }
+}
+
+priv fn Parser.factor(mut p: Parser) -> f64 fails { NotFound } {
+    if p.take("+") { return p.factor()? }
+    if p.take("-") { return -(p.factor()?) }
+    if p.take("(") {
+        let value = p.expression()?
+        if !p.take(")") { fail NotFound {} }
+        return value
+    }
+    p.number()?
+}
+
+/// Unlike a typed percentage or unit, a sum may use `.5` and `5.`.
+priv fn Parser.number(mut p: Parser) -> f64 fails { NotFound } {
+    let start = p.at
+    p.at = digits_end(p.text, start)
+    if p.take(".") { p.at = digits_end(p.text, p.at) }
+    std.num.parse_f64(p.text[start..p.at]) catch { std.Malformed { .. } => fail NotFound {} }
+}
