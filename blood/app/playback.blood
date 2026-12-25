@@ -1,9 +1,9 @@
-/// The media controls on the home page, with what else belongs to the foot of it: the charge while charging, the way to
-/// let Silent mute the ringer, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
+/// The media controls on the home page, with what else belongs to the foot of it: the charge while charging or low, the
+/// ways to let Silent mute the ringer and to let Opagent see what plays, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
 /// moves when they grow in or out.
 namespace next.playback
 
-pub enum Msg { Previous, Toggle, Next, Grant }
+pub enum Msg { Previous, Toggle, Next, Grant, GrantMedia }
 
 pub struct State {
     /// Music was paused or skipped from here: the controls stay, so that it can be started again.
@@ -15,6 +15,8 @@ const BUTTON: f32 = 56.0
 const APART: f32 = 76.0
 const ROOM: f32 = 64.0
 const CHARGE: f32 = 28.0
+/// At this charge and under it shows unplugged too, as in the daily app.
+const LOW: f32 = 0.15
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
@@ -37,6 +39,17 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
+        if home.hint == "media" {
+            // Quiet, and gone for good once pressed, as in the daily app.
+            v.col("media_hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
+                let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })
+                v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                    kit.row(mut v, look, "grant", "Tap so Opagent can see what’s playing", .GrantMedia) { mut v =>
+                        kit.text(mut v, look, "words", .Meta, "Tap so Opagent can see what’s playing.", .Soft)
+                    }
+                }
+            }
+        }
         v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: ROOM }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
@@ -44,8 +57,10 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
         }
         v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: CHARGE }, align: .Center }) { mut v =>
-            let lit = ui.clamp01(v.spring("charging", if home.charging { 1.0 } else { 0.0 }, look.enter))
-            if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, lit) } }
+            // No charge at all is a slice that has not come yet.
+            let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
+            let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
+            if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
         }
     }
 }
@@ -142,12 +157,12 @@ priv fn disc(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, ink: ui.Color) {
     k.arc(at, r * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: r, ink })
 }
 
-/// The charge while it charges, and no more than that: a short gauge and the number.
-priv fn charge(mut v: ui.View<Msg>, look: kit.Look, level: f32, lit: f32) {
+/// The charge while it charges or is low: a short gauge and the number, and when low the word for it.
+priv fn charge(mut v: ui.View<Msg>, look: kit.Look, level: f32, low: bool, lit: f32) {
     let percent = (level * 100.0 + 0.5).to_u64()
     let pane = v.style(ui.Style { bg: .Some(look.panel), radius: std.num.min<f32>(look.corner_control, 12.0), opacity: lit })
     let ink = look.ink
-    let fill = look.live
+    let fill = if low { look.colour(.Fail) } else { look.live }
     let points = look.dots
     let thick = 2.0 + 2.0 * ui.clamp01(1.0 - look.edge_w)
     v.row("charge", ui.Box { w: .Hug, h: .Fixed { pt: std.num.max<f32>(24.0, look.pt(look.meta.size) * look.meta.line + 4.0) }, gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: pane }) { mut v =>
@@ -160,8 +175,8 @@ priv fn charge(mut v: ui.View<Msg>, look: kit.Look, level: f32, lit: f32) {
         }
         v.decorative()
         let words = v.style(ui.Style { color: .Some(look.soft), font: kit.hugged(look, .Meta) })
-        v.text_box("percent", "${percent}%", .Hug, .Hug, words)
-        v.describe(0, "Charging")
+        v.text_box("percent", if low { "Low ${percent}%" } else { "${percent}%" }, .Hug, .Hug, words)
+        v.describe(0, if low { "Battery low" } else { "Charging" })
     }
 }
 
@@ -172,6 +187,10 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
         .Next => "next"
         .Grant => {
             out.send(.RingerAccess)
+            return
+        }
+        .GrantMedia => {
+            out.send(.Raw { json: "{\"do\":\"media_access\"}" })
             return
         }
     }
