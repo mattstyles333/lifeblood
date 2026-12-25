@@ -261,7 +261,11 @@ priv fn quiet_bg(l: Look, p: f32) -> ui.Color {
     let misty = ui.clamp01((l.mist - 14.0) / 30.0)
     if misty < 0.01 { return wash }
     let hour = ui.Color { r: l.panel.r * 5.0, g: l.panel.g * 5.0, b: l.panel.b * 5.0, a: 1.0 }
-    ui.Color.mix_srgb(wash, ui.Color.mix_srgb(hour, l.ink, 0.12 * p), misty)
+    let lit = ui.Color.mix_srgb(hour, l.ink, 0.12 * p)
+    // Weighted by how solid each is: the nearly clear white must not show through a theme change as light grey.
+    let a = lerp(wash.a, 1.0, misty)
+    let w = wash.a * (1.0 - misty) / a
+    ui.Color { r: lerp(lit.r, wash.r, w), g: lerp(lit.g, wash.g, w), b: lerp(lit.b, wash.b, w), a }
 }
 
 @derive(Copy)
