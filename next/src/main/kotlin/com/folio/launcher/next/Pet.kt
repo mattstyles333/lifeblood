@@ -1,0 +1,149 @@
+package com.folio.launcher.next
+
+import android.content.Context
+import androidx.core.content.edit
+import com.folio.launcher.data.HomeLink
+import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.SessionState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.Serializable
+
+/** The pets there are. [wire] is what is stored and said; a name nobody knows is [OFF]. */
+internal enum class Pet(val wire: String) {
+    OFF("off"),
+    BLOODY("bloody");
+
+    companion object {
+        fun of(wire: String?): Pet = entries.firstOrNull { it.wire == wire } ?: OFF
+    }
+}
+
+/** The chosen pet, off until chosen. Main thread only. */
+internal class PetStore(context: Context) {
+    private val prefs = context.getSharedPreferences("next_look", Context.MODE_PRIVATE)
+    private val _pet = MutableStateFlow(Pet.of(prefs.getString(KEY, null)))
+    val pet: StateFlow<Pet> = _pet
+
+    /** A name nobody knows changes nothing. */
+    fun choose(wire: String) {
+        val next = Pet.entries.firstOrNull { it.wire == wire } ?: return
+        _pet.value = next
+        prefs.edit { putString(KEY, next.wire) }
+    }
+
+    private companion object {
+        const val KEY = "pet"
+    }
+}
+
+/** What Home is told: whether there is a pet, and what he may say of himself. "" is unknown. */
+@Serializable
+internal data class PetSlice(val on: Boolean, val state: String)
+
+/** `PetInput` of `blood/scene/pet.blood`, field for field and with its numbers. */
+internal data class PetInput(
+    val state: Int,
+    val weather: Int,
+    val hat: Int,
+    val calm: Int,
+    val touches: Int,
+    val busy: Float,
+    val lookX: Float,
+    val lookY: Float,
+)
+
+/** Where `PetPlace` puts him, as parts of the window's height: his feet, and how tall. [shown] is false with no room. */
+internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f)
+
+private const val IDLE = 0
+private const val ASLEEP = 1
+private const val WORKING = 2
+private const val NEEDS_YOU = 3
+private const val DONE = 4
+private const val OFFLINE = 5
+
+/** What he is doing. [word] is "" when nothing is known: the pose is the plain one and nothing is claimed. */
+internal data class PetMood(val state: Int, val word: String, val busy: Float = 0f)
+
+/**
+ * From the board the app already reads while on screen, and the hour. In order: the server out of reach says offline;
+ * a session that needs the owner; work; a finish not yet seen; then asleep at night, else idle. With no board, a
+ * refused password or a board from before this start's first read, only the night is known.
+ */
+internal fun petMood(s: HomeUiState, hour: Float): PetMood {
+    val night = hour >= 22f || hour < 7f
+    val asleep = PetMood(ASLEEP, "asleep")
+    if (s.homeLink is HomeLink.Offline || s.homeLink is HomeLink.NotAnswering) return PetMood(OFFLINE, "offline")
+    if (s.homeLink != HomeLink.Live || s.boardPreRead) return if (night) asleep else PetMood(IDLE, "")
+    val board = s.sessionGroups
+    val working = board.running.size
+    return when {
+        board.waiting.isNotEmpty() -> PetMood(NEEDS_YOU, "needs you")
+        // One session is quiet work; five or more are as busy as it gets.
+        working > 0 -> ((working - 1) / 4f).coerceAtMost(1f).let { PetMood(WORKING, if (it >= 0.5f) "busy" else "working", it) }
+        night -> asleep
+        board.finished.any { it.unread && it.state == SessionState.Done } -> PetMood(DONE, "done")
+        else -> PetMood(IDLE, "idle")
+    }
+}
+
+/**
+ * The pet's facts, the latest of each, and the one way to the scene. Main thread only. Nothing here reads, waits or logs:
+ * it is told what Opagent already knows.
+ */
+internal class PetFeed {
+    private var pet = Pet.OFF
+    private var mood = PetMood(IDLE, "")
+    private var month = 0
+    private var calm = false
+    private var touches = 0
+    private var lookX = 0f
+    private var lookY = 0f
+    private var place = PetPlace()
+
+    /**
+     * The seam for the scene (slice J2): set it to the hand-over to the scene's thread. It is called with the latest
+     * values at once and after each change; a null input means no pet. Nothing calls a native until it is set.
+     */
+    var toScene: ((PetInput?, PetPlace) -> Unit)? = null
+        set(value) {
+            field = value
+            offer()
+        }
+
+    fun input(): PetInput? = if (pet == Pet.OFF) {
+        null
+    } else {
+        // Weather is unknown in the trial, never guessed. The hat is December's.
+        PetInput(mood.state, 0, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY)
+    }
+
+    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean): PetSlice {
+        pet = chosen
+        mood = now
+        month = monthNow
+        calm = still
+        offer()
+        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "")
+    }
+
+    /** A tap on his space, the finger's place from his middle: right and up, -1..1. */
+    fun touch(x: Float, y: Float) {
+        if (pet == Pet.OFF) return
+        touches++
+        lookX = x.coerceIn(-1f, 1f)
+        lookY = y.coerceIn(-1f, 1f)
+        offer()
+    }
+
+    /** Where Home has room for him. */
+    fun place(now: PetPlace) {
+        place = now
+        offer()
+    }
+
+    private fun offer() {
+        toScene?.invoke(input(), place)
+    }
+}

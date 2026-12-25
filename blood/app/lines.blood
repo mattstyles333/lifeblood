@@ -177,7 +177,7 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
         let id = c.model.home.lines[i].id
         if w.rect_of(row_id(id)) is .Some(r) { if r.h > 0.0 && r.y + r.h <= floor + 0.5 { ids.push(id.clone()) } }
     }
-    let quote = !c.model.home.quote.is_empty() && quote_wanted(s, c)
+    let quote = !c.model.home.quote.is_empty() && quote_wanted(s, c) && (c.pet.top == 0.0 || c.pet.quote)
         && (if w.rect_of(quote_id()) is .Some(r) { r.h > 0.0 && r.y + r.h <= floor + 0.5 } else { false })
     (move ids, quote)
 }
@@ -203,8 +203,14 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.spacer("room", .Fill, .Fill)
-        next.home.quote(c, mut v, quote_wanted(s, c))
+        // With a pet the quote moves up under the lines, above him, and gives way if there is no room.
+        if c.pet.top > 0.0 {
+            next.home.quote(c, mut v, quote_wanted(s, c) && c.pet.quote)
+            v.spacer("room", .Fill, .Fill)
+        } else {
+            v.spacer("room", .Fill, .Fill)
+            next.home.quote(c, mut v, quote_wanted(s, c))
+        }
     }
 }
 
