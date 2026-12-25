@@ -1,0 +1,15 @@
+/// What the shell and the interface say to each other. `next/…/Bridge.kt` mirrors this file:
+/// change both together.
+namespace next
+
+/// `BloodView.postEvent(code, bytes)`: the time and the line under it, as UTF-8 "time\nline",
+/// already in the phone's own language and 12 or 24 hour setting.
+pub const CLOCK: i32 = 1
+
+/// The two texts of a `CLOCK` payload, or none if it isn't one.
+pub fn read_clock(data: [u8]) -> Option<(str, str)> {
+    let text = try { std.text.from_utf8_slice(data)? } catch { _ => return .None }
+    let parts = text.split("\n")
+    if parts.len() != 2 { return .None }
+    .Some((parts[0].clone(), parts[1].clone()))
+}

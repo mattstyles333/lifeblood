@@ -1,0 +1,62 @@
+/// The home screen: a clock, one line of text and a row that springs under the finger.
+namespace next
+
+pub enum Msg { Tap }
+
+pub struct Home {
+    clock: str = ""
+    line: str = ""
+    lit: bool = false
+    /// The finger is on the row.
+    held: bool = false
+    top: f32 = 0.0
+    bottom: f32 = 0.0
+    /// Android's text size curve, for `ui.android.scaled_size`; empty until it is reported.
+    curve: Vec<u8> = []
+}
+
+/// Quick down, a little life on the way back up.
+const PRESS: ui.motion.Token = ui.motion.Token {
+    enter: ui.motion.Spring { duration: 0.16, bounce: 0.0 },
+    exit: ui.motion.Spring { duration: 0.42, bounce: 0.32 },
+}
+
+pub fn row_id() -> ui.Id { ui.key("home").child("row") }
+
+priv fn ink(alpha: f32) -> ui.Color { ui.Color.from_rgb(0xE8E0D4, alpha) }
+
+impl ui.App<Msg> for Home {
+    fn draw(s: Home, mut v: ui.View<Msg>) {
+        let press = v.spring("press", if s.held { 1.0 } else { 0.0 }, PRESS)
+        let lit = v.spring("lit", if s.lit { 1.0 } else { 0.0 }, ui.motion.MORPH)
+        let body = ui.android.scaled_size(s.curve, 17.0)
+        let pad = ui.Insets { left: 28.0, top: s.top + 96.0, right: 28.0, bottom: s.bottom + 28.0 }
+        v.col("home", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+            let clock = v.style(ui.Style {
+                color: .Some(ink(1.0)),
+                font: ui.Font { tabular_digits: true, ..ui.Font.sized(ui.android.scaled_size(s.curve, 76.0), ui.FACE_LIGHT) },
+            })
+            v.text_box("clock", s.clock, .Fill, .Hug, clock)
+            let line = v.style(ui.Style { color: .Some(ink(0.72)), font: ui.Font.sized(body, ui.FACE_REGULAR) })
+            v.text_box("line", s.line, .Fill, .Hug, line)
+            v.spacer("space", .Fill, .Fill)
+            let fill = ink(0.10 + 0.08 * lit)
+            let row = v.style(ui.Style {
+                pad: ui.Insets.xy(22.0, 0.0),
+                radius: 18.0 + 14.0 * lit,
+                bg: .Some(fill),
+                hover_bg: .Some(fill),
+                pressed_bg: .Some(fill),
+                color: .Some(ink(1.0)),
+                font: ui.Font.sized(body, ui.FACE_MEDIUM),
+                scale: 1.0 - 0.05 * press,
+            })
+            let label = if s.lit { "Drawn by Blood, and awake" } else { "Drawn by Blood" }
+            v.button_box("row", label, .Fill, .Fixed { pt: 30.0 + body * 2.0 }, row, .Tap)
+        }
+    }
+
+    fn on(mut s: Home, msg: Msg, mut _cmds: ui.Cmds<Msg>) {
+        match msg { .Tap => s.lit = !s.lit }
+    }
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Blood's own view, copied unchanged. Its API 34 class is only loaded on 34 and up (BloodView.java, backCallback). -->
+    <issue id="all">
+        <ignore path="src/main/java/org/bloodlang/ui" />
+    </issue>
+    <!-- StartLedger must be on disk before a native crash can take the process. -->
+    <issue id="ApplySharedPref" severity="ignore" />
+</lint>
