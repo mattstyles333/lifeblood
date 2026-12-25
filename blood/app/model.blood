@@ -74,6 +74,13 @@ pub struct LookSlice {
 }
 
 @derive(std.Json, std.Eq)
+pub struct PetSlice {
+    pub on: bool = false
+    /// What he says he is doing; "" when nothing is known.
+    pub state: str = ""
+}
+
+@derive(std.Json, std.Eq)
 pub struct Route { pub page: str = "", pub reset: bool = false, pub docket: bool = false }
 
 /// One slice, or none if the bytes aren't one. Nothing about them is logged.
@@ -94,6 +101,7 @@ pub struct Model {
     pub dock: Vec<DockSlot> = []
     pub pages: PagesSlice = PagesSlice {}
     pub look: LookSlice = LookSlice {}
+    pub pet: PetSlice = PetSlice {}
     /// The app sheet's order, by key: most used first, then A to Z; the dock's and hidden apps left out.
     pub sheet_order: Vec<str> = []
     ordered: bool = false
@@ -149,6 +157,11 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         let .Some(got) = decode<PagesSlice>(data) else { return false }
         if got.order.is_empty() || got.home >= got.order.len() { return false }
         m.pages = move got
+        return true
+    }
+    if code == PET {
+        let .Some(got) = decode<PetSlice>(data) else { return false }
+        m.pet = move got
         return true
     }
     if code == LOOK {

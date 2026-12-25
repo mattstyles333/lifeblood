@@ -151,6 +151,7 @@ impl ui.App<Msg> for Frame {
                 }
             }
             v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
+            if !bare && f.c.pet.read { draw_pet(f, mut v) }
             // Over the dock they stand on, under every layer. They take no touches.
             if !bare { draw_marks(f, mut v) }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }

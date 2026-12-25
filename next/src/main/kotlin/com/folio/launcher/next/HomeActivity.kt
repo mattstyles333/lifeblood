@@ -30,6 +30,7 @@ import android.widget.TextView
 import com.folio.launcher.FolioApp
 import com.folio.launcher.R
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
+import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
@@ -53,6 +54,8 @@ class HomeActivity : Activity() {
     private val scope = MainScope()
     private val themes by lazy { ThemeStore(this) }
     private val calm = MutableStateFlow(false)
+    private val pets by lazy { PetStore(this) }
+    private val pet = PetFeed()
     private val hour = MutableStateFlow(12f)
     private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
@@ -149,9 +152,16 @@ class HomeActivity : Activity() {
         val look = combine(themes.theme, model.state, calm, hour) { theme, state, calm, hour ->
             LookSlice(theme.wire, state.motionSpeed.scale, calm, hour)
         }
-        val sender = Publisher(scope, slices(model, look, ears, tokens), view::postEvent)
+        // Collected on the main thread, where [PetFeed] lives; the publisher reads the result from its own.
+        val petSlice = MutableStateFlow(PetSlice(false, ""))
+        scope.launch {
+            combine(pets.pet, model.state, calm, hour) { chosen, state, still, at ->
+                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still)
+            }.collect { petSlice.value = it }
+        }
+        val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
         publisher = sender
-        commands = Commands(this, view, model, scope, themes, ears, tokens) { code, data -> view.postEvent(code, data) }
+        commands = Commands(this, view, model, scope, themes, pets, pet, ears, tokens) { code, data -> view.postEvent(code, data) }
         Bridge.home = this
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             // The view starts its own thread as it is attached, with nothing in it. Posted, so that the thread is there.
