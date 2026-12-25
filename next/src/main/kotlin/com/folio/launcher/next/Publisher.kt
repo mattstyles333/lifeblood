@@ -111,12 +111,16 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
                 .map { gridSlice(it.apps, it.rail, it.launches, it.hidden.toSet()) },
         ),
         *com.folio.launcher.next.pages.sessionSlices(model),
-        json(
+        Slice(
             Bridge.SEARCH,
-            combine(model.state, model.searchHint, model.searchPicks, ears.state) { state, hint, picks, heard ->
-                searchSlice(state, hint, picks, heard, tokens::theirs)
-            },
-        ),
+            combine(
+                combine(model.state, model.searchHint, model.searchPicks, ears.state) { state, hint, picks, heard ->
+                    searchSlice(state, hint, picks, heard, tokens::theirs)
+                },
+                Shown.searches,
+                ::Pair,
+            ),
+        ) { (slice, _) -> wireJson.encodeToString(slice.copy(now = System.currentTimeMillis())).toByteArray() },
         json(Bridge.ASK, Shown.near(model, "ask") { askSlices(model, tokens::theirs) }),
         json(Bridge.NOTES, Shown.near(model, "notebook") { Notebook.slices(app) }),
         json(Bridge.FEED, Shown.near(model, "feed") { feedSlices(app) }),

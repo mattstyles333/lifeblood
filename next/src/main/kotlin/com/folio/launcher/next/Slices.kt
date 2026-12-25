@@ -1,5 +1,6 @@
 package com.folio.launcher.next
 
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.AskStart
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
@@ -53,7 +54,7 @@ internal data class DockSlot(val key: String, val pinned: Boolean)
 internal data class DockSlice(val slots: List<DockSlot>)
 
 @Serializable
-internal data class PagesSlice(val order: List<String>, val home: Int)
+internal data class PagesSlice(val order: List<String>, val home: Int, val trial: Boolean)
 
 /** `to` is what the command `send` takes, or "apps" and "opencode", which it doesn't. */
 @Serializable
@@ -163,7 +164,7 @@ internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?
 internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: Map<String, List<Long>>, hidden: Set<String>) =
     GridSlice(Ranking.drawer(apps, rail, launches, hidden = hidden).map { it.key })
 
-internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex)
+internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex, BuildConfig.TRIAL)
 
 internal fun searchTargets(s: HomeUiState): List<SearchTarget> =
     SearchTargets.available(s.apps, s.aiPackage, openCodeConnected = s.searchOpenCode)
@@ -209,7 +210,8 @@ internal fun searchSlice(
     heard = ears.heard,
     ears = ears.available,
     note = ears.note,
-    now = System.currentTimeMillis(),
+    // Stamped as it is sent: a time in here would make every change of anything look new.
+    now = 0,
     today = Ranking.startOfDay(System.currentTimeMillis()),
     zones = zoneTable(System.currentTimeMillis() / 1000),
 )

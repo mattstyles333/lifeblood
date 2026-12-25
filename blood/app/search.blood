@@ -29,6 +29,8 @@ pub struct State {
     pub typed: str = ""
     pub tab: u64 = 0
     open: bool = false
+    /// The next opening starts on the AI page.
+    pub to_ai: bool = false
     /// This opening's name for a send, so that it can't be sent twice and shows only its own result.
     token: str = ""
     pick: str = ""
@@ -214,6 +216,11 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             out.send(.Query { text: "" })
             next.hold_at(mut w, pager_id(), .X, 0.0)
             hold_mark(mut w, 0.0, 0.0)
+            if s.to_ai {
+                s.to_ai = false
+                s.tab = s.ai_tab()
+                s.settle = true
+            }
             next.hold_at(mut w, line_id(), .X, 0.0)
             // It grows from where it was called: the dock, the sheet's search line or the end of a swipe.
             if !c.look.calm {
@@ -361,6 +368,15 @@ priv fn State.press(mut s: State, c: next.Ctx, mut out: next.Out) {
         return
     }
     s.send(to, typed, mut out)
+}
+
+/// The AI app's page, or OpenCode's where its server stands in for one; the first page if there is neither.
+fn State.ai_tab(s: State) -> u64 {
+    for i in 0..s.slice.tabs.len() {
+        let to = s.slice.tabs[i].to.clone()
+        if to.starts_with("ai:") || to == "opencode" { return i }
+    }
+    0
 }
 
 /// The place a written answer carries on: the AI app if one can be sent to, else Google.

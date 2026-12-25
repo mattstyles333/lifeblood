@@ -18,6 +18,7 @@ import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -83,32 +84,31 @@ internal class Commands(
 
     private val lines = LineActions(
         context = activity,
-        openPage = { wire ->
-            val page = HomePage.fromWire(wire)
-            if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)
-        },
+        openPage = ::openPage,
         openHome = {},
         openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
         openSession = { id ->
             val groups = state.sessionGroups
             (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
                 .firstOrNull { it.openId == id || it.rootId == id }
-                ?.let {
-                    model.openPeek(it)
-                    ClassicActivity.open(activity, "sessions")
-                }
+                ?.let(model::openPeek)
+            // A session that has left the board still opens Sessions.
+            ClassicActivity.open(activity, "sessions")
         },
         onCheck = {},
     )
 
     private val pages = PageCommands(
         activity, view, model, scope, lines,
-        openPage = { wire ->
-            val page = HomePage.fromWire(wire)
-            if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)
-        },
+        openPage = ::openPage,
         askToken = tokens::of,
     )
+
+    /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
+    private fun openPage(wire: String) {
+        val page = HomePage.fromWire(wire) ?: return
+        if (state.pageLayout.indexOf(page) >= 0) route(wire, reset = false) else ClassicActivity.open(activity, wire)
+    }
 
     /** A permission dialog of a page closed. */
     fun answered(request: Int, any: Boolean) = pages.answered(request, any)
@@ -206,6 +206,7 @@ internal class Commands(
     private fun query(text: String) {
         ears.typed(text)
         if (text.isBlank()) {
+            Shown.searches.value++
             searching = false
         } else if (!searching) {
             searching = true
