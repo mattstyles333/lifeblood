@@ -24,6 +24,15 @@ object Scene {
     /** [day] is 0 at midnight and 0.5 at noon; [x] and [y] are the finger, -1..1, right and up. */
     @JvmStatic external fun state(scene: Long, day: Float, x: Float, y: Float, calm: Boolean)
 
+    /**
+     * Which scene: 0 land, 1 signal, 2 glass. Throws UnsatisfiedLinkError until scene_jni.c registers it, and [panels] too.
+     * Not a part of [state], whose signature is registered together with all the others: one that differs loses the scene.
+     */
+    @JvmStatic external fun kind(scene: Long, kind: Int)
+
+    /** Six numbers for each panel, in the order of `OpagentPanel`. */
+    @JvmStatic external fun panels(scene: Long, values: FloatArray)
+
     /** One ring out from [x], [y]: 0..1 of the window from the top left. */
     @JvmStatic external fun touch(scene: Long, x: Float, y: Float)
 

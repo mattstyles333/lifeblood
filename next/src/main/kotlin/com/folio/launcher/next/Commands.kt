@@ -1,0 +1,225 @@
+package com.folio.launcher.next
+
+import android.app.Activity
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import android.view.View
+import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.AppShortcut
+import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.LaunchableApp
+import com.folio.launcher.data.Ranking
+import com.folio.launcher.data.RingerVisual
+import com.folio.launcher.data.SearchTarget
+import com.folio.launcher.data.StatusShade
+import com.folio.launcher.notify.LineActions
+import com.folio.launcher.home.HomePage
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
+
+/**
+ * The interface names each opening of Search itself; Opagent's services want a number no other opening has used, the
+ * Compose Ask's included. The same name always gets the same number, so what refuses a second send there works here too.
+ */
+internal class AskTokens(private val mint: () -> Long) {
+    private val ours = HashMap<String, Long>()
+    private val names = ConcurrentHashMap<Long, String>()
+
+    /** Main thread. */
+    fun of(name: String): Long = ours.getOrPut(name) { mint().also { names[it] = name } }
+
+    /** Main thread. A new interface counts its openings from the start again. */
+    fun forget() {
+        ours.clear()
+        names.clear()
+    }
+
+    /** Any thread. Null for an outcome that belongs to the Compose Ask. */
+    fun theirs(token: Long): String? = names[token]
+}
+
+/**
+ * Does what the interface asks. Main thread only. Each command is one press and is carried out at most once: nothing here
+ * waits, queues or tries again. What it doesn't know it ignores, and nothing it reads is logged.
+ */
+internal class Commands(
+    private val activity: Activity,
+    private val view: View,
+    private val model: HomeViewModel,
+    private val scope: CoroutineScope,
+    private val themes: ThemeStore,
+    private val ears: Ears,
+    private val tokens: AskTokens,
+    private val post: (Int, ByteArray) -> Unit,
+) {
+    private val state: HomeUiState get() = model.state.value
+    private val density get() = activity.resources.displayMetrics.density
+
+    private var menuJob: Job? = null
+    private var menuKey = ""
+    private var menu: List<AppShortcut> = emptyList()
+
+    /** When another app was last sent to the front: a second tap that lands before it is there must not send again. */
+    private var leftAt = 0L
+    private var searching = false
+
+    private val lines = LineActions(
+        context = activity,
+        openPage = { wire ->
+            val page = HomePage.fromWire(wire)
+            if (page != null && state.pageLayout.indexOf(page) >= 0) route(wire, reset = false)
+        },
+        openHome = {},
+        openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
+        openSession = { id ->
+            val groups = state.sessionGroups
+            (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
+                .firstOrNull { it.openId == id || it.rootId == id }
+                ?.let {
+                    model.openPeek(it)
+                    ClassicActivity.open(activity, "sessions")
+                }
+        },
+        onCheck = {},
+    )
+
+    fun resumed() {
+        leftAt = 0L
+    }
+
+    fun route(page: String, reset: Boolean) =
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset)).toByteArray())
+
+    fun run(bytes: ByteArray) {
+        val c = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull() ?: return
+        when (c.text("do")) {
+            "launch" -> app(c)?.let {
+                ears.cancel()
+                model.launch(it, bounds(c))
+            }
+            "app_info" -> app(c)?.let { model.openAppInfo(it) }
+            "shortcuts" -> app(c)?.let(::shortcuts)
+            "shortcut" -> if (c.text("key") == menuKey) menu.firstOrNull { it.id == c.text("id") }?.let { model.startShortcut(it) }
+            "pin" -> app(c)?.let { found -> c.int("slot")?.takeIf { it in 0 until Ranking.RAIL_SLOTS }?.let { model.pin(it, found) } }
+            "reorder" -> c.int("from")?.let { from -> c.int("to")?.let { to -> model.reorderRail(from, to) } }
+            "hide" -> app(c)?.let(model::hideApp)
+            "unhide" -> app(c)?.let(model::unhideApp)
+            "ringer" -> when (c.text("to")) {
+                "sound" -> model.setRinger(RingerVisual.Sound)
+                "vibrate" -> model.setRinger(RingerVisual.Vibrate)
+                "silent" -> model.setRinger(RingerVisual.Silent)
+            }
+            "media" -> when (c.text("act")) {
+                "toggle" -> model.playPause(activity)
+                "next" -> model.skipTrack()
+                "previous" -> model.previousTrack()
+                "open" -> model.openPlayer(activity)
+            }
+            "query" -> query(c.text("text"))
+            "pick" -> app(c)?.let { model.recordSearchPick(c.text("text"), it) }
+            "send" -> send(c.text("target"), c.text("text"))
+            "ask_opencode" -> ask(c)
+            "mic" -> if (c.flag("on")) ears.on() else ears.off()
+            "theme" -> themes.choose(c.text("to"))
+            "buzz" -> buzz(c.text("kind"))
+            "classic" -> ClassicActivity.open(activity, c.text("screen"))
+            "line_tap" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { line ->
+                model.tapHomeLine(line.id)
+                line.action?.let(lines::perform)
+            }
+            "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
+            "shade" -> StatusShade.expand(activity)
+        }
+    }
+
+    private fun shortcuts(app: LaunchableApp) {
+        menuJob?.cancel()
+        menuKey = app.key
+        menu = emptyList()
+        menuJob = scope.launch {
+            menu = model.shortcuts(app)
+            val answer = ShortcutsEvent(app.key, menu.map { ShortcutRow(it.id, it.label) })
+            post(Bridge.SHORTCUTS, wireJson.encodeToString(ShortcutsEvent.serializer(), answer).toByteArray())
+        }
+    }
+
+    /** Search sends every change of its field, and "" when it opens and closes. */
+    private fun query(text: String) {
+        ears.typed(text)
+        if (text.isBlank()) {
+            searching = false
+        } else if (!searching) {
+            searching = true
+            model.onSearchOpened()
+        }
+        model.onSearchQuery(text)
+    }
+
+    private fun send(to: String, text: String) {
+        if (text.isBlank() || (leftAt != 0L && SystemClock.elapsedRealtime() - leftAt < LEAVING_MS)) return
+        ears.cancel()
+        val left = if (to == "music") {
+            model.playMusic(activity, text)
+        } else {
+            // A connected OpenCode is never sent to from here: that is a session, and has its own command and checks.
+            val target = searchTargets(state).firstOrNull { wire(it, state.searchOpenCode) == to } ?: return
+            if (target is SearchTarget.Ai && to == "opencode") return
+            model.sendTo(activity, target, text)
+        }
+        if (left) leftAt = SystemClock.elapsedRealtime()
+    }
+
+    private fun ask(c: JsonObject) {
+        val token = c.text("token")
+        val ticket = c.text("ticket").toLongOrNull() ?: return
+        if (token.isEmpty()) return
+        ears.cancel()
+        model.askOpenCode(c.text("text"), c.text("project"), ticket, tokens.of(token), fromSearch = true)
+    }
+
+    private fun buzz(kind: String) {
+        view.performHapticFeedback(
+            when (kind) {
+                "tick" -> HapticFeedbackConstants.CLOCK_TICK
+                "press" -> HapticFeedbackConstants.KEYBOARD_TAP
+                "hold" -> HapticFeedbackConstants.LONG_PRESS
+                "confirm" -> HapticFeedbackConstants.CONFIRM
+                "reject" -> HapticFeedbackConstants.REJECT
+                else -> return
+            },
+        )
+    }
+
+    private fun app(c: JsonObject): LaunchableApp? = c.text("key").let { key -> state.apps.firstOrNull { it.key == key } }
+
+    /** Where the icon is, in points, for the opening animation to grow from. */
+    private fun bounds(c: JsonObject): Rect? {
+        val x = c.px("x") ?: return null
+        val y = c.px("y") ?: return null
+        val w = c.px("w")?.takeIf { it > 0 } ?: return null
+        val h = c.px("h")?.takeIf { it > 0 } ?: return null
+        return Rect(x, y, x + w, y + h)
+    }
+
+    private fun JsonObject.value(name: String) = this[name] as? JsonPrimitive
+    private fun JsonObject.text(name: String) = value(name)?.contentOrNull.orEmpty()
+    private fun JsonObject.int(name: String) = value(name)?.intOrNull
+    private fun JsonObject.flag(name: String) = value(name)?.booleanOrNull == true
+    private fun JsonObject.px(name: String) =
+        value(name)?.doubleOrNull?.takeIf { it.isFinite() }?.let { (it * density).coerceIn(-1e6, 1e6).roundToInt() }
+
+    private companion object {
+        const val LEAVING_MS = 3_000L
+    }
+}

@@ -154,6 +154,7 @@ internal class HubSync(
 
     /** Starts following Prefs: schedules the periodic sync whenever both address and token are saved. */
     fun start() {
+        if (BuildConfig.TRIAL) return
         scope.launch {
             var lastOn: Boolean? = null
             prefsStore.data.collect { prefs ->
@@ -275,6 +276,7 @@ internal class HubSync(
      * the background sync. Every failure saves nothing.
      */
     suspend fun connect(address: String, token: String): HubConnectResult {
+        if (BuildConfig.TRIAL) return HubConnectResult.Cancelled
         val attempt = HubAttempt.begin()
         val url = HubProtocol.parseAddress(address) ?: return HubConnectResult.BadAddress
         val saved = prefsStore.data.first()
@@ -442,6 +444,7 @@ internal class HubSync(
 
     /** One sync at a time, from the worker, Sync now or Connect. Prefs are read under the Mutex. */
     suspend fun sync(trigger: String, background: Boolean): HubSyncOutcome {
+        if (BuildConfig.TRIAL) return HubSyncOutcome.NotConfigured
         val outcome = syncLock.withLock {
             HubScheduler.onSyncStarted()
             val prefs = runCatching { prefsStore.data.first() }.getOrNull()

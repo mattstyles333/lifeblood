@@ -1,0 +1,98 @@
+package com.folio.launcher.next
+
+import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.HomeUiState
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+internal val wireJson = Json { encodeDefaults = true }
+
+/** One slice: what it is made from, and how it is written. A value equal to the last one sent is not sent again. */
+internal class Slice<T : Any>(val code: Int, val values: Flow<T>, val write: (T) -> ByteArray)
+
+private inline fun <reified T : Any> json(code: Int, values: Flow<T>): Slice<T> =
+    Slice(code, values) { wireJson.encodeToString(it).toByteArray() }
+
+/**
+ * Sends the interface what changed, and all of it again to a new one. Everything here runs in turn on one thread of its own,
+ * never the main one. [post] is `BloodView.postEvent`: false means the view has no thread to take it.
+ */
+internal class Publisher(
+    private val scope: CoroutineScope,
+    private val slices: List<Slice<*>>,
+    private val post: (Int, ByteArray) -> Boolean,
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val line = Dispatchers.Default.limitedParallelism(1)
+    private var job: Job? = null
+
+    /** What the interface has now, by code. [line] only. */
+    private val has = HashMap<Int, Any>()
+
+    fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch(line) { for (slice in slices) launch { follow(slice) } }
+    }
+
+    fun stop() {
+        job?.cancel()
+        job = null
+    }
+
+    /** The view has a new interface behind it, which knows nothing yet. */
+    fun again() {
+        stop()
+        scope.launch(line) { has.clear() }
+        start()
+    }
+
+    private suspend fun <T : Any> follow(slice: Slice<T>) = slice.values.distinctUntilChanged().conflate().collect { value ->
+        if (has[slice.code] == value) return@collect
+        if (post(slice.code, slice.write(value))) has[slice.code] = value else has.remove(slice.code)
+    }
+}
+
+/** Every slice there is so far. The pages that Blood does not draw yet have none; [ClassicActivity] shows those. */
+internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
+    val book = IconBook()
+    fun <T : Any> of(pick: (HomeUiState) -> T): Flow<T> = model.state.map { pick(it) }
+    // Before the first list is read there is nothing to say; an empty one would blank the dock. Both slices below number
+    // their icons in the same book on the same thread, so they agree.
+    val apps = of { it.apps to it.hiddenPackages }.distinctUntilChanged()
+    return listOf(
+        json(Bridge.LOOK, look),
+        json(Bridge.PAGES, of(::pagesSlice)),
+        json(Bridge.HOME, of(::homeSlice)),
+        Slice(Bridge.ICONS, apps.map { (all, _) -> book.number(all) }, IconBook::batch),
+        json(
+            Bridge.APPS,
+            apps.map { (all, hidden) ->
+                val ids = book.number(all)
+                AppsSlice(
+                    all.mapIndexed { at, app ->
+                        AppRow(app.key, app.label, ids.getOrNull(at)?.id ?: 0, app.paused, app.packageName in hidden)
+                    },
+                )
+            },
+        ),
+        json(Bridge.DOCK, of(::dockSlice)),
+        json(Bridge.SESSIONS, of(::sessionsSlice)),
+        json(Bridge.PEEK, of { peekSlice(it.peek) }),
+        json(
+            Bridge.SEARCH,
+            combine(model.state, model.searchHint, model.searchPicks, ears.state) { state, hint, picks, heard ->
+                searchSlice(state, hint, picks, heard, tokens::theirs)
+            },
+        ),
+    )
+}

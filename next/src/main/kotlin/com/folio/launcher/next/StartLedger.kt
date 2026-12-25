@@ -8,6 +8,8 @@ import android.content.Context
  * starts without its 3D scene, the likelier of the two to crash. If it dies once more the same way, the plain home
  * shows. Both last until the owner taps Try again there or installs another build. A start this same process left open is no death:
  * Android may create the next activity before it stops the last one.
+ *
+ * Opagent's own ledger (`safemode/StartLedger.kt`) covers what this can't: a death before any activity.
  */
 class StartLedger(context: Context) {
     private val prefs = context.getSharedPreferences("start_ledger", Context.MODE_PRIVATE)

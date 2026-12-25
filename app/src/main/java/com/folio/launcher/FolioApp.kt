@@ -137,10 +137,10 @@ class FolioApp : Application() {
         // download its fixed release. Installing it from the bare home is the next brief; rules 9
         // and 11 run here, before anything can draw the row.
         updates = UpdateController(this)
-        updates.start()
+        if (!BuildConfig.TRIAL) updates.start()
         // Push wake: initialise Firebase from the hub's runtime values before safe-mode returns, so
         // a push-started process has the default app ready for WakeService. Touches only folio_push.
-        runCatching { PushSetup(this).also { push = it }.restore() }
+        runCatching { PushSetup(this).also { push = it }.let { if (!BuildConfig.TRIAL) it.restore() } }
         // Stores no content and reads nothing until used; ready for the approval activity in normal mode.
         receipts = OutboxReceipts(this)
         if (start.bare) {
@@ -195,17 +195,20 @@ class FolioApp : Application() {
             tick = { id, at -> routine.tick(id, atMs = at) },
             push = push,
         )
-        hub.start()
-        phoneEventMonitors = com.folio.launcher.hub.PhoneEventMonitors(this)
-        phoneEventMonitors.start() // registers activity transitions only while Hub control is on
-        runCatching { com.folio.launcher.power.shizuku.ShizukuState.start() }
-        healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
-        routine.start()
+        // The trial app lives beside Opagent: one of them may act on the hub and the phone, and it isn't the trial.
+        if (!BuildConfig.TRIAL) {
+            hub.start()
+            phoneEventMonitors = com.folio.launcher.hub.PhoneEventMonitors(this)
+            phoneEventMonitors.start() // registers activity transitions only while Hub control is on
+            runCatching { com.folio.launcher.power.shizuku.ShizukuState.start() }
+            healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
+            routine.start()
+        }
         // Once per process, never stopped: a MainActivity going away (Back, or one opened from a
         // drawer or the installer) must not take the app list or ringer away from the home one.
         appRepository.start()
         ringer.start()
-        places.start()
+        if (!BuildConfig.TRIAL) places.start()
         signals.start()
     }
 
