@@ -13,3 +13,25 @@ pub fn read_clock(data: [u8]) -> Option<(str, str)> {
     if parts.len() != 2 { return .None }
     .Some((parts[0].clone(), parts[1].clone()))
 }
+
+/// A finger was held still: where, as two little-endian i32 in sixteenths of a point.
+pub const HOLD: i32 = 2
+
+/// The scene's numbers as one UTF-8 line. Shown only while `COUNTING`.
+pub const NUMBERS: i32 = 3
+
+/// Bits of `Bridge.flags()`, which the shell may read on any thread.
+pub const COUNTING: u32 = 1
+pub const ON_ROW: u32 = 2
+
+priv fn read_i32(data: [u8], at: u64) -> i32 {
+    let bits: u32 = 0
+    for i in 0..4 { bits = bits | (data[at + i].to_u32() << (i.to_u32() * 8)) }
+    if bits < 0x80000000u32 { bits.to_i32() } else { -((0xffffffffu32 - bits).to_i32()) - 1 }
+}
+
+/// The point of a `HOLD` payload, or none if it isn't one.
+pub fn read_point(data: [u8]) -> Option<(f32, f32)> {
+    if data.len() != 8 { return .None }
+    .Some((read_i32(data, 0).to_f32() / 16.0, read_i32(data, 4).to_f32() / 16.0))
+}

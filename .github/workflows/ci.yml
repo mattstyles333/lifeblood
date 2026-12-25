@@ -101,17 +101,25 @@ jobs:
       - name: Lint and assemble debug
         run: ./gradlew :next:lintDebug :next:assembleDebug --no-daemon
 
-      - name: Check the library in the APK
+      - name: Check the libraries in the APK
         run: |
           set -euo pipefail
-          unzip -o -q next/build/outputs/apk/debug/next-debug.apk 'lib/arm64-v8a/libnext.so' -d "$RUNNER_TEMP/apk"
+          unzip -o -q next/build/outputs/apk/debug/next-debug.apk 'lib/arm64-v8a/*' -d "$RUNNER_TEMP/apk"
           nm="$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
-          names=$("$nm" -D --defined-only "$RUNNER_TEMP/apk/lib/arm64-v8a/libnext.so" | awk '{print $3}')
-          echo "$names"
-          for name in JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn blood_android_open blood_android_close \
-            blood_android_event blood_android_snapshot blood_android_reader; do
-            grep -qx "$name" <<< "$names" || { echo "::error::libnext.so does not export $name"; exit 1; }
-          done
+          check() {
+            library=$1; shift
+            names=$("$nm" -D --defined-only "$RUNNER_TEMP/apk/lib/arm64-v8a/$library" | awk '{print $3}')
+            echo "$names"
+            for name in "$@"; do
+              grep -qx "$name" <<< "$names" || { echo "::error::$library does not export $name"; exit 1; }
+            done
+          }
+          check libnext.so JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn Java_com_folio_launcher_next_Bridge_flags \
+            blood_android_open blood_android_close blood_android_event blood_android_snapshot blood_android_reader
+          # What scene_jni.c looks up by name: a miss there only shows as a home without its scene.
+          check libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
+            opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
+            opagent_scene_resume opagent_scene_stats
 
       - uses: actions/upload-artifact@v7
         with:

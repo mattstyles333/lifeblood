@@ -1,4 +1,5 @@
-/// The home screen: a clock, one line of text and a row that springs under the finger.
+/// The home screen: a clock, one line of text and a row that springs under the finger. The 3D scene shows through
+/// everything it leaves clear.
 namespace next
 
 pub enum Msg { Tap }
@@ -9,6 +10,9 @@ pub struct Home {
     lit: bool = false
     /// The finger is on the row.
     held: bool = false
+    /// Shows `numbers` under the row. Holding the clock turns it on and off.
+    counting: bool = false
+    numbers: str = ""
     top: f32 = 0.0
     bottom: f32 = 0.0
     /// Android's text size curve, for `ui.android.scaled_size`; empty until it is reported.
@@ -21,6 +25,10 @@ const PRESS: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.42, bounce: 0.32 },
 }
 
+/// Room under the row, which the numbers line uses, so that the row stays where it is.
+const FOOT: f32 = 28.0
+
+pub fn clock_id() -> ui.Id { ui.key("home").child("clock") }
 pub fn row_id() -> ui.Id { ui.key("home").child("row") }
 
 priv fn ink(alpha: f32) -> ui.Color { ui.Color.from_rgb(0xE8E0D4, alpha) }
@@ -30,7 +38,8 @@ impl ui.App<Msg> for Home {
         let press = v.spring("press", if s.held { 1.0 } else { 0.0 }, PRESS)
         let lit = v.spring("lit", if s.lit { 1.0 } else { 0.0 }, ui.motion.MORPH)
         let body = ui.android.scaled_size(s.curve, 17.0)
-        let pad = ui.Insets { left: 28.0, top: s.top + 96.0, right: 28.0, bottom: s.bottom + 28.0 }
+        let small = ui.android.scaled_size(s.curve, 12.0)
+        let pad = ui.Insets { left: 28.0, top: s.top + 96.0, right: 28.0, bottom: s.bottom }
         v.col("home", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
             let clock = v.style(ui.Style {
                 color: .Some(ink(1.0)),
@@ -53,6 +62,16 @@ impl ui.App<Msg> for Home {
             })
             let label = if s.lit { "Drawn by Blood, and awake" } else { "Drawn by Blood" }
             v.button_box("row", label, .Fill, .Fixed { pt: 30.0 + body * 2.0 }, row, .Tap)
+            if s.counting {
+                let quiet = v.style(ui.Style {
+                    pad: ui.Insets.xy(22.0, 6.0),
+                    color: .Some(ink(0.72)),
+                    font: ui.Font { tabular_digits: true, ..ui.Font.sized(small, ui.FACE_REGULAR) },
+                })
+                v.text_box("numbers", s.numbers, .Fill, .Fixed { pt: std.num.max(FOOT, small * 1.4 + 12.0) }, quiet)
+            } else {
+                v.spacer("foot", .Fill, .Fixed { pt: FOOT })
+            }
         }
     }
 

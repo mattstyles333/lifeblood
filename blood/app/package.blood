@@ -19,6 +19,7 @@ Package {
         symbols: [
             "JNI_OnLoad",
             "Java_com_folio_launcher_next_Bridge_drawn",
+            "Java_com_folio_launcher_next_Bridge_flags",
             "blood_android_open",
             "blood_android_close",
             "blood_android_event",
@@ -26,10 +27,14 @@ Package {
             "blood_android_reader",
             "blood_android_register_view",
             "next_drawn",
+            "next_set_flags",
+            "next_flags",
+            "next_scene_register",
         ]
         common: Link {
             c_sources: [
                 "drawn.c", // compiles android/host/native_activity.c
+                "scene_jni.c",
                 "android/host/vulkan_android.c",
                 "android/host/vulkan_text_android.c",
                 "android/host/text_android.c",
