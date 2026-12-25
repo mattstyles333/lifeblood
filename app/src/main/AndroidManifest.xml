@@ -198,7 +198,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- The "Classic home" shortcut on Opagent's icon. Not exported: a launcher starts it for Opagent, nothing else
+             can. No screen of its own; kept across our own restart, so it can finish the job in the new process. -->
+        <activity
+            android:name=".face.ClassicHomeActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:stateNotNeeded="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- Settings and the other screens the Blood home doesn't draw, on top of it in the same task. -->
         <activity

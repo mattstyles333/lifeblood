@@ -133,6 +133,18 @@ internal class FaceLedger(context: Context) {
         return saved
     }
 
+    /**
+     * The "Classic home" shortcut: the owner's way back when the Blood home shows nothing. This process is Classic from
+     * here; with Blood already [loaded] in it, it ends too. Ends it even when the write fails, as [silentFailure] does.
+     */
+    @Synchronized
+    fun chooseClassic(loaded: Boolean) {
+        runCatching { write(read().chosen(Face.CLASSIC)) }
+        face = Face.CLASSIC
+        holder = null
+        if (loaded) restart()
+    }
+
     /** What to tell the owner about a fallback, once; null when there is nothing to say. */
     @Synchronized
     fun takeNote(): String? = try {

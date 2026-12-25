@@ -10,6 +10,7 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
@@ -88,6 +89,8 @@ class MainActivity : BloodActivity() {
     private val watch = FaceWatch(
         ledger = { (application as FolioApp).face },
         away = { covered || !isInteractive() || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true },
+        front = { resumed && hasWindowFocus() },
+        surface = { home?.let { view -> (0 until view.childCount).firstNotNullOfOrNull { view.getChildAt(it) as? SurfaceView } } },
     )
 
     /** Blood has been visible long enough to count as one that works. */
@@ -530,6 +533,7 @@ class MainActivity : BloodActivity() {
             if (home != null) face.restart()
             return false
         }
+        watch.opening()
         watch.arm(this, DRAW_DEADLINE_MS)
         main.removeCallbacks(lasted)
         main.postDelayed(lasted, LASTED_MS + LASTED_SLACK_MS)
@@ -547,6 +551,9 @@ class MainActivity : BloodActivity() {
             watch.arm(this, HOME_DEADLINE_MS)
         } else if ((application as FolioApp).face?.drawn != true) {
             watch.arm(this, DRAW_DEADLINE_MS)
+        } else {
+            // Left before the verdict: take it now.
+            watch.look(this)
         }
     }
 

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Opagent</string>
+    <string name="classic_home">Classic home</string>
     <string name="accessibility_service_description">Lets the owner\'s hub read the screen and press buttons on this phone when the Accessibility module switch in Settings › Hub control is on.</string>
 </resources>

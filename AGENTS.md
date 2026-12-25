@@ -41,6 +41,8 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and reminders; `home/DayPage.kt` shows the checklist and health.
 - `notify/` — Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
+- `face/` — which home `MainActivity` draws (Classic or Blood): the ledger that counts Blood's failures, its watch on silent ones
+  (including a blank frame) and the "Classic home" icon shortcut.
 - `update/` — self-updater; `safemode/` — crash-loop ledger, decision, bare home.
 - `face/` — classic or Blood home, decided at process start, and Blood's death count (`docs/system.md`).
 - `settings/` — the one Settings screen, the OpenCode connect form and Settings › Permissions (`SettingsPermissions.kt`).
