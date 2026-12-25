@@ -19,9 +19,9 @@ pub struct State {
 }
 
 /// The row without the navigation bar's room.
-pub const HEIGHT: f32 = 84.0
+pub const HEIGHT: f32 = 108.0
 const ICON: f32 = 52.0
-const GRIP: f32 = 24.0
+const GRIP: f32 = 48.0
 const SIDE: f32 = 16.0
 const PIN: str = "Pin here"
 
@@ -55,7 +55,8 @@ priv fn same(c: next.Ctx, was: Vec<str>) -> bool {
 /// What the sheet's top is made of: points of light, a line, or a soft bar.
 priv fn handle(c: next.Ctx, mut v: ui.View<Msg>) {
     let solid = std.num.clamp(1.0 - c.look.dots - c.look.rule, 0.0, 1.0)
-    v.col("handle", ui.Box { w: .Fill, h: .Fixed { pt: GRIP }, align: .Center, justify: .Center }) { mut v =>
+    // Low in its touch target, near the icons it stands over.
+    v.col("handle", ui.Box { w: .Fill, h: .Fixed { pt: GRIP }, align: .Center, justify: .End, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
         v.decorative()
         if solid > 0.5 {
             let bar = v.style(ui.Style { bg: .Some(c.look.ink.with_alpha(0.35 * solid)), radius: 2.5 })

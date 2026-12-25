@@ -88,6 +88,8 @@ pub struct State {
     pub quiet_until: u64 = 0
     /// The seconds of rest last drawn.
     pub drawn_left: u64 = 0
+    /// The end of a rest that was skipped here, hidden until the slice catches up.
+    pub skipped: u64 = 0
     pub resting: bool = false
     /// The set row a finger is swiping, and how far left it has gone.
     pub swipe: str = ""
@@ -164,7 +166,7 @@ priv fn State.step(mut s: State, which: Stepped, up: bool) {
 /// Seconds of rest left, rounded up.
 fn State.rest_left(s: State, c: next.Ctx) -> u64 {
     let now = c.wall_ms
-    if s.slice.restUntil <= now { return 0 }
+    if s.slice.restUntil <= now || s.slice.restUntil == s.skipped { return 0 }
     (s.slice.restUntil - now + 999) / 1000
 }
 
@@ -213,6 +215,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             s.draft = ""
             if s.editing != 0 && s.rest_left(c) > 0 {
                 s.resting = false
+                s.skipped = s.slice.restUntil
                 command(mut out, "{\"do\":\"gym_rest_skip\"}")
             }
         }
@@ -253,6 +256,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             // The second tap of a double tap on "Log set" must not skip the rest it just began.
             if c.now_ns < s.quiet_until { return }
             s.resting = false
+            s.skipped = s.slice.restUntil
             s.quiet_until = c.now_ns + QUIET_NS
             command(mut out, "{\"do\":\"gym_rest_skip\"}")
         }

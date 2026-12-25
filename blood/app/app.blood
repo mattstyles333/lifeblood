@@ -32,6 +32,8 @@ pub struct App {
     told: f32 = -1.0
     /// The last drag went to one of Blood's lists, so its coasting does too.
     lists: bool = false
+    /// The ringer's reveal is on screen, or has just ended and has to be taken off it.
+    ringing: bool = false
     /// A touch has just stopped what coasted. It holds until the touch itself comes, or the next frame.
     stopped: bool = false
     reading: bool = false
@@ -74,9 +76,10 @@ needs { Host, Wall, ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
-    app.surface.inner.window.prefer(if reduce_motion { .Reduced } else { .Full })
     app.frame.c.wall_ms = std.num.max<i64>(Wall.seconds(0), 0).to_u64() * 1000
     app.frame.c.look.calm = reduce_motion || app.frame.c.model.look.calm
+    // Every spring of every screen follows the same setting.
+    app.surface.inner.window.prefer(if app.frame.c.look.calm { .Reduced } else { .Full })
     if !app.ready {
         app.ready = true
         let _ = kit.fonts(handle)
@@ -93,7 +96,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.screens.counting(app.frame.c) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.ringing || app.frame.screens.counting(app.frame.c) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -238,7 +241,13 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         app.frame.c.look.calm = app.frame.c.look.calm || app.frame.c.model.look.calm
         app.frame.heard_look(hour, now_ns)
     }
+    next.ringer.expire(mut app.frame.screens.ringer, now_ns)
+    let said = app.frame.screens.ringer.n
     let own = app.frame.screens.read(code, data)
+    if app.frame.screens.ringer.n != said {
+        next.ringer.began(mut app.frame.screens.ringer, now_ns)
+        app.ringing = true
+    }
     if shared && (code == APPS || code == DOCK) { app.frame.forget_press(mut app.surface.inner.window) }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
     // The numbers come every second and show only after they were asked for.
@@ -256,6 +265,10 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
             app.surface.inner.window.invalidate()
         }
     }
+    // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
+    let empty = bare && app.frame.page == app.frame.home && app.frame.finger.id.is_none() && app.frame.finger.who != .Dock
+    let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
+    if empty && !on_clock { app.frame.finger.who = .Ringer }
     app.frame.finger_held(mut app.surface.inner.window)
     app.surface.inner.window.invalidate()
 }
@@ -319,6 +332,10 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
     let .Some(who) = owner(app.surface.inner.window, id) else { return }
     if app.frame.is_leaving(.Some(who)) { return }
     app.surface.inner.window.invalidate()
+    if app.surface.inner.window.rect_of(id) is .Some(r) {
+        app.frame.finger.x = r.x + r.w * 0.5
+        app.frame.finger.y = r.y + r.h * 0.5
+    }
     if ev.mods == ui.android.LONG_CLICK {
         app.frame.screens.touch(who, app.frame.c, Touch { phase: .Hold, id }, mut app.frame.out)
         app.frame.screens.touch(who, app.frame.c, Touch { phase: .End, id }, mut app.frame.out)
@@ -337,6 +354,10 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.finger_tick(ev.t_ns)
     app.frame.obey(mut app.surface.inner.window)
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
+    if app.ringing {
+        app.ringing = next.ringer.running(app.frame.screens.ringer, app.frame.c.now_ns)
+        app.surface.inner.window.invalidate()
+    }
     app.frame.follow(mut app.surface.inner.window)
     if app.frame.screens.frame(app.frame.c, mut app.frame.out) { app.surface.inner.window.invalidate() }
     let held = app.surface.inner.window.pressed()
@@ -345,6 +366,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
         app.surface.inner.window.invalidate()
     }
     app.surface.step(app.frame, handle)
+    // The layout may have moved the grid, as when a list became shorter.
+    if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }

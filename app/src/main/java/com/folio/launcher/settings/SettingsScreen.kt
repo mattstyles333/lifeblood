@@ -56,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.HomeStyle
 import com.folio.launcher.data.HomeUiState
@@ -359,11 +360,14 @@ fun SettingsScreen(
                     }
 
                     SectionLabel("HUB")
-                    SettingsRow(
-                        "Hub",
-                        HubText.statusLine(hubStatus, System.currentTimeMillis()),
-                    ) { page = SettingsPage.Hub }
-                    SettingsRow("Hub control", "Let the hub run actions on this phone") { page = SettingsPage.HubControl }
+                    // The trial never syncs: Opagent holds the hub link and does the updating.
+                    if (!BuildConfig.TRIAL) {
+                        SettingsRow(
+                            "Hub",
+                            HubText.statusLine(hubStatus, System.currentTimeMillis()),
+                        ) { page = SettingsPage.Hub }
+                        SettingsRow("Hub control", "Let the hub run actions on this phone") { page = SettingsPage.HubControl }
+                    }
                     SettingsRow("Permissions", "Every permission the hub can use · Grant all") { page = SettingsPage.Permissions }
                     SettingsRow("Home lines", "Sources, gym days, rain warnings and note filing") { page = SettingsPage.Lines }
                     SettingsRow("Routine", "Today’s plan and nudge permissions") { page = SettingsPage.Routine }
@@ -377,30 +381,32 @@ fun SettingsScreen(
                     ) {
                         if (!overlayOpen) page = SettingsPage.Health
                     }
-                    // One switch for the automatic updater, then one line of status with the three
-                    // things a finger can do by hand: check, download, install.
-                    SwitchRow(
-                        "Automatic updates",
-                        "Checks daily, installs when the phone is idle",
-                        updatePanel.automatic,
-                        state.accent,
-                        enabled = true,
-                        tag = "updatesAutomatic",
-                        onChange = onUpdateAutomatic,
-                    )
-                    UpdateActionsRow(
-                        panel = updatePanel,
-                        onCheck = onUpdateCheck,
-                        onDownload = onUpdateDownload,
-                        onInstall = {
-                            // The live system permission, not the last install ask's latch: the
-                            // first tap with the allow missing opens the Settings screen.
-                            val allowed = runCatching {
-                                context.packageManager.canRequestPackageInstalls()
-                            }.getOrDefault(false)
-                            if (!allowed) onUpdatePermission() else onUpdateInstall()
-                        },
-                    )
+                    if (!BuildConfig.TRIAL) {
+                        // One switch for the automatic updater, then one line of status with the three
+                        // things a finger can do by hand: check, download, install.
+                        SwitchRow(
+                            "Automatic updates",
+                            "Checks daily, installs when the phone is idle",
+                            updatePanel.automatic,
+                            state.accent,
+                            enabled = true,
+                            tag = "updatesAutomatic",
+                            onChange = onUpdateAutomatic,
+                        )
+                        UpdateActionsRow(
+                            panel = updatePanel,
+                            onCheck = onUpdateCheck,
+                            onDownload = onUpdateDownload,
+                            onInstall = {
+                                // The live system permission, not the last install ask's latch: the
+                                // first tap with the allow missing opens the Settings screen.
+                                val allowed = runCatching {
+                                    context.packageManager.canRequestPackageInstalls()
+                                }.getOrDefault(false)
+                                if (!allowed) onUpdatePermission() else onUpdateInstall()
+                            },
+                        )
+                    }
                     SettingsRow(
                         "Now playing",
                         if (state.hasNowPlayingAccess) {

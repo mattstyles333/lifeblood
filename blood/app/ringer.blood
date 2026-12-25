@@ -8,6 +8,9 @@ pub enum Msg { Nothing }
 pub struct State {
     /// What was asked for and not yet reported.
     asked: str = ""
+    asked_ns: u64 = 0
+    /// When the reveal that shows now began.
+    since_ns: u64 = 0
     /// The last state the phone reported after being asked, and how many such reports there have been.
     said: str = ""
     n: u64 = 0
@@ -18,14 +21,8 @@ pub struct State {
 }
 
 /// The wash crosses the screen in 580 ms; the word stays about a second and a half.
-const REVEAL: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.58, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.58, bounce: 0.0 }
-}
-const LINGER: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 2.2, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 2.2, bounce: 0.0 }
-}
+const WASH_NS: f32 = 580000000.0
+const WORD_NS: f32 = 1600000000.0
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.HOME { return false }
@@ -45,6 +42,21 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     took
 }
 
+/// A report that comes this long after the hold is not its answer.
+const ANSWER_NS: u64 = 2000000000
+
+/// A report has just been taken: the reveal begins.
+pub fn began(mut s: State, now_ns: u64) { s.since_ns = now_ns }
+
+/// Whether the reveal still moves. The frame draws again until it does not: it goes by time and not by a spring,
+/// which with motion removed would jump to its end and never show the word.
+pub fn running(s: State, now_ns: u64) -> bool { s.n != 0 && now_ns < s.since_ns + WORD_NS.to_u64() }
+
+/// Before a slice is read: a change the phone refused must not be shown when a later one matches it.
+pub fn expire(mut s: State, now_ns: u64) {
+    if s.asked != "" && now_ns > s.asked_ns + ANSWER_NS { s.asked = "" }
+}
+
 priv fn after(ringer: str) -> str {
     if ringer == "sound" { "vibrate" } else if ringer == "vibrate" { "silent" } else { "sound" }
 }
@@ -55,18 +67,17 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     s.x = t.x
     s.y = t.y
     s.asked = after(c.model.home.ringer)
+    s.asked_ns = c.now_ns
     out.send(.Buzz { kind: "hold" })
     out.send(.Ringer { to: s.asked.clone() })
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let count = s.n.to_f32()
-    // Always asked, so that each report sets them off from where the last one left them.
-    let run = v.spring("reveal", count, REVEAL)
-    let stay = v.spring("word", count, LINGER)
-    if s.n == 0 { return }
-    let p = ui.clamp01(run - (count - 1.0))
-    let q = ui.clamp01(stay - (count - 1.0))
+    if !running(s, c.now_ns) { return }
+    let gone = if c.now_ns > s.since_ns { (c.now_ns - s.since_ns).to_f32() } else { 0.0 }
+    let t = ui.clamp01(gone / WASH_NS)
+    let p = 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t)
+    let q = ui.clamp01(gone / WORD_NS)
     let leave = 1.0 - ui.clamp01((q - 0.74) / 0.22)
     if leave <= 0.0 { return }
     v.stack("bloom", ui.Box { w: .Fill, h: .Fill }) { mut v =>
