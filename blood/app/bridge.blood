@@ -88,6 +88,9 @@ pub enum Command {
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
+    HealthRange { days: u64 }
+    HealthRefresh
+    HealthConnect
 }
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
@@ -116,6 +119,9 @@ pub fn Command.json(c: Command) -> str {
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"
+        .HealthRange { days } => "{\"do\":\"health_range\",\"days\":${days}}"
+        .HealthRefresh => "{\"do\":\"health_refresh\"}"
+        .HealthConnect => "{\"do\":\"health_connect\"}"
     }
 }
 

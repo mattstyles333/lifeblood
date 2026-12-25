@@ -1,0 +1,369 @@
+/// Health's drawings. A material is chosen by the look's own amounts, never by a theme's name, so a theme change fades
+/// one into the next: points where the look has points of light (`dots`), a lit band where panes catch light
+/// (`edge_top`), mist otherwise. A night or day with no reading is left empty.
+namespace next.health
+
+/// How the nightly chart is scaled this frame: its width, the days across it, the minutes at its top and the goal.
+@derive(Copy)
+priv struct Frame { wide: f32, span: f32, top: f32, goal: u64 }
+
+/// How much of each material to draw: points, band, mist.
+priv fn material(l: kit.Look) -> (f32, f32, f32) {
+    let points = ui.clamp01(l.dots)
+    let band = ui.clamp01(l.edge_top) * (1.0 - points)
+    (points, band, ui.clamp01(1.0 - points - band))
+}
+
+/// The ink's strength for each stage: the deeper, the stronger.
+priv fn shade(name: str) -> f32 {
+    if name == "Deep" { 1.0 } else if name == "REM" { 0.68 } else if name == "Light" { 0.42 } else { 0.22 }
+}
+
+priv fn duration(minutes: u64) -> str {
+    let m = minutes % 60
+    let tens = if m < 10 { "0" } else { "" }
+    "${minutes / 60}h $tens$m"
+}
+
+/// "6h 05 asleep" is read oddly: a screen reader gets "6 hours 05".
+priv fn spoken(words: str) -> str { words.replace("h ", " hours ").replace("Avg", "Average").replace(" · ", ", ") }
+
+priv fn missing(n: u64, what: str) -> str {
+    if n == 0 { "" } else if n == 1 { " One $what with no reading." } else { " $n ${what}s with no reading." }
+}
+
+/// The most minutes asleep in the last `range` nights, and never under `goal`.
+priv fn tallest(nights: Vec<Sleep>, range: u64, goal: u64) -> f32 {
+    let top = goal
+    for i in nights.len().saturating_sub(range)..nights.len() { top = std.num.max<u64>(top, nights[i].asleep) }
+    top.to_f32()
+}
+
+priv fn empty_nights(nights: Vec<Sleep>, range: u64) -> u64 {
+    let n: u64 = 0
+    for i in nights.len().saturating_sub(range)..nights.len() { if nights[i].asleep == 0 { n += 1 } }
+    n
+}
+
+priv fn marked(nights: Vec<Sleep>, range: u64) -> bool {
+    for i in nights.len().saturating_sub(range)..nights.len() { if nights[i].mark != "" { return true } }
+    false
+}
+
+priv fn series_said(label: str, values: Vec<i64>, range: u64) -> str {
+    let low: i64 = -1
+    let high: i64 = -1
+    let gaps: u64 = 0
+    for i in values.len().saturating_sub(range)..values.len() {
+        let x = values[i]
+        if x < 0 { gaps += 1 }
+        else {
+            if low < 0 || x < low { low = x }
+            if x > high { high = x }
+        }
+    }
+    if high < 0 { return "$label, last $range days, no readings." }
+    let today = if values[values.len() - 1] >= 0 { ", today ${values[values.len() - 1]}" } else { "" }
+    "$label, last $range days, from $low to $high$today.${missing(gaps, "day")}"
+}
+
+/// The words a screen reader gets for a drawing, unseen under it.
+priv fn said_as<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str) {
+    v.text_box("said", words, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, c.look.body.face) }))
+}
+
+priv fn pt(x: f32, y: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, y) }
+
+priv fn dot(mut k: ui.canvas.Ctx, x: f32, y: f32, size: f32, ink: ui.Color) {
+    k.line(pt(x - size / 2.0, y), pt(x + size / 2.0, y), ui.canvas.StrokeStyle { width: size, ink })
+}
+
+/// A patch whose ink runs from `high` along its top to `low` along its bottom.
+priv fn slope(mut k: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, base: f32, high: ui.Color, low: ui.Color) {
+    k.tri(pt(x0, y0), pt(x1, y1), pt(x0, base), high, high, low, 0u32)
+    k.tri(pt(x1, y1), pt(x1, base), pt(x0, base), high, low, low, 0u32)
+}
+
+/// One night laid out from deep to awake, left to right: where each stage ends, how high it stands and its shade.
+@derive(Copy)
+priv struct Bands { ends: [f32; 4], tall: [f32; 4], ink: [f32; 4], end: f32 }
+
+priv fn bands(n: Sleep, per_minute: f32) -> Bands {
+    let parts: [u64; 4] = [n.deep, n.rem, n.light, n.awake]
+    let tall: [f32; 4] = [1.0, 0.78, 0.56, 0.24]
+    let ink: [f32; 4] = [1.0, 0.68, 0.42, 0.22]
+    // Without stages the night is one even stretch.
+    if n.deep + n.rem + n.light == 0 {
+        parts = [0, 0, n.asleep, n.awake]
+        tall = [0.62, 0.62, 0.62, 0.24]
+    }
+    let ends: [f32; 4] = [0.0; 4]
+    let x: f32 = 0.0
+    for i in 0..4 {
+        x += parts[i].to_f32() * per_minute
+        ends[i] = x
+    }
+    Bands { ends, tall, ink, end: x }
+}
+
+/// The height, 0 to 1, and shade at `x`, eased where one stage gives way to the next and at both ends.
+priv fn at(b: Bands, x: f32) -> (f32, f32) {
+    let soft: f32 = 16.0
+    let tall: f32 = 0.0
+    let ink: f32 = 0.0
+    let from: f32 = 0.0
+    let first = true
+    for i in 0..4 {
+        if b.ends[i] - from <= 0.0 { continue }
+        let t = if first { 1.0 } else { smooth((x - from + soft / 2.0) / soft) }
+        tall += (b.tall[i] - tall) * t
+        ink += (b.ink[i] - ink) * t
+        from = b.ends[i]
+        first = false
+    }
+    let edge = smooth(std.num.min<f32>(x / soft, (b.end - x) / soft))
+    (tall * (0.25 + 0.75 * edge), ink)
+}
+
+priv fn smooth(t: f32) -> f32 {
+    let u = ui.clamp01(t)
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// Last night as one shape. Its length is the night against the goal, marked by the upright line.
+priv fn shape<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Sleep, goal: u64, wide: f32, said: str) {
+    let tall: f32 = 104.0
+    let full = std.num.max<f32>((n.asleep + n.awake).to_f32(), goal.to_f32() * 1.06)
+    let per = wide / full
+    let b = bands(n, per)
+    let mark = goal.to_f32() * per
+    let l = c.look
+    let (points, band, mist) = material(l)
+    v.col("shape", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
+            said_as(mut v, c, said)
+            let base = tall - 6.0
+            let room = tall - 16.0
+            if points > 0.01 {
+                // A field of points, its top line the night's shape.
+                v.canvas("points", ui.Size { w: wide, h: tall }) { mut k, _ =>
+                    let columns = std.num.min<u64>((b.end / 6.0).to_u64() + 1, 60)
+                    let step = b.end / columns.to_f32()
+                    for i in 0..columns {
+                        let x = (i.to_f32() + 0.5) * step
+                        let (h, ink) = at(b, x)
+                        let y = base - h * room + std.f32.sin(x * 0.11) * 2.0
+                        let size = 2.0 + 2.6 * ink
+                        k.line(pt(x, base), pt(x, y + 5.0), ui.canvas.StrokeStyle { width: size * 0.7, ink: l.ink.with_alpha(ink * 0.6 * points), dash_period: 7.0, dash_duty: size * 0.1, caps: ui.CAP_DASH })
+                        dot(mut k, x, y, size + 0.6, l.ink.with_alpha((0.45 + 0.55 * ink) * points))
+                    }
+                }
+            }
+            if mist > 0.01 {
+                // A skyline in mist: a far ridge, then the night's own.
+                v.canvas("far", ui.Size { w: wide, h: tall }) { mut k, _ =>
+                    let columns: u64 = 40
+                    let step = b.end / columns.to_f32()
+                    for i in 0..columns {
+                        let a = i.to_f32() * step
+                        let z = a + step
+                        let ya = base - at(b, a).0 * room * 0.82 - 7.0 - std.f32.sin(a * 0.045) * 6.0
+                        let yz = base - at(b, z).0 * room * 0.82 - 7.0 - std.f32.sin(z * 0.045) * 6.0
+                        slope(mut k, a, ya, z, yz, base, l.ink.with_alpha(0.17 * mist), l.ink.with_alpha(0.0))
+                    }
+                }
+                v.canvas("near", ui.Size { w: wide, h: tall }) { mut k, _ =>
+                    let columns: u64 = 60
+                    let step = b.end / columns.to_f32()
+                    for i in 0..columns {
+                        let a = i.to_f32() * step
+                        let z = a + step
+                        let (ha, ink) = at(b, a)
+                        let ya = base - ha * room - std.f32.sin(a * 0.13) * 1.5
+                        let yz = base - at(b, z).0 * room - std.f32.sin(z * 0.13) * 1.5
+                        slope(mut k, a, ya, z, yz, base, l.ink.with_alpha(ink * 0.82 * mist), l.ink.with_alpha(ink * 0.08 * mist))
+                    }
+                }
+            }
+            if band > 0.01 {
+                // A band of light: each stage a pane, lit from its top edge.
+                v.canvas("band", ui.Size { w: wide, h: tall }) { mut k, _ =>
+                    let x0: f32 = 0.0
+                    for i in 0..4 {
+                        let x1 = b.ends[i]
+                        if x1 - x0 > 3.0 {
+                            let y = base - room * 0.66
+                            let right = x1 - 2.0
+                            let lit = l.accent.with_alpha((0.12 + 0.83 * b.ink[i]) * band)
+                            slope(mut k, x0, y, right, y, base, lit, lit.scale_alpha(0.45))
+                            k.line(pt(x0 + 1.0, y), pt(right - 1.0, y), ui.canvas.StrokeStyle { width: 8.0, ink: l.accent.with_alpha(b.ink[i] * 0.22 * band) })
+                            k.line(pt(x0 + 1.0, y), pt(right - 1.0, y), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink.with_alpha((0.3 + 0.7 * b.ink[i]) * band) })
+                        }
+                        x0 = x1
+                    }
+                }
+            }
+            v.canvas("goal", ui.Size { w: wide, h: tall }) { mut k, _ =>
+                k.line(pt(0.0, base + 4.0), pt(wide, base + 4.0), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.22) })
+                k.line(pt(mark, 0.0), pt(mark, base + 6.0), ui.canvas.StrokeStyle { width: 1.6, ink: l.ink.with_alpha(0.9), dash_period: 7.0, dash_duty: 0.5, caps: ui.CAP_DASH })
+            }
+            v.decorative()
+        }
+        // The goal's words end at its line.
+        let words = "Goal ${duration(goal)}"
+        let font = l.font(.Meta, .Right)
+        v.stack("goalword", ui.Box { w: .Fixed { pt: std.num.max<f32>(mark, l.pt(l.meta.size) * 6.0) }, h: .Hug }) { mut v =>
+            v.text_box("goal", words, .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font }))
+            v.decorative()
+        }
+    }
+}
+
+/// Every night as one mark against the goal. A night keeps its place from the right, so a change of range slides and
+/// narrows the same marks.
+priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame, said: str) {
+    let l = c.look
+    let (points, band, mist) = material(l)
+    let tall: f32 = 132.0
+    let base: f32 = 116.0
+    let room: f32 = 108.0
+    let step = f.wide / std.num.max<f32>(f.span, 1.0)
+    let bar = std.num.min<f32>(step * 0.62, 18.0)
+    let line = base - std.num.min<f32>(f.goal.to_f32() / f.top, 1.0) * room
+    v.col("chart", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        v.stack("drawn", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
+            said_as(mut v, c, said)
+            v.canvas("nights", ui.Size { w: f.wide, h: tall }) { mut k, _ =>
+                let n = all.len()
+                // 30 nights of three stages, a top and a mark stay inside one canvas's strokes.
+                for age in 0..std.num.min<u64>(n, 31) {
+                    let night = all[n - 1 - age]
+                    let x = f.wide - (age.to_f32() + 0.5) * step
+                    let seen = ui.clamp01(x / step + 0.5)
+                    if seen <= 0.0 || night.asleep == 0 { continue }
+                    let high = std.num.min<f32>(night.asleep.to_f32() / f.top, 1.0) * room
+                    let staged = night.deep + night.rem + night.light
+                    let parts: [u64; 3] = [night.deep, night.rem, night.light]
+                    let inks: [f32; 3] = [1.0, 0.72, 0.46]
+                    let y = base
+                    for j in 0..3 {
+                        let part = if staged == 0 { if j == 0 { 1.0 } else { 0.0 } } else { parts[j].to_f32() / staged.to_f32() }
+                        let h = part * high
+                        if h <= 0.5 { continue }
+                        let ink = l.ink.with_alpha((if staged == 0 { 0.7 } else { inks[j] }) * seen)
+                        // One stroke a stage, so 30 nights fit one canvas. A column of points has dashes as long as wide.
+                        if points > 0.5 {
+                            let w = std.num.min<f32>(bar * 0.8, 7.0)
+                            k.line(pt(x, y), pt(x, y - h), ui.canvas.StrokeStyle { width: w, ink, dash_period: w + 1.8, dash_duty: w / (w + 1.8), caps: ui.CAP_DASH })
+                        } else {
+                            k.line(pt(x, y), pt(x, y - h), ui.canvas.StrokeStyle { width: bar, ink: ink.scale_alpha(0.9) })
+                        }
+                        y -= h
+                    }
+                    if band > 0.01 {
+                        k.line(pt(x - bar / 2.0, y), pt(x + bar / 2.0, y), ui.canvas.StrokeStyle { width: 2.4, ink: l.accent.with_alpha(band * seen) })
+                    }
+                    // Mist rises over the foot of the column.
+                    if mist > 0.01 {
+                        let clear = l.ground.with_alpha(0.0)
+                        slope(mut k, x - bar / 2.0, y, x + bar / 2.0, y, base, clear, l.ground.with_alpha(0.6 * mist * seen))
+                    }
+                    if night.mark != "" {
+                        let size = std.num.min<f32>(step * 0.55, 8.0)
+                        dot(mut k, x, base + 10.0, size, l.ink.with_alpha(0.9 * seen))
+                        if night.mark == "no" { dot(mut k, x, base + 10.0, size - 3.0, l.ground.with_alpha(seen)) }
+                    }
+                }
+                k.line(pt(0.0, line), pt(f.wide, line), ui.canvas.StrokeStyle { width: 1.3, ink: l.ink.with_alpha(0.85), dash_period: 8.0, dash_duty: 0.55, caps: ui.CAP_DASH })
+            }
+            v.decorative()
+        }
+        labels(mut v, c, all, f.wide, f.span)
+        v.text_box("goal", "Dashed line: goal ${duration(f.goal)}", .Fill, .Hug, v.style(ui.Style { color: .Some(l.soft), font: l.font(.Meta) }))
+    }
+}
+
+/// The days' own letters or numbers, under the nights they belong to.
+priv fn labels<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, wide: f32, span: f32) {
+    let l = c.look
+    let step = wide / std.num.max<f32>(span, 1.0)
+    let each = l.pt(l.meta.size) * 2.0
+    let high = l.pt(l.meta.size) * l.meta.line + 2.0
+    v.stack("days", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+        let n = all.len()
+        for age in 0..std.num.min<u64>(n, 31) {
+            let label = all[n - 1 - age].label
+            if label == "" { continue }
+            let x = wide - (age.to_f32() + 0.5) * step
+            if x < 0.0 { continue }
+            let left = std.num.clamp(x - each / 2.0, 0.0, std.num.max<f32>(wide - each, 0.0))
+            v.stack_ix(age, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left } }) { mut v =>
+                v.text_box("day", label, .Fixed { pt: each }, .Hug, v.style(ui.Style { color: .Some(l.soft), font: l.font(.Meta, .Center) }))
+            }
+        }
+        v.decorative()
+    }
+}
+
+/// A tile's small series: a bar or a point for each day that has a reading, and nothing for one that hasn't.
+priv fn trend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, values: Vec<i64>, bars: bool, wide: f32, span: f32, range: u64, said: str) {
+    let l = c.look
+    let (points, band, mist) = material(l)
+    let tall: f32 = 40.0
+    let step = wide / std.num.max<f32>(span, 1.0)
+    let low: i64 = -1
+    let high: i64 = 0
+    for i in values.len().saturating_sub(range)..values.len() {
+        let x = values[i]
+        if x >= 0 {
+            if low < 0 || x < low { low = x }
+            if x > high { high = x }
+        }
+    }
+    let floor = v.spring("low", std.num.max<i64>(low, 0).to_f32(), l.r#move)
+    let roof = v.spring("high", std.num.max<i64>(high, 1).to_f32(), l.r#move)
+    v.stack("trend", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
+        said_as(mut v, c, said)
+        v.canvas("series", ui.Size { w: wide, h: tall }) { mut k, _ =>
+            let n = values.len()
+            let before = false
+            let px: f32 = 0.0
+            let py: f32 = 0.0
+            for age in 0..std.num.min<u64>(n, 31) {
+                let value = values[n - 1 - age]
+                let x = wide - (age.to_f32() + 0.5) * step
+                let seen = ui.clamp01(x / step + 0.5)
+                if value < 0 || seen <= 0.0 {
+                    before = false
+                    continue
+                }
+                let ink = l.ink.with_alpha((if age == 0 { 1.0 } else { 0.62 }) * seen)
+                if bars {
+                    // A real zero still leaves a foot, unlike a day with no reading.
+                    let h = std.num.max<f32>(std.num.clamp(value.to_f32() / roof, 0.0, 1.0) * (tall - 4.0), 1.5)
+                    let w = std.num.min<f32>(step * 0.62, 10.0)
+                    let foot = tall - 2.0
+                    if points > 0.5 {
+                        let d = std.num.min<f32>(w, 5.0)
+                        k.line(pt(x, foot), pt(x, foot - std.num.max<f32>(h, 1.0)), ui.canvas.StrokeStyle { width: d, ink, dash_period: d + 1.5, dash_duty: d / (d + 1.5), caps: ui.CAP_DASH })
+                    } else {
+                        slope(mut k, x - w / 2.0, foot - h, x + w / 2.0, foot - h, foot, ink, ink.scale_alpha(1.0 - 0.6 * mist))
+                        if band > 0.01 { k.line(pt(x - w / 2.0, foot - h), pt(x + w / 2.0, foot - h), ui.canvas.StrokeStyle { width: 1.6, ink: l.accent.with_alpha(band * seen) }) }
+                    }
+                } else {
+                    let part = if roof - floor < 0.5 { 0.5 } else { ui.clamp01((value.to_f32() - floor) / (roof - floor)) }
+                    let y = 4.0 + (1.0 - part) * (tall - 8.0)
+                    // A line joins only days next to each other, so a gap stays a gap.
+                    if before && points < 0.99 {
+                        k.line(pt(px, py), pt(x, y), ui.canvas.StrokeStyle { width: 1.5 + 2.0 * band, ink: l.ink.with_alpha(0.55 * (1.0 - points) * seen) })
+                    }
+                    dot(mut k, x, y, if age == 0 { 6.0 } else { std.num.min<f32>(3.5 + 0.5 * points, step * 0.7) }, ink)
+                    before = true
+                    px = x
+                    py = y
+                }
+            }
+        }
+        v.decorative()
+    }
+}

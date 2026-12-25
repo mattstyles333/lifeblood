@@ -1,22 +1,353 @@
-/// The health part of the Day page.
+/// Health: last night as one shape, then the nights against the goal, small series, workouts and body. The shell sends
+/// every value ready to read (slice 21); nothing of it is ever logged. The drawings are in health_charts.blood.
 namespace next.health
 
-pub enum Msg { Nothing }
+@derive(Copy)
+pub enum Msg {
+    Range { at: u64 }
+    Refresh
+    Connect
+    All
+}
+
+@derive(std.Json, std.Eq)
+pub struct Stage { pub name: str = "", pub minutes: u64 = 0, pub label: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Night { pub title: str = "", pub meta: str = "", pub stages: Vec<Stage> = [] }
+
+@derive(std.Json, std.Eq)
+pub struct Tile {
+    pub label: str = ""
+    pub value: str = ""
+    pub sub: str = ""
+    pub bars: bool = false
+    /// One per day, oldest first; -1 is a day with nothing.
+    pub series: Vec<i64> = []
+}
+
+/// One night. Minutes; `asleep` 0 is a night with no reading.
+@derive(std.Json, std.Eq)
+pub struct Sleep {
+    pub label: str = ""
+    pub asleep: u64 = 0
+    pub deep: u64 = 0
+    pub rem: u64 = 0
+    pub light: u64 = 0
+    pub awake: u64 = 0
+    pub mark: str = ""
+}
+
+@derive(std.Json, std.Eq)
+pub struct Workout { pub title: str = "", pub whenText: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Stat { pub value: str = "", pub label: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Slice {
+    pub state: str = ""
+    pub why: str = ""
+    pub heading: str = ""
+    pub range: u64 = 7
+    pub error: str = ""
+    pub refreshing: bool = false
+    pub night: Option<Night> = .None
+    pub tiles: Vec<Tile> = []
+    pub sleep: Vec<Sleep> = []
+    pub sleepSummary: str = ""
+    pub goal: u64 = 420
+    pub workouts: Vec<Workout> = []
+    pub more: bool = false
+    pub body: Vec<Stat> = []
+    pub source: str = ""
+    pub connectMore: bool = false
+}
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub now: Slice = Slice {}
+    /// The longest run of nights seen, newest last, so that going back to 7 days has the older ones to carry away.
+    pub nights: Vec<Sleep> = []
+    /// The same for each tile's series, by its label.
+    pub series: std.Map<str, Vec<i64>> = std.Map.new()
+    /// The range just picked, until the shell sends it; 0 for none.
+    pub asked: u64 = 0
+    /// Every workout was asked for.
+    pub all: bool = false
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.HEALTH { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Slice>(data) else { return true }
+    if got.state == "ready" {
+        s.nights = longer(s.nights, got.sleep)
+        for tile in got.tiles {
+            let old = s.series.get_cloned(tile.label) ?? []
+            s.series.insert(tile.label.clone(), longer(old, tile.series))
+        }
+        if got.range == s.asked { s.asked = 0 }
+    } else {
+        s.nights.clear()
+        s.series.clear()
+        s.asked = 0
+    }
+    s.now = move got
     true
 }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+/// `new` with whatever `old` has from before it. Both end on today.
+priv fn longer<T: std.Clone>(old: Vec<T>, new: Vec<T>) -> Vec<T> {
+    let out: Vec<T> = []
+    if old.len() > new.len() && !new.is_empty() {
+        for i in 0..old.len() - new.len() { out.push(old[i].clone()) }
+    }
+    for i in 0..new.len() { out.push(new[i].clone()) }
+    out
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+priv fn large(c: next.Ctx) -> bool { c.look.pt(c.look.body.size) > c.look.body.size * 1.3 }
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let pad = c.look.page_pad
+    let h = s.now
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
+        head(mut v, c, h)
+        if h.state == "ready" {
+            ready(mut v, s, c)
+        } else if h.state == "connect" {
+            connect(mut v, c, h)
+        } else if h.state == "unavailable" {
+            message(mut v, c, "Health Connect isn't on this phone", "Install or update Health Connect, then open this page again.")
+        } else {
+            kit.progress(mut v, c.look, "reading", "Reading Health Connect")
+            message(mut v, c, "Reading Health Connect", "This takes a few seconds. You can swipe away and come back.")
+        }
+    }
+}
+
+priv fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
+    let parts = h.heading.split(" · ")
+    v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Health")
+        if parts.len() == 2 { kit.text(mut v, c.look, "date", .Meta, parts[1], .Soft) }
+    }
+}
+
+priv fn message<Msg>(mut v: ui.View<Msg>, c: next.Ctx, title: str, line: str) {
+    kit.panel(mut v, c.look, "message") { mut v =>
+        kit.text(mut v, c.look, "title", .Title, title)
+        kit.text(mut v, c.look, "line", .Body, line, .Soft)
+    }
+}
+
+priv fn connect(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
+    kit.panel(mut v, c.look, "connect") { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Connect Health")
+        kit.text(mut v, c.look, "why", .Body, h.why, .Soft)
+        kit.text(mut v, c.look, "how", .Meta, "Press the button, then allow what you want to see here.", .Soft)
+        kit.button(mut v, c.look, "go", "Connect Health", .Filled, .Connect)
+    }
+}
+
+priv fn ready(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
+    let h = s.now
+    let range = if s.asked != 0 { s.asked } else { h.range }
+    // Room inside a panel.
+    let wide = c.width - 2.0 * c.look.page_pad - 2.0 * (c.look.gap + 4.0)
+    if h.error != "" {
+        kit.panel(mut v, c.look, "error") { mut v =>
+            kit.text(mut v, c.look, "what", .Body, h.error, .Fail)
+            kit.button(mut v, c.look, "again", "Try again", .Quiet, .Refresh)
+        }
+    }
+    night(mut v, s, c, wide)
+    let span = v.spring("span", range.to_f32(), c.look.r#move)
+    let top = v.spring("top", tallest(s.nights, range, h.goal), c.look.r#move)
+    kit.panel(mut v, c.look, "nights") { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Sleep")
+        kit.tabs(mut v, c.look, "range", ["7 days", "30 days"], if range == 30 { 1 } else { 0 }, |at| Msg.Range { at })
+        if tallest(s.nights, range, 0) == 0.0 {
+            kit.text(mut v, c.look, "none", .Body, "No sleep recorded in these $range days. Wear your watch or band to bed.", .Soft)
+        } else {
+            let said = "Sleep each night, last $range days. ${spoken(h.sleepSummary)}. Goal ${duration(h.goal)}.${missing(empty_nights(s.nights, range), "night")}"
+            kit.text(mut v, c.look, "summary", .Body, h.sleepSummary)
+            nights(mut v, c, s.nights, Frame { wide, span, top, goal: h.goal }, said)
+            let gaps = empty_nights(s.nights, range)
+            if gaps > 0 { kit.text(mut v, c.look, "gaps", .Meta, "Empty places are nights with no reading ($gaps).", .Soft) }
+            if marked(s.nights, range) { kit.text(mut v, c.look, "key", .Meta, "Solid mark: in bed on time. Hollow: later.", .Soft) }
+        }
+    }
+    tiles(mut v, s, c, range, span, wide)
+    workouts(mut v, s, c)
+    body(mut v, c, h)
+    kit.panel(mut v, c.look, "foot") { mut v =>
+        kit.text(mut v, c.look, "source", .Meta, h.source, .Soft)
+        kit.button(mut v, c.look, "refresh", if h.refreshing { "Reading…" } else { "Refresh" }, .Quiet, .Refresh)
+        if h.connectMore {
+            kit.text(mut v, c.look, "morewhy", .Meta, "Some readings aren't shared with Opagent yet.", .Soft)
+            kit.button(mut v, c.look, "more", "Connect more", .Quiet, .Connect)
+        }
+    }
+}
+
+priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32) {
+    let h = s.now
+    let .Some(n) = h.night else { return }
+    let .Some(last) = s.nights.get_cloned(s.nights.len().saturating_sub(1)) else {
+        message(mut v, c, "No sleep recorded last night", "Wear your watch or band to bed, then Refresh.")
+        return
+    }
+    if last.asleep == 0 {
+        message(mut v, c, "No sleep recorded last night", "Wear your watch or band to bed, then Refresh.")
+        return
+    }
+    kit.panel(mut v, c.look, "night") { mut v =>
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            kit.text(mut v, c.look, "when", .Meta, "Last night", .Soft)
+            kit.text(mut v, c.look, "asleep", .Display, n.title)
+            kit.text(mut v, c.look, "meta", .Meta, n.meta, .Soft)
+        }
+        let said = "Last night's sleep as one shape, ${spoken(n.title)} asleep against a goal of ${duration(h.goal)}.${stages_said(n.stages)}"
+        shape(mut v, c, last, h.goal, wide, said)
+        if !n.stages.is_empty() { legend(mut v, c, n.stages) }
+    }
+}
+
+priv fn stages_said(stages: Vec<Stage>) -> str {
+    let out = ""
+    for st in stages {
+        out.push(if out == "" { " " } else { ", " })
+        out.push("${st.name} ${spoken(duration(st.minutes))}")
+    }
+    if out != "" { out.push(".") }
+    out
+}
+
+/// The stages with their totals, in the order the shape shows them, each beside its own shade.
+priv fn legend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, stages: Vec<Stage>) {
+    let cols: u64 = if large(c) { 1 } else { 2 }
+    let rows = (stages.len() + cols - 1) / cols
+    v.col("legend", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        for r in 0..rows {
+            v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
+                for k in 0..cols {
+                    v.row_ix(k, ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        let at = r * cols + k
+                        if at < stages.len() {
+                            let st = stages[at]
+                            // The swatch is the colour the shape uses: the accent in the lit band, ink otherwise.
+                            let ink = if material(c.look).1 > 0.5 { c.look.accent.with_alpha(0.12 + 0.83 * shade(st.name)) } else { c.look.ink.with_alpha(shade(st.name)) }
+                            v.rect("key", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fixed { pt: 10.0 }, style: v.style(ui.Style { bg: .Some(ink), radius: 5.0 }) })
+                            v.decorative()
+                            kit.text(mut v, c.look, "name", .Meta, "${st.name} ${duration(st.minutes)}", .Soft)
+                        }
+                    }
+                }
+            }
+        }
+        kit.text(mut v, c.look, "order", .Meta, "Totals by stage, not the order you slept them.", .Soft)
+    }
+}
+
+priv fn tiles<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, range: u64, span: f32, wide: f32) {
+    let all = s.now.tiles
+    if all.is_empty() { return }
+    let cols: u64 = if large(c) { 1 } else { 2 }
+    let gap = c.look.gap * 0.75
+    // Two panels and the gap between them fill what one panel and its padding fill.
+    let outer = c.width - 2.0 * c.look.page_pad
+    let inner = (outer - gap * (cols - 1).to_f32()) / cols.to_f32() - 2.0 * (c.look.gap + 4.0)
+    let chart = if cols == 1 { wide } else { inner }
+    let rows = (all.len() + cols - 1) / cols
+    for r in 0..rows {
+        v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap }) { mut v =>
+            for k in 0..cols {
+                v.col_ix(k, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    let at = r * cols + k
+                    if at < all.len() {
+                        let tile = all[at]
+                        let values = s.series.get_cloned(tile.label) ?? []
+                        kit.panel(mut v, c.look, "tile") { mut v =>
+                            kit.text(mut v, c.look, "label", .Meta, tile.label, .Soft)
+                            if tile.value == "" {
+                                kit.text(mut v, c.look, "value", .Body, "None today", .Soft)
+                            } else {
+                                kit.text(mut v, c.look, "value", .Title, tile.value)
+                            }
+                            trend(mut v, c, values, tile.bars, chart, span, range, series_said(tile.label, values, range))
+                            kit.text(mut v, c.look, "sub", .Meta, tile.sub, .Soft)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn workouts(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
+    let h = s.now
+    if h.workouts.is_empty() { return }
+    let shown = if s.all { h.workouts.len() } else { std.num.min<u64>(h.workouts.len(), 4) }
+    let tall = large(c)
+    kit.panel(mut v, c.look, "workouts") { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Workouts")
+        for i in 0..shown {
+            let w = h.workouts[i]
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                if i > 0 { kit.divider(mut v, c.look, "line") }
+                if tall {
+                    kit.text(mut v, c.look, "what", .Body, w.title)
+                    kit.text(mut v, c.look, "when", .Meta, w.whenText, .Soft)
+                } else {
+                    v.row("row", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
+                        kit.text(mut v, c.look, "what", .Body, w.title)
+                        kit.text_end(mut v, c.look, "when", .Meta, w.whenText, .Soft)
+                    }
+                }
+            }
+        }
+        if shown < h.workouts.len() { kit.button(mut v, c.look, "all", "Show ${h.workouts.len() - shown} more", .Quiet, .All) }
+        if h.more && s.all { kit.text(mut v, c.look, "cut", .Meta, "Older workouts are in Health Connect.", .Soft) }
+    }
+}
+
+priv fn body<Msg>(mut v: ui.View<Msg>, c: next.Ctx, h: Slice) {
+    if h.body.is_empty() { return }
+    let tall = large(c)
+    kit.panel(mut v, c.look, "body") { mut v =>
+        kit.text(mut v, c.look, "title", .Title, "Body")
+        if tall {
+            for i in 0..h.body.len() {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => stat(mut v, c, h.body[i]) }
+            }
+        } else {
+            v.row("row", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
+                for i in 0..h.body.len() {
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => stat(mut v, c, h.body[i]) }
+                }
+            }
+        }
+    }
+}
+
+priv fn stat<Msg>(mut v: ui.View<Msg>, c: next.Ctx, stat: Stat) {
+    kit.text(mut v, c.look, "value", .Title, stat.value)
+    kit.text(mut v, c.look, "label", .Meta, stat.label, .Soft)
+}
+
+pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Range { at } => {
+            let days: u64 = if at == 1 { 30 } else { 7 }
+            if days == (if s.asked != 0 { s.asked } else { s.now.range }) { return }
+            s.asked = days
+            out.send(.HealthRange { days })
+        }
+        .Refresh => if !s.now.refreshing { out.send(.HealthRefresh) }
+        .Connect => out.send(.HealthConnect)
+        .All => s.all = true
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
