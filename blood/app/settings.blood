@@ -49,6 +49,8 @@ pub struct State {
     arriving: bool = false
     /// Where TalkBack should go, once.
     read_at: Option<ui.Id> = .None
+    /// What had been said at the bottom when the page was last left: it isn't said again on the next one.
+    stale: Vec<str> = []
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
@@ -107,6 +109,10 @@ priv fn shown(s: State, g: Group) -> bool {
     }
 }
 
+priv fn theme_name(c: next.Ctx) -> str {
+    match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
+}
+
 /// A group's state in words for its row.
 /// Why a group has nothing to count.
 priv fn unset(all: Slice, why: str) -> str {
@@ -114,9 +120,7 @@ priv fn unset(all: Slice, why: str) -> str {
 }
 
 priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
-    if g is .Look {
-        return match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
-    }
+    if g is .Look { return theme_name(c) }
     if !s.have { return "" }
     let all = s.slice
     match g {
@@ -133,7 +137,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
             "$on of ${all.day.sources.len()} line sources on"
         }
         .Links => {
-            let code = if all.links.open_code.ok { "OpenCode connected" } else if all.links.open_code.set { "OpenCode not connected" } else { "OpenCode not set up" }
+            let code = if all.links.open_code.state == "checking" { "Checking…" } else if all.links.open_code.ok { "OpenCode connected" } else if all.links.open_code.set { "OpenCode not connected" } else { "OpenCode not set up" }
             let hub = if all.links.hub is .Some(h) { if h.set { ", hub set up" } else { ", hub not set up" } } else { "" }
             "$code$hub"
         }
@@ -149,7 +153,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
         .Perms => {
             let missing: u64 = 0
             for i in 0..all.perms.len() { if !all.perms[i].granted { missing += 1 } }
-            if missing == 0 { "All allowed" } else { "$missing not allowed" }
+            if all.perms.is_empty() { "Not read yet" } else if missing == 0 { "All allowed" } else { "$missing not allowed" }
         }
         .Health => if all.health.why != "" { all.health.why.clone() } else if all.health.status != "" { all.health.status.clone() } else { "Not read yet" }
         .About => all.version.clone()
@@ -197,35 +201,56 @@ priv fn window(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, abo
     kit.look_window(mut v, own, key, name, on, said, w, art, .Pick { to: theme })
 }
 
-priv fn fix_words(mut v: ui.View<Msg>, c: next.Ctx, it: FixRow, few: bool, open: bool) {
-    let state = if open { it.detail.clone() } else { "What is this?" }
-    kit.value_row(mut v, c.look, "what", kit.Setting { label: it.label.clone(), state, disabled: few }, .FixAbout { id: it.id.clone() })
+/// The access a "needs you" row asks for, where it gives agents or the hub something.
+priv fn access_of(fix: str) -> str {
+    match fix {
+        "now_playing" => "notification_access"
+        "ranking" => "usage_access"
+        "background_location" => "background_location"
+        "default_home" => "default_home"
+        _ => ""
+    }
+}
+
+priv fn fix_words(s: State, mut v: ui.View<Msg>, c: next.Ctx, it: FixRow, few: bool, open: bool) {
+    // What it gives agents is read before the button beside it can be pressed.
+    let gives = next.settings_access.gives(s.slice, access_of(it.id))
+    // What it gives is long, so the rest of the words wait for a press.
+    let state = if gives == "" { if open { it.detail.clone() } else { "What is this?" } }
+        else if s.open_fix == it.id { "${it.detail}\n$gives" } else { gives.clone() }
+    kit.value_row(mut v, c.look, "what", kit.Setting { label: it.label.clone(), state, disabled: few && gives == "" }, .FixAbout { id: it.id.clone() })
 }
 
 /// What is missing, each with the way to set it right. With many, the words about each open on a press, so that the
 /// looks stay in sight.
 priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !s.have { return }
+    let n = s.slice.fix.len()
+    let head = if n == 0 { "Nothing needs you." } else if n == 1 { "1 thing needs you." } else { "$n things need you." }
+    kit.headline(mut v, c.look, "headline", head)
     if s.slice.fix.is_empty() { return }
     let few = s.slice.fix.len() <= 2u64
-    v.col("fix", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-        kit.text(mut v, c.look, "head", .Body, "Needs fixing", .Accent)
-        v.describe_heading()
+    v.col("fix", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
         for i in 0..s.slice.fix.len() {
             let it = s.slice.fix[i]
             let open = few || s.open_fix == it.id
-            v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
                 // With large words the button goes under them, so that no word is split.
-                if c.look.pt(15.0) > 20.0 {
-                    fix_words(mut v, c, it, few, open)
-                    if it.action != "" { kit.named_button(mut v, c.look, "act", it.action, "${it.action}: ${it.label}", .Fix { id: it.id.clone() }) }
+                // So it does under words too long to stand beside it.
+                if c.look.pt(15.0) > 20.0 || next.settings_access.gives(s.slice, access_of(it.id)).len() > 90u64 {
+                    fix_words(s, mut v, c, it, few, open)
+                    if it.action != "" { kit.wide_button(mut v, c.look, "act", it.action, .Quiet, .Fix { id: it.id.clone() }, "${it.action}: ${it.label}") }
                 } else {
                     v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-                        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => fix_words(mut v, c, it, few, open) }
-                        if it.action != "" { kit.named_button(mut v, c.look, "act", it.action, "${it.action}: ${it.label}", .Fix { id: it.id.clone() }, .Fixed { pt: std.num.max<f32>(84.0, c.look.pt(c.look.body.size) * 5.5) }) }
+                        v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => fix_words(s, mut v, c, it, few, open) }
+                        if it.action != "" { kit.wide_button(mut v, c.look, "act", it.action, .Quiet, .Fix { id: it.id.clone() }, "${it.action}: ${it.label}", .Fixed { pt: std.num.max<f32>(84.0, c.look.pt(c.look.body.size) * 5.5) }) }
                     }
                 }
                 // Only Samsung's advice can be put away: Android can't say whether it was followed.
-                if it.id == "samsung" { kit.button(mut v, c.look, "dismiss", "Don't show this again", .Quiet, .FixDismiss { id: it.id.clone() }) }
+                if it.id == "samsung" {
+                    kit.wide_button(mut v, c.look, "dismiss", "Don't show this again", .Quiet, .FixDismiss { id: it.id.clone() })
+                    v.spacer("after-dismiss", .Fill, .Fixed { pt: c.look.gap })
+                }
             }
         }
     }
@@ -236,23 +261,49 @@ priv fn room(c: next.Ctx) -> ui.Insets {
     ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 }
 }
 
-pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let pad = room(c)
-    // Why a press was refused sits above the gesture bar, seen wherever the press was. The pages scroll with that much
-    // more room, so that their ends come clear of it.
-    let said = s.slice.notice != ""
-    if said { pad.bottom += c.look.pt(c.look.meta.size) * 6.0 }
-    // The page's own ground, so that every word reads over any sky at any hour.
-    v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground") }
-    v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
-    if !(s.at is .Top) { draw_group(s, c, pad, mut v) }
-    if said {
-        v.col("said", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, right: c.look.page_pad, bottom: c.bottom + 8.0 } }) { mut v =>
-            v.spacer("above", .Fill, .Fill)
-            v.col("box", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 6.0), style: v.style(ui.Style { bg: .Some(c.look.ground), radius: c.look.corner_control, border_w: 1.5, border: .Some(c.look.accent) }) }) { mut v =>
-                kit.notice_line(mut v, c.look, "notice", s.slice.notice)
+/// Whether `line` is still news.
+priv fn news(s: State, line: str) -> bool {
+    if line == "" { return false }
+    for i in 0..s.stale.len() { if s.stale[i] == line { return false } }
+    true
+}
+
+/// Everything a page has to say about a press, in one place: why it was refused, a save on its way or one that failed,
+/// what became of the sounds. It takes its own room under the page, so it covers no row.
+priv fn said(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let lines: Vec<str> = []
+    let wrong = false
+    if news(s, s.slice.notice) { lines.push(s.slice.notice.clone()); wrong = true }
+    if s.at is .Day && s.slice.day.saving != "" {
+        lines.push(s.slice.day.saving.clone())
+        if !s.slice.day.busy { wrong = true }
+    }
+    if s.at is .Health && s.slice.sounds is .Some(x) {
+        if news(s, x.notice) { lines.push(x.notice.clone()); wrong = true }
+        if news(s, x.added) { lines.push(x.added.clone()) }
+    }
+    if lines.is_empty() { return }
+    let look = c.look
+    v.col("said", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: look.page_pad, top: 4.0, right: look.page_pad, bottom: c.bottom + 8.0 } }) { mut v =>
+        let edge = if wrong { look.accent } else { look.ink.with_alpha(0.3) }
+        v.col("box", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(14.0, 6.0), style: v.style(ui.Style { bg: .Some(look.ground), radius: look.corner_control, border_w: 1.5, border: .Some(edge) }) }) { mut v =>
+            for i in 0..lines.len() {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => kit.notice_line(mut v, look, "notice", lines[i]) }
             }
         }
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    // The page's own ground, so that every word reads over any sky at any hour.
+    v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground") }
+    v.col("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let pad = room(c)
+            v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
+            if !(s.at is .Top) { draw_group(s, c, pad, mut v) }
+        }
+        said(s, c, mut v)
     }
 }
 
@@ -265,6 +316,11 @@ priv fn draw_group(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
                 kit.text(mut v, c.look, "back", .Meta, "‹ Settings", .Soft)
                 kit.text(mut v, c.look, "name", .Title, g.title())
             }
+        }
+        // Before the first slice nothing is known, so no page claims anything. The looks come from the model.
+        if !s.have && !(g is .Look) {
+            kit.headline(mut v, c.look, "headline", "Not read yet.")
+            return
         }
         match g {
             .Look => look_page(s, c, mut v)
@@ -297,24 +353,17 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
     }
 }
 
-/// A group of rows' name.
-priv fn section(mut v: ui.View<Msg>, c: next.Ctx, key: str, words: str) {
-    v.col(key, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
-        kit.text(mut v, c.look, "name", .Body, words, .Soft)
-        v.describe_heading()
-    }
-}
-
 priv const MOTIONS: [str; 3] = ["calm", "normal", "lively"]
 
 priv fn motion_at(wire: str) -> u64 { if wire == "calm" { 0u64 } else if wire == "lively" { 2u64 } else { 1u64 } }
 
 priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    kit.headline(mut v, c.look, "headline", "${theme_name(c)} is in use.")
     looks(mut v, c)
     if !s.have { return }
     let look = s.slice.look
     if look.motion != "" {
-        section(mut v, c, "motion_head", "Motion")
+        kit.section(mut v, c.look, "motion_head", "Motion")
         kit.tabs(mut v, c.look, "motion", ["Calm", "Normal", "Lively"], motion_at(look.motion), |i| .Motion { to: i })
     }
     kit.switch_row(mut v, c.look, "clock", kit.Setting { label: "Show the clock", help: "Time and date on Home" }, look.clock, |on| .Clock { on })
@@ -325,7 +374,7 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = s.slice.look
-    section(mut v, c, "photo_head", "Photo for the classic home")
+    kit.section(mut v, c.look, "photo_head", "Photo for the classic home")
     let photo = look.photo
     let held = if photo.busy { "Working…" } else { "" }
     kit.notice_line(mut v, c.look, "note", photo.note, .Soft)
@@ -336,29 +385,35 @@ priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if photo.has_previous {
         kit.value_row(mut v, c.look, "previous", kit.Setting { label: "Previous picture", state: "The one before this", disabled: photo.busy }, .Photo { act: "previous" })
     }
-    section(mut v, c, "classic_head", "Classic home")
-    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Today's home instead of this one" }, look.classic, |on| .ClassicHome { on })
+    kit.section(mut v, c.look, "classic_head", "Classic home")
+    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Today's home instead of this one. Not available yet." }, look.classic, |on| .ClassicHome { on })
 }
 
 priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if !s.have { return }
     let home = s.slice.home
     if home.is_default {
-        kit.value_row(mut v, c.look, "default", kit.Setting { label: "Home app", state: "Opagent is your home app", disabled: true }, .SetDefault)
+        kit.headline(mut v, c.look, "headline", "Opagent is your home app.")
     } else {
-        kit.action_row(mut v, c.look, "default", kit.Setting { label: "Set as home app", state: "Opagent isn't your home app yet", waiting: true }, .SetDefault)
+        kit.headline(mut v, c.look, "headline", "Opagent isn't your home app yet.")
+        // What it gives is read before the button can be pressed.
+        let gives = next.settings_access.gives(s.slice, "default_home")
+        if gives != "" { kit.text(mut v, c.look, "default_gives", .Body, gives) }
+        kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set Opagent as your home app")
     }
-    section(mut v, c, "ask_head", "Ask app")
+    kit.section(mut v, c.look, "ask_head", "Ask app")
     if home.ais.is_empty() {
         kit.value_row(mut v, c.look, "no_ai", kit.Setting { label: "No Ask app found", state: "Install Grok, ChatGPT, Gemini, Claude or OpenCode", disabled: true }, .SetDefault)
     }
-    for i in 0..home.ais.len() {
-        let ai = home.ais[i]
-        v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            kit.value_row(mut v, c.look, "ai", kit.Setting { label: ai.label.clone(), state: if ai.on { "In use" } else { "" } }, .SetAi { key: if ai.on { "" } else { ai.key.clone() } })
+    v.col("ais", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..home.ais.len() {
+            let ai = home.ais[i]
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.value_row(mut v, c.look, "ai", kit.Setting { label: ai.label.clone(), state: if ai.on { "In use" } else { "" } }, .SetAi { key: if ai.on { "" } else { ai.key.clone() } })
+            }
         }
     }
-    section(mut v, c, "hidden_head", "Hidden apps")
+    kit.section(mut v, c.look, "hidden_head", "Hidden apps")
     if home.hidden.is_empty() {
         kit.value_row(mut v, c.look, "none", kit.Setting { label: "None hidden", state: "Hold an app to hide it", disabled: true }, .SetDefault)
     }
@@ -370,18 +425,18 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             }
         }
     }
-    section(mut v, c, "dock_head", "Dock")
+    kit.section(mut v, c.look, "dock_head", "Dock")
     kit.action_row(mut v, c.look, "reset", kit.Setting { label: "Reset dock pins", help: "Its four places fill from use again" }, .ResetPins)
-    section(mut v, c, "access_head", "Access")
-    kit.value_row(mut v, c.look, "usage", kit.Setting { label: "Usage access", state: if home.usage_access { "Allowed. Apps are ranked by use" } else { "Not allowed. Press to allow" }, waiting: !home.usage_access }, .Grant { id: "usage_access" })
-    kit.value_row(mut v, c.look, "media", kit.Setting { label: "Media access", state: if home.media_access { "Allowed. Shows what is playing" } else { "Not allowed. Press to allow" }, waiting: !home.media_access }, .Grant { id: "notification_access" })
+    kit.section(mut v, c.look, "access_head", "Access")
+    kit.value_row(mut v, c.look, "usage", kit.Setting { label: "Usage access", help: next.settings_access.gives(s.slice, "usage_access"), state: if home.usage_access { "Allowed. Apps are ranked by use" } else { "Not allowed. Press to allow" }, waiting: !home.usage_access }, .Grant { id: "usage_access" })
+    kit.value_row(mut v, c.look, "media", kit.Setting { label: "Media access", help: next.settings_access.gives(s.slice, "notification_access"), state: if home.media_access { "Allowed. Shows what is playing" } else { "Not allowed. Press to allow" }, waiting: !home.media_access }, .Grant { id: "notification_access" })
 }
 
 priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if !s.have { return }
-    kit.value_row(mut v, c.look, "version", kit.Setting { label: "Version", state: s.slice.version.clone(), disabled: true }, .Back)
+    kit.headline(mut v, c.look, "headline", "This is ${s.slice.version}.")
     if s.slice.about.updates is .Some(u) {
-        section(mut v, c, "updates_head", "Updates")
+        kit.section(mut v, c.look, "updates_head", "Updates")
         kit.switch_row(mut v, c.look, "auto", kit.Setting { label: "Automatic updates" }, u.auto, |on| .UpdatesAuto { on })
         kit.notice_line(mut v, c.look, "status", u.status, .Soft)
         if u.busy { kit.notice_line(mut v, c.look, "busy", "Working…", .Soft) }
@@ -392,7 +447,7 @@ priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // The trial never starts diagnostics, so it has no row for them.
     let d = s.slice.about.diagnostics
     if !s.slice.trial && d.text != "" {
-        section(mut v, c, "diagnostics_head", "Diagnostics")
+        kit.section(mut v, c.look, "diagnostics_head", "Diagnostics")
         if d.built_in {
             kit.switch_row(mut v, c.look, "diagnostics", kit.Setting { label: "Send diagnostics", help: d.text.clone() }, d.on, |on| .Diagnostics { on })
         } else {
@@ -406,7 +461,7 @@ priv fn root() -> ui.Id { next.within(.Settings) }
 
 pub fn inside(s: State) -> bool { !(s.at is .Top) }
 
-priv fn top_id() -> ui.Id { root().child("pages").child("page") }
+priv fn top_id() -> ui.Id { root().child("frame").child("body").child("pages").child("page") }
 
 /// The heading on screen, where TalkBack finds the way to the pages beside it.
 pub fn heading(s: State) -> ui.Id {
@@ -414,7 +469,7 @@ pub fn heading(s: State) -> ui.Id {
 }
 
 /// The group's node, for Back's preview.
-pub fn group_id(s: State) -> ui.Id { root().child(s.at.key()) }
+pub fn group_id(s: State) -> ui.Id { root().child("frame").child("body").child(s.at.key()) }
 
 /// One step out.
 pub fn back(mut s: State) {
@@ -423,8 +478,26 @@ pub fn back(mut s: State) {
     s.read_at = .Some(top_id().child(s.at.key()).child("hit"))
     s.at = .Top
     s.arriving = true
-    s.day.hold = kit.no_hold()
-    s.agents.hold = kit.no_hold()
+    put_away(mut s)
+}
+
+/// Ends what was begun and not finished. Alone, this is for when Opagent goes out of sight: what was said stays, since
+/// a refusal that opens Android's page is read on the way back.
+pub fn end_questions(mut s: State) {
+    next.settings_day.leave(mut s.day)
+    next.settings_agents.leave(mut s.agents)
+}
+
+/// What was begun or said on the page being left stays there: on Back and on a swipe to another page.
+pub fn put_away(mut s: State) {
+    end_questions(mut s)
+    let stale: Vec<str> = []
+    stale.push(s.slice.notice.clone())
+    if s.slice.sounds is .Some(x) {
+        stale.push(x.notice.clone())
+        stale.push(x.added.clone())
+    }
+    s.stale = move stale
 }
 
 /// The Home button: straight out, with nothing to watch.
@@ -455,9 +528,16 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
 }
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    // A press that asks for something may be refused in the very words that were put away.
+    let asks = match m {
+        .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .Day(_) | .Agents(_) => false
+        _ => true
+    }
+    if asks { s.stale = [] }
     match m {
         .Pick { to } => if to != next.theme_of(c.model.look.theme) { out.go(.Theme { to }) }
         .Open { group } => {
+            put_away(mut s)
             s.at = group
             s.arriving = true
             s.read_at = .Some(group_id(s).child("title").child("hit"))
@@ -482,12 +562,18 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Diagnostics { on } => out.send(.Diagnostics { on })
         .Day(it) => {
             let k = ui.Cmds.new<next.settings_day.Msg>()
+            let press = match it { .Hold(_) | .Forget { turn: _ } | .Nothing => false, _ => true }
             next.settings_day.on(mut s.day, c, s.slice, it, mut k, mut out)
+            if press || s.day.sent { s.stale = [] }
+            s.day.sent = false
             next.pass(move k, mut cmds, |move x| -> Msg { .Day(move x) })
         }
         .Agents(it) => {
             let k = ui.Cmds.new<next.settings_agents.Msg>()
+            let press = match it { .AskAllow | .AskRemove { list: _, pkg: _ } | .Cancel | .Fold { list: _ }
+                    | .Free { turn: _ } | .Answerable { turn: _ } | .Still { turn: _ } => false, _ => true }
             next.settings_agents.on(mut s.agents, c, s.slice, it, mut k, mut out)
+            if press { s.stale = [] }
             next.pass(move k, mut cmds, |move x| -> Msg { .Agents(move x) })
         }
     }

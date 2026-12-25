@@ -280,6 +280,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         super.onStop()
         visible = false
         following?.cancel()
+        commands?.away()
         publisher?.stop()
         commands?.stopped()
         home?.postEvent(Bridge.STOPPED, ByteArray(0))
@@ -343,6 +344,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         if (hasFocus) tellScene()
         // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
         if (!hasFocus) ears.off()
+        // The notification shade and dialogs take focus without stopping this: an open question ends with it.
+        if (!hasFocus) commands?.away()
         if (!hasFocus) com.folio.launcher.next.pages.forgetKeys()
     }
 
