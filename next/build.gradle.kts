@@ -125,8 +125,13 @@ android {
         }
         buildTypes.getByName("release") {
             signingConfig = releaseKey
-            // The library calls BloodView by name through JNI, so R8 stays off.
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Opagent's own rules, the ones for what the libraries find by name among them.
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                rootProject.file("app/proguard-rules.pro"),
+            )
         }
     }
 
