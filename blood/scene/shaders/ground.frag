@@ -22,7 +22,7 @@ vec3 water(vec3 ray, float pixel, vec2 p) {
     back.y = abs(back.y);
     float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, -ray), 0.0), 4.0);
     float glint = max(dot(back, f.toward), 0.0);
-    return mix(f.zenith * 0.3, sky(vec3(back.x, back.y * 0.35, back.z)), min(fresnel + 0.45, 1.0)) * 0.95 + f.glow * 0.5 * pow(glint, 90.0);
+    return mix(f.zenith * 0.22, sky(vec3(back.x, back.y * 0.8, back.z)), min(fresnel + 0.22, 1.0)) * 0.85 + f.glow * 0.5 * pow(glint, 90.0);
 }
 
 void main() {
@@ -42,6 +42,7 @@ void main() {
     for (int i = 0; i < 4; i++) {
         if (f.gusts[i].w <= 0.0) continue;
         vec2 from = p - f.gusts[i].xy;
+        from.y -= LOOP * floor(from.y / LOOP + 0.5); // the strip may have started over since the touch
         float away = length(from);
         float behind = (f.gusts[i].z - away) / (5.0 + 0.16 * f.gusts[i].z);
         float front = f.gusts[i].w * exp(-behind * behind * (behind < 0.0 ? 3.0 : 0.35));
@@ -61,53 +62,58 @@ void main() {
     } else {
         float open = at_open.w;
         vec3 big = noised(p / 16.0 + 40.0, LOOP / 16.0);
-        vec3 mid = askew(p / 5.12, LOOP / 5.12);
-        vec3 fine = askew(p * 0.75, LOOP * 0.75);
-        vec3 crown = askew(p.yx * 1.375 + mid.x * 2.0, LOOP * 1.375);
-        float mid_seen = seen(4.0, pixel), fine_seen = seen(1.0, pixel), blade_seen = seen(0.3, pixel), crown_seen = seen(0.7, pixel);
+        // Height goes in too, or small patterns would smear down steep slopes.
+        vec2 on = vec2(p.x, p.y + at.y);
+        vec3 mid = askew(on / 5.12, LOOP / 5.12);
+        float mid_seen = seen(4.0, pixel), fine_seen = seen(1.0, pixel), blade_seen = seen(0.3, pixel), crown_seen = seen(0.57, pixel);
+        // What has faded out is not worked out.
+        vec3 fine = vec3(0.5, 0.0, 0.0), crown = fine;
+        if (fine_seen > 0.0) fine = mix(fine, askew(on * 0.75, LOOP * 0.75), fine_seen);
+        if (crown_seen > 0.0) crown = askew(on.yx * 1.75 + mid.x * 1.5, LOOP * 1.75);
         mid = mix(vec3(0.5, 0.0, 0.0), mid, mid_seen);
-        fine = mix(vec3(0.5, 0.0, 0.0), fine, fine_seen);
         float steep = 1.0 - n.y;
 
         // Rock breaks through where it is steep, and in outcrops along the crests.
-        float rocky = smoothstep(0.34, 0.44, steep * 0.80 + (big.x - 0.5) * 0.55 + (mid.x - 0.5) * 0.30 + (open - 0.72) * 0.35);
+        float rocky = smoothstep(0.34, 0.44, steep * 0.80 + (big.x - 0.5) * 0.55 + (mid.x - 0.5) * 0.30 + (open - 0.72) * 0.75);
         // Woods lie on the damp lower slopes, with ragged edges.
         float wood = smoothstep(0.46, 0.55, noise(p / 32.0 + 7.3, LOOP / 32.0) * 0.75 + mid.x * 0.22 + (0.72 - open) * 0.5 + steep * 0.15);
         wood *= (1.0 - rocky) * smoothstep(WATER + 1.0, WATER + 5.0, at.y);
 
-        vec3 grass = f.low * mix(vec3(0.70, 0.78, 0.8), vec3(1.55, 1.25, 0.9), big.x * 0.6 + mid.x * 0.4);
-        float blades = mix(0.5, noise(vec2(p.x * 3.0, p.y * 1.5) + 3.0, LOOP * 1.5), blade_seen);
+        vec3 grass = f.low * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), big.x * 0.6 + mid.x * 0.4);
+        float blades = blade_seen > 0.0 ? mix(0.5, noise(on * 4.0 + fine.yz * 0.5 + 3.0, LOOP * 4.0), blade_seen) : 0.5;
         grass *= 0.45 + 0.60 * fine.x + 0.50 * blades;
         vec3 base = mix(grass, f.low * vec3(0.30, 0.40, 0.62) * (0.25 + 0.7 * fine.x + 1.2 * mix(0.3, crown.x * crown.x, crown_seen) + 0.5 * (mid.x - 0.5)), wood);
-        vec3 bump = vec3(mid.yz * 0.13 + big.yz * 0.05, 0.0) + vec3(fine.yz * mix(0.16, 0.24, wood) + crown.zy * 0.34 * wood * crown_seen, 0.0);
+        vec3 bump = vec3(mid.yz * 0.13 + big.yz * 0.05, 0.0) + vec3(fine.yz * mix(0.16, 0.24, wood) + crown.zy * 0.22 * wood * crown_seen, 0.0);
         if (rocky > 0.0) {
             // Slabs of stone lean one way, each with a lit top and a dark gap under the next, and are broken across.
             vec3 warp = noised(vec2(p.x * 0.30 + at.y * 0.10, p.y * 0.25), LOOP * 0.25);
             float slab = at.y * 0.30 + p.x * 0.34 + p.y * 0.125 + warp.x * 0.9 + (mid.x - 0.5) * 0.8 + fine.x * 0.45;
             float slab_seen = seen(2.4, pixel), t = fract(slab);
-            float face = t * (1.0 - smoothstep(0.80, 1.0, t));
+            // Cracks run down across the slabs, and each slab breaks in its own places.
+            float split = fract(p.y * 0.1875 + p.x * 0.13 - at.y * 0.12 + warp.x + 0.375 * floor(slab));
+            float face = t * (1.0 - smoothstep(0.86, 1.0, t)) * mix(0.55, 1.0, smoothstep(0.0, 0.10, split)) * (0.75 + 0.5 * split);
             vec3 stone = f.high * mix(0.62, 0.22 + 1.05 * face, slab_seen) * (0.55 + 0.9 * mid.x) * (0.80 + 0.40 * fine.x);
             base = mix(base, stone, rocky);
-            vec2 rough = vec2(0.40, 0.12) * (t - 0.45) * slab_seen + warp.yz * 0.25 + mid.yz * 0.22;
+            vec2 rough = (vec2(0.40, 0.12) * (t - 0.45) + vec2(-0.10, 0.34) * (split - 0.5)) * slab_seen + warp.yz * 0.25 + mid.yz * 0.22;
             bump.xy = mix(bump.xy, rough + fine.yz * 0.12, rocky);
         }
         // Grass bends away from the wind and shows its paler side.
-        float sway = (0.35 * smoothstep(0.55, 0.85, air.x) + 1.7 * gust) * (1.0 - rocky) * (1.0 - 0.6 * wood);
-        float streak = 0.55 + 0.9 * mix(0.5, noise(vec2(p.x * 2.0, p.y * 0.75) - push * 1.2 + drift(4.0), LOOP * 0.75), blade_seen);
+        float sway = (0.35 * smoothstep(0.55, 0.85, air.x) + 2.0 * gust) * (1.0 - rocky) * (1.0 - 0.6 * wood);
+        float streak = 0.55 + 0.9 * (blade_seen > 0.0 ? mix(0.5, noise(vec2(p.x * 2.0, p.y * 0.75) - push * 1.2 + drift(4.0), LOOP * 0.75), blade_seen) : 0.5);
         n = normalize(n - vec3(bump.x, 0.0, bump.y) + vec3(push.x, 0.0, push.y) * 0.18 * (1.0 - rocky));
 
         float facing = dot(n, f.toward);
         float direct = max((facing + 0.12) / 1.12, 0.0);
         // Light through the blades, looking towards it.
         float through = (1.0 - rocky) * (1.0 - 0.7 * wood) * pow(max(dot(ray, f.toward), 0.0), 6.0) * smoothstep(-0.35, 0.25, facing);
-        c = base * (f.glow * lit * (direct * 1.5 + through * vec3(1.0, 0.85, 0.30)) + fill * open * (1.05 + 0.75 * facing));
+        c = base * (f.glow * lit * (direct * 1.5 + through * vec3(1.0, 0.85, 0.30)) + fill * open * (1.30 + 0.80 * facing));
         c += (grass * 1.2 + f.low * 0.35) * (fill + f.glow * lit * 0.7) * sway * streak;
 
         float bank = abs(p.x - stream(p.y));
         float edge = 0.35 + across.x;
-        if (bank < 4.0 + edge) {
-            float shore = 2.5 + 1.1 * (mid.x - 0.5);
-            c *= mix(0.6, 1.0, smoothstep(shore, shore + 1.6, bank));
+        if (bank < 5.8 + edge) {
+            float shore = 1.5 + 1.9 * big.x + 1.2 * (mid.x - 0.5);
+            c *= mix(0.45, 1.0, smoothstep(shore, shore + 1.8, bank));
             c = mix(water(ray, pixel, p), c, smoothstep(shore - edge, shore + edge, bank));
         }
     }
@@ -123,15 +129,16 @@ void main() {
     // Mist lies in the valleys up to a top that rises and falls. What counts is how much of it the view passes through.
     vec2 q = p - path.xz * 0.12 + push * -9.0;
     float swell = noise(q / 64.0 + drift(0.7), LOOP / 64.0) * 0.62 + noise(q / 16.0 + drift(-1.3), LOOP / 16.0) * 0.27
-        + noise(q / 4.0 + drift(2.2), LOOP / 4.0) * 0.11 * seen(4.0, pixel);
+        + mix(0.5, noise(q / 4.0 + drift(2.2), LOOP / 4.0), seen(4.0, pixel)) * 0.11;
     float top = WATER - 9.0 + 40.0 * swell * (0.75 + 0.25 * smoothstep(60.0, 260.0, far));
     float deep = max(top - at.y, 0.0);
     float through_mist = deep / max(f.eye.y - at.y, 1.0) * far;
     float mist = 1.0 - exp(-through_mist * 0.035 * smoothstep(0.0, 9.0, deep));
-    mist *= 1.0 - 0.75 * min(gust, 1.0);
+    // The noon sun dries most of it up.
+    mist *= (1.0 - 0.85 * min(gust, 1.0)) * (1.0 - 0.45 * smoothstep(0.20, 0.55, f.toward.y) * f.sun);
     float ahead = max(dot(ray, f.toward), 0.0);
     vec3 mist_colour = shade_air() * 1.05 + f.glow * (0.030 + 0.17 * pow(ahead, 14.0)) * mix(0.45, 1.0, lit);
-    mist_colour *= 0.80 + 0.45 * swell;
+    mist_colour *= 0.68 + 0.75 * swell;
     c = mix(c, mix(mist_colour, haze, smoothstep(120.0, 420.0, far)), mist);
     // The end of what is built looks like the painted hills behind it (sky.frag), so nothing appears there.
     c = mix(c, mix(haze, far_hill(), 0.55 * smoothstep(-48.0, 6.0, at.y)), smoothstep(330.0, 500.0, far));
