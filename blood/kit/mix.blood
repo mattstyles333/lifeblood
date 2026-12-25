@@ -2,8 +2,9 @@
 /// passes through a colour and not through grey.
 namespace kit
 
-/// Nearer than this to the middle of a change, text fades so the faces can swap unseen.
-priv const SWAP: f32 = 0.16
+/// Nearer than this to the middle of a change, text dims a little to soften the swap of faces. It stays readable.
+priv const SWAP: f32 = 0.06
+priv const DIM: f32 = 0.75
 
 /// `a` at 0, `b` at 1. Everything moves together: colour, corners, space, type and the feel of motion. What the screen
 /// set for this frame (`held`, `origin`, `calm`, `curve`) stays as `a` has it.
@@ -48,7 +49,7 @@ pub fn Look.mix(a: Look, b: Look, t: f32) -> Look {
 @budget(max_heap_allocs: 0)
 fn Look.recolour(a: Look, b: Look, t: f32) -> Look {
     let u = ui.clamp01(t)
-    let dip = if a.body.face == b.body.face { 1.0 } else { ui.clamp01(std.f32.abs(u - 0.5) / SWAP) }
+    let dip = if a.body.face == b.body.face { 1.0 } else { lerp(DIM, 1.0, ui.clamp01(std.f32.abs(u - 0.5) / SWAP)) }
     Look {
         ground: mix_colour(a.ground, b.ground, u)
         ink: mix_colour(a.ink, b.ink, u)

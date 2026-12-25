@@ -17,12 +17,15 @@ pub struct Shift {
     priv under_ms: f32 = SHIFT_MS
     priv under_x: f32 = 0.0
     priv under_y: f32 = 0.0
+    priv under_back: bool = false
     priv from: Look
     priv to: Look
     pub theme: Theme
     priv last: Theme
     priv x: f32 = 0.0
     priv y: f32 = 0.0
+    /// Turned round: what changed last goes back first, so the wait at each place is counted from the far side.
+    priv back: bool = false
     /// When it started, or 0 at rest.
     priv start_ns: u64 = 0
     priv calm: bool = false
@@ -34,26 +37,31 @@ pub fn Shift.new(theme: Theme, hour: f32) -> Shift {
 }
 
 /// Starts the change to `theme` from the finger at `x`, `y`. Going back to the theme it came from turns it round where
-/// it is. `calm` is "Remove animations": a plain 150 ms fade.
-pub fn Shift.go(mut s: Shift, theme: Theme, hour: f32, x: f32, y: f32, now_ns: u64, calm: bool) {
-    if theme == s.theme { return }
+/// it is, and a third theme is taken up from the blend on screen. A fourth has to wait: this gives false, and nothing
+/// changes, so save the theme only when it gives true. `calm` is "Remove animations": a plain 150 ms fade.
+pub fn Shift.go(mut s: Shift, theme: Theme, hour: f32, x: f32, y: f32, now_ns: u64, calm: bool) -> bool {
+    if theme == s.theme { return true }
     let done = s.gone_ms(now_ns)
     let total = s.total()
     let running = s.moving(now_ns)
-    if running && theme == s.last && s.calm == calm && s.under_ms >= SHIFT_MS {
+    if running && s.under_ms < SHIFT_MS { return false }
+    if running && theme == s.last && s.calm == calm {
         let back = s.from
         s.from = s.to
         s.under = s.to
         s.to = back
         s.last = s.theme
         s.theme = theme
+        s.back = !s.back
         s.start_ns = now_ns.saturating_sub(((total - done) * 1000000.0).to_u64())
-        return
+        return true
     }
     s.under = s.from
     s.under_ms = if running && !s.calm { done } else { SHIFT_MS }
     s.under_x = s.x
     s.under_y = s.y
+    s.under_back = s.back
+    s.back = false
     s.from = if running && s.calm { Look.recolour(s.under, s.to, done / total) } else { s.to }
     s.to = Look.of(theme, hour)
     s.last = s.theme
@@ -62,6 +70,7 @@ pub fn Shift.go(mut s: Shift, theme: Theme, hour: f32, x: f32, y: f32, now_ns: u
     s.y = y
     s.start_ns = std.num.max<u64>(now_ns, 1u64)
     s.calm = calm
+    true
 }
 
 /// Follows the hour at rest. Call it when the minute changes.
@@ -97,10 +106,12 @@ pub fn Shift.look_at(s: Shift, now_ns: u64, x: f32, y: f32) -> Look {
 @budget(max_heap_allocs: 0)
 priv fn Shift.at(s: Shift, now_ns: u64, wait: f32, under_wait: f32) -> Look {
     if s.start_ns == 0 { return s.to }
+    let here = if s.back { REACH_MS - wait } else { wait }
+    let under_here = if s.under_back { REACH_MS - under_wait } else { under_wait }
     let gone = s.gone_ms(now_ns)
     if s.calm { return Look.recolour(s.from, s.to, gone / CALM_MS) }
-    let from = if s.under_ms < SHIFT_MS { Look.mix(s.under, s.from, local(s.under_ms, under_wait)) } else { s.from }
-    Look.mix(from, s.to, local(gone, wait))
+    let from = if s.under_ms < SHIFT_MS { Look.mix(s.under, s.from, local(s.under_ms, under_here)) } else { s.from }
+    Look.mix(from, s.to, local(gone, here))
 }
 
 @budget(max_heap_allocs: 0)

@@ -12,12 +12,14 @@ pub struct Light {
     /// 1 with the sun up, 0 with the moon up.
     pub sun: f32 = 1.0
     pub zenith: math.Vec3 = math.Vec3.ZERO
-    /// Mist per world unit.
+    /// Haze per world unit.
     pub mist: f32 = 0.0
     pub horizon: math.Vec3 = math.Vec3.ZERO
     pub spare_a: f32 = 0.0
+    /// Grass.
     pub low: math.Vec3 = math.Vec3.ZERO
     pub spare_b: f32 = 0.0
+    /// Rock.
     pub high: math.Vec3 = math.Vec3.ZERO
     pub spare_c: f32 = 0.0
 }
@@ -38,19 +40,34 @@ pub struct Theme {
 struct Key { zenith: math.Vec3, horizon: math.Vec3, glow: math.Vec3 }
 
 priv const NIGHT: Key = Key {
-    zenith: math.Vec3 { x: 0.004, y: 0.008, z: 0.026 }
-    horizon: math.Vec3 { x: 0.020, y: 0.040, z: 0.085 }
-    glow: math.Vec3 { x: 0.20, y: 0.27, z: 0.42 }
+    zenith: math.Vec3 { x: 0.009, y: 0.019, z: 0.055 }
+    horizon: math.Vec3 { x: 0.052, y: 0.092, z: 0.165 }
+    glow: math.Vec3 { x: 0.46, y: 0.58, z: 0.80 }
+}
+priv const TWILIGHT: Key = Key {
+    zenith: math.Vec3 { x: 0.016, y: 0.036, z: 0.115 }
+    horizon: math.Vec3 { x: 0.23, y: 0.17, z: 0.25 }
+    glow: math.Vec3 { x: 0.90, y: 0.36, z: 0.22 }
+}
+priv const DAWN: Key = Key {
+    zenith: math.Vec3 { x: 0.030, y: 0.105, z: 0.290 }
+    horizon: math.Vec3 { x: 0.86, y: 0.47, z: 0.27 }
+    glow: math.Vec3 { x: 4.1, y: 1.80, z: 0.50 }
 }
 priv const DUSK: Key = Key {
-    zenith: math.Vec3 { x: 0.045, y: 0.075, z: 0.22 }
-    horizon: math.Vec3 { x: 0.88, y: 0.36, z: 0.20 }
-    glow: math.Vec3 { x: 2.5, y: 1.05, z: 0.42 }
+    zenith: math.Vec3 { x: 0.030, y: 0.065, z: 0.225 }
+    horizon: math.Vec3 { x: 0.72, y: 0.36, z: 0.27 }
+    glow: math.Vec3 { x: 3.8, y: 1.45, z: 0.40 }
+}
+priv const GOLD: Key = Key {
+    zenith: math.Vec3 { x: 0.035, y: 0.130, z: 0.350 }
+    horizon: math.Vec3 { x: 0.66, y: 0.55, z: 0.45 }
+    glow: math.Vec3 { x: 3.7, y: 2.45, z: 1.10 }
 }
 priv const DAY: Key = Key {
-    zenith: math.Vec3 { x: 0.075, y: 0.22, z: 0.55 }
-    horizon: math.Vec3 { x: 0.52, y: 0.68, z: 0.82 }
-    glow: math.Vec3 { x: 2.4, y: 2.15, z: 1.8 }
+    zenith: math.Vec3 { x: 0.022, y: 0.105, z: 0.335 }
+    horizon: math.Vec3 { x: 0.42, y: 0.60, z: 0.76 }
+    glow: math.Vec3 { x: 2.9, y: 2.65, z: 2.2 }
 }
 
 fn mix_key(a: Key, b: Key, t: f32) -> Key {
@@ -73,22 +90,28 @@ fn tint(natural: math.Vec3, rgb: u32, strength: f32) -> math.Vec3 {
     natural.lerp(wanted.scale(std.num.min(level, 6.0)), strength)
 }
 
-/// The light at `day`, where 0 is midnight and 0.5 is noon. The sun keeps ahead of the camera, a little to one side, so
-/// sunrise and sunset are always in the picture.
+/// The light at `day`, where 0 is midnight and 0.5 is noon. The sun keeps ahead of the camera, so sunrise and sunset
+/// are always in the picture.
 fn light_at(day: f32, theme: Theme) -> Light {
     let turn = std.f32.TAU * (day - 0.25)
     let up = std.f32.sin(turn)
     let side = std.f32.cos(turn)
     let sun_up = up > -0.09
-    let key = if up < 0.0 {
-        mix_key(DUSK, NIGHT, smoothstep(0.0, 0.26, -up))
+    // Morning air is cleaner and cooler than evening air.
+    let low_sun = if side > 0.0 { DAWN } else { DUSK }
+    let key = if up < -0.13 {
+        mix_key(TWILIGHT, NIGHT, smoothstep(0.13, 0.36, -up))
+    } else if up < 0.06 {
+        mix_key(low_sun, TWILIGHT, smoothstep(-0.06, 0.13, -up))
     } else {
-        mix_key(DUSK, DAY, smoothstep(0.02, 0.5, up))
+        mix_key(mix_key(low_sun, GOLD, smoothstep(0.06, 0.24, up)), DAY, smoothstep(0.24, 0.60, up))
     }
+    // The view is narrow: 14 degrees to each side. Rising on the left of it and setting on the right keeps both in sight.
+    // Both pass the clock, at the upper left, on its right.
     let toward = if sun_up {
-        math.Vec3.new(0.42 * side, up * 0.85 + 0.03, 0.8)
+        math.Vec3.new(0.17 * side - 0.25 * smoothstep(0.08, 0.30, up) * std.num.max(side, 0.0), up * 0.66 + 0.045, 0.98)
     } else {
-        math.Vec3.new(-0.38 * side, -up * 0.55 + 0.02, 0.9)
+        math.Vec3.new(-0.09 - 0.05 * side, -up * 0.24 + 0.03, 0.98)
     }
     // Both lights fade out where one takes over from the other.
     let fade = smoothstep(0.0, 0.10, (up + 0.09).abs())
@@ -100,9 +123,9 @@ fn light_at(day: f32, theme: Theme) -> Light {
         glow: tint(key.glow, theme.accent, strength * 0.6).scale(fade)
         sun: if sun_up { 1.0 } else { 0.0 }
         zenith: tint(key.zenith, theme.sky, strength)
-        mist: 0.0030 + 0.0022 * (1.0 - smoothstep(0.0, 0.5, up.abs()))
+        mist: 0.0014 + 0.0005 * (1.0 - smoothstep(0.0, 0.5, up.abs()))
         horizon: tint(key.horizon, theme.horizon, strength)
-        low: tint(math.Vec3 { x: 0.052, y: 0.085, z: 0.050 }, theme.ground, ground)
-        high: tint(math.Vec3 { x: 0.155, y: 0.150, z: 0.155 }, theme.ground, ground * 0.6)
+        low: tint(math.Vec3 { x: 0.066, y: 0.094, z: 0.028 }, theme.ground, ground)
+        high: tint(math.Vec3 { x: 0.135, y: 0.125, z: 0.112 }, theme.ground, ground * 0.6)
     }
 }

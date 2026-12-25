@@ -81,7 +81,7 @@ static Outcome open_swapchain(Gpu *g, uint32_t width, uint32_t height, float sca
     if (have > MAX_IMAGES) return NO_SURFACE;
     r = g->GetSwapchainImagesKHR(g->device, swapchain, &have, t->images);
     if (r != VK_SUCCESS) return failed(r);
-    if (!gpu_pass_for(g, format.format)) return NO_DEVICE;
+    gpu_format(g, format.format);
     const VkSemaphoreCreateInfo semaphore = { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
     for (uint32_t i = 0; i < have; i++) {
         const VkImageViewCreateInfo view = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->images[i],
@@ -111,7 +111,7 @@ static Outcome open_picture(Gpu *g, uint32_t width, uint32_t height, float scale
     Targets *t = &g->targets;
     t->extent.width = clamp((uint32_t)((float)width * scale + 0.5f), 1, 8192);
     t->extent.height = clamp((uint32_t)((float)height * scale + 0.5f), 1, 8192);
-    if (!gpu_pass_for(g, VK_FORMAT_R8G8B8A8_UNORM)) return NO_DEVICE;
+    gpu_format(g, VK_FORMAT_R8G8B8A8_UNORM);
     VkDeviceSize size = (VkDeviceSize)t->extent.width * t->extent.height * 4;
     if (!gpu_image(g, t->extent, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &t->picture)
@@ -125,33 +125,120 @@ static Outcome open_picture(Gpu *g, uint32_t width, uint32_t height, float scale
 Outcome targets_open(Gpu *g, void *window, uint32_t width, uint32_t height, float scale) {
     Targets *t = &g->targets;
     targets_close(g, true);
-    Outcome o = DREW;
-    if (window != NULL && !t->surface) o = open_surface(g, window);
-    if (o == DREW) o = window ? open_swapchain(g, width, height, scale) : open_picture(g, width, height, scale);
-    if (o != DREW) return o;
+    Outcome o = window != NULL && !t->surface ? open_surface(g, window) : DREW;
+    return o != DREW ? o : window ? open_swapchain(g, width, height, scale) : open_picture(g, width, height, scale);
+}
 
+static bool open_framebuffer(Gpu *g, VkRenderPass pass, const VkImageView *views, uint32_t count, VkExtent2D extent,
+    VkFramebuffer *out) {
+    if (*out) return true;
+    const VkFramebufferCreateInfo info = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = pass,
+        .attachmentCount = count, .pAttachments = views, .width = extent.width, .height = extent.height, .layers = 1 };
+    VkFramebuffer made;
+    if (g->CreateFramebuffer(g->device, &info, NULL, &made) != VK_SUCCESS) return false;
+    *out = made;
+    return true;
+}
+
+// The depth and the samples of a kind of scene, and its pass.
+static bool ready_stage(Gpu *g, uint32_t kind) {
+    Stage *s = &g->targets.stages[kind];
+    s->idle = 0;
+    if (!gpu_pass(g, kind)) return false;
+    if (s->depth.view) return true;
+    const VkSampleCountFlagBits samples = g->passes[kind].samples;
     const VkImageUsageFlags passing = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
-    if (!gpu_image(g, t->extent, g->depth_format, g->samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | passing,
-            VK_IMAGE_ASPECT_DEPTH_BIT, &t->depth)) return NO_DEVICE;
-    bool many = g->samples != VK_SAMPLE_COUNT_1_BIT;
-    if (many && !gpu_image(g, t->extent, g->format, g->samples, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | passing,
-            VK_IMAGE_ASPECT_COLOR_BIT, &t->multisample)) return NO_DEVICE;
-    for (uint32_t i = 0; i < t->count; i++) {
-        const VkImageView views[] = { t->views[i], t->depth.view, t->multisample.view };
-        const VkFramebufferCreateInfo info = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
-            .renderPass = g->pass, .attachmentCount = many ? 3 : 2, .pAttachments = views,
-            .width = t->extent.width, .height = t->extent.height, .layers = 1 };
-        VkFramebuffer framebuffer;
-        if (g->CreateFramebuffer(g->device, &info, NULL, &framebuffer) != VK_SUCCESS) return NO_DEVICE;
-        t->framebuffers[i] = framebuffer;
+    return gpu_image(g, g->targets.extent, g->depth_format, samples, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | passing,
+            VK_IMAGE_ASPECT_DEPTH_BIT, &s->depth)
+        && (samples == VK_SAMPLE_COUNT_1_BIT || gpu_image(g, g->targets.extent, g->format, samples,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | passing, VK_IMAGE_ASPECT_COLOR_BIT, &s->multisample));
+}
+
+static bool stage_framebuffer(Gpu *g, uint32_t kind, VkRenderPass pass, VkImageView view, VkFramebuffer *out) {
+    const Stage *s = &g->targets.stages[kind];
+    const VkImageView views[] = { view, s->depth.view, s->multisample.view };
+    return open_framebuffer(g, pass, views, s->multisample.view ? 3 : 2, g->targets.extent, out);
+}
+
+// A texture to draw a kind of scene to, or a finished picture. `part` is how many times smaller than the window it is.
+static bool ready_texture(Gpu *g, Texture *t, uint32_t kind, uint32_t part) {
+    t->idle = 0;
+    if (t->framebuffer) return true;
+    const VkExtent2D whole = g->targets.extent;
+    t->extent = (VkExtent2D){ (whole.width + part - 1) / part, (whole.height + part - 1) / part };
+    if (!gpu_image(g, t->extent, g->format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+            | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &t->image)) return false;
+    return kind == FLAT ? open_framebuffer(g, g->passes[FLAT].kept, &t->image.view, 1, t->extent, &t->framebuffer)
+        : stage_framebuffer(g, kind, g->passes[kind].kept, t->image.view, &t->framebuffer);
+}
+
+static void close_texture(Gpu *g, Texture *t) {
+    if (t->framebuffer) g->DestroyFramebuffer(g->device, t->framebuffer, NULL);
+    gpu_image_close(g, &t->image);
+    *t = (Texture){ 0 };
+}
+
+static void close_stage(Gpu *g, uint32_t kind) {
+    Stage *s = &g->targets.stages[kind];
+    close_texture(g, &g->targets.scenes[kind]); // its framebuffer holds the depth too
+    for (uint32_t i = 0; i < MAX_IMAGES; i++)
+        if (s->framebuffers[i]) g->DestroyFramebuffer(g->device, s->framebuffers[i], NULL);
+    gpu_image_close(g, &s->multisample);
+    gpu_image_close(g, &s->depth);
+    *s = (Stage){ 0 };
+}
+
+// Lets go of textures and of stages that haven't been used for so many frames. The GPU must be done with those.
+static void drop_idle(Gpu *g, uint32_t frames, uint32_t stage_frames) {
+    Targets *t = &g->targets;
+    Texture *const flat[] = { &t->joined[0], &t->joined[1], &t->quarter, &t->small, &t->soft };
+    for (uint32_t i = 0; i < 5; i++) {
+        if (!flat[i]->image.image || flat[i]->idle < frames) continue;
+        if (i < 2 && t->still == i) t->kept = false;
+        close_texture(g, flat[i]);
     }
-    return DREW;
+    for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
+        if (t->stages[kind].depth.image && t->stages[kind].idle >= stage_frames) close_stage(g, kind);
+        else if (t->scenes[kind].image.image && t->scenes[kind].idle >= frames) close_texture(g, &t->scenes[kind]);
+    }
+}
+
+static void count_idle(Gpu *g) {
+    Targets *t = &g->targets;
+    for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
+        t->stages[kind].idle++;
+        t->scenes[kind].idle++;
+    }
+    t->joined[0].idle++;
+    t->joined[1].idle++;
+    t->quarter.idle++;
+    t->small.idle++;
+    t->soft.idle++;
+}
+
+void targets_trim(Gpu *g, bool all) {
+    if (!g->device) return;
+    const Targets *t = &g->targets;
+    // 1 is what the last frame used.
+    const uint32_t frames = all ? 0 : 2;
+    bool any = false;
+    for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
+        any = any || (t->stages[kind].depth.image && t->stages[kind].idle >= 2)
+            || (t->scenes[kind].image.image && t->scenes[kind].idle >= frames);
+    }
+    const Texture *const flat[] = { &t->joined[0], &t->joined[1], &t->quarter, &t->small, &t->soft };
+    for (uint32_t i = 0; i < 5; i++) any = any || (flat[i]->image.image && flat[i]->idle >= frames);
+    if (!any) return;
+    g->DeviceWaitIdle(g->device);
+    drop_idle(g, frames, 2);
 }
 
 // Keeping the surface also keeps the swapchain, for open_swapchain to hand over from.
 void targets_close(Gpu *g, bool keep_surface) {
     Targets *t = &g->targets;
     g->DeviceWaitIdle(g->device);
+    drop_idle(g, 0, 0);
+    for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) close_stage(g, kind); // also one that was only half made
     for (uint32_t i = 0; i < t->count; i++) {
         if (t->framebuffers[i]) g->DestroyFramebuffer(g->device, t->framebuffers[i], NULL);
         if (t->views[i] && t->views[i] != t->picture.view) g->DestroyImageView(g->device, t->views[i], NULL);
@@ -161,8 +248,6 @@ void targets_close(Gpu *g, bool keep_surface) {
         if (g->slots[i].acquired) g->DestroySemaphore(g->device, g->slots[i].acquired, NULL);
         g->slots[i].acquired = VK_NULL_HANDLE;
     }
-    gpu_image_close(g, &t->multisample);
-    gpu_image_close(g, &t->depth);
     gpu_image_close(g, &t->picture);
     gpu_buffer_close(g, &t->copy);
     const Targets kept = { .surface = t->surface, .swapchain = t->swapchain };
@@ -176,51 +261,194 @@ void targets_close(Gpu *g, bool keep_surface) {
 static void draw_land(Gpu *g, VkCommandBuffer c, uint32_t first_row) {
     // Near to far, and the sky last, so hidden pixels are never shaded.
     const VkDeviceSize start = 0;
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->ground);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_GROUND]);
     g->CmdBindVertexBuffers(c, 0, 1, &g->vertices.buffer, &start);
     g->CmdBindIndexBuffer(c, g->indices.buffer, 0, VK_INDEX_TYPE_UINT16);
     uint32_t before = first_row * WORLD_ROW_INDICES;
     g->CmdDrawIndexed(c, (uint32_t)WORLD_INDICES - before, 1, before, 0, 0);
     if (before != 0) g->CmdDrawIndexed(c, before, 1, 0, 0, 1);
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->water);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_WATER]);
     g->CmdDraw(c, 4, 1, 0, 0);
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->sky);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_SKY]);
     g->CmdDraw(c, 3, 1, 0, 0);
 }
 
 static void draw_signal(Gpu *g, VkCommandBuffer c, uint32_t pulses) {
     const VkDeviceSize start = 0;
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->field);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_SIGNAL].draw[SIGNAL_FIELD]);
     g->CmdBindVertexBuffers(c, 0, 1, &g->points.buffer, &start);
     g->CmdDraw(c, SIGNAL_POINTS, 1, 0, 0);
     if (pulses == 0) return;
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pulse);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_SIGNAL].draw[SIGNAL_PULSE]);
     g->CmdDraw(c, 4, pulses * PULSE_SPRITES, 0, 0);
 }
 
-static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, const Picture *p) {
-    Targets *t = &g->targets;
+static void draw_glass(Gpu *g, VkCommandBuffer c, const GlassFrame *f) {
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_GLASS].draw[GLASS_BACK]);
+    g->CmdDraw(c, 3, 1, 0, 0);
+    if (f->vertices == 0 || f->instances == 0) return;
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_GLASS].draw[GLASS_FORM]);
+    g->CmdDraw(c, f->vertices, f->instances, 0, 0);
+}
+
+static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, VkRenderPass pass, VkFramebuffer to,
+    const Picture *p) {
+    const VkExtent2D extent = g->targets.extent;
     VkClearValue clear[3] = { [1] = { .depthStencil = { 1.0f, 0 } } };
-    if (p->kind == SCENE_SIGNAL) {
+    if (kind == SCENE_SIGNAL) {
         const float *night = p->signal.night;
         clear[0].color = (VkClearColorValue){ .float32 = { night[0], night[1], night[2], 1.0f } };
     }
-    const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = g->pass,
-        .framebuffer = t->framebuffers[image], .renderArea = { { 0, 0 }, t->extent }, .clearValueCount = 3,
-        .pClearValues = clear };
+    const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass,
+        .framebuffer = to, .renderArea = { { 0, 0 }, extent }, .clearValueCount = 3, .pClearValues = clear };
     g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
-    float w = (float)t->extent.width, h = (float)t->extent.height;
+    float w = (float)extent.width, h = (float)extent.height;
     const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f }; // y up, as the world has it
-    const VkRect2D all = { { 0, 0 }, t->extent };
+    const VkRect2D all = { { 0, 0 }, extent };
     g->CmdSetViewport(c, 0, 1, &viewport);
     g->CmdSetScissor(c, 0, 1, &all);
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->set, 0, NULL);
-
-    if (p->kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->blocks[kind], 0, NULL);
+    if (kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
+    else if (kind == SCENE_GLASS) draw_glass(g, c, &p->glass);
     else draw_land(g, c, p->land.first_row);
     g->CmdEndRenderPass(c);
+}
 
-    if (!g->offscreen) return;
+// A texture that was just drawn may now be read.
+static void readable(Gpu *g, VkCommandBuffer c, const Texture *t) {
+    const VkImageMemoryBarrier drawn = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = t->image.image, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+    g->CmdPipelineBarrier(c, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, NULL,
+        0, NULL, 1, &drawn);
+}
+
+// The part of a picture `part` times smaller that the panels can see, with `more` pixels around it for the blur.
+static VkRect2D under_panels(const Picture *p, VkExtent2D extent, float part, float more) {
+    float left = (float)extent.width, top = (float)extent.height, right = 0.0f, bottom = 0.0f;
+    for (uint32_t i = 0; i < p->panels; i++) {
+        float x = p->flat.panels[i].left / part - more, y = p->flat.panels[i].top / part - more;
+        float x_end = x + p->flat.panels[i].width / part + 2.0f * more, y_end = y + p->flat.panels[i].height / part + 2.0f * more;
+        left = x < left ? x : left;
+        top = y < top ? y : top;
+        right = x_end > right ? x_end : right;
+        bottom = y_end > bottom ? y_end : bottom;
+    }
+    uint32_t x0 = left > 0.0f ? (uint32_t)left : 0, y0 = top > 0.0f ? (uint32_t)top : 0;
+    uint32_t x1 = right < (float)extent.width ? (uint32_t)right + 1 : extent.width;
+    uint32_t y1 = bottom < (float)extent.height ? (uint32_t)bottom + 1 : extent.height;
+    x0 = x0 < extent.width ? x0 : extent.width - 1; // never empty
+    y0 = y0 < extent.height ? y0 : extent.height - 1;
+    x1 = x1 > extent.width ? extent.width : x1 > x0 ? x1 : x0 + 1;
+    y1 = y1 > extent.height ? extent.height : y1 > y0 ? y1 : y0 + 1;
+    return (VkRect2D){ { (int32_t)x0, (int32_t)y0 }, { x1 - x0, y1 - y0 } };
+}
+
+// One step over finished pictures: what `read` names goes through a pipeline of FLAT to `to`, inside `area`. The pass is
+// left open for more.
+static void begin_flat(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t pipeline, Read read, VkRenderPass pass,
+    VkFramebuffer to, VkExtent2D extent, VkRect2D area) {
+    const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass,
+        .framebuffer = to, .renderArea = area };
+    g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    const VkViewport viewport = { 0.0f, 0.0f, (float)extent.width, (float)extent.height, 0.0f, 1.0f };
+    g->CmdSetViewport(c, 0, 1, &viewport);
+    g->CmdSetScissor(c, 0, 1, &area);
+    const VkDescriptorSet sets[] = { s->blocks[FLAT], s->pictures[read] };
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->flat_layout, 0, 2, sets, 0, NULL);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[FLAT].draw[pipeline]);
+    g->CmdDraw(c, 3, 1, 0, 0);
+}
+
+static void flat_to(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t pipeline, Read read, const Texture *to, VkRect2D area) {
+    begin_flat(g, c, s, pipeline, read, g->passes[FLAT].kept, to->framebuffer, to->extent, area);
+    g->CmdEndRenderPass(c);
+    readable(g, c, to);
+}
+
+static void reads(Gpu *g, const Slot *s, Read read, const Texture *first, const Texture *second) {
+    const VkDescriptorImageInfo images[] = {
+        { g->sampler, first->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { g->sampler, second->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+    const VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->pictures[read],
+        .descriptorCount = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = images };
+    g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL); // runs on into binding 1
+}
+
+static bool moving(const Picture *p) { return p->hand.from != SCENE_NONE; }
+static bool straight(const Picture *p) { return !moving(p) && p->panels == 0; }
+// A hand-over has to become a picture itself when panels blur it, or when it is to be kept.
+static bool joins(const Picture *p) { return moving(p) && (p->panels != 0 || p->hand.keep != 0); }
+
+// Makes what this frame needs and isn't there yet.
+static bool ready(Gpu *g, const Picture *p) {
+    Targets *t = &g->targets;
+    if (!ready_stage(g, p->hand.to)) return false;
+    if (straight(p)) return true;
+    if (!gpu_pass(g, FLAT) || !ready_texture(g, &t->scenes[p->hand.to], p->hand.to, 1)) return false;
+    if (p->hand.from < SCENE_KINDS && (!ready_stage(g, p->hand.from)
+            || !ready_texture(g, &t->scenes[p->hand.from], p->hand.from, 1))) return false;
+    if (p->hand.from == SCENE_STILL) t->joined[t->still].idle = 0;
+    if (joins(p) && !ready_texture(g, &t->joined[!t->still], FLAT, 1)) return false;
+    return p->panels == 0 || (ready_texture(g, &t->quarter, FLAT, 4) && ready_texture(g, &t->small, FLAT, 16)
+        && ready_texture(g, &t->soft, FLAT, 16));
+}
+
+// The way of a frame with a hand-over or panels: the scenes to textures, the hand-over of the two, small copies for the
+// panels, and all of it to the window in one last pass.
+static bool record_flat(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, const Picture *p) {
+    Targets *t = &g->targets;
+    if (!open_framebuffer(g, g->passes[FLAT].shown, &t->views[image], 1, t->extent, &t->framebuffers[image])) return false;
+    // The frame before may still be reading these textures.
+    g->CmdPipelineBarrier(c, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0, 0, NULL,
+        0, NULL, 0, NULL);
+    const uint32_t shown[] = { p->hand.to, p->hand.from };
+    for (uint32_t i = 0; i < 2; i++) {
+        if (shown[i] >= SCENE_KINDS) continue;
+        const Texture *to = &t->scenes[shown[i]];
+        draw_scene(g, c, s, shown[i], g->passes[shown[i]].kept, to->framebuffer, p);
+        readable(g, c, to);
+    }
+    const VkRect2D all = { { 0, 0 }, t->extent };
+    const Texture *whole = &t->scenes[p->hand.to];
+    if (moving(p)) reads(g, s, READ_JOIN, p->hand.from == SCENE_STILL ? &t->joined[t->still] : &t->scenes[p->hand.from], whole);
+    if (joins(p)) {
+        whole = &t->joined[!t->still];
+        flat_to(g, c, s, FLAT_JOIN, READ_JOIN, whole, all);
+    }
+    reads(g, s, READ_WHOLE, whole, whole);
+    if (p->panels != 0) {
+        reads(g, s, READ_QUARTER, &t->quarter, &t->quarter);
+        reads(g, s, READ_SMALL, &t->small, &t->small);
+        reads(g, s, READ_PANELS, &t->quarter, &t->soft);
+        flat_to(g, c, s, FLAT_SHRINK, READ_WHOLE, &t->quarter, under_panels(p, t->quarter.extent, 4.0f, 28.0f));
+        flat_to(g, c, s, FLAT_SHRINK, READ_QUARTER, &t->small, under_panels(p, t->small.extent, 16.0f, 6.0f));
+        flat_to(g, c, s, FLAT_SOFTEN, READ_SMALL, &t->soft, under_panels(p, t->soft.extent, 16.0f, 2.0f));
+    }
+    bool join = moving(p) && !joins(p);
+    begin_flat(g, c, s, join ? FLAT_JOIN : FLAT_COPY, join ? READ_JOIN : READ_WHOLE, g->passes[FLAT].shown,
+        t->framebuffers[image], t->extent, all);
+    if (p->panels != 0) {
+        g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->flat_layout, 1, 1, &s->pictures[READ_PANELS], 0, NULL);
+        g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[FLAT].draw[FLAT_PANEL]);
+        g->CmdDraw(c, 4, p->panels, 0, 0);
+    }
+    g->CmdEndRenderPass(c);
+    return true;
+}
+
+static bool record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, const Picture *p) {
+    Targets *t = &g->targets;
+    if (straight(p)) {
+        const uint32_t kind = p->hand.to;
+        VkFramebuffer *to = &t->stages[kind].framebuffers[image];
+        if (!stage_framebuffer(g, kind, g->passes[kind].shown, t->views[image], to)) return false;
+        draw_scene(g, c, s, kind, g->passes[kind].shown, *to, p);
+    } else if (!record_flat(g, c, s, image, p)) return false;
+
+    if (!g->offscreen) return true;
     const VkBufferImageCopy area = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { t->extent.width, t->extent.height, 1 } };
     g->CmdCopyImageToBuffer(c, t->picture.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, t->copy.buffer, 1, &area);
@@ -229,12 +457,16 @@ static void record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, con
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .buffer = t->copy.buffer, .size = VK_WHOLE_SIZE };
     g->CmdPipelineBarrier(c, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, NULL, 1, &to_cpu, 0, NULL);
+    return true;
 }
 
 Outcome targets_draw(Gpu *g, const Picture *picture) {
     Targets *t = &g->targets;
     Slot *s = &g->slots[g->slot];
     if (g->WaitForFences(g->device, 1, &s->done, VK_TRUE, GPU_WAIT_NS) != VK_SUCCESS) return NO_DEVICE;
+    // That was the last frame that could have used what KEEP_FRAMES frames have not.
+    drop_idle(g, KEEP_FRAMES, KEEP_FRAMES);
+    if (!ready(g, picture)) return NO_DEVICE;
 
     uint32_t image = 0;
     if (!g->offscreen) {
@@ -244,14 +476,21 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) return failed(r);
     }
     // From here a failure leaves an image taken and a semaphore signalled, so it always starts the device again.
-    if (picture->kind == SCENE_SIGNAL) memcpy(s->frame.mapped, &picture->signal, sizeof(picture->signal));
-    else memcpy(s->frame.mapped, picture->land.block, sizeof(picture->land.block));
+    uint8_t *blocks = s->frame.mapped;
+    const uint32_t shown_kinds[] = { picture->hand.to, picture->hand.from };
+    for (uint32_t i = 0; i < 2; i++) {
+        uint8_t *to = blocks + shown_kinds[i] % (FLAT + 1u) * FRAME_ROOM;
+        if (shown_kinds[i] == SCENE_LAND) memcpy(to, &picture->land, sizeof(picture->land));
+        if (shown_kinds[i] == SCENE_SIGNAL) memcpy(to, &picture->signal, sizeof(picture->signal));
+        if (shown_kinds[i] == SCENE_GLASS) memcpy(to, &picture->glass, sizeof(picture->glass));
+    }
+    if (!straight(picture)) memcpy(blocks + FLAT * FRAME_ROOM, &picture->flat, sizeof(picture->flat));
     const VkCommandBufferBeginInfo once = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     if (g->ResetCommandPool(g->device, s->pool, 0) != VK_SUCCESS
         || g->BeginCommandBuffer(s->commands, &once) != VK_SUCCESS) return NO_DEVICE;
-    record(g, s->commands, s, image, picture);
-    if (g->EndCommandBuffer(s->commands) != VK_SUCCESS
+    if (!record(g, s->commands, s, image, picture)
+        || g->EndCommandBuffer(s->commands) != VK_SUCCESS
         || g->ResetFences(g->device, 1, &s->done) != VK_SUCCESS) return NO_DEVICE;
 
     const VkPipelineStageFlags at_output = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -261,6 +500,11 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         .pCommandBuffers = &s->commands, .signalSemaphoreCount = shown, .pSignalSemaphores = &t->drawn[image] };
     if (g->QueueSubmit(g->queue, 1, &submit, s->done) != VK_SUCCESS) return NO_DEVICE;
     g->slot = (g->slot + 1) % SLOTS;
+    count_idle(g);
+    if (moving(picture) && picture->hand.keep != 0) {
+        t->still = !t->still;
+        t->kept = true;
+    }
     if (g->offscreen) {
         if (g->WaitForFences(g->device, 1, &s->done, VK_TRUE, 60 * GPU_WAIT_NS) != VK_SUCCESS) return NO_DEVICE;
         t->readable = true;
