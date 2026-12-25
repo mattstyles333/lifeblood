@@ -287,7 +287,7 @@ private fun row(b: BoardSession, now: Long, doubted: Map<String, Doubt>): Row {
     val doubt = b.quickAnswer?.let { doubtOf(doubted, b.openId, it.askId, it.fingerprint) }
     val quick = b.quickAnswer.takeIf { doubt == null }
     val line = if (doubt != null) {
-        if (doubt.state == "failed") "Couldn't check your answer yet. Open it to see." else "Checking your answer…"
+        if (doubt.state == "failed" || doubt.state == "refused") "Couldn't check your answer yet. Open it to see." else "Checking your answer…"
     } else when (b.state) {
         SessionState.NeedsYou -> b.stepLine ?: b.askHeadline ?: "Asking…"
         SessionState.Working -> b.nowLine ?: "Working"
