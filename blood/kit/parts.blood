@@ -410,36 +410,41 @@ pub fn tabs<Msg>(mut v: ui.View<Msg>, look: Look, key: str, labels: [str], activ
 /// A setting that is on or off, as wide as its page. The whole row is the target.
 pub fn switch<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move msg: Msg) {
     let id = hit_id(v, key)
-    let tall: f32 = 28.0
-    let wide: f32 = 50.0
     v.stack(key, ui.Box { min_h: TOUCH + 8.0 }) { mut v =>
         let press = held(mut v, look, id)
         let at = v.spring("on", if on { 1.0 } else { 0.0 }, look.r#move)
-        let lit = ui.clamp01(at)
         press_target(mut v, look, label, press, look.corner_control, move msg)
         v.describe_switch(on)
         v.row("body", ui.Box { min_h: TOUCH + 8.0, gap: look.gap, align: .Center, pad: pads(0.0, 8.0) }) { mut v =>
             v.decorative()
             text(mut v, look, "label", .Body, label)
-            let r = std.num.min<f32>(look.corner_control, tall * 0.5)
-            let track = v.style(ui.Style {
-                bg: .Some(ui.Color.mix_srgb(look.ink.with_alpha(quiet_wash(look)), look.ink, lit))
-                border_w: 1.5
-                border: .Some(ui.Color.mix_srgb(look.soft, look.ink, lit))
-                radius: r
-            })
-            let side = tall - 10.0
-            // A held thumb stretches, and a bouncing one stays inside its track.
-            let long = side + 4.0 * ui.clamp01(press)
-            let x = 5.0 + std.num.clamp(at, -0.08, 1.08) * (wide - 10.0 - long)
-            v.stack("track", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: tall }, pad: ui.Insets { left: x, top: 5.0 }, style: track }) { mut v =>
-                let thumb = v.style(ui.Style {
-                    bg: .Some(ui.Color.mix_srgb(look.soft, look.ground, lit))
-                    radius: std.num.max<f32>(r - 4.0, 2.0)
-                })
-                v.rect("thumb", ui.Box { w: .Fixed { pt: long }, h: .Fixed { pt: side }, style: thumb })
-            }
+            track(mut v, look, at, press)
         }
+    }
+}
+
+/// The track and thumb of a switch, `at` of the way on.
+fn track<Msg>(mut v: ui.View<Msg>, look: Look, at: f32, press: f32) {
+    let tall: f32 = 28.0
+    let wide: f32 = 50.0
+    let lit = ui.clamp01(at)
+    let r = std.num.min<f32>(look.corner_control, tall * 0.5)
+    let track = v.style(ui.Style {
+        bg: .Some(ui.Color.mix_srgb(look.ink.with_alpha(quiet_wash(look)), look.ink, lit))
+        border_w: 1.5
+        border: .Some(ui.Color.mix_srgb(look.soft, look.ink, lit))
+        radius: r
+    })
+    let side = tall - 10.0
+    // A held thumb stretches, and a bouncing one stays inside its track.
+    let long = side + 4.0 * ui.clamp01(press)
+    let x = 5.0 + std.num.clamp(at, -0.08, 1.08) * (wide - 10.0 - long)
+    v.stack("track", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: tall }, pad: ui.Insets { left: x, top: 5.0 }, style: track }) { mut v =>
+        let thumb = v.style(ui.Style {
+            bg: .Some(ui.Color.mix_srgb(look.soft, look.ground, lit))
+            radius: std.num.max<f32>(r - 4.0, 2.0)
+        })
+        v.rect("thumb", ui.Box { w: .Fixed { pt: long }, h: .Fixed { pt: side }, style: thumb })
     }
 }
 

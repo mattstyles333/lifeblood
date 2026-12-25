@@ -209,6 +209,7 @@ internal class Commands(
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
             -> sessions.run(c)
+            "skip_role" -> model.skipRole()
             else -> if (!settings.run(c)) pages.run(c)
         }
     }

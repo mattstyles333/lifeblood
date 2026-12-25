@@ -156,7 +156,7 @@ pub fn Screens.draw(s: Screens, which: Screen, c: Ctx, mut v: ui.View<Msg>) {
 }
 
 /// Hands a screen's own effects on, in their order, as the frame's.
-priv fn pass<Child>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Msg>, wrap: |move Child| -> Msg) {
+pub fn pass<Child, Parent>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Parent>, wrap: |move Child| -> Parent) {
     let last_first: Vec<ui.Effect<Child>> = []
     loop {
         let .Some(e) = from.pop() else { break }

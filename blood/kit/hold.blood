@@ -23,7 +23,7 @@ pub struct Hold {
     priv asked_ns: u64 = 0
 }
 
-/// No hold under way: what a screen outside the kit starts from.
+/// Nothing held: how a screen's state starts.
 pub fn no_hold() -> Hold { Hold {} }
 
 /// Takes a step in the screen's `on`. Gives the item once, at the moment the action should

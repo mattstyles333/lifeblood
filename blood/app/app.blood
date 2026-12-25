@@ -254,6 +254,10 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         app.frame.forget_press(mut app.surface.inner.window)
     }
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
+    if code == ONBOARDING && own {
+        if app.frame.screens.onboarding.offer { app.frame.open_layer(mut app.surface.inner.window, .Onboarding) }
+        else { app.frame.close_layer(mut app.surface.inner.window, Layer.Onboarding.rank()) }
+    }
     // The numbers come every second and show only after they were asked for.
     if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
 }
@@ -375,6 +379,10 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    if next.settings.take_read(mut app.frame.screens.settings) is .Some(id) && app.reading {
+        app.surface.inner.window.input(mut app.frame, .Focus { id })
+        app.surface.step(app.frame, handle)
+    }
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
