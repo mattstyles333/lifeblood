@@ -18,6 +18,7 @@ import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
@@ -197,6 +198,7 @@ internal class Commands(
     private fun query(text: String) {
         ears.typed(text)
         if (text.isBlank()) {
+            Shown.searches.value++
             searching = false
         } else if (!searching) {
             searching = true

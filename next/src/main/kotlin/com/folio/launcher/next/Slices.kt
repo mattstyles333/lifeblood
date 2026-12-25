@@ -304,7 +304,8 @@ internal fun searchSlice(
     heard = ears.heard,
     ears = ears.available,
     note = ears.note,
-    now = System.currentTimeMillis(),
+    // Stamped as it is sent: a time in here would make every change of anything look new.
+    now = 0,
     today = Ranking.startOfDay(System.currentTimeMillis()),
     zones = zoneTable(System.currentTimeMillis() / 1000),
 )
