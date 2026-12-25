@@ -1,10 +1,12 @@
 package com.folio.launcher.places
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.Location
+import android.location.LocationManager
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.folio.launcher.FolioApp
@@ -51,6 +53,10 @@ internal class PlaceTracker(private val app: FolioApp) {
     fun start() {
         ContextCompat.registerReceiver(app, GeofenceReceiver(), IntentFilter(Intent.ACTION_USER_PRESENT),
             ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(app, object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = forgetIfOff()
+        }, IntentFilter(LocationManager.MODE_CHANGED_ACTION), ContextCompat.RECEIVER_NOT_EXPORTED)
+        forgetIfOff()
         scope.launch {
             combine(app.hubConfig.state, app.hub.status) { config, status -> config to status.configured }
                 .distinctUntilChanged().collect { (config, connected) ->
@@ -137,7 +143,17 @@ internal class PlaceTracker(private val app: FolioApp) {
         if (dwelled != null && nearest == null) return
         transition(nearest?.first)
         // Matching no place is only "out" if the fix is clear of every boundary by its own error.
-        store.check(nearest != null || store.located().all { (it.distance(fix) ?: 0f) - margin > (it.radiusM ?: 0) })
+        store.check(nearest != null || clearOf(fix, margin))
+    }
+
+    private fun clearOf(fix: Location, margin: Float, except: String? = null) = store.located()
+        .all { it.id == except || (it.distance(fix) ?: 0f) - margin > (it.radiusM ?: 0) }
+
+    private fun locationOn() = app.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+
+    /** With Location switched off nothing can report a move, so the last verdict is forgotten. */
+    private fun forgetIfOff() {
+        if (!locationOn()) store.check(false)
     }
 
     /**
@@ -147,6 +163,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     fun state(): PlaceState {
         val located = store.located()
         if (located.isEmpty()) return PlaceState.NotSetUp
+        forgetIfOff()
         val checked = store.checked.value
         val maxAge = if (app.background()) WATCHED_MS else UNWATCHED_MS
         if (!app.precise() || checked.places != store.signature() ||
@@ -183,11 +200,15 @@ internal class PlaceTracker(private val app: FolioApp) {
         app.hub.status.first { it.configured }
         if (intent.action == Intent.ACTION_USER_PRESENT) return checkLast()
         val event = GeofencingEvent.fromIntent(intent) ?: return
-        if (event.hasError()) return fences.invalidate()
+        if (event.hasError()) {
+            store.check(false)
+            return fences.invalidate()
+        }
         val ids = event.triggeringGeofences.orEmpty().map { it.requestId }
         when (event.geofenceTransition) {
             Geofence.GEOFENCE_TRANSITION_DWELL -> event.triggeringLocation?.let { locate(it, dwelled = ids) }
             Geofence.GEOFENCE_TRANSITION_EXIT -> if (current.value in ids) {
+                val left = current.value
                 val exit = event.triggeringLocation
                 val latest = newest
                 if (exit != null && latest != null && exit.elapsedRealtimeNanos < latest.elapsedRealtimeNanos) {
@@ -195,7 +216,9 @@ internal class PlaceTracker(private val app: FolioApp) {
                     if (place != null && (place.distance(latest) ?: Float.MAX_VALUE) <= (place.radiusM ?: 0)) return
                 } else if (exit != null) newest = exit
                 transition(null)
-                store.check(true)
+                // Circles can overlap: leaving one says nothing about the others without a fix.
+                val at = newest.takeIf { exit != null }
+                store.check(at != null && clearOf(at, if (at.hasAccuracy()) at.accuracy else 0f, except = left))
             }
         }
     }
@@ -208,6 +231,8 @@ internal class PlaceTracker(private val app: FolioApp) {
             val app = context.applicationContext as FolioApp
             if (app.hubOrNull == null || app.hubConfig.state.value == null) return
             app.hub.status.first { it.configured }
+            // The phone may have moved while it was off.
+            app.places.store.check(false)
             app.places.register()
         }
     }

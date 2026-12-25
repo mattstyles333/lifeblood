@@ -38,7 +38,8 @@ is never logged.
 
 `PlaceTracker.state()` answers at a saved place, out, unknown or not set up, from the fixes and
 geofence events Opagent already gets. A verdict lasts 12 hours with background location, else 30
-minutes. A fix too vague to clear a boundary, lost permission or changed places make it unknown.
+minutes. A fix too vague to clear a boundary, lost permission, Location switched off, a reboot or
+changed places make it unknown.
 
 ## Settings › Places
 
