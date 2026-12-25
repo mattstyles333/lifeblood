@@ -60,7 +60,20 @@ pub struct Ranked {
     pub found: core.Found = core.Found.new()
 }
 
-pub fn Ranked.rebuild(mut r: Ranked, apps: Vec<next.AppRow>) {
+/// Takes a new list. The index is built again only if a name, a key or what is hidden changed, not for a new icon or a
+/// pause; true if it was, and then its opens and picks are gone.
+pub fn Ranked.take(mut r: Ranked, move apps: Vec<next.AppRow>) -> bool {
+    let same = apps.len() == r.apps.len()
+    if same {
+        for i in 0..apps.len() {
+            if apps[i].key != r.apps[i].key || apps[i].label != r.apps[i].label || apps[i].hidden != r.apps[i].hidden { same = false }
+        }
+    }
+    if same { r.apps = move apps } else { r.rebuild(move apps) }
+    !same
+}
+
+priv fn Ranked.rebuild(mut r: Ranked, move apps: Vec<next.AppRow>) {
     let list: Vec<core.App> = Vec.with_capacity(apps.len())
     r.rows.clear()
     for i in 0..apps.len() {
@@ -68,7 +81,7 @@ pub fn Ranked.rebuild(mut r: Ranked, apps: Vec<next.AppRow>) {
         r.rows.insert(apps[i].key.clone(), i)
     }
     r.index = core.Index.of(list)
-    r.apps = apps.clone()
+    r.apps = move apps
 }
 
 /// A rebuild loses both of these, so they follow it every time.

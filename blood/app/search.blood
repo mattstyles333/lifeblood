@@ -23,6 +23,8 @@ pub struct State {
     pub slice: Slice = Slice {}
     ranked: Ranked = Ranked {}
     opens: std.Map<str, Vec<i64>> = std.Map.new()
+    /// A new app list the index has not been built from yet.
+    fresh: Option<Vec<next.AppRow>> = .None
     pub shown: Shown = Shown {}
     pub typed: str = ""
     pub tab: u64 = 0
@@ -70,10 +72,8 @@ priv fn same_picks(a: std.Map<str, str>, b: std.Map<str, str>) -> bool {
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code == next.APPS {
         let .Some(got) = next.decode<next.AppsSlice>(data) else { return false }
-        s.ranked.rebuild(got.apps)
-        s.ranked.remember(s.opens, s.slice)
-        // Now, not later: the rows on screen are places in the old list.
-        s.refresh(s.typed.clone())
+        // Kept until nothing moves. Until then the rows are places in the old list, and open what they name.
+        s.fresh = .Some(got.apps.clone())
         return false
     }
     if code == next.OPENS {
@@ -81,7 +81,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         s.opens = move got.opens
         s.ranked.remember(s.opens, s.slice)
         s.refresh(s.typed.clone())
-        return false
+        return true
     }
     if code != next.SEARCH { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
@@ -95,6 +95,17 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     }
     if !s.slice.sending { s.pressed = false }
     true
+}
+
+/// Which apps the rows stand for now, in order: a press on a row that has changed means nothing.
+pub fn State.rows(s: State) -> str {
+    let all = ""
+    if s.shown.top is .Some(row) { if row < s.ranked.apps.len() { all.push(s.ranked.apps[row].key) } }
+    for row in s.shown.rest {
+        all.push("\n")
+        if row < s.ranked.apps.len() { all.push(s.ranked.apps[row].key) }
+    }
+    all
 }
 
 /// The letters of the longest tab name.
@@ -175,6 +186,16 @@ fn field_box() -> ui.Id { body_id().child("typed").child("line").child("field") 
 /// Once after every event: what opening, closing and the microphone ask of the field and the shell, and where the pages
 /// and the tab's mark lie. The only place that moves them, so a finger or a spring never rebuilds the tree.
 pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Msg>, mut out: next.Out) {
+    // Building the index takes a phone a few frames' time, so not under anything that moves; but never open on an old one.
+    if s.fresh is .Some(_) {
+        if (open && !s.open) || (!w.motion.busy(w.now_ns) && !w.eph.scroll_busy(w.now_ns)) {
+            if std.mem.replace(mut s.fresh, .None) is .Some(apps) {
+                if s.ranked.take(move apps) { s.ranked.remember(s.opens, s.slice) }
+                s.refresh(s.typed.clone())
+                w.invalidate()
+            }
+        } else { w.pending = w.pending.join(.Paint) }
+    }
     if open != s.open {
         s.open = open
         if open {
@@ -221,8 +242,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
     let wide = c.width
     if wide <= 0.0 { return }
     s.fit(c)
-    let (_, lines) = line_size(s, c)
-    c.fields.enlarge("search", line_font(s, c), lines)
+    size(s, mut c)
     let tabs = s.tabs()
     let at = s.at().to_f32() - s.drag / wide
     let longest = s.longest()
@@ -263,6 +283,12 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
 priv fn hold_mark(mut w: ui.Scene<next.Msg>, a: f32, b: f32) {
     next.hold_at(mut w, end_id(0), .X, a)
     next.hold_at(mut w, end_id(1), .X, b)
+}
+
+/// Gives Android's editor the typed words' size.
+pub fn size(s: State, mut c: next.Ctx) {
+    let (_, lines) = line_size(s, c)
+    c.fields.enlarge("search", line_font(s, c), lines)
 }
 
 /// How far below its place the typed line starts, so that it comes from the finger that called it.

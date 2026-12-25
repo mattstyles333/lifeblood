@@ -78,8 +78,9 @@ priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32,
     let p = ui.clamp01(press)
     let r = std.num.min<f32>(corner, h * 0.5)
     let tall = lerp(r * 2.0, h, p)
-    v.col("inner", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.spacer("above", .Fill, .Fill)
+    v.col("inner", ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
+        // Nothing here may fill sideways: in a control sized by its words, that costs the words their room.
+        v.spacer("above", .Fixed { pt: 0.0 }, .Fixed { pt: h - tall })
         let st = v.style(ui.Style {
             gradient: .Some(ui.Gradient {
                 from: l.ink.with_alpha(0.035 * p * k), to: l.ink.with_alpha((0.012 + 0.063 * p) * k), vertical: true
