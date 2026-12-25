@@ -16,7 +16,13 @@ pub const FADE: f32 = 56.0
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
 /// The clock's node. Holding it shows the scene's numbers.
-pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock") }
+pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
+
+/// The one left edge of the page's words: the page's own, or further in where a panel's words can't reach it.
+pub fn edge(look: kit.Look) -> f32 { std.num.max<f32>(look.page_pad, 8.0 + look.gap + 4.0) }
+
+/// A panel's margin, so that the words inside it start on `edge`.
+pub fn panel_margin(look: kit.Look) -> f32 { edge(look) - look.gap - 4.0 }
 
 /// The ground under words that stand on the scene: solid, with a fading lower edge where `fade` asks for one. It
 /// takes its material from the look, and is denser where the look's air is brighter (`mist`), so that small white
@@ -75,7 +81,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // With lines under it, the ground runs on into theirs, and fades there.
         ground(mut v, look, !followed)
-        let room = ui.Insets { left: look.page_pad, top: c.top + TOP, right: look.page_pad, bottom: if followed { look.gap } else { FADE * 0.5 } }
+        let room = ui.Insets { left: edge(look), top: c.top + TOP, right: look.page_pad, bottom: if followed { look.gap } else { FADE } }
         v.col("words", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
             clock(mut v, look, c.model.clock)
             let date = match c.model.home.ringer {
@@ -100,9 +106,9 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
     let shown = wanted && !words.is_empty()
     let open = v.spring("quote", if shown { 1.0 } else { 0.0 }, if shown { look.enter } else { look.exit })
     if open <= 0.01 || words.is_empty() { return }
-    let wide = std.num.max<f32>(c.width - 2.0 * (look.page_pad + look.gap + 4.0), 120.0)
+    let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
     kit.enter(mut v, look, "arrival", 0, open) { mut v =>
-        v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, look.gap) }) { mut v =>
+        v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(panel_margin(look), look.gap) }) { mut v =>
             kit.panel(mut v, look, "quote") { mut v =>
                 let said = next.lines.fit(mut v, "“${words}”", look.font(.Body), wide, 4)
                 kit.text(mut v, look, "words", .Body, said)

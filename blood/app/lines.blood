@@ -78,7 +78,15 @@ pub fn fit<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font, wide: f32, lines
         let cut = "${words[0..mid]}…"
         if v.measure_text(cut, font) <= room { low = mid } else { high = mid }
     }
-    "${words[0..low].trim()}…"
+    // Back to the last whole word, unless that loses half of what fits.
+    let end = low
+    while end > low / 2 {
+        let before = words.floor_char_boundary(end - 1)
+        if words[before..end] == " " { break }
+        end = before
+    }
+    let kept = if end > low / 2 { end } else { low }
+    "${words[0..kept].trim()}…"
 }
 
 priv fn dot<Msg>(mut v: ui.View<Msg>, colour: ui.Color) {
@@ -87,7 +95,7 @@ priv fn dot<Msg>(mut v: ui.View<Msg>, colour: ui.Color) {
 
 priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64, margin: f32) {
     let look = c.look
-    let wide = std.num.max<f32>(c.width - 2.0 * (margin + look.gap + 4.0), 120.0)
+    let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(margin, 0.0) }) { mut v =>
         kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { at }) { mut v =>
@@ -112,10 +120,10 @@ priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64, margi
 /// A quiet line: only its words, on the date's edge. One that needs the owner too is in the accent.
 priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64) {
     let look = c.look
-    let wide = std.num.max<f32>(c.width - 2.0 * look.page_pad, 120.0)
+    let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
     let large = scale(c) > 1.3
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
-    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: next.home.edge(look), right: look.page_pad } }) { mut v =>
         kit.row(mut v, look, "row", "${line.text}${detail}", .Tap { at }) { mut v =>
             let text = fit(mut v, line.text, look.font(.Body), wide, if large { 2 } else { 1 })
             if line.kind == NEEDS_OWNER { kit.text(mut v, look, "text", .Body, text, .Accent) }
@@ -134,11 +142,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if shows(c) {
             v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 next.home.ground(mut v, look, true)
-                v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0, pad: ui.Insets { bottom: next.home.FADE * 0.5 } }) { mut v =>
+                v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0, pad: ui.Insets { bottom: next.home.FADE } }) { mut v =>
                     for k in 0..shown.len() {
                         let line = lines[shown[k]]
                         kit.enter(mut v, look, line.id, k, open) { mut v =>
-                            if k == 0 && needs { asking(c, mut v, line, shown[k], std.num.max<f32>(look.page_pad - look.gap - 4.0, 8.0)) }
+                            if k == 0 && needs { asking(c, mut v, line, shown[k], next.home.panel_margin(look)) }
                             else { quiet(c, mut v, line, shown[k]) }
                         }
                     }
@@ -180,7 +188,14 @@ priv fn dismiss(mut s: State, id: str, mut out: next.Out) {
 }
 
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
-    let .Some(id) = line_at(s, c, t.id) else { return }
+    let .Some(id) = line_at(s, c, t.id) else {
+        // The hub moved the dragged line out of sight before the finger left it: its offset still has to go.
+        if !s.drag.is_empty() && (t.phase is .End || t.phase is .Cancel) {
+            s.dx = 0.0
+            s.loose = true
+        }
+        return
+    }
     match t.phase {
         .Move => {
             s.drag = id.clone()
