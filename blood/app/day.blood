@@ -162,9 +162,17 @@ priv fn tasks(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 if i > 0 { kit.divider(mut v, look, "line") }
                 kit.row(mut v, look, "row", said, .Tick { id: t.id.clone(), done: !done, date: s.slice.date.clone() }) { mut v =>
                     mark(mut v, c, "mark", done, t.next)
-                    kit.text(mut v, look, "label", .Body, t.label, if done { .Soft } else { .Ink })
-                    if t.time != "" {
-                        kit.text_end(mut v, look, "time", .Number, t.time, if t.next && !done { .Accent } else { .Soft })
+                    let tone: kit.Tone = if done { .Soft } else { .Ink }
+                    let when: kit.Tone = if t.next && !done { .Accent } else { .Soft }
+                    // At very large text the time goes under its task, which keeps the whole width.
+                    if look.pt(look.body.size) > look.body.size * 1.5 {
+                        v.col("words", ui.Box { w: .Fill }) { mut v =>
+                            kit.text(mut v, look, "label", .Body, t.label, tone)
+                            if t.time != "" { kit.text(mut v, look, "time", .Number, t.time, when) }
+                        }
+                    } else {
+                        kit.text(mut v, look, "label", .Body, t.label, tone)
+                        if t.time != "" { kit.text_end(mut v, look, "time", .Number, t.time, when) }
                     }
                 }
             }
@@ -188,6 +196,8 @@ priv fn sleep(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         let pair = stage.label.replace(" ", "\u{a0}")
         words = if words == "" { pair } else { "${words}\u{a0}· ${pair}" }
     }
+    kit.text(mut v, look, "slept_over", .Meta, "Sleep", .Soft)
+    v.describe_heading()
     v.grid("sleep", ui.Box { w: .Fill, h: .Fixed { pt: 12.0 } }, widths.view_of()) { mut v =>
         for stage in stages {
             let strength: f32 = if stage.name == "Deep" { 1.0 } else if stage.name == "REM" { 0.7 } else if stage.name == "Light" { 0.45 } else { 0.2 }
