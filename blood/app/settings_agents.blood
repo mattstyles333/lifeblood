@@ -1,23 +1,453 @@
-/// Agents and Permissions: one step in from Settings, which draws the heading and the way back above what `draw` adds. S4
-/// fills this file. A safety switch sends only from a real press on its own row.
+/// Agents and Permissions: one step in from Settings, which draws the heading and the way back above what `draw` adds.
+/// Every switch and button is drawn from the slice and sends from its own press only. What removes a guard or allows
+/// several things at once asks first.
+///
+/// Three rules keep a press to what was seen. A switch's node is keyed by the value it shows, so a press that began on
+/// the other value, or a held key, finds nothing once the slice changes. A confirmation is keyed by what it names, so it
+/// ends when that changes. One row sends at most once within `AGAIN_NS`, whichever way it asks.
 namespace next.settings_agents
 
+/// Longer than the wait before a held key starts to repeat, and each repeat starts it again.
+priv const AGAIN_NS: u64 = 800000000
+
 pub enum Msg {
-    Hold(kit.HoldStep)
+    Tools { on: bool }
+    Tool { name: str, on: bool }
+    AskAllow
+    Allow { waiting: str }
+    Undo { id: str }
+    Control { on: bool }
+    A11y { on: bool }
+    Shizuku { on: bool }
+    ShizukuGrant
+    AskRemove { list: str, pkg: str }
+    Remove { list: str, pkg: str }
+    Add { list: str }
+    Grant { id: str }
+    GrantAll
+    Cancel
 }
 
+@derive(Copy)
 pub struct State {
+    /// The confirmation that is open, as the node it names. `Settings` drops it on Back and on leaving the page.
     pub hold: kit.Hold = kit.no_hold()
+    sent: ui.Id = ui.NO_KEY
+    sent_ns: u64 = 0
 }
 
 /// Whether the group's page is here. Until it is, its row opens today's Settings.
-pub fn drawn(_group: next.settings.Group) -> bool { false }
+pub fn drawn(group: next.settings.Group) -> bool { group is .Agents | .Perms }
 
-pub fn draw(_s: State, _c: next.Ctx, _slice: next.settings.Slice, _group: next.settings.Group, mut _v: ui.View<Msg>) {}
+priv fn named(what: str) -> ui.Id { ui.Id.none().child(what) }
 
-pub fn on(mut s: State, c: next.Ctx, _slice: next.settings.Slice, m: Msg, mut cmds: ui.Cmds<Msg>, mut _out: next.Out) {
+priv fn removal(list: str, pkg: str) -> str { "remove $list $pkg" }
+
+priv fn allowance(waiting: str) -> str { "allow $waiting" }
+
+priv fn onoff(on: bool) -> str { if on { "on" } else { "off" } }
+
+priv fn add_name(mut list: str, name: str) {
+    if list != "" { list.push(", ") }
+    list.push(name)
+}
+
+/// The tools that are stored on and wait for a permission, by name.
+priv fn waiting_tools(slice: next.settings.Slice) -> str {
+    let names = ""
+    if slice.agents.tools is .Some(t) {
+        for i in 0..t.rows.len() { if t.rows[i].waiting { add_name(mut names, t.rows[i].title) } }
+    }
+    names
+}
+
+/// The slice says which tools wait, not for what, so the two tools with an Android permission are named here.
+priv fn tool_waits_for(slice: next.settings.Slice, name: str) -> str {
+    if slice.agents.tools is .Some(t) {
+        for i in 0..t.rows.len() { if t.rows[i].waiting && t.rows[i].name == name { return t.rows[i].title.clone() } }
+    }
+    ""
+}
+
+priv fn turns_on(slice: next.settings.Slice, perm: str) -> str {
+    match perm {
+        "calendar" => tool_waits_for(slice, "calendar")
+        "location" => tool_waits_for(slice, "location")
+        _ => ""
+    }
+}
+
+priv fn guards_have(list: Vec<next.settings.Guard>, pkg: str) -> bool {
+    for i in 0..list.len() { if list[i].pkg == pkg { return true } }
+    false
+}
+
+priv fn section<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, name: str, about: str) {
+    v.col(key, ui.Box { gap: 4.0, pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+        kit.text(mut v, look, "name", .Title, name)
+        v.describe_heading()
+        if about != "" { kit.text(mut v, look, "about", .Meta, about, .Soft) }
+    }
+}
+
+/// The one large line of a page: what is so now.
+priv fn headline<Msg>(mut v: ui.View<Msg>, look: kit.Look, line: str, more: str) {
+    kit.panel(mut v, look, "headline") { mut v =>
+        kit.text(mut v, look, "line", .Title, line)
+        if more != "" { kit.text(mut v, look, "more", .Body, more, .Soft) }
+    }
+}
+
+priv fn line<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, words: str) {
+    if words == "" { return }
+    kit.text(mut v, look, key, .Meta, words, .Soft)
+}
+
+/// The question, the thing that does it and the way out, under the row that asked.
+priv fn confirm<Msg>(mut v: ui.View<Msg>, look: kit.Look, what: str, question: str, yes: str, move msg: Msg, move no: Msg) {
+    v.col(what, ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 12.0 } }) { mut v =>
+        kit.text(mut v, look, "question", .Body, question, .Accent)
+        kit.button(mut v, look, "yes", yes, .Filled, move msg)
+        kit.button(mut v, look, "no", "Cancel", .Quiet, move no)
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.settings.Group, mut v: ui.View<Msg>) {
+    match group {
+        .Agents => draw_agents(s, c.look, slice, mut v)
+        .Perms => draw_perms(c.look, slice, mut v)
+        _ => ()
+    }
+}
+
+priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    let tools_line = ""
+    if slice.agents.tools is .Some(t) {
+        if !t.on { tools_line = "Phone tools are off." }
+        else {
+            let live: u64 = 0
+            for i in 0..t.rows.len() { if t.rows[i].on { live += 1 } }
+            tools_line = if t.rows.is_empty() { "Phone tools are on." } else { "Agents can use $live of ${t.rows.len()} phone tools." }
+        }
+    }
+    let control_line = ""
+    if slice.agents.control is .Some(k) {
+        control_line = if k.on { "The hub can control this phone." } else { "The hub can't control this phone." }
+    }
+    if tools_line == "" && control_line == "" {
+        headline(mut v, look, "Agents can't act from here.",
+            if slice.trial { "This trial app has no phone tools and no hub control. Opagent itself answers for this phone, with its own settings." }
+            else { "Phone tools and hub control have nothing to show yet." })
+    } else if tools_line == "" {
+        headline(mut v, look, control_line, "")
+    } else {
+        headline(mut v, look, tools_line, control_line)
+    }
+
+    if slice.agents.tools is .Some(t) { draw_tools(s, look, t, mut v) }
+    draw_changes(look, slice, mut v)
+    if slice.agents.control is .Some(k) { draw_control(s, look, slice, k, mut v) }
+}
+
+priv fn draw_tools(s: State, look: kit.Look, t: next.settings.Tools, mut v: ui.View<Msg>) {
+    section(mut v, look, "tools", "Phone tools",
+        "Lets your agents ask this phone things while Opagent is showing. Nothing is sent unless an agent asks, and only for what you leave on.")
+    let master: kit.Setting = kit.Setting { label: "Phone tools", help: t.status.clone() }
+    kit.switch_row(mut v, look, "tools:${onoff(t.on)}", master, t.on, |on: bool| -> Msg { .Tools { on } })
+
+    let waiting = ""
+    for i in 0..t.rows.len() { if t.rows[i].waiting { add_name(mut waiting, t.rows[i].title) } }
+    if t.on && t.lacking > 0 && waiting != "" {
+        let ask: kit.Setting = kit.Setting { label: "Allow all", help: "Waiting for Android: $waiting", state: "Asks first ›" }
+        kit.value_row(mut v, look, "allow", ask, .AskAllow)
+        let what = allowance(waiting)
+        if s.hold.id == named(what) {
+            confirm(mut v, look, what, "Ask Android for what these need, and turn them on: $waiting?", "Allow them",
+                .Allow { waiting: waiting.clone() }, .Cancel)
+        }
+    }
+
+    for i in 0..t.rows.len() {
+        let name = t.rows[i].name.clone()
+        let on = t.rows[i].on
+        let waits = t.rows[i].waiting
+        let state = if !t.on { if on { "On, but phone tools are off" } else if waits { "Waiting, and phone tools are off" } else { "Off" } }
+            else if waits { "Waiting: off until Android allows it" }
+            else if t.rows[i].needs != "" { "Off. ${t.rows[i].needs}." }
+            else if on { "On" } else { "Off" }
+        let row: kit.Setting = kit.Setting {
+            label: t.rows[i].title.clone(), help: t.rows[i].detail.clone(), state: state.clone(), disabled: !t.on, waiting: waits
+        }
+        let key = name.clone()
+        kit.switch_row(mut v, look, "tool:$key:${onoff(on)}:${onoff(waits)}", row, on,
+            |want: bool| -> Msg { .Tool { name: name.clone(), on: want } })
+        if waits && t.on {
+            let drop: kit.Setting = kit.Setting { label: "Don't turn ${t.rows[i].title} on", state: "Stops it waiting" }
+            kit.value_row(mut v, look, "drop:$key", drop, .Tool { name: key.clone(), on: false })
+        }
+    }
+}
+
+priv fn draw_changes(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    if slice.agents.changes.is_empty() { return }
+    section(mut v, look, "changes", "Recent changes by agents", "")
+    for i in 0..slice.agents.changes.len() {
+        let label = slice.agents.changes[i].label.clone()
+        let time = slice.agents.changes[i].time.clone()
+        let id = slice.agents.changes[i].id.clone()
+        if id == "" {
+            let done: kit.Setting = kit.Setting { label: label.clone(), state: time.clone(), disabled: true }
+            kit.value_row(mut v, look, "done:$i", done, .Cancel)
+        } else {
+            let row: kit.Setting = kit.Setting { label: label.clone(), state: "$time · Undo ›" }
+            kit.value_row(mut v, look, "undo:$id", row, .Undo { id: id.clone() })
+        }
+    }
+}
+
+priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: next.settings.Control, mut v: ui.View<Msg>) {
+    section(mut v, look, "control", "Hub control", "")
+    let hub: kit.Setting = kit.Setting {
+        label: "Let the hub control this phone"
+        help: "The hub can run actions here: read state, change sound and settings, open apps and pages. Sending needs your tap on the phone for that exact text. The hub can't turn this on."
+    }
+    kit.switch_row(mut v, look, "hub:${onoff(k.on)}", hub, k.on, |on: bool| -> Msg { .Control { on } })
+
+    let off = if k.on { "" } else { " · hub control is off, so the hub can't use it" }
+    let a11y: kit.Setting = kit.Setting {
+        label: "Accessibility module"
+        help: "Lets the hub read the screen, and tap, type and scroll. It won't read protected apps, or tap, type or scroll in messaging or protected apps.\n${k.a11y.status}"
+        state: "${if k.a11y.on { "On" } else { "Off" }}$off"
+    }
+    kit.switch_row(mut v, look, "a11y:${onoff(k.a11y.on)}", a11y, k.a11y.on, |on: bool| -> Msg { .A11y { on } })
+    let screen: kit.Setting = kit.Setting { label: "Android's Accessibility settings", state: "Turn Opagent on there ›" }
+    kit.value_row(mut v, look, "a11y_settings", screen, .Grant { id: "a11y_settings" })
+    let info: kit.Setting = kit.Setting {
+        label: "App info", help: "On Android 13 and later, first use ⋮ › Allow restricted settings.", state: "Open ›"
+    }
+    kit.value_row(mut v, look, "app_info", info, .Grant { id: "app_info" })
+
+    let shizuku: kit.Setting = kit.Setting {
+        label: "Shizuku module"
+        help: "Lets the hub run shell commands, stop apps and switch Wi-Fi and Bluetooth. A shell command waits for your tap on the phone for that exact command.\n${k.shizuku.status}"
+        state: "${if k.shizuku.on { "On" } else { "Off" }}$off"
+    }
+    kit.switch_row(mut v, look, "shizuku:${onoff(k.shizuku.on)}", shizuku, k.shizuku.on, |on: bool| -> Msg { .Shizuku { on } })
+    let grant: kit.Setting = kit.Setting { label: "Grant Shizuku", state: "${k.shizuku.action} ›" }
+    kit.value_row(mut v, look, "shizuku_grant", grant, .ShizukuGrant)
+    let get: kit.Setting = kit.Setting {
+        label: "Get Shizuku", help: "After a reboot, Shizuku without root needs wireless debugging started again.", state: "Open its site ›"
+    }
+    kit.value_row(mut v, look, "shizuku_get", get, .Grant { id: "shizuku_get" })
+
+    section(mut v, look, "actions", "What the hub can do",
+        if k.on { "" } else { "Nothing runs while hub control is off." })
+    for i in 0..k.actions.len() {
+        let id = k.actions[i].id.clone()
+        let missing = k.actions[i].missing.clone()
+        let grantable = k.actions[i].grantable
+        let state = if missing == "" { "Ready" } else if grantable { "Needs $missing · Allow ›" } else { "Needs $missing" }
+        let also = ""
+        if grantable {
+            if missing.contains("READ_CALENDAR") { let t = turns_on(slice, "calendar"); if t != "" { add_name(mut also, t) } }
+            if missing.contains("_LOCATION") { let t = turns_on(slice, "location"); if t != "" { add_name(mut also, t) } }
+        }
+        let row: kit.Setting = kit.Setting {
+            label: k.actions[i].label.clone(), help: if also == "" { "" } else { "Also turns on $also" }, state: state.clone()
+            disabled: !grantable, waiting: grantable
+        }
+        kit.value_row(mut v, look, "action:$id:${onoff(grantable)}", row, .Grant { id: "action:$id" })
+    }
+
+    draw_guards(s, look, mut v, "protected", "Protected apps",
+        "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.", k.guarded)
+    draw_guards(s, look, mut v, "messaging", "Messaging apps",
+        "The default SMS and phone apps, WhatsApp, Telegram, Signal, Messenger, Gmail, Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front.",
+        k.messaging)
+
+    section(mut v, look, "log", "Recent hub actions", "")
+    if k.recent.is_empty() { line(mut v, look, "none", "No actions yet.") }
+    for i in 0..k.recent.len() {
+        v.col("recent:$i", ui.Box { gap: 2.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 4.0 } }) { mut v =>
+            kit.text(mut v, look, "label", .Body, k.recent[i].label)
+            line(mut v, look, "time", k.recent[i].time)
+        }
+    }
+}
+
+priv fn draw_guards(s: State, look: kit.Look, mut v: ui.View<Msg>, list: str, name: str, about: str, apps: Vec<next.settings.Guard>) {
+    section(mut v, look, list, name, about)
+    for i in 0..apps.len() {
+        let pkg = apps[i].pkg.clone()
+        let label = apps[i].label.clone()
+        let row: kit.Setting = kit.Setting { label: label.clone(), state: "Remove… ›" }
+        kit.value_row(mut v, look, "$list:$pkg", row, .AskRemove { list: list.clone(), pkg: pkg.clone() })
+        let what = removal(list, pkg)
+        if s.hold.id == named(what) {
+            confirm(mut v, look, what, "Remove $label from ${name}? Agents' actions will no longer refuse in it for this reason.",
+                "Remove $label", .Remove { list: list.clone(), pkg: pkg.clone() }, .Cancel)
+        }
+    }
+    let add: kit.Setting = kit.Setting { label: "Add an app", state: "Choose ›" }
+    kit.value_row(mut v, look, "add:$list", add, .Add { list: list.clone() })
+}
+
+/// Access that Android gives on a page of its own, which `grant_all` can't ask for.
+priv fn special(id: str) -> bool {
+    match id {
+        "background_location" | "notification_access" | "usage_access" | "dnd" | "overlay" | "write_settings"
+            | "exact_alarms" | "battery" | "default_home" => true
+        _ => false
+    }
+}
+
+/// Granted access that can be taken back on the page its id opens.
+priv fn reopens(id: str) -> bool {
+    match id {
+        "notification_access" | "usage_access" | "dnd" | "overlay" | "write_settings" | "exact_alarms" => true
+        _ => false
+    }
+}
+
+priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    let missing: u64 = 0
+    let askable = false
+    let also = ""
+    for i in 0..slice.perms.len() {
+        if slice.perms[i].granted { continue }
+        missing += 1
+        if !special(slice.perms[i].id) && !slice.perms[i].blocked {
+            askable = true
+            let t = turns_on(slice, slice.perms[i].id)
+            if t != "" { add_name(mut also, t) }
+        }
+    }
+    let head = if slice.perms.is_empty() { "Nothing to show yet." } else if missing == 0 { "Everything is allowed." }
+        else if missing == 1 { "1 permission needs attention." } else { "$missing permissions need attention." }
+    headline(mut v, look, head,
+        "What Opagent can ask Android for. Hub control and phone tools also have their own switches, in Agents on this phone.")
+
+    if missing > 0 {
+        section(mut v, look, "attention", "Needs attention", "")
+        if askable {
+            let all: kit.Setting = kit.Setting {
+                label: "Grant all", help: if also == "" { "Android asks for each one it can, one after another." } else { "Also turns on $also" }
+                state: "Ask Android ›"
+            }
+            kit.value_row(mut v, look, "grant_all", all, .GrantAll)
+        }
+    }
+    for i in 0..slice.perms.len() {
+        if slice.perms[i].granted { continue }
+        let id = slice.perms[i].id.clone()
+        let blocked = slice.perms[i].blocked
+        let tool = turns_on(slice, id)
+        let help = slice.perms[i].detail.clone()
+        if tool != "" { help.push("\nAlso turns on "); help.push(tool) }
+        if blocked {
+            let row: kit.Setting = kit.Setting {
+                label: slice.perms[i].label.clone(), help: help.clone(), state: "Blocked by Android · Open App info ›", waiting: true
+            }
+            kit.value_row(mut v, look, "blocked:$id", row, .Grant { id: "app_info" })
+            let again: kit.Setting = kit.Setting { label: "Try ${slice.perms[i].label} again", state: "Ask Android ›" }
+            kit.value_row(mut v, look, "again:$id", again, .Grant { id: id.clone() })
+        } else {
+            let row: kit.Setting = kit.Setting {
+                label: slice.perms[i].label.clone(), help: help.clone(), state: "Not allowed · Allow ›", waiting: true
+            }
+            kit.value_row(mut v, look, "need:$id", row, .Grant { id: id.clone() })
+        }
+    }
+
+    if missing < slice.perms.len() { section(mut v, look, "allowed", "Allowed", "") }
+    for i in 0..slice.perms.len() {
+        if !slice.perms[i].granted { continue }
+        let id = slice.perms[i].id.clone()
+        let opens = reopens(id)
+        let row: kit.Setting = kit.Setting {
+            label: slice.perms[i].label.clone(), help: slice.perms[i].detail.clone()
+            state: if opens { "Allowed · Change ›" } else { "Allowed" }, disabled: !opens
+        }
+        kit.value_row(mut v, look, "ok:$id", row, .Grant { id: id.clone() })
+    }
+    if missing < slice.perms.len() {
+        let info: kit.Setting = kit.Setting { label: "App info", help: "Take a permission back in Android.", state: "Open ›" }
+        kit.value_row(mut v, look, "app_info", info, .Grant { id: "app_info" })
+    }
+}
+
+/// False for the same row again so soon: a held key, or a finger twice before the slice answered.
+priv fn fresh(mut s: State, c: next.Ctx, what: str) -> bool {
+    let id = named(what)
+    let soon = s.sent == id && c.now_ns.saturating_sub(s.sent_ns) < AGAIN_NS
+    s.sent = id
+    s.sent_ns = c.now_ns
+    !soon
+}
+
+/// Each arm checks the slice again: what no longer holds sends nothing.
+pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    let asked = s.hold.id
+    // Any press ends an open confirmation.
+    s.hold = kit.no_hold()
     match m {
-        .Hold(step) => { let _ = s.hold.on(step, c.now_ns, mut cmds, |_item| false, |x| .Hold(x)) }
+        .Tools { on } => {
+            if slice.agents.tools is .Some(t) {
+                if t.on != on && fresh(mut s, c, "tools") { out.send(.Tools { on }) }
+            }
+        }
+        .Tool { name, on } => {
+            if slice.agents.tools is .Some(t) {
+                for i in 0..t.rows.len() {
+                    if !t.on || t.rows[i].name != name || (t.rows[i].on == on && !t.rows[i].waiting) { continue }
+                    if fresh(mut s, c, "tool $name") { out.send(.Tool { name: name.clone(), on }) }
+                }
+            }
+        }
+        .AskAllow => s.hold.id = named(allowance(waiting_tools(slice)))
+        .Allow { waiting } => {
+            if slice.agents.tools is .Some(t) {
+                let what = allowance(waiting)
+                if t.on && t.lacking > 0 && waiting == waiting_tools(slice) && asked == named(what) && fresh(mut s, c, what) {
+                    out.send(.ToolsAllow)
+                }
+            }
+        }
+        .Undo { id } => {
+            for i in 0..slice.agents.changes.len() {
+                if id != "" && slice.agents.changes[i].id == id && fresh(mut s, c, "undo $id") { out.send(.ChangeUndo { id: id.clone() }) }
+            }
+        }
+        .Control { on } => {
+            if slice.agents.control is .Some(k) {
+                if k.on != on && fresh(mut s, c, "control") { out.send(.Control { on }) }
+            }
+        }
+        .A11y { on } => {
+            if slice.agents.control is .Some(k) {
+                if k.a11y.on != on && fresh(mut s, c, "a11y") { out.send(.A11y { on }) }
+            }
+        }
+        .Shizuku { on } => {
+            if slice.agents.control is .Some(k) {
+                if k.shizuku.on != on && fresh(mut s, c, "shizuku") { out.send(.Shizuku { on }) }
+            }
+        }
+        .ShizukuGrant => { if fresh(mut s, c, "shizuku_grant") { out.send(.ShizukuGrant) } }
+        .AskRemove { list, pkg } => s.hold.id = named(removal(list, pkg))
+        .Remove { list, pkg } => {
+            if slice.agents.control is .Some(k) {
+                let there = if list == "protected" { guards_have(k.guarded, pkg) } else { guards_have(k.messaging, pkg) }
+                let what = removal(list, pkg)
+                if there && asked == named(what) && fresh(mut s, c, what) {
+                    out.send(.AppGuard { list: list.clone(), pkg: pkg.clone(), on: false })
+                }
+            }
+        }
+        .Add { list } => { if fresh(mut s, c, "add $list") { out.send(.AppGuard { list: list.clone(), pkg: "", on: true }) } }
+        .Grant { id } => { if fresh(mut s, c, "grant $id") { out.send(.Grant { id: id.clone() }) } }
+        .GrantAll => { if fresh(mut s, c, "grant_all") { out.send(.GrantAll) } }
+        .Cancel => ()
     }
 }
 
