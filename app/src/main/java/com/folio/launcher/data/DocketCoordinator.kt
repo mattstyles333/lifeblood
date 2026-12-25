@@ -76,9 +76,16 @@ internal class DocketCoordinator(
 
     /** Starts the open card's reads again, by hand, after they stopped. */
     fun rereadPeek() {
-        if (extra.value.peek == null) return
+        val card = extra.value.peek ?: return
         peekJob?.cancel()
         extra.update { it.copy(peek = it.peek?.copy(stopped = false, loading = true)) }
+        // A subagent's card is read after the board, and a refused password stopped the board poll: ask again.
+        if (card.rootId != card.openId && extra.value.openCode == null &&
+            extra.value.openCodeLink == OpenCodeLink.Unauthorized
+        ) {
+            extra.update { it.copy(openCodeLink = null) }
+            openCode.pollNow()
+        }
         peekJob = scope.launch { peekLoop() }
     }
 
@@ -177,10 +184,12 @@ internal class DocketCoordinator(
                 }
                 if (outcome is AnswerOutcome.Sent) FolioBuzz.tear(app)
                 // Only the line about this same request: another send's doubt stays.
-                if (outcome is AnswerOutcome.Sent && unseen[pair.first to session.rootId]?.askId == quick.askId) {
-                    unseen.remove(pair.first to session.rootId)
+                if (outcome is AnswerOutcome.Sent) {
+                    unseen.remove(LineKey(pair.first, session.rootId, session.openId, quick.askId))
                 }
-                if (uncertain(outcome)) holdUnseen(pair.first, session.rootId, PeekNotice(quick.askId, UNSURE))
+                if (uncertain(outcome)) {
+                    holdUnseen(pair.first, session.rootId, PeekNotice(quick.askId, UNSURE, session.openId))
+                }
                 if (changes(outcome)) {
                     client.reprobeNextTick()
                     openCode.wake()
@@ -205,16 +214,48 @@ internal class DocketCoordinator(
     private fun uncertain(outcome: AnswerOutcome): Boolean =
         outcome == AnswerOutcome.Unknown || (outcome is AnswerOutcome.Refused && outcome.status >= 500)
 
-    /** "Couldn't tell" lines the owner may not have seen, by server and root session: the next docket opens with it. */
-    private val unseen = HashMap<Pair<String, String>, PeekNotice>()
+    /** One request's line: two sessions under one root never share it. */
+    private data class LineKey(val url: String, val rootId: String, val sessionId: String, val askId: String)
+
+    /** "Couldn't tell" lines the owner may not have seen: each docket opened on that root shows the oldest one. */
+    private val unseen = LinkedHashMap<LineKey, PeekNotice>()
+
+    /** The line the open card has drawn, so closing that card doesn't keep it for a second showing. */
+    private var shownNotice: PeekNotice? = null
+
+    /**
+     * True when the screen calls [noticeShown]. Next's doesn't (it shares this class), so there a kept line counts as
+     * shown once a card opens with it; without that it would come back on every opening.
+     */
+    var reportsDrawn = false
+
+    /** The docket drew [notice] on the card [token]. */
+    fun noticeShown(token: Long, notice: PeekNotice) {
+        val card = extra.value.peek?.takeIf { it.token == token } ?: return
+        shownNotice = notice
+        val url = card.server?.url ?: extra.value.openCodePair?.first ?: return
+        unseen.remove(LineKey(url, card.rootId, notice.sessionId, notice.askId))
+    }
+
+    /**
+     * Keeps the card's "couldn't tell" line if it was never drawn, before the card goes or another line takes its
+     * place: a session can leave the board right after its reply.
+     */
+    private fun keepUnshown() {
+        val card = extra.value.peek ?: return
+        val notice = card.notice?.takeIf { it.text == UNSURE && it != shownNotice } ?: return
+        val url = card.server?.url ?: extra.value.openCodePair?.first ?: return
+        unseen[LineKey(url, card.rootId, notice.sessionId, notice.askId)] = notice
+    }
 
     /** Puts [notice] on the open card for that session, or keeps it for the next one opened. */
     private fun holdUnseen(url: String, rootId: String, notice: PeekNotice) {
         val card = extra.value.peek
         if (openCode.started && card != null && card.rootId == rootId) {
+            keepUnshown()
             extra.update { it.copy(peek = it.peek?.copy(notice = notice)) }
         } else {
-            unseen[url to rootId] = notice
+            unseen[LineKey(url, rootId, notice.sessionId, notice.askId)] = notice
         }
     }
 
@@ -292,6 +333,10 @@ internal class DocketCoordinator(
         val token = ++peekSerial
         peekSeen = session.finishedMs?.let { PeekSeen(token, session.rootId, it) }
         if (session.stepLine != null) markPeekSeen(token)
+        keepUnshown()
+        val url = extra.value.openCodePair?.first
+        val kept = unseen.keys.firstOrNull { it.url == url && it.rootId == session.rootId }?.let { unseen.remove(it) }
+        shownNotice = kept.takeUnless { reportsDrawn }
         extra.update {
             it.copy(
                 peek = SessionPeek(
@@ -303,7 +348,7 @@ internal class DocketCoordinator(
                     openInstalled = installed,
                     readAtMs = System.currentTimeMillis(),
                     token = token,
-                    notice = it.openCodePair?.let { pair -> unseen.remove(pair.first to session.rootId) },
+                    notice = kept,
                 ),
             )
         }
@@ -318,6 +363,7 @@ internal class DocketCoordinator(
 
     /** The card's drag down, a tap outside it, Back, or Home: the read stops with it. */
     fun closePeek() {
+        keepUnshown()
         peekJob?.cancel()
         peekJob = null
         peekTotalsJob?.cancel()
@@ -453,6 +499,7 @@ internal class DocketCoordinator(
         }
         val ticket = AnswerTicket(peek.token, peek.openId, peek.rootId, server.url, server.password)
         answerInFlight = ticket
+        shownNotice = null
         extra.update { state ->
             val card = state.peek ?: return@update state
             state.copy(peek = card.copy(sendingId = ask.id, notice = null))
@@ -621,16 +668,17 @@ internal class DocketCoordinator(
         // card closed and reopened (or a paste in between) is a different one, and is left alone,
         // except for "couldn't tell", which the owner has to see before pressing again.
         if (sameServer && uncertain(outcome) && (!sameCard || !openCode.started)) {
-            holdUnseen(ticket.url, ticket.rootId, PeekNotice(ask.id, text))
+            holdUnseen(ticket.url, ticket.rootId, PeekNotice(ask.id, text, ask.sessionId))
         }
         if (sameCard && sameServer) {
+            if (text.isNotEmpty()) keepUnshown()
             extra.update { state ->
                 val card = state.peek ?: return@update state
                 if (card.token != ticket.token) return@update state
                 state.copy(
                     peek = card.copy(
                         sendingId = "",
-                        notice = if (text.isEmpty()) card.notice else PeekNotice(ask.id, text),
+                        notice = if (text.isEmpty()) card.notice else PeekNotice(ask.id, text, ask.sessionId),
                         // An uncertain outcome leaves no control live until the card re-reads.
                         awaitingRefresh = card.awaitingRefresh || uncertain(outcome),
                     ),
@@ -793,10 +841,6 @@ internal class DocketCoordinator(
         val current = extra.value.peek ?: return
         val row = board.all.firstOrNull { it.rootId == current.rootId && it.openId == current.openId }
         if (row == null) {
-            // A subagent's question goes with its answer: keep "couldn't tell" for the root's next docket.
-            val kept = current.notice?.takeIf { it.text == UNSURE && current.openId != current.rootId }
-            val url = current.server?.url
-            if (kept != null && url != null) unseen[url to current.rootId] = kept
             closePeek()
             return
         }

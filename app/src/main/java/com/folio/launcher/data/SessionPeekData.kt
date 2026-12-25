@@ -466,7 +466,7 @@ data class PeekData(
 )
 
 /** What the last answer attempt said, for the card to show once (kept across the card's refreshes). */
-data class PeekNotice(val askId: String, val text: String)
+data class PeekNotice(val askId: String, val text: String, val sessionId: String = "")
 
 /** What became of one press, for a caller that outlives the card. */
 enum class Delivery {
