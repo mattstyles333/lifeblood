@@ -78,6 +78,7 @@ pub enum Command {
     Unhide { key: str }
     Ringer { to: str }
     Media { act: str }
+    RingerAccess
     Query { text: str }
     Pick { text: str, key: str }
     Send { target: str, text: str }
@@ -105,6 +106,7 @@ pub fn Command.json(c: Command) -> str {
         .Hide { key } => "{\"do\":\"hide\",\"key\":${quoted(key)}}"
         .Unhide { key } => "{\"do\":\"unhide\",\"key\":${quoted(key)}}"
         .Ringer { to } => "{\"do\":\"ringer\",\"to\":${quoted(to)}}"
+        .RingerAccess => "{\"do\":\"ringer_access\"}"
         .Media { act } => "{\"do\":\"media\",\"act\":${quoted(act)}}"
         .Query { text } => "{\"do\":\"query\",\"text\":${quoted(text)}}"
         .Pick { text, key } => "{\"do\":\"pick\",\"text\":${quoted(text)},\"key\":${quoted(key)}}"

@@ -1,50 +1,370 @@
-/// Glass: one glass form turning in coloured light. For now an empty night; the host already draws what this file and
-/// `shaders/glass*` give it, so the scene can be made without touching any other file:
+/// Glass: one thick clear form turning slowly in the dark, with coloured light bent through it and falling below it.
+/// Everything that moves is worked out here, in the form's own space; `shaders/glass*` only follow the rays.
 ///
-/// 1. `glass_back.vert`/`.frag`, 3 vertices, painted first, over the whole picture and behind everything.
-/// 2. `glass.vert`/`.frag`, `vertices` x `instances` of a triangle list, numbered by `gl_VertexIndex` and `gl_InstanceIndex`
-///    alone. Depth is tested and written, no side is culled, and colour is premultiplied by its alpha. 0 draws nothing.
-///
-/// Both read `GlassFrame` as set 0, binding 0. `host/glass.h` says whether edges get four samples.
+/// The host paints `glass_back` over the whole picture (the light below), then `glass` over the box around the form.
 namespace scene
 
-/// What Glass remembers between frames. Any fields will do, up to 1 KB.
+const LAMPS: u32 = 6
+const SHEETS: u32 = 5
+/// An array's length must be written out, so these are repeated in the structs below.
+const SWEEPS: u32 = 2
+const CARRIED: u32 = 8
+
+/// How far the eye is from the form, whose radius is about 1, and half the width of the view there.
+priv const AWAY: f32 = 5.0
+priv const VIEW_WIDTH: f32 = 1.0
+/// The sphere around the form.
+priv const REACH: f32 = 1.22
+/// The form's middle, up from the middle of the window as a part of half its height.
+priv const RAISED: f32 = 0.275
+/// A sweep of light around the rim is gone after this long.
+priv const SWEEP_LIFE: f32 = 2.6
+/// Heavy, and it swings past a little before it rests.
+priv const HEFT: motion.Spring = motion.Spring { duration: 1.25, bounce: 0.34 }
+priv const WOBBLE: motion.Spring = motion.Spring { duration: 0.85, bounce: 0.62 }
+priv const KINDLE: motion.Spring = motion.Spring { duration: 1.1, bounce: 0.0 }
+
+/// The colours of the light, linear.
 @repr(C)
 @derive(Copy)
+struct Hues { amber: math.Vec3, teal: math.Vec3, violet: math.Vec3 }
+
+/// Light running both ways around the rim from the angle `from`.
+@repr(C)
+@derive(Copy)
+struct Sweep { from: f32 = 0.0, age: f32 = 0.0, on: f32 = 0.0 }
+
+/// A working agent's light: how far around its loop inside the glass, and how bright.
+@repr(C)
+@derive(Copy)
+struct Carried { along: f32 = 0.0, power: Follow = Follow {} }
+
+/// What Glass remembers between frames.
+@repr(C)
 pub struct Glass {
-    /// Seconds, wrapped.
-    turn: f32
+    /// The turn and the sways, each at its own pace, so the same pose doesn't come round again.
+    turns: [f32; 5]
+    pull_x: Follow
+    pull_y: Follow
+    wobble_x: Follow
+    wobble_y: Follow
+    page: Follow
+    hues: Hues
+    sweeps: [Sweep; 2]
+    carried: [Carried; 8]
 }
 
-/// One frame of Glass for the shaders, up to 1 KB; std140. The host reads the first two numbers.
+/// A soft-edged rectangle of light far away, seen through the glass: its direction, and `across`, one of its own axes.
 @repr(C)
 @derive(Copy)
+struct Lamp {
+    toward: math.Vec3
+    half_width: f32
+    across: math.Vec3
+    half_height: f32
+    colour: math.Vec3
+    soft: f32
+    /// Its other axis.
+    rise: math.Vec3
+    /// How far red and blue stand apart, which makes a rainbow of it.
+    fringe: f32
+}
+
+/// A sheet of light on the dark below: bright along a bent line through `x`, `y`, and fading to one side of it. Places are
+/// in half widths of the window from its middle, up.
+@repr(C)
+@derive(Copy)
+struct Sheet { x: f32, y: f32, slope: f32, bend: f32, reach: f32, length: f32, hue: f32, power: f32 }
+
+/// One frame of Glass for the shaders. Mirrors the block in `shaders/glass.glsl`; the host reads the first two numbers.
+@repr(C)
 pub struct GlassFrame {
     vertices: u32
     instances: u32
-    spare_a: u32
-    spare_b: u32
+    carried_count: u32
+    /// The window's height over its width.
+    tall: f32
+    /// The eye, and the ray through a place in the window: `ahead + x * right + y * up` with x and y in -1..1.
+    eye: math.Vec3
+    /// Size of a pixel at distance 1.
+    pixel: f32
+    right: math.Vec3
+    reach: f32
+    up: math.Vec3
+    spare_a: f32
+    ahead: math.Vec3
+    spare_b: f32
+    /// The form is where all of these planes are behind you, with the edges between them melted together.
+    sides: [math.Vec4; 3]
+    faces: [math.Vec4; 2]
+    /// The box around the form in the window, -1..1: left, bottom, right, top.
+    bounds: math.Vec4
+    lamps: [Lamp; 6]
+    amber: math.Vec3
+    spare_c: f32
+    teal: math.Vec3
+    spare_d: f32
+    violet: math.Vec3
+    spare_e: f32
+    sheets: [Sheet; 5]
+    /// Angle, how far each way, strength, width.
+    sweeps: [math.Vec4; 2]
+    /// Place in the form, and power.
+    carried: [math.Vec4; 8]
 }
 
-fn Glass.new() -> Glass { Glass { turn: 0.0 } }
+fn hues_for(t: Theme) -> Hues {
+    Hues {
+        amber: tint(math.Vec3 { x: 1.0, y: 0.31, z: 0.035 }, t.accent, t.strength)
+        teal: tint(math.Vec3 { x: 0.02, y: 0.56, z: 0.47 }, t.ground, t.strength)
+        violet: tint(math.Vec3 { x: 0.36, y: 0.10, z: 0.98 }, t.horizon, t.strength)
+    }
+}
+
+fn Hues.toward(a: Hues, b: Hues, t: f32) -> Hues {
+    Hues { amber: a.amber.lerp(b.amber, t), teal: a.teal.lerp(b.teal, t), violet: a.violet.lerp(b.violet, t) }
+}
+
+/// Radians a second of each of `turns`.
+fn pace(i: u32) -> f32 {
+    match i {
+        0 => 0.0370
+        1 => 0.1270
+        2 => 0.0931
+        3 => 0.2113
+        _ => 0.0617
+    }
+}
+
+fn Glass.new() -> Glass {
+    Glass {
+        turns: [0.0, 0.0, 0.0, 0.0, 0.0]
+        pull_x: Follow {}
+        pull_y: Follow {}
+        wobble_x: Follow {}
+        wobble_y: Follow {}
+        page: Follow {}
+        hues: hues_for(Theme {})
+        sweeps: [Sweep {}; 2]
+        carried: [Carried {}; 8]
+    }
+}
 
 /// Glass is about to be shown again after another scene: colours jump to the theme's, and old touches are forgotten.
-fn Glass.enter(mut g: Glass, state: State) { g.settle(state) }
+fn Glass.enter(mut g: Glass, state: State) {
+    g.hues = hues_for(state.theme)
+    g.sweeps = [Sweep {}; 2]
+    g.wobble_x = Follow {}
+    g.wobble_y = Follow {}
+    g.pull_x = Follow { x: state.pointer_x }
+    g.pull_y = Follow { x: state.pointer_y }
+    g.page = Follow { x: state.page }
+}
 
 /// Moves it on by `dt` seconds.
 fn Glass.advance(mut g: Glass, state: State, dt: f32) {
-    g.turn += dt
-    if g.turn >= 3600.0 { g.turn -= 3600.0 }
+    for i in 0..g.turns.len() {
+        g.turns[i] += pace(i.to_u32()) * dt
+        if g.turns[i] >= std.f32.TAU { g.turns[i] -= std.f32.TAU }
+    }
+    g.pull_x = g.pull_x.toward(HEFT, state.pointer_x, dt)
+    g.pull_y = g.pull_y.toward(HEFT, state.pointer_y, dt)
+    g.page = g.page.toward(HEFT, state.page, dt)
+    g.wobble_x = g.wobble_x.toward(WOBBLE, 0.0, dt)
+    g.wobble_y = g.wobble_y.toward(WOBBLE, 0.0, dt)
+    g.hues = g.hues.toward(hues_for(state.theme), 1.0 - (-(dt * 3.0)).exp())
+    for sweep in mut g.sweeps {
+        if sweep.on > 0.0 {
+            sweep.age += dt
+            if sweep.age >= SWEEP_LIFE { sweep = Sweep {} }
+        }
+    }
+    for i in 0..CARRIED {
+        let c = g.carried[i.to_u64()]
+        let wanted = i < state.agents
+        if wanted || c.power.x > 0.0 {
+            if c.power.x <= 0.0 { c.along = poise(i) }
+            c.power = c.power.toward(KINDLE, if wanted { 1.0 } else { 0.0 }, dt)
+            if !wanted && c.power.x < 0.004 { c.power = Follow {} }
+            // Never even: it lingers in the corners.
+            c.along += dt * (0.34 + 0.05 * i.to_f32()) * (1.0 + 0.35 * std.f32.sin(3.0 * c.along))
+            if c.along >= std.f32.TAU { c.along -= std.f32.TAU }
+            g.carried[i.to_u64()] = c
+        }
+    }
 }
 
 /// The still picture for calm.
-fn Glass.settle(mut g: Glass, state: State) { g.turn = 0.0 }
+fn Glass.settle(mut g: Glass, state: State) {
+    g = Glass.new()
+    g.hues = hues_for(state.theme)
+    for i in 0..CARRIED {
+        g.carried[i.to_u64()] = Carried {
+            along: poise(i)
+            power: Follow { x: if i < state.agents { 1.0 } else { 0.0 } }
+        }
+    }
+}
+
+/// How the form is held: its own axes as columns, in the space of the eye (x right, y up, z towards the eye).
+fn Glass.pose(g: Glass) -> math.Mat3 {
+    let yaw = -0.20 + 0.30 * std.f32.sin(g.turns[1]) + 0.12 * std.f32.sin(g.turns[3] + g.turns[4])
+    let pitch = -0.68 + 0.22 * std.f32.sin(g.turns[2]) + 0.08 * std.f32.sin(g.turns[3])
+    let lean_x = 0.55 * g.pull_x.x + g.wobble_x.x
+    let lean_y = 0.45 * g.pull_y.x + g.wobble_y.x
+    math.Mat3.from_rotation_y(yaw + lean_x)
+        .mul(math.Mat3.from_rotation_x(pitch + lean_y))
+        .mul(math.Mat3.from_rotation_z(-g.turns[0]))
+}
 
 /// A finger came down at `x`, `y` of the window, 0..1 from the top left. Two touches with no `advance` between them were
 /// never seen apart: the second replaces the first.
-fn Glass.touch(mut g: Glass, aspect: f32, x: f32, y: f32) {}
+fn Glass.touch(mut g: Glass, aspect: f32, x: f32, y: f32) {
+    let right = (2.0 * x - 1.0) * widened(aspect)
+    let up = ((1.0 - 2.0 * y) - RAISED) * widened(aspect) / aspect
+    // The side that is pressed goes back.
+    let far = std.num.max(std.f32.sqrt(right * right + up * up), 0.35)
+    g.wobble_x.v += 1.5 * right / far * std.num.min(1.0, 1.3 / far)
+    g.wobble_y.v -= 1.5 * up / far * std.num.min(1.0, 1.3 / far)
+    let at = g.pose().transpose().mul_vec3(math.Vec3.new(right, up, 0.0))
+    let slot: u64 = if g.sweeps[1].on > 0.0 && g.sweeps[1].age <= 0.0 { 1 } else if g.sweeps[0].on <= 0.0 || (g.sweeps[1].on > 0.0 && g.sweeps[0].age > g.sweeps[1].age) || g.sweeps[0].age <= 0.0 { 0 } else { 1 }
+    g.sweeps[slot] = Sweep { from: std.f32.atan2(at.y, at.x), age: 0.0, on: 1.0 }
+}
 
-/// `w.page.x`, `w.pointer_x.x` and `w.pointer_y.x` are the eased page and tilt.
+/// Half the width of the view at the form. A wide window sees more on each side, not a bigger form.
+fn widened(aspect: f32) -> f32 { VIEW_WIDTH * std.num.max(aspect / 0.47, 1.0) }
+
+/// A plane by the way it faces and how far out it is.
+fn plane(x: f32, y: f32, z: f32, out: f32) -> math.Vec4 { math.Vec3.new(x, y, z).normalize_or_zero().extend(out) }
+
+fn side(i: u32) -> math.Vec4 {
+    match i {
+        0 => plane(0.743, 0.669, 0.10, 0.49)
+        1 => plane(0.480, -0.877, -0.12, 0.65)
+        _ => plane(-1.0, 0.040, 0.06, 0.55)
+    }
+}
+
+/// The two broad faces are not parallel: the glass is a wedge, and spreads colours even through its middle.
+fn face(i: u32) -> math.Vec4 {
+    if i == 0 { plane(0.10, -0.06, 1.0, 0.44) } else { plane(-0.05, 0.10, -1.0, 0.44) }
+}
+
+fn poise(i: u32) -> f32 {
+    let at = 0.7 + i.to_f32() * 2.399963
+    at - std.f32.TAU * std.f32.floor(at / std.f32.TAU)
+}
+
+/// Where light `i` is inside the glass, `along` its loop: following the sides, some way in, and wandering from face to face.
+fn carried_at(i: u32, along: f32) -> math.Vec3 {
+    let way = if i % 2 == 0 { along } else { -along }
+    let dx = std.f32.cos(way)
+    let dy = std.f32.sin(way)
+    let sum: f32 = 0.0
+    for s in 0..3 {
+        let p = side(s.to_u32())
+        let near = std.num.max((p.x * dx + p.y * dy) / p.w, 0.0)
+        sum += near * near * near * near
+    }
+    let out = (0.74 - 0.075 * (i % 4).to_f32()) / std.f32.sqrt(std.f32.sqrt(std.num.max(sum, 0.01)))
+    math.Vec3.new(dx * out, dy * out, 0.15 * std.f32.sin(2.0 * way + i.to_f32()))
+}
+
+fn lamp(at: math.Vec3, lean: f32, half_width: f32, half_height: f32, soft: f32, fringe: f32, colour: math.Vec3) -> Lamp {
+    let toward = at.normalize_or_zero()
+    let flat = toward.cross(math.Vec3.Y).normalize_or_zero()
+    let rise = flat.cross(toward)
+    let across = flat.scale(std.f32.cos(lean)).add(rise.scale(std.f32.sin(lean)))
+    Lamp { toward, half_width, across, half_height, colour, soft, rise: toward.cross(across), fringe }
+}
+
+/// The light around the form, in the space of the eye: -z is ahead. Straight ahead is dark, so the middle of the glass is.
+fn lamps_for(h: Hues, page: f32) -> [Lamp; 6] {
+    let white = math.Vec3 { x: 0.95, y: 0.93, z: 1.0 }
+    [
+        lamp(math.Vec3.new(0.95, 0.35, -0.75), 0.25, 0.07, 0.9, 0.06, 0.03, h.amber.scale(4.0))
+        lamp(math.Vec3.new(-0.11, -0.07, -1.0), -0.45, 0.012, 0.11, 0.032, 0.0, h.teal.scale(1.2))
+        lamp(math.Vec3.new(0.35, -0.95, -0.7), 1.2, 0.10, 0.7, 0.10, 0.03, h.violet.scale(3.4))
+        lamp(math.Vec3.new(-0.45, 0.95, -0.55), 1.0, 0.04, 1.1, 0.04, 0.02, white.scale(3.4))
+        lamp(math.Vec3.new(-0.70, -0.75, -0.2), 0.7, 0.05, 0.8, 0.05, 0.02, h.amber.scale(4.0))
+        lamp(math.Vec3.new(0.13, 0.05, -1.0), -0.25, 0.040, 0.24, 0.030, 0.022, white.scale(0.22))
+    ]
+}
+
+/// The light that has come through and lies below. It slides as the form turns, a little more for the nearer sheets.
+fn sheets_for(g: Glass) -> [Sheet; 5] {
+    let a = 0.17 * std.f32.sin(g.turns[1]) + 0.22 * (g.pull_x.x + g.wobble_x.x) - 0.10 * g.page.x
+    let b = 0.05 * std.f32.sin(g.turns[2]) + 0.08 * (g.pull_y.x + g.wobble_y.x)
+    let c = 0.13 * std.f32.sin(g.turns[4] + 0.6) - 0.6 * a
+    [
+        Sheet { x: -0.34 + a, y: -0.63 + b, slope: 0.20 + 0.5 * b, bend: -0.10, reach: 0.17, length: 0.62, hue: 0.0, power: 1.25 }
+        Sheet { x: 0.10 + 0.6 * a, y: -0.585 + b, slope: -0.14 + 0.5 * a, bend: -0.05, reach: 0.07, length: 0.30, hue: 0.0, power: 1.30 }
+        Sheet { x: 0.40 + c, y: -0.68 + b, slope: -0.40 + 0.4 * c, bend: 0.06, reach: 0.24, length: 0.46, hue: 1.0, power: 1.05 }
+        Sheet { x: 0.80 + a, y: -0.50 - b, slope: -0.36, bend: 0.06, reach: 0.14, length: 0.46, hue: 2.0, power: 1.15 }
+        Sheet { x: 0.35 + c, y: -1.62 - b, slope: -0.34, bend: 0.0, reach: 0.12, length: 0.50, hue: 2.0, power: 0.26 }
+    ]
+}
+
+fn Sweep.look(s: Sweep) -> math.Vec4 {
+    if s.on <= 0.0 { return math.Vec4.new(0.0, 0.0, 0.0, 1.0) }
+    let left = 1.0 - s.age / SWEEP_LIFE
+    math.Vec4.new(s.from, 3.3 * (1.0 - left * left), 2.4 * left * smoothstep(0.0, 0.08, s.age), 0.07 + 0.08 * s.age)
+}
+
 fn glass_view(w: World, aspect: f32, height: f32) -> GlassFrame {
-    GlassFrame { vertices: 0, instances: 0, spare_a: 0, spare_b: 0 }
+    let g = w.glass
+    let own = g.pose().transpose()
+    let wide = widened(aspect)
+    let high = wide / aspect
+    let across = wide / AWAY
+    // The form is raised by lowering the eye and the view with it, so it is always seen from straight ahead.
+    let ahead = math.Vec3.new(0.0, -RAISED * high / AWAY, -1.0)
+    let lamps = lamps_for(g.hues, g.page.x)
+    let light = math.Mat3.from_rotation_y(-0.35 * g.page.x)
+    for l in mut lamps {
+        l.toward = own.mul_vec3(light.mul_vec3(l.toward))
+        l.across = own.mul_vec3(light.mul_vec3(l.across))
+        l.rise = l.toward.cross(l.across)
+    }
+    let carried = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 8]
+    let count: u32 = 0
+    for i in 0..CARRIED {
+        let c = g.carried[i.to_u64()]
+        if c.power.x > 0.0 {
+            carried[count.to_u64()] = carried_at(i, c.along).extend(c.power.x)
+            count += 1
+        }
+    }
+    // In a low window the light below comes up with its foot.
+    let sheets = sheets_for(g)
+    let low = std.num.min(1.0 / aspect / 2.1, 1.0)
+    for s in mut sheets { s.y *= low }
+    let edge = REACH * 1.03
+    GlassFrame {
+        vertices: 6
+        instances: 1
+        carried_count: count
+        tall: 1.0 / aspect
+        eye: own.mul_vec3(math.Vec3.new(0.0, 0.0, AWAY))
+        pixel: 2.0 * high / AWAY / std.num.max(height, 1.0)
+        right: own.mul_vec3(math.Vec3.new(across, 0.0, 0.0))
+        reach: REACH
+        up: own.mul_vec3(math.Vec3.new(0.0, high / AWAY, 0.0))
+        spare_a: 0.0
+        ahead: own.mul_vec3(ahead)
+        spare_b: 0.0
+        sides: [side(0), side(1), side(2)]
+        faces: [face(0), face(1)]
+        bounds: math.Vec4.new(-edge / wide, RAISED - edge / high, edge / wide, RAISED + edge / high)
+        lamps
+        amber: g.hues.amber
+        spare_c: 0.0
+        teal: g.hues.teal
+        spare_d: 0.0
+        violet: g.hues.violet
+        spare_e: 0.0
+        sheets
+        sweeps: [g.sweeps[0].look(), g.sweeps[1].look()]
+        carried
+    }
 }

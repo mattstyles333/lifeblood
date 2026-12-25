@@ -1,11 +1,14 @@
 package com.folio.launcher.next
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Rect
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.AppShortcut
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
@@ -13,12 +16,13 @@ import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
-import com.folio.launcher.notify.LineActions
 import com.folio.launcher.home.HomePage
+import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -96,6 +100,23 @@ internal class Commands(
 
     fun resumed() {
         leftAt = 0L
+        if (ringerAccess) {
+            ringerAccess = false
+            model.onAccessReturned()
+        }
+    }
+
+    /** Android's Do Not Disturb access screen; the services hear the answer when home is back. */
+    private var ringerAccess = false
+
+    private fun askRingerAccess() {
+        if (ringerAccess) return
+        ringerAccess = true
+        model.openAccess(AccessScreen.Dnd)
+        scope.launch {
+            model.accessRequests.first()
+            runCatching { activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+        }
     }
 
     fun route(page: String, reset: Boolean) =
@@ -120,6 +141,7 @@ internal class Commands(
                 "vibrate" -> model.setRinger(RingerVisual.Vibrate)
                 "silent" -> model.setRinger(RingerVisual.Silent)
             }
+            "ringer_access" -> askRingerAccess()
             "media" -> when (c.text("act")) {
                 "toggle" -> model.playPause(activity)
                 "next" -> model.skipTrack()
