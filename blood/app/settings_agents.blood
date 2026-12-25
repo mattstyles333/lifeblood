@@ -247,7 +247,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
     let off = if k.on { "" } else { " · hub control is off, so the hub can't use it" }
     let a11y: kit.Setting = kit.Setting {
         label: "Accessibility module"
-        help: "Lets the hub read the screen, tap, type and scroll, go Back or Home, open recent apps, notifications and quick settings, and lock the phone. It won't read protected apps, or tap, type or scroll in messaging or protected apps. It does read the screen in messaging apps. Notifications of both can still be read.\n${k.a11y.status}"
+        help: "Lets the hub read the screen, tap, type and scroll, go Back or Home, open recent apps, notifications and quick settings, and lock the phone. It won't read protected apps, or tap, type or scroll in them or in the messaging apps guarded below. It does read the screen in messaging apps. Notifications of both can still be read.\n${k.a11y.status}"
         state: "${if k.a11y.on { "On" } else { "Off" }}$off"
     }
     kit.switch_row(mut v, look, "a11y:${onoff(k.a11y.on)}", a11y, k.a11y.on, |on: bool| -> Msg { .A11y { on } })
