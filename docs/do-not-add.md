@@ -9,7 +9,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   the home screen), no foreground service, no media3, and no car templates or voice search. Owner ask
   2026-12-21: "give opagent full access to all android permissions period - then expose em all to
   hub" — `SYSTEM_ALERT_WINDOW` is declared and asked for on Settings › Permissions; no overlay UI is
-  drawn yet. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front.
+  drawn yet. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front, and Search (one spoken phrase through Hex, after a press), only while Search is on screen and Opagent is in front.
   No audio background listening. The same owner ask allows the hub phone-event listeners (Bluetooth
   ACL, Wi-Fi NetworkCallback, missed-call call-log ContentObserver, `SMS_RECEIVED`, Activity
   Recognition transitions and charger power) only while Settings › Hub control is on and each

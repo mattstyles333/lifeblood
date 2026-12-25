@@ -24,28 +24,42 @@ internal fun voiceSource(context: Context): VoiceSource {
         context.getSharedPreferences("notebook", 0).getBoolean("hub", false))
 }
 
-/** One recognizer per note. Only a terminal callback may start the next segment. */
+/**
+ * One recognizer per note. Only a terminal callback may start the next segment.
+ * [once] takes a single utterance instead: it ends itself, [partial] gets the text so far and
+ * [ended] says the microphone part is over and the final text is on its way.
+ */
 internal class Hex(
     context: Context, component: ComponentName, private val handsFree: Boolean,
     private val checkpoint: (String) -> Boolean,
     private val finished: (String) -> Unit,
+    private val once: Boolean = false,
+    private val partial: ((String) -> Unit)? = null,
+    private val ended: () -> Unit = {},
 ) : RecognitionListener {
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context, component)
     private val handler = Handler(Looper.getMainLooper())
     private var stopping = false
     private var closed = false
     private var speaking = false
-    private val quiet = Runnable { stop("Stopped after 30 s of quiet · saved") }
+    private var heard = false
+    private val quiet = Runnable { stop(if (once) "" else "Stopped after 30 s of quiet · saved") }
+    private val limit = Runnable { stop() }
     private val timeout = Runnable { close("Hex didn't answer · try again") }
     private var notice = ""
     private val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-GB")
-        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 10_000L)
+        .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (once) 1_500L else 10_000L)
+        .apply { if (partial != null) putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true) }
 
     fun start() {
         recognizer.setRecognitionListener(this)
         if (handsFree) handler.postDelayed(quiet, 30_000)
+        if (once) {
+            handler.postDelayed(quiet, 10_000)
+            handler.postDelayed(limit, 60_000)
+        }
         listen()
     }
 
@@ -60,6 +74,7 @@ internal class Hex(
         notice = reason
         handler.removeCallbacks(quiet)
         handler.postDelayed(timeout, 10_000)
+        ended()
         runCatching { recognizer.stopListening() }.onFailure { close("Hex didn't answer · try again") }
     }
 
@@ -86,6 +101,8 @@ internal class Hex(
         if (handsFree && speaking && !stopping) handler.postDelayed(quiet, 30_000)
         speaking = false
         handler.postDelayed(timeout, 10_000)
+        if (once) handler.removeCallbacks(quiet)
+        ended()
     }
 
     private fun segment(text: String?) {
@@ -96,6 +113,7 @@ internal class Hex(
             if (handsFree && !stopping) handler.postDelayed(quiet, 30_000)
         }
         if (!text.isNullOrBlank() && !checkpoint(text)) return close("Couldn't save · Retry")
+        if (once) return close(if (text.isNullOrBlank() && !heard) "Nothing heard · try again" else "")
         if (stopping) close(notice) else listen()
     }
 
@@ -114,6 +132,13 @@ internal class Hex(
     override fun onReadyForSpeech(params: Bundle?) = Unit
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
-    override fun onPartialResults(partialResults: Bundle?) = Unit
+    override fun onPartialResults(partialResults: Bundle?) {
+        if (closed || partial == null) return
+        val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+        if (text.isNullOrBlank()) return
+        heard = true
+        handler.removeCallbacks(quiet)
+        partial.invoke(text)
+    }
     override fun onEvent(eventType: Int, params: Bundle?) = Unit
 }
