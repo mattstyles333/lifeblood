@@ -286,7 +286,12 @@ pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
         if page.name() != name || list.contains(page) { continue }
         list.push(page)
     }
-    if !list.contains(.Home) { try { list.insert(0, .Home)? } catch { _ => () } }
+    if !list.contains(.Home) {
+        // An order without home gets it in front.
+        let rest = move list
+        list = [.Home]
+        for page in rest { list.push(page) }
+    }
     if list == f.pages { return }
     f.drop_finger(mut w)
     f.pages = move list
