@@ -65,8 +65,8 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 ## When it draws
 
 - Never while paused, without a surface, or after `SCENE_REST`. The caller stops asking for vsyncs then.
-- Calm shows one frame, and another only when the size, scene, theme, panels, five-minute time slot (land) or number of
-  agents (Signal, Glass) changes.
+- Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
+  five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
