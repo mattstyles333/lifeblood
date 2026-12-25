@@ -250,7 +250,8 @@ internal class Commands(
             }
             "screen" -> {
                 screen = c.text("name")
-                ScreenSource.attach(activity, screen)
+                // The name still arrives as Next leaves; only one in sight is attached.
+                if (!away) ScreenSource.attach(activity, screen)
             }
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
