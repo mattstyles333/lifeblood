@@ -285,6 +285,7 @@ internal object SettingsDesk {
             add(HealthDesk.granted)
             if (!trial) {
                 add(app.hub.status)
+                add(app.push.state)
                 add(app.updates.panel)
                 add(app.places.store.enabled)
                 add(app.places.store.current)
@@ -414,7 +415,9 @@ internal object SettingsDesk {
                 ok = link == OpenCodeLink.Ok,
             ),
             hub = status?.let {
-                HubRow(it.configured, HubText.statusLine(it, System.currentTimeMillis()), it.syncing, "")
+                var line = HubText.statusLine(it, System.currentTimeMillis())
+                if (it.configured) line += "\nPush wake: ${app.push.state.value.text}"
+                HubRow(it.configured, line, it.syncing, "")
             },
             jev = JevRow(
                 state = if (now.keyMissing) "no_clip" else when (s.brain) {

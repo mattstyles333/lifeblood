@@ -22,6 +22,7 @@ import com.folio.launcher.notify.PhoneSounds
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.notify.SoundRole
 import com.folio.launcher.phone.actions.HubControl
+import com.folio.launcher.phone.actions.Needs
 import com.folio.launcher.phone.actions.PhoneActions
 import com.folio.launcher.power.shizuku.ShizukuState
 import com.folio.launcher.roleRefusedWithoutAsking
@@ -414,6 +415,9 @@ internal class SettingsCommands(
                 val permissions = hubRuntimePermissions(missing)
                 if (permissions.isNotEmpty()) {
                     runtime(permissions)
+                } else if (missing.firstOrNull() == Needs.HOME_ROLE) {
+                    // The role dialog closes at once unless it is opened for a result.
+                    setDefault()
                 } else {
                     missing.firstOrNull()?.let { hubSpecialIntent(activity, it) }?.let(::start)
                 }
