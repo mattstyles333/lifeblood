@@ -17,7 +17,7 @@ client-MCP phone socket and writes on a press.
   activity such as "running command" / "editing files" / "thinking"; `/api/event` SSE wakeups while on
   screen with automatic poll fallback; Basic auth; 4 s connect / 5 s read; plus a peek's three GETs —
   and four POST endpoint uses: `form/<id>/reply`, `permission/<id>/reply`, `/api/session` (create),
-  `/api/session/<id>/prompt` (Ask's first prompt or docket follow-up),
+  `/api/session/<id>/prompt` (Ask's or Search's first prompt, or a docket follow-up),
   each sent once, never retried; a lost create reply is settled by
   one `GET /api/session/<id>` and the client-made ids, and no second POST — plus the quiet
   `GET /api/location` reads for the home folder), `data/SessionBoard.kt` (pure:
@@ -118,7 +118,7 @@ client-MCP phone socket and writes on a press.
   four requests are in flight at once.
 - The writes are four POST endpoint uses, each sent once, never retried: a form reply (`answer`), a
   permission reply (`decision` of once or reject — never "always"), a session create, and a prompt
-  (Ask's first prompt or a docket follow-up). Every one of them is
+  (Ask's or Search's first prompt, or a docket follow-up). Every one of them is
   on a press. A
   form reply or permission decision is sent only after re-reading that session's asks and only if
   the same form or request id and shown-content fingerprint still match; a tap on approve alone
@@ -262,6 +262,14 @@ client-MCP phone socket and writes on a press.
 The [hub](hub.md) supplies home lines through `/v1/sync`. Opagent starts no OpenCode session
 for them. Agents can still use `home_show`. The board still filters out sessions in the
 `opagent-home` folder and its subdirectories before choosing which sessions to read.
+
+### Search's OpenCode tab
+
+- The same send as Ask's below, whatever AI app is chosen: up to four projects under "Start in", one
+  ticket and token per opening of Search, one session and one prompt per press, and only this
+  opening's result shown. A server changed since it opened says "OpenCode's address changed. Open
+  Search again." Search closes 1.2 s after "Started in <project>."
+- Without a connected server, "Open OpenCode" hands the words to the app.
 
 ### Ask with OpenCode chosen
 

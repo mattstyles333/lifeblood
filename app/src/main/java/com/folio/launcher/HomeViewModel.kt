@@ -49,7 +49,6 @@ import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.data.resolvedHomeStyle
 import com.folio.launcher.data.SearchCoordinator
 import com.folio.launcher.data.SearchHint
-import com.folio.launcher.data.SearchRoute
 import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.SessionBoard
 import com.folio.launcher.data.SessionGroups
@@ -133,10 +132,8 @@ class HomeViewModel(
         usageStore = usageStore,
         appsRepo = appsRepo,
         launchesNow = { state.value.launches },
-        aiLabelNow = { state.value.aiLabel },
         brainState = { extra.value.brain to extra.value.pasted },
         updateBrain = { brain, pasted -> extra.update { it.copy(brain = brain, pasted = pasted) } },
-        openAi = { host, prompt -> ask.openAi(host, prompt) },
     )
 
     private val print = PrintController(
@@ -213,6 +210,10 @@ class HomeViewModel(
 
     /** Jev's route (and DeepSeek's line) for what's typed in search. Empty without a key. */
     val searchHint: StateFlow<SearchHint> = search.searchHint
+
+    /** The app opened last time for each search ([com.folio.launcher.data.SearchPicks]). */
+    val searchPicks: StateFlow<Map<String, String>> =
+        app.searchPicks.data.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /** When system usage was last read (elapsedRealtime); null until the first read. */
     private var usageQueriedAt: Long? = null
@@ -503,8 +504,8 @@ class HomeViewModel(
 
     fun openAi(host: Context, prompt: String) = ask.openAi(host, prompt)
 
-    /** Search's press: the typed words to one place, leaving the default AI app alone. */
-    fun sendTo(host: Context, target: SearchTarget, text: String) = ask.sendTo(host, target, text)
+    /** Search's press: the typed words to one place, leaving the default AI app alone. False: nothing opened. */
+    fun sendTo(host: Context, target: SearchTarget, text: String): Boolean = ask.sendTo(host, target, text)
 
     fun askOpenCode(
         text: String,
@@ -533,7 +534,12 @@ class HomeViewModel(
 
     fun onSearchOpened() = search.onSearchOpened()
 
-    fun follow(host: Context, route: SearchRoute, query: String) = search.follow(host, route, query)
+    fun playMusic(host: Context, term: String): Boolean = search.playMusic(host, term)
+
+    /** [target] was opened with [query] typed: found first for it next time. On the phone only, never logged. */
+    fun recordSearchPick(query: String, target: LaunchableApp) {
+        viewModelScope.launch { app.searchPicks.record(query, target) }
+    }
 
     fun setOpenRouterKey(text: String): Boolean = search.setOpenRouterKey(text)
 

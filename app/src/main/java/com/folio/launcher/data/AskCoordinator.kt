@@ -53,29 +53,31 @@ internal class AskCoordinator(
 
     /**
      * Search's press: hand [text] to [target] only. The default AI app in Settings is neither read
-     * nor written. OpenCode here is its app; a connected server is [askOpenCode]'s.
+     * nor written. OpenCode here is its app; a connected server is [askOpenCode]'s. False when
+     * nothing opened.
      */
-    fun sendTo(host: Context, target: SearchTarget, text: String) {
+    fun sendTo(host: Context, target: SearchTarget, text: String): Boolean {
         val typed = text.trim()
-        if (typed.isEmpty()) return
-        when (target) {
-            SearchTarget.Web -> if (GoogleSearch.search(host, typed)) {
-                scope.launch { usageStore.record(GoogleSearch.PACKAGE) }
+        if (typed.isEmpty()) return false
+        return when (target) {
+            SearchTarget.Web -> GoogleSearch.search(host, typed).also { opened ->
+                if (opened) scope.launch { usageStore.record(GoogleSearch.PACKAGE) }
             }
-            SearchTarget.Maps -> if (MapsSearch.search(host, typed) && !appsRepo.isPaused(MapsSearch.PACKAGE)) {
-                scope.launch { usageStore.record(MapsSearch.PACKAGE) }
+            SearchTarget.Maps -> MapsSearch.search(host, typed).also { opened ->
+                if (opened && !appsRepo.isPaused(MapsSearch.PACKAGE)) {
+                    scope.launch { usageStore.record(MapsSearch.PACKAGE) }
+                }
             }
             // OpenCode through its server alone has no package: nothing to open here.
-            is SearchTarget.Ai -> if (target.packageName in target.kind.packages) {
+            is SearchTarget.Ai -> target.packageName in target.kind.packages &&
                 openAiApp(host, target.kind, typed, target.packageName)
-            }
         }
     }
 
-    private fun openAiApp(host: Context, kind: AiKind, prompt: String, pkg: String) {
-        if (AiApps.open(host, kind, prompt, pkg) && !appsRepo.isPaused(pkg)) {
-            scope.launch { usageStore.record(pkg) }
-        }
+    private fun openAiApp(host: Context, kind: AiKind, prompt: String, pkg: String): Boolean {
+        val opened = AiApps.open(host, kind, prompt, pkg)
+        if (opened && !appsRepo.isPaused(pkg)) scope.launch { usageStore.record(pkg) }
+        return opened
     }
 
     /**

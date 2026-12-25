@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
             FolioTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
                 val searchHint by viewModel.searchHint.collectAsStateWithLifecycle()
+                val searchPicks by viewModel.searchPicks.collectAsStateWithLifecycle()
                 val updatePanel by app.updates.panel.collectAsStateWithLifecycle()
                 val hubStatus by app.hub.status.collectAsStateWithLifecycle()
                 val nav = rememberNavController()
@@ -360,7 +361,13 @@ class MainActivity : ComponentActivity() {
                             searchHint = searchHint,
                             onSearchQuery = viewModel::onSearchQuery,
                             onSearchOpen = viewModel::onSearchOpened,
-                            onSearchRoute = { route, query -> viewModel.follow(this@MainActivity, route, query) },
+                            searchPicks = searchPicks,
+                            onSearchPick = viewModel::recordSearchPick,
+                            onSearchSend = { target, text -> viewModel.sendTo(this@MainActivity, target, text) },
+                            onSearchMusic = { viewModel.playMusic(this@MainActivity, it) },
+                            onSearchOpenCode = { text, project, ticket, token ->
+                                viewModel.askOpenCode(text, project, ticket, token, fromSearch = true)
+                            },
                             shortcuts = { viewModel.shortcuts(it) },
                             onShortcut = { viewModel.startShortcut(it) },
                             onOpenPeek = { session ->

@@ -25,10 +25,8 @@ internal class SearchCoordinator(
     private val usageStore: UsageStore,
     private val appsRepo: AppRepository,
     private val launchesNow: () -> Map<String, List<Long>>,
-    private val aiLabelNow: () -> String,
     private val brainState: () -> Pair<BrainStatus?, BrainStatus?>,
     private val updateBrain: (brain: BrainStatus?, pasted: BrainStatus?) -> Unit,
-    private val openAi: (Context, String) -> Unit,
 ) {
     private val searchQuery = MutableStateFlow("")
     private val _searchHint = MutableStateFlow(SearchHint())
@@ -64,12 +62,9 @@ internal class SearchCoordinator(
     }
 
     private suspend fun think(query: String) {
-        val local = LocalAnswer.evaluate(query)
-        if (local != null) {
-            _searchHint.value = SearchHint(query = query, route = SearchRoute.Answer, answer = local)
-            return
-        }
         _searchHint.value = SearchHint(query = query)
+        // Search shows a sum, a unit or a time itself, on the keystroke: nobody needs asking.
+        if (LocalAnswer.evaluate(query) != null) return
         val key = prefsStore.data.first().openRouterKey
         if (!jevMayAsk(key)) return
         if (query.length < SearchBrain.MIN_CHARS) return
@@ -85,11 +80,7 @@ internal class SearchCoordinator(
             router.decide(SearchBrain.state(query), offer.questions).also { noteJevStatus(key, router) }
         }
         val answers = asked.await() ?: return
-        val route = when (val picked = SearchBrain.route(query, answers)) {
-            SearchRoute.Ask -> if (aiLabelNow().isEmpty()) SearchRoute.Web else picked
-            else -> picked
-        } ?: return
-        when (route) {
+        when (val route = SearchBrain.route(query, answers) ?: return) {
             is SearchRoute.App -> {
                 val app = offer.options[route.name] ?: return
                 _searchHint.value = SearchHint(query, route, app = app)
@@ -107,29 +98,18 @@ internal class SearchCoordinator(
                 _searchHint.value = if (!line.isNullOrEmpty()) {
                     SearchHint(query, route, answer = line)
                 } else {
-                    SearchHint(query, SearchRoute.Web)
+                    SearchHint(query)
                 }
             }
-            else -> _searchHint.value = SearchHint(query, route)
+            is SearchRoute.Music -> _searchHint.value = SearchHint(query, route)
+            // Both have a tab of their own, always one press away.
+            SearchRoute.Web, SearchRoute.Ask -> Unit
         }
     }
 
-    fun follow(host: Context, route: SearchRoute, query: String) {
-        when (route) {
-            is SearchRoute.App -> Unit
-            SearchRoute.Web -> openWeb(host, query)
-            SearchRoute.Answer, SearchRoute.Ask ->
-                if (aiLabelNow().isNotEmpty()) openAi(host, query) else openWeb(host, query)
-            is SearchRoute.Music -> if (Spotify.search(host, route.term)) {
-                scope.launch { usageStore.record(Spotify.PACKAGE) }
-            }
-        }
-    }
-
-    private fun openWeb(host: Context, query: String) {
-        if (GoogleSearch.search(host, query)) {
-            scope.launch { usageStore.record(GoogleSearch.PACKAGE) }
-        }
+    /** Spotify searching for [term]. False when it didn't open. */
+    fun playMusic(host: Context, term: String): Boolean = Spotify.search(host, term).also { opened ->
+        if (opened) scope.launch { usageStore.record(Spotify.PACKAGE) }
     }
 
     suspend fun fitQuote(shot: WallpaperRepository.BingShot, salt: Int): Int? {

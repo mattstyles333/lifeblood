@@ -293,6 +293,9 @@ The Print and Sessions gestures below describe the layout without a hub.
 
 ### Swipe down
 
+- In Search: swipe sideways or tap a tab to choose where the words go, pull down or Back to close
+  (`docs/search-and-ai.md`). While it is up the window takes adjustResize, as the docket does, so the
+  tabs sit on the keyboard. "Remove animations" cuts between tabs.
 - Swipe down (idle): Android notification shade, not search. A press that travels past four touch
   slops, any way, is a drag and never a long-press, so a slow pull never also cycles the ringer
   (whichever way its first few dp leaned).
