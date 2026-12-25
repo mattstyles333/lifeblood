@@ -147,16 +147,16 @@ internal class Commands(
         }
     }
 
-    /** Android's Do Not Disturb access screen; the services hear the answer when home is back. */
+    /** One of Android's access screens; the services hear the answer when home is back. */
     private var ringerAccess = false
 
-    private fun askRingerAccess() {
+    private fun askAccess(screen: AccessScreen, action: String) {
         if (ringerAccess) return
         ringerAccess = true
-        model.openAccess(AccessScreen.Dnd)
+        model.openAccess(screen)
         scope.launch {
             model.accessRequests.first()
-            runCatching { activity.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+            runCatching { activity.startActivity(Intent(action)) }
         }
     }
 
@@ -184,7 +184,14 @@ internal class Commands(
                 "vibrate" -> model.setRinger(RingerVisual.Vibrate)
                 "silent" -> model.setRinger(RingerVisual.Silent)
             }
-            "ringer_access" -> askRingerAccess()
+            "ringer_access" -> askAccess(AccessScreen.Dnd, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            "media_access" -> {
+                model.dismissMediaHint()
+                askAccess(AccessScreen.Media, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            }
+            // A pull past the first or the last page, let go.
+            "end_google" -> model.openGoogleSearch(activity)
+            "end_ai" -> model.openAi(activity, "")
             "media" -> when (c.text("act")) {
                 "toggle" -> model.playPause(activity)
                 "next" -> model.skipTrack()

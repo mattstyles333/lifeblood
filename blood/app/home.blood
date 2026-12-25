@@ -15,7 +15,7 @@ pub const FADE: f32 = 56.0
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
-/// The clock's node. Holding it shows the scene's numbers.
+/// The clock's node. Holding it opens Settings.
 pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
 
 /// The one left edge of the page's words: the page's own, or further in where a panel's words can't reach it.
