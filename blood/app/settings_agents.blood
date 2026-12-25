@@ -26,6 +26,8 @@ pub enum Msg {
     Grant { id: str }
     GrantAll
     Cancel
+    /// Shows or hides one of the lists of guarded apps.
+    Fold { list: str }
 }
 
 @derive(Copy)
@@ -34,6 +36,15 @@ pub struct State {
     pub hold: kit.Hold = kit.no_hold()
     sent: ui.Id = ui.NO_KEY
     sent_ns: u64 = 0
+    protected_open: bool = false
+    messaging_open: bool = false
+}
+
+/// Ends an open confirmation and folds the lists.
+pub fn leave(mut s: State) {
+    s.hold = kit.no_hold()
+    s.protected_open = false
+    s.messaging_open = false
 }
 
 /// Whether the group's page is here. Until it is, its row opens today's Settings.
@@ -82,34 +93,9 @@ priv fn guards_have(list: Vec<next.settings.Guard>, pkg: str) -> bool {
     false
 }
 
-priv fn section<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, name: str, about: str) {
-    v.col(key, ui.Box { gap: 4.0, pad: ui.Insets { left: 0.0, top: 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-        kit.text(mut v, look, "name", .Title, name)
-        v.describe_heading()
-        if about != "" { kit.text(mut v, look, "about", .Meta, about, .Soft) }
-    }
-}
-
-/// The one large line of a page: what is so now.
-priv fn headline<Msg>(mut v: ui.View<Msg>, look: kit.Look, line: str, more: str) {
-    kit.panel(mut v, look, "headline") { mut v =>
-        kit.text(mut v, look, "line", .Title, line)
-        if more != "" { kit.text(mut v, look, "more", .Body, more, .Soft) }
-    }
-}
-
 priv fn line<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, words: str) {
     if words == "" { return }
     kit.text(mut v, look, key, .Meta, words, .Soft)
-}
-
-/// The question, the thing that does it and the way out, under the row that asked.
-priv fn confirm<Msg>(mut v: ui.View<Msg>, look: kit.Look, what: str, question: str, yes: str, move msg: Msg, move no: Msg) {
-    v.col(what, ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 12.0 } }) { mut v =>
-        kit.text(mut v, look, "question", .Body, question, .Accent)
-        kit.button(mut v, look, "yes", yes, .Filled, move msg)
-        kit.button(mut v, look, "no", "Cancel", .Quiet, move no)
-    }
 }
 
 pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.settings.Group, mut v: ui.View<Msg>) {
@@ -127,7 +113,7 @@ priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v:
         else {
             let live: u64 = 0
             for i in 0..t.rows.len() { if t.rows[i].on { live += 1 } }
-            tools_line = if t.rows.is_empty() { "Phone tools are on." } else { "Agents can use $live of ${t.rows.len()} phone tools." }
+            tools_line = if t.rows.is_empty() { "Phone tools are on." } else { "$live of ${t.rows.len()} phone tools ${if live == 1 { "is" } else { "are" }} on." }
         }
     }
     let control_line = ""
@@ -135,13 +121,13 @@ priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v:
         control_line = if k.on { "The hub can control this phone." } else { "The hub can't control this phone." }
     }
     if tools_line == "" && control_line == "" {
-        headline(mut v, look, "Agents can't act from here.",
+        kit.headline(mut v, look, "headline", "Agents can't act from here.",
             if slice.trial { "This trial app has no phone tools and no hub control. Opagent itself answers for this phone, with its own settings." }
             else { "Phone tools and hub control have nothing to show yet." })
     } else if tools_line == "" {
-        headline(mut v, look, control_line, "")
+        kit.headline(mut v, look, "headline", control_line)
     } else {
-        headline(mut v, look, tools_line, control_line)
+        kit.headline(mut v, look, "headline", tools_line, control_line)
     }
 
     if slice.agents.tools is .Some(t) { draw_tools(s, look, t, mut v) }
@@ -150,7 +136,7 @@ priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v:
 }
 
 priv fn draw_tools(s: State, look: kit.Look, t: next.settings.Tools, mut v: ui.View<Msg>) {
-    section(mut v, look, "tools", "Phone tools",
+    kit.section(mut v, look, "tools", "Phone tools",
         "Lets your agents ask this phone things while Opagent is showing. Nothing is sent unless an agent asks, and only for what you leave on.")
     let master: kit.Setting = kit.Setting { label: "Phone tools", help: t.status.clone() }
     kit.switch_row(mut v, look, "tools:${onoff(t.on)}", master, t.on, |on: bool| -> Msg { .Tools { on } })
@@ -158,39 +144,42 @@ priv fn draw_tools(s: State, look: kit.Look, t: next.settings.Tools, mut v: ui.V
     let waiting = ""
     for i in 0..t.rows.len() { if t.rows[i].waiting { add_name(mut waiting, t.rows[i].title) } }
     if t.on && t.lacking > 0 && waiting != "" {
-        let ask: kit.Setting = kit.Setting { label: "Allow all", help: "Waiting for Android: $waiting", state: "Asks first ›" }
+        let ask: kit.Setting = kit.Setting { label: "Allow all", help: "Waiting for Android: $waiting", state: "Asks first ›", waiting: true }
         kit.value_row(mut v, look, "allow", ask, .AskAllow)
         let what = allowance(waiting)
         if s.hold.id == named(what) {
-            confirm(mut v, look, what, "Ask Android for what these need, and turn them on: $waiting?", "Allow them",
+            kit.confirm_block(mut v, look, what, "Ask Android for what these need, and turn them on: $waiting?", "Allow them",
                 .Allow { waiting: waiting.clone() }, .Cancel)
         }
     }
 
     for i in 0..t.rows.len() {
         let name = t.rows[i].name.clone()
+        let title = t.rows[i].title.clone()
         let on = t.rows[i].on
         let waits = t.rows[i].waiting
         let state = if !t.on { if on { "On, but phone tools are off" } else if waits { "Waiting, and phone tools are off" } else { "Off" } }
-            else if waits { "Waiting: off until Android allows it" }
+            else if waits { "Waiting for Android to allow it" }
             else if t.rows[i].needs != "" { "Off. ${t.rows[i].needs}." }
             else if on { "On" } else { "Off" }
         let row: kit.Setting = kit.Setting {
-            label: t.rows[i].title.clone(), help: t.rows[i].detail.clone(), state: state.clone(), disabled: !t.on, waiting: waits
+            label: title.clone(), help: t.rows[i].detail.clone(), state: state.clone(), disabled: !t.on, waiting: waits && t.on
         }
         let key = name.clone()
         kit.switch_row(mut v, look, "tool:$key:${onoff(on)}:${onoff(waits)}", row, on,
             |want: bool| -> Msg { .Tool { name: name.clone(), on: want } })
         if waits && t.on {
-            let drop: kit.Setting = kit.Setting { label: "Don't turn ${t.rows[i].title} on", state: "Stops it waiting" }
-            kit.value_row(mut v, look, "drop:$key", drop, .Tool { name: key.clone(), on: false })
+            v.row("drop:$key", ui.Box { pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+                kit.wide_button(mut v, look, "stop", "Stop waiting", .Quiet, .Tool { name: key.clone(), on: false },
+                    "Stop waiting: don't turn $title on", .Fixed { pt: std.num.max<f32>(160.0, look.pt(look.body.size) * 10.0) })
+            }
         }
     }
 }
 
 priv fn draw_changes(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
     if slice.agents.changes.is_empty() { return }
-    section(mut v, look, "changes", "Recent changes by agents", "")
+    kit.section(mut v, look, "changes", "Recent changes by agents")
     for i in 0..slice.agents.changes.len() {
         let label = slice.agents.changes[i].label.clone()
         let time = slice.agents.changes[i].time.clone()
@@ -206,7 +195,7 @@ priv fn draw_changes(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<
 }
 
 priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: next.settings.Control, mut v: ui.View<Msg>) {
-    section(mut v, look, "control", "Hub control", "")
+    kit.section(mut v, look, "control", "Hub control")
     let hub: kit.Setting = kit.Setting {
         label: "Let the hub control this phone"
         help: "The hub can run actions here: read state, location, messages, calls, contacts, calendar and notifications, change sound and settings, open apps and pages. Sending needs your tap on the phone for that exact text. The hub can't turn this on."
@@ -240,7 +229,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
     }
     kit.value_row(mut v, look, "shizuku_get", get, .Grant { id: "shizuku_get" })
 
-    section(mut v, look, "actions", "What the hub can do",
+    kit.section(mut v, look, "actions", "What the hub can do",
         if k.on { "" } else { "Nothing runs while hub control is off." })
     for i in 0..k.actions.len() {
         let id = k.actions[i].id.clone()
@@ -249,34 +238,42 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
         let state = if missing == "" { "Ready" } else if grantable { "Needs $missing · Allow ›" } else { "Needs $missing" }
         let also = ""
         if grantable {
-            if missing.contains("READ_CALENDAR") { let t = turns_on(slice, "calendar"); if t != "" { add_name(mut also, t) } }
-            if missing.contains("_LOCATION") { let t = turns_on(slice, "location"); if t != "" { add_name(mut also, t) } }
+            if k.actions[i].calendar { let t = turns_on(slice, "calendar"); if t != "" { add_name(mut also, t) } }
+            if k.actions[i].location { let t = turns_on(slice, "location"); if t != "" { add_name(mut also, t) } }
         }
         let row: kit.Setting = kit.Setting {
             label: k.actions[i].label.clone(), help: if also == "" { "" } else { "Also turns on $also" }, state: state.clone()
-            disabled: !grantable, waiting: grantable
+            disabled: !grantable, waiting: grantable && k.on
         }
         kit.value_row(mut v, look, "action:$id:${onoff(grantable)}", row, .Grant { id: "action:$id" })
     }
 
+    kit.section(mut v, look, "guards", "Apps the hub leaves alone")
     draw_guards(s, look, mut v, "protected", "Protected apps",
-        "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.", k.guarded)
+        "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.", k.guarded, s.protected_open)
     draw_guards(s, look, mut v, "messaging", "Messaging apps",
         "The default SMS and phone apps, WhatsApp, Telegram, Signal, Messenger, Gmail, Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front.",
-        k.messaging)
+        k.messaging, s.messaging_open)
 
-    section(mut v, look, "log", "Recent hub actions", "")
+    kit.section(mut v, look, "log", "Recent hub actions")
     if k.recent.is_empty() { line(mut v, look, "none", "No actions yet.") }
-    for i in 0..k.recent.len() {
-        v.col("recent:$i", ui.Box { gap: 2.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 4.0 } }) { mut v =>
-            kit.text(mut v, look, "label", .Body, k.recent[i].label)
-            line(mut v, look, "time", k.recent[i].time)
+    v.col("recent", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..k.recent.len() {
+            v.col_ix(i, ui.Box { gap: 2.0 }) { mut v =>
+                kit.text(mut v, look, "label", .Body, k.recent[i].label)
+                line(mut v, look, "time", k.recent[i].time)
+            }
         }
     }
 }
 
-priv fn draw_guards(s: State, look: kit.Look, mut v: ui.View<Msg>, list: str, name: str, about: str, apps: Vec<next.settings.Guard>) {
-    section(mut v, look, list, name, about)
+/// A list of apps, folded to its count until it is pressed.
+priv fn draw_guards(s: State, look: kit.Look, mut v: ui.View<Msg>, list: str, name: str, about: str, apps: Vec<next.settings.Guard>, open: bool) {
+    let count = if apps.len() == 1 { "1 app" } else { "${apps.len()} apps" }
+    let head: kit.Setting = kit.Setting { label: name.clone(), state: "$count · ${if open { "Hide" } else { "Show ›" }}" }
+    kit.value_row(mut v, look, "fold:$list", head, .Fold { list: list.clone() })
+    if !open { return }
+    line(mut v, look, "about:$list", about)
     for i in 0..apps.len() {
         let pkg = apps[i].pkg.clone()
         let label = apps[i].label.clone()
@@ -284,11 +281,11 @@ priv fn draw_guards(s: State, look: kit.Look, mut v: ui.View<Msg>, list: str, na
         kit.value_row(mut v, look, "$list:$pkg", row, .AskRemove { list: list.clone(), pkg: pkg.clone() })
         let what = removal(list, pkg)
         if s.hold.id == named(what) {
-            confirm(mut v, look, what, "Remove $label from ${name}? Agents' actions will no longer refuse in it for this reason.",
+            kit.confirm_block(mut v, look, what, "Remove $label from ${name}? Agents' actions will no longer refuse in it for this reason.",
                 "Remove $label", .Remove { list: list.clone(), pkg: pkg.clone() }, .Cancel)
         }
     }
-    let add: kit.Setting = kit.Setting { label: "Add an app", state: "Choose ›" }
+    let add: kit.Setting = kit.Setting { label: "Add an app", help: "To ${name}", state: "Choose ›" }
     kit.value_row(mut v, look, "add:$list", add, .Add { list: list.clone() })
 }
 
@@ -324,12 +321,12 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
         }
     }
     let head = if slice.perms.is_empty() { "Nothing to show yet." } else if missing == 0 { "Everything is allowed." }
-        else if missing == 1 { "1 permission needs attention." } else { "$missing permissions need attention." }
-    headline(mut v, look, head,
+        else if missing == 1 { "1 permission needs you." } else { "$missing permissions need you." }
+    kit.headline(mut v, look, "headline", head,
         "What Opagent can ask Android for. Hub control and phone tools also have their own switches, in Agents on this phone.")
 
     if missing > 0 {
-        section(mut v, look, "attention", "Needs attention", "")
+        kit.section(mut v, look, "attention", "Needs you")
         if askable {
             let all: kit.Setting = kit.Setting {
                 label: "Grant all", help: if also == "" { "Android asks for each one it can, one after another." } else { "Also turns on $also" }
@@ -360,7 +357,7 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
         }
     }
 
-    if missing < slice.perms.len() { section(mut v, look, "allowed", "Allowed", "") }
+    if missing < slice.perms.len() { kit.section(mut v, look, "allowed", "Allowed") }
     for i in 0..slice.perms.len() {
         if !slice.perms[i].granted { continue }
         let id = slice.perms[i].id.clone()
@@ -449,6 +446,9 @@ pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut _cm
         .Grant { id } => { if fresh(mut s, c, "grant $id") { out.send(.Grant { id: id.clone() }) } }
         .GrantAll => { if fresh(mut s, c, "grant_all") { out.send(.GrantAll) } }
         .Cancel => ()
+        .Fold { list } => {
+            if list == "protected" { s.protected_open = !s.protected_open } else { s.messaging_open = !s.messaging_open }
+        }
     }
 }
 

@@ -56,6 +56,8 @@ pub struct OpenCode {
     pub set: bool = false
     pub status: str = ""
     pub ok: bool = false
+    /// "not_set", "checking", "ok", "refused" or "unreachable".
+    pub state: str = ""
 }
 
 @derive(std.Json)
@@ -178,6 +180,9 @@ pub struct Action {
     pub label: str = ""
     pub missing: str = ""
     pub grantable: bool = false
+    /// The grant covers one a waiting phone tool needs too.
+    pub calendar: bool = false
+    pub location: bool = false
 }
 
 @derive(std.Json)
