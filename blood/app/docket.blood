@@ -207,7 +207,7 @@ priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked) {
         return
     }
     if a.approvable {
-        kit.hold_button(mut v, look, "approve", "Hold to approve once", s.serial, s.hold, |step| .Hold(step))
+        kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step))
     } else {
         kit.text(mut v, look, "cut", .Body, "Not all of it fits here. Open it in OpenCode to approve.", .Soft)
     }
@@ -230,7 +230,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.7)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + 40.0, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
-        solid.panel = look.ground.with_alpha(0.97)
+        // Opaque: anything showing through would read as part of the request.
+        solid.panel = look.ground.with_alpha(1.0)
         solid.corner_panel = std.num.max<f32>(look.corner_panel, 6.0)
         v.col("docked", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: c.keyboard } }) { mut v =>
             let card = v.style(ui.Style { bg: .Some(solid.panel), radius: solid.corner_panel, border: .Some(look.edge), border_w: look.edge_w, clip_children: true })

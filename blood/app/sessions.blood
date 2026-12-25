@@ -153,7 +153,7 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
             }
         } else {
             let clear = ui.Color.clear()
-            let hit = v.style(ui.Style { color: .Some(clear), pressed_bg: .Some(look.ink.with_alpha(look.wash)), radius: look.corner_control })
+            let hit = v.style(ui.Style { bg: .Some(clear), color: .Some(clear), pressed_bg: .Some(look.ink.with_alpha(look.wash)), radius: look.corner_control })
             v.button_box("hit", spoken(r, state), .Fill, .Fill, hit, .Open { n: r.n })
             let slid = ui.Insets { left: std.num.max<f32>(dx, 0.0), right: std.num.max<f32>(-dx, 0.0) }
             v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: slid }) { mut v =>
@@ -212,7 +212,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     if !b.running.is_empty() {
                         kit.text(mut v, look, "working", .Meta, "Working", .Live)
                         for i in 0..b.running.len() {
-                            if i > 0 { kit.divider(mut v, look, "d${b.running[i].open}") }
                             row(s, c, mut v, b.running[i], "working", .Live, false, true)
                         }
                     }
@@ -235,19 +234,21 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 priv fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {
     let look = c.look
-    let dim = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.6)) })
-    v.col("peek", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(look.page_pad, 0.0), style: dim }) { mut v =>
-        let solid = look
-        solid.panel = look.ground.with_alpha(0.96)
-        kit.ask_panel(mut v, solid, "card") { mut v =>
-            kit.text(mut v, look, "title", .Title, r.title)
-            if meta(r) != "" { kit.text(mut v, look, "meta", .Meta, meta(r), .Soft) }
-            let got = s.peeked.open == r.open
-            if got && s.peeked.ask != "" { kit.text(mut v, look, "ask", .Body, s.peeked.ask, .Accent) }
-            let said = if !got { "Reading…" } else if s.peeked.said != "" { s.peeked.said.clone() }
-                else if s.peeked.failed { "Couldn't read it. Open it to try again." } else { "Nothing said yet." }
-            kit.text(mut v, look, "said", .Body, said)
-            kit.text(mut v, look, "how", .Meta, if s.armed { "Release to open" } else { "Release to close · slide up to open" }, if s.armed { .Accent } else { .Soft })
+    let dim = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.75)) })
+    // From the top, so a long card loses its end and never its title or what to do.
+    v.col("peek", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: look.page_pad, top: c.top + 24.0, right: look.page_pad, bottom: c.bottom }, style: dim }) { mut v =>
+        let solid = v.style(ui.Style { bg: .Some(look.ground), radius: look.corner_panel })
+        v.col("back", ui.Box { w: .Fill, h: .Hug, style: solid }) { mut v =>
+            kit.ask_panel(mut v, look, "card") { mut v =>
+                kit.text(mut v, look, "title", .Title, r.title)
+                if meta(r) != "" { kit.text(mut v, look, "meta", .Meta, meta(r), .Soft) }
+                kit.text(mut v, look, "how", .Meta, if s.armed { "Release to open" } else { "Release to close · slide up to open" }, if s.armed { .Accent } else { .Soft })
+                let got = s.peeked.open == r.open
+                if got && s.peeked.ask != "" { kit.text(mut v, look, "ask", .Body, s.peeked.ask, .Accent) }
+                let said = if !got { "Reading…" } else if s.peeked.said != "" { s.peeked.said.clone() }
+                    else if s.peeked.failed { "Couldn't read it. Open it to try again." } else { "Nothing said yet." }
+                kit.text(mut v, look, "said", .Body, said)
+            }
         }
     }
 }
