@@ -99,6 +99,8 @@ pub enum Command {
     HealthRange { days: u64 }
     HealthRefresh
     HealthConnect
+    /// A page's own command, already as its JSON object.
+    Raw { json: str }
 }
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
@@ -138,6 +140,8 @@ pub fn Command.json(c: Command) -> str {
         .HealthRange { days } => "{\"do\":\"health_range\",\"days\":${days}}"
         .HealthRefresh => "{\"do\":\"health_refresh\"}"
         .HealthConnect => "{\"do\":\"health_connect\"}"
+    /// A page's own command, already as its JSON object.
+    Raw { json: str }
     }
 }
 
