@@ -18,6 +18,8 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var aggregated = false
     private var day = 0.5f
     private var calm = true
+    private var kind = 1
+    private var panels = FloatArray(0)
 
     /** Between the activity's onStart and onStop, with the screen on. */
     var onScreen = false
@@ -33,7 +35,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     }
 
     override fun onAttachedToWindow() {
-        loop = SceneLoop(allowed).also { it.state(day, calm) }
+        loop = SceneLoop(allowed).also {
+            it.kind(kind)
+            it.panels(panels)
+            it.state(day, calm)
+        }
         tellShown()
         super.onAttachedToWindow()
     }
@@ -70,6 +76,16 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         this.day = day
         this.calm = calm
         loop?.state(day, calm)
+    }
+
+    fun show(theme: Theme) {
+        kind = theme.scene
+        loop?.kind(kind)
+    }
+
+    fun panels(values: FloatArray) {
+        panels = values
+        loop?.panels(values)
     }
 
     fun numbers(answer: (SceneNumbers) -> Unit) {

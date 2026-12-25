@@ -51,6 +51,8 @@ android {
         targetSdk = 35
         versionCode = 96
         versionName = "2.24.0"
+        // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
+        buildConfigField("boolean", "TRIAL", "false")
     }
 
     signingConfigs {

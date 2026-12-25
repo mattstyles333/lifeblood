@@ -1,28 +1,42 @@
 package com.folio.launcher.next
 
+import android.Manifest
 import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.folio.launcher.FolioApp
+import com.folio.launcher.R
+import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import org.bloodlang.ui.BloodView
 
 /** Shows the home that Blood draws over the 3D scene, and gives both the time. If Blood can't run, a plain page with a way out. */
@@ -32,6 +46,20 @@ class HomeActivity : Activity() {
     private var home: BloodView? = null
     private var scene: SceneView? = null
     private lateinit var holds: GestureDetector
+
+    private val scope = MainScope()
+    private val themes by lazy { ThemeStore(this) }
+    private val calm = MutableStateFlow(false)
+    private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
+        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
+    }
+    private var resumed = false
+    private var bare = false
+    private var visible = false
+
+    // Both null on the plain page.
+    private var publisher: Publisher? = null
+    private var commands: Commands? = null
 
     private val changes = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -64,6 +92,15 @@ class HomeActivity : Activity() {
         // BloodView keeps clear of the bars itself.
         window.setDecorFitsSystemWindows(false)
         ledger = StartLedger(this)
+        val app = application as FolioApp
+        if (app.safeMode) {
+            // Opagent's services died twice before any activity came up, and were not built this time.
+            bare = true
+            showPlain("services died")
+            return
+        }
+        // They are up, so this start is no failure of theirs. From here on the ledger of this activity counts.
+        SafeStartLedger(this).markHealthy()
         when (ledger.next()) {
             StartLedger.Start.FULL -> showHome(withScene = true)
             StartLedger.Start.NO_SCENE -> showHome(withScene = false)
@@ -89,16 +126,62 @@ class HomeActivity : Activity() {
         holds = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) = heldAt(e.x, e.y)
         })
+        connect(view, ground)
         setContentView(FrameLayout(this).apply {
             addView(ground)
             addView(view)
         })
     }
 
+    /** Joins the interface to Opagent's services, both ways. */
+    private fun connect(view: BloodView, ground: SceneView) {
+        val model = Services.viewModel(this)
+        val tokens = AskTokens(model::mintAskToken)
+        val look = combine(themes.theme, model.state, calm) { theme, state, calm ->
+            LookSlice(theme.wire, state.motionSpeed.scale, calm)
+        }
+        val sender = Publisher(scope, slices(model, look, ears, tokens), view::postEvent)
+        publisher = sender
+        commands = Commands(this, view, model, scope, themes, ears, tokens) { code, data -> view.postEvent(code, data) }
+        Bridge.home = this
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            // The view starts its own thread as it is attached, with nothing in it. Posted, so that the thread is there.
+            override fun onViewAttachedToWindow(v: View) {
+                v.post { if (publisher === sender && visible) sender.again() }
+            }
+
+            override fun onViewDetachedFromWindow(v: View) = sender.stop()
+        })
+        scope.launch { themes.theme.collect(ground::show) }
+        scope.launch {
+            model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }
+        }
+    }
+
+    /** From [Bridge.command], on the main thread. */
+    internal fun command(json: ByteArray) {
+        commands?.run(json)
+    }
+
+    internal fun panels(values: FloatArray) {
+        scene?.panels(values)
+    }
+
+    private fun disconnect() {
+        publisher?.stop()
+        publisher = null
+        commands = null
+        ears.cancel()
+        if (Bridge.home === this) Bridge.home = null
+        scope.coroutineContext.cancelChildren()
+        if (!bare) Services.stopped(this)
+    }
+
     private fun showPlain(why: String) {
         Log.w("OpagentNext", "plain home: $why")
         main.removeCallbacks(checkDrawn)
         main.removeCallbacks(count)
+        disconnect()
         home = null
         scene = null
         ledger.close()
@@ -119,7 +202,12 @@ class HomeActivity : Activity() {
             setText(R.string.plain_retry)
             setOnClickListener {
                 ledger.forget()
-                recreate()
+                if (!bare) {
+                    recreate()
+                } else if (SafeStartLedger(this@HomeActivity).tryNormal()) {
+                    // The services are built as the process starts, so only a new one can try them again.
+                    Process.killProcess(Process.myPid())
+                }
             }
         })
         setContentView(page)
@@ -127,8 +215,13 @@ class HomeActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        visible = true
         if (home == null) return
         ledger.open()
+        Services.started(this)
+        Bridge.home = this
+        // Not attached yet at the first start: attaching starts it then.
+        if (home?.isAttachedToWindow == true) publisher?.start()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_TIME_TICK)
             addAction(Intent.ACTION_TIME_CHANGED)
@@ -146,6 +239,12 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        resumed = true
+        commands?.let {
+            it.resumed()
+            ears.look()
+            Services.viewModel(this).refreshSystemState()
+        }
         // View.post waits until the view is attached: before that it takes no events.
         // The clock always draws a frame, so clearing the flag here checks this return to the screen.
         if (home != null) Bridge.drawn()
@@ -158,22 +257,51 @@ class HomeActivity : Activity() {
     override fun onBackPressed() = Unit
 
     override fun onPause() {
+        resumed = false
         main.removeCallbacks(checkDrawn)
+        ears.cancel()
         super.onPause()
     }
 
     override fun onStop() {
         super.onStop()
+        visible = false
+        publisher?.stop()
+        if (home != null) Services.stopped(this)
         scene?.onScreen = false
         main.removeCallbacks(count)
         ledger.close()
         runCatching { unregisterReceiver(changes) }
     }
 
+    /** Home was pressed while this is the home: everything closes. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        ears.cancel()
+        commands?.let {
+            Services.viewModel(this).closePeek()
+            it.route("home", reset = true)
+        }
+    }
+
+    override fun onDestroy() {
+        disconnect()
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == MIC && grantResults.isNotEmpty()) {
+            ears.answered(grantResults[0] == PackageManager.PERMISSION_GRANTED)
+        }
+    }
+
     /** "Remove animations" can change in quick settings, over this window, and nothing is broadcast. */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) tellScene()
+        // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
+        if (!hasFocus) ears.off()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -207,8 +335,9 @@ class HomeActivity : Activity() {
     }
 
     private fun tellScene() {
-        val calm = getSystemService(PowerManager::class.java).isPowerSaveMode || !ValueAnimator.areAnimatorsEnabled()
-        scene?.set(LocalTime.now().toSecondOfDay() / DAY_SECONDS, calm)
+        val still = getSystemService(PowerManager::class.java).isPowerSaveMode || !ValueAnimator.areAnimatorsEnabled()
+        calm.value = still
+        scene?.set(LocalTime.now().toSecondOfDay() / DAY_SECONDS, still)
     }
 
     private fun sendClock() {
@@ -221,6 +350,7 @@ class HomeActivity : Activity() {
     private companion object {
         const val DRAW_LIMIT_MS = 5_000L
         const val SECOND_MS = 1_000L
+        const val MIC = 1
         const val DAY_SECONDS = 86_400f
     }
 }

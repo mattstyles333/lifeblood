@@ -49,6 +49,10 @@ class SceneLoop(private val allowed: Boolean) {
     private var day = 0.5f
     private var calm = true
     private var stateStale = true
+    private var kind = 1
+    private var kindStale = true
+    private var panels = FloatArray(0)
+    private var panelsStale = false
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -127,6 +131,26 @@ class SceneLoop(private val allowed: Boolean) {
             this.day = day
             this.calm = calm
             stateStale = true
+            ask()
+        }
+    }
+
+    /** The engine hands over from the last touch by itself. */
+    fun kind(next: Int) {
+        handler.post {
+            if (next == kind && !kindStale) return@post
+            kind = next
+            kindStale = true
+            ask()
+        }
+    }
+
+    /** Wakes a resting scene, as a change of state does: its one still picture has to be drawn again. */
+    fun panels(values: FloatArray) {
+        handler.post {
+            if (values.contentEquals(panels)) return@post
+            panels = values
+            panelsStale = true
             ask()
         }
     }
@@ -221,7 +245,24 @@ class SceneLoop(private val allowed: Boolean) {
         vote(0f)
     }
 
+    /** For what the scene's library may not know yet. */
+    private inline fun ifThere(call: () -> Unit) {
+        try {
+            call()
+        } catch (_: UnsatisfiedLinkError) {
+        }
+    }
+
     private fun sendWishes(ns: Long) {
+        if (kindStale) {
+            kindStale = false
+            ifThere { Scene.kind(scene, kind) }
+        }
+        if (panelsStale) {
+            panelsStale = false
+            // The one place that calls opagent_scene_set_panels.
+            ifThere { Scene.panels(scene, panels) }
+        }
         val x = pointerX
         val y = pointerY
         if (stateStale || x != sentX || y != sentY) {
