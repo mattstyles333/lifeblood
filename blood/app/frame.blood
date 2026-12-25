@@ -1,0 +1,414 @@
+/// What every screen hangs in: the sideways pager, the app sheet with the dock on top, the layers over them, and Back.
+/// Things move by pinned tracks, so while a finger or a spring moves them the tree is only painted again, never rebuilt.
+namespace next
+
+pub struct Frame {
+    c: Ctx
+    screens: Screens = Screens {}
+    out: Out = Out {}
+    /// The pages in their order, each once, and which one is home.
+    pages: Vec<Screen> = [.Home]
+    home: u64 = 0
+    /// The page at rest, or the one it is on its way to.
+    page: u64 = 0
+    /// The pages that have content now.
+    low: u64 = 0
+    high: u64 = 1
+    /// Where the sheet rests or is going, in points above the dock.
+    sheet: f32 = 0.0
+    /// The layers that are open, and those still drawn while they leave.
+    open: [bool; 6] = [false; 6]
+    drawn: [bool; 6] = [false; 6]
+    finger: Finger = Finger {}
+    back: Option<Leaving> = .None
+    /// The keyboard now; `c.keyboard` is the height the tree is laid out for.
+    keys: f32 = 0.0
+    /// A field to put the cursor in once it is there.
+    wants: str = ""
+}
+
+/// What an unfinished Back would close.
+@derive(Copy, Eq)
+pub enum Leaving { Layer { rank: u64 }, Sheet, Page }
+
+/// The sheet stops this far under the status bar.
+const GAP: f32 = 8.0
+/// Over this much of its way up the sheet's ground and apps appear.
+const APPEAR: f32 = 56.0
+/// Drawn below the sheet's end, for when it is pulled too far.
+const SPARE: f32 = 200.0
+/// How far a finished Back preview goes: a layer shrinks, the sheet sinks, a page moves over.
+const SHRINK: f32 = 0.08
+const SINK: f32 = 0.18
+const LEAN: f32 = 0.14
+
+fn root() -> ui.Id { ui.key("frame") }
+fn pages_id() -> ui.Id { root().child("pages") }
+fn shelf_id() -> ui.Id { root().child("shelf") }
+fn sheet_id() -> ui.Id { shelf_id().child("sheet") }
+fn layer_id(rank: u64) -> ui.Id { root().child(layer_screen(rank).name()) }
+
+pub fn Frame.new(look: kit.Look) -> Frame {
+    let f = Frame { c: Ctx { look } }
+    // Every text field there is. Its screen declares it by this name.
+    f.c.fields.add("search", "Search", .Text, .Search, true)
+    f.c.fields.add("ask", "Ask", .Message, .Send, true)
+    f.c.fields.add("reply", "Reply", .Message, .Send, true)
+    f.c.fields.add("note", "Note", .Message, .Newline, true)
+    f.c.fields.dress(f.c.look)
+    f
+}
+
+/// The height of the full sheet above the dock.
+pub fn Frame.most(f: Frame) -> f32 {
+    std.num.max<f32>(0.0, f.c.height - f.c.top - GAP - next.dock.HEIGHT - f.c.bottom)
+}
+
+pub fn Frame.peek(f: Frame) -> f32 { gesture.sheet_peek(next.apps.ROW, f.most()) }
+
+pub fn Frame.top_layer(f: Frame) -> Option<u64> {
+    let found: Option<u64> = .None
+    for i in 0..LAYERS { if f.open[i] { found = .Some(i) } }
+    found
+}
+
+/// Whether Back has anything to do here.
+pub fn Frame.can_leave(f: Frame) -> bool { f.leaving() is .Some(_) }
+
+fn Frame.leaving(f: Frame) -> Option<Leaving> {
+    if f.top_layer() is .Some(rank) { return .Some(.Layer { rank }) }
+    if f.sheet > 0.0 { return .Some(.Sheet) }
+    if f.page != f.home { .Some(.Page) } else { .None }
+}
+
+impl ui.App<Msg> for Frame {
+    fn draw(f: Self, mut v: ui.View<Msg>) {
+        let c = f.c
+        let clip = v.style(ui.Style { clip_children: true })
+        // Only the tracks move these: a new layout, as when the phone turns, must not slide them there.
+        let still = v.style(ui.Style { transition: .Snap })
+        v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+            v.row("pages", ui.Box { w: .Fixed { pt: c.width * f.pages.len().to_f32() }, h: .Fill, style: still }) { mut v =>
+                for i in 0..f.pages.len() {
+                    let near = i >= f.low && i <= f.high
+                    let page = f.pages[i]
+                    if page is .Home {
+                        let room = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: next.dock.HEIGHT + c.bottom }
+                        v.col("home", ui.Box { w: .Fixed { pt: c.width }, h: .Fill, pad: room }) { mut v =>
+                            if near {
+                                v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v => f.screens.draw(.Home, c, mut v) }
+                                v.stack("lines", ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(.Lines, c, mut v) }
+                                v.stack("playback", ui.Box { w: .Fill, h: .Hug }) { mut v => f.screens.draw(.Playback, c, mut v) }
+                            }
+                        }
+                    } else {
+                        v.stack(page.name(), ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
+                            if near {
+                                v.stack(page.name(), ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(page, c, mut v) }
+                            }
+                        }
+                    }
+                }
+            }
+            v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => draw_sheet(f, mut v) }
+            for rank in 0..LAYERS { draw_layer(f, rank, mut v) }
+        }
+    }
+
+    fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) { f.screens.on(f.c, msg, mut cmds, mut f.out) }
+}
+
+/// Laid out closed: only the dock is above the lower edge of the screen.
+priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
+    let c = f.c
+    let closed = std.num.max<f32>(0.0, c.height - next.dock.HEIGHT - c.bottom)
+    let away = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+    if f.sheet > 0.0 { v.button_box("away", "Close all apps", .Fill, .Fixed { pt: closed }, away, .Away) }
+    else { v.spacer("away", .Fill, .Fixed { pt: closed }) }
+    let high = next.dock.HEIGHT + f.most() + c.bottom
+    let still = v.style(ui.Style { transition: .Snap })
+    v.stack("sheet", ui.Box { w: .Fill, h: .Fixed { pt: high + SPARE }, min_h: high + SPARE, style: still }) { mut v =>
+        let round = c.look.corner_panel
+        let ground = v.style(ui.Style {
+            bg: .Some(c.look.panel), border: .Some(c.look.edge), border_w: 1.0,
+            radii: .Some(ui.CornerRadii.new(round, round, 0.0, 0.0)),
+        })
+        v.stack("ground", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut _v => }
+        v.stack("apps", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets { left: 0.0, top: next.dock.HEIGHT, right: 0.0, bottom: 0.0 } }) { mut v =>
+            f.screens.draw(.Apps, c, mut v)
+        }
+        v.stack("dock", ui.Box { w: .Fill, h: .Fixed { pt: next.dock.HEIGHT } }) { mut v => f.screens.draw(.Dock, c, mut v) }
+    }
+}
+
+/// Its node is always there, so that its tracks are too. It takes touches only while it is open.
+priv fn draw_layer(f: Frame, rank: u64, mut v: ui.View<Msg>) {
+    let screen = layer_screen(rank)
+    let style = v.style(ui.Style { overlay: f.drawn[rank], blocks_input: f.open[rank], transition: .Snap })
+    v.stack(screen.name(), ui.Box { w: .Fill, h: .Fill, style }) { mut v =>
+        if f.drawn[rank] {
+            v.stack(screen.name(), ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(screen, f.c, mut v) }
+        }
+    }
+}
+
+/// Puts a node at a pose, on its way to `to`.
+fn pin(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, from: ui.motion.Pose, to: f32, spring: ui.motion.Spring) {
+    w.motion.animate(id, prop, from, to, w.now_ns, .Curve(spring))
+    w.pending = w.pending.join(.Paint)
+}
+
+fn hold_at(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, x: f32) {
+    pin(mut w, id, prop, ui.motion.Pose { x, v: 0.0 }, x, gesture.RISE)
+}
+
+fn send_to(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, to: f32, spring: ui.motion.Spring) {
+    pin(mut w, id, prop, w.motion.at(id, prop, w.now_ns), to, spring)
+}
+
+/// The place between the pages now: 0 is the first one, 1.5 is halfway from the second to the third.
+pub fn Frame.at(f: Frame, w: ui.Scene<Msg>) -> f32 {
+    if f.c.width > 0.0 { -w.motion.at(pages_id(), .X, w.now_ns).x / f.c.width } else { f.page.to_f32() }
+}
+
+/// How far the sheet shows above the dock now.
+pub fn Frame.pull(_f: Frame, w: ui.Scene<Msg>) -> f32 { std.num.max<f32>(0.0, -w.motion.at(sheet_id(), .Y, w.now_ns).x) }
+
+/// The pages and the dock, which rides with the home page, both go to `to` from `at` with `v` points a second.
+fn Frame.slide(f: Frame, mut w: ui.Scene<Msg>, at: f32, v: f32, to: f32) {
+    let wide = f.c.width
+    let home = f.home.to_f32()
+    pin(mut w, pages_id(), .X, ui.motion.Pose { x: -at * wide, v }, -to * wide, gesture.PAGER)
+    pin(mut w, shelf_id(), .X, ui.motion.Pose { x: (home - at) * wide, v }, (home - to) * wide, gesture.PAGER)
+}
+
+/// Goes to a page. Everything on the way has content until it is there.
+pub fn Frame.turn_to(mut f: Frame, mut w: ui.Scene<Msg>, to: u64, v: f32) {
+    let at = f.at(w)
+    f.keep(mut w, std.num.min<u64>(f.page, to), std.num.max<u64>(f.page, to))
+    f.page = to
+    f.slide(mut w, at, v, to.to_f32())
+}
+
+/// Gives the pages from `low` to `high` and their neighbours content.
+fn Frame.keep(mut f: Frame, mut w: ui.Scene<Msg>, low: u64, high: u64) {
+    let from = if low > 0 { low - 1 } else { 0u64 }
+    let to = std.num.min<u64>(high + 1, f.pages.len() - 1)
+    if from == f.low && to == f.high { return }
+    f.low = from
+    f.high = to
+    w.invalidate()
+}
+
+/// Sends the sheet to a rest, from where it is and as fast as it goes (down is positive).
+pub fn Frame.sheet_to(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
+    // The way out beside the sheet is there only while it is open.
+    if (to > 0.0) != (f.sheet > 0.0) { w.invalidate() }
+    f.sheet = to
+    pin(mut w, sheet_id(), .Y, ui.motion.Pose { x: -f.pull(w), v }, -to, gesture.SHEET)
+    if to == 0.0 { let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns) }
+}
+
+pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
+    let rank = layer.rank()
+    if f.open[rank] { return }
+    // One that was still leaving turns round where it is.
+    if !f.drawn[rank] {
+        hold_at(mut w, layer_id(rank), .Alpha, 0.0)
+        hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0)
+    }
+    f.open[rank] = true
+    f.drawn[rank] = true
+    send_to(mut w, layer_id(rank), .Alpha, 1.0, gesture.RISE)
+    send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE)
+    w.invalidate()
+}
+
+pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
+    if !f.open[rank] { return }
+    f.open[rank] = false
+    send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
+    send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
+    // The keyboard goes with the field.
+    if !w.focused().is_none() { w.input(mut f, .Focus { id: ui.Id.none() }) }
+    w.invalidate()
+}
+
+/// Closes everything and goes home.
+pub fn Frame.reset(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.drop_finger(mut w)
+    f.back = .None
+    for rank in 0..LAYERS { f.close_layer(mut w, rank) }
+    if f.sheet > 0.0 || f.pull(w) > 0.0 { f.sheet_to(mut w, 0.0, 0.0) }
+    if f.at(w) != f.home.to_f32() { f.turn_to(mut w, f.home, 0.0) }
+}
+
+/// Goes to a page by its wire name. An unknown one leaves things as they are.
+pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
+    for i in 0..f.pages.len() {
+        if f.pages[i].name() == name {
+            f.drop_finger(mut w)
+            if f.sheet > 0.0 { f.sheet_to(mut w, 0.0, 0.0) }
+            f.turn_to(mut w, i, 0.0)
+            return
+        }
+    }
+}
+
+/// Does what the screens asked the frame for.
+pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
+    for m in f.out.take_moves() {
+        match m {
+            .Page { name } => f.go(mut w, name)
+            .Open { layer } => f.open_layer(mut w, layer)
+            .Close => { if f.top_layer() is .Some(rank) { f.close_layer(mut w, rank) } }
+            .Sheet { open } => {
+                if open && f.page == f.home { f.sheet_to(mut w, f.peek(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }
+            }
+            .Home => f.reset(mut w)
+            .Focus { field } => {
+                f.wants = field.clone()
+                w.invalidate()
+            }
+            .Write { field, text } => f.c.fields.write(field, text.clone())
+        }
+        w.invalidate()
+    }
+}
+
+/// Takes the pages in a new order. The one that shows stays, if it is still there.
+pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let was = f.pages[f.page]
+    let list: Vec<Screen> = []
+    for i in 0..f.c.model.pages.order.len() {
+        let name = f.c.model.pages.order[i]
+        let page = page_screen(name)
+        if page.name() != name || list.contains(page) { continue }
+        list.push(page)
+    }
+    if !list.contains(.Home) { try { list.insert(0, .Home)? } catch { _ => () } }
+    if list == f.pages { return }
+    f.drop_finger(mut w)
+    f.pages = move list
+    f.home = 0
+    for i in 0..f.pages.len() { if f.pages[i] is .Home { f.home = i } }
+    f.page = f.home
+    for i in 0..f.pages.len() { if f.pages[i] == was { f.page = i } }
+    f.settle(mut w)
+}
+
+/// Puts everything at its rest without moving: after a first layout, a turn of the screen or a new order.
+pub fn Frame.settle(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.low = 0
+    f.high = 0
+    f.keep(mut w, f.page, f.page)
+    f.slide(mut w, f.page.to_f32(), 0.0, f.page.to_f32())
+    let to = if f.sheet > 0.0 { std.num.min<f32>(f.sheet, f.most()) } else { 0.0 }
+    f.sheet = to
+    hold_at(mut w, sheet_id(), .Y, -to)
+    w.invalidate()
+}
+
+/// Once a frame, before the tree is painted: what follows from where things are now.
+pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let shown = std.num.clamp(f.pull(w) / APPEAR, 0.0, 1.0)
+    for id in [sheet_id().child("ground"), sheet_id().child("apps")] {
+        // A pinned track, or the first frames would show the grid behind the navigation bar.
+        if !w.motion.is_pinned(id, .Alpha) || w.motion.at(id, .Alpha, w.now_ns).x != shown { hold_at(mut w, id, .Alpha, shown) }
+    }
+    for rank in 0..LAYERS {
+        if f.drawn[rank] && !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 {
+            f.drawn[rank] = false
+            w.invalidate()
+        }
+    }
+    if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
+}
+
+/// The keyboard as it moves. The tree is laid out once for its full height, and what a screen keyed "docked" rides on
+/// it by a track.
+pub fn Frame.keyboard(mut f: Frame, mut w: ui.Scene<Msg>, now: f32, full: f32) {
+    f.keys = now
+    if f.c.keyboard != full {
+        f.c.keyboard = full
+        w.invalidate()
+    }
+    if f.top_layer() is .Some(rank) { hold_at(mut w, within(layer_screen(rank)).child("docked"), .Y, full - now) }
+    else { hold_at(mut w, within(f.pages[f.page]).child("docked"), .Y, full - now) }
+}
+
+/// Back, as Android tells it: a finger from the edge that may still let go, or a press.
+pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f32) {
+    if phase == ui.android.BACK_START {
+        f.drop_finger(mut w)
+        f.back = f.leaving()
+        return
+    }
+    if phase == ui.android.BACK_PROGRESS {
+        if f.back is .Some(what) { f.lean(mut w, what, std.num.clamp(progress, 0.0, 1.0)) }
+        return
+    }
+    let what: Option<Leaving> = if f.back is .Some(b) { Option.Some(b) } else { f.leaving() }
+    f.back = .None
+    let .Some(it) = what else { return }
+    let done = phase == ui.android.BACK_COMMIT
+    match it {
+        .Layer { rank } => {
+            if !f.open[rank] { return }
+            if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
+        }
+        .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
+        .Page => f.turn_to(mut w, if done { f.home } else { f.page }, 0.0)
+    }
+}
+
+/// Shows how much of an unfinished Back has been done.
+priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
+    match what {
+        .Layer { rank } => { if f.open[rank] { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
+        .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
+        .Page => {
+            let way = if f.page > f.home { -LEAN } else { LEAN }
+            let at = f.page.to_f32() + way * by
+            f.slide(mut w, at, 0.0, at)
+        }
+    }
+}
+
+/// Puts the cursor in the field that was asked for, once it has been laid out. True if it did.
+pub fn Frame.place_cursor(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
+    if f.wants == "" { return false }
+    let name = std.mem.replace(mut f.wants, "")
+    let d = w.slab.v.decl
+    let found = ui.Id.none()
+    for i in 0..d.len() {
+        let up = d.parent[i]
+        if up != ui.NO_NODE { if d.id[up.to_u64()].child(name) == d.id[i] { found = d.id[i] } }
+    }
+    if found.is_none() { return false }
+    w.input(mut f, .Focus { id: found })
+    true
+}
+
+const NEXT: str = "Next page"
+const PREVIOUS: str = "Previous page"
+
+/// The heading of a page, where TalkBack finds the way to the pages beside it.
+fn heading(page: Screen) -> ui.Id {
+    if page is .Home { next.home.clock_id() } else { within(page).child("page").child("title") }
+}
+
+pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
+    let id = heading(f.pages[f.page])
+    if f.page + 1 < f.pages.len() { list.push(ui.android.ReaderAction { id, label: NEXT }) }
+    if f.page > 0 { list.push(ui.android.ReaderAction { id, label: PREVIOUS }) }
+}
+
+/// True if the action was one of `page_actions`.
+pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: str) -> bool {
+    if id != heading(f.pages[f.page]) { return false }
+    if name == NEXT && f.page + 1 < f.pages.len() { f.turn_to(mut w, f.page + 1, 0.0) }
+    else if name == PREVIOUS && f.page > 0 { f.turn_to(mut w, f.page - 1, 0.0) }
+    else { return false }
+    true
+}

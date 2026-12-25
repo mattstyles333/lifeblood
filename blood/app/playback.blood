@@ -1,0 +1,20 @@
+/// The media controls on the home page.
+namespace next.playback
+
+pub enum Msg { Nothing }
+
+pub struct State {
+}
+
+pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
+
+pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+
+pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

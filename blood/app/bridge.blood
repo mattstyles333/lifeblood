@@ -20,6 +20,29 @@ pub const HOLD: i32 = 2
 /// The scene's numbers as one UTF-8 line. Shown only while the clock was held to ask for it.
 pub const NUMBERS: i32 = 3
 
+// The slices, each sent whole as a UTF-8 JSON object and only when it changed.
+pub const HOME: i32 = 10
+pub const APPS: i32 = 11
+pub const DOCK: i32 = 12
+pub const PAGES: i32 = 13
+pub const SESSIONS: i32 = 14
+pub const PEEK: i32 = 15
+pub const SEARCH: i32 = 16
+pub const ASK: i32 = 17
+pub const NOTES: i32 = 18
+pub const FEED: i32 = 19
+pub const DAY: i32 = 20
+pub const HEALTH: i32 = 21
+pub const GYM: i32 = 22
+pub const SETTINGS: i32 = 23
+pub const LOOK: i32 = 24
+/// App icons, as icons.blood reads them.
+pub const ICONS: i32 = 30
+/// Go to a page. With `reset`, everything closes first.
+pub const ROUTE: i32 = 40
+/// The answer to the command `shortcuts`.
+pub const SHORTCUTS: i32 = 41
+
 priv fn sixteenths(points: f32) -> u64 { std.num.clamp(points * 16.0, 0.0, 32767.0).to_u64() }
 
 /// A rectangle as `Bridge.onRow` reads it: x, y, width and height in sixteenths of a point, 16 bits each from the top.
@@ -28,7 +51,7 @@ pub fn pack_rect(x: f32, y: f32, w: f32, h: f32) -> u64 {
     (sixteenths(x) << 48) | (sixteenths(y) << 32) | (sixteenths(w) << 16) | sixteenths(h)
 }
 
-priv fn read_i32(data: [u8], at: u64) -> i32 {
+fn read_i32(data: [u8], at: u64) -> i32 {
     let bits: u32 = 0
     for i in 0..4 { bits = bits | (data[at + i].to_u32() << (i.to_u32() * 8)) }
     if bits < 0x80000000u32 { bits.to_i32() } else { -((0xffffffffu32 - bits).to_i32()) - 1 }
@@ -39,3 +62,60 @@ pub fn read_point(data: [u8]) -> Option<(f32, f32)> {
     if data.len() != 8 { return .None }
     .Some((read_i32(data, 0).to_f32() / 16.0, read_i32(data, 4).to_f32() / 16.0))
 }
+
+/// Something for the shell to do: `Bridge.command(byte[])` gets it as `{"do": …}`. A command is queued by one press and
+/// sent once; neither side repeats it. None of what they carry is logged.
+pub enum Command {
+    Launch { key: str, at: ui.Rect }
+    AppInfo { key: str }
+    Shortcuts { key: str }
+    Shortcut { key: str, id: str }
+    Pin { slot: u64, key: str }
+    Reorder { from: u64, to: u64 }
+    Hide { key: str }
+    Unhide { key: str }
+    Ringer { to: str }
+    Media { act: str }
+    Query { text: str }
+    Pick { text: str, key: str }
+    Send { target: str, text: str }
+    AskOpenCode { ticket: str, token: str, project: str, text: str }
+    Mic { on: bool }
+    Theme { to: str }
+    Buzz { kind: str }
+    Classic { screen: str }
+    LineTap { id: str }
+    LineDismiss { id: str }
+    Shade
+}
+
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+
+pub fn Command.json(c: Command) -> str {
+    match c {
+        .Launch { key, at } => "{\"do\":\"launch\",\"key\":${quoted(key)},\"x\":${whole(at.x)},\"y\":${whole(at.y)},\"w\":${whole(at.w)},\"h\":${whole(at.h)}}"
+        .AppInfo { key } => "{\"do\":\"app_info\",\"key\":${quoted(key)}}"
+        .Shortcuts { key } => "{\"do\":\"shortcuts\",\"key\":${quoted(key)}}"
+        .Shortcut { key, id } => "{\"do\":\"shortcut\",\"key\":${quoted(key)},\"id\":${quoted(id)}}"
+        .Pin { slot, key } => "{\"do\":\"pin\",\"slot\":${slot},\"key\":${quoted(key)}}"
+        .Reorder { from, to } => "{\"do\":\"reorder\",\"from\":${from},\"to\":${to}}"
+        .Hide { key } => "{\"do\":\"hide\",\"key\":${quoted(key)}}"
+        .Unhide { key } => "{\"do\":\"unhide\",\"key\":${quoted(key)}}"
+        .Ringer { to } => "{\"do\":\"ringer\",\"to\":${quoted(to)}}"
+        .Media { act } => "{\"do\":\"media\",\"act\":${quoted(act)}}"
+        .Query { text } => "{\"do\":\"query\",\"text\":${quoted(text)}}"
+        .Pick { text, key } => "{\"do\":\"pick\",\"text\":${quoted(text)},\"key\":${quoted(key)}}"
+        .Send { target, text } => "{\"do\":\"send\",\"target\":${quoted(target)},\"text\":${quoted(text)}}"
+        .AskOpenCode { ticket, token, project, text } => "{\"do\":\"ask_opencode\",\"ticket\":${quoted(ticket)},\"token\":${quoted(token)},\"project\":${quoted(project)},\"text\":${quoted(text)}}"
+        .Mic { on } => "{\"do\":\"mic\",\"on\":${on}}"
+        .Theme { to } => "{\"do\":\"theme\",\"to\":${quoted(to)}}"
+        .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
+        .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"
+        .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
+        .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
+        .Shade => "{\"do\":\"shade\"}"
+    }
+}
+
+/// Points as a whole number: a launch rectangle needs no finer, and it is always valid JSON.
+priv fn whole(points: f32) -> i32 { std.f32.round(finite(points, -32768.0, 32767.0, 0.0)).to_i32() }

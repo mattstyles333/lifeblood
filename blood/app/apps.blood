@@ -1,0 +1,81 @@
+/// The app sheet: every app in a grid, pulled up from the dock. README.md uses this file as its example.
+namespace next.apps
+
+pub enum Msg { Launch { at: u64 } }
+
+pub struct State {}
+
+const COLUMNS: u64 = 4
+const ICON: f32 = 48.0
+/// The height of one row of the grid.
+pub const ROW: f32 = 88.0
+
+pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
+
+/// The grid that scrolls. At its top a pull down takes the sheet along.
+pub fn grid_id() -> ui.Id { next.within(.Apps).child("grid") }
+
+priv fn cell_id(at: u64) -> ui.Id { grid_id().child("rows").index(at / COLUMNS).index(at % COLUMNS).child("go") }
+
+/// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack.
+pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg) {
+    let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: c.look.corner_control, pressed_bg: .Some(c.look.edge) })
+    v.button_box("go", app.label, .Fill, .Fill, go, move press)
+    v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 5.0 }) { mut v =>
+        let image = c.icons.image(app.icon)
+        let style = v.style(ui.Style { radius: size / 2.0, opacity: if app.paused { 0.45 } else { 1.0 } })
+        if image.is_none() {
+            let letter = v.style(ui.Style {
+                radius: size / 2.0, bg: .Some(c.look.edge), color: .Some(c.look.soft),
+                font: c.look.font(.Title, .Center),
+            })
+            v.text_box("letter", first(app.label), .Fixed { pt: size }, .Fixed { pt: size }, letter)
+            v.decorative()
+        } else {
+            v.image_styled("image", ui.Size { w: size, h: size }, image, style)
+        }
+        if named {
+            let name = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Meta, .Center) })
+            v.text_box("name", app.label, .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, name)
+            v.decorative()
+        }
+    }
+}
+
+priv fn first(label: str) -> str {
+    let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
+    label[0..step]
+}
+
+pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let apps = c.model.apps
+    let shown = c.model.grid
+    let rows = (shown.len() + COLUMNS - 1) / COLUMNS
+    v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: c.bottom + 4.0 } }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            for r in 0..rows {
+                v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: ROW } }) { mut v =>
+                    for k in 0..COLUMNS {
+                        v.stack_ix(k, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                            let at = r * COLUMNS + k
+                            if at < shown.len() { icon(mut v, c, apps[shown[at]], ICON, true, .Launch { at }) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut _s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Launch { at } => { if at < c.model.grid.len() { out.launch(c.model.apps[c.model.grid[at]].key, cell_id(at)) } }
+    }
+}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

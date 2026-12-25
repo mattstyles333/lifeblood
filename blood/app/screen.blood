@@ -1,0 +1,165 @@
+/// What a screen gets and what it may ask for. README.md shows the pattern.
+namespace next
+
+/// Everything a screen may read besides its own state.
+pub struct Ctx {
+    pub look: kit.Look
+    pub model: Model = Model {}
+    pub icons: Icons = Icons {}
+    /// Room taken by the status bar and by the navigation bar.
+    pub top: f32 = 0.0
+    pub bottom: f32 = 0.0
+    /// The keyboard's height above the navigation bar once it has stopped. Give a box at the bottom this much room and
+    /// key it "docked", and it rides on the keyboard while that moves.
+    pub keyboard: f32 = 0.0
+    pub width: f32 = 0.0
+    pub height: f32 = 0.0
+    pub fields: Fields = Fields {}
+    /// The frame's time, for `kit.Hold`.
+    pub now_ns: u64 = 0
+    /// The name of the TalkBack action that an `Act` stands for.
+    pub action: str = ""
+    /// The clock was held to show the scene's numbers.
+    pub counting: bool = false
+}
+
+/// What can lie over the pages.
+@derive(Copy, Eq)
+pub enum Layer { Search, Ask, Docket, Menu, Ringer, Onboarding }
+
+@derive(Eq)
+pub enum Move {
+    /// To a page, by its wire name.
+    Page { name: str }
+    Open { layer: Layer }
+    /// Closes the top layer.
+    Close
+    /// Pulls the app sheet to its first rest, or lets it go.
+    Sheet { open: bool }
+    /// Closes everything and goes to the home page.
+    Home
+    /// Puts the cursor in a text field, by its name.
+    Focus { field: str }
+    /// Puts text in a field, with the cursor after it.
+    Write { field: str, text: str }
+}
+
+/// What a screen asks for while it handles a message. The frame empties it after every event, so each thing happens once.
+pub struct Out {
+    priv commands: Vec<Command> = []
+    priv launches: Vec<(str, ui.Id)> = []
+    priv moves: Vec<Move> = []
+}
+
+/// Queues one command for the shell.
+pub fn Out.send(mut o: Out, move c: Command) { o.commands.push(move c) }
+
+/// Launches an app from the node `from`, so that Android can grow the window out of its icon.
+pub fn Out.launch(mut o: Out, key: str, from: ui.Id) { o.launches.push((key.clone(), from)) }
+
+pub fn Out.go(mut o: Out, move m: Move) { o.moves.push(move m) }
+
+pub fn Out.take_commands(mut o: Out) -> Vec<Command> { std.mem.replace(mut o.commands, []) }
+pub fn Out.take_launches(mut o: Out) -> Vec<(str, ui.Id)> { std.mem.replace(mut o.launches, []) }
+pub fn Out.take_moves(mut o: Out) -> Vec<Move> { std.mem.replace(mut o.moves, []) }
+
+/// What a finger did on a screen besides tapping its buttons. Every screen hears of the ones that began on it.
+/// After `Hold` the press under the finger is cancelled, so letting go never taps.
+@derive(Copy, Eq)
+pub struct Touch {
+    pub phase: Phase
+    /// The control it began on, or `ui.Id.none()` for the bare ground.
+    pub id: ui.Id = ui.Id.none()
+    /// Where the finger went down, how far it has gone since, and how fast it goes.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub dx: f32 = 0.0
+    pub dy: f32 = 0.0
+    pub vx: f32 = 0.0
+    pub vy: f32 = 0.0
+}
+
+/// A drag a screen `grabs` comes as `Move`s and an `End` or `Cancel`. A long press comes as `Hold`, then `Move`s, then one `End` or `Cancel`. `Cancel` has no speed: settle where nothing was asked for.
+/// `Double` and `Triple` are taps on the bare ground. `Act` is TalkBack's own action from `actions`; its long press
+/// comes as a `Hold` and an `End`. `Edit` and `Submit` tell of the text field `id`: what is in it, the screen reads from
+/// `Ctx.fields`.
+@derive(Copy, Eq)
+pub enum Phase { Hold, Move, End, Cancel, Double, Triple, Act, Edit, Submit }
+
+/// The text fields. Android's own editor lies over the one with the cursor, so typing, selection, autocorrect and voice
+/// typing are the phone's. A field is known by its name, which no other field may have.
+pub struct Fields { priv all: Vec<Field> = [] }
+
+priv struct Field { name: str, editor: ui.android.Editor }
+
+priv fn Fields.at(f: Fields, name: str) -> Option<u64> {
+    for i in 0..f.all.len() { if f.all[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// The text in a field.
+pub fn Fields.text(f: Fields, name: str) -> str {
+    if f.at(name) is .Some(i) { f.all[i].editor.value.clone() } else { "" }
+}
+
+/// A field and how its keyboard looks. `docked` is for one in a box that rides on the keyboard: README.md. The frame adds them all once, in `Frame.new`.
+pub fn Fields.add(mut f: Fields, name: str, placeholder: str, keyboard: ui.android.Keyboard, action: ui.android.ReturnKey, docked: bool) {
+    f.all.push(Field { name: name.clone(), editor: ui.android.Editor { placeholder: placeholder.clone(), keyboard, action, dock_to_ime: docked } })
+}
+
+/// Declares a field. It must lie in a row, a column or a stack of its screen, not straight in the screen itself.
+pub fn Fields.declare<Msg>(f: Fields, mut v: ui.View<Msg>, name: str, label: str, style: ui.Style) {
+    if f.at(name) is .Some(i) { f.all[i].editor.declare(mut v, name, label, style) }
+}
+
+/// One channel of linear light as the sRGB byte Android wants.
+priv fn byte(x: f32) -> u32 {
+    let c = std.num.clamp(x, 0.0, 1.0)
+    let s = if c <= 0.0031308 { c * 12.92 } else { 1.055 * std.f32.pow(c, 1.0 / 2.4) - 0.055 }
+    (s * 255.0 + 0.5).to_u32()
+}
+
+priv fn rgb(c: ui.Color) -> u32 { (byte(c.r) << 16) | (byte(c.g) << 8) | byte(c.b) }
+
+/// The field with the cursor, when `id` is a field declared straight in `parent`.
+pub fn Fields.find(f: Fields, parent: ui.Id, id: ui.Id) -> Option<u64> {
+    for i in 0..f.all.len() { if parent.child(f.all[i].name) == id { return .Some(i) } }
+    .None
+}
+
+pub fn Fields.name(f: Fields, i: u64) -> str { f.all[i].name.clone() }
+
+pub fn Fields.write(mut f: Fields, name: str, move text: str) {
+    if f.at(name) is .Some(i) {
+        let end = text.len()
+        f.all[i].editor.set(move text, end, end)
+    }
+}
+
+pub fn Fields.receive(mut f: Fields, i: u64, id: ui.Id, ev: ui.engine.HostEvent, data: [u8]) -> bool {
+    f.all[i].editor.receive(id, ev, data)
+}
+
+/// The most bytes the keyboard's side may need for a field.
+pub fn Fields.budget(f: Fields, i: u64) -> u32 {
+    let e = f.all[i].editor
+    std.num.min<u64>(e.value.len() + e.placeholder.len() + 96, ui.android.MAX_EDITOR_BYTES.to_u64()).to_u32()
+}
+
+pub fn Fields.describe<Msg>(f: Fields, i: u64, s: ui.android.Surface<Msg>, id: ui.Id, mut out: [u8]) -> u64 {
+    f.all[i].editor.write(s, id, mut out)
+}
+
+/// Dresses every field in the look's ink and type.
+pub fn Fields.dress(mut f: Fields, look: kit.Look) {
+    let font = look.font(.Body)
+    for i in 0..f.all.len() {
+        f.all[i].editor.size = font.size_pt
+        f.all[i].editor.line_height = font.line_height
+        f.all[i].editor.height = std.num.max<f32>(48.0, f.all[i].editor.line_height + 24.0)
+        f.all[i].editor.face = look.body.face
+        f.all[i].editor.rgb = rgb(look.ink)
+        f.all[i].editor.hint_rgb = rgb(look.soft)
+        f.all[i].editor.caret_rgb = .Some(rgb(look.accent))
+    }
+}

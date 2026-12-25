@@ -1,0 +1,26 @@
+/// Search, over the pages.
+namespace next.search
+
+pub enum Msg { Nothing }
+
+pub struct State {
+    /// The slice as it came, until this screen types it.
+    pub raw: Vec<u8> = []
+}
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.SEARCH { return false }
+    s.raw = data.to_vec()
+    true
+}
+
+pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+
+pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

@@ -1,0 +1,134 @@
+/// What the shell tells the interface, typed once for every screen. The shell sends each slice whole, as JSON.
+/// A slice that can't be read is dropped and the last good one stays.
+namespace next
+
+@derive(std.Json, std.Eq)
+pub struct Line {
+    pub id: str = ""
+    pub kind: str = ""
+    pub text: str = ""
+    pub detail: str = ""
+    pub action: str = ""
+}
+
+@derive(std.Json, std.Eq)
+pub struct HomeSlice {
+    @std.Json(rename: "default") pub is_default: bool = false
+    pub ringer: str = "sound"
+    pub charging: bool = false
+    pub charge: f32 = 0.0
+    pub music: bool = false
+    pub quote: str = ""
+    pub author: str = ""
+    pub lines: Vec<Line> = []
+    pub hint: str = ""
+    pub onboarding: str = ""
+}
+
+@derive(std.Json, std.Eq)
+pub struct AppRow {
+    pub key: str = ""
+    pub label: str = ""
+    pub icon: u32 = 0
+    pub paused: bool = false
+    pub hidden: bool = false
+}
+
+@derive(std.Json, std.Eq)
+pub struct AppsSlice { pub apps: Vec<AppRow> = [] }
+
+@derive(std.Json, std.Eq)
+pub struct DockSlot { pub key: str = "", pub pinned: bool = false }
+
+@derive(std.Json, std.Eq)
+pub struct DockSlice { pub slots: Vec<DockSlot> = [] }
+
+@derive(std.Json, std.Eq)
+pub struct PagesSlice { pub order: Vec<str> = ["home"], pub home: u64 = 0 }
+
+@derive(std.Json, std.Eq)
+pub struct LookSlice { pub theme: str = "signal", pub speed: f32 = 1.0, pub calm: bool = false }
+
+@derive(std.Json, std.Eq)
+pub struct Route { pub page: str = "", pub reset: bool = false }
+
+/// One slice, or none if the bytes aren't one. Nothing about them is logged.
+pub fn decode<T: std.Json>(data: [u8]) -> Option<T> {
+    try { .Some(std.json.decode_bytes<T>(data)?) } catch { _ => .None }
+}
+
+/// The shared slices. A screen reads them through `Ctx.model`.
+pub struct Model {
+    pub clock: str = ""
+    pub line: str = ""
+    pub numbers: str = ""
+    pub home: HomeSlice = HomeSlice {}
+    pub apps: Vec<AppRow> = []
+    /// Which of `apps` the app sheet shows: all but the hidden ones.
+    pub grid: Vec<u64> = []
+    pub dock: Vec<DockSlot> = []
+    pub pages: PagesSlice = PagesSlice {}
+    pub look: LookSlice = LookSlice {}
+    /// Where each app is in `apps`, by key.
+    pub by_key: std.Map<str, u64> = std.Map.new()
+}
+
+/// The app with this key, or none if it was removed.
+pub fn Model.app(m: Model, key: str) -> Option<AppRow> {
+    if m.by_key.get_cloned(key) is .Some(at) { if at < m.apps.len() { return .Some(m.apps[at].clone()) } }
+    .None
+}
+
+/// Takes one shared slice. True if anything on screen may have changed.
+pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
+    if code == CLOCK {
+        let .Some((clock, line)) = read_clock(data) else { return false }
+        m.clock = clock
+        m.line = line
+        return true
+    }
+    if code == NUMBERS {
+        m.numbers = try { std.text.from_utf8_slice(data)? } catch { _ => return false }
+        return true
+    }
+    if code == HOME {
+        let .Some(got) = decode<HomeSlice>(data) else { return false }
+        m.home = move got
+        m.home.charge = finite(m.home.charge, 0.0, 1.0, 0.0)
+        return true
+    }
+    if code == APPS {
+        let .Some(got) = decode<AppsSlice>(data) else { return false }
+        m.apps = move got.apps
+        m.by_key.clear()
+        m.grid.clear()
+        for i in 0..m.apps.len() {
+            m.by_key.insert(m.apps[i].key.clone(), i)
+            if !m.apps[i].hidden { m.grid.push(i) }
+        }
+        return true
+    }
+    if code == DOCK {
+        let .Some(got) = decode<DockSlice>(data) else { return false }
+        m.dock = move got.slots
+        return true
+    }
+    if code == PAGES {
+        let .Some(got) = decode<PagesSlice>(data) else { return false }
+        if got.order.is_empty() || got.home >= got.order.len() { return false }
+        m.pages = move got
+        return true
+    }
+    if code == LOOK {
+        let .Some(got) = decode<LookSlice>(data) else { return false }
+        m.look = move got
+        m.look.speed = finite(m.look.speed, 0.65, 1.4, 1.0)
+        return true
+    }
+    false
+}
+
+/// `x` kept between `low` and `high`, or `other` when it isn't a number.
+pub fn finite(x: f32, low: f32, high: f32, other: f32) -> f32 {
+    if std.f32.is_finite(x) { std.num.clamp(x, low, high) } else { other }
+}

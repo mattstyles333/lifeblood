@@ -5,6 +5,7 @@
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
 #include <jni.h>
+#include <pthread.h>
 
 static struct {
     __typeof__(&opagent_scene_create) create;
@@ -19,7 +20,7 @@ static struct {
     __typeof__(&opagent_scene_stats) stats;
 } api;
 
-// The scene thread is the only caller of everything below, so `api` needs no lock.
+// The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
     if (api.create) return true;
     void *library = dlopen("libopagent_scene.so", RTLD_NOW | RTLD_LOCAL);
@@ -32,18 +33,50 @@ static bool load_scene(void) {
         api.create = NULL;
         dlclose(library);
     }
+    else set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
     return whole;
 }
 
+// What only a newer scene has: Glass and panels. The engine takes six numbers a panel, in the order the shell sends them.
+static void (*set_panels)(OpagentScene *, const float *, uint32_t);
+
 static OpagentScene *scene_of(jlong handle) { return (OpagentScene *)(uintptr_t)handle; }
+
+// The page position comes from the interface's thread and the rest of the state from the scene's. The lock keeps the
+// scene alive while the page is told, and the state whole.
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static OpagentScene *showing;
+static OpagentSceneState state;
+static bool told; // the shell has given a state
+static float page;
+static uint32_t kind = SCENE_SIGNAL;
+
+void next_set_page(float at) {
+    pthread_mutex_lock(&lock);
+    page = at;
+    if (showing && told && state.page != at) {
+        state.page = at;
+        api.set_state(showing, &state);
+    }
+    pthread_mutex_unlock(&lock);
+}
 
 static jlong scene_open(JNIEnv *env, jclass type, jint seed, jfloat start) {
     (void)env, (void)type;
-    return load_scene() ? (jlong)(uintptr_t)api.create((uint32_t)seed, start) : 0;
+    if (!load_scene()) return 0;
+    OpagentScene *scene = api.create((uint32_t)seed, start);
+    pthread_mutex_lock(&lock);
+    showing = scene;
+    told = false;
+    pthread_mutex_unlock(&lock);
+    return (jlong)(uintptr_t)scene;
 }
 
 static void scene_close(JNIEnv *env, jclass type, jlong handle) {
     (void)env, (void)type;
+    pthread_mutex_lock(&lock);
+    if (showing == scene_of(handle)) showing = NULL;
+    pthread_mutex_unlock(&lock);
     api.destroy(scene_of(handle));
 }
 
@@ -57,12 +90,42 @@ static void scene_surface(JNIEnv *env, jclass type, jlong handle, jobject surfac
 
 static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jfloat x, jfloat y, jboolean calm) {
     (void)env, (void)type;
-    // Signal in its own colours: a theme strength of 0 leaves the accent for later.
-    const OpagentSceneState state = {
-        .time_of_day = day, .pointer_x = x, .pointer_y = y, .page = 0.0f, .calm = calm,
-        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = SCENE_SIGNAL, .agents = 0,
+    // In the scene's own colours: a theme strength of 0 leaves the accent for later.
+    pthread_mutex_lock(&lock);
+    const OpagentSceneState now = {
+        .time_of_day = day, .pointer_x = x, .pointer_y = y, .page = page, .calm = calm,
+        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = kind, .agents = 0,
     };
-    api.set_state(scene_of(handle), &state);
+    if (showing == scene_of(handle)) {
+        state = now;
+        told = true;
+    }
+    api.set_state(scene_of(handle), &now);
+    pthread_mutex_unlock(&lock);
+}
+
+static void scene_kind(JNIEnv *env, jclass type, jlong handle, jint next) {
+    (void)env, (void)type;
+    // An older scene knows two kinds.
+    if (next < 0 || next > (set_panels ? 2 : (jint)SCENE_SIGNAL)) return;
+    pthread_mutex_lock(&lock);
+    kind = (uint32_t)next;
+    if (showing == scene_of(handle) && told) {
+        state.kind = kind;
+        api.set_state(showing, &state);
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void scene_panels(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
+    (void)type;
+    enum { MOST = 8, EACH = 6 };
+    jfloat panels[MOST * EACH];
+    if (!set_panels || !values) return;
+    jsize count = (*env)->GetArrayLength(env, values) / EACH;
+    if (count > MOST) count = MOST;
+    (*env)->GetFloatArrayRegion(env, values, 0, count * EACH, panels);
+    set_panels(scene_of(handle), panels, (uint32_t)count);
 }
 
 static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y) {
@@ -114,5 +177,14 @@ void next_scene_register(uint64_t vm_bits) {
     jclass type = (*env)->FindClass(env, "com/folio/launcher/next/Scene");
     if (type) (*env)->RegisterNatives(env, type, methods, sizeof(methods) / sizeof(methods[0]));
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    // One by one, since a shell without them must keep all of the above.
+    static const JNINativeMethod newer[] = {
+        { "kind", "(JI)V", (void *)scene_kind },
+        { "panels", "(J[F)V", (void *)scene_panels },
+    };
+    for (int i = 0; type && i < 2; i++) {
+        (*env)->RegisterNatives(env, type, &newer[i], 1);
+        if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    }
     if (type) (*env)->DeleteLocalRef(env, type);
 }

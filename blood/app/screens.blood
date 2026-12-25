@@ -1,0 +1,263 @@
+/// Every screen, wired up once: which exist, where each lies, and how a message, a slice and a touch reach it.
+/// Page builders don't edit this file.
+namespace next
+
+@derive(Copy, Eq)
+pub enum Screen { Home, Lines, Playback, Dock, Apps, Sessions, Notebook, Feed, Day, Health, Gym, Settings, Search, Ask, Docket, Menu, Ringer, Onboarding }
+
+pub enum Msg {
+    /// A tap beside the open app sheet.
+    Away
+    Home(next.home.Msg)
+    Lines(next.lines.Msg)
+    Playback(next.playback.Msg)
+    Dock(next.dock.Msg)
+    Apps(next.apps.Msg)
+    Sessions(next.sessions.Msg)
+    Notebook(next.notebook.Msg)
+    Feed(next.feed.Msg)
+    Day(next.day.Msg)
+    Health(next.health.Msg)
+    Gym(next.gym.Msg)
+    Settings(next.settings.Msg)
+    Search(next.search.Msg)
+    Ask(next.ask.Msg)
+    Docket(next.docket.Msg)
+    Menu(next.menu.Msg)
+    Ringer(next.ringer.Msg)
+    Onboarding(next.onboarding.Msg)
+}
+
+pub struct Screens {
+    home: next.home.State = next.home.State {}
+    lines: next.lines.State = next.lines.State {}
+    playback: next.playback.State = next.playback.State {}
+    dock: next.dock.State = next.dock.State {}
+    apps: next.apps.State = next.apps.State {}
+    sessions: next.sessions.State = next.sessions.State {}
+    notebook: next.notebook.State = next.notebook.State {}
+    feed: next.feed.State = next.feed.State {}
+    day: next.day.State = next.day.State {}
+    health: next.health.State = next.health.State {}
+    gym: next.gym.State = next.gym.State {}
+    settings: next.settings.State = next.settings.State {}
+    search: next.search.State = next.search.State {}
+    ask: next.ask.State = next.ask.State {}
+    docket: next.docket.State = next.docket.State {}
+    menu: next.menu.State = next.menu.State {}
+    ringer: next.ringer.State = next.ringer.State {}
+    onboarding: next.onboarding.State = next.onboarding.State {}
+}
+
+pub const LAYERS: u64 = 6
+const ALL: [Screen; 18] = [.Home, .Lines, .Playback, .Dock, .Apps, .Sessions, .Notebook, .Feed, .Day, .Health, .Gym, .Settings, .Search, .Ask, .Docket, .Menu, .Ringer, .Onboarding]
+
+pub fn Screen.name(s: Screen) -> str {
+    match s {
+        .Home => "home"
+        .Lines => "lines"
+        .Playback => "playback"
+        .Dock => "dock"
+        .Apps => "apps"
+        .Sessions => "sessions"
+        .Notebook => "notebook"
+        .Feed => "feed"
+        .Day => "day"
+        .Health => "health"
+        .Gym => "gym"
+        .Settings => "settings"
+        .Search => "search"
+        .Ask => "ask"
+        .Docket => "docket"
+        .Menu => "menu"
+        .Ringer => "ringer"
+        .Onboarding => "onboarding"
+    }
+}
+
+/// The layers from the lowest to the highest: a higher one always lies over a lower one.
+pub fn Layer.rank(l: Layer) -> u64 {
+    match l { .Search => 0, .Ask => 1, .Docket => 2, .Menu => 3, .Ringer => 4, .Onboarding => 5 }
+}
+
+pub fn layer_screen(rank: u64) -> Screen {
+    match rank { 0 => .Search, 1 => .Ask, 2 => .Docket, 3 => .Menu, 4 => .Ringer, _ => .Onboarding }
+}
+
+pub fn page_screen(name: str) -> Screen {
+    if name == "sessions" { return .Sessions }
+    if name == "notebook" { return .Notebook }
+    if name == "feed" { return .Feed }
+    if name == "day" { return .Day }
+    if name == "health" { return .Health }
+    if name == "gym" { return .Gym }
+    if name == "settings" { return .Settings }
+    .Home
+}
+
+/// The box a screen is drawn in.
+pub fn place(s: Screen) -> ui.Id {
+    let root = ui.key("frame")
+    let name = s.name()
+    match s {
+        .Home | .Lines | .Playback => root.child("pages").child("home").child(name)
+        .Dock | .Apps => root.child("shelf").child("sheet").child(name)
+        .Search | .Ask | .Docket | .Menu | .Ringer | .Onboarding => root.child(name).child(name)
+        _ => root.child("pages").child(name).child(name)
+    }
+}
+
+/// What a screen's own keys hang under: `within(.Dock).child("row")` is the node a dock keyed "row" at its top.
+pub fn within(s: Screen) -> ui.Id { place(s).child("in") }
+
+/// The screen a node belongs to.
+pub fn owner(w: ui.Scene<Msg>, id: ui.Id) -> Option<Screen> {
+    let d = w.slab.v.decl
+    let .Some(found) = d.find(id) else { return .None }
+    let at = found
+    while at != ui.NO_NODE {
+        for s in ALL { if place(s) == d.id[at.to_u64()] { return .Some(s) } }
+        at = d.parent[at.to_u64()]
+    }
+    .None
+}
+
+pub fn Screens.draw(s: Screens, which: Screen, c: Ctx, mut v: ui.View<Msg>) {
+    match which {
+        .Home => v.scope("in", |move m: next.home.Msg| -> Msg { .Home(move m) }, |mut v| { next.home.draw(s.home, c, mut v) })
+        .Lines => v.scope("in", |move m: next.lines.Msg| -> Msg { .Lines(move m) }, |mut v| { next.lines.draw(s.lines, c, mut v) })
+        .Playback => v.scope("in", |move m: next.playback.Msg| -> Msg { .Playback(move m) }, |mut v| { next.playback.draw(s.playback, c, mut v) })
+        .Dock => v.scope("in", |move m: next.dock.Msg| -> Msg { .Dock(move m) }, |mut v| { next.dock.draw(s.dock, c, mut v) })
+        .Apps => v.scope("in", |move m: next.apps.Msg| -> Msg { .Apps(move m) }, |mut v| { next.apps.draw(s.apps, c, mut v) })
+        .Sessions => v.scope("in", |move m: next.sessions.Msg| -> Msg { .Sessions(move m) }, |mut v| { next.sessions.draw(s.sessions, c, mut v) })
+        .Notebook => v.scope("in", |move m: next.notebook.Msg| -> Msg { .Notebook(move m) }, |mut v| { next.notebook.draw(s.notebook, c, mut v) })
+        .Feed => v.scope("in", |move m: next.feed.Msg| -> Msg { .Feed(move m) }, |mut v| { next.feed.draw(s.feed, c, mut v) })
+        .Day => v.scope("in", |move m: next.day.Msg| -> Msg { .Day(move m) }, |mut v| { next.day.draw(s.day, c, mut v) })
+        .Health => v.scope("in", |move m: next.health.Msg| -> Msg { .Health(move m) }, |mut v| { next.health.draw(s.health, c, mut v) })
+        .Gym => v.scope("in", |move m: next.gym.Msg| -> Msg { .Gym(move m) }, |mut v| { next.gym.draw(s.gym, c, mut v) })
+        .Settings => v.scope("in", |move m: next.settings.Msg| -> Msg { .Settings(move m) }, |mut v| { next.settings.draw(s.settings, c, mut v) })
+        .Search => v.scope("in", |move m: next.search.Msg| -> Msg { .Search(move m) }, |mut v| { next.search.draw(s.search, c, mut v) })
+        .Ask => v.scope("in", |move m: next.ask.Msg| -> Msg { .Ask(move m) }, |mut v| { next.ask.draw(s.ask, c, mut v) })
+        .Docket => v.scope("in", |move m: next.docket.Msg| -> Msg { .Docket(move m) }, |mut v| { next.docket.draw(s.docket, c, mut v) })
+        .Menu => v.scope("in", |move m: next.menu.Msg| -> Msg { .Menu(move m) }, |mut v| { next.menu.draw(s.menu, c, mut v) })
+        .Ringer => v.scope("in", |move m: next.ringer.Msg| -> Msg { .Ringer(move m) }, |mut v| { next.ringer.draw(s.ringer, c, mut v) })
+        .Onboarding => v.scope("in", |move m: next.onboarding.Msg| -> Msg { .Onboarding(move m) }, |mut v| { next.onboarding.draw(s.onboarding, c, mut v) })
+    }
+}
+
+pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
+    match m {
+        .Away => out.go(.Sheet { open: false })
+        .Home(m) => cmds.scope(|move x: next.home.Msg| -> Msg { .Home(move x) }, |mut k| { next.home.on(mut s.home, c, m, mut k, mut out) })
+        .Lines(m) => cmds.scope(|move x: next.lines.Msg| -> Msg { .Lines(move x) }, |mut k| { next.lines.on(mut s.lines, c, m, mut k, mut out) })
+        .Playback(m) => cmds.scope(|move x: next.playback.Msg| -> Msg { .Playback(move x) }, |mut k| { next.playback.on(mut s.playback, c, m, mut k, mut out) })
+        .Dock(m) => cmds.scope(|move x: next.dock.Msg| -> Msg { .Dock(move x) }, |mut k| { next.dock.on(mut s.dock, c, m, mut k, mut out) })
+        .Apps(m) => cmds.scope(|move x: next.apps.Msg| -> Msg { .Apps(move x) }, |mut k| { next.apps.on(mut s.apps, c, m, mut k, mut out) })
+        .Sessions(m) => cmds.scope(|move x: next.sessions.Msg| -> Msg { .Sessions(move x) }, |mut k| { next.sessions.on(mut s.sessions, c, m, mut k, mut out) })
+        .Notebook(m) => cmds.scope(|move x: next.notebook.Msg| -> Msg { .Notebook(move x) }, |mut k| { next.notebook.on(mut s.notebook, c, m, mut k, mut out) })
+        .Feed(m) => cmds.scope(|move x: next.feed.Msg| -> Msg { .Feed(move x) }, |mut k| { next.feed.on(mut s.feed, c, m, mut k, mut out) })
+        .Day(m) => cmds.scope(|move x: next.day.Msg| -> Msg { .Day(move x) }, |mut k| { next.day.on(mut s.day, c, m, mut k, mut out) })
+        .Health(m) => cmds.scope(|move x: next.health.Msg| -> Msg { .Health(move x) }, |mut k| { next.health.on(mut s.health, c, m, mut k, mut out) })
+        .Gym(m) => cmds.scope(|move x: next.gym.Msg| -> Msg { .Gym(move x) }, |mut k| { next.gym.on(mut s.gym, c, m, mut k, mut out) })
+        .Settings(m) => cmds.scope(|move x: next.settings.Msg| -> Msg { .Settings(move x) }, |mut k| { next.settings.on(mut s.settings, c, m, mut k, mut out) })
+        .Search(m) => cmds.scope(|move x: next.search.Msg| -> Msg { .Search(move x) }, |mut k| { next.search.on(mut s.search, c, m, mut k, mut out) })
+        .Ask(m) => cmds.scope(|move x: next.ask.Msg| -> Msg { .Ask(move x) }, |mut k| { next.ask.on(mut s.ask, c, m, mut k, mut out) })
+        .Docket(m) => cmds.scope(|move x: next.docket.Msg| -> Msg { .Docket(move x) }, |mut k| { next.docket.on(mut s.docket, c, m, mut k, mut out) })
+        .Menu(m) => cmds.scope(|move x: next.menu.Msg| -> Msg { .Menu(move x) }, |mut k| { next.menu.on(mut s.menu, c, m, mut k, mut out) })
+        .Ringer(m) => cmds.scope(|move x: next.ringer.Msg| -> Msg { .Ringer(move x) }, |mut k| { next.ringer.on(mut s.ringer, c, m, mut k, mut out) })
+        .Onboarding(m) => cmds.scope(|move x: next.onboarding.Msg| -> Msg { .Onboarding(move x) }, |mut k| { next.onboarding.on(mut s.onboarding, c, m, mut k, mut out) })
+    }
+}
+
+/// Gives a slice to every screen; each takes its own. True if one did.
+pub fn Screens.read(mut s: Screens, code: i32, data: [u8]) -> bool {
+    let took = false
+    took = next.home.read(mut s.home, code, data) || took
+    took = next.lines.read(mut s.lines, code, data) || took
+    took = next.playback.read(mut s.playback, code, data) || took
+    took = next.dock.read(mut s.dock, code, data) || took
+    took = next.apps.read(mut s.apps, code, data) || took
+    took = next.sessions.read(mut s.sessions, code, data) || took
+    took = next.notebook.read(mut s.notebook, code, data) || took
+    took = next.feed.read(mut s.feed, code, data) || took
+    took = next.day.read(mut s.day, code, data) || took
+    took = next.health.read(mut s.health, code, data) || took
+    took = next.gym.read(mut s.gym, code, data) || took
+    took = next.settings.read(mut s.settings, code, data) || took
+    took = next.search.read(mut s.search, code, data) || took
+    took = next.ask.read(mut s.ask, code, data) || took
+    took = next.docket.read(mut s.docket, code, data) || took
+    took = next.menu.read(mut s.menu, code, data) || took
+    took = next.ringer.read(mut s.ringer, code, data) || took
+    took = next.onboarding.read(mut s.onboarding, code, data) || took
+    took
+}
+
+pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture.Axis) -> bool {
+    match which {
+        .Home => next.home.grabs(s.home, c, id, axis)
+        .Lines => next.lines.grabs(s.lines, c, id, axis)
+        .Playback => next.playback.grabs(s.playback, c, id, axis)
+        .Dock => next.dock.grabs(s.dock, c, id, axis)
+        .Apps => next.apps.grabs(s.apps, c, id, axis)
+        .Sessions => next.sessions.grabs(s.sessions, c, id, axis)
+        .Notebook => next.notebook.grabs(s.notebook, c, id, axis)
+        .Feed => next.feed.grabs(s.feed, c, id, axis)
+        .Day => next.day.grabs(s.day, c, id, axis)
+        .Health => next.health.grabs(s.health, c, id, axis)
+        .Gym => next.gym.grabs(s.gym, c, id, axis)
+        .Settings => next.settings.grabs(s.settings, c, id, axis)
+        .Search => next.search.grabs(s.search, c, id, axis)
+        .Ask => next.ask.grabs(s.ask, c, id, axis)
+        .Docket => next.docket.grabs(s.docket, c, id, axis)
+        .Menu => next.menu.grabs(s.menu, c, id, axis)
+        .Ringer => next.ringer.grabs(s.ringer, c, id, axis)
+        .Onboarding => next.onboarding.grabs(s.onboarding, c, id, axis)
+    }
+}
+
+pub fn Screens.touch(mut s: Screens, which: Screen, c: Ctx, t: Touch, mut out: Out) {
+    match which {
+        .Home => next.home.touch(mut s.home, c, t, mut out)
+        .Lines => next.lines.touch(mut s.lines, c, t, mut out)
+        .Playback => next.playback.touch(mut s.playback, c, t, mut out)
+        .Dock => next.dock.touch(mut s.dock, c, t, mut out)
+        .Apps => next.apps.touch(mut s.apps, c, t, mut out)
+        .Sessions => next.sessions.touch(mut s.sessions, c, t, mut out)
+        .Notebook => next.notebook.touch(mut s.notebook, c, t, mut out)
+        .Feed => next.feed.touch(mut s.feed, c, t, mut out)
+        .Day => next.day.touch(mut s.day, c, t, mut out)
+        .Health => next.health.touch(mut s.health, c, t, mut out)
+        .Gym => next.gym.touch(mut s.gym, c, t, mut out)
+        .Settings => next.settings.touch(mut s.settings, c, t, mut out)
+        .Search => next.search.touch(mut s.search, c, t, mut out)
+        .Ask => next.ask.touch(mut s.ask, c, t, mut out)
+        .Docket => next.docket.touch(mut s.docket, c, t, mut out)
+        .Menu => next.menu.touch(mut s.menu, c, t, mut out)
+        .Ringer => next.ringer.touch(mut s.ringer, c, t, mut out)
+        .Onboarding => next.onboarding.touch(mut s.onboarding, c, t, mut out)
+    }
+}
+
+pub fn Screens.actions(s: Screens, c: Ctx) -> Vec<ui.android.ReaderAction> {
+    let list: Vec<ui.android.ReaderAction> = []
+    next.home.actions(s.home, c, mut list)
+    next.lines.actions(s.lines, c, mut list)
+    next.playback.actions(s.playback, c, mut list)
+    next.dock.actions(s.dock, c, mut list)
+    next.apps.actions(s.apps, c, mut list)
+    next.sessions.actions(s.sessions, c, mut list)
+    next.notebook.actions(s.notebook, c, mut list)
+    next.feed.actions(s.feed, c, mut list)
+    next.day.actions(s.day, c, mut list)
+    next.health.actions(s.health, c, mut list)
+    next.gym.actions(s.gym, c, mut list)
+    next.settings.actions(s.settings, c, mut list)
+    next.search.actions(s.search, c, mut list)
+    next.ask.actions(s.ask, c, mut list)
+    next.docket.actions(s.docket, c, mut list)
+    next.menu.actions(s.menu, c, mut list)
+    next.ringer.actions(s.ringer, c, mut list)
+    next.onboarding.actions(s.onboarding, c, mut list)
+    list
+}
