@@ -283,7 +283,7 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Wallets, PayPal and UK banks. Accessibility refuses in these apps, screen_read too, and so does " +
+                    "Wallets, PayPal, UK banks, money apps, password managers and authenticators. Accessibility refuses in these apps, screen_read too, and so does " +
                         "force_stop. A shell command is not checked against this list; it waits for your tap on " +
                         "that exact command. Their notifications can still be read.",
                     color = PrintMute,
