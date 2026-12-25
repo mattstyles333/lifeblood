@@ -97,7 +97,7 @@ priv fn session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let left = s.rest_left(c)
     let resting = left > 0 && s.editing == 0 && !s.asking
     let (_, kg, reps) = s.numbers(at)
-    v.scroll("list", scroll_box(l)) { mut v =>
+    v.scroll(s.list_key(), scroll_box(l)) { mut v =>
         let open = v.spring("rest", if resting { 1.0 } else { 0.0 }, l.enter)
         if resting {
             kit.enter(mut v, l, "stage", 0, open) { mut v => rest(s, c, left, mut v) }

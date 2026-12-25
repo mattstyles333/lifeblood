@@ -14,9 +14,10 @@ priv fn material(l: kit.Look) -> (f32, f32, f32) {
     (points, band, ui.clamp01(1.0 - points - band))
 }
 
-/// Each stage in the theme's colour: deep is the accent itself, the lighter ones give way to the ink and fade.
+/// Three strengths of the theme's ink, never `accent` or `live`, which mean something else; height and name tell them
+/// apart too.
 priv fn stage_ink(l: kit.Look, stage: str) -> ui.Color {
-    if stage == "deep" { l.accent } else if stage == "rem" { l.live } else if stage == "light" { l.ink.with_alpha(0.55) } else { l.ink.with_alpha(0.3) }
+    if stage == "deep" { l.ink } else if stage == "rem" { l.ink.with_alpha(0.72) } else if stage == "light" { l.ink.with_alpha(0.52) } else { l.ink.with_alpha(0.3) }
 }
 
 /// The deeper the stage, the higher it stands.
@@ -28,13 +29,18 @@ priv fn level(stage: str) -> f32 {
 priv fn axis(l: kit.Look) -> f32 { l.pt(l.meta.size) * 2.2 }
 
 priv fn duration(minutes: u64) -> str {
-    let m = minutes % 60
-    let tens = if m < 10 { "0" } else { "" }
-    "${minutes / 60}h $tens$m"
+    "${minutes / 60}h ${minutes % 60}m"
 }
 
-/// "6h 05 asleep" is read oddly: a screen reader gets "6 hours 05".
-priv fn spoken(words: str) -> str { words.replace("h ", " hours ").replace("Avg", "Average").replace(" · ", ", ") }
+/// "6h 5m asleep" is read oddly: a screen reader gets "6 hours 5 minutes".
+priv fn spoken(words: str) -> str {
+    let out = words.replace("h ", " hours ").replace("Avg", "Average").replace(" · ", ", ")
+    for d in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"] {
+        for after in [" ", ",", "."] { out = out.replace("${d}m$after", "$d minutes$after") }
+        if out.ends_with("${d}m") { out = "${out[0..out.len() - 1]} minutes" }
+    }
+    out
+}
 
 priv fn missing(n: u64, what: str) -> str {
     if n == 0 { "" } else if n == 1 { " One $what with no reading." } else { " $n ${what}s with no reading." }
@@ -101,7 +107,7 @@ priv fn plain<Msg>(mut v: ui.View<Msg>, c: next.Ctx, asleep: u64, goal: u64, wid
         said_as(mut v, c, said)
         v.canvas("plain", ui.Size { w: wide, h: 44.0 }) { mut k, _ =>
             k.line(pt(0.0, 22.0), pt(wide, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.ink.with_alpha(0.08) })
-            k.line(pt(0.0, 22.0), pt(asleep.to_f32() * per, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.accent })
+            k.line(pt(0.0, 22.0), pt(asleep.to_f32() * per, 22.0), ui.canvas.StrokeStyle { width: 22.0, ink: l.ink.with_alpha(0.72) })
             k.line(pt(mark, 2.0), pt(mark, 42.0), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink })
         }
         v.decorative()
@@ -141,12 +147,12 @@ priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said:
                     }
                     k.line(pt(0.0, base + 1.0), pt(plot, base + 1.0), ui.canvas.StrokeStyle { width: 1.0, ink: l.ink.with_alpha(0.35) })
                 }
-                // Twenty stretches to a canvas stay inside its strokes and triangles, even while two materials fade.
+                // Eight stretches to a canvas stay inside its strokes and triangles, even while two materials fade.
                 let count = n.phases.len()
-                for part in 0..(count + 19) / 20 {
+                for part in 0..(count + 7) / 8 {
                     v.stack_ix(part, ui.Box { w: .Fill, h: .Fill }) { mut v =>
                         v.canvas("stretches", ui.Size { w: plot, h: tall }) { mut k, _ =>
-                            for i in part * 20..std.num.min<u64>(count, part * 20 + 20) {
+                            for i in part * 8..std.num.min<u64>(count, part * 8 + 8) {
                                 let p = n.phases[i]
                                 let x0 = p.at.to_f32() * per
                                 // A few minutes awake are still seen.
@@ -166,9 +172,22 @@ priv fn phases<Msg>(mut v: ui.View<Msg>, c: next.Ctx, n: Night, wide: f32, said:
                                     }
                                 }
                                 if mist > 0.01 {
-                                    // A skyline in mist, upright where one stage gives way to the next.
-                                    slope(mut k, x0, y, x1, y, base, ink.scale_alpha(mist), ink.scale_alpha(0.28 * mist))
-                                    k.line(pt(x0, y), pt(x1, y), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink.with_alpha(0.7 * mist) })
+                                    // A ridge in mist: it slopes from one stage into the next and crosses half way at
+                                    // the minute one gave way to the other.
+                                    let into = y
+                                    let out_of = y
+                                    let ease = std.num.min<f32>(6.0, w / 2.0)
+                                    if i > 0 && n.phases[i - 1].at + n.phases[i - 1].minutes == p.at { into = (y + base - level(n.phases[i - 1].stage) * room) / 2.0 }
+                                    if i + 1 < count && p.at + p.minutes == n.phases[i + 1].at { out_of = (y + base - level(n.phases[i + 1].stage) * room) / 2.0 }
+                                    let high = ink.scale_alpha(mist)
+                                    let low = ink.scale_alpha(0.28 * mist)
+                                    let edge = ui.canvas.StrokeStyle { width: 2.0, ink: l.ink.with_alpha(0.7 * mist) }
+                                    slope(mut k, x0, into, x0 + ease, y, base, high, low)
+                                    slope(mut k, x0 + ease, y, x1 - ease, y, base, high, low)
+                                    slope(mut k, x1 - ease, y, x1, out_of, base, high, low)
+                                    k.line(pt(x0, into), pt(x0 + ease, y), edge)
+                                    k.line(pt(x0 + ease, y), pt(x1 - ease, y), edge)
+                                    k.line(pt(x1 - ease, y), pt(x1, out_of), edge)
                                 }
                                 if band > 0.01 {
                                     // Panes of light, each lit along its top.
@@ -230,7 +249,7 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
                         let part = if staged == 0 { if j == 0 { 1.0 } else { 0.0 } } else { parts[j].to_f32() / (staged + rest).to_f32() }
                         let h = part * high
                         if h <= 0.5 { continue }
-                        let ink = (if staged == 0 { l.accent.with_alpha(0.8) } else { stage_ink(l, keys[j]) }).scale_alpha(seen)
+                        let ink = (if staged == 0 { l.ink.with_alpha(0.72) } else { stage_ink(l, keys[j]) }).scale_alpha(seen)
                         // One stroke a stage, so 30 nights fit one canvas. A column of points has dashes as long as wide.
                         if points > 0.5 {
                             let w = std.num.min<f32>(bar * 0.8, 7.0)
@@ -241,7 +260,7 @@ priv fn nights<Msg>(mut v: ui.View<Msg>, c: next.Ctx, all: Vec<Sleep>, f: Frame,
                         y -= h
                     }
                     if band > 0.01 {
-                        k.line(pt(x - bar / 2.0, y), pt(x + bar / 2.0, y), ui.canvas.StrokeStyle { width: 2.4, ink: l.accent.with_alpha(band * seen) })
+                        k.line(pt(x - bar / 2.0, y), pt(x + bar / 2.0, y), ui.canvas.StrokeStyle { width: 2.4, ink: l.ink.with_alpha(band * seen) })
                     }
                     // Mist rises over the foot of the column.
                     if mist > 0.01 {
@@ -330,7 +349,7 @@ priv fn trend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, values: Vec<i64>, bars: boo
                         k.line(pt(x, foot), pt(x, foot - std.num.max<f32>(h, 1.0)), ui.canvas.StrokeStyle { width: d, ink, dash_period: d + 1.5, dash_duty: d / (d + 1.5), caps: ui.CAP_DASH })
                     } else {
                         slope(mut k, x - w / 2.0, foot - h, x + w / 2.0, foot - h, foot, ink, ink.scale_alpha(1.0 - 0.6 * mist))
-                        if band > 0.01 { k.line(pt(x - w / 2.0, foot - h), pt(x + w / 2.0, foot - h), ui.canvas.StrokeStyle { width: 1.6, ink: l.accent.with_alpha(band * seen) }) }
+                        if band > 0.01 { k.line(pt(x - w / 2.0, foot - h), pt(x + w / 2.0, foot - h), ui.canvas.StrokeStyle { width: 1.6, ink: l.ink.with_alpha(band * seen) }) }
                     }
                 } else {
                     let part = if roof - floor < 0.5 { 0.5 } else { ui.clamp01((value.to_f32() - floor) / (roof - floor)) }
@@ -339,7 +358,9 @@ priv fn trend<Msg>(mut v: ui.View<Msg>, c: next.Ctx, values: Vec<i64>, bars: boo
                     if before && points < 0.99 {
                         k.line(pt(px, py), pt(x, y), ui.canvas.StrokeStyle { width: 1.5 + 2.0 * band, ink: l.ink.with_alpha(0.55 * (1.0 - points) * seen) })
                     }
-                    dot(mut k, x, y, grow * (if age == 0 { 6.0 } else { std.num.min<f32>(3.5 + 0.5 * points, step * 0.7) }), ink)
+                    let alone = !before && (age == 0 || values[n - age] < 0)
+                    let size = if age == 0 { 6.0 } else { std.num.min<f32>(3.5 + 0.5 * points, step * 0.7) }
+                    dot(mut k, x, y, grow * size * (if alone { 1.5 } else { 1.0 }), ink)
                     before = true
                     px = x
                     py = y

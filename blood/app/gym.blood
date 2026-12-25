@@ -74,6 +74,10 @@ pub struct State {
     /// The logged set being changed; 0 is none.
     pub editing: u64 = 0
     pub picker: bool = false
+    /// The page is on screen.
+    open: bool = false
+    /// A new name for the list after each change of set or exercise, so that it starts at the weight.
+    scrolls: u64 = 0
     pub asking: bool = false
     /// The numbers the steppers have changed, and which exercise and set they belong to.
     pub draft: str = ""
@@ -180,8 +184,17 @@ pub fn frame(mut s: State, c: next.Ctx, mut out: next.Out) -> bool {
     if left == 0 && s.resting { out.send(.Buzz { kind: "tick" }) }
     s.resting = left > 0
     s.drawn_left = left
+    // Off the page only the buzz matters; coming back draws it anew.
+    s.open
+}
+
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
     true
 }
+
+fn State.list_key(s: State) -> str { "list ${s.scrolls}" }
 
 /// True when this write may go out now.
 priv fn State.once(mut s: State, c: next.Ctx, what: str) -> bool {
@@ -213,6 +226,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if s.shown() is .Some(l) { if s.slice.lifts[l].id != exercise { return } }
             s.editing = if s.editing == index { 0 } else { index }
             s.draft = ""
+            if s.editing != 0 { s.scrolls += 1 }
             if s.editing != 0 && s.rest_left(c) > 0 {
                 s.resting = false
                 s.skipped = s.slice.restUntil
@@ -225,6 +239,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             s.draft = ""
         }
         .Select { exercise } => {
+            s.scrolls += 1
             s.selected = exercise.clone()
             s.editing = 0
             s.draft = ""
@@ -278,7 +293,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if turn != s.turn { return }
             let .Some((key, up)) = s.holding else { return }
             // A release that never arrived: nothing is pressed any more, or something else is.
-            if c.look.held != key_id(key, up) {
+            if c.look.held != key_id(s.list_key(), key, up) {
                 s.holding = .None
                 return
             }
@@ -311,13 +326,13 @@ fn key_name(which: Stepped, up: bool) -> str {
 
 fn row_name(exercise: str, index: u64) -> str { "set/${exercise}/${index}" }
 
-fn key_id(which: Stepped, up: bool) -> ui.Id {
-    page_id().child("list").child("stage").child("body").child(match which { .Weight => "weight", .Reps => "reps" }).child(key_name(which, up)).child("hit")
+fn key_id(list: str, which: Stepped, up: bool) -> ui.Id {
+    page_id().child(list).child("stage").child("body").child(match which { .Weight => "weight", .Reps => "reps" }).child(key_name(which, up)).child("hit")
 }
 
 /// The press target of one logged set.
-pub fn set_id(exercise: str, index: u64) -> ui.Id {
-    page_id().child("list").child("sets").child("body").child(row_name(exercise, index)).child("hit")
+pub fn set_id(list: str, exercise: str, index: u64) -> ui.Id {
+    page_id().child(list).child("sets").child("body").child(row_name(exercise, index)).child("hit")
 }
 
 /// The logged set of the shown exercise that `id` is the row of.
@@ -325,7 +340,7 @@ priv fn State.set_of(s: State, id: ui.Id) -> Option<(str, u64)> {
     let .Some(l) = s.shown() else { return .None }
     for i in 0..s.slice.lifts[l].sets.len() {
         let index = s.slice.lifts[l].sets[i].index
-        if set_id(s.slice.lifts[l].id, index) == id { return .Some((s.slice.lifts[l].id.clone(), index)) }
+        if set_id(s.list_key(), s.slice.lifts[l].id, index) == id { return .Some((s.slice.lifts[l].id.clone(), index)) }
     }
     .None
 }
@@ -369,6 +384,6 @@ const DELETE: str = "Delete set"
 pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     let .Some(l) = s.shown() else { return }
     for i in 0..s.slice.lifts[l].sets.len() {
-        list.push(ui.android.ReaderAction { id: set_id(s.slice.lifts[l].id, s.slice.lifts[l].sets[i].index), label: DELETE })
+        list.push(ui.android.ReaderAction { id: set_id(s.list_key(), s.slice.lifts[l].id, s.slice.lifts[l].sets[i].index), label: DELETE })
     }
 }

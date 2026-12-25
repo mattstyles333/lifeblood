@@ -37,7 +37,6 @@ fn rest(s: State, c: next.Ctx, left: u64, mut v: ui.View<Msg>) {
             if mist > 0.02 {
                 // Soft banks, each three strokes wide to thin, that fill from the valley floor up as the rest runs out.
                 let top = TALL * share
-                d.line(ui.canvas.Pt.new(0.0, std.num.max<f32>(top, 2.0)), ui.canvas.Pt.new(wide, std.num.max<f32>(top, 2.0)), ui.canvas.StrokeStyle { width: 2.5, ink: ink.with_alpha(mist * 0.85) })
                 for band in 0u64..10u64 {
                     let y = top + 30.0 + band.to_f32() * 34.0
                     if y > TALL + 30.0 { break }
@@ -60,22 +59,35 @@ fn rest(s: State, c: next.Ctx, left: u64, mut v: ui.View<Msg>) {
                 let y0 = inset
                 let x1 = wide - inset
                 let y1 = TALL - inset
-                // Clockwise from the top left; each side has its own light running along it.
-                let sides: [(f32, f32, f32, f32); 4] = [(x0 + r, y0, x1 - r, y0), (x1, y0 + r, x1, y1 - r), (x1 - r, y1, x0 + r, y1), (x0, y1 - r, x0, y0 + r)]
-                for i in 0u64..4u64 {
-                    let (ax, ay, bx, by) = sides[i]
+                // Clockwise from the top centre: five straight runs and the four corners between them. What is left of the
+                // rest is lit from the start, so it empties one way.
+                let mid = wide / 2.0
+                let runs: [(f32, f32, f32, f32); 5] = [(mid, y0, x1 - r, y0), (x1, y0 + r, x1, y1 - r), (x1 - r, y1, x0 + r, y1), (x0, y1 - r, x0, y0 + r), (x0 + r, y0, mid, y0)]
+                let turns: [(f32, f32); 4] = [(x1 - r, y0 + r), (x1 - r, y1 - r), (x0 + r, y1 - r), (x0 + r, y0 + r)]
+                let curve = r * 1.5707964
+                let around = 2.0 * (x1 - x0 - 2.0 * r) + 2.0 * (y1 - y0 - 2.0 * r) + 4.0 * curve
+                let lit = share * around
+                let past: f32 = 0.0
+                for i in 0u64..5u64 {
+                    let (ax, ay, bx, by) = runs[i]
                     let a = ui.canvas.Pt.new(ax, ay)
                     let b = ui.canvas.Pt.new(bx, by)
-                    // What is left of the rest stays lit, side by side.
-                    let part = ui.clamp01(share * 4.0 - i.to_f32())
+                    let long = std.f32.abs(bx - ax) + std.f32.abs(by - ay)
+                    let part = ui.clamp01((lit - past) / std.num.max<f32>(long, 1.0))
                     d.line(a, b, ui.canvas.StrokeStyle { width: 9.0, ink: ink.with_alpha(light * 0.16) })
-                    if part > 0.0 { d.line(a, b, ui.canvas.StrokeStyle { width: 9.0, ink: glow.with_alpha(light), s1: part }) }
-                    // The corner this side ends in, going the same way round.
-                    let (cx, cy) = match i { 0 => (x1 - r, y0 + r), 1 => (x1 - r, y1 - r), 2 => (x0 + r, y1 - r), _ => (x0 + r, y0 + r) }
+                    if part > 0.0 {
+                        d.line(a, b, ui.canvas.StrokeStyle { width: 9.0, ink: glow.with_alpha(light), s1: part })
+                        if !calm { d.line(a, b, ui.canvas.StrokeStyle { width: 4.0, ink: ink.with_alpha(light), s1: std.num.min<f32>(part, 0.35), tail_feather_px: 80.0, drift: .Slide { period_ns: 1800000000u64 } }) }
+                    }
+                    past += long
+                    if i == 4 { continue }
+                    let (cx, cy) = turns[i]
+                    let at = ui.canvas.Pt.new(cx, cy)
                     let from = (i.to_f32() - 1.0) * 1.5707964
-                    let done = ui.clamp01(share * 4.0 - i.to_f32() - 0.999) * 1000.0
-                    d.arc(ui.canvas.Pt.new(cx, cy), r, from, from + 1.5707964, ui.canvas.StrokeStyle { width: 9.0, ink: (if done >= 1.0 { glow } else { ink }).with_alpha(light * if done >= 1.0 { 0.9 } else { 0.18 }) })
-                    if !calm { d.line(a, b, ui.canvas.StrokeStyle { width: 4.0, ink: ink.with_alpha(light), s1: 0.35, tail_feather_px: 80.0, drift: .Slide { period_ns: 1800000000u64 } }) }
+                    let done = ui.clamp01((lit - past) / std.num.max<f32>(curve, 1.0))
+                    d.arc(at, r, from, from + 1.5707964, ui.canvas.StrokeStyle { width: 9.0, ink: ink.with_alpha(light * 0.18) })
+                    if done > 0.0 { d.arc(at, r, from, from + 1.5707964 * done, ui.canvas.StrokeStyle { width: 9.0, ink: glow.with_alpha(light * 0.9) }) }
+                    past += curve
                 }
             }
         }

@@ -287,12 +287,6 @@ pub fn Screens.read(mut s: Screens, code: i32, data: [u8]) -> bool {
     took
 }
 
-/// True while a screen needs a call every frame.
-pub fn Screens.counting(s: Screens, c: Ctx) -> bool { next.gym.counting(s.gym, c) }
-
-/// Once a frame while `counting`. True when the tree must be drawn again.
-pub fn Screens.frame(mut s: Screens, c: Ctx, mut out: Out) -> bool { next.gym.frame(mut s.gym, c, mut out) }
-
 pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture.Axis) -> bool {
     match which {
         .Home => next.home.grabs(s.home, c, id, axis)
@@ -346,8 +340,27 @@ pub fn Screens.back(mut s: Screens, page: Screen, mut out: Out) {
     if page is .Notebook { next.notebook.back(mut s.notebook, mut out) }
 }
 
-/// Once a frame: whether to draw again, and whether another frame is wanted.
-pub fn Screens.beat(mut s: Screens, c: Ctx, mut out: Out) -> (bool, bool) { next.notebook.beat(mut s.notebook, c, mut out) }
+/// Once a frame, for every screen that counts time: whether to draw again, and whether another frame is wanted. At rest
+/// it only looks at a few fields.
+pub fn Screens.beat(mut s: Screens, c: Ctx, mut out: Out) -> (bool, bool) {
+    let (redraw, again) = next.notebook.beat(mut s.notebook, c, mut out)
+    if next.gym.counting(s.gym, c) {
+        if next.gym.frame(mut s.gym, c, mut out) { redraw = true }
+        if next.gym.counting(s.gym, c) { again = true }
+    }
+    (redraw, again)
+}
+
+/// Tells a page that it has come on screen or left it; a sheet or a layer over it does not count. True when the page
+/// is one that cares and this is news to it.
+pub fn Screens.shown(mut s: Screens, page: Screen, on: bool) -> bool {
+    match page {
+        .Feed => next.feed.shown(mut s.feed, on)
+        .Day => next.day.shown(mut s.day, on)
+        .Gym => next.gym.shown(mut s.gym, on)
+        _ => false
+    }
+}
 
 pub fn Screens.actions(s: Screens, c: Ctx) -> Vec<ui.android.ReaderAction> {
     let list: Vec<ui.android.ReaderAction> = []

@@ -42,17 +42,28 @@ internal object AskDesk {
     private val sent = HashSet<Long>()
     val answer = MutableStateFlow<AskOutcome?>(null)
 
+    /** The last press the shell did not pass on. The next real answer takes its place. */
+    val refused = MutableStateFlow<AskDone?>(null)
+
+    fun refuse(token: String, started: Boolean) {
+        refused.value = AskDone(token, started, if (started) "Already started. It's in Sessions." else "Not sent. Try again.")
+    }
+
     fun sent(token: Long) {
+        refused.value = null
         sent.add(token)
     }
 
     fun take(outcome: AskOutcome?) {
-        if (outcome != null && outcome.token in sent) answer.value = outcome
+        if (outcome != null && outcome.token in sent) {
+            refused.value = null
+            answer.value = outcome
+        }
     }
 }
 
 internal fun askSlices(model: HomeViewModel, tokenOf: (Long) -> String?): Flow<AskSlice> =
-    combine(model.state, AskDesk.answer) { s, answer ->
+    combine(model.state, AskDesk.answer, AskDesk.refused) { s, answer, refused ->
         AskSlice(
             ai = s.aiLabel,
             why = if (s.aiLabel.isEmpty()) {
@@ -68,7 +79,7 @@ internal fun askSlices(model: HomeViewModel, tokenOf: (Long) -> String?): Flow<A
             more = s.askProjects.size > PROJECTS,
             ticket = s.askTicket.toString(),
             sending = s.askSending,
-            outcome = answer?.let { done ->
+            outcome = refused ?: answer?.let { done ->
                 tokenOf(done.token)?.let { AskDone(it, done.start is AskStart.Started, done.start.line) }
             },
         )

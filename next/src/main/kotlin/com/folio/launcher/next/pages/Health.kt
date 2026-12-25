@@ -184,7 +184,7 @@ internal object HealthDesk {
 
     private data class Read(val finished: Boolean = false, val failed: Boolean = false, val refreshing: Boolean = false)
 
-    private fun duration(minutes: Int) = "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}"
+    private fun duration(minutes: Int) = "${minutes / 60}h ${minutes % 60}m"
 
     private fun time(at: Long, zone: ZoneId, pattern: String = "HH:mm") =
         Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern(pattern, Locale.UK))

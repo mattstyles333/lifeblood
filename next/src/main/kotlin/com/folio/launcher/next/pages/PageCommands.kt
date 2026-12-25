@@ -109,12 +109,16 @@ internal class PageCommands(
                 val ticket = command.text("ticket").toLongOrNull()
                 val done = model.state.value.askOutcome
                 val started = done != null && done.start is AskStart.Started && done.token in opening
-                if (Shown.page.value == "ask" && !started && token.isNotEmpty() && ticket != null) {
+                if (token.isEmpty()) return true
+                var taken = false
+                if (Shown.page.value == "ask" && !started && ticket != null) {
                     val number = askToken(token)
-                    opening.add(number)
                     AskDesk.sent(number)
-                    model.askOpenCode(command.text("text"), command.text("project"), ticket, number)
+                    taken = model.askOpenCode(command.text("text"), command.text("project"), ticket, number)
+                    if (taken) opening.add(number)
                 }
+                // Every press gets an answer, or Ask would stay on "Starting".
+                if (!taken) AskDesk.refuse(token, started)
             }
             "health_connect" -> HealthDesk.connect(activity)
             "health_range" -> command.int("days")?.let(HealthDesk::range)

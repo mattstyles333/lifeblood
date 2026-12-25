@@ -45,6 +45,8 @@ struct Pending { id: str, done: bool, n: u32 = 0, heard: u32 = 0 }
 pub struct State {
     slice: Slice = Slice {}
     came: bool = false
+    /// The page is on screen, so what is on it has arrived.
+    open: bool = false
     /// Numbers each press, so an old timer can't drop a newer tick.
     presses: u32 = 0
     /// "More" was tapped, on this day's list.
@@ -71,6 +73,12 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         s.slice = move slice
         s.came = true
     }
+    true
+}
+
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
     true
 }
 
@@ -271,9 +279,10 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if !s.came { return }
         // Why the page can't do all it should stands above whatever did come.
         if s.slice.why != "" { kit.text(mut v, look, "why", .Body, s.slice.why, .Soft) }
-        lead(s, c, mut v)
-        sleep(s, c, mut v)
-        tasks(s, c, mut v)
+        let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, look.enter)
+        kit.enter(mut v, look, "lead-in", 0, open) { mut v => lead(s, c, mut v) }
+        kit.enter(mut v, look, "sleep-in", 1, open) { mut v => sleep(s, c, mut v) }
+        kit.enter(mut v, look, "tasks-in", 2, open) { mut v => tasks(s, c, mut v) }
         if s.slice.note != "" { kit.text(mut v, look, "note", .Meta, s.slice.note, .Soft) }
         if s.slice.loading { kit.progress(mut v, look, "loading", "Reading Health Connect") }
         if s.slice.connect { kit.button(mut v, look, "connect", "Connect Health", .Quiet, .Connect) }

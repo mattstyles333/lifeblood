@@ -50,7 +50,7 @@ pub struct State {
     /// The words went: the next opening starts empty. Until then they are kept.
     done: bool = false
     /// A press that was still on its way when Ask closed, its words and its project. Its answer is never shown, only
-    /// settles the words. The shell drops an answer that came while Ask was shut, so until one is seen it may have gone.
+    /// settles the words. Until its answer is seen it may have gone.
     away: str = ""
     away_words: str = ""
     away_place: str = ""

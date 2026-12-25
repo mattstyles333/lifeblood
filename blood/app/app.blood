@@ -37,8 +37,6 @@ pub struct App {
     /// A touch has just stopped what coasted. It holds until the touch itself comes, or the next frame.
     stopped: bool = false
     reading: bool = false
-    /// A screen wants another frame, as while it counts a recording.
-    more: bool = false
     reader: Vec<u8> = []
 }
 
@@ -98,7 +96,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.timing || app.ringing || app.frame.screens.counting(app.frame.c) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -197,8 +195,7 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         app.stopped = false
         app.tick(handle, ev)
         // A long press has the finger from now on. The shell heeds this only while one is down.
-        let hold = if app.frame.finger.mode is .Given { ui.android.REQ_CAPTURE } else { 0u32 }
-        return if app.more { hold | ui.android.REQ_WANTS_FRAME } else { hold }
+        return if app.frame.finger.mode is .Given { ui.android.REQ_CAPTURE } else { 0 }
     }
     if ev.kind == ui.engine.EV_DOWN {
         let x = ev.a.to_f32() / 16.0
@@ -358,7 +355,6 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.finger_tick(ev.t_ns)
     let (redraw, again) = app.frame.screens.beat(app.frame.c, mut app.frame.out)
     if redraw { app.surface.inner.window.invalidate() }
-    app.more = again
     app.frame.obey(mut app.surface.inner.window)
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
     if app.ringing {
@@ -366,7 +362,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
         app.surface.inner.window.invalidate()
     }
     app.frame.follow(mut app.surface.inner.window)
-    if app.frame.screens.frame(app.frame.c, mut app.frame.out) { app.surface.inner.window.invalidate() }
+    if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
     let held = app.surface.inner.window.pressed()
     if held != app.frame.c.look.held {
         app.frame.c.look.held = held
@@ -377,7 +373,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     // A new card on Feed is seen after a second in view; frames keep coming while one is being timed.
-    app.frame.timing = app.frame.watch(app.surface.inner.window)
+    let watching = app.frame.watch(app.surface.inner.window)
+    app.frame.busy = watching || again
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }

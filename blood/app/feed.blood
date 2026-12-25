@@ -95,24 +95,23 @@ priv fn key_of(id: str) -> str { "card:${id}" }
 
 fn list_id() -> ui.Id { next.within(.Feed).child("page") }
 
+/// Arrivals play once each time the page comes on screen, never for new data.
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
+    if !on { s.all = false }
+    true
+}
+
 /// Looks once a frame at which new cards are wholly in view; `clear` says nothing lies over the page. True while a card
 /// is being timed, so that frames keep coming.
 pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out: next.Out) -> bool {
-    // Arrivals play once each time the page comes on screen, never for new data. Opening is where the page lies, so a
-    // sheet or a layer over it doesn't count. The empty write changes nothing; it has the tree built again.
-    let shown = if w.rect_of(list_id()) is .Some(r) { r.x < c.width - 1.0 && r.x + r.w > 1.0 } else { false }
-    let turned = shown != s.open
-    if turned {
-        s.open = shown
-        if !shown { s.all = false }
-        out.go(.Write { field: "", text: "" })
-    }
     let paused = c.now_ns.saturating_sub(s.last_ns) > PAUSE_NS
     s.last_ns = c.now_ns
     if paused || !clear { s.watched = [] }
-    if !clear { return turned }
-    let .Some(area) = w.rect_of(list_id()) else { return turned }
-    if area.x < -1.0 || area.x + area.w > c.width + 1.0 { s.watched = []; return turned }
+    if !clear { return false }
+    let .Some(area) = w.rect_of(list_id()) else { return false }
+    if area.x < -1.0 || area.x + area.w > c.width + 1.0 { s.watched = []; return false }
     let top = std.num.max<f32>(area.y, c.top)
     let bottom = std.num.min<f32>(area.y + area.h, c.height - c.bottom)
     let next_watched: Vec<Watched> = []
@@ -137,7 +136,7 @@ pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out:
         }
     }
     s.watched = move next_watched
-    turned || !s.watched.is_empty()
+    !s.watched.is_empty()
 }
 
 /// Rows glide to where they belong when one above them goes, and a leaving one fades where it was.

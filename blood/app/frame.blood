@@ -39,8 +39,8 @@ pub struct Frame {
     told_panels: u64 = 49
     /// The page the shell was last told is on screen.
     told_page: str = ""
-    /// Feed is timing a card in view, so frames keep coming.
-    timing: bool = false
+    /// A page is counting time (a card in view, a rest, a recording), so frames keep coming.
+    busy: bool = false
 }
 
 /// What an unfinished Back would close.
@@ -599,6 +599,17 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.panels = out
     f.told_panels = n
     true
+}
+
+/// Tells the pages which of them the pager shows. True if one has just come or gone.
+pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let at = f.at(w)
+    let news = false
+    for i in 0..f.pages.len() {
+        let on = f.c.width > 0.0 && std.f32.abs(at - i.to_f32()) * f.c.width < f.c.width - 1.0
+        if f.screens.shown(f.pages[i], on) { news = true }
+    }
+    news
 }
 
 /// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.
