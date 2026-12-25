@@ -255,7 +255,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.heading(mut v, look, "head", .Body, day, .Soft)
         if !s.came { return }
         if s.slice.why != "" {
-            kit.empty(mut v, look, "why", "Feed", s.slice.why)
+            kit.empty(mut v, look, "why", "No cards", s.slice.why)
             return
         }
         draw_lead(s, c, mut v, open)
