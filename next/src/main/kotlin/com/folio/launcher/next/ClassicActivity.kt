@@ -3,7 +3,9 @@ package com.folio.launcher.next
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.location.Location
 import android.os.Bundle
+import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -18,35 +20,53 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
-import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.PrintController
 import com.folio.launcher.data.RingerController
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.home.HomeScreen
 import com.folio.launcher.home.PageLayout
+import com.folio.launcher.next.pages.trial
 import com.folio.launcher.notify.LineActions
+import com.folio.launcher.onboarding.AccessScreen
+import com.folio.launcher.phone.ScreenSource
+import com.folio.launcher.phone.actions.HubControl
 import com.folio.launcher.roleRefusedWithoutAsking
+import com.folio.launcher.search.AppPicker
+import com.folio.launcher.settings.HubSettingsPage
 import com.folio.launcher.settings.OpenCodeConnectForm
+import com.folio.launcher.settings.PlaceConfirm
 import com.folio.launcher.settings.SettingsScreen
 import com.folio.launcher.ui.FolioTheme
+import com.folio.launcher.update.HomeInFront
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Opagent's Compose screens, for what Blood does not draw yet: [open] takes "settings", "connect", "onboarding" or a page's
  * wire name. On top of the Blood home in the same task; Back, or a swipe to the home page, returns to it. The callbacks are
- * `MainActivity`'s, without the hub, the phone tools' permissions and the updates, which this app leaves to Opagent.
+ * `MainActivity`'s, without the hub, the phone tools' permissions and the updates: those are in Blood's Settings.
  */
 class ClassicActivity : ComponentActivity() {
     private var bare = false
@@ -57,7 +77,9 @@ class ClassicActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         bare = (application as FolioApp).safeMode
         val screen = intent.getStringExtra(SCREEN).orEmpty()
-        if (bare || !known(screen)) {
+        // In Opagent it stands only on a Blood home this process has shown: restored after a restart into Classic it would
+        // bring a second state owner with it.
+        if (bare || !known(screen) || (!BuildConfig.TRIAL && !BloodActivity.drawsHere)) {
             bare = true
             finish()
             return
@@ -68,18 +90,30 @@ class ClassicActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (!bare) Services.started(this)
+        if (bare) return
+        Services.started(this)
+        if (!BuildConfig.TRIAL) {
+            HomeInFront.set(this, false)
+            ScreenSource.attach(this, "settings")
+        }
     }
 
     override fun onResume() {
         super.onResume()
         if (bare) return
+        // Today's update check happens on every screen of Opagent's.
+        if (!BuildConfig.TRIAL) runCatching { (application as FolioApp).updates.onResume() }
         Services.viewModel(this).refreshSystemState()
         Services.viewModel(this).ensureTodaysPrint()
     }
 
     override fun onStop() {
         if (!bare) {
+            if (!BuildConfig.TRIAL) {
+                ScreenSource.detach(this)
+                // The display sleeping on an Opagent screen: an update installed asleep may bring it back.
+                if (getSystemService(PowerManager::class.java)?.isInteractive == false) HomeInFront.set(this, true)
+            }
             Services.stopped(this)
             // The docket belongs to this screen: it must not be waiting behind the Blood home.
             if (isFinishing) Services.viewModel(this).closePeek()
@@ -95,10 +129,15 @@ class ClassicActivity : ComponentActivity() {
 
         val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             uri?.let(model::setWallpaper)
+            // Opened only for this picker: its answer is the way back.
+            if (first == "photo") finish()
         }
         val pickPhotos = rememberLauncherForActivityResult(
             ActivityResultContracts.PickMultipleVisualMedia(PrintController.ROLL_MAX),
-        ) { uris -> if (uris.isNotEmpty()) model.setPhotos(uris) }
+        ) { uris ->
+            if (uris.isNotEmpty()) model.setPhotos(uris)
+            if (first == "roll") finish()
+        }
         var roleAskedAt by remember { mutableStateOf(0L) }
         val role = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             model.refreshSystemState()
@@ -166,7 +205,85 @@ class ClassicActivity : ComponentActivity() {
                     onDismiss = ::back,
                 )
             }
-            else -> Pages(model, live, screen, onSettings = { screen = it }, onPhoto = onePhoto, onRole = askRole)
+            "connect_hub" -> HubForm(model, ::back)
+            "photo", "roll" -> {
+                // Once: the picker's answer comes back to the launcher above even after a recreation.
+                var launched by rememberSaveable { mutableStateOf(false) }
+                LaunchedEffect(Unit) {
+                    if (!launched) {
+                        launched = true
+                        if (screen == "photo") onePhoto()
+                        else pickPhotos.launch(PickVisualMediaRequest(ImageOnly, isOrderedSelection = true))
+                    }
+                }
+            }
+            "guard_protected", "guard_messaging" -> GuardPicker(live, screen == "guard_protected", ::back)
+            else -> if (screen.startsWith(PLACE)) PlaceHere(screen.removePrefix(PLACE), ::back) else Pages(model, live, screen, onSettings = { screen = it }, onPhoto = onePhoto, onRole = askRole)
+        }
+    }
+
+    /** Opagent's own hub form: the address and token are typed here and nowhere in the Blood interface. */
+    @Composable
+    private fun HubForm(model: HomeViewModel, back: () -> Unit) {
+        val app = application as FolioApp
+        val live by model.state.collectAsStateWithLifecycle()
+        val status by app.hub.status.collectAsStateWithLifecycle()
+        Box(Modifier.fillMaxSize().background(Color.Black).systemBarsPadding().imePadding().padding(24.dp)) {
+            HubSettingsPage(
+                accent = live.accent,
+                status = status,
+                onLoad = app.hub::saved,
+                onConnect = app.hub::connect,
+                onSyncNow = app.hub::syncNow,
+                onDisconnect = app.hub::disconnect,
+                onHubControl = back,
+                onBackToSettings = back,
+            )
+        }
+    }
+
+    /** Adds one app to the protected or the messaging list. */
+    @Composable
+    private fun GuardPicker(live: HomeUiState, protect: Boolean, back: () -> Unit) {
+        val scope = rememberCoroutineScope()
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AppPicker(
+                title = if (protect) "Protect app" else "Messaging app",
+                placeholder = "Find app",
+                empty = "No apps",
+                apps = live.apps,
+                launches = live.launches,
+                accent = live.accent,
+                onPick = { picked ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            val control = HubControl(applicationContext)
+                            if (protect) control.setProtectedApps(control.protectedApps() + picked.packageName)
+                            else control.setMessagingApps(control.messagingApps() + picked.packageName)
+                        }
+                        back()
+                    }
+                },
+                onDismiss = back,
+            )
+        }
+    }
+
+    /** One fix, then the confirmation: the only press that moves a place. */
+    @Composable
+    private fun PlaceHere(id: String, back: () -> Unit) {
+        val app = application as FolioApp
+        val places by app.places.store.places.collectAsStateWithLifecycle()
+        val place = places.firstOrNull { it.id == id } ?: return LaunchedEffect(Unit) { back() }
+        var here by remember { mutableStateOf<Location?>(null) }
+        var looked by remember { mutableStateOf(false) }
+        LaunchedEffect(id) {
+            here = app.places.fix(true)
+            looked = true
+        }
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            if (looked) PlaceConfirm(place, here, onSet = { app.places.set(place, it) }, onDismiss = back)
+            else Text("Finding where you are…", color = Color.White, modifier = Modifier.align(Alignment.Center))
         }
     }
 
@@ -294,9 +411,13 @@ class ClassicActivity : ComponentActivity() {
 
     companion object {
         private const val SCREEN = "screen"
+        private const val PLACE = "place_"
 
         private fun known(screen: String) =
             screen in setOf("settings", "connect", "onboarding") ||
+                // Settings' native screens. Nothing of the hub or the phone-control lists opens in the trial.
+                screen in setOf("photo", "roll") ||
+                !trial && (screen in setOf("connect_hub", "guard_protected", "guard_messaging") || screen.startsWith(PLACE)) ||
                 HomePage.fromWire(screen).let { it != null && it != HomePage.Home }
 
         /** Does nothing for a screen there isn't. */

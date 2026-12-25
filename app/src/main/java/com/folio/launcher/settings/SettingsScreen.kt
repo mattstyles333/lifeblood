@@ -1,5 +1,7 @@
 package com.folio.launcher.settings
 
+import com.folio.launcher.data.PhoneToolsState
+import android.content.Context
 import android.content.ClipboardManager
 import android.content.Intent
 import android.provider.Settings
@@ -166,10 +168,7 @@ fun SettingsScreen(
         when (state.brain) {
             BrainStatus.Checking -> Unit
             BrainStatus.Ready, BrainStatus.Unverified -> {
-                val clipboard = context.getSystemService(ClipboardManager::class.java)
-                val clip = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
-                // Only while the clip is still that key: anything copied since stays.
-                if (clip == key) clipboard.clearPrimaryClip()
+                clearClipIfStill(context, key)
                 pendingKey = null
             }
             else -> pendingKey = null
@@ -188,9 +187,7 @@ fun SettingsScreen(
 
     // The Jev key row's tap and hold (moved with the row to Advanced; the state stays here).
     val jevOnClick: () -> Unit = {
-        val clipboard = context.getSystemService(ClipboardManager::class.java)
-        // The clip's own text only: coerceToText reads a URI clip's whole stream on the main thread.
-        val text = clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString().orEmpty()
+        val text = clipText(context)
         val pasted = onSetOpenRouterKey(text)
         // Out of credit and no new key: the saved one, after a top-up.
         val retried = !pasted && state.brain == BrainStatus.NoCredit
@@ -338,20 +335,9 @@ fun SettingsScreen(
                     ) { openCodeForm = true }
                     // Phone tools live under OpenCode: on by default, and unreachable until it is set up.
                     val phone = state.phoneTools
-                    val usableTools = phone.tools.count { it.on && it.granted }
                     SettingsRow(
                         "Phone tools",
-                        when {
-                            state.openCodeLink == OpenCodeLink.NotSet -> "Connect OpenCode first"
-                            !phone.on -> "Off"
-                            phone.linkStatus == "refused" -> "On · OpenCode refused the connection"
-                            phone.linkStatus == "unsupported" -> "On · this OpenCode has no phone tools yet"
-                            usableTools == 0 -> "On · no tool switched on"
-                            phone.connectedLinks > 0 ->
-                                "On · $usableTools ${if (usableTools == 1) "tool" else "tools"} · " +
-                                    "${phone.connectedLinks} ${if (phone.connectedLinks == 1) "project" else "projects"} attached"
-                            else -> "On · $usableTools ${if (usableTools == 1) "tool" else "tools"} · not attached"
-                        },
+                        phoneToolsStatus(state.openCodeLink, phone),
                         enabled = state.openCodeLink != OpenCodeLink.NotSet,
                     ) {
                         if (state.openCodeLink != OpenCodeLink.NotSet && !overlayOpen) {
@@ -538,6 +524,32 @@ fun SettingsScreen(
             onDismiss = { openCodeForm = false },
         )
     }
+    }
+}
+
+/** The clip's own text only: coerceToText reads a URI clip's whole stream on the main thread. */
+internal fun clipText(context: Context): String =
+    context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }
+        ?.getItemAt(0)?.text?.toString().orEmpty()
+
+/** Only while the clip is still that key: anything copied since stays. */
+internal fun clearClipIfStill(context: Context, key: String) {
+    if (clipText(context).trim() == key) context.getSystemService(ClipboardManager::class.java)?.clearPrimaryClip()
+}
+
+/** The Phone tools row's words. */
+internal fun phoneToolsStatus(link: OpenCodeLink, phone: PhoneToolsState): String {
+    val usable = phone.tools.count { it.on && it.granted }
+    val tools = "$usable ${if (usable == 1) "tool" else "tools"}"
+    return when {
+        link == OpenCodeLink.NotSet -> "Connect OpenCode first"
+        !phone.on -> "Off"
+        phone.linkStatus == "refused" -> "On · OpenCode refused the connection"
+        phone.linkStatus == "unsupported" -> "On · this OpenCode has no phone tools yet"
+        usable == 0 -> "On · no tool switched on"
+        phone.connectedLinks > 0 ->
+            "On · $tools · ${phone.connectedLinks} ${if (phone.connectedLinks == 1) "project" else "projects"} attached"
+        else -> "On · $tools · not attached"
     }
 }
 

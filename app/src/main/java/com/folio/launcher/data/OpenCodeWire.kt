@@ -7,7 +7,8 @@ import java.net.NoRouteToHostException
 import java.net.UnknownHostException
 import java.util.Base64
 import java.util.concurrent.TimeUnit
-import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,10 +22,12 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.BufferedSink
 
 /**
  * What one read of the OpenCode server found: a board, or why there isn't one — and, when an ask's
@@ -45,7 +48,7 @@ data class SessionFetch(
  * What one peek read found: the text and asks it shows, why there aren't any, or that the session
  * itself is gone (a 404: the card closes rather than retrying).
  */
-data class PeekFetch(val link: OpenCodeLink, val data: PeekData?, val gone: Boolean = false)
+data class PeekFetch(val link: OpenCodeLink, val data: PeekData?, val gone: Boolean = false, val forbidden: Boolean = false)
 
 /**
  * One connect check's outcome (brief folio-13), with the detail Settings' form shows. The status is
@@ -164,6 +167,8 @@ sealed interface AnswerOutcome {
 internal sealed interface WireReply {
     class Body(val text: String) : WireReply
     data object Unauthorized : WireReply
+    /** 403: refused, without the 401 that stops the reads. */
+    data object Forbidden : WireReply
     /** 404: the id is gone. */
     data object Gone : WireReply
     /** Response exceeded the read's byte cap. */
@@ -255,7 +260,7 @@ internal class OpenCodeTransport(
                             404 -> WireReply.Gone
                             else -> {
                                 onFail?.invoke(mapOf("call" to label, "http_status" to status.toString()))
-                                WireReply.Failed
+                                if (status == 403) WireReply.Forbidden else WireReply.Failed
                             }
                         }
                         if (continuation.isActive) continuation.resume(reply)
@@ -311,7 +316,7 @@ internal class OpenCodeTransport(
         val request = try {
             Request.Builder()
                 .url(base + path)
-                .post(body.toRequestBody(JSON_MEDIA))
+                .post(oneShot(body.toRequestBody(JSON_MEDIA)))
                 .header("Authorization", auth)
                 .header("Accept", "application/json")
                 .build()
@@ -342,6 +347,14 @@ internal class OpenCodeTransport(
         } catch (e: Exception) {
             if (isNotSent(e)) WirePost.NotSent else WirePost.NoReply
         }
+    }
+
+    /** OkHttp repeats a request after a 503 with `Retry-After: 0`, whatever the client says, unless its body is one-shot. */
+    private fun oneShot(body: RequestBody) = object : RequestBody() {
+        override fun contentType() = body.contentType()
+        override fun contentLength() = body.contentLength()
+        override fun writeTo(sink: BufferedSink) = body.writeTo(sink)
+        override fun isOneShot() = true
     }
 
     /**
@@ -459,7 +472,8 @@ internal class OpenCodeTransport(
             if (current is UnknownHostException ||
                 current is ConnectException ||
                 current is NoRouteToHostException ||
-                current is SSLException
+                current is SSLHandshakeException ||
+                current is SSLPeerUnverifiedException
             ) {
                 return true
             }

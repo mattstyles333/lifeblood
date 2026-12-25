@@ -17,6 +17,8 @@ pub struct Ctx {
     pub fields: Fields = Fields {}
     /// The frame's time, for `kit.Hold`.
     pub now_ns: u64 = 0
+    /// The wall clock at the last event, in milliseconds since 1970.
+    pub wall_ms: u64 = 0
     /// The name of the TalkBack action that an `Act` stands for.
     pub action: str = ""
     /// The clock was held to show the scene's numbers.

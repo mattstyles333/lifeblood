@@ -41,6 +41,8 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and reminders; `home/DayPage.kt` shows the checklist and health.
 - `notify/` — Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
+- `face/` — which home `MainActivity` draws (Classic or Blood): the ledger that counts Blood's failures, its watch on silent ones
+  (including a blank frame) and the "Classic home" icon shortcut.
 - `update/` — self-updater; `safemode/` — crash-loop ledger, decision, bare home.
 - `face/` — classic or Blood home, decided at process start, and Blood's death count (`docs/system.md`).
 - `settings/` — the one Settings screen, the OpenCode connect form and Settings › Permissions (`SettingsPermissions.kt`).
@@ -53,7 +55,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 
 Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, ships as a prerelease, reads nothing of Opagent's):
 
-- `next/` — its Android shell: `HomeActivity`, `Bridge.kt`, `StartLedger.kt` (no 3D scene after two quick deaths, the plain page after a third) and
+- `next/` — its Android shell: `HomeActivity` (on `BloodActivity`, which `app`'s `MainActivity` is built on too), `Bridge.kt`, `StartLedger.kt` (no 3D scene after two quick deaths, the plain page after a third) and
   Blood's own Java view under `org/bloodlang/ui/` (vendored, don't edit). `:next:assembleDebug` needs Blood 0.0.23 and the NDK.
 - `blood/scene/` — the living 3D background in Blood and Vulkan (`libopagent_scene.so`): the land and Signal; its `README.md` has the build.
 - `blood/app/` — its interface in Blood, built into `libnext.so`; the vendored host files are listed in its `README.md`.

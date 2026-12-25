@@ -130,6 +130,13 @@ homes = [
 if homes != [("activity", "com.folio.launcher.MainActivity")]:
     sys.exit(f"::error::HOME must be .MainActivity alone, not {homes}")
 print("manifest: one HOME, .MainActivity")
+back = [n for n in ET.parse(sys.argv[1]).getroot().find("application").findall("activity")
+        if n.get(A + "name") == "com.folio.launcher.face.ClassicHomeActivity"]
+if len(back) != 1 or back[0].get(A + "exported") != "false" or list(back[0].iter("intent-filter")):
+    sys.exit("::error::the Classic home shortcut's activity must be there once, not exported, with no intent filter")
+if not any(m.get(A + "name") == "android.app.shortcuts" for m in ET.parse(sys.argv[1]).getroot().iter("meta-data")):
+    sys.exit("::error::MainActivity has no shortcuts, so a black Blood home has no way back")
+print("manifest: Classic home shortcut, not exported")
 PY
 
   # --- The APK says the version the source says.

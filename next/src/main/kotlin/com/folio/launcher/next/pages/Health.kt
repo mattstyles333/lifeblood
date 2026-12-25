@@ -13,6 +13,7 @@ import com.folio.launcher.health.HealthDayStats
 import com.folio.launcher.health.HealthHistory
 import com.folio.launcher.health.HealthReader
 import com.folio.launcher.health.SleepNight
+import com.folio.launcher.health.SleepPhase
 import com.folio.launcher.routine.zone
 import java.time.Instant
 import java.time.LocalDate
@@ -35,7 +36,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class NightRow(val title: String, val meta: String, val stages: List<Stage>)
+internal data class NightRow(
+    val title: String, val meta: String, val stages: List<Stage>,
+    /** Bedtime and waking, and the minutes between them. */
+    val from: String = "", val to: String = "", val span: Int = 0,
+    /** Last night as it went. Stays on the phone. */
+    val phases: List<SleepPhase> = emptyList(),
+)
 
 @Serializable
 internal data class TileRow(
@@ -76,6 +83,8 @@ internal data class HealthSlice(
     val source: String = "",
     /** Offer "Connect more": command `health_connect`. */
     val connectMore: Boolean = false,
+    /** The ISO date of each day in the range, oldest first. */
+    val dates: List<String> = emptyList(),
 )
 
 /** Health's choices and permissions. Reads its own grant, so it works in the trial. Nothing read is logged. */
@@ -175,8 +184,6 @@ internal object HealthDesk {
 
     private data class Read(val finished: Boolean = false, val failed: Boolean = false, val refreshing: Boolean = false)
 
-    private fun duration(minutes: Int) = "${minutes / 60}h ${(minutes % 60).toString().padStart(2, '0')}"
-
     private fun time(at: Long, zone: ZoneId, pattern: String = "HH:mm") =
         Instant.ofEpochMilli(at).atZone(zone).format(DateTimeFormatter.ofPattern(pattern, Locale.UK))
 
@@ -202,6 +209,7 @@ internal object HealthDesk {
         val (bars, summary) = sleep(days, bedBy, zone)
         return HealthSlice(
             state = "ready",
+            dates = days.map { it.date },
             heading = heading,
             range = range,
             error = if (read.failed) "Couldn't refresh · showing ${time(data.readAt, zone)}" else "",
@@ -239,6 +247,10 @@ internal object HealthDesk {
                 .mapNotNull { (name, n) ->
                     if (n == null || n <= 0) null else Stage(name, n, if (name == "Awake") "" else "$name ${duration(n)}")
                 },
+            from = time(night.start, zone),
+            to = time(night.end, zone),
+            span = ((night.end - night.start) / 60_000).toInt(),
+            phases = night.phases,
         )
     }
 

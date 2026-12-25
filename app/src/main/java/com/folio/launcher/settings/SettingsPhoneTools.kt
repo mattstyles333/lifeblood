@@ -77,8 +77,9 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
             .verticalScroll(scroll),
     ) {
         Text(
-            "Lets your agents ask this phone things while this screen is showing. " +
-                "Nothing is sent unless an agent asks, and only for what you leave on.",
+            "Lets your agents ask this phone things, and change Opagent's settings and layout, while " +
+                "Opagent is on screen. These tools send nothing unless an agent asks, and only for what you " +
+                "leave on. Hub syncs are separate.",
             color = PrintInk.copy(alpha = 0.4f),
             fontSize = 12.sp,
         )
@@ -174,7 +175,7 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
             }
         }
         if (!state.hasUsageAccess) {
-            SettingsRow("Usage access", "Lets apps report screen time") { onOpenUsageAccess() }
+            SettingsRow("Usage access", "Lets Apps report today's time per app and the last app used") { onOpenUsageAccess() }
         }
         if (!state.hasNowPlayingAccess) {
             SettingsRow("Notification access", "Lets notifications and media work") { onOpenNotificationAccess() }
@@ -239,7 +240,7 @@ private fun AgentChangeRow(
 }
 
 /** "14:02" today, "yesterday 18:40", or "12 Dec 18:40", in the phone's locale. */
-private fun changeTimeLabel(context: Context, atMs: Long): String {
+internal fun changeTimeLabel(context: Context, atMs: Long): String {
     val zone = ZoneId.systemDefault()
     val locale = Locale.getDefault()
     val at = Instant.ofEpochMilli(atMs).atZone(zone)
@@ -260,7 +261,7 @@ private fun changeTimeLabel(context: Context, atMs: Long): String {
 }
 
 /** "Last read 14:02", "Last read yesterday 18:40", or "Never read", in the phone's locale. */
-private fun lastReadLabel(context: Context, atMs: Long?): String {
+internal fun lastReadLabel(context: Context, atMs: Long?): String {
     if (atMs == null) return "Never read"
     val zone = ZoneId.systemDefault()
     val locale = Locale.getDefault()

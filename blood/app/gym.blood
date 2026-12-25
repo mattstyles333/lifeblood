@@ -1,31 +1,392 @@
-/// The Gym page.
+/// The Gym page: the plan before a workout, then one exercise at a time with its weight as the biggest thing. The button
+/// that writes stays in one place at the bottom. A rest takes the weight's place until it ends or is tapped away.
 namespace next.gym
 
-pub enum Msg { Nothing }
+/// Every message carries what was on screen when it was drawn, so a press never lands on another exercise or set.
+pub enum Msg {
+    Start
+    Log { exercise: str, index: u64, kg: f64, reps: u64 }
+    Save { exercise: str, index: u64, kg: f64, reps: u64 }
+    Edit { exercise: str, index: u64 }
+    CancelEdit
+    Select { exercise: str }
+    Picker { open: bool }
+    Add { exercise: str }
+    Ask
+    Keep
+    Finish { workout: str }
+    Undo { token: str }
+    Skip
+    Step { key: Stepped, up: bool }
+    Down { key: Stepped, up: bool }
+    Lift
+    Repeat { turn: u32 }
+}
+
+@derive(Copy, Eq)
+pub enum Stepped { Weight, Reps }
+
+@derive(std.Json)
+pub struct SetRow { pub index: u64 = 0, pub kg: f64 = 0.0, pub reps: u64 = 0, pub label: str = "" }
+
+@derive(std.Json)
+pub struct LiftRow {
+    pub id: str = ""
+    pub name: str = ""
+    pub planned: u64 = 0
+    pub done: u64 = 0
+    pub detail: str = ""
+    pub meta: str = ""
+    pub increment: f64 = 0.0
+    @std.Json(rename: "next") pub number: u64 = 1
+    pub kg: f64 = 0.0
+    pub reps: u64 = 0
+    pub sets: Vec<SetRow> = []
+}
+
+@derive(std.Json)
+pub struct Exercise { pub id: str = "", pub name: str = "", pub detail: str = "" }
+
+@derive(std.Json)
+pub struct Undone { pub token: str = "", pub exercise: str = "", pub label: str = "", pub until: u64 = 0 }
+
+@derive(std.Json)
+pub struct Slice {
+    pub why: str = ""
+    pub workout: str = ""
+    pub heading: str = ""
+    pub name: str = ""
+    pub status: str = ""
+    pub started: u64 = 0
+    pub sets: u64 = 0
+    pub lifts: Vec<LiftRow> = []
+    pub catalogue: Vec<Exercise> = []
+    pub more: bool = false
+    pub restUntil: u64 = 0
+    pub restSeconds: u64 = 0
+    pub undo: Vec<Undone> = []
+}
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub slice: Slice = Slice {}
+    /// The exercise on screen; "" is the first.
+    pub selected: str = ""
+    /// The logged set being changed; 0 is none.
+    pub editing: u64 = 0
+    pub picker: bool = false
+    /// The page is on screen.
+    open: bool = false
+    /// A new name for the list after each change of set or exercise, so that it starts at the weight.
+    scrolls: u64 = 0
+    pub asking: bool = false
+    /// The numbers the steppers have changed, and which exercise and set they belong to.
+    pub draft: str = ""
+    pub kg: f64 = 0.0
+    pub reps: u64 = 0
+    /// The stepper under the finger, and whether it has repeated, which makes letting go no tap.
+    pub holding: Option<(Stepped, bool)> = .None
+    pub repeated: bool = false
+    pub turn: u32 = 0
+    /// The last write sent, and until when another is ignored: one press is one set.
+    pub sent: str = ""
+    pub quiet_until: u64 = 0
+    /// The seconds of rest last drawn.
+    pub drawn_left: u64 = 0
+    /// The end of a rest that was skipped here, hidden until the slice catches up.
+    pub skipped: u64 = 0
+    pub resting: bool = false
+    /// The set row a finger is swiping, and how far left it has gone.
+    pub swipe: str = ""
+    pub swipe_by: f32 = 0.0
 }
+
+/// After a write another is ignored for this long, unless it is for another set.
+const QUIET_NS: u64 = 700000000
+/// And the very same write for this long, in case the answer is slow.
+const SAME_NS: u64 = 3000000000
+const REPEAT_AFTER_MS: i64 = 400
+const REPEAT_MS: i64 = 110
+const MOST_KG: f64 = 500.0
+const MOST_REPS: u64 = 100
+const DELETE_SHARE: f32 = 0.36
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code != next.GYM { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Slice>(data) else { return false }
+    if got.workout != s.slice.workout {
+        s.selected = ""
+        s.editing = 0
+        s.picker = false
+        s.asking = false
+        s.draft = ""
+        s.sent = ""
+    }
+    s.slice = move got
+    if s.editing != 0 && s.set_at(s.editing) is .None { s.editing = 0 }
     true
 }
 
-pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.look.page_pad, top: c.top + 24.0, right: c.look.page_pad, bottom: c.bottom } }) { mut v =>
-        kit.text(mut v, c.look, "title", .Title, "Gym")
-        v.describe_heading()
+/// Where the shown exercise is among the lifts.
+fn State.shown(s: State) -> Option<u64> {
+    for i in 0..s.slice.lifts.len() { if s.slice.lifts[i].id == s.selected { return .Some(i) } }
+    if s.slice.lifts.is_empty() { .None } else { .Some(0) }
+}
+
+/// Where set `index` of the shown exercise is among its sets.
+priv fn State.set_at(s: State, index: u64) -> Option<u64> {
+    let .Some(l) = s.shown() else { return .None }
+    for i in 0..s.slice.lifts[l].sets.len() { if s.slice.lifts[l].sets[i].index == index { return .Some(i) } }
+    .None
+}
+
+/// The set the weight on screen belongs to, and its weight and reps.
+fn State.numbers(s: State, l: u64) -> (str, f64, u64) {
+    let id = s.slice.lifts[l].id.clone()
+    let at = if s.editing != 0 { s.editing } else { s.slice.lifts[l].number }
+    let key = "${id}/${s.editing}/${at}"
+    if s.draft == key { return (key, s.kg, s.reps) }
+    if s.editing != 0 {
+        if s.set_at(s.editing) is .Some(i) { return (key, s.slice.lifts[l].sets[i].kg, s.slice.lifts[l].sets[i].reps) }
+    }
+    (key, s.slice.lifts[l].kg, s.slice.lifts[l].reps)
+}
+
+priv fn State.step(mut s: State, which: Stepped, up: bool) {
+    let .Some(l) = s.shown() else { return }
+    let (key, kg, reps) = s.numbers(l)
+    s.draft = key
+    s.kg = kg
+    s.reps = reps
+    match which {
+        .Weight => {
+            let by = s.slice.lifts[l].increment
+            let to = std.f64.round((if up { kg + by } else { kg - by }) * 100.0) / 100.0
+            s.kg = std.num.clamp(to, 0.0, MOST_KG)
+        }
+        .Reps => { s.reps = if up { std.num.min<u64>(reps + 1, MOST_REPS) } else { reps.saturating_sub(1) } }
     }
 }
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+/// Seconds of rest left, rounded up.
+fn State.rest_left(s: State, c: next.Ctx) -> u64 {
+    let now = c.wall_ms
+    if s.slice.restUntil <= now || s.slice.restUntil == s.skipped { return 0 }
+    (s.slice.restUntil - now + 999) / 1000
+}
+
+/// True while the frame has a rest to count, or one to end.
+/// A rest needs frames only while Gym is on screen. Off it nothing is drawn: the shell times the buzz.
+pub fn counting(s: State, c: next.Ctx) -> bool { s.open && (s.resting || s.rest_left(c) > 0) }
+
+/// Once a frame while `counting`. True when the page must be drawn again.
+pub fn frame(mut s: State, c: next.Ctx) -> bool {
+    let left = s.rest_left(c)
+    if left == s.drawn_left && s.resting == (left > 0) { return false }
+    s.resting = left > 0
+    s.drawn_left = left
+    true
+}
+
+pub fn shown(mut s: State, on: bool) -> bool {
+    if on == s.open { return false }
+    s.open = on
+    true
+}
+
+fn State.list_key(s: State) -> str { "list ${s.scrolls}" }
+
+/// True when this write may go out now.
+priv fn State.once(mut s: State, c: next.Ctx, what: str) -> bool {
+    if c.now_ns < s.quiet_until || (s.sent == what && c.now_ns < s.quiet_until + SAME_NS) { return false }
+    s.sent = what.clone()
+    s.quiet_until = c.now_ns + QUIET_NS
+    true
+}
+
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+
+priv fn command(mut out: next.Out, move json: str) { out.send(.Raw { json }) }
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Start => { if s.once(c, "start") { command(mut out, "{\"do\":\"gym_start\"}") } }
+        .Log { exercise, index, kg, reps } => {
+            if !s.once(c, "log/${exercise}/${index}") { return }
+            command(mut out, "{\"do\":\"gym_log\",\"exercise\":${quoted(exercise)},\"index\":${index},\"kg\":${weight(kg)},\"reps\":${reps}}")
+            out.send(.Buzz { kind: "tick" })
+            // The rest, then the next weight, are at the top.
+            s.scrolls += 1
+        }
+        .Save { exercise, index, kg, reps } => {
+            if !s.once(c, "save/${exercise}/${index}/${weight(kg)}/${reps}") { return }
+            command(mut out, "{\"do\":\"gym_save\",\"exercise\":${quoted(exercise)},\"index\":${index},\"kg\":${weight(kg)},\"reps\":${reps}}")
+            s.editing = 0
+            s.draft = ""
+            s.scrolls += 1
+        }
+        .Edit { exercise, index } => {
+            if s.shown() is .Some(l) { if s.slice.lifts[l].id != exercise { return } }
+            s.editing = if s.editing == index { 0 } else { index }
+            s.draft = ""
+            if s.editing != 0 { s.scrolls += 1 }
+            if s.editing != 0 && s.rest_left(c) > 0 {
+                s.resting = false
+                s.skipped = s.slice.restUntil
+                command(mut out, "{\"do\":\"gym_rest_skip\"}")
+            }
+        }
+        .CancelEdit => {
+            s.quiet_until = c.now_ns + QUIET_NS
+            s.editing = 0
+            s.draft = ""
+        }
+        .Select { exercise } => {
+            s.scrolls += 1
+            s.selected = exercise.clone()
+            s.editing = 0
+            s.draft = ""
+        }
+        .Picker { open } => {
+            s.picker = open
+            s.quiet_until = c.now_ns + QUIET_NS
+        }
+        .Add { exercise } => {
+            if !s.picker { return }
+            s.picker = false
+            s.scrolls += 1
+            s.selected = exercise.clone()
+            s.editing = 0
+            s.draft = ""
+            command(mut out, "{\"do\":\"gym_add\",\"exercise\":${quoted(exercise)}}")
+        }
+        .Ask => { s.asking = true }
+        .Keep => {
+            s.asking = false
+            s.quiet_until = c.now_ns + QUIET_NS
+        }
+        .Finish { workout } => {
+            if !s.asking || !s.once(c, "finish/${workout}") { return }
+            s.asking = false
+            command(mut out, "{\"do\":\"gym_finish\",\"workout\":${quoted(workout)}}")
+        }
+        .Undo { token } => { if s.once(c, "undo/${token}") { command(mut out, "{\"do\":\"gym_undo\",\"token\":${quoted(token)}}") } }
+        .Skip => {
+            // The second tap of a double tap on "Log set" must not skip the rest it just began.
+            if c.now_ns < s.quiet_until { return }
+            s.resting = false
+            s.skipped = s.slice.restUntil
+            s.quiet_until = c.now_ns + QUIET_NS
+            command(mut out, "{\"do\":\"gym_rest_skip\"}")
+        }
+        .Step { key, up } => {
+            if s.repeated { s.repeated = false }
+            else { s.step(key, up) }
+        }
+        .Down { key, up } => {
+            s.holding = .Some((key, up))
+            s.repeated = false
+            s.turn = s.turn.wrapping_add(1u32)
+            cmds.after(std.time.millis(REPEAT_AFTER_MS), .Repeat { turn: s.turn })
+        }
+        .Lift => {
+            s.holding = .None
+            s.turn = s.turn.wrapping_add(1u32)
+        }
+        .Repeat { turn } => {
+            if turn != s.turn { return }
+            let .Some((key, up)) = s.holding else { return }
+            // A release that never arrived: nothing is pressed any more, or something else is.
+            if c.look.held != key_id(s.list_key(), key, up) {
+                s.holding = .None
+                return
+            }
+            s.step(key, up)
+            s.repeated = true
+            cmds.after(std.time.millis(REPEAT_MS), .Repeat { turn })
+        }
+    }
+}
+
+/// A weight as it is written: no more places than it needs.
+fn weight(kg: f64) -> str {
+    let cents = std.f64.round(std.num.clamp(kg, 0.0, MOST_KG) * 100.0).to_u64()
+    let whole = cents / 100
+    let part = cents % 100
+    if part == 0 { "${whole}" }
+    else if part % 10 == 0 { "${whole}.${part / 10}" }
+    else if part < 10 { "${whole}.0${part}" }
+    else { "${whole}.${part}" }
+}
+
+fn page_id() -> ui.Id { next.within(.Gym).child("root").child("page") }
+
+fn key_name(which: Stepped, up: bool) -> str {
+    match which {
+        .Weight => if up { "kg_up" } else { "kg_down" }
+        .Reps => if up { "reps_up" } else { "reps_down" }
+    }
+}
+
+fn row_name(exercise: str, index: u64) -> str { "set/${exercise}/${index}" }
+
+fn key_id(list: str, which: Stepped, up: bool) -> ui.Id {
+    page_id().child(list).child("stage").child("body").child(match which { .Weight => "weight", .Reps => "reps" }).child(key_name(which, up)).child("hit")
+}
+
+/// The press target of one logged set.
+pub fn set_id(list: str, exercise: str, index: u64) -> ui.Id {
+    page_id().child(list).child("sets").child("body").child(row_name(exercise, index)).child("hit")
+}
+
+/// The logged set of the shown exercise that `id` is the row of.
+priv fn State.set_of(s: State, id: ui.Id) -> Option<(str, u64)> {
+    let .Some(l) = s.shown() else { return .None }
+    for i in 0..s.slice.lifts[l].sets.len() {
+        let index = s.slice.lifts[l].sets[i].index
+        if set_id(s.list_key(), s.slice.lifts[l].id, index) == id { return .Some((s.slice.lifts[l].id.clone(), index)) }
+    }
+    .None
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+pub fn grabs(s: State, _c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
+    axis is .Sideways && s.set_of(id) is .Some(_)
+}
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    let .Some((exercise, index)) = s.set_of(t.id) else {
+        s.swipe = ""
+        s.swipe_by = 0.0
+        return
+    }
+    let gone = match t.phase {
+        .Move => {
+            s.swipe = row_name(exercise, index)
+            s.swipe_by = std.num.clamp(-t.dx, 0.0, c.width * 0.6)
+            false
+        }
+        .End => next.gesture.swiped(-t.dx, -t.vx, c.width, DELETE_SHARE, next.gesture.HIDE_FAST) && s.swipe == row_name(exercise, index)
+        .Act => c.action == DELETE
+        _ => false
+    }
+    if t.phase is .End | .Cancel {
+        s.swipe = ""
+        s.swipe_by = 0.0
+    }
+    if t.phase is .Move | .End | .Cancel { next.apps.redraw(mut out) }
+    if gone {
+        if s.editing == index { s.editing = 0 }
+        s.sent = ""
+        s.draft = ""
+        command(mut out, "{\"do\":\"gym_delete\",\"exercise\":${quoted(exercise)},\"index\":${index}}")
+    }
+}
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+const DELETE: str = "Delete set"
+
+pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    let .Some(l) = s.shown() else { return }
+    for i in 0..s.slice.lifts[l].sets.len() {
+        list.push(ui.android.ReaderAction { id: set_id(s.list_key(), s.slice.lifts[l].id, s.slice.lifts[l].sets[i].index), label: DELETE })
+    }
+}

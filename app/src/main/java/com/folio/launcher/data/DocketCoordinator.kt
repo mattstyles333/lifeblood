@@ -59,6 +59,41 @@ internal class DocketCoordinator(
         data
     }
 
+    /**
+     * What a session is asking, read now: never from a cache, so it began after the call. Null when it could not be
+     * read whole.
+     */
+    suspend fun readAsks(openId: String, rootId: String): AsksRead = peekLock.withLock {
+        val board = extra.value
+        if (board.openCodeLink == OpenCodeLink.Unauthorized) return AsksRead(null, refused = true)
+        val pair = board.openCodePair ?: return AsksRead(null)
+        if (app.connectivity.network.value == Net.None) return AsksRead(null)
+        val fetch = openCode.clientFor(pair.first, pair.second).peek(openId, rootId)
+        val refused = fetch.link == OpenCodeLink.Unauthorized
+        val data = fetch.data ?: return AsksRead(null, refused)
+        if (extra.value.openCodePair != pair || data.asksFailed) AsksRead(null, refused) else AsksRead(data.asks)
+    }
+
+    /** Starts the open card's reads again, by hand, after they stopped. */
+    fun rereadPeek() {
+        val card = extra.value.peek ?: return
+        peekJob?.cancel()
+        extra.update { it.copy(peek = it.peek?.copy(stopped = false, loading = true)) }
+        // A subagent's card is read after the board, and a refused password stopped the board poll: ask again.
+        if (card.rootId != card.openId && extra.value.openCode == null &&
+            extra.value.openCodeLink == OpenCodeLink.Unauthorized
+        ) {
+            extra.update { it.copy(openCodeLink = null) }
+            openCode.pollNow()
+        }
+        peekJob = scope.launch { peekLoop() }
+    }
+
+    /** The loop is ending on a refused password with the card still up: the card must not promise a read. */
+    private fun markPeekStopped() {
+        extra.update { it.copy(peek = it.peek?.copy(stopped = true, loading = false)) }
+    }
+
     /** The peek card's own read: cancelled when the card closes and when Opagent stops. */
     private var peekJob: Job? = null
 
@@ -92,6 +127,7 @@ internal class DocketCoordinator(
     private data class AnswerTicket(
         val token: Long,
         val openId: String,
+        val rootId: String,
         val url: String,
         val password: String,
     )
@@ -105,45 +141,121 @@ internal class DocketCoordinator(
 
     /**
      * Swipe-to-answer on a simple waiting ticket (called only after the 3 s Undo bar expires):
-     * sends one validated form reply with the exact fingerprint shown, never retried.
+     * sends one validated form reply with the exact fingerprint shown, never retried. False means
+     * nothing was started; [done] hears what became of one that was.
      */
-    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false) {
-        val pair = extra.value.openCodePair ?: return
-        if (answerInFlight != null) return
+    fun sendQuickAnswer(
+        session: BoardSession,
+        quick: QuickAnswer,
+        decline: Boolean = false,
+        done: (Delivery) -> Unit = {},
+    ): Boolean {
+        val pair = extra.value.openCodePair ?: return false
+        if (answerInFlight != null) return false
         val answer = buildJsonObject {
             if (decline) {
-                val boolVal = quick.declineBool ?: return
+                val boolVal = quick.declineBool ?: return false
                 put(quick.fieldKey, boolVal)
             } else {
                 when {
                     quick.primaryBool != null -> put(quick.fieldKey, quick.primaryBool)
                     quick.primaryText != null -> put(quick.fieldKey, quick.primaryText)
-                    else -> return
+                    else -> return false
                 }
             }
         }
-        val ticket = AnswerTicket(-1L, session.openId, pair.first, pair.second)
+        val ticket = AnswerTicket(-1L, session.openId, session.rootId, pair.first, pair.second)
         answerInFlight = ticket
         scope.launch {
+            var delivery = Delivery.NotSent
             try {
                 val latest = runCatching { prefsStore.data.first() }.getOrNull() ?: return@launch
                 if (latest.openCodeUrl != pair.first || latest.openCodePassword != pair.second) return@launch
                 val client = openCode.clientFor(pair.first, pair.second)
+                // From here it may have left, whatever stops this.
+                delivery = Delivery.Unknown
                 val outcome = runCatching {
                     client.replyForm(session.openId, quick.askId, quick.fingerprint, answer)
                 }.getOrDefault(AnswerOutcome.Unknown)
+                delivery = delivery(outcome)
                 if (outcome == AnswerOutcome.Unauthorized) {
                     openCode.noteUnauthorized()
                     return@launch
                 }
                 if (outcome is AnswerOutcome.Sent) FolioBuzz.tear(app)
+                // Only the line about this same request: another send's doubt stays.
+                if (outcome is AnswerOutcome.Sent) {
+                    unseen.remove(LineKey(pair.first, session.rootId, session.openId, quick.askId))
+                }
+                if (uncertain(outcome)) {
+                    holdUnseen(pair.first, session.rootId, PeekNotice(quick.askId, UNSURE, session.openId))
+                }
                 if (changes(outcome)) {
                     client.reprobeNextTick()
                     openCode.wake()
                 }
             } finally {
                 answerInFlight = null
+                done(delivery)
             }
+        }
+        return true
+    }
+
+    private fun delivery(outcome: AnswerOutcome): Delivery = when {
+        outcome is AnswerOutcome.Sent -> Delivery.Sent
+        uncertain(outcome) -> Delivery.Unknown
+        outcome == AnswerOutcome.Unreachable || outcome == AnswerOutcome.NotSet ||
+            outcome == AnswerOutcome.ServerChanged -> Delivery.NotSent
+        else -> Delivery.Refused
+    }
+
+    /** It may have arrived: no reply, or a 5xx, which a proxy can send after OpenCode already has the request. */
+    private fun uncertain(outcome: AnswerOutcome): Boolean =
+        outcome == AnswerOutcome.Unknown || (outcome is AnswerOutcome.Refused && outcome.status >= 500)
+
+    /** One request's line: two sessions under one root never share it. */
+    private data class LineKey(val url: String, val rootId: String, val sessionId: String, val askId: String)
+
+    /** "Couldn't tell" lines the owner may not have seen: each docket opened on that root shows the oldest one. */
+    private val unseen = LinkedHashMap<LineKey, PeekNotice>()
+
+    /** The line the open card has drawn, so closing that card doesn't keep it for a second showing. */
+    private var shownNotice: PeekNotice? = null
+
+    /**
+     * True when the screen calls [noticeShown]. Next's doesn't (it shares this class), so there a kept line counts as
+     * shown once a card opens with it; without that it would come back on every opening.
+     */
+    var reportsDrawn = false
+
+    /** The docket drew [notice] on the card [token]. */
+    fun noticeShown(token: Long, notice: PeekNotice) {
+        val card = extra.value.peek?.takeIf { it.token == token } ?: return
+        shownNotice = notice
+        val url = card.server?.url ?: extra.value.openCodePair?.first ?: return
+        unseen.remove(LineKey(url, card.rootId, notice.sessionId, notice.askId))
+    }
+
+    /**
+     * Keeps the card's "couldn't tell" line if it was never drawn, before the card goes or another line takes its
+     * place: a session can leave the board right after its reply.
+     */
+    private fun keepUnshown() {
+        val card = extra.value.peek ?: return
+        val notice = card.notice?.takeIf { it.text == UNSURE && it != shownNotice } ?: return
+        val url = card.server?.url ?: extra.value.openCodePair?.first ?: return
+        unseen[LineKey(url, card.rootId, notice.sessionId, notice.askId)] = notice
+    }
+
+    /** Puts [notice] on the open card for that session, or keeps it for the next one opened. */
+    private fun holdUnseen(url: String, rootId: String, notice: PeekNotice) {
+        val card = extra.value.peek
+        if (openCode.started && card != null && card.rootId == rootId) {
+            keepUnshown()
+            extra.update { it.copy(peek = it.peek?.copy(notice = notice)) }
+        } else {
+            unseen[LineKey(url, rootId, notice.sessionId, notice.askId)] = notice
         }
     }
 
@@ -210,7 +322,7 @@ internal class DocketCoordinator(
      * is drawn from the row at once and filled by [peekLoop]; opening it while another is open
      * replaces it (and cancels the read for the one before).
      */
-    fun openPeek(session: BoardSession) {
+    fun openPeek(session: BoardSession): Long {
         peekJob?.cancel()
         peekJob = null
         peekTotalsJob?.cancel()
@@ -221,6 +333,10 @@ internal class DocketCoordinator(
         val token = ++peekSerial
         peekSeen = session.finishedMs?.let { PeekSeen(token, session.rootId, it) }
         if (session.stepLine != null) markPeekSeen(token)
+        keepUnshown()
+        val url = extra.value.openCodePair?.first
+        val kept = unseen.keys.firstOrNull { it.url == url && it.rootId == session.rootId }?.let { unseen.remove(it) }
+        shownNotice = kept.takeUnless { reportsDrawn }
         extra.update {
             it.copy(
                 peek = SessionPeek(
@@ -232,6 +348,7 @@ internal class DocketCoordinator(
                     openInstalled = installed,
                     readAtMs = System.currentTimeMillis(),
                     token = token,
+                    notice = kept,
                 ),
             )
         }
@@ -241,10 +358,12 @@ internal class DocketCoordinator(
         if (session.state != SessionState.NeedsYou) {
             peekTotalsJob = scope.launch { readPeekTotals(token, session) }
         }
+        return token
     }
 
     /** The card's drag down, a tap outside it, Back, or Home: the read stops with it. */
     fun closePeek() {
+        keepUnshown()
         peekJob?.cancel()
         peekJob = null
         peekTotalsJob?.cancel()
@@ -301,51 +420,62 @@ internal class DocketCoordinator(
      * what was shown still match the server's read. Nothing here throws into Home, nothing is ever
      * retried, and a press while another answer is in flight is refused, not queued.
      */
-    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>) {
-        val peek = extra.value.peek ?: return
+    fun sendFormAnswer(
+        askId: String,
+        fingerprint: String,
+        inputs: Map<Int, FieldInput>,
+        done: (Delivery) -> Unit = {},
+    ): Boolean {
+        val peek = extra.value.peek ?: return false
         if (answerInFlight != null) {
             noticeStillSending(askId)
-            return
+            return false
         }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
-        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Question && it.display().answerable } ?: return
-        val answer = (PeekAnswer.build(ask.fields, inputs) as? PeekAnswerResult.Ready)?.answer ?: return
-        startAnswer(ask, fingerprint) { client -> client.replyForm(ask.sessionId, ask.id, fingerprint, answer) }
+        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
+        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Question && it.display().answerable } ?: return false
+        val answer = (PeekAnswer.build(ask.fields, inputs) as? PeekAnswerResult.Ready)?.answer ?: return false
+        return startAnswer(ask, fingerprint, done = done) { client -> client.replyForm(ask.sessionId, ask.id, fingerprint, answer) }
     }
 
     /** Deny or approve a permission once (never "always"): one POST, only if id and fingerprint match. */
-    fun answerPermission(askId: String, fingerprint: String, approve: Boolean) {
-        val peek = extra.value.peek ?: return
+    fun answerPermission(
+        askId: String,
+        fingerprint: String,
+        approve: Boolean,
+        done: (Delivery) -> Unit = {},
+    ): Boolean {
+        val peek = extra.value.peek ?: return false
         if (answerInFlight != null) {
             noticeStillSending(askId)
-            return
+            return false
         }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
-        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Permission } ?: return
+        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
+        val ask = peek.asks.firstOrNull { it.id == askId && it.kind == PeekAskKind.Permission } ?: return false
         // Deny needs only the request id; approve also needs the whole request shown (note 5).
         val usable = ask.display().let { if (approve) it.approvable else it.answerable }
-        if (!usable) return
-        startAnswer(ask, fingerprint) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
+        if (!usable) return false
+        return startAnswer(ask, fingerprint, done = done) { client -> client.replyPermission(ask.sessionId, ask.id, fingerprint, approve) }
     }
 
     /** Follow-up prompt from the docket: one POST `/prompt`, never retried. */
-    fun sendFollowUp(sessionId: String, text: String) {
+    fun sendFollowUp(sessionId: String, text: String, done: (Delivery) -> Unit = {}): Boolean {
         val prompt = text.trim()
-        if (prompt.isEmpty()) return
-        val peek = extra.value.peek ?: return
-        if (peek.openId != sessionId) return
+        if (prompt.isEmpty()) return false
+        val peek = extra.value.peek ?: return false
+        if (peek.openId != sessionId) return false
         if (answerInFlight != null) {
             noticeStillSending(HomeViewModel.FOLLOWUP_ACTION_ID)
-            return
+            return false
         }
-        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return
+        if (peek.sendingId.isNotEmpty() || peek.awaitingRefresh) return false
         val syntheticAsk = PeekAsk(kind = PeekAskKind.Question, title = "", id = HomeViewModel.FOLLOWUP_ACTION_ID, sessionId = sessionId)
-        startAnswer(
+        return startAnswer(
             syntheticAsk,
             "",
             kindOverride = "followup",
             sentLabel = "Sent.",
             goneLabel = "Session is no longer active.",
+            done = done,
         ) { client ->
             client.sendFollowUp(sessionId, prompt)
         }
@@ -357,22 +487,26 @@ internal class DocketCoordinator(
         kindOverride: String? = null,
         sentLabel: String = "Sent.",
         goneLabel: String = "Already answered.",
+        done: (Delivery) -> Unit = {},
         call: suspend (OpenCodeClient) -> AnswerOutcome,
-    ) {
-        val peek = extra.value.peek ?: return
-        val server = peek.server ?: return
+    ): Boolean {
+        val peek = extra.value.peek ?: return false
+        val server = peek.server ?: return false
         val kind = kindOverride ?: if (ask.kind == PeekAskKind.Permission) "permission" else "form"
         if (answerInFlight != null) {
             noticeStillSending(ask.id)
-            return
+            return false
         }
-        val ticket = AnswerTicket(peek.token, peek.openId, server.url, server.password)
+        val ticket = AnswerTicket(peek.token, peek.openId, peek.rootId, server.url, server.password)
         answerInFlight = ticket
+        shownNotice = null
         extra.update { state ->
             val card = state.peek ?: return@update state
             state.copy(peek = card.copy(sendingId = ask.id, notice = null))
         }
         scope.launch {
+            var delivery = Delivery.Unknown
+            var reported = false
             try {
                 val latest = try {
                     prefsStore.data.first()
@@ -394,6 +528,10 @@ internal class DocketCoordinator(
                         AnswerOutcome.Unknown
                     }
                 }
+                delivery = delivery(outcome)
+                // Before the card changes, so that a caller's own gate is shut when it does.
+                reported = true
+                done(delivery)
                 try {
                     applyAnswer(ticket, ask, fingerprint, kind, outcome, sentLabel, goneLabel)
                 } catch (e: CancellationException) {
@@ -408,8 +546,10 @@ internal class DocketCoordinator(
             } finally {
                 answerInFlight = null
                 clearSendingId(ticket)
+                if (!reported) done(delivery)
             }
         }
+        return true
     }
 
     /** The last-resort outcome: "couldn't tell", itself unable to throw out of the launched job. */
@@ -509,13 +649,13 @@ internal class DocketCoordinator(
             if (sameCard) closePeek()
             return
         }
-        val text = when (outcome) {
+        val text = if (uncertain(outcome)) UNSURE else when (outcome) {
             is AnswerOutcome.Sent -> sentLabel
             is AnswerOutcome.Gone -> goneLabel
             is AnswerOutcome.Changed -> "That changed. Look again."
-            is AnswerOutcome.NotFound -> "Not sent: OpenCode no longer has that. Check there."
+            is AnswerOutcome.NotFound -> "Didn't go through: OpenCode no longer has that. Check there."
             is AnswerOutcome.Refused -> "OpenCode refused that (${outcome.status})."
-            AnswerOutcome.Unknown -> "Couldn't tell if that was sent. Check in OpenCode."
+            AnswerOutcome.Unknown -> UNSURE
             AnswerOutcome.Unreachable -> "OpenCode isn't answering."
             AnswerOutcome.Unauthorized, AnswerOutcome.NotSet, AnswerOutcome.ServerChanged -> ""
         }
@@ -525,17 +665,22 @@ internal class DocketCoordinator(
             openCode.wake()
         }
         // Only the card instance the press came from is written to, and only its own server; a
-        // card closed and reopened (or a paste in between) is a different one, and is left alone.
+        // card closed and reopened (or a paste in between) is a different one, and is left alone,
+        // except for "couldn't tell", which the owner has to see before pressing again.
+        if (sameServer && uncertain(outcome) && (!sameCard || !openCode.started)) {
+            holdUnseen(ticket.url, ticket.rootId, PeekNotice(ask.id, text, ask.sessionId))
+        }
         if (sameCard && sameServer) {
+            if (text.isNotEmpty()) keepUnshown()
             extra.update { state ->
                 val card = state.peek ?: return@update state
                 if (card.token != ticket.token) return@update state
                 state.copy(
                     peek = card.copy(
                         sendingId = "",
-                        notice = if (text.isEmpty()) card.notice else PeekNotice(ask.id, text),
+                        notice = if (text.isEmpty()) card.notice else PeekNotice(ask.id, text, ask.sessionId),
                         // An uncertain outcome leaves no control live until the card re-reads.
-                        awaitingRefresh = card.awaitingRefresh || outcome == AnswerOutcome.Unknown,
+                        awaitingRefresh = card.awaitingRefresh || uncertain(outcome),
                     ),
                 )
             }
@@ -555,7 +700,7 @@ internal class DocketCoordinator(
     private fun changes(outcome: AnswerOutcome): Boolean = when (outcome) {
         is AnswerOutcome.Sent, is AnswerOutcome.Gone, is AnswerOutcome.Changed, is AnswerOutcome.NotFound -> true
         AnswerOutcome.Unknown -> true
-        else -> false
+        else -> uncertain(outcome)
     }
 
     /**
@@ -570,13 +715,21 @@ internal class DocketCoordinator(
                     if (!peek.loading && peek.failed) state else state.copy(peek = peek.copy(loading = false, failed = true))
                 }
                 app.connectivity.network.first { it != Net.None }
-                if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return
+                if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return markPeekStopped()
                 continue
             }
             refreshPeek()
             // The card closed, or the link was refused: this read's job is done.
-            if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return
-            delay(OPENCODE_TICK_MS)
+            if (extra.value.peek == null || extra.value.openCodeLink == OpenCodeLink.Unauthorized) return markPeekStopped()
+            val waiting = extra.value.peek?.takeIf { it.awaitingBoard }
+            if (waiting == null) {
+                delay(OPENCODE_TICK_MS)
+            } else {
+                // Read as soon as the board is there.
+                extra.first {
+                    it.openCode != null || it.peek?.token != waiting.token || it.openCodeLink == OpenCodeLink.Unauthorized
+                }
+            }
         }
     }
 
@@ -584,7 +737,14 @@ internal class DocketCoordinator(
     private suspend fun refreshPeek() {
         val opened = extra.value.peek ?: return
         // A restored cross-session card has no live ask binding yet.
-        if (opened.rootId != opened.openId && extra.value.openCode == null) return
+        val unbound = opened.rootId != opened.openId && extra.value.openCode == null
+        if (unbound != opened.awaitingBoard) {
+            extra.update {
+                val peek = it.peek
+                if (peek == null || peek.token != opened.token) it else it.copy(peek = peek.copy(awaitingBoard = unbound))
+            }
+        }
+        if (unbound) return
         val prefs = try {
             prefsStore.data.first()
         } catch (e: CancellationException) {
@@ -625,6 +785,11 @@ internal class DocketCoordinator(
         when (fetch.link) {
             OpenCodeLink.Ok -> {
                 val data = fetch.data ?: return
+                // The saved password reads again: the refusal is over.
+                if (extra.value.openCodeLink == OpenCodeLink.Unauthorized) {
+                    extra.update { it.copy(openCodeLink = null) }
+                    openCode.pollNow()
+                }
                 extra.update {
                     val peek = it.peek
                     if (peek == null || peek.token != opened.token) {
@@ -641,6 +806,7 @@ internal class DocketCoordinator(
                                 readAtMs = System.currentTimeMillis(),
                                 loading = false,
                                 failed = false,
+                                forbidden = fetch.forbidden,
                                 // Only a read where both the forms and the permissions landed
                                 // clears an uncertain outcome (folio-8b note 7).
                                 awaitingRefresh = if (data.asksFailed) peek.awaitingRefresh else false,
@@ -661,7 +827,8 @@ internal class DocketCoordinator(
             OpenCodeLink.NotSet -> closePeek()
             else -> extra.update {
                 val peek = it.peek
-                if (peek == null || peek.token != opened.token) it else it.copy(peek = peek.copy(loading = false, failed = true))
+                if (peek == null || peek.token != opened.token) it
+                else it.copy(peek = peek.copy(loading = false, failed = true, forbidden = fetch.forbidden))
             }
         }
     }
@@ -743,6 +910,8 @@ internal class DocketCoordinator(
 
         /** A press while one answer is already on its way, refused rather than queued (folio-8-fix note 3). */
         private const val STILL_SENDING = "Still sending the last one."
+        /** The kept line: a send that may or may not have arrived. */
+        const val UNSURE = "Couldn't tell if that was sent. Check in OpenCode."
         private const val SERVER_CHANGED = "OpenCode's address changed. Open the card again."
     }
 }

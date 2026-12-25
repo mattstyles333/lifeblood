@@ -87,7 +87,7 @@ internal class AskCoordinator(
      * saved one, OpenCode is still the chosen app, the directory is still offered, and the ticket is
      * still the current one. [text] is passed straight to the client and kept nowhere: not in the
      * state, a log or an event. [fromSearch]: the press named OpenCode itself, so it need not be the
-     * chosen app; every other check is the same.
+     * chosen app; every other check is the same. False when the press was not taken, so no answer will come.
      */
     fun askOpenCode(
         text: String,
@@ -95,13 +95,13 @@ internal class AskCoordinator(
         ticket: Long,
         openToken: Long,
         fromSearch: Boolean = false,
-    ) {
+    ): Boolean {
         val typed = text.trim()
-        if (typed.isEmpty() || project.isEmpty() || askInFlight) return
+        if (typed.isEmpty() || project.isEmpty() || askInFlight) return false
         // A session has started from *this* overlay: nothing else is sent until it closes. Another
         // overlay's press is its own (brief folio-9c note 5).
         val shown = extra.value.askOutcome
-        if (shown != null && shown.token == openToken && shown.start is AskStart.Started) return
+        if (shown != null && shown.token == openToken && shown.start is AskStart.Started) return false
         askInFlight = true
         scope.launch {
             var outcome: AskStart = AskStart.NotSet
@@ -163,6 +163,7 @@ internal class AskCoordinator(
                 noteAsk(outcome)
             }
         }
+        return true
     }
 
     /** The overlay has shown (or the user closed it): the last press's outcome is forgotten. */

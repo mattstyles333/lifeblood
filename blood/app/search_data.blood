@@ -28,6 +28,18 @@ pub struct OutcomeRow {
     pub token: str = ""
     pub started: bool = false
     pub text: str = ""
+    /// "sent", "not_sent", "refused" or "unknown".
+    pub result: str = ""
+}
+
+/// A question that may or may not have arrived, and the line saying so.
+@derive(std.Json)
+pub struct DoubtRow { pub words: str = "", pub line: str = "" }
+
+/// The line for `words` if they are in doubt, else "".
+pub fn doubt_of(doubts: Vec<DoubtRow>, words: str) -> str {
+    for d in doubts { if d.words == words { return d.line.clone() } }
+    ""
 }
 
 @derive(std.Json)
@@ -41,6 +53,10 @@ pub struct Slice {
     pub ticket: str = ""
     pub sending: bool = false
     pub outcome: Option<OutcomeRow> = .None
+    /// The latest questions in doubt, Ask's and Search's.
+    pub doubts: Vec<DoubtRow> = []
+    /// Search's own, up until it is cleared or something arrives.
+    pub standing: Option<DoubtRow> = .None
     pub mic: str = "off"
     pub heard: str = ""
     pub ears: bool = false

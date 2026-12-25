@@ -86,7 +86,11 @@ client-MCP phone socket and writes on a press.
   displayed text, `PeekFingerprint`), re-reads that session's asks, and sends one POST only if id
   and fingerprint still match; one answer at a time app-wide.
 - Outcomes: Sent / Already answered / That changed. Look again. / Not sent: OpenCode no longer has
-  that. Check there. / refused(status) / couldn't tell (controls off until the docket re-reads).
+  that. Check there. / refused(status) / "Couldn't tell if that was sent. Check in OpenCode." (no
+  reply, or any 5xx; controls off until the docket re-reads, the line scrolled into view, and kept
+  for a later docket on the same root if it wasn't on screen, also when the session leaves the board
+  first). Kept lines are per server, root, session and request, in memory only; each docket opening
+  shows the oldest. "Read again" on a subagent's card after a refused password reads the board first.
 
 ### What OpenCode receives while Opagent is on screen
 
@@ -116,7 +120,8 @@ client-MCP phone socket and writes on a press.
 
   Parent-edge lookups (at most 8 GETs) and an ask's one timestamp GET ride the same gate; at most
   four requests are in flight at once.
-- The writes are four POST endpoint uses, each sent once, never retried: a form reply (`answer`), a
+- The writes are four POST endpoint uses, each sent once, never retried (the body is one-shot, or OkHttp
+  would repeat it after a 503 with `Retry-After: 0`): a form reply (`answer`), a
   permission reply (`decision` of once or reject — never "always"), a session create, and a prompt
   (Ask's or Search's first prompt, or a docket follow-up). Every one of them is
   on a press. A
@@ -286,10 +291,10 @@ for them. Agents can still use `home_show`. The board still filters out sessions
   each once.
 - The server's own default agent and model run the new session. What the overlay says on failure:
   "Couldn't reach OpenCode." (nothing was created); "OpenCode refused that (<status>)." (nothing
-  was created); "Couldn't tell if it started. Check the rail." (the create's reply was lost and one
+  was created); "Couldn't tell if it started. Check in OpenCode." (the create's reply was lost or a 5xx, and one
   read by its id couldn't confirm it); "Started an empty session in <project>; OpenCode refused the
   message (<status>)."; "Started an empty session in <project>; the message didn't go."; "Started in
-  <project>, but couldn't tell if the message arrived. Check the rail."; and "OpenCode refused the
+  <project>, but couldn't tell if the message arrived. Check in OpenCode." (no reply, or a 5xx); and "OpenCode refused the
   password. Fix it in Settings." (any 401, stopping the poll only while that pair is still saved).
 - No projects yet shows "Open OpenCode to start a session."; a pick that drops off the list asks
   "Pick a project again."; a server changed since the overlay opened says "OpenCode's address

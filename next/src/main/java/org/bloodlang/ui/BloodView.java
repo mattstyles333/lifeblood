@@ -299,8 +299,13 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         Handler owner = worker;
         worker = null;
         owner.post(() -> {
-            snapshot();
-            if (token != 0) close(token);
+            try {
+                snapshot();
+                if (token != 0) close(token);
+            } catch (RuntimeException e) {
+                // Opagent: the home is gone, so this is no reason to end the process. See blood/app/README.md.
+                android.util.Log.w("BloodView", "teardown: " + e.getClass().getSimpleName());
+            }
             token = 0;
             requestedBack = 0;
             main.post(() -> {

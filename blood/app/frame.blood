@@ -39,11 +39,14 @@ pub struct Frame {
     told_panels: u64 = 49
     /// The page the shell was last told is on screen.
     told_page: str = ""
+    /// A page is counting time (a card in view, a rest, a recording), so frames keep coming.
+    busy: bool = false
+    told_seen: bool = false
 }
 
 /// What an unfinished Back would close.
 @derive(Copy, Eq)
-pub enum Leaving { Layer { rank: u64 }, Sheet, Page }
+pub enum Leaving { Layer { rank: u64 }, Sheet, Screen, Inner, Page }
 
 /// The sheet stops this far under the status bar.
 const GAP: f32 = 8.0
@@ -70,7 +73,8 @@ pub fn Frame.new(look: kit.Look) -> Frame {
     f.c.fields.add("search", "Search", .Message, .Search, true)
     f.c.fields.add("ask", "Ask", .Message, .Send, true)
     f.c.fields.add("reply", "Reply", .Message, .Send, true)
-    f.c.fields.add("note", "Note", .Message, .Newline, true)
+    f.c.fields.add("note", "Write it down…", .Message, .Newline, false)
+    f.c.fields.add("find", "Search notes", .Text, .Search, false)
     f.c.fields.dress(f.c.look)
     f
 }
@@ -94,6 +98,9 @@ pub fn Frame.can_leave(f: Frame) -> bool { f.leaving() is .Some(_) }
 fn Frame.leaving(f: Frame) -> Option<Leaving> {
     if f.top_layer() is .Some(rank) { return .Some(.Layer { rank }) }
     if f.sheet > 0.0 { return .Some(.Sheet) }
+    if f.screens.can_back(f.pages[f.page]) { return .Some(.Screen) }
+    // A step taken inside Settings is undone before the page is left.
+    if f.pages[f.page] is .Settings && next.settings.inside(f.screens.settings) { return .Some(.Inner) }
     if f.page != f.home { .Some(.Page) } else { .None }
 }
 
@@ -103,10 +110,12 @@ impl ui.App<Msg> for Frame {
         let clip = v.style(ui.Style { clip_children: true })
         // Only the tracks move these: a new layout, as when the phone turns, must not slide them there.
         let still = v.style(ui.Style { transition: .Snap })
+        // Under the first step there is only the scene: no home to see, press or read out.
+        let bare = f.open[Layer.Onboarding.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             v.row("pages", ui.Box { w: .Fixed { pt: c.width * f.pages.len().to_f32() }, h: .Fill, style: still }) { mut v =>
                 for i in 0..f.pages.len() {
-                    let near = i >= f.low && i <= f.high
+                    let near = !bare && i >= f.low && i <= f.high
                     let page = f.pages[i]
                     if page is .Home {
                         let room = ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: next.dock.HEIGHT + c.bottom }
@@ -126,7 +135,7 @@ impl ui.App<Msg> for Frame {
                     }
                 }
             }
-            v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => draw_sheet(f, mut v) }
+            v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
             // Over everything, and it takes no touches.
             v.stack("ringer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, transition: .Snap }) }) { mut v =>
@@ -257,6 +266,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
 pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     if !f.open[rank] { return }
     f.open[rank] = false
+    if layer_screen(rank) is .Docket { f.out.send(.Raw { json: next.docket.CLOSE }) }
     send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
     send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
     f.blur(mut w)
@@ -273,7 +283,12 @@ priv fn Frame.blur(mut f: Frame, mut w: ui.Scene<Msg>) {
 pub fn Frame.reset(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.drop_finger(mut w)
     f.back = .None
-    for rank in 0..LAYERS { f.close_layer(mut w, rank) }
+    // A Home in the middle of a Back preview must not leave a group small.
+    if next.settings.inside(f.screens.settings) { send_to(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0, gesture.RISE) }
+    next.settings.close(mut f.screens.settings)
+    w.invalidate()
+    // The first step stays: only its buttons and Back answer it.
+    for rank in 0..LAYERS { if rank != Layer.Onboarding.rank() { f.close_layer(mut w, rank) } }
     if f.sheet > 0.0 || f.pull(w) > 0.0 { f.sheet_to(mut w, 0.0, 0.0) }
     if f.at(w) != f.home.to_f32() { f.turn_to(mut w, f.home, 0.0) }
 }
@@ -288,10 +303,13 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
             return
         }
     }
+    // Sessions can be left out of the order; today's screen still shows them.
+    if name == "sessions" { f.out.send(.Classic { screen: name.clone() }) }
 }
 
 /// Does what the screens asked the frame for.
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
+    next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     for m in f.out.take_moves() {
         match m {
@@ -316,6 +334,7 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
 /// Takes the pages in a new order. The one that shows stays, if it is still there.
 pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
     let was = f.pages[f.page]
+    let before = f.pages.clone()
     let list: Vec<Screen> = []
     for i in 0..f.c.model.pages.order.len() {
         let name = f.c.model.pages.order[i]
@@ -334,6 +353,8 @@ pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
     if list == f.pages { return }
     f.drop_finger(mut w)
     f.pages = move list
+    // A page taken out of the order while on screen is told it left: `arrive` only asks the pages there are.
+    for page in before { if !f.pages.contains(page) { let _ = f.screens.shown(page, false) } }
     f.home = 0
     for i in 0..f.pages.len() { if f.pages[i] is .Home { f.home = i } }
     f.page = f.home
@@ -394,6 +415,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.apps.follow(f.c, mut w)
     next.home.follow(mut w, f.pull(w))
     next.lines.follow(mut f.screens.lines, f.c, mut w, f.pull(w))
+    next.settings.follow(mut f.screens.settings, f.c, mut w)
     let _ = f.window_rows(mut w)
 }
 
@@ -427,9 +449,23 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
     match it {
         .Layer { rank } => {
             if !f.open[rank] { return }
+            // Back is "Not now".
+            if done && rank == Layer.Onboarding.rank() { f.out.send(.SkipRole) }
             if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
         }
         .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
+        .Screen => {
+            if done {
+                f.screens.back(f.pages[f.page], mut f.out)
+                w.invalidate()
+            }
+        }
+        .Inner => {
+            // Taken before the step out: the group that was leaning, which must not stay small.
+            let group = next.settings.group_id(f.screens.settings)
+            if done { next.settings.back(mut f.screens.settings); w.invalidate() }
+            send_to(mut w, group, .Scale, 1.0, gesture.RISE)
+        }
         .Page => f.turn_to(mut w, if done { f.home } else { f.page }, 0.0)
     }
 }
@@ -439,6 +475,8 @@ priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
         .Layer { rank } => { if f.open[rank] { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
         .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
+        .Screen => ()
+        .Inner => hold_at(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0 - SHRINK * by)
         .Page => {
             let way = if f.page > f.home { -LEAN } else { LEAN }
             let at = f.page.to_f32() + way * by
@@ -466,19 +504,31 @@ const NEXT: str = "Next page"
 const PREVIOUS: str = "Previous page"
 
 /// The heading of a page, where TalkBack finds the way to the pages beside it.
-fn heading(page: Screen) -> ui.Id {
-    if page is .Home { next.home.clock_id() } else { within(page).child("page").child("title") }
+fn Frame.heading(f: Frame) -> ui.Id {
+    let page = f.pages[f.page]
+    let in = within(page)
+    match page {
+        .Home => next.home.clock_id()
+        // An open note has no heading: its way back stands for it.
+        .Notebook => if f.screens.notebook.slice.open is .Some(_) { in.child("page").child("bar").child("back") }
+            else { in.child("page").child("head").child("name").child("title") }
+        .Health => in.child("page").child("sheet").child("all").child("head").child("name").child("title")
+        .Gym => in.child("root").child("page").child("head").child("title")
+        .Settings => next.settings.heading(f.screens.settings)
+        .Sessions => in.child("page").child("over").child("list").child("head").child("title")
+        _ => in.child("page").child("head").child("title")
+    }
 }
 
 pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
-    let id = heading(f.pages[f.page])
+    let id = f.heading()
     if f.page + 1 < f.pages.len() { list.push(ui.android.ReaderAction { id, label: NEXT }) }
     if f.page > 0 { list.push(ui.android.ReaderAction { id, label: PREVIOUS }) }
 }
 
 /// True if the action was one of `page_actions`.
 pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: str) -> bool {
-    if id != heading(f.pages[f.page]) { return false }
+    if id != f.heading() { return false }
     if name == NEXT && f.page + 1 < f.pages.len() { f.turn_to(mut w, f.page + 1, 0.0) }
     else if name == PREVIOUS && f.page > 0 { f.turn_to(mut w, f.page - 1, 0.0) }
     else { return false }
@@ -590,7 +640,8 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         f.put(mut out, mut n, r, f.c.look.corner_panel, 0.65 * std.num.clamp(pull / APPEAR, 0.0, 1.0))
     }
     for rank in 0..LAYERS {
-        if !f.drawn[rank] { continue }
+        // The first step leaves the scene lit; its panel dims what is behind the words.
+        if !f.drawn[rank] || rank == Layer.Onboarding.rank() { continue }
         let shown = std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0)
         f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, 0.7 * shown)
     }
@@ -602,9 +653,33 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     true
 }
 
+/// Tells the pages which of them the pager shows. True if one has just come or gone.
+pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let at = f.at(w)
+    let news = false
+    for i in 0..f.pages.len() {
+        let on = f.c.width > 0.0 && std.f32.abs(at - i.to_f32()) * f.c.width < f.c.width - 1.0
+        if f.screens.shown(f.pages[i], on) { news = true }
+    }
+    news
+}
+
+/// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.
+pub fn Frame.watch(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let clear = f.pages[f.page] is .Feed && f.sheet == 0.0 && f.top_layer() is .None
+    let timing = next.feed.watch(mut f.screens.feed, f.c, clear, w, mut f.out)
+    timing
+}
+
 /// Sends `page` once for each change of the page on screen, so that the shell reads what that page and its neighbours
 /// show. Ask counts as a page while it is open.
 pub fn Frame.tell_page(mut f: Frame) {
+    // A quick answer goes only while its Undo can be seen: Sessions in front, with nothing over it.
+    let seen = f.top_layer() is .None && f.sheet == 0.0 && f.pages[f.page] == .Sessions
+    if seen != f.told_seen {
+        f.told_seen = seen
+        next.sessions.send(mut f.out, next.sessions.Ask { act: "s_seen", by: if seen { "1" } else { "" } })
+    }
     let name = if f.open[Layer.Ask.rank()] { "ask" } else { f.pages[f.page].name() }
     if name == f.told_page { return }
     f.told_page = name.clone()

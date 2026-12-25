@@ -1,5 +1,6 @@
 package com.folio.launcher.settings
 
+import com.folio.launcher.hub.HubConfig
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,11 +67,7 @@ internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back
             }
         }
         if (!exact) exactTimes()
-        val summary = when {
-            !connected -> "Routine comes from your hub. Connect it in Settings › Hub."
-            routine == null || routine.items.isEmpty() -> "No routine set."
-            else -> "Bed by ${routine.bedBy} · wake ${routine.wakeWindow.joinToString("–")}"
-        }
+        val summary = routineSummary(connected, routine)
         SwitchRow("Routine nudges", summary, store.enabled, accent, true, "routine", engine::enable)
         config?.let { current ->
             val now = Instant.now()
@@ -111,4 +108,11 @@ internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back
         if (exact) exactTimes()
     }
     SettingsBack(accent, back)
+}
+
+/** The nudge switch's own line. */
+internal fun routineSummary(connected: Boolean, routine: HubConfig.Routine?): String = when {
+    !connected -> "Routine comes from your hub. Connect it in Settings › Hub."
+    routine == null || routine.items.isEmpty() -> "No routine set."
+    else -> "Bed by ${routine.bedBy} · wake ${routine.wakeWindow.joinToString("–")}"
 }

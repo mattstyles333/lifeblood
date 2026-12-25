@@ -1,5 +1,6 @@
 package com.folio.launcher
 
+import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
@@ -9,8 +10,9 @@ import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.SurfaceView
+import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.addCallback
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -45,6 +47,13 @@ import com.folio.launcher.telemetry.Telemetry
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.PrintController
 import com.folio.launcher.data.RingerController
+import com.folio.launcher.face.DRAW_DEADLINE_MS
+import com.folio.launcher.face.Face
+import com.folio.launcher.face.FaceWatch
+import com.folio.launcher.face.HOME_DEADLINE_MS
+import com.folio.launcher.face.LASTED_MS
+import com.folio.launcher.next.BloodActivity
+import com.folio.launcher.next.Services
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.home.HomeScreen
 import com.folio.launcher.notify.LineActions
@@ -63,11 +72,29 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 
-class MainActivity : ComponentActivity() {
+class MainActivity : BloodActivity() {
+    /** Classic Home's state owner. A Blood home takes [Services]' instead, and never touches this one. */
     private val viewModel: HomeViewModel by viewModels()
 
-    /** Bare mode: two starts in a row died before the home was up (read from FolioApp). */
-    private var bare = false
+    /** This instance draws the Blood home. Never true for Classic or bare: everything of [BloodActivity]'s then does nothing. */
+    private var blood = false
+
+    /** Home was pressed on this home, or to come back to it: a frame must follow. */
+    private var homePressed = false
+
+    /** The window lost focus and has not had it back: something of the system's is over it. */
+    @Volatile
+    private var covered = false
+
+    private val watch = FaceWatch(
+        ledger = { (application as FolioApp).face },
+        away = { covered || !isInteractive() || getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true },
+        front = { resumed && hasWindowFocus() },
+        surface = { home?.let { view -> (0 until view.childCount).firstNotNullOfOrNull { view.getChildAt(it) as? SurfaceView } } },
+    )
+
+    /** Blood has been visible long enough to count as one that works. */
+    private val lasted = Runnable { (application as FolioApp).face?.lasted(this) }
 
     /** When the Home role was last asked for (elapsedRealtime). */
     private var roleAskedAt = 0L
@@ -95,6 +122,7 @@ class MainActivity : ComponentActivity() {
         // healthy timer the process owns (FolioApp holds it, so it outlives and holds no activity,
         // and the countdown is not cancelled on stop: living on in the background is a healthy start).
         val app = application as FolioApp
+        // Bare mode: two starts in a row died before the home was up.
         bare = app.safeMode
         app.armStart()
 
@@ -121,6 +149,17 @@ class MainActivity : ComponentActivity() {
         if (bare) {
             setContent { FolioTheme { SafeModeHome() } }
             return
+        }
+
+        // Outside bare mode: the face this process was given, before anything native is loaded.
+        if (app.face?.face == Face.BLOOD && !classicForProcess) {
+            if (showBlood()) {
+                readNotice(intent)
+                return
+            }
+            // A second instance of a process that already runs Blood can't be Classic: that is a second state owner.
+            if (BloodActivity.drawsHere) app.face?.restart()
+            classicForProcess = true
         }
 
         setContent {
@@ -163,7 +202,10 @@ class MainActivity : ComponentActivity() {
                     val now = viewModel.state.value
                     val sessions = now.openCodeSessions +
                         now.sessionGroups.waiting + now.sessionGroups.running + now.sessionGroups.finished
-                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let { viewModel.openPeek(it) }
+                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let {
+                        viewModel.reportsDrawnLines()
+                        viewModel.openPeek(it)
+                    }
                 }
                 // A line tap is already home: null/talk does nothing and a check: line is ticked by
                 // the tap recording, so only the action itself runs. A notification tap can open any
@@ -372,10 +414,14 @@ class MainActivity : ComponentActivity() {
                             shortcuts = { viewModel.shortcuts(it) },
                             onShortcut = { viewModel.startShortcut(it) },
                             onOpenPeek = { session ->
+                                viewModel.reportsDrawnLines()
                                 viewModel.openPeek(session)
                             },
                             onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },
-                            onHoldSession = { viewModel.openInOpenCode(this@MainActivity, it) },
+                            onHoldSession = {
+                                viewModel.reportsDrawnLines()
+                                viewModel.openInOpenCode(this@MainActivity, it)
+                            },
                             peekOnce = viewModel::peekOnce,
                             onHomeLineTap = { line -> tapHomeLine(line) },
                             onOpenLink = noticeActions::openLink,
@@ -388,6 +434,7 @@ class MainActivity : ComponentActivity() {
                             onServicePlayed = viewModel::markServicePlayed,
                             onQuickAnswer = viewModel::sendQuickAnswer,
                             onClosePeek = { viewModel.closePeek() },
+                            onPeekNoticeShown = viewModel::noticeShown,
                             onPassPageShown = { passPage = it },
                         )
                     }
@@ -460,6 +507,92 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** The Blood home, or false with nothing loaded. Anything thrown on the way ends this process, and the next is Classic. */
+    private fun showBlood(): Boolean {
+        val face = (application as FolioApp).face ?: return false
+        blood = true
+        // The scene runs under the cut-out too; BloodView keeps the interface clear of it.
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        window.setBackgroundDrawableResource(R.color.ground)
+        try {
+            showHome(withScene = true)
+        } catch (_: Throwable) {
+            face.silentFailure(this)
+            face.restart()
+        }
+        blood = home != null
+        return blood
+    }
+
+    override fun opened(): Boolean {
+        val face = (application as FolioApp).face ?: return false
+        if (!face.opening(this)) {
+            // A later start: a home that is loaded and can't be counted must not stay.
+            if (home != null) face.restart()
+            return false
+        }
+        watch.opening()
+        watch.arm(this, DRAW_DEADLINE_MS)
+        main.removeCallbacks(lasted)
+        main.postDelayed(lasted, LASTED_MS + LASTED_SLACK_MS)
+        return true
+    }
+
+    override fun failed(why: String) {
+        (application as FolioApp).face?.silentFailure(this)
+    }
+
+    override fun watchDrawn() {
+        if (!blood) return
+        if (homePressed) {
+            homePressed = false
+            watch.arm(this, HOME_DEADLINE_MS)
+        } else if ((application as FolioApp).face?.drawn != true) {
+            watch.arm(this, DRAW_DEADLINE_MS)
+        } else {
+            // Left before the verdict: take it now.
+            watch.look(this)
+        }
+    }
+
+    override fun unwatchDrawn() = watch.cancel()
+
+    /** This instance left the screen or is gone: the ledger hears it last, and another one still up takes over. */
+    private fun closeBlood() {
+        if (!blood) return
+        main.removeCallbacks(lasted)
+        watch.cancel()
+        (application as FolioApp).face?.stopped(this)
+        up.remove(this)
+        up.lastOrNull()?.reopen()
+    }
+
+    private fun reopen() {
+        takeBridge()
+        opened()
+        sayTime()
+    }
+
+    /** A notice's page or action, for the Blood home; Classic reads the same extras inside its own tree. */
+    private fun readNotice(intent: Intent) {
+        val acts = intent.hasExtra("hub_action")
+        val action = intent.getStringExtra("hub_action")
+        val page = intent.getStringExtra("open_page")
+            ?: intent.action?.takeIf { it.startsWith("open_page:") }?.removePrefix("open_page:")
+        if (page == null && !acts) return
+        intent.removeExtra("hub_action")
+        intent.removeExtra("open_page")
+        if (intent.action?.startsWith("open_page:") == true) intent.action = null
+        follow(page, action, acts)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        covered = !hasFocus
+        super.onWindowFocusChanged(hasFocus)
+    }
+
     private fun AccessScreen.settingsAction(): String = when (this) {
         AccessScreen.Dnd -> Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS
         AccessScreen.Usage -> Settings.ACTION_USAGE_ACCESS_SETTINGS
@@ -496,18 +629,40 @@ class MainActivity : ComponentActivity() {
         ) {
             repairInstance = null
         }
-        if (!bare) viewModel.requestIdle()
+        if (blood) {
+            // BloodActivity has closed every layer and gone to the home page.
+            if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+                homePressed = true
+                // onResume takes it, unless this arrived without a pause: then it is taken here, afterwards.
+                main.post {
+                    if (homePressed && resumed) {
+                        watchDrawn()
+                        sayTime()
+                    }
+                }
+            }
+            readNotice(intent)
+        } else if (!bare) {
+            viewModel.requestIdle()
+        }
     }
 
     override fun onStart() {
+        // Focus lost on the way out says nothing about this return: a hang before it comes back must still be judged.
+        covered = false
         super.onStart()
         // Visible again, in normal and bare mode alike: an update installed from here must never
         // pull Opagent over the app in front (see AfterUpdateReceiver).
         HomeInFront.homeStarted = true
         HomeInFront.set(this, false)
-        ScreenSource.attach(this, if (bare) "safe_mode" else null)
+        ScreenSource.attach(this, if (bare) "safe_mode" else if (blood) "home" else null)
         if (bare) return
-        viewModel.onStarted(true)
+        if (blood) {
+            up.remove(this)
+            up.add(this)
+        } else {
+            viewModel.onStarted(true)
+        }
     }
 
     override fun onStop() {
@@ -520,8 +675,9 @@ class MainActivity : ComponentActivity() {
         } else {
             HomeInFront.set(this, true)
         }
-        if (!bare) viewModel.onStarted(false)
+        if (!bare && !blood) viewModel.onStarted(false)
         super.onStop()
+        closeBlood()
     }
 
     /** True while the display is on; unreadable counts as on, so doubt never arms the repair. */
@@ -535,6 +691,7 @@ class MainActivity : ComponentActivity() {
         // This instance is gone: never point a later create at a dead one.
         if (repairInstance?.get() === this) repairInstance = null
         super.onDestroy()
+        closeBlood()
     }
 
     override fun onResume() {
@@ -549,16 +706,27 @@ class MainActivity : ComponentActivity() {
             // Process start to the first resumed home screen (cold start when the process is new).
             Telemetry.event("home.start", mapOf("start_ms" to SystemClock.uptimeMillis() - Process.getStartUptimeMillis()))
         }
-        viewModel.refreshSystemState()
+        // BloodActivity has refreshed Blood's already.
+        val model = if (blood) Services.viewModel(this) else viewModel
+        if (!blood) model.refreshSystemState()
         lifecycleScope.launch(Dispatchers.IO) {
             val app = application as FolioApp
             val day = RoutineDay.current(Instant.now(), app.hubConfig.state.value)
             app.healthReader.warmDay(day.date, day.zone)
         }
-        viewModel.ensureTodaysPrint()
+        model.ensureTodaysPrint()
     }
 
     private companion object {
+        /** A minute by `elapsedRealtime` can arrive a millisecond early, which the ledger ignores. */
+        const val LASTED_SLACK_MS = 1_000L
+
+        /** Blood couldn't be opened here, so this process stays Classic. Main thread only. */
+        var classicForProcess = false
+
+        /** The Blood homes on screen, newest last: there is one, save when a second instance starts. Main thread only. */
+        val up = ArrayList<MainActivity>()
+
         /** Once per process. */
         var startReported = false
 

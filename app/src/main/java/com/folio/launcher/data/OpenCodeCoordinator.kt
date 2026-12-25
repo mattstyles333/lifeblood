@@ -260,6 +260,8 @@ internal class OpenCodeCoordinator(
         // The cached board has the refused server's rows too: nothing may come back on the next
         // start under the refused-password header (brief fl-1b).
         dropStoredBoard()
+        // Closed first, so a "couldn't tell" line it never drew is kept.
+        closePeek()
         // The card is gone, so its totals read goes with it (brief ind-2c note 2).
         cancelPeekTotalsJob()
         extra.update {
@@ -368,6 +370,7 @@ internal class OpenCodeCoordinator(
     /** Leaves the board and its status empty: nothing set up, nothing to show. */
     private fun forgetOpenCode() {
         onLinkDown()
+        closePeek()
         cancelPeekJob()
         cancelPeekTotalsJob()
         extra.update {

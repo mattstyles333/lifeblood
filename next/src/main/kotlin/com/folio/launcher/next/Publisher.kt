@@ -7,7 +7,10 @@ import com.folio.launcher.data.LaunchableApp
 import com.folio.launcher.next.pages.Gym
 import com.folio.launcher.next.pages.HealthDesk
 import com.folio.launcher.next.pages.Notebook
+import com.folio.launcher.next.pages.Onboarding
+import com.folio.launcher.next.pages.SettingsDesk
 import com.folio.launcher.next.pages.Shown
+import com.folio.launcher.next.pages.Doubts
 import com.folio.launcher.next.pages.askSlices
 import com.folio.launcher.next.pages.daySlices
 import com.folio.launcher.next.pages.feedSlices
@@ -15,12 +18,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -58,6 +63,11 @@ internal class Publisher(
         job = null
     }
 
+    /** Returns once the interface has had the slice [code]. */
+    suspend fun holds(code: Int) {
+        while (!withContext(line) { code in has }) delay(HOLDS_MS)
+    }
+
     /** The view has a new interface behind it, which knows nothing yet. */
     fun again() {
         stop()
@@ -69,6 +79,10 @@ internal class Publisher(
         if (has[slice.code] == value) return@collect
         if (post(slice.code, slice.write(value))) has[slice.code] = value else has.remove(slice.code)
     }
+
+    private companion object {
+        const val HOLDS_MS = 50L
+    }
 }
 
 private data class GridInput(
@@ -78,7 +92,7 @@ private data class GridInput(
     val hidden: Collection<String>,
 )
 
-/** Every slice there is so far. Settings has none. A page's own is sent only while it or its neighbour is on screen. */
+/** Every slice there is. Settings' is sent only while it is on screen. A page's own is sent only while it or its neighbour is on screen. */
 internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
     val book = IconBook()
     val app = model.getApplication<FolioApp>()
@@ -88,6 +102,7 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
     val apps = of { it.apps to it.hiddenPackages }.distinctUntilChanged()
     return listOf(
         json(Bridge.LOOK, look),
+        json(Bridge.ONBOARDING, Onboarding.slices(model)),
         json(Bridge.PAGES, of(::pagesSlice)),
         json(Bridge.HOME, of(::homeSlice)),
         Slice(Bridge.ICONS, apps.map { (all, _) -> book.number(all) }, IconBook::batch),
@@ -110,13 +125,12 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
                 .distinctUntilChanged()
                 .map { gridSlice(it.apps, it.rail, it.launches, it.hidden.toSet()) },
         ),
-        json(Bridge.SESSIONS, of(::sessionsSlice)),
-        json(Bridge.PEEK, of { peekSlice(it.peek) }),
+        *com.folio.launcher.next.pages.sessionSlices(model),
         Slice(
             Bridge.SEARCH,
             combine(
-                combine(model.state, model.searchHint, model.searchPicks, ears.state) { state, hint, picks, heard ->
-                    searchSlice(state, hint, picks, heard, tokens::theirs)
+                combine(model.state, model.searchHint, model.searchPicks, ears.state, Doubts.state) { state, hint, picks, heard, memory ->
+                    searchSlice(state, hint, picks, heard, tokens::theirs, memory)
                 },
                 Shown.searches,
                 ::Pair,
@@ -128,5 +142,6 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
         json(Bridge.DAY, Shown.near(model, "day") { daySlices(app) }),
         json(Bridge.HEALTH, Shown.near(model, "health") { HealthDesk.slices(app) }),
         json(Bridge.GYM, Shown.near(model, "gym") { Gym.slices(app) }),
+        json(Bridge.SETTINGS, SettingsDesk.slices(model)),
     )
 }

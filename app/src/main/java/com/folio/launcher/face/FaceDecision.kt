@@ -128,7 +128,9 @@ internal fun judgeStart(
         if (opened === last && !opened.lasted && (marked || exit?.reason !in EXCUSED_REASONS)) unsettled++
         val died = if (opened.leftMs > 0) {
             exit?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE &&
-                exit.timestampMs - opened.leftMs in -TEARDOWN_SLACK_MS..TEARDOWN_MS
+                // Its time stamp can lie before the leave, so any one from the opening on.
+                exit.timestampMs >= opened.atMs - TEARDOWN_SLACK_MS &&
+                exit.timestampMs - opened.leftMs <= TEARDOWN_MS
         } else {
             marked || (exit != null && exit.reason in DEATH_REASONS)
         }

@@ -2,7 +2,11 @@ package com.folio.launcher.phone
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.view.PixelCopy
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
@@ -97,6 +101,7 @@ internal class ScreenTool(@Suppress("UNUSED_PARAMETER") app: Context) : PhoneToo
                 return@withContext Capture.Failed
             }
             try {
+                under(decor, bitmap)
                 withContext(Dispatchers.Default) {
                     val encoded = scaleAndEncode(bitmap)
                     Capture.Ok(snapshot.label, encoded.width, encoded.height, encoded.bytes)
@@ -105,6 +110,47 @@ internal class ScreenTool(@Suppress("UNUSED_PARAMETER") app: Context) : PhoneToo
                 bitmap.recycle()
             }
         }
+    }
+
+    /**
+     * A window's copy has holes where a `SurfaceView` is, and the Blood home is drawn on two of them, scene then interface:
+     * put their pictures behind [window]'s. A window without any stays as it is.
+     */
+    private suspend fun under(decor: View, window: Bitmap) {
+        val surfaces = ArrayList<SurfaceView>().also { surfaces(decor, it) }
+        if (surfaces.isEmpty()) return
+        val all = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(all)
+        val at = IntArray(2)
+        for (surface in surfaces) {
+            if (surface.width <= 0 || surface.height <= 0 || !surface.holder.surface.isValid) continue
+            val picture = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
+            val copied = withTimeoutOrNull(COPY_TIMEOUT_MS) {
+                suspendCancellableCoroutine<Int> { continuation ->
+                    PixelCopy.request(
+                        surface,
+                        picture,
+                        { result -> continuation.resumeWith(Result.success(result)) },
+                        Handler(Looper.getMainLooper()),
+                    )
+                }
+            }
+            // A copy that didn't answer may still be written to: leave that one to the collector.
+            if (copied == null) continue
+            if (copied == PixelCopy.SUCCESS) {
+                surface.getLocationInWindow(at)
+                canvas.drawBitmap(picture, at[0].toFloat(), at[1].toFloat(), null)
+            }
+            picture.recycle()
+        }
+        canvas.drawBitmap(window, 0f, 0f, null)
+        Canvas(window).drawBitmap(all, 0f, 0f, null)
+        all.recycle()
+    }
+
+    private fun surfaces(view: View, into: MutableList<SurfaceView>) {
+        if (view is SurfaceView) into.add(view)
+        if (view is ViewGroup) for (i in 0 until view.childCount) surfaces(view.getChildAt(i), into)
     }
 
     private class Encoded(val width: Int, val height: Int, val bytes: ByteArray)

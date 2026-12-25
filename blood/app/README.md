@@ -14,7 +14,8 @@ Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in 
 | `icons.blood` | app icons, from bytes to images |
 | `../kit` | the three themes and their parts; a dependency, through `../workspace.blood` |
 | `bridge.blood` | codes and commands, mirrored in `Bridge.kt` |
-| `settings.blood` | the Look page: the three themes and "All settings"; the last page of the pager when the page order has none |
+| `settings.blood` | Settings' first page and the way one step in and out (Look is drawn here); the last page of the pager when the page order has none |
+| `settings_data.blood`, `settings_day.blood`, `settings_agents.blood` | slice 23, and one file of groups per builder; their rows are `../kit/settings_rows.blood` |
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |
 | `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt`, and the place between the pages |
@@ -77,3 +78,7 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc2
 Raising Blood means copying all of these again from the new tag, `blood pkg update`, and the version in `package.blood`,
 `buildSrc/src/main/kotlin/BloodLibraries.kt`, `.github/actions/blood/action.yml` and `.github/workflows/next-release.yml`
 (with the archive's SHA-256).
+
+One line of Opagent's own is in the vendored `next/src/main/java/org/bloodlang/ui/BloodView.java`: the teardown that
+`onDetachedFromWindow` runs on the view's thread catches `RuntimeException`, so that a home being closed never ends the
+process. Keep it when the file is copied again.

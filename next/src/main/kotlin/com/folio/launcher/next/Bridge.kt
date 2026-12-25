@@ -30,7 +30,7 @@ object Bridge {
     const val PEEK = 15
     const val SEARCH = 16
 
-    // 17 to 22 are built in pages/; Settings (23) has no slice yet.
+    // 17 to 23 are built in pages/.
     const val ASK = 17
     const val NOTES = 18
     const val FEED = 19
@@ -44,19 +44,34 @@ object Bridge {
     /** The app sheet's order. */
     const val GRID = 26
 
+    /** Whether to offer to become the home app. */
+    const val ONBOARDING = 27
+
     /** Every app icon in one binary batch, as Icons.kt writes it. An id it doesn't list is gone. */
     const val ICONS = 30
 
     /** Go to a page; with "reset", close everything first. */
     const val ROUTE = 40
 
+    /** A sample of this press left the touch slop: a hold to approve no longer counts. Empty. */
+    const val SLIP = 42
+
     /** The answer to the command "shortcuts". */
     const val SHORTCUTS = 41
 
     private val main = Handler(Looper.getMainLooper())
 
+    /** What the home on screen hears from Blood's thread. Main thread only. */
+    interface Home {
+        /** [command]'s JSON. */
+        fun command(json: ByteArray)
+
+        /** [panels]' numbers. */
+        fun panels(values: FloatArray)
+    }
+
     /** The home on screen. Main thread only. */
-    internal var home: HomeActivity? = null
+    internal var home: Home? = null
 
     /** Blood calls this from its own thread: one JSON object, `{"do": …}`, for one press. Commands.kt has them all. */
     @JvmStatic

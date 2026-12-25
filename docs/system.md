@@ -109,7 +109,7 @@ guard, and the diagnostics that carry names and codes only.
 ## Home face: classic or Blood
 
 Outside safe mode `MainActivity` draws classic or Blood. **Blood is in the APK but not drawn yet**: `FORCE_CLASSIC`
-makes every start classic, nothing calls the Blood host's methods and no note shows.
+makes every start classic, so no start reaches the Blood host and no note shows.
 
 - `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
   death times, the openings count and the versionCode. It is judged in `FolioApp.onCreate` before any native library
@@ -130,3 +130,7 @@ makes every start classic, nothing calls the Blood host's methods and no note sh
   the bare home as before.
 - The host calls `opening` (on every start, first before `loadLibrary`; false means draw classic),
   `drew`, `lasted`, `stopped` and `silentFailure`. `choose` saves the owner's home and restarts the process.
+- The host is `next/`'s `BloodActivity`; `MainActivity` is built on it and, on a Blood start, takes its one
+  state owner from `Services`. `face/FaceWatch` runs the 5 s and 3 s timers off the main thread; they start over
+  while the screen is off, locked or covered. A frame that is presented but black counts as drawn.
+- Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood.

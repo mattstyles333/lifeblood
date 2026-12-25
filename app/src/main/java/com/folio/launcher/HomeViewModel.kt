@@ -20,6 +20,8 @@ import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.DefaultApps
 import com.folio.launcher.data.DocketCoordinator
+import com.folio.launcher.data.PeekNotice
+import com.folio.launcher.data.Delivery
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.HomeLineKind
@@ -497,10 +499,20 @@ class HomeViewModel(
         }
     }
 
-    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false) =
-        docket.sendQuickAnswer(session, quick, decline)
+    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false, done: (Delivery) -> Unit = {}) =
+        docket.sendQuickAnswer(session, quick, decline, done)
 
     fun cycleAi() = ask.cycleAi()
+
+    /** Next's Settings names the app instead of cycling to it; one that isn't installed changes nothing. */
+    fun setAi(name: String) {
+        val kind = state.value.aiInstalled.firstOrNull { it.name == name } ?: return
+        viewModelScope.launch { app.prefsStore.update { it.copy(aiPackage = kind.packages.first()) } }
+    }
+
+    fun setMotionSpeed(speed: MotionSpeed) {
+        viewModelScope.launch { app.prefsStore.update { it.copy(motionSpeed = speed) } }
+    }
 
     fun openAi(host: Context, prompt: String) = ask.openAi(host, prompt)
 
@@ -559,6 +571,8 @@ class HomeViewModel(
 
     fun setPhoneTool(name: String, on: Boolean) = phone.setPhoneTool(name, on)
 
+    fun refusePhoneTools(permissions: Set<String>) = phone.refuse(permissions)
+
     fun refreshPhonePermissions() = phone.refreshPermissions()
 
     fun tapHomeLine(id: String) {
@@ -583,17 +597,32 @@ class HomeViewModel(
 
     fun markSeen(rootId: String, finishedMs: Long) = docket.markSeen(rootId, finishedMs)
 
-    fun openPeek(session: BoardSession) = docket.openPeek(session)
+    fun openPeek(session: BoardSession): Long = docket.openPeek(session)
 
     fun closePeek() = docket.closePeek()
 
-    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>) =
-        docket.sendFormAnswer(askId, fingerprint, inputs)
+    fun noticeShown(token: Long, notice: PeekNotice) = docket.noticeShown(token, notice)
 
-    fun answerPermission(askId: String, fingerprint: String, approve: Boolean) =
-        docket.answerPermission(askId, fingerprint, approve)
+    /** For a screen that calls [noticeShown]. */
+    fun reportsDrawnLines() {
+        docket.reportsDrawn = true
+    }
 
-    fun sendFollowUp(sessionId: String, text: String) = docket.sendFollowUp(sessionId, text)
+    suspend fun readAsks(openId: String, rootId: String) = docket.readAsks(openId, rootId)
+    fun rereadPeek() = docket.rereadPeek()
+    /** The saved OpenCode address, "" when none. */
+    suspend fun openCodeAddress(): String = prefsStore.data.first().openCodeUrl
+    /** The address the last good board read used, "" when there is none. */
+    fun openCodeAddressRead(): String = extra.value.openCodePair?.first.orEmpty()
+
+    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>, done: (Delivery) -> Unit = {}): Boolean =
+        docket.sendFormAnswer(askId, fingerprint, inputs, done)
+
+    fun answerPermission(askId: String, fingerprint: String, approve: Boolean, done: (Delivery) -> Unit = {}): Boolean =
+        docket.answerPermission(askId, fingerprint, approve, done)
+
+    fun sendFollowUp(sessionId: String, text: String, done: (Delivery) -> Unit = {}): Boolean =
+        docket.sendFollowUp(sessionId, text, done)
 
     fun skipRole() = access.skipRole()
 

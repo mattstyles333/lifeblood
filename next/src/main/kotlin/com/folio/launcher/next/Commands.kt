@@ -7,7 +7,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Toast
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.HomeLink
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.AppShortcut
 import com.folio.launcher.data.HomeUiState
@@ -18,6 +20,7 @@ import com.folio.launcher.data.SearchTarget
 import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
+import com.folio.launcher.next.pages.SettingsCommands
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
 import java.util.concurrent.ConcurrentHashMap
@@ -26,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import com.folio.launcher.next.pages.Doubts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -80,21 +84,57 @@ internal class Commands(
     private var leftAt = 0L
     private var searching = false
 
+    private val sessions = com.folio.launcher.next.pages.SessionCommands(activity, view, model, scope, post)
+
+    private val openApp = { name: String ->
+        state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) }
+        Unit
+    }
+
+    private val openSession = { id: String ->
+        val groups = state.sessionGroups
+        val found = (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
+            .firstOrNull { it.openId == id || it.rootId == id }
+        val page = if (state.pageLayout.indexOf(HomePage.Sessions) >= 0) HomePage.Sessions.wire else ""
+        if (found != null) {
+            sessions.open(found)
+            route(page, reset = false, docket = true)
+        } else {
+            val why = if (state.homeLink == HomeLink.Live && !state.boardPreRead) "That session is no longer listed."
+                else "Couldn't find that session. The list hasn't been read just now."
+            if (page.isEmpty()) {
+                Toast.makeText(activity, why, Toast.LENGTH_LONG).show()
+            } else {
+                sessions.tell(why)
+                route(page, reset = false)
+            }
+        }
+        Unit
+    }
+
     private val lines = LineActions(
         context = activity,
         openPage = ::openPage,
         openHome = {},
-        openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
-        openSession = { id ->
-            val groups = state.sessionGroups
-            (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
-                .firstOrNull { it.openId == id || it.rootId == id }
-                ?.let(model::openPeek)
-            // A session that has left the board still opens Sessions.
-            ClassicActivity.open(activity, "sessions")
-        },
+        openApp = openApp,
+        openSession = openSession,
         onCheck = {},
     )
+
+    /** A notification can carry any action: a check opens Day without ticking it, and no action goes home. */
+    private val notices = LineActions(
+        context = activity,
+        openPage = ::openPage,
+        openHome = { route("home", reset = true) },
+        openApp = openApp,
+        openSession = openSession,
+        onCheck = { openPage("day") },
+    )
+
+    fun notice(page: String?, action: String?, acts: Boolean) {
+        page?.let(::openPage)
+        if (acts) notices.perform(action)
+    }
 
     private val pages = PageCommands(
         activity, view, model, scope, lines,
@@ -102,17 +142,28 @@ internal class Commands(
         askToken = tokens::of,
     )
 
+    private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
+
     /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
     private fun openPage(wire: String) {
         val page = HomePage.fromWire(wire) ?: return
         if (state.pageLayout.indexOf(page) >= 0) route(wire, reset = false) else ClassicActivity.open(activity, wire)
     }
 
-    /** A permission dialog of a page closed. */
-    fun answered(request: Int, any: Boolean) = pages.answered(request, any)
+    /** A permission dialog of a page or of Settings closed. */
+    fun answered(
+        request: Int,
+        any: Boolean,
+        permissions: Array<out String> = emptyArray(),
+        grantResults: IntArray = IntArray(0),
+    ) = pages.answered(request, any).also { settings.answered(request, permissions, grantResults) }
+
+    /** The screen is being destroyed. */
+    fun destroyed() = sessions.destroyed()
 
     fun resumed() {
         leftAt = 0L
+        settings.resumed()
         if (ringerAccess) {
             ringerAccess = false
             model.onAccessReturned()
@@ -132,9 +183,9 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean) {
+    fun route(page: String, reset: Boolean, docket: Boolean = false) {
         if (reset) pages.show("home")
-        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset)).toByteArray())
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket)).toByteArray())
     }
 
     fun run(bytes: ByteArray) {
@@ -179,7 +230,11 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
-            else -> pages.run(c)
+            "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
+            "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
+            -> sessions.run(c)
+            "skip_role" -> model.skipRole()
+            else -> if (!settings.run(c)) pages.run(c)
         }
     }
 
@@ -232,7 +287,10 @@ internal class Commands(
         val ticket = c.text("ticket").toLongOrNull() ?: return
         if (token.isEmpty()) return
         ears.cancel()
-        model.askOpenCode(c.text("text"), c.text("project"), ticket, tokens.of(token), fromSearch = true)
+        val number = tokens.of(token)
+        val before = Doubts.sending(number, c.text("text"), search = true)
+        val taken = model.askOpenCode(c.text("text"), c.text("project"), ticket, number, fromSearch = true)
+        if (!taken) Doubts.undo(number, before)
     }
 
     private fun buzz(kind: String) {

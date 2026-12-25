@@ -100,53 +100,13 @@ internal fun SettingsHubControlPage(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { resumeTick++ }
-    val runtimePermissions = remember {
-        mapOf(
-            Needs.READ_CALENDAR to Manifest.permission.READ_CALENDAR,
-            "WRITE_CALENDAR" to Manifest.permission.WRITE_CALENDAR,
-            "READ_CONTACTS" to Manifest.permission.READ_CONTACTS,
-            "READ_CALL_LOG" to Manifest.permission.READ_CALL_LOG,
-            "READ_PHONE_STATE" to Manifest.permission.READ_PHONE_STATE,
-            "CALL_PHONE" to Manifest.permission.CALL_PHONE,
-            "READ_SMS" to Manifest.permission.READ_SMS,
-            "RECEIVE_SMS" to Manifest.permission.RECEIVE_SMS,
-            "SEND_SMS" to Manifest.permission.SEND_SMS,
-            "ACTIVITY_RECOGNITION" to Manifest.permission.ACTIVITY_RECOGNITION,
-            "BLUETOOTH_CONNECT" to Manifest.permission.BLUETOOTH_CONNECT,
-            "NEARBY_WIFI_DEVICES" to Manifest.permission.NEARBY_WIFI_DEVICES,
-            Needs.ACCESS_FINE_LOCATION to Manifest.permission.ACCESS_FINE_LOCATION,
-            Needs.ACCESS_COARSE_LOCATION to Manifest.permission.ACCESS_COARSE_LOCATION,
-            Needs.POST_NOTIFICATIONS to Manifest.permission.POST_NOTIFICATIONS,
-        )
-    }
-    val specialNeeds = remember {
-        setOf(
-            Needs.NOTIFICATION_LISTENER,
-            Needs.DND_ACCESS,
-            Needs.USAGE_ACCESS,
-            Needs.HOME_ROLE,
-            Needs.WRITE_SETTINGS,
-        )
-    }
-
     fun grant(missing: List<String>) {
-        val permissions = missing.mapNotNull { runtimePermissions[it] }
+        val permissions = hubRuntimePermissions(missing)
         if (permissions.isNotEmpty()) {
             permissionLauncher.launch(permissions.toTypedArray())
             return
         }
-        val first = missing.firstOrNull() ?: return
-        val intent = when (first) {
-            Needs.NOTIFICATION_LISTENER -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            Needs.DND_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            Needs.USAGE_ACCESS -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-            Needs.HOME_ROLE -> RingerController.roleIntent(context)
-            Needs.WRITE_SETTINGS -> Intent(
-                Settings.ACTION_MANAGE_WRITE_SETTINGS,
-                Uri.parse("package:${context.packageName}"),
-            )
-            else -> null
-        } ?: return
+        val intent = hubSpecialIntent(context, missing.firstOrNull() ?: return) ?: return
         runCatching { context.startActivity(intent) }.recoverCatching {
             context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
@@ -179,7 +139,7 @@ internal fun SettingsHubControlPage(
                     subtitle = if (enabled) {
                         "On · the hub can run the actions below"
                     } else {
-                        "Off · the hub cannot run actions on this phone"
+                        "Off · no hub actions; syncs, hub notices and hub settings changes carry on"
                     },
                     checked = enabled,
                     accent = accent,
@@ -308,7 +268,7 @@ internal fun SettingsHubControlPage(
                 for (action in PhoneActions.all()) {
                     val missing = remember(resume, action.id) { action.needs(context) }
                     val grantable = missing.isNotEmpty() &&
-                        missing.any { it in runtimePermissions || it in specialNeeds }
+                        missing.any(::hubGrantable)
                     val status = buildString {
                         append(action.kind.wire)
                         if (missing.isEmpty()) append(" · ready") else {
@@ -323,7 +283,9 @@ internal fun SettingsHubControlPage(
                 }
                 SectionLabel("PROTECTED APPS")
                 Text(
-                    "Wallets, PayPal and UK banks. Accessibility and Shizuku actions refuse in these apps.",
+                    "Wallets, PayPal and UK banks. Accessibility refuses in these apps, screen_read too, and so does " +
+                        "force_stop. A shell command is not checked against this list; it waits for your tap on " +
+                        "that exact command. Their notifications can still be read.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )
@@ -340,7 +302,8 @@ internal fun SettingsHubControlPage(
                 SectionLabel("MESSAGING APPS")
                 Text(
                     "The default SMS and dialer roles, WhatsApp, Telegram, Signal, Messenger, Gmail, " +
-                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front.",
+                        "Slack and Teams. Accessibility tap, type, scroll and global refuse while these are in front. " +
+                        "screen_read still works there, and notifications_read still returns their titles and text.",
                     color = PrintMute,
                     fontSize = 12.sp,
                 )
@@ -404,8 +367,53 @@ internal fun SettingsHubControlPage(
     }
 }
 
+private val hubRuntime = mapOf(
+    Needs.READ_CALENDAR to Manifest.permission.READ_CALENDAR,
+    "WRITE_CALENDAR" to Manifest.permission.WRITE_CALENDAR,
+    "READ_CONTACTS" to Manifest.permission.READ_CONTACTS,
+    "READ_CALL_LOG" to Manifest.permission.READ_CALL_LOG,
+    "READ_PHONE_STATE" to Manifest.permission.READ_PHONE_STATE,
+    "CALL_PHONE" to Manifest.permission.CALL_PHONE,
+    "READ_SMS" to Manifest.permission.READ_SMS,
+    "RECEIVE_SMS" to Manifest.permission.RECEIVE_SMS,
+    "SEND_SMS" to Manifest.permission.SEND_SMS,
+    "ACTIVITY_RECOGNITION" to Manifest.permission.ACTIVITY_RECOGNITION,
+    "BLUETOOTH_CONNECT" to Manifest.permission.BLUETOOTH_CONNECT,
+    "NEARBY_WIFI_DEVICES" to Manifest.permission.NEARBY_WIFI_DEVICES,
+    Needs.ACCESS_FINE_LOCATION to Manifest.permission.ACCESS_FINE_LOCATION,
+    Needs.ACCESS_COARSE_LOCATION to Manifest.permission.ACCESS_COARSE_LOCATION,
+    Needs.POST_NOTIFICATIONS to Manifest.permission.POST_NOTIFICATIONS,
+)
+
+private val hubSpecial = setOf(
+    Needs.NOTIFICATION_LISTENER,
+    Needs.DND_ACCESS,
+    Needs.USAGE_ACCESS,
+    Needs.HOME_ROLE,
+    Needs.WRITE_SETTINGS,
+)
+
+/** Whether a missing hub-action need has a grant button. */
+internal fun hubGrantable(need: String): Boolean = need in hubRuntime || need in hubSpecial
+
+/** The runtime permissions among a hub action's missing needs. */
+internal fun hubRuntimePermissions(missing: List<String>): List<String> = missing.mapNotNull { hubRuntime[it] }
+
+/** The system page for one special need, or null. */
+internal fun hubSpecialIntent(context: Context, need: String): Intent? = when (need) {
+    Needs.NOTIFICATION_LISTENER -> Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    Needs.DND_ACCESS -> Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+    Needs.USAGE_ACCESS -> Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+    Needs.HOME_ROLE -> RingerController.roleIntent(context)
+    Needs.WRITE_SETTINGS -> Intent(
+        Settings.ACTION_MANAGE_WRITE_SETTINGS,
+        Uri.parse("package:${context.packageName}"),
+    )
+    else -> null
+}
+
 /** "14:02" today, "yesterday 18:40", or "12 Dec 18:40", in the phone's locale. */
-private fun actionTimeLabel(context: Context, atMs: Long): String {
+internal fun actionTimeLabel(context: Context, atMs: Long): String {
     val zone = ZoneId.systemDefault()
     val locale = Locale.getDefault()
     val at = Instant.ofEpochMilli(atMs).atZone(zone)

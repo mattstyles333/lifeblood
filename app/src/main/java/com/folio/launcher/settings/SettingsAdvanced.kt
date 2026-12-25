@@ -48,17 +48,7 @@ internal fun ColumnScope.SettingsAdvancedPage(
     ) {
         SettingsRow(
             "Jev",
-            when {
-                keyMissing -> "No OpenRouter key on the clipboard"
-                else -> when (state.brain) {
-                    BrainStatus.Off -> "Copy an OpenRouter key, then tap. Search learns what you mean; quotes suit the print."
-                    BrainStatus.Checking -> "Checking the key…"
-                    BrainStatus.Ready -> "Search and quotes ask Jev; DeepSeek answers. Hold to remove the key."
-                    BrainStatus.Unverified -> "Key saved. OpenRouter didn’t answer. Hold to remove."
-                    BrainStatus.Rejected -> "OpenRouter refused that key. Copy another, then tap."
-                    BrainStatus.NoCredit -> "OpenRouter says the key is out of credit or over its limit. Top up or raise it, then tap."
-                }
-            },
+            jevWords(state.brain, keyMissing),
             onLongClick = onJevLongClick,
             onClick = onJevClick,
         )
@@ -81,4 +71,17 @@ internal fun ColumnScope.SettingsAdvancedPage(
     )
     Spacer(Modifier.height(8.dp))
     SettingsBack(state.accent, onBackToSettings)
+}
+
+/** The Jev row's words. */
+internal fun jevWords(brain: BrainStatus, keyMissing: Boolean): String = when {
+    keyMissing -> "No OpenRouter key on the clipboard"
+    else -> when (brain) {
+        BrainStatus.Off -> "Copy an OpenRouter key, then tap. Search learns what you mean; quotes suit the print."
+        BrainStatus.Checking -> "Checking the key…"
+        BrainStatus.Ready -> "Search and quotes ask Jev; DeepSeek answers. Hold to remove the key."
+        BrainStatus.Unverified -> "Key saved. OpenRouter didn’t answer. Hold to remove."
+        BrainStatus.Rejected -> "OpenRouter refused that key. Copy another, then tap."
+        BrainStatus.NoCredit -> "OpenRouter says the key is out of credit or over its limit. Top up or raise it, then tap."
+    }
 }
