@@ -5,6 +5,12 @@ import java.text.Collator
 import java.text.Normalizer
 import java.time.ZoneId
 
+/**
+ * An app a search found, and how. [remembered]: it was opened from this search before (see [SearchPicks]).
+ * An app that is only remembered, with nothing in its name matching, carries [Ranking.MatchKind.Typo].
+ */
+data class SearchHit(val app: LaunchableApp, val kind: Ranking.MatchKind, val remembered: Boolean)
+
 object Ranking {
     const val DAY_MS = 86_400_000L
 
@@ -52,20 +58,43 @@ object Ranking {
         return now - seen >= DAY_MS
     }
 
-    /** Best first. [Typo] is the last resort: a match with a slip never ranks above one without. */
-    enum class MatchKind { Prefix, WordPrefix, Acronym, Fuzzy, Typo }
+    /**
+     * Best first. [AllWords]: every typed word starts a different word of the label, in any order
+     * ("maps google"), or it's the start of the name spaced or punctuated another way ("whats app",
+     * "playstore", "mcdonalds"). [Alias]: an everyday word for the app ([AppWords]). [Typo] is the
+     * last resort: a match with a slip never ranks above one without.
+     */
+    enum class MatchKind {
+        Prefix, WordPrefix, Acronym, AllWords, Alias, Fuzzy, Typo;
+
+        /** Scattered letters or a slip: worth listing, never enough to open an app on Enter. */
+        val loose: Boolean get() = this == Fuzzy || this == Typo
+    }
+
+    /** Enter may open [hit]: it was picked for this before, or its name or an everyday word for it was typed. */
+    fun opensOnEnter(hit: SearchHit): Boolean = hit.remembered || !hit.kind.loose
 
     /** The shortest query a slip is forgiven in: in three letters, one wrong changes too much. */
     private const val TYPO_MIN = 4
 
-    fun match(query: String, label: String): MatchKind? = match(fold(query.trim()), Folded(label))
+    /** The shortest start of an everyday word that counts: "br" isn't "browser" yet. */
+    private const val ALIAS_MIN = 3
 
-    /** [query] already folded. */
-    private fun match(query: String, label: Folded): MatchKind? {
+    /** The shortest query compared with its spaces and punctuation left out: "c++" isn't "c". */
+    private const val COMPACT_MIN = 3
+
+    /** By the label alone: never [MatchKind.Alias], which needs the package. */
+    fun match(query: String, label: String): MatchKind? = match(Query(foldQuery(query)), Folded(label))
+
+    private fun match(q: Query, label: Folded): MatchKind? {
+        val query = q.text
         if (query.isEmpty()) return null
         if (label.text.startsWith(query)) return MatchKind.Prefix
         if (label.words.any { it.startsWith(query) }) return MatchKind.WordPrefix
         if (label.acronym.startsWith(query)) return MatchKind.Acronym
+        if (q.words.size > 1 && eachStartsItsOwn(q.words, label.words, emptyList())) return MatchKind.AllWords
+        if (q.compact.length >= COMPACT_MIN && label.compact.startsWith(q.compact)) return MatchKind.AllWords
+        if (label.aliases.isNotEmpty() && eachStartsItsOwn(q.words, label.words, label.aliases)) return MatchKind.Alias
         if (fuzzy(query, label.text)) return MatchKind.Fuzzy
         if (query.length >= TYPO_MIN && label.oneSlipFrom(query)) return MatchKind.Typo
         return null
@@ -73,9 +102,30 @@ object Ranking {
 
     /** [query] (as typed) is an app's name, or the start of one of its words, for one of [apps]: what never needs Jev. */
     internal fun namesAnApp(query: String, apps: List<LaunchableApp>): Boolean {
-        val q = fold(query.trim())
+        val q = foldQuery(query)
         return q.isNotEmpty() && folded(apps).any { label ->
             label.text.startsWith(q) || label.words.any { it.startsWith(q) }
+        }
+    }
+
+    /**
+     * Every one of [typed] (longest first) starts a different one of [words] or [aliases]. Longest
+     * first, and aliases before words (a short typed word can't use most aliases), so a word is never
+     * taken by one that had another choice.
+     */
+    private fun eachStartsItsOwn(typed: List<String>, words: List<String>, aliases: List<String>): Boolean {
+        if (typed.isEmpty() || typed.size > words.size + aliases.size) return false
+        val taken = BooleanArray(aliases.size + words.size)
+        return typed.all { t ->
+            val at = taken.indices.firstOrNull { i ->
+                !taken[i] && if (i < aliases.size) {
+                    if (t.length >= ALIAS_MIN) aliases[i].startsWith(t) else aliases[i] == t
+                } else {
+                    words[i - aliases.size].startsWith(t)
+                }
+            }
+            if (at != null) taken[at] = true
+            at != null
         }
     }
 
@@ -120,10 +170,22 @@ object Ranking {
 
     private val WORD_SPLIT = Regex("[\\s._\\-+/]+")
 
-    /** A label folded ([fold]) and split into words once: what each keystroke's query is compared with. */
-    private class Folded(label: String) {
+    /** What was typed, already folded ([foldQuery]), taken apart once per search and not once per app. */
+    private class Query(val text: String) {
+        /** Longest first: see [eachStartsItsOwn]. */
+        val words = text.split(WORD_SPLIT).filter { it.isNotEmpty() }.sortedByDescending { it.length }
+        val compact = text.filter { it.isLetterOrDigit() }
+    }
+
+    /**
+     * A label folded ([fold]) and split into words once, with the app's everyday words ([AppWords])
+     * folded too: what each keystroke's query is compared with.
+     */
+    private class Folded(label: String, everyday: List<String> = emptyList()) {
         val text = fold(label)
         val words = text.split(WORD_SPLIT).filter { it.isNotEmpty() }
+        val compact = text.filter { it.isLetterOrDigit() }
+        val aliases = everyday.map { fold(it) }
         val acronym = words.map { it.first() }.joinToString("")
 
         /** One slip from the start of the label, or of one of its words. */
@@ -134,7 +196,7 @@ object Ranking {
     /** An app list's labels, folded. The list is held weakly: an old one (and its icons) isn't kept alive for this. */
     private class FoldedApps(apps: List<LaunchableApp>) {
         val list = WeakReference(apps)
-        val labels: List<Folded> = apps.map { Folded(it.label) }
+        val labels: List<Folded> = apps.map { Folded(it.label, AppWords.words(it.packageName)) }
     }
 
     @Volatile
@@ -150,6 +212,9 @@ object Ranking {
     fun prepareSearch(apps: List<LaunchableApp>) {
         folded(apps)
     }
+
+    /** A query as it's compared, and as [SearchPicks] keeps it. */
+    internal fun foldQuery(query: String): String = fold(query.trim())
 
     /** Lowercase without accents, so "pokemon" finds "Pokémon GO"; NFC keeps Hangul syllables whole. */
     private fun fold(s: String): String =
@@ -219,22 +284,49 @@ object Ranking {
         apps: List<LaunchableApp>,
         launches: Map<String, List<Long>>,
         now: Long = System.currentTimeMillis(),
-    ): List<LaunchableApp> {
-        data class Hit(val app: LaunchableApp, val kind: MatchKind, val usage: Int)
-        val q = fold(query.trim())
-        if (q.isEmpty()) return emptyList()
+    ): List<LaunchableApp> = hits(query, apps, launches, now = now).map { it.app }
+
+    /**
+     * What [query] finds, best first: apps picked for it before, then by [MatchKind], most used
+     * first within a kind. [picks] is [SearchPicks.data]. A pick counts when the same query is typed
+     * again (even if nothing in the name matches it), and while that query is still being typed as
+     * long as the app matches what's there so far.
+     */
+    fun hits(
+        query: String,
+        apps: List<LaunchableApp>,
+        launches: Map<String, List<Long>>,
+        picks: Map<String, String> = emptyMap(),
+        now: Long = System.currentTimeMillis(),
+    ): List<SearchHit> {
+        class Ranked(val hit: SearchHit, val exact: Boolean, val usage: Int)
+        val q = Query(foldQuery(query))
+        if (q.text.isEmpty()) return emptyList()
         val labels = folded(apps)
         val today = startOfDay(now)
-        val hits = apps.indices.mapNotNull { i ->
+        val exactKey = picks[q.text]
+        val startedKeys = HashSet<String>()
+        for ((saved, key) in picks) if (saved.startsWith(q.text)) startedKeys += key
+        val found = apps.indices.mapNotNull { i ->
             val app = apps[i]
-            val kind = match(q, labels[i]) ?: return@mapNotNull null
-            Hit(app, kind, score(launches[app.packageName].orEmpty(), now, today))
+            val kind = match(q, labels[i])
+            // The key is built for each app, so only when there's a pick to compare it with.
+            val key = if (startedKeys.isEmpty()) null else app.key
+            val exact = key != null && key == exactKey
+            if (kind == null && !exact) return@mapNotNull null
+            Ranked(
+                hit = SearchHit(app, kind ?: MatchKind.Typo, remembered = key != null && key in startedKeys),
+                exact = exact,
+                usage = score(launches[app.packageName].orEmpty(), now, today),
+            )
         }
-        return hits.sortedWith(
-            compareBy<Hit> { it.kind.ordinal }
+        return found.sortedWith(
+            compareByDescending<Ranked> { it.exact }
+                .thenByDescending { it.hit.remembered }
+                .thenBy { it.hit.kind }
                 .thenByDescending { it.usage }
-                .thenBy(labelOrder()) { it.app.label },
-        ).map { it.app }
+                .thenBy(labelOrder()) { it.hit.app.label },
+        ).map { it.hit }
     }
 
     fun rankForRail(
