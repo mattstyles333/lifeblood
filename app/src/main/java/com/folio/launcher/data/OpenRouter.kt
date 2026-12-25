@@ -200,7 +200,7 @@ class OpenRouter internal constructor(private val key: String, private val base:
 
     companion object {
         private const val BASE = "https://openrouter.ai/api/v1"
-        private const val REFERER = "https://github.com/mattstyles333/folio-launcher"
+        private const val REFERER = "https://github.com/mattstyles333/lifeblood"
         const val JEV = "typesafe/jev-1.13"
         const val WRITER = "deepseek/deepseek-v4.1-flash"
         private const val CONNECT_MS = 4_000

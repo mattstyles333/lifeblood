@@ -165,10 +165,10 @@ internal class ReleasesClient {
         private const val MAX_JSON_BYTES = 1_048_576
         const val MAX_APK_BYTES = 60L * 1024 * 1024
 
-        /** Where the Opagent release is published. */
-        private const val RELEASES_URL = "https://github.com/mattstyles333/folio-launcher/releases"
+        /** Where the Opagent release is published. The repository was `folio-launcher` up to 2.24.3. */
+        private const val RELEASES_URL = "https://github.com/mattstyles333/lifeblood/releases"
 
-        /** "https://github.com/mattstyles333/folio-launcher/releases" -> "mattstyles333/folio-launcher". */
+        /** "https://github.com/mattstyles333/lifeblood/releases" -> "mattstyles333/lifeblood". */
         private val REPO: String = RELEASES_URL
             .removePrefix("https://github.com/")
             .removeSuffix("/releases")
