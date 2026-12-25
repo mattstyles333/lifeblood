@@ -79,7 +79,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
 
 priv fn key_of(id: str) -> str { "card:${id}" }
 
-fn list_id() -> ui.Id { next.within(.Feed).child("page").child("list") }
+fn list_id() -> ui.Id { next.within(.Feed).child("page") }
 
 /// Looks once a frame at which new cards are wholly in view; `clear` says nothing lies over the page. True while a card
 /// is being timed, so that frames keep coming.
@@ -90,7 +90,7 @@ pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out:
     if !clear { return false }
     let .Some(area) = w.rect_of(list_id()) else { return false }
     if area.x < -1.0 || area.x + area.w > c.width + 1.0 { s.watched = []; return false }
-    let top = area.y
+    let top = std.num.max<f32>(area.y, c.top)
     let bottom = std.num.min<f32>(area.y + area.h, c.height - c.bottom)
     let next_watched: Vec<Watched> = []
     for card in cards(s.slice) {
@@ -172,45 +172,42 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
     v.col("veil", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v => kit.veil(mut v, look, "ground") }
-    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom } }) { mut v =>
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading.clone() }
         kit.text(mut v, look, "title", .Title, day)
-        v.describe_heading()
-        v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
-            if !s.came { return }
-            if s.slice.why != "" {
-                kit.empty(mut v, look, "why", "Feed", s.slice.why)
-                return
+        if !s.came { return }
+        if s.slice.why != "" {
+            kit.empty(mut v, look, "why", "Feed", s.slice.why)
+            return
+        }
+        draw_lead(s, c, mut v)
+        if s.slice.failed { kit.button(mut v, look, "retry", "Try again", .Quiet, .Retry) }
+        let place: u64 = 0
+        for g in s.slice.groups {
+            let left = 0u64
+            for card in g.cards { if !s.gone.contains(card.id) { left += 1 } }
+            if left == 0 { continue }
+            v.col("group:${g.label}", ui.Box { pad: ui.Insets { top: look.gap }, style: glide(mut v, c) }) { mut v =>
+                kit.text(mut v, look, "label", .Meta, g.label, .Soft)
+                v.describe_heading()
             }
-            draw_lead(s, c, mut v)
-            if s.slice.failed { kit.button(mut v, look, "retry", "Try again", .Quiet, .Retry) }
-            let place: u64 = 0
-            for g in s.slice.groups {
-                let left = 0u64
-                for card in g.cards { if !s.gone.contains(card.id) { left += 1 } }
-                if left == 0 { continue }
-                v.col("group:${g.label}", ui.Box { pad: ui.Insets { top: look.gap }, style: glide(mut v, c) }) { mut v =>
-                    kit.text(mut v, look, "label", .Meta, g.label, .Soft)
-                    v.describe_heading()
+            for card in g.cards {
+                if s.gone.contains(card.id) { continue }
+                v.col(key_of(card.id), ui.Box { gap: 8.0, style: glide(mut v, c) }) { mut v =>
+                    kit.divider(mut v, look, "line")
+                    draw_card(mut v, c, card, false)
                 }
-                for card in g.cards {
-                    if s.gone.contains(card.id) { continue }
-                    v.col(key_of(card.id), ui.Box { gap: 8.0, style: glide(mut v, c) }) { mut v =>
-                        kit.divider(mut v, look, "line")
-                        draw_card(mut v, c, card, false)
-                    }
-                    place += 1
-                }
+                place += 1
             }
-            if s.slice.more {
-                v.col("more", ui.Box { style: glide(mut v, c) }) { mut v =>
-                    kit.text(mut v, look, "words", .Meta, "More cards wait on your hub.", .Soft)
-                }
+        }
+        if s.slice.more {
+            v.col("more", ui.Box { style: glide(mut v, c) }) { mut v =>
+                kit.text(mut v, look, "words", .Meta, "More cards wait on your hub.", .Soft)
             }
-            if s.slice.read != "" {
-                v.col("read", ui.Box { style: glide(mut v, c) }) { mut v =>
-                    kit.text(mut v, look, "words", .Meta, s.slice.read, if s.slice.failed { .Fail } else { .Soft })
-                }
+        }
+        if s.slice.read != "" {
+            v.col("read", ui.Box { style: glide(mut v, c) }) { mut v =>
+                kit.text(mut v, look, "words", .Meta, s.slice.read, if s.slice.failed { .Fail } else { .Soft })
             }
         }
     }

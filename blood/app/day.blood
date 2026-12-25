@@ -225,34 +225,31 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
     v.col("veil", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v => kit.veil(mut v, look, "ground") }
-    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom } }) { mut v =>
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let day = if s.slice.heading == "" { "Day" } else { s.slice.heading.clone() }
         kit.text(mut v, look, "title", .Title, day)
-        v.describe_heading()
-        v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { bottom: 24.0 } }) { mut v =>
-            if !s.came { return }
-            // Why the page can't do all it should stands above whatever did come.
-            if s.slice.why != "" { kit.text(mut v, look, "why", .Body, s.slice.why, .Soft) }
-            lead(s, c, mut v)
-            sleep(s, c, mut v)
-            day_line(s, c, mut v)
-            tasks(s, c, mut v)
-            if s.slice.note != "" { kit.text(mut v, look, "note", .Meta, s.slice.note, .Soft) }
-            if s.slice.loading { kit.progress(mut v, look, "loading", "Reading Health Connect") }
-            if s.slice.connect { kit.button(mut v, look, "connect", "Connect Health", .Quiet, .Connect) }
-            if !s.slice.stats.is_empty() {
-                v.row("stats", ui.Box { gap: look.gap * 2.0, pad: ui.Insets { top: look.gap } }) { mut v =>
-                    for i in 0..s.slice.stats.len() {
-                        let stat = s.slice.stats[i]
-                        v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                            kit.text(mut v, look, "value", .Title, stat.value)
-                            kit.text(mut v, look, "label", .Meta, stat.label, .Soft)
-                        }
+        if !s.came { return }
+        // Why the page can't do all it should stands above whatever did come.
+        if s.slice.why != "" { kit.text(mut v, look, "why", .Body, s.slice.why, .Soft) }
+        lead(s, c, mut v)
+        sleep(s, c, mut v)
+        day_line(s, c, mut v)
+        tasks(s, c, mut v)
+        if s.slice.note != "" { kit.text(mut v, look, "note", .Meta, s.slice.note, .Soft) }
+        if s.slice.loading { kit.progress(mut v, look, "loading", "Reading Health Connect") }
+        if s.slice.connect { kit.button(mut v, look, "connect", "Connect Health", .Quiet, .Connect) }
+        if !s.slice.stats.is_empty() {
+            v.row("stats", ui.Box { gap: look.gap * 2.0, pad: ui.Insets { top: look.gap } }) { mut v =>
+                for i in 0..s.slice.stats.len() {
+                    let stat = s.slice.stats[i]
+                    v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        kit.text(mut v, look, "value", .Title, stat.value)
+                        kit.text(mut v, look, "label", .Meta, stat.label, .Soft)
                     }
                 }
             }
-            week(s, c, mut v)
         }
+        week(s, c, mut v)
     }
 }
 
