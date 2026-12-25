@@ -4,6 +4,8 @@ namespace next.search
 const MIC: f32 = 56.0
 const ROW: f32 = 58.0
 const MARK: f32 = 44.0
+/// How tall the line that listens is.
+const LINE: f32 = 72.0
 
 /// Android's text size as a factor.
 priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
@@ -30,23 +32,49 @@ priv fn ems(words: str) -> (f32, f32) {
     (all, longest)
 }
 
-/// The typed words' size and how many lines they take: huge, a step smaller only once two lines can't hold them.
-/// Steps, not a slide: Android restarts the keyboard each time its field changes size.
-pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
+/// The largest of the three sizes, as parts of `big`, at which `words` fit two lines with `spare` of the room.
+priv fn step_for(c: next.Ctx, words: str, spare: f32) -> u64 {
     let big = std.num.min<f32>(c.look.pt(48.0), 64.0)
-    let room = std.num.max<f32>(80.0, c.width - 16.0 - MIC - 20.0)
-    let (all, longest) = ems(s.typed)
-    // Signal's face gives every letter the same room.
-    if c.look.dots > 0.5 {
-        all = s.typed.len().to_f32() * 0.6
-        longest = longest * 1.2
+    let room = line_room(c) * spare
+    let (all, longest) = measure(c, words)
+    for step in 0..2u64 {
+        let size = std.f32.floor(big * part(step))
+        if longest * size <= room && all * size <= room * 1.66 { return step }
     }
-    let size = big
-    for step in [1.0f32, 0.75, 0.58] {
-        size = std.f32.floor(big * step)
-        if longest * size <= room && all * size <= room * 1.66 { break }
-    }
-    (size, if all * size > room * 0.94 { 2.0 } else { 1.0 })
+    2
+}
+
+priv fn part(step: u64) -> f32 { if step == 0 { 1.0 } else if step == 1 { 0.75 } else { 0.58 } }
+
+priv fn line_room(c: next.Ctx) -> f32 { std.num.max<f32>(80.0, c.width - 16.0 - MIC - 20.0) }
+
+/// `ems`, as the theme's face sets them: Signal's gives every letter the same room.
+priv fn measure(c: next.Ctx, words: str) -> (f32, f32) {
+    let (all, longest) = ems(words)
+    if c.look.dots > 0.5 { (words.len().to_f32() * 0.6, longest * 1.2) } else { (all, longest) }
+}
+
+/// Chooses the typed words' size. Android restarts the keyboard each time its field changes size, which would cut a word
+/// in the middle, so while one may be being written the size stays and the word wraps or scrolls.
+fn State.fit(mut s: State, c: next.Ctx) {
+    let room = (line_room(c), c.look.pt(48.0), c.look.dots > 0.5)
+    let same = room.0 == s.fitted_room && room.1 == s.fitted_text && room.2 == s.fitted_points
+    if !s.rest && same { return }
+    s.rest = false
+    s.fitted_room = room.0
+    s.fitted_text = room.1
+    s.fitted_points = room.2
+    let words = "${s.typed.trim()}"
+    let step = step_for(c, words, 1.0)
+    // Back up only with room to spare, so that a letter or two at the edge can't flip the size to and fro.
+    s.step = if words.is_empty() || !same || step > s.step { step } else { std.num.min<u64>(s.step, step_for(c, words, 0.9)) }
+}
+
+/// The typed words' size and how many lines they take: huge, a step smaller only once two lines can't hold them.
+pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
+    let size = std.f32.floor(std.num.min<f32>(c.look.pt(48.0), 64.0) * part(s.step))
+    let (all, _) = measure(c, "${s.typed.trim()}")
+    (size, if all * size > line_room(c) * 0.94 { 2.0 } else { 1.0 })
 }
 
 pub fn line_font(s: State, c: next.Ctx) -> ui.Font {
@@ -123,9 +151,6 @@ priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let high = std.num.max<f32>(56.0, font.line_height * lines + 24.0)
     let listening = s.slice.mic == "listening"
     v.stack("typed", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        if listening {
-            v.stack("alive", ui.Box { w: .Fill, h: .Fixed { pt: high + 24.0 } }) { mut v => alive(mut v, look, "light", c.width, high + 24.0) }
-        }
         v.row("line", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0, pad: ui.Insets { left: look.page_pad - 8.0, top: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
             v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
                 let words = ui.Style { color: .Some(look.ink), font, bg: .Some(ui.Color.clear()), border_w: 0.0 }
@@ -134,7 +159,7 @@ priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             }
             if s.slice.ears {
                 if listening {
-                    v.stack("mic", ui.Box { w: .Fixed { pt: MIC + 20.0 * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
+                    v.stack("mic", ui.Box { w: .Fixed { pt: MIC + 36.0 * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
                         kit.chip(mut v, look, "press", "Stop", true, .Mic)
                     }
                 } else {
@@ -151,10 +176,15 @@ priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             }
         }
     }
+    if listening {
+        v.col("alive", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+            kit.listening(mut v, look, "line", c.width, LINE)
+        }
+    }
     if on_words(s) {
         v.row("state", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 2.0) }) { mut v =>
             let words = if listening { "Listening…" } else { s.slice.note.clone() }
-            kit.text(mut v, look, "words", .Meta, words, if listening { .Accent } else { .Soft })
+            kit.text(mut v, look, "words", .Meta, words, if listening { .Live } else { .Soft })
         }
     }
 }
