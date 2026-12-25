@@ -485,7 +485,7 @@ pub fn back(mut s: State) {
 /// a refusal that opens Android's page is read on the way back.
 pub fn end_questions(mut s: State) {
     next.settings_day.leave(mut s.day)
-    s.agents.hold = kit.no_hold()
+    s.agents.hold.id = ui.NO_KEY
 }
 
 /// What was begun or said on the page being left stays there: on Back and on a swipe to another page.

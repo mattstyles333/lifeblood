@@ -83,7 +83,9 @@ priv fn held(mut v: ui.View<Msg>, s: State, c: next.Ctx, key: str, label: str, n
 
 /// Puts away what was begun here: a held button half asked for, a drag.
 pub fn leave(mut s: State) {
-    s.hold = kit.no_hold()
+    // Lets go without starting the hold's count again, so the timer of a dropped hold never matches the next one.
+    s.hold.id = ui.NO_KEY
+    s.hold.item = 0
     s.asked = 0
     s.drag = .None
 }
@@ -154,6 +156,10 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
         kit.section(mut v, c.look, "routine", "Routine")
         let row = kit.Setting { label: "Nudges", help: r.summary.clone() }
         kit.switch_row(mut v, c.look, "nudges", row, r.on) { want => .Routine { on: want } }
+        // The trial has no hub to tell.
+        if slice.agents.control is .Some(_) {
+            kit.text(mut v, c.look, "woke", .Meta, "With Nudges on, your hub is told when you woke.", .Soft)
+        }
     }
 
     if day.places is .Some(p) {

@@ -2,8 +2,8 @@
 /// or describes an access takes its words from here, and none writes its own.
 ///
 /// Checked against `HubSnapshot` and `OutboxPart` (every sync, hub control on or off), `phone/actions` and
-/// `PhoneEvents` (only with hub control on) and the phone tools (only with phone tools and that tool on). Change them
-/// together.
+/// `PhoneEvents` (only with hub control on), `PlaceTracker` and `RoutineAlarms` (events of their own, hub control on or
+/// off) and the phone tools (only with phone tools and that tool on). Change them together.
 namespace next.settings_access
 
 pub struct Access {
@@ -15,6 +15,8 @@ pub struct Access {
     pub control: str = ""
     /// What every hub sync sends with it, hub control on or off.
     pub sync: str = ""
+    /// What else it gets, outside the sync's own readings, hub control on or off.
+    pub also: str = ""
 }
 
 pub fn of(id: str) -> Access {
@@ -38,7 +40,7 @@ pub fn of(id: str) -> Access {
         "location" => Access {
             tools: ["location"]
             control: "the hub can ask where you are and the Wi-Fi name"
-            sync: "where this phone is"
+            sync: "where this phone is, and when you arrive at or leave a saved place"
         }
         "background_location" => Access {
             tools: ["location"]
@@ -48,6 +50,7 @@ pub fn of(id: str) -> Access {
         "health" => Access {
             tools: ["health"]
             sync: "your health readings, once all the main ones are allowed"
+            also: "With Nudges on, your hub is also told when you woke: from your sleep once sleep is allowed, or else from when you opened Opagent that morning."
         }
         "contacts" => Access { control: "the hub searches contacts and gets names for calls and texts" }
         "phone_and_call_log" => Access {
@@ -67,7 +70,7 @@ pub fn of(id: str) -> Access {
         "battery" => Access { used: "Lets a hub push wake Opagent for a sync." }
         "default_home" => Access {
             used: "Makes Opagent the home app."
-            control: "the hub opens apps and pages and sets timers"
+            control: "the hub opens apps, pages and web links and sets alarms and timers"
         }
         _ => Access {}
     }
@@ -117,6 +120,7 @@ pub fn hub_gets(slice: next.settings.Slice, id: str) -> str {
     let all = ""
     if slice.agents.control is .Some(k) {
         if access.sync != "" { add_sentence(mut all, "Every hub sync sends ${access.sync}.") }
+        add_sentence(mut all, access.also)
         if k.on && access.control != "" { add_sentence(mut all, "With hub control on, ${access.control}.") }
     }
     all
