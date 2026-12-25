@@ -40,7 +40,8 @@ tools/build.sh android   # build/libopagent_scene.so, arm64
 tools/build.sh desk      # the same code for this machine, and build/render
 tools/shaders.sh         # after editing shaders/
 build/render out.png 0.75 0.55   # time of day, where along the valley
-AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists KIND, TO, PANELS, TOUCH, FRAMES and SWITCH
+AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS, KIND, TO, PANELS, TOUCH, FRAMES and SWITCH
+LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley
 ```
 
 Needs Blood 0.0.23 at `~/.local/opt/blood-0.0.23` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs

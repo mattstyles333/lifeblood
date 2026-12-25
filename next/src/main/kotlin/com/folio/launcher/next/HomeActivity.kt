@@ -50,6 +50,7 @@ class HomeActivity : Activity() {
     private val scope = MainScope()
     private val themes by lazy { ThemeStore(this) }
     private val calm = MutableStateFlow(false)
+    private val hour = MutableStateFlow(12f)
     private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
     }
@@ -99,9 +100,11 @@ class HomeActivity : Activity() {
             showPlain("services died")
             return
         }
-        // They are up, so this start is no failure of theirs. From here on the ledger of this activity counts.
-        SafeStartLedger(this).markHealthy()
-        when (ledger.next()) {
+        // While this ledger still has something to leave out, it alone counts, or Opagent's would give up first. A death
+        // on the plain page is the services' own: Opagent's ledger counts that one, and the next start goes without them.
+        val start = ledger.next()
+        if (start != StartLedger.Start.PLAIN) SafeStartLedger(this).markHealthy()
+        when (start) {
             StartLedger.Start.FULL -> showHome(withScene = true)
             StartLedger.Start.NO_SCENE -> showHome(withScene = false)
             StartLedger.Start.PLAIN -> showPlain("died again")
@@ -137,8 +140,8 @@ class HomeActivity : Activity() {
     private fun connect(view: BloodView, ground: SceneView) {
         val model = Services.viewModel(this)
         val tokens = AskTokens(model::mintAskToken)
-        val look = combine(themes.theme, model.state, calm) { theme, state, calm ->
-            LookSlice(theme.wire, state.motionSpeed.scale, calm)
+        val look = combine(themes.theme, model.state, calm, hour) { theme, state, calm, hour ->
+            LookSlice(theme.wire, state.motionSpeed.scale, calm, hour)
         }
         val sender = Publisher(scope, slices(model, look, ears, tokens), view::postEvent)
         publisher = sender
@@ -147,7 +150,11 @@ class HomeActivity : Activity() {
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             // The view starts its own thread as it is attached, with nothing in it. Posted, so that the thread is there.
             override fun onViewAttachedToWindow(v: View) {
-                v.post { if (publisher === sender && visible) sender.again() }
+                v.post {
+                    if (publisher !== sender) return@post
+                    tokens.forget()
+                    if (visible) sender.again()
+                }
             }
 
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
@@ -337,7 +344,10 @@ class HomeActivity : Activity() {
     private fun tellScene() {
         val still = getSystemService(PowerManager::class.java).isPowerSaveMode || !ValueAnimator.areAnimatorsEnabled()
         calm.value = still
-        scene?.set(LocalTime.now().toSecondOfDay() / DAY_SECONDS, still)
+        val day = LocalTime.now().toSecondOfDay() / DAY_SECONDS
+        // To the quarter hour: the colours move no faster, and the slice is not sent for less.
+        hour.value = (day * 96).toInt() / 4f
+        scene?.set(day, still)
     }
 
     private fun sendClock() {
@@ -345,6 +355,8 @@ class HomeActivity : Activity() {
         val time = DateFormat.format(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", now)
         val day = DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), now)
         home?.postEvent(Bridge.CLOCK, Bridge.clock("$time", "$day"))
+        // The scene and Land follow the hour, minute by minute.
+        tellScene()
     }
 
     private companion object {
