@@ -275,6 +275,8 @@ priv fn Frame.blur(mut f: Frame, mut w: ui.Scene<Msg>) {
 pub fn Frame.reset(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.drop_finger(mut w)
     f.back = .None
+    // A Home in the middle of a Back preview must not leave a group small.
+    if next.settings.inside(f.screens.settings) { send_to(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0, gesture.RISE) }
     next.settings.close(mut f.screens.settings)
     w.invalidate()
     for rank in 0..LAYERS { f.close_layer(mut w, rank) }
