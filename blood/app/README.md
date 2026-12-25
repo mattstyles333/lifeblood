@@ -12,7 +12,7 @@ Built into `libnext.so` by the Gradle module `next/`; the shell there shows it i
 | `screens.blood` | all 18 screens wired up, and where each lies |
 | `model.blood` | the shared slices: home, apps, dock, pages, look |
 | `icons.blood` | app icons, from bytes to images |
-| `kit.blood` | stand-in for the package `kit` (`../kit`), same names; delete it when `kit` is a dependency |
+| `../kit` | the three themes and their parts; a dependency, through `../workspace.blood` |
 | `bridge.blood` | codes and commands, mirrored in `Bridge.kt` |
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |

@@ -2,7 +2,6 @@
 /// `android/`, `mac/` and the root `ui_*.h` files are Blood's own host sources: see README.md.
 Package {
     name: "next"
-    toolchain: "0.0.23"
     entry: "next.load"
     caps: []
     deps: [
@@ -14,6 +13,7 @@ Package {
         },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
         Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "kit", source: .Path { path: "../kit" } },
     ]
     ffi: Ffi {
         symbols: [

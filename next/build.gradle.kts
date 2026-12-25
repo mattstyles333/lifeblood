@@ -155,6 +155,12 @@ androidComponents {
     home.configure {
         // scene_jni.c reads the scene's header.
         sources.from(rootProject.layout.projectDirectory.file("blood/scene/host/scene.h"))
+        // The packages it names, and the workspace that lets it.
+        sources.from(rootProject.layout.projectDirectory.file("blood/workspace.blood"))
+        sources.from(rootProject.layout.projectDirectory.file("blood/package.lock"))
+        for (beside in listOf("blood/core", "blood/kit")) {
+            sources.from(rootProject.layout.projectDirectory.dir(beside).asFileTree.matching { include("**/*.blood") })
+        }
         // One at a time: both fetch packages into the same place.
         mustRunAfter(scene)
     }
