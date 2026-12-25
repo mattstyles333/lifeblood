@@ -6,7 +6,8 @@ layout(location = 0) out vec4 colour;
 // The light below the glass: sheets folded over themselves, sharp along the fold and fading away from it.
 void main() {
     colour = vec4(0.0, 0.0, 0.0, 1.0);
-    if (at.y > -0.05 * min(f.tall, 1.0)) return;
+    float low = min(f.tall / 2.1, 1.0); // as in glass_view
+    if (at.y > -0.05 * low) return;
     vec3 c = vec3(0.0);
     for (int i = 0; i < 5; i++) {
         Sheet s = f.sheets[i];
@@ -24,6 +25,6 @@ void main() {
         vec3 hue = s.hue < 0.5 ? f.amber : s.hue < 1.5 ? f.teal : f.violet;
         c += power * (hue * (fill + air) + hue * line * 0.85);
     }
-    c *= 1.0 - smoothstep(-0.45, -0.05, at.y);
+    c *= 1.0 - smoothstep(-0.45 * low, -0.05 * low, at.y);
     colour.rgb = shown(max(c - 0.0012, 0.0), gl_FragCoord.xy);
 }
