@@ -68,7 +68,8 @@ internal class FaceLedger(context: Context) {
     @Synchronized
     fun opening(host: Any): Boolean = try {
         val open = Opened(Process.myPid(), System.currentTimeMillis())
-        (face == Face.BLOOD && write(read().copy(open = open))).also {
+        // The marker covers any teardown still running, so `gone` goes: one crash must not count twice.
+        (face == Face.BLOOD && write(read().copy(open = open, gone = null))).also {
             if (it) {
                 holder = host
                 drawn = false
