@@ -91,6 +91,12 @@ pub enum Command {
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
+    FeedSeen { id: str }
+    FeedDone { id: str }
+    FeedOpen { id: str }
+    FeedRetry
+    Tick { id: str, done: bool, date: str }
+    HealthConnect
 }
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
@@ -122,6 +128,12 @@ pub fn Command.json(c: Command) -> str {
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"
+        .FeedSeen { id } => "{\"do\":\"feed_seen\",\"id\":${quoted(id)}}"
+        .FeedDone { id } => "{\"do\":\"feed_done\",\"id\":${quoted(id)}}"
+        .FeedOpen { id } => "{\"do\":\"feed_open\",\"id\":${quoted(id)}}"
+        .FeedRetry => "{\"do\":\"feed_retry\"}"
+        .Tick { id, done, date } => "{\"do\":\"tick\",\"id\":${quoted(id)},\"done\":${done},\"date\":${quoted(date)}}"
+        .HealthConnect => "{\"do\":\"health_connect\"}"
     }
 }
 

@@ -90,7 +90,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.ringing { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.timing || app.ringing { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -363,6 +363,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    // A new card on Feed is seen after a second in view; frames keep coming while one is being timed.
+    app.frame.timing = app.frame.watch(app.surface.inner.window)
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
