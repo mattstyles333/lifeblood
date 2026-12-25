@@ -119,9 +119,9 @@ internal class PageCommands(
                 if (Shown.page.value == "ask" && !started && ticket != null) {
                     val number = askToken(token)
                     AskDesk.sent(number)
-                    val kept = Doubts.sending(number, command.text("text"), search = false)
+                    val before = Doubts.sending(number, command.text("text"), search = false)
                     taken = model.askOpenCode(command.text("text"), command.text("project"), ticket, number)
-                    if (taken) opening.add(number) else if (kept) Doubts.drop(number)
+                    if (taken) opening.add(number) else Doubts.undo(number, before)
                 }
                 // Every press gets an answer, or Ask would stay on "Starting".
                 if (!taken) AskDesk.refuse(token, started)

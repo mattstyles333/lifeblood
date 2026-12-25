@@ -211,9 +211,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                             let first = b.waiting[0]
                             if first.quick != "" && b.undo == "" {
                                 // Keyed by the question: a press can't end on another one's answer.
-                                v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                                    kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
-                                    if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
+                                // Very large text puts the answers one under the other, so neither is cut.
+                                if look.pt(look.body.size) > look.body.size * 1.3 {
+                                    v.col("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+                                } else {
+                                    v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
                                 }
                             }
                         }
@@ -240,6 +242,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if find(b, s.peek) is .Some(r) { peek_card(s, c, mut v, r) }
         }
     }
+}
+
+priv fn answers(mut v: ui.View<Msg>, look: kit.Look, first: Row) {
+    kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
+    if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
 }
 
 priv fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {

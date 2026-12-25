@@ -41,7 +41,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 priv fn big<Msg>(mut v: ui.View<Msg>, l: kit.Look, key: str, words: str, size: f32, align: ui.TextAlign, ink: ui.Color) {
     let t = l.type_of(.Title)
     // Large already: it grows with the owner's text only as far as a phone is wide.
-    let pt = if size > 24.0 { std.num.min<f32>(l.pt(size), size * 1.3) } else { l.pt(size) }
+    let pt = if size >= 22.0 { std.num.min<f32>(l.pt(size), size * 1.3) } else { l.pt(size) }
     let font = ui.Font { line_height: pt * t.line, tabular_digits: true, ..ui.Font.aligned(pt, t.face, align) }
     let st = v.style(ui.Style { color: .Some(ink), font })
     v.text_box(key, words, .Fill, .Hug, st)

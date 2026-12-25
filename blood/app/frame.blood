@@ -509,7 +509,9 @@ fn Frame.heading(f: Frame) -> ui.Id {
     let in = within(page)
     match page {
         .Home => next.home.clock_id()
-        .Notebook => in.child("page").child("head").child("name").child("title")
+        // An open note has no heading: its way back stands for it.
+        .Notebook => if f.screens.notebook.slice.open is .Some(_) { in.child("page").child("bar").child("back") }
+            else { in.child("page").child("head").child("name").child("title") }
         .Health => in.child("page").child("sheet").child("all").child("head").child("name").child("title")
         .Gym => in.child("root").child("page").child("head").child("title")
         .Settings => next.settings.heading(f.screens.settings)

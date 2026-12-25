@@ -265,9 +265,9 @@ internal class Commands(
         if (token.isEmpty()) return
         ears.cancel()
         val number = tokens.of(token)
-        val kept = Doubts.sending(number, c.text("text"), search = true)
+        val before = Doubts.sending(number, c.text("text"), search = true)
         val taken = model.askOpenCode(c.text("text"), c.text("project"), ticket, number, fromSearch = true)
-        if (!taken && kept) Doubts.drop(number)
+        if (!taken) Doubts.undo(number, before)
     }
 
     private fun buzz(kind: String) {

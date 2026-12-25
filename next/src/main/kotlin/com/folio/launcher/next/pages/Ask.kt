@@ -40,13 +40,16 @@ internal object Doubts {
     val state = MutableStateFlow(Memory())
     private val pending = HashMap<Long, Pair<String, Boolean>>()
 
-    /** A press is about to go. False if one under this number is still unanswered. */
-    fun sending(token: Long, words: String, search: Boolean): Boolean =
-        pending.putIfAbsent(token, words.trim() to search) == null
+    /**
+     * A press is about to go. It replaces whatever this number held: an answer equal to the last one is never heard,
+     * so older words can be left behind. Gives them back for [undo].
+     */
+    fun sending(token: Long, words: String, search: Boolean): Pair<String, Boolean>? =
+        pending.put(token, words.trim() to search)
 
-    /** The press was not taken. */
-    fun drop(token: Long) {
-        pending.remove(token)
+    /** The press was not taken: the number holds what it did before. */
+    fun undo(token: Long, before: Pair<String, Boolean>?) {
+        if (before == null) pending.remove(token) else pending[token] = before
     }
 
     fun take(outcome: AskOutcome?) {
