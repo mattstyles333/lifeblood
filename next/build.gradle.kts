@@ -7,6 +7,13 @@ plugins {
 val bloodVersion = "0.0.23"
 val nextNdk = "30.0.16248370"
 
+// Its own switch, not "is there a keystore": release.yml has the keystore too, and its `assembleRelease` must not build this.
+val nextRelease = providers.gradleProperty("next.release").orNull == "true"
+
+fun signingValue(name: String): String =
+    providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
+        ?: throw GradleException("-Pnext.release=true signs the APK, so $name must be set.")
+
 /** Builds `blood/app` into the arm64 library the shell loads. */
 abstract class BloodLibrary @Inject constructor(private val exec: ExecOperations) : DefaultTask() {
     @get:InputFiles
@@ -71,6 +78,20 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    if (nextRelease) {
+        val releaseKey = signingConfigs.create("release") {
+            storeFile = file(signingValue("FOLIO_STORE_FILE"))
+            storePassword = signingValue("FOLIO_STORE_PASSWORD")
+            keyAlias = signingValue("FOLIO_KEY_ALIAS")
+            keyPassword = signingValue("FOLIO_KEY_PASSWORD")
+        }
+        buildTypes.getByName("release") {
+            signingConfig = releaseKey
+            // The library calls BloodView by name through JNI, so R8 stays off.
+            isMinifyEnabled = false
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -78,8 +99,8 @@ android {
 }
 
 androidComponents {
-    // Debug only for now, so the release workflow's `assembleRelease` neither needs Blood nor builds this.
-    beforeVariants(selector().withBuildType("release")) { it.enable = false }
+    // Without the switch there is no release variant, so a plain `assembleRelease` neither needs Blood nor builds this.
+    beforeVariants(selector().withBuildType("release")) { it.enable = nextRelease }
 
     val sdk = sdkComponents.sdkDirectory
     val library = tasks.register<BloodLibrary>("bloodLibrary") {
