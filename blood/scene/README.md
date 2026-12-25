@@ -5,17 +5,33 @@ Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under 
 
 - Land (0): a valley with water, sky and the light of the hour.
 - Signal (1): a dark field of 36,000 light points on slow waves. Each working agent is an orange pulse with a trail, up to
-  eight, and `opagent_scene_touch` sends out a ring.
+  eight.
+- Glass (2): one glass form in coloured light.
 
-- Blood (`world.blood`, `terrain.blood`, `light.blood`, `signal.blood`) owns the world: mesh, points, camera, light, motion, and whether a frame
-  is due. It is functions over a `World` that the host keeps, with no globals and no allocation.
+`opagent_scene_touch` works in each: a ring in Signal, a gust over the land (`wind.blood`), what `glass.blood` makes of it.
+
+- Blood owns the world: mesh, points, camera, light, motion, the hand-over (`handover.blood`), and whether a frame is due.
+  `world.blood` calls the file of each scene. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
 - `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw.
-- `shaders/` is GLSL. `host/shaders_spv.h` is made from it and committed, so a build needs no shader compiler.
+- `shaders/` is GLSL. `host/<kind>_spv.h` is made from it and committed, so a build needs no shader compiler.
 
 To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For
 the land, edit `terrain.blood`, `light.blood`, the camera in `world.blood` (`view`) and `shaders/`. The host
 needs to know only the vertex and `Frame` layouts, which `host/world.h` mirrors.
+
+## From one scene to another
+
+A new `kind` hands over in 900 ms: a front runs out from the last touch, and on it the old scene breaks into grains of light
+that settle as the new one (`shaders/join.frag`). Going back midway turns the front round. A third scene midway starts from
+a kept picture of that moment, so nothing jumps. Both scenes are drawn only while it lasts; what the old one needed is freed
+half a second later. Calm, a new surface and a return from pause skip it.
+
+## Panels
+
+`opagent_scene_set_panels` says where the interface's panels are. The scene under them is made a quarter of the size, then a
+sixteenth, blurred there, and drawn back through each panel's rounded shape, softer and darker with its strength: up to half
+as bright. Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
 
 ## Build
 
@@ -24,7 +40,7 @@ tools/build.sh android   # build/libopagent_scene.so, arm64
 tools/build.sh desk      # the same code for this machine, and build/render
 tools/shaders.sh         # after editing shaders/
 build/render out.png 0.75 0.55   # time of day, where along the valley
-AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists TOUCH, FRAMES and SWITCH
+AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists KIND, TO, PANELS, TOUCH, FRAMES and SWITCH
 ```
 
 Needs Blood 0.0.23 at `~/.local/opt/blood-0.0.23` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
@@ -39,7 +55,7 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 ## When it draws
 
 - Never while paused, without a surface, or after `SCENE_REST`. The caller stops asking for vsyncs then.
-- Calm shows one frame, and another only when the size, theme or five-minute time slot changes.
+- Calm shows one frame, and another only when the size, scene, theme, panels or five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.

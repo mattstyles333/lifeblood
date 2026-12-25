@@ -1,0 +1,54 @@
+/// Wind over the land: each touch sends a gust out across the ground.
+namespace scene
+
+/// A gust is gone after this long.
+priv const GUST_LIFE: f32 = 3.6
+
+/// A gust as the shaders see it: its middle on the ground, how far its front has come, and how strong it still is.
+@repr(C)
+@derive(Copy)
+struct GustLook { x: f32 = 0.0, z: f32 = 0.0, radius: f32 = 0.0, power: f32 = 0.0 }
+
+@repr(C)
+@derive(Copy)
+struct Gust { x: f32 = 0.0, z: f32 = 0.0, age: f32 = 0.0, live: u32 = 0 }
+
+/// What the land remembers of touches.
+@repr(C)
+@derive(Copy)
+pub struct Wind { gusts: [Gust; 4] }
+
+fn Wind.new() -> Wind { Wind { gusts: [Gust {}; 4] } }
+
+fn Wind.advance(mut w: Wind, dt: f32) {
+    for g in mut w.gusts {
+        if g.live != 0 {
+            g.age += dt
+            // The camera flies on over a strip that repeats; a gust lives too briefly to be met again.
+            if g.age >= GUST_LIFE { g = Gust {} }
+        }
+    }
+}
+
+/// Starts a gust where the way `ray` from `eye` meets the ground. The oldest one makes room, or one no frame has shown.
+fn Wind.touch(mut w: Wind, eye: math.Vec3, ray: math.Vec3) {
+    // A touch on the sky moves the far slopes.
+    let far = std.num.min(eye.y / std.num.max(-ray.y, 0.05), 90.0)
+    let at: u64 = 0
+    let oldest: f32 = -1.0
+    for i in 0..4u64 {
+        let g = w.gusts[i]
+        let age = if g.live == 0 { GUST_LIFE } else if g.age <= 0.0 { GUST_LIFE * 2.0 } else { g.age }
+        if age > oldest {
+            oldest = age
+            at = i
+        }
+    }
+    w.gusts[at] = Gust { x: eye.x + ray.x * far, z: eye.z + ray.z * far, age: 0.0, live: 1 }
+}
+
+fn Gust.look(g: Gust) -> GustLook {
+    if g.live == 0 { return GustLook {} }
+    let left = 1.0 - g.age / GUST_LIFE
+    GustLook { x: g.x, z: g.z, radius: 26.0 * g.age / (1.0 + 0.2 * g.age), power: left * left * smoothstep(0.0, 0.15, g.age) }
+}
