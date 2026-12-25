@@ -60,7 +60,8 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     @Volatile private var pointerY = 0f
     @Volatile private var movedNs = Long.MIN_VALUE / 2
 
-    // Written by the main thread as soon as it knows, ahead of what it posts: no step of building starts after them.
+    // Written by the main thread as soon as it knows, ahead of what it posts: neither a frame nor a step of building starts
+    // after them.
     @Volatile private var going = false
     @Volatile private var hiding = false
 
@@ -270,7 +271,8 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
 
     private val frame = Choreographer.FrameCallback { ns ->
         scheduled = false
-        if (!canDraw()) return@FrameCallback
+        // A frame may have to build all a scene needs: not one while the main thread waits, or is about to.
+        if (going || hiding || !canDraw()) return@FrameCallback
         if (drewNs == 0L) drewNs = ns // counts a wait for the very first picture too
         sendWishes(ns)
         when (Scene.tick(scene, ns)) {
