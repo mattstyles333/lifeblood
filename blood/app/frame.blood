@@ -41,6 +41,7 @@ pub struct Frame {
     told_page: str = ""
     /// A page is counting time (a card in view, a rest, a recording), so frames keep coming.
     busy: bool = false
+    told_seen: bool = false
 }
 
 /// What an unfinished Back would close.
@@ -265,6 +266,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
 pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     if !f.open[rank] { return }
     f.open[rank] = false
+    if layer_screen(rank) is .Docket { f.out.send(.Raw { json: next.docket.CLOSE }) }
     send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
     send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
     f.blur(mut w)
@@ -511,6 +513,7 @@ fn Frame.heading(f: Frame) -> ui.Id {
         .Health => in.child("page").child("sheet").child("all").child("head").child("name").child("title")
         .Gym => in.child("root").child("page").child("head").child("title")
         .Settings => next.settings.heading(f.screens.settings)
+        .Sessions => in.child("page").child("over").child("list").child("head").child("title")
         _ => in.child("page").child("head").child("title")
     }
 }
@@ -669,6 +672,12 @@ pub fn Frame.watch(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 /// Sends `page` once for each change of the page on screen, so that the shell reads what that page and its neighbours
 /// show. Ask counts as a page while it is open.
 pub fn Frame.tell_page(mut f: Frame) {
+    // A quick answer goes only while its Undo can be seen: Sessions in front, with nothing over it.
+    let seen = f.top_layer() is .None && f.sheet == 0.0 && f.pages[f.page] == .Sessions
+    if seen != f.told_seen {
+        f.told_seen = seen
+        next.sessions.send(mut f.out, next.sessions.Ask { act: "s_seen", by: if seen { "1" } else { "" } })
+    }
     let name = if f.open[Layer.Ask.rank()] { "ask" } else { f.pages[f.page].name() }
     if name == f.told_page { return }
     f.told_page = name.clone()

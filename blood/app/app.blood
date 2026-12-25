@@ -231,6 +231,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if decode<Route>(data) is .Some(to) {
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
             if to.page != "" { app.frame.go(mut app.surface.inner.window, to.page) }
+            if to.docket { app.frame.open_layer(mut app.surface.inner.window, .Docket) }
         }
         return
     }
@@ -248,6 +249,9 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     let said = app.frame.screens.ringer.n
     let rows = app.frame.screens.search.rows()
     let own = app.frame.screens.read(code, data)
+    if app.frame.screens.docket.rewrite(app.frame.c.fields.text("reply")) is .Some(words) {
+        app.frame.out.go(.Write { field: "reply", text: words })
+    }
     if app.frame.screens.ringer.n != said {
         next.ringer.began(mut app.frame.screens.ringer, now_ns)
         app.ringing = true

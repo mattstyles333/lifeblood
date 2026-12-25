@@ -20,6 +20,7 @@ import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.DefaultApps
 import com.folio.launcher.data.DocketCoordinator
+import com.folio.launcher.data.Delivery
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.HomeLineKind
@@ -497,8 +498,8 @@ class HomeViewModel(
         }
     }
 
-    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false) =
-        docket.sendQuickAnswer(session, quick, decline)
+    fun sendQuickAnswer(session: BoardSession, quick: QuickAnswer, decline: Boolean = false, done: (Delivery) -> Unit = {}) =
+        docket.sendQuickAnswer(session, quick, decline, done)
 
     fun cycleAi() = ask.cycleAi()
 
@@ -595,17 +596,25 @@ class HomeViewModel(
 
     fun markSeen(rootId: String, finishedMs: Long) = docket.markSeen(rootId, finishedMs)
 
-    fun openPeek(session: BoardSession) = docket.openPeek(session)
+    fun openPeek(session: BoardSession): Long = docket.openPeek(session)
 
     fun closePeek() = docket.closePeek()
 
-    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>) =
-        docket.sendFormAnswer(askId, fingerprint, inputs)
+    suspend fun readAsks(openId: String, rootId: String) = docket.readAsks(openId, rootId)
+    fun rereadPeek() = docket.rereadPeek()
+    /** The saved OpenCode address, "" when none. */
+    suspend fun openCodeAddress(): String = prefsStore.data.first().openCodeUrl
+    /** The address the last good board read used, "" when there is none. */
+    fun openCodeAddressRead(): String = extra.value.openCodePair?.first.orEmpty()
 
-    fun answerPermission(askId: String, fingerprint: String, approve: Boolean) =
-        docket.answerPermission(askId, fingerprint, approve)
+    fun sendFormAnswer(askId: String, fingerprint: String, inputs: Map<Int, FieldInput>, done: (Delivery) -> Unit = {}): Boolean =
+        docket.sendFormAnswer(askId, fingerprint, inputs, done)
 
-    fun sendFollowUp(sessionId: String, text: String) = docket.sendFollowUp(sessionId, text)
+    fun answerPermission(askId: String, fingerprint: String, approve: Boolean, done: (Delivery) -> Unit = {}): Boolean =
+        docket.answerPermission(askId, fingerprint, approve, done)
+
+    fun sendFollowUp(sessionId: String, text: String, done: (Delivery) -> Unit = {}): Boolean =
+        docket.sendFollowUp(sessionId, text, done)
 
     fun skipRole() = access.skipRole()
 

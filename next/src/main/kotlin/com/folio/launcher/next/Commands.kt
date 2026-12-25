@@ -7,7 +7,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Toast
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.HomeLink
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.AppShortcut
 import com.folio.launcher.data.HomeUiState
@@ -82,6 +84,8 @@ internal class Commands(
     private var leftAt = 0L
     private var searching = false
 
+    private val sessions = com.folio.launcher.next.pages.SessionCommands(activity, view, model, scope, post)
+
     private val lines = LineActions(
         context = activity,
         openPage = ::openPage,
@@ -89,11 +93,22 @@ internal class Commands(
         openApp = { name -> state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) } },
         openSession = { id ->
             val groups = state.sessionGroups
-            (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
+            val found = (state.openCodeSessions + groups.waiting + groups.running + groups.finished)
                 .firstOrNull { it.openId == id || it.rootId == id }
-                ?.let(model::openPeek)
-            // A session that has left the board still opens Sessions.
-            ClassicActivity.open(activity, "sessions")
+            val page = if (state.pageLayout.indexOf(HomePage.Sessions) >= 0) HomePage.Sessions.wire else ""
+            if (found != null) {
+                sessions.open(found)
+                route(page, reset = false, docket = true)
+            } else {
+                val why = if (state.homeLink == HomeLink.Live && !state.boardPreRead) "That session is no longer listed."
+                    else "Couldn't find that session. The list hasn't been read just now."
+                if (page.isEmpty()) {
+                    Toast.makeText(activity, why, Toast.LENGTH_LONG).show()
+                } else {
+                    sessions.tell(why)
+                    route(page, reset = false)
+                }
+            }
         },
         onCheck = {},
     )
@@ -120,6 +135,9 @@ internal class Commands(
         grantResults: IntArray = IntArray(0),
     ) = pages.answered(request, any).also { settings.answered(request, permissions, grantResults) }
 
+    /** The screen is being destroyed. */
+    fun destroyed() = sessions.destroyed()
+
     fun resumed() {
         leftAt = 0L
         settings.resumed()
@@ -142,9 +160,9 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean) {
+    fun route(page: String, reset: Boolean, docket: Boolean = false) {
         if (reset) pages.show("home")
-        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset)).toByteArray())
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket)).toByteArray())
     }
 
     fun run(bytes: ByteArray) {
@@ -189,6 +207,9 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
+            "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
+            "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
+            -> sessions.run(c)
             "skip_role" -> model.skipRole()
             else -> if (!settings.run(c)) pages.run(c)
         }
