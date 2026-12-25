@@ -162,7 +162,10 @@ class MainActivity : ComponentActivity() {
                     val now = viewModel.state.value
                     val sessions = now.openCodeSessions +
                         now.sessionGroups.waiting + now.sessionGroups.running + now.sessionGroups.finished
-                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let { viewModel.openPeek(it) }
+                    sessions.firstOrNull { it.openId == id || it.rootId == id }?.let {
+                        viewModel.reportsDrawnLines()
+                        viewModel.openPeek(it)
+                    }
                 }
                 // A line tap is already home: null/talk does nothing and a check: line is ticked by
                 // the tap recording, so only the action itself runs. A notification tap can open any
