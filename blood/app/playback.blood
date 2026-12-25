@@ -1,20 +1,208 @@
-/// The media controls on the home page.
+/// The media controls on the home page, with what else belongs to the foot of it: the charge while charging, the way to
+/// let Silent mute the ringer, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
+/// moves when they grow in or out.
 namespace next.playback
 
-pub enum Msg { Nothing }
+pub enum Msg { Previous, Toggle, Next, Grant }
 
 pub struct State {
+    /// Music was paused or skipped from here: the controls stay, so that it can be started again.
+    kept: bool = false
 }
+
+const BUTTON: f32 = 56.0
+/// Between the middles of two buttons.
+const APART: f32 = 76.0
+const ROOM: f32 = 64.0
+const CHARGE: f32 = 28.0
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let home = c.model.home
+    let shown = home.music || s.kept
+    let open = ui.clamp01(v.spring("in", if shown { 1.0 } else { 0.0 }, look.enter))
+    let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
+    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+        if home.hint == "silent" {
+            middle(mut v, "hint") { mut v =>
+                // On the theme's surface, so that it can be read over a bright scene.
+                let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control })
+                v.row("pane", ui.Box { w: .Hug, h: .Hug, style: pane }) { mut v => kit.button(mut v, look, "grant", "Let Silent mute the ringer", .Quiet, .Grant, .Hug) }
+            }
+        }
+        v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: ROOM }, align: .Center }) { mut v =>
+            // Seen by TalkBack only: what the ringer is, with the two others as its actions.
+            let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+            v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
+            if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
+        }
+        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: CHARGE }, align: .Center }) { mut v =>
+            let lit = ui.clamp01(v.spring("charging", if home.charging { 1.0 } else { 0.0 }, look.enter))
+            if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, lit) } }
+        }
+    }
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+/// `body` in the middle of the page's width.
+priv fn middle(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.spacer("left", .Fill, .Fixed { pt: 1.0 })
+        body(mut v)
+        v.spacer("right", .Fill, .Fixed { pt: 1.0 })
+    }
+}
+
+priv fn spoken(ringer: str, hint: str) -> str {
+    if ringer == "vibrate" { "Ringer: vibrate" } else if ringer == "silent" && hint == "silent" { "Ringer: still ringing, Silent needs access" } else if ringer == "silent" { "Ringer: silent" } else { "Ringer: sound" }
+}
+
+/// Previous, play or pause, next. They come out from behind the middle one and go back into it.
+priv fn transport(mut v: ui.View<Msg>, look: kit.Look, open: f32, playing: f32, live: bool, music: bool) {
+    let apart = if look.calm { APART } else { BUTTON + (APART - BUTTON) * open }
+    let gap = apart - BUTTON
+    let pane = v.style(ui.Style {
+        bg: .Some(look.panel), radius: std.num.min<f32>(look.corner_panel, ROOM * 0.5), border_w: look.edge_w, border: .Some(look.edge)
+        shadow_blur: look.mist, shadow_alpha: if look.mist > 0.5 { 0.30 } else { 0.0 }
+        opacity: open
+        scale: if look.calm { 1.0 } else { 0.86 + 0.14 * open }
+    })
+    v.row("controls", ui.Box { w: .Hug, h: .Fixed { pt: ROOM }, gap, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: pane }) { mut v =>
+        control(mut v, look, "previous", "Previous track", -1.0, 0.0, live, .Previous)
+        control(mut v, look, "toggle", if music { "Pause" } else { "Play" }, 0.0, playing, live, .Toggle)
+        control(mut v, look, "next", "Next track", 1.0, 0.0, live, .Next)
+    }
+}
+
+/// One button: `way` is -1 or 1 for a skip, 0 for the middle one, which turns from a triangle into two bars.
+priv fn control(mut v: ui.View<Msg>, look: kit.Look, key: str, label: str, way: f32, playing: f32, live: bool, move msg: Msg) {
+    let id = kit.hit_id(v, key)
+    let ink = look.ink
+    let accent = look.accent
+    let soft = ui.clamp01(1.0 - look.edge_w)
+    let ringed = ui.clamp01(look.underline)
+    let lit = ui.clamp01(look.sweep)
+    let wash = look.wash
+    let squeeze = if look.calm { 0.0 } else { look.press_scale * 2.0 + 0.08 * ringed }
+    v.stack(key, ui.Box { w: .Fixed { pt: BUTTON }, h: .Fixed { pt: BUTTON } }) { mut v =>
+        let press = ui.clamp01(v.spring("press", if look.held == id { 1.0 } else { 0.0 }, look.press))
+        v.canvas("glyph", ui.Size { w: BUTTON, h: BUTTON }) { mut k, _t =>
+            let mid = ui.canvas.Pt.new(BUTTON * 0.5, BUTTON * 0.5)
+            let size = 1.0 - squeeze * press
+            if way == 0.0 {
+                // The middle button's own ground: a fine ring in Signal, a soft pool in Land, a lit drop in Glass.
+                let r = 24.0 * size
+                disc(mut k, mid, r, ink.with_alpha(wash * (1.0 + soft + 3.0 * press)))
+                k.arc(mid, r, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.0, ink: ink.with_alpha((0.30 + 0.5 * press) * ringed) })
+                k.arc(mid, r - 1.0, 3.6, 5.8, ui.canvas.StrokeStyle { width: 1.6, ink: accent.with_alpha(lit * (0.7 + 0.3 * press)), tail_feather_px: 14.0 })
+            } else if press > 0.01 {
+                disc(mut k, mid, 22.0 * size, ink.with_alpha(wash * 3.0 * press))
+            }
+            let pen = ui.canvas.StrokeStyle { width: 1.6 + 1.4 * soft + 0.4 * lit, ink, caps: ui.CAP_ROUND }
+            if way == 0.0 {
+                let m = playing
+                let tip = mix(9.0, 5.0, m)
+                seg(mut k, mid, size, pen, mix(-6.0, -5.0, m), -9.0, mix(-6.0, -5.0, m), 9.0)
+                seg(mut k, mid, size, pen, mix(-6.0, 5.0, m), mix(-9.0, -9.0, m), tip, 0.0)
+                seg(mut k, mid, size, pen, tip, 0.0, mix(-6.0, 5.0, m), 9.0)
+            } else {
+                seg(mut k, mid, size, pen, -6.0 * way, -7.0, 4.0 * way, 0.0)
+                seg(mut k, mid, size, pen, 4.0 * way, 0.0, -6.0 * way, 7.0)
+                seg(mut k, mid, size, pen, -6.0 * way, -7.0, -6.0 * way, 7.0)
+                seg(mut k, mid, size, pen, 7.0 * way, -7.0, 7.0 * way, 7.0)
+            }
+        }
+        v.decorative()
+        if live {
+            let none = ui.Color.clear()
+            let st = v.style(ui.Style {
+                bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none)
+                color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                radius: BUTTON * 0.5, font: ui.Font.sized(1.0, look.body.face)
+            })
+            v.button_box("hit", label, .Fill, .Fill, st, move msg)
+        }
+    }
+}
+
+/// A stroke between two points given from the middle of the button.
+priv fn seg(mut k: ui.canvas.Ctx, mid: ui.canvas.Pt, size: f32, pen: ui.canvas.StrokeStyle, x0: f32, y0: f32, x1: f32, y1: f32) {
+    k.line(ui.canvas.Pt.new(mid.x + x0 * size, mid.y + y0 * size), ui.canvas.Pt.new(mid.x + x1 * size, mid.y + y1 * size), pen)
+}
+
+priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+priv fn disc(mut k: ui.canvas.Ctx, at: ui.canvas.Pt, r: f32, ink: ui.Color) {
+    k.arc(at, r * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: r, ink })
+}
+
+/// The charge while it charges, and no more than that: a short gauge and the number.
+priv fn charge(mut v: ui.View<Msg>, look: kit.Look, level: f32, lit: f32) {
+    let percent = (level * 100.0 + 0.5).to_u64()
+    let pane = v.style(ui.Style { bg: .Some(look.panel), radius: std.num.min<f32>(look.corner_control, 12.0), opacity: lit })
+    let ink = look.ink
+    let fill = look.live
+    let points = look.dots
+    let thick = 2.0 + 2.0 * ui.clamp01(1.0 - look.edge_w)
+    v.row("charge", ui.Box { w: .Hug, h: .Fixed { pt: std.num.max<f32>(24.0, look.pt(look.meta.size) * look.meta.line + 4.0) }, gap: 8.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: pane }) { mut v =>
+        v.canvas("gauge", ui.Size { w: 48.0, h: 8.0 }) { mut k, _t =>
+            let dash: f32 = if points > 0.5 { 6.0 } else { 0.0 }
+            let base = ui.canvas.StrokeStyle { width: thick, ink: ink.with_alpha(0.28), caps: ui.CAP_ROUND, dash_period: dash, dash_duty: if dash > 0.0 { 0.55 } else { 1.0 } }
+            let from = ui.canvas.Pt.new(3.0, 4.0)
+            k.line(from, ui.canvas.Pt.new(45.0, 4.0), base)
+            k.line(from, ui.canvas.Pt.new(3.0 + 42.0 * level, 4.0), ui.canvas.StrokeStyle { ink: fill, ..base })
+        }
+        v.decorative()
+        let words = v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) })
+        v.text_box("percent", "${percent}%", .Hug, .Hug, words)
+        v.describe(0, "Charging")
+    }
+}
+
+pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    let act: str = match m {
+        .Previous => "previous"
+        .Toggle => "toggle"
+        .Next => "next"
+        .Grant => {
+            // Today's home has the line that opens Do Not Disturb access.
+            out.send(.Classic { screen: "home" })
+            return
+        }
+    }
+    s.kept = true
+    out.send(.Buzz { kind: "press" })
+    out.send(.Media { act })
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+fn play_id() -> ui.Id { next.within(.Playback).child("playback").child("room").child("across").child("controls").child("toggle").child("hit") }
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+fn ringer_id() -> ui.Id { next.within(.Playback).child("playback").child("room").child("ringer") }
+
+const OPEN: str = "Open player"
+const TO_SOUND: str = "Ringer to sound"
+const TO_VIBRATE: str = "Ringer to vibrate"
+const TO_SILENT: str = "Ringer to silent"
+
+/// A hold on play opens the player, as TalkBack's action on it does.
+pub fn touch(mut _s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if t.id == play_id() && (t.phase is .Hold || (t.phase is .Act && c.action == OPEN)) {
+        out.send(.Media { act: "open" })
+    }
+    if t.phase is .Act && t.id == ringer_id() {
+        let to = if c.action == TO_SOUND { "sound" } else if c.action == TO_VIBRATE { "vibrate" } else if c.action == TO_SILENT { "silent" } else { return }
+        out.send(.Ringer { to })
+    }
+}
+
+pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    if c.model.home.music || s.kept { list.push(ui.android.ReaderAction { id: play_id(), label: OPEN }) }
+    let now = c.model.home.ringer
+    if now != "sound" { list.push(ui.android.ReaderAction { id: ringer_id(), label: TO_SOUND }) }
+    if now != "vibrate" { list.push(ui.android.ReaderAction { id: ringer_id(), label: TO_VIBRATE }) }
+    if now != "silent" { list.push(ui.android.ReaderAction { id: ringer_id(), label: TO_SILENT }) }
+}
