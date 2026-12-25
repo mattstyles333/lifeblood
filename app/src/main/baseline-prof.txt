@@ -2,3 +2,9 @@
 # AGP rewrites these through the R8 mapping for release.
 HSPLcom/folio/launcher/**->**(**)**
 Lcom/folio/launcher/**;
+# The Blood home: its shell is under com/folio/launcher above; this is Blood's own Java view, which draws each frame
+# with it, and the encoder every slice goes through. next/src/main/baseline-prof.txt links here.
+HSPLorg/bloodlang/ui/**->**(**)**
+Lorg/bloodlang/ui/**;
+HSPLkotlinx/serialization/json/**->**(**)**
+Lkotlinx/serialization/json/**;
