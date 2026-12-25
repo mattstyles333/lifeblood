@@ -50,13 +50,13 @@ pub fn of(id: str) -> Access {
         "health" => Access {
             tools: ["health"]
             sync: "your health readings, once all the main ones are allowed"
-            also: "With Nudges on, your hub is also told when you woke: from your sleep once sleep is allowed, or else from when you opened Opagent that morning."
+            also: "With Nudges on and a routine, your hub is also told when you woke: from your sleep if Opagent can read it from Health Connect, or else from when you opened Opagent that morning."
         }
         "contacts" => Access { control: "the hub searches contacts and gets names for calls and texts" }
         "phone_and_call_log" => Access {
             control: "the hub reads recent calls, hears of missed ones and calls after your tap"
         }
-        "sms" => Access { control: "the hub reads texts, hears when one arrives and sends after your tap" }
+        "sms" => Access { control: "the hub reads texts, hears when one arrives and sends its own after your tap; with Accessibility on it can also press Send in a browser or an app that isn't guarded" }
         "activity" => Access { control: "the hub hears when you walk, run, cycle, drive or stop" }
         "nearby_devices" => Access { control: "the hub lists Bluetooth devices and hears them connect" }
         "photos" => Access { used: "No hub action reads your photos yet." }
