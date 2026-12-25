@@ -2,6 +2,7 @@
 /// rows on one edge. A tap runs a line's action, a swipe to the right dismisses it. Nothing of a line is logged.
 namespace next.lines
 
+@derive(Copy)
 pub enum Msg { Tap { at: u64 } }
 
 pub struct State {
@@ -91,7 +92,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, at: u64, margi
     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(margin, 0.0) }) { mut v =>
         kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { at }) { mut v =>
             v.col("wide", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                kit.ask_panel(mut v, look, "panel") { mut v =>
+                kit.ask_panel(mut v, look, "ask_panel") { mut v =>
                     v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                         dot(mut v, look.accent)
                         kit.text(mut v, look, "label", .Meta, "Needs you", .Accent)

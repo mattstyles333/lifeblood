@@ -2,8 +2,10 @@
 /// The quote is drawn here too, in the room lines.blood leaves under the home lines.
 namespace next.home
 
+@derive(Copy)
 pub enum Msg { Nothing }
 
+@derive(Copy)
 pub struct State {}
 
 /// How far below the status bar the clock starts.
