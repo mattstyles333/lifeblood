@@ -25,6 +25,20 @@ pub struct Frame {
     keys: f32 = 0.0
     /// A field to put the cursor in once it is there.
     wants: str = ""
+    /// The look, and any change from one theme to another. `c.look` is what it gives for this frame.
+    shift: kit.Shift
+    /// `c.look` still has to follow `shift`.
+    turning: bool = false
+    /// The shell has said which theme is on; before that a change is not a move.
+    themed: bool = false
+    /// The theme this side chose and the shell has not said back yet, so that an older slice doesn't undo it.
+    asked: str = ""
+    /// What the scene was last told lies over it: six numbers a panel.
+    panels: [f32; 48] = [0.0; 48]
+    /// How many of those numbers count. More than there is room for until the first telling.
+    told_panels: u64 = 49
+    /// The page the shell was last told is on screen.
+    told_page: str = ""
 }
 
 /// What an unfinished Back would close.
@@ -49,7 +63,7 @@ fn sheet_id() -> ui.Id { shelf_id().child("sheet") }
 fn layer_id(rank: u64) -> ui.Id { root().child(layer_screen(rank).name()) }
 
 pub fn Frame.new(look: kit.Look) -> Frame {
-    let f = Frame { c: Ctx { look } }
+    let f = Frame { c: Ctx { look }, shift: kit.Shift.new(.Signal, 12.0) }
     // Every text field there is. Its screen declares it by this name.
     f.c.fields.add("search", "Search", .Text, .Search, true)
     f.c.fields.add("ask", "Ask", .Message, .Send, true)
@@ -122,7 +136,7 @@ impl ui.App<Msg> for Frame {
 priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
     let closed = std.num.max<f32>(0.0, c.height - next.dock.HEIGHT - c.bottom)
-    let away = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+    let away = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
     if f.sheet > 0.0 { v.button_box("away", "Close all apps", .Fill, .Fixed { pt: closed }, away, .Away) }
     else { v.spacer("away", .Fill, .Fixed { pt: closed }) }
     let high = next.dock.HEIGHT + f.most() + c.bottom
@@ -271,6 +285,7 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
                 w.invalidate()
             }
             .Write { field, text } => f.c.fields.write(field, text.clone())
+            .Theme { to } => f.choose_theme(to, f.finger.x, f.finger.y, w.now_ns)
         }
         w.invalidate()
     }
@@ -286,7 +301,14 @@ pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
         if page.name() != name || list.contains(page) { continue }
         list.push(page)
     }
-    if !list.contains(.Home) { try { list.insert(0, .Home)? } catch { _ => () } }
+    if !list.contains(.Home) {
+        // An order without home gets it in front.
+        let rest = move list
+        list = [.Home]
+        for page in rest { list.push(page) }
+    }
+    // The Look page is there even when the owner's order leaves Settings out.
+    if !list.contains(.Settings) { list.push(.Settings) }
     if list == f.pages { return }
     f.drop_finger(mut w)
     f.pages = move list
@@ -316,6 +338,11 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         // A pinned track, or the first frames would show the grid behind the navigation bar.
         if !w.motion.is_pinned(id, .Alpha) || w.motion.at(id, .Alpha, w.now_ns).x != shown { hold_at(mut w, id, .Alpha, shown) }
     }
+    // Past its first rest the sheet covers the page, which would show through it.
+    let first = f.peek()
+    let covered = std.num.clamp((f.pull(w) - first) / std.num.max<f32>(f.most() - first, 1.0) * 2.0, 0.0, 1.0)
+    let page = pages_id().child("home")
+    if !w.motion.is_pinned(page, .Alpha) || w.motion.at(page, .Alpha, w.now_ns).x != 1.0 - covered { hold_at(mut w, page, .Alpha, 1.0 - covered) }
     for rank in 0..LAYERS {
         if f.drawn[rank] && !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 {
             f.drawn[rank] = false
@@ -411,4 +438,127 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
     else if name == PREVIOUS && f.page > 0 { f.turn_to(mut w, f.page - 1, 0.0) }
     else { return false }
     true
+}
+
+pub fn theme_of(wire: str) -> kit.Theme {
+    if wire == "land" { .Land } else if wire == "glass" { .Glass } else { .Signal }
+}
+
+pub fn theme_wire(theme: kit.Theme) -> str {
+    match theme { .Signal => "signal", .Land => "land", .Glass => "glass" }
+}
+
+/// The empty home page, with nothing over it.
+pub fn Frame.bare_home(f: Frame) -> bool {
+    f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && f.finger.who != .Dock && f.finger.id.is_none()
+}
+
+/// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.
+pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64) {
+    if theme == f.shift.theme { return }
+    // A change that has only just begun cannot be turned yet: the press does nothing.
+    if !f.shift.go(theme, f.c.model.look.hour, x, y, now_ns, f.c.look.calm) { return }
+    f.turning = true
+    f.themed = true
+    f.asked = theme_wire(theme)
+    f.c.model.look.theme = theme_wire(theme)
+    f.out.send(.Theme { to: theme_wire(theme) })
+    f.out.send(.Buzz { kind: "tick" })
+}
+
+/// A `look` slice came. `was` is the hour before it.
+pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
+    let theme = theme_of(f.c.model.look.theme)
+    let hour = f.c.model.look.hour
+    if f.asked != "" {
+        if f.c.model.look.theme == f.asked { f.asked = "" }
+        else { f.c.model.look.theme = f.asked.clone() }
+    }
+    if !f.themed {
+        f.themed = true
+        f.shift = kit.Shift.new(theme, hour)
+        f.turning = true
+        return
+    }
+    if f.asked == "" && theme != f.shift.theme {
+        // If this is refused, `retint` asks again.
+        f.shift.go(theme, hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
+        f.turning = true
+    } else if hour != was && !f.shift.moving(now_ns) {
+        f.shift.hour(hour, now_ns)
+        f.turning = true
+    }
+}
+
+/// Before a frame is drawn: the look as it is now. The whole tree is drawn again only while the theme is on the move.
+pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
+    if !f.turning { return }
+    // A theme the shell named while another change had only just begun.
+    let named = theme_of(f.c.model.look.theme)
+    if f.asked == "" && named != f.shift.theme {
+        f.shift.go(named, f.c.model.look.hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
+    }
+    let look = f.shift.look(now_ns)
+    look.held = f.c.look.held
+    look.calm = f.c.look.calm
+    look.curve = f.c.look.curve
+    f.c.look = look
+    // The native editors take their ink and face once, at the end.
+    if !f.shift.moving(now_ns) && (f.asked != "" || theme_of(f.c.model.look.theme) == f.shift.theme) {
+        f.turning = false
+        f.c.fields.dress(f.c.look)
+    }
+    w.invalidate()
+}
+
+/// A panel over the scene, as `OpagentPanel` has it: fractions of the window.
+priv fn Frame.put(f: Frame, mut out: [f32; 48], mut n: u64, r: ui.Rect, corner: f32, strength: f32) {
+    let wide = f.c.width
+    let high = f.c.height
+    if n + 6 > 48 || !(strength > 0.01) || !(wide > 0.0) || !(high > 0.0) { return }
+    if !(r.w > 0.0) || !(r.h > 0.0) || r.x >= wide || r.x + r.w <= 0.0 || r.y >= high || r.y + r.h <= 0.0 { return }
+    let values: [f32; 6] = [r.x / wide, r.y / high, r.w / wide, r.h / high, corner / wide, std.num.min<f32>(strength, 1.0)]
+    // Whole thousandths and finer, so that a panel at rest is told once.
+    for i in 0..6 { out[n + i] = std.f32.round(values[i] * 4096.0) / 4096.0 }
+    n += 6
+}
+
+/// What lies over the scene now: the sheet, the open layers and every node a screen keyed "ask_panel". True if that is
+/// not what the scene was last told; `panels` and `told_panels` then hold it.
+pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let out: [f32; 48] = [0.0; 48]
+    let n: u64 = 0
+    let d = w.slab.v.decl
+    for i in 0..d.len() {
+        let up = d.parent[i]
+        if up != ui.NO_NODE && d.id[up.to_u64()].child("ask_panel") == d.id[i] {
+            if w.rect_of(d.id[i]) is .Some(r) { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5) }
+        }
+    }
+    let pull = f.pull(w)
+    if pull > 0.5 {
+        let top = f.c.height - f.c.bottom - next.dock.HEIGHT - pull
+        let r = ui.Rect { x: 0.0, y: top, w: f.c.width, h: f.c.height - top }
+        f.put(mut out, mut n, r, f.c.look.corner_panel, 0.65 * std.num.clamp(pull / APPEAR, 0.0, 1.0))
+    }
+    for rank in 0..LAYERS {
+        if !f.drawn[rank] { continue }
+        let shown = std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0)
+        f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, 0.7 * shown)
+    }
+    let same = n == f.told_panels
+    for i in 0u64..n { if out[i] != f.panels[i] { same = false } }
+    if same { return false }
+    f.panels = out
+    f.told_panels = n
+    true
+}
+
+/// Sends `page` once for each change of the page on screen, so that the shell reads what that page and its neighbours
+/// show. Ask counts as a page while it is open.
+pub fn Frame.tell_page(mut f: Frame) {
+    let name = if f.open[Layer.Ask.rank()] { "ask" } else { f.pages[f.page].name() }
+    if name == f.told_page { return }
+    f.told_page = name.clone()
+    f.out.send(.Page { name: name.clone() })
 }

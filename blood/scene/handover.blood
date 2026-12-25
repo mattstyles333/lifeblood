@@ -1,0 +1,68 @@
+/// The hand-over from one scene to another: which are on show, how far along it is and which way it runs. How it looks is
+/// `shaders/join.frag`. The host draws what `Handover` says and never changes it.
+namespace scene
+
+/// In `Handover.from`: nothing is leaving, or what leaves is the picture the host kept.
+const NONE: u32 = 0xffffffff
+const STILL: u32 = 0xfffffffe
+
+/// Seconds from one scene to the other.
+priv const CROSSING: f32 = 0.9
+/// Building the arriving scene can hold a frame up. The move waits for it instead of jumping ahead.
+priv const LONGEST_MOVE: f32 = 0.034
+/// How fast a move turns round, in its own speeds a second: a flick, not a bump.
+priv const TURN_ROUND: f32 = 14.0
+
+/// Mirrors `SceneHandover` in `host/world.h`.
+@repr(C)
+@derive(Copy)
+struct Handover {
+    /// The scene that leaves, `STILL` or `NONE`.
+    from: u32 = NONE
+    /// The scene that arrives, or the only one.
+    to: u32 = LAND
+    /// Not 0: a third scene is wanted midway. The next frame's picture is kept, and from there the move goes on to `next`.
+    keep: u32 = 0
+    next: u32 = LAND
+    /// 0 shows only `from`, 1 only `to`.
+    progress: f32 = 0.0
+    /// Where in the window it spreads from.
+    x: f32 = 0.5
+    y: f32 = 0.5
+    speed: f32 = 1.0
+    /// 1 onwards, -1 back.
+    way: f32 = 1.0
+}
+
+fn Handover.shows(m: Handover, kind: u32) -> bool { m.to == kind || m.from == kind }
+
+/// The scene wanted is now `kind`. Answers whether that one has to be made ready, because it isn't on show.
+fn Handover.want(mut m: Handover, kind: u32, x: f32, y: f32) -> bool {
+    if m.from == NONE {
+        if m.to == kind { return false }
+        m = Handover { from: m.to, to: kind, x, y }
+        return true
+    }
+    if m.shows(kind) {
+        m.way = if m.to == kind { 1.0 } else { -1.0 }
+        m.keep = 0
+        return false
+    }
+    m.keep = 1
+    m.next = kind
+    true
+}
+
+/// The picture was kept: the move starts afresh from it.
+fn Handover.kept(mut m: Handover, x: f32, y: f32) { m = Handover { from: STILL, to: m.next, x, y } }
+
+fn Handover.advance(mut m: Handover, dt: f32) {
+    if m.from == NONE { return }
+    let t = std.num.min(dt, LONGEST_MOVE)
+    m.speed += std.num.clamp(m.way - m.speed, -(TURN_ROUND * t), TURN_ROUND * t)
+    m.progress = std.num.clamp(m.progress + m.speed * t / CROSSING, 0.0, 1.0)
+    // One that is about to be kept has to have its picture taken first.
+    if m.keep != 0 { return }
+    if m.way > 0.0 && m.progress >= 1.0 { m = Handover { to: m.to } }
+    if m.way < 0.0 && m.progress <= 0.0 { m = Handover { to: m.from } }
+}

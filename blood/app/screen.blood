@@ -42,6 +42,8 @@ pub enum Move {
     Focus { field: str }
     /// Puts text in a field, with the cursor after it.
     Write { field: str, text: str }
+    /// Changes the theme, from the last place a finger came down.
+    Theme { to: kit.Theme }
 }
 
 /// What a screen asks for while it handles a message. The frame empties it after every event, so each thing happens once.

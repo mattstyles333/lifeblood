@@ -105,6 +105,11 @@ android {
         buildConfig = true
     }
 
+    lint {
+        // Opagent's sources ask for permissions that only its own manifest has. :app:lintDebug checks them against that one.
+        disable += "MissingPermission"
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

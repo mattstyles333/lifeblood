@@ -18,7 +18,7 @@ pub struct Icons {
 
 /// The image for an icon id. `.is_none()` until it has arrived.
 pub fn Icons.image(s: Icons, id: u32) -> ui.ImageId {
-    if s.known.get_cloned(id) is .Some(h) { h.image } else { ui.ImageId.none() }
+    if s.known.get_view(id) is .Some(h) { h.image } else { ui.ImageId.none() }
 }
 
 @derive(Copy)
