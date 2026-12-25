@@ -33,9 +33,8 @@ pub struct State {
     /// The words being heard go into the field.
     hearing: bool = false
     heard: str = ""
-    /// The field has to take `heard`, or the list behind the words has changed.
+    /// The field has to take `heard`.
     write: bool = false
-    stale: bool = false
     /// How far a finger has drawn the pages along, and the pull down, in points.
     drag: f32 = 0.0
     pull: f32 = 0.0
@@ -48,14 +47,15 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         let .Some(got) = next.decode<next.AppsSlice>(data) else { return false }
         s.ranked.rebuild(got.apps)
         s.ranked.remember(s.opens, s.slice)
-        s.stale = true
+        // Now, not later: the rows on screen are places in the old list.
+        s.refresh(s.typed.clone())
         return false
     }
     if code == next.OPENS {
         let .Some(got) = next.decode<next.OpensSlice>(data) else { return false }
         s.opens = move got.opens
         s.ranked.remember(s.opens, s.slice)
-        s.stale = true
+        s.refresh(s.typed.clone())
         return false
     }
     if code != next.SEARCH { return false }
@@ -63,13 +63,20 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     let again = got.picks.len() != s.slice.picks.len() || got.today != s.slice.today || got.suggestions != s.slice.suggestions
     s.slice = move got
     if again { s.ranked.remember(s.opens, s.slice) }
-    s.stale = s.stale || again || s.shown.query != s.typed
+    if again { s.refresh(s.typed.clone()) }
     if s.hearing && !s.slice.heard.is_empty() && s.slice.heard != s.heard {
         s.heard = s.slice.heard.clone()
         s.write = true
     }
     if !s.slice.sending { s.pressed = false }
     true
+}
+
+/// The letters of the longest tab name.
+pub fn State.longest(s: State) -> u64 {
+    let most: u64 = 4
+    for t in s.slice.tabs { most = std.num.max<u64>(most, t.name.len()) }
+    most
 }
 
 fn State.tabs(s: State) -> u64 { std.num.max<u64>(1, s.slice.tabs.len()) }
@@ -98,7 +105,6 @@ fn State.project(s: State) -> Option<u64> {
 priv fn State.refresh(mut s: State, typed: str) {
     s.typed = typed.clone()
     s.shown = s.ranked.look("${typed.trim()}", s.slice)
-    s.stale = false
 }
 
 // Ids. Everything hangs in a stack of the screen's own.
@@ -150,33 +156,32 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
         out.go(.Write { field: "search", text: s.heard.clone() })
         out.send(.Query { text: s.heard.clone() })
         s.refresh(s.heard.clone())
-    } else if s.stale {
-        s.refresh(s.typed.clone())
     }
     if s.hearing && s.slice.mic == "off" && !s.heard.is_empty() { s.hearing = false }
     let wide = c.width
     if wide <= 0.0 { return }
     let tabs = s.tabs()
     let at = s.at().to_f32() - s.drag / wide
-    let tab = tab_width(c, tabs)
+    let longest = s.longest()
+    let tab = tab_width(c, tabs, longest)
     if s.settle {
         s.settle = false
         let to = s.at().to_f32()
         if c.look.calm {
-            next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, to))
+            next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, longest, to))
             next.hold_at(mut w, pager_id(), .X, -to * wide)
             next.hold_at(mut w, mark_id(), .X, to * tab)
             next.hold_at(mut w, body_id(), .Y, 0.0)
         } else {
             next.pin(mut w, pager_id(), .X, ui.motion.Pose { x: w.motion.at(pager_id(), .X, w.now_ns).x, v: s.speed }, -to * wide, next.gesture.PAGER)
             next.send_to(mut w, mark_id(), .X, to * tab, next.gesture.PAGER)
-            next.send_to(mut w, line_id(), .X, -tab_shift(c, tabs, to), next.gesture.PAGER)
+            next.send_to(mut w, line_id(), .X, -tab_shift(c, tabs, longest, to), next.gesture.PAGER)
             next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
         }
     } else if s.drag != 0.0 || s.pull != 0.0 {
         next.hold_at(mut w, pager_id(), .X, -at * wide)
         next.hold_at(mut w, mark_id(), .X, std.num.clamp(at, 0.0, (tabs - 1).to_f32()) * tab)
-        next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, std.num.clamp(at, 0.0, (tabs - 1).to_f32())))
+        next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, longest, std.num.clamp(at, 0.0, (tabs - 1).to_f32())))
         next.hold_at(mut w, body_id(), .Y, s.pull * 0.35)
     }
 }
@@ -226,7 +231,7 @@ fn State.connected(s: State, at: u64) -> bool { s.to(at) == "opencode" }
 priv fn State.press(mut s: State, c: next.Ctx, mut out: next.Out) {
     let typed = c.fields.text("search")
     // Enter acts on exactly what is in the field, even if a key is still on its way here.
-    if typed != s.typed || s.stale { s.refresh(typed.clone()) }
+    if typed != s.typed { s.refresh(typed.clone()) }
     let at = s.at()
     let to = s.to(at)
     if to == "apps" {

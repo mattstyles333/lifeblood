@@ -8,14 +8,15 @@ const ROW: f32 = 60.0
 priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
 
 /// A tab takes an equal share of the row, or what its name needs, and then the row runs on past the edge.
-pub fn tab_width(c: next.Ctx, tabs: u64) -> f32 {
+pub fn tab_width(c: next.Ctx, tabs: u64, longest: u64) -> f32 {
     let share = (c.width - 16.0) / std.num.max<u64>(tabs, 1).to_f32()
-    std.num.max<f32>(share, 64.0 * scale(c))
+    // The widest letters of the three themes' faces are about two thirds of the size.
+    std.num.max<f32>(share, longest.to_f32() * c.look.font(.Meta).size_pt * 0.66 + 12.0)
 }
 
 /// How far the row of tabs has run on to keep tab `at` in sight.
-pub fn tab_shift(c: next.Ctx, tabs: u64, at: f32) -> f32 {
-    let tab = tab_width(c, tabs)
+pub fn tab_shift(c: next.Ctx, tabs: u64, longest: u64, at: f32) -> f32 {
+    let tab = tab_width(c, tabs, longest)
     let seen = c.width - 16.0
     std.num.clamp(at * tab + tab / 2.0 - seen / 2.0, 0.0, std.num.max<f32>(0.0, tab * tabs.to_f32() - seen))
 }
@@ -72,7 +73,7 @@ priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
         if s.slice.ears {
             let on = s.slice.mic == "listening"
-            v.stack("mic", ui.Box { w: .Fixed { pt: MIC * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
+            v.stack("mic", ui.Box { w: .Fixed { pt: MIC + 28.0 * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
                 kit.chip(mut v, look, "press", if on { "Stop" } else { "Speak" }, on, .Mic)
             }
         }
@@ -112,13 +113,19 @@ priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: st
         v.button_box("go", name, .Fill, .Fill, go, move press)
         v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             v.decorative()
-            v.stack("picture", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.col("picture", ui.Box { w: .Fixed { pt: 64.0 }, h: .Hug, align: .Center }) { mut v =>
                 let image = c.icons.image(icon)
                 if image.is_none() {
-                    let letter = v.style(ui.Style {
-                        radius: side / 2.0, bg: .Some(look.edge), color: .Some(look.ink), font: look.font(.Title, .Center),
-                    })
-                    v.text_box("letter", initial(title), .Fixed { pt: side }, .Fixed { pt: side }, letter)
+                    // A stack doesn't centre its children, and text lies at the top of its box.
+                    let across = std.num.min<f32>(std.num.max<f32>(side, line_of(c, .Title)), 64.0)
+                    let high = std.num.min<f32>(line_of(c, .Title), across)
+                    let disc = v.style(ui.Style { radius: across / 2.0, bg: .Some(look.edge) })
+                    v.col("letter", ui.Box { w: .Fixed { pt: across }, h: .Fixed { pt: across }, style: disc }) { mut v =>
+                        v.spacer("above", .Fill, .Fill)
+                        let ink = v.style(ui.Style { color: .Some(look.ink), font: look.font(.Title, .Center) })
+                        v.text_box("char", initial(title), .Fill, .Fixed { pt: high }, ink)
+                        v.spacer("below", .Fill, .Fill)
+                    }
                 } else {
                     v.image_styled("image", ui.Size { w: side, h: side }, image, v.style(ui.Style { radius: side / 2.0 }))
                 }
@@ -147,13 +154,13 @@ priv fn draw_apps(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             if !shown.answer.is_empty() {
                 v.col("sum", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
-                    kit.text(mut v, look, "value", if shown.answer.len() <= 24 { .Number } else { .Body }, shown.answer)
+                    kit.text(mut v, look, "value", if shown.answer.len() <= 24 { .Title } else { .Body }, shown.answer, .Accent)
                 }
             }
             if shown.top is .Some(row) && row < s.ranked.apps.len() {
                 app_entry(mut v, c, "top", s.ranked.apps[row], "", true, .Top)
             } else if !shown.query.is_empty() {
-                entry(mut v, c, "google", "Search Google", shown.query, 0, true, .Google)
+                entry(mut v, c, "google", "Google", shown.query, 0, true, .Google)
             } else {
                 kit.empty(mut v, look, "none", "Type to search", "Apps, sums and times answer as you type.")
             }
@@ -253,7 +260,7 @@ priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let tabs = s.tabs()
-    let wide = tab_width(c, tabs)
+    let wide = tab_width(c, tabs, s.longest())
     let high = dock_height(c)
     let clip = v.style(ui.Style { clip_children: true })
     v.stack("tabs", ui.Box { w: .Fill, h: .Fixed { pt: high }, style: clip }) { mut v =>
@@ -267,6 +274,7 @@ priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         let st = v.style(ui.Style {
                             color: .Some(if on { look.ink } else { look.soft }), font: look.font(.Meta, .Center),
                             bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge), radius: look.corner_control,
+                            pad: ui.Insets { left: 2.0, top: (high - look.font(.Meta).line_height) / 2.0, right: 2.0, bottom: 0.0 },
                         })
                         v.button_box("tab", name, .Fill, .Fill, st, .Tab { at: i })
                         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
