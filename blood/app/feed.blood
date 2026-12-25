@@ -49,6 +49,8 @@ pub struct State {
     /// Told to the shell already.
     seen: Vec<str> = []
     last_ns: u64 = 0
+    /// A card is folding; the one gliding into its place takes no Done yet.
+    folding: bool = false
 }
 
 /// A card counts as seen after this long fully in view.
@@ -216,11 +218,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
         .Done { id } => {
-            if s.gone.contains(id) { return }
+            if s.folding || s.gone.contains(id) { return }
+            s.folding = true
             s.gone.push(id.clone())
             cmds.after(std.time.millis(FOLD_MS), .Folded { id: id.clone() })
         }
-        .Folded { id } => out.send(.FeedDone { id: id.clone() })
+        .Folded { id } => {
+            s.folding = false
+            out.send(.FeedDone { id: id.clone() })
+        }
         .Act { id } => out.send(.FeedOpen { id: id.clone() })
         .Retry => out.send(.FeedRetry)
     }
