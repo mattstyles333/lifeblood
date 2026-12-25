@@ -56,6 +56,8 @@ pub struct OpenCode {
     pub set: bool = false
     pub status: str = ""
     pub ok: bool = false
+    /// "not_set", "checking", "ok", "refused" or "unreachable".
+    pub state: str = ""
 }
 
 @derive(std.Json)
