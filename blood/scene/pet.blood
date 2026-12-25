@@ -46,13 +46,19 @@ const CH_SWEAT: u64 = 24
 const CH_BREATH: u64 = 25
 const CH_BREATH_RATE: u64 = 26
 const CH_PITCH: u64 = 27
-const CHANNELS: u64 = 28
+const CH_BLUSH: u64 = 28
+/// How hard the work is, for what his props show.
+const CH_BUSY: u64 = 29
+const CHANNELS: u64 = 30
 
 /// How hard a hop pulls him down, and how fast it sends him up, in body half widths.
 priv const GRAVITY: f32 = 9.0
 priv const HOP: f32 = 2.1
 /// The pose a still picture is taken at: the top of a wave, mid tap, eyes open.
 priv const STILL_TIME: f32 = 0.18
+/// How long a touch shows: the first part he looks at the finger, then he is happy, then it is over.
+priv const TOUCH_LOOK: f32 = 0.2
+priv const TOUCH_END: f32 = 0.85
 
 /// Everything the shell says about him. Mirrors `PetInput` in `tools/pet_render.c`.
 @repr(C)
@@ -76,7 +82,7 @@ pub struct PetInput {
 /// What he remembers between frames.
 @repr(C)
 pub struct PetRig {
-    at: [Follow; 28]
+    at: [Follow; 30]
     time: f32
     /// Seconds in the state he is in, and since the last touch.
     age: f32
@@ -99,8 +105,8 @@ fn pet_dice(n: u32) -> f32 {
 fn pet_wave(t: f32, per_second: f32) -> f32 { std.f32.sin(std.f32.TAU * per_second * t) }
 
 /// Where each channel wants to be.
-fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 28] {
-    let c: [f32; 28] = [0.0; 28]
+fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 30] {
+    let c: [f32; 30] = [0.0; 30]
     c[CH_SQUASH] = 1.0
     c[CH_EYES] = 1.0
     c[CH_MOUTH_W] = 0.17
@@ -128,26 +134,30 @@ fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 28] {
             c[CH_BREATH_RATE] = 0.17
         }
         PET_WORKING => {
-            let rate = 2.2 + 3.0 * busy
+            // Calm work is slow taps and sitting back; busy is fast and hard, bent over it, with bits flying.
+            let rate = 1.4 + 4.6 * busy
             let tap = pet_wave(t, rate)
+            let glance = 0.14 + 0.55 * busy
             c[CH_DESK] = 1.0
-            c[CH_LOOK_X] = 0.55 * pet_wave(t, 0.16 + 0.5 * busy)
-            c[CH_LOOK_Y] = -0.75
-            c[CH_YAW] = 0.05 * pet_wave(t, 0.16 + 0.5 * busy)
+            c[CH_BUSY] = busy
+            c[CH_LOOK_X] = 0.55 * pet_wave(t, glance)
+            c[CH_LOOK_Y] = -0.55 - 0.35 * busy
+            c[CH_YAW] = 0.07 * pet_wave(t, glance)
             c[CH_REACH_L] = 1.0
             c[CH_REACH_R] = 1.0
             // Down on the keys, lifting in turn: quick off the key and heavy back onto it.
             let l = std.num.max(tap, 0.0)
             let r = std.num.max(-tap, 0.0)
-            c[CH_ARM_L] = 0.55 + (0.30 + 0.12 * busy) * l * l
-            c[CH_ARM_R] = 0.55 + (0.30 + 0.12 * busy) * r * r
-            // Leaning in over it, more the busier he is, and his weight going into each key.
-            c[CH_PITCH] = 0.06 + 0.13 * busy + 0.018 * pet_wave(t, rate * 2.0)
-            c[CH_MOUTH_W] = 0.11
-            c[CH_SQUASH] = 0.97 + 0.012 * busy * pet_wave(t, rate * 2.0)
-            c[CH_EYES] = 1.0 - 0.15 * busy
+            c[CH_ARM_L] = 0.55 + (0.20 + 0.55 * busy) * l * l
+            c[CH_ARM_R] = 0.55 + (0.20 + 0.55 * busy) * r * r
+            c[CH_PITCH] = 0.01 + 0.23 * busy + 0.022 * busy * pet_wave(t, rate * 2.0)
+            c[CH_MOUTH_W] = 0.13 - 0.05 * busy
+            c[CH_MOUTH_OPEN] = if busy > 0.6 { 0.055 } else { 0.0 }
+            c[CH_SQUASH] = 0.99 - 0.05 * busy + 0.022 * busy * pet_wave(t, rate * 2.0)
+            c[CH_EYES] = 1.0 - 0.38 * busy
+            c[CH_FOOT_L] = 0.07 * busy * std.num.max(pet_wave(t, rate * 0.5), 0.0)
             c[CH_SWEAT] = if busy > 0.6 { 1.0 } else { 0.0 }
-            c[CH_BREATH_RATE] = 0.3 + 0.5 * busy
+            c[CH_BREATH_RATE] = 0.26 + 0.6 * busy
         }
         PET_NEEDS_YOU => {
             // He waves in threes and then looks at you, waiting.
@@ -195,14 +205,21 @@ fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 28] {
             c[CH_LEAN] = 0.022 * pet_wave(t, 0.085)
         }
     }
-    // A touch: he squints with pleasure and lifts his arms for a moment.
-    if touched < 1.3 {
-        c[CH_EYES] = 0.0
+    // A touch: wide eyes on the finger for a moment, then a happy face with pink cheeks and his arms up.
+    if touched < TOUCH_END {
+        let first = touched < TOUCH_LOOK
+        c[CH_EYES] = if first { 1.15 } else { 0.0 }
         c[CH_HAPPY] = 1.0
-        c[CH_MOUTH_BEND] = 0.9
-        c[CH_MOUTH_OPEN] = 0.0
-        c[CH_ARM_L] += 0.45
-        if input.state != PET_NEEDS_YOU { c[CH_ARM_R] += 0.45 }
+        c[CH_MOUTH_BEND] = 1.0
+        c[CH_MOUTH_W] = 0.19
+        c[CH_MOUTH_OPEN] = if first { 0.075 } else { 0.0 }
+        c[CH_BLUSH] = 1.0
+        c[CH_LOOK_X] = sane(input.look_x, -1.0, 1.0)
+        c[CH_LOOK_Y] = sane(input.look_y, -1.0, 1.0)
+        c[CH_YAW] = c[CH_LOOK_X] * 0.55
+        c[CH_PITCH] = -0.06
+        c[CH_ARM_L] += 0.8
+        if input.state != PET_NEEDS_YOU { c[CH_ARM_R] += 0.8 }
     }
     match input.weather {
         PET_RAIN => {
@@ -225,7 +242,7 @@ fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 28] {
 
 /// The spring each channel moves on.
 fn pet_spring(i: u64) -> motion.Spring {
-    if i == CH_EYES || i == CH_HAPPY { return motion.Spring { duration: 0.11, bounce: 0.0 } }
+    if i == CH_EYES || i == CH_HAPPY || i == CH_BLUSH { return motion.Spring { duration: 0.11, bounce: 0.0 } }
     if i == CH_LOOK_X || i == CH_LOOK_Y { return motion.Spring { duration: 0.22, bounce: 0.1 } }
     if i == CH_MOUTH_W || i == CH_MOUTH_BEND || i == CH_MOUTH_OPEN { return motion.Spring { duration: 0.2, bounce: 0.15 } }
     if i == CH_SQUASH { return motion.Spring { duration: 0.32, bounce: 0.55 } }
@@ -277,9 +294,10 @@ fn PetRig.advance(mut p: PetRig, input: PetInput, dt: f32) -> bool {
     }
     if input.touches != p.touches {
         p.touches = input.touches
-        p.touched = 0.0
-        p.at[CH_SQUASH].v -= 2.2
-        p.at[CH_LEAN].v += sane(input.look_x, -1.0, 1.0) * -0.9
+        // Touched again while still glad: he stays glad and only bounces.
+        p.touched = if p.touched < TOUCH_END { TOUCH_LOOK } else { 0.0 }
+        p.at[CH_SQUASH].v = std.num.max(p.at[CH_SQUASH].v - 4.2, -4.2)
+        p.at[CH_LEAN].v = std.num.clamp(p.at[CH_LEAN].v - sane(input.look_x, -1.0, 1.0) * 1.6, -2.0, 2.0)
     }
     // A hop is a real fall: crouch, leave the ground, land with a squash. Changing state midway lets it come down.
     let grounded = p.lift <= 0.0 && p.rise <= 0.0
