@@ -7,7 +7,6 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
-import java.io.File
 import kotlin.math.hypot
 
 /**
@@ -46,7 +45,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     }
 
     override fun onAttachedToWindow() {
-        loop = SceneLoop(allowed, File(context.cacheDir, "scene.pipelines").path).also {
+        loop = SceneLoop(allowed, pipelineCache(context).path).also {
             it.hot(hot)
             it.kind(kind)
             it.panels(panels)
