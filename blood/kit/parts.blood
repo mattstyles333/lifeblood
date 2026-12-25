@@ -47,28 +47,36 @@ priv fn give<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, press: f32) -> f32 {
     1.0 - l.press_scale * press - l.give * aside
 }
 
-/// The light on an edge: a pane's top edge always has some, and a press sends a brighter patch along it.
+/// The light a pane catches: strongest along its top edge, following the corners and gone a little way down its sides.
+priv fn rim<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, ink: ui.Color) {
+    if l.edge_top < 0.01 { return }
+    // The same outline three times, each cut off lower and fainter than the last.
+    rim_cut(mut v, "near", corner, corner * 0.30, ink.scale_alpha(0.55 * l.edge_top))
+    rim_cut(mut v, "mid", corner, corner * 0.65, ink.scale_alpha(0.28 * l.edge_top))
+    rim_cut(mut v, "far", corner, corner * 1.10, ink.scale_alpha(0.14 * l.edge_top))
+}
+
+priv fn rim_cut<Msg>(mut v: ui.View<Msg>, key: str, corner: f32, tall: f32, ink: ui.Color) {
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: tall }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let st = v.style(ui.Style { border_w: 1.5, border: .Some(ink), radius: corner })
+        v.rect("line", ui.Box { w: .Fill, h: .Fixed { pt: corner * 3.0 }, style: st })
+    }
+    v.decorative()
+}
+
+/// A press sends a bright patch of light along the top edge.
 priv fn edge_light<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, press: f32) {
-    let rest = l.edge_top
     let run = l.sweep * press * (1.0 - press) * 4.0
-    if rest < 0.01 && run < 0.01 { return }
+    if run < 0.01 { return }
     let white = l.ink
     v.stack("light", ui.Box { w: .Fill, h: .Fixed { pt: 1.5 }, pad: pads(corner * 0.8, 0.0) }) { mut v =>
         v.decorative()
-        if rest >= 0.01 {
-            v.row("rest", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                fade(mut v, "in", white.with_alpha(0.12 * rest), white.with_alpha(0.75 * rest), .Fill)
-                fade(mut v, "out", white.with_alpha(0.75 * rest), white.with_alpha(0.06 * rest), .Fill)
-            }
-        }
-        if run >= 0.01 {
-            let at = 0.06 + 0.88 * ui.clamp01(press)
-            v.grid("run", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: at }, .Fixed { pt: 36.0 }, .Fixed { pt: 36.0 }, .Fr { n: 1.0 - at }]) { mut v =>
-                v.spacer("before", .Fill, .Fill)
-                fade(mut v, "in", white.with_alpha(0.0), white.with_alpha(run), .Fill)
-                fade(mut v, "out", white.with_alpha(run), white.with_alpha(0.0), .Fill)
-                v.spacer("after", .Fill, .Fill)
-            }
+        let at = 0.06 + 0.88 * ui.clamp01(press)
+        v.grid("run", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: at }, .Fixed { pt: 36.0 }, .Fixed { pt: 36.0 }, .Fr { n: 1.0 - at }]) { mut v =>
+            v.spacer("before", .Fill, .Fill)
+            fade(mut v, "in", white.with_alpha(0.0), white.with_alpha(run), .Fill)
+            fade(mut v, "out", white.with_alpha(run), white.with_alpha(0.0), .Fill)
+            v.spacer("after", .Fill, .Fill)
         }
     }
 }
@@ -98,16 +106,16 @@ pub const VEIL_TOP: f32 = 56.0
 pub fn panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
     let g = open_panel(mut v, look, key, look.edge, look.edge_w)
     body(mut v)
-    close_panel(mut v, look, move g)
+    close_panel(mut v, look, look.ink, move g)
 }
 
 /// The one panel on a page that needs an answer: a `panel` whose edge, where the
 /// theme has edges, takes the accent.
 @inline
 pub fn ask_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let g = open_panel(mut v, look, key, look.accent.with_alpha(0.8), look.edge_w)
+    let g = open_panel(mut v, look, key, look.accent.with_alpha(lerp(0.9, 0.30, look.edge_top)), look.edge_w)
     body(mut v)
-    close_panel(mut v, look, move g)
+    close_panel(mut v, look, look.accent, move g)
 }
 
 /// A part that wraps others: the outer group and the one its contents go in.
@@ -120,17 +128,17 @@ fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, ed
         border_w: edge_w
         border: .Some(edge)
         shadow_blur: look.mist
-        shadow_alpha: if look.mist > 0.5 { 0.30 } else { 0.0 }
+        shadow_alpha: if look.mist > 0.5 { 0.45 } else { 0.0 }
     })
     let outer = v.open_stack(key, ui.Box { style: st })
     let inner = v.open_col("body", ui.Box { gap: look.gap * 0.75, pad: ui.Insets.all(look.gap + 4.0) })
     Pair { outer: move outer, inner: move inner }
 }
 
-fn close_panel<Msg>(mut v: ui.View<Msg>, look: Look, move g: Pair) {
+fn close_panel<Msg>(mut v: ui.View<Msg>, look: Look, light: ui.Color, move g: Pair) {
     let Pair { outer, inner } = move g
     v.end(move inner)
-    edge_light(mut v, look, look.corner_panel, 0.0)
+    rim(mut v, look, look.corner_panel, light)
     v.end(move outer)
 }
 
@@ -165,7 +173,7 @@ fn close_row_part<Msg>(mut v: ui.View<Msg>, move g: Pair) {
 
 /// The invisible button under a row or a tab, with a faint wash while it is held.
 fn press_target<Msg>(mut v: ui.View<Msg>, l: Look, label: str, press: f32, corner: f32, move msg: Msg) {
-    let wash = l.ink.with_alpha(l.wash * 1.5 * ui.clamp01(press))
+    let wash = l.ink.with_alpha((l.wash * 1.5 + 0.06 * l.press_edge) * ui.clamp01(press))
     let none = ui.Color.clear()
     let st = v.style(ui.Style {
         bg: .Some(wash), hover_bg: .Some(wash), pressed_bg: .Some(wash)
@@ -207,8 +215,12 @@ fn control_h(l: Look, role: Role) -> f32 {
     std.num.max<f32>(TOUCH, l.pt(t.size) * t.line + 22.0)
 }
 
+/// How strong a resting control's outline is: 3:1 or more where the theme has edges, nothing where it has none.
+@budget(max_heap_allocs: 0)
+priv fn edge_ink(l: Look) -> f32 { 0.42 * ui.clamp01(l.edge_w * 3.0) }
+
 @derive(Copy)
-priv struct Fill { bg: ui.Color, ink: ui.Color, edge: ui.Color, edge_w: f32 }
+priv struct Fill { bg: ui.Color, ink: ui.Color, edge: ui.Color, edge_w: f32, words: f32 }
 
 @budget(max_heap_allocs: 0)
 priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
@@ -216,11 +228,11 @@ priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
     match weight {
         .Filled => Fill {
             bg: ui.Color.mix_srgb(l.accent, l.ink, 0.22 * p), ink: l.ground
-            edge: ui.Color.mix_srgb(l.accent, l.ink, 0.35), edge_w: l.edge_w
+            edge: ui.Color.mix_srgb(l.accent, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
         }
         .Quiet => Fill {
             bg: l.ink.with_alpha(l.wash * (1.0 + 1.6 * p)), ink: l.ink
-            edge: l.ink.with_alpha(lerp(0.42 * ui.clamp01(l.edge_w), 1.0, l.press_edge * p)), edge_w: l.edge_w
+            edge: l.ink.with_alpha(lerp(edge_ink(l), 1.0, l.press_edge * p)), edge_w: l.edge_w, words: l.words
         }
     }
 }
@@ -238,10 +250,11 @@ priv fn face<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, label: str, role: Rol
         focus_for: id
     })
     v.stack("face", ui.Box { h: .Fixed { pt: h }, style: shape, ..box }) { mut v =>
-        let words = ui.Style { color: .Some(faded(l, f.ink)), font: ui.Font { face: l.title.face, ..l.font(role, .Center) } }
+        let words = ui.Style { color: .Some(f.ink.scale_alpha(f.words)), font: ui.Font { face: l.title.face, ..l.font(role, .Center) } }
         v.row("middle", ui.Box { w: box.w, h: .Fill, align: .Center, pad: pads(if box.w is .Hug { 16.0 } else { 6.0 }, 0.0) }) { mut v =>
             v.text_box("label", label, box.w, .Hug, v.style(words))
         }
+        rim(mut v, l, l.corner_control, l.ink.with_alpha(0.6))
         edge_light(mut v, l, l.corner_control, press)
     }
     v.decorative()
@@ -268,7 +281,7 @@ pub fn chip<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool
         let quiet = fill_of(look, .Quiet, press)
         let f = Fill {
             bg: ui.Color.mix_srgb(quiet.bg, look.ink, lit), ink: ui.Color.mix_srgb(look.ink, look.ground, lit)
-            edge: quiet.edge, edge_w: quiet.edge_w
+            edge: quiet.edge, edge_w: quiet.edge_w, words: quiet.words
         }
         face(mut v, look, id, label, .Meta, f, ui.Box { w: .Hug, min_w: TOUCH })
     }
@@ -365,7 +378,7 @@ pub fn stepper<Msg>(mut v: ui.View<Msg>, look: Look, key: str, words: StepperWor
         text(mut v, look, "label", .Body, words.label)
         step(mut v, look, "less", words.less, false, move down)
         let st = text_style(mut v, look, .Number, look.ink, .Center)
-        v.text_box("value", words.value, .Fixed { pt: std.num.max<f32>(52.0, look.pt(look.number.size) * 3.2) }, .Hug, st)
+        v.text_box("value", words.value, .Fixed { pt: std.num.max<f32>(44.0, look.pt(look.number.size) * 2.0) }, .Hug, st)
         step(mut v, look, "more", words.more, true, move up)
     }
 }
@@ -403,7 +416,8 @@ pub fn progress<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str) {
     let w = v.vp().w
     let h: f32 = 4.0
     v.stack(key, ui.Box { h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
-        v.describe(0u8, label)
+        // Unseen words: a screen reader reads text, but may pass over a drawing's description.
+        v.text_box("name", label, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, look.body.face) }))
         let live = look.live
         let dots = look.dots
         let calm = look.calm
@@ -437,7 +451,7 @@ pub fn empty<Msg>(mut v: ui.View<Msg>, look: Look, key: str, title: str, line: s
 /// The look of a text field, for `View.platform_field` and its relatives. `open` is true while it has the
 /// keyboard; `lines` is how many it shows.
 pub fn field<Msg>(mut v: ui.View<Msg>, look: Look, open: bool, lines: f32 = 1.0) -> ui.FieldSpec {
-    let edge = if open { look.ink } else { look.ink.with_alpha(lerp(0.0, 0.42, ui.clamp01(look.edge_w))) }
+    let edge = if open { look.ink } else { look.ink.with_alpha(edge_ink(look)) }
     let st = v.style(ui.Style {
         bg: .Some(look.ink.with_alpha(look.wash * if open { 1.6 } else { 1.0 }))
         border_w: if open { 1.5 } else { look.edge_w }

@@ -9,23 +9,28 @@ priv const AGAIN_NS: u64 = 5000000000
 
 /// What the finger did. Pass each one to `Hold.on`.
 @derive(Eq, Show, Copy)
-pub enum HoldStep { Down { id: ui.Id }, Drop, Due { turn: u32 }, Tap { id: ui.Id } }
+pub enum HoldStep { Down { id: ui.Id, item: u64 }, Drop, Due { turn: u32 }, Tap { id: ui.Id, item: u64 } }
 
 /// Which button is being held. One is enough for a screen.
 @derive(Copy)
 pub struct Hold {
     pub id: ui.Id = ui.NO_KEY
+    /// What the button acts on, as the screen numbered it.
+    pub item: u64 = 0
     /// Counts holds, so the timer of a dropped one does nothing.
     priv turn: u32 = 0
     priv asked: ui.Id = ui.NO_KEY
     priv asked_ns: u64 = 0
 }
 
-/// Takes a step in the screen's `on`. Gives the button's id once, at the moment the action should happen.
-pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, send: |HoldStep| -> Msg from {}) -> Option<ui.Id> {
+/// Takes a step in the screen's `on`. Gives the item once, at the moment the action should
+/// happen. `shown` says whether that item's button is still on screen and still waiting: a button that goes away while
+/// held sends no `Drop`, so this is what stops it from acting.
+pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, shown: |u64| -> bool, send: |HoldStep| -> Msg from {}) -> Option<u64> {
     match step {
-        .Down { id } => {
+        .Down { id, item } => {
             h.id = id
+            h.item = item
             h.turn = h.turn.wrapping_add(1u32)
             h.asked = ui.NO_KEY
             cmds.after(std.time.millis(HOLD_MS), send(.Due { turn: h.turn }))
@@ -38,27 +43,27 @@ pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<
         }
         .Due { turn } => {
             if turn != h.turn || h.id.is_none() { return .None }
-            let id = h.id
             h.id = ui.NO_KEY
-            .Some(id)
+            if shown(h.item) { .Some(h.item) } else { .None }
         }
-        .Tap { id } => {
-            if h.asked == id && now_ns.saturating_sub(h.asked_ns) < AGAIN_NS {
+        .Tap { id, item } => {
+            if h.asked == id && h.item == item && now_ns.saturating_sub(h.asked_ns) < AGAIN_NS {
                 h.asked = ui.NO_KEY
-                return .Some(id)
+                return if shown(item) { .Some(item) } else { .None }
             }
             h.asked = id
+            h.item = item
             h.asked_ns = now_ns
             .None
         }
     }
 }
 
-/// `label` says what holding does, such as "Hold to send". Give `hold` from the screen's state and send every step back
-/// to `Hold.on`.
-pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, hold: Hold, send: |HoldStep| -> Msg from {}) {
+/// `label` says what holding does, such as "Hold to send". `item` numbers what it acts on, so a
+/// hold never passes to the next item. Give `hold` from the screen's state and send every step back to `Hold.on`.
+pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, item: u64, hold: Hold, send: |HoldStep| -> Msg from {}) {
     let id = hit_id(v, key)
-    let on = hold.id == id
+    let on = hold.id == id && hold.item == item
     let h = control_h(look, .Body)
     let clip = v.style(ui.Style {
         radius: look.corner_control
@@ -81,17 +86,17 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, h
             v.rect("front", ui.Box { w: .Fill, h: .Fill, style: front })
             v.spacer("left", .Fill, .Fill)
         }
-        press_target(mut v, look, label, 0.0, look.corner_control, send(.Tap { id }))
+        press_target(mut v, look, label, 0.0, look.corner_control, send(.Tap { id, item }))
         v.on_drag() { ev =>
             match ev.kind {
-                .Start => .Some(send(.Down { id }))
+                .Start => .Some(send(.Down { id, item }))
                 .Move => if on && ev.dx * ev.dx + ev.dy * ev.dy > SLOP * SLOP { .Some(send(.Drop)) } else { .None }
                 .End | .Cancel => if on { .Some(send(.Drop)) } else { .None }
             }
         }
-        if hold.asked == id { v.describe(0u8, "Tap twice again to confirm") }
+        if hold.asked == id && hold.item == item { v.describe(0u8, "Tap twice again to confirm") }
         v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-            let words = ui.Style { color: .Some(faded(look, look.ink)), font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) } }
+            let words = ui.Style { color: .Some(look.ink), font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) } }
             v.text_box("label", label, .Fill, .Hug, v.style(words))
         }
         v.decorative()
