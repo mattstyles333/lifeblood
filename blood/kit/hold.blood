@@ -1,0 +1,99 @@
+/// A button that must be held for 800 ms, for sending and approving. Sliding off, or letting go early, takes it back.
+namespace kit
+
+pub const HOLD_MS: i64 = 800
+/// How far a finger may wander, in points, before the hold is dropped.
+pub const SLOP: f32 = 10.0
+/// A screen reader's double tap can't be held, so it is asked for twice within this time.
+priv const AGAIN_NS: u64 = 5000000000
+
+/// What the finger did. Pass each one to `Hold.on`.
+@derive(Eq, Show, Copy)
+pub enum HoldStep { Down { id: ui.Id }, Drop, Due { turn: u32 }, Tap { id: ui.Id } }
+
+/// Which button is being held. One is enough for a screen.
+@derive(Copy)
+pub struct Hold {
+    pub id: ui.Id = ui.NO_KEY
+    /// Counts holds, so the timer of a dropped one does nothing.
+    priv turn: u32 = 0
+    priv asked: ui.Id = ui.NO_KEY
+    priv asked_ns: u64 = 0
+}
+
+/// Takes a step in the screen's `on`. Gives the button's id once, at the moment the action should happen.
+pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, send: |HoldStep| -> Msg) -> Option<ui.Id> {
+    match step {
+        .Down { id } => {
+            h.id = id
+            h.turn = h.turn.wrapping_add(1u32)
+            h.asked = ui.NO_KEY
+            cmds.after(std.time.millis(HOLD_MS), send(.Due { turn: h.turn }))
+            .None
+        }
+        .Drop => {
+            h.id = ui.NO_KEY
+            h.turn = h.turn.wrapping_add(1u32)
+            .None
+        }
+        .Due { turn } => {
+            if turn != h.turn || h.id.is_none() { return .None }
+            let id = h.id
+            h.id = ui.NO_KEY
+            .Some(id)
+        }
+        .Tap { id } => {
+            if h.asked == id && now_ns.saturating_sub(h.asked_ns) < AGAIN_NS {
+                h.asked = ui.NO_KEY
+                return .Some(id)
+            }
+            h.asked = id
+            h.asked_ns = now_ns
+            .None
+        }
+    }
+}
+
+/// `label` says what holding does, such as "Hold to send". Give `hold` from the screen's state and send every step back
+/// to `Hold.on`.
+pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, hold: Hold, send: |HoldStep| -> Msg) {
+    let id = hit_id(v, key)
+    let on = hold.id == id
+    let h = control_h(look, .Body)
+    let clip = v.style(ui.Style {
+        radius: look.corner_control
+        clip_children: true
+        bg: .Some(look.accent.with_alpha(0.20))
+        border_w: 1.5
+        border: .Some(look.accent)
+    })
+    v.stack(key, ui.Box { h: .Fixed { pt: h }, style: clip }) { mut v =>
+        // Fills as the time runs, and empties fast from wherever it got to.
+        let full = ui.clamp01(v.spring("full", if on { 1.0 } else { 0.0 }, ui.motion.Token {
+            enter: ui.motion.Spring { duration: 0.8, bounce: 0.0 }
+            exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 }
+        }))
+        v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fr { n: 1.0 - full }]) { mut v =>
+            v.decorative()
+            let bar = v.style(ui.Style { bg: .Some(look.accent.with_alpha(0.55)) })
+            v.rect("done", ui.Box { w: .Fill, h: .Fill, style: bar })
+            v.spacer("left", .Fill, .Fill)
+        }
+        let clear = ui.Color.clear()
+        let ink = look.ink.scale_alpha(look.words)
+        let st = v.style(ui.Style {
+            bg: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(clear)
+            color: .Some(ink), hover_color: .Some(ink), pressed_color: .Some(ink)
+            font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) }
+        })
+        v.button_box("hit", label, .Fill, .Fill, st, send(.Tap { id }))
+        v.on_drag() { ev =>
+            match ev.kind {
+                .Start => .Some(send(.Down { id }))
+                .Move => if on && ev.dx * ev.dx + ev.dy * ev.dy > SLOP * SLOP { .Some(send(.Drop)) } else { .None }
+                .End | .Cancel => if on { .Some(send(.Drop)) } else { .None }
+            }
+        }
+        if hold.asked == id { v.describe(0u8, "Tap twice again to confirm") }
+    }
+}

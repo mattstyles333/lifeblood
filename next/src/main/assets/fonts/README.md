@@ -1,0 +1,9 @@
+Bound by `blood/kit/fonts.blood`. All three are under the SIL Open Font License 1.1, in the `-OFL.txt` file beside each.
+
+| File | Made from | Kept |
+|---|---|---|
+| `signal.ttf` | Spline Sans Mono | weights 300 to 700 |
+| `land.ttf` | Source Sans 3, renamed inside as its licence asks | weights 200 to 700 |
+| `glass.ttf` | Outfit | weights 300 to 700 |
+
+Each keeps Latin letters, punctuation, arrows and equal-width digits. Other scripts fall back to Android's own face.
