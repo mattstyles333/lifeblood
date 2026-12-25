@@ -42,6 +42,7 @@ the hour that clocks skip or repeat, is worked out here by `java.time`'s rules.
 Uses Blood v0.0.23, by its own path:
 
 ```sh
-~/.blood/toolchains/v0.0.23/blood check blood/core
-cd blood/core && ~/.blood/toolchains/v0.0.23/blood lint
+cd blood/core
+~/.blood/toolchains/v0.0.23/blood check .
+~/.blood/toolchains/v0.0.23/blood lint
 ```
