@@ -2,6 +2,9 @@ package com.folio.launcher.next
 
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.AskStart
+import com.folio.launcher.next.pages.DoubtRow
+import com.folio.launcher.next.pages.Doubts
+import com.folio.launcher.next.pages.result
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
@@ -75,7 +78,7 @@ internal data class AnswerRow(
 
 /** What one press did. [token] is the one the press carried. */
 @Serializable
-internal data class OutcomeRow(val token: String, val started: Boolean, val text: String)
+internal data class OutcomeRow(val token: String, val started: Boolean, val text: String, val result: String)
 
 @Serializable
 internal data class SearchSlice(
@@ -88,6 +91,8 @@ internal data class SearchSlice(
     val ticket: String,
     val sending: Boolean,
     val outcome: OutcomeRow?,
+    val doubts: List<DoubtRow>,
+    val standing: DoubtRow?,
     val mic: String,
     val heard: String,
     /** Hex is installed and on. Without it the mic has nothing to start. */
@@ -182,6 +187,7 @@ internal fun searchSlice(
     picks: Map<String, String>,
     ears: Ears.State,
     tokenOf: (Long) -> String?,
+    memory: Doubts.Memory,
 ) = SearchSlice(
     tabs = searchTabs(searchTargets(s)).map { tab ->
         TabRow(tab.target?.let { wire(it, s.searchOpenCode) } ?: "apps", tab.name, tab.hint)
@@ -204,8 +210,10 @@ internal fun searchSlice(
     ticket = s.askTicket.toString(),
     sending = s.askSending,
     outcome = s.askOutcome?.let { done ->
-        tokenOf(done.token)?.let { OutcomeRow(it, done.start is AskStart.Started, done.start.line) }
+        tokenOf(done.token)?.let { OutcomeRow(it, done.start is AskStart.Started, done.start.line, done.start.result) }
     },
+    doubts = memory.rows,
+    standing = memory.standing,
     mic = ears.mic,
     heard = ears.heard,
     ears = ears.available,
