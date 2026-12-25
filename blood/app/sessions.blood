@@ -28,6 +28,8 @@ pub struct Row {
     pub print: str = ""
     pub quick: str = ""
     pub decline: str = ""
+    /// What went wrong with an answer to this session.
+    pub note: str = ""
 }
 
 @derive(std.Json, std.Eq)
@@ -121,6 +123,7 @@ priv fn spoken(r: Row, state: str) -> str {
     let said = "${r.title}, $state"
     if r.project != "" { said.push(", ${r.project}") }
     if r.line != "" { said.push(", ${r.line}") }
+    if r.note != "" { said.push(", ${r.note}") }
     if r.since != "" { said.push(", ${r.since}") }
     if r.quick != "" { said.push(". Swipe actions: ${r.quick}") }
     said
@@ -132,13 +135,22 @@ priv fn meta(r: Row) -> str {
     "${r.project} · ${r.since}"
 }
 
+/// The room between a row's words and the edge of what is pressed. What stands between rows is set in by as much.
+const INSET: f32 = 12.0
+const ABOVE: f32 = 8.0
+
+priv fn set_in(mut v: ui.View<Msg>, look: kit.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: ui.Insets.xy(INSET, 0.0) }) { mut v => body(mut v) }
+}
+
 /// The words of one row. `lead` is the one that needs an answer most.
 priv fn words(mut v: ui.View<Msg>, look: kit.Look, r: Row, tone: kit.Tone, lead: bool, live: bool) {
-    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(0.0, 6.0) }) { mut v =>
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(INSET, ABOVE) }) { mut v =>
         v.decorative()
         let title = if r.unread { "${r.title} · new" } else { r.title.clone() }
         kit.text(mut v, look, "title", if lead { .Title } else { .Body }, title)
         if r.line != "" { kit.text(mut v, look, "line", if lead { .Body } else { .Meta }, r.line, tone) }
+        if r.note != "" { kit.text(mut v, look, "failed", .Meta, r.note, .Fail) }
         if meta(r) != "" { kit.text(mut v, look, "meta", .Meta, meta(r), .Soft) }
         if live { kit.progress(mut v, look, "live", "Working") }
     }
@@ -150,7 +162,7 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
     let dx = if swiping { s.dx } else { 0.0 }
     v.stack(r.open, ui.Box { w: .Fill, h: .Hug, min_h: kit.TOUCH + 8.0 }) { mut v =>
         if s.board.undo == r.open {
-            v.row("undo", ui.Box { w: .Fill, h: .Hug, gap: look.gap, align: .Center }) { mut v =>
+            v.row("undo", ui.Box { w: .Fill, h: .Hug, gap: look.gap, align: .Center, pad: ui.Insets.xy(INSET, 0.0) }) { mut v =>
                 v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     kit.text(mut v, look, "label", .Body, "Sending “${s.board.undoLabel}”", .Accent)
                 }
@@ -164,7 +176,7 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
             v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: slid }) { mut v =>
                 if swiping && dx != 0.0 {
                     let choice = if dx > 0.0 { "→ ${r.quick}" } else { "← ${r.decline}" }
-                    kit.text(mut v, look, "choice", .Meta, choice, .Accent)
+                    set_in(mut v, look, "way") { mut v => kit.text(mut v, look, "choice", .Meta, choice, .Accent) }
                 }
                 words(mut v, look, r, tone, lead, live)
                 v.decorative()
@@ -192,49 +204,61 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             v.spacer("room", .Fill, .Fixed { pt: 0.0 })
         }
         v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad, top: 8.0, right: look.page_pad, bottom: c.bottom + 24.0 } }) { mut v =>
-                kit.heading(mut v, look, "head", .Title, "Sessions")
-                if b.link == "not_set" {
-                    kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
-                    kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
-                } else {
-                    if b.told != "" { kit.text(mut v, look, "told", .Body, b.told, .Accent) }
-                    if note(b.link) != "" { kit.text(mut v, look, "note", .Body, note(b.link), if b.link == "refused" { .Fail } else { .Soft }) }
-                    if b.link == "refused" { kit.button(mut v, look, "connect", "Connect", .Filled, .Connect) }
-                    let asks = b.waiting.len()
-                    if b.held && asks > 0 {
-                        let many = if asks == 1 { "1 ask held. Release it" } else { "$asks asks held. Release them" }
-                        kit.button(mut v, look, "held", many, .Quiet, .Release)
-                    } else if asks > 0 {
-                        kit.text(mut v, look, "needs", .Meta, "Needs you", .Accent)
-                        kit.ask_panel(mut v, look, "lead") { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
-                            let first = b.waiting[0]
-                            if first.quick != "" && b.undo == "" {
-                                // Keyed by the question: a press can't end on another one's answer.
-                                // Very large text puts the answers one under the other, so neither is cut.
-                                if look.pt(look.body.size) > look.body.size * 1.3 {
-                                    v.col("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
-                                } else {
-                                    v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad - INSET, top: 8.0, right: look.page_pad - INSET, bottom: c.bottom + 24.0 } }) { mut v =>
+                let asks = b.waiting.len()
+                set_in(mut v, look, "above") { mut v =>
+                    kit.heading(mut v, look, "head", .Title, "Sessions")
+                    if b.link == "not_set" {
+                        kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
+                        kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
+                    } else {
+                        if b.told != "" { kit.text(mut v, look, "told", .Body, b.told, .Accent) }
+                        if note(b.link) != "" { kit.text(mut v, look, "note", .Body, note(b.link), if b.link == "refused" { .Fail } else { .Soft }) }
+                        if b.link == "refused" { kit.button(mut v, look, "connect", "Connect", .Filled, .Connect) }
+                        if b.held && asks > 0 {
+                            let many = if asks == 1 { "1 ask held. Release it" } else { "$asks asks held. Release them" }
+                            kit.button(mut v, look, "held", many, .Quiet, .Release)
+                        } else if asks > 0 {
+                            kit.text(mut v, look, "needs", .Meta, "Needs you", .Accent)
+                        }
+                    }
+                }
+                if b.link != "not_set" {
+                    if !b.held && asks > 0 {
+                        set_in(mut v, look, "asked") { mut v =>
+                            kit.ask_panel_around(mut v, look, "lead", INSET, ABOVE) { mut v => row(s, c, mut v, b.waiting[0], "needs you", .Accent, true, false)
+                                let first = b.waiting[0]
+                                if first.quick != "" && b.undo == "" {
+                                    set_in(mut v, look, "quick") { mut v =>
+                                        // Keyed by the question: a press can't end on another one's answer.
+                                        // Very large text puts the answers one under the other, so neither is cut.
+                                        if look.pt(look.body.size) > look.body.size * 1.3 {
+                                            v.col("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+                                        } else {
+                                            v.row("answers ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, look, first) }
+                                        }
+                                    }
                                 }
                             }
                         }
                         for i in 1..asks { row(s, c, mut v, b.waiting[i], "needs you", .Accent, false, false) }
                     }
                     if !b.running.is_empty() {
-                        kit.text(mut v, look, "working", .Meta, "Working", .Live)
+                        set_in(mut v, look, "working") { mut v => kit.text(mut v, look, "label", .Meta, "Working", .Live) }
                         for i in 0..b.running.len() {
                             row(s, c, mut v, b.running[i], "working", .Live, false, true)
                         }
                     }
                     if !b.finished.is_empty() {
-                        kit.text(mut v, look, "finished", .Meta, "Finished", .Soft)
+                        set_in(mut v, look, "finished") { mut v => kit.text(mut v, look, "label", .Meta, "Finished", .Soft) }
                         for r in b.finished { row(s, c, mut v, r, if r.failed { "failed" } else { "finished" }, if r.failed { .Fail } else { .Soft }, false, false) }
                     }
-                    if asks == 0 && b.running.is_empty() && b.finished.is_empty() {
-                        kit.empty(mut v, look, "none", "All quiet", "Start a session in OpenCode and it shows here.")
+                    set_in(mut v, look, "below") { mut v =>
+                        if asks == 0 && b.running.is_empty() && b.finished.is_empty() {
+                            kit.empty(mut v, look, "none", "All quiet", "Start a session in OpenCode and it shows here.")
+                        }
+                        if !b.held && asks > 0 { kit.button(mut v, look, "hold", "Hold asks for later", .Quiet, .Release) }
                     }
-                    if !b.held && asks > 0 { kit.button(mut v, look, "hold", "Hold asks for later", .Quiet, .Release) }
                 }
             }
         }

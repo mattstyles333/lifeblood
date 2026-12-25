@@ -424,11 +424,12 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let p = s.at
     let words = says(s)
-    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(1.0)) })
+    // The colour every page stands on, made solid: the list must not show through.
+    let ground = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + 40.0, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
         // Opaque: anything showing through would read as part of the request.
-        solid.panel = look.ground.with_alpha(1.0)
+        solid.panel = look.panel.with_alpha(1.0)
         solid.corner_panel = std.num.max<f32>(look.corner_panel, 6.0)
         v.col("docked", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: c.keyboard } }) { mut v =>
             let card = v.style(ui.Style { bg: .Some(solid.panel), radius: solid.corner_panel, border: .Some(look.edge), border_w: look.edge_w, clip_children: true })
@@ -499,7 +500,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         if p.installed { kit.button(mut v, look, "open", "Open in OpenCode", if doubted { .Filled } else { .Quiet }, .OpenCode) }
                     }
                 }
-                v.col("foot", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(8.0) }) { mut v =>
+                // The body's own margins, so Close is as wide as what is above it and never touches it.
+                v.col("foot", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: look.page_pad, top: look.gap, right: look.page_pad, bottom: look.page_pad } }) { mut v =>
                     kit.button(mut v, look, "close", "Close", .Quiet, .Close)
                 }
             }

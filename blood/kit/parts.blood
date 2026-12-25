@@ -159,7 +159,7 @@ pub const VEIL_TOP: f32 = 56.0
 /// The theme's surface.
 @inline
 pub fn panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let g = open_panel(mut v, look, key, look.edge, look.edge_w)
+    let g = open_panel(mut v, look, key, look.edge, look.edge_w, ui.Insets.all(look.gap + 4.0))
     body(mut v)
     close_panel(mut v, look, look.ink, move g)
 }
@@ -168,7 +168,18 @@ pub fn panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<
 /// theme has edges, takes the accent.
 @inline
 pub fn ask_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let g = open_panel(mut v, look, key, look.accent.with_alpha(lerp(0.9, 0.30, look.edge_top)), look.edge_w)
+    let g = open_panel(mut v, look, key, look.accent.with_alpha(lerp(0.9, 0.30, look.edge_top)), look.edge_w, ui.Insets.all(look.gap + 4.0))
+    body(mut v)
+    close_panel(mut v, look, look.accent, move g)
+}
+
+/// An `ask_panel` around a pressable row that sets its own words in by `x` at the sides and `y` above: that much less
+/// padding here, so the words stand where they would and what is drawn under a press has room around them.
+@inline
+pub fn ask_panel_around<Msg>(mut v: ui.View<Msg>, look: Look, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    let p = look.gap + 4.0
+    let pad = ui.Insets { left: p - x, top: p - y, right: p - x, bottom: p }
+    let g = open_panel(mut v, look, key, look.accent.with_alpha(lerp(0.9, 0.30, look.edge_top)), look.edge_w, pad)
     body(mut v)
     close_panel(mut v, look, look.accent, move g)
 }
@@ -176,7 +187,7 @@ pub fn ask_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.V
 /// A part that wraps others: the outer group and the one its contents go in.
 struct Pair { outer: ui.Group, inner: ui.Group }
 
-fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, edge_w: f32) -> Pair {
+fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, edge_w: f32, pad: ui.Insets) -> Pair {
     let st = v.style(ui.Style {
         bg: .Some(look.panel)
         radius: look.corner_panel
@@ -186,7 +197,7 @@ fn open_panel<Msg>(mut v: ui.View<Msg>, look: Look, key: str, edge: ui.Color, ed
         shadow_alpha: if look.mist > 0.5 { 0.45 } else { 0.0 }
     })
     let outer = v.open_stack(key, ui.Box { style: st })
-    let inner = v.open_col("body", ui.Box { gap: look.gap * 0.75, pad: ui.Insets.all(look.gap + 4.0) })
+    let inner = v.open_col("body", ui.Box { gap: look.gap * 0.75, pad: pad })
     Pair { outer: move outer, inner: move inner }
 }
 
