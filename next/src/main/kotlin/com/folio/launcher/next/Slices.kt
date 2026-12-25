@@ -4,6 +4,7 @@ import com.folio.launcher.data.AskStart
 import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.LaunchableApp
 import com.folio.launcher.data.OnboardingStep
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
@@ -138,6 +139,12 @@ internal data class SearchSlice(
 )
 
 @Serializable
+internal data class OpensSlice(val opens: Map<String, List<Long>>)
+
+@Serializable
+internal data class GridSlice(val keys: List<String>)
+
+@Serializable
 internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean)
 
 @Serializable
@@ -182,6 +189,10 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
 }
 
 internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?.key.orEmpty(), it.pinned) })
+
+/** As today's Compose grid has it: the dock's and hidden apps left out, most used first, then A to Z. */
+internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: Map<String, List<Long>>, hidden: Set<String>) =
+    GridSlice(Ranking.drawer(apps, rail, launches, hidden = hidden).map { it.key })
 
 internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex)
 

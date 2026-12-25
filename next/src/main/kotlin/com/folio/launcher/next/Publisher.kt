@@ -2,6 +2,7 @@ package com.folio.launcher.next
 
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.LaunchableApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -62,6 +63,13 @@ internal class Publisher(
     }
 }
 
+private data class GridInput(
+    val apps: List<LaunchableApp>,
+    val rail: Set<String>,
+    val launches: Map<String, List<Long>>,
+    val hidden: Collection<String>,
+)
+
 /** Every slice there is so far. The pages that Blood does not draw yet have none; [ClassicActivity] shows those. */
 internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
     val book = IconBook()
@@ -86,6 +94,13 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
             },
         ),
         json(Bridge.DOCK, of(::dockSlice)),
+        json(Bridge.OPENS, of { OpensSlice(it.launches) }),
+        json(
+            Bridge.GRID,
+            of { s -> GridInput(s.apps, s.rail.mapNotNull { it.app?.packageName }.toSet(), s.launches, s.hiddenPackages) }
+                .distinctUntilChanged()
+                .map { gridSlice(it.apps, it.rail, it.launches, it.hidden.toSet()) },
+        ),
         json(Bridge.SESSIONS, of(::sessionsSlice)),
         json(Bridge.PEEK, of { peekSlice(it.peek) }),
         json(

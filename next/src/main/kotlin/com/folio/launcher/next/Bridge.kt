@@ -39,6 +39,10 @@ object Bridge {
     const val GYM = 22
     const val SETTINGS = 23
     const val LOOK = 24
+    /** When each package was opened, for Search's ranking; apart from the app list so an open never resends it. */
+    const val OPENS = 25
+    /** The app sheet's order. */
+    const val GRID = 26
 
     /** Every app icon in one binary batch, as Icons.kt writes it. An id it doesn't list is gone. */
     const val ICONS = 30

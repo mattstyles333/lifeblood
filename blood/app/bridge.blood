@@ -36,6 +36,8 @@ pub const HEALTH: i32 = 21
 pub const GYM: i32 = 22
 pub const SETTINGS: i32 = 23
 pub const LOOK: i32 = 24
+pub const OPENS: i32 = 25
+pub const GRID: i32 = 26
 /// App icons, as icons.blood reads them.
 pub const ICONS: i32 = 30
 /// Go to a page. With `reset`, everything closes first.
