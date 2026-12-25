@@ -25,7 +25,7 @@ const PRESS: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.42, bounce: 0.32 },
 }
 
-/// Room under the row, which the numbers line uses, so that the row stays where it is.
+/// Least room under the row. The numbers line uses it, and it is there without the line, so the row never moves.
 const FOOT: f32 = 28.0
 
 pub fn clock_id() -> ui.Id { ui.key("home").child("clock") }
@@ -62,15 +62,16 @@ impl ui.App<Msg> for Home {
             })
             let label = if s.lit { "Drawn by Blood, and awake" } else { "Drawn by Blood" }
             v.button_box("row", label, .Fill, .Fixed { pt: 30.0 + body * 2.0 }, row, .Tap)
+            let foot: ui.Sizing = .Fixed { pt: std.num.max(FOOT, small * 1.4 + 12.0) }
             if s.counting {
                 let quiet = v.style(ui.Style {
                     pad: ui.Insets.xy(22.0, 6.0),
                     color: .Some(ink(0.72)),
                     font: ui.Font { tabular_digits: true, ..ui.Font.sized(small, ui.FACE_REGULAR) },
                 })
-                v.text_box("numbers", s.numbers, .Fill, .Fixed { pt: std.num.max(FOOT, small * 1.4 + 12.0) }, quiet)
+                v.text_box("numbers", s.numbers, .Fill, foot, quiet)
             } else {
-                v.spacer("foot", .Fill, .Fixed { pt: FOOT })
+                v.spacer("foot", .Fill, foot)
             }
         }
     }

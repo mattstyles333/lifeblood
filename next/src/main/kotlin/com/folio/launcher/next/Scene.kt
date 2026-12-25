@@ -24,6 +24,9 @@ object Scene {
     /** [day] is 0 at midnight and 0.5 at noon; [x] and [y] are the finger, -1..1, right and up. */
     @JvmStatic external fun state(scene: Long, day: Float, x: Float, y: Float, calm: Boolean)
 
+    /** One ring out from [x], [y]: 0..1 of the window from the top left. */
+    @JvmStatic external fun touch(scene: Long, x: Float, y: Float)
+
     @JvmStatic external fun quality(scene: Long, scale: Float, fps: Int)
 
     @JvmStatic external fun tick(scene: Long, ns: Long): Int

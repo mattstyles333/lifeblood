@@ -6,6 +6,8 @@
     <string name="plain_retry">Try again</string>
     <string name="scene_running">%1$d frames a second, %2$d × %3$d</string>
     <string name="scene_still">Still, %1$d × %2$d</string>
+    <string name="scene_measuring">Counting frames</string>
+    <string name="scene_waiting">Waiting for the display</string>
     <string name="scene_off">3D scene is off</string>
     <string name="scene_lost">3D scene stopped</string>
     <item name="blood" type="id" />

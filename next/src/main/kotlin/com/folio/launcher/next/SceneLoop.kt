@@ -9,9 +9,22 @@ import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
-/** For the numbers line. [fps] is 0 while the picture is still. */
+/** For the numbers line. [fps] counts only while RUNNING. */
 class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: Int) {
-    enum class State { RUNNING, OFF, LOST }
+    enum class State {
+        RUNNING,
+
+        /** Not yet a second of frames to count. */
+        MEASURING,
+
+        /** At rest on one picture. */
+        STILL,
+
+        /** Asking to draw, but nothing has come out for a second. */
+        WAITING,
+        OFF,
+        LOST,
+    }
 }
 
 /**
@@ -48,6 +61,8 @@ class SceneLoop(private val allowed: Boolean) {
     private var lastNs = 0L
     private var seen = 0
     private var late = 0
+    private var drewNs = 0L
+    private var resting = false
     private var secondNs = 0L
     private var secondFrames = 0
     private var fps = 0
@@ -123,6 +138,11 @@ class SceneLoop(private val allowed: Boolean) {
         if (moving) movedNs = System.nanoTime()
     }
 
+    /** One ring from a place in the window, 0..1 from the top left. */
+    fun touch(x: Float, y: Float) {
+        handler.post { if (canDraw() && !calm) Scene.touch(scene, x, y) }
+    }
+
     /** Answers on the scene thread. */
     fun numbers(answer: (SceneNumbers) -> Unit) {
         handler.post {
@@ -130,6 +150,9 @@ class SceneLoop(private val allowed: Boolean) {
             val state = when {
                 lost -> SceneNumbers.State.LOST
                 scene == 0L -> SceneNumbers.State.OFF
+                resting -> SceneNumbers.State.STILL
+                drewNs != 0L && System.nanoTime() - drewNs > SECOND_NS -> SceneNumbers.State.WAITING
+                fps == 0 -> SceneNumbers.State.MEASURING
                 else -> SceneNumbers.State.RUNNING
             }
             answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt()))
@@ -157,9 +180,12 @@ class SceneLoop(private val allowed: Boolean) {
     private val frame = Choreographer.FrameCallback { ns ->
         scheduled = false
         if (!canDraw()) return@FrameCallback
+        if (drewNs == 0L) drewNs = ns // counts a wait for the very first picture too
         sendWishes(ns)
         when (Scene.tick(scene, ns)) {
             Scene.DREW -> {
+                resting = calm
+                drewNs = ns
                 count(ns)
                 ask()
             }
@@ -170,7 +196,10 @@ class SceneLoop(private val allowed: Boolean) {
                 Log.w("OpagentNext", "scene lost")
                 paintPlain()
             }
-            else -> stop()
+            else -> {
+                stop()
+                resting = true
+            }
         }
     }
 
@@ -186,6 +215,8 @@ class SceneLoop(private val allowed: Boolean) {
         if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
         fps = 0
+        drewNs = 0
+        secondNs = 0
         restartCounts()
         vote(0f)
     }
@@ -217,11 +248,11 @@ class SceneLoop(private val allowed: Boolean) {
         voted = hz
     }
 
+    /** For the late frames only: the count of the last second goes on through a change of pace. */
     private fun restartCounts() {
         lastNs = 0
         seen = 0
         late = 0
-        secondNs = 0
     }
 
     private fun count(ns: Long) {
@@ -276,8 +307,11 @@ class SceneLoop(private val allowed: Boolean) {
         const val LEAST_SCALE = 0.5f
         const val SCALE_STEP = 0.125f
 
-        /** One and a half frames at 60: the next one was missed. */
-        const val LATE_NS = 25_000_000L
+        /**
+         * Between the 25 ms of a frame that missed one vsync at 120 Hz and the 22.2 ms that 60 a second can take on time on
+         * a 90 Hz display (20.8 at 96 or 48).
+         */
+        const val LATE_NS = 23_500_000L
         const val JUDGED_FRAMES = 120
         const val LATE_ALLOWED = 18
     }

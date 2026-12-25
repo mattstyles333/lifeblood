@@ -17,12 +17,16 @@ pub fn read_clock(data: [u8]) -> Option<(str, str)> {
 /// A finger was held still: where, as two little-endian i32 in sixteenths of a point.
 pub const HOLD: i32 = 2
 
-/// The scene's numbers as one UTF-8 line. Shown only while `COUNTING`.
+/// The scene's numbers as one UTF-8 line. Shown only while the clock was held to ask for it.
 pub const NUMBERS: i32 = 3
 
-/// Bits of `Bridge.flags()`, which the shell may read on any thread.
-pub const COUNTING: u32 = 1
-pub const ON_ROW: u32 = 2
+priv fn sixteenths(points: f32) -> u64 { std.num.clamp(points * 16.0, 0.0, 32767.0).to_u64() }
+
+/// A rectangle as `Bridge.onRow` reads it: x, y, width and height in sixteenths of a point, 16 bits each from the top.
+/// 0 is none.
+pub fn pack_rect(x: f32, y: f32, w: f32, h: f32) -> u64 {
+    (sixteenths(x) << 48) | (sixteenths(y) << 32) | (sixteenths(w) << 16) | sixteenths(h)
+}
 
 priv fn read_i32(data: [u8], at: u64) -> i32 {
     let bits: u32 = 0

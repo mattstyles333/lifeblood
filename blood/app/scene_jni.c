@@ -11,6 +11,7 @@ static struct {
     __typeof__(&opagent_scene_destroy) destroy;
     __typeof__(&opagent_scene_set_surface) set_surface;
     __typeof__(&opagent_scene_set_state) set_state;
+    __typeof__(&opagent_scene_touch) touch;
     __typeof__(&opagent_scene_set_quality) set_quality;
     __typeof__(&opagent_scene_tick) tick;
     __typeof__(&opagent_scene_pause) pause;
@@ -24,8 +25,8 @@ static bool load_scene(void) {
     void *library = dlopen("libopagent_scene.so", RTLD_NOW | RTLD_LOCAL);
     if (!library) return false;
 #define FIND(name) (api.name = (__typeof__(api.name))dlsym(library, "opagent_scene_" #name))
-    bool whole = FIND(destroy) && FIND(set_surface) && FIND(set_state) && FIND(set_quality) && FIND(tick) &&
-        FIND(pause) && FIND(resume) && FIND(stats) && FIND(create);
+    bool whole = FIND(destroy) && FIND(set_surface) && FIND(set_state) && FIND(touch) && FIND(set_quality) &&
+        FIND(tick) && FIND(pause) && FIND(resume) && FIND(stats) && FIND(create);
 #undef FIND
     if (!whole) {
         api.create = NULL;
@@ -56,12 +57,17 @@ static void scene_surface(JNIEnv *env, jclass type, jlong handle, jobject surfac
 
 static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jfloat x, jfloat y, jboolean calm) {
     (void)env, (void)type;
-    // Dark at every hour, so the light text over it stays readable.
+    // Signal in its own colours: a theme strength of 0 leaves the accent for later.
     const OpagentSceneState state = {
         .time_of_day = day, .pointer_x = x, .pointer_y = y, .page = 0.0f, .calm = calm,
-        .sky = 0x101418, .horizon = 0x2A2420, .ground = 0x14120F, .accent = 0xFF8A3B, .theme_strength = 1.0f,
+        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = SCENE_SIGNAL, .agents = 0,
     };
     api.set_state(scene_of(handle), &state);
+}
+
+static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y) {
+    (void)env, (void)type;
+    api.touch(scene_of(handle), x, y);
 }
 
 static void scene_quality(JNIEnv *env, jclass type, jlong handle, jfloat scale, jint fps) {
@@ -99,6 +105,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "close", "(J)V", (void *)scene_close },
         { "surface", "(JLandroid/view/Surface;II)V", (void *)scene_surface },
         { "state", "(JFFFZ)V", (void *)scene_state },
+        { "touch", "(JFF)V", (void *)scene_touch },
         { "quality", "(JFI)V", (void *)scene_quality },
         { "tick", "(JJ)I", (void *)scene_tick },
         { "shown", "(JZ)V", (void *)scene_shown },
