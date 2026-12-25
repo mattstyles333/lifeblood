@@ -93,7 +93,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.screens.counting(app.frame.c) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -338,6 +338,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.obey(mut app.surface.inner.window)
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
     app.frame.follow(mut app.surface.inner.window)
+    if app.frame.screens.frame(app.frame.c, mut app.frame.out) { app.surface.inner.window.invalidate() }
     let held = app.surface.inner.window.pressed()
     if held != app.frame.c.look.held {
         app.frame.c.look.held = held

@@ -153,7 +153,11 @@ priv fn stage(s: State, c: next.Ctx, at: u64, kg: f64, reps: u64, mut v: ui.View
     kit.panel(mut v, l, "stage") { mut v =>
         kit.text(mut v, l, "lift", .Title, x.name)
         v.describe_heading()
-        kit.text(mut v, l, "meta", .Meta, if s.editing != 0 { "Changing set ${s.editing}" } else { x.meta.clone() }, .Soft)
+        if s.editing != 0 {
+            big(mut v, l, "meta", "Changing set ${s.editing}", 24.0, .Left, l.accent)
+        } else {
+            kit.text(mut v, l, "meta", .Meta, x.meta, .Soft)
+        }
         let display = l.font(.Display, .Center)
         let number = v.style(ui.Style { color: .Some(l.ink), font: display })
         v.text_box("kg", weight(kg), .Fill, .Hug, number)
@@ -238,7 +242,7 @@ priv fn sets(s: State, c: next.Ctx, at: u64, mut v: ui.View<Msg>) {
                     let mark = v.style(ui.Style { bg: .Some(if editing { l.ink } else { ui.Color.clear() }), radius: 2.0 })
                     v.rect("mark", ui.Box { w: .Fixed { pt: 4.0 }, h: .Fixed { pt: 28.0 }, style: mark })
                     kit.text_end(mut v, l, "index", .Number, "${set.index}", .Soft)
-                    big(mut v, l, "label", set.label, 22.0, .Left, l.ink)
+                    big(mut v, l, "label", set.label.replace(" kg", "\u{a0}kg").replace("× ", "×\u{a0}"), 22.0, .Left, l.ink)
                 }
             }
         }

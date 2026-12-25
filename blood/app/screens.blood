@@ -287,6 +287,12 @@ pub fn Screens.read(mut s: Screens, code: i32, data: [u8]) -> bool {
     took
 }
 
+/// True while a screen needs a call every frame.
+pub fn Screens.counting(s: Screens, c: Ctx) -> bool { next.gym.counting(s.gym, c) }
+
+/// Once a frame while `counting`. True when the tree must be drawn again.
+pub fn Screens.frame(mut s: Screens, c: Ctx, mut out: Out) -> bool { next.gym.frame(mut s.gym, c, mut out) }
+
 pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture.Axis) -> bool {
     match which {
         .Home => next.home.grabs(s.home, c, id, axis)

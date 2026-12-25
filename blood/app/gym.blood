@@ -21,7 +21,6 @@ pub enum Msg {
     Down { key: Stepped, up: bool }
     Lift
     Repeat { turn: u32 }
-    Tick { turn: u32 }
 }
 
 @derive(Copy, Eq)
@@ -87,9 +86,8 @@ pub struct State {
     /// The last write sent, and until when another is ignored: one press is one set.
     pub sent: str = ""
     pub quiet_until: u64 = 0
-    pub ticks: u32 = 0
-    /// Keep counting until then even with no rest yet: the answer to a log takes a moment.
-    pub watch_until: u64 = 0
+    /// The seconds of rest last drawn.
+    pub drawn_left: u64 = 0
     pub resting: bool = false
     /// The set row a finger is swiping, and how far left it has gone.
     pub swipe: str = ""
@@ -170,10 +168,17 @@ fn State.rest_left(s: State, c: next.Ctx) -> u64 {
     (s.slice.restUntil - now + 999) / 1000
 }
 
-priv fn State.watch(mut s: State, c: next.Ctx, mut cmds: ui.Cmds<Msg>) {
-    s.watch_until = c.now_ns + 5000000000
-    s.ticks = s.ticks.wrapping_add(1u32)
-    cmds.after(std.time.millis(250), .Tick { turn: s.ticks })
+/// True while the frame has a rest to count, or one to end.
+pub fn counting(s: State, c: next.Ctx) -> bool { s.resting || s.rest_left(c) > 0 }
+
+/// Once a frame while `counting`. True when the page must be drawn again. A rest that runs out buzzes; a skipped one not.
+pub fn frame(mut s: State, c: next.Ctx, mut out: next.Out) -> bool {
+    let left = s.rest_left(c)
+    if left == s.drawn_left && s.resting == (left > 0) { return false }
+    if left == 0 && s.resting { out.send(.Buzz { kind: "tick" }) }
+    s.resting = left > 0
+    s.drawn_left = left
+    true
 }
 
 /// True when this write may go out now.
@@ -189,15 +194,12 @@ priv fn quoted(text: str) -> str { std.json.encode(text) }
 priv fn command(mut out: next.Out, move json: str) { out.send(.Own { json }) }
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
-    // A rest that outlived its count, as after a restart, is picked up by the next press.
-    if !(m is .Tick { .. }) && !(m is .Repeat { .. }) && s.rest_left(c) > 0 { s.watch(c, mut cmds) }
     match m {
         .Start => { if s.once(c, "start") { command(mut out, "{\"do\":\"gym_start\"}") } }
         .Log { exercise, index, kg, reps } => {
             if !s.once(c, "log/${exercise}/${index}") { return }
             command(mut out, "{\"do\":\"gym_log\",\"exercise\":${quoted(exercise)},\"index\":${index},\"kg\":${weight(kg)},\"reps\":${reps}}")
             out.send(.Buzz { kind: "tick" })
-            s.watch(c, mut cmds)
         }
         .Save { exercise, index, kg, reps } => {
             if !s.once(c, "save/${exercise}/${index}/${weight(kg)}/${reps}") { return }
@@ -209,9 +211,13 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if s.shown() is .Some(l) { if s.slice.lifts[l].id != exercise { return } }
             s.editing = if s.editing == index { 0 } else { index }
             s.draft = ""
-            if s.editing != 0 && s.rest_left(c) > 0 { command(mut out, "{\"do\":\"gym_rest_skip\"}") }
+            if s.editing != 0 && s.rest_left(c) > 0 {
+                s.resting = false
+                command(mut out, "{\"do\":\"gym_rest_skip\"}")
+            }
         }
         .CancelEdit => {
+            s.quiet_until = c.now_ns + QUIET_NS
             s.editing = 0
             s.draft = ""
         }
@@ -220,7 +226,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             s.editing = 0
             s.draft = ""
         }
-        .Picker { open } => { s.picker = open }
+        .Picker { open } => {
+            s.picker = open
+            s.quiet_until = c.now_ns + QUIET_NS
+        }
         .Add { exercise } => {
             if !s.picker { return }
             s.picker = false
@@ -230,7 +239,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             command(mut out, "{\"do\":\"gym_add\",\"exercise\":${quoted(exercise)}}")
         }
         .Ask => { s.asking = true }
-        .Keep => { s.asking = false }
+        .Keep => {
+            s.asking = false
+            s.quiet_until = c.now_ns + QUIET_NS
+        }
         .Finish { workout } => {
             if !s.asking || !s.once(c, "finish/${workout}") { return }
             s.asking = false
@@ -241,7 +253,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             // The second tap of a double tap on "Log set" must not skip the rest it just began.
             if c.now_ns < s.quiet_until { return }
             s.resting = false
-            s.watch_until = 0
+            s.quiet_until = c.now_ns + QUIET_NS
             command(mut out, "{\"do\":\"gym_rest_skip\"}")
         }
         .Step { key, up } => {
@@ -269,18 +281,6 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             s.step(key, up)
             s.repeated = true
             cmds.after(std.time.millis(REPEAT_MS), .Repeat { turn })
-        }
-        .Tick { turn } => {
-            if turn != s.ticks { return }
-            let left = s.rest_left(c)
-            if left > 0 {
-                s.resting = true
-                cmds.after(std.time.millis(200), .Tick { turn })
-            } else {
-                if s.resting { out.send(.Buzz { kind: "tick" }) }
-                s.resting = false
-                if c.now_ns < s.watch_until { cmds.after(std.time.millis(250), .Tick { turn }) }
-            }
         }
     }
 }
@@ -351,8 +351,10 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         s.swipe = ""
         s.swipe_by = 0.0
     }
+    if t.phase is .Move | .End | .Cancel { next.apps.redraw(mut out) }
     if gone {
         if s.editing == index { s.editing = 0 }
+        s.sent = ""
         s.draft = ""
         command(mut out, "{\"do\":\"gym_delete\",\"exercise\":${quoted(exercise)},\"index\":${index}}")
     }
