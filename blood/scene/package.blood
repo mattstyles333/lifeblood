@@ -1,0 +1,21 @@
+/// `scene`: the living wallpaper. Blood owns the world, the camera and the motion; `host/` puts it on a surface.
+Package {
+    name: "scene"
+    entry: "scene.tick"
+    toolchain: "0.0.23"
+    caps: []
+    deps: [
+        Dep { name: "math", source: .Blood }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "noise", source: .Blood }
+    ]
+    ffi: Ffi {
+        symbols: ["opagent_scene_*", "scene_host_*", "scene_world_*"]
+        common: Link {
+            c_sources: ["host/scene.c", "host/device.c", "host/targets.c"]
+            c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror"]
+            libs: ["dl", "m"]
+        }
+        linux: Link { include_dirs: ["build/include"] }
+    }
+}

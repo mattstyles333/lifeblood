@@ -1,0 +1,107 @@
+/// The ground: one strip of fjord that repeats every `LOOP` units along +z, so the camera can fly for ever over a mesh
+/// that is built once.
+namespace scene
+
+/// Length of the repeating strip, in world units. Every function of z below has this period.
+pub const LOOP: f32 = 256.0
+/// Grid lines across the valley and along it. The last row repeats the first one `LOOP` further on.
+pub const COLS: u32 = 97
+pub const ROWS: u32 = 161
+priv const HALF_WIDTH: f32 = 150.0
+priv const LATTICE: f32 = 32.0
+
+/// One mesh vertex, as the vertex shader reads it.
+@repr(C)
+@derive(Copy)
+pub struct Vertex {
+    pub position: math.Vec3
+    /// Large slow patches in 0..1, for colour.
+    pub patch: f32
+    pub normal: math.Vec3
+    /// How open the spot is to the sky, 0..1.
+    pub open: f32
+}
+
+pub fn smoothstep(lo: f32, hi: f32, x: f32) -> f32 {
+    let t = std.num.clamp((x - lo) / (hi - lo), 0.0, 1.0)
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Where the middle of the water runs at `z`.
+pub fn river(z: f32) -> f32 {
+    let turn = std.f32.TAU * z / LOOP
+    9.0 * std.f32.sin(turn) + 4.0 * std.f32.sin(2.0 * turn + 1.3)
+}
+
+/// Height above the water, which lies at 0.
+fn height(seed: u32, x: f32, z: f32) -> f32 {
+    let away = (x - river(z)).abs()
+    let u = x / LATTICE
+    let v = z / LATTICE
+    let broad = noise.periodic_fbm2(u * 0.5, v * 0.5, 64, 4, 2, 0.5, seed)
+    let folds = 1.0 - (noise.periodic_fbm2(u, v, 128, 8, 5, 0.48, seed + 1) * 1.9).abs()
+    let ridge = std.num.max(folds, 0.0)
+    let rough = noise.periodic_fbm2(u * 4.0, v * 4.0, 512, 32, 2, 0.5, seed + 2)
+    let bank = smoothstep(4.0, 26.0, away) * 0.22 + smoothstep(14.0, 78.0, away) * 0.78
+    bank * (5.0 + (24.0 + 20.0 * broad) * ridge * ridge + 9.0 * broad + 1.6 * rough) - 1.4 + 0.5 * rough * bank
+}
+
+/// Columns sit closer together near the water, where the camera is.
+fn column_x(col: u32) -> f32 {
+    let t = 2.0 * col.to_f32() / (COLS - 1).to_f32() - 1.0
+    HALF_WIDTH * t * (0.3 + 0.7 * t.abs())
+}
+
+fn vertex_at(seed: u32, x: f32, z: f32) -> Vertex {
+    let step: f32 = 0.9
+    let y = height(seed, x, z)
+    let left = height(seed, x - step, z)
+    let right = height(seed, x + step, z)
+    let back = height(seed, x, z - step)
+    let front = height(seed, x, z + step)
+    let normal = math.Vec3.new(left - right, 2.0 * step, back - front).normalize_or_zero()
+    let wide: f32 = 7.0
+    let around = (height(seed, x - wide, z) + height(seed, x + wide, z)
+        + height(seed, x, z - wide) + height(seed, x, z + wide)) * 0.25
+    let patch = noise.periodic_fbm2(x / 16.0, z / 16.0, 256, 16, 3, 0.5, seed + 3) * 0.5 + 0.5
+    Vertex {
+        position: math.Vec3.new(x, y, z)
+        patch
+        normal
+        open: std.num.clamp(0.72 + (y - around) * 0.09, 0.25, 1.0)
+    }
+}
+
+/// Fills `out` row by row, z rising. The seam row is a copy of row 0, moved on by `LOOP`.
+fn fill_vertices(seed: u32, mut out: [Vertex]) {
+    for row in 0..ROWS {
+        let z = LOOP * row.to_f32() / (ROWS - 1).to_f32()
+        for col in 0..COLS {
+            let at = (row * COLS + col).to_u64()
+            if row == ROWS - 1 {
+                let first = out[col.to_u64()]
+                first.position.z = LOOP
+                out[at] = first
+            } else {
+                out[at] = vertex_at(seed, column_x(col), z)
+            }
+        }
+    }
+}
+
+/// Two triangles a cell, a whole row after another, so a range of rows is one range of indices.
+fn fill_indices(mut out: [u16]) {
+    let at: u64 = 0
+    for row in 0..ROWS - 1 {
+        for col in 0..COLS - 1 {
+            let a = (row * COLS + col).to_u16()
+            let b = a + 1
+            let c = a + COLS.to_u16()
+            let d = c + 1
+            for corner in [a, c, b, b, c, d] {
+                out[at] = corner
+                at += 1
+            }
+        }
+    }
+}

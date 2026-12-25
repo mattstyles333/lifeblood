@@ -1,0 +1,51 @@
+// The Blood side, as the host sees it: ../world.blood and ../terrain.blood. Every call answers 0 if Blood trapped.
+#ifndef SCENE_WORLD_H
+#define SCENE_WORLD_H
+
+#include "scene.h"
+
+enum { WORLD_REST = 1, WORLD_WAIT = 2, WORLD_DRAW = 3 };
+enum { WORLD_COLS = 97, WORLD_ROWS = 161 };
+#define WORLD_VERTICES ((size_t)WORLD_COLS * WORLD_ROWS)
+#define WORLD_ROW_INDICES ((WORLD_COLS - 1u) * 6u)
+#define WORLD_INDICES ((size_t)WORLD_ROW_INDICES * (WORLD_ROWS - 1u))
+
+typedef struct SceneVertex { float position[3], patch, normal[3], open; } SceneVertex;
+
+typedef struct SceneWorld {
+    uint64_t last_ns, due_ns;
+    OpagentSceneState state;
+    float motion[32]; // Blood's own
+    uint32_t started, stale;
+} SceneWorld;
+
+typedef struct SceneFrame {
+    float block[56]; // the `Frame` block of the shaders
+    uint32_t first_row, spare[3];
+} SceneFrame;
+
+_Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 40, "layout shared with Blood");
+_Static_assert(sizeof(SceneWorld) == 192 && sizeof(SceneFrame) == 240, "layout shared with Blood");
+
+uint32_t scene_world_open(SceneWorld *world, float start);
+uint32_t scene_world_state(SceneWorld *world, const OpagentSceneState *wish);
+uint32_t scene_world_step(SceneWorld *world, uint64_t now_ns, uint32_t fps);
+uint32_t scene_world_rest(SceneWorld *world);
+uint32_t scene_world_frame(const SceneWorld *world, float aspect, SceneFrame *out);
+uint32_t scene_world_mesh(uint32_t seed, SceneVertex *vertices, size_t vertex_count, uint16_t *indices, size_t index_count);
+
+// What ../library.blood passes the calls of scene.h on to.
+OpagentScene *scene_host_create(uint32_t seed, float start);
+void scene_host_destroy(OpagentScene *scene);
+void scene_host_set_surface(OpagentScene *scene, void *window, uint32_t width, uint32_t height);
+void scene_host_resize(OpagentScene *scene, uint32_t width, uint32_t height);
+void scene_host_set_state(OpagentScene *scene, const OpagentSceneState *state);
+void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
+uint32_t scene_host_tick(OpagentScene *scene, uint64_t frame_time_ns);
+void scene_host_pause(OpagentScene *scene);
+void scene_host_resume(OpagentScene *scene);
+void scene_host_stats(OpagentScene *scene, OpagentSceneStats *out);
+void scene_host_set_offscreen(OpagentScene *scene, uint32_t width, uint32_t height);
+uint32_t scene_host_read(OpagentScene *scene, uint8_t *rgba, size_t len);
+
+#endif

@@ -1,0 +1,121 @@
+// Draws the scene to a PNG on a desk, through the same calls the phone makes, and prints what a frame costs here.
+//   render OUT.png [time_of_day] [start] [page] [calm] [WxH] [seconds] [theme_strength sky horizon ground accent]
+#include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
+
+#include "../host/scene.h"
+
+static uint32_t crc_table[256];
+
+static uint32_t crc(uint32_t c, const uint8_t *p, size_t n) {
+    for (size_t i = 0; i < n; i++) c = crc_table[(c ^ p[i]) & 0xff] ^ (c >> 8);
+    return c;
+}
+
+static void big_endian(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (24 - 8 * i)); }
+
+static void chunk(FILE *f, const char *type, const uint8_t *data, uint32_t n) {
+    uint8_t word[4];
+    big_endian(word, n);
+    fwrite(word, 1, 4, f);
+    fwrite(type, 1, 4, f);
+    if (n) fwrite(data, 1, n, f);
+    uint32_t c = crc(0xffffffffu, (const uint8_t *)type, 4);
+    big_endian(word, ~crc(c, data, n));
+    fwrite(word, 1, 4, f);
+}
+
+// PNG with stored (uncompressed) deflate blocks: no library needed.
+static bool write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t h) {
+    for (uint32_t i = 0; i < 256; i++) {
+        uint32_t c = i;
+        for (int k = 0; k < 8; k++) c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+        crc_table[i] = c;
+    }
+    size_t row = (size_t)w * 4 + 1, raw = row * h;
+    uint8_t *z = malloc(raw + (raw / 65535 + 1) * 5 + 6), *o = z;
+    if (z == NULL) return false;
+    *o++ = 0x78;
+    *o++ = 0x01;
+    uint32_t a = 1, b = 0;
+    size_t left = 0;
+    for (size_t i = 0; i < raw; i++) {
+        if (left == 0) {
+            left = raw - i < 65535 ? raw - i : 65535;
+            *o++ = i + left == raw;
+            *o++ = (uint8_t)left;
+            *o++ = (uint8_t)(left >> 8);
+            *o++ = (uint8_t)~left;
+            *o++ = (uint8_t)(~left >> 8);
+        }
+        uint8_t v = i % row == 0 ? 0 : rgba[i / row * w * 4 + i % row - 1];
+        *o++ = v;
+        left--;
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
+    big_endian(o, b << 16 | a);
+    o += 4;
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) { free(z); return false; }
+    uint8_t head[13] = { [8] = 8, [9] = 6 };
+    big_endian(head, w);
+    big_endian(head + 4, h);
+    fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+    chunk(f, "IHDR", head, 13);
+    chunk(f, "IDAT", z, (uint32_t)(o - z));
+    chunk(f, "IEND", NULL, 0);
+    free(z);
+    bool ok = !ferror(f);
+    return fclose(f) == 0 && ok;
+}
+
+static double ms_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) { fprintf(stderr, "usage: render OUT.png [time] [start] [page] [calm] [WxH] [seconds] [strength sky horizon ground accent]\n"); return 2; }
+    float number[4] = { 0.76f, 0.0f, 0.0f, 0.0f };
+    for (int i = 0; i < 4 && i + 2 < argc; i++) number[i] = strtof(argv[i + 2], NULL);
+    unsigned w = 1080, h = 2340;
+    if (argc > 6 && sscanf(argv[6], "%ux%u", &w, &h) != 2) return 2;
+    float seconds = argc > 7 ? strtof(argv[7], NULL) : 1.0f;
+    OpagentSceneState state = { .time_of_day = number[0], .page = number[2], .calm = number[3] != 0.0f };
+    if (argc > 12) {
+        state.theme_strength = strtof(argv[8], NULL);
+        uint32_t *colour[] = { &state.sky, &state.horizon, &state.ground, &state.accent };
+        for (int i = 0; i < 4; i++) *colour[i] = (uint32_t)strtoul(argv[9 + i], NULL, 16);
+    }
+    OpagentScene *scene = opagent_scene_create(7, number[1]);
+    opagent_scene_set_state(scene, &state);
+    opagent_scene_set_offscreen(scene, w, h);
+    opagent_scene_set_quality(scene, 1.0f, 60);
+
+    uint64_t now = 1000000000ull;
+    double begun = ms_now();
+    uint32_t answer = opagent_scene_tick(scene, now);
+    double first = ms_now() - begun;
+    uint32_t frames = 0;
+    begun = ms_now();
+    while (answer == SCENE_DREW && (float)frames < seconds * 60.0f) {
+        now += 16666667ull;
+        answer = opagent_scene_tick(scene, now);
+        if (answer == SCENE_DREW) frames++;
+    }
+    double each = frames ? (ms_now() - begun) / frames : 0.0;
+    OpagentSceneStats stats;
+    opagent_scene_stats(scene, &stats);
+    size_t size = (size_t)w * h * 4;
+    uint8_t *rgba = malloc(size);
+    bool ok = rgba && opagent_scene_read(scene, rgba, size) && write_png(argv[1], rgba, w, h);
+    printf("%s: %s, %ux%u, %u triangles, %llu frames, first %.0f ms, then %.1f ms each, %.1f MB, %u recoveries, last answer %u\n",
+        ok ? argv[1] : "FAILED", stats.device, stats.width, stats.height, stats.triangles,
+        (unsigned long long)stats.frames, first, each, (double)stats.gpu_bytes / 1e6, stats.recoveries, answer);
+    free(rgba);
+    opagent_scene_destroy(scene);
+    return ok ? 0 : 1;
+}

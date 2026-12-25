@@ -1,0 +1,58 @@
+/// The library's front door: the C interface of `host/scene.h`. A Blood library exports only what Blood exports, so each
+/// call is passed straight on to the host. Handles and pointers cross as plain numbers and the host checks them.
+namespace scene
+
+extern service Host {
+    fn create(seed: u32, start: f32) -> u64 = "scene_host_create"
+    fn destroy(scene: u64) = "scene_host_destroy"
+    fn set_surface(scene: u64, window: u64, width: u32, height: u32) = "scene_host_set_surface"
+    fn set_offscreen(scene: u64, width: u32, height: u32) = "scene_host_set_offscreen"
+    fn resize(scene: u64, width: u32, height: u32) = "scene_host_resize"
+    fn set_state(scene: u64, state: u64) = "scene_host_set_state"
+    fn set_quality(scene: u64, render_scale: f32, fps: u32) = "scene_host_set_quality"
+    fn tick(scene: u64, frame_time_ns: u64) -> u32 = "scene_host_tick"
+    fn pause(scene: u64) = "scene_host_pause"
+    fn resume(scene: u64) = "scene_host_resume"
+    fn stats(scene: u64, out: u64) = "scene_host_stats"
+    fn read(scene: u64, rgba: u64, len: u64) -> u32 = "scene_host_read"
+}
+
+@export("opagent_scene_create")
+pub fn create(seed: u32, start: f32) -> u64 needs { Host } { Host.create(seed, start) }
+
+@export("opagent_scene_destroy")
+pub fn destroy(scene: u64) needs { Host } { Host.destroy(scene) }
+
+@export("opagent_scene_set_surface")
+pub fn set_surface(scene: u64, window: u64, width: u32, height: u32) needs { Host } {
+    Host.set_surface(scene, window, width, height)
+}
+
+@export("opagent_scene_set_offscreen")
+pub fn set_offscreen(scene: u64, width: u32, height: u32) needs { Host } { Host.set_offscreen(scene, width, height) }
+
+@export("opagent_scene_resize")
+pub fn resize(scene: u64, width: u32, height: u32) needs { Host } { Host.resize(scene, width, height) }
+
+@export("opagent_scene_set_state")
+pub fn set_state(scene: u64, state: u64) needs { Host } { Host.set_state(scene, state) }
+
+@export("opagent_scene_set_quality")
+pub fn set_quality(scene: u64, render_scale: f32, fps: u32) needs { Host } {
+    Host.set_quality(scene, render_scale, fps)
+}
+
+@export("opagent_scene_tick")
+pub fn tick(scene: u64, frame_time_ns: u64) -> u32 needs { Host } { Host.tick(scene, frame_time_ns) }
+
+@export("opagent_scene_pause")
+pub fn pause(scene: u64) needs { Host } { Host.pause(scene) }
+
+@export("opagent_scene_resume")
+pub fn resume(scene: u64) needs { Host } { Host.resume(scene) }
+
+@export("opagent_scene_stats")
+pub fn stats(scene: u64, out: u64) needs { Host } { Host.stats(scene, out) }
+
+@export("opagent_scene_read")
+pub fn read(scene: u64, rgba: u64, len: u64) -> u32 needs { Host } { Host.read(scene, rgba, len) }
