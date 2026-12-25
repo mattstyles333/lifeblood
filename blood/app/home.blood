@@ -15,7 +15,7 @@ pub const FADE: f32 = 56.0
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
-/// The clock's node. Holding it shows the scene's numbers.
+/// The clock's node. Holding it opens Settings.
 pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
 
 /// The one left edge of the page's words: the page's own, or further in where a panel's words can't reach it.
@@ -47,7 +47,7 @@ priv fn face(look: kit.Look) -> ui.Font {
     ui.Font { face: if font.face == kit.LAND_LIGHT { kit.LAND_PLAIN } else { font.face }, ..font }
 }
 
-priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str) {
+priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str, ink: ui.Color) {
     v.stack("clock", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // Unseen and only as wide as the time: what TalkBack reads and where a hold counts.
         let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: face(look) })
@@ -56,7 +56,7 @@ priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str) {
         // as soon as the draw step measures a hair wider than the layout did. Keyed by the time, so a minute fades.
         v.stack("seen", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             let moving = v.style(ui.Style {
-                color: .Some(look.ink)
+                color: .Some(ink)
                 font: face(look)
                 fade_enter: true
                 fade_exit: true
@@ -69,21 +69,55 @@ priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str) {
     }
 }
 
+/// The node that heads the page for TalkBack: the clock, or what holds its place while "Show clock" is off.
+pub fn heading(c: next.Ctx) -> ui.Id {
+    if c.model.home.clock { clock_id() } else { next.within(.Home).child("home").child("words").child("clock").child("hidden") }
+}
+
+/// The clock's place while it is off: nothing to see, and a hold on it opens Settings, as on the classic home.
+priv fn no_clock(look: kit.Look, mut v: ui.View<Msg>, time: str) {
+    v.stack("clock", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let none = ui.Color.clear()
+        v.stack("room", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            let unseen = v.style(ui.Style { color: .Some(none), font: face(look) })
+            v.text_box("time", time, .Hug, .Hug, unseen)
+            v.decorative()
+        }
+        let st = v.style(ui.Style {
+            bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none)
+            color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+            font: ui.Font.sized(1.0, look.body.face)
+        })
+        v.button_box("hidden", "Settings", .Fill, .Fill, st, .Nothing)
+    }
+}
+
 pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let followed = next.lines.shows(c)
     v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // With lines under it, the ground runs on into theirs, and fades there.
-        ground(mut v, look, !followed)
+        if c.model.home.clock || followed { ground(mut v, look, !followed) }
         let room = ui.Insets { left: edge(look), top: c.top + TOP, right: look.page_pad, bottom: if followed { look.gap } else { FADE } }
         v.col("words", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
-            clock(mut v, look, c.model.clock)
+            // Silent dims the clock and the date; over the ground they stay readable at every hour.
+            let silent = c.model.home.ringer == "silent"
             let date = match c.model.home.ringer {
                 "vibrate" => "${c.model.line} · Vibrate"
                 "silent" => "${c.model.line} · Silent"
                 _ => c.model.line.clone()
             }
-            kit.text(mut v, look, "date", .Body, date)
+            if c.model.home.clock {
+                clock(mut v, look, c.model.clock, if silent { look.ink.with_alpha(0.72) } else { look.ink })
+                kit.text(mut v, look, "date", .Body, date, if silent { .Soft } else { .Ink })
+            } else {
+                no_clock(look, mut v, c.model.clock)
+                v.stack("date", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: look.font(.Body) })
+                    v.text_box("words", date, .Fill, .Hug, unseen)
+                    v.decorative()
+                }
+            }
             if c.counting {
                 v.spacer("gap", .Fill, .Fixed { pt: look.gap })
                 kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft)
@@ -154,6 +188,24 @@ pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _ou
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+const SEARCH: str = "Search"
+const ASK: str = "Ask"
+const SETTINGS: str = "Open Settings"
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+pub fn touch(mut _s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if t.phase is .Hold && !c.model.home.clock && t.id == heading(c) {
+        out.send(.Buzz { kind: "hold" })
+        out.go(.Page { name: "settings" })
+    }
+    if !(t.phase is .Act) || t.id != heading(c) { return }
+    if c.action == SEARCH { out.go(.Open { layer: .Search }) }
+    else if c.action == ASK { out.go(.Open { layer: .Ask }) }
+    else if c.action == SETTINGS { out.go(.Page { name: "settings" }) }
+}
+
+/// What TalkBack offers on the home page beside the pages and the ringer, which playback.blood holds.
+pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    list.push(ui.android.ReaderAction { id: heading(c), label: SEARCH })
+    list.push(ui.android.ReaderAction { id: heading(c), label: ASK })
+    list.push(ui.android.ReaderAction { id: heading(c), label: SETTINGS })
+}

@@ -55,7 +55,7 @@
     X(CreateRenderPass) X(DestroyRenderPass) X(CreateShaderModule) X(DestroyShaderModule) \
     X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) X(CreateDescriptorPool) X(DestroyDescriptorPool) \
     X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreatePipelineLayout) X(DestroyPipelineLayout) \
-    X(CreateGraphicsPipelines) X(DestroyPipeline) X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) \
+    X(CreateGraphicsPipelines) X(DestroyPipeline) X(CreatePipelineCache) X(DestroyPipelineCache) X(GetPipelineCacheData) X(CreateCommandPool) X(DestroyCommandPool) X(ResetCommandPool) \
     X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CmdBeginRenderPass) X(CmdEndRenderPass) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) \
@@ -182,6 +182,10 @@ typedef struct Gpu {
     bool offscreen;
     Pass passes[FLAT + 1];
 
+    VkPipelineCache cache;
+    const char *cache_path;  // the scene's own, or empty
+    size_t cache_saved;      // bytes in the file
+
     Targets targets;
     uint64_t bytes;
     char name[64];
@@ -196,7 +200,8 @@ typedef enum Outcome {
 } Outcome;
 
 // device.c
-bool gpu_open(Gpu *gpu, bool offscreen, uint32_t seed);
+bool gpu_open(Gpu *gpu, bool offscreen, uint32_t seed, const char *cache_path);
+void gpu_cache_save(Gpu *gpu);
 void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
