@@ -30,6 +30,7 @@ internal data class HomeSlice(
     val charging: Boolean,
     val charge: Float,
     val music: Boolean,
+    val media: Boolean,
     val quote: String,
     val author: String,
     val lines: List<LineRow>,
@@ -161,6 +162,7 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
         charging = s.charging,
         charge = if (s.charge.isFinite()) s.charge.coerceIn(0f, 1f) else 0f,
         music = s.musicPlaying,
+        media = s.musicPresent,
         // An agent's quote takes the daily one's place, as on Opagent's own home.
         quote = agent?.text ?: s.quote,
         author = if (agent != null) agent.detail.orEmpty() else s.quoteAuthor,

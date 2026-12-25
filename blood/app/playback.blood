@@ -21,10 +21,10 @@ pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let home = c.model.home
-    let shown = home.music || s.kept
+    let shown = home.music || home.media || s.kept
     let open = ui.clamp01(v.spring("in", if shown { 1.0 } else { 0.0 }, look.enter))
     let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
-    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
         if home.hint == "silent" {
             middle(mut v, "hint") { mut v =>
                 // On the theme's surface, so that it can be read over a bright scene.
@@ -166,8 +166,7 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
         .Toggle => "toggle"
         .Next => "next"
         .Grant => {
-            // Today's home has the line that opens Do Not Disturb access.
-            out.send(.Classic { screen: "home" })
+            out.send(.RingerAccess)
             return
         }
     }
@@ -200,7 +199,7 @@ pub fn touch(mut _s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
 }
 
 pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
-    if c.model.home.music || s.kept { list.push(ui.android.ReaderAction { id: play_id(), label: OPEN }) }
+    if c.model.home.music || c.model.home.media || s.kept { list.push(ui.android.ReaderAction { id: play_id(), label: OPEN }) }
     let now = c.model.home.ringer
     if now != "sound" { list.push(ui.android.ReaderAction { id: ringer_id(), label: TO_SOUND }) }
     if now != "vibrate" { list.push(ui.android.ReaderAction { id: ringer_id(), label: TO_VIBRATE }) }

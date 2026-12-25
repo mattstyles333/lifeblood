@@ -21,6 +21,12 @@ pub struct Ctx {
     pub action: str = ""
     /// The clock was held to show the scene's numbers.
     pub counting: bool = false
+    /// The app sheet's rows that are built: those in view and a few beside them, none while only the dock shows.
+    pub rows_from: u64 = 0
+    pub rows_to: u64 = 0
+    /// Where the finger was when the app menu opened, so that it opens beside the icon.
+    pub at_x: f32 = 0.0
+    pub at_y: f32 = 0.0
 }
 
 /// What can lie over the pages.

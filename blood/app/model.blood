@@ -18,6 +18,8 @@ pub struct HomeSlice {
     pub charging: bool = false
     pub charge: f32 = 0.0
     pub music: bool = false
+    /// Some app has music playing or paused.
+    pub media: bool = false
     pub quote: str = ""
     pub author: str = ""
     pub lines: Vec<Line> = []
