@@ -258,7 +258,10 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
         .Given => f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
         .Watch => {
             if cancelled || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
-            else if f.finger.taps.tap(g.x, g.y, t_ns) is .Triple { f.tell(.Triple, 0.0, 0.0) }
+            else if f.finger.taps.tap(g.x, g.y, t_ns) is .Triple {
+                // Three taps on the empty home page ask.
+                if f.bare_home() { f.open_layer(mut w, .Ask) } else { f.tell(.Triple, 0.0, 0.0) }
+            }
         }
         _ => ()
     }
@@ -298,7 +301,13 @@ pub fn Frame.finger_held(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.tell(.Hold, 0.0, 0.0)
 }
 
-/// Once a frame: a double tap is one only when no third has come.
+/// Once a frame: a double tap is one only when no third has come. On the empty home page it is the next theme.
 pub fn Frame.finger_tick(mut f: Frame, now_ns: u64) {
-    if f.finger.mode is .Idle && f.finger.taps.tick(now_ns) is .Double { f.tell(.Double, 0.0, 0.0) }
+    if !(f.finger.mode is .Idle) || !(f.finger.taps.tick(now_ns) is .Double) { return }
+    if !f.bare_home() {
+        f.tell(.Double, 0.0, 0.0)
+        return
+    }
+    let next: kit.Theme = match f.shift.theme { .Signal => .Land, .Land => .Glass, .Glass => .Signal }
+    f.choose_theme(next, f.finger.x, f.finger.y, now_ns)
 }

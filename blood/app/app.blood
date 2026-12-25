@@ -14,6 +14,8 @@ extern service Host {
     fn set_page(at: f32) = "next_set_page"
     fn register_command(vm: u64) = "next_command_register"
     fn command(json: [u8]) -> u32 = "next_command"
+    /// What lies over the scene, six numbers a panel, to `Bridge.panels`.
+    fn set_panels(values: [f32]) = "next_set_panels"
 }
 
 pub struct App {
@@ -82,7 +84,8 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let bytes: u32 = if app.field() is .Some((i, _)) { app.frame.c.fields.budget(i) } else { 0 }
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
-    let wait = if app.frame.finger.taps.waiting() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    // So does a change of theme, to its last frame.
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -109,7 +112,7 @@ priv fn App.field(app: App) -> Option<(u64, ui.Id)> {
 /// Handles one event. Answers the bits only it needs.
 priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8]) -> u32 needs { Host, ui.WindowHost } {
     if ev.kind == ui.android.EV_EXTERNAL {
-        app.hear(handle, ev.a, data)
+        app.hear(handle, ev.a, data, std.num.max<u64>(ev.t_ns, app.surface.inner.window.now_ns))
         return 0
     }
     if ev.kind == ui.android.EV_EDGES {
@@ -195,7 +198,7 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
 }
 
 /// A slice, or something else the shell has to say.
-priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8]) needs { Host, ui.WindowHost } {
+priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) needs { Host, ui.WindowHost } {
     if code == HOLD {
         if read_point(data) is .Some((x, y)) { app.held(x, y) }
         return
@@ -211,7 +214,12 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8]) needs { Host,
         if app.frame.c.icons.read(handle, data) { app.surface.inner.window.invalidate() }
         return
     }
+    let hour = app.frame.c.model.look.hour
     let shared = app.frame.c.model.read(code, data)
+    if code == LOOK && shared {
+        app.frame.c.look.calm = app.frame.c.look.calm || app.frame.c.model.look.calm
+        app.frame.heard_look(hour, now_ns)
+    }
     let own = app.frame.screens.read(code, data)
     if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
     // The numbers come every second and show only after they were asked for.
@@ -308,6 +316,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.c.now_ns = app.surface.inner.window.now_ns
     app.frame.finger_tick(ev.t_ns)
     app.frame.obey(mut app.surface.inner.window)
+    app.frame.retint(mut app.surface.inner.window, ev.t_ns)
     app.frame.follow(mut app.surface.inner.window)
     let held = app.surface.inner.window.pressed()
     if held != app.frame.c.look.held {
@@ -316,6 +325,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     }
     app.surface.step(app.frame, handle)
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    // After the layout, so that the panels are where this frame draws them.
+    if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
 

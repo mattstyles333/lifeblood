@@ -14,6 +14,7 @@ Built into `libnext.so` by the Gradle module `next/`; the shell there shows it i
 | `icons.blood` | app icons, from bytes to images |
 | `../kit` | the three themes and their parts; a dependency, through `../workspace.blood` |
 | `bridge.blood` | codes and commands, mirrored in `Bridge.kt` |
+| `settings.blood` | the Look page: the three themes and "All settings"; the last page of the pager when the page order has none |
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |
 | `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt`, and the place between the pages |
@@ -42,6 +43,9 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
 - **Commands.** `out.send(.Hide { key })` queues one, `out.launch(key, id)` starts an app out of a node, `out.go(.Open {
   layer: .Menu })` moves the frame. Each happens once. Send only from `on` and `touch`, never from `draw`.
 - **Ids.** `next.within(.Apps).child("grid")` is what the screen drew at its top as `"grid"`.
+- **Theme changes** are the frame's: `kit.Shift` in `frame.blood` makes `c.look` each frame, so a screen draws from
+  `c.look` and does nothing else. A screen's `kit.ask_panel` is keyed `"ask_panel"`, so that the scene softens what
+  lies under it.
 - **Looks.** Only through `c.look` and `kit.text`. Every control needs words for TalkBack, and at least 48 points.
 - **Motion.** What follows a finger is a pinned track (`Frame.slide` shows it), never state that rebuilds the tree.
 - **Text.** `c.fields.declare(mut v, "note", "Note", style)` inside a box of the screen; `out.go(.Focus { field: "note" })`
