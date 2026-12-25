@@ -88,6 +88,7 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
         json(Bridge.DOCK, of(::dockSlice)),
         json(Bridge.SESSIONS, of(::sessionsSlice)),
         json(Bridge.PEEK, of { peekSlice(it.peek) }),
+        *com.folio.launcher.next.pages.sessionSlices(model),
         json(
             Bridge.SEARCH,
             combine(model.state, model.searchHint, model.searchPicks, ears.state) { state, hint, picks, heard ->

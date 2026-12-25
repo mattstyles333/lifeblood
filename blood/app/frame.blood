@@ -227,6 +227,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
 pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     if !f.open[rank] { return }
     f.open[rank] = false
+    if layer_screen(rank) is .Docket { f.out.send(.Raw { json: next.docket.CLOSE }) }
     send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
     send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
     // The keyboard goes with the field.

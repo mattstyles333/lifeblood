@@ -23,6 +23,9 @@ pub struct Hold {
     priv asked_ns: u64 = 0
 }
 
+/// No hold under way: what a screen outside the kit starts from.
+pub fn no_hold() -> Hold { Hold {} }
+
 /// Takes a step in the screen's `on`. Gives the item once, at the moment the action should
 /// happen. `shown` says whether that item's button is still on screen and still waiting: a button that goes away while
 /// held sends no `Drop`, so this is what stops it from acting.

@@ -1,22 +1,346 @@
-/// A session's ticket, over the pages.
+/// A session's ticket, over the pages: what it asks, what it last said, and a box to reply in.
 namespace next.docket
 
-pub enum Msg { Nothing }
+pub enum Msg {
+    Close
+    OpenCode
+    Pick { field: u64, at: u64 }
+    Flag { field: u64, yes: bool }
+    Answer
+    Deny
+    Send
+    Hold(kit.HoldStep)
+}
+
+/// What frame.blood sends when the docket is closed by any way, Back included.
+pub const CLOSE: str = "{\"do\":\"s_close\"}"
+
+@derive(std.Json, std.Eq)
+pub struct Option_ { pub value: str = "", pub label: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Field {
+    pub title: str = ""
+    pub detail: str = ""
+    @std.Json(rename: "type") pub kind: str = "text"
+    pub required: bool = true
+    pub custom: bool = false
+    pub options: Vec<Option_> = []
+}
+
+@derive(std.Json, std.Eq)
+pub struct Asked {
+    pub id: str = ""
+    pub kind: str = ""
+    pub title: str = ""
+    pub print: str = ""
+    pub resources: str = ""
+    pub message: str = ""
+    pub cut: bool = false
+    pub answerable: bool = false
+    pub approvable: bool = false
+    pub fields: Vec<Field> = []
+}
+
+@derive(std.Json, std.Eq)
+pub struct Slice {
+    pub open: str = ""
+    pub title: str = ""
+    pub project: str = ""
+    pub state: str = ""
+    pub loading: bool = false
+    pub failed: bool = false
+    pub said: str = ""
+    pub notice: str = ""
+    pub busy: bool = false
+    pub installed: bool = false
+    pub asks: Vec<Asked> = []
+}
+
+/// The values picked for one question. `flag`: 1 yes, 0 no, -1 not chosen.
+@derive(std.Json)
+pub struct Input {
+    pub i: u64 = 0
+    pub text: str = ""
+    pub picked: Vec<str> = []
+    pub flag: i32 = -1
+}
+
+@derive(std.Json)
+struct Command {
+    @std.Json(rename: "do") act: str
+    open: str = ""
+    ask: str = ""
+    print: str = ""
+    by: str = ""
+    text: str = ""
+    inputs: Vec<Input> = []
+}
+
+priv fn send(mut out: next.Out, move c: Command) { out.send(.Raw { json: std.json.encode<Command>(c) }) }
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub at: Slice = Slice {}
+    /// The ask that `inputs` belong to, as it was shown.
+    pub print: str = ""
+    pub inputs: Vec<Input> = []
+    /// The ask a press has answered: its buttons rest until the shell says it didn't go.
+    pub sent: str = ""
+    pub replied: str = ""
+    pub hold: kit.Hold = kit.no_hold()
+    /// Numbers the request on screen: a new one for every other session, request or wording, never used twice.
+    pub serial: u64 = 1
+    pub asked: str = ""
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code != next.PEEK { return false }
-    s.raw = data.to_vec()
+    if code != next.sessions.DOCKET { return false }
+    let .Some(got) = next.decode<Slice>(data) else { return false }
+    let print = if got.asks.is_empty() { "" } else { got.asks[0].print.clone() }
+    let asked = if got.asks.is_empty() { "" } else { got.asks[0].id.clone() }
+    // Another request, or changed words: nothing picked or held carries over.
+    if print != s.print || asked != s.asked || got.open != s.at.open {
+        s.serial += 1
+        s.asked = move asked
+        s.print = move print
+        s.inputs = []
+        if !got.asks.is_empty() { for i in 0..got.asks[0].fields.len() { s.inputs.push(Input { i }) } }
+        s.sent = ""
+    }
+    if got.open != s.at.open { s.replied = "" }
+    if got.notice != "" && got.notice != "Sent." {
+        s.sent = ""
+        s.replied = ""
+    }
+    s.at = move got
     true
 }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+priv fn Input.has(x: Input, value: str) -> bool {
+    for p in x.picked { if p == value { return true } }
+    false
+}
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+/// The field the reply box fills: the one question that takes typed words, if only one does.
+priv fn typed(a: Asked) -> Option<u64> {
+    let found: Option<u64> = .None
+    let many: u64 = 0
+    for i in 0..a.fields.len() {
+        let f = a.fields[i]
+        if f.kind != "bool" && (f.custom || f.options.is_empty()) {
+            found = .Some(i)
+            many += 1
+        }
+    }
+    if many == 1 { found } else { .None }
+}
+
+/// Whether this card can answer the form: at most one question wants typing, unless the others have choices to pick.
+priv fn fits(a: Asked) -> bool {
+    let bare: u64 = 0
+    for f in a.fields { if f.kind != "bool" && f.options.is_empty() { bare += 1 } }
+    bare <= 1
+}
+
+priv fn missing(s: State, a: Asked, words: str) -> u64 {
+    let n: u64 = 0
+    let box = typed(a)
+    let any = false
+    for i in 0..a.fields.len() {
+        if i >= s.inputs.len() { break }
+        let x = s.inputs[i]
+        let has = x.flag >= 0 || !x.picked.is_empty() || (box == .Some(i) && words.trim() != "")
+        any = any || has
+        if a.fields[i].required && !has { n += 1 }
+    }
+    if n == 0 && !any { 1 } else { n }
+}
+
+priv fn resting(s: State, a: Asked) -> bool { s.at.busy || s.sent == a.id }
+
+priv fn question(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked) {
+    let look = c.look
+    for i in 0..a.fields.len() {
+        let f = a.fields[i]
+        v.col("q$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            kit.text(mut v, look, "title", .Body, f.title)
+            if f.detail != "" { kit.text(mut v, look, "detail", .Meta, f.detail, .Soft) }
+            if a.answerable && i < s.inputs.len() {
+                let x = s.inputs[i]
+                if f.kind == "bool" {
+                    v.row("flag", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                        kit.chip(mut v, look, "yes", "Yes", x.flag == 1, .Flag { field: i, yes: true })
+                        kit.chip(mut v, look, "no", "No", x.flag == 0, .Flag { field: i, yes: false })
+                    }
+                }
+                for k in 0..f.options.len() {
+                    let o = f.options[k]
+                    kit.chip(mut v, look, "o$k", o.label, x.has(o.value), .Pick { field: i, at: k })
+                }
+            } else {
+                for k in 0..f.options.len() { kit.text(mut v, look, "o$k", .Meta, "· ${f.options[k].label}", .Soft) }
+            }
+        }
+    }
+    if a.answerable && fits(a) {
+        if typed(a) is .Some(_) { box(c, mut v, "Your answer") }
+        let n = missing(s, a, c.fields.text("reply"))
+        let label = if resting(s, a) { "Sending…" } else if n == 0 { "Send answer" } else { "Answer $n more" }
+        kit.button(mut v, look, "answer", label, if n == 0 && !resting(s, a) { .Filled } else { .Quiet }, .Answer)
+    } else {
+        kit.text(mut v, look, "elsewhere", .Body, "Answer this one in OpenCode.", .Soft)
+    }
+}
+
+priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked) {
+    let look = c.look
+    // The whole request comes first and the buttons after it, so it has been passed before it can be approved.
+    if a.resources != "" { kit.panel(mut v, look, "what") { mut v => kit.text(mut v, look, "code", .Meta, a.resources) } }
+    if a.message != "" { kit.text(mut v, look, "message", .Body, a.message) }
+    if resting(s, a) {
+        kit.text(mut v, look, "sending", .Body, "Sending…", .Soft)
+        return
+    }
+    if a.approvable {
+        kit.hold_button(mut v, look, "approve", "Hold to approve once", s.serial, s.hold, |step| .Hold(step))
+    } else {
+        kit.text(mut v, look, "cut", .Body, "Not all of it fits here. Open it in OpenCode to approve.", .Soft)
+    }
+    if a.answerable { kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny) }
+}
+
+priv fn box(c: next.Ctx, mut v: ui.View<Msg>, label: str) {
+    v.stack("box", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let style = ui.Style {
+            bg: .Some(c.look.ink.with_alpha(c.look.wash)), border: .Some(c.look.soft), border_w: 1.0,
+            radius: c.look.corner_control, pad: ui.Insets.xy(12.0, 8.0),
+        }
+        c.fields.declare(mut v, "reply", label, style)
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let p = s.at
+    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.7)) })
+    v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + 40.0, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
+        let solid = look
+        solid.panel = look.ground.with_alpha(0.97)
+        solid.corner_panel = std.num.max<f32>(look.corner_panel, 6.0)
+        v.col("docked", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: c.keyboard } }) { mut v =>
+            let card = v.style(ui.Style { bg: .Some(solid.panel), radius: solid.corner_panel, border: .Some(look.edge), border_w: look.edge_w, clip_children: true })
+            v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+                v.scroll("body", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets.all(look.page_pad) }) { mut v =>
+                    if p.open == "" {
+                        kit.empty(mut v, look, "gone", "No session here", "It may have finished or been closed. Go back to the list.")
+                    } else {
+                        kit.text(mut v, look, "title", .Title, p.title)
+                        let state = if p.state == "needsyou" { "Needs you" } else if p.state == "working" { "Working" }
+                            else if p.state == "failed" { "Failed" } else { "Finished" }
+                        let line = if p.project == "" { state.clone() } else { "$state · ${p.project}" }
+                        kit.text(mut v, look, "state", .Meta, line, if p.state == "needsyou" { .Accent } else if p.state == "working" { .Live } else if p.state == "failed" { .Fail } else { .Soft })
+                        if p.state == "working" { kit.progress(mut v, look, "live", "Working") }
+                        if p.notice != "" { kit.text(mut v, look, "notice", .Body, p.notice, .Accent) }
+                        if p.failed { kit.text(mut v, look, "failed", .Body, "Couldn't read it just now. It tries again by itself.", .Fail) }
+                        if p.loading { kit.text(mut v, look, "loading", .Body, "Reading…", .Soft) }
+                        if !p.asks.is_empty() {
+                            let a = p.asks[0]
+                            v.col("ask", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
+                                let many = p.asks.len()
+                                kit.text(mut v, look, "asks", .Meta, if many > 1 { "Asks you · 1 of $many" } else { "Asks you" }, .Accent)
+                                if a.title != "" { kit.text(mut v, look, "what_title", .Title, a.title) }
+                                if a.kind == "permission" { permission(s, c, mut v, a) } else { question(s, c, mut v, a) }
+                            }
+                        }
+                        if p.said != "" {
+                            kit.divider(mut v, look, "rule")
+                            kit.text(mut v, look, "said_label", .Meta, "Last said", .Soft)
+                            kit.text(mut v, look, "said", .Body, p.said)
+                        }
+                        if p.asks.is_empty() && !p.loading {
+                            box(c, mut v, "Reply to session")
+                            let words = "${c.fields.text("reply").trim()}"
+                            let done = words != "" && words == s.replied
+                            let label = if p.busy { "Sending…" } else if done { "Sent" } else { "Send" }
+                            kit.button(mut v, look, "send", label, if words != "" && !done && !p.busy { .Filled } else { .Quiet }, .Send)
+                        }
+                        if p.installed { kit.button(mut v, look, "open", "Open in OpenCode", .Quiet, .OpenCode) }
+                    }
+                }
+                v.col("foot", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.all(8.0) }) { mut v =>
+                    kit.button(mut v, look, "close", "Close", .Quiet, .Close)
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Close => out.go(.Close)
+        .OpenCode => send(mut out, Command { act: "s_opencode", open: s.at.open.clone() })
+        .Flag { field, yes } => {
+            if field < s.inputs.len() { s.inputs[field].flag = if yes { 1 } else { 0 } }
+        }
+        .Pick { field, at } => {
+            if s.at.asks.is_empty() || field >= s.inputs.len() || field >= s.at.asks[0].fields.len() { return }
+            let f = s.at.asks[0].fields[field]
+            if at >= f.options.len() { return }
+            let value = f.options[at].value.clone()
+            let kept: Vec<str> = []
+            let was = false
+            for p in s.inputs[field].picked {
+                if p == value { was = true } else if f.kind == "multi" { kept.push(p.clone()) }
+            }
+            if !was { kept.push(move value) }
+            s.inputs[field].picked = move kept
+        }
+        .Answer => {
+            if s.at.asks.is_empty() { return }
+            let a = s.at.asks[0]
+            let words = c.fields.text("reply")
+            if !a.answerable || resting(s, a) || missing(s, a, words) != 0 { return }
+            let box = typed(a)
+            let inputs: Vec<Input> = []
+            for i in 0..s.inputs.len() {
+                let x = s.inputs[i]
+                let picked: Vec<str> = []
+                for p in x.picked { picked.push(p.clone()) }
+                inputs.push(Input { i, text: if box == .Some(i) { words.clone() } else { "" }, picked, flag: x.flag })
+            }
+            s.sent = a.id.clone()
+            send(mut out, Command { act: "s_answer", open: s.at.open.clone(), ask: a.id.clone(), print: a.print.clone(), inputs })
+            out.send(.Buzz { kind: "press" })
+        }
+        .Deny => {
+            if s.at.asks.is_empty() { return }
+            let a = s.at.asks[0]
+            if !a.answerable || resting(s, a) { return }
+            s.sent = a.id.clone()
+            send(mut out, Command { act: "s_deny", open: s.at.open.clone(), ask: a.id.clone(), print: a.print.clone() })
+            out.send(.Buzz { kind: "press" })
+        }
+        .Send => {
+            let words = "${c.fields.text("reply").trim()}"
+            if words == "" || words == s.replied || s.at.busy || !s.at.asks.is_empty() { return }
+            s.replied = words.clone()
+            send(mut out, Command { act: "s_send", open: s.at.open.clone(), text: words })
+        }
+        .Hold(step) => {
+            if s.at.asks.is_empty() { return }
+            let a = s.at.asks[0]
+            let serial = s.serial
+            let ready = a.approvable && !resting(s, a)
+            let by = match step { .Tap { .. } => "reader", _ => "" }
+            // Only the request that was under the finger from press to release, and still is.
+            let fired = s.hold.on(step, c.now_ns, mut cmds, |item| ready && item == serial, |x| .Hold(x))
+            if fired is .None { return }
+            s.sent = a.id.clone()
+            send(mut out, Command { act: "s_approve", open: s.at.open.clone(), ask: a.id.clone(), print: a.print.clone(), by })
+            out.send(.Buzz { kind: "confirm" })
+        }
+    }
+}
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }

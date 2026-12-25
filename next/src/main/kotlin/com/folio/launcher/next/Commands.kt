@@ -67,6 +67,8 @@ internal class Commands(
     private var leaving = false
     private var searching = false
 
+    private val sessions = com.folio.launcher.next.pages.SessionCommands(activity, view, model, scope, post)
+
     private val lines = LineActions(
         context = activity,
         openPage = { wire ->
@@ -133,6 +135,9 @@ internal class Commands(
             }
             "line_dismiss" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { model.dismissHomeLine(it.id) }
             "shade" -> StatusShade.expand(activity)
+            "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
+            "s_approve", "s_send",
+            -> sessions.run(c)
         }
     }
 
