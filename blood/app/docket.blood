@@ -449,20 +449,76 @@ pub fn follow<M>(mut s: State, mut w: ui.Scene<M>) -> bool {
 
 priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked, words: Says) {
     let look = c.look
-    // The whole request comes first and the buttons after it, so it has been passed before it can be approved.
+    // The buttons are in the foot, where they are whole at the end; Approve comes there only once that end was seen.
     if a.resources != "" { kit.panel(mut v, look, "what") { mut v => kit.code(mut v, look, "code", a.resources) } }
     if a.message != "" { kit.text(mut v, look, "message", .Body, a.message) }
     answered(s, c, mut v, words)
-    if !live(s) { return }
-    // Keyed by the request, so focus and a first confirming press end with it.
-    v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
-        if a.approvable {
-            if s.read { kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step)) }
-        } else {
-            let why = if a.cut { "Not all of it fits here." } else { "This one can't be approved here." }
-            kit.text(mut v, look, "cut", .Body, "$why Open it in OpenCode to approve.", .Soft)
+    if !live(s) || a.approvable { return }
+    let why = if a.cut { "Not all of it fits here." } else { "This one can't be approved here." }
+    kit.text(mut v, look, "cut", .Body, "$why Open it in OpenCode to approve.", .Soft)
+}
+
+/// "Read it first" until the end of the request has been seen, then the hold.
+priv fn approval(s: State, look: kit.Look, mut v: ui.View<Msg>) {
+    if s.read { kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step)) }
+    else { kit.button(mut v, look, "read_first", "Read it first", .Filled, .ReadFirst) }
+}
+
+priv fn close(look: kit.Look, mut v: ui.View<Msg>) { kit.button(mut v, look, "close", "Close", .Quiet, .Close) }
+
+/// How the docket stands in the room there is.
+struct Fit {
+    /// Sideways, under the keyboard or with very large text: less is kept above the card.
+    short: bool
+    /// The request up is answered from the foot.
+    answers: bool
+    /// The foot's buttons stand side by side.
+    side: bool
+    /// Close is at the end of what is read instead of under it.
+    close_below: bool
+    /// The keyboard leaves room to read and no more: Back closes it and the foot returns.
+    no_room: bool
+}
+
+priv fn fit(s: State, c: next.Ctx) -> Fit {
+    let look = c.look
+    let button = std.num.max<f32>(kit.TOUCH, look.pt(look.body.size) * look.body.line + 22.0)
+    // Three buttons one under the other may take two fifths of the screen.
+    let short = c.height - c.top - c.bottom - c.keyboard < (button * 3.0 + 52.0) * 2.5
+    let answers = live(s) && s.at.asks[0].kind == "permission" && (s.at.asks[0].approvable || s.at.asks[0].answerable)
+    let side = short && answers && c.width >= 520.0
+    let need = if !answers { 0.0 } else if side { button } else { button * 2.0 + 8.0 }
+    let no_room = c.keyboard > 0.0 && c.height - c.top - c.bottom - c.keyboard < need + kit.TOUCH * 2.0 + 32.0
+    Fit { short, answers, side, close_below: short && (c.keyboard > 0.0 || answers && !side), no_room }
+}
+
+/// Under what is read: the answers to a permission, and Close. Deny never waits.
+priv fn foot(s: State, c: next.Ctx, mut v: ui.View<Msg>, f: Fit) {
+    let look = c.look
+    if f.no_room || f.close_below && !f.answers { return }
+    let pad = ui.Insets { left: look.page_pad, top: look.gap, right: look.page_pad, bottom: if f.short { look.gap } else { look.page_pad } }
+    v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad }) { mut v =>
+        if !f.answers {
+            close(look, mut v)
+            return
         }
-        if a.answerable && !unfinished(s) { kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
+        let a = s.at.asks[0]
+        // Keyed by the request, so focus and a first confirming press end with it.
+        if f.side {
+            v.grid("answers", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, [.Fr { n: 1.5 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
+                if a.approvable { v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v => approval(s, look, mut v) } }
+                if a.answerable {
+                    v.col("deny${s.serial}", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
+                }
+                close(look, mut v)
+            }
+        } else {
+            v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                if a.approvable { approval(s, look, mut v) }
+                if a.answerable { kit.button(mut v, look, "deny", "Deny", .Quiet, .Deny { item: s.serial }) }
+            }
+            if !f.close_below { close(look, mut v) }
+        }
     }
 }
 
@@ -482,7 +538,9 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let words = says(s)
     // The colour every page stands on, made solid: the list must not show through.
     let ground = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
-    v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + 40.0, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
+    let f = fit(s, c)
+    let above = if f.short { 8.0 } else { 40.0 }
+    v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + above, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
         // Opaque: anything showing through would read as part of the request.
         solid.panel = look.panel.with_alpha(1.0)
@@ -491,7 +549,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             let card = v.style(ui.Style { bg: .Some(solid.panel), radius: solid.corner_panel, border: .Some(look.edge), border_w: look.edge_w, clip_children: true })
             v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
                 // A new request starts at its top, whatever was scrolled before it.
-                v.scroll("body${s.page}", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets.all(look.page_pad) }) { mut v =>
+                v.scroll("body${s.page}", ui.Box { w: .Fill, h: .Fill, min_h: kit.TOUCH, gap: look.gap, pad: ui.Insets.all(look.page_pad) }) { mut v =>
                     if p.open == "" {
                         let why = if p.refused { "OpenCode refused the password. Check the connection in Settings." }
                             else { "It may have finished or been closed. Go back to the list." }
@@ -556,19 +614,10 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         let doubted = p.replyState == "unknown" || !p.earlier.is_empty() || p.check != "" || p.answer == "unknown" || p.kept
                         if p.installed { kit.button(mut v, look, "open", "Open in OpenCode", if doubted { .Filled } else { .Quiet }, .OpenCode) }
                     }
+                    if f.close_below { close(look, mut v) }
                 }
-                // The body's own margins, so Close is as wide as what is above it and never touches it.
-                v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets { left: look.page_pad, top: look.gap, right: look.page_pad, bottom: look.page_pad } }) { mut v =>
-                    if unfinished(s) {
-                        // Keyed by the request, so that focus on Deny never passes to the next one's.
-                        v.col("for${s.serial}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                            kit.button(mut v, look, "read_first", "Read it first", .Filled, .ReadFirst)
-                            // Deny never waits.
-                            if p.asks[0].answerable { kit.button(mut v, look, "deny_early", "Deny", .Quiet, .Deny { item: s.serial }) }
-                        }
-                    }
-                    kit.button(mut v, look, "close", "Close", .Quiet, .Close)
-                }
+                // The body's own margins, so the buttons are as wide as what is above them and never touch it.
+                foot(s, c, mut v, f)
             }
         }
     }

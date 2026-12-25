@@ -81,7 +81,8 @@ pub struct State {
     pub armed: bool = false
     /// A row being swiped, and how far.
     pub swipe: str = ""
-    /// The question that row asked when the swipe began.
+    /// The request that row showed when the swipe began, and its wording.
+    pub swipe_ask: str = ""
     pub swipe_print: str = ""
     pub dx: f32 = 0.0
 }
@@ -105,7 +106,12 @@ priv fn list_id() -> ui.Id { page_id().child("over").child("list") }
 /// A row's button is keyed by what it asks too: focus on it, and its quick answers, never pass to another request.
 priv fn hit_key(r: Row) -> str { "hit ${r.ask} ${r.print}" }
 
-priv fn row_id(r: Row) -> ui.Id { list_id().child(r.open).child(hit_key(r)) }
+/// The first ask stands inside its panel, unless asks are held; every other row is the list's own child.
+priv fn row_id(b: Board, r: Row) -> ui.Id {
+    let lead = !b.held && !b.waiting.is_empty() && b.waiting[0].open == r.open
+    let at = if lead { list_id().child("asked").child("lead").child("body") } else { list_id() }
+    at.child(r.open).child(hit_key(r))
+}
 
 priv fn find(b: Board, open: str) -> Option<Row> {
     for r in b.waiting { if r.open == open { return .Some(r.clone()) } }
@@ -122,9 +128,9 @@ priv fn numbered(b: Board, n: u64) -> Option<Row> {
 }
 
 priv fn under(b: Board, id: ui.Id) -> Option<Row> {
-    for r in b.waiting { if row_id(r) == id { return .Some(r.clone()) } }
-    for r in b.running { if row_id(r) == id { return .Some(r.clone()) } }
-    for r in b.finished { if row_id(r) == id { return .Some(r.clone()) } }
+    for r in b.waiting { if row_id(b, r) == id { return .Some(r.clone()) } }
+    for r in b.running { if row_id(b, r) == id { return .Some(r.clone()) } }
+    for r in b.finished { if row_id(b, r) == id { return .Some(r.clone()) } }
     .None
 }
 
@@ -378,7 +384,10 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                 }
             } else if under(s.board, t.id) is .Some(r) {
                 let most = c.width * next.gesture.ANSWER_MOST
-                if s.swipe != r.open { s.swipe_print = r.print.clone() }
+                if s.swipe != r.open {
+                    s.swipe_ask = r.ask.clone()
+                    s.swipe_print = r.print.clone()
+                }
                 s.swipe = r.open.clone()
                 s.dx = std.num.clamp(t.dx, if r.decline == "" { 0.0 } else { -most }, most)
                 redraw(mut out)
@@ -397,7 +406,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                     if find(s.board, s.swipe) is .Some(r) {
                         let yes = next.gesture.swiped(s.dx, t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
                         let no = r.decline != "" && next.gesture.swiped(-s.dx, -t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
-                        if (yes || no) && r.print == s.swipe_print {
+                        if (yes || no) && r.ask == s.swipe_ask && r.print == s.swipe_print {
                             send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
                             out.send(.Buzz { kind: "confirm" })
                         }
@@ -422,7 +431,7 @@ pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     if s.board.undo != "" { return }
     for r in s.board.waiting {
         if r.quick == "" { continue }
-        list.push(ui.android.ReaderAction { id: row_id(r), label: "Answer yes or first choice" })
-        if r.decline != "" { list.push(ui.android.ReaderAction { id: row_id(r), label: "Answer no" }) }
+        list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: "Answer yes or first choice" })
+        if r.decline != "" { list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: "Answer no" }) }
     }
 }
