@@ -10,7 +10,18 @@
 #define TRIES 5u                    // failures in a row before giving up on a surface
 #define RETRY_NS 250000000ull       // longer after each one
 
+// What the launcher asked for since the last tick. It has its own lock, never held while drawing, so moving a finger
+// never waits for the GPU.
+typedef struct Wishes {
+    pthread_mutex_t lock;
+    OpagentSceneState state;
+    bool has_state, rest, paused;
+    float scale;
+    uint32_t fps;
+} Wishes;
+
 struct OpagentScene {
+    Wishes wishes;
     pthread_mutex_t lock;
     atomic_uint callers;    // waiting for the lock, other than tick
     SceneWorld world;
@@ -23,6 +34,7 @@ struct OpagentScene {
     uint32_t width, height, fps, seed;
     float scale;
     uint32_t failures;  // in a row
+    uint32_t busy;      // ticks in a row without a display buffer
     uint64_t retry_ns;
     OpagentSceneStats stats;
 };
@@ -64,7 +76,12 @@ static uint32_t give_up(OpagentScene *s) {
 // Drops what broke and says when to try again.
 static uint32_t recover(OpagentScene *s, Outcome what, uint64_t now_ns) {
     s->fits = false;
-    if (what == BUSY) { s->fits = true; return SCENE_WAIT; }
+    if (what == BUSY) {
+        s->fits = true;
+        // A display that takes nothing is probably not showing us: ask less and less often, but don't give up.
+        if (++s->busy > 3) s->retry_ns = now_ns + RETRY_NS * (s->busy < 8 ? s->busy - 3 : 4);
+        return SCENE_WAIT;
+    }
     s->failures++;
     if (what != OUTDATED) s->stats.recoveries++;
     if (what == NO_SURFACE) targets_close(&s->gpu, false);
@@ -100,12 +117,14 @@ OpagentScene *scene_host_create(uint32_t seed, float start) {
     OpagentScene *s = calloc(1, sizeof(*s));
     if (s == NULL) return NULL;
     s->seed = seed;
-    s->scale = 1.0f;
-    s->fps = 60;
-    if (!scene_world_open(&s->world, start) || pthread_mutex_init(&s->lock, NULL) != 0) {
+    s->scale = s->wishes.scale = 1.0f;
+    s->fps = s->wishes.fps = 60;
+    if (!scene_world_open(&s->world, start)) {
         free(s);
         return NULL;
     }
+    pthread_mutex_init(&s->lock, NULL); // cannot fail with default attributes
+    pthread_mutex_init(&s->wishes.lock, NULL);
     return s;
 }
 
@@ -124,6 +143,7 @@ void scene_host_destroy(OpagentScene *s) {
     gpu_close(&s->gpu);
     pthread_mutex_unlock(&s->lock);
     pthread_mutex_destroy(&s->lock);
+    pthread_mutex_destroy(&s->wishes.lock);
     free(s);
 }
 
@@ -147,6 +167,7 @@ void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint3
     size_to(s, width, height);
     s->lost = false;
     s->failures = 0;
+    s->busy = 0;
     s->retry_ns = 0;
     scene_world_rest(&s->world);
     pthread_mutex_unlock(&s->lock);
@@ -162,28 +183,57 @@ void scene_host_resize(OpagentScene *s, uint32_t width, uint32_t height) {
 
 void scene_host_set_state(OpagentScene *s, const OpagentSceneState *state) {
     if (s == NULL || state == NULL) return;
-    enter(s);
-    scene_world_state(&s->world, state);
-    pthread_mutex_unlock(&s->lock);
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.state = *state;
+    s->wishes.has_state = true;
+    pthread_mutex_unlock(&s->wishes.lock);
 }
 
 void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     if (s == NULL) return;
-    enter(s);
-    float scale = render_scale >= 0.25f ? (render_scale < 1.0f ? render_scale : 1.0f) : 0.25f; // NaN: 0.25
-    s->fps = fps >= 90 ? 120 : fps >= 45 ? 60 : 30;
-    if (scale != s->scale) {
-        s->scale = scale;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.scale = render_scale >= 0.25f ? (render_scale < 1.0f ? render_scale : 1.0f) : 0.25f; // NaN: 0.25
+    s->wishes.fps = fps >= 90 ? 120 : fps >= 45 ? 60 : 30;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
+void scene_host_pause(OpagentScene *s) {
+    if (s == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.paused = true;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
+void scene_host_resume(OpagentScene *s) {
+    if (s == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    if (s->wishes.paused) s->wishes.rest = true;
+    s->wishes.paused = false;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
+static void take_wishes(OpagentScene *s) {
+    Wishes *w = &s->wishes;
+    pthread_mutex_lock(&w->lock);
+    if (w->has_state) scene_world_state(&s->world, &w->state);
+    bool rest = w->rest;
+    if (w->scale != s->scale) {
+        s->scale = w->scale;
         s->fits = false;
-        scene_world_rest(&s->world);
+        rest = true;
     }
-    pthread_mutex_unlock(&s->lock);
+    s->fps = w->fps;
+    s->paused = w->paused;
+    w->has_state = w->rest = false;
+    pthread_mutex_unlock(&w->lock);
+    if (rest) scene_world_rest(&s->world);
 }
 
 uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
     if (s == NULL) return SCENE_REST;
     if (atomic_load(&s->callers) != 0) return SCENE_WAIT;
     pthread_mutex_lock(&s->lock);
+    take_wishes(s);
     uint32_t answer = SCENE_REST;
     if (s->lost) answer = SCENE_LOST;
     else if (visible(s)) {
@@ -195,6 +245,7 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
             Outcome o = draw(s);
             if (o == DREW) {
                 s->failures = 0;
+                s->busy = 0;
                 s->world.stale = 0;
                 answer = SCENE_DREW;
             } else answer = recover(s, o, now_ns);
@@ -202,21 +253,6 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
     }
     pthread_mutex_unlock(&s->lock);
     return answer;
-}
-
-void scene_host_pause(OpagentScene *s) {
-    if (s == NULL) return;
-    enter(s);
-    s->paused = true;
-    pthread_mutex_unlock(&s->lock);
-}
-
-void scene_host_resume(OpagentScene *s) {
-    if (s == NULL) return;
-    enter(s);
-    if (s->paused) scene_world_rest(&s->world);
-    s->paused = false;
-    pthread_mutex_unlock(&s->lock);
 }
 
 void scene_host_stats(OpagentScene *s, OpagentSceneStats *out) {
@@ -239,6 +275,7 @@ void scene_host_set_offscreen(OpagentScene *s, uint32_t width, uint32_t height) 
     size_to(s, width, height);
     s->lost = false;
     s->failures = 0;
+    s->busy = 0;
     s->retry_ns = 0;
     scene_world_rest(&s->world);
     pthread_mutex_unlock(&s->lock);

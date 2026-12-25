@@ -1,6 +1,7 @@
 // Opagent's living wallpaper: a 3D scene on its own surface, under the interface.
 //
-// Any thread may call any function: calls on one scene wait for each other. When
+// Any thread may call any function but opagent_scene_destroy, which must be the last call: stop ticking first.
+// set_state, set_quality, pause and resume never wait for the GPU; the next tick takes them up. When
 // opagent_scene_set_surface(scene, NULL, 0, 0) returns, the old window is no longer in use, so
 // surfaceDestroyed can return too.
 //
