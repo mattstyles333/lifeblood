@@ -77,6 +77,12 @@ internal class Ears(
         if (words.trim() != _state.value.heard) cancel()
     }
 
+    /** A send that opened nothing is said where the microphone's notes are. */
+    fun failed(to: String) {
+        val name = when (to) { "web" -> "Google"; "maps" -> "Maps"; "music" -> "Spotify"; else -> "that app" }
+        _state.update { it.copy(note = "Couldn't open $name") }
+    }
+
     fun answered(granted: Boolean) {
         _state.update { it.copy(note = context.getString(if (granted) R.string.mic_ready else R.string.mic_refused)) }
     }

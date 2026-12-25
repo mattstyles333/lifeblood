@@ -195,6 +195,9 @@ object LocalAnswer {
         return runCatching { hit.first to ZoneId.of(hit.second) }.getOrNull()
     }
 
+    /** Every zone a time answer may name. */
+    val zoneIds: List<String> get() = ZONES.values.map { it.second }.distinct()
+
     private val ZONES: Map<String, Pair<String, String>> = mapOf(
         "uk" to ("London" to "Europe/London"),
         "london" to ("London" to "Europe/London"),

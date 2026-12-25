@@ -1,26 +1,364 @@
-/// Search, over the pages.
+/// Search, over the pages: one typed line, a page for each place it can go, and those places as tabs over the keyboard.
+/// Enter always does what the page shows. A tab change never sends anything, and a press sends once.
 namespace next.search
 
-pub enum Msg { Nothing }
+pub enum Msg {
+    Tab { at: u64 }
+    /// The first row of Apps: the app Enter opens.
+    Top
+    Row { at: u64 }
+    Google
+    Send
+    Answer
+    Jev
+    Music
+    Project { at: u64 }
+    Mic
+    Nothing
+}
 
 pub struct State {
-    /// The slice as it came, until this screen types it.
-    pub raw: Vec<u8> = []
+    pub slice: Slice = Slice {}
+    ranked: Ranked = Ranked {}
+    opens: std.Map<str, Vec<i64>> = std.Map.new()
+    pub shown: Shown = Shown {}
+    pub typed: str = ""
+    pub tab: u64 = 0
+    open: bool = false
+    /// This opening's name for a send, so that it can't be sent twice and shows only its own result.
+    token: str = ""
+    pick: str = ""
+    /// A session was asked for and the shell has not answered yet.
+    pressed: bool = false
+    /// The words being heard go into the field.
+    hearing: bool = false
+    heard: str = ""
+    /// The field has to take `heard`, or the list behind the words has changed.
+    write: bool = false
+    stale: bool = false
+    /// How far a finger has drawn the pages along, and the pull down, in points.
+    drag: f32 = 0.0
+    pull: f32 = 0.0
+    speed: f32 = 0.0
+    settle: bool = false
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code == next.APPS {
+        let .Some(got) = next.decode<next.AppsSlice>(data) else { return false }
+        s.ranked.rebuild(got.apps)
+        s.ranked.remember(s.opens, s.slice)
+        s.stale = true
+        return false
+    }
+    if code == next.OPENS {
+        let .Some(got) = next.decode<next.OpensSlice>(data) else { return false }
+        s.opens = move got.opens
+        s.ranked.remember(s.opens, s.slice)
+        s.stale = true
+        return false
+    }
     if code != next.SEARCH { return false }
-    s.raw = data.to_vec()
+    let .Some(got) = next.decode<Slice>(data) else { return false }
+    let again = got.picks.len() != s.slice.picks.len() || got.today != s.slice.today || got.suggestions != s.slice.suggestions
+    s.slice = move got
+    if again { s.ranked.remember(s.opens, s.slice) }
+    s.stale = s.stale || again || s.shown.query != s.typed
+    if s.hearing && !s.slice.heard.is_empty() && s.slice.heard != s.heard {
+        s.heard = s.slice.heard.clone()
+        s.write = true
+    }
+    if !s.slice.sending { s.pressed = false }
     true
 }
 
-pub fn draw(_s: State, _c: next.Ctx, mut _v: ui.View<Msg>) {}
+fn State.tabs(s: State) -> u64 { std.num.max<u64>(1, s.slice.tabs.len()) }
 
-pub fn on(mut _s: State, _c: next.Ctx, _m: Msg, mut _cmds: ui.Cmds<Msg>, mut _out: next.Out) {}
+fn State.at(s: State) -> u64 { std.num.min<u64>(s.tab, s.tabs() - 1) }
 
-/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+fn State.to(s: State, at: u64) -> str {
+    if at < s.slice.tabs.len() { s.slice.tabs[at].to.clone() } else { "apps" }
+}
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+/// This opening's last send, if it did anything.
+fn State.outcome(s: State) -> Option<OutcomeRow> {
+    if s.slice.outcome is .Some(o) && o.token == s.token { .Some(OutcomeRow { token: o.token.clone(), started: o.started, text: o.text.clone() }) } else { .None }
+}
 
-pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
+fn State.finished(s: State) -> bool { s.outcome() is .Some(o) && o.started }
+
+/// The project a session starts in: the one picked, else the first. A pick that left the list is never swapped.
+fn State.project(s: State) -> Option<u64> {
+    for i in 0..s.slice.projects.len() {
+        if s.slice.projects[i].directory == s.pick || s.pick.is_empty() { return .Some(i) }
+    }
+    .None
+}
+
+priv fn State.refresh(mut s: State, typed: str) {
+    s.typed = typed.clone()
+    s.shown = s.ranked.look("${typed.trim()}", s.slice)
+    s.stale = false
+}
+
+// Ids. Everything hangs in a stack of the screen's own.
+
+pub fn root_id() -> ui.Id { next.within(.Search) }
+fn body_id() -> ui.Id { root_id().child("body") }
+fn pager_id() -> ui.Id { body_id().child("window").child("pages") }
+fn line_id() -> ui.Id { root_id().child("docked").child("dock").child("tabs").child("line") }
+fn mark_id() -> ui.Id { root_id().child("docked").child("dock").child("tabs").child("line").child("mark") }
+fn rows_id() -> ui.Id { pager_id().index(0).child("list") }
+fn top_id() -> ui.Id { rows_id().child("rows").child("top").child("go") }
+fn row_id(at: u64) -> ui.Id { rows_id().child("rows").child("rest").index(at).child("go").child("go") }
+fn field_box() -> ui.Id { body_id().child("line").child("field") }
+
+/// Once after every event: what opening, closing and the microphone ask of the field and the shell, and where the pages
+/// and the tab's mark lie. The only place that moves them, so a finger or a spring never rebuilds the tree.
+pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Msg>, mut out: next.Out) {
+    if open != s.open {
+        s.open = open
+        if open {
+            s.tab = 0
+            s.pick = ""
+            s.pressed = false
+            s.hearing = false
+            s.drag = 0.0
+            s.pull = 0.0
+            s.token = "search-${c.now_ns}"
+            s.refresh("")
+            out.go(.Write { field: "search", text: "" })
+            out.go(.Focus { field: "search" })
+            out.send(.Query { text: "" })
+            next.hold_at(mut w, pager_id(), .X, 0.0)
+            next.hold_at(mut w, mark_id(), .X, 0.0)
+            next.hold_at(mut w, line_id(), .X, 0.0)
+            // It rises from where it was called: the dock, the sheet and the swipe are all below.
+            if !c.look.calm {
+                next.hold_at(mut w, body_id(), .Y, c.look.rise * 3.0 + 24.0)
+                next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
+            } else { next.hold_at(mut w, body_id(), .Y, 0.0) }
+        } else {
+            s.hush(mut out)
+            out.send(.Query { text: "" })
+        }
+    }
+    if !open { return }
+    c.fields.enlarge("search", c.look.font(.Title))
+    if s.write {
+        s.write = false
+        out.go(.Write { field: "search", text: s.heard.clone() })
+        out.send(.Query { text: s.heard.clone() })
+        s.refresh(s.heard.clone())
+    } else if s.stale {
+        s.refresh(s.typed.clone())
+    }
+    if s.hearing && s.slice.mic == "off" && !s.heard.is_empty() { s.hearing = false }
+    let wide = c.width
+    if wide <= 0.0 { return }
+    let tabs = s.tabs()
+    let at = s.at().to_f32() - s.drag / wide
+    let tab = tab_width(c, tabs)
+    if s.settle {
+        s.settle = false
+        let to = s.at().to_f32()
+        if c.look.calm {
+            next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, to))
+            next.hold_at(mut w, pager_id(), .X, -to * wide)
+            next.hold_at(mut w, mark_id(), .X, to * tab)
+            next.hold_at(mut w, body_id(), .Y, 0.0)
+        } else {
+            next.pin(mut w, pager_id(), .X, ui.motion.Pose { x: w.motion.at(pager_id(), .X, w.now_ns).x, v: s.speed }, -to * wide, next.gesture.PAGER)
+            next.send_to(mut w, mark_id(), .X, to * tab, next.gesture.PAGER)
+            next.send_to(mut w, line_id(), .X, -tab_shift(c, tabs, to), next.gesture.PAGER)
+            next.send_to(mut w, body_id(), .Y, 0.0, next.gesture.SHEET)
+        }
+    } else if s.drag != 0.0 || s.pull != 0.0 {
+        next.hold_at(mut w, pager_id(), .X, -at * wide)
+        next.hold_at(mut w, mark_id(), .X, std.num.clamp(at, 0.0, (tabs - 1).to_f32()) * tab)
+        next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, std.num.clamp(at, 0.0, (tabs - 1).to_f32())))
+        next.hold_at(mut w, body_id(), .Y, s.pull * 0.35)
+    }
+}
+
+/// Closes the microphone and drops what it may still send.
+priv fn State.hush(mut s: State, mut out: next.Out) {
+    if s.hearing || s.slice.mic != "off" { out.send(.Mic { on: false }) }
+    s.hearing = false
+    s.write = false
+}
+
+priv fn State.choose(mut s: State, at: u64, mut out: next.Out) {
+    let to = std.num.min<u64>(at, s.tabs() - 1)
+    if to != s.at() {
+        s.hush(mut out)
+        out.send(.Buzz { kind: "tick" })
+    }
+    s.tab = to
+    s.drag = 0.0
+    s.pull = 0.0
+    s.settle = true
+    out.go(.Focus { field: "search" })
+}
+
+priv fn State.launch(mut s: State, row: u64, from: ui.Id, mut out: next.Out) {
+    if row >= s.ranked.apps.len() { return }
+    let key = s.ranked.apps[row].key
+    s.hush(mut out)
+    if !s.shown.query.is_empty() { out.send(.Pick { text: s.shown.query.clone(), key: key.clone() }) }
+    out.launch(key, from)
+    out.go(.Close)
+}
+
+/// The words to one place. The shell closes Search when it opened, and keeps the words when it didn't.
+priv fn State.send(mut s: State, to: str, text: str, mut out: next.Out) {
+    let words = text.trim()
+    if words.is_empty() { return }
+    s.hush(mut out)
+    out.send(.Buzz { kind: "press" })
+    out.send(.Send { target: to.clone(), text: "${words}" })
+}
+
+/// Whether OpenCode is reached through its server rather than its app.
+fn State.connected(s: State, at: u64) -> bool { s.to(at) == "opencode" }
+
+/// What Enter and the page's button do.
+priv fn State.press(mut s: State, c: next.Ctx, mut out: next.Out) {
+    let typed = c.fields.text("search")
+    // Enter acts on exactly what is in the field, even if a key is still on its way here.
+    if typed != s.typed || s.stale { s.refresh(typed.clone()) }
+    let at = s.at()
+    let to = s.to(at)
+    if to == "apps" {
+        if s.shown.top is .Some(row) { s.launch(row, top_id(), mut out) }
+        else { s.send("web", typed, mut out) }
+        return
+    }
+    if to == "opencode" {
+        let words = typed.trim()
+        if s.pressed || s.slice.sending || s.finished() || words.is_empty() { return }
+        let .Some(project) = s.project() else { return }
+        s.pressed = true
+        s.hush(mut out)
+        out.send(.Buzz { kind: "press" })
+        out.send(.AskOpenCode {
+            ticket: s.slice.ticket.clone(), token: s.token.clone(), project: s.slice.projects[project].directory.clone(),
+            text: "${words}",
+        })
+        return
+    }
+    s.send(to, typed, mut out)
+}
+
+/// The place a written answer carries on: the AI app if one can be sent to, else Google.
+fn State.answers_to(s: State) -> (str, str) {
+    for t in s.slice.tabs { if t.to.starts_with("ai:") { return (t.to.clone(), t.name.clone()) } }
+    ("web", "Google")
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Tab { at } => s.choose(at, mut out)
+        .Top => { if s.shown.top is .Some(row) { s.launch(row, top_id(), mut out) } }
+        .Row { at } => { if at < s.shown.rest.len() { s.launch(s.shown.rest[at], row_id(at), mut out) } }
+        .Google => s.send("web", c.fields.text("search"), mut out)
+        .Send => s.press(c, mut out)
+        .Answer => {
+            let (to, _) = s.answers_to()
+            s.send(to, c.fields.text("search"), mut out)
+        }
+        .Jev => {
+            if s.ranked.rows.get_cloned(s.slice.answer.app) is .Some(row) {
+                s.launch(row, rows_id().child("rows").child("jev").child("go"), mut out)
+            }
+        }
+        .Music => s.send("music", s.slice.answer.music.clone(), mut out)
+        .Project { at } => { if at < s.slice.projects.len() && !s.finished() { s.pick = s.slice.projects[at].directory.clone() } }
+        .Mic => {
+            if s.slice.mic == "listening" { out.send(.Mic { on: false }) }
+            else if s.slice.mic == "off" && !s.finished() {
+                s.hearing = true
+                s.heard = ""
+                out.send(.Mic { on: true })
+            }
+        }
+        .Nothing => ()
+    }
+}
+
+/// The app whose row is `id`.
+fn State.row_of(s: State, id: ui.Id) -> Option<u64> {
+    if id == top_id() { return s.shown.top }
+    for i in 0..s.shown.rest.len() { if row_id(i) == id { return .Some(s.shown.rest[i]) } }
+    .None
+}
+
+/// Sideways draws the pages anywhere. Down closes, except on the list, which scrolls.
+pub fn grabs(s: State, _c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
+    match axis {
+        .Sideways => true
+        .Upright => s.row_of(id) is .None && id != rows_id()
+        .Unknown => false
+    }
+}
+
+pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    match t.phase {
+        .Edit => {
+            let typed = c.fields.text("search")
+            if typed == s.typed { return }
+            // Typing wins over the microphone.
+            if typed != s.heard { s.hush(mut out) }
+            s.pressed = false
+            s.refresh(typed.clone())
+            out.send(.Query { text: typed })
+        }
+        .Submit => s.press(c, mut out)
+        .Move => {
+            if std.f32.abs(t.dx) >= std.f32.abs(t.dy) && s.pull == 0.0 {
+                let edge = (s.at() == 0 && t.dx > 0.0) || (s.at() + 1 == s.tabs() && t.dx < 0.0)
+                s.drag = if edge { t.dx * 0.2 } else { std.num.clamp(t.dx, -c.width, c.width) }
+            } else if s.drag == 0.0 {
+                s.pull = std.num.max<f32>(0.0, t.dy)
+            }
+        }
+        .End => {
+            if s.pull > 56.0 {
+                s.pull = 0.0
+                out.go(.Close)
+                return
+            }
+            // Where the pages would coast to decides, one tab at most.
+            let thrown = s.drag + t.vx * 0.15
+            let at = s.at()
+            let to = if s.drag < 0.0 && thrown < -c.width * 0.35 { at + 1 }
+                else if s.drag > 0.0 && thrown > c.width * 0.35 && at > 0 { at - 1 }
+                else { at }
+            s.speed = if s.drag != 0.0 { t.vx } else { 0.0 }
+            if s.drag != 0.0 || s.pull != 0.0 { s.choose(to, mut out) }
+        }
+        .Cancel => {
+            s.drag = 0.0
+            s.pull = 0.0
+            s.speed = 0.0
+            s.settle = true
+        }
+        .Hold => {
+            if s.row_of(t.id) is .Some(row) {
+                s.hush(mut out)
+                out.send(.Buzz { kind: "hold" })
+                // The menu learns which app from the answer to this.
+                out.send(.Shortcuts { key: s.ranked.apps[row].key.clone() })
+                out.go(.Open { layer: .Menu })
+            }
+        }
+        .Act => { if c.action == CLOSE { out.go(.Close) } }
+        _ => ()
+    }
+}
+
+const CLOSE: str = "Close search"
+
+pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    if s.open { list.push(ui.android.ReaderAction { id: field_box(), label: CLOSE }) }
+}

@@ -1,0 +1,284 @@
+/// How Search looks. Only from State and Ctx, and only through the theme.
+namespace next.search
+
+const MIC: f32 = 56.0
+const ROW: f32 = 60.0
+
+/// Android's text size as a factor.
+priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
+
+/// A tab takes an equal share of the row, or what its name needs, and then the row runs on past the edge.
+pub fn tab_width(c: next.Ctx, tabs: u64) -> f32 {
+    let share = (c.width - 16.0) / std.num.max<u64>(tabs, 1).to_f32()
+    std.num.max<f32>(share, 64.0 * scale(c))
+}
+
+/// How far the row of tabs has run on to keep tab `at` in sight.
+pub fn tab_shift(c: next.Ctx, tabs: u64, at: f32) -> f32 {
+    let tab = tab_width(c, tabs)
+    let seen = c.width - 16.0
+    std.num.clamp(at * tab + tab / 2.0 - seen / 2.0, 0.0, std.num.max<f32>(0.0, tab * tabs.to_f32() - seen))
+}
+
+priv fn line_of(c: next.Ctx, role: kit.Role) -> f32 { c.look.font(role).line_height }
+
+priv fn dock_height(c: next.Ctx) -> f32 { std.num.max<f32>(56.0, c.look.font(.Meta).line_height + 32.0) }
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.93)) })
+    v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
+    let foot = c.keyboard + c.bottom + dock_height(c)
+    let at = s.at()
+    let tabs = s.tabs()
+    let still = v.style(ui.Style { transition: .Snap })
+    v.col("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 12.0, right: 0.0, bottom: foot }, style: still }) { mut v =>
+        draw_line(s, c, mut v)
+        kit.divider(mut v, look, "rule")
+        let clip = v.style(ui.Style { clip_children: true })
+        v.stack("window", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+            v.row("pages", ui.Box { w: .Fixed { pt: c.width * tabs.to_f32() }, h: .Fill, style: still }) { mut v =>
+                for i in 0..tabs {
+                    v.stack_ix(i, ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
+                        // Only the pages a finger can reach from here have anything on them.
+                        if i + 1 >= at && i <= at + 1 {
+                            if i == 0 { draw_apps(s, c, mut v) }
+                            else if s.to(i) == "opencode" { draw_session(s, c, mut v) }
+                            else { draw_send(s, c, i, mut v) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    v.col("docked", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v =>
+        v.spacer("above", .Fill, .Fill)
+        let bar = v.style(ui.Style { bg: .Some(look.panel) })
+        v.col("dock", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: c.keyboard + c.bottom }, style: bar }) { mut v =>
+            draw_tabs(s, c, mut v)
+        }
+    }
+}
+
+/// The typed words and the microphone. The words are the theme's title, and Android's own editor lies over them.
+priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let high = std.num.max<f32>(48.0, line_of(c, .Title) + 24.0)
+    v.row("line", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0, pad: ui.Insets { left: look.page_pad, top: 4.0, right: 12.0, bottom: 8.0 } }) { mut v =>
+        v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            let words = ui.Style { color: .Some(look.ink), font: look.font(.Title), bg: .Some(ui.Color.clear()), border_w: 0.0 }
+            let label = if s.at() < s.slice.tabs.len() { s.slice.tabs[s.at()].hint.clone() } else { "Search apps" }
+            c.fields.declare(mut v, "search", label, words)
+        }
+        if s.slice.ears {
+            let on = s.slice.mic == "listening"
+            v.stack("mic", ui.Box { w: .Fixed { pt: MIC * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
+                kit.chip(mut v, look, "press", if on { "Stop" } else { "Speak" }, on, .Mic)
+            }
+        }
+    }
+    if on_words(s) {
+        v.row("state", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 2.0) }) { mut v =>
+            let words = if s.slice.mic == "listening" { "Listening…" } else { s.slice.note.clone() }
+            kit.text(mut v, look, "words", .Meta, words, if s.slice.mic == "listening" { .Accent } else { .Soft })
+        }
+    }
+}
+
+priv fn on_words(s: State) -> bool { s.slice.mic == "listening" || !s.slice.note.is_empty() }
+
+priv fn initial(label: str) -> str {
+    if label.is_empty() { return "" }
+    let (_, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
+    "${label[0..step]}"
+}
+
+/// One row: a picture, a name and a line under it. The whole row is pressed.
+priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: str, icon: u32, big: bool, move press: Msg) {
+    let look = c.look
+    let side: f32 = if big { 64.0 } else { 40.0 }
+    let role: kit.Role = if big { .Title } else { .Body }
+    let words = line_of(c, role) + if detail.is_empty() { 0.0 } else { line_of(c, .Meta) }
+    let high = std.num.max<f32>(if big { 88.0 } else { ROW }, words + 20.0)
+    v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+        // The one Enter takes wears the theme's panel.
+        let go = v.style(ui.Style {
+            color: .Some(ui.Color.clear()), radius: look.corner_control,
+            bg: .Some(if big { look.panel } else { ui.Color.clear() }),
+            border: .Some(if big { look.edge } else { ui.Color.clear() }), border_w: if big { look.edge_w } else { 0.0 },
+            pressed_bg: .Some(look.edge),
+        })
+        let name = if detail.is_empty() { title.clone() } else { "${title}, ${detail}" }
+        v.button_box("go", name, .Fill, .Fill, go, move press)
+        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 16.0, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+            v.decorative()
+            v.stack("picture", ui.Box { w: .Fixed { pt: 64.0 }, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                let image = c.icons.image(icon)
+                if image.is_none() {
+                    let letter = v.style(ui.Style {
+                        radius: side / 2.0, bg: .Some(look.edge), color: .Some(look.ink), font: look.font(.Title, .Center),
+                    })
+                    v.text_box("letter", initial(title), .Fixed { pt: side }, .Fixed { pt: side }, letter)
+                } else {
+                    v.image_styled("image", ui.Size { w: side, h: side }, image, v.style(ui.Style { radius: side / 2.0 }))
+                }
+            }
+            v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let big_name = v.style(ui.Style { color: .Some(look.ink), font: look.font(role) })
+                v.text_box("title", title, .Fill, .Fixed { pt: line_of(c, role) }, big_name)
+                if !detail.is_empty() {
+                    let small = v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) })
+                    v.text_box("detail", detail, .Fill, .Fixed { pt: line_of(c, .Meta) }, small)
+                }
+            }
+        }
+    }
+}
+
+priv fn app_entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, app: next.AppRow, detail: str, big: bool, move press: Msg) {
+    entry(mut v, c, key, app.label, detail, app.icon, big, move press)
+}
+
+/// Apps: a sum first, the row Enter takes, the others, and under all of them what came later, so nothing moves.
+priv fn draw_apps(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let shown = s.shown
+    v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(look.page_pad - 8.0, 4.0) }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            if !shown.answer.is_empty() {
+                v.col("sum", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+                    kit.text(mut v, look, "value", if shown.answer.len() <= 24 { .Number } else { .Body }, shown.answer)
+                }
+            }
+            if shown.top is .Some(row) && row < s.ranked.apps.len() {
+                app_entry(mut v, c, "top", s.ranked.apps[row], "", true, .Top)
+            } else if !shown.query.is_empty() {
+                entry(mut v, c, "google", "Search Google", shown.query, 0, true, .Google)
+            } else {
+                kit.empty(mut v, look, "none", "Type to search", "Apps, sums and times answer as you type.")
+            }
+            v.col("rest", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                for i in 0..shown.rest.len() {
+                    if shown.rest[i] < s.ranked.apps.len() {
+                        v.stack_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            app_entry(mut v, c, "go", s.ranked.apps[shown.rest[i]], "", false, .Row { at: i })
+                        }
+                    }
+                }
+            }
+            // What Jev adds, for these words only. It lies below and never changes what Enter does.
+            let later = s.slice.answer
+            if later.query == shown.query && !shown.query.is_empty() {
+                if s.ranked.rows.get_cloned(later.app) is .Some(row) && !listed(shown, row) {
+                    app_entry(mut v, c, "jev", s.ranked.apps[row], "Suggested", false, .Jev)
+                }
+                if !later.music.is_empty() {
+                    entry(mut v, c, "music", "Play in Spotify", later.music, 0, false, .Music)
+                }
+                if later.waiting { kit.progress(mut v, look, "asking", "Asking") }
+                if !later.text.is_empty() {
+                    let (_, name) = s.answers_to()
+                    v.col("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
+                            kit.text(mut v, look, "text", .Body, later.text)
+                        kit.button(mut v, look, "more", "Continue in ${name}", .Quiet, .Answer)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn listed(shown: Shown, row: u64) -> bool {
+    if shown.top is .Some(top) && top == row { return true }
+    shown.rest.contains(row)
+}
+
+/// A page with its one button at the foot, over the tabs.
+priv fn draw_send(s: State, c: next.Ctx, i: u64, mut v: ui.View<Msg>) {
+    let look = c.look
+    let to = s.to(i)
+    let name = if i < s.slice.tabs.len() { s.slice.tabs[i].name.clone() } else { "" }
+    let typed = s.typed.trim()
+    let button = if to == "maps" { "Open in Maps" }
+        else if to == "web" { "Search Google" }
+        else if name == "OpenCode" { "Open OpenCode" }
+        else { "Ask ${name}" }
+    v.col("send", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.xy(look.page_pad, 12.0) }) { mut v =>
+        v.spacer("above", .Fill, .Fill)
+        if typed.is_empty() {
+            kit.text(mut v, look, "wait", .Body, "Type or speak, then press.", .Soft)
+        }
+        kit.button(mut v, look, "go", button, if typed.is_empty() { .Quiet } else { .Filled }, .Send)
+    }
+}
+
+/// OpenCode through its server: the project, then one button.
+priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let project = s.project()
+    let finished = s.finished()
+    let sending = s.slice.sending || s.pressed
+    v.col("session", ui.Box { w: .Fill, h: .Fill, gap: 8.0, pad: ui.Insets.xy(look.page_pad, 12.0) }) { mut v =>
+        v.scroll("projects", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.col("list", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                if s.slice.projects.is_empty() {
+                    kit.empty(mut v, look, "none", "No projects", "Open OpenCode to start a session.")
+                } else {
+                    kit.text(mut v, look, "in", .Meta, "Start in", .Soft)
+                    for i in 0..s.slice.projects.len() {
+                        v.row_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            let on = if project is .Some(p) { p == i } else { false }
+                            kit.chip(mut v, look, "project", s.slice.projects[i].label, on, .Project { at: i })
+                        }
+                    }
+                }
+            }
+        }
+        let status = if s.outcome() is .Some(o) { o.text.clone() }
+            else if project is .None && !s.slice.projects.is_empty() { "Pick a project again." }
+            else { "" }
+        if !status.is_empty() {
+            v.col("status", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.text(mut v, look, "words", .Body, status, if finished { .Ink } else { .Fail })
+            }
+        }
+        if !finished {
+            let ready = !s.typed.trim().is_empty() && !sending && project is .Some(_)
+            kit.button(mut v, look, "go", if sending { "Starting…" } else { "Start session" }, if ready { .Filled } else { .Quiet }, .Send)
+        }
+    }
+}
+
+/// The places, each an equal share, with the mark that follows the finger. It scrolls once their names need more.
+priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let tabs = s.tabs()
+    let wide = tab_width(c, tabs)
+    let high = dock_height(c)
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack("tabs", ui.Box { w: .Fill, h: .Fixed { pt: high }, style: clip }) { mut v =>
+        let run = v.style(ui.Style { transition: .Snap })
+        v.col("line", ui.Box { w: .Fixed { pt: wide * tabs.to_f32() }, h: .Fill, style: run }) { mut v =>
+            v.row("names", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                for i in 0..tabs {
+                    let on = i == s.at()
+                    let name = if i < s.slice.tabs.len() { s.slice.tabs[i].name.clone() } else { "Apps" }
+                    v.stack_ix(i, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
+                        let st = v.style(ui.Style {
+                            color: .Some(if on { look.ink } else { look.soft }), font: look.font(.Meta, .Center),
+                            bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge), radius: look.corner_control,
+                        })
+                        v.button_box("tab", name, .Fill, .Fill, st, .Tab { at: i })
+                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                    }
+                }
+            }
+            let slide = v.style(ui.Style { transition: .Snap })
+            v.row("mark", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 3.0 }, justify: .Center, style: slide }) { mut v =>
+                v.decorative()
+                let accent = v.style(ui.Style { bg: .Some(look.accent), radius: 1.5 })
+                v.rect("bar", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fill, style: accent })
+            }
+        }
+    }
+}

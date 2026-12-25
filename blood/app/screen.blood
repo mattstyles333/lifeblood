@@ -112,6 +112,15 @@ pub fn Fields.declare<Msg>(f: Fields, mut v: ui.View<Msg>, name: str, label: str
     if f.at(name) is .Some(i) { f.all[i].editor.declare(mut v, name, label, style) }
 }
 
+/// A field set larger than the others, in a role's size: Search's words.
+pub fn Fields.enlarge(mut f: Fields, name: str, font: ui.Font) {
+    if f.at(name) is .Some(i) {
+        f.all[i].editor.size = font.size_pt
+        f.all[i].editor.line_height = font.line_height
+        f.all[i].editor.height = std.num.max<f32>(48.0, font.line_height + 24.0)
+    }
+}
+
 /// One channel of linear light as the sRGB byte Android wants.
 priv fn byte(x: f32) -> u32 {
     let c = std.num.clamp(x, 0.0, 1.0)

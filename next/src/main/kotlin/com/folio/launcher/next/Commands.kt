@@ -170,6 +170,8 @@ internal class Commands(
             if (target is SearchTarget.Ai && to == "opencode") return
             model.sendTo(activity, target, text)
         }
+        // Opened: Search closes. Not: it keeps the words and says so.
+        if (leaving) route("", reset = true) else ears.failed(to)
     }
 
     private fun ask(c: JsonObject) {

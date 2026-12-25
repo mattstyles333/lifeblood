@@ -5,6 +5,7 @@ import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
+import com.folio.launcher.data.LocalAnswer
 import com.folio.launcher.data.OnboardingStep
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerVisual
@@ -15,6 +16,8 @@ import com.folio.launcher.data.SearchTargets
 import com.folio.launcher.data.SessionPeek
 import com.folio.launcher.search.SearchTab
 import com.folio.launcher.search.searchTabs
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -136,6 +139,11 @@ internal data class SearchSlice(
     /** Hex is installed and on. Without it the mic has nothing to start. */
     val ears: Boolean,
     val note: String,
+    /** Wall clock and the start of today, for ranking and time answers. */
+    val now: Long,
+    val today: Long,
+    /** Each zone a time answer may name: offset in seconds, when it next changes (0: not within days) and the offset after. */
+    val zones: Map<String, List<Long>>,
 )
 
 @Serializable
@@ -286,4 +294,25 @@ internal fun searchSlice(
     heard = ears.heard,
     ears = ears.available,
     note = ears.note,
+    now = System.currentTimeMillis(),
+    today = Ranking.startOfDay(System.currentTimeMillis()),
+    zones = zoneTable(System.currentTimeMillis() / 1000),
 )
+
+private var zoneDay = -1L
+private var zones: Map<String, List<Long>> = emptyMap()
+
+/** Read again once a day; a change up to three days either side is in it. */
+private fun zoneTable(now: Long): Map<String, List<Long>> {
+    if (now / 86_400 != zoneDay) {
+        val from = Instant.ofEpochSecond(now - 3 * 86_400)
+        zones = LocalAnswer.zoneIds.associateWith { id ->
+            val rules = ZoneId.of(id).rules
+            val before = rules.getOffset(from).totalSeconds.toLong()
+            val change = rules.nextTransition(from)?.takeIf { it.instant.epochSecond < now + 3 * 86_400 }
+            listOf(before, change?.instant?.epochSecond ?: 0L, change?.offsetAfter?.totalSeconds?.toLong() ?: before)
+        }
+        zoneDay = now / 86_400
+    }
+    return zones
+}
