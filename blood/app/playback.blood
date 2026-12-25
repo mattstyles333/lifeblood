@@ -26,10 +26,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
     v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
         if home.hint == "silent" {
-            middle(mut v, "hint") { mut v =>
+            // A row and not a button: its words have to wrap at large text.
+            v.col("hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
                 // On the theme's surface, so that it can be read over a bright scene.
-                let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control })
-                v.row("pane", ui.Box { w: .Hug, h: .Hug, style: pane }) { mut v => kit.button(mut v, look, "grant", "Let Silent mute the ringer", .Quiet, .Grant, .Hug) }
+                let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })
+                v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                    kit.row(mut v, look, "grant", "Let Silent mute the ringer", .Grant) { mut v =>
+                        kit.text(mut v, look, "words", .Body, "Let Silent mute the ringer")
+                    }
+                }
             }
         }
         v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: ROOM }, align: .Center }) { mut v =>
@@ -154,7 +159,7 @@ priv fn charge(mut v: ui.View<Msg>, look: kit.Look, level: f32, lit: f32) {
             k.line(from, ui.canvas.Pt.new(3.0 + 42.0 * level, 4.0), ui.canvas.StrokeStyle { ink: fill, ..base })
         }
         v.decorative()
-        let words = v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) })
+        let words = v.style(ui.Style { color: .Some(look.soft), font: kit.hugged(look, .Meta) })
         v.text_box("percent", "${percent}%", .Hug, .Hug, words)
         v.describe(0, "Charging")
     }

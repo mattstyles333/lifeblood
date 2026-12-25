@@ -26,6 +26,7 @@ pub enum Msg {
     Menu(next.menu.Msg)
     Ringer(next.ringer.Msg)
     Onboarding(next.onboarding.Msg)
+    Waiting(next.waiting.Msg)
 }
 
 pub struct Screens {
@@ -95,6 +96,11 @@ pub fn page_screen(name: str) -> Screen {
     .Home
 }
 
+/// The pages Blood doesn't draw yet: `next.waiting` stands in for them. A finished page leaves this list.
+pub fn waits(s: Screen) -> bool {
+    match s { .Sessions | .Notebook | .Feed | .Day | .Health | .Gym => true, _ => false }
+}
+
 /// The box a screen is drawn in.
 pub fn place(s: Screen) -> ui.Id {
     let root = ui.key("frame")
@@ -123,6 +129,10 @@ pub fn owner(w: ui.Scene<Msg>, id: ui.Id) -> Option<Screen> {
 }
 
 pub fn Screens.draw(s: Screens, which: Screen, c: Ctx, mut v: ui.View<Msg>) {
+    if waits(which) {
+        v.scope("in", |move m: next.waiting.Msg| -> Msg { .Waiting(move m) }, |mut v| { next.waiting.draw(which, c, mut v) })
+        return
+    }
     match which {
         .Home => v.scope("in", |move m: next.home.Msg| -> Msg { .Home(move m) }, |mut v| { next.home.draw(s.home, c, mut v) })
         .Lines => v.scope("in", |move m: next.lines.Msg| -> Msg { .Lines(move m) }, |mut v| { next.lines.draw(s.lines, c, mut v) })
@@ -170,6 +180,7 @@ pub fn pass<Child, Parent>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Parent>, w
 pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
     match m {
         .Away => out.go(.Sheet { open: false })
+        .Waiting(it) => next.waiting.on(it, mut out)
         .Home(it) => {
             let k = ui.Cmds.new<next.home.Msg>()
             next.home.on(mut s.home, c, it, mut k, mut out)

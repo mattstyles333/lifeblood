@@ -48,7 +48,7 @@ pub struct DockSlot { pub key: str = "", pub pinned: bool = false }
 pub struct DockSlice { pub slots: Vec<DockSlot> = [] }
 
 @derive(std.Json, std.Eq)
-pub struct PagesSlice { pub order: Vec<str> = ["home"], pub home: u64 = 0 }
+pub struct PagesSlice { pub order: Vec<str> = ["home"], pub home: u64 = 0, pub trial: bool = false }
 
 @derive(std.Json)
 pub struct OpensSlice { pub opens: std.Map<str, Vec<i64>> = std.Map.new() }

@@ -411,10 +411,12 @@ priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 /// Where each row of project chips ends, so that they flow and wrap.
 priv fn flow(s: State, c: next.Ctx, mut v: ui.View<Msg>) -> Vec<u64> {
     let room = c.width - 2.0 * c.look.page_pad
+    // As `kit.chip` draws them: the title's face.
+    let font = ui.Font { face: c.look.title.face, ..kit.hugged(c.look, .Meta, .Center) }
     let ends: Vec<u64> = []
     let used: f32 = 0.0
     for i in 0..s.slice.projects.len() {
-        let wide = std.num.max<f32>(48.0, v.measure_text(s.slice.projects[i].label, c.look.font(.Meta)) + 36.0)
+        let wide = std.num.max<f32>(48.0, v.measure_text(s.slice.projects[i].label, font) + 36.0)
         if used > 0.0 && used + wide > room {
             ends.push(i)
             used = 0.0
