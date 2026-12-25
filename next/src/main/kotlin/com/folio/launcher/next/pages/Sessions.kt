@@ -703,6 +703,11 @@ internal class SessionCommands(
         }
         val decline = c.text("by") == "decline"
         val label = (if (decline) quick.declineLabel else quick.primaryLabel) ?: return
+        // Said before the last one is let go of, so its result is still told.
+        val last = answers.value[session.openId]
+        if (last?.state == "sending" && last.ask == quick.askId && last.print == quick.fingerprint) {
+            return tell("Still sending your last answer to that.")
+        }
         gone = null
         val url = model.openCodeAddressRead()
         val row = Undo(session.openId, label)

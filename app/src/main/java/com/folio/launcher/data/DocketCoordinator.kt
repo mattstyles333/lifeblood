@@ -176,7 +176,10 @@ internal class DocketCoordinator(
                     return@launch
                 }
                 if (outcome is AnswerOutcome.Sent) FolioBuzz.tear(app)
-                if (outcome is AnswerOutcome.Sent) unseen.remove(pair.first to session.rootId)
+                // Only the line about this same request: another send's doubt stays.
+                if (outcome is AnswerOutcome.Sent && unseen[pair.first to session.rootId]?.askId == quick.askId) {
+                    unseen.remove(pair.first to session.rootId)
+                }
                 if (uncertain(outcome)) holdUnseen(pair.first, session.rootId, PeekNotice(quick.askId, UNSURE))
                 if (changes(outcome)) {
                     client.reprobeNextTick()
