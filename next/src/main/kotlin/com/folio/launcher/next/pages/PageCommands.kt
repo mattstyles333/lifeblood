@@ -200,7 +200,7 @@ internal class PageCommands(
     fun answered(request: Int, any: Boolean) {
         when (request) {
             Notebook.MIC_REQUEST -> if (!trial) Notebook.answered(activity, any)
-            HealthDesk.REQUEST -> HealthDesk.answered(activity, any)
+            HealthDesk.REQUEST -> HealthDesk.answered(activity)
             Gym.HEALTH_REQUEST -> Gym.save(activity)
         }
     }
