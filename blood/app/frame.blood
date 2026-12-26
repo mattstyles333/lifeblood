@@ -899,12 +899,13 @@ pub fn Frame.hint_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let hidden = false
     if f.c.model.home.hint == "media" && next.lines.shows(f.c) {
         let page = next.within(.Lines).child("page")
-        let .Some(room) = w.rect_of(page) else { return false }
-        // Not the box round the rows: that one shrinks to what there is, and the rows run on past it.
+        let playback = next.within(.Playback).child("playback")
+        // Not the lines' own boxes: they give way to what is under them, and the rows run on past.
+        let .Some(under) = w.rect_of(playback) else { return false }
         let .Some(end) = next.lines.bottom(f.screens.lines, f.c, w) else { return false }
-        let free = room.y + room.h - end
+        let free = under.y - end
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { free -= said.h }
-        if w.rect_of(next.within(.Playback).child("playback").child("media_hint")) is .Some(hint) {
+        if w.rect_of(playback.child("media_hint")) is .Some(hint) {
             f.c.hint_tall = hint.h
             free += hint.h
         }
