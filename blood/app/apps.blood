@@ -86,7 +86,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
             v.image_styled("image", ui.Size { w: size, h: size }, image, v.style(ui.Style { radius: size / 2.0, opacity: fade, scale: give }))
         }
         if named {
-            let ink = if app.paused { c.look.soft.with_alpha(0.6) } else { c.look.ink }
+            let ink = if app.paused { c.look.soft.with_alpha(if c.look.light { 0.9 } else { 0.6 }) } else { c.look.ink }
             v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
                 v.decorative()
                 let name = v.style(ui.Style { color: .Some(ink), font: c.look.font(.Meta, .Center) })

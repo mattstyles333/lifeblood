@@ -135,9 +135,13 @@ priv fn listen_ribbon(mut p: ui.canvas.Ctx, w: f32, h: f32, live: ui.Color, ink:
         let e = listen_edge(w, h, next_x, 1.0)
         p.tri(a, b, d, lit, lit, deep, 0u32)
         p.tri(d, b, e, deep, lit, deep, 0u32)
-        let cyan = ui.canvas.StrokeStyle { width: 1.5, ink: ui.Color.from_rgb(0x8FD8FF, 0.9 * share), caps: ui.CAP_ROUND, drift: .Breathe { period_ns: 1800000000u64 + i * 21000000, low: 0.25 } }
+        // Pale fringes are lost on a light ground, where the words' ink is dark.
+        let dark_ink = ink.r < 0.2
+        let near = if dark_ink { live.with_alpha(0.9 * share) } else { ui.Color.from_rgb(0x8FD8FF, 0.9 * share) }
+        let far = if dark_ink { live.with_alpha(0.9 * share) } else { ui.Color.from_rgb(0xD8B4FF, 0.9 * share) }
+        let cyan = ui.canvas.StrokeStyle { width: 1.5, ink: near, caps: ui.CAP_ROUND, drift: .Breathe { period_ns: 1800000000u64 + i * 21000000, low: 0.25 } }
         p.line(a, b, cyan)
-        p.line(d, e, ui.canvas.StrokeStyle { ink: ui.Color.from_rgb(0xD8B4FF, 0.9 * share), ..cyan })
+        p.line(d, e, ui.canvas.StrokeStyle { ink: far, ..cyan })
         // Ribs of light that pass along it.
         listen_dab(mut p, x, y + 28.0 * k * listen_swell(w, x, 3.0, 0.0), 2.0 + 14.0 * k * std.f32.abs(listen_swell(w, x, 2.0, 0.4)), live.with_alpha(0.3 * share), 1500000000u64 + i * 29000000, 0.05)
     }

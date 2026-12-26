@@ -213,7 +213,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     /** Wakes a resting scene, as a change of state does: its one still picture has to be drawn again. */
     fun panels(values: FloatArray) {
         handler.post {
-            if (values.contentEquals(panels)) return@post
+            // Unchanged panels wake it too: that is how the interface says a stage has changed.
             panels = values
             covered = coversWindow(values)
             panelsStale = true
