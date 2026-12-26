@@ -182,12 +182,15 @@ private fun deceptiveField(text: String): Boolean {
 }
 
 /**
- * True for a joiner inside an emoji sequence or a word of a script that writes with joiners, a
- * Mongolian variation selector after a Mongolian letter, and a variation selector after a Han
- * character.
+ * True for a joiner inside an emoji sequence or a word of a script that writes with joiners, the
+ * joiner of Bengali ra before a virama, one closing an Arabic-script letter before a space,
+ * punctuation or the end, a Mongolian variation selector after a Mongolian letter, and a variation
+ * selector after a Han character.
  */
 private fun ordinaryAt(points: IntArray, index: Int): Boolean {
     val point = points[index]
+    // Only an invisible character can be set aside, so no other needs its script looked up.
+    if (!invisible(point)) return false
     val before = points.getOrNull(index - 1) ?: return false
     val after = points.getOrNull(index + 1)
     // The script of the letter before, looking past accents that belong to no script of their own.
@@ -204,12 +207,25 @@ private fun ordinaryAt(points: IntArray, index: Int): Boolean {
             } else {
                 Character.getType(before) == Character.NON_SPACING_MARK.toInt()
             }
-            emoji || word
+            // Bengali ra keeps its shape before ya-phala: ra, joiner, virama.
+            val ra = point == 0x200D && before == 0x09B0 && after == 0x09CD
+            // An Arabic-script letter held in its joining shape, as in the Persian "ه‍.ق".
+            val held = point == 0x200D && Character.isLetter(before) &&
+                script(before) == Character.UnicodeScript.ARABIC && (after == null || boundary(after))
+            emoji || word || ra || held
         }
         in 0x180B..0x180F -> script == Character.UnicodeScript.MONGOLIAN
         in 0xE0100..0xE01EF -> script(before) == Character.UnicodeScript.HAN
         else -> false
     }
+}
+
+/** White space or punctuation: what may follow a word's last character. */
+private fun boundary(point: Int): Boolean = Character.isWhitespace(point) || when (Character.getType(point)) {
+    Character.OTHER_PUNCTUATION.toInt(), Character.END_PUNCTUATION.toInt(),
+    Character.FINAL_QUOTE_PUNCTUATION.toInt(), Character.DASH_PUNCTUATION.toInt(),
+    -> true
+    else -> false
 }
 
 private fun script(point: Int): Character.UnicodeScript = Character.UnicodeScript.of(point)
@@ -231,21 +247,21 @@ private val FLAGS = Regex(
 
 /**
  * True when U+FE0E or U+FE0F follows nothing that takes one: the start of the text, another
- * selector, a letter, or ASCII other than a digit, `#` or `*` (keycaps). There it draws as
- * nothing, and `ls` with one behind it names another file.
+ * selector, a letter, or ASCII other than a digit, `#` or `*` with U+20E3 right after the
+ * selector (a keycap). There it draws as nothing, and `ls` with one behind it names another file.
  */
 private fun straySelector(text: String): Boolean {
-    var before = -1
-    for (point in text.codePoints().toArray()) {
-        if ((point == 0xFE0E || point == 0xFE0F) && !takesSelector(before)) return true
-        before = point
+    val points = text.codePoints().toArray()
+    return points.indices.any { index ->
+        (points[index] == 0xFE0E || points[index] == 0xFE0F) &&
+            !takesSelector(points.getOrNull(index - 1), points.getOrNull(index + 1))
     }
-    return false
 }
 
-private fun takesSelector(point: Int): Boolean = when {
-    point < 0 -> false
-    point < 0x80 -> point in '0'.code..'9'.code || point == '#'.code || point == '*'.code
+private fun takesSelector(point: Int?, after: Int?): Boolean = when {
+    point == null -> false
+    point < 0x80 -> after == 0x20E3 &&
+        (point in '0'.code..'9'.code || point == '#'.code || point == '*'.code)
     // ‼ ⁉ 〰 〽 are punctuation and ℹ is a letter; every other emoji base is a symbol.
     else -> symbol(point) || point == 0x203C || point == 0x2049 || point == 0x2139 ||
         point == 0x3030 || point == 0x303D
