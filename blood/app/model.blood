@@ -58,6 +58,9 @@ pub struct DockSlice { pub slots: Vec<DockSlot> = [] }
 @derive(std.Json, std.Eq)
 pub struct PagesSlice { pub order: Vec<str> = ["home"], pub home: u64 = 0, pub trial: bool = false }
 
+/// The name the owner reads. The trial shares these words and keeps Opagent's.
+pub fn app_name(trial: bool) -> str { if trial { "Opagent" } else { "Lifeblood" } }
+
 @derive(std.Json)
 pub struct OpensSlice { pub opens: std.Map<str, Vec<i64>> = std.Map.new() }
 

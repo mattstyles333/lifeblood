@@ -73,19 +73,21 @@ jobs:
         run: |
           set -euo pipefail
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.keystore" -storepass ci-only-key -keypass ci-only-key \
-            -alias folio -keyalg RSA -keysize 2048 -validity 1 -dname CN=CI
+            -alias lifeblood -keyalg RSA -keysize 2048 -validity 1 -dname CN=CI
           FOLIO_STORE_FILE="$RUNNER_TEMP/ci.keystore" FOLIO_STORE_PASSWORD=ci-only-key FOLIO_KEY_PASSWORD=ci-only-key \
             ./gradlew :app:assembleRelease --no-daemon
 
       - name: Check the release APK
         run: .github/check-apk.sh app/build/outputs/apk/release/app-release.apk
 
-      - name: Size of the APK phones have now
+      # Older releases here are another app's, and the newest may be a prerelease: go by the asset's name.
+      - name: Size of Lifeblood's last release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
-            --jq '.assets[] | select(.name | endswith(".apk")) | "\(.name): \(.size) bytes"'
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '
+            [.[] | select(.draft | not) | .assets[] | select(.name | test("^lifeblood-.*[.]apk$"))]
+            | if . == [] then "No Lifeblood release yet" else "\(.[0].name): \(.[0].size) bytes" end'
 
   # Opagent Next: its interface is a Blood library, so it needs the Blood compiler and the NDK. Its own job, beside `build`.
   next:

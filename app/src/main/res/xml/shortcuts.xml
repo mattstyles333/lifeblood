@@ -8,6 +8,6 @@
         <intent
             android:action="android.intent.action.VIEW"
             android:targetClass="com.folio.launcher.face.ClassicHomeActivity"
-            android:targetPackage="com.folio.launcher" />
+            android:targetPackage="com.lifeblood.launcher" />
     </shortcut>
 </shortcuts>

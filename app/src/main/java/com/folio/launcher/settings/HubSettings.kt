@@ -14,6 +14,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.core.content.edit
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.notebook.voiceSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -237,7 +238,7 @@ internal fun HubSettingsPage(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Your own Opagent hub. Opagent syncs here in the background and draws the lines it sends.",
+                "Your own Opagent hub. ${BuildConfig.APP_NAME} syncs here in the background and draws the lines it sends.",
                 color = PrintInk.copy(alpha = 0.45f),
                 fontSize = 13.sp,
             )
@@ -394,10 +395,10 @@ internal fun HubSettingsPage(
             SettingsRow(
                 "Background wake",
                 (if (batteryExempt) {
-                    "On · Opagent is exempt from battery optimisation. "
+                    "On · ${BuildConfig.APP_NAME} is exempt from battery optimisation. "
                 } else {
                     "Off · tap to allow background wake. "
-                }) + "On Samsung, also add Opagent to “Never auto sleeping apps” " +
+                }) + "On Samsung, also add ${BuildConfig.APP_NAME} to “Never auto sleeping apps” " +
                     "(Settings › Battery › Background usage limits).",
             ) {
                 val intent = if (!batteryExempt) {
@@ -421,7 +422,7 @@ internal fun HubSettingsPage(
             }
             SettingsRow(
                 "Never auto sleeping apps",
-                "Samsung: add Opagent in Settings › Battery › Background usage limits · tap to open App info",
+                "Samsung: add ${BuildConfig.APP_NAME} in Settings › Battery › Background usage limits · tap to open App info",
             ) {
                 runCatching {
                     context.startActivity(

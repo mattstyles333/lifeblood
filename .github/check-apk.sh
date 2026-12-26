@@ -7,7 +7,7 @@
 set -euo pipefail
 
 libs_only=
-module=app package=com.folio.launcher home=com.folio.launcher.MainActivity
+module=app package=com.lifeblood.launcher home=com.folio.launcher.MainActivity
 if [ "${1:-}" = "--libs-only" ]; then libs_only=1; shift
 elif [ "${1:-}" = "--next" ]; then module=next package=com.folio.launcher.next home=com.folio.launcher.next.HomeActivity; shift; fi
 apk=${1:?usage: check-apk.sh [--next|--libs-only] APK}

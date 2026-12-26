@@ -1,6 +1,7 @@
 package com.folio.launcher.phone
 
 import android.content.Context
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.AiApps
 import com.folio.launcher.data.Ranking
@@ -24,9 +25,9 @@ internal class SettingsTool(
     private val passHeld: () -> Boolean,
 ) : PhoneTool {
     override val name: String = "settings"
-    override val title: String = "Opagent settings"
+    override val title: String = "${BuildConfig.APP_NAME} settings"
     override val description: String =
-        "Reads Opagent's own settings: home style, motion speed, clock, Ask provider, updates, pass held, diagnostics, whether OpenCode, Jev and the hub are set, phone tools and which are off, pins, hidden apps and photo count. Never returns server addresses, passwords, tokens or keys."
+        "Reads ${BuildConfig.APP_NAME}'s own settings: home style, motion speed, clock, Ask provider, updates, pass held, diagnostics, whether OpenCode, Jev and the hub are set, phone tools and which are off, pins, hidden apps and photo count. Never returns server addresses, passwords, tokens or keys."
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {}
@@ -78,6 +79,6 @@ internal class SettingsTool(
     }
 
     private companion object {
-        const val UNAVAILABLE = "Opagent's settings can't be read right now."
+        val UNAVAILABLE = "${BuildConfig.APP_NAME}'s settings can't be read right now."
     }
 }

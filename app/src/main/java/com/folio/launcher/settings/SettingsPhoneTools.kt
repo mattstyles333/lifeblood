@@ -34,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.AgentChange
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.ui.PrintInk
@@ -77,8 +78,8 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
             .verticalScroll(scroll),
     ) {
         Text(
-            "Lets your agents ask this phone things, and change Opagent's settings and layout, while " +
-                "Opagent is on screen. These tools send nothing unless an agent asks, and only for what you " +
+            "Lets your agents ask this phone things, and change ${BuildConfig.APP_NAME}'s settings and layout, while " +
+                "${BuildConfig.APP_NAME} is on screen. These tools send nothing unless an agent asks, and only for what you " +
                 "leave on. Hub syncs are separate.",
             color = PrintInk.copy(alpha = 0.4f),
             fontSize = 12.sp,
@@ -86,7 +87,7 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
         Spacer(Modifier.height(8.dp))
         SwitchRow(
             "Phone tools",
-            "Only while Opagent is on screen and connected",
+            "Only while ${BuildConfig.APP_NAME} is on screen and connected",
             phone.on,
             state.accent,
             enabled = true,
@@ -187,7 +188,7 @@ internal fun ColumnScope.SettingsPhoneToolsPage(
         if (attached > 0) {
             "Attached to $attached ${if (attached == 1) "project" else "projects"} now"
         } else {
-            "Not attached: tools are reachable only while Opagent is on screen and connected."
+            "Not attached: tools are reachable only while ${BuildConfig.APP_NAME} is on screen and connected."
         },
         color = PrintInk.copy(alpha = 0.4f),
         fontSize = 12.sp,

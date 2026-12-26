@@ -30,7 +30,7 @@ internal class StatusTool(private val app: Context) : PhoneTool {
     override val name: String = "status"
     override val title: String = "Phone status"
     override val description: String =
-        "Reads the phone's current state: local time and time zone, battery percent and whether it is charging, ringer mode, network type, screen, Opagent version, model, Android version, font scale and dark mode."
+        "Reads the phone's current state: local time and time zone, battery percent and whether it is charging, ringer mode, network type, screen, ${BuildConfig.APP_NAME} version, model, Android version, font scale and dark mode."
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {}

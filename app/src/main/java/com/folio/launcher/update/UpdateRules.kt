@@ -1,5 +1,7 @@
 package com.folio.launcher.update
 
+import com.folio.launcher.BuildConfig
+
 /**
  * The updater's decisions, as values (contract folio-updater 2026-11-29, rules 1-13): no Android,
  * no network, no clock of its own. The controller turns the stored snapshot and the installed build
@@ -102,7 +104,7 @@ sealed interface ReleaseDecision {
     /** The tag is at or below the installed build: nothing to download. */
     data class Newest(val version: String) : ReleaseDecision
 
-    /** Newer, but its `folio-<version>.apk` is missing, has no sha256 digest or isn't https. */
+    /** Newer, but its `lifeblood-<version>.apk` is missing, has no sha256 digest or isn't https. */
     data class Unusable(val version: String) : ReleaseDecision
 
     /** Newer, with the one asset and digest to download. */
@@ -151,8 +153,8 @@ object UpdateRules {
         return false
     }
 
-    /** The one asset a release must carry for version: `folio-2.5.5.apk` (contract facts). */
-    fun assetName(version: String): String = "folio-$version.apk"
+    /** The one asset a release must carry for version: `lifeblood-3.0.0.apk` (contract facts). */
+    fun assetName(version: String): String = "lifeblood-$version.apk"
 
     /**
      * Rules 2 and 4, pure: the release's tag against the installed build, and its one asset. The
@@ -267,7 +269,7 @@ object UpdateRules {
      * instructions (the button below it is the one thing to press there).
      */
     fun safeModeStatus(state: UpdateState, now: Long): String {
-        if (!state.canInstall) return "Allow Opagent to install updates: tap."
+        if (!state.canInstall) return "Allow ${BuildConfig.APP_NAME} to install updates: tap."
         return when {
             state.phase == UpdatePhase.PendingUserAction -> "Tap to finish the update."
             state.phase == UpdatePhase.Installing -> "Installing ${state.candidateVersion}…"
@@ -281,7 +283,7 @@ object UpdateRules {
                 "The update didn't install: ${state.failure.reason}."
             state.phase == UpdatePhase.Ready -> "${state.candidateVersion} is ready."
             !state.checkedToday -> "Tap to check for updates."
-            else -> "Opagent ${state.installedVersionName} is the newest."
+            else -> "${BuildConfig.APP_NAME} ${state.installedVersionName} is the newest."
         }
     }
 
@@ -483,7 +485,7 @@ object UpdateRules {
             InstallFailure.Blocked -> "the phone blocked it"
             InstallFailure.Aborted -> "it was stopped before it finished"
             InstallFailure.Invalid -> "the download was damaged"
-            InstallFailure.Conflict -> "another Opagent is already installed"
+            InstallFailure.Conflict -> "another ${BuildConfig.APP_NAME} is already installed"
             InstallFailure.Storage -> "there wasn't enough room"
             InstallFailure.Incompatible -> "it doesn't suit this phone"
             InstallFailure.Timeout -> "it took too long"

@@ -65,7 +65,7 @@ internal fun ColumnScope.SettingsAdvancedPage(
     }
     Spacer(Modifier.height(12.dp))
     Text(
-        "Opagent ${state.versionName} (${BuildConfig.VERSION_CODE})",
+        "${BuildConfig.APP_NAME} ${state.versionName} (${BuildConfig.VERSION_CODE})",
         color = PrintInk.copy(alpha = 0.28f),
         fontSize = 12.sp,
     )

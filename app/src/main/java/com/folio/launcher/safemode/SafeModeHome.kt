@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.PrintMute
@@ -100,7 +101,7 @@ fun SafeModeHome() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Opagent stopped twice while starting, so it is running bare.",
+            text = "${BuildConfig.APP_NAME} stopped twice while starting, so it is running bare.",
             color = PrintMute,
             fontSize = 14.sp,
             lineHeight = 19.sp,
@@ -174,7 +175,7 @@ fun SafeModeHome() {
         // and downloaded at once; otherwise the same install function a hold uses runs. Every step
         // is wrapped: nothing in the bare home may crash it.
         Spacer(Modifier.height(12.dp))
-        SafeModeAction("Update Opagent") {
+        SafeModeAction("Update ${BuildConfig.APP_NAME}") {
             runCatching {
                 val controller = updates ?: return@runCatching
                 if (!controller.installAllowed()) {

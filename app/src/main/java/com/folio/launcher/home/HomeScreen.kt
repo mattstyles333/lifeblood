@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.PeekNotice
 import com.folio.launcher.data.AiApps
 import com.folio.launcher.data.AppShortcut
@@ -754,7 +755,7 @@ fun HomeScreen(
                 !searchOpen &&
                 !askOpen &&
                 !pull.showing ->
-                "Tap so Opagent can see what’s playing." to onMediaHint
+                "Tap so ${BuildConfig.APP_NAME} can see what’s playing." to onMediaHint
             else -> null
         }
         // An agent's quote takes the daily quote's slot in the same styles; state.quote stays the

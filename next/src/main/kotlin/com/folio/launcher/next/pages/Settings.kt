@@ -406,7 +406,7 @@ internal object SettingsDesk {
         val declared = declared(app)
         return SettingsSlice(
             trial = trial,
-            version = "Opagent ${s.versionName} (${BuildConfig.VERSION_CODE})",
+            version = "${BuildConfig.APP_NAME} ${s.versionName} (${BuildConfig.VERSION_CODE})",
             notice = now.notice,
             fix = fixes(app, s, declared),
             look = look(s),
@@ -423,7 +423,7 @@ internal object SettingsDesk {
     }
 
     private fun limit(app: FolioApp, s: HomeUiState): LimitBlock {
-        val store = app.limit?.store ?: return LimitBlock(if (trial) "Comes with Opagent 3.0." else "Not available now.")
+        val store = app.limit?.store ?: return LimitBlock(if (trial) "Comes with Lifeblood 3.0." else "Not available now.")
         val counted = store.counted()
         val listed = store.listed()
         return LimitBlock(
@@ -454,19 +454,19 @@ internal object SettingsDesk {
     }.getOrDefault(false)
 
     private fun fixes(app: FolioApp, s: HomeUiState, declared: Set<String>): List<FixRow> = buildList {
-        if (!s.isDefaultHome) add(FixRow("default_home", "Set as default launcher", "Opagent isn't Home yet", "Set"))
+        if (!s.isDefaultHome) add(FixRow("default_home", "Set as default launcher", "${BuildConfig.APP_NAME} isn't Home yet", "Set"))
         if (!s.hasNowPlayingAccess) {
             add(
                 FixRow(
                     "now_playing", "Now playing",
-                    "Allow notification access so Opagent can see what’s playing. Switch greyed out? " +
-                        "Settings › Apps › Opagent › ⋮ › Allow restricted settings.",
+                    "Allow notification access so ${BuildConfig.APP_NAME} can see what’s playing. Switch greyed out? " +
+                        "Settings › Apps › ${BuildConfig.APP_NAME} › ⋮ › Allow restricted settings.",
                     "Allow",
                 ),
             )
         }
         if (!s.hasUsageAccess) {
-            add(FixRow("ranking", "Better ranking", "Without this, ranking is only apps you open from Opagent", "Allow"))
+            add(FixRow("ranking", "Better ranking", "Without this, ranking is only apps you open from ${BuildConfig.APP_NAME}", "Allow"))
         }
         // Everything below serves the hub, places or nudges, none of which the trial has.
         if (trial) return@buildList
@@ -475,13 +475,13 @@ internal object SettingsDesk {
             add(FixRow("background_location", "Background location", "Needed to notice when you arrive", "Allow"))
         }
         if (hub && !batteryExempt(app)) {
-            add(FixRow("background_wake", "Background wake", "So a hub push can wake Opagent", "Allow"))
+            add(FixRow("background_wake", "Background wake", "So a hub push can wake ${BuildConfig.APP_NAME}", "Allow"))
         }
         if (hub && Build.MANUFACTURER.equals("samsung", ignoreCase = true) && !samsungDismissed(app)) {
             add(
                 FixRow(
                     "samsung", "Never auto sleeping apps",
-                    "Samsung: add Opagent in Settings › Battery › Background usage limits", "App info",
+                    "Samsung: add ${BuildConfig.APP_NAME} in Settings › Battery › Background usage limits", "App info",
                 ),
             )
         }
@@ -688,7 +688,7 @@ internal object SettingsDesk {
                 on = shizukuOn,
                 status = if (shizukuOn) ShizukuState.statusLabel() else "Off. " + when (shizuku) {
                     "ready" -> "Shizuku is ready."
-                    "denied" -> "Shizuku hasn't allowed Opagent."
+                    "denied" -> "Shizuku hasn't allowed ${BuildConfig.APP_NAME}."
                     else -> "Shizuku isn't running."
                 },
                 action = when (shizuku) {
@@ -756,16 +756,16 @@ internal object SettingsDesk {
         }
         special(
             Manifest.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "battery", "Battery optimisation",
-            "Exempt Opagent so hub pushes can wake it for a sync.",
+            "Exempt ${BuildConfig.APP_NAME} so hub pushes can wake it for a sync.",
         ) { batteryExempt(app) }
-        special(null, "default_home", "Default Home", "Make Opagent the home app so background starts are allowed.") {
+        special(null, "default_home", "Default Home", "Make ${BuildConfig.APP_NAME} the home app so background starts are allowed.") {
             com.folio.launcher.data.RingerController.isDefaultHome(app)
         }
     }
 
     /** The agent-facing description names settings as agents write them; the owner reads this instead. */
     private fun toolDetail(name: String, description: String) = if (name != "settings_set") description else
-        "Changes one Opagent setting: home style, motion speed, the clock, the Ask app or pass hold. " +
+        "Changes one ${BuildConfig.APP_NAME} setting: home style, motion speed, the clock, the Ask app or pass hold. " +
             "Each change is shown to you and can be undone."
 
     /** A stored change reads "motion → calm"; the owner reads "Motion set to calm". */
@@ -785,7 +785,7 @@ internal object SettingsDesk {
         "ringer_set" -> "Change the ringer"
         "dnd_set" -> "Switch Do Not Disturb"
         "volume_set" -> "Change the volume"
-        "open_page" -> "Open an Opagent page"
+        "open_page" -> "Open a page in ${BuildConfig.APP_NAME}"
         "open_app" -> "Open an app"
         "open_url" -> "Open a web page"
         "notify" -> "Show a notification"
@@ -836,13 +836,13 @@ internal object SettingsDesk {
 
     /** One grant an action lacks, as the thing to allow. */
     private fun needWords(need: String): String = when (need) {
-        Needs.HOME_ROLE -> "Opagent as the home app"
+        Needs.HOME_ROLE -> "${BuildConfig.APP_NAME} as the home app"
         Needs.NOTIFICATION_LISTENER -> "notification access"
         Needs.DND_ACCESS -> "Do Not Disturb access"
         Needs.USAGE_ACCESS -> "usage access"
         Needs.WRITE_SETTINGS -> "access to system settings"
         NEED_MODULE_ACCESSIBILITY -> "the Accessibility module switch"
-        NEED_ACCESSIBILITY_TOGGLE -> "Opagent turned on in Android's Accessibility settings"
+        NEED_ACCESSIBILITY_TOGGLE -> "${BuildConfig.APP_NAME} turned on in Android's Accessibility settings"
         NEED_MODULE_SHIZUKU -> "the Shizuku module switch"
         NEED_SHIZUKU -> "Shizuku running"
         NEED_SHIZUKU_PERMISSION -> "permission from Shizuku"
@@ -878,7 +878,7 @@ internal object SettingsDesk {
         code == "unknown_action" -> "Failed: this phone doesn't know it"
         code == "timeout" || code == "failed:interrupted" -> "May not have finished"
         code == "refused:protected_app" -> "Refused: that app is protected"
-        code == "refused:own_app" -> "Refused: it doesn't act on Opagent itself"
+        code == "refused:own_app" -> "Refused: it doesn't act on Lifeblood or Opagent"
         code == "refused:messaging_app" -> "Refused: a messaging or calling app was in front"
         code == "refused:systemui" -> "Refused: one of Android's own panels was in front"
         code == "refused:approval_open" -> "Refused: a send was waiting for your tap"

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.*
+import com.folio.launcher.BuildConfig
 
 internal data class VoiceSource(val component: ComponentName?, val installed: Boolean, val useHub: Boolean) {
     val hex get() = component.takeUnless { useHub }
@@ -124,7 +125,7 @@ internal class Hex(
         when (error) {
             SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> segment(null)
             SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> close("Hex is busy in another app")
-            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> close("Allow microphone in App info for Hex and Opagent")
+            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> close("Allow microphone in App info for Hex and ${BuildConfig.APP_NAME}")
             else -> close("Hex didn't answer · try again")
         }
     }

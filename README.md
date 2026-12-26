@@ -1,4 +1,4 @@
-# Opagent
+# Lifeblood
 
 An Android 12+ (API 31) home-screen launcher, sideload only. It has two homes. The default, on a phone with Vulkan 1.1, is the Blood home, drawn over a living 3D scene. Classic home is one setting away, and there idle is a print: a Bing photograph or your own, with a quote above the clock; with your own OpenCode server connected, the pass of its sessions is one swipe to the right of the photograph; apps are four icons, a Search pill and a pull-up grid; the ringer is the theme: **Sound** is full colour, **Vibrate** half saturation, **Silent** black and white. No ads, no outside feeds, no account. The optional [Feed page](docs/hub.md#feed) shows cards from your own hub.
 
@@ -6,15 +6,15 @@ Primary device: Galaxy S23 on Android 14+ (6.1", 1080×2340, 120 Hz AMOLED, cent
 
 ## Install
 
-Sideload from [GitHub Releases](https://github.com/mattstyles333/lifeblood/releases). The APK is `folio-X.Y.Z.apk`, signed with the Opagent release key.
+Sideload from [GitHub Releases](https://github.com/mattstyles333/lifeblood/releases). The APK is `lifeblood-X.Y.Z.apk` (the app Lifeblood, from 3.0.0), signed with the Lifeblood release key.
 
 Certificate SHA-256:
 
 ```
-C3:BD:A2:A1:0C:A2:66:0B:D2:36:42:06:39:94:3A:A7:7F:02:16:C4:71:84:EE:E7:A5:67:44:13:95:31:74:B4
+61:F0:4A:42:90:59:84:2C:72:37:6D:C5:DA:22:1A:A1:0D:6C:A3:21:8C:D6:8F:05:33:20:EF:C5:57:2E:15:AD
 ```
 
-[Obtainium](https://github.com/ImranR98/Obtainium) can watch that same repo and apply later updates; have it filter APKs by the regular expression `^folio-.*\.apk$`. Builds **v1.2.7 and earlier** used the debug key — uninstall those before installing 1.2.8+, then press Home and pick **Opagent**.
+[Obtainium](https://github.com/ImranR98/Obtainium) can watch that same repo and apply later updates; have it filter APKs by the regular expression `^lifeblood-.*\.apk$`. Lifeblood installs beside Opagent (the older app), not over it; press Home and pick **Lifeblood**.
 
 From source:
 
@@ -29,7 +29,7 @@ export ANDROID_HOME
 
 ## Use
 
-The table below describes Classic home. In the Blood home, **Settings → Look → Use the classic home** switches to it; Classic's **Settings → New home** switches back. If the Blood home is broken, make another app the Home app, hold Opagent's icon and choose **Classic home**.
+The table below describes Classic home. In the Blood home, **Settings → Look → Use the classic home** switches to it; Classic's **Settings → New home** switches back. If the Blood home is broken, make another app the Home app, hold Lifeblood's icon and choose **Classic home**.
 
 | Gesture | What |
 |---|---|
@@ -52,7 +52,7 @@ The table below describes Classic home. In the Blood home, **Settings → Look �
 | Settings → Motion | Cycle Calm, Normal or Lively pass motion. |
 | Settings → Hidden apps / Advanced | Unhide apps; Advanced has Jev, Diagnostics and Reset pins. |
 
-A session that starts needing you while Opagent is showing buzzes once; it won't buzz again for the same session until it stops needing you and asks again.
+A session that starts needing you while Lifeblood is showing buzzes once; it won't buzz again for the same session until it stops needing you and asks again.
 
 Quotes sit above the clock, one line a day from an on-device bank; with a key, Jev picks one to suit a new Bing print. While the server is offline or not answering, the last board stays dimmed with "last seen". In Sessions style the pass is one swipe to the right of the photograph; the photograph is home on every start, and a refused password opens on the pass.
 
@@ -62,13 +62,13 @@ Connect your own OpenCode server in Settings → OpenCode. In Sessions style the
 
 The docket is a bottom sheet showing ASKS and LAST SAID. Answer questions, Deny, or hold to approve once (never "always"); send a follow-up, or open it in OpenCode. A waiting ticket's simple question can be swiped, with 3 s Undo. When the last waiting or running session clears while the pass page is on screen, it shows "Service." once a day.
 
-Opagent reads OpenCode only while on screen and writes only on a press. Each POST is sent once and never retried. Home lines come from the hub without starting an OpenCode session. Detail: [docs/opencode.md](docs/opencode.md).
+Lifeblood reads OpenCode only while on screen and writes only on a press. Each POST is sent once and never retried. Home lines come from the hub without starting an OpenCode session. Detail: [docs/opencode.md](docs/opencode.md).
 
 ## Safe mode
 
-If Opagent dies twice in a row while starting, the next start opens a bare safe-mode home with app search, **Update Opagent**, **App info**, **System settings** and **Try normal mode**. Safe mode ends when a start stays up or an update installs. A bad release can be pulled on GitHub (mark prerelease or delete); a phone drops it at its next check. Detail: [docs/system.md](docs/system.md).
+If Lifeblood dies twice in a row while starting, the next start opens a bare safe-mode home with app search, **Update Lifeblood**, **App info**, **System settings** and **Try normal mode**. Safe mode ends when a start stays up or an update installs. A bad release can be pulled on GitHub (mark prerelease or delete); a phone drops it at its next check. Detail: [docs/system.md](docs/system.md).
 
-Phone tools (Settings → OpenCode → Phone tools, on by default) let your agents ask this phone for its status, location, calendar, notifications, clipboard, apps, settings or media, see Opagent's own screen, set short lines for the home, and change Opagent's own settings and layout through an allowlist. Each tool has its own switch, every change is logged in Settings with an undo, and tools are reachable only while Opagent is on screen.
+Phone tools (Settings → OpenCode → Phone tools, on by default) let your agents ask this phone for its status, location, calendar, notifications, clipboard, apps, settings or media, see Lifeblood's own screen, set short lines for the home, and change Lifeblood's own settings and layout through an allowlist. Each tool has its own switch, every change is logged in Settings with an undo, and tools are reachable only while Lifeblood is on screen.
 
 ## Permissions
 
@@ -83,7 +83,7 @@ First launch: **Set as Home**; today's Bing print loads itself; one **Allow** wa
 | Do Not Disturb | Silent sets and restores your DND policy; without it Silent still looks silent. | Optional, asked once. |
 | Usage access | Recent opens (about ten days) rank the app sheet and rail. | Optional, asked once. |
 | Notification access | Spotify controls on the print; Settings → Now playing. | Optional. |
-| Location, Calendar | Phone tools only: read when one of your agents asks, while Opagent is on screen. | Optional, on by default. |
+| Location, Calendar | Phone tools only: read when one of your agents asks, while Lifeblood is on screen. | Optional, on by default. |
 
 What leaves the phone: [docs/search-and-ai.md](docs/search-and-ai.md) for search, Jev and Ask, and [docs/opencode.md](docs/opencode.md) for your OpenCode server; diagnostics and updates are in [docs/system.md](docs/system.md).
 

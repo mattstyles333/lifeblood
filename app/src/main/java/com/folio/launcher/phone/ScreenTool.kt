@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.os.Handler
 import android.os.Looper
 import android.view.WindowManager
+import com.folio.launcher.BuildConfig
 import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -31,7 +32,7 @@ internal class ScreenTool(@Suppress("UNUSED_PARAMETER") app: Context) : PhoneToo
     override val name: String = "screen"
     override val title: String = "Screen"
     override val description: String =
-        "Takes a picture of what Opagent itself is showing right now (its home, pass, docket or settings) and returns it as an image with one line naming the screen. It cannot see other apps."
+        "Takes a picture of what ${BuildConfig.APP_NAME} itself is showing right now (its home, pass, docket or settings) and returns it as an image with one line naming the screen. It cannot see other apps."
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {}
@@ -48,7 +49,7 @@ internal class ScreenTool(@Suppress("UNUSED_PARAMETER") app: Context) : PhoneToo
             return CAPTURE_FAILED
         }
         return when (shot) {
-            null -> PhoneToolResult("Opagent is not showing right now.", isError = true)
+            null -> PhoneToolResult("${BuildConfig.APP_NAME} is not showing right now.", isError = true)
             Capture.Failed -> CAPTURE_FAILED
             is Capture.Ok -> PhoneToolResult(
                 text = "${shot.label} · ${shot.width}×${shot.height}",
