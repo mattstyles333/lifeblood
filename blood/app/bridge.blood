@@ -103,6 +103,8 @@ pub enum Command {
     /// What a frame really showed: home's lines and quote, and the open card's line about an unsure send.
     Drawn { lines: Vec<str>, quote: bool, notice: bool }
     Buzz { kind: str }
+    /// The cursor was just put in this field, by opening what holds it.
+    Field { name: str }
     /// A status for a screen reader to say: fixed words only, never a title, note or question.
     Say { text: str }
     Copy { text: str }
@@ -225,6 +227,7 @@ pub fn Command.json(c: Command) -> str {
         .Drawn { lines, quote, notice } => "{\"do\":\"drawn\",\"lines\":[${strings(lines)}],\"quote\":${quote},\"notice\":${notice}}"
         .Say { text } => "{\"do\":\"say\",\"text\":${quoted(text)}}"
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
+        .Field { name } => "{\"do\":\"field\",\"name\":${quoted(name)}}"
         .Copy { text } => "{\"do\":\"copy\",\"text\":${quoted(text)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
