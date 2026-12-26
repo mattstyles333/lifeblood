@@ -138,10 +138,18 @@ priv fn App.send(mut app: App) needs { Host } {
 
 /// Has each status line said once, as it comes. A surface just come to is read by focus, so it is only taken note of.
 priv fn App.say(mut app: App) {
-    // An open microphone would hear it. What was said is kept, so that a line still up afterwards is said once then.
-    if app.frame.screens.listening() { return }
     let page = app.frame.pages[app.frame.page]
-    let (at, lines) = app.frame.screens.status(page, app.frame.top_layer(), app.frame.c.fields.text("ask"))
+    let (at, lines, hidden) = app.frame.screens.status(page, app.frame.top_layer(), app.frame.c)
+    // An open microphone would hear it. A line that stays up is kept, so it isn't said again afterwards; one that has
+    // gone is forgotten, so that the same words are news when they come back.
+    if app.frame.screens.listening(app.frame.told_page) {
+        if at == app.spoken_at {
+            let up: Vec<str> = []
+            for had in app.spoken { if lines.contains(had) || hidden.contains(had) { up.push(had.clone()) } }
+            app.spoken = move up
+        }
+        return
+    }
     if at == app.spoken_at {
         for i in 0..lines.len() {
             let line = lines[i]
@@ -152,8 +160,13 @@ priv fn App.say(mut app: App) {
             if !old { app.frame.out.send(.Say { text: line.clone() }) }
         }
     }
+    let said = lines.clone()
+    // Said already and only hidden for now, as behind the keyboard: not to be said again when it is drawn.
+    if at == app.spoken_at {
+        for line in hidden { if app.spoken.contains(line) { said.push(line.clone()) } }
+    }
     app.spoken_at = at
-    app.spoken = lines.clone()
+    app.spoken = move said
 }
 
 /// The text field with the cursor, and its node.

@@ -1,5 +1,6 @@
 package com.folio.launcher.data
 
+import android.icu.text.BreakIterator
 import com.folio.launcher.data.OpenCodeClient.AuthFailure
 import com.folio.launcher.data.OpenCodeClient.Companion.LAST_ASSISTANT
 import com.folio.launcher.data.OpenCodeClient.Companion.MAX_BODY_BYTES
@@ -477,9 +478,13 @@ internal fun capHeadline(text: String?): String? {
     val trimmed = text?.trim().orEmpty()
     if (trimmed.isEmpty()) return null
     if (trimmed.length <= SessionRules.ASK_HEADLINE_MAX) return trimmed
-    // Never half a surrogate pair: a cut that would split one stops before it.
+    // Never part of a character: a cut that would split one (an emoji, a flag, an accent) stops before it.
     val max = SessionRules.ASK_HEADLINE_MAX
-    val cut = if (trimmed[max - 1].isHighSurrogate()) max - 1 else max
+    val characters = BreakIterator.getCharacterInstance()
+    characters.setText(trimmed)
+    var cut = if (characters.isBoundary(max)) max else characters.preceding(max)
+    // One "character" longer than the whole line is cut between code points instead.
+    if (cut <= 0) cut = if (trimmed[max - 1].isHighSurrogate()) max - 1 else max
     return trimmed.take(cut).trimEnd()
 }
 
