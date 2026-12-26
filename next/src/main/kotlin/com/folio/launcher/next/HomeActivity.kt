@@ -115,7 +115,11 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> scene?.onScreen = false
-                Intent.ACTION_SCREEN_ON -> scene?.onScreen = true
+                // The sun may have turned while the screen slept: the look is right before the scene draws again.
+                Intent.ACTION_SCREEN_ON -> {
+                    tellScene()
+                    scene?.onScreen = true
+                }
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> tellScene()
                 else -> {
                     sendClock()
