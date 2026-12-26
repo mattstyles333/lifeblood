@@ -50,7 +50,19 @@ pub struct Frame {
     refused: bool = false
     /// A home slice has come: before it there is nowhere to slide from.
     heard_home: bool = false
+    /// Slices for pages out of sight that came while the pager was moving, in the order they came.
+    held: Vec<Held> = []
+    /// Set only while one page is built out of sight, to warm its text: its place among the pages.
+    warm: Option<u64> = .None
+    /// How many times the tree has been declared, and which of those `asks` is from.
+    draws: std.sync.Atomic<u64>
+    scanned: u64 = 0
+    /// The nodes a screen keyed "ask_panel" in that tree.
+    asks: Vec<ui.Id> = []
 }
+
+/// A slice that waits for the pager to rest.
+pub struct Held { code: i32, data: Vec<u8> }
 
 /// What an unfinished Back would close.
 @derive(Copy, Eq)
@@ -83,7 +95,7 @@ fn sheet_id() -> ui.Id { shelf_id().child("sheet") }
 fn layer_id(rank: u64) -> ui.Id { root().child(layer_screen(rank).name()) }
 
 pub fn Frame.new(look: kit.Look) -> Frame {
-    let f = Frame { c: Ctx { look }, shift: kit.Shift.new(.Signal, 12.0) }
+    let f = Frame { c: Ctx { look }, shift: kit.Shift.new(.Signal, 12.0), draws: std.sync.Atomic.new(0u64) }
     // Every text field there is. Its screen declares it by this name.
     f.c.fields.add("search", "Search", .Message, .Search, true)
     f.c.fields.add("ask", "Ask", .Message, .Send, true)
@@ -122,6 +134,11 @@ fn Frame.leaving(f: Frame) -> Option<Leaving> {
 impl ui.App<Msg> for Frame {
     fn draw(f: Self, mut v: ui.View<Msg>) {
         let c = f.c
+        if f.warm is .Some(i) {
+            draw_warm(f, i, mut v)
+            return
+        }
+        let _ = f.draws.fetch_add(1u64, .Relaxed)
         let clip = v.style(ui.Style { clip_children: true })
         // Only the tracks move these: a new layout, as when the phone turns, must not slide them there.
         let still = v.style(ui.Style { transition: .Snap })
@@ -164,6 +181,21 @@ impl ui.App<Msg> for Frame {
     }
 
     fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) { f.screens.on(f.c, msg, mut cmds, mut f.out) }
+}
+
+/// One page alone, at its own width: what a warming step lays out, and nothing shows.
+priv fn draw_warm(f: Frame, i: u64, mut v: ui.View<Msg>) {
+    let c = f.c
+    let page = f.pages[i]
+    v.col("warm", ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
+        if page is .Home {
+            v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v => f.screens.draw(.Home, c, mut v) }
+            v.stack("lines", ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(.Lines, c, mut v) }
+            v.stack("playback", ui.Box { w: .Fill, h: .Hug }) { mut v => f.screens.draw(.Playback, c, mut v) }
+        } else {
+            v.stack(page.name(), ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(page, c, mut v) }
+        }
+    }
 }
 
 /// One mark for each page, in the theme's own shape: a short line under points in Signal, lit drops in Glass, soft
@@ -456,6 +488,10 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
         match m {
             .Page { name } => f.go(mut w, name)
             .Open { layer } => f.open_layer(mut w, layer)
+            .Numbers { on } => {
+                f.c.counting = on
+                w.invalidate()
+            }
             .Close => { if f.top_layer() is .Some(rank) { f.close_layer(mut w, rank) } }
             .Sheet { open } => {
                 if open && f.page == f.home { f.sheet_to(mut w, f.peek(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }
@@ -516,17 +552,14 @@ pub fn Frame.settle(mut f: Frame, mut w: ui.Scene<Msg>) {
 }
 
 /// Which rows of the app sheet to build, for where its grid is scrolled to now. True if the tree has to be built again.
+/// The first screenful is built with the sheet closed too, so that the first pull has nothing to build.
 pub fn Frame.window_rows(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
-    let from = 0u64
-    let to = 0u64
-    if f.sheet > 0.0 || f.pull(w) > 0.5 {
-        let offset = w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x
-        let (first, end) = next.apps.in_view(f.c, offset, f.most() + f.c.bottom)
-        // What is built still covers what shows: nothing to do, so most frames of a scroll only paint.
-        if first >= f.c.rows_from && end <= f.c.rows_to && f.c.rows_to - f.c.rows_from <= end - first + 2 * SPARE_ROWS { return false }
-        from = if first > SPARE_ROWS { first - SPARE_ROWS } else { 0u64 }
-        to = end + SPARE_ROWS
-    }
+    let offset = w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x
+    let (first, end) = next.apps.in_view(f.c, offset, f.most() + f.c.bottom)
+    // What is built still covers what shows: nothing to do, so most frames of a scroll only paint.
+    if first >= f.c.rows_from && end <= f.c.rows_to && f.c.rows_to - f.c.rows_from <= end - first + 2 * SPARE_ROWS { return false }
+    let from = if first > SPARE_ROWS { first - SPARE_ROWS } else { 0u64 }
+    let to = end + SPARE_ROWS
     if from == f.c.rows_from && to == f.c.rows_to { return false }
     f.c.rows_from = from
     f.c.rows_to = to
@@ -771,12 +804,19 @@ priv fn Frame.put(f: Frame, mut out: [f32; 48], mut n: u64, r: ui.Rect, corner: 
 pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let out: [f32; 48] = [0.0; 48]
     let n: u64 = 0
-    let d = w.slab.v.decl
-    for i in 0..d.len() {
-        let up = d.parent[i]
-        if up != ui.NO_NODE && d.id[up.to_u64()].child("ask_panel") == d.id[i] {
-            if w.rect_of(d.id[i]) is .Some(r) { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5) }
+    // Which nodes they are changes only with a new tree; where they are, with any frame.
+    let drawn = f.draws.load(.Relaxed)
+    if drawn != f.scanned {
+        f.scanned = drawn
+        f.asks.clear()
+        let d = w.slab.v.decl
+        for i in 0..d.len() {
+            let up = d.parent[i]
+            if up != ui.NO_NODE && d.id[up.to_u64()].child("ask_panel") == d.id[i] { f.asks.push(d.id[i]) }
         }
+    }
+    for i in 0..f.asks.len() {
+        if w.rect_of(f.asks[i]) is .Some(r) { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5) }
     }
     let pull = f.pull(w)
     if pull > 0.5 {
@@ -807,6 +847,73 @@ pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if f.screens.shown(f.pages[i], on) { news = true }
     }
     news
+}
+
+/// Whether a slice waits: the pager is moving and it is for a page other than the one it rests on or is going to.
+/// With the app sheet or a layer open nothing waits.
+pub fn Frame.holds(f: Frame, w: ui.Scene<Msg>, code: i32) -> bool {
+    if f.sheet != 0.0 || f.top_layer() is .Some(_) { return false }
+    if !(f.finger.mode is .Pages) && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { return false }
+    let page = f.pages[f.page]
+    if code == SESSIONS { return !(page is .Sessions) }
+    if code == NOTES { return !(page is .Notebook) }
+    if code == FEED { return !(page is .Feed) }
+    if code == DAY { return !(page is .Day) }
+    if code == HEALTH { return !(page is .Health) }
+    if code == GYM { return !(page is .Gym) }
+    if code == SETTINGS { return !(page is .Settings) }
+    // Sessions reads the home slice too.
+    if code == HOME { return !(page is .Home) && !(page is .Sessions) }
+    if code == CLOCK || code == PET { return !(page is .Home) }
+    false
+}
+
+/// Whether what waits has to be applied now: the pager rests, or one of them is for the page it is now on.
+pub fn Frame.due(f: Frame, w: ui.Scene<Msg>) -> bool {
+    for i in 0..f.held.len() { if !f.holds(w, f.held[i].code) { return true } }
+    false
+}
+
+/// Keeps a slice for later. These are only taken as they come, so a newer one replaces the one that waits. The others
+/// are all kept: what reads them compares each with the one before, or adds it to what it has.
+pub fn Frame.hold(mut f: Frame, code: i32, data: [u8]) {
+    if code == SESSIONS || code == SETTINGS || code == CLOCK || code == PET {
+        for i in 0..f.held.len() {
+            if f.held[i].code == code {
+                try { let _gone = f.held.remove(i)? } catch { std.NotFound { .. } => () }
+                break
+            }
+        }
+    }
+    let kept: Vec<u8> = []
+    for i in 0..data.len() { kept.push(data[i]) }
+    f.held.push(Held { code, data: move kept })
+}
+
+/// Whether an older slice of this kind still waits, which a new one must not overtake.
+pub fn Frame.waits(f: Frame, code: i32) -> bool {
+    for i in 0..f.held.len() { if f.held[i].code == code { return true } }
+    false
+}
+
+/// How many warming steps there are: each page in each theme.
+pub fn Frame.warm_steps(f: Frame) -> u64 { f.pages.len() * 3 }
+
+/// Sets up warming step `n`: the next tree built is that page alone in that theme, at this text size. Gives back the
+/// look that is on, for `warm_end`.
+pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
+    let pages = f.pages.len()
+    let turn = n / pages
+    let theme: kit.Theme = if turn == 0 { .Signal } else if turn == 1 { .Land } else { .Glass }
+    let other = kit.Look.of(theme, f.c.model.look.hour)
+    other.curve = f.c.look.curve
+    f.warm = .Some(n % pages)
+    std.mem.replace(mut f.c.look, move other)
+}
+
+pub fn Frame.warm_end(mut f: Frame, move real: kit.Look) {
+    f.c.look = move real
+    f.warm = .None
 }
 
 /// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.

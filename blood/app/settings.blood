@@ -29,6 +29,7 @@ pub enum Msg {
     ResetPins
     Grant { id: str }
     UpdatesAuto { on: bool }
+    Smoothness { on: bool }
     Update { act: str }
     Diagnostics { on: bool }
     Day(next.settings_day.Msg)
@@ -428,6 +429,7 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if !s.have { return }
     kit.headline(mut v, c.look, "headline", "This is ${s.slice.version}.")
+    kit.switch_row(mut v, c.look, "smoothness", kit.Setting { label: "Smoothness", help: "A line under the date on Home: late frames / frames drawn, and the worst one, for the screen (ui) and the background (scene). If the display runs at 60 Hz, the background's late count misleads." }, c.counting, |on| .Smoothness { on })
     if s.slice.about.updates is .Some(u) {
         kit.section(mut v, c.look, "updates_head", "Updates")
         kit.switch_row(mut v, c.look, "auto", kit.Setting { label: "Automatic updates" }, u.auto, |on| .UpdatesAuto { on })
@@ -586,6 +588,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Clock { on } => out.send(.SetClock { on })
         .Photo { act } => out.send(.Photo { act: act.clone() })
         .ClassicHome { on } => out.send(.ClassicHome { on })
+        .Smoothness { on } => out.go(.Numbers { on })
         .Sessions { on } => out.send(.SetSessions { on })
         .SetDefault => out.send(.SetDefault)
         .SetAi { key } => if key != "" { out.send(.SetAi { key: key.clone() }) }

@@ -129,7 +129,11 @@ org/bloodlang/ui/BloodView save (J)[B native
       fail "no class names could be read from $(basename "$file")"
       continue
     fi
-    for class in $(sort -u <<< "$named"); do
+    if ! classes=$(sort -u <<< "$named"); then
+      fail "class names from $(basename "$file") could not be sorted"
+      continue
+    fi
+    for class in $classes; do
       grep -q "^$class " <<< "$lookups" || fail "$(basename "$file") names $class, which check-apk.sh does not list"
     done
   done
