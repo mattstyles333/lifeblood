@@ -83,10 +83,10 @@ pub struct PetPlace {
 }
 
 /// With his umbrella up, how high each of them reaches in any pose, by `PetInput.kind`; what each needs without it,
-/// less than any limit his page sets; and how far down he steps to make room, all of the window.
+/// less than any limit his page sets, all of the window; and how far down he steps to make room, of his height.
 priv const PET_REACH: [f32; 3] = [3.62, 3.63, 3.48]
 priv const PET_PLAIN: f32 = 2.0
-priv const PET_STEP_DOWN: f32 = 0.02
+priv const PET_STEP_DOWN: f32 = 0.08
 
 /// His feet's y and his height with `up` of the umbrella out, 0..1: where his room ends under it, he first stands a
 /// little lower and then is a little smaller. With no umbrella or no limit, as placed.
@@ -98,7 +98,7 @@ fn pet_fit(place: PetPlace, pet: u32, up: f32) -> (f32, f32) {
     let reach = PET_REACH[std.num.min(pet, PET_OXIDE).to_u64()]
     let need = (PET_PLAIN + up * (reach - PET_PLAIN)) / 1.9 * tall
     if need <= head { return (y, tall) }
-    let low = std.num.min(need - head, PET_STEP_DOWN)
+    let low = std.num.min(need - head, PET_STEP_DOWN * tall)
     (y + low, tall * (head + low) / need)
 }
 

@@ -162,6 +162,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_LEFT 2.1f
 #define PET_UP 3.4f
 #define PET_UP_RAIN 3.95f // over the umbrella's top at full size
+#define PET_HEAD_MOST 1.70f // the most room over his feet, in his heights: PET_UP less `pet_fit`'s step down
 #define PET_RAIN 1u        // `OpagentPet.weather` (../pet.blood)
 #define PET_DOWN 0.6f
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
@@ -261,6 +262,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     // Pet page: given another place while showing (Home's and his page's), he fades out where he was and in at the new one.
     const bool moving = here && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm && !s->offscreen
         && (fabsf(pet->feet - s->pet_feet) > 0.15f || fabsf(pet->tall - s->pet_tall) > 0.02f);
+    const bool entered = s->pet_alpha <= 0.0f;
     if (leaving || changing || moving) {
         s->pet_alpha -= passed / PET_LEAVE_S;
         if (s->pet_alpha <= 0.0f) {
@@ -269,24 +271,27 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
             return true;
         }
     } else {
-        // The taller box for the umbrella stays until he is somewhere else, so that it is not cut while it goes down and
-        // nothing is made again at rest. It is chosen only where he stands, never while he fades out under a finger or a
-        // coasting page. Without rain the box is as it was, to the pixel.
-        if (s->pet_alpha <= 0.0f || pet->feet != s->pet_feet || pet->tall != s->pet_tall) s->pet_rained = false;
-        s->pet_rained = s->pet_rained || pet->weather == PET_RAIN;
         s->pet_alpha = s->world.state.calm ? 1.0f : s->pet_alpha + passed / PET_FADE_S;
         if (s->pet_alpha > 1.0f) s->pet_alpha = 1.0f;
         s->pet_feet = pet->feet;
         s->pet_tall = pet->tall;
         s->pet_head = pet->head;
     }
-    const float up = s->pet_rained ? PET_UP_RAIN : PET_UP;
+    // The taller box for the umbrella, on Home only: on his page (`pet_head`) he is fitted under `PET_UP`. It is taken
+    // only as he comes in, at rest or for a still, and kept until he has been gone: nothing is made again under a finger
+    // or a coasting page. Without rain the box is as it was, to the pixel.
+    if (entered) s->pet_rained = false;
+    if (here && !changing && !moving && pet->weather == PET_RAIN && (entered || still || pet->calm || s->world.state.calm))
+        s->pet_rained = true;
+    const float up = s->pet_rained && s->pet_head <= 0.0f ? PET_UP_RAIN : PET_UP;
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
     p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
+    // However much room his page has, the fitted umbrella stays inside `PET_UP`.
+    const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!p->pet.on[kind]) continue;
         const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
@@ -295,7 +300,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
         // The wave that carries him comes out of the room above him.
-        float head = s->pet_head * h;
+        float head = room;
         if (kind == SCENE_SIGNAL && head > 0.0f) head -= SIGNAL_RIDE * h;
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, head, &p->pet.him[kind])) return undress(s, p);
     }
@@ -303,7 +308,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
         if (top < 0) top = 0; // never more of the window than there is
         p->pet.ground_box = (VkRect2D){ { 0, top }, { size.width, (uint32_t)((int32_t)size.height - top) } };
-        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, s->pet_head * h, &p->pet.ground))
+        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, room, &p->pet.ground))
             return undress(s, p);
     }
     return true;
