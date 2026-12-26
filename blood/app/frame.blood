@@ -118,6 +118,11 @@ const MARK_LOW: f32 = 10.0
 const MARK_DOCKED: f32 = next.dock.HEIGHT - 12.0
 
 fn root() -> ui.Id { ui.key("frame") }
+/// How many times faster than Search rises the pages, and the foot under them, are gone.
+priv const PAGES_GO: f32 = 3.6
+priv const FOOT_GOES: f32 = 5.0
+/// How far Search has risen before its hint starts to show.
+priv const HINT_FROM: f32 = 0.45
 /// What a page that shows the marks and scrolls leaves free above the navigation bar: its scroll ends here, so that no
 /// words ever run under them.
 pub const MARKS_CLEAR: f32 = MARK_LOW + MARK_APART * 0.5
@@ -303,7 +308,8 @@ priv fn Frame.follow_marks(f: Frame, mut w: ui.Scene<Msg>) {
         next.home.move_to(mut w, id.child("off"), .Alpha, 1.0 - near)
     }
     let covered = ui.clamp01(f.pull(w) / APPEAR)
-    next.home.move_to(mut w, marks_id(), .Alpha, ui.clamp01(shown) * (1.0 - covered))
+    let foot = 1.0 - ui.clamp01(f.searched(w) * FOOT_GOES)
+    next.home.move_to(mut w, marks_id(), .Alpha, ui.clamp01(shown) * (1.0 - covered) * foot)
     next.home.move_to(mut w, marks_id(), .Y, -ui.clamp01(docked) * (MARK_DOCKED - MARK_LOW))
 }
 
@@ -519,7 +525,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     // A hold under it must not go through unseen.
     f.drop_drag(mut w)
     // One that was still leaving turns round where it is.
-    if !f.drawn[rank] {
+    if !f.drawn[rank] && !(layer is .Search) {
         hold_at(mut w, layer_id(rank), .Alpha, 0.0)
         hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0)
     }
@@ -527,8 +533,14 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     if layer is .Menu { f.blur(mut w) }
     f.open[rank] = true
     f.drawn[rank] = true
-    send_to(mut w, layer_id(rank), .Alpha, 1.0, gesture.RISE)
-    send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE)
+    // Search is the bar lifted: it is all there at once and moves itself (search.follow), both ways.
+    if layer is .Search {
+        hold_at(mut w, layer_id(rank), .Alpha, 1.0)
+        hold_at(mut w, layer_id(rank), .Scale, 1.0)
+    } else {
+        send_to(mut w, layer_id(rank), .Alpha, 1.0, gesture.RISE)
+        send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE)
+    }
     w.invalidate()
 }
 
@@ -536,8 +548,10 @@ pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     if !f.open[rank] { return }
     f.open[rank] = false
     if layer_screen(rank) is .Docket { f.out.send(.Raw { json: next.docket.CLOSE }) }
-    send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
-    send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
+    if !(layer_screen(rank) is .Search) {
+        send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
+        send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
+    }
     // Nor one on it, which is on its way out.
     f.drop_drag(mut w)
     f.blur(mut w)
@@ -593,6 +607,15 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.settings.want_stills(mut f.screens.settings, f.c, seen, mut f.out)
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
+    f.moves(mut w)
+    // Search opened just now is posed before it is drawn, and has its cursor at once.
+    if next.search.behind(f.screens.search, f.open[Layer.Search.rank()]) {
+        next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
+        f.moves(mut w)
+    }
+}
+
+priv fn Frame.moves(mut f: Frame, mut w: ui.Scene<Msg>) {
     for m in f.out.take_moves() {
         match m {
             .Page { name } => f.go(mut w, name)
@@ -615,6 +638,7 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
             .Write { field, text } => f.c.fields.write(field, text.clone())
             .Theme { to } => f.choose_theme(to, f.finger.x, f.finger.y, w.now_ns)
             .Auto => f.choose_auto()
+            .Listen => next.search.listen(mut f.screens.search)
         }
         w.invalidate()
     }
@@ -742,6 +766,14 @@ fn Frame.to_letter(mut f: Frame, mut w: ui.Scene<Msg>, at: u64) {
     w.pending = w.pending.join(.Paint)
 }
 
+/// How far Search stands over the pages, 0 to 1: the alpha of its ground, which its springs move.
+pub fn Frame.searched(f: Frame, w: ui.Scene<Msg>) -> f32 {
+    let rank = Layer.Search.rank()
+    if !f.drawn[rank] || !w.motion.is_pinned(next.search.ground_id(), .Alpha) { return 0.0 }
+    if !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 { return 0.0 }
+    ui.clamp01(w.motion.at(next.search.ground_id(), .Alpha, w.now_ns).x)
+}
+
 /// Once a frame, before the tree is painted: what follows from where things are now.
 pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     let pull = f.pull(w)
@@ -761,6 +793,26 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.home.move_to(mut w, page, .Y, (if staged { -48.0 } else { -20.0 }) * p)
     // The grip goes as the pull starts.
     next.home.move_to(mut w, next.within(.Dock).child("dock").child("top"), .Alpha, 1.0 - ui.clamp01(pull / 32.0))
+    // Under Search only the scene stays: the pages' words go, the foot first, as the places come where it is. At nothing
+    // the engine paints none of it, and nothing is built again on the way back.
+    let under = f.searched(w)
+    let words = 1.0 - ui.clamp01(under * PAGES_GO)
+    // On the way back down the foot is never quite nothing, so a tap on the bar can still turn Search round.
+    let foot = std.num.max<f32>(1.0 - ui.clamp01(under * FOOT_GOES), if f.open[Layer.Search.rank()] { 0.0 } else { 0.01 })
+    if f.c.look.calm {
+        hold_at(mut w, pages_id(), .Alpha, words)
+        hold_at(mut w, shelf_id(), .Alpha, foot)
+    } else {
+        next.home.move_to(mut w, pages_id(), .Alpha, words)
+        next.home.move_to(mut w, shelf_id(), .Alpha, foot)
+    }
+    // Search's hint stands where Home's last lines do: it comes only once the pages' words are gone, late in the rise,
+    // and has left before they return.
+    if f.drawn[Layer.Search.rank()] {
+        let left = w.motion.at(pages_id(), .Alpha, w.now_ns).x
+        let late = ui.clamp01((under - HINT_FROM) / (1.0 - HINT_FROM))
+        hold_at(mut w, next.search.hint_id(), .Alpha, if f.c.look.calm { under } else { late * ui.clamp01(1.0 - left * 50.0) })
+    }
     for rank in 0..LAYERS {
         if f.drawn[rank] && !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 {
             f.drawn[rank] = false
@@ -789,6 +841,9 @@ pub fn Frame.keyboard(mut f: Frame, mut w: ui.Scene<Msg>, now: f32, full: f32) {
         f.c.keyboard = full
         w.invalidate()
     }
+    let search = Layer.Search.rank()
+    // A search on its way back to the bar still rides the keyboard down.
+    if f.drawn[search] && !f.open[search] { hold_at(mut w, next.search.docked_id(), .Y, full - now) }
     if f.top_layer() is .Some(rank) { hold_at(mut w, within(layer_screen(rank)).child("docked"), .Y, full - now) }
     else { hold_at(mut w, within(f.pages[f.page]).child("docked"), .Y, full - now) }
 }
@@ -821,7 +876,9 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
             }
             // Back is "Not now".
             if done && rank == Layer.Onboarding.rank() { f.out.send(.SkipRole) }
-            if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
+            if done { f.close_layer(mut w, rank) }
+            else if rank == Layer.Search.rank() { next.search.lean(f.c, mut w, 0.0) }
+            else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
         }
         .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
         .Screen => {
@@ -843,7 +900,10 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
 /// Shows how much of an unfinished Back has been done.
 priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
-        .Layer { rank } => { if f.open[rank] && rank != Layer.Handover.rank() { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
+        .Layer { rank } => {
+            if f.open[rank] && rank == Layer.Search.rank() { next.search.lean(f.c, mut w, by) }
+            else if f.open[rank] && rank != Layer.Handover.rank() { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) }
+        }
         .Sheet => set_sheet(mut w, f.sheet * (1.0 - SINK * by))
         .Screen => ()
         .Inner => hold_at(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0 - SHRINK * by)
@@ -866,7 +926,11 @@ pub fn Frame.place_cursor(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
         let up = d.parent[field.node.to_u64()]
         if up != ui.NO_NODE && d.id[up.to_u64()].child(name) == field.id { found = field.id }
     }
-    if found.is_none() { return false }
+    if found.is_none() {
+        // Search's wish is kept until its field is laid out. Closing it drops the wish (`blur`).
+        if name == "search" && f.open[Layer.Search.rank()] { f.wants = name }
+        return false
+    }
     // A field that did not have the cursor yet: the shell sees that its keyboard comes up.
     if w.focused() != found { f.out.send(.Field { name: name.clone() }) }
     w.input(mut f, .Focus { id: found })
@@ -1098,8 +1162,11 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     for rank in 0..LAYERS {
         // The first step leaves the scene lit; its panel dims what is behind the words.
         if !f.drawn[rank] || rank == Layer.Onboarding.rank() || rank == Layer.Handover.rank() { continue }
-        let shown = std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0)
-        f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, 0.7 * shown)
+        // Search's layer is all there at once. Its panel rises with it, and at rest is told once and covers the window.
+        let shown = if rank == Layer.Search.rank() { f.searched(w) } else { std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0) }
+        // A light look takes as little as still tells the scene it is covered (half or more): the panel darkens as it softens.
+        let strength: f32 = if rank == Layer.Search.rank() && f.c.look.light { 0.52 } else { 0.7 }
+        f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, strength * shown)
     }
     let same = n == f.told_panels
     for i in 0u64..n { if out[i] != f.panels[i] { same = false } }
@@ -1114,9 +1181,21 @@ pub fn Frame.travelling(f: Frame, w: ui.Scene<Msg>) -> bool {
     f.finger.mode is .Pages || std.f32.abs(f.at(w) - f.page.to_f32()) >= 0.002
 }
 
+/// Search is up, or on its way up, and there is a pet to put away.
+pub fn Frame.pet_away(f: Frame) -> bool { f.c.model.pet.on && f.open[Layer.Search.rank()] }
+
 /// Once a frame, after the layout: where he stands. His own page takes him once the pager is nearly on it, and Home's
 /// room has him otherwise, so he is never in two places.
 pub fn Frame.pet_step(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    // Behind Search he would be a red blur under the words: he leaves as it opens and is sent back as it closes. The
+    // scene fades him both ways and keeps what he was doing.
+    if f.pet_away() {
+        let read = f.c.pet.read
+        f.c.pet.read = false
+        f.c.pet.measuring = false
+        f.pet_say(w, next.PET_HELD.clone(), false)
+        return read
+    }
     let at = f.at(w)
     for i in 0..f.pages.len() {
         if f.pages[i] is .Pet && std.f32.abs(at - i.to_f32()) <= PET_PAGE_NEAR { return f.pet_page_fit(w) }

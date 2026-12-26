@@ -1,0 +1,86 @@
+/// The search bar at rest: a glass and "Search" straight on the page, and the microphone at its right end while there
+/// is one to press. It is the same object Search's field is: the same places, the same type, so that the tap only
+/// lifts it (search_view.blood). `dock.blood` places it in its bottom slot.
+namespace next.find
+
+pub const HEIGHT: f32 = 56.0
+/// The glass's box and what lies between it and the words.
+pub const GLASS: f32 = 22.0
+pub const GAP: f32 = 12.0
+pub const MIC: f32 = 56.0
+
+/// The node the bar is, for whoever needs to know where it stands.
+pub fn id() -> ui.Id { next.within(.Dock).child("dock").child("find") }
+
+/// The words' type, the same in the bar and in the field: the look's title face, without tracking, which Android's
+/// editor doesn't set.
+pub fn font(c: next.Ctx) -> ui.Font {
+    let size = std.f32.floor(std.num.min<f32>(c.look.pt(28.0), 40.0))
+    ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.25), letter_spacing: 0.0, ..c.look.font(.Title) }
+}
+
+/// Where the words start, from the left edge of the page.
+pub fn words_left(c: next.Ctx) -> f32 { c.look.page_pad + GLASS + GAP }
+
+pub fn draw(c: next.Ctx, mut v: ui.View<next.dock.Msg>) {
+    let look = c.look
+    v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT } }) { mut v =>
+        // Search has taken it up: nothing of it shows under the field that rises. Its press stays, so that one going
+        // back down is caught and turned round by a tap where the bar is.
+        if c.searching {
+            v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let none = ui.Color.clear()
+                let bare = v.style(ui.Style { color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none), bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none) })
+                v.button_box("go", "Search apps and the web", .Fill, .Fill, bare, .Search)
+            }
+            return
+        }
+        v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // Over a moving sky the older themes need the ground under the words; the stages give them their own.
+            if look.stage is .Plain {
+                // It comes up and goes again within the bar, so that it has no edge anywhere.
+                let thin = look.ground.with_alpha(0.0)
+                let full = look.ground.with_alpha(0.82)
+                v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.decorative()
+                    let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: thin, to: full, vertical: true }) })
+                    v.rect("into", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT / 2.0 }, style: into })
+                    let away = v.style(ui.Style { gradient: .Some(ui.Gradient { from: full, to: thin, vertical: true }) })
+                    v.rect("away", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT / 2.0 }, style: away })
+                }
+            }
+            let none = ui.Color.clear()
+            let press = v.style(ui.Style {
+                color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none), bg: .Some(none), hover_bg: .Some(none),
+                pressed_bg: .Some(look.ink.with_alpha(look.wash * 2.0)), radius: look.corner_control,
+            })
+            v.button_box("go", "Search apps and the web", .Fill, .Fill, press, .Search)
+            // It gives a little under the finger.
+            let give = v.spring("give", if look.held == id().child("go").child("go") && !look.calm { 1.0 } else { 0.0 }, look.press)
+            let small = v.style(ui.Style { scale: 1.0 - 0.03 * give })
+            v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: GAP, pad: ui.Insets.xy(look.page_pad, 0.0), style: small }) { mut v =>
+                v.decorative()
+                next.search.magnifier(mut v, look, "glass", look.ink)
+                let f = font(c)
+                // The colour Android gives an empty field's word.
+                let words = v.style(ui.Style { color: .Some(look.soft), font: f })
+                v.text_box("label", "Search", .Fill, .Fixed { pt: f.line_height }, words)
+            }
+            if c.ears {
+                v.row("mic", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, pad: ui.Insets { right: 8.0 } }) { mut v =>
+                    v.stack("go", ui.Box { w: .Fixed { pt: MIC }, h: .Fixed { pt: MIC } }) { mut v =>
+                        let st = v.style(ui.Style {
+                            bg: .Some(none), color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none),
+                            pressed_bg: .Some(look.edge), radius: MIC / 2.0,
+                        })
+                        v.button_box("press", "Speak", .Fill, .Fill, st, .Speak)
+                        v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy((MIC - 32.0) / 2.0, 0.0) }) { mut v =>
+                            v.decorative()
+                            next.search.microphone(mut v, look, "icon", look.ink)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
