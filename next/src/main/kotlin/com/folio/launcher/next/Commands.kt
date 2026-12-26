@@ -174,6 +174,7 @@ internal class Commands(
         opened = { route("", reset = true, sent = true) },
     )
 
+    private val stills = Stills(activity.assets, scope, post)
     private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
 
     /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
@@ -253,6 +254,9 @@ internal class Commands(
         post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent("", false, away = true)).toByteArray())
     }
 
+    /** The keyboard of a field that was opened. */
+    val keys = Keys(view)
+
     fun run(bytes: ByteArray) {
         val c = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull() ?: return
         when (c.text("do")) {
@@ -287,6 +291,7 @@ internal class Commands(
             "send" -> send(c.text("target"), c.text("text"))
             "ask_opencode" -> ask(c)
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
+            "stills" -> stills.want(c.text("want"))
             "theme" -> themes.choose(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
             // A line of the pet's page: where its fact comes from.
@@ -298,6 +303,7 @@ internal class Commands(
             "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
             "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x")))
             "buzz" -> buzz(c.text("kind"))
+            "field" -> keys.opened(c.text("name"))
             "say" -> say(c.text("text"))
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))

@@ -128,6 +128,8 @@ internal data class LookSlice(
     val scene: Boolean,
     /** As `PetInput.weather`, pet or no pet; 0 when unknown. */
     val weather: Int,
+    /** TalkBack, or another service that lets a finger explore the screen. Not every accessibility service does. */
+    val explored: Boolean = false,
 )
 
 @Serializable

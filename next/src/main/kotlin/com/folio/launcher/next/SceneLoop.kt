@@ -179,13 +179,20 @@ class SceneLoop(
             if (now == shown) return@post
             shown = now
             if (scene != 0L) Scene.shown(scene, now)
+            handler.removeCallbacks(away)
             if (now) {
                 ask()
                 prepareSoon()
             } else {
                 stop()
+                handler.postDelayed(away, AWAY_MS)
             }
         }
+    }
+
+    /** Hidden for long: one tick while paused lets go of the scene's big textures. */
+    private val away = Runnable {
+        if (scene != 0L && !shown) Scene.tick(scene, System.nanoTime())
     }
 
     fun state(day: Float, calm: Boolean) {
@@ -550,6 +557,7 @@ class SceneLoop(
         const val SEED = 7
         const val START = 0.55f
         const val DRAWN_LIMIT_MS = 500L
+        const val AWAY_MS = 5 * 60 * 1000L
 
         const val FPS = 60
         const val FAST_FPS = 120
