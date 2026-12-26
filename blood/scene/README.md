@@ -129,6 +129,33 @@ wall once and, under the surface, the bake once more; a changing digit doubles t
 before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
 gzipped. **Not measured on a phone.**
 
+## The year
+
+`OpagentSceneState.year` is one word made from the date alone (`next/Season.kt`): how far into spring, autumn and winter
+(blended over 14 days; summer is the remainder and changes nothing), and the day. `year.blood` turns it into changes to
+each look's own light, so 0 is the plain look to the byte and weather can be laid on top. No new pass, nothing on the pet.
+
+| Look | Seasons and days move |
+| --- | --- |
+| Land | ground (frost in winter), sky, sun and mist; at midwinter the sun stands low |
+| Signal | the colour of the field's points |
+| Glass | the three lamps round the glass |
+| Cast | the window's light and, a little, the liquid |
+| Strand | wired (`own[13..15]`), not drawn yet: its dark look reads them |
+| Workshop | wired, not drawn yet |
+| Voyage | none |
+
+For the dark looks of Strand and Workshop (`own[14].rgb` the light's change, `own[15].rgb` the material's, never a
+lifted black):
+
+- Strand: spring a brighter crimson under a faintly green light; autumn a russet lacquer in amber light; winter a wine
+  lacquer in cold light; Christmas and birthdays a thin gold thread along the edge (`own[14].w`).
+- Strand's other days: Halloween near-black plum, New Year old gold, Bonfire Night ember orange, Easter rose.
+- Workshop: spring fresh leaves; autumn turned leaves and a long dusk low in the window (`own[13]`); winter dull leaves
+  and snow banked in the window's corners (`own[14].w`); Halloween and Bonfire Night an orange glow low in the window.
+
+`build/render` takes `YEAR=spring,autumn,winter[,day]`.
+
 ## Build
 
 ```sh

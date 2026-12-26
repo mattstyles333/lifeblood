@@ -49,8 +49,6 @@ void main() {
         }
         vec3 sky = mix(foot, top, smoothstep(0.0, 1.0, h));
         sky = mix(sky, mix(vec3(0.150, 0.190, 0.310), vec3(0.045, 0.065, 0.135), h), night);
-        // Low in the window, the day's own light: a long dusk, far fires, the first of a year.
-        sky = mix(sky, f.own[13].rgb * (1.0 - 0.45 * night), f.own[13].w * (1.0 - smoothstep(0.05, 0.85, h)));
         // Heaped cloud, lit from above: separate heaps with billowed heads and flatter, shaded bellies. More of it in
         // worse weather.
         float cover = weather == PET_CLOUD ? 0.68 : dull ? 0.80 : cold ? 0.28 : 0.47;
@@ -85,16 +83,6 @@ void main() {
             vec2 id = floor(sp);
             float flake = step(0.72, hash(id)) * smoothstep(0.17, 0.05, length(fract(sp) - 0.5));
             sky = mix(sky, vec3(0.99), flake * 0.85);
-        }
-        // Snow lies heaped along the foot of the window, blue in its hollows.
-        if (f.own[14].w > 0.0) {
-            float deep = -0.62 + 0.07 * noise(vec2(from.x * 7.0 + 4.0, 1.5)) + 0.02 * noise(vec2(from.x * 29.0, 7.0))
-                + 0.30 * smoothstep(0.30, 1.0, abs(at.x));
-            float top = mix(-1.15, deep, f.own[14].w), under = top - at.y;
-            float lies = smoothstep(-0.003, 0.003, under);
-            // White where it turns to the sky, blue under its own crest.
-            vec3 snow = mix(vec3(0.99, 0.99, 1.0), vec3(0.62, 0.70, 0.85), smoothstep(0.015, 0.17, under));
-            sky = mix(sky, snow * mix(1.0, 0.30, night), lies);
         }
         // The pane's own soft sheen.
         sky += 0.035 * smoothstep(0.5, 0.0, abs(at.x - at.y * 0.6 + 0.35)) * (1.0 - night);

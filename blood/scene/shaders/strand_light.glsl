@@ -9,13 +9,7 @@ vec3 page_colour() {
     vec3 day = vec3(243.0, 241.0, 236.0) / 255.0, night = vec3(214.0, 204.0, 188.0) / 255.0;
     vec3 c = mix(day, night, f.who.w);
     if (int(f.who.z) == PET_SNOW) c *= vec3(0.975, 0.99, 1.012);
-    return c + c * f.own[14].rgb; // the season's paper
-}
-
-// The lacquer on a day that has its own (year.blood): the change is made of what is red in a colour, so the white in
-// the coat stays white.
-vec3 season_lacquer(vec3 c) {
-    return max(c + max(c.r - c.g, 0.0) * f.own[15].rgb, 0.0);
+    return c;
 }
 
 // The page at `place`, without the time on it.

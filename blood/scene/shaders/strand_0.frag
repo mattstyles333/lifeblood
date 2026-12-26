@@ -58,7 +58,7 @@ vec3 drops(vec3 c) {
         vec2 g = (q - vec2(-0.30, -0.40)) * vec2(1.0, 1.35);
         ball = mix(ball, vec3(1.0, 0.86, 0.84), 0.80 * exp(-dot(g, g) * 11.0));
         ball *= mix(1.0, 0.88, f.who.w);
-        c = mix(c, encode(season_lacquer(ball)), in_ * d.w);
+        c = mix(c, encode(ball), in_ * d.w);
     }
     return c;
 }
@@ -84,7 +84,7 @@ void main() {
             float shade = (0.17 * soft + 0.17 * tight) * smoothstep(OUTSIDE - 0.004, OUTSIDE - 0.05, d);
             page = mix(page, vec3(0.30, 0.10, 0.09), shade * (1.0 - 0.2 * f.who.w));
             float bounce = exp(-max(d, 0.0) / 0.022) * (0.35 + 0.65 * soft);
-            page = mix(page, season_lacquer(vec3(0.86, 0.10, 0.11)), bounce * 0.085);
+            page = mix(page, vec3(0.86, 0.10, 0.11), bounce * 0.085);
         }
         page = mix(page, vec3(17.0, 16.0, 16.0) / 255.0, ink);
     }
@@ -181,14 +181,6 @@ void main() {
     float glint = pow(max(dot(r, normalize(vec3(-0.40, -0.66, 0.63))), 0.0), 140.0);
     c += white * glint * smoothstep(0.45, 0.95, patch_) * 0.65 * big;
     c = mix(c, white * 0.96, bead_shine);
-    // His shell stays his own red.
-    c = mix(season_lacquer(c), c, shell);
-    // A gold thread just inside the edge: the ribbon of a present.
-    if (f.own[14].w > 0.0) {
-        float thread = 1.0 - smoothstep(0.8 * PIXEL, 2.2 * PIXEL, abs(d + 0.0085));
-        vec3 gold = mix(vec3(0.42, 0.22, 0.035), vec3(1.0, 0.76, 0.34), smoothstep(0.2, 0.9, wrap * (0.5 + 0.5 * patch_)));
-        c = mix(c, gold, thread * f.own[14].w * (1.0 - shell));
-    }
     c *= mix(1.0, 0.88, f.who.w);
     vec3 done = encode(c);
     colour = vec4(drops(mix(page, done, cover)) + grain / 255.0, 1.0);

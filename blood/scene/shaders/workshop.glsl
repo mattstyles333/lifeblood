@@ -46,15 +46,13 @@ bool overcast() {
 // Cool from the sky, one soft low sun, warm lamps; at night the moon is where the sun was.
 vec3 sky_light() {
     vec3 c = mix(vec3(0.815, 0.795, 0.825), vec3(0.74, 0.67, 0.73), low_sun());
-    c = mix(c, vec3(0.110, 0.135, 0.225), night_amount());
-    return c + c * f.own[14].rgb; // the season's light
+    return mix(c, vec3(0.110, 0.135, 0.225), night_amount());
 }
 
 vec3 sun_light() {
     vec3 c = mix(vec3(1.0, 0.845, 0.715), vec3(1.10, 0.61, 0.43), low_sun()) * 1.08;
     float cloud = overcast() ? 0.42 : 1.0;
-    c = mix(c * cloud, vec3(0.085, 0.140, 0.290) * cloud, night_amount());
-    return c + c * f.own[14].rgb;
+    return mix(c * cloud, vec3(0.085, 0.140, 0.290) * cloud, night_amount());
 }
 
 vec3 lamp_light() { return vec3(1.0, 0.655, 0.37) * mix(0.42, 2.6, max(night_amount(), 0.45 * f.mood.x)); }

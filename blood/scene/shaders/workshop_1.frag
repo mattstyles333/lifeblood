@@ -69,8 +69,6 @@ void main() {
         float ink = smoothstep(0.55, 0.68, row) * (1.0 - smoothstep(0.82, 0.95, row)) * step(noise(vec2(place.x * 160.0, floor(more.z * 95.0))), 0.66);
         albedo *= 1.0 - 0.30 * ink;
     }
-    // The leaves turn with the year.
-    if (material == 7) albedo += albedo.g * f.own[15].rgb * 0.9;
     // A leaf: the midrib and its veins pale, the blade mottled.
     if (material == 7 && tex.x >= 0.0) {
         float across = abs(tex.y - 0.5);
@@ -78,9 +76,7 @@ void main() {
         float vein = 1.0 - smoothstep(0.0, 0.16, abs(fract((tex.x - across * 0.85) * 6.0) - 0.5) - 0.02);
         vein *= smoothstep(0.02, 0.08, across) * (1.0 - smoothstep(0.30, 0.48, across));
         albedo *= 1.0 + 0.30 * (noise(place.xy * 60.0) - 0.5);
-        vec3 ribbed = vec3(0.13, 0.23, 0.065);
-        ribbed += ribbed.g * f.own[15].rgb * 0.6;
-        albedo = mix(albedo, ribbed, max(rib * 0.85, vein * 0.30));
+        albedo = mix(albedo, vec3(0.13, 0.23, 0.065), max(rib * 0.85, vein * 0.30));
     }
 
     // Machines shade the shelf they stand on.
