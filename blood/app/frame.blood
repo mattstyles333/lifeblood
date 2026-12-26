@@ -244,10 +244,10 @@ priv fn draw_marks(f: Frame, mut v: ui.View<Msg>) {
                     let rest = if asks { look.accent } else { look.ink.with_alpha(0.62) }
                     // A waiting one is larger too, so that colour is not the only sign.
                     let small: f32 = if asks { 8.0 } else if look.underline > 0.5 { 4.0 } else { 6.0 }
-                    mark(mut v, "off", small, small, rest, look.rule > 0.5 && !asks)
+                    mark(mut v, "off", small, small, rest, look.rule > 0.5 && !asks, shade(look))
                     let lit = if asks { look.accent } else { look.ink }
                     let (wide, high): (f32, f32) = if look.underline > 0.5 { (14.0, 4.0) } else if look.rule > 0.5 { (18.0, 7.0) } else { (10.0, 10.0) }
-                    mark(mut v, "on", wide, high, lit, false)
+                    mark(mut v, "on", wide, high, lit, false, shade(look))
                 }
             }
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })
@@ -256,10 +256,14 @@ priv fn draw_marks(f: Frame, mut v: ui.View<Msg>) {
     }
 }
 
-/// One shape in the middle of its place, with a dark edge below it so that it shows over a bright sky.
-priv fn mark(mut v: ui.View<Msg>, key: str, wide: f32, high: f32, ink: ui.Color, hollow: bool) {
+/// The edge that sets a mark off from what is under it: dark, or the ground itself where the ground is light.
+priv fn shade(look: kit.Look) -> ui.Color {
+    if look.light { look.ground.with_alpha(0.55) } else { ui.Color.from_rgb(0x000000, 0.55) }
+}
+
+/// One shape in the middle of its place, edged so that it shows over a bright sky.
+priv fn mark(mut v: ui.View<Msg>, key: str, wide: f32, high: f32, ink: ui.Color, hollow: bool, shade: ui.Color) {
     v.col(key, ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        let shade = ui.Color.from_rgb(0x000000, 0.55)
         let st = if hollow {
             v.style(ui.Style { bg: .Some(shade), border_w: 1.5, border: .Some(ink), radius: high * 0.5, transition: .Snap })
         } else {
