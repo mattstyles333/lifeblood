@@ -30,6 +30,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
+import com.folio.launcher.face.Face
 import com.folio.launcher.handover.Handover
 import com.folio.launcher.quiet.bedsideShowing
 import java.nio.ByteBuffer
@@ -42,8 +43,9 @@ import java.util.Date
 class BedsideSettings : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // In safe mode there are no pages to ask for.
-        if (!(application as FolioApp).safeMode) BloodActivity.settingsAsked = "extras"
+        // Safe mode and Classic home have no such page to ask for, and an ask left waiting would open it days later.
+        val app = application as FolioApp
+        if (!app.safeMode && app.face?.face != Face.CLASSIC) BloodActivity.settingsAsked = "extras"
         // The app's own front door: Lifeblood's home is not the trial app's `HomeActivity`.
         packageManager.getLaunchIntentForPackage(packageName)?.let(::startActivity)
         finish()
@@ -140,6 +142,9 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
 
     // The worker's own: what the picture it last drew was drawn from.
     private var drawnFrom = ""
+
+    /** A still that could not be drawn is not tried again until the screen saver next starts. */
+    private var failed = false
     private var drawn: Bitmap? = null
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
     private val faces = HashMap<Theme, Faces>()
@@ -237,6 +242,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val digits = if (look == Theme.CAST) digits(time) else 0
         val from = "$look $pet $digits $w $h"
         if (from == drawnFrom) return drawn
+        if (failed) return null
         val prefs = context.getSharedPreferences("bedside", Context.MODE_PRIVATE)
         val deaths = "drawing_${BuildConfig.VERSION_CODE}"
         val before = prefs.getInt(deaths, 0)
@@ -255,6 +261,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         }
         prefs.edit(commit = true) { putInt(deaths, 0) }
         return made.getOrElse { if (it is LinkageError || it is Exception || it is OutOfMemoryError) null else throw it }
+            .also { failed = it == null }
             ?.also {
                 drawn = it
                 drawnFrom = from
