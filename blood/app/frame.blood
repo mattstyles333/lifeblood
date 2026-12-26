@@ -788,8 +788,16 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     // Under Search only the scene stays: the pages' words go, the foot first, as the places come where it is. At nothing
     // the engine paints none of it, and nothing is built again on the way back.
     let under = f.searched(w)
-    next.home.move_to(mut w, pages_id(), .Alpha, 1.0 - ui.clamp01(under * PAGES_GO))
-    next.home.move_to(mut w, shelf_id(), .Alpha, 1.0 - ui.clamp01(under * FOOT_GOES))
+    let words = 1.0 - ui.clamp01(under * PAGES_GO)
+    // On the way back down the foot is never quite nothing, so a tap on the bar can still turn Search round.
+    let foot = std.num.max<f32>(1.0 - ui.clamp01(under * FOOT_GOES), if f.open[Layer.Search.rank()] { 0.0 } else { 0.01 })
+    if f.c.look.calm {
+        hold_at(mut w, pages_id(), .Alpha, words)
+        hold_at(mut w, shelf_id(), .Alpha, foot)
+    } else {
+        next.home.move_to(mut w, pages_id(), .Alpha, words)
+        next.home.move_to(mut w, shelf_id(), .Alpha, foot)
+    }
     for rank in 0..LAYERS {
         if f.drawn[rank] && !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 {
             f.drawn[rank] = false

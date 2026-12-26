@@ -581,6 +581,8 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                 else if s.drag > 0.0 && thrown > c.width * 0.35 && at > 0 { at - 1 }
                 else { at }
             s.speed = if s.drag != 0.0 { t.vx } else { 0.0 }
+            // Caught part way up and let go where it was taken: nothing moved, but it still has to finish rising.
+            if s.caught.is_some() { s.settle = true }
             if s.drag != 0.0 || s.pull != 0.0 { s.choose(to, mut out) }
         }
         .Cancel => {
