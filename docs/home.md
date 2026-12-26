@@ -213,6 +213,8 @@ per page. No orange or red; teal is only for something running now, such as a re
 
 In Opagent Next the pet's page also lists the owner's day (steps, sleep, training, scrolling while it counts), only what
 is known; a health line opens Health, the scrolling line opens the scroll limit, and TalkBack hears them on Home.
+Lifeblood shows Bloody until a pet is chosen (the trial shows none). A hold on the pet on Home opens the pet's page
+(the ringer hold works everywhere else on the empty ground), and "Change pet" there opens Settings at Look.
 
 ## Touch contracts
 

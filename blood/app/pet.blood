@@ -157,7 +157,7 @@ pub fn Frame.pet_tap(mut f: Frame, x: f32, y: f32) {
 }
 
 /// The node TalkBack reads him by.
-priv fn pet_id() -> ui.Id { root().child("pet").child("row").child("him") }
+pub fn pet_id() -> ui.Id { root().child("pet").child("row").child("him") }
 
 /// Him for TalkBack: one element, never seen, and it takes no touches.
 priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {

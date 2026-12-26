@@ -756,10 +756,6 @@ pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
 
 /// True if the action was one of `page_actions`.
 pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: str) -> bool {
-    if id == pet_id() && name == OPEN_PET {
-        f.go(mut w, Screen.Pet.name())
-        return true
-    }
     if id != f.heading() { return false }
     if name == NEXT && f.page + 1 < f.pages.len() { f.turn_to(mut w, f.page + 1, 0.0) }
     else if name == PREVIOUS && f.page > 0 { f.turn_to(mut w, f.page - 1, 0.0) }

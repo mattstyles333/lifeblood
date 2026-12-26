@@ -501,6 +501,11 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
         return
     }
     let id = ui.engine.a11y_event_id(ev)
+    // The pet belongs to no screen, so he comes before the look for one.
+    if ev.mods == ui.android.LONG_CLICK && id == next.pet_id() {
+        app.frame.go(mut app.surface.inner.window, "pet")
+        return
+    }
     let .Some(who) = owner(app.surface.inner.window, id) else { return }
     if app.frame.is_leaving(.Some(who)) { return }
     app.surface.inner.window.invalidate()
