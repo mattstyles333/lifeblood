@@ -271,6 +271,7 @@ static void still_ground(uint8_t block[PET_BLOCK]) {
     memset(block + turn, 0, light - turn);
     memset(block + keys, 0, sizeof(float));
     memset(block + shade, 0, parts - shade);
+    memset(block + parts, 0, 64); // part 0, his shadow, which in Gimbal's case changes colour
     memset(block + parts + 3 * 64, 0, PET_BLOCK - parts - 3 * 64); // the knoll and the tuft are parts 1 and 2
 }
 
@@ -380,7 +381,7 @@ void pet_close(Gpu *g) {
     if (p->block_layout) g->DestroyDescriptorSetLayout(g->device, p->block_layout, NULL);
     if (p->picture_layout) g->DestroyDescriptorSetLayout(g->device, p->picture_layout, NULL);
     for (uint32_t slot = 0; slot < SLOTS; slot++) gpu_buffer_close(g, &p->blocks[slot]);
-    for (uint32_t detail = 0; detail < 2; detail++)
+    for (uint32_t detail = 0; detail < 4; detail++)
         for (uint32_t i = 0; i < 4; i++) gpu_buffer_close(g, &p->indices[detail][i]);
     g->DestroyRenderPass(g->device, p->pass, NULL);
     *p = (PetGpu){ 0 };

@@ -90,7 +90,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
-    private var stirredNs = 0L
+    private var stirredNs = Long.MIN_VALUE / 2
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
