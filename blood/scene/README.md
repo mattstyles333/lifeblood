@@ -69,6 +69,31 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 `OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
 `shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
 
+### Strand
+
+One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
+pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
+one bend), then blended between views and breathed. On Home it runs from under the pet in one wide curve to the left and
+out through the left edge between 0.60 and 0.80 of the height; that lower half is not moved for words, which have the right side. It
+never ends in view, and nothing grows from it. A coming line, and a question where the pet doesn't ask, has one loose drop
+of 28 pt, 28 pt before its words (`drop_of`). Gimbal and Oxide stand on it as Bloody does, without the swell. On Sessions
+it has one width. When the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s
+(`StagePet.room`, `at_*`). The shaders draw it in two passes:
+
+- `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
+  bytes) and its thickness. The strand and the swell round the pet are joined by a smooth minimum, so there are no seams.
+- `strand_0`, full size: outline, round cross-section, coat, beads, shadow, red bounce, and the time (dimmed and bent where
+  it passes behind). The field is filtered by hand with `textureGather`: hardware filtering rounds each byte and makes the
+  highlights ripple.
+- `strand_2`: rain drops, only when it rains.
+
+Cost at 1080 × 2340: the half pass shades at most 540 × 1170 pixels, each against the pieces its tile names. The full
+pass reads 4 gathers for bare page, 8 where the shadow can fall, and 12 on the lacquer (4 more atlas samples over the
+time). No multisampling, no mesh, no baked texture. Not measured on a phone.
+
+The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
+the same measure.
+
 ## Cast time
 
 The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
