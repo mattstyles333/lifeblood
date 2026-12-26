@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.notify.PhoneSounds
 import com.folio.launcher.notify.SoundChannels
@@ -122,7 +123,7 @@ internal fun ColumnScope.SettingsSounds(
             .verticalScroll(scroll),
     ) {
         Text(
-            "Arrakis · 11 sounds. Each role plays its own sound when Opagent notifies you.",
+            "Arrakis · 11 sounds. Each role plays its own sound when ${BuildConfig.APP_NAME} notifies you.",
             color = PrintInk.copy(alpha = 0.4f),
             fontSize = 12.sp,
         )

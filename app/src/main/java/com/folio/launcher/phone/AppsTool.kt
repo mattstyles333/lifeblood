@@ -2,8 +2,10 @@ package com.folio.launcher.phone
 
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.AppIndex
+import com.folio.launcher.data.OwnApps
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerController
 import java.time.Instant
@@ -182,7 +184,7 @@ internal class AppsTool(private val app: Context) : PhoneTool {
         var last: Pair<String, String>? = null
         for (stat in stats) {
             val pkg = stat.packageName ?: continue
-            if (pkg == app.packageName || pkg !in byPackage) continue
+            if (OwnApps.has(pkg) || pkg !in byPackage) continue
             val ms = stat.totalTimeInForeground
             if (ms > 0L) foreground[pkg] = maxOf(foreground[pkg] ?: 0L, ms)
             val usedAt = stat.lastTimeUsed
@@ -203,7 +205,7 @@ internal class AppsTool(private val app: Context) : PhoneTool {
             .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
     private companion object {
-        const val UNAVAILABLE = "Opagent's apps can't be read right now."
+        val UNAVAILABLE = "${BuildConfig.APP_NAME}'s apps can't be read right now."
         const val MAX_MOST_USED = 20
         const val MAX_TODAY = 15
     }

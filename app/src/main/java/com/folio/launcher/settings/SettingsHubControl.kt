@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.RingerController
 import com.folio.launcher.hub.PhoneEventMonitors
@@ -192,7 +193,7 @@ internal fun SettingsHubControlPage(
                 )
                 SettingsRow(
                     "Accessibility settings",
-                    "Turn on Opagent in Android's Accessibility settings",
+                    "Turn on ${BuildConfig.APP_NAME} in Android's Accessibility settings",
                     enabled = true,
                 ) {
                     val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

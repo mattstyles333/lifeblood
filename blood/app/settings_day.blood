@@ -61,7 +61,7 @@ pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.setti
         .Day => draw_day(s, c, slice, mut v)
         .Links => draw_links(s, c, slice, mut v)
         .Health => draw_health(s, c, slice, mut v)
-        .Top | .Look | .Home | .Agents | .Perms | .About => ()
+        .Top | .Look | .Home | .Agents | .Perms | .About | .Opagent => ()
     }
 }
 
@@ -371,7 +371,7 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
             }
         }
         if sounds.adding { kit.progress(mut v, c.look, "adding", "Adding the sounds") }
-        else { pick(mut v, c, "add", "Add to phone: Opagent's sounds", "Add to phone", false, false, .AddSounds) }
+        else { pick(mut v, c, "add", "Add to phone: ${next.app_name(c.model.pages.trial)}'s sounds", "Add to phone", false, false, .AddSounds) }
         kit.text(mut v, c.look, "add-help", .Meta, "So WhatsApp and other apps can use them", .Soft)
     }
 }

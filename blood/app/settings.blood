@@ -5,17 +5,18 @@ namespace next.settings
 /// `Top` is the first page. `Day`, `Links` and `Health` are drawn in `settings_day.blood`, `Agents` and `Perms` in
 /// `settings_agents.blood`, the rest here.
 @derive(Copy, Eq)
-pub enum Group { Top, Look, Home, Day, Links, Agents, Perms, Health, About }
+pub enum Group { Top, Look, Home, Day, Links, Agents, Perms, Health, About, Opagent }
 
 /// The pets by the name a `pet` command takes and by the name shown.
 const PETS: [str; 4] = ["off", "bloody", "gimbal", "oxide"]
 const PET_NAMES: [str; 4] = ["Off", "Bloody", "Gimbal", "Oxide"]
-const GROUPS: [Group; 8] = [.Look, .Home, .Day, .Links, .Agents, .Perms, .Health, .About]
+const GROUPS: [Group; 9] = [.Look, .Home, .Day, .Links, .Agents, .Perms, .Health, .About, .Opagent]
 
 pub enum Msg {
     Pick { to: kit.Theme }
     Open { group: Group }
     Back
+    Opagent(next.settings_opagent.Msg)
     // One press each, sent as it is. A switch carries the value wanted.
     Fix { id: str }
     FixDismiss { id: str }
@@ -50,6 +51,7 @@ pub struct State {
     pub slice: Slice = Slice {}
     pub have: bool = false
     pub at: Group = .Top
+    pub opagent: next.settings_opagent.State = next.settings_opagent.State {}
     pub day: next.settings_day.State = next.settings_day.State {}
     pub agents: next.settings_agents.State = next.settings_agents.State {}
     /// The fix whose words are open.
@@ -65,6 +67,12 @@ pub struct State {
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code == next.IMPORT {
+        let fresh = next.settings_opagent.read(mut s.opagent, code, data)
+        // Its page is gone with its row.
+        if s.at is .Opagent && s.opagent.slice.since == "" { s.at = .Top }
+        return fresh
+    }
     if code != next.SETTINGS { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
     s.slice = move got
@@ -83,6 +91,7 @@ fn Group.title(g: Group) -> str {
         .Perms => "Permissions"
         .Health => "Health and sounds"
         .About => "About"
+        .Opagent => "Opagent"
     }
 }
 
@@ -97,11 +106,13 @@ fn Group.key(g: Group) -> str {
         .Perms => "perms"
         .Health => "health"
         .About => "about"
+        .Opagent => "opagent"
     }
 }
 
 /// The trial app leaves out a group where nothing would work.
 priv fn shown(s: State, g: Group) -> bool {
+    if g is .Opagent { return s.opagent.slice.since != "" }
     if !s.slice.trial { return true }
     match g {
         .Day => !s.slice.day.sources.is_empty()
@@ -117,7 +128,7 @@ priv fn theme_name(c: next.Ctx) -> str {
 /// A group's state in words for its row.
 /// Why a group has nothing to count.
 priv fn unset(all: Slice, why: str) -> str {
-    if all.trial { "Comes with Opagent 3.0" } else if why != "" { why.clone() } else { "Not set up" }
+    if all.trial { "Comes with Lifeblood 3.0" } else if why != "" { why.clone() } else { "Not set up" }
 }
 
 priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
@@ -128,7 +139,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
         .Top | .Look => ""
         .Home => {
             let n = all.home.hidden.len()
-            if !all.home.is_default { "Opagent isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
+            if !all.home.is_default { "${next.app_name(all.trial)} isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
         }
         .Day => {
             if all.day.sources.is_empty() { return unset(all, all.day.why) }
@@ -158,6 +169,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
         }
         .Health => if all.health.why != "" { all.health.why.clone() } else if all.health.status != "" { all.health.status.clone() } else { "Not read yet" }
         .About => all.version.clone()
+        .Opagent => "Lifeblood took over on ${s.opagent.slice.since}"
     }
 }
 
@@ -329,6 +341,7 @@ priv fn draw_group(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
             .About => about_page(s, c, mut v)
             .Day | .Links | .Health => v.scope("sub", |move m: next.settings_day.Msg| -> Msg { .Day(move m) }, |mut v| { next.settings_day.draw(s.day, c, s.slice, g, mut v) })
             .Agents | .Perms => v.scope("sub", |move m: next.settings_agents.Msg| -> Msg { .Agents(move m) }, |mut v| { next.settings_agents.draw(s.agents, c, s.slice, g, mut v) })
+            .Opagent => v.scope("sub", |move m: next.settings_opagent.Msg| -> Msg { .Opagent(move m) }, |mut v| { next.settings_opagent.draw(s.opagent, c, mut v) })
             .Top => ()
         }
     }
@@ -407,20 +420,20 @@ priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.value_row(mut v, c.look, "previous", kit.Setting { label: "Previous picture", state: "The one before this", disabled: photo.busy }, .Photo { act: "previous" })
     }
     kit.section(mut v, c.look, "classic_head", "Classic home")
-    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Instead of this one. Opagent restarts." }, look.classic, |on| .ClassicHome { on })
+    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Instead of this one. ${next.app_name(s.slice.trial)} restarts." }, look.classic, |on| .ClassicHome { on })
 }
 
 priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if !s.have { return }
     let home = s.slice.home
     if home.is_default {
-        kit.headline(mut v, c.look, "headline", "Opagent is your home app.")
+        kit.headline(mut v, c.look, "headline", "${next.app_name(s.slice.trial)} is your home app.")
     } else {
-        kit.headline(mut v, c.look, "headline", "Opagent isn't your home app yet.")
+        kit.headline(mut v, c.look, "headline", "${next.app_name(s.slice.trial)} isn't your home app yet.")
         // What it gives is read before the button can be pressed.
         let gives = next.settings_access.gives(s.slice, "default_home")
         if gives != "" { kit.text(mut v, c.look, "default_gives", .Body, gives) }
-        kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set Opagent as your home app")
+        kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set ${next.app_name(s.slice.trial)} as your home app")
     }
     limit_block(s, c, mut v)
     kit.section(mut v, c.look, "pages_head", "Pages")
@@ -474,7 +487,7 @@ priv fn limit_block(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         let line = if limit.watch == "usage" { "With Usage access only, it looks when you leave Home or unlock. An app reached from another app can be missed, and a buzz can be late, or finish after you leave." }
             else { "Not working yet. Allow Accessibility (exact) or Usage access (misses some)." }
         kit.text(mut v, c.look, "limit_watch", .Body, line, .Accent)
-        kit.value_row(mut v, c.look, "limit_a11y", kit.Setting { label: "Allow Accessibility", help: "Turn Opagent on there. If it is greyed out: App info, ⋮, Allow restricted settings.", state: "Opens Android's settings", waiting: limit.watch == "none" }, .Grant { id: "a11y_settings" })
+        kit.value_row(mut v, c.look, "limit_a11y", kit.Setting { label: "Allow Accessibility", help: "Turn ${next.app_name(s.slice.trial)} on there. If it is greyed out: App info, ⋮, Allow restricted settings.", state: "Opens Android's settings", waiting: limit.watch == "none" }, .Grant { id: "a11y_settings" })
         if limit.watch == "none" {
             kit.value_row(mut v, c.look, "limit_usage", kit.Setting { label: "Allow Usage access", help: next.settings_access.gives(s.slice, "usage_access"), state: "Opens Android's settings", waiting: true }, .Grant { id: "usage_access" })
         }
@@ -572,7 +585,8 @@ priv fn enter(mut s: State, group: Group) {
 pub fn back(mut s: State) {
     if s.at is .Top { return }
     // TalkBack returns to the row it left.
-    s.read_at = .Some(top_id().child(s.at.key()).child("hit"))
+    let rows = if s.at is .Look { top_id() } else { top_id().child("rows") }
+    s.read_at = .Some(rows.child(s.at.key()).child("hit"))
     s.at = .Top
     s.arriving = true
     put_away(mut s)
@@ -688,6 +702,11 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .UpdatesAuto { on } => out.send(.UpdatesAuto { on })
         .Update { act } => out.send(.Update { act: act.clone() })
         .Diagnostics { on } => out.send(.Diagnostics { on })
+        .Opagent(it) => {
+            let k = ui.Cmds.new<next.settings_opagent.Msg>()
+            next.settings_opagent.on(mut s.opagent, c, it, mut k, mut out)
+            next.pass(move k, mut cmds, |move x| -> Msg { .Opagent(move x) })
+        }
         .Day(it) => {
             let k = ui.Cmds.new<next.settings_day.Msg>()
             let press = match it { .Hold(_) | .Forget { turn: _ } | .Nothing => false, _ => true }

@@ -15,7 +15,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * The two requests the updater ever makes (contract 2): GitHub's `releases/latest` for the one
- * repository whose release page Opagent already knows, and that release's `folio-<version>.apk`.
+ * repository whose release page Opagent already knows, and that release's `lifeblood-<version>.apk`.
  * Nothing else is a URL here: the repository is read off [RELEASES_URL] so the owner
  * and name have one spelling, and the APK URL comes only from the latest release's own assets.
  * https only; the download's redirects are followed by hand and only to https. Every failure is a

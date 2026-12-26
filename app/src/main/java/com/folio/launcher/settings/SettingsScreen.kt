@@ -406,8 +406,8 @@ fun SettingsScreen(
                             "Previous, play, next above the four icons. Play starts Spotify."
                         } else {
                             // Android 13+ greys the switch out for an APK installed from a browser or file manager.
-                            "Allow notification access so Opagent can see what’s playing. Switch greyed out? " +
-                                "Settings › Apps › Opagent › ⋮ › Allow restricted settings."
+                            "Allow notification access so ${BuildConfig.APP_NAME} can see what’s playing. Switch greyed out? " +
+                                "Settings › Apps › ${BuildConfig.APP_NAME} › ⋮ › Allow restricted settings."
                         },
                     ) {
                         context.startActivity(
@@ -418,9 +418,9 @@ fun SettingsScreen(
                     SettingsRow(
                         "Better ranking",
                         if (state.hasUsageAccess) {
-                            "Recent opens (Android keeps about ten days), including before Opagent"
+                            "Recent opens (Android keeps about ten days), including before ${BuildConfig.APP_NAME}"
                         } else {
-                            "Without this, ranking is only apps you open from Opagent"
+                            "Without this, ranking is only apps you open from ${BuildConfig.APP_NAME}"
                         },
                     ) {
                         context.startActivity(
@@ -429,7 +429,7 @@ fun SettingsScreen(
                     }
                     SettingsRow(
                         "Set as default launcher",
-                        if (state.isDefaultHome) "Opagent is Home" else "Open system picker",
+                        if (state.isDefaultHome) "${BuildConfig.APP_NAME} is Home" else "Open system picker",
                     ) { onSetDefault() }
 
                     SectionLabel("MORE")
@@ -439,7 +439,7 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    "Opagent ${state.versionName}",
+                    "${BuildConfig.APP_NAME} ${state.versionName}",
                     color = PrintInk.copy(alpha = 0.28f),
                     fontSize = 12.sp,
                 )
@@ -545,7 +545,7 @@ private fun NewHomeRow() {
     var switching by remember { mutableStateOf(false) }
     SettingsRow(
         "New home",
-        why ?: if (failed) "Couldn't save; home unchanged. Try again." else "Use it instead of this one. Opagent restarts.",
+        why ?: if (failed) "Couldn't save; home unchanged. Try again." else "Use it instead of this one. ${BuildConfig.APP_NAME} restarts.",
         enabled = why == null,
     ) {
         if (why == null && !switching) {

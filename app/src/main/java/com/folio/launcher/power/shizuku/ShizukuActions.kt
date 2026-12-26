@@ -1,6 +1,7 @@
 package com.folio.launcher.power.shizuku
 
 import android.content.Context
+import com.folio.launcher.data.OwnApps
 import com.folio.launcher.phone.actions.ActionKind
 import com.folio.launcher.phone.actions.ActionModule
 import com.folio.launcher.phone.actions.ActionResult
@@ -92,7 +93,7 @@ internal object ForceStopAction : PhoneAction {
         checkShizukuReady(context)?.let { return it }
         val pkg = args.stringArg("package") ?: return ActionResult.error("bad_args")
         if (!validPackage.matches(pkg)) return ActionResult.error("bad_args")
-        if (pkg == context.packageName) return ActionResult.error("refused:own_app")
+        if (OwnApps.has(pkg)) return ActionResult.error("refused:own_app")
         if (pkg in HubControl(context).protectedApps()) return ActionResult.error("refused:protected_app")
         val output = ShizukuShell.exec("am force-stop $pkg", totalBudgetMs = timeoutMs)
             ?: return ActionResult.error("failed:shizuku_exec")

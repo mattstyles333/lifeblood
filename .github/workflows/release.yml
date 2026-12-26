@@ -47,11 +47,11 @@ jobs:
 
       - name: Decode release keystore
         env:
-          FOLIO_KEYSTORE_BASE64: ${{ secrets.FOLIO_KEYSTORE_BASE64 }}
+          LIFEBLOOD_KEYSTORE_BASE64: ${{ secrets.LIFEBLOOD_KEYSTORE_BASE64 }}
         run: |
-          test -n "$FOLIO_KEYSTORE_BASE64"
-          printenv FOLIO_KEYSTORE_BASE64 | base64 -d > "$RUNNER_TEMP/folio-release.keystore"
-          chmod 600 "$RUNNER_TEMP/folio-release.keystore"
+          test -n "$LIFEBLOOD_KEYSTORE_BASE64"
+          umask 077
+          printenv LIFEBLOOD_KEYSTORE_BASE64 | base64 -d > "$RUNNER_TEMP/lifeblood-release.keystore"
 
       - name: Read versionName
         id: ver
@@ -69,10 +69,10 @@ jobs:
 
       - name: Assemble release
         env:
-          FOLIO_STORE_FILE: ${{ runner.temp }}/folio-release.keystore
-          FOLIO_STORE_PASSWORD: ${{ secrets.FOLIO_STORE_PASSWORD }}
-          FOLIO_KEY_ALIAS: folio
-          FOLIO_KEY_PASSWORD: ${{ secrets.FOLIO_KEY_PASSWORD }}
+          FOLIO_STORE_FILE: ${{ runner.temp }}/lifeblood-release.keystore
+          FOLIO_STORE_PASSWORD: ${{ secrets.LIFEBLOOD_KEY_PASSWORD }}
+          FOLIO_KEY_ALIAS: lifeblood
+          FOLIO_KEY_PASSWORD: ${{ secrets.LIFEBLOOD_KEY_PASSWORD }}
           # Default diagnostics endpoint baked into release builds (repo variable; empty = off).
           FOLIO_DIAGNOSTICS_URL: ${{ vars.FOLIO_DIAGNOSTICS_URL }}
         run: ./gradlew assembleRelease --no-daemon
@@ -88,23 +88,38 @@ jobs:
           VERSION="${{ steps.ver.outputs.version }}"
           SRC=app/build/outputs/apk/release/app-release.apk
           test -f "$SRC"
-          APK="folio-${VERSION}.apk"
+          APK="lifeblood-${VERSION}.apk"
           cp "$SRC" "$APK"
           sha256sum "$APK" | tee "${APK}.sha256"
           # R8 renames classes; only this build's map can retrace a diagnostics stack trace.
-          MAPPING="folio-${VERSION}-mapping.txt"
+          MAPPING="lifeblood-${VERSION}-mapping.txt"
           cp app/build/outputs/mapping/release/mapping.txt "$MAPPING"
           SIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort | tail -1)"
           "$SIGNER" verify --verbose --print-certs "$APK"
+
+          # A phone takes an update only from the same key and package: publish nothing signed or named otherwise.
+          WANT_CERT=61f04a429059842c72376dc5da221aa10d6ca3218cd68f053320efc5572e15ad
+          WANT_PACKAGE=com.lifeblood.launcher
+          CERT="$("$SIGNER" verify --print-certs "$APK" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)"
+          if [[ "$CERT" != "$WANT_CERT" ]]; then
+            echo "::error::the APK is not signed with Lifeblood's key (certificate SHA-256: ${CERT:-none})"
+            exit 1
+          fi
+          BADGE="$("$(dirname "$SIGNER")/aapt2" dump badging "$APK")"
+          PACKAGE="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<< "$BADGE")"
+          if [[ "$PACKAGE" != "$WANT_PACKAGE" ]]; then
+            echo "::error::the APK's package is ${PACKAGE:-unknown}, not $WANT_PACKAGE"
+            exit 1
+          fi
           echo "apk=$APK" >> "$GITHUB_OUTPUT"
           echo "mapping=$MAPPING" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: folio-${{ steps.ver.outputs.version }}
+          name: lifeblood-${{ steps.ver.outputs.version }}
           path: |
-            folio-${{ steps.ver.outputs.version }}.apk
-            folio-${{ steps.ver.outputs.version }}.apk.sha256
+            lifeblood-${{ steps.ver.outputs.version }}.apk
+            lifeblood-${{ steps.ver.outputs.version }}.apk.sha256
             ${{ steps.pkg.outputs.mapping }}
           if-no-files-found: error
 

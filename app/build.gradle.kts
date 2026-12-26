@@ -22,7 +22,7 @@ val releaseSigningProps = Properties().apply {
     fromEnv("keyAlias", "FOLIO_KEY_ALIAS")
     fromEnv("keyPassword", "FOLIO_KEY_PASSWORD")
     if (getProperty("keyAlias").isNullOrBlank()) {
-        setProperty("keyAlias", "folio")
+        setProperty("keyAlias", "lifeblood")
     }
 }
 
@@ -47,7 +47,7 @@ android {
     ndkVersion = BLOOD_NDK
 
     defaultConfig {
-        applicationId = "com.folio.launcher"
+        applicationId = "com.lifeblood.launcher"
         minSdk = 31
         targetSdk = 35
         versionCode = 200
@@ -55,6 +55,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")
+        // The name the owner reads. next/ compiles the same sources and keeps its own.
+        buildConfigField("String", "APP_NAME", "\"Lifeblood\"")
     }
 
     signingConfigs {

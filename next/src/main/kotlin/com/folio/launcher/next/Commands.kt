@@ -326,7 +326,7 @@ internal class Commands(
             "skip_role" -> model.skipRole()
             "numbers" -> numbers()
             // Each handler says whether the command was its own. The name only: the fields are never logged.
-            else -> if (!sessions.run(c) && !settings.run(c) && !pages.run(c)) {
+            else -> if (!sessions.run(c) && !settings.run(c) && !pages.run(c) && !com.folio.launcher.next.pages.Import.run(c)) {
                 Log.w("OpagentNext", "command not taken: ${c.text("do")}")
             }
         }

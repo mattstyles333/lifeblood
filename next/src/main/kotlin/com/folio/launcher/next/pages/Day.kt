@@ -182,7 +182,7 @@ private fun day(
     val hits = nights.count { it == "on" }
     val count = if (known == 7) "$hits of the last 7 nights" else "$hits of $known nights so far"
     return DaySlice(
-        why = if (trial) "Your routine comes with Opagent 3.0." else "",
+        why = if (trial) "Your routine comes with Lifeblood 3.0." else "",
         date = date.toString(),
         heading = (if (night) nightHeading else heading).format(date),
         title = title,

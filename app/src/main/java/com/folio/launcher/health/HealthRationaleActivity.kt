@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.ui.FolioTheme
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.VoidBlack
@@ -37,40 +38,40 @@ class HealthRationaleActivity : ComponentActivity() {
                         .padding(24.dp),
                 ) {
                     Text(
-                        "Health Connect and Opagent",
+                        "Health Connect and ${BuildConfig.APP_NAME}",
                         color = PrintInk,
                         fontFamily = FontFamily.Serif,
                         fontWeight = FontWeight.Light,
                         fontSize = 28.sp,
                     )
                     Text(
-                        "Opagent reads these from Health Connect on this phone: steps, active " +
+                        "${BuildConfig.APP_NAME} reads these from Health Connect on this phone: steps, active " +
                             "calories, resting heart rate, heart rate variability, sleep times and " +
                             "stage minutes, and exercise sessions (title, type and times). " +
                             "For your dashboard you can also share distance, total calories, weight, body fat, " +
                             "blood oxygen, breathing rate, VO₂ max and health history older than 30 days. " +
                             "The dashboard history stays on this phone. " +
-                            "Background reading lets Opagent read them while Opagent is not on screen. " +
+                            "Background reading lets ${BuildConfig.APP_NAME} read them while ${BuildConfig.APP_NAME} is not on screen. " +
                             "With your permission, Finish in Gym saves a strength session with its start and end times.",
                         color = PrintInk,
                         fontSize = 16.sp,
                         modifier = Modifier.padding(top = 20.dp),
                     )
                     Text(
-                        "What Opagent reads stays on this phone, except the health numbers, " +
+                        "What ${BuildConfig.APP_NAME} reads stays on this phone, except the health numbers, " +
                             "times and an exercise session's own title and type it sends to the " +
                             "owner's own hub and to agents the owner has allowed. Nothing from " +
                             "Health Connect is logged or sent to telemetry, and nothing is sent " +
                             "to anyone else or sold. With Routine nudges on and a routine, the owner's own hub is " +
                             "also told when they woke: from their sleep if Health Connect has it, or else from " +
-                            "when they opened Opagent that morning.",
+                            "when they opened ${BuildConfig.APP_NAME} that morning.",
                         color = PrintInk,
                         fontSize = 16.sp,
                         modifier = Modifier.padding(top = 16.dp),
                     )
                     Text(
                         "You can change or revoke these permissions in Health Connect at any " +
-                            "time. Opagent's Settings › Health shows each grant and opens Health " +
+                            "time. ${BuildConfig.APP_NAME}'s Settings › Health shows each grant and opens Health " +
                             "Connect's permission screen.",
                         color = PrintInk,
                         fontSize = 16.sp,

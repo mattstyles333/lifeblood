@@ -1,0 +1,65 @@
+/// Settings' "Opagent" page, there once Lifeblood has taken over from Opagent: since when, what going back
+/// leaves behind, and the held button that does it. It reads the handover's own slice (`handover.blood`).
+namespace next.settings_opagent
+
+@derive(Copy)
+pub enum Msg { Hold(kit.HoldStep) }
+
+pub struct State {
+    pub slice: next.handover.Slice = next.handover.Slice {}
+    pub hold: kit.Hold = kit.no_hold()
+}
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.IMPORT { return false }
+    let .Some(got) = next.decode<next.handover.Slice>(data) else { return false }
+    if got == s.slice { return false }
+    s.slice = move got
+    true
+}
+
+priv fn count(n: u64, one: str, many: str) -> str { if n == 1 { "1 $one" } else { "$n $many" } }
+
+priv fn unsent(x: next.handover.Slice) -> str {
+    let all: Vec<str> = []
+    if x.notes > 0 { all.push(count(x.notes, "note", "notes")) }
+    if x.changes > 0 { all.push(count(x.changes, "gym change", "gym changes")) }
+    if x.events > 0 { all.push(count(x.events, "other update", "other updates")) }
+    if all.is_empty() { return "Everything here has been sent." }
+    let said = ""
+    for i in 0..all.len() {
+        if i > 0 { said.push(if i + 1 == all.len() { " and " } else { ", " }) }
+        said.push(all[i])
+    }
+    "Not sent yet: $said. Going back tries once more; what still isn't sent stays in Lifeblood."
+}
+
+priv fn refusal(why: str) -> str {
+    match why {
+        "gone" => "Not possible now: Opagent isn't on this phone. Lifeblood stays in charge."
+        "not_handed" => "Not possible now: Opagent isn't waiting for Lifeblood. Lifeblood stays in charge."
+        _ => "Not possible now. Lifeblood stays in charge."
+    }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let x = s.slice
+    if x.since == "" { return }
+    let look = c.look
+    v.col("block", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
+        kit.headline(mut v, look, "headline", "Lifeblood has been in charge since ${x.since}.")
+        kit.text(mut v, look, "unsent", .Body, unsent(x))
+        kit.text(mut v, look, "stays", .Body, "What you changed or added here doesn't go back. Things you ticked today may be reminded again.", .Soft)
+        if x.refused != "" { kit.text(mut v, look, "refused", .Body, refusal(x.refused), .Accent) }
+        kit.hold_button(mut v, look, "back", "Hold to go back to Opagent", 1, s.hold, |step| .Hold(step))
+    }
+}
+
+pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Hold(step) => {
+            let there = s.slice.since != ""
+            if s.hold.on(step, c.now_ns, mut cmds, |_item| there, |x| .Hold(x)) is .Some(_) { out.send(next.handover.command("return")) }
+        }
+    }
+}

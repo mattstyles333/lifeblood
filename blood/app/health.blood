@@ -224,7 +224,7 @@ priv fn ready(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
     v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
         kit.text(mut v, c.look, "source", .Meta, h.source, .Soft)
         if h.connectMore { 
-            let why = if h.backgroundOnly { "Your hub gets no readings in the background yet." } else { "Some readings aren't shared with Opagent yet." }
+            let why = if h.backgroundOnly { "Your hub gets no readings in the background yet." } else { "Some readings aren't shared with ${next.app_name(c.model.pages.trial)} yet." }
             kit.text(mut v, c.look, "morewhy", .Meta, why, .Soft)
         }
         if large(c) {

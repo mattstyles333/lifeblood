@@ -3,16 +3,17 @@ package com.folio.launcher.notify
 import android.content.ContentValues
 import android.content.Context
 import android.provider.MediaStore
+import com.folio.launcher.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Adds Opagent's 11 sound files to the phone's own notification sounds (Notifications/Opagent/)
+ * Adds Opagent's 11 sound files to the phone's own notification sounds (Notifications/Lifeblood/)
  * so other apps can pick them. Idempotent: an entry that already exists is skipped.
  */
 object PhoneSounds {
-    private const val RELATIVE_PATH = "Notifications/Opagent/"
+    private val RELATIVE_PATH = "Notifications/${BuildConfig.APP_NAME}/"
 
     data class Result(val added: Int, val existing: Int, val failed: Int) {
         val line: String
@@ -40,7 +41,7 @@ object PhoneSounds {
         var existing = 0
         var failed = 0
         for (role in SoundRole.entries) {
-            val displayName = "Opagent ${role.label}.ogg"
+            val displayName = "${BuildConfig.APP_NAME} ${role.label}.ogg"
             val ok = runCatching { addOne(context, role, displayName) }.getOrNull()
             when (ok) {
                 true -> added++
@@ -68,7 +69,7 @@ object PhoneSounds {
         if (exists == null) return null
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
-            put(MediaStore.MediaColumns.TITLE, "Opagent ${role.label}")
+            put(MediaStore.MediaColumns.TITLE, "${BuildConfig.APP_NAME} ${role.label}")
             put(MediaStore.MediaColumns.RELATIVE_PATH, RELATIVE_PATH)
             put(MediaStore.MediaColumns.MIME_TYPE, "audio/ogg")
             put(MediaStore.Audio.Media.IS_NOTIFICATION, 1)
