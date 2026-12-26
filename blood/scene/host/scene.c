@@ -52,6 +52,8 @@ struct OpagentScene {
     float pet_feet, pet_tall; // where he last stood: he fades out there
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
+    bool stirred;          // a finger, a page or a panel has moved since the last picture
+    uint64_t moved_ns;     // when it last had
     _Alignas(16) uint8_t rig[PET_RIG];
 };
 
@@ -150,6 +152,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_FADE_S 0.4f
 #define PET_LEAVE_S 0.2f
 #define PET_TRIES 3u // fewer than TRIES: he gives up before the scene would
+#define PET_STILL_NS 1000000000ull // nothing has moved for this long: a shader may be compiled
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
 #define PET_LEFT 2.1f
 #define PET_UP 3.4f
@@ -177,6 +180,11 @@ static bool pet_wanted(const OpagentScene *s) {
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
 static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, uint64_t now_ns) {
     const OpagentPet *pet = &s->pet;
+    if (s->stirred) {
+        s->stirred = false;
+        s->moved_ns = now_ns;
+    }
+    const bool still = now_ns - s->moved_ns >= PET_STILL_NS;
     const bool here = pet_wanted(s);
     // No room any more: he fades out where he stood, but not from a still picture.
     const bool leaving = !here && s->has_pet && s->pet_failures < PET_TRIES && s->pet_alpha > 0.0f && !pet->calm
@@ -201,11 +209,12 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         const uint32_t kind = shown[i];
         if (kind >= SCENE_KINDS) continue;
         // A still picture or a desk has no later frame for him to turn up in: all at once (a phone's still has had it
-        // built a tick at a time, in `draw`). Otherwise one piece a frame, which also brings him back after a lost device.
+        // built a tick at a time, in `draw`). Otherwise one piece a frame while nothing
+        // moves, as `prepare` does, which also brings him back after a lost device.
         int built = 0;
         if (s->world.state.calm || s->offscreen) {
             while ((built = pet_piece(&s->gpu, kind)) > 0) {}
-        } else if (!pet_ready(&s->gpu, kind)) built = pet_piece(&s->gpu, kind);
+        } else if (still && !pet_ready(&s->gpu, kind)) built = pet_piece(&s->gpu, kind);
         if (built == PET_NO_PASS) return false;
         if (built < 0) {
             pet_failed(s);
@@ -476,6 +485,8 @@ static void take_wishes(OpagentScene *s) {
     Wishes *w = &s->wishes;
     pthread_mutex_lock(&w->lock);
     if (w->has_aim) scene_world_aim(&s->world, w->touch_x, w->touch_y); // first: a new kind starts from there
+    if (w->has_aim || (w->has_state && (w->state.pointer_x != s->world.state.pointer_x
+            || w->state.pointer_y != s->world.state.pointer_y || w->state.page != s->world.state.page))) s->stirred = true;
     if (w->has_state) scene_world_state(&s->world, &w->state);
     bool rest = w->rest;
     if (rest) { // shown again: a display that was stalled gets a fresh start, a failing GPU does not
@@ -497,6 +508,7 @@ static void take_wishes(OpagentScene *s) {
     if (s->busy == 0 || stalled) w->has_touch = false;
     bool other = s->panel_count != w->panel_count || memcmp(s->panels, w->panels, w->panel_count * sizeof(*w->panels)) != 0;
     if (other) {
+        s->stirred = true;
         memcpy(s->panels, w->panels, sizeof(s->panels));
         s->panel_count = w->panel_count;
         if (s->world.state.calm) s->world.stale = 1; // a still picture with other panels is another one
