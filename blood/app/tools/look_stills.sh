@@ -6,7 +6,7 @@
 #
 # look is signal, land, glass, strand, cast or world (Workshop); none named means all six. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
-# always this tree's. "Day and night" has no file: the picker cuts it from the Strand and Cast ones.
+# always this tree's. With none named it also makes auto.webp ("Day and night"): Strand's clock and scene, Cast's scene.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=$here/../../../next/src/main/assets/looks
@@ -41,3 +41,22 @@ open(sys.argv[2], "wb").write(data.getvalue())
 print(f"{sys.argv[2].rsplit('/', 1)[1]}: {data.tell()} bytes, quality {quality}")
 PY
 done
+[ -n "$looks" ] && exit 0
+for look in strand cast; do
+    case $look in strand) hour=12 ;; *) hour=20.5 ;; esac
+    scene=$here/../../scene
+    for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
+    "$here/page_sheet.sh" "$look" home --hour "$hour" --lines 0 --agents 0 --pet none --no-quote --scene "$scene" \
+        --scene-only "$work/$look-scene.png" -o "$work/$look-bare.png" >/dev/null
+done
+python3 - "$work" "$out/auto.webp" <<'PY'
+import sys
+from PIL import Image
+load = lambda name: Image.open(f"{sys.argv[1]}/{name}.png").convert("RGB")
+day, night = load("strand-scene"), load("cast-scene")
+day.paste(load("strand-bare").crop((0, 0, 800, 440)), (0, 0))  # Strand's clock is the interface's
+# Cast's two columns part at 0.473 of the width; Strand grows until its clock parts there too, after "12:".
+day = day.resize((1271, 2754), Image.LANCZOS).crop((0, 0, 1080, 2340))
+day.paste(night.crop((511, 0, 1080, 2340)), (511, 0))
+day.resize((360, 780), Image.LANCZOS).save(sys.argv[2], "WEBP", quality=90, method=6)
+PY

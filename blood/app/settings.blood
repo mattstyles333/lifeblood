@@ -244,12 +244,10 @@ pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
     if !open { s.used = 0 }
     let want = ""
     if open && !listed(c) {
-        for i in 1..FILM.len() {
+        for i in 0..FILM.len() {
             if !offered(i) { continue }
-            if FILM[i] is .Some(t) {
-                if !want.is_empty() { want.push(" ") }
-                want.push(next.theme_wire(t))
-            }
+            if !want.is_empty() { want.push(" ") }
+            want.push(film_key(i))
         }
     }
     if want != s.asked {
@@ -356,8 +354,9 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                 let on = i == used
                 let hour = c.model.look.hour
                 let shown: kit.Theme = if FILM[i] is .Some(t) { t } else { .Strand }
-                let night = if FILM[i] is .Some(_) { Option<ui.ImageId>.None } else { Option.Some(c.stills.image(still_of(.Cast))) }
-                kit.look_window(mut v, own_look(c, shown, hour), c.stills.image(still_of(shown)), night, film_key(i), film_said(i, on), on, w, h, pick(i))
+                // "Day and night" has a picture of its own, without words.
+                let still = if FILM[i] is .Some(t) { still_of(t) } else { 7u32 }
+                kit.look_window(mut v, own_look(c, shown, hour), c.stills.image(still), film_key(i), film_said(i, on), on, w, h, pick(i))
             }
         }
         // The names lie one over another, each showing as its window comes to the middle.
