@@ -140,3 +140,27 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
+
+## His world (kind 5)
+
+`workshop.blood` draws a small porcelain workshop of our own making. The model and its light are made by
+`tools/workshop_bake.py` (Blender, Cycles on the CPU; `_geo` and `_pieces` hold the shapes) into `workshop_data.blood`,
+which is checked in. From `blood/scene`, after editing a shape:
+
+```sh
+blender -b --factory-startup -P tools/workshop_bake.py     # add -- --preview out.png --look for a Blender render
+```
+
+The flat walls and decks, where shadows fall, keep their light in a 512x460 map (sky, sun, lamps), squeezed into the
+data and opened by `workshop_bake`; everything else keeps the three lights in its vertices. The shaders colour them by the
+hour. Every height is held between two anchors, so the floors stand where the interface's words are with no seam. The
+window stands on the top floor alone, so it keeps its shape; `WINDOW` in the bake and `WINDOW_HALF` in
+`shaders/workshop.glsl` say the same opening. The wall and sky are drawn after what is built, at the far plane. With the
+app sheet up the pet fades out (`StageFrame.hides`): its niches take the whole page.
+
+Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
+half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view
+under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices, the light map (0.9 MB), the shared
+digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
+build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
+phone with lazily allocated memory need not back. Not measured on a phone.

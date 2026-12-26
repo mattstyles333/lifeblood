@@ -80,6 +80,8 @@ pub struct LookSlice {
     pub scene: bool = true
     /// As `OpagentPet.weather`, for the stages.
     pub weather: u32 = 0
+    /// TalkBack, or another service that lets a finger explore the screen.
+    pub explored: bool = false
 }
 
 /// One fact of the owner's day; a tap on it opens `to`: "health" or "limit".

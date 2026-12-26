@@ -17,14 +17,13 @@ import android.os.Process
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
-import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import com.folio.launcher.places.PlaceState
-import com.folio.launcher.next.pages.Gym
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -35,6 +34,8 @@ import androidx.core.graphics.drawable.toDrawable
 import androidx.core.view.WindowCompat
 import com.folio.launcher.FolioApp
 import com.folio.launcher.R
+import com.folio.launcher.next.pages.Gym
+import com.folio.launcher.places.PlaceState
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalDate
 import java.time.LocalTime
@@ -46,7 +47,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -166,6 +169,15 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         drawsHere = true
     }
 
+    /** Whether touch explores the screen, now and as it changes. */
+    private fun explored() = callbackFlow {
+        val manager = getSystemService(AccessibilityManager::class.java)
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { trySend(it) }
+        manager.addTouchExplorationStateChangeListener(listener)
+        trySend(manager.isTouchExplorationEnabled)
+        awaitClose { manager.removeTouchExplorationStateChangeListener(listener) }
+    }
+
     /** Joins the interface to Opagent's services, both ways. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun connect(view: BloodView, ground: SceneView) {
@@ -182,7 +194,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             combine(themes.worn, model.state, ::Pair), calm, hour, ground.alive, weather,
         ) { (worn, state), calm, hour, alive, sky ->
             LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, sky)
-        }
+        }.combine(explored()) { slice, explored -> slice.copy(explored = explored) }
         // Read only while there is a pet to say it.
         val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
             if (on) combine(app.weather.state, app.places.states, ::Pair) else flowOf(null to PlaceState.Unknown)
