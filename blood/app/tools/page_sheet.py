@@ -147,7 +147,7 @@ def slices(o):
     lines = []
     long = " with a much longer tail so that it has to wrap or be cut off somewhere sensible" if o.long else ""
     if o.lines:
-        made = [("session", "Release notes is waiting for you", "approve a push"),
+        made = [("session", "Release notes is waiting for you", "wants to push"),
                 ("event", "Dentist at 14:30", "Harbour Street"),
                 ("weather", "Rain from four, take the coat", "")]
         if o.calm_lines:
@@ -222,6 +222,8 @@ def render(o, viewer, scene_render, conf, out, tag):
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])
     compose(work / "ui0.png", work / "ui1.png", under, out)
+    if o.scene_only:
+        shutil.copy(under, o.scene_only)
     (work / "told.txt").write_text(stage + "\n" + env.get("PANELS", "") + "\n")
 
 
@@ -312,6 +314,7 @@ def main():
     p.add_argument("--words", default="", help="what Search has typed")
     p.add_argument("--slice", action="append", help="CODE=file.json replaces a made-up slice (home, sessions, settings, search, …)")
     p.add_argument("--scene", help="another blood/scene directory to draw the scene from")
+    p.add_argument("--scene-only", help="also save the scene without the interface here")
     p.add_argument("--frames", type=int, default=90)
     p.add_argument("--seconds", type=float, default=2.0, help="how long the scene runs before the picture")
     o = p.parse_args()

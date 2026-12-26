@@ -34,10 +34,10 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
 
     private companion object {
         /** In the order of the ids: `still_of` in settings.blood. */
-        val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world")
+        val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world", "auto")
 
-        /** Six of these fit in what the icons leave of the host's 16 MiB. */
-        const val WIDTH = 270
-        const val HEIGHT = 585
+        /** Seven of these fit in what the icons leave of the host's 16 MiB. */
+        const val WIDTH = 250
+        const val HEIGHT = 542
     }
 }

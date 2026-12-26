@@ -187,8 +187,8 @@ impl ui.App<Msg> for Frame {
         // Under the first step there is only the scene: no home to see, press or read out.
         let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
-            // A stage look without its scene stands on its own plain ground.
-            if !c.model.look.scene && (theme_of(c.model.look.theme) is .Strand | .Cast | .World) {
+            // A stage look stands on its own plain ground until its scene's picture is there, and without one.
+            if !(c.model.look.scene && c.model.look.drawn) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World) {
                 v.rect("plain", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c.look.ground), transition: .Snap }) })
                 v.decorative()
             }
@@ -1028,6 +1028,7 @@ pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns
     f.themed = true
     f.asked = theme_wire(theme)
     f.c.model.look.theme = theme_wire(theme)
+    f.c.model.look.drawn = false
     f.pick(theme_wire(theme))
     f.out.send(.Buzz { kind: buzz.clone() })
 }
@@ -1057,7 +1058,10 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
     }
     if f.asked != "" {
         if f.c.model.look.theme == f.asked { f.asked = "" }
-        else { f.c.model.look.theme = f.asked.clone() }
+        else {
+            f.c.model.look.theme = f.asked.clone()
+            f.c.model.look.drawn = false
+        }
     }
     if f.scened != f.c.model.look.scene {
         f.scened = f.c.model.look.scene

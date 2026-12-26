@@ -244,12 +244,10 @@ pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
     if !open { s.used = 0 }
     let want = ""
     if open && !listed(c) {
-        for i in 1..FILM.len() {
+        for i in 0..FILM.len() {
             if !offered(i) { continue }
-            if FILM[i] is .Some(t) {
-                if !want.is_empty() { want.push(" ") }
-                want.push(next.theme_wire(t))
-            }
+            if !want.is_empty() { want.push(" ") }
+            want.push(film_key(i))
         }
     }
     if want != s.asked {
@@ -356,8 +354,9 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                 let on = i == used
                 let hour = c.model.look.hour
                 let shown: kit.Theme = if FILM[i] is .Some(t) { t } else { .Strand }
-                let night = if FILM[i] is .Some(_) { Option<ui.ImageId>.None } else { Option.Some(c.stills.image(still_of(.Cast))) }
-                kit.look_window(mut v, own_look(c, shown, hour), c.stills.image(still_of(shown)), night, film_key(i), film_said(i, on), on, w, h, pick(i))
+                // "Day and night" has a picture of its own, without words.
+                let still = if FILM[i] is .Some(t) { still_of(t) } else { 7u32 }
+                kit.look_window(mut v, own_look(c, shown, hour), c.stills.image(still), film_key(i), film_said(i, on), on, w, h, pick(i))
             }
         }
         // The names lie one over another, each showing as its window comes to the middle.
@@ -367,12 +366,14 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                 v.col(film_key(i), ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                     let face = if FILM[i] is .Some(t) { own_look(c, t, c.model.look.hour).display.face } else { c.look.display.face }
                     let size = c.look.pt(34.0)
-                    let big = ui.Font { line_height: size * 1.2, letter_spacing: size * -0.02, ..ui.Font.sized(size, face) }
+                    // Large words lose the tracking: measured and drawn differently, a wrapped line is lost.
+                    let tight = if c.look.pt(10.0) <= 10.5 { size * -0.02 } else { 0.0 }
+                    let big = ui.Font { line_height: size * 1.3, letter_spacing: tight, ..ui.Font.sized(size, face) }
                     let name = v.style(ui.Style { color: .Some(c.look.ink), font: big })
                     let state = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) })
                     // At the end of the name's line, or under it where large words leave no room there. The name takes
                     // what the line has: large words measured to fit can come out cut short.
-                    if i == used && c.look.pt(10.0) <= 11.5 {
+                    if i == used && c.look.pt(10.0) <= 10.5 {
                         v.row("title", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
                             v.text_box("name", film_name(i), .Fill, .Hug, name)
                             v.text_box("state", "In use", .Hug, .Hug, state)
@@ -414,7 +415,8 @@ priv fn roll(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>, film: ui.Id, 
         let name = film.child("names").child(film_key(i))
         let x = off * by
         let scale = 1.0 - (1.0 - SIDE) * away
-        let shown = ui.clamp01(1.0 - 2.2 * std.f32.abs(off))
+        // Whole for the first quarter of a drag, gone half-way, where the next one starts to show.
+        let shown = ui.clamp01(2.0 - 4.0 * std.f32.abs(off))
         if snap || s.dragging || c.look.calm || !w.motion.is_pinned(window, .X) {
             next.home.move_to(mut w, window, .X, x)
             next.home.move_to(mut w, window, .Scale, scale)
@@ -901,7 +903,7 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     // Just come to the page, or the windows have a new size: they may not be where they belong.
     let (wide, _) = window_size(c, false)
     let snap = s.used == 0 || s.laid != step(wide)
-    s.laid = step(wide)
+    s.laid = if listed(c) { 0.0 } else { step(wide) }
     if used != s.used {
         s.gliding = s.used != 0
         s.fling = 0.0
