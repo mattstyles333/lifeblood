@@ -6,11 +6,20 @@ const ROW: f32 = 58.0
 const MARK: f32 = 44.0
 /// How tall the line that listens is.
 const LINE: f32 = 56.0
-/// How much of a light look's own ground lies over its scene: less in Strand, whose ribbon is to be seen through it.
-const PAPER: f32 = 0.9
-const PAPER_STRAND: f32 = 0.8
+/// How much of a light look's own ground lies over its scene: as little as every word keeps 4.5:1 over the darkest of
+/// what shows. In Strand that is the ribbon; in Workshop the plain wall just before the lamps come on.
+const PAPER: f32 = 0.42
+const PAPER_STRAND: f32 = 0.32
 /// Under this much room for the results, the places lose their words.
 const LOW: f32 = 150.0
+
+/// The theme's look, with its grey a shade darker where it is light and a scene shows behind: far more of the scene can
+/// then be let through.
+priv fn dressed(c: next.Ctx) -> kit.Look {
+    let look = c.look
+    if look.light && c.model.look.scene { look.soft = ui.Color.from_rgb(0x4A4540, 1.0) }
+    look
+}
 
 /// Android's text size as a factor.
 priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
@@ -139,7 +148,7 @@ priv fn seen(s: State, c: next.Ctx) -> f32 {
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     // Over a scene it is clear: the theme stays, softened by the frame's panel, and the frame takes the pages' words
     // away. Its alpha is how far Search has risen. Without a scene it is the look's own ground.
     let scene = c.model.look.scene
@@ -193,7 +202,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 /// The bar, now the field: the glass, the words where "Search" stood, and the microphone. Android's editor lies over the
 /// words. It grows upwards.
 priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     let font = line_font(s, c)
     let high = field_height(s, c)
     // As much over the words as under them; one line's middle stands where the bar's word stood. The glass and the
@@ -268,7 +277,7 @@ priv fn sized(c: next.Ctx, role: kit.Role, size: f32) -> ui.Font {
 
 /// One row: a picture, a name and a line under it, with no box round it. The one Enter takes is simply far larger.
 priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: str, icon: u32, big: bool, move press: Msg) {
-    let look = c.look
+    let look = dressed(c)
     let side: f32 = if big { 66.0 } else { 40.0 }
     let name_font = sized(c, if big { .Title } else { .Body }, if big { 32.0 } else { 20.0 })
     let high = entry_height(c, !detail.is_empty(), big)
@@ -311,7 +320,7 @@ priv fn app_entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, app: next.AppRow, 
 
 /// A sum or a fact is the answer: the biggest thing on the page. A tap copies it.
 priv fn draw_sum(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     let text = s.shown.answer.clone()
     let (font, lines) = sum_type(s, c)
     let high = sum_height(s, c)
@@ -330,7 +339,7 @@ priv fn draw_sum(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 /// Google under a sum: there for Enter, and far quieter than the answer.
 priv fn quiet_google(mut v: ui.View<Msg>, c: next.Ctx, query: str) {
-    let look = c.look
+    let look = dressed(c)
     v.stack("google", ui.Box { w: .Fill, h: .Fixed { pt: google_height(c) } }) { mut v =>
         let st = v.style(ui.Style {
             color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge), radius: look.corner_control,
@@ -422,7 +431,7 @@ priv fn at_y(y: f32) -> ui.Box { ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { to
 
 /// Apps, hung from the field and growing upwards. They arrive in turn when Search opens, and never again for a key.
 priv fn draw_apps(s: State, c: next.Ctx, open: f32, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     let shown = s.shown
     let p = sure(s, c)
     let (high, _) = list_height(s, c)
@@ -492,7 +501,7 @@ priv fn listed(shown: Shown, row: u64) -> bool {
 
 /// A page with its one button at the foot, over the tabs.
 priv fn draw_send(s: State, c: next.Ctx, i: u64, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     let to = s.to(i)
     let name = if i < s.slice.tabs.len() { s.slice.tabs[i].name.clone() } else { "" }
     let typed = s.typed.trim()
@@ -511,7 +520,7 @@ priv fn draw_send(s: State, c: next.Ctx, i: u64, mut v: ui.View<Msg>) {
 
 /// OpenCode through its server: the project, then one button.
 priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     let project = s.project()
     let finished = s.finished()
     let sending = s.slice.sending || s.pressed
@@ -580,7 +589,7 @@ priv fn flow(s: State, c: next.Ctx, mut v: ui.View<Msg>) -> Vec<u64> {
 /// The places, each an icon over its word, with the mark under the word. The mark has two ends that travel apart, so
 /// it stretches between tabs with the finger. The row scrolls, and fades at the edge, once the words need more.
 priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    let look = c.look
+    let look = dressed(c)
     let tabs = s.tabs()
     let wide = tab_width(c, tabs, s.longest())
     let high = dock_height(c)

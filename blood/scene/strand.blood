@@ -301,6 +301,16 @@ priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 
 /// Fills the kind's part of the frame: `own`, `clear` and the draws.
 fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    // Paper by day and by lamplight.
+    out.paper = 1000
+    // `page_colour` in shaders/strand_light.glsl: by day or by lamplight, colder in snow.
+    let day = out.shared.who.w
+    let snow = out.shared.who.z == 4.0
+    out.ground = V4 {
+        x: (243.0 - 29.0 * day) / 255.0 * (if snow { 0.975 } else { 1.0 })
+        y: (241.0 - 37.0 * day) / 255.0 * (if snow { 0.99 } else { 1.0 })
+        z: (236.0 - 48.0 * day) / 255.0 * (if snow { 1.012 } else { 1.0 })
+    }
     let size = out.shared.screen
     let high = size.y / size.x
     // His room opens and closes gently, and his last place is kept while it does.

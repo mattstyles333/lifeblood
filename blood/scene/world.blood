@@ -279,7 +279,7 @@ fn view(w: World, aspect: f32) -> Frame {
 /// Starts a world at rest. Refuses to outgrow what the host keeps for it. Returns 1, as every export does when it worked: 0 means it trapped.
 @export("scene_world_open")
 pub fn world_open(mut w: World, start: f32) -> u32 {
-    if std.mem.size_of<World>() > WORLD_ROOM || std.mem.size_of<GlassFrame>() > FRAME_ROOM || std.mem.size_of<StageFrame>() != 1520 {
+    if std.mem.size_of<World>() > WORLD_ROOM || std.mem.size_of<GlassFrame>() > FRAME_ROOM || std.mem.size_of<StageFrame>() != 1536 {
         return 0
     }
     w = World {
