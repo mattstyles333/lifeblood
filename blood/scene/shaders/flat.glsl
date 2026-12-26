@@ -6,6 +6,7 @@ layout(set = 0, binding = 0, std140) uniform FlatBlock {
     float progress;
     float paper;  // how light the picture is, 0 to 1
     float spare_b, spare_c;
+    vec4 ground;  // with `paper`: the colour a light picture stands on
     Panel panels[8];
 } f;
 layout(set = 1, binding = 0) uniform sampler2D first;

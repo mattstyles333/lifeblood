@@ -68,6 +68,7 @@
 // The hand-over and the panels, for the shaders. Mirrors the block in shaders/flat.glsl.
 typedef struct FlatFrame {
     float pixels[2], from[2], progress, spare[3];
+    float ground[4]; // with `spare[0]`, the paper: its colour
     struct { float left, top, width, height, corner, strength, spare[2]; } panels[SCENE_PANELS];
 } FlatFrame;
 

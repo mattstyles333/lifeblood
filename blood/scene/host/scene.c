@@ -96,6 +96,7 @@ struct OpagentScene {
     uint64_t moved_ns;     // when it last had
     bool news;             // something other than the hand has changed since the last picture
     float kept_paper;      // `flat.spare[0]` of the kept picture
+    float kept_ground[3];  // and its `flat.ground`
     uint64_t news_ns;      // when something last did
     Govern govern[SCENE_KINDS];
     uint64_t drew_ns;      // the vsync of the last picture, and the frame limit then
@@ -203,13 +204,22 @@ static float paper_of(const Picture *p, uint32_t kind) {
     return kind >= SCENE_STRAND && kind < SCENE_KINDS ? fminf((float)p->stage[kind - SCENE_STRAND].paper / 1000.0f, 1.0f) : 0.0f;
 }
 
-// For the panels, mixed along a hand-over. A kept picture keeps the number it was drawn with.
-static void mix_paper(OpagentScene *s, Picture *p) {
-    const float to = paper_of(p, p->hand.to);
-    const float from = p->hand.from == SCENE_NONE ? to
-        : p->hand.from == SCENE_STILL ? s->kept_paper : paper_of(p, p->hand.from);
-    p->flat.spare[0] = from + (to - from) * p->hand.progress;
-    if (p->hand.keep) s->kept_paper = p->flat.spare[0];
+// For the panels: the paper and its colour, mixed along a hand-over. The colour counts only as far as its side is
+// paper. A kept picture keeps the ones it was drawn with.
+static void mix_paper(const OpagentScene *s, Picture *p) {
+    const uint32_t kinds[2] = { p->hand.from == SCENE_NONE ? p->hand.to : p->hand.from, p->hand.to };
+    float paper[2], sum[3] = { 0.0f, 0.0f, 0.0f };
+    for (uint32_t side = 0; side < 2; side++) {
+        const bool still = side == 0 && p->hand.from == SCENE_STILL;
+        paper[side] = still ? s->kept_paper : paper_of(p, kinds[side]);
+        const float share = side ? p->hand.progress : 1.0f - p->hand.progress;
+        if (!(paper[side] > 0.0f)) continue;
+        const float *ground = still ? s->kept_ground : p->stage[kinds[side] - SCENE_STRAND].ground;
+        for (uint32_t i = 0; i < 3; i++) sum[i] += ground[i] * paper[side] * share;
+    }
+    const float mixed = paper[0] + (paper[1] - paper[0]) * p->hand.progress;
+    p->flat.spare[0] = mixed;
+    for (uint32_t i = 0; i < 3; i++) p->flat.ground[i] = mixed > 0.0f ? sum[i] / mixed : 0.0f;
 }
 
 #define PET_FADE_S 0.4f
@@ -573,6 +583,10 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
+    if (picture.hand.keep) { // only now is it the kept picture
+        s->kept_paper = picture.flat.spare[0];
+        memcpy(s->kept_ground, picture.flat.ground, sizeof(s->kept_ground));
+    }
     // A vsync or more past its time, at the same limit as the picture before. Not half a frame exactly: at 60 on a
     // 120 Hz screen one missed vsync is 25 ms, on the line.
     const uint64_t gap = now_ns - s->drew_ns;
@@ -763,14 +777,10 @@ uint32_t scene_host_prepare(OpagentScene *s) {
         const uint32_t on = s->world.hand.to;
         // He was asked for, so he comes first.
         const int him = s->has_pet && s->pet_failures < PET_TRIES ? pet_prepare(&s->gpu, on) : 0;
-        // Panels, then what a double tap goes to next, and from the evening's theme back to the day's.
-        // The first three kinds are the themes a double tap goes round. A stage joins them as `kit.READY` takes it in; until
-        // then it goes on to the next stage, and Cast back to the day's.
-        uint32_t likely[] = { FLAT, (on + 1) % 3, (on + 2) % 3 };
-        if (on >= SCENE_STRAND) {
-            likely[1] = on == SCENE_STRAND ? SCENE_CAST : on == SCENE_CAST ? SCENE_STRAND : SCENE_SIGNAL;
-            likely[2] = likely[1];
-        }
+        // Panels, then the two looks likely next: Strand and Cast, which "Day and night" goes between, and Workshop
+        // where one of those is on.
+        const uint32_t likely[] = { FLAT, on == SCENE_STRAND ? SCENE_CAST : SCENE_STRAND,
+            on == SCENE_STRAND || on == SCENE_CAST ? SCENE_WORLD : SCENE_CAST };
         uint32_t i = 0;
         while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
         if (him > 0) more = 1;

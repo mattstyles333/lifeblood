@@ -266,6 +266,8 @@ struct StageFrame {
     draw: [Draw; 12]
     /// The earlier pass, if `Plan.half_pipe` asks for one.
     half: Draw
+    /// With `paper`: the colour the picture stands on, as the picture holds it. A light panel is drawn in towards it.
+    ground: V4
 }
 
 /// Adds a draw to the frame.

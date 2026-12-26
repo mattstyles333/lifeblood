@@ -34,7 +34,7 @@ half a second later. Calm, a new surface and a return from pause skip it.
 `opagent_scene_set_panels` says where the interface's panels are. The scene under them is made a quarter of the size, then a
 sixteenth, blurred there, and drawn back through each panel's rounded shape, softer and darker with its strength: up to half
 as bright. Over a light picture (`StageFrame.paper`: Strand, and Workshop by day, mixed along a hand-over)
-it does not darken, which would give grey: the picture is softened and drawn in towards its own ground.
+it does not darken, which would give grey: the picture is softened and drawn in towards its ground, a colour the scene gives (`StageFrame.ground`).
 Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
 
 ## The stages: Strand, Cast and Workshop
