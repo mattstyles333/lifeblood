@@ -25,6 +25,7 @@ pub enum Msg {
     Motion { to: u64 }
     Clock { on: bool }
     Pet { to: u64 }
+    PetHealth
     Photo { act: str }
     ClassicHome { on: bool }
     Sessions { on: bool }
@@ -383,9 +384,26 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let pet = 0u64
     for i in 1..PETS.len() { if PET_NAMES[i] == c.model.pet.name { pet = i } }
     kit.tabs(mut v, c.look, "pet", PET_NAMES, pet, |i| .Pet { to: i })
+    if pet > 0 { pet_shows(s, c, mut v) }
 
     // The trial has no classic home, so nothing about it is shown there.
     if !s.slice.trial { classic(s, c, mut v) }
+}
+
+/// What his page says of the owner's day and where it is from, and the way to Health while that gives nothing.
+priv fn pet_shows(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let health = c.model.pet.health
+    let limit = !s.slice.trial
+    let from = if health != "" && limit { "Steps, sleep and training from Health Connect, scrolling while the scroll limit is on." }
+        else if health != "" { "Steps, sleep and training from Health Connect." }
+        else if limit { "Scrolling while the scroll limit is on." }
+        else { return }
+    let said = "${c.model.pet.name}'s page shows your day. $from"
+    if health == "connect" {
+        kit.value_row(mut v, c.look, "pet_from", kit.Setting { label: "Connect Health Connect", help: said, state: "Opens Health" }, .PetHealth)
+    } else {
+        kit.text(mut v, c.look, "pet_from", .Meta, said, .Soft)
+    }
 }
 
 priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
@@ -540,11 +558,16 @@ pub fn heading(s: State) -> ui.Id {
 /// The group's node, for Back's preview.
 pub fn group_id(s: State) -> ui.Id { root().child("frame").child("body").child(s.at.key()) }
 
-/// Opens the group with this wire name, or Agents at its Hub control section ("agents_control"); any other name leaves
-/// things as they are.
+/// Opens the group with this wire name, Agents at its Hub control section ("agents_control") or Home and apps at the
+/// scroll limit ("home_limit"); any other name leaves things as they are.
 pub fn show(mut s: State, name: str) {
     if name == "agents_control" {
         enter(mut s, .Agents)
+        s.to_control = true
+        return
+    }
+    if name == "home_limit" {
+        enter(mut s, .Home)
         s.to_control = true
         return
     }
@@ -619,12 +642,12 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
 /// The owner has the page now: it is not moved under them.
 pub fn touched(mut s: State) { s.to_control = false }
 
-/// Called after a layout. Scrolls Agents to Hub control, once per opening, when that section has been laid out: the
+/// Called after a layout. Scrolls Agents to Hub control, or Home and apps to the scroll limit, once per opening, when that section has been laid out: the
 /// slice may come after the page. True if it wants a frame.
 pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> bool {
     if !s.to_control { return false }
     let page = group_id(s)
-    let section = page.child("sub").child("control")
+    let section = if s.at is .Home { page.child("limit_head") } else { page.child("sub").child("control") }
     let .Some(at) = w.slab.shown.find(page) else { return false }
     let .Some(mark) = w.slab.shown.find(section) else { return false }
     let window = w.slab.shown.presented[at]
@@ -647,7 +670,7 @@ pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> boo
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
     // A press that asks for something may be refused in the very words that were put away.
     let asks = match m {
-        .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .Day(_) | .Agents(_) => false
+        .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .PetHealth | .Day(_) | .Agents(_) => false
         _ => true
     }
     if asks { s.stale = [] }
@@ -661,6 +684,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         // The tab already chosen asks for nothing.
         .Motion { to } => if to < 3u64 && to != motion_at(s.slice.look.motion) { out.send(.SetMotion { to: MOTIONS[to].clone() }) }
         .Clock { on } => out.send(.SetClock { on })
+        .PetHealth => out.send(.Raw { json: "{\"do\":\"pet_open\",\"to\":\"health\"}" })
         .Pet { to } => if to < PETS.len() { out.send(.Raw { json: "{\"do\":\"pet\",\"to\":\"${PETS[to]}\"}" }) }
         .Photo { act } => out.send(.Photo { act: act.clone() })
         .ClassicHome { on } => out.send(.ClassicHome { on })

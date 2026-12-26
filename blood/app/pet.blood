@@ -154,6 +154,8 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
     let name = c.model.pet.name
     let label = if c.model.pet.state.is_empty() { name.clone() } else { "${name}, ${c.model.pet.state}" }
+    // Home shows the owner's day in how he carries himself; TalkBack is told it.
+    for i in 0..c.model.pet.day.len() { label = "$label. ${c.model.pet.day[i].words}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
         v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
         v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>

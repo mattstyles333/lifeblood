@@ -211,6 +211,9 @@ LifeStat shows a reading, LifeTitle names it, LifeRow names an item, LifeMeta ad
 LifeTime keeps times and targets aligned. Use PrintInk and FrostMute on frost, with one filled Slab
 per page. No orange or red; teal is only for something running now, such as a rest timer or recording.
 
+In Opagent Next the pet's page also lists the owner's day (steps, sleep, training, scrolling while it counts), only what
+is known; a health line opens Health, the scrolling line opens the scroll limit, and TalkBack hears them on Home.
+
 ## Touch contracts
 
 Day is available with a configured hub or Health Connect. The home place profile can put it

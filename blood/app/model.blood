@@ -76,6 +76,10 @@ pub struct LookSlice {
     pub hour: f32 = 12.0
 }
 
+/// One fact of the owner's day; a tap on it opens `to`: "health" or "limit".
+@derive(std.Json, std.Eq)
+pub struct PetLine { pub to: str = "", pub words: str = "" }
+
 @derive(std.Json, std.Eq)
 pub struct PetSlice {
     pub on: bool = false
@@ -85,6 +89,9 @@ pub struct PetSlice {
     pub state: str = ""
     /// The weather and the place as plain words, a line each; "" when neither is known.
     pub around: str = ""
+    pub day: Vec<PetLine> = []
+    /// "connect" when Health Connect gives him nothing yet, "ok" when it does, "" when unknown or absent.
+    pub health: str = ""
 }
 
 @derive(std.Json, std.Eq)

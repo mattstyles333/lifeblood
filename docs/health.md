@@ -48,6 +48,10 @@ Settings › Health shows Health Connect's availability, **Connect** (opens Heal
 permission screen), a ✓/✗ per read type and for background reading, and the last read's numbers
 only (**Read now** refreshes it). The main Settings row sits under PHONE.
 
+With a pet chosen, Opagent Next reads the history again as Home comes to the front once the last read is 30 minutes old
+or from before today, never in the background. Today's steps, last night's sleep and today's training show as plain lines on
+the pet's page and set how he carries himself (`next/PetDay.kt`); nothing of them is logged or sent.
+
 ## Phone tool
 
 `phone/HealthTool.kt` is the `health` tool (read-only, on by default, no Android runtime permission

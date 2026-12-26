@@ -58,6 +58,9 @@ internal class ScrollLimit(private val app: Application) {
         }
     }
 
+    /** The stretch as it stands, null while the limit is off. Changes nothing. */
+    fun standing(): Standing? = if (store.on) stretch.standing(SystemClock.elapsedRealtime(), limitMs) else null
+
     fun start() {
         stretch = store.stretch()
         // Opagent's own screens, both homes: coming back stops a buzz, leaving is when Usage access gets a look.

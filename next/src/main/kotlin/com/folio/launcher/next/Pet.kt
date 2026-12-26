@@ -48,7 +48,15 @@ internal class PetStore(context: Context) {
 
 /** What Home is told: whether there is a pet, what it is called, and what it may say of itself. "" is unknown. */
 @Serializable
-internal data class PetSlice(val on: Boolean, val state: String, val name: String, val around: String = "")
+internal data class PetSlice(
+    val on: Boolean,
+    val state: String,
+    val name: String,
+    val around: String = "",
+    val day: List<PetLine> = emptyList(),
+    /** "connect" when Health Connect is here and gives him nothing, "ok" when it does, "" when unknown or absent. */
+    val health: String = "",
+)
 
 /** `PetInput` of `blood/scene/pet.blood`, field for field and with its numbers. */
 internal data class PetInput(
@@ -113,6 +121,7 @@ internal class PetFeed {
     private var month = 0
     private var calm = false
     private var weather = 0
+    private var feel = FEEL_NONE
     private var touches = 0
     private var lookX = 0f
     private var lookY = 0f
@@ -132,17 +141,21 @@ internal class PetFeed {
         null
     } else {
         // The weather is [petWeather]'s, 0 when unknown. The hat is December's.
-        PetInput(mood.state, weather, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
+        PetInput(mood.state, weather, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind, feel)
     }
 
-    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String, dress: Int): PetSlice {
+    fun update(
+        chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String, dress: Int,
+        day: PetDay, health: String,
+    ): PetSlice {
         pet = chosen
         mood = now
         month = monthNow
         calm = still
         weather = dress
+        feel = day.feel
         offer()
-        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around)
+        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around, day.lines, health)
     }
 
     /** A tap on his space, the finger's place from his middle: right and up, -1..1. */
