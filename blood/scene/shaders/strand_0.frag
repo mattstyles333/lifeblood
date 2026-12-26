@@ -44,7 +44,7 @@ vec3 drops(vec3 c) {
         vec4 d = drop_of(i);
         if (d.w <= 0.0) continue;
         vec2 half_ = d.z * vec2(1.0, 0.87), q = (place - d.xy) / half_;
-        if (dot(q, q) > 7.0) continue;
+        if (!(dot(q, q) <= 7.0)) continue; // so that a NaN skips too
         vec2 cast_ = (place - d.xy - d.z * vec2(0.18, 0.30)) / half_;
         float shade = 0.34 * exp(-max(dot(cast_, cast_) - 0.55, 0.0) * 1.9);
         c = mix(c, vec3(0.30, 0.10, 0.09), shade * d.w);
@@ -67,7 +67,7 @@ void main() {
     vec2 uv = gl_FragCoord.xy / f.screen.xy;
     vec2 here = field_at(uv);
     float d = here.x;
-    vec3 white = f.who.z == 4.0 ? vec3(0.87, 0.93, 1.0) : mix(vec3(1.0, 0.985, 0.975), vec3(1.0, 0.91, 0.77), f.who.w);
+    vec3 white = int(f.who.z) == PET_SNOW ? vec3(0.87, 0.93, 1.0) : mix(vec3(1.0, 0.985, 0.975), vec3(1.0, 0.91, 0.77), f.who.w);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     float ink = ink_at(place, PIXEL * 0.75) * f.views.x;
     float cover = clamp(0.5 - d / (PIXEL * 1.4), 0.0, 1.0);
@@ -110,7 +110,7 @@ void main() {
     float t = TIME;
     vec2 ripple = vec2(sin(place.y * 9.0 + place.x * 4.0 - t * 0.35), sin(place.x * 11.0 - place.y * 5.0 + t * 0.27));
     n = normalize(n + vec3(ripple * 0.022 * smoothstep(0.02, 0.07, thick), 0.0));
-    float nz = n.z, edge = 1.0 - nz;
+    float nz = n.z, edge = max(1.0 - nz, 0.0); // a unit vector's z can round to over 1
     vec3 r = normalize(vec3(2.0 * nz * n.xy, 2.0 * nz * nz - 1.0) + vec3(f.mood.zw * 0.30, 0.0));
 
     // The body is deep colour under a clear coat: nearly wine where it is seen straight into, glowing where light
@@ -145,7 +145,7 @@ void main() {
         if (b.z <= 0.0) continue;
         vec2 q = (place - b.xy) / b.z;
         float far_ = dot(q, q);
-        if (far_ > 6.0) continue;
+        if (!(far_ <= 6.0)) continue; // so that a NaN skips too
         vec2 cast_ = q - vec2(0.30, 0.45);
         body *= 1.0 - 0.50 * b.w * exp(-dot(cast_, cast_) * 1.4);
         float in_ = clamp((1.0 - sqrt(far_)) * b.z / (PIXEL * 1.4) + 0.5, 0.0, 1.0) * b.w;

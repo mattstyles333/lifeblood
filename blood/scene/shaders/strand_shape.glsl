@@ -20,7 +20,8 @@ vec4 drop_of(int i) {
     }
     if (kind == ASK) { // a slow heartbeat: two beats and a rest
         float beat = fract(TIME / 1.9);
-        size *= 1.0 + 0.10 * (exp(-pow((beat - 0.08) * 16.0, 2.0)) + 0.6 * exp(-pow((beat - 0.30) * 16.0, 2.0)));
+        vec2 off = (vec2(beat) - vec2(0.08, 0.30)) * 16.0; // below 0 before each beat: squared by hand, not by pow
+        size *= 1.0 + 0.10 * (exp(-off.x * off.x) + 0.6 * exp(-off.y * off.y));
     }
     return vec4(x, box.y * HIGH + min(0.5 * box.w * HIGH, 15.0 / 360.0), size, clamp(w, 0.0, 1.0));
 }

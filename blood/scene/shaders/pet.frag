@@ -32,7 +32,7 @@ float noise(vec2 p) {
     t = t * t * (3.0 - 2.0 * t);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), t.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), t.x), t.y);
 }
-vec3 srgb(vec3 c) { return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+vec3 srgb(vec3 c) { return mix(12.92 * c, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 
 // How dark the floor is at `p` under him: a soft pool, and the hard touch of each foot. `who` is the pet: Gimbal (1)
 // floats, so has the pool alone and fainter; Oxide (2) stands wider on more feet.

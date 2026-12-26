@@ -164,7 +164,7 @@ void main() {
 
     normal = n;
     place = p;
-    gl_Position = gone ? vec4(0.0) : project(p);
+    gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : project(p);
     // The rows' wall comes up over the building, its alcoves too, which lie behind the window.
     // The building's forward floors reach depth 0, so on the way out they are held just behind it.
     if (wall) gl_Position.z *= 0.001;
