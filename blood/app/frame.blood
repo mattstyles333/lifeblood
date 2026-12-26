@@ -696,9 +696,12 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
     // Home gives way: it lifts a little, draws back and fades.
     let page = pages_id().child("home")
-    next.home.move_to(mut w, page, .Alpha, 1.0 - ui.clamp01(p * 1.7))
-    next.home.move_to(mut w, page, .Scale, 1.0 - 0.04 * p)
-    next.home.move_to(mut w, page, .Y, -20.0 * p)
+    // In a stage the ground stays the look's own, so Home's words go sooner and do not draw back: its own scrim, faded
+    // and shrunk, would show as a grey sheet.
+    let staged = !(f.c.look.stage is .Plain)
+    next.home.move_to(mut w, page, .Alpha, 1.0 - ui.clamp01(p * (if staged { 2.6 } else { 1.7 })))
+    next.home.move_to(mut w, page, .Scale, if staged { 1.0 } else { 1.0 - 0.04 * p })
+    next.home.move_to(mut w, page, .Y, (if staged { -48.0 } else { -20.0 }) * p)
     // The grip goes as the pull starts.
     next.home.move_to(mut w, next.within(.Dock).child("dock").child("top"), .Alpha, 1.0 - ui.clamp01(pull / 32.0))
     for rank in 0..LAYERS {
@@ -713,7 +716,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns)
     }
     f.glide_on(mut w)
-    next.apps.follow(f.c, mut w, p)
+    next.apps.follow(f.c, mut w, p, pull)
     next.apps.follow_letters(f.c, mut w, p, f.on_line)
     next.lines.follow(mut f.screens.lines, f.c, mut w, pull)
     next.settings.follow(mut f.screens.settings, f.c, mut w)
@@ -1002,9 +1005,15 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     }
     let pull = f.pull(w)
     // What dims behind a page's panel goes as the page does.
-    let page = 1.0 - ui.clamp01(pull / std.num.max<f32>(f.most(), 1.0) * 1.7)
+    // In a stage the panel would be left standing as a grey box while its words lift away, so it is gone first.
+    let staged = !(f.c.look.stage is .Plain)
+    let p = pull / std.num.max<f32>(f.most(), 1.0)
+    let page = 1.0 - ui.clamp01(p * (if staged { 4.0 } else { 1.7 }))
     for i in 0..f.asks.len() {
-        if w.rect_of(f.asks[i]) is .Some(r) { if page > 0.0 { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5 * page) } }
+        if w.rect_of(f.asks[i]) is .Some(r) {
+            let r = if staged { ui.Rect { y: r.y - 48.0 * ui.clamp01(p), ..r } } else { r }
+            if page > 0.0 { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5 * page) }
+        }
     }
     // In a stage the sheet is part of the scene, so nothing dims it.
     if pull > 0.5 && f.c.look.stage is .Plain {
