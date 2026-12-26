@@ -97,6 +97,10 @@ const MARK_LOW: f32 = 10.0
 const MARK_DOCKED: f32 = next.dock.HEIGHT - 12.0
 
 fn root() -> ui.Id { ui.key("frame") }
+/// What a page that shows the marks and scrolls leaves free above the navigation bar: its scroll ends here, so that no
+/// words ever run under them.
+pub const MARKS_CLEAR: f32 = MARK_LOW + MARK_APART * 0.5
+
 fn marks_id() -> ui.Id { root().child("marks") }
 fn mark_row_id() -> ui.Id { marks_id().child("row") }
 fn pages_id() -> ui.Id { root().child("pages") }
