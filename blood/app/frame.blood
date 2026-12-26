@@ -17,8 +17,8 @@ pub struct Frame {
     /// Where the sheet rests or is going, in points above the dock.
     sheet: f32 = 0.0
     /// The layers that are open, and those still drawn while they leave.
-    open: [bool; 6] = [false; 6]
-    drawn: [bool; 6] = [false; 6]
+    open: [bool; 7] = [false; 7]
+    drawn: [bool; 7] = [false; 7]
     finger: Finger = Finger {}
     back: Option<Leaving> = .None
     /// The keyboard now; `c.keyboard` is the height the tree is laid out for.
@@ -153,7 +153,7 @@ impl ui.App<Msg> for Frame {
         // Only the tracks move these: a new layout, as when the phone turns, must not slide them there.
         let still = v.style(ui.Style { transition: .Snap })
         // Under the first step there is only the scene: no home to see, press or read out.
-        let bare = f.open[Layer.Onboarding.rank()]
+        let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             v.row("pages", ui.Box { w: .Fixed { pt: c.width * f.pages.len().to_f32() }, h: .Fill, style: still }) { mut v =>
                 for i in 0..f.pages.len() {
@@ -479,7 +479,7 @@ pub fn Frame.reset(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.settings.close(mut f.screens.settings)
     w.invalidate()
     // The first step stays: only its buttons and Back answer it.
-    for rank in 0..LAYERS { if rank != Layer.Onboarding.rank() { f.close_layer(mut w, rank) } }
+    for rank in 0..LAYERS { if rank != Layer.Onboarding.rank() && rank != Layer.Handover.rank() { f.close_layer(mut w, rank) } }
     if f.sheet > 0.0 || f.pull(w) > 0.0 { f.sheet_to(mut w, 0.0, 0.0) }
     if f.at(w) != f.home.to_f32() { f.turn_to(mut w, f.home, 0.0) }
 }
@@ -644,6 +644,14 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
     match it {
         .Layer { rank } => {
             if !f.open[rank] { return }
+            // The handover is never closed from under its slice: Back is its own step.
+            if rank == Layer.Handover.rank() {
+                if done {
+                    next.handover.back(mut f.screens.handover, mut f.out)
+                    w.invalidate()
+                }
+                return
+            }
             // Back is "Not now".
             if done && rank == Layer.Onboarding.rank() { f.out.send(.SkipRole) }
             if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
@@ -668,7 +676,7 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
 /// Shows how much of an unfinished Back has been done.
 priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
-        .Layer { rank } => { if f.open[rank] { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
+        .Layer { rank } => { if f.open[rank] && rank != Layer.Handover.rank() { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
         .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
         .Screen => ()
         .Inner => hold_at(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0 - SHRINK * by)
@@ -847,7 +855,7 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     }
     for rank in 0..LAYERS {
         // The first step leaves the scene lit; its panel dims what is behind the words.
-        if !f.drawn[rank] || rank == Layer.Onboarding.rank() { continue }
+        if !f.drawn[rank] || rank == Layer.Onboarding.rank() || rank == Layer.Handover.rank() { continue }
         let shown = std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0)
         f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, 0.7 * shown)
     }
