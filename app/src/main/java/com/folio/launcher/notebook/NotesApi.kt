@@ -70,8 +70,13 @@ internal class NotesApi(private val app: FolioApp, val address: String) {
         }
         return request(id, method = "DELETE") { true } == true
     }
-    suspend fun edit(id: String, text: String) =
-        request(id, method = "PATCH", body = JSONObject().put("text", text).json(), parse = ::note)
+    suspend fun edit(id: String, text: String): Note? {
+        if (!Handover.mayWork()) {
+            Handover.say()
+            return null
+        }
+        return request(id, method = "PATCH", body = JSONObject().put("text", text).json(), parse = ::note)
+    }
 
     private fun JSONObject.json() = toString().toRequestBody("application/json".toMediaType())
 
