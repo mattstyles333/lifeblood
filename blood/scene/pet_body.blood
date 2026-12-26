@@ -113,7 +113,8 @@ pub struct PetFrame {
 struct PetList { solid: [PetPart; 64], solids: u64, tube: [PetPart; 16], tubes: u64 }
 
 fn PetList.add(mut l: PetList, part: PetPart) {
-    if l.solids >= 48 { return }
+    // Oxide is the longest list by far. Bloody and Gimbal stay under 48, which leaves their tubes room in the block.
+    if l.solids >= 62 { return }
     l.solid[l.solids] = part
     l.solids += 1
 }
@@ -286,7 +287,7 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
     if snow > 0.02 {
         // Lies on the top of the egg: `ar` is how far down it reaches, as a part of the egg's height, `br` how thick.
         l.add_tube(PetPart { ar: 0.30 * snow, br: 0.14 * snow, kind: PET_CAP + 10.0, r: 0.34, g: 0.41, b: 0.55, gloss: 0.1 })
-        pet_flakes(mut l, snow, t)
+        pet_flakes(mut l, snow, t, 7)
     }
 
     let umbrella = c[CH_UMBRELLA]
@@ -345,8 +346,8 @@ fn pet_bits(mut l: PetList, bits: f32, t: f32, colour: math.Vec3) {
     }
 }
 
-fn pet_flakes(mut l: PetList, snow: f32, t: f32) {
-    for i in 0..7u32 {
+fn pet_flakes(mut l: PetList, snow: f32, t: f32, many: u32) {
+    for i in 0..many {
         let fall = t * (0.16 + 0.07 * pet_dice(i)) + pet_dice(i + 20)
         let down = fall - std.f32.floor(fall)
         let x = (pet_dice(i + 40) - 0.5) * 3.2 + 0.08 * pet_wave(t + i.to_f32(), 0.3)
@@ -433,7 +434,7 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     else if p.pet == PET_OXIDE { oxide_parts(mut l, c, kind, p.time, blink) }
     else { pet_parts(mut l, c, kind, p.lift, p.time, blink) }
     let beans = l.solids - 1 - eggs
-    for i in 0..l.tubes { l.solid[l.solids + i] = l.tube[i] }
+    for i in 0..std.num.min(l.tubes, 64 - l.solids) { l.solid[l.solids + i] = l.tube[i] }
 
     let lean = std.num.clamp(c[CH_LEAN], -0.4, 0.4)
     let yaw = std.num.clamp(c[CH_YAW], -1.2, 1.2)
