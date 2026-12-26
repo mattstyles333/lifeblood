@@ -21,8 +21,12 @@ import android.os.HandlerThread
 import android.os.PowerManager
 import android.provider.CalendarContract
 import android.service.dreams.DreamService
+import android.text.TextPaint
+import android.text.TextUtils
 import android.text.format.DateFormat
+import android.util.TypedValue
 import android.view.View
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
@@ -40,7 +44,8 @@ class BedsideSettings : Activity() {
         super.onCreate(savedInstanceState)
         // In safe mode there are no pages to ask for.
         if (!(application as FolioApp).safeMode) BloodActivity.settingsAsked = "extras"
-        startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        // The app's own front door: Lifeblood's home is not the trial app's `HomeActivity`.
+        packageManager.getLaunchIntentForPackage(packageName)?.let(::startActivity)
         finish()
     }
 }
@@ -90,7 +95,10 @@ class BedsideDream : DreamService() {
     }
 }
 
-private class Words(val time: String, val lines: List<String>)
+/** One line under the time: an event's title may be cut short, what follows it never. */
+private class Line(val rest: String, val title: String = "", val drop: Int = 0)
+
+private class Words(val time: String, val lines: List<Line>)
 
 /** Where things stand, as parts of the window: the pet's feet, height and x; the clock's box; the words' corners. */
 private class Plan(
@@ -104,18 +112,25 @@ private class Plan(
 
 private fun plan(look: Theme, wide: Boolean): Plan = when (look) {
     Theme.STRAND ->
-        if (wide) Plan(0.70f, 0.33f, 0.70f, NONE, 0.40f, 0.52f) else Plan(0.69f, 0.133f, 0.62f, NONE, 0.22f, 0.285f)
+        if (wide) Plan(0.70f, 0.324f, 0.70f, NONE, 0.40f, 0.52f) else Plan(0.69f, 0.133f, 0.62f, NONE, 0.22f, 0.285f)
     Theme.WORLD ->
-        if (wide) Plan(0.70f, 0.30f, 0.68f, NONE, 0.40f, 0.52f) else Plan(0.685f, 0.136f, 0.51f, NONE, 0.26f, 0.775f)
+        if (wide) Plan(0.70f, 0.28f, 0.68f, NONE, 0.40f, 0.52f) else Plan(0.685f, 0.127f, 0.51f, NONE, 0.26f, 0.775f)
     else ->
         if (wide) Plan(0.725f, 0.23f, 0.81f, floatArrayOf(0.08f, 0.25f, 0.69f, 0.47f), 0.45f, 0.775f)
-        else Plan(0.652f, 0.11f, 0.79f, floatArrayOf(0.10f, 0.21f, 0.74f, 0.435f), 0.30f, 0.755f)
+        else Plan(0.652f, 0.106f, 0.80f, floatArrayOf(0.09f, 0.21f, 0.76f, 0.435f), 0.30f, 0.755f)
 }
 
 private val NONE = floatArrayOf(0f, 0f, 0f, 0f)
 
-/** Warm and at 7:1 on black. */
-private const val INK = 0xFFBF9058.toInt()
+/** A calm warm grey-brown, 6.6:1 on black. */
+private const val INK = 0xFFA38D6F.toInt()
+
+/** The lines' size in sp, before the owner's font size, and a line's height in parts of it. */
+private const val WORDS_SP = 20f
+private const val LEADING = 1.6f
+
+/** The look's own faces: the words' and the numerals'. */
+private class Faces(val words: Typeface?, val numerals: Typeface?)
 
 private class BedsideFace(context: Context, private val whole: Boolean) : View(context) {
     private var thread: HandlerThread? = null
@@ -126,7 +141,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     // The worker's own: what the picture it last drew was drawn from.
     private var drawnFrom = ""
     private var drawn: Bitmap? = null
-    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
+    private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
+    private val faces = HashMap<Theme, Faces>()
     private val power = context.getSystemService(PowerManager::class.java)
     private val heat = PowerManager.OnThermalStatusChangedListener { redraw() }
     private var percent = -1
@@ -153,7 +169,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             if (whole) addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        context.registerReceiver(clock, filter, Context.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(context, clock, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         if (whole) power.addThermalStatusListener(context.mainExecutor, heat)
         redraw()
     }
@@ -199,12 +215,13 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         this.look = look
         val lines = buildList {
             if (extras.bedsideNext) nextEvent()?.let(::add)
-            if (extras.bedsideAlarm) nextAlarm()?.let(::add)
+            if (extras.bedsideAlarm) nextAlarm()?.let { add(Line(it, drop = 2)) }
             if (extras.bedsideCharge) {
-                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                    ?.let(::percentOf)?.takeIf { it >= 0 }?.let { add("$it% charged") }
+                ContextCompat.registerReceiver(
+                    context, null, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+                )?.let(::percentOf)?.takeIf { it >= 0 }?.let { add(Line("$it% charged", drop = 3)) }
             }
-            Services.waiting().takeIf { it > 0 }?.let { add("$it waiting") }
+            Services.waiting().takeIf { it > 0 }?.let { add(Line("$it waiting", drop = 1)) }
         }
         return Words(time, lines) to still(look, time, w, h)
     }
@@ -248,7 +265,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     private fun digits(time: String): Int = time.filter { it.isDigit() }.padStart(4, ' ')
         .fold(0) { all, c -> all shl 4 or (c.digitToIntOrNull() ?: 0xF) }
 
-    private fun nextEvent(): String? = runCatching {
+    private fun nextEvent(): Line? = runCatching {
         if (context.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
             return null
         }
@@ -267,8 +284,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         )?.use { rows ->
             if (!rows.moveToFirst()) return null
             val title = rows.getString(0).orEmpty().trim().ifEmpty { "Event" }
-            val short = if (title.length > 26) title.take(25).trimEnd() + "…" else title
-            "$short at ${clockWords(rows.getLong(1))}"
+            Line(" at ${clockWords(rows.getLong(1))}", title)
         }
     }.getOrNull()
 
@@ -298,16 +314,66 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val left = width * if (wide) 0.08f else 0.09f
         val still = picture
         if (still != null) canvas.drawBitmap(still, 0f, 0f, null)
+        val face = faces.getOrPut(look) { facesOf(look) }
         // Cast's time is in its picture; without one, and in the other two, it is written.
         if (still == null || look != Theme.CAST) {
-            ink.typeface = Typeface.DEFAULT_BOLD
+            ink.typeface = face.numerals
             ink.textSize = short * if (look == Theme.WORLD) 0.11f else 0.17f
             canvas.drawText(say.time, left, height * at.timeY, ink)
         }
-        ink.typeface = Typeface.DEFAULT
-        ink.textSize = short * 0.038f
-        say.lines.forEachIndexed { i, line ->
-            canvas.drawText(line, left, height * at.linesY + i * ink.textSize * 1.9f, ink)
+        ink.typeface = face.words
+        // Strand's words stand above the pet, the others below the picture.
+        val bottom = height * if (!wide && look == Theme.STRAND) 0.49f else 0.93f
+        words(canvas, say.lines, left, height * at.linesY, bottom, row = wide && look == Theme.CAST)
+    }
+
+    /**
+     * The lines from `top` down, or in Cast's lying picture beside each other, at the owner's font size. What doesn't
+     * fit between the margins and `bottom` is first left out, down to two lines, and then written smaller.
+     */
+    private fun words(canvas: Canvas, all: List<Line>, left: Float, top: Float, bottom: Float, row: Boolean) {
+        val room = width - 2 * left
+        val shown = all.toMutableList()
+        var size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, WORDS_SP, resources.displayMetrics)
+        var texts: List<String>
+        var baseline: Float
+        while (true) {
+            ink.textSize = size
+            texts = shown.map { line ->
+                if (line.title.isEmpty()) return@map line.rest
+                val most = (if (row) room * 0.45f else room) - ink.measureText(line.rest)
+                TextUtils.ellipsize(line.title, ink, most.coerceAtLeast(0f), TextUtils.TruncateAt.END)
+                    .toString() + line.rest
+            }
+            val wide = texts.map(ink::measureText)
+            // Lying, Cast's row stands under its digits however tall its letters are.
+            baseline = if (row) maxOf(top, height * 0.72f - ink.ascent()) else top
+            val fits = if (row) {
+                wide.sum() + size * 2 * (texts.size - 1) <= room
+            } else {
+                wide.all { it <= room } && top + (texts.size - 1) * size * LEADING + ink.descent() <= bottom
+            }
+            // An event whose title is all cut away says nothing.
+            val bare = shown.indices.any { shown[it].title.isNotEmpty() && texts[it] == shown[it].rest }
+            if (fits && !bare) break
+            if (shown.size > 2) shown.remove(shown.maxBy { it.drop }) else size *= 0.94f
+            if (size < 1f) break
+        }
+        var x = left
+        texts.forEachIndexed { i, text ->
+            canvas.drawText(text, x, if (row) baseline else top + i * size * LEADING, ink)
+            if (row) x += ink.measureText(text) + size * 2
+        }
+    }
+
+    private fun facesOf(look: Theme): Faces {
+        fun face(file: String, weight: Int) = Typeface.Builder(context.assets, "fonts/$file.ttf")
+            .setFontVariationSettings("'wght' $weight")
+            .build()
+        return when (look) {
+            Theme.STRAND -> Faces(face("strand", 400), face("strand", 700))
+            Theme.WORLD -> Faces(face("workshop", 400), face("workshop", 850))
+            else -> Faces(face("cast", 400), face("cast", 800))
         }
     }
 }

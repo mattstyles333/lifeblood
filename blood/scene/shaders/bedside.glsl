@@ -17,14 +17,12 @@ void lay(inout vec4 c, vec3 over, float a) {
     c = vec4(over * a, a) + c * (1.0 - a);
 }
 
-// The pet barely lit: warm black laid over him, `left` and `right` how much of him it takes on each side, and more over
-// the letters of his sleep, which are white by day.
-void pet_dim(vec2 px, float left, float right, inout vec4 c) {
+// His dark side. His skin lets red through wherever the lamp doesn't reach, so the form is laid over him here: warm
+// black within his outline, `all` of it everywhere and `side` more away from `lamp`.
+void pet_shade(vec2 px, vec2 lamp, float all, float side, inout vec4 c) {
     if (f.pet.w <= 0.0) return;
-    vec2 p = (px - ANCHOR) / TALL;
-    float r = length((p - vec2(0.0, -0.52)) / vec2(0.82, 0.80));
-    float body = mix(left, right, smoothstep(-0.45, 0.45, p.x)) * (1.0 - smoothstep(0.9, 1.3, r));
-    float z = length((p - vec2(0.58, -1.22)) / vec2(0.40, 0.46));
-    lay(c, vec3(0.050, 0.016, 0.0), body);
-    lay(c, vec3(0.0), 0.82 * (1.0 - smoothstep(0.75, 1.2, z)));
+    vec2 p = (px - ANCHOR) / TALL - vec2(0.0, -0.50);
+    float body = 1.0 - smoothstep(0.92, 1.22, length(p / vec2(0.56, 0.52)));
+    float away = smoothstep(0.35, -0.55, dot(p, normalize(lamp)));
+    lay(c, vec3(0.012, 0.002, 0.001), body * (all + side * away));
 }

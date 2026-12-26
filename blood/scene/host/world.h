@@ -115,6 +115,8 @@ uint32_t scene_world_pet_open(void *rig, const PetInput *input);
 uint32_t scene_world_pet_step(void *rig, const PetInput *input, float dt);
 uint32_t scene_world_pet_frame(const void *rig, const PetPlace *place, uint32_t kind, float day, const PetTheme *theme,
     PetFrame *out);
+// The screen saver's light on him (../bedside.blood).
+uint32_t scene_world_bedside_pet(uint32_t kind, PetFrame *out);
 float scene_world_pet_ride(const SceneWorld *world, float aspect, float x, float y);
 uint32_t scene_world_pet_grid(uint32_t cols, uint32_t rows, uint16_t *indices, size_t count);
 

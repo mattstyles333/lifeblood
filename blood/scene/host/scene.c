@@ -254,7 +254,9 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
         head / h };
     const OpagentSceneState *st = &s->world.state;
     const PetTheme theme = { st->sky, st->horizon, st->ground, st->accent, st->theme_strength };
-    return scene_world_pet_frame(s->rig, &place, kind, st->time_of_day, &theme, out) != 0;
+    if (scene_world_pet_frame(s->rig, &place, kind, st->time_of_day, &theme, out) == 0) return false;
+    if (s->stage.night == STAGE_BEDSIDE) scene_world_bedside_pet(kind, out);
+    return true;
 }
 
 // He is asked for, there is room for him, and he has not failed too often.
