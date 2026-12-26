@@ -363,10 +363,11 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                     let big = ui.Font { line_height: size * 1.2, letter_spacing: size * -0.02, ..ui.Font.sized(size, face) }
                     let name = v.style(ui.Style { color: .Some(c.look.ink), font: big })
                     let state = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) })
-                    // Beside the name, or under it where large words leave no room there.
+                    // At the end of the name's line, or under it where large words leave no room there. The name takes
+                    // what the line has: large words measured to fit can come out cut short.
                     if i == used && c.look.pt(10.0) <= 11.5 {
                         v.row("title", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-                            v.text_box("name", film_name(i), .Hug, .Hug, name)
+                            v.text_box("name", film_name(i), .Fill, .Hug, name)
                             v.text_box("state", "In use", .Hug, .Hug, state)
                         }
                     } else {
