@@ -69,6 +69,28 @@ By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):
 ~/.local/opt/blood-0.0.23/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```
 
+## A picture on a desk
+
+`tools/page_sheet.sh` draws this interface, with made-up slices, over `../scene`'s desk render and writes one PNG at
+1080x2340. The stage the interface collects, its panels and the pet's place go to the scene, as on the phone. Nothing of
+it is in `libnext.so`: `tools/desk/` holds its `main`, built from a copy of the sources under `/tmp/opencode/desk/`.
+
+```sh
+export BLOOD_CC=$HOME/.local/opt/llvm-20/bin/clang                  # for the scene
+tools/page_sheet.sh strand home                                     # /tmp/opencode/desk/strand-home.png
+tools/page_sheet.sh cast sessions --agents 8 --hour 23 -o /tmp/x.png
+tools/page_sheet.sh world home --text 2.0 --music --lines 3 --long  # --calm-lines: none needs the owner
+tools/page_sheet.sh glass apps                                      # pages: home sessions apps settings search
+tools/page_sheet.sh all strand                                      # a labelled sheet of the usual cases
+tools/page_sheet.sh --help                                          # pet, quote, ringer, clock off, sheet pull, pager place
+tools/page_sheet.sh cast home --scene /path/to/worktree/blood/scene # another branch's scene
+```
+
+It needs Python with Pillow and fontTools, Mesa's software Vulkan, what `../scene` needs for its desk build, and a kit
+in `~/.cache/opagent-desk` (`DESK_KIT`): wgpu-native and the desktop headers. On this host the first run copies it from
+`/tmp/opencode/kit`. It is not the phone: Blood's Linux text host sets wrapped lines left, has no tracking or
+equal-width digits, and draws other hinting; blur under panels is the scene's own; app icons are letters.
+
 ## Blood's own files
 
 Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc22cb`), under the MIT licence in

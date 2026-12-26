@@ -1,0 +1,117 @@
+/// The desk drawing's `main`. page_sheet.py copies this beside a copy of the interface's sources, so it is never part of
+/// `libnext.so`. It does what app.blood does for the shell, with made-up slices from the environment.
+namespace next
+
+priv fn said(name: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) { v } else { "" }
+}
+
+priv fn number(name: str) -> f32 needs { std.sys.Env } {
+    let v = said(name)
+    if v.is_empty() { return 0.0 }
+    try { std.json.decode<f32>(v)? } catch { _ => 0.0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    provide { ui.WindowHost } { desk_run() }
+}
+
+priv fn feed(mut f: Frame, code: i32, data: str) {
+    if data.is_empty() { return }
+    let bytes = std.bytes.of_str(data)
+    let _ = f.c.model.read(code, bytes.view_of())
+    let _ = f.screens.read(code, bytes.view_of())
+}
+
+priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
+    let wide: f32 = 360.0
+    let high: f32 = 780.0
+    let theme = theme_of(said("DESK_LOOK"))
+    let hour = number("DESK_HOUR")
+    let page = said("DESK_PAGE")
+    let light = said("DESK_LIGHT") == "1"
+    let sh = ui.Window.open(wide, high, "desk", if light { .Light } else { .Dark }, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    // Three pixels a point, as the S23: the headless host starts at two.
+    if !sh.set_ui_scale(1500) { return 3u8 }
+    for i in 16u64..33u64 { if !sh.font(i.to_u8(), "Desk$i", 0u8) { return 4u8 } }
+
+    let f = Frame.new(kit.Look.of(theme, hour))
+    f.shift = kit.Shift.new(theme, hour)
+    let scale = number("DESK_TEXT")
+    if scale > 0.0 { for i in 0u64..101u64 { f.c.look.curve[i] = i.to_f32() * scale } }
+    f.c.fields.dress(f.c.look)
+    f.c.width = wide
+    f.c.height = high
+    f.c.top = 34.0
+    f.c.bottom = 16.0
+    f.c.wall_ms = 1782000000000u64
+
+    let scene = ui.Scene.new<Msg>(wide, high)
+    let (drv, pump) = ui.engine.RunDriver.begin(mut sh, mut scene, 16u64)
+    let done = false
+    defer { if !done { drv.abort(mut scene) } }
+    let draws = 0u64
+    let pull = number("DESK_PULL")
+    let at = said("DESK_AT")
+    loop {
+        match move pump {
+            .Done => break
+            .Draw => {
+                if draws == 0 {
+                    feed(mut f, CLOCK, said("DESK_CLOCK"))
+                    feed(mut f, LOOK, said("DESK_S_LOOK"))
+                    feed(mut f, HOME, said("DESK_S_HOME"))
+                    feed(mut f, APPS, said("DESK_S_APPS"))
+                    feed(mut f, DOCK, said("DESK_S_DOCK"))
+                    feed(mut f, SESSIONS, said("DESK_S_SESSIONS"))
+                    feed(mut f, PET, said("DESK_S_PET"))
+                    feed(mut f, PAGES, said("DESK_S_PAGES"))
+                    feed(mut f, SETTINGS, said("DESK_S_SETTINGS"))
+                    feed(mut f, SEARCH, said("DESK_S_SEARCH"))
+                    f.arrange(mut scene)
+                    f.settle(mut scene)
+                    let to = if page == "apps" || page == "search" { "home" } else { page }
+                    f.go(mut scene, to)
+                    f.settle(mut scene)
+                    if !at.is_empty() { f.slide(mut scene, number("DESK_AT"), 0.0, number("DESK_AT")) }
+                    if page == "apps" { f.sheet_to(mut scene, if pull > 0.0 { f.most() * pull } else { f.most() }, 0.0) }
+                    else if pull > 0.0 { f.sheet_to(mut scene, f.most() * pull, 0.0) }
+                    if page == "search" {
+                        f.open_layer(mut scene, .Search)
+                        let words = said("DESK_WORDS")
+                        if !words.is_empty() { f.c.fields.write("search", words) }
+                    }
+                }
+                draws += 1
+                f.draw(mut scene.draft)
+                let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, 16u64)
+                drv = move next_d
+                pump = move next_p
+                // The host's own script presses Tab: no ring of it stays.
+                if !scene.focused().is_none() { scene.input(mut f, .Focus { id: ui.Id.none() }) }
+                f.obey(mut scene)
+                f.follow(mut scene)
+                let _ = f.arrive(scene)
+                let _ = f.pet_step(scene)
+                let _ = f.find_panels(scene)
+                let _ = f.find_stage(scene)
+                // A settled page needs no more than this.
+                if draws < 60 { scene.invalidate() }
+            }
+            .On { msg } => { pump = .Draw }
+        }
+    }
+    done = true
+    let out = "DESK_TOLD"
+    out.push(" stage")
+    for i in 0u64..86u64 { out.push(" ${f.staged[i]}") }
+    out.push("\nDESK_TOLD panels")
+    let told = if f.told_panels > 48 { 0u64 } else { f.told_panels }
+    for i in 0u64..told { out.push(" ${f.panels[i]}") }
+    out.push("\nDESK_TOLD pet ${f.c.pet.top} ${f.c.pet.tall} ${f.c.height}")
+    out.push("\n")
+    try { std.sys.Stdio.write_out(out)? } catch { _ => return 9u8 }
+    0u8
+}
