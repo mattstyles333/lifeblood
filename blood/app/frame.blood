@@ -228,6 +228,9 @@ impl ui.App<Msg> for Frame {
             }
             v.stack("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
             if !bare && f.c.pet.read { draw_pet(f, mut v) }
+            if !bare && f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && c.model.away.id != 0 {
+                v.scope("away", |move m: next.lines.Msg| -> Msg { .Lines(move m) }, |mut v| { next.away.draw(c, mut v) })
+            }
             // Over the dock they stand on, under every layer. They take no touches.
             if !bare { draw_marks(f, mut v) }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
@@ -798,6 +801,31 @@ pub fn Frame.searched(f: Frame, w: ui.Scene<Msg>) -> f32 {
 }
 
 /// Once a frame, before the tree is painted: what follows from where things are now.
+/// The beads of "while you were away" go with Home's page and give way to the app sheet. The first time they are on
+/// screen the shell is told, and a screen reader hears them once.
+priv fn Frame.follow_away(mut f: Frame, mut w: ui.Scene<Msg>, pull: f32) {
+    let a = f.c.model.away
+    if a.id == 0 { return }
+    // Where the lines are now; the beads are placed again when that has moved. Only on Home at rest.
+    if a.on && f.page == f.home && pull < 0.5 && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 {
+        let room = next.away.Room { known: true, mark_half: MARK_APART * f.pages.len().to_f32() * 0.5, mark_up: MARK_DOCKED }
+        next.lines.taken(f.screens.lines, f.c, w, mut room)
+        if !next.away.same(room, f.c.away_room) {
+            f.c.away_room = room
+            w.invalidate()
+        }
+    }
+    let id = next.away.node()
+    if w.rect_of(id).is_none() { return }
+    next.home.move_to(mut w, id, .X, (f.home.to_f32() - f.at(w)) * f.c.width)
+    next.home.move_to(mut w, id, .Alpha, 1.0 - ui.clamp01(pull / 160.0))
+    if a.on && f.c.model.away_told != a.id && pull < 1.0 {
+        f.c.model.away_told = a.id
+        f.out.send(.AwayShown)
+        f.out.send(.Say { text: next.away.sentence(a) })
+    }
+}
+
 pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     let pull = f.pull(w)
     let p = ui.clamp01(pull / std.num.max<f32>(f.most(), 1.0))
@@ -852,6 +880,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.apps.follow(f.c, mut w, p, pull)
     next.apps.follow_letters(f.c, mut w, p, f.on_line)
     next.lines.follow(mut f.screens.lines, f.c, mut w, pull)
+    f.follow_away(mut w, pull)
     next.settings.follow(mut f.screens.settings, f.c, mut w)
     f.follow_marks(mut w)
     let _ = f.window_rows(mut w)

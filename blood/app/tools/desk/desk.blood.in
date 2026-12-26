@@ -79,6 +79,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     feed(mut f, DOCK, said("DESK_S_DOCK"))
                     feed(mut f, SESSIONS, said("DESK_S_SESSIONS"))
                     feed(mut f, PET, said("DESK_S_PET"))
+                    feed(mut f, AWAY, said("DESK_S_AWAY"))
                     feed(mut f, PAGES, said("DESK_S_PAGES"))
                     feed(mut f, SETTINGS, said("DESK_S_SETTINGS"))
                     feed(mut f, SEARCH, said("DESK_S_SEARCH"))
@@ -121,6 +122,21 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     f.settle(mut scene)
                 }
                 draws += 1
+                // The beads go by the pet, whose room a phone draws again when it is found; this loop ends first. So
+                // page_sheet.py hands a second run the room the first one found.
+                if number("DESK_TOP") > 0.0 {
+                    f.c.pet.top = number("DESK_TOP")
+                    f.c.pet.tall = number("DESK_TALL")
+                    f.c.pet.across = number("DESK_ACROSS")
+                }
+                // What the beads keep off is measured after a layout too: the same second run has it from the first.
+                if number("DESK_ROOM") >= 0.0 && !said("DESK_ROOM").is_empty() {
+                    let room = next.away.Room { known: true, n: number("DESK_ROOM").to_u64(), mark_half: number("DESK_ROOM_HALF"), mark_up: number("DESK_ROOM_UP") }
+                    for i in 0..room.n {
+                        room.rects[i] = ui.Rect { x: number("DESK_ROOM${i}X"), y: number("DESK_ROOM${i}Y"), w: number("DESK_ROOM${i}W"), h: number("DESK_ROOM${i}H") }
+                    }
+                    f.c.away_room = room
+                }
                 f.draw(mut scene.draft)
                 let (next_d, next_p) = ui.engine.RunDriver.after_draw(move drv, mut sh, mut scene, 16u64)
                 drv = move next_d
@@ -156,6 +172,8 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
     for i in 0u64..told { out.push(" ${f.panels[i]}") }
     out.push("\nDESK_TOLD pet ${if f.pet_away() { 0.0 } else { f.c.pet.top }} ${f.c.pet.tall} ${f.c.height} ${f.c.pet.across} ${f.c.width} ${f.c.pet.suit}")
     out.push("\nDESK_PLACE ${f.c.pet.told}")
+    out.push("\nDESK_TOLD room ${f.c.away_room.n} ${f.c.away_room.mark_half} ${f.c.away_room.mark_up}")
+    for i in 0..f.c.away_room.n { let r = f.c.away_room.rects[i]; out.push(" ${r.x} ${r.y} ${r.w} ${r.h}") }
     out.push("\n")
     try { std.sys.Stdio.write_out(out)? } catch { _ => return 9u8 }
     0u8
