@@ -22,6 +22,11 @@ struct Skin { vec3 albedo; vec3 air; float gloss; vec2 slope; };
 Skin skin(int kind, vec2 uv, float seed, float r) {
     Skin s = Skin(vec3(0.2), vec3(0.0), 0.0, vec2(0.0));
     bool small = r < f.screen.x * 0.24;
+    if (!MAPS) {
+        s.albedo = kind == 3 ? vec3(0.02, 0.06, 0.14) : kind == 4 ? vec3(0.22, 0.08, 0.03) : kind == 1 ? vec3(0.06, 0.16, 0.26)
+            : kind == 5 ? vec3(0.16) : vec3(0.30, 0.18, 0.09);
+        return s;
+    }
     if (kind == 2 || kind == 6 || kind == 1) { // bands: warm, pale, or the cold blue one
         float spin = f.screen.z / 3600.0 * 2.0;
         vec3 c = chart(GIANT, vec2(uv.x + 0.46 + spin, uv.y)).rgb;
@@ -145,7 +150,7 @@ vec4 sun_disc() {
         float turn = f.screen.z / 3600.0 * 3.0;
         float a = chart(SUNS, uv * 0.72 + vec2(turn, 0.0)).r;
         float b = chart(SUNS, uv * 0.31 + vec2(0.37, turn)).r;
-        float heat = clamp((a * 0.66 + b * 0.44) * 1.05 - 0.22 + pow(n.z, 2.0) * 0.12, 0.0, 1.0);
+        float heat = clamp((MAPS ? a * 0.66 + b * 0.44 : 0.66) * 1.05 - 0.22 + pow(n.z, 2.0) * 0.12, 0.0, 1.0);
         vec3 c = mix(vec3(0.62, 0.17, 0.015), vec3(0.97, 0.50, 0.09), smoothstep(0.10, 0.52, heat));
         c = mix(c, vec3(1.0, 0.76, 0.34), smoothstep(0.52, 0.86, heat));
         c = mix(c, vec3(1.0, 0.93, 0.72), smoothstep(0.84, 1.0, heat));

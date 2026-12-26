@@ -9,12 +9,12 @@ layout(location = 1) flat in int quad;
 layout(location = 2) flat in vec4 place;
 layout(location = 0) out vec4 colour;
 
-const vec2 CELLS = vec2(448.0, 384.0);
+const vec2 CELLS = vec2(384.0, 376.0);
 
 // Figure `d` at `q` of its cell: slopes, tone, and how far outside the block in cell pixels.
 vec4 carved(int d, vec2 q) {
     if (d > 9 || any(lessThan(q, vec2(1.0))) || any(greaterThan(q, CELLS - 1.0))) return vec4(0.5, 0.5, 0.0, 24.0);
-    vec4 t = textureLod(baked, (vec2(float(d % 4), float(d / 4)) * CELLS + vec2(0.0, 1536.0) + q) / VTEX, 0.0);
+    vec4 t = textureLod(baked, (vec2(float(d % 5), float(d / 5)) * CELLS + vec2(0.0, 768.0) + q) / VTEX, 0.0);
     return vec4(t.rgb, (0.5 - t.a) * 48.0);
 }
 
@@ -40,6 +40,14 @@ void main() {
     int shift = 12 - 4 * quad;
     int now = (int(f.digits.x) >> shift) & 15, was = (int(f.digits.y) >> shift) & 15;
     float k = f.digits.z;
+    if (!MAPS) {
+        // Before the rock is carved: the same time, flat, so the first frame tells it.
+        float d = digit_distance(now, (at - vec2(196.0, 190.0)) / vec2(330.0, 390.0) + 0.5);
+        float ink = clamp(d * place.x * 2.6 + 0.5, 0.0, 1.0);
+        if (ink <= 0.003) discard;
+        colour = vec4(vec3(0.62, 0.56, 0.48) * ink, ink) * dim;
+        return;
+    }
     vec4 t;
     if (now != was && k < 1.0) {
         float stone = land((at + float(quad) * 97.0) / 260.0).r * 1.8 - 0.4;

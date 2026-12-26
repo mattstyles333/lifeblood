@@ -2,7 +2,12 @@
 // pass at half size. Nothing here knows one of the three from another; the kind's own Blood and shaders say what it is.
 #include "gpu.h"
 
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 typedef struct StageShader {
     const uint32_t *vertex;
@@ -68,8 +73,8 @@ static void change(Gpu *g, VkCommandBuffer c, VkImage image, VkImageLayout from,
 }
 
 // Copies `staging` into both images, once, and waits for it. Both are then ready to be read.
-static bool upload(Gpu *g, const Buffer *staging, const Image *const images[2], const VkExtent2D extents[2],
-    const VkDeviceSize offsets[2]) {
+static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
+    const VkDeviceSize *offsets) {
     const VkCommandPoolCreateInfo pooled = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = g->family };
     VkCommandPool pool;
@@ -84,7 +89,7 @@ static bool upload(Gpu *g, const Buffer *staging, const Image *const images[2], 
     bool ok = g->AllocateCommandBuffers(g->device, &one, &c) == VK_SUCCESS
         && g->CreateFence(g->device, &fenced, NULL, &done) == VK_SUCCESS && g->BeginCommandBuffer(c, &once) == VK_SUCCESS;
     if (ok) {
-        for (uint32_t i = 0; i < 2; i++) {
+        for (uint32_t i = 0; i < count; i++) {
             change(g, c, images[i]->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             const VkBufferImageCopy area = { .bufferOffset = offsets[i],
@@ -121,6 +126,101 @@ static void stage_extents(uint32_t kind, const StagePlan *plan, VkExtent2D exten
     offsets[1] = ((VkDeviceSize)extents[0].width * extents[0].height + 3) & ~(VkDeviceSize)3;
 }
 
+// Voyage's maps take seconds to make, too long for a first frame: it is shown without them, and a thread reads them
+// from beside the pipeline cache, or makes them and keeps them there. A desk makes them at once unless VOYAGE_COLD is
+// set. The same seed on every start, so what was kept still fits; the key is the build, so a new app makes them anew.
+#define MAPS_SEED 7u
+
+typedef struct Maps {
+    atomic_int refs; // the thread and the stage; the last one frees
+    atomic_bool done;
+    size_t bytes;
+    char path[600];  // empty: nothing is kept
+    uint8_t rgba[];
+} Maps;
+
+static void maps_release(Maps *m) {
+    if (m && atomic_fetch_sub(&m->refs, 1) == 1) free(m);
+}
+
+static uint64_t maps_key(void) {
+    uint64_t key = 1469598103934665603ull;
+    for (const char *c = __DATE__ " " __TIME__; *c; c++) key = (key ^ (uint8_t)*c) * 1099511628211ull;
+    return key;
+}
+
+static void *maps_make(void *arg) {
+    Maps *m = arg;
+    const uint64_t key = maps_key();
+    bool have = false;
+    FILE *f = m->path[0] ? fopen(m->path, "rb") : NULL;
+    if (f) {
+        uint64_t kept = 0;
+        have = fread(&kept, sizeof(kept), 1, f) == 1 && kept == key && fread(m->rgba, 1, m->bytes, f) == m->bytes;
+        fclose(f);
+    }
+    if (!have) {
+        memset(m->rgba, 0, m->bytes);
+        scene_world_stage_bake(SCENE_VOYAGE, MAPS_SEED, m->rgba, m->bytes);
+        char half[640];
+        snprintf(half, sizeof(half), "%s.%d", m->path, (int)getpid());
+        f = m->path[0] ? fopen(half, "wb") : NULL;
+        if (f) {
+            bool ok = fwrite(&key, sizeof(key), 1, f) == 1 && fwrite(m->rgba, 1, m->bytes, f) == m->bytes;
+            ok = fclose(f) == 0 && ok;
+            if (!ok || rename(half, m->path) != 0) remove(half);
+        }
+    }
+    atomic_store(&m->done, true);
+    maps_release(m);
+    return NULL;
+}
+
+// Without memory or a thread the flat first picture stays.
+static void maps_start(Gpu *g, StageGpu *s, size_t bytes) {
+    Maps *m = malloc(sizeof(*m) + bytes);
+    if (!m) return;
+    atomic_init(&m->refs, 2);
+    atomic_init(&m->done, false);
+    m->bytes = bytes;
+    m->path[0] = '\0';
+    if (!g->offscreen && g->cache_path && g->cache_path[0]) snprintf(m->path, sizeof(m->path), "%s.voyage", g->cache_path);
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, maps_make, m) != 0) {
+        free(m);
+        return;
+    }
+    pthread_detach(thread);
+    s->maps = m;
+}
+
+bool stage_maps_pending(const Gpu *g) { return g->stages[SCENE_VOYAGE - SCENE_STRAND].maps != NULL; }
+
+// Puts maps that have been made on the GPU. True: the picture has changed.
+bool stage_maps_land(Gpu *g) {
+    StageGpu *s = &g->stages[SCENE_VOYAGE - SCENE_STRAND];
+    Maps *m = s->maps;
+    if (!m || !atomic_load(&m->done)) return false;
+    s->maps = NULL;
+    Buffer staging = { 0 };
+    bool ok = gpu_buffer(g, m->bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging);
+    if (ok) {
+        memcpy(staging.mapped, m->rgba, m->bytes);
+        g->DeviceWaitIdle(g->device); // frames in flight read the empty one
+        const Image *const images[1] = { &s->baked };
+        const VkExtent2D extents[1] = { { s->plan.tex_w, s->plan.tex_h } };
+        const VkDeviceSize offsets[1] = { 0 };
+        ok = upload(g, &staging, 1, images, extents, offsets);
+    }
+    gpu_buffer_close(g, &staging);
+    maps_release(m);
+    return ok;
+}
+
+static bool maps_late(const Gpu *g, uint32_t kind) {
+    return kind == SCENE_VOYAGE && (!g->offscreen || getenv("VOYAGE_COLD"));
+}
+
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
 // written: on a phone it is slow to read.
 static bool stage_bake(Gpu *g, uint32_t kind) {
@@ -144,7 +244,8 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
     memset(to + offsets[1], 0, baked);
-    return !plan->tex_w || scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
+    return !plan->tex_w || maps_late(g, kind)
+        || scene_world_stage_bake(kind, kind == SCENE_VOYAGE ? MAPS_SEED : g->seed, to + offsets[1], baked);
 }
 
 // The second: the images, the upload and the sets.
@@ -158,7 +259,7 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
         && gpu_image(g, extents[1], VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage, VK_IMAGE_ASPECT_COLOR_BIT,
             &s->baked);
     const Image *const images[2] = { &s->digits, &s->baked };
-    ok = ok && upload(g, &s->staging, images, extents, offsets);
+    ok = ok && upload(g, &s->staging, 2, images, extents, offsets);
     gpu_buffer_close(g, &s->staging);
     if (!ok) return false;
     if (!s->sets[0]) { // the sets outlive the textures, which can be dropped and made again
@@ -175,6 +276,7 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
         bind_texture(g, s->sets[i], 2, i == 1 && half->framebuffer ? half->image.view : s->baked.view);
     }
     s->ready = true;
+    if (maps_late(g, kind)) maps_start(g, s, (size_t)extents[1].width * extents[1].height * 4);
     return true;
 }
 
@@ -190,6 +292,8 @@ void stage_drop(Gpu *g, uint32_t kind) {
     gpu_buffer_close(g, &s->staging);
     gpu_image_close(g, &s->digits);
     gpu_image_close(g, &s->baked);
+    maps_release(s->maps);
+    s->maps = NULL;
     s->ready = false;
 }
 
@@ -386,6 +490,8 @@ void stage_close(Gpu *g) {
         gpu_buffer_close(g, &s->staging);
         gpu_image_close(g, &s->digits);
         gpu_image_close(g, &s->baked);
+        maps_release(s->maps);
+        s->maps = NULL;
         s->ready = false;
         s->sets[0] = s->sets[1] = VK_NULL_HANDLE; // gone with their pool
     }

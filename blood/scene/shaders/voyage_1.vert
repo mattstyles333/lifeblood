@@ -8,9 +8,9 @@ layout(location = 0) out vec2 at;          // in the figure's cell, its pixels; 
 layout(location = 1) flat out int quad;
 layout(location = 2) flat out vec4 place;  // screen pixels a cell pixel, across and down; a colon moon's centre
 
-const vec2 CELLS = vec2(448.0, 384.0);
+const vec2 CELLS = vec2(384.0, 376.0);
 // The middle of a figure's block in its cell, and its width and height there.
-const vec2 MIDDLE = vec2(228.0, 190.0), BLOCK = vec2(316.0, 346.0);
+const vec2 MIDDLE = vec2(196.0, 190.0), BLOCK = vec2(316.0, 346.0);
 
 void main() {
     int id = gl_VertexIndex / 6;
@@ -23,7 +23,7 @@ void main() {
     float one = min(s.x, s.y);
     s = vec2(min(s.x, one * 1.45), min(s.y, one * 1.12));
     quad = id;
-    if (f.clock.z <= 0.0 || f.digits.x > 65534.0) {
+    if (f.clock.z <= 0.0 || f.digits.x > 65534.0 || stacked && id > 3) {
         gl_Position = vec4(0.0);
         return;
     }
@@ -36,8 +36,8 @@ void main() {
     } else {
         // The colon: between the hours and the minutes.
         float which = float(id - 4);
-        float r = stacked ? size.x * 0.030 : slot.x * 0.11;
-        vec2 centre = from + (stacked ? vec2(size.x * 0.5, size.y * (0.19 + 0.115 * which)) : vec2(size.x * 0.5, size.y * (0.34 + 0.30 * which)));
+        float r = slot.x * 0.11;
+        vec2 centre = from + vec2(size.x * 0.5, size.y * (0.34 + 0.30 * which));
         at = (c * 2.0 - 1.0) * 1.1;
         place = vec4(centre, r, which);
         gl_Position = to_clip(centre + at * r);
