@@ -40,13 +40,17 @@ internal class IconBook {
         /** u32 count, then for each: u32 id, u16 width, u16 height and its RGBA rows, alpha not multiplied in. */
         fun batch(icons: List<Icon>): ByteArray {
             val side = minOf(SIDE, sqrt(BUDGET / 4.0 / icons.size.coerceAtLeast(1)).toInt())
-            val pictures = icons.map { fit(it.image.asAndroidBitmap(), side) }
+            return write(icons.map { it.id }, icons.map { fit(it.image.asAndroidBitmap(), side) })
+        }
+
+        /** The batch [batch] describes, of pictures that are already the size they are to be. */
+        fun write(ids: List<Int>, pictures: List<Bitmap>): ByteArray {
             val out = ByteBuffer.allocate(4 + pictures.sumOf { 8 + it.width * it.height * 4 }).order(ByteOrder.LITTLE_ENDIAN)
             out.putInt(pictures.size)
             pictures.forEachIndexed { at, picture ->
                 val row = IntArray(picture.width * picture.height)
                 picture.getPixels(row, 0, picture.width, 0, 0, picture.width, picture.height)
-                out.putInt(icons[at].id).putShort(picture.width.toShort()).putShort(picture.height.toShort())
+                out.putInt(ids[at]).putShort(picture.width.toShort()).putShort(picture.height.toShort())
                 // 0xAARRGGBB to the bytes R, G, B, A.
                 for (c in row) out.putInt((c and 0xFF00FF00.toInt()) or ((c shr 16) and 0xFF) or ((c and 0xFF) shl 16))
             }

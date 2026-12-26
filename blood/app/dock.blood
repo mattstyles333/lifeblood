@@ -173,6 +173,12 @@ priv fn under(c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
     .None
 }
 
+/// The picture inside the button `id`, if that is an app's in the dock.
+pub fn pressed_picture(c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
+    let .Some((i, app)) = under(c, id) else { return .None }
+    .Some(next.apps.picture_id(c, slot_id(i, app.key).child("cell"), app))
+}
+
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
         .Launch { app: asked } => {

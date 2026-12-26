@@ -3,9 +3,9 @@
 /// shelf or a row of niches that scrolls with the icons; Strand casts a contact shadow of its own on the bare page.
 namespace next.apps_stage
 
-/// The way into Search at the foot of the open sheet, where a thumb is.
-pub const FIND: f32 = 56.0
-const ICON: f32 = 56.0
+const ICON: f32 = 58.0
+/// Signal, Land and Glass rows stand this far in from the sides.
+const PLAIN_SIDE: f32 = 16.0
 /// How far down a row Cast's shelf is thick.
 const SHELF: f32 = 14.0
 /// His world's niche row, as the scene builds it: a row is a quarter of the window wide, its sill this share down it,
@@ -13,12 +13,14 @@ const SHELF: f32 = 14.0
 const NICHE_ROW: f32 = 0.25
 const NICHE_SILL: f32 = 0.168
 const NICHE_RISE: f32 = 0.138
-const NICHE_ICON: f32 = 0.115
+const NICHE_ICON: f32 = 0.12
 const NICHE_PUCK: f32 = 0.018
 
 /// Where the parts of one row stand, in points from its top.
 pub struct Row {
     pub columns: u64
+    /// The lines a name may take.
+    pub lines: u64
     pub high: f32
     /// Left free at each side of the row.
     pub side: f32
@@ -33,47 +35,38 @@ pub struct Row {
     pub rise: f32
 }
 
-/// The names are large: the body's size, until the owner's own text size makes that too wide for four across.
+/// At 130 % text and over, three across and names on two lines, so that they stay whole.
+priv fn large(c: next.Ctx) -> bool { c.look.pt(16.0) >= 16.0 * 1.25 }
+
+/// The names under the icons, in every look: the medium face, at the owner's text size, held where three still fit.
 pub fn name_font(c: next.Ctx) -> ui.Font {
-    let size = c.look.pt(16.5)
-    let size = if size <= 19.0 { size } else { c.look.pt(13.5) }
+    let size = std.num.min<f32>(c.look.pt(14.0), 20.0)
+    // Strand drops a wrapped line set any closer than this.
     ui.Font { size_pt: size, line_height: size * 1.3, letter_spacing: 0.0, ..c.look.font(.Title, .Center) }
 }
 
+/// One row of the grid, the same size in all six looks but for His world's, which stands in the scene's niches.
 pub fn row(c: next.Ctx) -> Row {
-    let font = name_font(c)
-    let columns: u64 = if font.size_pt > 19.0 { 3u64 } else { 4u64 }
-    let line = font.line_height
+    let line = name_font(c).line_height
+    let columns: u64 = if large(c) { 3u64 } else { 4u64 }
+    let lines: u64 = if large(c) { 2u64 } else { 1u64 }
+    let words = line * lines.to_f32()
     if c.look.stage is .World && columns == 4 {
         let w = c.width
         let icon = std.num.min<f32>(ICON, w * NICHE_ICON)
         let floor = w * NICHE_SILL
         let top = floor - w * NICHE_PUCK - icon
-        return Row { columns, high: std.num.max<f32>(w * NICHE_ROW, floor + 4.0 + line), side: 0.0, icon, top, gap: floor + 4.0 - top - icon, floor, floor_h: 4.0, rise: w * NICHE_RISE }
+        return Row { columns, lines, high: std.num.max<f32>(w * NICHE_ROW, floor + 4.0 + words), side: 0.0, icon, top, gap: floor + 4.0 - top - icon, floor, floor_h: 4.0, rise: w * NICHE_RISE }
     }
     if c.look.stage is .Cast {
         let top: f32 = 8.0
         let floor = top + ICON - 3.0
         let gap = SHELF + 2.0
-        return Row { columns, high: top + ICON + gap + line + 22.0, side: 12.0, icon: ICON, top, gap, floor, floor_h: SHELF, rise: 4.0 }
+        return Row { columns, lines, high: top + ICON + gap + words + 16.0, side: 12.0, icon: ICON, top, gap, floor, floor_h: SHELF, rise: 4.0 }
     }
-    // Strand, and His world's plain wall when the names need three across.
-    Row { columns, high: 10.0 + ICON + 10.0 + line + 28.0, side: 12.0, icon: ICON, top: 10.0, gap: 10.0, floor: 0.0, floor_h: 0.0, rise: 0.0 }
-}
-
-/// How far under a row's top its name is, for the fade at the grid's top edge.
-pub fn named(c: next.Ctx) -> f32 {
-    let r = row(c)
-    r.top + r.icon + r.gap + name_font(c).line_height * 0.5
-}
-
-priv fn search_id() -> ui.Id { next.within(.Apps).child("sheet").child("search").child("go") }
-
-/// The sheet's own Search, held, is the way into Ask, as the dock's is.
-pub fn is_search(id: ui.Id) -> bool { id == search_id() }
-
-pub fn actions(c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
-    if !(c.look.stage is .Plain) { list.push(ui.android.ReaderAction { id: search_id(), label: "Ask" }) }
+    // Strand, the three looks with a sheet, and His world's plain wall when the names need three across.
+    let side = if c.look.stage is .Plain { PLAIN_SIDE } else { 12.0 }
+    Row { columns, lines, high: ICON + 8.0 + words + 28.0, side, icon: ICON, top: 14.0, gap: 8.0, floor: 0.0, floor_h: 0.0, rise: 0.0 }
 }
 
 /// Draws the sheet's apps and says true. While it says false, today's grid is drawn.
@@ -85,15 +78,16 @@ pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) -> b
     let to = std.num.min<u64>(c.rows_to, rows)
     let from = std.num.min<u64>(c.rows_from, to)
     let wide = std.num.max<f32>(48.0, (c.width - 2.0 * at.side) / at.columns.to_f32())
-    v.col("sheet", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: c.bottom } }) { mut v =>
+    v.col("sheet", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("top", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
             if s.gone is .Some(g) { next.apps.undo_bar(mut v, c, g.label, .Undo, .Keep) }
         }
         v.scroll("grid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                v.spacer("lead", .Fill, .Fixed { pt: next.apps.LEAD })
-                v.spacer("above", .Fill, .Fixed { pt: from.to_f32() * at.high })
+                next.apps.head(mut v, c, "most", next.apps.MOST_WORDS, next.apps.lead(c))
+                v.spacer("above", .Fill, .Fixed { pt: next.apps.row_top(c, from) - next.apps.lead(c) })
                 for r in from..to {
+                    if r == next.apps.top_rows(c) { next.apps.head(mut v, c, "rest", next.apps.REST_WORDS, next.apps.head_high(c)) }
                     v.stack_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: at.high } }) { mut v =>
                         if at.floor_h > 0.0 {
                             let inset = at.side * 0.5
@@ -102,27 +96,20 @@ pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) -> b
                                 v.spacer("mark_floor", .Fill, .Fixed { pt: at.floor_h })
                             }
                         }
-                        for k in 0..at.columns {
-                            let i = r * at.columns + k
-                            if i < shown.len() {
-                                let app = apps[shown[i]]
-                                v.stack(app.key, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: at.side + k.to_f32() * wide } }) { mut v =>
-                                    let stand = next.apps.Stand { on: true, top: at.top, gap: at.gap, shadow: c.look.stage is .Strand }
-                                    next.apps.cell(s, c, mut v, app, wide, at.icon, stand)
-                                }
+                        let (first, end) = next.apps.row_apps(c, r)
+                        for i in first..end {
+                            let app = apps[shown[i]]
+                            v.stack(app.key, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: at.side + (i - first).to_f32() * wide } }) { mut v =>
+                                let stand = next.apps.Stand { on: true, top: at.top, gap: at.gap, shadow: c.look.stage is .Strand }
+                                next.apps.cell(s, c, mut v, i, app, wide, at.icon, stand)
                             }
                         }
                     }
                 }
-                v.spacer("below", .Fill, .Fixed { pt: (rows - to).to_f32() * at.high })
+                v.spacer("below", .Fill, .Fixed { pt: next.apps.row_top(c, rows) - next.apps.row_top(c, to) })
             }
         }
-        v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: FIND } }) { mut v =>
-            let none = ui.Color.clear()
-            let press = v.style(ui.Style { color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none), bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)), radius: c.look.corner_control })
-            v.button_box("go", "Search apps and the web", .Fill, .Fill, press, .Search)
-            words(c, mut v)
-        }
+        next.apps.letter_line(mut v, c, .Keep)
     }
     true
 }
@@ -140,12 +127,4 @@ pub fn words<Msg>(c: next.Ctx, mut v: ui.View<Msg>) {
         let font = ui.Font { size_pt: c.look.pt(20.0), line_height: c.look.pt(20.0) * 1.3, ..c.look.font(.Title) }
         v.text_box("label", "Search", .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font }))
     }
-}
-
-/// Once a frame: as the sheet goes past its first rest, the dock's Search at its top gives way to the one at its foot.
-pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, pull: f32, peek: f32, most: f32) {
-    if c.look.stage is .Plain { return }
-    let full = ui.clamp01((pull - peek) / std.num.max<f32>(most - peek, 1.0))
-    next.home.move_to(mut w, next.within(.Dock).child("dock").child("find"), .Alpha, 1.0 - full)
-    next.home.move_to(mut w, next.within(.Apps).child("sheet").child("search"), .Alpha, full)
 }

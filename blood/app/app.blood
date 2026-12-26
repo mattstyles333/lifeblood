@@ -357,6 +357,10 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if app.frame.c.icons.read(handle, data) { app.surface.inner.window.invalidate() }
         return
     }
+    if code == STILLS {
+        if app.frame.c.stills.read(handle, data) { app.surface.inner.window.invalidate() }
+        return
+    }
     if app.frame.holds(app.surface.inner.window, code) {
         app.frame.hold(code, data)
         return
@@ -418,6 +422,15 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     let clock = app.surface.inner.window.rect_of(next.home.clock_id())
     let bare = app.frame.top_layer() is .None && app.frame.sheet == 0.0 && app.frame.finger.mode is .Watch
     let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
+    // On the pet a hold opens his page, also where he stands before the time. A hold that only stopped something that
+    // moved is not one.
+    if bare && app.frame.page == app.frame.home && app.frame.finger.who != .Dock && !app.frame.finger.caught
+        && (app.frame.finger.id.is_none() || app.frame.finger.id == next.home.unseen_id()) && app.frame.on_pet(x, y).is_some() {
+        app.frame.out.send(.Buzz { kind: "hold" })
+        app.frame.spend(mut app.surface.inner.window)
+        app.frame.go(mut app.surface.inner.window, "pet")
+        return
+    }
     if bare && on_clock && app.frame.page == app.frame.home {
         app.frame.out.send(.Buzz { kind: "hold" })
         // A drag after the hold turns no page and pulls past no end.
@@ -434,13 +447,6 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     }
     // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
     let empty = bare && app.frame.page == app.frame.home && app.frame.finger.id.is_none() && app.frame.finger.who != .Dock
-    // But on the pet it opens his page. A hold that only stopped something that moved is not one.
-    if empty && !on_clock && !app.frame.finger.caught && app.frame.on_pet(x, y).is_some() {
-        app.frame.out.send(.Buzz { kind: "hold" })
-        app.frame.spend(mut app.surface.inner.window)
-        app.frame.go(mut app.surface.inner.window, "pet")
-        return
-    }
     // Nor behind the navigation bar. The empty ground of Sessions is the ringer's too.
     if (empty && !on_clock && y <= app.frame.c.height - app.frame.c.bottom) || app.frame.sessions_ground(app.surface.inner.window, x, y) { app.frame.finger.who = .Ringer }
     app.frame.finger_held(mut app.surface.inner.window)
@@ -557,11 +563,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     }
     app.frame.follow(mut app.surface.inner.window)
     if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
-    let held = app.surface.inner.window.pressed()
-    if held != app.frame.c.look.held {
-        app.frame.c.look.held = held
-        app.surface.inner.window.invalidate()
-    }
+    app.frame.note_press(mut app.surface.inner.window)
     app.surface.step(app.frame, handle)
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }

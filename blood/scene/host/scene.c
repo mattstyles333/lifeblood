@@ -54,6 +54,9 @@ struct OpagentScene {
     uint32_t pet_on;      // the kind in the rig: the one wished for takes over once this one has faded out
     uint64_t pet_ns;      // when he last moved
     float pet_feet, pet_tall, pet_head; // where he last stood, and his room there: he fades out with those
+    float stage_room, stage_x, stage_feet, stage_tall; // for a stage: eased 0..1 while he has a place, and the last one
+    uint64_t room_ns;
+    float pet_x, pet_vx;   // where he is across, on its way to where he is wished
     bool pet_rained; // it has rained on him where he stands
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
@@ -158,6 +161,8 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 
 #define PET_FADE_S 0.4f
 #define PET_LEAVE_S 0.2f
+#define PET_ROOM_S 0.6f
+#define PET_PLACE_S 0.12f
 #define PET_TRIES 3u // fewer than TRIES: he gives up before the scene would
 #define PET_STILL_NS 1000000000ull // nothing has moved for this long: a shader may be compiled
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
@@ -168,10 +173,14 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_RAIN 1u        // `OpagentPet.weather` (../pet.blood)
 #define PET_DOWN 0.6f
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
+#define PET_SPRING 7.0f  // the pull to a new place across, radians a second; damped so he does not overshoot
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
 #define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
 #define PET_OXIDE 2u
+// Half of each in `PET_HIGH`'s units, dry and in rain (the umbrella is held out to one side): the nearest the middle
+// comes to an edge. Oxide's raised claw is wider than its umbrella.
+static const float PET_HALF[2][PET_KINDS] = { { 1.25f, 1.25f, 2.15f }, { 1.55f, 1.55f, 2.15f } };
 #define SIGNAL_RIDE 0.015f // the most Signal's wave lifts him (../pet_light.blood)
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
@@ -192,12 +201,34 @@ static bool pet_wanted(const OpagentScene *s) {
         && pet->feet > 0.0f && pet->feet < 1.0f;
 }
 
+// Where he is wished across the window: the middle unless said, and never so far out that part of him leaves it.
+static float pet_across(const OpagentPet *pet, VkExtent2D size) {
+    const float x = pet->x > 0.0f && pet->x <= 1.0f ? pet->x : 0.5f;
+    const float edge = fminf(0.5f, PET_HALF[pet->weather == PET_RAIN][pet->kind < PET_KINDS ? pet->kind : 0] / PET_HIGH * pet->tall * (float)size.height / (float)size.width);
+    return fminf(fmaxf(x, edge), 1.0f - edge);
+}
+
 // His own code trapped: that counts against him, and the themes go on without him.
 static bool undress(OpagentScene *s, Picture *p) {
     pet_failed(s);
     p->pet = (PetShot){ 0 };
     s->owed = s->world.state.calm; // a moving picture tries again by itself
     return true;
+}
+
+// A stage makes room for him and takes it back gently: told to hide, the place he had is kept while the room closes.
+static void make_room(OpagentScene *s, uint64_t now_ns) {
+    const bool here = pet_wanted(s), still = s->pet.calm || s->world.state.calm || !s->room_ns;
+    const float dt = s->room_ns && now_ns > s->room_ns ? (float)(now_ns - s->room_ns) * 1e-9f : 0.0f;
+    const float step = still ? 1.0f : fminf(dt, 0.05f) / PET_ROOM_S;
+    s->room_ns = now_ns;
+    // While some room is still open his place eases to the new one, also when he is shown again as he fades.
+    const float near = still || s->stage_room <= 0.0f ? 1.0f : 1.0f - expf(-fminf(dt, 0.05f) / PET_PLACE_S);
+    s->stage_room = here ? fminf(s->stage_room + step, 1.0f) : fmaxf(s->stage_room - step, 0.0f);
+    if (!here) return;
+    s->stage_x += (s->pet_x - s->stage_x) * near;
+    s->stage_feet += (s->pet.feet - s->stage_feet) * near;
+    s->stage_tall += (s->pet.tall - s->stage_tall) * near;
 }
 
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
@@ -210,6 +241,12 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const bool still = now_ns - s->moved_ns >= PET_STILL_NS;
     const bool here = pet_wanted(s);
     s->gpu.pet.roams = s->has_pet && pet->roams;
+    // Out of sight, or in a still, he is simply where he is wished.
+    const float across = pet_across(pet, size);
+    if (s->pet_alpha <= 0.0f || pet->calm || s->world.state.calm || s->offscreen) {
+        s->pet_x = across;
+        s->pet_vx = 0.0f;
+    }
     p->pet.roams = here && pet->roams;
     // No room any more: he fades out where he stood, but not from a still picture.
     const bool leaving = !here && s->has_pet && s->pet_failures < PET_TRIES && s->pet_alpha > 0.0f && !pet->calm
@@ -278,6 +315,10 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         s->pet_feet = pet->feet;
         s->pet_tall = pet->tall;
         s->pet_head = pet->head;
+        if (here) { // one who is leaving fades where he stands
+            s->pet_vx += (PET_SPRING * PET_SPRING * (across - s->pet_x) - 2.0f * PET_SPRING * s->pet_vx) * passed;
+            s->pet_x += s->pet_vx * passed;
+        }
     }
     // The taller box for the umbrella, on Home only: on his page (`pet_head`) he is fitted under `PET_UP`. It is taken
     // only as he comes in, at rest or for a still, and kept until he has been gone: nothing is made again under a finger
@@ -291,7 +332,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
-    const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
+    const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = s->pet_x * w, feet_y = s->pet_feet * h;
     // However much room his page has, the fitted umbrella stays inside `PET_UP`.
     const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
@@ -299,7 +340,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
             { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((up + PET_DOWN) * unit) + 1u } };
         // In Signal the wave under him carries him.
-        const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
+        const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, s->pet_x, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
         // The wave that carries him comes out of the room above him.
         float head = room;
@@ -335,6 +376,12 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             return BUILDING;
         }
     }
+    // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
+    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
+        if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;
+        if (s->offscreen) break; // a desk picture is made in one tick
+        return stage_things(&s->gpu, at) ? BUILDING : NO_DEVICE;
+    }
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
     const uint32_t kind = picture.hand.to;
@@ -350,22 +397,26 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (shows(&picture, SCENE_LAND)) {
         if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) return NO_DEVICE;
     }
+    fill_flat(s, &picture, size);
+    if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
+    make_room(s, now_ns);
     const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        s->pet.weather, s->pet.busy, 0 };
+        s->pet.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];
         const StagePet none = { 0 };
         if (!scene_world_stage_frame(&s->world, at, size.width, size.height, s->has_pet ? &on_stage : &none, f)
             || f->draws > STAGE_DRAWS) return NO_DEVICE;
+        if (at == kind) picture.pet.alpha *= 1.0f - fminf((float)f->hides, 1000.0f) / 1000.0f;
     }
-    fill_flat(s, &picture, size);
-    if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     s->pet_drawn = false;
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
+    // Cast's textures are big: they go once it is left, and are made again in some tenths of a second on the way back.
+    if (!shows(&picture, SCENE_CAST)) stage_drop(&s->gpu, SCENE_CAST);
     // Nothing follows a still, so what it can do without goes at once.
     if (s->world.state.calm) {
         targets_trim(&s->gpu, false);
@@ -539,8 +590,13 @@ uint32_t scene_host_prepare(OpagentScene *s) {
         // He was asked for, so he comes first.
         const int him = s->has_pet && s->pet_failures < PET_TRIES ? pet_prepare(&s->gpu, on) : 0;
         // Panels, then what a double tap goes to next, and from the evening's theme back to the day's.
-        static const uint32_t NEXT[SCENE_KINDS] = { SCENE_STRAND, SCENE_LAND, SCENE_SIGNAL, SCENE_CAST, SCENE_WORLD, SCENE_GLASS };
-        const uint32_t likely[] = { FLAT, NEXT[on], on == SCENE_CAST ? SCENE_STRAND : NEXT[on] };
+        // The first three kinds are the themes a double tap goes round. A stage joins them as `kit.READY` takes it in; until
+        // then it goes on to the next stage, and Cast back to the day's.
+        uint32_t likely[] = { FLAT, (on + 1) % 3, (on + 2) % 3 };
+        if (on >= SCENE_STRAND) {
+            likely[1] = on == SCENE_STRAND ? SCENE_CAST : on == SCENE_CAST ? SCENE_STRAND : SCENE_SIGNAL;
+            likely[2] = likely[1];
+        }
         uint32_t i = 0;
         while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
         if (him > 0) more = 1;
@@ -656,7 +712,11 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 answer = SCENE_DREW;
             } else answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
-    } else if (s->paused) targets_trim(&s->gpu, true); // only when hidden: it waits for the GPU
+    } else if (s->paused && s->gpu.device) { // only when hidden: it waits for the GPU
+        // The shell stops ticking when it hides, and ticks once more when it has been away for long.
+        targets_trim(&s->gpu, true);
+        for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) stage_drop(&s->gpu, at);
+    }
     pthread_mutex_unlock(&s->lock);
     return answer;
 }

@@ -208,6 +208,7 @@ typedef struct StageGpu {
     Image digits, baked;
     VkRenderPass half_pass;
     VkDescriptorSet sets[2]; // for the half pass and for the picture: they differ in the third texture
+    Buffer staging;          // the textures, baked and not yet uploaded
     bool ready;              // mesh and textures are made
 } StageGpu;
 
@@ -278,12 +279,16 @@ bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBi
 void gpu_image_close(Gpu *gpu, Image *image);
 
 // stage.c: what only Strand, Cast and World need.
-bool stage_step(Gpu *gpu, uint32_t kind);        // the next piece: mesh and textures, or one pipeline
+bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
+bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
+void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; it waits for the GPU
 void stage_forget_passes(Gpu *gpu);
 void stage_close(Gpu *gpu);
 bool stage_targets(Gpu *gpu, uint32_t kind);     // the half size picture, and the textures bound to it
 void stage_half(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame);
-void stage_record(Gpu *gpu, VkCommandBuffer commands, uint32_t kind, const StageFrame *frame);
+// The frame's draws: those under the pet, or with `over` its last `after`, which may follow `pet_lay`.
+void stage_record(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame,
+    bool over);
 bool stage_texture(Gpu *gpu, Texture *texture, VkRenderPass pass); // half the window's size, to be read later
 void stage_readable(Gpu *gpu, VkCommandBuffer commands, const Texture *texture);
 

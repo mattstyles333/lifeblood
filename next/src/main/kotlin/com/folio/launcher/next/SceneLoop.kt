@@ -2,6 +2,7 @@ package com.folio.launcher.next
 
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.Choreographer
@@ -55,7 +56,12 @@ class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: I
  * The thread the scene ticks on, and every call into it: the public functions only post there, so nothing else needs a
  * lock. Without a scene ([allowed] false, no library, or a GPU that gave up) it paints the surface one plain colour.
  */
-class SceneLoop(private val allowed: Boolean, private val cache: String) {
+class SceneLoop(
+    private val allowed: Boolean,
+    private val cache: String,
+    /** Told on the scene thread whether there is a scene. */
+    private val alive: (Boolean) -> Unit,
+) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
 
@@ -80,6 +86,9 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private var stateStale = true
     private var kind = 1
     private var kindStale = true
+    private var ground = 0xFF050607.toInt()
+    private val main = Handler(Looper.getMainLooper())
+    private val awaiting = ArrayList<Runnable>()
     private var panels = FloatArray(0)
     private var panelsStale = false
     private var covered = false
@@ -124,6 +133,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
             surface = next
             // Unknown: the same surface at a new size keeps its vote, which calm has yet to take back.
             voted = Float.NaN
+            alive(scene != 0L && !lost)
             if (scene == 0L || lost) {
                 paintPlain()
             } else {
@@ -169,13 +179,20 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
             if (now == shown) return@post
             shown = now
             if (scene != 0L) Scene.shown(scene, now)
+            handler.removeCallbacks(away)
             if (now) {
                 ask()
                 prepareSoon()
             } else {
                 stop()
+                handler.postDelayed(away, AWAY_MS)
             }
         }
+    }
+
+    /** Hidden for long: one tick while paused lets go of the scene's big textures. */
+    private val away = Runnable {
+        if (scene != 0L && !shown) Scene.tick(scene, System.nanoTime())
     }
 
     fun state(day: Float, calm: Boolean) {
@@ -190,14 +207,43 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     }
 
     /** The engine hands over from the last touch by itself. */
-    fun kind(next: Int) {
+    fun kind(next: Int, plain: Int) {
         handler.post {
+            if (plain != ground) {
+                ground = plain
+                if (scene == 0L || lost) paintPlain()
+            }
             if (next == kind && !kindStale) return@post
             kind = next
             kindStale = true
             ask()
             prepareSoon()
         }
+    }
+
+    /**
+     * Runs [done] on the main thread once the next picture is out, or at once where none is coming, and never later
+     * than [DRAWN_LIMIT_MS]: the window is waiting on it. Main thread; the limit is kept there too, so that a scene
+     * thread busy opening can't hold it up.
+     */
+    fun onceDrawn(done: Runnable) {
+        var ran = false
+        val once = Runnable {
+            if (!ran) {
+                ran = true
+                done.run()
+            }
+        }
+        main.postDelayed(once, DRAWN_LIMIT_MS)
+        handler.post {
+            awaiting += once
+            if (canDraw()) ask() else drawn.run()
+        }
+    }
+
+    private val drawn = Runnable {
+        awaiting.forEach { main.post(it) }
+        awaiting.clear()
     }
 
     /** Wakes a resting scene once, to draw its lights again. */
@@ -213,7 +259,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     /** Wakes a resting scene, as a change of state does: its one still picture has to be drawn again. */
     fun panels(values: FloatArray) {
         handler.post {
-            if (values.contentEquals(panels)) return@post
+            // Unchanged panels wake it too: that is how the interface says a stage has changed.
             panels = values
             covered = coversWindow(values)
             panelsStale = true
@@ -317,12 +363,14 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
                 resting = calm
                 drewNs = ns
                 count(ns)
+                drawn.run()
                 ask()
             }
             Scene.WAIT -> ask()
             Scene.LOST -> {
                 stop()
                 lost = true
+                alive(false)
                 Log.w("OpagentNext", "scene lost")
                 paintPlain()
             }
@@ -374,6 +422,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     }
 
     private fun stop() {
+        drawn.run()
         if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
         fps = 0
@@ -443,7 +492,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private fun petValues(him: PetInput): FloatArray = floatArrayOf(
         him.state.toFloat(), him.weather.toFloat(), him.hat.toFloat(), him.calm.toFloat(), him.touches.toFloat(),
         him.busy, him.lookX, him.lookY, petPlace.feet, petPlace.tall, if (petPlace.shown) 1f else 0f, if (hot) 1f else 0f,
-        him.kind.toFloat(), if (petPlace.roams) 1f else 0f, petPlace.head, him.feel.toFloat(),
+        him.kind.toFloat(), if (petPlace.roams) 1f else 0f, petPlace.head, him.feel.toFloat(), petPlace.x,
     )
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */
@@ -496,7 +545,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
         val target = surface ?: return
         try {
             val canvas = target.lockCanvas(null)
-            canvas.drawColor(PLAIN)
+            canvas.drawColor(ground)
             target.unlockCanvasAndPost(canvas)
         } catch (e: RuntimeException) {
             // Still black behind the interface, which is near enough.
@@ -507,7 +556,8 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private companion object {
         const val SEED = 7
         const val START = 0.55f
-        const val PLAIN = 0xFF050607.toInt()
+        const val DRAWN_LIMIT_MS = 500L
+        const val AWAY_MS = 5 * 60 * 1000L
 
         const val FPS = 60
         const val FAST_FPS = 120

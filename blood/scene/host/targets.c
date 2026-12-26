@@ -145,6 +145,8 @@ static bool ready_stage(Gpu *g, uint32_t kind) {
     Stage *s = &g->targets.stages[kind];
     s->idle = 0;
     if (!gpu_pass(g, kind)) return false;
+    while (kind >= SCENE_STRAND && !g->stages[kind - SCENE_STRAND].ready)
+        if (!stage_things(g, kind)) return false;
     if (kind >= SCENE_STRAND && !stage_targets(g, kind)) return false;
     if (s->depth.view) return true;
     const VkSampleCountFlagBits samples = g->passes[kind].samples;
@@ -330,13 +332,17 @@ static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, 
     const VkRect2D all = { { 0, 0 }, extent };
     g->CmdSetViewport(c, 0, 1, &viewport);
     g->CmdSetScissor(c, 0, 1, &all);
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, staged ? g->stage_pipeline_layout : g->layout, 0, 1,
-        &s->blocks[kind], 0, NULL);
-    if (staged) stage_record(g, c, kind, staged);
+    if (!staged) g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->blocks[kind], 0, NULL);
+    if (staged) stage_record(g, c, s->blocks[kind], kind, staged, false);
     else if (kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
     else if (kind == SCENE_GLASS) draw_glass(g, c, &p->glass);
     else draw_land(g, c, p->land.first_row);
     if (p->pet.on[kind]) pet_lay(g, c, kind, &p->pet);
+    if (staged) { // `pet_lay` draws in boxes of its own
+        g->CmdSetViewport(c, 0, 1, &viewport);
+        g->CmdSetScissor(c, 0, 1, &all);
+        stage_record(g, c, s->blocks[kind], kind, staged, true);
+    }
     g->CmdEndRenderPass(c);
 }
 

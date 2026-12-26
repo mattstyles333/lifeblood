@@ -109,13 +109,20 @@ static void bind_texture(Gpu *g, VkDescriptorSet set, uint32_t at, VkImageView v
     g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL);
 }
 
-// The mesh, the digits, the baked texture and the sets: once for a device.
-static bool open_things(Gpu *g, uint32_t kind) {
+static void stage_extents(uint32_t kind, const StagePlan *plan, VkExtent2D extents[2], VkDeviceSize offsets[2]) {
+    extents[0] = (VkExtent2D){ KINDS[kind - SCENE_STRAND].digits_w, KINDS[kind - SCENE_STRAND].digits_h };
+    extents[1] = (VkExtent2D){ plan->tex_w ? plan->tex_w : 1, plan->tex_h ? plan->tex_h : 1 };
+    offsets[0] = 0;
+    offsets[1] = ((VkDeviceSize)extents[0].width * extents[0].height + 3) & ~(VkDeviceSize)3;
+}
+
+// The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
+// written: on a phone it is slow to read.
+static bool stage_bake(Gpu *g, uint32_t kind) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    if (s->ready) return true;
-    if (!open_layouts(g)) return false;
+    if (!open_layouts(g) || !scene_world_stage_plan(kind, &s->plan)) return false;
     const StagePlan *plan = &s->plan;
-    if (plan->vertex_count) {
+    if (plan->vertex_count && !s->vertices.buffer) {
         const size_t floats = (size_t)plan->vertex_count * plan->vertex_floats;
         // Blood fills the index slice even when it is empty, so there is always one to hand it.
         if (!gpu_buffer(g, floats * sizeof(float), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, &s->vertices)
@@ -124,39 +131,62 @@ static bool open_things(Gpu *g, uint32_t kind) {
             || !scene_world_stage_mesh(kind, g->seed, s->vertices.mapped, floats, s->indices.mapped, plan->index_count))
             return false;
     }
-    const VkExtent2D extents[2] = {
-        { KINDS[kind - SCENE_STRAND].digits_w, KINDS[kind - SCENE_STRAND].digits_h },
-        { plan->tex_w ? plan->tex_w : 1, plan->tex_h ? plan->tex_h : 1 } };
-    const VkDeviceSize digits = (VkDeviceSize)extents[0].width * extents[0].height;
-    const VkDeviceSize offsets[2] = { 0, (digits + 3) & ~(VkDeviceSize)3 };
+    VkExtent2D extents[2];
+    VkDeviceSize offsets[2];
+    stage_extents(kind, plan, extents, offsets);
     const VkDeviceSize baked = (VkDeviceSize)extents[1].width * extents[1].height * 4;
+    if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
+    uint8_t *to = s->staging.mapped;
+    memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
+    memset(to + offsets[1], 0, baked);
+    return !plan->tex_w || scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
+}
+
+// The second: the images, the upload and the sets.
+static bool stage_upload(Gpu *g, uint32_t kind) {
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    VkExtent2D extents[2];
+    VkDeviceSize offsets[2];
+    stage_extents(kind, &s->plan, extents, offsets);
     const VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-    Buffer staging = { 0 };
-    bool ok = gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging)
-        && gpu_image(g, extents[0], VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage, VK_IMAGE_ASPECT_COLOR_BIT, &s->digits)
+    bool ok = gpu_image(g, extents[0], VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage, VK_IMAGE_ASPECT_COLOR_BIT, &s->digits)
         && gpu_image(g, extents[1], VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, usage, VK_IMAGE_ASPECT_COLOR_BIT,
             &s->baked);
-    if (ok) {
-        uint8_t *to = staging.mapped;
-        memcpy(to, KINDS[kind - SCENE_STRAND].digits, digits);
-        memset(to + offsets[1], 0, baked);
-        const Image *const images[2] = { &s->digits, &s->baked };
-        ok = (!plan->tex_w || scene_world_stage_bake(kind, g->seed, to + offsets[1], baked))
-            && upload(g, &staging, images, extents, offsets);
-    }
-    gpu_buffer_close(g, &staging);
+    const Image *const images[2] = { &s->digits, &s->baked };
+    ok = ok && upload(g, &s->staging, images, extents, offsets);
+    gpu_buffer_close(g, &s->staging);
     if (!ok) return false;
-    const VkDescriptorSetLayout layouts[2] = { g->stage_layout, g->stage_layout };
-    const VkDescriptorSetAllocateInfo sets = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = g->stage_descriptors, .descriptorSetCount = 2, .pSetLayouts = layouts };
-    if (g->AllocateDescriptorSets(g->device, &sets, s->sets) != VK_SUCCESS) return false;
+    if (!s->sets[0]) { // the sets outlive the textures, which can be dropped and made again
+        const VkDescriptorSetLayout layouts[2] = { g->stage_layout, g->stage_layout };
+        const VkDescriptorSetAllocateInfo sets = { .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = g->stage_descriptors, .descriptorSetCount = 2, .pSetLayouts = layouts };
+        if (g->AllocateDescriptorSets(g->device, &sets, s->sets) != VK_SUCCESS) return false;
+    }
+    const Texture *half = &g->targets.halves[kind - SCENE_STRAND];
     for (uint32_t i = 0; i < 2; i++) {
         bind_texture(g, s->sets[i], 0, s->digits.view);
         bind_texture(g, s->sets[i], 1, s->baked.view);
-        bind_texture(g, s->sets[i], 2, s->baked.view); // until there is a half size picture
+        // Until there is a half size picture, the baked texture stands in.
+        bind_texture(g, s->sets[i], 2, i == 1 && half->framebuffer ? half->image.view : s->baked.view);
     }
     s->ready = true;
     return true;
+}
+
+bool stage_things(Gpu *g, uint32_t kind) {
+    const StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    if (s->ready) return true;
+    return s->staging.buffer ? stage_upload(g, kind) : stage_bake(g, kind);
+}
+
+void stage_drop(Gpu *g, uint32_t kind) {
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    if (!s->ready && !s->staging.buffer) return;
+    g->DeviceWaitIdle(g->device);
+    gpu_buffer_close(g, &s->staging);
+    gpu_image_close(g, &s->digits);
+    gpu_image_close(g, &s->baked);
+    s->ready = false;
 }
 
 // The pass of the half size picture: cleared to nothing, then ready to be read.
@@ -258,7 +288,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, VkPipeline *out) {
 bool stage_step(Gpu *g, uint32_t kind) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     Pass *p = &g->passes[kind];
-    if (!open_things(g, kind) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
+    if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
     const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
     uint32_t left = 0;
     for (uint32_t at = 0; at < STAGE_PIPES; at++) left += shaders[at].vertex && !p->draw[at];
@@ -324,10 +354,15 @@ void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind,
     g->CmdEndRenderPass(c);
 }
 
-void stage_record(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageFrame *frame) {
+void stage_record(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind, const StageFrame *frame, bool over) {
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 1, 1, &s->sets[1], 0, NULL);
-    for (uint32_t i = 0; i < frame->draws && i < STAGE_DRAWS; i++) {
+    const uint32_t draws = frame->draws < STAGE_DRAWS ? frame->draws : STAGE_DRAWS;
+    const uint32_t under = frame->after < draws ? draws - frame->after : 0;
+    if (over && under == draws) return;
+    // Both sets each time: the pet's pictures are laid with a layout of their own.
+    const VkDescriptorSet sets[] = { block, s->sets[1] };
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 0, 2, sets, 0, NULL);
+    for (uint32_t i = over ? under : 0; i < (over ? draws : under); i++) {
         if (frame->draw[i].pipe + 1 != s->plan.half_pipe) draw(g, c, kind, &frame->draw[i]);
     }
 }
@@ -344,9 +379,11 @@ void stage_close(Gpu *g) {
         StageGpu *s = &g->stages[i];
         gpu_buffer_close(g, &s->vertices);
         gpu_buffer_close(g, &s->indices);
+        gpu_buffer_close(g, &s->staging);
         gpu_image_close(g, &s->digits);
         gpu_image_close(g, &s->baked);
         s->ready = false;
+        s->sets[0] = s->sets[1] = VK_NULL_HANDLE; // gone with their pool
     }
     if (g->stage_descriptors) g->DestroyDescriptorPool(g->device, g->stage_descriptors, NULL);
     if (g->stage_pipeline_layout) g->DestroyPipelineLayout(g->device, g->stage_pipeline_layout, NULL);

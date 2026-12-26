@@ -1,71 +1,303 @@
-/// Cast time: a red sculpture cast anew each minute, in a dark room. A placeholder for now: the dark, a soft light from
-/// the earlier half size pass, the time, the marks and a turning form. Its shaders are `shaders/cast_<n>`.
+/// Cast time: the time as four hollow digits of thick glass, part filled with red liquid, on a dark floor. This moves it
+/// and lays it out; the look is `shaders/cast.glsl`, which also says what each of `own` holds.
 namespace scene
 
-priv const CAST_UP: u32 = 48
-priv const CAST_ROUND: u32 = 48
+/// Ink of the digits in `host/digits_cast.h`, grown as the shader grows them, in atlas texels: the left edge from the
+/// cell's middle, then the width. All are `CAST_INK` tall.
+priv const CAST_LEFT: [f32; 10] = [-51.0, -42.0, -44.0, -45.0, -54.0, -43.0, -50.0, -46.0, -51.0, -50.0]
+priv const CAST_WIDE: [f32; 10] = [102.0, 71.0, 90.0, 89.0, 104.0, 89.0, 100.0, 92.0, 102.0, 100.0]
+priv const CAST_INK: f32 = 124.0
 
+/// What the liquid remembers.
 @repr(C)
-struct Cast { turn: f32 }
-
-fn Cast.new() -> Cast { Cast { turn: 0.0 } }
-
-/// Moves it on by `dt` seconds. `b` has already moved.
-fn Cast.advance(mut k: Cast, state: State, b: Boards, dt: f32) {
-    k.turn += dt * (0.2 + 0.1 * state.agents.to_f32())
-    if k.turn >= std.f32.TAU { k.turn -= std.f32.TAU }
+struct Cast {
+    /// The surface's slope and how fast it changes.
+    slope: f32
+    swing: f32
+    /// Height of the waves, in units of a digit, and where they are.
+    wave: f32
+    phase: f32
+    /// Seconds into the pulse, the clock of the bubbles and the clock of rain.
+    rise: f32
+    beat: f32
+    wet: f32
+    /// Where the pager was last step, and the minute last seen.
+    page: f32
+    seen: u32
+    /// The last clock box that had a width, window fractions: off Home the interface tells none.
+    box: V4
 }
 
-/// The still picture for calm, and the state to be shown again from.
-fn Cast.settle(mut k: Cast, state: State, b: Boards) { k.turn = 0.6 }
+fn Cast.new() -> Cast {
+    Cast { slope: 0.0, swing: 0.0, wave: 0.3, phase: 0.0, beat: 0.0, wet: 0.0, page: 0.0, seen: 0xffffu32, rise: 0.0, box: V4 { x: 0.1, y: 0.1, z: 0.8, w: 0.3 } }
+}
 
-/// A finger came down, 0..1 from the top left.
-fn Cast.touch(mut k: Cast, aspect: f32, x: f32, y: f32) { k.turn += 0.5 }
+/// The liquid is low at six in the morning, full by midnight, and drains through the night.
+fn cast_level(time_of_day: f32) -> f32 {
+    let hour = time_of_day * 24.0
+    if hour >= 6.0 { 0.24 + 0.54 * (hour - 6.0) / 18.0 } else { 0.78 - 0.54 * hour / 6.0 }
+}
+
+fn Cast.remember(mut k: Cast, b: Boards) {
+    if b.clock[2].x > 0.0 && b.clock[3].x > 0.0 { k.box = V4 { x: b.clock[0].x, y: b.clock[1].x, z: b.clock[2].x, w: b.clock[3].x } }
+}
+
+fn Cast.advance(mut k: Cast, state: State, b: Boards, dt: f32) {
+    k.remember(b)
+    let step = std.num.min(dt, 0.05)
+    // Heavy: a slow spring, little damped. A swipe of the pager pushes it, the phone's lean tips it.
+    let moved = state.page - k.page
+    k.page = state.page
+    k.swing += std.num.clamp(moved, -0.5, 0.5) * 0.9
+    let rest = -state.pointer_x * 0.11
+    k.swing += ((rest - k.slope) * 34.0 - k.swing * 2.6) * step
+    k.slope = std.num.clamp(k.slope + k.swing * step, -0.24, 0.24)
+    if b.digits != k.seen {
+        if k.seen != 0xffffu32 { k.wave = std.num.max(k.wave, 1.8) }
+        k.seen = b.digits
+    }
+    let stirred = std.num.min(std.f32.abs(k.swing) * 3.0, 2.4)
+    let calm_wave = 0.3 + 0.1 * state.agents.to_f32()
+    k.wave += (std.num.max(calm_wave, stirred) - k.wave) * (1.0 - (-(step * 1.3)).exp())
+    k.phase += step * 4.6
+    if k.phase >= std.f32.TAU * 10.0 { k.phase -= std.f32.TAU * 10.0 }
+    k.rise += step
+    if k.rise >= 600.0 { k.rise -= 600.0 }
+    k.beat += step
+    if k.beat >= 2.4 { k.beat -= 2.4 }
+    k.wet += step
+    if k.wet >= 600.0 { k.wet -= 600.0 }
+}
+
+/// The still picture for calm, and the state to be shown again from: level and quiet.
+fn Cast.settle(mut k: Cast, state: State, b: Boards) {
+    k.remember(b)
+    k.slope = 0.0
+    k.swing = 0.0
+    k.wave = 0.3
+    k.phase = 1.0
+    k.beat = 1.2
+    k.rise = 2.0
+    k.wet = 3.0
+    k.page = state.page
+    k.seen = b.digits
+}
+
+/// A finger came down, 0..1 from the top left: the liquid tips away from it.
+fn Cast.touch(mut k: Cast, aspect: f32, x: f32, y: f32) {
+    k.swing += (x - 0.5) * 1.8
+    k.wave = std.num.min(k.wave + 1.2, 2.6)
+}
+
+/// The baked glass, one texture: the lights of the eleven shapes (ten digits and a capsule) six to a row, then their
+/// fields in one row, then a small soft copy of each digit.
+priv const CAST_TEX_W: u64 = 2688
+priv const CAST_TEX_H: u64 = 1470
 
 fn cast_plan(mut p: Plan) {
-    p.samples = 4
-    p.vertex_floats = 8
-    p.vertex_count = (CAST_UP + 1) * CAST_ROUND
-    p.index_count = CAST_UP * CAST_ROUND * 6
-    p.half_pipe = 3 // pipe 2
-    p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE }
+    p.samples = 1
+    p.half_pipe = 2 // pipe 1
+    p.tex_w = CAST_TEX_W.to_u32()
+    p.tex_h = CAST_TEX_H.to_u32()
 }
 
-/// A standing, twisted, four sided form, its foot at 0: place, then the normal.
-fn cast_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
-    let at: u64 = 0
-    for i in 0..(CAST_UP + 1) {
-        let t = i.to_f32() / CAST_UP.to_f32()
-        for j in 0..CAST_ROUND {
-            let a = std.f32.TAU * j.to_f32() / CAST_ROUND.to_f32()
-            let r = (0.03 + 0.05 * std.f32.sin(3.1 * t + 0.02)) * (1.0 + 0.16 * std.f32.cos(4.0 * a + 5.0 * t))
-            let c = std.f32.cos(a)
-            let s = std.f32.sin(a)
-            let values = [c * r, t * 0.26, s * r, t, c, 0.25, s, 0.0]
-            for n in 0..8u64 { vertices[at + n] = values[n] }
-            at += 8
+/// Nothing to fill: everything is drawn by two triangles.
+fn cast_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+/// Unpacks `cast_data.blood` into the texture. If it can't, the texture stays clear and the digits aren't seen.
+fn cast_bake(seed: u32, mut rgba: [u8]) {
+    let packed = Vec.with_capacity<u8>(CAST_PACKED + 8)
+    for i in 0..(CAST_PACKED + 7) / 8 {
+        let word = cast_word(i)
+        for b in 0..8u64 {
+            if packed.len() < CAST_PACKED { packed.push(((word >> (8 * b)) & 0xff).to_u8()) }
         }
     }
-    let n: u64 = 0
-    for i in 0..CAST_UP {
-        for j in 0..CAST_ROUND {
-            let a = i * CAST_ROUND + j
-            let b = i * CAST_ROUND + (j + 1) % CAST_ROUND
-            let six = [a, a + CAST_ROUND, b, b, a + CAST_ROUND, b + CAST_ROUND]
-            for k in 0..6u64 { indices[n + k] = six[k] }
-            n += 6
+    let raw = try { std.compress.deflate.inflate_raw(packed.view_of(), CAST_RAW)? } catch {
+        _ => []
+    }
+    if raw.len() != CAST_RAW || rgba.len() < CAST_TEX_W * CAST_TEX_H * 4 { return }
+    // The lights, then the fields: four planes each, every byte told as the step from the one to its left. The steps are
+    // added up where they lie, and `rgba` is only ever written: on the phone it is memory that is slow to read.
+    for part in 0..2u64 {
+        let w: u64 = if part == 0 { 448 } else { 224 }
+        let h: u64 = if part == 0 { 560 } else { 280 }
+        let from: u64 = if part == 0 { 0 } else { CAST_FIELDS }
+        for i in 0..4 * 11 * h {
+            let last = 0u8
+            for x in 0..w {
+                last = last.wrapping_add(raw[from + i * w + x])
+                raw[from + i * w + x] = last
+            }
+        }
+        for s in 0..11u64 {
+            let x0 = if part == 0 { (s % 6) * w } else { s * w }
+            let y0: u64 = if part == 0 { (s / 6) * h } else { 1120 }
+            for y in 0..h {
+                let row = ((y0 + y) * CAST_TEX_W + x0) * 4
+                for x in 0..w {
+                    let at = from + (s * h + y) * w + x
+                    for c in 0..4u64 { rgba[row + x * 4 + c] = raw[at + c * 11 * h * w] }
+                }
+            }
+        }
+    }
+    cast_soften(raw.view_of(), mut rgba)
+}
+
+/// Where the fields' planes start in the unpacked bytes, after the four of the lights.
+priv const CAST_FIELDS: u64 = 4 * 11 * 448 * 560
+
+/// The soft copy the sunk digits are drawn from: red its light, green the air inside, blue the outline; blurred.
+/// `raw` is the unpacked planes.
+fn cast_soften(raw: [u8], mut rgba: [u8]) {
+    let small = [0u32; 11760]
+    let next = [0u32; 11760]
+    for s in 0..10u64 {
+        for y in 0..70u64 {
+            for x in 0..56u64 {
+                let light = 0u32
+                for j in 0..8u64 {
+                    for i in 0..8u64 {
+                        let p = (s * 560 + y * 8 + j) * 448 + x * 8 + i
+                        light += raw[p].to_u32() + raw[p + 2 * 11 * 560 * 448].to_u32()
+                    }
+                }
+                let air = 0u32
+                let ink = 0u32
+                for j in 0..4u64 {
+                    for i in 0..4u64 {
+                        let p = CAST_FIELDS + (s * 280 + y * 4 + j) * 224 + x * 4 + i
+                        let deep = raw[p + 2 * 11 * 280 * 224]
+                        if deep > 8 { air += 255 }
+                        if deep > 0 || raw[p + 3 * 11 * 280 * 224] < 236 { ink += 255 }
+                    }
+                }
+                let k = (y * 56 + x) * 3
+                small[k] = std.num.min(light / 128, 255u32)
+                small[k + 1] = air / 16
+                small[k + 2] = ink / 16
+            }
+        }
+        for pass in 0..4u64 {
+            let step: u64 = if pass % 2 == 0 { 3 } else { 56 * 3 }
+            for i in 0..small.len() {
+                let sum = 0u32
+                for n in 0..5u64 {
+                    let at = i + n * step
+                    if at >= 2 * step && at - 2 * step < small.len() { sum += small[at - 2 * step] }
+                }
+                next[i] = sum / 5
+            }
+            for i in 0..small.len() { small[i] = next[i] }
+        }
+        for y in 0..70u64 {
+            for x in 0..56u64 {
+                let p = ((1400 + y) * CAST_TEX_W + s * 56 + x) * 4
+                let k = (y * 56 + x) * 3
+                rgba[p] = small[k].to_u8()
+                rgba[p + 1] = small[k + 1].to_u8()
+                rgba[p + 2] = small[k + 2].to_u8()
+                rgba[p + 3] = 255
+            }
         }
     }
 }
 
-/// No texture.
-fn cast_bake(seed: u32, mut rgba: [u8]) {}
+fn cast_digit(digits: u32, i: u64) -> u32 { (digits >> (12u32 - 4u32 * i.to_u32())) & 15u32 }
 
-/// Fills the kind's part of the frame: `own`, `clear` and the draws.
+fn cast_ease(v: f32) -> f32 {
+    let c = std.num.clamp(v, 0.0, 1.0)
+    c * c * (3.0 - 2.0 * c)
+}
+
+/// A digit's ink as it turns from `was` to `now`: its left edge from the cell's middle, and its width. An empty place
+/// has no width, so a digit that comes or goes opens or closes its room.
+fn cast_place(now: u32, was: u32, turned: f32) -> V4 {
+    let old = if was <= 9 { was } else { now }
+    let new = if now <= 9 { now } else { was }
+    if old > 9 { return V4 {} }
+    let a = old.to_u64()
+    let b = new.to_u64()
+    let wide_was = if was <= 9 { CAST_WIDE[a] } else { 0.0 }
+    let wide_now = if now <= 9 { CAST_WIDE[b] } else { 0.0 }
+    V4 {
+        x: CAST_LEFT[a] + (CAST_LEFT[b] - CAST_LEFT[a]) * turned
+        y: wide_was + (wide_now - wide_was) * turned
+    }
+}
+
+/// The width of the ink of `count` digits from place `first`, in atlas texels.
+fn cast_row(digits: u32, before: u32, turned: f32, first: u64, count: u64, gap: f32) -> f32 {
+    let total = -gap
+    for i in first..(first + count) {
+        let wide = cast_place(cast_digit(digits, i), cast_digit(before, i), turned).y
+        if wide > 0.0 { total += wide + gap }
+    }
+    total
+}
+
+/// Fills the kind's part of the frame: the digits' places, the liquid and the two draws.
 fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
-    out.own[0] = V4 { x: k.turn }
-    out.clear = rgb(0x0B0A0A, 1.0)
-    out.half = Draw { pipe: 2, count: 3 }
+    let w = out.shared.screen.x
+    let h = out.shared.screen.y
+    let bx = k.box.x * w
+    let by = k.box.y * h
+    let bw = k.box.z * w
+    let bh = k.box.w * h
+    let floor = by + bh
+    // Two rows, the lower one standing on the floor, the upper on it; in a wide, low box one row, hours a step from
+    // minutes. The box's width and height stretch the digits a little. A digit's room changes with the minute's melt, so
+    // a row never jumps.
+    let rows: u64 = if bw > 1.6 * bh { 1 } else { 2 }
+    let across = 4u64 / rows
+    let gap = 3.0f32
+    let pairs: f32 = if rows == 1 { 36.0 } else { 0.0 }
+    let turned = cast_ease(b.blend)
+    let need: f32 = 1.0
+    for row in 0..rows { need = std.num.max(need, cast_row(b.digits, b.before, turned, row * across, across, gap) + pairs) }
+    let tall = bh / (rows.to_f32() * (CAST_INK - 2.0) + 2.0)
+    let sx = std.num.min(bw / need, tall * 1.45)
+    let sy = std.num.min(tall, sx * 1.4)
+    let level = cast_level(state.time_of_day)
+    let levels = [floor; 4]
+    for row in 0..rows {
+        let x = bx + 0.5 * bw - 0.5 * (cast_row(b.digits, b.before, turned, row * across, across, gap) + pairs) * sx
+        let middle = floor - (rows - 1 - row).to_f32() * (CAST_INK - 2.0) * sy - 0.5 * CAST_INK * sy
+        for i in 0..across {
+            let at = row * across + i
+            if at == 2 { x += pairs * sx }
+            let now = cast_digit(b.digits, at)
+            let was = cast_digit(b.before, at)
+            if now > 9 && (was > 9 || turned >= 1.0) {
+                out.own[at] = V4 { x: -w, y: middle, z: sx, w: sy }
+                continue
+            }
+            let place = cast_place(now, was, turned)
+            out.own[at] = V4 { x: x - place.x * sx, y: middle, z: sx, w: sy }
+            levels[at] = middle + (0.5 - level) * CAST_INK * sy
+            x += (place.y + if place.y > 0.0 { gap } else { 0.0 }) * sx
+        }
+    }
+    out.own[4] = V4 { x: levels[0], y: levels[1], z: levels[2], w: levels[3] }
+    let unit = sy * 1.4
+    out.own[5] = V4 { x: k.slope, y: k.wave * unit, z: k.phase, w: floor }
+    let weather = out.shared.who.z.to_u32()
+    let rain: f32 = if weather == PET_RAIN { 1.0 } else { 0.0 }
+    let cloud: f32 = if weather == PET_RAIN || weather == PET_SNOW || weather == PET_COLD { 1.0 } else { 0.0 }
+    out.own[6] = V4 { x: state.pointer_x, y: state.pointer_y, z: out.shared.who.w, w: cloud }
+    let pulse = b.needs.x * (0.5 - 0.5 * std.f32.cos(k.beat / 2.4 * std.f32.TAU))
+    out.own[7] = V4 { x: rain, y: pulse, z: k.wet, w: k.rise }
+    out.own[8] = V4 { x: bx + 0.5 * bw, y: by + 0.5 * bh, z: 0.5 * bw, w: 0.5 * bh }
+    // The low vessel: its top is where the pet's feet are while Sessions has them up there.
+    let high = 0.050 * h
+    let top = 0.165 * h
+    if pet.shown != 0 && pet.feet > 0.06 && pet.feet < 0.4 { top = pet.feet * h }
+    out.own[9] = V4 { x: 0.5 * w, y: top + high, z: 0.46 * w, w: high }
+    // Gone within the first third of the app sheet's way up, and back the same way: nothing sinks through its rows.
+    let there = (1.0 - cast_ease(b.views[3].x)) * (1.0 - cast_ease(std.num.clamp(b.views[2].x * 3.0, 0.0, 1.0)))
+    out.own[10] = V4 { x: cast_ease(b.views[1].x), y: cast_ease(b.views[2].x), z: there, w: unit }
+    out.clear = rgb(0x0B0807, 1.0)
+    out.half = Draw { pipe: 1, count: 3 }
     out.add(0, 0, 3, 1)
-    out.add(1, 0, CAST_UP * CAST_ROUND * 6, 1)
 }
