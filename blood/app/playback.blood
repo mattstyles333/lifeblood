@@ -26,13 +26,33 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let shown = home.music || home.media || s.kept
     let open = ui.clamp01(v.spring("in", if shown { 1.0 } else { 0.0 }, look.enter))
     let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
-    // In Cast the time takes what the controls don't: their room closes up with them, and so does the empty foot.
-    let closes = look.stage is .Cast
-    let spent = closes && !home.charging && !(home.charge > 0.0 && home.charge <= LOW)
-    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: if spent { 0.0 } else { 8.0 } }) { mut v =>
+    // No charge at all is a slice that has not come yet.
+    let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
+    // What a stage's Home gives the column: its gap, the Silent hint's least height, the controls' room and the foot.
+    let gap: f32 = 8.0
+    let hint: f32 = 0.0
+    let room: f32 = ROOM
+    let foot: f32 = CHARGE
+    match look.stage {
+        // In Cast the time takes what the controls don't: their room closes up with them, and so does the empty foot.
+        .Cast => {
+            room = 8.0 + (ROOM - 8.0) * open
+            if !home.charging && !low {
+                gap = 0.0
+                foot = 0.0
+            }
+        }
+        .World => {
+            hint = next.home_world.hint_room(c)
+            room = next.home_world.room(open)
+            foot = next.home_world.foot(c)
+        }
+        _ => {}
+    }
+    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap }) { mut v =>
         if home.hint == "silent" {
             // A row and not a button: its words have to wrap at large text.
-            v.col("hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
+            v.col("hint", ui.Box { w: .Fill, h: .Hug, min_h: hint, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
                 // On the theme's surface, so that it can be read over a bright scene.
                 let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })
                 v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
@@ -42,18 +62,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        let room = if closes { 8.0 + (ROOM - 8.0) * open } else { ROOM }
         v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: room }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
             v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
             if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
         }
-        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if spent { 0.0 } else { CHARGE } }, align: .Center }) { mut v =>
-            // No charge at all is a slice that has not come yet.
-            let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
+        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: foot }, align: .Center }) { mut v =>
             let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
-            if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
+            if lit > 0.01 && (!(look.stage is .World) || foot > 0.0) { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
         }
     }
 }

@@ -1,4 +1,4 @@
-/// What every screen hangs in: the sideways pager, the app sheet with the dock on top, the layers over them, and Back.
+/// What every screen hangs in: the sideways pager, the app sheet, the dock it rises behind, the layers over them, and Back.
 /// Things move by pinned tracks, so while a finger or a spring moves them the tree is only painted again, never rebuilt.
 namespace next
 
@@ -14,8 +14,13 @@ pub struct Frame {
     /// The pages that have content now.
     low: u64 = 0
     high: u64 = 1
-    /// Where the sheet rests or is going, in points above the dock.
+    /// Where the sheet rests or is going, in points: 0 or `most`.
     sheet: f32 = 0.0
+    /// What the grid has still to run on, or nothing.
+    glide: Option<Glide> = .None
+    /// Where the finger on the letter line is, and the letter the grid was last sent to.
+    on_line: Option<f32> = .None
+    letter: u64 = 0
     /// The layers that are open, and those still drawn while they leave.
     open: [bool; 7] = [false; 7]
     drawn: [bool; 7] = [false; 7]
@@ -63,6 +68,9 @@ pub struct Frame {
     heard_home: bool = false
     /// Slices for pages out of sight that came while the pager was moving, in the order they came.
     held: Vec<Held> = []
+    /// The control under the finger as `note_press` last saw it, and the picture it shrank.
+    pressed: ui.Id = ui.NO_KEY
+    shrunk: ui.Id = ui.NO_KEY
     /// Set only while one page is built out of sight, to warm its text: its place among the pages.
     warm: Option<u64> = .None
     /// How many times the tree has been declared, and which of those `asks` is from.
@@ -71,6 +79,10 @@ pub struct Frame {
     /// The nodes a screen keyed "ask_panel" in that tree.
     asks: Vec<ui.Id> = []
 }
+
+/// A scroll of the grid without a finger: `left` points more, falling by `e` every `secs`.
+@derive(Copy)
+pub struct Glide { pub left: f32 = 0.0, pub secs: f32 = 0.1, pub last_ns: u64 = 0 }
 
 /// A slice that waits for the pager to rest.
 pub struct Held { code: i32, data: Vec<u8> }
@@ -85,8 +97,6 @@ const GAP: f32 = 8.0
 const APPEAR: f32 = 56.0
 /// Drawn below the sheet's end, for when it is pulled too far.
 const SPARE: f32 = 200.0
-/// Rows built beyond each end of what shows, so that a scroll rebuilds once in a few rows.
-const SPARE_ROWS: u64 = 2
 /// How far a finished Back preview goes: a layer shrinks, the sheet sinks, a page moves over.
 /// The pet on his own page: how near the pager is before he comes in, and his height, most and least, as parts of the
 /// window's.
@@ -116,7 +126,9 @@ fn marks_id() -> ui.Id { root().child("marks") }
 fn mark_row_id() -> ui.Id { marks_id().child("row") }
 fn pages_id() -> ui.Id { root().child("pages") }
 fn shelf_id() -> ui.Id { root().child("shelf") }
-fn sheet_id() -> ui.Id { shelf_id().child("sheet") }
+fn sheet_id() -> ui.Id { shelf_id().child("window").child("sheet") }
+/// The sheet's own ground, which moves with it but is not cut off above the dock.
+fn ground_id() -> ui.Id { shelf_id().child("ground") }
 fn layer_id(rank: u64) -> ui.Id { root().child(layer_screen(rank).name()) }
 
 pub fn Frame.new(look: kit.Look) -> Frame {
@@ -131,12 +143,12 @@ pub fn Frame.new(look: kit.Look) -> Frame {
     f
 }
 
-/// The height of the full sheet above the dock.
-pub fn Frame.most(f: Frame) -> f32 {
-    std.num.max<f32>(0.0, f.c.height - f.c.top - GAP - next.dock.HEIGHT - f.c.bottom)
-}
+/// Where the dock begins.
+priv fn Frame.dock_top(f: Frame) -> f32 { std.num.max<f32>(0.0, f.c.height - next.dock.HEIGHT - f.c.bottom) }
 
-pub fn Frame.peek(f: Frame) -> f32 { gesture.sheet_peek(next.apps.ROW, f.most()) }
+/// The height of the window the sheet comes up in, which is how far it goes: from the top of the screen to the foot of
+/// the dock's grip.
+pub fn Frame.most(f: Frame) -> f32 { std.num.max<f32>(0.0, f.dock_top() + next.apps.LETTERS) }
 
 pub fn Frame.top_layer(f: Frame) -> Option<u64> {
     let found: Option<u64> = .None
@@ -197,7 +209,7 @@ impl ui.App<Msg> for Frame {
                     }
                 }
             }
-            v.col("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
+            v.stack("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
             if !bare && f.c.pet.read { draw_pet(f, mut v) }
             // Over the dock they stand on, under every layer. They take no touches.
             if !bare { draw_marks(f, mut v) }
@@ -355,35 +367,42 @@ pub fn Frame.tell_drawn(mut f: Frame, w: ui.Scene<Msg>) {
     f.out.send(.Drawn { lines: move ids, quote, notice })
 }
 
-/// Laid out closed: only the dock is above the lower edge of the screen.
+/// The sheet waits below a window that ends over the dock's icons, and the dock is drawn over both and never moves: the
+/// apps rise out from behind it. Nothing here depends on where the sheet is, so that no move of it builds the tree again.
 priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
-    let closed = std.num.max<f32>(0.0, c.height - next.dock.HEIGHT - c.bottom)
-    let away = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
-    // As tall as what shows above the sheet, so that a tap on the sheet's own empty ground does not close it.
-    v.col("above", ui.Box { w: .Fill, h: .Fixed { pt: closed } }) { mut v =>
-        if f.sheet > 0.0 { v.button_box("away", "Close all apps", .Fill, .Fixed { pt: std.num.max<f32>(0.0, closed - f.sheet) }, away, .Away) }
-    }
-    let high = next.dock.HEIGHT + f.most() + c.bottom
+    let most = f.most()
+    // Left free over the open sheet, under the status bar. A tap there closes it.
+    let lid = c.top + GAP
     let still = v.style(ui.Style { transition: .Snap })
-    v.stack("sheet", ui.Box { w: .Fill, h: .Fixed { pt: high + SPARE }, min_h: high + SPARE, style: still }) { mut v =>
-        let round = c.look.corner_panel
-        let ground = v.style(ui.Style {
-            bg: .Some(c.look.panel), border: .Some(c.look.edge), border_w: 1.0,
-            radii: .Some(ui.CornerRadii.new(round, round, 0.0, 0.0)),
-        })
-        v.stack("ground", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
-            // While the sheet is up its blank parts take the press, so that none falls through to the page behind. Under
-            // the sheet's own buttons, and nothing to TalkBack.
-            if f.sheet > 0.0 {
-                let none = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
+    let none = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
+    // In a stage the sheet is part of the scene: it has no ground to be seen.
+    v.col("ground", ui.Box { w: .Fill, h: .Fixed { pt: most + lid + c.height }, min_h: most + lid + c.height, style: still }) { mut v =>
+        v.spacer("lead", .Fill, .Fixed { pt: most + lid })
+        if c.look.stage is .Plain {
+            let round = c.look.corner_panel
+            let ground = v.style(ui.Style {
+                bg: .Some(c.look.panel), border: .Some(c.look.edge), border_w: 1.0,
+                radii: .Some(ui.CornerRadii.new(round, round, 0.0, 0.0)),
+            })
+            v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: ground })
+        }
+        v.decorative()
+    }
+    v.col("window", ui.Box { w: .Fill, h: .Fixed { pt: most }, style: v.style(ui.Style { clip_children: true, transition: .Snap }) }) { mut v =>
+        v.spacer("lead", .Fill, .Fixed { pt: most })
+        v.stack("sheet", ui.Box { w: .Fill, h: .Fixed { pt: most }, min_h: most, style: still }) { mut v =>
+            // The sheet's blank parts take the press, so that none falls through to the page behind. Under the sheet's
+            // own buttons, and nothing to TalkBack.
+            v.col("under", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.button_box("rest", "", .Fill, .Fill, none, .Rest)
                 v.decorative()
             }
+            v.col("above", ui.Box { w: .Fill, h: .Hug }) { mut v => v.button_box("away", "Close all apps", .Fill, .Fixed { pt: lid }, none, .Away) }
+            v.stack("apps", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: lid } }) { mut v => f.screens.draw(.Apps, c, mut v) }
         }
-        v.stack("apps", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets { left: 0.0, top: next.dock.HEIGHT, right: 0.0, bottom: 0.0 } }) { mut v =>
-            f.screens.draw(.Apps, c, mut v)
-        }
+    }
+    v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { bottom: c.bottom } }) { mut v =>
         v.stack("dock", ui.Box { w: .Fill, h: .Fixed { pt: next.dock.HEIGHT } }) { mut v => f.screens.draw(.Dock, c, mut v) }
     }
 }
@@ -455,13 +474,33 @@ pub fn Frame.raise(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
     f.sheet_to(mut w, to, v)
 }
 
-/// Sends the sheet to a rest, from where it is and as fast as it goes (down is positive).
+/// Holds the sheet and its ground `pull` points up.
+priv fn set_sheet(mut w: ui.Scene<Msg>, pull: f32) {
+    hold_at(mut w, sheet_id(), .Y, -pull)
+    hold_at(mut w, ground_id(), .Y, -pull)
+}
+
+/// Sends the sheet to a rest, from where it is and as fast as it goes (down is positive). Only tracks move: the tree is
+/// not built again.
 pub fn Frame.sheet_to(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
-    // The way out beside the sheet is there only while it is open, and ends where the sheet begins.
-    if to != f.sheet { w.invalidate() }
+    let pull = f.pull(w)
     f.sheet = to
-    pin(mut w, sheet_id(), .Y, ui.motion.Pose { x: -f.pull(w), v }, -to, gesture.SHEET)
-    if to == 0.0 { let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns) }
+    f.glide = .None
+    f.on_line = .None
+    w.pending = w.pending.join(.Paint)
+    if f.c.look.calm {
+        set_sheet(mut w, to)
+        return
+    }
+    let left = std.f32.abs(to - pull)
+    let spring = gesture.sheet_spring(left / std.num.max<f32>(f.most(), 1.0), v)
+    // No faster toward its rest than such a spring can stop from: it never goes past. What is over runs on in the list.
+    let fastest = 6.2832 / spring.duration * left
+    let toward = v * (pull - to)
+    let speed = if toward > 0.0 && std.f32.abs(v) > fastest { if v > 0.0 { fastest } else { -fastest } } else { v }
+    let from = ui.motion.Pose { x: -pull, v: speed }
+    pin(mut w, sheet_id(), .Y, from, -to, spring)
+    pin(mut w, ground_id(), .Y, from, -to, spring)
 }
 
 pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
@@ -558,7 +597,9 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
             }
             .Close => { if f.top_layer() is .Some(rank) { f.close_layer(mut w, rank) } }
             .Sheet { open } => {
-                if open && f.page == f.home { f.raise(mut w, f.peek(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }
+                if open && f.page == f.home { f.raise(mut w, f.most(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }
+                // The sheet's moves build nothing.
+                continue
             }
             .Home => f.reset(mut w)
             .Focus { field } => {
@@ -612,40 +653,108 @@ pub fn Frame.settle(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.high = 0
     f.keep(mut w, f.page, f.page)
     f.slide(mut w, f.page.to_f32(), 0.0, f.page.to_f32())
-    let to = if f.sheet > 0.0 { std.num.min<f32>(f.sheet, f.most()) } else { 0.0 }
+    let to = if f.sheet > 0.0 { f.most() } else { 0.0 }
     f.sheet = to
-    hold_at(mut w, sheet_id(), .Y, -to)
+    f.glide = .None
+    set_sheet(mut w, to)
     w.invalidate()
 }
 
-/// Which rows of the app sheet to build, for where its grid is scrolled to now. True if the tree has to be built again.
-/// The first screenful is built with the sheet closed too, so that the first pull has nothing to build.
+/// Every row of the app sheet is built, so that neither a pull nor a scroll builds the tree again. True if the number of
+/// rows changed and it has to be built again.
 pub fn Frame.window_rows(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
-    let offset = w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x
-    let (first, end) = next.apps.in_view(f.c, offset, f.most() + f.c.bottom)
-    // What is built still covers what shows: nothing to do, so most frames of a scroll only paint.
-    if first >= f.c.rows_from && end <= f.c.rows_to && f.c.rows_to - f.c.rows_from <= end - first + 2 * SPARE_ROWS { return false }
-    let from = if first > SPARE_ROWS { first - SPARE_ROWS } else { 0u64 }
-    let to = end + SPARE_ROWS
-    if from == f.c.rows_from && to == f.c.rows_to { return false }
-    f.c.rows_from = from
+    let to = next.apps.row_count(f.c)
+    if f.c.rows_from == 0 && f.c.rows_to == to { return false }
+    f.c.rows_from = 0
     f.c.rows_to = to
     w.invalidate()
     true
 }
 
+/// As far as the grid scrolls, as last laid out.
+priv fn grid_most(w: ui.Scene<Msg>) -> f32 {
+    let id = next.apps.grid_id()
+    for range in w.routing.displayed.scrolls { if range.key == id.bits { return range.most } }
+    std.f32.MAX
+}
+
+/// The control under the finger changed. A control whose press is drawn from `look.held` needs the tree built again.
+/// The app sheet's and the dock's don't: nearly every scroll and pull starts on one, and the engine paints their light
+/// while their pictures shrink on a track.
+pub fn Frame.note_press(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let id = w.pressed()
+    if id == f.pressed { return }
+    f.pressed = id
+    let picture: Option<ui.Id> = if next.apps.pressed_picture(f.c, id) is .Some(p) { .Some(p) } else { next.dock.pressed_picture(f.c, id) }
+    if f.shrunk != ui.NO_KEY {
+        shrink(mut w, f.shrunk, 1.0, f.c.look.press.exit)
+        f.shrunk = ui.NO_KEY
+    }
+    if picture is .Some(p) {
+        if !f.c.look.calm {
+            f.shrunk = p
+            shrink(mut w, p, 1.0 - 2.5 * f.c.look.press_scale, f.c.look.press.enter)
+        }
+    }
+    // Nor do the parts that show no press at all.
+    let plain = picture.is_some() || id == sheet_id().child("under").child("rest") || id == sheet_id().child("above").child("away")
+        || id == next.within(.Dock).child("dock").child("top").child("all")
+    let held = if plain { ui.NO_KEY } else { id }
+    if held != f.c.look.held {
+        f.c.look.held = held
+        w.invalidate()
+    }
+}
+
+priv fn shrink(mut w: ui.Scene<Msg>, id: ui.Id, to: f32, spring: ui.motion.Spring) {
+    let from = if w.motion.is_pinned(id, .Scale) { w.motion.at(id, .Scale, w.now_ns) } else { ui.motion.Pose { x: 1.0, v: 0.0 } }
+    pin(mut w, id, .Scale, from, to, spring)
+}
+
+/// Runs the grid on by a frame's worth of what is left, once the sheet is full.
+priv fn Frame.glide_on(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let .Some(g) = f.glide else { return }
+    w.pending = w.pending.join(.Paint)
+    if f.pull(w) < f.most() - 1.0 {
+        f.glide = .Some(Glide { left: g.left, secs: g.secs, last_ns: w.now_ns })
+        return
+    }
+    let dt = if g.last_ns == 0 || w.now_ns <= g.last_ns { 0.008 } else { std.num.min<f32>((w.now_ns - g.last_ns).to_f32() / 1000000000.0, 0.05) }
+    let step = if std.f32.abs(g.left) < 0.5 { g.left } else { g.left * std.num.min<f32>(dt / g.secs, 1.0) }
+    let went = grid_by(mut w, step)
+    let left = g.left - step
+    // At an end of the list there is nothing more to run.
+    f.glide = if std.f32.abs(left) < 0.25 || std.f32.abs(went - step) > 0.5 { .None } else { .Some(Glide { left, secs: g.secs, last_ns: w.now_ns }) }
+}
+
+/// The finger on the letter line at `x`: the grid glides to its letter, with a tick for each one reached.
+fn Frame.to_letter(mut f: Frame, mut w: ui.Scene<Msg>, at: u64) {
+    if at != f.letter { f.out.send(.Buzz { kind: "tick" }) }
+    f.letter = at
+    let to = next.apps.letter_offset(f.c, at)
+    f.glide = .Some(Glide { left: to - w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x, secs: 0.07 })
+    w.pending = w.pending.join(.Paint)
+}
+
 /// Once a frame, before the tree is painted: what follows from where things are now.
 pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
-    let shown = std.num.clamp(f.pull(w) / APPEAR, 0.0, 1.0)
-    for id in [sheet_id().child("ground"), sheet_id().child("apps")] {
-        // A pinned track, or the first frames would show the grid behind the navigation bar.
+    let pull = f.pull(w)
+    let p = ui.clamp01(pull / std.num.max<f32>(f.most(), 1.0))
+    let shown = std.num.clamp(pull / APPEAR, 0.0, 1.0)
+    for id in [ground_id(), sheet_id().child("apps")] {
+        // A pinned track, or the first frames would show the grid behind the dock.
         if !w.motion.is_pinned(id, .Alpha) || w.motion.at(id, .Alpha, w.now_ns).x != shown { hold_at(mut w, id, .Alpha, shown) }
     }
-    // Past its first rest the sheet covers the page, which would show through it.
-    let first = f.peek()
-    let covered = std.num.clamp((f.pull(w) - first) / std.num.max<f32>(f.most() - first, 1.0) * 2.0, 0.0, 1.0)
+    // Home gives way: it lifts a little, draws back and fades.
     let page = pages_id().child("home")
-    if !w.motion.is_pinned(page, .Alpha) || w.motion.at(page, .Alpha, w.now_ns).x != 1.0 - covered { hold_at(mut w, page, .Alpha, 1.0 - covered) }
+    // In a stage the ground stays the look's own, so Home's words go sooner and do not draw back: its own scrim, faded
+    // and shrunk, would show as a grey sheet.
+    let staged = !(f.c.look.stage is .Plain)
+    next.home.move_to(mut w, page, .Alpha, 1.0 - ui.clamp01(p * (if staged { 2.6 } else { 1.7 })))
+    next.home.move_to(mut w, page, .Scale, if staged { 1.0 } else { 1.0 - 0.04 * p })
+    next.home.move_to(mut w, page, .Y, (if staged { -48.0 } else { -20.0 }) * p)
+    // The grip goes as the pull starts.
+    next.home.move_to(mut w, next.within(.Dock).child("dock").child("top"), .Alpha, 1.0 - ui.clamp01(pull / 32.0))
     for rank in 0..LAYERS {
         if f.drawn[rank] && !f.open[rank] && w.motion.at(layer_id(rank), .Alpha, w.now_ns).x < 0.005 {
             f.drawn[rank] = false
@@ -653,9 +762,14 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         }
     }
     if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
-    next.apps.follow(f.c, mut w)
-    next.home.follow(mut w, f.pull(w))
-    next.lines.follow(mut f.screens.lines, f.c, mut w, f.pull(w))
+    // A closed sheet keeps its place until it is out of sight.
+    if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet {
+        let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns)
+    }
+    f.glide_on(mut w)
+    next.apps.follow(f.c, mut w, p, pull)
+    next.apps.follow_letters(f.c, mut w, p, f.on_line)
+    next.lines.follow(mut f.screens.lines, f.c, mut w, pull)
     next.settings.follow(mut f.screens.settings, f.c, mut w)
     f.follow_marks(mut w)
     let _ = f.window_rows(mut w)
@@ -724,7 +838,7 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
 priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
         .Layer { rank } => { if f.open[rank] && rank != Layer.Handover.rank() { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
-        .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
+        .Sheet => set_sheet(mut w, f.sheet * (1.0 - SINK * by))
         .Screen => ()
         .Inner => hold_at(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0 - SHRINK * by)
         .Page => {
@@ -788,6 +902,25 @@ pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
 
 /// True if the action was one of `page_actions`.
 pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: str) -> bool {
+    if id == next.apps.letters_id() {
+        let n = f.c.model.letters.len()
+        if n > 0 {
+            // From the letter last asked for while the list is where that put it: letters of one row share a place, and at
+            // the end of the list the later ones cannot reach the top. Else from the letter on screen.
+            let run: f32 = if f.glide is .Some(g) { g.left } else { 0.0 }
+            let now = std.num.min<f32>(w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x + run, grid_most(w))
+            let put = f.letter < n && std.f32.abs(now - std.num.min<f32>(next.apps.letter_offset(f.c, f.letter), grid_most(w))) <= 1.0
+            let here: Option<u64> = if put { .Some(f.letter) } else { next.apps.letter_here(f.c, now) }
+            let to = match here {
+                .None => 0u64
+                .Some(at) if name == next.apps.NEXT_LETTER => std.num.min<u64>(at + 1, n - 1)
+                .Some(at) => if at > 0 { at - 1 } else { 0u64 }
+            }
+            f.to_letter(mut w, to)
+            f.out.send(.Say { text: f.c.model.letters[to].of.clone() })
+        }
+        return true
+    }
     if id != f.heading() { return false }
     if name == NEXT && f.page + 1 < f.pages.len() { f.turn_to(mut w, f.page + 1, 0.0) }
     else if name == PREVIOUS && f.page > 0 { f.turn_to(mut w, f.page - 1, 0.0) }
@@ -934,12 +1067,21 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             if up != ui.NO_NODE && d.id[up.to_u64()].child("ask_panel") == d.id[i] { f.asks.push(d.id[i]) }
         }
     }
-    for i in 0..f.asks.len() {
-        if w.rect_of(f.asks[i]) is .Some(r) { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5) }
-    }
     let pull = f.pull(w)
-    if pull > 0.5 {
-        let top = f.c.height - f.c.bottom - next.dock.HEIGHT - pull
+    // What dims behind a page's panel goes as the page does.
+    // In a stage the panel would be left standing as a grey box while its words lift away, so it is gone first.
+    let staged = !(f.c.look.stage is .Plain)
+    let p = pull / std.num.max<f32>(f.most(), 1.0)
+    let page = 1.0 - ui.clamp01(p * (if staged { 4.0 } else { 1.7 }))
+    for i in 0..f.asks.len() {
+        if w.rect_of(f.asks[i]) is .Some(r) {
+            let r = if staged { ui.Rect { y: r.y - 48.0 * ui.clamp01(p), ..r } } else { r }
+            if page > 0.0 { f.put(mut out, mut n, r, f.c.look.corner_panel, 0.5 * page) }
+        }
+    }
+    // In a stage the sheet is part of the scene, so nothing dims it.
+    if pull > 0.5 && f.c.look.stage is .Plain {
+        let top = f.most() - pull
         let r = ui.Rect { x: 0.0, y: top, w: f.c.width, h: f.c.height - top }
         f.put(mut out, mut n, r, f.c.look.corner_panel, 0.65 * std.num.clamp(pull / APPEAR, 0.0, 1.0))
     }

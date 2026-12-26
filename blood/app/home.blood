@@ -201,14 +201,6 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
     }
 }
 
-/// The clock and the date rise and fade as the app sheet comes up, so the sheet never cuts them. `pull` is how far the
-/// sheet shows. The frame calls this once a frame: it only moves what is drawn, and never rebuilds it.
-pub fn follow<Msg>(mut w: ui.Scene<Msg>, pull: f32) {
-    let id = next.within(.Home).child("home")
-    move_to(mut w, id, .Y, -pull * 0.5)
-    move_to(mut w, id, .Alpha, 1.0 - ui.clamp01(pull / 160.0))
-}
-
 /// Holds a node at `x`, asking for a repaint only when it isn't there already.
 pub fn move_to<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, x: f32) {
     if w.motion.is_pinned(id, prop) && w.motion.at(id, prop, w.now_ns).x == x { return }
