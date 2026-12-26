@@ -3,7 +3,7 @@
 /// This file swims the jellyfish (its beat, the push of each beat, where it goes, and the chain that trails behind it),
 /// lays out the strokes the shoal mills in, and builds the meshes. The fish themselves are placed by closed form in
 /// `shaders/deep_0.vert` from the tables `deep_bake` writes: nothing is kept per fish and nothing is allocated per frame.
-/// Shaders: `deep_0` fish and the rock (opaque), `deep_1` the jellyfish, `deep_2` marine snow and light from above.
+/// Shaders: `deep_0` fish and the rock (opaque), `deep_1` the jellyfish, `deep_3` marine snow and light from above.
 ///
 /// World places are the shared camera's: the window is x -0.23..0.23, y -0.5..0.5 at z 0, z towards the eye.
 namespace scene
@@ -268,8 +268,6 @@ fn Deep.touch(mut k: Deep, aspect: f32, x: f32, y: f32) {
 
 fn deep_plan(mut p: Plan) {
     p.samples = 1
-    // Deep has no bedside picture of its own yet.
-    p.spare = 0
     p.vertex_floats = 8
     p.tex_w = DEEP_TEX_W.to_u32()
     p.tex_h = DEEP_TEX_H.to_u32()
@@ -279,7 +277,7 @@ fn deep_plan(mut p: Plan) {
         + TENTACLES * grid_vertices(TENT_S, 1)
     p.pipe[0] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_WRITE }
     p.pipe[1] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_TEST }
-    p.pipe[2] = Pipe { blend: BLEND_ADD, depth: DEPTH_TEST }
+    p.pipe[3] = Pipe { blend: BLEND_ADD, depth: DEPTH_TEST }
 }
 
 /// Where the next vertex and index go.
@@ -612,6 +610,6 @@ fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     if out.shared.clock.z > 0.0 { out.add(0, 0, fish_indices, 4 * fish + 2 * DEEP_DOT) }
     out.add(1, fish_indices + rock_indices, deep_jelly_indices(), 1)
     // Snow, then by day the light from above.
-    out.add(2, 0, 6, 520)
-    if out.own[3].y > 0.01 { out.add(2, 6, 6, 1) }
+    out.add(3, 0, 6, 520)
+    if out.own[3].y > 0.01 { out.add(3, 6, 6, 1) }
 }

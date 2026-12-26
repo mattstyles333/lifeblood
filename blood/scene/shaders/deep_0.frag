@@ -17,7 +17,7 @@ vec3 rock() {
     vec3 bent = normalize(n + 1.5 * (vec3(fine.g, fine.b, g.b) - 0.5) + 1.1 * (vec3(g.g, fine.a, fine.g) - 0.5));
     vec3 albedo = mix(vec3(0.075, 0.070, 0.062), vec3(0.20, 0.17, 0.13), smoothstep(0.35, 0.75, g.r * 0.6 + g.g * 0.4));
     albedo = mix(albedo, vec3(0.42, 0.24, 0.12), smoothstep(0.70, 0.82, g.b) * smoothstep(0.45, 0.7, g.r));
-    albedo += smoothstep(0.78, 0.92, fine.b) * vec3(0.35, 0.36, 0.33);
+    albedo += smoothstep(0.84, 0.95, fine.b) * smoothstep(0.55, 0.75, g.a) * vec3(0.16, 0.17, 0.15);
     albedo *= 0.45 + 1.1 * fine.r * (0.5 + fine.a);
     float lit = pow(clamp(dot(bent, normalize(vec3(-0.25, 0.85, 0.5))), 0.0, 1.0), 1.3);
 
@@ -25,7 +25,8 @@ vec3 rock() {
     vec3 col = albedo * (lit * vec3(4.6, 4.7, 4.8) + 0.16) * (0.08 + 0.92 * top * top);
     // The pet's own soft shadow on the ledge.
     col *= 1.0 - 0.7 * exp(-dot(p.xz * vec2(1.6, 2.2), p.xz * vec2(1.6, 2.2))) * step(-0.3, p.y);
-    return col * smoothstep(-2.6, -0.9, p.y);
+    return col * smoothstep(-1.9, -0.5, p.y);
+
 }
 
 void main() {
