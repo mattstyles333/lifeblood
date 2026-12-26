@@ -10,9 +10,11 @@ internal fun RoutineAlarms.todayRows(config: HubConfig): List<Pair<String, Strin
     val day = RoutineDay.current(now, config).date
     val wake = store.wake(day)
     val allowed = allowed()
-    // As [RoutineAlarms.foreground] records one: nudges on and the morning window not over.
-    val canWake = store.enabled && RoutinePlanner.morning(config, now.atZone(config.zone).toLocalDate())
-        ?.let { now <= it.endInclusive } == true
+    // As [RoutineAlarms.foreground] records one: nudges on, and the morning window not over or, on the same date,
+    // a sleep end inside it still to be read from Health. Before the day boundary [day] is yesterday.
+    val canWake = store.enabled && RoutinePlanner.morning(config, day)?.let {
+        now <= it.endInclusive || (day == now.atZone(config.zone).toLocalDate() && sleepGranted())
+    } == true
     fun clock(at: Instant) = at.atZone(config.zone).toLocalTime().truncatedTo(ChronoUnit.MINUTES)
     return RoutinePlanner.today(config, day, wake).map { (item, time) ->
         val detail = when {

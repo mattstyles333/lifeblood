@@ -82,7 +82,7 @@ internal fun jevWords(brain: BrainStatus, keyMissing: Boolean): String = when {
         BrainStatus.Ready -> "Search and quotes ask Jev; DeepSeek answers. Hold to remove the key."
         BrainStatus.Unverified -> "Key saved. OpenRouter didn’t answer. Hold to remove."
         BrainStatus.Rejected -> "OpenRouter refused that key. Copy another, then tap."
-        BrainStatus.Refused -> "OpenRouter refused that key. Your saved key still works."
+        BrainStatus.Refused -> "OpenRouter refused that key. Your saved key stays."
         BrainStatus.Kept -> "OpenRouter didn’t answer. Your saved key stays."
         BrainStatus.NoCredit -> "OpenRouter says the key is out of credit or over its limit. Top up or raise it, then tap."
     }

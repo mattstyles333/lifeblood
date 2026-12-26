@@ -529,7 +529,6 @@ pub fn take_read(mut s: State) -> Option<ui.Id> {
 pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     let top = top_id()
     next.home.move_to(mut w, top, .Y, if s.at is .Top { 0.0 } else { c.height * 2.0 })
-    if s.to_control { show_control(mut s, c, mut w) }
     if !s.arriving { return }
     s.arriving = false
     let id = if s.at is .Top { top } else { group_id(s) }
@@ -540,25 +539,32 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     w.pending = w.pending.join(.Paint)
 }
 
-/// Scrolls Agents to Hub control once that section has been laid out: the slice may come after the page.
-priv fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
+/// The owner has the page now: it is not moved under them.
+pub fn touched(mut s: State) { s.to_control = false }
+
+/// Called after a layout. Scrolls Agents to Hub control, once per opening, when that section has been laid out: the
+/// slice may come after the page. True if it wants a frame.
+pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> bool {
+    if !s.to_control { return false }
     let page = group_id(s)
     let section = page.child("sub").child("control")
-    let .Some(at) = w.slab.shown.find(page) else { return }
-    let .Some(mark) = w.slab.shown.find(section) else { return }
+    let .Some(at) = w.slab.shown.find(page) else { return false }
+    let .Some(mark) = w.slab.shown.find(section) else { return false }
     let window = w.slab.shown.presented[at]
     let start = w.slab.shown.presented[mark]
-    if window.h <= 0.0 || start.h <= 0.0 { return }
+    if window.h <= 0.0 || start.h <= 0.0 { return false }
     for range in w.routing.displayed.scrolls {
         if range.key != page.bits { continue }
-        if w.eph.scroll_by(page, start.y - window.y - room(c).top, range.most, w.now_ns) {
+        let moved = w.eph.scroll_by(page, start.y - window.y - room(c).top, range.most, w.now_ns)
+        if moved {
             w.scroll_moved = true
             w.pending = w.pending.join(.Paint)
         }
         s.to_control = false
         s.read_at = .Some(section.child("name"))
-        return
+        return moved
     }
+    false
 }
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
