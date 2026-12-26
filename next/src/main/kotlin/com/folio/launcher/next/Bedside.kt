@@ -180,7 +180,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         on.post {
             val now = System.currentTimeMillis()
             val time = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
-            val next = if (whole) read(time, w, h) else Words(time, emptyList()) to null
+            // Asked again each time: a hand-over may begin while this shows.
+            val next = if (whole && Handover.mayWork()) read(time, w, h) else Words(time, emptyList()) to null
             post {
                 words = next.first
                 picture = next.second?.takeIf { it.width == width && it.height == height }
@@ -192,7 +193,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     private fun read(time: String, w: Int, h: Int): Pair<Words, Bitmap?> {
         val extras = ExtrasStore(context).state.value
         val look = when (val chosen = extras.bedsideLook) {
-            "theme" -> ThemeStore(context) { false }.worn.value.theme
+            "theme" -> ThemeStore(context) { daylight(context.applicationContext as FolioApp) }.worn.value.theme
             else -> Theme.of(chosen)
         }.takeIf { it == Theme.STRAND || it == Theme.WORLD } ?: Theme.CAST
         this.look = look
