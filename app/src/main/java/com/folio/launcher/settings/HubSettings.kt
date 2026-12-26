@@ -63,6 +63,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.folio.launcher.FolioApp
+import com.folio.launcher.handover.Handover
 import com.folio.launcher.hub.HubConnectResult
 import com.folio.launcher.hub.HubResult
 import com.folio.launcher.hub.HubSaved
@@ -335,6 +336,14 @@ internal fun HubSettingsPage(
                     fontSize = 16.sp,
                     modifier = Modifier.clickable(enabled = status.configured && !status.syncing) { onSyncNow() },
                 )
+                if (savedAnything && Handover.returnPending()) {
+                    Text(
+                        "Moving to Lifeblood again waits for one sync since you came back. If the hub " +
+                            "can't be reached, Disconnect lifts that (unsent events are lost).",
+                        color = PrintMute,
+                        fontSize = 13.sp,
+                    )
+                }
                 if (savedAnything) {
                     Text(
                         "Disconnect",
@@ -464,7 +473,9 @@ private fun VoiceSettings(accent: Color) {
         val selected = hub == (source.hex == null)
         val enabled = hub || source.component != null
         Row(Modifier.fillMaxWidth().height(48.dp).selectable(selected, enabled, Role.RadioButton) {
-            context.getSharedPreferences("notebook", 0).edit { putBoolean("hub", hub) }
+            if (!Handover.ifWorking { context.getSharedPreferences("notebook", 0).edit { putBoolean("hub", hub) } }) {
+                Handover.say()
+            }
             source = voiceSource(context)
         }, verticalAlignment = Alignment.CenterVertically) {
             Text(if (hub) "Your hub" else "Hex on this phone", Modifier.weight(1f),

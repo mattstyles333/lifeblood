@@ -12,6 +12,7 @@ import android.os.Process
 import android.os.UserHandle
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
+import com.folio.launcher.hub.HubScheduler
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -24,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -52,14 +54,14 @@ class HandoverProvider : ContentProvider() {
         }
         if (method == "state") {
             Handover.apply(HandoverEvent.Call(epoch))
-            return answer(app, null, reasonsNow(app))
+            return answer(app, null, runBlocking { reasonsNow(app) })
         }
         if (method !in setOf("freeze", "commit", "release", "unfreeze")) return answer(app, "version")
         if (app.safeMode && method != "release") return answer(app, "safe_mode", listOf("safe_mode"))
         if (epoch <= 0L) return answer(app, HandoverRefusal.WRONG_EPOCH.name)
         return when (method) {
             "freeze" -> freeze(app, epoch)
-            "commit" -> finish(app, Handover.apply(HandoverEvent.Commit(epoch)))
+            "commit" -> commit(app, epoch)
             "release" -> finish(app, Handover.apply(HandoverEvent.Release(epoch)))
             else -> unfreeze(app, epoch)
         }
@@ -71,6 +73,24 @@ class HandoverProvider : ContentProvider() {
             answer(app, null)
         }
         is HandoverOutcome.Refused -> answer(app, outcome.reason.name)
+    }
+
+    /**
+     * A freeze is committed only once its manifest has been returned (saved, so this process may
+     * have died in between); a repeat from `HANDED` with the same epoch is always ok.
+     */
+    private fun commit(app: FolioApp, epoch: Long): Bundle {
+        // Not beside a freeze that is still copying.
+        if (!freezing.compareAndSet(false, true)) return answer(app, "busy", listOf("busy"))
+        try {
+            val record = Handover.record()
+            if (record?.state == HandoverState.FROZEN && record.epoch == epoch && Handover.manifestEpoch() != epoch) {
+                return answer(app, HandoverRefusal.WRONG_STATE.name)
+            }
+            return finish(app, Handover.apply(HandoverEvent.Commit(epoch)))
+        } finally {
+            freezing.set(false)
+        }
     }
 
     /** Ends only the freeze of [epoch]; already working is already so. */
@@ -88,9 +108,13 @@ class HandoverProvider : ContentProvider() {
         if (!freezing.compareAndSet(false, true)) return answer(app, "busy", listOf("busy"))
         try {
             // Asked before anything stops: a plain refusal costs Opagent no restart.
-            val early = reasonsNow(app)
+            val early = runBlocking { reasonsNow(app) }
+            // So the next try can succeed: the return's first sync is what `busy` waits for.
+            if (runCatching { runBlocking { returnUnsynced(app) } }.getOrDefault(false)) runCatching { HubScheduler.enqueueNow(app, 0L, "unlock") }
             if (Handover.record()?.state == HandoverState.HANDED) return answer(app, "handed", early)
             if (early.isNotEmpty()) return answer(app, early.first(), early)
+            // An earlier try of this epoch may have returned a manifest; this one hasn't yet.
+            if (!Handover.saveManifestEpoch(0L)) return answer(app, HandoverRefusal.NOT_SAVED.name)
             val frozen = Handover.apply(HandoverEvent.Freeze(epoch))
             if (frozen is HandoverOutcome.Refused) return answer(app, frozen.reason.name)
             val job = scope.async { runCatching { prepare(app, epoch) }.getOrElse { Prepared.No("busy") } }
@@ -99,6 +123,7 @@ class HandoverProvider : ContentProvider() {
             // An unfreeze (Stop, the timeout) may have arrived while this ran.
             val still = Handover.apply(HandoverEvent.Call(epoch))
             if (prepared is Prepared.Yes && still is HandoverOutcome.Refused) prepared = Prepared.No(still.reason.name)
+            if (prepared is Prepared.Yes && !Handover.saveManifestEpoch(epoch)) prepared = Prepared.No("busy")
             return when (val result = prepared) {
                 is Prepared.Yes -> answer(app, null).apply {
                     putString("manifest_sha256", result.manifest.sha256)
@@ -125,8 +150,11 @@ class HandoverProvider : ContentProvider() {
 
     /** With the work locks held: reasons again, everything to disk, the copy, then the stop. */
     private suspend fun prepare(app: FolioApp, epoch: Long): Prepared = holdingWorkLocks<Prepared>(app) {
+        // An unfreeze or the timeout may have landed while the locks were waited for.
+        fun frozen() = Handover.apply(HandoverEvent.Call(epoch)) is HandoverOutcome.Done
         val late = reasonsNow(app)
         when {
+            !frozen() -> Prepared.No("busy")
             late.isNotEmpty() -> Prepared.No(late.first())
             !HandoverSnapshot.flush(app) -> Prepared.No("busy")
             else -> {
@@ -135,17 +163,31 @@ class HandoverProvider : ContentProvider() {
                     Prepared.No("space")
                 } else {
                     currentCoroutineContext().ensureActive()
-                    stopWork(app)
-                    Prepared.Yes(manifest)
+                    if (!frozen()) {
+                        Prepared.No("busy")
+                    } else {
+                        stopWork(app)
+                        Prepared.Yes(manifest)
+                    }
                 }
             }
         }
     } ?: Prepared.No("busy")
 
-    private fun reasonsNow(app: FolioApp): List<String> {
+    /**
+     * Back from Lifeblood, a hub pair saved and no sync yet: freezing now could run a hub `do`
+     * twice. Disconnecting the hub lifts it.
+     */
+    private suspend fun returnUnsynced(app: FolioApp): Boolean {
+        if (app.safeMode || !Handover.returnPending()) return false
+        val prefs = app.prefsStore.data.first()
+        return prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()
+    }
+
+    private suspend fun reasonsNow(app: FolioApp): List<String> {
         if (app.safeMode) return listOf("safe_mode")
         val reasons = try {
-            HandoverSnapshot.reasons(app)
+            HandoverSnapshot.reasons(app) + if (returnUnsynced(app)) listOf("busy") else emptyList()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

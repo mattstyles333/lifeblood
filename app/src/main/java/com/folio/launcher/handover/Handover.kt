@@ -45,6 +45,7 @@ object Handover {
     private const val KEY_CALL_ELAPSED = "call_elapsed"
     private const val KEY_CALL_BOOT = "call_boot"
     private const val KEY_MOVED = "moved"
+    private const val KEY_MANIFEST = "manifest_epoch"
     private const val RESTART_DELAY_MS = 2_000L
     private const val WAKE_DELAY_MS = 3_000L
 
@@ -103,7 +104,7 @@ object Handover {
         else HandoverRole.GIVER
 
     /** The gate: two volatile reads once the record is loaded. */
-    fun mayWork(): Boolean = !restarting && record()?.state == HandoverState.ACTIVE
+    fun mayWork(): Boolean = record()?.state == HandoverState.ACTIVE && !restarting
 
     /**
      * Runs [block] with the gate held open: no change of state can land inside it, so what it saves
@@ -144,6 +145,20 @@ object Handover {
             val stuck = record == null || record.state == HandoverState.HANDED && !taker
             HandoverNotice.update(app, stuck, unreadable = record == null, takerInstalled = taker)
         }
+    }
+
+    /** The epoch whose manifest the giver last returned, 0 for none: only that one may be committed. */
+    fun manifestEpoch(): Long = synchronized(lock) {
+        val app = context?.takeIf(::exists) ?: return 0L
+        prefs(app).getLong(KEY_MANIFEST, 0L)
+    }
+
+    /** Saved, so a death between the manifest and `commit` keeps it; false when it couldn't be. */
+    fun saveManifestEpoch(epoch: Long): Boolean = synchronized(lock) {
+        val app = context ?: return false
+        // No file yet: nothing to forget, and a file without a state would read as damaged.
+        if (!exists(app)) return epoch == 0L
+        prefs(app).edit().putLong(KEY_MANIFEST, epoch).commit()
     }
 
     /** Just before the first thing that registers work. */
@@ -262,6 +277,8 @@ object Handover {
             // A death inside the first save: it never returned, so nothing was answered or given away.
             // A later save keeps the file before it, which Android puts back itself.
             ?: return if (firstSaveMark(app).exists()) initial else null
+        // A death after the first save and before its mark went: a later damaged file must not count.
+        firstSaveMark(app).delete()
         return HandoverRecord(
             state = state,
             epoch = saved.getLong(KEY_EPOCH, 0L),

@@ -80,7 +80,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     fun enable(on: Boolean) {
-        store.enable(on)
+        if (!Handover.ifWorking { store.enable(on) }) return Handover.say()
         if (!on) profiles.change(null, false)
     }
 
@@ -130,14 +130,17 @@ internal class PlaceTracker(private val app: FolioApp) {
         if (!Handover.mayWork()) return Handover.say()
         if (!app.hub.status.value.configured || !app.precise()) return
         val radius = place.radiusM ?: 150
-        store.set(place.copy(lat = fix.latitude, lon = fix.longitude, radiusM = radius))
-        app.hub.placeEvent("place_set", buildJsonObject {
-            put("place_id", place.id)
-            put("name", place.name)
-            put("lat", fix.latitude)
-            put("lon", fix.longitude)
-            put("radius_m", radius)
-        })
+        val saved = Handover.ifWorking {
+            store.set(place.copy(lat = fix.latitude, lon = fix.longitude, radiusM = radius))
+            app.hub.placeEvent("place_set", buildJsonObject {
+                put("place_id", place.id)
+                put("name", place.name)
+                put("lat", fix.latitude)
+                put("lon", fix.longitude)
+                put("radius_m", radius)
+            })
+        }
+        if (!saved) return Handover.say()
         locate(fix)
         scope.launch { register() }
     }

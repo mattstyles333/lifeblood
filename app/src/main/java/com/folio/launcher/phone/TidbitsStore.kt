@@ -1,6 +1,7 @@
 package com.folio.launcher.phone
 
 import android.content.Context
+import com.folio.launcher.handover.Handover
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
@@ -96,7 +97,7 @@ internal class TidbitsStore(context: Context) {
     }
 
     /** Marks one current line tapped or dismissed (or shown again) and records history. */
-    fun mark(id: String, state: TidbitState, nowMs: Long) {
+    fun mark(id: String, state: TidbitState, nowMs: Long) = whileWorking {
         update { old ->
             val index = old.current.indexOfFirst { it.id == id }
             if (index < 0) return@update old
@@ -114,12 +115,20 @@ internal class TidbitsStore(context: Context) {
     }
 
     /** Drops expired current lines and history older than 48 hours (or beyond twenty). */
-    fun prune(nowMs: Long) {
+    fun prune(nowMs: Long) = whileWorking {
         update { old ->
             val current = old.current.filter { it.expiresAtMs > nowMs }
             val history = pruneHistory(old.history, nowMs)
             TidbitsSnapshot(current = current, history = history)
         }
+    }
+
+    /**
+     * For the writers outside the sync lock: nothing lands behind a hand-over's copy. A sync's own
+     * [replace] is not gated, as its reply counts as applied and the freeze waits for it.
+     */
+    private fun whileWorking(block: () -> Unit) {
+        Handover.ifWorking(block)
     }
 
     /** Forgets everything and removes the file, off main, ahead of any later write. */

@@ -41,6 +41,8 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     companion object {
         /** Held by the drain; the hand-over takes it to stop work. */
         internal val lock = Mutex()
+        /** For edits and deletes, so none waits on an upload; the hand-over takes it too. */
+        internal val editLock = Mutex()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val changes = MutableStateFlow(0)
         @Volatile private var recording: File? = null

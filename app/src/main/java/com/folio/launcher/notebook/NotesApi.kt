@@ -64,14 +64,14 @@ internal class NotesApi(private val app: FolioApp, val address: String) {
     }
 
     suspend fun get(id: String) = request(id, parse = ::note)
-    // Checked and sent under the notes mutex: a freeze takes it, so nothing is in flight behind it.
-    suspend fun delete(id: String): Boolean = NotesOutbox.lock.withLock {
+    // Checked and sent under the edit mutex: a freeze takes it, so nothing is in flight behind it.
+    suspend fun delete(id: String): Boolean = NotesOutbox.editLock.withLock {
         if (!Handover.mayWork()) {
             Handover.say()
             false
         } else request(id, method = "DELETE") { true } == true
     }
-    suspend fun edit(id: String, text: String): Note? = NotesOutbox.lock.withLock {
+    suspend fun edit(id: String, text: String): Note? = NotesOutbox.editLock.withLock {
         if (!Handover.mayWork()) {
             Handover.say()
             null

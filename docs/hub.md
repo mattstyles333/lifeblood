@@ -295,11 +295,13 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   reminders, approvals, geofences, transitions and a place's ring limit. Reminders taken off screen come back.
   `Unfreeze` names its epoch.
 - **Restart:** every later change to `ACTIVE` restarts the process. From just before the save the gate stays shut and a
-  press says so. The process ends about 2 s later, once the sync and notes locks are free and no receipt is `running`; after
+  press says so. The process ends about 2 s later, once the sync lock and both notes mutexes are free and no receipt is `running`; after
   60 s of waiting it ends anyway, and a receipt still running is later reported `failed:interrupted`, never re-run. An alarm
   that reaches the old process is set again and holds its broadcast, so a suspended phone still finishes the restart.
 - **Return** (`HANDED` -> `ACTIVE` only): the first successful sync saves the hub's `server_time` before applying anything,
-  omits the cached versions and sends the push token again. `do`, `settings_set` and `layout_set` items created at or
+  omits the cached versions and sends the push token again. Until that sync, with a hub pair saved, `freeze` answers
+  `busy` (and asks for a sync), so a `do` can't run twice. If the hub stays unreachable, Settings › Hub › Disconnect
+  lifts it, at the cost of the unsent events; the screen says so. `do`, `settings_set` and `layout_set` items created at or
   before that time (and due by then) are recorded failed `moved`.
 - Handed over with Lifeblood uninstalled, or the record unreadable: each process start posts one notification. A death
   inside the very first save is told apart by a marker file and leaves the app in its first state.
@@ -314,8 +316,14 @@ and `release` work. In any other application id the build gives the provider ano
 (`app/build.gradle.kts`), so both apps can be installed.
 
 - **Freeze** (`HandoverSnapshot`): reasons, `FROZEN`, the work locks, reasons again, every pending save to disk, a
-  hashed copy in `noBackupFilesDir/handover_out/<epoch>/`, then `stopWork`. 10 s for each wait, 30 s in all; running
+  hashed copy in `noBackupFilesDir/handover_out/<epoch>/`, then `stopWork`. It checks that it is still `FROZEN` with its
+  epoch after the locks, before `stopWork` and before answering. 10 s for each wait, 30 s in all; running
   out ends the freeze. Free space is checked first.
+- **Commit:** from `FROZEN` only once that epoch's manifest has been returned (saved as `manifest_epoch`, so it holds
+  if the process dies in between); a repeat from `HANDED` is always ok.
+- **Late writes:** notes, events, gym sets, routine ticks, places, the Hub control app lists and tidbits set on the
+  phone are checked and written or queued inside `Handover.ifWorking`. Sync, its cached files and Disconnect hold the sync
+  lock. Settings (`prefs_json`), usage, search picks and pictures aren't gated: a change after the copy stays in Opagent.
 - **Copy:** `openFile` gives a read-only pipe of a manifest item, only while frozen with that epoch. Prefs files move as
   typed JSON with named keys only; `was.json` says which permissions and switches were on.
 - The copy holds keys and notes: it is deleted at commit, unfreeze, timeout and any process start without that freeze.

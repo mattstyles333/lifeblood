@@ -201,7 +201,7 @@ internal object HandoverSnapshot {
 
     private fun wanted(file: String, key: String): Boolean = when (file) {
         "gym" -> key == "lastId"
-        "routine" -> key in setOf("enabled", "seen", "pending") || ROUTINE_DAY.matches(key)
+        "routine" -> key in setOf("enabled", "seen", "pending", "withdrawn") || ROUTINE_DAY.matches(key)
         "folio_places" -> key in setOf("enabled", "home", "work", "gym")
         "notebook" -> key == "hub"
         "folio_hub_control" -> key in setOf("protected_apps", "protected_apps_version", "messaging_apps")

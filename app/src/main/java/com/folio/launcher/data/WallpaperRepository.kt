@@ -77,16 +77,15 @@ class WallpaperRepository(private val context: Context) : PrintFiles {
     }
 
     override suspend fun addToRoll(uri: Uri): String? = withContext(Dispatchers.IO) {
-        val dest = runCatching {
-            rollDir.mkdirs()
-            File.createTempFile("photo", ".jpg", rollDir)
-        }.getOrNull() ?: return@withContext null
-        if (runCatching { encodeForPrint(uri, dest) }.getOrDefault(false)) {
-            dest.name
-        } else {
-            dest.delete()
-            null
-        }
+        // Written outside the roll and renamed in, so a hand-over never copies half a picture.
+        val temp = runCatching { File.createTempFile("photo", ".jpg", context.cacheDir) }
+            .getOrNull() ?: return@withContext null
+        val dest = File(rollDir, temp.name)
+        val saved = runCatching {
+            encodeForPrint(uri, temp) && (rollDir.isDirectory || rollDir.mkdirs()) && temp.renameTo(dest)
+        }.getOrDefault(false)
+        if (!saved) temp.delete()
+        dest.name.takeIf { saved }
     }
 
     override suspend fun showFromRoll(name: String): Boolean = withContext(Dispatchers.IO) {

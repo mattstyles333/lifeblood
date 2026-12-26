@@ -110,7 +110,10 @@ internal class GymStore(private val app: Context, private val queue: HubEventsSt
             }
         }
         failed.value = !queue.saveWorkout(event)
-        if (failed.value) return false
+        if (failed.value) {
+            if (!Handover.mayWork()) Handover.say()
+            return false
+        }
         if (type == "gym_set") waiting.value = true
         current.value = GymLog.merge(block, listOf(event))
         HubScheduler.enqueueNow(app, if (type == "gym_finish") 0L else 10_000L, "unlock")

@@ -332,6 +332,7 @@ internal class HubSync(
         var ackNeeded = false
         val result = syncLock.withLock {
             if (!HubAttempt.isCurrent(attempt)) return@withLock HubConnectResult.Cancelled
+            if (!Handover.mayWork()) return@withLock HubConnectResult.Refused(Handover.refusal())
             val outcome = performSync(
                 address = url,
                 token = secret,
@@ -382,6 +383,8 @@ internal class HubSync(
         updateStatus { HubStatus(configured = false) }
         scope.launch {
             syncLock.withLock {
+                // A freeze that got the lock first has copied all this; keep it as it was copied.
+                if (!Handover.mayWork()) return@withLock Handover.say()
                 clearFeed()
                 eventsStore.clear()
                 stateStore.clear()
