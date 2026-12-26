@@ -212,9 +212,10 @@ priv fn drawn<Msg>(mut v: ui.View<Msg>, key: str, words: str, x: f32, y: f32, w:
     v.decorative()
 }
 
-/// A disc of radius `r`: a ring as wide as its radius.
+/// A disc of radius `r`: a line of no length with round ends, so that discs and bars lie over one another in the
+/// order they are drawn.
 priv fn disc(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
-    c.arc(ui.canvas.Pt.new(x, y), r * 0.5, 0.0, 6.2832, ui.canvas.StrokeStyle { width: r, ink })
+    c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + 0.01, y), ui.canvas.StrokeStyle { width: r * 2.0, ink, caps: ui.CAP_ROUND })
 }
 
 priv fn quad(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
@@ -246,6 +247,8 @@ priv fn bloody(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, red: ui.Color) {
     disc(mut c, x + r * 0.40, y + r * 0.95, r * 0.22, red)
     disc(mut c, x - r * 1.04, y + r * 0.22, r * 0.24, red)
     disc(mut c, x + r * 1.04, y - r * 0.14, r * 0.24, red)
+    // Twice: one pass of a stroke lets a little of what is under it through.
+    disc(mut c, x, y, r, red)
     disc(mut c, x, y, r, red)
     let eye = ui.Color.from_rgb(0x171514, 1.0)
     disc(mut c, x - r * 0.34, y - r * 0.18, r * 0.11, eye)
@@ -317,7 +320,7 @@ priv fn cast_picture<Msg>(mut v: ui.View<Msg>, l: Look, time: str, w: f32, h: f3
     let second = top + size * 0.86
     v.canvas_static("art", ui.Size { w, h }) { mut c =>
         // A window's light on the wall: two panes wide, three high, leaning.
-        let light = l.ink.with_alpha(0.045)
+        let light = l.ink.with_alpha(0.035)
         for i in 0..2u64 {
             for j in 0..3u64 {
                 let x = 6.0 * k + i.to_f32() * 17.0 * k + j.to_f32() * 8.0 * k
@@ -457,7 +460,7 @@ priv fn points(mut c: ui.canvas.Ctx, l: Look, w: f32, h: f32) {
         c.line(ui.canvas.Pt.new(8.0 * k, y), ui.canvas.Pt.new(w - 6.0 * k, y), faint)
     }
     let at = ui.canvas.Pt.new(w * 0.5, h * 0.56)
-    disc(mut c, at.x, at.y, 46.0 * k, l.ground)
+    c.arc(at, 23.0 * k, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 46.0 * k, ink: l.ground })
     c.arc(at, 42.0 * k, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 2.0 * k, ink: l.accent })
     disc(mut c, at.x, at.y, 9.0 * k, l.accent)
     disc(mut c, w * 0.22, h * 0.73, 5.0 * k, l.live)
