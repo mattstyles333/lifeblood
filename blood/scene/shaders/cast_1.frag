@@ -76,21 +76,20 @@ mediump vec3 floor_at(vec2 px) {
     // Where the glass stands, and whether there is liquid low in it.
     float stand = sculpture(vec2(px.x, floor_y - u * 2.0), i);
     float red = step(level_of(i), floor_y - u * 8.0);
-    // Red light let through, lying on the stone just in front: a tight pool and sharp threads of it.
-    float near = smoothstep(u * 9.0, -u * 4.0, sculpture(vec2(px.x - dy * 0.9, floor_y - u * 5.0), i)) * red;
+    // Where the glass stands it keeps the light off the stone, close under it and softly round it.
+    c *= 1.0 - 0.72 * smoothstep(u * 9.0, -u * 3.0, stand) * exp(-dy / (u * 5.0));
+    // Red light let through, lying on the stone just in front: a tight pool, and broad ones further out where the
+    // liquid's curve gathers it, leaning away from the window.
+    float near = smoothstep(u * 9.0, -u * 4.0, sculpture(vec2(px.x - dy * 0.7, floor_y - u * 5.0), i)) * red;
     float pool = exp(-dy / (u * 3.2)) * near;
-    c += RED * pool * (0.55 + 0.45 * noise(vec2(px.x / (u * 9.0), dy / (u * 3.0)))) * (1.0 + PULSE);
-    // The threads run forward from the glass, away from the window: long one way, fine the other.
-    float along = px.x - dy * 1.5;
-    float bend = noise(vec2(along / (u * 14.0), dy / (u * 9.0))) * u * 4.0;
-    float a1 = noise(vec2((along + bend) / (u * 2.6), dy / (u * 30.0) + 7.0));
-    float a2 = noise(vec2((along - bend - dy * 0.5) / (u * 4.4), dy / (u * 22.0) + 2.0));
-    float thread = pow(1.0 - abs(a1 * 2.0 - 1.0), 7.0) * smoothstep(0.35, 0.75, a2)
-        + 0.5 * pow(1.0 - abs(a2 * 2.0 - 1.0), 9.0) * smoothstep(0.30, 0.70, a1);
-    c += (RED_HOT * 0.55 + vec3(0.04, 0.015, 0.01)) * thread * near * exp(-dy / (u * 7.5)) * smoothstep(0.0, u * 1.2, dy) * fade;
-    // Broad pools of red light further out, where the liquid's curve gathers it.
-    float lobe = noise(vec2(along / (u * 16.0), dy / (u * 14.0) + 4.0));
-    c += RED * 0.55 * sq(smoothstep(0.45, 0.85, lobe)) * near * exp(-dy / (u * 11.0)) * smoothstep(0.0, u * 3.0, dy) * fade;
+    c += RED * pool * (0.60 + 0.40 * noise(vec2(px.x / (u * 12.0), dy / (u * 5.0)))) * (1.0 + PULSE);
+    float along = px.x - dy * 0.9;
+    float bend = noise(vec2(along / (u * 20.0), dy / (u * 12.0))) * u * 7.0;
+    float lobe = noise(vec2((along + bend) / (u * 15.0), dy / (u * 9.0) + 4.0));
+    float out_there = near * smoothstep(0.0, u * 2.5, dy) * fade;
+    c += RED * 0.85 * smoothstep(0.40, 0.95, lobe) * exp(-dy / (u * 11.0)) * out_there;
+    // Their bright hearts.
+    c += (RED_HOT * 0.22 + vec3(0.03, 0.010, 0.006)) * sq(smoothstep(0.55, 0.92, lobe)) * exp(-dy / (u * 8.0)) * out_there;
     // The dark line where it touches, and the bright one just under it.
     c *= 1.0 - 0.85 * smoothstep(u * 2.0, -u * 1.5, stand) * exp(-dy / (u * 1.4));
     c += (RED_HOT * 0.55 * red + window_tone() * 0.05) * smoothstep(u * 0.5, -u * 3.0, stand) * bump(dy, u * 1.9, u * 0.55);

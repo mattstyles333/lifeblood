@@ -21,7 +21,7 @@ import digits  # noqa: E402
 HERE = Path(__file__).resolve().parent
 TMP = Path(os.environ.get("CAST_TMP", "/tmp/opencode/castbake"))
 CW, CH, FINE, G, FAT = digits.CELL_W, digits.CELL_H, digits.FINE, 4, 3.5
-TRACE_W, SAMPLES = 448, 3
+TRACE_W, SAMPLES = 448, 6
 CLOSE = 8.0
 LIGHT_MAX = 4.0
 
@@ -89,6 +89,9 @@ def preview(data):
 def planes(data):
     """The bytes the scene reads: the lights (11 shapes of 448 x 560 x 4) and the fields (224 x 280 x 4)."""
     soft = data[..., :4].copy()
+    # A lone bright or dark texel is the trace's noise, seen as speckle on the glass's edges: the middle of nine.
+    near = [np.roll(soft, (j, i), (1, 2)) for j in (-1, 0, 1) for i in (-1, 0, 1)]
+    soft = np.median(np.stack(near), axis=0)
     # The finest lines alias on a phone's pixels: one pass of a 1 2 1 blur each way takes the stitching off them.
     for axis in (1, 2):
         soft = (np.roll(soft, 1, axis) + 2 * soft + np.roll(soft, -1, axis)) / 4

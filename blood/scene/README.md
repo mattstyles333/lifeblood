@@ -81,9 +81,14 @@ angles, where it leaves on the wall, how much air it crossed). Liquid is Beer's 
   a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
 - **Views**: Sessions wears the digits down as one low vessel fills out, its top at the pet's feet; the app sheet sinks
   them to the bottom edge, out of focus, with a glass bar on each floor mark; other pages keep window and floor.
+- **The clock box**: off Home the interface tells none, so the digits are laid out from the last one that had a width.
+- **Textures**: the bake and the atlas are made in two ticks (unpack, then upload), when Cast is first on screen; building
+  ahead for a double tap compiles its pipelines only. They are freed once Cast is left, and after five minutes hidden
+  (the shell ticks once while paused). The way back costs the unpack and upload again, about 60 to 90 ms and 25 to 35 ms
+  on a loaded desk: a pause in the 3D ground, not measured on a phone.
 - **Weather**: rain runs down the window, snow, cold and rain soften its light; night is moonlight and a low lamp.
 - **Remake the glass**: `python3 -P tools/cast_bake.py MPLUSRounded1c-Black.ttf` (C tracer `tools/cast_bake.c`, about
-  2 min on 96 cores) writes `cast_data.blood`: 1.1 MB deflated, unpacked into one 2688x1470 texture when the stage
+  8 min on 96 cores) writes `cast_data.blood`: 1.1 MB deflated, unpacked into one 2688x1470 texture when the stage
   starts. `--repack` packs the last trace again. Then `tools/digits.py MPLUSRounded1c-Black.ttf cast` for the atlas the
   floor and shadows use; `CAST_LEFT`, `CAST_WIDE`, `CAST_INK` in `cast.blood` are the grown ink's measures.
 

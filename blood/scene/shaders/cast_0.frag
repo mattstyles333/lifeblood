@@ -80,8 +80,10 @@ mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back
     col += tone * (1.0 - wet) * (1.0 - g.through * 0.5) * g.ink * 0.075 * exp(-sq(p.x / 0.58) - sq(p.y / 0.90));
     // Where the wall turns away it still catches something of the room, never a black line.
     col += tone * (1.0 - g.through) * g.ink * mix(0.022, 0.006, wet);
-    col += mix(tone, vec3(1.0), 0.25) * g.window * mix(1.0, 0.55, CLOUD) * mix(vec3(1.06, 0.93, 0.87), vec3(0.62, 0.16, 0.12), wet * 0.85) * side;
-    col += tone * vec3(1.0, 0.90, 0.86) * side * g.rim * mix(vec3(0.82), vec3(0.75, 0.07, 0.05), wet * 0.85);
+    // Soft at their brightest, and rosy.
+    float shone = g.window / (1.0 + 0.45 * g.window) * 1.12, lined = g.rim / (1.0 + 0.45 * g.rim) * 1.12;
+    col += mix(tone, vec3(1.0), 0.20) * shone * mix(1.0, 0.55, CLOUD) * mix(vec3(1.08, 0.86, 0.81), vec3(0.62, 0.16, 0.12), wet * 0.85) * side;
+    col += tone * vec3(1.02, 0.83, 0.79) * side * lined * mix(vec3(0.82), vec3(0.75, 0.07, 0.05), wet * 0.85);
     return col;
 }
 
