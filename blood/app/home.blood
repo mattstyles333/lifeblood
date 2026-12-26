@@ -120,8 +120,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => next.home_strand.draw(c, mut v)
         .Cast => next.home_cast.draw(c, mut v)
         .World => next.home_world.draw(c, mut v)
-        // Today's Home until Voyage's own.
-        .Voyage => false
+        .Voyage => next.home_voyage.draw(c, mut v)
     }
     if staged { return }
     let followed = next.lines.shows(c)

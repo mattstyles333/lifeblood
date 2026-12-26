@@ -223,7 +223,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => { next.home_strand.lines(s, c, mut v); return }
         .Cast => { next.home_cast.lines(s, c, mut v); return }
         .World => { next.home_world.lines(s, c, mut v); return }
-        .Voyage | .Plain => {}
+        .Voyage => { next.home_voyage.lines(s, c, mut v); return }
+        .Plain => {}
     }
     let look = c.look
     let lines = c.model.home.lines
