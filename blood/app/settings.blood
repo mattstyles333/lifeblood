@@ -909,6 +909,7 @@ pub fn put_away(mut s: State) {
 
 /// The Home button: straight out, with nothing to watch.
 pub fn close(mut s: State) {
+    s.from_extras = false
     back(mut s)
     s.read_at = .None
 }
@@ -997,7 +998,6 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Open { group } => enter(mut s, group)
         .Back => back(mut s)
         .Extras(it) => {
-            s.stale = []
             match it {
                 .Set { key, value } => {
                     s.extras.asking = false
