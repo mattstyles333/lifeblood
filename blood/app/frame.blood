@@ -54,12 +54,13 @@ pub struct Frame {
     held: Vec<Held> = []
     /// Set only while one page is built out of sight, to warm its text: its place among the pages.
     warm: Option<u64> = .None
-    /// How tall the media access hint and the quote were when last drawn, 0 while unknown; for which quote, and at
-    /// which size and theme. See `hint_fit`.
+    /// How tall the media access hint and the quote were measured, 0 while unknown; and for which size, theme and
+    /// words. See `hint_fit`.
     hint_tall: f32 = 0.0
     quote_tall: f32 = 0.0
-    quote_of: str = ""
     sized_for: str = ""
+    /// How many times the look has changed: heights measured before the last change are another look's.
+    pub looks: u64 = 0
     /// How many times the tree has been declared, and which of those `asks` is from.
     draws: std.sync.Atomic<u64>
     scanned: u64 = 0
@@ -782,6 +783,7 @@ pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     look.calm = f.c.look.calm
     look.curve = f.c.look.curve
     f.c.look = look
+    f.looks += 1u64
     // The native editors take their ink and face once, at the end.
     if !f.shift.moving(now_ns) && (f.asked != "" || theme_of(f.c.model.look.theme) == f.shift.theme) {
         f.turning = false
@@ -922,52 +924,73 @@ pub fn Frame.warm_end(mut f: Frame, move real: kit.Look) {
     f.warm = .None
 }
 
-/// After a layout: whether the media access hint fits in what the hub's lines, and the quote, leave. True when it has
-/// to go or can come back, so that the tree is built again.
+/// After a layout: whether the media access hint fits in what the hub's lines, and the quote, leave. True when what the
+/// tree holds of it has to change, so that it is built again; the caller then asks once more, before anything is shown.
+///
+/// It is shown only by a fit worked out from heights measured at this size, in this theme and for these words. While
+/// one of them is unknown it is laid out unseen, and so is a copy of the quote, which the pet may keep out of the tree.
 ///
 /// Home gives way in one order, and nothing decides by what it decided itself. The hub's lines, the one that needs the
 /// owner among them, come first and ask nobody. Then this hint: it reads where they end and how tall it and the quote
-/// are, never whether either is drawn now. Then the pet (`pet_fit`), which reads whether the hint is there. Then the
-/// quote, which reads where the pet is. So the quote counts here while there is one to show, whether or not the pet
-/// leaves it room. Its height is known only from drawing it, so for one quote it is kept and only grows: learning it
-/// can take the hint away, and nothing can bring it back.
+/// are. Then the pet (`pet_fit`), which reads whether the hint is shown. Then the quote, which reads where the pet is.
+/// So the quote counts here while there is one to show, whether or not the pet leaves it room.
 pub fn Frame.hint_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
-    let hidden = false
-    if f.c.model.home.hint == "media" && next.lines.shows(f.c) {
-        // At another size or in another theme both are other heights: the hint shows again to be measured.
-        let sized = "${f.c.width}\n${f.c.height}\n${f.c.look.pt(15.0)}\n${f.c.model.look.theme}\n${f.turning}"
-        if sized != f.sized_for {
-            f.sized_for = sized.clone()
-            f.hint_tall = 0.0
-            f.quote_tall = 0.0
-            if f.c.hint_hidden {
-                f.c.hint_hidden = false
-                return true
-            }
-        }
-        let page = next.within(.Lines).child("page")
-        let playback = next.within(.Playback).child("playback")
-        // The top of the controls' room is the same with the hint or without.
-        // Not the lines' own boxes: they give way to what is under them, and the rows run on past.
-        let .Some(under) = w.rect_of(playback.child("room")) else { return false }
-        let .Some(end) = next.lines.bottom(f.c, w) else { return false }
-        let free = under.y - end
-        if next.lines.quoting(f.screens.lines, f.c) {
-            // Another quote's height stands until this one has been drawn.
-            if w.rect_of(page.child("arrival").child("said")) is .Some(said) {
-                let words = "${f.c.model.home.quote}\n${f.c.model.home.author}"
-                f.quote_tall = if words == f.quote_of { std.num.max<f32>(said.h, f.quote_tall) } else { said.h }
-                f.quote_of = words.clone()
-            }
-            free -= f.quote_tall
-        }
-        // What the hint takes, with the gap under it.
-        if w.rect_of(playback.child("media_hint")) is .Some(hint) { f.hint_tall = under.y - hint.y }
-        hidden = free < f.hint_tall
+    let was = f.c.hint
+    if f.c.model.home.hint != "media" {
+        // Nothing of it is in the tree.
+        f.c.hint = .Unseen
+        f.sized_for = ""
+        return false
     }
-    if hidden == f.c.hint_hidden { return false }
-    f.c.hint_hidden = hidden
-    true
+    let followed = next.lines.shows(f.c)
+    let quoting = next.lines.quoting(f.screens.lines, f.c)
+    // Nothing over it to run into.
+    if !followed && !quoting {
+        f.c.hint = .Shown
+        return was != .Shown
+    }
+    let words = if quoting { "${f.c.model.home.quote}\n${f.c.model.home.author}" } else { "" }
+    let sized = "${f.c.width}\n${f.c.look.pt(15.0)}\n${f.looks}\n${words}"
+    if sized != f.sized_for {
+        f.sized_for = sized.clone()
+        f.hint_tall = 0.0
+        f.quote_tall = 0.0
+    }
+    let page = next.within(.Lines).child("page")
+    let playback = next.within(.Playback).child("playback")
+    // The top of the controls' room is the same with the hint or without.
+    // Not the lines' own boxes: they give way to what is under them, and the rows run on past.
+    let room = w.rect_of(playback.child("room"))
+    if room is .Some(under) {
+        // What the hint takes, with the gap under it.
+        if w.rect_of(playback.child("media_hint")) is .Some(hint) { f.hint_tall = std.num.max<f32>(under.y - hint.y, f.hint_tall) }
+        if w.rect_of(playback.child("media_unseen")) is .Some(hint) { f.hint_tall = std.num.max<f32>(under.y - hint.y, f.hint_tall) }
+    }
+    if quoting {
+        if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.quote_tall = std.num.max<f32>(said.h, f.quote_tall) }
+        if w.rect_of(page.child("quote_room")) is .Some(said) { f.quote_tall = std.num.max<f32>(said.h, f.quote_tall) }
+    }
+    f.c.hint = .Unseen
+    if room is .Some(under) && f.hint_tall > 0.0 && (!quoting || f.quote_tall > 0.0) {
+        // Where the last line ends, and where the quote would start: under the lines' ground, or at its page's top.
+        let last: Option<f32> = .None
+        let start: Option<f32> = .None
+        if followed {
+            last = next.lines.bottom(f.c, w)
+            if w.rect_of(page.child("top")) is .Some(rows) { start = .Some(rows.y + rows.h) }
+        } else if w.rect_of(page) is .Some(whole) {
+            last = .Some(whole.y)
+            start = .Some(whole.y)
+        }
+        if last is .Some(end) {
+            if start is .Some(from) {
+                // The quote's soft lower edge may run under the hint; its words may not.
+                let taken = if quoting { std.num.max<f32>(end, from + f.quote_tall - next.home.SOFT) } else { end }
+                f.c.hint = if under.y - taken >= f.hint_tall { .Shown } else { .Hidden }
+            }
+        }
+    }
+    f.c.hint != was
 }
 
 /// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.

@@ -225,6 +225,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             v.spacer("room", .Fill, .Fill)
             next.home.quote(c, mut v, quote_wanted(s, c))
         }
+        if c.model.home.hint == "media" && c.hint is .Unseen && quoting(s, c) { next.home.quote_room(c, mut v) }
     }
 }
 

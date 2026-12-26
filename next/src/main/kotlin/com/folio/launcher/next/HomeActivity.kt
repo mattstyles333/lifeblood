@@ -304,6 +304,7 @@ class HomeActivity : Activity() {
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
         main.removeCallbacks(count)
+        numbersRun++
         ledger.close()
         runCatching { unregisterReceiver(changes) }
     }
@@ -374,15 +375,22 @@ class HomeActivity : Activity() {
         home?.postEvent(Bridge.HOLD, Bridge.hold(x, y, resources.displayMetrics.density))
     }
 
+    /** Which run of the numbers line a number was asked in: one that comes after it has ended is dropped. */
+    private var numbersRun = 0
+
     /** A line at once and then each second while the numbers line shows; nothing while it doesn't. */
     private fun countNow() {
         main.removeCallbacks(count)
+        numbersRun++
         if (visible) main.post(count)
     }
 
     private fun sendNumbers() {
         val view = home ?: return
-        scene?.numbers { view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
+        val run = numbersRun
+        scene?.numbers {
+            main.post { if (run == numbersRun) view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
+        }
     }
 
     private fun line(now: SceneNumbers): String = when (now.state) {

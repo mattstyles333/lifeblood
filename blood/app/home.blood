@@ -150,24 +150,39 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
     let shown = wanted && !words.is_empty()
     let open = v.spring("quote", if shown { 1.0 } else { 0.0 }, if shown { look.enter } else { look.exit })
     if open <= 0.01 || words.is_empty() { return }
-    let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
     // Above a pet, words that haven't fitted yet are only measured, so ones with no room never flash.
     let seen = if c.pet.top > 0.0 && !c.pet.fitted { 0.0 } else { open }
     kit.enter(mut v, look, "arrival", 0, seen) { mut v =>
         v.stack("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             soft(mut v, look)
-            let room = ui.Insets { left: edge(look), top: kit.VEIL_TOP * 0.6, right: look.page_pad, bottom: SOFT }
-            v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
-                v.decorative()
-                let said = next.lines.fit(mut v, "“${words}”", look.font(.Body), wide, 4)
-                kit.text(mut v, look, "words", .Body, said)
-                if !c.model.home.author.is_empty() {
-                    let who = next.lines.fit(mut v, c.model.home.author, look.font(.Meta), wide, 1)
-                    kit.text(mut v, look, "author", .Meta, who, .Soft)
-                }
-            }
+            quote_words(c, mut v)
         }
     }
+}
+
+/// The quote's words with their margins: as tall as the quote.
+priv fn quote_words<Msg>(c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let words = c.model.home.quote
+    let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
+    let room = ui.Insets { left: edge(look), top: kit.VEIL_TOP * 0.6, right: look.page_pad, bottom: SOFT }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
+        v.decorative()
+        let said = next.lines.fit(mut v, "“${words}”", look.font(.Body), wide, 4)
+        kit.text(mut v, look, "words", .Body, said)
+        if !c.model.home.author.is_empty() {
+            let who = next.lines.fit(mut v, c.model.home.author, look.font(.Meta), wide, 1)
+            kit.text(mut v, look, "author", .Meta, who, .Soft)
+        }
+    }
+}
+
+/// A copy of the quote that is only measured: never painted or read. `hint_fit` needs its height when the pet keeps the
+/// quote itself out of the tree.
+pub fn quote_room<Msg>(c: next.Ctx, mut v: ui.View<Msg>) {
+    let unseen = v.style(ui.Style { opacity: 0.0 })
+    v.col("quote_room", ui.Box { w: .Fill, h: .Hug, style: unseen }) { mut v => quote_words(c, mut v) }
+    v.decorative()
 }
 
 /// The clock and the date rise and fade as the app sheet comes up, so the sheet never cuts them. `pull` is how far the

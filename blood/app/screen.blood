@@ -29,11 +29,15 @@ pub struct Ctx {
     /// Where the finger was when the app menu opened, so that it opens beside the icon.
     pub at_x: f32 = 0.0
     pub at_y: f32 = 0.0
-    /// The media access hint has no room beside the hub's lines and the quote.
-    pub hint_hidden: bool = false
+    /// The media access hint: see `Frame.hint_fit`.
+    pub hint: Hint = .Unseen
     /// Home's room for the pet, as `pet.blood` found it in the last layout.
     pub pet: PetRoom = PetRoom {}
 }
+
+/// The media access hint in the tree: laid out unseen to be measured, shown, or left out for want of room.
+@derive(Copy, Eq)
+pub enum Hint { Unseen, Shown, Hidden }
 
 /// What can lie over the pages.
 @derive(Copy, Eq)

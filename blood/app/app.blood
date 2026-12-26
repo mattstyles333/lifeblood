@@ -200,6 +200,7 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
     }
     if ev.kind == ui.android.EV_TEXT_SCALE {
         app.frame.c.look.text_sizes(data)
+        app.frame.looks += 1u64
         app.warmed = 0
         app.frame.c.fields.dress(app.frame.c.look)
         app.surface.inner.window.invalidate()
@@ -491,7 +492,9 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     // After the layout: whether the media access hint still fits under the hub's lines.
-    if app.frame.hint_fit(app.surface.inner.window) {
+    // Twice at most, before anything is shown: once to lay out unseen what has to be measured, once for the answer.
+    for _ in 0..2u64 {
+        if !app.frame.hint_fit(app.surface.inner.window) { break }
         app.surface.inner.window.invalidate()
         app.surface.step(app.frame, handle)
     }
