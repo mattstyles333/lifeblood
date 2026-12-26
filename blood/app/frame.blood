@@ -38,6 +38,9 @@ pub struct Frame {
     themed: bool = false
     /// The theme this side chose and the shell has not said back yet, so that an older slice doesn't undo it.
     asked: str = ""
+    /// The theme whose scene picture the last `look` slice said is on screen; "" for none. Kept by name: after a choice
+    /// and back again the shell may have nothing new to send.
+    pictured: str = ""
     /// The same for the choice, which may be "auto".
     asked_chosen: str = ""
     /// The last `look.scene` the look on screen was made for.
@@ -188,7 +191,7 @@ impl ui.App<Msg> for Frame {
         let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             // A stage look stands on its own plain ground until its scene's picture is there, and without one.
-            if !(c.model.look.scene && c.model.look.drawn) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World) {
+            if !(c.model.look.scene && f.pictured == c.model.look.theme) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World) {
                 v.rect("plain", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c.look.ground), transition: .Snap }) })
                 v.decorative()
             }
@@ -1028,7 +1031,6 @@ pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns
     f.themed = true
     f.asked = theme_wire(theme)
     f.c.model.look.theme = theme_wire(theme)
-    f.c.model.look.drawn = false
     f.pick(theme_wire(theme))
     f.out.send(.Buzz { kind: buzz.clone() })
 }
@@ -1052,16 +1054,14 @@ pub fn Frame.choose_auto(mut f: Frame, buzz: str = "tick") {
 pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
     let theme = theme_of(f.c.model.look.theme)
     let hour = f.c.model.look.hour
+    f.pictured = if f.c.model.look.drawn { f.c.model.look.theme.clone() } else { "" }
     if f.asked_chosen != "" {
         if f.c.model.look.chosen == f.asked_chosen { f.asked_chosen = "" }
         else { f.c.model.look.chosen = f.asked_chosen.clone() }
     }
     if f.asked != "" {
         if f.c.model.look.theme == f.asked { f.asked = "" }
-        else {
-            f.c.model.look.theme = f.asked.clone()
-            f.c.model.look.drawn = false
-        }
+        else { f.c.model.look.theme = f.asked.clone() }
     }
     if f.scened != f.c.model.look.scene {
         f.scened = f.c.model.look.scene

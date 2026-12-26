@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
@@ -64,7 +65,7 @@ class SceneLoop(
     private val alive: (Boolean) -> Unit,
     /** Asked on the main thread for a new surface: a lost scene has painted this one, and no GPU can have it after. */
     private val renew: () -> Unit,
-    /** Told on the scene thread the kind whose picture is on screen, [NO_PICTURE] while there is none. */
+    /** Told the kind whose picture is on screen, [NO_PICTURE] while there is none, on the scene thread or the main one. */
     private val drew: (Int) -> Unit,
 ) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
@@ -80,6 +81,17 @@ class SceneLoop(
     @Volatile private var going = false
     @Volatile private var hiding = false
 
+    // Both threads, under [saying]: the scene thread may be busy building when the main one needs them.
+    private val saying = Any()
+    // The kind whose picture has been told of; a change of kind over a picture still has to cross over to it.
+    private var pictured = NO_PICTURE
+    // The surface has had no picture yet: it is black.
+    private var blank = true
+
+    // The main thread only: the surfaces given up, and when the interface has had time to lay its plain ground.
+    private var gone = 0
+    private var groundedAt = 0L
+
     // From here down, the scene thread only.
     private var scene = 0L
     private var opened = false
@@ -91,8 +103,6 @@ class SceneLoop(
     private var stateStale = true
     private var kind = 1
     private var kindStale = true
-    // The kind whose picture has been told of; a change of kind over a picture still has to cross over to it.
-    private var pictured = NO_PICTURE
     // A picture has come out since the scene was last hidden. Unlike [drewNs] it outlives a rest under a layer.
     private var onShow = false
     private var crossing = false
@@ -164,11 +174,13 @@ class SceneLoop(
      */
     fun surfaceGone() {
         going = true
+        gone++
         val done = CountDownLatch(1)
         handler.post {
             stop()
             if (scene != 0L) Scene.surface(scene, null, 0, 0)
             surface = null
+            synchronized(saying) { blank = true }
             lost = false
             onShow = false
             crossing = false
@@ -255,16 +267,25 @@ class SceneLoop(
     }
 
     /**
-     * Runs [done] on the main thread once the next picture is out, or at once where none is coming, and never later
-     * than [DRAWN_LIMIT_MS]: the window is waiting on it. Main thread; the limit is kept there too, so that a scene
-     * thread busy opening can't hold it up.
+     * Runs [done] on the main thread once the next picture is out, or where none is coming, and waits no longer than
+     * [DRAWN_LIMIT_MS] for one: the window is waiting on it. A surface still black by then is first said to have no
+     * picture, and [done] runs [GROUND_MS] later, over the plain ground. Main thread; the limit is kept there too, so
+     * that a scene thread busy building can't hold it up.
      */
     fun onceDrawn(done: Runnable) {
+        val surfaces = gone
         var ran = false
-        val once = Runnable {
-            if (!ran) {
-                ran = true
-                done.run()
+        val once = object : Runnable {
+            override fun run() {
+                if (ran) return
+                // Not for a surface given up since: nobody sees it, and the next return would start on the ground.
+                val wait = if (surfaces == gone) groundWait() else 0L
+                if (wait > 0) {
+                    main.postDelayed(this, wait)
+                } else {
+                    ran = true
+                    done.run()
+                }
             }
         }
         main.postDelayed(once, DRAWN_LIMIT_MS)
@@ -272,6 +293,14 @@ class SceneLoop(
             awaiting += once
             if (canDraw()) ask() else drawn.run()
         }
+    }
+
+    /** How long a black surface still needs before the window may show it; 0 or less when it may. Main thread. */
+    private fun groundWait(): Long = synchronized(saying) {
+        if (!blank) return 0
+        val now = SystemClock.uptimeMillis()
+        if (picture(NO_PICTURE)) groundedAt = now + GROUND_MS
+        groundedAt - now
     }
 
     private val drawn = Runnable {
@@ -460,6 +489,7 @@ class SceneLoop(
      */
     private fun arrive(ns: Long) {
         onShow = true
+        synchronized(saying) { blank = false }
         if (crossing) {
             if (crossedAtNs != 0L) crossedNs += minOf(ns - crossedAtNs, LONGEST_STEP_NS)
             crossedAtNs = ns
@@ -469,10 +499,12 @@ class SceneLoop(
         picture(kind)
     }
 
-    private fun picture(of: Int) {
-        if (of == pictured) return
+    /** Tells [drew] of a change, and says whether there was one. Either thread. */
+    private fun picture(of: Int): Boolean = synchronized(saying) {
+        if (of == pictured) return false
         pictured = of
         drew(of)
+        true
     }
 
     /** Builds what will likely be needed next, a piece at a time while nothing moves, then stops asking. */
@@ -662,6 +694,8 @@ class SceneLoop(
         const val SEED = 7
         const val START = 0.55f
         const val DRAWN_LIMIT_MS = 500L
+        /** For the interface to hear there is no picture and draw its ground: a few frames. */
+        const val GROUND_MS = 100L
         const val AWAY_MS = 5 * 60 * 1000L
 
         const val FPS = 60
