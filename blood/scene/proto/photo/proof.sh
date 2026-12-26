@@ -6,9 +6,21 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-/tmp/opencode/photo}
 [ $# -gt 0 ] && shift
 blender=${BLENDER:-$HOME/.local/opt/blender-5.3/blender}
+mkdir -p "$out"
+out=$(cd "$out" && pwd -P)
+# proof.py deletes <out>/scene: from blood/ that is the repo's own scene folder. So never work inside a git tree.
+if git -C "$out" rev-parse --show-toplevel >/dev/null 2>&1; then
+    echo "proof.sh: $out is inside a git tree; give a scratch folder" >&2
+    exit 2
+fi
 mkdir -p "$out/bake"
 if [ ! -f "$out/bake/atlas.rgba" ] || [ $# -gt 0 ]; then
-    nice "$blender" -b --factory-startup --python-exit-code 1 -P "$here/bake.py" -- "$out/bake" "$@" | grep '^BAKED'
+    rm -f "$out/bake/atlas.rgba"
+    # not piped straight into grep: that would hide a failed bake
+    nice "$blender" -b --factory-startup --python-exit-code 1 -P "$here/bake.py" -- "$out/bake" "$@" > "$out/bake/log" \
+        || { tail -20 "$out/bake/log" >&2; exit 1; }
+    grep '^BAKED' "$out/bake/log"
+    [ -f "$out/bake/atlas.rgba" ] || { echo "proof.sh: the bake made no atlas" >&2; exit 1; }
 fi
 python3 -P "$here/proof.py" "$here/../.." "$out/scene" >/dev/null
 export PATH="$HOME/.local/opt/blood-0.0.23:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
