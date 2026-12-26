@@ -57,6 +57,8 @@ typedef struct OpagentSceneStats {
     uint32_t width, height;// of the last picture, after render scale
     uint32_t recoveries;   // times the device or the surface was lost
     char device[64];
+    uint64_t lazy_bytes;     // asked for as lazily allocated memory, not in `gpu_bytes`
+    uint64_t lazy_committed; // how much of that the GPU really backs
 } OpagentSceneStats;
 
 // Bloody. The first eight mirror `PetInput` in ../pet.blood; the rest say where he stands.

@@ -51,7 +51,7 @@
     X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(BindImageMemory) \
     X(CreateImageView) X(DestroyImageView) X(CreateSampler) X(DestroySampler) X(CreateFramebuffer) X(DestroyFramebuffer) \
     X(CreateBuffer) X(DestroyBuffer) X(GetBufferMemoryRequirements) X(BindBufferMemory) \
-    X(AllocateMemory) X(FreeMemory) X(MapMemory) \
+    X(AllocateMemory) X(FreeMemory) X(MapMemory) X(GetDeviceMemoryCommitment) \
     X(CreateRenderPass) X(DestroyRenderPass) X(CreateShaderModule) X(DestroyShaderModule) \
     X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) X(CreateDescriptorPool) X(DestroyDescriptorPool) \
     X(AllocateDescriptorSets) X(UpdateDescriptorSets) X(CreatePipelineLayout) X(DestroyPipelineLayout) \
@@ -234,6 +234,8 @@ typedef struct Gpu {
     Targets targets;
     PetGpu pet;
     uint64_t bytes;
+    // The lazily allocated ones, not in `bytes`: a depth and samples for each kind of scene and each of his pictures.
+    struct { VkDeviceMemory memory; VkDeviceSize size; } lazy[32];
     char name[64];
 } Gpu;
 
