@@ -130,6 +130,8 @@ internal data class LookSlice(
     val weather: Int,
     /** TalkBack, or another service that lets a finger explore the screen. Not every accessibility service does. */
     val explored: Boolean = false,
+    /** The scene's picture of [theme] is on screen. A stage look shows its own ground until it is. */
+    val drawn: Boolean = false,
 )
 
 @Serializable

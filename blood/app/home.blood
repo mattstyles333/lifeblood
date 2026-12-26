@@ -18,6 +18,19 @@ pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 /// The clock's node. Holding it opens Settings.
 pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
 
+/// Whether `x`, `y` is on the time, for a hold. Where a stage draws it in a part of its box, that part alone counts.
+pub fn on_clock<Msg>(c: next.Ctx, w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    let clock = next.within(.Home).child("home").child("words").child("clock")
+    if c.model.home.clock {
+        match c.look.stage {
+            .Cast => return if w.rect_of(clock.child("stage_clock")) is .Some(r) { next.home_cast.digits(c, r).contains(x, y) } else { false }
+            .World => return if w.rect_of(clock.child("pane").child("stage_clock")) is .Some(r) { r.contains(x, y) } else { false }
+            .Strand | .Plain => {}
+        }
+    }
+    if w.rect_of(clock_id()) is .Some(r) { r.contains(x, y) } else { false }
+}
+
 /// The button over the clock's place while it is off: a touch on him there is still his.
 pub fn unseen_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("hidden") }
 

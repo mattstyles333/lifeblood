@@ -64,6 +64,8 @@ class SceneLoop(
     private val alive: (Boolean) -> Unit,
     /** Asked on the main thread for a new surface: a lost scene has painted this one, and no GPU can have it after. */
     private val renew: () -> Unit,
+    /** Told on the scene thread the kind whose picture is on screen, [NO_PICTURE] while there is none. */
+    private val drew: (Int) -> Unit,
 ) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -89,6 +91,13 @@ class SceneLoop(
     private var stateStale = true
     private var kind = 1
     private var kindStale = true
+    // The kind whose picture has been told of; a change of kind over a picture still has to cross over to it.
+    private var pictured = NO_PICTURE
+    // A picture has come out since the scene was last hidden. Unlike [drewNs] it outlives a rest under a layer.
+    private var onShow = false
+    private var crossing = false
+    private var crossedNs = 0L
+    private var crossedAtNs = 0L
     private var ground = 0xFF050607.toInt()
     private val main = Handler(Looper.getMainLooper())
     private val awaiting = ArrayList<Runnable>()
@@ -161,6 +170,8 @@ class SceneLoop(
             if (scene != 0L) Scene.surface(scene, null, 0, 0)
             surface = null
             lost = false
+            onShow = false
+            crossing = false
             done.countDown()
         }
         var interrupted = false
@@ -183,6 +194,11 @@ class SceneLoop(
         handler.post {
             if (now == shown) return@post
             shown = now
+            if (!now) {
+                // Back on screen the scene has finished any change of kind at once.
+                onShow = false
+                crossing = false
+            }
             if (scene != 0L) Scene.shown(scene, now)
             handler.removeCallbacks(away)
             if (now) {
@@ -223,6 +239,13 @@ class SceneLoop(
             if (next == kind && !kindStale) return@post
             // Another theme is another try: a new surface resets the scene's count of failures.
             if (lost && next != kind) main.post(renew)
+            if (next != kind) {
+                // Over a picture on screen the old one leaves slowly. Out of sight, or calm, the new one is just there.
+                crossing = !calm && canDraw() && onShow
+                crossedNs = 0
+                crossedAtNs = 0
+                picture(NO_PICTURE)
+            }
             kind = next
             kindStale = true
             told()
@@ -404,6 +427,7 @@ class SceneLoop(
         when (Scene.tick(scene, ns)) {
             Scene.DREW -> {
                 resting = calm
+                arrive(ns)
                 drewNs = ns
                 count(ns)
                 drawn.run()
@@ -413,6 +437,7 @@ class SceneLoop(
             Scene.LOST -> {
                 stop()
                 lost = true
+                picture(NO_PICTURE)
                 alive(false)
                 Log.w("OpagentNext", "scene lost")
                 paintPlain()
@@ -420,8 +445,34 @@ class SceneLoop(
             else -> {
                 stop()
                 resting = true
+                // At rest nothing more of a change of kind is coming.
+                if (crossing) {
+                    crossing = false
+                    picture(kind)
+                }
             }
         }
+    }
+
+    /**
+     * A picture of [kind] came out. After a change of kind it counts only once the old one has left: the scene crosses
+     * over in [CROSSING_NS] of moving time, and moves at most [LONGEST_STEP_NS] a frame (`blood/scene/handover.blood`).
+     */
+    private fun arrive(ns: Long) {
+        onShow = true
+        if (crossing) {
+            if (crossedAtNs != 0L) crossedNs += minOf(ns - crossedAtNs, LONGEST_STEP_NS)
+            crossedAtNs = ns
+            if (crossedNs < CROSSING_NS && !calm) return
+            crossing = false
+        }
+        picture(kind)
+    }
+
+    private fun picture(of: Int) {
+        if (of == pictured) return
+        pictured = of
+        drew(of)
     }
 
     /** Builds what will likely be needed next, a piece at a time while nothing moves, then stops asking. */
@@ -602,7 +653,12 @@ class SceneLoop(
         }
     }
 
-    private companion object {
+    internal companion object {
+        /** [drew] before the first picture, during a change of kind and once the scene is lost. */
+        const val NO_PICTURE = -1
+        private const val CROSSING_NS = 950_000_000L
+        private const val LONGEST_STEP_NS = 34_000_000L
+
         const val SEED = 7
         const val START = 0.55f
         const val DRAWN_LIMIT_MS = 500L

@@ -164,9 +164,8 @@ priv fn spoken(label: str, help: str, state: str) -> str {
 }
 
 /// One look as a tall window: a still picture of its Home, `picture`, on the look's own ground until it has arrived.
-/// With `night` the window is cut down the middle, `picture` on the left and `night` on the right. `said` is what a screen
-/// reader hears.
-pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, night: Option<ui.ImageId>, key: str, said: str, chosen: bool, w: f32, h: f32, move msg: Msg) {
+/// `said` is what a screen reader hears.
+pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, key: str, said: str, chosen: bool, w: f32, h: f32, move msg: Msg) {
     let id = hit_id(v, key)
     let corner = own.corner_panel + 4.0
     let shell = v.style(ui.Style { bg: .Some(own.ground), radius: corner, clip_children: true, shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: 0.28, focus_for: id })
@@ -176,12 +175,7 @@ pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, nig
         v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.stack("window", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: shell }) { mut v =>
             let round = v.style(ui.Style { radius: corner })
-            if night is .Some(dark) {
-                v.row("halves", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
-                    half(mut v, "day", picture, .Start, w, h)
-                    half(mut v, "night", dark, .End, w, h)
-                }
-            } else if !picture.is_none() {
+            if !picture.is_none() {
                 v.image_styled("picture", ui.Size { w, h }, picture, round)
             }
         }
@@ -190,15 +184,6 @@ pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, nig
         v.rect("ring", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: ring })
         v.decorative()
     }
-}
-
-/// Half a window: the left or the right half of a picture as wide as the whole.
-priv fn half<Msg>(mut v: ui.View<Msg>, key: str, picture: ui.ImageId, side: ui.Align, w: f32, h: f32) {
-    let clip = v.style(ui.Style { clip_children: true })
-    v.col(key, ui.Box { w: .Fixed { pt: w * 0.5 }, h: .Fixed { pt: h }, align: side, style: clip }) { mut v =>
-        if !picture.is_none() { v.image("picture", ui.Size { w, h }, picture) }
-    }
-    v.decorative()
 }
 
 /// The ground under a whole page of words, to every edge of the screen, so that every tone reads at 4.5:1 or better over

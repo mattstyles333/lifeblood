@@ -82,6 +82,8 @@ pub struct LookSlice {
     pub weather: u32 = 0
     /// TalkBack, or another service that lets a finger explore the screen.
     pub explored: bool = false
+    /// The scene's picture of `theme` is on screen. Until it is, a stage look shows its own ground over the scene.
+    pub drawn: bool = true
 }
 
 /// One fact of the owner's day; a tap on it opens `to`: "health" or "limit".
