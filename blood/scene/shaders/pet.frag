@@ -96,17 +96,23 @@ void main() {
         vec2 q = vec2(at.x + 0.3 * at.z, at.y * 1.3 - 0.6 * at.z);
         mat2 swirl = mat2(0.80, 0.60, -0.60, 0.80);
         float broad = noise(swirl * q * 1.7), fine = noise(swirl * q * 6.0), grit = noise(swirl * q * 19.0);
-        // Grey-brown stone with dark seams, moss over its top and in its hollows.
+        // Grass as on the hill beside it: clumps, and blades that stand up as short sharp strokes with dark between.
+        vec2 up = vec2(at.x + 0.35 * at.z, at.y - 0.8 * at.z);
+        float blade = noise(vec2(up.x * 34.0 + 1.2 * fine + 3.0 * up.y, up.y * 19.0));
+        float tuft = noise(swirl * up * vec2(17.0, 11.0) + 4.0);
+        float sharp = smoothstep(0.36, 0.66, blade);
+        // Grey-brown stone with dark seams breaks through in a few places.
         vec3 high = vec3(f.left.w, f.right.w, f.sky.w);
         float seam = 1.0 - smoothstep(0.0, 0.07, abs(noise(q * vec2(2.2, 3.4) + 3.0) - 0.5));
-        vec3 stone = high * (0.45 + 0.75 * broad + 0.35 * fine) * (0.8 + 0.4 * grit) * (1.0 - 0.25 * seam);
-        float moss = smoothstep(0.50, 0.68, broad * 0.45 + fine * 0.25 + 0.55 * clamp(n.y, 0.0, 1.0) - 0.12);
-        moss = max(moss, 1.0 - smoothstep(-0.68, -0.40, at.y + 0.3 * (broad - 0.5))); // turf at its foot, as the land's
-        vec3 grass = f.right.rgb * mix(vec3(0.60, 0.74, 0.8), vec3(1.15, 1.05, 0.85), fine) * (0.45 + 0.8 * grit);
-        vec3 base = mix(stone, grass, moss);
-        n = normalize(n + 0.35 * vec3(fine - 0.5, grit - 0.5, noise(q * 9.0) - 0.5));
-        vec3 c = base * ground_light(n) * (0.70 + 0.30 * smoothstep(-0.9, -0.15, at.y));
-        c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8)) * step(-0.3, at.y);
+        vec3 stone = high * (0.25 + 0.55 * broad + 0.45 * fine) * (0.8 + 0.4 * grit) * (1.0 - 0.25 * seam);
+        float bare = smoothstep(0.64, 0.70, noise(swirl * q * 2.3 + 11.0) + 0.14 * (grit - 0.5) + 0.08 * (blade - 0.5));
+        bare *= smoothstep(-0.9, -0.3, at.y);
+        vec3 grass = f.right.rgb * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), broad * 0.6 + fine * 0.4);
+        grass *= (0.34 + 0.45 * tuft + 0.42 * sharp + 0.36 * fine) * 0.88;
+        vec3 base = mix(grass, stone, bare);
+        n = normalize(n + 0.50 * vec3(fine - 0.5, tuft - 0.5, grit - 0.5));
+        vec3 c = base * ground_light(n) * (0.70 + 0.30 * smoothstep(-1.4, -0.15, at.y));
+        c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8)) * smoothstep(-0.55, -0.15, at.y);
         // Opaque to its foot, which is below the window.
         colour = vec4(as_land(c) + (grit - 0.5) / 255.0, 1.0);
         return;

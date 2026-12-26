@@ -35,19 +35,24 @@ vec3 face_point(float x, float y) {
     return vec3(x, y, HALF_D * t * sqrt(max(1.0 - nx * nx - ny * ny, 0.0)));
 }
 
-// The land's near ground: a rounded, uneven rise under his feet that comes up from below the bottom of the view, so it
-// is the foreground of the near hill and nothing floats. `turn` goes round it, `lat` from its foot (below 0) over its
-// shoulder to its top. Narrow at his feet, so the river shows beside him.
-vec3 rock_point(float turn, float lat) {
-    float s = sin(lat), down = max(-s, 0.0), ring = lat > 0.0 ? cos(lat) : 1.0 + 0.25 * down + 1.5 * down * down;
-    // Uneven round its sides, smooth in the middle of its top, where he stands. Only slow bumps, so no face folds.
-    float free = 1.0 - smoothstep(0.45, 0.95, s);
-    float bump = 0.12 * sin(3.0 * turn + 1.3 + lat) + 0.07 * sin(5.0 * turn - lat + 0.4) + 0.03 * sin(9.0 * turn + 2.0 * lat);
-    vec3 p = vec3(sin(turn), 0.0, cos(turn)) * ring * vec3(1.30, 0.0, 0.92) * (1.0 + bump * (0.3 + 0.7 * free));
-    p.y = -0.43 + 0.52 * s * (s > 0.0 ? 1.0 + 0.10 * sin(2.0 * turn + 2.0) * free : 1.0);
-    p.y -= 3.6 * down * down * down; // down past the bottom of the window
-    p.x += 0.08 * max(s, 0.0);
-    return p;
+// The land's near ground: the shoulder of the near hill, coming in from the left, level under his feet and falling away
+// on the right, where the road and the river show past it. `across` goes from left to right, `down` from behind the
+// crest (0) over the crest (BACK) and down the face to below the window (1).
+const float BACK = 0.22;
+vec3 rock_point(float across, float down) {
+    float x = mix(-4.4, 3.5, across);
+    float left = max(-x - 0.45, 0.0), right = max(x - 0.35, 0.0);
+    // Slow bumps only, so no face folds, and none under his feet.
+    float free = smoothstep(0.35, 1.1, abs(x));
+    float crest = 0.075 - 0.20 * left - 0.04 * left * left - 0.95 * pow(right, 1.35)
+        + free * (0.055 * sin(2.3 * x + 0.6) + 0.028 * sin(5.1 * x + 2.0) + 0.012 * sin(11.0 * x));
+    float m = clamp((BACK - down) / BACK, 0.0, 1.0), k = clamp((down - BACK) / (1.0 - BACK), 0.0, 1.0);
+    float z = -0.45 - 0.45 * m + (1.05 + 0.20 * smoothstep(0.0, 2.0, left)) * sin(min(k * 2.2, 1.0) * TAU * 0.25);
+    float fall = 0.30 * k + 5.2 * pow(max(k - 0.10, 0.0), 1.6) + 1.1 * m * m;
+    float rib = free * 0.10 * sin(3.1 * x + 7.0 * k + 1.0) * smoothstep(0.1, 0.45, k);
+    // The right side draws in as it comes down, so the valley shows past it.
+    float in_from_right = max(x - 0.15, 0.0) * 0.68 * smoothstep(0.0, 0.45, k);
+    return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib, z + rib);
 }
 
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.547); }
@@ -67,30 +72,30 @@ void main() {
     strip = vec2(0.0);
 
     if (kind == KNOLL) {
-        float turn = uv.x * TAU, lat = mix(-1.2, 1.5708, uv.y);
-        p = rock_point(turn, lat);
-        const float E = 0.04;
-        float l = min(lat, 1.52); // at the very top the two ways are one
-        n = normalize(cross(rock_point(turn + E, l) - rock_point(turn - E, l), rock_point(turn, l + E) - rock_point(turn, l - E)));
+        p = rock_point(uv.x, uv.y);
+        const float E = 0.015;
+        vec2 o = clamp(uv, vec2(E), vec2(1.0 - E));
+        n = normalize(cross(rock_point(o.x, o.y + E) - rock_point(o.x, o.y - E), rock_point(o.x + E, o.y) - rock_point(o.x - E, o.y)));
         at = p;
         normal = n;
     } else if (kind == TUFT) {
-        // Blades in small rings round the rock's foot, and a few in its cracks: every other cell is one blade.
-        // The twenty rings are spread over however many the grid has.
+        // Blades in small clumps along the crest and down the face: every other cell is one blade. The twenty clumps are
+        // spread over however many the grid has.
         float row = float(j / 2u), blade = float(i / 2u);
         float ring = floor(row * 20.0 / float((grid.cells.y + 1u) / 2u));
         float tip = float(j % 2u), side = float(i % 2u) - 0.5;
         float clump = hash1(ring * 7.0 + 1.0), seed = ring * 31.0 + blade;
-        float turn = (ring + 0.3 * clump) / 20.0 * TAU + (hash1(seed) - 0.5) * 0.42;
-        float high = ring < 17.0 ? mix(-0.55, 0.10, clump) : mix(0.40, 0.70, clump);
-        vec3 root = rock_point(turn, high + (hash1(seed + 3.0) - 0.5) * 0.3);
-        root.xz *= 1.0 + 0.05 * hash1(seed + 5.0);
-        float tall = (ring < 17.0 ? 0.08 + 0.13 * clump : 0.05 + 0.04 * clump) * (0.55 + 0.75 * hash1(seed + 9.0));
+        bool crest = ring < 7.0;
+        float across = crest ? 0.30 + 0.062 * ring + 0.03 * clump : 0.22 + 0.052 * (ring - 7.0) + 0.04 * clump;
+        float down = crest ? BACK + 0.02 + 0.06 * clump : BACK + 0.14 + 0.26 * hash1(ring * 5.0 + 2.0);
+        vec3 root = rock_point(across + (hash1(seed) - 0.5) * 0.065, down + (hash1(seed + 3.0) - 0.5) * 0.05);
+        float tall = (crest ? 0.045 + 0.08 * clump : 0.08 + 0.10 * clump) * (0.55 + 0.75 * hash1(seed + 9.0));
+        if (abs(root.x) < 0.75 && crest) tall *= 0.6; // short where his feet are
         vec2 lean = vec2(hash1(seed + 11.0) - 0.5, hash1(seed + 13.0) - 0.5) * 0.9;
-        p = root + vec3(lean.x * tall * tip + side * 0.07 * (1.0 - tip), tall * tip - 0.02, lean.y * tall * tip);
+        p = root + vec3(lean.x * tall * tip + side * 0.045 * (1.0 - tip), tall * tip - 0.02, lean.y * tall * tip + 0.015);
         strip = vec2(blade, row);
         open_sky = tip;
-        n = normalize(vec3(root.x * 0.35 + lean.x * 0.3, 0.8, 0.45));
+        n = normalize(vec3(lean.x * 0.3, 0.8, 0.45));
         at = p;
         normal = n;
     } else if (kind == GROUND) {
