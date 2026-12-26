@@ -4,7 +4,7 @@
 #
 #   look_stills.sh [--scene look=DIR]... [look]...
 #
-# look is signal, land, glass, strand, cast or world (Workshop); none named means all six. --scene draws that look's
+# look is signal, land, glass, strand, cast, world (Workshop) or voyage; none named means all but voyage. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
 # always this tree's. With none named it also makes auto.webp ("Day and night"): Strand's clock and scene, Cast's scene.
 set -eu
@@ -17,7 +17,7 @@ scenes= looks=
 while [ $# -gt 0 ]; do
     case $1 in
         --scene) scenes="$scenes $2"; shift 2 ;;
-        signal|land|glass|strand|cast|world) looks="$looks $1"; shift ;;
+        signal|land|glass|strand|cast|world|voyage) looks="$looks $1"; shift ;;
         *) sed -n '2,10p' "$0"; exit 2 ;;
     esac
 done

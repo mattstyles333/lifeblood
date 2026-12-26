@@ -16,7 +16,7 @@ enum { SIGNAL_POINTS = 36000, SIGNAL_PULSES = 8 };
 typedef struct SignalPoint { float x, z, seed; } SignalPoint;
 
 // Mirrors `Handover` in ../handover.blood.
-enum { SCENE_KINDS = 6 };
+enum { SCENE_KINDS = 7 };
 #define SCENE_NONE 0xffffffffu
 #define SCENE_STILL 0xfffffffeu
 typedef struct SceneHandover {
