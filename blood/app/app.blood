@@ -138,6 +138,8 @@ priv fn App.send(mut app: App) needs { Host } {
 
 /// Has each status line said once, as it comes. A surface just come to is read by focus, so it is only taken note of.
 priv fn App.say(mut app: App) {
+    // An open microphone would hear it. What was said is kept, so that a line still up afterwards is said once then.
+    if app.frame.screens.listening() { return }
     let page = app.frame.pages[app.frame.page]
     let (at, lines) = app.frame.screens.status(page, app.frame.top_layer(), app.frame.c.fields.text("ask"))
     if at == app.spoken_at {

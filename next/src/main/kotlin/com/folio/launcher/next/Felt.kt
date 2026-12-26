@@ -23,6 +23,10 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
     /** The read in hand when the baseline was dropped: it may be from before the owner left, so it is no baseline. */
     private var old = 0L
     private var hadLive = false
+    /** The answer mark at coming to the page: an answer given before the first read counts. */
+    private var arrived: Long? = null
+    /** The requests waiting when anything was last live, with their marks. */
+    private var asked: Collection<Pair<String, Long>> = emptyList()
 
     fun see(s: HomeUiState, screen: String, away: Boolean) {
         val live = s.homeLink == HomeLink.Live && !s.boardPreRead
@@ -30,35 +34,46 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
             waiting = null
             old = s.openCodeReadAtMs
             hadLive = false
+            arrived = null
+            asked = emptyList()
             return
         }
-        departed(s)
-        cleared(s)
+        if (arrived == null) arrived = answerMark()
+        val left = departed(s)
+        // One buzz: the day's clear stands for a request that left, and the owner's last answer has had its own.
+        when {
+            cleared(s) -> FolioBuzz.serviceClear(context)
+            left -> FolioBuzz.tear(context)
+        }
     }
 
-    private fun departed(s: HomeUiState) {
-        if (s.openCodeReadAtMs == old || (s.openCodeReadAtMs == readAt && waiting != null)) return
+    /** True if a waiting request left without the owner's answer. */
+    private fun departed(s: HomeUiState): Boolean {
+        if (s.openCodeReadAtMs == old || (s.openCodeReadAtMs == readAt && waiting != null)) return false
+        val mark = arrived?.takeIf { waiting == null } ?: answerMark()
         val before = waiting?.takeIf { s.openCodeReadAtMs - readAt < PASS_STALE_MS }
         readAt = s.openCodeReadAtMs
         val now = if (s.passHeld) emptyMap() else s.sessionGroups.waiting.associate {
-            it.rootId to (before?.get(it.rootId)?.takeIf { had -> had.first == it.openId } ?: (it.openId to answerMark()))
+            it.rootId to (before?.get(it.rootId)?.takeIf { had -> had.first == it.openId } ?: (it.openId to mark))
         }
         waiting = now
         // Held asks are put away by the owner, not gone.
-        if (before == null || s.passHeld) return
-        if (before.any { (id, had) -> id !in now && !answeredSince(had.first, had.second) }) FolioBuzz.tear(context)
+        if (before == null || s.passHeld) return false
+        return before.any { (id, had) -> id !in now && !answeredSince(had.first, had.second) }
     }
 
-    private fun cleared(s: HomeUiState) {
+    /** True at the day's first clear, unless the owner's answer is what made it. */
+    private fun cleared(s: HomeUiState): Boolean {
         if (s.sessionGroups.waiting.isNotEmpty() || s.sessionGroups.running.isNotEmpty()) {
             hadLive = true
-        } else if (hadLive) {
-            hadLive = false
-            val today = LocalDate.now(ZoneId.systemDefault()).toEpochDay().toInt()
-            if (s.serviceDay != today) {
-                model.markServicePlayed()
-                FolioBuzz.serviceClear(context)
-            }
+            asked = s.sessionGroups.waiting.mapNotNull { waiting?.get(it.rootId) }
+            return false
         }
+        if (!hadLive) return false
+        hadLive = false
+        val today = LocalDate.now(ZoneId.systemDefault()).toEpochDay().toInt()
+        if (s.serviceDay == today) return false
+        model.markServicePlayed()
+        return asked.none { answeredSince(it.first, it.second) }
     }
 }

@@ -271,6 +271,9 @@ private val presses = MutableStateFlow(0L)
 @Volatile
 private var shownKey = ""
 
+/** The last answer the docket said was sent, by its count: it is not said again as an earlier request's. */
+private var saidSent = 0L
+
 @Volatile
 private var shownAt = 0L
 
@@ -480,11 +483,12 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 shownAt = SystemClock.uptimeMillis()
                 shownKey = key
             }
+            if (same && answer?.state == "sent") saidSent = answer.n
             d.copy(
                 presses = count, replyN = reply?.n ?: 0L, replyState = reply?.state.orEmpty(),
                 replyWords = reply?.words.orEmpty(), check = check,
                 answer = if (same) answer?.state.orEmpty() else "",
-                past = if (same) "" else answer?.state.orEmpty(),
+                past = if (same || (answer?.state == "sent" && answer.n == saidSent)) "" else answer?.state.orEmpty(),
                 earlier = mine.dropLast(1).filter { it.state == "unknown" }.map { Earlier(it.n, it.words) },
                 // The daily app's kept line, for a send this screen has no record of.
                 kept = s.peek?.notice?.text == DocketCoordinator.UNSURE && answer?.state != "unknown" &&
@@ -703,7 +707,7 @@ internal class SessionCommands(
             }
             "s_opencode" -> if (mature(open)) model.openSession(activity, open)
             // A screen reader's action on a row, which has no docket up.
-            "s_app" -> model.openSession(activity, open)
+            "s_app" -> find(open, c.text("root"))?.let { model.openInOpenCode(activity, it) }
             "s_quick" -> quick(c)
             "s_undo" -> undoQuick()
             "s_seen" -> {

@@ -229,6 +229,7 @@ priv fn unanswered(s: State, a: Asked, words: str) -> u64 {
 
 /// The sentences about sends and reads that a screen reader is told as they change. Fixed words only.
 pub fn status(s: State) -> Vec<str> {
+    if s.at.open == "" { return [] }
     let w = says(s)
     let read = if s.at.read == "loading" || s.at.read == "waiting" { "" } else { w.read.clone() }
     let lines: Vec<str> = []

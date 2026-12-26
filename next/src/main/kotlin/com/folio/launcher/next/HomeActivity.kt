@@ -304,6 +304,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
 
     override fun onPause() {
         resumed = false
+        commands?.paused()
         unwatchDrawn()
         ears.cancel()
         super.onPause()

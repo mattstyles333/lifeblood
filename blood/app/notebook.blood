@@ -610,15 +610,20 @@ pub fn back(mut _s: State, mut out: next.Out) { named(mut out, "note_close") }
 
 pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}
 
-/// The lines a screen reader is told as they change, none of a note's. Nothing while the microphone is open, which
-/// would hear them.
+pub fn mic_open(s: State) -> bool { s.slice.mic.active }
+
+/// The lines a screen reader is told as they change, none of a note's: those the list draws.
 pub fn status(s: State) -> Vec<str> {
     let lines: Vec<str> = []
     let mic = s.slice.mic
-    if mic.active { return lines }
+    // Without notes to show, only why; an open note has the page to itself.
+    if !s.slice.why.is_empty() {
+        lines.push(s.slice.why.clone())
+        return lines
+    }
+    if s.slice.open is .Some(_) { return lines }
     if mic.writing { lines.push("Writing…") }
     if !mic.message.is_empty() { lines.push(mic.message.clone()) }
-    if !s.slice.why.is_empty() { lines.push(s.slice.why.clone()) }
     if s.slice.state == "failed" { lines.push("Couldn’t load notes.") }
     lines
 }

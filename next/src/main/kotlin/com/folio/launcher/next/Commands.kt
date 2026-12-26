@@ -96,6 +96,9 @@ internal class Commands(
     /** Out of sight: a frame reported from before counts for nothing. */
     private var away = false
 
+    /** Resumed: only then is anything said or buzzed. */
+    private var front = false
+
     /** The page or layer on screen, by name only, for the `screen` phone tool. */
     var screen = "home"
         private set
@@ -206,7 +209,12 @@ internal class Commands(
         if (quote) hub.onQuoteDrawn() else hub.onQuoteHidden()
     }
 
+    fun paused() {
+        front = false
+    }
+
     fun resumed() {
+        front = true
         away = false
         sessions.look()
         felt.see(state, screen, away)
@@ -375,11 +383,11 @@ internal class Commands(
     private fun say(words: String) {
         val reader = activity.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
         @Suppress("DEPRECATION")
-        if (!away && reader && words.isNotEmpty()) view.announceForAccessibility(words)
+        if (front && reader && words.isNotEmpty()) view.announceForAccessibility(words)
     }
 
     private fun buzz(kind: String) {
-        if (away) return
+        if (!front) return
         // The classic home's own waveform, on the vibrator.
         if (kind == "play") return FolioBuzz.play(activity)
         view.performHapticFeedback(

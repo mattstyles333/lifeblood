@@ -429,7 +429,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         }
         .Act => {
             let .Some(r) = under(s.board, t.id) else { return }
-            if c.action == OPENCODE { if s.board.app { send(mut out, Ask { act: "s_app", open: r.open.clone() }) }; return }
+            if c.action == OPENCODE { if s.board.app { send(mut out, Ask { act: "s_app", open: r.open.clone(), root: r.root.clone() }) }; return }
             if r.quick == "" { return }
             let no = c.action == "Answer no"
             send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
