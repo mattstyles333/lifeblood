@@ -345,9 +345,9 @@ priv fn world(dark: bool) -> Look {
 @budget(max_heap_allocs: 0)
 priv fn voyage() -> Look {
     Look {
-        ground: rgb(0x000000), ink: rgb(0xF2EEE6), soft: rgb(0xB4AEA4)
-        accent: rgb(0xFF4A5C), fill: rgb(0xE1122B), on_fill: rgb(0xFFFFFF), live: rgb(0xF2EEE6), fail: rgb(0xFFB454)
-        panel: rgb(0x0C0C0E, 0.94), edge: rgb(0xF2EEE6, 0.14)
+        ground: rgb(0x000000), ink: rgb(0xF3EAD8), soft: rgb(0xBAB2A2)
+        accent: rgb(0xFF4A5C), fill: rgb(0xE1122B), on_fill: rgb(0xFFFFFF), live: rgb(0xF3EAD8), fail: rgb(0xFFB454)
+        panel: rgb(0x0C0C0E, 0.94), edge: rgb(0xF3EAD8, 0.14)
         stage: .Voyage
         corner_panel: 18.0, corner_control: 14.0, gap: 14.0, page_pad: 24.0
         display: Type { face: VOYAGE_STRONG, size: 88.0, line: 1.0, tracking: -0.02 }

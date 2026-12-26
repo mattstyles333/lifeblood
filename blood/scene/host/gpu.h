@@ -250,6 +250,7 @@ typedef struct Gpu {
     VkPipelineCache cache;
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
+    bool bedside;              // the screen saver's still: see bedside.blood
     bool built;              // a kind has become whole and the file has not been written since
 
     // How long the GPU takes over a frame: two timestamps a slot. No pool where the GPU keeps no time.

@@ -38,7 +38,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
     defer sh.close()
     // Three pixels a point, as the S23: the headless host starts at two.
     if !sh.set_ui_scale(1500) { return 3u8 }
-    for i in 16u64..33u64 { if !sh.font(i.to_u8(), "Desk$i", 0u8) { return 4u8 } }
+    for i in 16u64..36u64 { if !sh.font(i.to_u8(), "Desk$i", 0u8) { return 4u8 } }
 
     let f = Frame.new(kit.Look.of(theme, hour))
     f.shift = kit.Shift.new(theme, hour)

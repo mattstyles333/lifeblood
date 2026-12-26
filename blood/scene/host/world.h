@@ -78,6 +78,9 @@ typedef struct StageFrame {
 // Who is on stage, from `OpagentPet`.
 typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy, x, room, at_x, at_feet, at_tall; } StagePet;
 
+// Voyage: the wall clock it lays its journey out from, and where its ship seats the pet (feet across, down, height).
+uint32_t scene_world_voyage_moment(SceneWorld *world, uint32_t day, float second);
+uint32_t scene_world_voyage_seat(const SceneWorld *world, uint32_t width, uint32_t height, float out[4]);
 uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
 uint32_t scene_world_stage_mesh(uint32_t kind, uint32_t seed, float *vertices, size_t floats, uint32_t *indices, size_t count);
@@ -115,6 +118,8 @@ uint32_t scene_world_pet_open(void *rig, const PetInput *input);
 uint32_t scene_world_pet_step(void *rig, const PetInput *input, float dt);
 uint32_t scene_world_pet_frame(const void *rig, const PetPlace *place, uint32_t kind, float day, const PetTheme *theme,
     PetFrame *out);
+// The screen saver's light on him (../bedside.blood).
+uint32_t scene_world_bedside_pet(uint32_t kind, PetFrame *out);
 float scene_world_pet_ride(const SceneWorld *world, float aspect, float x, float y);
 uint32_t scene_world_pet_grid(uint32_t cols, uint32_t rows, uint16_t *indices, size_t count);
 

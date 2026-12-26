@@ -15,6 +15,9 @@ const MACHINE: f32 = 50.0
 /// Strand: the share of the window left to the strand, less at large text.
 const STRAND_SIDE: f32 = 0.38
 const STRAND_SIDE_LARGE: f32 = 0.28
+/// Voyage: the width the courses run in, and how tall one is drawn.
+const LANE: f32 = 48.0
+const COURSE: f32 = 56.0
 /// The state line's size, in sp.
 const STATE: f32 = 15.5
 /// The grey of the words on His world's shelves, by day and by night: the theme's measures under 4.5:1 there.
@@ -41,6 +44,7 @@ priv fn sized(look: kit.Look, title: f32, body: f32) -> kit.Look {
 
 priv fn name_size(stage: kit.Stage, lead: bool) -> f32 {
     match stage {
+        .Voyage => if lead { 32.0 } else { 21.0 }
         .Strand => if lead { 42.0 } else { 27.0 }
         .Cast => if lead { 25.0 } else { 21.0 }
         _ => if lead { 24.0 } else { 20.0 }
@@ -138,6 +142,8 @@ priv fn heading(mut v: ui.View<next.sessions.Msg>, c: next.Ctx) {
     let share: f32 = match look.stage {
         .Strand => 0.75
         .Cast => 0.66
+        // The ship rides small and high at the right.
+        .Voyage => 0.56
         _ => 0.76
     }
     let at = ui.Font.sized(100.0, look.title.face)
@@ -178,7 +184,7 @@ priv fn lead(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.M
     let b = s.board
     let first = b.waiting[0]
     let answered = first.quick != "" && b.undo == ""
-    let inline = answered && !(look.stage is .Strand) && !large(look) && {
+    let inline = answered && !(look.stage is .Strand | .Voyage) && !large(look) && {
         let name = sized(look, name_size(look.stage, true), look.body.size)
         let word = button_look(look).font(.Body)
         let taken = v.measure_text(first.title, name.font(.Title)) + std.num.max<f32>(v.measure_text(first.quick, word) + 48.0, 96.0) + 16.0
@@ -277,6 +283,7 @@ pub fn words(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions
                 }
             }
         }
+        .Voyage => logged(mut v, look, r, tone, lead, live, mark)
         .World => {
             if lead {
                 v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(inset, 10.0) }) { mut v =>
@@ -301,6 +308,41 @@ pub fn words(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions
                     let side = if large(look) { STRAND_SIDE_LARGE } else { STRAND_SIDE }
                     said(mut v, look, r, tone, lead, live, v.vp().w * (1.0 - side) - look.page_pad - inset)
                 }
+            }
+        }
+    }
+}
+
+/// Voyage's flight log: each session on its own course, down the left. A working one has the scene's escort on it, the
+/// asking one stands closest and largest, a finished one has arrived.
+priv fn logged(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool, mark: str) {
+    let inset = next.sessions.INSET
+    let lane: f32 = if large(look) { LANE * 0.7 } else { LANE }
+    let asks = tone is .Accent && !live
+    let failed = tone is .Fail
+    v.stack("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: if lead { 4.0 } else { 8.0 }, bottom: 8.0 } }) { mut v =>
+        v.decorative()
+        v.stack("course", ui.Box { w: .Fixed { pt: lane }, h: .Fixed { pt: COURSE } }) { mut v =>
+            // The scene's: a working one's escort flies here.
+            v.spacer(mark, .Fixed { pt: lane }, .Fixed { pt: 40.0 })
+            let red = look.accent
+            let ink = look.ink
+            v.canvas("of", ui.Size { w: lane, h: COURSE }) { mut k, _t =>
+                let x = lane * 0.5
+                let at = if lead { 26.0 } else { 18.0 }
+                let faint = ui.canvas.StrokeStyle { width: 1.5, ink: ink.with_alpha(0.3), caps: ui.CAP_ROUND }
+                // It came in from far off, bending, and ends where it is now.
+                k.arc(ui.canvas.Pt.new(x + 60.0, at + 34.0), 69.0, 3.66, 4.18, faint)
+                if live { return }
+                let size: f32 = if asks && lead { 10.0 } else if asks { 7.0 } else { 5.0 }
+                let pen = ui.canvas.StrokeStyle { width: if asks { size } else { 2.0 }, ink: if asks || failed { red } else { ink.with_alpha(0.8) }, caps: ui.CAP_ROUND }
+                k.arc(ui.canvas.Pt.new(x, at), if asks { size * 0.5 } else { size }, 0.0, 6.2832, pen)
+                if asks && lead { k.arc(ui.canvas.Pt.new(x, at), 17.0, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 1.5, ink: red.with_alpha(0.6), caps: ui.CAP_ROUND }) }
+            }
+        }
+        v.col("said", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: lane + 4.0, right: inset } }) { mut v =>
+            v.col("by", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                said(mut v, look, r, tone, lead, live, v.vp().w - 2.0 * look.page_pad - lane - 4.0)
             }
         }
     }

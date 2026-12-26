@@ -84,6 +84,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         tall = next.home_strand.pet_tall(f.c) * f.c.height
         top = next.home_strand.pet_top(f.c)
         quote = true
+    } else if f.c.look.stage is .Voyage {
+        // The ship has one place too.
+        tall = next.home_voyage.pet_tall() * f.c.height
+        top = next.home_voyage.pet_top(f.c)
+        quote = true
     } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
         // While the page is not built or the sheet is up, the last answer stands.
         let home = within(.Home).child("home")
