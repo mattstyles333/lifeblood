@@ -66,8 +66,9 @@ internal data class PetInput(
 /**
  * Where `PetPlace` puts him, as parts of the window's height: his feet, and how tall. [shown] is false with no room.
  * [roams]: he may move or be back before the pager rests, so the scene keeps what it draws him with.
+ * [head]: how far above his feet what he holds may reach, so that it stays under the status bar; 0 is no limit.
  */
-internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false)
+internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f)
 
 private const val IDLE = 0
 private const val ASLEEP = 1

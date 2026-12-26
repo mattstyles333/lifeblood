@@ -51,7 +51,8 @@ struct OpagentScene {
     float pet_alpha;      // he fades in once what draws him is built
     uint32_t pet_on;      // the kind in the rig: the one wished for takes over once this one has faded out
     uint64_t pet_ns;      // when he last moved
-    float pet_feet, pet_tall; // where he last stood: he fades out there
+    float pet_feet, pet_tall, pet_head; // where he last stood, and his room there: he fades out with those
+    bool pet_rained; // it has rained on him where he stands
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
     bool owed;             // a still went without him after a trap: it is to be made once more
@@ -160,17 +161,23 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
 #define PET_LEFT 2.1f
 #define PET_UP 3.4f
+#define PET_UP_RAIN 3.95f // over the umbrella's top at full size
+#define PET_HEAD_MOST 1.70f // the most room over his feet, in his heights: PET_UP less `pet_fit`'s step down
+#define PET_RAIN 1u        // `OpagentPet.weather` (../pet.blood)
 #define PET_DOWN 0.6f
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
 #define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
 #define PET_OXIDE 2u
+#define SIGNAL_RIDE 0.015f // the most Signal's wave lifts him (../pet_light.blood)
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
-static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_x, float feet_y, float tall, PetFrame *out) {
+static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_x, float feet_y, float tall, float head,
+    PetFrame *out) {
     const float w = (float)box.extent.width, h = (float)box.extent.height;
-    const PetPlace place = { (feet_x - (float)box.offset.x) / w, (feet_y - (float)box.offset.y) / h, tall / h, w / h };
+    const PetPlace place = { (feet_x - (float)box.offset.x) / w, (feet_y - (float)box.offset.y) / h, tall / h, w / h,
+        head / h };
     const OpagentSceneState *st = &s->world.state;
     const PetTheme theme = { st->sky, st->horizon, st->ground, st->accent, st->theme_strength };
     return scene_world_pet_frame(s->rig, &place, kind, st->time_of_day, &theme, out) != 0;
@@ -255,6 +262,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     // Pet page: given another place while showing (Home's and his page's), he fades out where he was and in at the new one.
     const bool moving = here && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm && !s->offscreen
         && (fabsf(pet->feet - s->pet_feet) > 0.15f || fabsf(pet->tall - s->pet_tall) > 0.02f);
+    const bool entered = s->pet_alpha <= 0.0f;
     if (leaving || changing || moving) {
         s->pet_alpha -= passed / PET_LEAVE_S;
         if (s->pet_alpha <= 0.0f) {
@@ -267,27 +275,41 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         if (s->pet_alpha > 1.0f) s->pet_alpha = 1.0f;
         s->pet_feet = pet->feet;
         s->pet_tall = pet->tall;
+        s->pet_head = pet->head;
     }
+    // The taller box for the umbrella, on Home only: on his page (`pet_head`) he is fitted under `PET_UP`. It is taken
+    // only as he comes in, at rest or for a still, and kept until he has been gone: nothing is made again under a finger
+    // or a coasting page. Without rain the box is as it was, to the pixel.
+    if (entered) s->pet_rained = false;
+    if (here && !changing && !moving && pet->weather == PET_RAIN && (entered || still || pet->calm || s->world.state.calm))
+        s->pet_rained = true;
+    const float up = s->pet_rained && s->pet_head <= 0.0f ? PET_UP_RAIN : PET_UP;
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
     p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
+    // However much room his page has, the fitted umbrella stays inside `PET_UP`.
+    const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!p->pet.on[kind]) continue;
-        const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - PET_UP * unit) },
-            { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((PET_UP + PET_DOWN) * unit) + 1u } };
+        const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
+            { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((up + PET_DOWN) * unit) + 1u } };
         // In Signal the wave under him carries him.
         const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
-        if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return undress(s, p);
+        // The wave that carries him comes out of the room above him.
+        float head = room;
+        if (kind == SCENE_SIGNAL && head > 0.0f) head -= SIGNAL_RIDE * h;
+        if (!pose(s, kind, box, feet_x, feet_y - ride, tall, head, &p->pet.him[kind])) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
         int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
         if (top < 0) top = 0; // never more of the window than there is
         p->pet.ground_box = (VkRect2D){ { 0, top }, { size.width, (uint32_t)((int32_t)size.height - top) } };
-        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, &p->pet.ground)) return undress(s, p);
+        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, room, &p->pet.ground))
+            return undress(s, p);
     }
     return true;
 }
@@ -613,6 +635,13 @@ void scene_host_stats(OpagentScene *s, OpagentSceneStats *out) {
     s->stats.gpu_bytes = s->gpu.bytes;
     memcpy(s->stats.device, s->gpu.name, sizeof(s->stats.device));
     *out = s->stats;
+    for (uint32_t i = 0; i < sizeof(s->gpu.lazy) / sizeof(s->gpu.lazy[0]); i++) {
+        if (!s->gpu.lazy[i].memory) continue;
+        VkDeviceSize committed = 0;
+        s->gpu.GetDeviceMemoryCommitment(s->gpu.device, s->gpu.lazy[i].memory, &committed); // waits for nothing
+        out->lazy_bytes += s->gpu.lazy[i].size;
+        out->lazy_committed += committed;
+    }
     pthread_mutex_unlock(&s->lock);
 }
 

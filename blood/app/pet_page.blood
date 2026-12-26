@@ -46,6 +46,8 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
                 let on = 0u64
                 for i in 0..3u64 { if NAMES[i] == pet.name { on = i } }
                 kit.tabs(mut v, look, "who", NAMES, on, |i| .Pick { to: i })
+                // Home's numbers line, here too: the GPU memory is read with him on screen.
+                if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
             }
         }
     }

@@ -425,7 +425,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         val view = home ?: return
         val run = numbersRun
         scene?.numbers {
-            main.post { if (run == numbersRun) view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
+            main.post { if (run == numbersRun) view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness() + it.memory).toByteArray()) }
         }
     }
 

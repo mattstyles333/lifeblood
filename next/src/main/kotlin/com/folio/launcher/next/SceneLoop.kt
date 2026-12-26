@@ -34,7 +34,7 @@ fun smoothness(): String {
 }
 
 /** For the numbers line. [fps] counts only while RUNNING. */
-class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: Int) {
+class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: Int, val memory: String) {
     enum class State {
         RUNNING,
 
@@ -271,8 +271,21 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
                 fps == 0 -> SceneNumbers.State.MEASURING
                 else -> SceneNumbers.State.RUNNING
             }
-            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt()))
+            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory()))
         }
+    }
+
+    /** The scene's GPU memory, for the numbers line; empty without a scene. */
+    private fun memory(): String {
+        if (scene == 0L) return ""
+        val n = LongArray(3)
+        try {
+            Scene.memory(scene, n)
+        } catch (_: UnsatisfiedLinkError) {
+            return ""
+        }
+        fun mb(at: Int) = (n[at] + 500_000) / 1_000_000
+        return " · gpu ${mb(0)} MB, lazy ${mb(1)} of ${mb(2)}"
     }
 
     /** The last call. Ticking has stopped before the scene is destroyed because both happen on this thread. */
@@ -430,7 +443,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private fun petValues(him: PetInput): FloatArray = floatArrayOf(
         him.state.toFloat(), him.weather.toFloat(), him.hat.toFloat(), him.calm.toFloat(), him.touches.toFloat(),
         him.busy, him.lookX, him.lookY, petPlace.feet, petPlace.tall, if (petPlace.shown) 1f else 0f, if (hot) 1f else 0f,
-        him.kind.toFloat(), if (petPlace.roams) 1f else 0f,
+        him.kind.toFloat(), if (petPlace.roams) 1f else 0f, petPlace.head,
     )
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */

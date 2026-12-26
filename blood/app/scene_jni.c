@@ -261,18 +261,18 @@ static void scene_stir(JNIEnv *env, jclass type, jlong handle) {
 static void scene_pet(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
     (void)type;
     if (!set_pet) return;
-    jfloat v[14];
+    jfloat v[15];
     if (!values) {
         set_pet(scene_of(handle), NULL);
         return;
     }
-    if ((*env)->GetArrayLength(env, values) != 14) return;
-    (*env)->GetFloatArrayRegion(env, values, 0, 14, v);
+    if ((*env)->GetArrayLength(env, values) != 15) return;
+    (*env)->GetFloatArrayRegion(env, values, 0, 15, v);
     const OpagentPet pet = {
         .state = (uint32_t)v[0], .weather = (uint32_t)v[1], .hat = (uint32_t)v[2], .calm = (uint32_t)v[3],
         .touches = (uint32_t)v[4], .busy = v[5], .look_x = v[6], .look_y = v[7], .feet = v[8], .tall = v[9],
         .shown = (uint32_t)v[10], .cheap = (uint32_t)v[11], .kind = (uint32_t)v[12],
-        .roams = (uint32_t)v[13],
+        .roams = (uint32_t)v[13], .head = v[14],
     };
     set_pet(scene_of(handle), &pet);
 }
@@ -308,6 +308,16 @@ static jlong scene_size(JNIEnv *env, jclass type, jlong handle) {
     OpagentSceneStats stats = { 0 };
     api.stats(scene_of(handle), &stats);
     return (jlong)stats.width << 32 | stats.height;
+}
+
+// The GPU memory for the numbers line: asked for, then of the lazily allocated part the committed and the asked for.
+static void scene_memory(JNIEnv *env, jclass type, jlong handle, jlongArray out) {
+    (void)type;
+    OpagentSceneStats stats = { 0 };
+    api.stats(scene_of(handle), &stats);
+    const jlong values[3] = { (jlong)(stats.gpu_bytes + stats.lazy_bytes), (jlong)stats.lazy_committed,
+        (jlong)stats.lazy_bytes };
+    (*env)->SetLongArrayRegion(env, out, 0, 3, values);
 }
 
 // A library built by Blood exports only what Blood exports, so these are registered by hand. If that fails, Scene.open
@@ -352,6 +362,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "prepare", "(J)Z", (void *)scene_prepare },
         { "pet", "(J[F)V", (void *)scene_pet },
         { "stir", "(J)V", (void *)scene_stir },
+        { "memory", "(J[J)V", (void *)scene_memory },
     };
     for (size_t i = 0; type && i < sizeof(newer) / sizeof(newer[0]); i++) {
         (*env)->RegisterNatives(env, type, &newer[i], 1);

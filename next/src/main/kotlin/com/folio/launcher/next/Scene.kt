@@ -56,6 +56,9 @@ object Scene {
     /** Six numbers, for the theme on screen: frames, late ones and the worst in µs, for the interface and then the scene. */
     @JvmStatic external fun meter(out: LongArray)
 
+    /** Three numbers in bytes: GPU memory asked for, then of the lazily allocated part the committed and the asked for. */
+    @JvmStatic external fun memory(scene: Long, out: LongArray)
+
     /** The file the GPU's pipelines are kept in. Before the first [surface]. */
     @JvmStatic external fun cache(scene: Long, path: String)
 

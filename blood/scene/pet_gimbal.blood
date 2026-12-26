@@ -151,7 +151,7 @@ fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 
     }
     let umbrella = c[CH_UMBRELLA]
     if umbrella > 0.02 {
-        let cap = core.lerp(v3(-0.05, 2.62, 0.0), umbrella)
+        let cap = core.lerp(v3(-0.05, 2.45, 0.0), umbrella)
         l.add(pet_bean(core, 0.024 * umbrella, cap, 0.024 * umbrella, math.Vec3.ONE, PET_BEAN + 10.0, PET_SLATE, 0.8))
         pet_canopy(mut l, kind, umbrella, cap)
     }

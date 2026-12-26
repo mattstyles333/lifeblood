@@ -57,6 +57,8 @@ typedef struct OpagentSceneStats {
     uint32_t width, height;// of the last picture, after render scale
     uint32_t recoveries;   // times the device or the surface was lost
     char device[64];
+    uint64_t lazy_bytes;     // asked for as lazily allocated memory, not in `gpu_bytes`
+    uint64_t lazy_committed; // how much of that the GPU really backs
 } OpagentSceneStats;
 
 // Bloody. The first eight mirror `PetInput` in ../pet.blood; the rest say where he stands.
@@ -69,6 +71,8 @@ typedef struct OpagentPet {
     uint32_t kind;              // which pet (`PetInput.kind`); one this build has no shape for draws nothing
     uint32_t roams;             // not 0: he may move or be back before the pager rests: keep his pictures, and make
                                 // his ground for the whole window, so no step of a drag allocates, frees or waits
+    float head;                 // how far above his feet what he holds may reach, as a part of the window's height;
+                                // 0 is no limit
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.
