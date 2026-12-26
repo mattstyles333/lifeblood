@@ -17,6 +17,7 @@ import com.folio.launcher.handover.Handover
 import com.folio.launcher.handover.HandoverEvent
 import com.folio.launcher.handover.HandoverOutcome
 import com.folio.launcher.handover.HandoverReceiver
+import com.folio.launcher.handover.HandoverRefusal
 import com.folio.launcher.handover.HandoverRole
 import com.folio.launcher.handover.HandoverState
 import com.folio.launcher.handover.holdingWorkLocks
@@ -67,6 +68,28 @@ private const val STALL_MS = 30_000L
 private const val SPACE_MARGIN = 50L * 1024 * 1024
 private const val MANIFEST_MAX = 4L * 1024 * 1024
 private const val SYNC_LIMIT_MS = 60_000L
+private const val RUNNING_LIMIT_MS = 60_000L
+private const val RUNNING_POLL_MS = 200L
+
+/** Refusals that say nothing about the outcome of a `commit`. */
+private val UNSURE = setOf("busy", "safe_mode", "version")
+
+private enum class Commit { YES, NO, ASK_AGAIN }
+
+/**
+ * By the giver's state and epoch, never by `result` alone: the copy goes only when its state is known and
+ * isn't handed to us. A freeze of ours that still stands is committed again.
+ */
+private fun commitOutcome(answer: GiverAnswer, epoch: Long): Commit {
+    val state = HandoverState.entries.firstOrNull { it.name == answer.state }
+    return when {
+        state == HandoverState.HANDED && answer.epoch == epoch -> Commit.YES
+        answer.refusal in UNSURE -> Commit.ASK_AGAIN
+        state == HandoverState.ACTIVE || state == HandoverState.HANDED -> Commit.NO
+        state == HandoverState.FROZEN && answer.epoch != epoch -> Commit.NO
+        else -> Commit.ASK_AGAIN
+    }
+}
 
 /**
  * Lifeblood's side of the hand-over: the import, finishing what a death left half done, and going back.
@@ -82,6 +105,10 @@ internal class TakeEngine(private val app: FolioApp) {
     private val finishing = Mutex()
     private var import: Job? = null
     private var finisher: Job? = null
+
+    /** The last press was "Start fresh": "Try again" repeats that, never an import. */
+    @Volatile
+    private var freshAsked = false
 
     /** The activity on screen, for dialogs and system pages. */
     @Volatile
@@ -211,8 +238,8 @@ internal class TakeEngine(private val app: FolioApp) {
         val epoch = store.unfreeze
         if (epoch <= 0L) return
         // Any answer, or no Opagent at all, ends it; a freeze also ends by itself after ten minutes.
-        client.call("unfreeze", epoch)
-        store.oweUnfreeze(0L)
+        // No answer stays owed.
+        if (client.call("unfreeze", epoch) != GiverReply.Dead) store.oweUnfreeze(0L)
     }
 
     private suspend fun step() {
@@ -231,16 +258,11 @@ internal class TakeEngine(private val app: FolioApp) {
         if (reply !is GiverReply.Answer && reply != GiverReply.Gone) reply = client.call("state")
         when (reply) {
             GiverReply.Gone -> activate(null, epoch)
-            is GiverReply.Answer -> {
-                val answer = reply.answer
-                when {
-                    answer.state == HandoverState.HANDED.name && answer.epoch == epoch ->
-                        activate(HandoverState.HANDED, epoch)
-                    answer.state == HandoverState.ACTIVE.name -> takeAway(epoch, "timeout")
-                    answer.state == HandoverState.FROZEN.name && answer.epoch != epoch -> takeAway(epoch, "opagent")
-                    // Still frozen for us, unreadable or not understood: asked again, nothing removed.
-                    else -> Unit
-                }
+            is GiverReply.Answer -> when (commitOutcome(reply.answer, epoch)) {
+                Commit.YES -> activate(HandoverState.HANDED, epoch)
+                Commit.NO -> takeAway(epoch, if (reply.answer.state == HandoverState.ACTIVE.name) "timeout" else "opagent")
+                // Nothing removed.
+                Commit.ASK_AGAIN -> Unit
             }
             else -> Unit
         }
@@ -272,7 +294,7 @@ internal class TakeEngine(private val app: FolioApp) {
             answer.state == HandoverState.ACTIVE.name -> returned(HandoverEvent.GiverSeen(HandoverState.ACTIVE))
             answer.state == HandoverState.HANDED.name && answer.epoch == epoch -> {
                 // Work that began before the gate closed finishes first. Safe mode has none to wait for.
-                if (app.hubOrNull != null) holdingWorkLocks(app) { stopWork(app) } ?: return
+                if (app.hubOrNull != null && !idle()) return
                 val released = (client.call("release", epoch) as? GiverReply.Answer)?.answer ?: return
                 if (released.ok && released.state == HandoverState.ACTIVE.name) {
                     returned(HandoverEvent.Released(epoch))
@@ -280,6 +302,16 @@ internal class TakeEngine(private val app: FolioApp) {
             }
         }
     }
+
+    /** With the work locks held, no action still running, then everything stopped. False: not yet, asked again later. */
+    private suspend fun idle(): Boolean = holdingWorkLocks(app) {
+        val done = withTimeoutOrNull(RUNNING_LIMIT_MS) {
+            while (app.receipts.anyRunning()) delay(RUNNING_POLL_MS)
+            true
+        } == true
+        if (done) stopWork(app)
+        done
+    } == true
 
     private fun returned(event: HandoverEvent) {
         val gone = event is HandoverEvent.GiverSeen && event.state == null
@@ -297,6 +329,7 @@ internal class TakeEngine(private val app: FolioApp) {
     fun returnToOpagent() {
         scope.launch {
             finishing.withLock {
+                if (Handover.restarting) return@withLock Handover.say()
                 val record = Handover.record() ?: return@withLock
                 if (record.state != HandoverState.ACTIVE || store.since.isEmpty()) return@withLock
                 ui.update { it.copy(refused = "") }
@@ -308,10 +341,13 @@ internal class TakeEngine(private val app: FolioApp) {
                 val answer = (reply as? GiverReply.Answer)?.answer
                 val refused = when {
                     reply == GiverReply.Gone -> "gone"
-                    answer == null -> "other"
+                    answer == null || answer.state == "UNREADABLE" -> "other"
                     answer.state != HandoverState.HANDED.name || answer.epoch != record.epoch -> "not_handed"
                     Handover.apply(HandoverEvent.BeginReturn(HandoverState.HANDED, answer.epoch))
-                        !is HandoverOutcome.Done -> "other"
+                        !is HandoverOutcome.Done -> {
+                        if (Handover.restarting) Handover.say()
+                        "other"
+                    }
                     else -> ""
                 }
                 if (refused.isNotEmpty()) ui.update { it.copy(refused = refused) } else stopWork(app)
@@ -323,6 +359,7 @@ internal class TakeEngine(private val app: FolioApp) {
     /** "Bring everything over", and "Try again". */
     fun bring() {
         if (import?.isActive == true) return
+        freshAsked = false
         // Stopped or ended: a freeze that is still owed an end gets it.
         import = scope.launch { finishing.withLock { runImport() } }.also { job ->
             job.invokeOnCompletion { finish() }
@@ -334,12 +371,29 @@ internal class TakeEngine(private val app: FolioApp) {
         import?.cancel()
     }
 
+    fun retry() {
+        if (freshAsked) startFresh() else bring()
+    }
+
     fun startFresh() {
+        freshAsked = true
         scope.launch {
             finishing.withLock {
                 if (Handover.record()?.state != HandoverState.NEW) return@withLock
-                val done = Handover.apply(HandoverEvent.StartFresh(lifebloodEmpty(app)))
-                if (done is HandoverOutcome.Done) store.show("") else blocked("has_data")
+                ui.update { it.copy(blocked = "") }
+                val reply = client.call("state")
+                val giver = (reply as? GiverReply.Answer)?.let { a ->
+                    HandoverState.entries.firstOrNull { it.name == a.answer.state }
+                }
+                // Installed but no answer, or an unreadable record: it may have handed over.
+                if (reply == GiverReply.Dead || reply is GiverReply.Answer && giver == null) return@withLock blocked("busy")
+                val done = Handover.apply(HandoverEvent.StartFresh(lifebloodEmpty(app), giver))
+                when {
+                    done is HandoverOutcome.Done -> store.show("")
+                    done == HandoverOutcome.Refused(HandoverRefusal.HANDED) -> blocked("handed")
+                    done == HandoverOutcome.Refused(HandoverRefusal.NOT_EMPTY) -> blocked("has_data")
+                    else -> blocked("busy")
+                }
                 changed()
             }
         }
@@ -398,6 +452,8 @@ internal class TakeEngine(private val app: FolioApp) {
         store.show("")
         ui.update { it.copy(blocked = "", share = 0f, parts = emptyMap(), stoppable = false) }
         changed()
+        // An earlier import's freeze may still stand.
+        unfreezeOwed()
         if (!lifebloodEmpty(app)) return blocked("has_data")
         val why = blockedBy(client.call("state"))
         if (why.isNotEmpty()) return blocked(why)
@@ -412,7 +468,7 @@ internal class TakeEngine(private val app: FolioApp) {
         try {
             val items = copy(epoch)
             // Still frozen for us, or what was copied may already be stale.
-            val now = (client.call("state") as? GiverReply.Answer)?.answer ?: throw Failed("opagent")
+            val now = (client.call("state", epoch) as? GiverReply.Answer)?.answer ?: throw Failed("opagent")
             if (now.state != HandoverState.FROZEN.name || now.epoch != epoch) throw Failed("timeout")
             coroutineContext.ensureActive()
             ui.update { it.copy(stoppable = false) }
@@ -448,10 +504,12 @@ internal class TakeEngine(private val app: FolioApp) {
         val reply = client.call("freeze", epoch)
         val answer = (reply as? GiverReply.Answer)?.answer ?: throw Failed("opagent")
         if (!answer.ok) {
+            // A handed-over Opagent may list other reasons first.
+            val handed = answer.state == HandoverState.HANDED.name || answer.refusal.equals("handed", ignoreCase = true)
             val why = answer.reasons.firstOrNull() ?: answer.refusal
             when {
+                handed -> throw Refused("handed")
                 why == "space" -> throw Failed("space")
-                why == "HANDED" || why == "handed" -> throw Refused("handed")
                 why in REASONS -> throw Refused(why)
                 else -> throw Failed("opagent")
             }

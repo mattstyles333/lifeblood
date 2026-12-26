@@ -92,6 +92,8 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <queries>
+        <!-- Lifeblood's hand-over: "not installed" must never mean "not visible". -->
+        <package android:name="com.folio.launcher" />
         <package android:name="ly.anoma.hex" />
         <package android:name="ly.anoma.hex.preview" />
         <intent>

@@ -134,9 +134,9 @@ internal class Staging(context: Context) {
         }
     }
 
-    /** Takes away exactly what [place] puts, in the same kind of process. */
+    /** Takes away exactly what [place] puts, in the same kind of process: the prefs blob, with the hub pair, first. */
     fun remove(items: List<String>) {
-        for (name in items) {
+        for (name in items.sortedByDescending { it == PREFS_ITEM }) {
             when {
                 name == PREFS_ITEM -> File(app.filesDir, "datastore/folio_prefs.preferences_pb").delete()
                 name == WAS_ITEM -> wasFile.delete()

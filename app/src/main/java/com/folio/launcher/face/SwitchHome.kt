@@ -26,7 +26,7 @@ private const val SAVE_LIMIT_MS = 5_000L
  */
 internal suspend fun FolioApp.switchHome(to: Face): Boolean {
     // Lifeblood's hand-over screens are drawn by the Blood home only: no leaving it while they are needed.
-    if (Handover.role == HandoverRole.TAKER && !Handover.mayWork()) {
+    if (to != Face.BLOOD && Handover.role == HandoverRole.TAKER && !Handover.mayWork()) {
         Handover.say()
         return false
     }

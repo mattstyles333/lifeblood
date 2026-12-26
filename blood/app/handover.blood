@@ -99,7 +99,7 @@ priv fn reason(why: str) -> Reason {
         "action_running" => Reason { line: "Opagent is in the middle of an action. Give it a moment.", button: "Try again", act: "retry" }
         "silent_on" => Reason { line: "Silent is on. Turn it off in Opagent first, so your phone isn't left silent.", button: "Open Opagent", act: "open_opagent" }
         "safe_mode" => Reason { line: "Opagent is in safe mode. Open it and leave safe mode first.", button: "Open Opagent", act: "open_opagent" }
-        "handed" => Reason { line: "Opagent already handed over. Uninstall Lifeblood, tap Take over again in Opagent, then install Lifeblood again.", button: "Open app info", act: "app_info" }
+        "handed" => Reason { line: "Opagent already handed over. Uninstall Lifeblood, hold Take over again in Opagent, then install Lifeblood again.", button: "Open app info", act: "app_info" }
         "has_data" => Reason { line: "The two are never mixed. Clear Lifeblood's storage, then open it again.", button: "Open app info", act: "app_info" }
         _ => Reason { line: "Opagent is busy. Try again in a moment.", button: "Try again", act: "retry" }
     }

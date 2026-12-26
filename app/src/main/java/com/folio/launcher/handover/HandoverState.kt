@@ -71,8 +71,8 @@ sealed interface HandoverEvent {
     data object Check : HandoverEvent
 
     // Taker.
-    /** [empty]: no data of its own yet. */
-    data class StartFresh(val empty: Boolean) : HandoverEvent
+    /** [empty]: no data of its own yet. [giver]: what its `state()` says; null when none there can hand over. */
+    data class StartFresh(val empty: Boolean, val giver: HandoverState?) : HandoverEvent
     data class BeginCopy(val epoch: Long, val empty: Boolean) : HandoverEvent
     data class CopyDone(val epoch: Long) : HandoverEvent
 
@@ -175,6 +175,8 @@ fun handoverStep(role: HandoverRole, saved: HandoverRecord, event: HandoverEvent
         }
         is HandoverEvent.StartFresh -> when {
             state != HandoverState.NEW -> no(HandoverRefusal.WRONG_STATE)
+            // Whatever the epoch: a `do` would run twice, and this app could never go back.
+            event.giver == HandoverState.HANDED -> no(HandoverRefusal.HANDED)
             !event.empty -> no(HandoverRefusal.NOT_EMPTY)
             else -> to(record.copy(state = HandoverState.ACTIVE, epoch = 0L))
         }

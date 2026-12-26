@@ -63,6 +63,9 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
         val since = store.since
         return when (state) {
             HandoverState.NEW -> when {
+                // Blocked by an Opagent that has been uninstalled since.
+                ui.blocked.isNotEmpty() && ui.blocked != "has_data" && !Handover.giverInstalled() ->
+                    ImportSlice("blocked", "missing")
                 ui.blocked.isNotEmpty() -> ImportSlice("blocked", ui.blocked)
                 store.screen == "failed" -> ImportSlice("failed", store.why)
                 store.screen == "returned" -> ImportSlice("returned")
@@ -120,7 +123,8 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
 
     override fun act(act: ImportAct) {
         when (act) {
-            ImportAct.Bring, ImportAct.Retry -> engine.bring()
+            ImportAct.Bring -> engine.bring()
+            ImportAct.Retry -> engine.retry()
             ImportAct.Fresh -> engine.startFresh()
             ImportAct.Stop -> engine.stop()
             ImportAct.Back -> engine.back()
