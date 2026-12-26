@@ -425,6 +425,13 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     }
     // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
     let empty = bare && app.frame.page == app.frame.home && app.frame.finger.id.is_none() && app.frame.finger.who != .Dock
+    // But on the pet it opens his page. A hold that only stopped something that moved is not one.
+    if empty && !on_clock && !app.frame.finger.caught && app.frame.on_pet(x, y).is_some() {
+        app.frame.out.send(.Buzz { kind: "hold" })
+        app.frame.spend(mut app.surface.inner.window)
+        app.frame.go(mut app.surface.inner.window, "pet")
+        return
+    }
     // Nor behind the navigation bar. The empty ground of Sessions is the ringer's too.
     if (empty && !on_clock && y <= app.frame.c.height - app.frame.c.bottom) || app.frame.sessions_ground(app.surface.inner.window, x, y) { app.frame.finger.who = .Ringer }
     app.frame.finger_held(mut app.surface.inner.window)

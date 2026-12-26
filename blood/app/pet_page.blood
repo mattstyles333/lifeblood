@@ -7,7 +7,7 @@ pub enum Msg {
     /// A session's own number on the board.
     Open { n: u64 }
     Poke
-    /// A line of the owner's day, to where it comes from: "health" or "limit".
+    /// A line of the owner's day, to where it comes from: "health" or "limit"; or "look", where the pet is chosen.
     About { to: str }
     Pick { to: u64 }
 }
@@ -52,6 +52,11 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
                 let on = 0u64
                 for i in 0..3u64 { if NAMES[i] == pet.name { on = i } }
                 kit.tabs(mut v, look, "who", NAMES, on, |i| .Pick { to: i })
+                // Settings, Look: where he is changed or switched off.
+                kit.row(mut v, look, "change", "Change pet", .About { to: "look" }) { mut v =>
+                    kit.text(mut v, look, "words", .Body, "Change pet", .Soft)
+                    kit.text_end(mut v, look, "go", .Body, "›", .Soft)
+                }
                 // Home's numbers line, here too: the GPU memory is read with him on screen.
                 if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
             }

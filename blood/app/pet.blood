@@ -138,16 +138,26 @@ pub fn Frame.pet_say(mut f: Frame, w: ui.Scene<Msg>, now: str, shown: bool) {
     f.out.send(.Raw { json: now.clone() })
 }
 
-/// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle: right and up.
-pub fn Frame.pet_tap(mut f: Frame, x: f32, y: f32) {
+/// Where `x`, `y` is from his middle, right and up, -1..1, if it is on him where Home shows him.
+pub fn Frame.on_pet(f: Frame, x: f32, y: f32) -> Option<(f32, f32)> {
     let room = f.c.pet
-    if room.top <= 0.0 { return }
+    if room.top <= 0.0 { return .None }
     let half_wide = room.tall * PET_WIDE * 0.5
     let dx = x - f.c.width * 0.5
     let dy = room.top + room.tall * 0.5 - y
-    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return }
-    f.out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":${dx / half_wide},\"y\":${dy / (room.tall * 0.5)}}" })
+    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return .None }
+    .Some((dx / half_wide, dy / (room.tall * 0.5)))
 }
+
+/// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle.
+pub fn Frame.pet_tap(mut f: Frame, x: f32, y: f32) {
+    if f.on_pet(x, y) is .Some((dx, dy)) {
+        f.out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":$dx,\"y\":$dy}" })
+    }
+}
+
+/// The node TalkBack reads him by.
+priv fn pet_id() -> ui.Id { root().child("pet").child("row").child("him") }
 
 /// Him for TalkBack: one element, never seen, and it takes no touches.
 priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {

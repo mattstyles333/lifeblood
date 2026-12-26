@@ -292,6 +292,7 @@ internal class Commands(
             // A line of the pet's page: where its fact comes from.
             "pet_open" -> when (c.text("to")) {
                 "health" -> openPage("health")
+                "look" -> route("settings", reset = true, group = "look")
                 "limit" -> route("settings", reset = true, group = "home_limit")
             }
             "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
