@@ -81,6 +81,9 @@ const SPARE_ROWS: u64 = 2
 /// window's.
 const PET_PAGE_NEAR: f32 = 0.25
 const PET_PAGE_TALL: f32 = 0.2
+const PET_PAGE_NARROW_TALL: f32 = 0.25
+/// How far his feet are above the foot of his room, as part of the window's height.
+const PET_PAGE_FOOT: f32 = 0.03
 const PET_PAGE_LEAST: f32 = 0.08
 const SHRINK: f32 = 0.08
 const SINK: f32 = 0.18
@@ -699,6 +702,7 @@ fn Frame.heading(f: Frame) -> ui.Id {
         .Gym => in.child("root").child("page").child("head").child("title")
         .Settings => next.settings.heading(f.screens.settings)
         .Sessions => in.child("page").child("over").child("list").child("head").child("title")
+        .Pet => in.child("page").child("low").child("words").child("head").child("title")
         _ => in.child("page").child("head").child("title")
     }
 }
@@ -861,8 +865,12 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let now = "{\"do\":\"pet_place\",\"shown\":false}"
     let h = f.c.height
     if h > 0.0 && f.sheet == 0.0 && w.rect_of(within(.Pet).child("page").child("him")) is .Some(r) {
-        let tall = std.num.min<f32>(std.num.min<f32>(PET_PAGE_TALL * h, r.h * 0.6), f.c.width / 2.3)
-        let top = r.y + r.h - tall * 1.12
+        // Oxide is the widest of them, so it stands lower than the other two; all three have their feet on one line.
+        let wide = f.c.model.pet.name == "Oxide"
+        let most = if wide { PET_PAGE_TALL * h } else { PET_PAGE_NARROW_TALL * h }
+        let held = if wide { r.h * 0.6 } else { r.h * 0.75 }
+        let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
+        let top = r.y + r.h - PET_PAGE_FOOT * h - tall
         if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
             now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h}}"
         }

@@ -55,7 +55,9 @@ vec3 rock_point(float across, float down, float broad) {
     float rib = free * 0.10 * sin(3.1 * x + 7.0 * k + 1.0) * smoothstep(0.1, 0.45, k);
     // The right side draws in as it comes down, so the valley shows past it.
     float in_from_right = max(x - 0.15 - broad, 0.0) * 0.68 * smoothstep(0.0, 0.45, k);
-    return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib, z + rib);
+    // With his feet high (his own page) the foot is carried on down, past the bottom of the window.
+    float reach = max((f.view.y + 1.15) / f.view.w - 4.3, 0.0) * k * k * k;
+    return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib - reach, z + rib);
 }
 
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.547); }

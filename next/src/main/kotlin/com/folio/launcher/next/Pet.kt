@@ -107,6 +107,7 @@ internal class PetFeed {
     private var mood = PetMood(IDLE, "")
     private var month = 0
     private var calm = false
+    private var weather = 0
     private var touches = 0
     private var lookX = 0f
     private var lookY = 0f
@@ -125,15 +126,16 @@ internal class PetFeed {
     fun input(): PetInput? = if (pet == Pet.OFF) {
         null
     } else {
-        // Weather is unknown in the trial, never guessed. The hat is December's.
-        PetInput(mood.state, 0, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
+        // The weather is [petWeather]'s, 0 when unknown. The hat is December's.
+        PetInput(mood.state, weather, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
     }
 
-    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String): PetSlice {
+    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String, dress: Int): PetSlice {
         pet = chosen
         mood = now
         month = monthNow
         calm = still
+        weather = dress
         offer()
         return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around)
     }
@@ -181,4 +183,31 @@ internal fun petAround(weather: Weather?, place: PlaceState): String {
         at?.takeIf { outside == null || there != null }?.let { "At $it" },
         "Out".takeIf { place == PlaceState.Out },
     ).joinToString("\n")
+}
+
+private const val DRY = 0
+private const val RAIN = 1
+private const val SUN = 2
+private const val COLD = 3
+private const val SNOW = 4
+private const val COLD_C = 5.0
+
+/**
+ * What he dresses for, by the numbers of `blood/scene/pet.blood`. Only the weather where the phone is: the hub's `here`,
+ * or that of the saved place the phone is at. Anything else, unknown or expired is nothing.
+ */
+internal fun petWeather(weather: Weather?, place: PlaceState, nowMs: Long): Int {
+    if (weather == null) return DRY
+    val at = (place as? PlaceState.At)?.name
+    if (!weather.place.equals("here", true) && !weather.place.equals(at, true)) return DRY
+    val rise = weather.sunriseMs
+    val set = weather.sunsetMs
+    return when {
+        weather.sky == Sky.Snow -> SNOW
+        weather.sky == Sky.Rain || weather.sky == Sky.Storm -> RAIN
+        weather.sky == Sky.Unknown -> DRY
+        weather.tempC <= COLD_C -> COLD
+        weather.sky == Sky.Clear && rise != null && set != null && nowMs in rise until set -> SUN
+        else -> DRY
+    }
 }

@@ -20,6 +20,7 @@ import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import com.folio.launcher.places.PlaceState
 import com.folio.launcher.next.pages.Gym
 import android.view.MotionEvent
 import android.view.View
@@ -161,12 +162,14 @@ class HomeActivity : Activity() {
         val app = application as FolioApp
         // Read only while there is a pet to say it.
         val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
-            if (on) combine(app.weather.state, app.places.states, ::petAround) else flowOf("")
+            if (on) combine(app.weather.state, app.places.states, ::Pair) else flowOf(null to PlaceState.Unknown)
         }
         scope.launch {
             val mood = combine(model.state, calm, hour) { state, still, at -> Triple(state, still, at) }
-            combine(pets.pet, mood, around) { chosen, (state, still, at), outside ->
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, outside)
+            combine(pets.pet, mood, around) { chosen, (state, still, at), (weather, place) ->
+                // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
+                val dress = petWeather(weather, place, System.currentTimeMillis())
+                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress)
             }.collect { petSlice.value = it }
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
