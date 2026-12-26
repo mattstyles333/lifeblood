@@ -516,17 +516,14 @@ pub fn Frame.settle(mut f: Frame, mut w: ui.Scene<Msg>) {
 }
 
 /// Which rows of the app sheet to build, for where its grid is scrolled to now. True if the tree has to be built again.
+/// The first screenful is built with the sheet closed too, so that the first pull has nothing to build.
 pub fn Frame.window_rows(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
-    let from = 0u64
-    let to = 0u64
-    if f.sheet > 0.0 || f.pull(w) > 0.5 {
-        let offset = w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x
-        let (first, end) = next.apps.in_view(f.c, offset, f.most() + f.c.bottom)
-        // What is built still covers what shows: nothing to do, so most frames of a scroll only paint.
-        if first >= f.c.rows_from && end <= f.c.rows_to && f.c.rows_to - f.c.rows_from <= end - first + 2 * SPARE_ROWS { return false }
-        from = if first > SPARE_ROWS { first - SPARE_ROWS } else { 0u64 }
-        to = end + SPARE_ROWS
-    }
+    let offset = w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x
+    let (first, end) = next.apps.in_view(f.c, offset, f.most() + f.c.bottom)
+    // What is built still covers what shows: nothing to do, so most frames of a scroll only paint.
+    if first >= f.c.rows_from && end <= f.c.rows_to && f.c.rows_to - f.c.rows_from <= end - first + 2 * SPARE_ROWS { return false }
+    let from = if first > SPARE_ROWS { first - SPARE_ROWS } else { 0u64 }
+    let to = end + SPARE_ROWS
     if from == f.c.rows_from && to == f.c.rows_to { return false }
     f.c.rows_from = from
     f.c.rows_to = to
