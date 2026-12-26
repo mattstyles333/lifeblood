@@ -104,6 +104,7 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, pet: Flow<PetSl
         json(Bridge.LOOK, look),
         json(Bridge.PET, pet),
         json(Bridge.ONBOARDING, Onboarding.slices(model)),
+        json(Bridge.IMPORT, com.folio.launcher.next.pages.Import.source.slices),
         json(Bridge.PAGES, of(::pagesSlice)),
         json(Bridge.HOME, of(::homeSlice)),
         Slice(Bridge.ICONS, apps.map { (all, _) -> book.number(all) }, IconBook::batch),
