@@ -127,7 +127,7 @@ void main() {
         float weight, fill;
         if (m < 0) {
             if (vessel_share() <= 0.0) continue;
-            box = box_now();
+            box = vessel_box();
             weight = vessel_share() * there;
             fill = 0.42;
         } else {

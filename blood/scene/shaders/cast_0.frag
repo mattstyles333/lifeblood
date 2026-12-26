@@ -106,6 +106,11 @@ vec3 digit_glass(vec2 px, int i, vec3 c, inout float inside) {
     vec4 wine = vec4(0.0);
     if (g.depth > 0.2 && px.y > level - 8.0 * u) {
         float under = textureLod(baked, fields_uv(glyph, q + vec2(0.0, 6.0)), 0.0).b * 255.0 / 16.0;
+        if (now != before && k < 1.0) {
+            int other = glyph == now ? before : now;
+            float beside = textureLod(baked, fields_uv(other, q + vec2(0.0, 6.0)), 0.0).b * 255.0 / 16.0;
+            under = mix(under, beside, glyph == now ? 1.0 - k : k);
+        }
         float lower = clamp((g.depth - under) / max(g.depth, 1.0), 0.0, 1.0);
         float height = clamp((px.y - level) / max(at.y + 62.0 * at.w - level, 1.0), 0.0, 1.0);
         wine = liquid(px, level, g.depth, lower, height, u, PULSE, back.r);
@@ -137,7 +142,8 @@ vec3 capsule_glass(vec2 px, vec4 m, vec3 c, float fill, float pulse, float waves
     vec4 wine = vec4(0.0);
     if (fill >= 0.0 && g.depth > 0.2) {
         float level = m.y + m.w * (0.78 - 1.56 * fill);
-        level = surface(level, m.x, px.x, u) + waves * m.w * 0.09 * sin(px.x / (m.w * 0.75) + f.screen.z * 1.4 + m.y);
+        // A long shelf tips no further than a short vessel would.
+        level += clamp(surface(level, m.x, px.x, u) - level, -m.w * 0.22, m.w * 0.22) + waves * m.w * 0.09 * sin(px.x / (m.w * 0.75) + f.screen.z * 1.4 + m.y);
         float under = textureLod(baked, fields_uv(CAPSULE, q + vec2(0.0, 6.0)), 0.0).b * 255.0 / 16.0;
         float lower = clamp((g.depth - under) / max(g.depth, 1.0), 0.0, 1.0);
         float height = clamp((px.y - level) / max(m.y + m.w - level, 1.0), 0.0, 1.0);
@@ -195,7 +201,7 @@ void main() {
         c = mix(c, d, standing);
     }
     float vessel = there * smoothstep(0.20, 0.75, k);
-    if (vessel > 0.0) c = capsule_glass(px, box_now(), c, 0.42, PULSE, 1.0, vessel);
+    if (vessel > 0.0) c = capsule_glass(px, vessel_box(), c, 0.42, PULSE, 1.0, vessel);
     for (int m = 0; m < 12; m++) {
         if (!drawn_mark(m)) continue;
         float kind = f.kinds[m].x;

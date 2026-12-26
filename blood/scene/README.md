@@ -69,34 +69,29 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 ## Cast time
 
 The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
-`cast.blood` moves and lays it out; `shaders/cast.glsl` (shapes), `cast_1.frag` (the room) and `cast_0.frag` (the glass)
-draw it. No mesh, no ray march: the digits' distance field gives an outline, an outward way and so a rounded profile.
+`cast.blood` moves and lays it out; `shaders/cast.glsl` (places, the bake), `cast_1.frag` (the room) and `cast_0.frag`
+(glass and liquid) draw it. No mesh, no ray march at run time: each digit, and a capsule, is rendered once as a hollow
+round-section glass solid, and the shader reads back what a ray through it did (mirrored window and rim light at two
+angles, where it leaves on the wall, how much air it crossed). Liquid is Beer's law on that depth below the level.
 
 - **Liquid**: low at 06:00, full by midnight, draining through the night. It tips with the phone, is pushed by the pager and
   a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
 - **Views**: Sessions wears the digits down as one low vessel fills out, its top at the pet's feet; the app sheet sinks
   them to the bottom edge, out of focus, with a glass bar on each floor mark; other pages keep window and floor.
 - **Weather**: rain runs down the window, snow, cold and rain soften its light; night is moonlight and a low lamp.
-- **Remake the digits**: `tools/digits.py MPLUSRounded1c-Black.ttf cast`. The shader grows the outline by 3.5 texels, and
-  `CAST_LEFT`, `CAST_WIDE`, `CAST_INK` in `cast.blood` are the grown ink's measures: update them with the face.
+- **Remake the glass**: `python3 -P tools/cast_bake.py MPLUSRounded1c-Black.ttf` (C tracer `tools/cast_bake.c`, about
+  2 min on 96 cores) writes `cast_data.blood`: 1.1 MB deflated, unpacked into one 2688x1470 texture when the stage
+  starts. `--repack` packs the last trace again. Then `tools/digits.py MPLUSRounded1c-Black.ttf cast` for the atlas the
+  floor and shadows use; `CAST_LEFT`, `CAST_WIDE`, `CAST_INK` in `cast.blood` are the grown ink's measures.
 
 ### What a frame costs
 
 Two passes, no depth test, no multisampling, nothing allocated per frame: one triangle at half size (room, floor,
-shadows, the red thrown on the floor) and one at full size (glass, over that picture).
-
-| per pixel | atlas and picture reads | on 1080x2340 |
-| --- | --- | --- |
-| full size, outside the clock's box | 1 | about a third of the picture |
-| full size, in the box, beside the glass | 1 + 4 a digit cell it lies in (1 or 2) | |
-| full size, on the glass | 1 + the same twice (front and back face) | at most about 17 |
-| half size, wall | the digits' shadow: 4 to 8 | 632,000 pixels in all |
-| half size, floor near the digits | reflection, thrown light, contact: 12 to 24 | |
-
-Roughly 25 million reads a frame at full size and 8 million at half. A blend of two minutes doubles a changing digit's
-reads for 0.7 s; the half way into Sessions draws both shapes. The dearer part on the glass is arithmetic (value noise,
-three looks at the mirrored room). On the desk build (llvmpipe) a frame takes about what Glass takes (42 ms to 41 ms)
-and the GPU holds 33 MB at 1080x2340. **Not measured on a phone.**
+shadows, reflections) and one at full size (glass, over that picture). On the glass a pixel reads the bake twice, the
+wall once and, under the surface, the bake once more; a changing digit doubles the bake's reads. On the desk build
+(llvmpipe, 1080x2340, loaded host, so rough) a frame took 123 to 144 ms against 76 to 105 ms for the bevel version
+before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
+gzipped. **Not measured on a phone.**
 
 ## Build
 
