@@ -15,7 +15,7 @@ pub fn id() -> ui.Id { next.within(.Dock).child("dock").child("find") }
 /// The words' type, the same in the bar and in the field: the look's title face, without tracking, which Android's
 /// editor doesn't set.
 pub fn font(c: next.Ctx) -> ui.Font {
-    let size = std.f32.floor(std.num.min<f32>(c.look.pt(24.0), 32.0))
+    let size = std.f32.floor(std.num.min<f32>(c.look.pt(28.0), 40.0))
     ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.25), letter_spacing: 0.0, ..c.look.font(.Title) }
 }
 
@@ -24,14 +24,22 @@ pub fn words_left(c: next.Ctx) -> f32 { c.look.page_pad + GLASS + GAP }
 
 pub fn draw(c: next.Ctx, mut v: ui.View<next.dock.Msg>) {
     let look = c.look
-    // Search has taken it up: nothing of it stays behind under the field that rises.
-    let see = v.style(ui.Style { opacity: if c.searching { 0.0 } else { 1.0 }, transition: .Snap })
-    v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT }, style: see }) { mut v =>
+    v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT } }) { mut v =>
+        // Search has taken it up: nothing of it stays behind under the field that rises.
+        if c.searching { return }
         v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             // Over a moving sky the older themes need the ground under the words; the stages give them their own.
             if look.stage is .Plain {
-                let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.82), vertical: true }) })
-                v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: into })
+                // It comes up and goes again within the bar, so that it has no edge anywhere.
+                let thin = look.ground.with_alpha(0.0)
+                let full = look.ground.with_alpha(0.82)
+                v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.decorative()
+                    let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: thin, to: full, vertical: true }) })
+                    v.rect("into", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT / 2.0 }, style: into })
+                    let away = v.style(ui.Style { gradient: .Some(ui.Gradient { from: full, to: thin, vertical: true }) })
+                    v.rect("away", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT / 2.0 }, style: away })
+                }
             }
             let none = ui.Color.clear()
             let press = v.style(ui.Style {
@@ -46,7 +54,8 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.dock.Msg>) {
                 v.decorative()
                 next.search.magnifier(mut v, look, "glass", look.ink)
                 let f = font(c)
-                let words = v.style(ui.Style { color: .Some(look.ink), font: f })
+                // The colour Android gives an empty field's word.
+                let words = v.style(ui.Style { color: .Some(look.soft), font: f })
                 v.text_box("label", "Search", .Fill, .Fixed { pt: f.line_height }, words)
             }
             if c.ears {

@@ -1,11 +1,13 @@
 /// How Search looks. Only from State and Ctx, and only through the theme.
 namespace next.search
 
-const MIC: f32 = 56.0
+const MIC: f32 = next.find.MIC
 const ROW: f32 = 58.0
 const MARK: f32 = 44.0
 /// How tall the line that listens is.
-const LINE: f32 = 72.0
+const LINE: f32 = 56.0
+/// Under this much room for the results, the places lose their words.
+const LOW: f32 = 150.0
 
 /// Android's text size as a factor.
 priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
@@ -32,10 +34,10 @@ priv fn ems(words: str) -> (f32, f32) {
     (all, longest)
 }
 
-/// The largest of the three sizes, as parts of `big`, at which `words` fit two lines with `spare` of the room.
+/// The largest of the three sizes, as parts of the bar's, at which `words` fit two lines with `spare` of the room.
 priv fn step_for(c: next.Ctx, words: str, spare: f32) -> u64 {
-    let big = std.num.min<f32>(c.look.pt(48.0), 64.0)
-    let room = line_room(c) * spare
+    let big = next.find.font(c).size_pt
+    let room = line_room(c, true) * spare
     let (all, longest) = measure(c, words)
     for step in 0..2u64 {
         let size = std.f32.floor(big * part(step))
@@ -44,9 +46,12 @@ priv fn step_for(c: next.Ctx, words: str, spare: f32) -> u64 {
     2
 }
 
-priv fn part(step: u64) -> f32 { if step == 0 { 1.0 } else if step == 1 { 0.75 } else { 0.58 } }
+priv fn part(step: u64) -> f32 { if step == 0 { 1.0 } else if step == 1 { 0.82 } else { 0.68 } }
 
-priv fn line_room(c: next.Ctx) -> f32 { std.num.max<f32>(80.0, c.width - 16.0 - MIC - 20.0) }
+/// The field's width: from the words' left edge to the microphone, or to the page's edge without one.
+priv fn line_room(c: next.Ctx, ears: bool) -> f32 {
+    std.num.max<f32>(80.0, c.width - next.find.words_left(c) - if ears { MIC + 8.0 } else { c.look.page_pad })
+}
 
 /// `ems`, as the theme's face sets them: Signal's gives every letter the same room.
 priv fn measure(c: next.Ctx, words: str) -> (f32, f32) {
@@ -57,7 +62,7 @@ priv fn measure(c: next.Ctx, words: str) -> (f32, f32) {
 /// Chooses the typed words' size. Android restarts the keyboard each time its field changes size, which would cut a word
 /// in the middle, so while one may be being written the size stays and the word wraps or scrolls.
 fn State.fit(mut s: State, c: next.Ctx) {
-    let room = (line_room(c), c.look.pt(48.0), c.look.dots > 0.5)
+    let room = (line_room(c, s.slice.ears), c.look.pt(48.0), c.look.dots > 0.5)
     let same = room.0 == s.fitted_room && room.1 == s.fitted_text && room.2 == s.fitted_points
     if !s.rest && same { return }
     s.rest = false
@@ -70,23 +75,38 @@ fn State.fit(mut s: State, c: next.Ctx) {
     s.step = if words.is_empty() || !same || step > s.step { step } else { std.num.min<u64>(s.step, step_for(c, words, 0.9)) }
 }
 
-/// The typed words' size and how many lines they take: huge, a step smaller only once two lines can't hold them.
+/// The typed words' size and how many lines they take: the bar's size, a step smaller only once two lines can't hold
+/// them, and three lines at most.
 pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
-    let size = std.f32.floor(std.num.min<f32>(c.look.pt(48.0), 64.0) * part(s.step))
+    let size = std.f32.floor(next.find.font(c).size_pt * part(s.step))
     let (all, _) = measure(c, "${s.typed.trim()}")
-    (size, if all * size > line_room(c) * 0.94 { 2.0 } else { 1.0 })
+    let lines = std.f32.ceil(all * size / (line_room(c, s.slice.ears) * 0.84))
+    (size, std.num.clamp(lines, 1.0, 3.0))
 }
 
 pub fn line_font(s: State, c: next.Ctx) -> ui.Font {
     let (size, _) = line_size(s, c)
-    ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.14), ..c.look.font(.Title) }
+    ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.25), ..next.find.font(c) }
+}
+
+/// The field's height: the bar's while one line, and a line more for each.
+priv fn field_height(s: State, c: next.Ctx) -> f32 {
+    let font = line_font(s, c)
+    let (_, lines) = line_size(s, c)
+    font.line_height * lines + std.num.max<f32>(24.0, next.find.HEIGHT - font.line_height)
+}
+
+/// What stands over the field while the microphone is on or has something to say.
+priv fn words_height(s: State, c: next.Ctx) -> f32 {
+    let wave = if s.slice.mic == "listening" { LINE } else { 0.0 }
+    wave + if on_words(s) { line_of(c, .Meta) + 8.0 } else { 0.0 }
 }
 
 /// A tab takes an equal share of the row, or what its name needs, and then the row runs on past the edge.
 pub fn tab_width(c: next.Ctx, tabs: u64, longest: u64) -> f32 {
     let share = (c.width - 16.0) / std.num.max<u64>(tabs, 1).to_f32()
-    // The widest letters of the three themes' faces are about two thirds of the size.
-    std.num.max<f32>(share, longest.to_f32() * c.look.font(.Meta).size_pt * 0.58 + 6.0)
+    // The widest of the themes' faces run to about two thirds of the size.
+    std.num.max<f32>(share, longest.to_f32() * c.look.font(.Meta).size_pt * 0.66 + 6.0)
 }
 
 /// How far the row of tabs has run on to keep tab `at` in sight.
@@ -98,96 +118,114 @@ pub fn tab_shift(c: next.Ctx, tabs: u64, longest: u64, at: f32) -> f32 {
 
 priv fn line_of(c: next.Ctx, role: kit.Role) -> f32 { c.look.font(role).line_height }
 
-priv fn dock_height(c: next.Ctx) -> f32 { c.look.font(.Meta).line_height + 46.0 }
+/// Little room, as in landscape or with very large text over a keyboard: the places are their marks alone.
+priv fn low(c: next.Ctx) -> bool { c.height - c.top - c.keyboard - c.bottom - next.find.HEIGHT - c.look.font(.Meta).line_height - 46.0 < LOW }
+
+pub fn dock_height(c: next.Ctx) -> f32 { if low(c) { 48.0 } else { c.look.font(.Meta).line_height + 46.0 } }
+
+/// The keyboard, the navigation bar and the places, under the field.
+priv fn foot(c: next.Ctx) -> f32 { c.keyboard + c.bottom + dock_height(c) }
+
+/// The room the results have, from the status bar to the field.
+priv fn seen(s: State, c: next.Ctx) -> f32 {
+    std.num.max<f32>(0.0, c.height - c.top - 4.0 - foot(c) - field_height(s, c) - words_height(s, c))
+}
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     // The scene shows softly through.
-    let ground = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.85)) })
+    // Solid: blending is in linear light, where the home's words left through it still read, across the results.
+    let ground = v.style(ui.Style { bg: .Some(look.ground), transition: .Snap })
     v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
-    let foot = c.keyboard + c.bottom + dock_height(c)
     let at = s.at()
     let tabs = s.tabs()
     let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, if s.open { look.enter } else { look.exit })
     let still = v.style(ui.Style { transition: .Snap })
-    v.col("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 12.0, right: 0.0, bottom: foot }, style: still }) { mut v =>
-        draw_line(s, c, mut v)
-        let clip = v.style(ui.Style { clip_children: true })
-        v.stack("window", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
-            v.row("pages", ui.Box { w: .Fixed { pt: c.width * tabs.to_f32() }, h: .Fill, style: still }) { mut v =>
-                for i in 0..tabs {
-                    v.stack_ix(i, ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
-                        // Only the pages a finger can reach from here have anything on them.
-                        if i + 1 >= at && i <= at + 1 {
-                            if i == 0 {
-                                draw_apps(s, c, open, mut v)
-                                v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-                                    v.decorative()
-                                    let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.9), vertical: true }) })
-                                    v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, style: into })
+    // All of it rides on the keyboard. Read in this order: the field, the best match, the others, the places.
+    v.stack("docked", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v =>
+        v.col("lift", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => draw_line(s, c, mut v) }
+        v.col("results", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 4.0, right: 0.0, bottom: foot(c) + field_height(s, c) + words_height(s, c) }, style: still }) { mut v =>
+            let clip = v.style(ui.Style { clip_children: true })
+            v.stack("window", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+                v.row("pages", ui.Box { w: .Fixed { pt: c.width * tabs.to_f32() }, h: .Fill, style: still }) { mut v =>
+                    for i in 0..tabs {
+                        v.stack_ix(i, ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
+                            // Only the pages a finger can reach from here have anything on them.
+                            if i + 1 >= at && i <= at + 1 {
+                                if i == 0 {
+                                    draw_apps(s, c, open, mut v)
+                                    v.col("head", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                                        v.decorative()
+                                        let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground, to: look.ground.with_alpha(0.0), vertical: true }) })
+                                        v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, style: into })
+                                    }
                                 }
+                                else if s.to(i) == "opencode" { draw_session(s, c, mut v) }
+                                else { draw_send(s, c, i, mut v) }
                             }
-                            else if s.to(i) == "opencode" { draw_session(s, c, mut v) }
-                            else { draw_send(s, c, i, mut v) }
                         }
                     }
                 }
             }
         }
-    }
-    v.col("docked", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v =>
-        v.spacer("above", .Fill, .Fill)
-        v.col("dock", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: c.keyboard + c.bottom } }) { mut v =>
-            draw_tabs(s, c, mut v)
+        v.col("tabs", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v =>
+            v.spacer("above", .Fill, .Fill)
+            v.col("dock", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: c.keyboard + c.bottom } }) { mut v =>
+                draw_tabs(s, c, mut v)
+            }
         }
     }
 }
 
-/// The typed words and the microphone. The words are by far the largest on the page, and Android's editor lies over them.
+/// The bar, now the field: the glass, the words where "Search" stood, and the microphone. Android's editor lies over the
+/// words. It grows upwards.
 priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let font = line_font(s, c)
-    let (_, lines) = line_size(s, c)
-    let high = std.num.max<f32>(56.0, font.line_height * lines + 24.0)
+    let high = field_height(s, c)
+    // As much over the words as under them; one line's middle stands where the bar's word stood. The glass and the
+    // microphone stay level with the last line, the one being written.
+    let edge = std.num.max<f32>(24.0, next.find.HEIGHT - font.line_height) / 2.0
+    let level = edge + font.line_height / 2.0
     let listening = s.slice.mic == "listening"
-    v.stack("typed", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        v.row("line", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 4.0, pad: ui.Insets { left: look.page_pad - 8.0, top: 8.0, right: 8.0, bottom: 8.0 } }) { mut v =>
-            v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
-                let words = ui.Style { color: .Some(look.ink), font, bg: .Some(ui.Color.clear()), border_w: 0.0 }
-                let label = if s.slice.tabs.len() > s.at() { s.slice.tabs[s.at()].hint.clone() } else { "Search apps" }
-                c.fields.declare(mut v, "search", label, words)
-            }
-            if s.slice.ears {
-                if listening {
-                    // As wide and tall as the word needs at any text size; the field beside it gives way.
-                    v.stack("mic", ui.Box { w: .Hug, h: .Hug, min_w: MIC + 20.0 * scale(c), min_h: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) }) { mut v =>
-                        kit.chip(mut v, look, "press", "Stop", true, .Mic)
-                    }
-                } else {
-                    v.stack("mic", ui.Box { w: .Fixed { pt: MIC }, h: .Fixed { pt: MIC } }) { mut v =>
-                        let none = ui.Color.clear()
-                        let st = v.style(ui.Style { bg: .Some(none), color: .Some(none), pressed_bg: .Some(look.edge), radius: MIC / 2.0 })
-                        v.button_box("press", "Speak", .Fill, .Fill, st, .Mic)
-                        v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy((MIC - 32.0) / 2.0, 0.0) }) { mut v =>
-                            v.decorative()
-                            microphone(mut v, look, "icon", look.ink)
-                        }
+    v.spacer("above", .Fill, .Fill)
+    if listening {
+        v.col("alive", ui.Box { w: .Fill, h: .Fixed { pt: LINE } }) { mut v =>
+            kit.listening(mut v, look, "line", c.width, LINE)
+        }
+    }
+    if on_words(s) {
+        v.row("state", ui.Box { w: .Fill, h: .Fixed { pt: line_of(c, .Meta) + 8.0 }, align: .Center, pad: ui.Insets.xy(next.find.words_left(c), 0.0) }) { mut v =>
+            let words = if listening { "Listening…" } else { s.slice.note.clone() }
+            kit.text(mut v, look, "words", .Meta, words, if listening { .Live } else { .Soft })
+        }
+    }
+    v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: high }, gap: 0.0, pad: ui.Insets { left: look.page_pad, top: 0.0, right: if s.slice.ears { 8.0 } else { look.page_pad }, bottom: 0.0 } }) { mut v =>
+        v.col("glass", ui.Box { w: .Fixed { pt: next.find.GLASS + next.find.GAP }, h: .Fill, justify: .End, pad: ui.Insets { bottom: level - next.find.GLASS / 2.0 } }) { mut v =>
+            v.decorative()
+            magnifier(mut v, look, "icon", look.ink)
+        }
+        v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            let words = ui.Style { color: .Some(look.ink), font, bg: .Some(ui.Color.clear()), border_w: 0.0, pad: ui.Insets.xy(0.0, edge) }
+            // Over the apps it is the bar's own word, so that nothing changes as it is taken up.
+            let label = if s.at() > 0 && s.slice.tabs.len() > s.at() { s.slice.tabs[s.at()].hint.clone() } else { "Search" }
+            c.fields.declare(mut v, "search", label, words)
+        }
+        if s.slice.ears {
+            v.col("end", ui.Box { w: .Fixed { pt: MIC }, h: .Fill, justify: .End, pad: ui.Insets { bottom: std.num.max<f32>(0.0, level - next.find.HEIGHT / 2.0) } }) { mut v =>
+                v.stack("mic", ui.Box { w: .Fixed { pt: MIC }, h: .Fixed { pt: next.find.HEIGHT } }) { mut v =>
+                    let none = ui.Color.clear()
+                    let st = v.style(ui.Style { bg: .Some(if listening { look.accent.with_alpha(0.18) } else { none }), color: .Some(none), pressed_bg: .Some(look.edge), radius: MIC / 2.0 })
+                    v.button_box("press", if listening { "Stop" } else { "Speak" }, .Fill, .Fill, st, .Mic)
+                    v.col("face", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy((MIC - 32.0) / 2.0, 0.0) }) { mut v =>
+                        v.decorative()
+                        microphone(mut v, look, "icon", look.ink)
                     }
                 }
             }
         }
     }
-    if listening {
-        v.col("alive", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
-            kit.listening(mut v, look, "line", c.width, LINE)
-        }
-    }
-    if on_words(s) {
-        v.row("state", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 2.0) }) { mut v =>
-            let words = if listening { "Listening…" } else { s.slice.note.clone() }
-            kit.text(mut v, look, "words", .Meta, words, if listening { .Live } else { .Soft })
-        }
-    }
+    v.spacer("below", .Fill, .Fixed { pt: foot(c) })
 }
 
 priv fn on_words(s: State) -> bool { s.slice.mic == "listening" || !s.slice.note.is_empty() }
@@ -207,9 +245,8 @@ priv fn sized(c: next.Ctx, role: kit.Role, size: f32) -> ui.Font {
 priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: str, icon: u32, big: bool, move press: Msg) {
     let look = c.look
     let side: f32 = if big { 66.0 } else { 40.0 }
-    let name_font = sized(c, if big { .Title } else { .Body }, if big { 34.0 } else { 20.0 })
-    let words = name_font.line_height + if detail.is_empty() { 0.0 } else { line_of(c, .Meta) }
-    let high = std.num.max<f32>(if big { 92.0 } else { ROW }, words + 16.0)
+    let name_font = sized(c, if big { .Title } else { .Body }, if big { 32.0 } else { 20.0 })
+    let high = entry_height(c, !detail.is_empty(), big)
     v.stack(key, ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
         let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: look.corner_control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge) })
         let name = if detail.is_empty() { title.clone() } else { "${title}, ${detail}" }
@@ -251,13 +288,8 @@ priv fn app_entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, app: next.AppRow, 
 priv fn draw_sum(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let text = s.shown.answer.clone()
-    let (all, _) = ems(text)
-    let room = c.width - 2.0 * look.page_pad
-    let most = std.num.min<f32>(c.look.pt(76.0), 96.0)
-    let size = std.num.clamp(room / std.num.max<f32>(all, 0.1), 32.0, most)
-    let lines = std.num.min<f32>(std.f32.ceil(all * size / room), 3.0)
-    let font = ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.14), ..look.font(.Title) }
-    let high = font.line_height * lines + line_of(c, .Meta) + 24.0
+    let (font, lines) = sum_type(s, c)
+    let high = sum_height(s, c)
     v.stack("sum", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
         let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: look.corner_control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge) })
         v.button_box("copy", "${text}, copy", .Fill, .Fill, go, .Copy)
@@ -274,7 +306,7 @@ priv fn draw_sum(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 /// Google under a sum: there for Enter, and far quieter than the answer.
 priv fn quiet_google(mut v: ui.View<Msg>, c: next.Ctx, query: str) {
     let look = c.look
-    v.stack("google", ui.Box { w: .Fill, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 16.0) } }) { mut v =>
+    v.stack("google", ui.Box { w: .Fill, h: .Fixed { pt: google_height(c) } }) { mut v =>
         let st = v.style(ui.Style {
             color: .Some(ui.Color.clear()), bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge), radius: look.corner_control,
         })
@@ -287,15 +319,92 @@ priv fn quiet_google(mut v: ui.View<Msg>, c: next.Ctx, query: str) {
     }
 }
 
-/// Apps: a sum first, the row Enter takes, the others, and under all of them what came later, so nothing moves.
-/// They arrive in turn when Search opens, and never again for a key.
+priv fn entry_height(c: next.Ctx, detail: bool, big: bool) -> f32 {
+    let name = sized(c, if big { .Title } else { .Body }, if big { 32.0 } else { 20.0 })
+    let words = name.line_height + if detail { line_of(c, .Meta) } else { 0.0 }
+    std.num.max<f32>(if big { 88.0 } else { ROW }, words + 16.0)
+}
+
+priv fn sum_type(s: State, c: next.Ctx) -> (ui.Font, f32) {
+    let (all, _) = ems(s.shown.answer)
+    let room = c.width - 2.0 * c.look.page_pad
+    let most = std.num.min<f32>(c.look.pt(64.0), 88.0)
+    let size = std.num.clamp(room / std.num.max<f32>(all, 0.1), 32.0, most)
+    let lines = std.num.min<f32>(std.f32.ceil(all * size / room), 3.0)
+    (ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.14), ..c.look.font(.Title) }, lines)
+}
+
+priv fn sum_height(s: State, c: next.Ctx) -> f32 {
+    let (font, lines) = sum_type(s, c)
+    font.line_height * lines + line_of(c, .Meta) + 20.0
+}
+
+priv fn google_height(c: next.Ctx) -> f32 { std.num.max<f32>(48.0, line_of(c, .Meta) + 16.0) }
+
+priv fn none_height(c: next.Ctx) -> f32 { line_of(c, .Body) * 2.0 + 16.0 }
+
+/// The rows that are sure for these words, from the field up: a sum, then what Enter takes, then the others. Each with
+/// its height.
+priv struct Sure {
+    sum: f32 = 0.0
+    first: f32 = 0.0
+    rows: f32 = 0.0
+    row: f32 = 0.0
+}
+
+priv fn sure(s: State, c: next.Ctx) -> Sure {
+    let shown = s.shown
+    let row = entry_height(c, false, false)
+    let n: u64 = 0
+    for i in 0..shown.rest.len() { if shown.rest[i] < s.ranked.apps.len() { n += 1 } }
+    let sum = if shown.answer.is_empty() { 0.0 } else { sum_height(s, c) }
+    let first = if shown.top is .Some(top) && top < s.ranked.apps.len() { entry_height(c, false, true) }
+        else if !shown.answer.is_empty() { google_height(c) }
+        else if !shown.query.is_empty() { entry_height(c, true, true) }
+        else if n == 0 { none_height(c) }
+        else { 0.0 }
+    Sure { sum, first, rows: row * n.to_f32(), row }
+}
+
+/// What came later for these words: it lies beyond everything else, so that nothing shown moves.
+priv fn late_height(s: State, c: next.Ctx) -> f32 {
+    let later = s.slice.answer
+    let shown = s.shown
+    if later.query != shown.query || shown.query.is_empty() { return 0.0 }
+    let high: f32 = 0.0
+    if s.ranked.rows.get_cloned(later.app) is .Some(row) && !listed(shown, row) { high += entry_height(c, true, false) }
+    if !later.music.is_empty() { high += entry_height(c, true, false) }
+    if later.waiting { high += 24.0 }
+    if !later.text.is_empty() {
+        let body = c.look.font(.Body)
+        let (all, _) = ems(later.text)
+        let lines = std.f32.ceil(all * body.size_pt / (c.width - 2.0 * c.look.page_pad - 20.0)) + later.text.lines().len().to_f32()
+        high += lines * body.line_height + std.num.max<f32>(52.0, body.line_height + 24.0) + 32.0
+    }
+    high
+}
+
+/// The whole list's height and the room it is seen in; the list is never shorter than that, so that it hangs from the
+/// field.
+pub fn list_height(s: State, c: next.Ctx) -> (f32, f32) {
+    let room = seen(s, c)
+    let p = sure(s, c)
+    (std.num.max<f32>(room, p.sum + p.first + p.rows + late_height(s, c) + 8.0), room)
+}
+
+priv fn at_y(y: f32) -> ui.Box { ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: std.num.max<f32>(0.0, y) } } }
+
+/// Apps, hung from the field and growing upwards. They arrive in turn when Search opens, and never again for a key.
 priv fn draw_apps(s: State, c: next.Ctx, open: f32, mut v: ui.View<Msg>) {
     let look = c.look
     let shown = s.shown
-    v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(look.page_pad - 8.0, 4.0) }) { mut v =>
-        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            if !shown.answer.is_empty() { draw_sum(s, c, mut v) }
-            v.col("first", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+    let p = sure(s, c)
+    let (high, _) = list_height(s, c)
+    let floor = high - 4.0
+    v.scroll("list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(look.page_pad - 8.0, 0.0) }) { mut v =>
+        v.stack("rows", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            if p.sum > 0.0 { v.col("answered", at_y(floor - p.sum)) { mut v => draw_sum(s, c, mut v) } }
+            v.col("first", at_y(floor - p.sum - p.first)) { mut v =>
                 kit.enter(mut v, look, "in", 0, open) { mut v =>
                     if shown.top is .Some(row) && row < s.ranked.apps.len() {
                         app_entry(mut v, c, "top", s.ranked.apps[row], "", true, .Top)
@@ -303,15 +412,20 @@ priv fn draw_apps(s: State, c: next.Ctx, open: f32, mut v: ui.View<Msg>) {
                         quiet_google(mut v, c, shown.query)
                     } else if !shown.query.is_empty() {
                         entry(mut v, c, "google", "Google", shown.query, 0, true, .Google)
-                    } else {
-                        kit.empty(mut v, look, "none", "Type to search", "Apps, sums and times answer as you type.")
+                    } else if p.first > 0.0 {
+                        v.col("none", ui.Box { w: .Fill, h: .Fixed { pt: p.first }, justify: .End, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                            kit.text(mut v, look, "line", .Body, "Apps, sums and times answer as you type.", .Soft)
+                        }
                     }
                 }
             }
-            v.col("rest", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            let under = floor - p.sum - p.first
+            v.stack("rest", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let n: u64 = 0
                 for i in 0..shown.rest.len() {
                     if shown.rest[i] < s.ranked.apps.len() {
-                        v.stack_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        n += 1
+                        v.stack_ix(i, at_y(under - p.row * n.to_f32())) { mut v =>
                             kit.enter(mut v, look, "in", i + 1, open) { mut v =>
                                 app_entry(mut v, c, "go", s.ranked.apps[shown.rest[i]], "", false, .Row { at: i })
                             }
@@ -319,21 +433,24 @@ priv fn draw_apps(s: State, c: next.Ctx, open: f32, mut v: ui.View<Msg>) {
                     }
                 }
             }
-            // What Jev adds, for these words only. It lies below and never changes what Enter does.
+            // What Jev adds, for these words only. It never changes what Enter does.
             let later = s.slice.answer
-            if later.query == shown.query && !shown.query.is_empty() {
-                if s.ranked.rows.get_cloned(later.app) is .Some(row) && !listed(shown, row) {
-                    app_entry(mut v, c, "jev", s.ranked.apps[row], "Suggested", false, .Jev)
-                }
-                if !later.music.is_empty() {
-                    entry(mut v, c, "music", "Play in Spotify", later.music, 0, false, .Music)
-                }
-                if later.waiting { kit.progress(mut v, look, "asking", "Asking") }
-                if !later.text.is_empty() {
-                    let (_, name) = s.answers_to()
-                    v.col("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
-                        kit.text(mut v, look, "text", .Body, later.text)
-                        kit.button(mut v, look, "more", "Continue in ${name}", .Quiet, .Answer)
+            let beyond = late_height(s, c)
+            if beyond > 0.0 {
+                v.col("later", at_y(under - p.rows - beyond)) { mut v =>
+                    if s.ranked.rows.get_cloned(later.app) is .Some(row) && !listed(shown, row) {
+                        app_entry(mut v, c, "jev", s.ranked.apps[row], "Suggested", false, .Jev)
+                    }
+                    if !later.music.is_empty() {
+                        entry(mut v, c, "music", "Play in Spotify", later.music, 0, false, .Music)
+                    }
+                    if later.waiting { kit.progress(mut v, look, "asking", "Asking") }
+                    if !later.text.is_empty() {
+                        let (_, name) = s.answers_to()
+                        v.col("answer", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad: ui.Insets.xy(10.0, 8.0) }) { mut v =>
+                            kit.text(mut v, look, "text", .Body, later.text)
+                            kit.button(mut v, look, "more", "Continue in ${name}", .Quiet, .Answer)
+                        }
                     }
                 }
             }
@@ -454,13 +571,15 @@ priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         v.button_box("tab", name, .Fill, .Fill, st, .Tab { at: i })
                         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "tab")
                         let ink = if on { look.ink } else { look.soft }
-                        v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets { left: 0.0, top: if low(c) { 12.0 } else { 8.0 }, right: 0.0, bottom: 0.0 } }) { mut v =>
                             v.decorative()
                             v.col("mark", ui.Box { w: .Fill, h: .Fixed { pt: 22.0 }, pad: ui.Insets.xy((wide - 22.0) / 2.0, 0.0) }) { mut v =>
                                 glyph(mut v, look, "icon", s.to(i), ink)
                             }
-                            let word = v.style(ui.Style { color: .Some(ink), font: look.font(.Meta, .Center) })
-                            v.text_box("word", name, .Fill, .Fixed { pt: line_of(c, .Meta) }, word)
+                            if !low(c) {
+                                let word = v.style(ui.Style { color: .Some(ink), font: look.font(.Meta, .Center) })
+                                v.text_box("word", name, .Fill, .Fixed { pt: line_of(c, .Meta) }, word)
+                            }
                         }
                     }
                 }

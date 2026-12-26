@@ -483,7 +483,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     // A hold under it must not go through unseen.
     f.drop_drag(mut w)
     // One that was still leaving turns round where it is.
-    if !f.drawn[rank] {
+    if !f.drawn[rank] && !(layer is .Search) {
         hold_at(mut w, layer_id(rank), .Alpha, 0.0)
         hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0)
     }
@@ -491,8 +491,14 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     if layer is .Menu { f.blur(mut w) }
     f.open[rank] = true
     f.drawn[rank] = true
-    send_to(mut w, layer_id(rank), .Alpha, 1.0, gesture.RISE)
-    send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE)
+    // Search is the bar lifted: it is all there at once and moves itself (search.follow), both ways.
+    if layer is .Search {
+        hold_at(mut w, layer_id(rank), .Alpha, 1.0)
+        hold_at(mut w, layer_id(rank), .Scale, 1.0)
+    } else {
+        send_to(mut w, layer_id(rank), .Alpha, 1.0, gesture.RISE)
+        send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE)
+    }
     w.invalidate()
 }
 
@@ -500,8 +506,10 @@ pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     if !f.open[rank] { return }
     f.open[rank] = false
     if layer_screen(rank) is .Docket { f.out.send(.Raw { json: next.docket.CLOSE }) }
-    send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
-    send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
+    if !(layer_screen(rank) is .Search) {
+        send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
+        send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
+    }
     // Nor one on it, which is on its way out.
     f.drop_drag(mut w)
     f.blur(mut w)
@@ -546,6 +554,15 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
+    f.moves(mut w)
+    // Search opened just now is posed before it is drawn, and has its cursor at once.
+    if next.search.behind(f.screens.search, f.open[Layer.Search.rank()]) {
+        next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
+        f.moves(mut w)
+    }
+}
+
+priv fn Frame.moves(mut f: Frame, mut w: ui.Scene<Msg>) {
     for m in f.out.take_moves() {
         match m {
             .Page { name } => f.go(mut w, name)
@@ -670,6 +687,9 @@ pub fn Frame.keyboard(mut f: Frame, mut w: ui.Scene<Msg>, now: f32, full: f32) {
         f.c.keyboard = full
         w.invalidate()
     }
+    let search = Layer.Search.rank()
+    // A search on its way back to the bar still rides the keyboard down.
+    if f.drawn[search] && !f.open[search] { hold_at(mut w, next.search.docked_id(), .Y, full - now) }
     if f.top_layer() is .Some(rank) { hold_at(mut w, within(layer_screen(rank)).child("docked"), .Y, full - now) }
     else { hold_at(mut w, within(f.pages[f.page]).child("docked"), .Y, full - now) }
 }
@@ -702,7 +722,9 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
             }
             // Back is "Not now".
             if done && rank == Layer.Onboarding.rank() { f.out.send(.SkipRole) }
-            if done { f.close_layer(mut w, rank) } else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
+            if done { f.close_layer(mut w, rank) }
+            else if rank == Layer.Search.rank() { next.search.lean(f.c, mut w, 0.0) }
+            else { send_to(mut w, layer_id(rank), .Scale, 1.0, gesture.RISE) }
         }
         .Sheet => f.sheet_to(mut w, if done { 0.0 } else { f.sheet }, 0.0)
         .Screen => {
@@ -724,7 +746,10 @@ pub fn Frame.on_back(mut f: Frame, mut w: ui.Scene<Msg>, phase: u32, progress: f
 /// Shows how much of an unfinished Back has been done.
 priv fn Frame.lean(mut f: Frame, mut w: ui.Scene<Msg>, what: Leaving, by: f32) {
     match what {
-        .Layer { rank } => { if f.open[rank] && rank != Layer.Handover.rank() { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) } }
+        .Layer { rank } => {
+            if f.open[rank] && rank == Layer.Search.rank() { next.search.lean(f.c, mut w, by) }
+            else if f.open[rank] && rank != Layer.Handover.rank() { hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK * by) }
+        }
         .Sheet => hold_at(mut w, sheet_id(), .Y, -f.sheet * (1.0 - SINK * by))
         .Screen => ()
         .Inner => hold_at(mut w, next.settings.group_id(f.screens.settings), .Scale, 1.0 - SHRINK * by)
