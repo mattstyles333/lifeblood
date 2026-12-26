@@ -20,8 +20,8 @@ priv const MOON_TURN: f32 = 100.0
 /// The little moons of the road to a coming world.
 priv const ROAD: u32 = 5
 /// Where the pilot's feet are in the model, and their height in model units: they sit up, arms over the collar.
-priv const SEAT: f32 = 0.34
-priv const SITS: f32 = 0.62
+priv const SEAT: f32 = 0.29
+priv const SITS: f32 = 0.56
 /// Kinds of world, as `shaders/voyage_0.frag` paints them.
 priv const ICE: u32 = 1
 priv const BANDS: u32 = 2

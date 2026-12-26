@@ -47,6 +47,18 @@ vec2 map(vec3 p) {
     return m;
 }
 
+// What a mirror on the ship sees, towards `d` as the screen has it: black, the sun, the lit worlds below and a soft
+// window of light before and above.
+vec3 around(vec3 d, vec3 sun) {
+    vec3 c = vec3(0.012, 0.013, 0.018);
+    float s = max(dot(d, SUN), 0.0);
+    c += sun * (pow(s, 40.0) * 1.6 + pow(s, 5.0) * 0.30);
+    c += vec3(0.34, 0.20, 0.10) * smoothstep(0.05, -0.75, d.y);
+    c += vec3(0.60, 0.58, 0.55) * smoothstep(0.55, 0.98, dot(d, normalize(vec3(-0.35, 0.60, 0.72))));
+    c += vec3(0.16, 0.15, 0.15) * smoothstep(-0.1, 0.5, d.y) * max(d.z, 0.0);
+    return c;
+}
+
 mat3 turned(float yaw, float pitch, float roll) {
     float cy = cos(yaw), sy = sin(yaw), cp = cos(pitch), sp = sin(pitch), cr = cos(roll), sr = sin(roll);
     mat3 y = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
@@ -72,7 +84,8 @@ void main() {
     float flicker = 0.92 + 0.08 * sin(f.screen.z * 21.0 + float(quad) * 2.0) * sin(f.screen.z * 13.0);
     float burn = 1.0 - 0.7 * f.mood.x; // it idles while you are asked
     float wide = 0.11 + 0.05 * clamp(s, 0.0, 1.0);
-    float flame = s > -0.05 ? exp(-off * off / (wide * wide)) * exp(-max(s, 0.0) * 3.2 / (burn + 0.1)) * flicker : 0.0;
+    float flame = s > -0.05 ? exp(-off * off / (wide * wide)) * exp(-max(s, 0.0) * 2.4 / (burn + 0.1)) * flicker : 0.0;
+    float core = s > -0.05 ? exp(-off * off / (wide * wide * 0.16)) * exp(-max(s, 0.0) * 4.5 / (burn + 0.1)) : 0.0;
     flame *= smoothstep(-0.05, 0.08, s) * smoothstep(1.9, 1.3, length(at));
 
     // March only what a ray can touch.
@@ -99,52 +112,71 @@ void main() {
         // Before the pilot: all but the well they sit in and the far side of its collar.
         if (quad == 7 && p.y > 0.12 && length(p.xz - vec2(-0.1, 0.0)) < 0.57 && (p.z < 0.12 || length((p - vec3(-0.1, 0.52, 0.0)) * vec3(1.0, 1.3, 1.0)) < 0.475))
             cover = 0.0;
-        vec3 albedo = what == 1 ? vec3(0.78, 0.70, 0.55) : what == 2 ? vec3(0.36, 0.36, 0.37) : vec3(0.03);
-        float gloss = what == 1 ? 0.5 : 1.0;
+        vec3 v = -rd, up = back * vec3(0.0, 1.0, 0.0);
+        // Crevices and the underside stay dark: how open it is a short way out.
+        float open_to = clamp(map(p + n * 0.16).x / 0.16, 0.0, 1.0) * 0.65 + 0.35;
+        float diffuse = max(dot(n, l), 0.0);
+        float under = smoothstep(-0.9, 0.5, dot(n, up));
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+        vec3 lin;
         if (what == 1) {
-            // Panel seams, rivets along them, and the vent on the side.
+            vec3 albedo = vec3(0.74, 0.66, 0.50);
+            // Panel seams with a lit lip, rivets standing along them, and the vent on the side.
             float seam = min(abs(p.x - 0.52), min(abs(p.x + 0.60), abs(p.y + 0.17)));
-            albedo *= 1.0 - 0.45 * smoothstep(0.012 + px * 0.5, 0.004, seam);
-            float dot_at = length(vec2(abs(abs(p.x - 0.52) - 0.055), mod(p.y, 0.15) - 0.075));
-            albedo *= 1.0 - 0.4 * smoothstep(0.022, 0.012, dot_at) * step(abs(p.y), 0.3);
-            vec2 v = vec2(p.x - 0.10, p.y + 0.29);
-            if (abs(v.x) < 0.17 && abs(v.y) < 0.085 && p.z > 0.0) albedo *= 0.22 + 0.78 * step(0.45, fract(v.y * 17.0));
+            albedo *= 1.0 - 0.62 * smoothstep(0.010 + px * 0.6, 0.003, seam);
+            albedo *= 1.0 + 0.22 * smoothstep(px * 1.2, 0.0, abs(seam - 0.020));
+            vec2 rivet = vec2(abs(p.x - 0.52) - 0.060, mod(p.y, 0.13) - 0.065);
+            float stud = smoothstep(0.024, 0.018, length(rivet)) * step(abs(p.y), 0.32) * step(p.x, 0.75);
+            albedo *= 1.0 + stud * clamp(-(rivet.x - rivet.y) * 34.0, -0.45, 0.45);
+            vec2 vent = vec2(p.x - 0.10, p.y + 0.29);
+            if (abs(vent.x) < 0.17 && abs(vent.y) < 0.085 && p.z > 0.0) albedo *= 0.12 + 0.88 * step(0.45, fract(vent.y * 17.0));
+            albedo *= 0.94 + 0.12 * land(p.xy * 0.9 + p.z).r;
             // The cockpit's inside.
             if (length((p - vec3(-0.1, 0.52, 0.0)) * vec3(1.0, 1.3, 1.0)) < 0.475) albedo = vec3(0.05, 0.035, 0.03);
+            lin = albedo * (sun * diffuse * 1.15 * (0.5 + 0.5 * open_to) + (vec3(0.035, 0.034, 0.040) + vec3(0.13, 0.12, 0.11) * under) * open_to);
+            vec3 r = reflect(-v, n);
+            lin += around(m * r, sun) * (0.05 + 0.55 * rim) * open_to;
+        } else if (what == 2) {
+            // Brushed steel: what it mirrors, drawn out round the ship's length.
+            float around_it = atan(p.z, p.y + 0.05);
+            vec4 g = land(vec2(p.x * 0.35, around_it * 3.0));
+            vec3 r = reflect(-v, normalize(n + (vec3(0.0, p.y + 0.05, p.z)) * (g.g - 0.5) * 0.35));
+            lin = vec3(0.50, 0.49, 0.47) * (around(m * r, sun) * 1.35 + sun * diffuse * 0.25 + 0.015) * (0.80 + 0.40 * g.g) * open_to;
+        } else if (what == 4) {
+            lin = mix(vec3(1.6, 0.62, 0.14), vec3(2.2, 1.9, 1.5), smoothstep(0.11, 0.0, length((p - vec3(-1.09, -0.04, 0.0)).yz))) * flicker * burn + 0.05;
+        } else {
+            lin = vec3(0.004);
         }
-        float diffuse = max(dot(n, l), 0.0);
-        vec3 v = -rd, r = reflect(-v, n);
-        float spec = pow(max(dot(r, l), 0.0), what == 2 ? 24.0 : 60.0) * gloss;
-        float rim = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0);
-        vec3 up = back * vec3(0.0, 1.0, 0.0), front = back * vec3(0.3, -0.4, 0.85);
-        // A soft fill from before it, and the warmth of what it passes coming up from below.
-        vec3 lin = albedo * (sun * diffuse * 1.35 + vec3(0.10, 0.095, 0.10) + vec3(0.20, 0.17, 0.14) * max(dot(n, front), 0.0)
-            + vec3(0.14, 0.07, 0.035) * max(-dot(n, up), 0.0));
-        lin += sun * spec * 0.6 + sun * rim * 0.22 * smoothstep(-0.3, 0.6, dot(n, l));
-        if (what == 2) lin += vec3(0.20, 0.17, 0.14) * pow(max(dot(r, up), 0.0), 2.0);
-        if (what == 4) lin = vec3(1.6, 0.75, 0.25) * flicker * burn + 0.05;
+        // A warm edge where the sun gets round it.
+        lin += sun * rim * 0.75 * smoothstep(-0.25, 0.55, dot(n, l)) * open_to * (what == 4 ? 0.0 : 0.6);
         lin += vec3(0.9, 0.35, 0.08) * smoothstep(-0.55, -1.15, p.x) * max(-n.x, 0.0) * burn;
         out_colour = vec4(shown(lin), 1.0) * cover;
     }
     // The flame shows where the hull doesn't hide it.
-    vec3 hot = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.92, 0.72), flame * flame);
+    vec3 hot = mix(vec3(1.0, 0.40, 0.07), vec3(1.0, 0.80, 0.48), flame);
+    hot = mix(hot, vec3(1.0, 0.98, 0.92), core);
+    flame = max(flame, core * smoothstep(-0.05, 0.08, s));
     if (quad == 7) flame = 0.0; // it was laid behind already
     out_colour += vec4(hot * flame, flame * 0.7) * (1.0 - out_colour.a);
 
-    // The canopy: a glass dome on the collar. Nearly nothing in the middle, bright at its edge, one window of light.
+    // The canopy: a glass dome on the collar. Clear over its pilot; a bright edge and one window of light, high up.
     vec3 c = m * vec3(-0.1, 0.355, 0.0);
-    vec2 q = (at - c.xy) / 0.52;
+    vec2 q = (at - c.xy) / vec2(0.54, 0.66);
     float rr = length(q);
     if (rr < 1.0 + px * 2.0 && quad != 6) {
         vec3 n = vec3(q, sqrt(max(1.0 - rr * rr, 0.0)));
         float above = smoothstep(-0.02, 0.03, dot(back * n, vec3(0.0, 1.0, 0.0)));
-        float inside = clamp((1.0 - rr) * 0.52 / px + 0.5, 0.0, 1.0);
-        float fres = pow(max(1.0 - n.z, 0.0), 3.0);
-        vec3 ls = SUN;
-        float glint = pow(max(dot(n, normalize(vec3(ls.x, abs(ls.y) + 0.5, 0.7))), 0.0), 60.0);
-        float band = smoothstep(0.05, 0.0, abs(rr - 0.80)) * smoothstep(0.2, 0.8, dot(normalize(q + 1e-4), vec2(-0.6, 0.8))) * 0.45;
-        float a = clamp(0.08 + fres * 0.85 + glint * 0.9 + band * 1.3 + smoothstep(0.035, 0.0, abs(rr - 0.975)) * 0.35, 0.0, 0.95) * above * inside;
-        vec3 tone = mix(vec3(0.55, 0.52, 0.50), sun, clamp(glint + band + fres * 0.5, 0.0, 1.0));
+        float inside = clamp((1.0 - rr) * 0.54 / px + 0.5, 0.0, 1.0);
+        float edge = smoothstep(0.78, 1.0, rr);
+        float side = SUN.x >= 0.0 ? 1.0 : -1.0;
+        // The window of light: a short thick arc near the top, on the sun's side.
+        float turn = atan(q.x * side, q.y);
+        float shine = smoothstep(0.075, 0.015, abs(rr - 0.82)) * smoothstep(0.42, 0.10, abs(turn - 0.72));
+        float lit = max(dot(normalize(q + 1e-4), normalize(vec2(SUN.x, abs(SUN.y) + 0.4))), 0.0);
+        float a = clamp(edge * edge * (0.22 + 0.55 * lit) + smoothstep(0.030, 0.0, abs(rr - 0.975)) * 0.30 + shine * 0.85, 0.0, 0.92)
+            * above * inside;
+        vec3 tone = mix(vec3(0.62, 0.64, 0.68), sun, lit * edge);
+        tone = mix(tone, vec3(1.0, 0.98, 0.95), shine);
         out_colour = vec4(tone * a, a) + out_colour * (1.0 - a);
     }
     if (out_colour.a <= 0.002 && out_colour.r <= 0.002) discard;

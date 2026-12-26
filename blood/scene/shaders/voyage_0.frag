@@ -145,10 +145,10 @@ vec4 sun_disc() {
         float turn = f.screen.z / 3600.0 * 3.0;
         float a = chart(SUNS, uv * 0.72 + vec2(turn, 0.0)).r;
         float b = chart(SUNS, uv * 0.31 + vec2(0.37, turn)).r;
-        float heat = clamp((a * 0.72 + b * 0.48) * 1.05 - 0.10 + pow(n.z, 2.0) * 0.16, 0.0, 1.0);
+        float heat = clamp((a * 0.66 + b * 0.44) * 1.05 - 0.22 + pow(n.z, 2.0) * 0.12, 0.0, 1.0);
         vec3 c = mix(vec3(0.62, 0.17, 0.015), vec3(0.97, 0.50, 0.09), smoothstep(0.10, 0.52, heat));
-        c = mix(c, vec3(1.0, 0.86, 0.52), smoothstep(0.48, 0.82, heat));
-        c = mix(c, vec3(1.0, 0.97, 0.86), smoothstep(0.80, 1.0, heat));
+        c = mix(c, vec3(1.0, 0.76, 0.34), smoothstep(0.52, 0.86, heat));
+        c = mix(c, vec3(1.0, 0.93, 0.72), smoothstep(0.84, 1.0, heat));
         c *= 0.78 + 0.22 * smoothstep(0.0, 0.55, n.z);
         c += vec3(0.30, 0.13, 0.0) * pow(1.0 - n.z, 3.0);
         face = vec4(c, 1.0) * disc;
