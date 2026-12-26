@@ -379,7 +379,7 @@ priv fn Frame.let_go(mut f: Frame, mut w: ui.Scene<Msg>, g: Finger, v: f32, canc
     }
     let to = if g.handed && v > gesture.LIST_HANDOFF && v < gesture.SHEET_SKIP { if g.held > peek { peek } else { 0.0 } }
         else { gesture.sheet_rest(g.held, peek, most, v) }
-    f.sheet_to(mut w, to, v)
+    f.raise(mut w, to, v)
 }
 
 /// Takes the finger away from whatever it had, as the system does.
@@ -417,5 +417,5 @@ pub fn Frame.finger_tick(mut f: Frame, now_ns: u64) {
         return
     }
     let next: kit.Theme = match f.shift.theme { .Signal => .Land, .Land => .Glass, .Glass => .Signal }
-    f.choose_theme(next, f.finger.x, f.finger.y, now_ns)
+    f.choose_theme(next, f.finger.x, f.finger.y, now_ns, "confirm")
 }

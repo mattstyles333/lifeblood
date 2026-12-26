@@ -49,6 +49,8 @@ pub struct Board {
     pub seen: str = ""
     pub earlier: u64 = 0
     pub clear: bool = false
+    /// The OpenCode app is installed.
+    pub app: bool = false
 }
 
 @derive(std.Json, std.Eq)
@@ -215,6 +217,14 @@ priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone
             }
         }
     }
+}
+
+/// The connection line a screen reader is told when it changes: never a time, which would change by the minute.
+pub fn status(s: State) -> Vec<str> {
+    let lines: Vec<str> = []
+    let said = note(s.board.link)
+    if said != "" { lines.push(said) }
+    lines
 }
 
 priv fn note(link: str) -> str {
@@ -419,6 +429,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         }
         .Act => {
             let .Some(r) = under(s.board, t.id) else { return }
+            if c.action == OPENCODE { if s.board.app { send(mut out, Ask { act: "s_app", open: r.open.clone(), root: r.root.clone() }) }; return }
             if r.quick == "" { return }
             let no = c.action == "Answer no"
             send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
@@ -427,7 +438,15 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     }
 }
 
+const OPENCODE: str = "Open in OpenCode"
+
 pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    // What the classic row's hold does, where the docket has the button.
+    if s.board.app {
+        for r in s.board.waiting { list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: OPENCODE }) }
+        for r in s.board.running { list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: OPENCODE }) }
+        for r in s.board.finished { list.push(ui.android.ReaderAction { id: row_id(s.board, r), label: OPENCODE }) }
+    }
     if s.board.undo != "" { return }
     for r in s.board.waiting {
         if r.quick == "" { continue }

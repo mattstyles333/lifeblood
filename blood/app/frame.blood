@@ -410,6 +410,12 @@ fn Frame.keep(mut f: Frame, mut w: ui.Scene<Msg>, low: u64, high: u64) {
     w.invalidate()
 }
 
+/// `sheet_to` for a rest the owner asked for: one that shows the apps is felt, if the sheet has some way to go.
+pub fn Frame.raise(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
+    if to > 0.0 && std.f32.abs(to - f.pull(w)) > 8.0 { f.out.send(.Buzz { kind: "sheet" }) }
+    f.sheet_to(mut w, to, v)
+}
+
 /// Sends the sheet to a rest, from where it is and as fast as it goes (down is positive).
 pub fn Frame.sheet_to(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
     // The way out beside the sheet is there only while it is open.
@@ -425,6 +431,8 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     // A menu opened again must not come up with the app before.
     // Search grows out of where it was called.
     if layer is .Search { f.c.at_y = f.finger.y }
+    // As the classic home's, however it was called.
+    if layer is .Search | .Ask { f.out.send(.Buzz { kind: "press" }) }
     if layer is .Menu {
         f.screens.menu = next.menu.State {}
         f.c.at_x = f.finger.x
@@ -502,7 +510,7 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
             }
             .Close => { if f.top_layer() is .Some(rank) { f.close_layer(mut w, rank) } }
             .Sheet { open } => {
-                if open && f.page == f.home { f.sheet_to(mut w, f.peek(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }
+                if open && f.page == f.home { f.raise(mut w, f.peek(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }
             }
             .Home => f.reset(mut w)
             .Focus { field } => {
@@ -712,7 +720,7 @@ pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
     if f.page + 1 < f.pages.len() { list.push(ui.android.ReaderAction { id, label: NEXT }) }
     if f.page > 0 { list.push(ui.android.ReaderAction { id, label: PREVIOUS }) }
     // What a hold on the clock does, for TalkBack's long press.
-    if f.page == f.home { list.push(ui.android.ReaderAction { id: next.home.clock_id(), label: OPEN_SETTINGS, long_click: true }) }
+    if f.page == f.home { list.push(ui.android.ReaderAction { id: next.home.heading(f.c), label: OPEN_SETTINGS, long_click: true }) }
 }
 
 /// True if the action was one of `page_actions`.
@@ -738,7 +746,7 @@ pub fn Frame.bare_home(f: Frame) -> bool {
 }
 
 /// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.
-pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64) {
+pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64, buzz: str = "tick") {
     if theme == f.shift.theme { return }
     // A change that has only just begun cannot be turned yet: the press does nothing.
     if !f.shift.go(theme, f.c.model.look.hour, x, y, now_ns, f.c.look.calm) { return }
@@ -747,7 +755,7 @@ pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns
     f.asked = theme_wire(theme)
     f.c.model.look.theme = theme_wire(theme)
     f.out.send(.Theme { to: theme_wire(theme) })
-    f.out.send(.Buzz { kind: "tick" })
+    f.out.send(.Buzz { kind: buzz.clone() })
 }
 
 /// A `look` slice came. `was` is the hour before it.

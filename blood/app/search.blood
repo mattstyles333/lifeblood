@@ -500,3 +500,33 @@ const CLOSE: str = "Close search"
 pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     if s.open { list.push(ui.android.ReaderAction { id: field_box(), label: CLOSE }) }
 }
+
+pub fn mic_open(s: State) -> bool { s.slice.mic == "listening" }
+
+pub fn tab_of(s: State) -> u64 { s.at() }
+
+/// The OpenCode tab's status line, and under it a doubt it doesn't already say: what is drawn and what is said.
+fn State.status_lines(s: State) -> (str, str) {
+    let doubt = doubt_of(s.slice.doubts, "${s.typed.trim()}")
+    // An unknown result is the doubt's to say, so that clearing it takes it down.
+    let line = if s.outcome() is .Some(o) && o.result != "unknown" { o.text.clone() }
+        else if !doubt.is_empty() { doubt.clone() }
+        else if s.slice.standing is .Some(d) && !d.line.is_empty() { d.line.clone() }
+        else if s.project() is .None && !s.slice.projects.is_empty() { "Pick a project again." }
+        else { "" }
+    // A later failure never hides that these words may already have gone.
+    let also = if line != doubt { doubt } else { "" }
+    (line, also)
+}
+
+/// The lines a screen reader is told as they change: the voice note's, and on the OpenCode tab what became of a send.
+pub fn status(s: State) -> Vec<str> {
+    let lines: Vec<str> = []
+    if !s.slice.note.is_empty() { lines.push(s.slice.note.clone()) }
+    if s.at() == 0 || s.to(s.at()) != "opencode" { return lines }
+    if !s.finished() && (s.pressed || s.slice.sending) { lines.push("Starting…") }
+    let (line, also) = s.status_lines()
+    if !line.is_empty() { lines.push(line.clone()) }
+    if !also.is_empty() { lines.push(also.clone()) }
+    lines
+}

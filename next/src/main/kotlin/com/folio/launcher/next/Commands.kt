@@ -3,16 +3,19 @@ package com.folio.launcher.next
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.data.AppShortcut
+import com.folio.launcher.data.FolioBuzz
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.LaunchableApp
 import com.folio.launcher.data.Ranking
@@ -93,6 +96,9 @@ internal class Commands(
     /** Out of sight: a frame reported from before counts for nothing. */
     private var away = false
 
+    /** Resumed: only then is anything said or buzzed. */
+    private var front = false
+
     /** The page or layer on screen, by name only, for the `screen` phone tool. */
     var screen = "home"
         private set
@@ -103,6 +109,12 @@ internal class Commands(
     }
 
     private val sessions = com.folio.launcher.next.pages.SessionCommands(activity, view, model, scope, post)
+    private val felt = Felt(activity, model)
+
+    init {
+        sessions.look()
+        scope.launch { model.state.collect { felt.see(it, screen, away) } }
+    }
 
     private val openApp = { name: String ->
         state.apps.firstOrNull { it.packageName == name }?.let { model.launch(it) }
@@ -181,6 +193,7 @@ internal class Commands(
 
     fun stopped() {
         away = true
+        felt.see(state, screen, away)
         ScreenSource.detach(activity)
         drawn(emptyList(), quote = false)
     }
@@ -196,8 +209,15 @@ internal class Commands(
         if (quote) hub.onQuoteDrawn() else hub.onQuoteHidden()
     }
 
+    fun paused() {
+        front = false
+    }
+
     fun resumed() {
+        front = true
         away = false
+        sessions.look()
+        felt.see(state, screen, away)
         ScreenSource.attach(activity, screen)
         leftAt = 0L
         settings.resumed()
@@ -269,6 +289,7 @@ internal class Commands(
             "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
             "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams")))
             "buzz" -> buzz(c.text("kind"))
+            "say" -> say(c.text("text"))
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
             // Settings is Blood's own page, whoever asks for it.
@@ -292,9 +313,10 @@ internal class Commands(
                 screen = c.text("name")
                 // The name still arrives as Next leaves; only one in sight is attached.
                 if (!away) ScreenSource.attach(activity, screen)
+                felt.see(state, screen, away)
             }
             "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
-            "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
+            "s_approve", "s_send", "s_seen", "s_forget", "s_reread", "s_app",
             -> sessions.run(c)
             "skip_role" -> model.skipRole()
             "numbers" -> numbers()
@@ -357,13 +379,25 @@ internal class Commands(
         if (!taken) Doubts.undo(number, before)
     }
 
+    /** A status that changed, for a screen reader that is on. Fixed words only: never a title, note or question. */
+    private fun say(words: String) {
+        val reader = activity.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
+        @Suppress("DEPRECATION")
+        if (front && reader && words.isNotEmpty()) view.announceForAccessibility(words)
+    }
+
     private fun buzz(kind: String) {
+        if (!front) return
+        // The classic home's own waveform, on the vibrator.
+        if (kind == "play") return FolioBuzz.play(activity)
         view.performHapticFeedback(
             when (kind) {
                 "tick" -> HapticFeedbackConstants.CLOCK_TICK
                 "press" -> HapticFeedbackConstants.KEYBOARD_TAP
                 "hold" -> HapticFeedbackConstants.LONG_PRESS
                 "confirm" -> HapticFeedbackConstants.CONFIRM
+                // The app sheet come to rest open.
+                "sheet" -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.KEYBOARD_TAP
                 "reject" -> HapticFeedbackConstants.REJECT
                 else -> return
             },

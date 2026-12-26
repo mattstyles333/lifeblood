@@ -394,19 +394,12 @@ priv fn draw_session(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
+        let (status, also) = s.status_lines()
         let doubt = doubt_of(s.slice.doubts, "${s.typed.trim()}")
         let standing = if s.slice.standing is .Some(d) { d.line.clone() } else { "" }
-        // An unknown result is the doubt's to say, so that clearing it takes it down.
-        let status = if s.outcome() is .Some(o) && o.result != "unknown" { o.text.clone() }
-            else if !doubt.is_empty() { doubt }
-            else if !standing.is_empty() { standing.clone() }
-            else if project is .None && !s.slice.projects.is_empty() { "Pick a project again." }
-            else { "" }
         // The line can be the same for any question: Clear takes down only the standing one's doubt.
         let own = doubt.is_empty() || (s.slice.standing is .Some(d) && s.typed.trim() == d.words)
         let clearable = !standing.is_empty() && status == standing && own
-        // A later failure never hides that these words may already have gone.
-        let also = if status != doubt { doubt_of(s.slice.doubts, "${s.typed.trim()}") } else { "" }
         if !status.is_empty() {
             v.col("status", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 kit.text(mut v, look, "words", .Body, status, if finished { .Ink } else { .Fail })
@@ -459,7 +452,7 @@ priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         let none = ui.Color.clear()
                         let st = v.style(ui.Style { bg: .Some(none), color: .Some(none), pressed_bg: .Some(look.edge), radius: look.corner_control })
                         v.button_box("tab", name, .Fill, .Fill, st, .Tab { at: i })
-                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "tab")
                         let ink = if on { look.ink } else { look.soft }
                         v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                             v.decorative()
