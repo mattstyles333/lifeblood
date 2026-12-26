@@ -133,6 +133,8 @@ internal object VolumeSetAction : PhoneAction {
         }
         val audio = context.getSystemService(AudioManager::class.java)
         val level = ((args.intArg("pct") ?: return false) * audio.getStreamMaxVolume(stream) / 100.0).roundToInt()
+        // Any ring or notification level set on a silent ringer may end Silent.
+        if (stream != AudioManager.STREAM_MUSIC && audio.ringerMode == AudioManager.RINGER_MODE_SILENT) return true
         return level > audio.getStreamVolume(stream)
     }
 

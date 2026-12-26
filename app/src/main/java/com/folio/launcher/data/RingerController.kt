@@ -1,5 +1,6 @@
 package com.folio.launcher.data
 
+import com.folio.launcher.quiet.quiet
 import com.folio.launcher.handover.Handover
 import android.annotation.SuppressLint
 import android.app.NotificationManager
@@ -137,8 +138,10 @@ class RingerController(private val context: Context) {
         releaseCap()
         capPct?.takeIf { it in 0..100 }?.let {
             val cap = maxRingVolume() * it / 100
-            val before = ringVolume().takeIf { level -> level > 0 } ?: saved.getInt(KEY_RING_VOLUME, 0)
-            saved.edit(commit = true) { putInt("place_cap", cap).putInt("before_cap", before) }
+            // A cap still waiting to be lifted keeps the volume it was taken from.
+            val before = saved.getInt("before_cap", -1).takeIf { level -> level >= 0 }
+                ?: ringVolume().takeIf { level -> level > 0 } ?: saved.getInt(KEY_RING_VOLUME, 0)
+            saved.edit(commit = true) { putInt("place_cap", cap).putInt("before_cap", before).remove("release_pending") }
             clampRing()
         }
         if (mode != null && !externalDnd()) set(mode)
@@ -147,6 +150,11 @@ class RingerController(private val context: Context) {
     private fun releaseCap() {
         val cap = ringCap ?: return
         val original = saved.getInt("before_cap", 0)
+        // Lifting a cap makes calls louder: while quiet it waits for the first refresh afterwards.
+        if (original > cap && quiet(context)) {
+            saved.edit { putBoolean("release_pending", true) }
+            return
+        }
         saved.edit { remove("place_cap").remove("before_cap").remove("release_pending") }
         if (original <= cap) return
         val current = ringVolume()

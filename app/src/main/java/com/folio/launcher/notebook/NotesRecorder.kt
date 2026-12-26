@@ -1,5 +1,6 @@
 package com.folio.launcher.notebook
 
+import com.folio.launcher.quiet.quiet
 import com.folio.launcher.handover.Handover
 import android.content.Context
 import android.content.ComponentName
@@ -22,7 +23,7 @@ internal class NotesRecorder(private val context: Context, private val queue: No
     private var words = ""
     private var duration = 0L
     private var original: File? = null
-    private val limit = Runnable { stop() }
+    private val limit = Runnable { stop(byItself = true) }
     var handsFree by mutableStateOf(false)
         private set
     var writing by mutableStateOf(false)
@@ -80,9 +81,9 @@ internal class NotesRecorder(private val context: Context, private val queue: No
             mic.setMaxDuration(600_000)
             mic.setOutputFile(file)
             mic.setOnInfoListener { source, what, _ ->
-                if (source === device && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stop()
+                if (source === device && what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED) stop(byItself = true)
             }
-            mic.setOnErrorListener { source, _, _ -> if (source === device) stop() }
+            mic.setOnErrorListener { source, _, _ -> if (source === device) stop(byItself = true) }
             mic.prepare()
             mic.start()
             startMs = SystemClock.elapsedRealtime()
@@ -97,7 +98,8 @@ internal class NotesRecorder(private val context: Context, private val queue: No
         }
     }
 
-    fun stop() {
+    /** [byItself]: the time limit or a recorder error, not the owner, so no buzz while quiet. */
+    fun stop(byItself: Boolean = false) {
         if (!active) return
         active = false
         handler.removeCallbacks(limit)
@@ -117,7 +119,7 @@ internal class NotesRecorder(private val context: Context, private val queue: No
             message = "Record for at least a second"
         } else if (!stopped) message = "Recording interrupted"
         if (!discarded) queue.finish()
-        runCatching { FolioBuzz.play(context) }
+        if (!byItself || !quiet(context)) runCatching { FolioBuzz.play(context) }
     }
 
     // Atomic snapshots are excluded from drain by the outbox reservation until save.

@@ -44,13 +44,20 @@ internal fun quietNow(
 
 /**
  * When the owner wakes: today's recorded wake, else the end of the routine's wake window, else [DEFAULT_WAKE]. A
- * record from before the window opens is a look at the phone in the night, not the morning.
+ * record from before the window opens is a look at the phone in the night, and one more than three hours after it
+ * closes is not this morning either (the hub's zone and the phone's differ abroad).
  */
 internal fun wakeEnd(recorded: LocalTime?, windowStart: LocalTime?, windowEnd: LocalTime?): LocalTime =
-    recorded?.takeIf { windowStart == null || it >= windowStart } ?: windowEnd ?: DEFAULT_WAKE
+    recorded?.takeIf {
+        (windowStart == null || it >= windowStart) &&
+            it.toSecondOfDay() <= (windowEnd ?: DEFAULT_WAKE).toSecondOfDay() + 3 * 3600
+    } ?: windowEnd ?: DEFAULT_WAKE
+
+/** Null before [FolioApp] has built it (a notice at process start) and in safe mode, where it never is. */
+private fun hubConfig(app: Context) = runCatching { (app as? FolioApp)?.hubConfig?.state?.value }.getOrNull()
 
 private fun wakeTime(app: Context, phone: ZoneId): LocalTime {
-    val config = (app as? FolioApp)?.hubConfig?.state?.value
+    val config = hubConfig(app)
     val window = config?.routine?.wakeWindow
     val day = LocalDate.now(config?.zone ?: phone)
     return wakeEnd(
@@ -81,8 +88,7 @@ internal class QuietStore(context: Context) {
 
     /** What the Until row reads. */
     fun untilWords(context: Context): String = until?.toString() ?: run {
-        val app = context.applicationContext as? FolioApp
-        if (app?.hubConfig?.state?.value?.routine?.wakeWindow?.lastOrNull().routineTime() != null) "your wake time"
+        if (hubConfig(context.applicationContext)?.routine?.wakeWindow?.lastOrNull().routineTime() != null) "your wake time"
         else DEFAULT_WAKE.toString()
     }
 
