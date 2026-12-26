@@ -1,0 +1,5 @@
+/// The Sessions page in Strand, Cast and His world.
+namespace next.sessions_stage
+
+/// Draws the page and says true. While it says false, today's page is drawn.
+pub fn draw(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>) -> bool { false }

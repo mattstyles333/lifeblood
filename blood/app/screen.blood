@@ -58,6 +58,8 @@ pub enum Move {
     Write { field: str, text: str }
     /// Changes the theme, from the last place a finger came down.
     Theme { to: kit.Theme }
+    /// Asks for "Day and night".
+    Auto
 }
 
 /// What a screen asks for while it handles a message. The frame empties it after every event, so each thing happens once.

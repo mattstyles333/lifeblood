@@ -316,8 +316,8 @@ priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
     let p = ui.clamp01(press)
     match weight {
         .Filled => Fill {
-            bg: ui.Color.mix_srgb(l.accent, l.ink, 0.22 * p), ink: l.ground
-            edge: ui.Color.mix_srgb(l.accent, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
+            bg: ui.Color.mix_srgb(l.fill, l.ink, 0.22 * p), ink: l.on_fill
+            edge: ui.Color.mix_srgb(l.fill, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
         }
         .Quiet => Fill {
             bg: quiet_bg(l, p), ink: l.ink

@@ -33,6 +33,15 @@ pub struct Frame {
     themed: bool = false
     /// The theme this side chose and the shell has not said back yet, so that an older slice doesn't undo it.
     asked: str = ""
+    /// The same for the choice, which may be "auto".
+    asked_chosen: str = ""
+    /// What the stages were last told (stage.blood), the nodes that are marks in the tree of `stage_scanned`, and the
+    /// node the time stands in.
+    staged: [f32; 86] = [0.0; 86]
+    told_stage: bool = false
+    marked: Vec<Mark> = []
+    timed: ui.Id = ui.NO_KEY
+    stage_scanned: u64 = 0
     /// What the scene was last told lies over it: six numbers a panel.
     panels: [f32; 48] = [0.0; 48]
     /// How many of those numbers count. More than there is room for until the first telling.
@@ -539,6 +548,7 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
             }
             .Write { field, text } => f.c.fields.write(field, text.clone())
             .Theme { to } => f.choose_theme(to, f.finger.x, f.finger.y, w.now_ns)
+            .Auto => f.choose_auto()
         }
         w.invalidate()
     }
@@ -764,11 +774,11 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
 }
 
 pub fn theme_of(wire: str) -> kit.Theme {
-    if wire == "land" { .Land } else if wire == "glass" { .Glass } else { .Signal }
+    if wire == "land" { .Land } else if wire == "glass" { .Glass } else if wire == "strand" { .Strand } else if wire == "cast" { .Cast } else if wire == "world" { .World } else { .Signal }
 }
 
 pub fn theme_wire(theme: kit.Theme) -> str {
-    match theme { .Signal => "signal", .Land => "land", .Glass => "glass" }
+    match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world" }
 }
 
 /// The empty home page, with nothing over it.
@@ -778,14 +788,36 @@ pub fn Frame.bare_home(f: Frame) -> bool {
 
 /// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.
 pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64, buzz: str = "tick") {
-    if theme == f.shift.theme { return }
+    if theme == f.shift.theme {
+        // Picking what "Day and night" happens to show now keeps it on after the evening.
+        if f.c.model.look.chosen == "auto" {
+            f.pick(theme_wire(theme))
+            f.out.send(.Buzz { kind: buzz.clone() })
+        }
+        return
+    }
     // A change that has only just begun cannot be turned yet: the press does nothing.
     if !f.shift.go(theme, f.c.model.look.hour, x, y, now_ns, f.c.look.calm) { return }
     f.turning = true
     f.themed = true
     f.asked = theme_wire(theme)
     f.c.model.look.theme = theme_wire(theme)
-    f.out.send(.Theme { to: theme_wire(theme) })
+    f.pick(theme_wire(theme))
+    f.out.send(.Buzz { kind: buzz.clone() })
+}
+
+/// Tells the shell the owner's choice, a theme's wire name or "auto", and holds it until the shell says it back.
+priv fn Frame.pick(mut f: Frame, to: str) {
+    f.asked_chosen = to.clone()
+    f.c.model.look.chosen = to.clone()
+    f.out.send(.Theme { to: to.clone() })
+}
+
+/// "Day and night": the shell picks the theme and names it in the next `look` slice.
+pub fn Frame.choose_auto(mut f: Frame, buzz: str = "tick") {
+    if f.c.model.look.chosen == "auto" { return }
+    f.asked = ""
+    f.pick("auto")
     f.out.send(.Buzz { kind: buzz.clone() })
 }
 
@@ -793,6 +825,10 @@ pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns
 pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
     let theme = theme_of(f.c.model.look.theme)
     let hour = f.c.model.look.hour
+    if f.asked_chosen != "" {
+        if f.c.model.look.chosen == f.asked_chosen { f.asked_chosen = "" }
+        else { f.c.model.look.chosen = f.asked_chosen.clone() }
+    }
     if f.asked != "" {
         if f.c.model.look.theme == f.asked { f.asked = "" }
         else { f.c.model.look.theme = f.asked.clone() }

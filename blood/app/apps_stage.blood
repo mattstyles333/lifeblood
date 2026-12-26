@@ -1,0 +1,5 @@
+/// The app sheet in Strand, Cast and His world.
+namespace next.apps_stage
+
+/// Draws the sheet's apps and says true. While it says false, today's grid is drawn.
+pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) -> bool { false }

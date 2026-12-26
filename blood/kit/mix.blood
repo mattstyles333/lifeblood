@@ -13,6 +13,11 @@ pub fn Look.mix(a: Look, b: Look, t: f32) -> Look {
     if !(t > 0.0) { return a }
     let u = std.num.min<f32>(t, 1.0)
     let l = Look.recolour(a, b, u)
+    // The composition changes with the faces.
+    if u < 0.5 {
+        l.stage = a.stage
+        l.light = a.light
+    }
     l.corner_panel = lerp(a.corner_panel, b.corner_panel, u)
     l.corner_control = lerp(a.corner_control, b.corner_control, u)
     l.gap = lerp(a.gap, b.gap, u)
@@ -59,6 +64,8 @@ fn Look.recolour(a: Look, b: Look, t: f32) -> Look {
         fail: mix_colour(a.fail, b.fail, u)
         panel: mix_colour(a.panel, b.panel, u)
         edge: mix_colour(a.edge, b.edge, u)
+        fill: mix_colour(a.fill, b.fill, u)
+        on_fill: mix_colour(a.on_fill, b.on_fill, u)
         words: lerp(a.words, b.words, u) * dip
         held: a.held
         origin: a.origin

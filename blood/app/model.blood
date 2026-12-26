@@ -70,6 +70,8 @@ pub struct GridSlice { pub keys: Vec<str> = [] }
 @derive(std.Json, std.Eq)
 pub struct LookSlice {
     pub theme: str = "signal"
+    /// What the owner picked: a theme's wire name or "auto". "" from a shell that doesn't say.
+    pub chosen: str = ""
     pub speed: f32 = 1.0
     pub calm: bool = false
     /// The time of day in hours, 0 to 24, which Land takes its colours from.

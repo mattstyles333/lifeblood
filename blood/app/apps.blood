@@ -165,6 +165,7 @@ pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>) {
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !(c.look.stage is .Plain) && next.apps_stage.draw(s, c, mut v) { return }
     let apps = c.model.apps
     let shown = c.model.grid
     let rows = row_count(c)
