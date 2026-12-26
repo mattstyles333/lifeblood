@@ -73,7 +73,7 @@ typedef struct StageFrame {
     StageDraw half;               // the earlier pass at half size; a count of 0 is none
 } StageFrame;
 // Who is on stage, from `OpagentPet`.
-typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy; uint32_t spare; } StagePet;
+typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy, x; } StagePet;
 
 uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
