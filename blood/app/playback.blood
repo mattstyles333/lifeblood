@@ -1,5 +1,5 @@
 /// The media controls on the home page, with what else belongs to the foot of it: the charge while charging or low, the
-/// ways to let Silent mute the ringer and to let Opagent see what plays, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
+/// way to let Silent mute the ringer, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
 /// moves when they grow in or out.
 namespace next.playback
 
