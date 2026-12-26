@@ -58,7 +58,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Plain => {}
     }
     v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap }) { mut v =>
-        if home.hint == "silent" {
+        if next.lines.hinted(c) {
             // A row and not a button: its words have to wrap at large text.
             v.col("hint", ui.Box { w: .Fill, h: .Hug, min_h: hint, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
                 // On the theme's surface, so that it can be read over a bright scene.
