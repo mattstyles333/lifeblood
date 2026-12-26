@@ -7,7 +7,7 @@ pub enum Msg { Previous, Toggle, Next, Grant }
 
 pub struct State {
     /// Music was paused or skipped from here: the controls stay, so that it can be started again.
-    kept: bool = false
+    pub kept: bool = false
 }
 
 const BUTTON: f32 = 56.0

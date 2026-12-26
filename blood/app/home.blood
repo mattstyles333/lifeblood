@@ -18,6 +18,9 @@ pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 /// The clock's node. Holding it opens Settings.
 pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
 
+/// The button over the clock's place while it is off: a touch on him there is still his.
+pub fn unseen_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("hidden") }
+
 /// The one left edge of the page's words: the page's own, or further in where a panel's words can't reach it.
 pub fn edge(look: kit.Look) -> f32 { std.num.max<f32>(look.page_pad, 8.0 + look.gap + 4.0) }
 

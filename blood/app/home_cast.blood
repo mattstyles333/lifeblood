@@ -20,6 +20,8 @@ const QUOTED: f32 = 0.40
 /// His feet come this far under the digits' box.
 const FEET: f32 = 4.0
 const QUIET: f32 = 30.0
+/// The box's least when even the shortest ask needs more than `LEAST` leaves.
+const SHORTEST: f32 = 0.2
 /// A long ask is set this much smaller than a short one.
 const LONG: f32 = 0.86
 /// The digits' ink, as `blood/scene/cast.blood` lays them out: widths and height in atlas texels, and the gaps.
@@ -107,7 +109,7 @@ priv fn playback(c: next.Ctx) -> f32 {
     let body = c.look.font(.Body)
     let meta = c.look.font(.Meta)
     let hint = if home.hint == "silent" { std.num.max<f32>(56.0, body.line_height * (if large(c) { 2.0 } else { 1.0 }) + 16.0) + 8.0 } else { 0.0 }
-    let room: f32 = if home.music || home.media { 64.0 } else { 8.0 }
+    let room: f32 = if home.music || home.media || c.transport { 64.0 } else { 8.0 }
     let low = !home.charging && home.charge > 0.0 && home.charge <= 0.15
     let foot = if home.charging || low { std.num.max<f32>(28.0, meta.line_height + 4.0) } else { 0.0 }
     hint + room + 8.0 + foot
@@ -122,7 +124,9 @@ priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>) -> Plan {
     let meta = look.font(.Meta)
     let above = TOP + FEET + 8.0 + date.line_height + (if c.counting { look.gap + meta.line_height } else { 0.0 })
     let under = playback(c)
-    let least = LEAST * c.height
+    // On a short window at large text the box gives up what the shortest ask lacks.
+    let short = if needs(c, shown) { 4.0 + std.num.max<f32>(ask_high(ask_font(look)), button_high(look)) } else { 0.0 }
+    let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, LEAST * c.height)
     let free = room - above - under - least
     let p = Plan { clock: least, lines: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false }
     let used: f32 = 0.0
