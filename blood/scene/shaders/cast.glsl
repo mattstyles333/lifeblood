@@ -11,6 +11,7 @@
 //   8     the box the digits stand in: centre, half size
 //   9     where the glass of Sessions stands: centre, half size
 //   10    lying (Sessions), sunk (app sheet), there (0 on other pages), a digit's unit (ink height / 100)
+//   15    the colon: its middle x, the upper and the lower drop's y, a drop's half width (0: none)
 #include "stage.glsl"
 
 // Places and UVs stay in full precision; colour sums say mediump.
@@ -136,6 +137,17 @@ vec4 digit_place(int i) {
     return vec4(centre, at.zw * k);
 }
 
+// Drop `j` of the colon, 0 the upper: its centre and half size, moved and shrunk with the digits.
+vec4 drop_box(int j) {
+    vec4 d = f.own[15];
+    vec2 centre = vec2(d.x, j == 0 ? d.y : d.z);
+    vec4 b = box_now();
+    float k = mix(1.0, min(b.z / max(f.own[8].z, 1.0), b.w / max(f.own[8].w, 1.0)), sunk());
+    if (sunk() > 0.0) centre = mix(centre, b.xy + (centre - f.own[8].xy) * k, sunk());
+    else k = 1.0;
+    return vec4(centre, vec2(1.04, 1.0) * d.w * k);
+}
+
 float level_of(int i) {
     vec4 at = digit_place(i);
     return at.y + (f.own[4][i] - f.own[i].y) * at.w / max(f.own[i].w, 1e-3);
@@ -177,6 +189,11 @@ float sculpture(vec2 px, out int which) {
         e = e * min(at.z, at.w) + (1.0 - here) * 200.0;
         if (e < best) { best = e; which = i; }
     }
+    if (f.clock.z > 0.0 && f.own[15].w > 0.0)
+        for (int j = 0; j < 2; j++) {
+            vec4 d = drop_box(j);
+            best = min(best, length(px - d.xy) - d.w);
+        }
     return best;
 }
 

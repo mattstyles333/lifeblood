@@ -121,7 +121,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         match f.c.look.stage {
             // In Cast it is the foot of the time, whatever is under it, and the quote has down to playback.
             .Cast => {
-                let .Some(feet) = next.home_cast.feet(w) else { return false }
+                let .Some(feet) = next.home_cast.feet(f.c, w) else { return false }
                 top = feet - tall
                 limit = foot.y
             }

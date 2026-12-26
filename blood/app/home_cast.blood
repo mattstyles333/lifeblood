@@ -4,7 +4,9 @@
 ///
 /// The box's height, in points (`plan`):
 ///   room  = window - status bar - navigation bar - dock
-///   box   = room - TOP - date - ask - quiet lines - playback - quote, at least 38 % of the window, at most 60 %
+///   box   = room - TOP - date - ask - quiet lines - playback - quote, at least 30 % of the window, and with the floor
+///           no lower than 49 % of it. What is left over goes between the floor and the date, so the words stand low,
+///           under the thumb, with the time's mirror image above them.
 /// Only a window too short for the shortest ask takes it under that, down to 20 %.
 /// What doesn't fit goes in this order: the quote, the third line, the second, the ask's second and third lines.
 /// A fourth line of the ask is only ever given room that nothing else wants.
@@ -13,13 +15,14 @@ namespace next.home_cast
 /// Between the status bar and the time, and the time and the window's sides.
 const TOP: f32 = 4.0
 const SIDE: f32 = 12.0
-/// The least and most of the window the time takes.
-const LEAST: f32 = 0.38
-const MOST: f32 = 0.60
+/// The least of the window the time's box takes, and how far down the window its floor may come.
+const LEAST: f32 = 0.30
+const FLOOR: f32 = 0.49
 /// The box gives the quote room only while it stays this tall.
 const QUOTED: f32 = 0.40
-/// His feet come this far under the digits' box.
-const FEET: f32 = 4.0
+/// His feet come this far under the digits' box, as a share of his height: he stands on the stone in front of the last
+/// figure. The box stops short of the right edge by `beside` of his height, where he is shown.
+const FORE: f32 = 0.3
 const QUIET: f32 = 30.0
 /// The box's least when even the shortest ask needs more than `LEAST` leaves.
 const SHORTEST: f32 = 0.2
@@ -29,12 +32,24 @@ const LONG: f32 = 0.86
 const DIGIT_WIDE: [f32; 10] = [102.0, 71.0, 90.0, 89.0, 104.0, 89.0, 100.0, 92.0, 102.0, 100.0]
 const DIGIT_HIGH: f32 = 124.0
 const APART: f32 = 16.0
+/// As `blood/scene/cast.blood`: between two figures, the colon's room, and how much taller than wide they stand.
+const GAP: f32 = 2.0
+const COLON: f32 = 38.0
+const STRETCH: f32 = 1.55
+
+const BESIDE: f32 = 0.45
+
+priv fn fore(c: next.Ctx) -> f32 { FORE * next.CAST_TALL * c.height }
+
+priv fn beside(c: next.Ctx) -> f32 { if c.model.pet.on { BESIDE * next.CAST_TALL * c.height } else { 0.0 } }
 const OPEN: str = "Open"
 
 /// What fits.
 @derive(Copy)
 struct Plan {
     clock: f32
+    /// Left over between the floor and the date.
+    gap: f32
     /// Lines drawn, of those in `next.lines.order`.
     lines: u64
     /// The quiet lines that take a second row, a bit for each place in `next.lines.order`.
@@ -136,7 +151,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32) 
     let room = c.height - c.top - c.bottom - next.dock.HEIGHT
     let date = date_font(look)
     let meta = look.font(.Meta)
-    let above = TOP + FEET + 8.0 + date.line_height + (if c.counting { look.gap + meta.line_height } else { 0.0 })
+    let above = TOP + fore(c) + 8.0 + date.line_height + (if c.counting { look.gap + meta.line_height } else { 0.0 })
     let under = playback(c)
     // On a short window at large text the box gives up what the ask lacks: two rows of words over its button, where
     // one row would not hold them.
@@ -149,7 +164,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32) 
     }
     let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, LEAST * c.height)
     let free = room - above - under - least
-    let p = Plan { clock: least, lines: 0, tall: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false, tail }
+    let p = Plan { clock: least, gap: 0.0, lines: 0, tall: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false, tail }
     let used: f32 = 0.0
     let most: u64 = 1
     if needs(c, shown) {
@@ -230,7 +245,8 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32) 
             p.quote = true
         }
     }
-    p.clock = std.num.clamp(least + spare, least, MOST * c.height)
+    p.clock = std.num.clamp(least + spare, least, std.num.max<f32>(FLOOR * c.height - c.top - TOP, least))
+    p.gap = std.num.max<f32>(least + spare - p.clock, 0.0)
     p
 }
 
@@ -249,32 +265,15 @@ priv fn quote_high<Msg>(mut v: ui.View<Msg>, c: next.Ctx) -> f32 {
 }
 
 /// The time in a box `box` wide and `high` tall, as `blood/scene/cast.blood` lays it out.
-struct Set { rows: u64, wide: f32, high: f32, last: f32, each: f32 }
+struct Set { wide: f32, high: f32 }
 
 priv fn set(c: next.Ctx, box: f32, high: f32) -> Set {
-    let rows: u64 = if box > 1.6 * high { 1 } else { 2 }
-    let digits: Vec<u64> = []
-    for b in std.bytes.of_str(c.model.clock) { if b >= 48u8 && b <= 57u8 { digits.push((b - 48u8).to_u64()) } }
-    let need: f32 = 1.0
-    let last: f32 = 0.0
-    // Minutes are the last two; in one row the hours stand before them, a step away.
-    let minutes: f32 = -3.0
-    let hours: f32 = -3.0
-    for i in 0..digits.len() {
-        let wide = DIGIT_WIDE[digits[i]] + 3.0
-        if i + 2 >= digits.len() { minutes += wide } else { hours += wide }
-    }
-    if rows == 1 {
-        need = hours + minutes + 3.0 + 36.0
-        last = need
-    } else {
-        need = std.num.max<f32>(std.num.max<f32>(hours, minutes), 1.0)
-        last = minutes
-    }
-    let tall = high / (rows.to_f32() * (DIGIT_HIGH - 2.0) + 2.0)
+    let need: f32 = COLON - GAP
+    for b in std.bytes.of_str(c.model.clock) { if b >= 48u8 && b <= 57u8 { need += DIGIT_WIDE[(b - 48u8).to_u64()] + GAP } }
+    let tall = high / (DIGIT_HIGH - 2.0)
     let each = std.num.min<f32>(box / need, tall * 1.45)
-    let up = std.num.min<f32>(tall, each * 1.4)
-    Set { rows, wide: need * each, high: (rows.to_f32() * (DIGIT_HIGH - 2.0) + 2.0) * up, last: std.num.max<f32>(last, 0.0), each }
+    let up = std.num.min<f32>(tall, each * STRETCH)
+    Set { wide: need * each, high: (DIGIT_HIGH - 2.0) * up }
 }
 
 /// What the digits themselves cover in the time's box, for a hold on them.
@@ -283,11 +282,12 @@ pub fn digits(c: next.Ctx, box: ui.Rect) -> ui.Rect {
     ui.Rect { x: box.x + 0.5 * (box.w - t.wide), y: box.y + box.h - t.high, w: t.wide, h: t.high }
 }
 
-/// Where he stands across: at the foot of the last digit, over its edge a little, and never over the middle of the time.
+/// Where he stands across: at the last figure, a little over its edge, and whole on the screen.
 priv fn stands(c: next.Ctx, high: f32) -> f32 {
-    let t = set(c, std.num.max<f32>(c.width - 2.0 * SIDE, 1.0), high)
-    let edge = c.width * 0.5 + 0.5 * t.last * t.each
-    std.num.clamp(edge - 0.2 * next.CAST_TALL * c.height, 0.66 * c.width, c.width)
+    let box = std.num.max<f32>(c.width - 2.0 * SIDE - beside(c), 1.0)
+    let edge = SIDE + 0.5 * box + 0.5 * set(c, box, high).wide
+    let tall = next.CAST_TALL * c.height
+    std.num.clamp(edge + 0.15 * tall, 0.66 * c.width, c.width - 0.55 * tall)
 }
 
 /// Draws the time's box and the date and says true. While it says false, today's Home is drawn.
@@ -303,7 +303,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
             let silent = c.model.home.ringer == "silent"
             let date = date(c)
             let font = date_fit(mut v, c, date)
-            let pad = ui.Insets { left: next.home.edge(look), top: FEET + 8.0, right: look.page_pad }
+            let pad = ui.Insets { left: next.home.edge(look), top: fore(c) + 8.0 + p.gap, right: look.page_pad }
             v.col("date", ui.Box { w: .Fill, h: .Hug, pad, gap: look.gap }) { mut v =>
                 let ink = if silent { look.soft } else { look.ink }
                 v.text_box("words", date, .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font }))
@@ -319,7 +319,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
 priv fn time(mut v: ui.View<next.home.Msg>, c: next.Ctx, high: f32) {
     let look = c.look
     let none = ui.Color.clear()
-    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets { left: SIDE, right: SIDE + beside(c) } }) { mut v =>
         v.stack("stage_clock", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
         let unseen = v.style(ui.Style { color: .Some(none), font: look.font(.Display) })
         v.text_box("time", c.model.clock, .Fill, .Fill, unseen)
@@ -336,9 +336,9 @@ priv fn time(mut v: ui.View<next.home.Msg>, c: next.Ctx, high: f32) {
 }
 
 /// Where his feet go, from what was laid out: the foot of the time.
-pub fn feet<Msg>(w: ui.Scene<Msg>) -> Option<f32> {
+pub fn feet<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<f32> {
     let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
-    if w.rect_of(box) is .Some(r) { .Some(r.y + r.h + FEET) } else { .None }
+    if w.rect_of(box) is .Some(r) { .Some(r.y + r.h + fore(c)) } else { .None }
 }
 
 /// The lines under the date and the quote, in lines.blood's own nodes, so that its taps, swipes and dismissals hold.

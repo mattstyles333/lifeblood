@@ -75,8 +75,10 @@ enum class Theme(val wire: String, val scene: Int, val title: String, private va
  */
 private val READY = setOf(Theme.STRAND, Theme.CAST, Theme.WORLD, Theme.GLASS, Theme.SIGNAL, Theme.LAND)
 
-/** "Day and night": Strand by day, Cast after. Not until both of its looks are ready. */
+/** "Day and night": Cast by day and by night, until Strand has a dark side. Offered once both looks are ready. */
 private const val AUTO = "auto"
+/** What it wears by day. Not Strand while its ground is white. */
+private val AUTO_DAY = Theme.CAST
 private val AUTO_READY = Theme.STRAND in READY && Theme.CAST in READY
 
 /** [wire] as a choice that can be worn: itself, or Signal where its look (or "Day and night") isn't finished. */
@@ -104,7 +106,7 @@ internal class ThemeStore(context: Context, private val day: () -> Boolean) {
     }
 
     private fun resolve(): Worn {
-        val theme = if (chosen != AUTO) Theme.of(chosen) else if (day()) Theme.STRAND else Theme.CAST
+        val theme = if (chosen != AUTO) Theme.of(chosen) else if (day()) AUTO_DAY else Theme.CAST
         // By the clock, as the interface does it (`night` in `kit/look.blood`): change both together.
         val night = theme == Theme.WORLD && LocalTime.now().hour !in WORLD_DAY
         return Worn(theme, chosen, night)

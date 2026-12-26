@@ -206,6 +206,9 @@ void main() {
             for (int i = 0; i < 4; i++) soft = sunk_digit(px, i, soft);
             d = mix(soft, d, sharp);
         }
+        // The colon: two drops of the same glass and liquid.
+        if (f.clock.z > 0.0 && f.own[15].w > 0.0 && sh < 0.75)
+            for (int j = 0; j < 2; j++) d = capsule_glass(px, drop_box(j), d, 0.66, PULSE, 0.0, 1.0 - smoothstep(0.25, 0.75, sh));
         c = mix(c, d, standing);
     }
     for (int m = 0; m < 12; m++) {

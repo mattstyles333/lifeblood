@@ -209,7 +209,7 @@ priv fn film_name(i: u64) -> str {
 }
 
 priv fn film_about(i: u64) -> str {
-    let .Some(t) = FILM[i] else { return "Strand by day, Cast after sunset" }
+    let .Some(t) = FILM[i] else { return "Cast day and night, while Strand is light" }
     match t {
         .Strand => "A red ribbon through your day"
         .Cast => "The time in glass, filling with red"
@@ -353,7 +353,7 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                 if !offered(i) { continue }
                 let on = i == used
                 let hour = c.model.look.hour
-                let shown: kit.Theme = if FILM[i] is .Some(t) { t } else { .Strand }
+                let shown: kit.Theme = if FILM[i] is .Some(t) { t } else { .Cast }
                 // "Day and night" has a picture of its own, without words.
                 let still = if FILM[i] is .Some(t) { still_of(t) } else { 7u32 }
                 kit.look_window(mut v, own_look(c, shown, hour), c.stills.image(still), film_key(i), film_said(i, on), on, w, h, pick(i))

@@ -27,12 +27,12 @@ mediump vec3 wall(vec2 px) {
     float w = f.screen.x;
     vec2 p = px / w;
     mediump vec3 tone = window_tone();
-    mediump vec3 base = mix(vec3(0.0030, 0.0021, 0.0020), vec3(0.0021, 0.0017, 0.0017), smoothstep(0.1, 1.5, p.y));
-    base = mix(base, vec3(0.0022, 0.0028, 0.0055), NIGHT * 0.7);
+    // Away from the light the room is black, not a dark grey: an OLED's pixels are off there.
+    mediump vec3 base = vec3(0.0);
     // The beam, soft and narrow, from the upper left.
     float along = dot(p, normalize(vec2(0.62, 0.78)));
     float across = dot(p - vec2(0.02, 0.0), normalize(vec2(0.78, -0.62)));
-    float beam = exp(-sq(across / 0.19)) * exp(-along * 1.7);
+    float beam = exp(-sq(across / 0.19)) * exp(-along * 1.7) * (1.0 - smoothstep(0.7, 1.5, along));
     float lit = panes(p);
     float strength = mix(1.0, 0.45, CLOUD) * mix(1.0, 0.45, NIGHT) * (1.0 - 0.25 * RAIN);
     mediump vec3 c = base + tone * (beam * 0.070 + lit * 0.90 * exp(-along * 1.9)) * strength;
@@ -58,28 +58,27 @@ mediump vec3 floor_at(vec2 px) {
     float dy = px.y - floor_y;
     float there = f.own[10].z * (1.0 - sunk());
     float far = dy / (w * 0.22);
-    mediump vec3 c = vec3(0.0030, 0.0021, 0.0020);
-    c *= 0.90 + 0.20 * noise(px * vec2(0.30, 0.8));
+    mediump vec3 c = vec3(0.0);
     // The window on the stone, to the left, in front of the glass.
     c += window_tone() * 0.022 * exp(-sq((px.x / w - 0.16) / 0.30) - sq((far - 0.25) / 0.35)) * (1.0 - 0.5 * NIGHT);
     c += vec3(0.035, 0.012, 0.004) * NIGHT * exp(-sq(px.x / w - 0.9) * 8.0 - far * far);
     // Where stone meets wall the light lies along it.
     c += window_tone() * 0.034 * exp(-dy / (w * 0.10) - sq((px.x / w - 0.22) / 0.55)) * (1.0 - 0.5 * NIGHT);
-    float reach = h * 0.10;
+    float reach = h * 0.14;
     if (there <= 0.0 || dy > reach) return c;
     float fade = 1.0 - dy / reach;
     int i;
     if (vessel_share() < 0.5) {
-        // The mirror image: it blurs and is gone within a tenth of the window.
-        vec2 m = vec2(px.x + (noise(px * vec2(0.02, 0.09)) - 0.5) * dy * 0.08, floor_y - dy * 1.3 - u * 1.0);
-        float blur = 2.0 + dy * 0.18;
+        // The mirror image: polished stone holds it, blurring, for a seventh of the window.
+        vec2 m = vec2(px.x + (noise(px * vec2(0.02, 0.09)) - 0.5) * dy * 0.08, floor_y - dy * 1.0 - u * 1.0);
+        float blur = 1.5 + dy * 0.08;
         float d = glass_near(m, 4.0 * (blur + u), i);
         float ins = smoothstep(blur, -blur, d);
         float wet = smoothstep(-blur, blur, m.y - level_of(i));
         float edge = bump(d, -u * 1.5, blur + u);
-        mediump vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.16, wet) * (1.0 + 0.9 * PULSE * wet);
-        c = mix(c, image, ins * sq(fade) * fade * 0.8);
-        c += mix(window_tone() * 0.10, RED_HOT * 0.14, wet) * edge * sq(fade) * fade;
+        mediump vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.34, wet) * (1.0 + 0.9 * PULSE * wet);
+        c = mix(c, image, ins * sq(fade) * 0.9);
+        c += mix(window_tone() * 0.20, RED_HOT * 0.30, wet) * edge * sq(fade);
     }
     // Where the glass stands, and whether there is liquid low in it.
     float stand = glass_near(vec2(px.x, floor_y - u * 2.0), u * 9.0, i);
