@@ -6,10 +6,14 @@ namespace scene
 /// `Told.night` of the screen saver; 0 and 1 are the interface's day and night.
 pub const BEDSIDE: u32 = 2
 
+/// The stages that have a night of their own here; the others are never the screen saver's.
+fn bedside_has(kind: u32) -> bool { kind == STRAND || kind == CAST || kind == WORKSHOP }
+
 fn bedside_pipe(kind: u32) -> u32 { if kind == CAST { 2u32 } else { 3u32 } }
 
 /// The pipe that only a bedside scene builds: `Plan.spare` is one more than its place.
 fn bedside_plan(kind: u32, mut p: Plan) {
+    if !bedside_has(kind) { return }
     let at = bedside_pipe(kind)
     p.pipe[at.to_u64()] = Pipe { blend: BLEND_OVER }
     p.spare = at + 1u32
@@ -17,6 +21,7 @@ fn bedside_plan(kind: u32, mut p: Plan) {
 
 /// One triangle under the pet (the picture) and one over him (what stands in front, and his dimming).
 fn bedside_frame(kind: u32, mut out: StageFrame) {
+    if !bedside_has(kind) { return }
     out.draws = 0
     out.half = Draw {}
     out.clear = V4 { w: 1.0 }
