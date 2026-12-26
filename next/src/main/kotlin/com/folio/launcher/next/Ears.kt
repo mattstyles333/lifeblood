@@ -3,6 +3,7 @@ package com.folio.launcher.next
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import com.folio.launcher.R
 import com.folio.launcher.notebook.Hex
 import com.folio.launcher.notebook.voiceSource
@@ -26,6 +27,11 @@ internal class Ears(
     val state: StateFlow<State> = _state
     private var hex: Hex? = null
 
+    private val audio = context.getSystemService(AudioManager::class.java)
+    // A call ends the phrase. No audio focus is asked for: Hex is another app, and may ask for it or stop on losing it.
+    private val calls = AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) off() }
+    private var holding = false
+
     /** Everything this phrase has been so far: the field repeats it a moment later, when more may have been heard. */
     private val said = HashSet<String>()
 
@@ -42,6 +48,10 @@ internal class Ears(
             askPermission()
             return
         }
+        if (audio.mode != AudioManager.MODE_NORMAL) {
+            _state.update { it.copy(note = "Not during a call") }
+            return
+        }
         said.clear()
         _state.update { it.copy(mic = "listening", heard = "", note = "") }
         runCatching {
@@ -50,13 +60,18 @@ internal class Ears(
                 checkpoint = { hear(it); true },
                 finished = { note ->
                     hex = null
+                    release()
                     _state.update { it.copy(mic = "off", note = note) }
                 },
                 once = true,
                 partial = ::hear,
-                ended = { _state.update { it.copy(mic = "done") } },
+                ended = {
+                    release()
+                    _state.update { it.copy(mic = "done") }
+                },
             )
             hex = session
+            hold()
             session.start()
         }.onFailure {
             cancel()
@@ -73,6 +88,7 @@ internal class Ears(
     fun cancel() {
         hex?.cancel()
         hex = null
+        release()
         said.clear()
         _state.update { it.copy(mic = "off", heard = "", note = "") }
     }
@@ -90,6 +106,18 @@ internal class Ears(
 
     fun answered(granted: Boolean) {
         _state.update { it.copy(note = context.getString(if (granted) R.string.mic_ready else R.string.mic_refused)) }
+    }
+
+    private fun hold() {
+        if (holding) return
+        holding = true
+        audio.addOnModeChangedListener(context.mainExecutor, calls)
+    }
+
+    private fun release() {
+        if (!holding) return
+        holding = false
+        audio.removeOnModeChangedListener(calls)
     }
 
     private fun hear(words: String) {

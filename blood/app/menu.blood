@@ -167,6 +167,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
         }
         .Info => {
             out.send(.AppInfo { key })
+            out.go(.Leaving)
             close(mut s, mut out)
         }
         .Pin { slot } => {
