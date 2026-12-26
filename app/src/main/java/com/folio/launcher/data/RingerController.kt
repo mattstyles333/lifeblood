@@ -153,6 +153,10 @@ class RingerController(private val context: Context) {
      * or not, [HeldCapReceiver]'s alarm.
      */
     private fun settleCap() {
+        // 3.1.0 and before noted a release held by external DND as `release_pending`.
+        if (saved.getBoolean("release_pending", false)) {
+            saved.edit(commit = true) { putInt(KEY_NEXT_CAP, NO_CAP).remove("release_pending") }
+        }
         val want = saved.getInt(KEY_NEXT_CAP, NOTHING_HELD)
         if (want == NOTHING_HELD) return
         val cap = ringCap
