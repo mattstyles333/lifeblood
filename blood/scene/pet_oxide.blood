@@ -1,9 +1,9 @@
-/// Oxide: a rust-brown crab. A wide speckled shell with Bloody's face on it, one big claw and one small one, and three
+/// Oxide: a crab the colour of rust on iron, a deep red-brown. A wide speckled shell with Bloody's face on it, one big claw and one small one, and three
 /// bent legs a side that stay on the ground while the shell moves.
 namespace scene
 
-priv const OXIDE_SHELL: math.Vec3 = math.Vec3 { x: 0.130, y: 0.032, z: 0.016 }
-priv const OXIDE_LIMB: math.Vec3 = math.Vec3 { x: 0.104, y: 0.025, z: 0.012 }
+priv const OXIDE_SHELL: math.Vec3 = math.Vec3 { x: 0.092, y: 0.018, z: 0.013 }
+priv const OXIDE_LIMB: math.Vec3 = math.Vec3 { x: 0.072, y: 0.014, z: 0.010 }
 
 /// The shell: middle height, half sizes, and how much flatter it is underneath. `shaders/pet.vert` too.
 priv const OXIDE_MID: f32 = 1.02
@@ -197,7 +197,7 @@ fn oxide_parts(mut l: PetList, c: [f32; 30], kind: u32, t: f32, blink: f32) {
         pet_canopy(mut l, kind, umbrella, cap)
     }
     let hat = c[CH_HAT]
-    if hat > 0.02 { pet_hat(mut l, hat, t, -0.05, OXIDE_MID + OXIDE_H - 0.06, 0.95) }
+    if hat > 0.02 { pet_hat(mut l, hat, t, -0.05, OXIDE_MID + OXIDE_H - 0.06, 0.95, 0.1) }
     pet_zzz(mut l, c[CH_ZZZ], t)
     pet_sweat(mut l, c[CH_SWEAT], t, v3(0.86, 1.56, oxide_front(0.80, 1.45) + 0.12))
 }

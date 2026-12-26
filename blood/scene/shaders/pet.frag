@@ -156,17 +156,20 @@ void main() {
         float spot = smoothstep(0.66, 0.74, noise(strip * 9.0 + 3.0)) * smoothstep(0.15, 0.55, strip.y);
         base *= (0.86 + 0.28 * noise(strip * 17.0)) * (1.0 - 0.55 * spot);
     }
+    // Oxide's shell and limbs, known by their gloss: they take no warm light back from below at night.
+    bool rust = abs(ink.w - 0.2) < 0.005;
+    float warm = rust ? 1.0 - f.scene.y : 1.0;
     float sky_open = kind == CAP ? 1.0 : open_sky;
     float wrap = clamp((dot(n, f.key.xyz) + 0.30) / 1.30, 0.0, 1.0);
     wrap *= wrap;
     vec3 light = f.key_colour.rgb * wrap
         + mix(f.ground.rgb, f.sky.rgb, 0.5 + 0.5 * n.y) * 0.75
-        + f.ground.rgb * max(-n.y, 0.0) * 1.3; // the light from below
+        + f.ground.rgb * max(-n.y, 0.0) * 1.3 * warm; // the light from below
     // Close to the floor less of the sky gets in.
     float open = clamp(sky_open, 0.0, 1.4) * (0.55 + 0.45 * smoothstep(0.05, 0.85, at.y));
     vec3 c = base * light * open;
     // Soft things let a little light through where it turns away: warmer and redder there.
-    c += base * vec3(0.34, 0.035, 0.012) * (1.0 - wrap) * open * (0.35 + 0.65 * min(f.key_colour.r, 1.0));
+    c += base * vec3(0.34, 0.035, 0.012) * (1.0 - wrap) * open * (0.35 + 0.65 * min(f.key_colour.r, 1.0)) * warm;
     // A low sun lays its own colour on the side it reaches, over the red, and the sky cools the other.
     // As on the hills, the side towards it turns its colour and the side away turns the sky's.
     float low = f.scene.z;
@@ -193,6 +196,12 @@ void main() {
     // The arcs carry a little light of their own, most along their outer edge.
     if (kind == ARC) c += base * (0.14 + 0.9 * pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0)); // the arcs carry a little light of their own
     vec3 done = encode(c);
+    if (rust) {
+        // Orange means "needs you". Whatever the light, his green stays near his blue, which holds the hue under 12
+        // degrees: red-brown, never orange. At night the colour mostly leaves him, as it does the land.
+        done.g = min(done.g, done.b + 0.18 * max(done.r - done.b, 0.0));
+        done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.30 * f.scene.y);
+    }
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
     float alpha = 1.0;

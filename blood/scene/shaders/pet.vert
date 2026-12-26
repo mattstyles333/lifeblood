@@ -233,6 +233,8 @@ void main() {
         vec3 middle = 0.5 * (part.a.xyz + part.b.xyz);
         p = middle + (p - middle) * part.s.xyz;
         n = normalize(n / part.s.xyz);
+        // A hat with nothing inside it: flat underneath.
+        if (abs(part.ink.w - 0.05) < 0.005 && p.y < part.a.y) { p.y = part.a.y; n = vec3(0.0, -1.0, 0.0); }
     } else {
         float s = uv.x * 2.0 - 1.0, turn = uv.y * TAU;
         vec3 centre, out_way, side_way;

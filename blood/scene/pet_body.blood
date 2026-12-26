@@ -39,6 +39,9 @@ priv const PET_HAT_RED: math.Vec3 = math.Vec3 { x: 0.34, y: 0.004, z: 0.006 }
 priv const PET_DROP: math.Vec3 = math.Vec3 { x: 0.25, y: 0.55, z: 0.85 }
 priv const PET_LIVE: math.Vec3 = math.Vec3 { x: 0.10, y: 0.85, z: 0.36 }
 
+/// A capsule of this gloss has a flat bottom at its first end. `shaders/pet.vert` has the same number.
+priv const PET_FLAT: f32 = 0.05
+
 /// One part. `gloss` over 1.5 gives its own light. Mirrors `Part` in `shaders/pet.vert`.
 @repr(C)
 @derive(Copy)
@@ -300,7 +303,7 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
     }
 
     let hat = c[CH_HAT]
-    if hat > 0.02 { pet_hat(mut l, hat, t, 0.0, 1.97, 1.0) }
+    if hat > 0.02 { pet_hat(mut l, hat, t, 0.0, 1.97, 1.0, 0.1) }
     pet_zzz(mut l, c[CH_ZZZ], t)
     pet_sweat(mut l, c[CH_SWEAT], t, v3(0.80, 1.78, pet_front(0.72, 1.74) + 0.07))
 }
@@ -360,13 +363,13 @@ fn pet_canopy(mut l: PetList, kind: u32, umbrella: f32, cap: math.Vec3) {
 }
 
 /// Tipped to the left, its end flopping over, as hats of this kind do. `over` and `top` say where it sits, `size` how big.
-fn pet_hat(mut l: PetList, worn: f32, t: f32, over: f32, top: f32, size: f32) {
+fn pet_hat(mut l: PetList, worn: f32, t: f32, over: f32, top: f32, size: f32, gloss: f32) {
     let one = math.Vec3.ONE
     let y = top + (1.0 - worn) * 0.5
     let hat = worn * size
     let bob = 0.02 * pet_wave(t, 0.5)
     l.add_tube(PetPart { ax: 0.20 + over, ay: y, ar: 0.43 * hat, bx: 0.13 * size, br: 0.085 * hat, kind: PET_RING + 10.0 + 0.5, r: PET_WHITE.x, g: PET_WHITE.y, b: PET_WHITE.z })
-    l.add(pet_bean(v3(0.22 + over, y - 0.02, 0.0), 0.40 * hat, v3(0.34 + over, y + 0.34 * hat, 0.0), 0.17 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, 0.1))
+    l.add(pet_bean(v3(0.22 + over, y - 0.02, 0.0), 0.40 * hat, v3(0.34 + over, y + 0.34 * hat, 0.0), 0.17 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, gloss))
     l.add(pet_bean(v3(0.34 + over, y + 0.34 * hat, 0.0), 0.17 * hat, v3(0.66 + over, y + 0.24 * hat + bob, 0.06), 0.075 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, 0.1))
     l.add(pet_ball(v3(0.70 + over, y + 0.19 * hat + bob, 0.07), 0.12 * hat, one, PET_BEAN + 10.0, PET_WHITE, 0.0))
 }
