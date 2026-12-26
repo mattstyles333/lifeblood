@@ -17,6 +17,8 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.folio.launcher.FolioApp
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * WorkManager scheduling for the hub link: one unique periodic `hub-sync` every 15 minutes with a
@@ -136,6 +138,8 @@ internal class HubSyncWorker(
         val app = applicationContext as? FolioApp ?: return Result.success()
         val hub = app.hubOrNull ?: return Result.success()
         val trigger = inputData.getString(HubScheduler.KEY_TRIGGER) ?: "periodic"
+        // The latest a ring cap held back by quiet is settled, should its alarm have been lost.
+        runCatching { withContext(Dispatchers.Main) { app.ringer.refresh() } }
         val outcome = runCatching { hub.sync(trigger = trigger, background = true) }.getOrNull()
         if (outcome == null) {
             HubScheduler.onSyncFinished(app)

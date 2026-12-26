@@ -52,6 +52,10 @@ That switch defaults on. Geofence arrivals require a two-minute dwell. A transit
 ringer once, except on a return within 30 minutes or during external DND. Silent falls back
 to vibrate without policy access. Manual mode changes hold; a ring cap lasts throughout
 the stay, including manual Sound. Leaving restores a capped level unless lowered by hand.
+What would make calls louder (letting a cap go, or a looser one) waits while the phone is quiet, and
+a cap met during external DND waits for its end. Both then happen on a ringer or DND broadcast, a
+resume, a start, a sync or an inexact quarter-hour alarm; the level put back is the one from before
+the first cap.
 An available first-right page follows the active profile.
 
 ## Settings › Hub
