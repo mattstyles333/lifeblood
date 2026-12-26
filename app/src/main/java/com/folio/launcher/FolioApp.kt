@@ -164,6 +164,7 @@ class FolioApp : Application() {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
+        running = this
         // Before any provider and onCreate, so the gate is right whoever asks first.
         Handover.attach(this)
     }
@@ -329,6 +330,11 @@ class FolioApp : Application() {
     }
 
     companion object {
+        /** This process's application, for [com.folio.launcher.safemode.StartFactory]. */
+        @Volatile
+        internal var running: FolioApp? = null
+            private set
+
         private val STOPPED = setOf(HandoverState.FROZEN, HandoverState.HANDED, HandoverState.RETURNING)
 
         /**

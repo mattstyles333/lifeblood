@@ -2,7 +2,6 @@ package com.folio.launcher.safemode
 
 import android.app.Activity
 import android.app.AppComponentFactory
-import android.app.Application
 import android.content.Intent
 import com.folio.launcher.FolioApp
 import com.folio.launcher.telemetry.Telemetry
@@ -19,14 +18,11 @@ private const val HOME = "com.folio.launcher.MainActivity"
  * It replaces androidx.core's `CoreComponentFactory`, which only unwraps support-library classes; there are none.
  */
 class StartFactory : AppComponentFactory() {
-    private var app: Application? = null
-
-    override fun instantiateApplication(cl: ClassLoader, className: String): Application =
-        super.instantiateApplication(cl, className).also { app = it }
-
     override fun instantiateActivity(cl: ClassLoader, className: String, intent: Intent?): Activity {
         if (className != HOME) return super.instantiateActivity(cl, className, intent)
-        val folio = app as? FolioApp
+        // Not a field of this factory: Android builds a new one in a running process (a theme or wallpaper colour
+        // change reloads the app's info) and never hands it the application.
+        val folio = FolioApp.running
         if (folio?.safeMode == true) return BareActivity()
         return try {
             super.instantiateActivity(cl, className, intent)
