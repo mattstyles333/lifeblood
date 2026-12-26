@@ -37,6 +37,8 @@ pub struct Ctx {
     pub at_y: f32 = 0.0
     /// Home's room for the pet, as `pet.blood` found it in the last layout.
     pub pet: PetRoom = PetRoom {}
+    /// Agents working now, for a Home that says so.
+    pub working: u64 = 0
 }
 
 /// What can lie over the pages.

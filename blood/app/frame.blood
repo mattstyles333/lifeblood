@@ -580,6 +580,12 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
 
 /// Does what the screens asked the frame for.
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
+    // A board that is old or out of reach counts none, as the scene's lights do.
+    let working = if f.screens.sessions.board.link == "live" { f.screens.sessions.board.running.len() } else { 0u64 }
+    if working != f.c.working {
+        f.c.working = working
+        w.invalidate()
+    }
     // In view, also while it slides in or out beside another page.
     let at = f.at(w)
     let seen = false

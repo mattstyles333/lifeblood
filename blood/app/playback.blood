@@ -27,12 +27,14 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let open = ui.clamp01(v.spring("in", if shown { 1.0 } else { 0.0 }, look.enter))
     let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
     // No charge at all is a slice that has not come yet.
-    let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
+    let low = low(home)
     // What a stage's Home gives the column: its gap, the Silent hint's least height, the controls' room and the foot.
     let gap: f32 = 8.0
     let hint: f32 = 0.0
     let room: f32 = ROOM
     let foot: f32 = CHARGE
+    // Strand's controls stand at the right, clear of the strand.
+    let slim = false
     match look.stage {
         // In Cast the time takes what the controls don't: their room closes up with them, and so does the empty foot.
         .Cast => {
@@ -42,15 +44,21 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 foot = 0.0
             }
         }
+        // Strand has no room to spare: what is not there takes less.
+        .Strand => {
+            slim = true
+            if !shown && open <= 0.01 { room = 28.0 }
+            if !home.charging && !low { foot = 4.0 }
+        }
         .World => {
             hint = next.home_world.hint_room(c)
             room = next.home_world.room(open)
             foot = next.home_world.foot(c)
         }
-        _ => {}
+        .Plain => {}
     }
     v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap }) { mut v =>
-        if home.hint == "silent" {
+        if next.lines.hinted(c) {
             // A row and not a button: its words have to wrap at large text.
             v.col("hint", ui.Box { w: .Fill, h: .Hug, min_h: hint, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
                 // On the theme's surface, so that it can be read over a bright scene.
@@ -66,7 +74,18 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
             v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
-            if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
+            if open > 0.01 {
+                if slim {
+                    // At the right: the strand runs down the left of Strand's Home.
+                    v.row("across", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        v.spacer("left", .Fill, .Fixed { pt: 1.0 })
+                        transport(mut v, look, open, playing, shown, home.music)
+                        v.spacer("right", .Fixed { pt: 12.0 }, .Fixed { pt: 1.0 })
+                    }
+                } else {
+                    middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) }
+                }
+            }
         }
         v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: foot }, align: .Center }) { mut v =>
             let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
@@ -74,6 +93,9 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
     }
 }
+
+/// Whether the battery's gauge shows without a charger. No charge at all is a slice that has not come yet.
+pub fn low(home: next.HomeSlice) -> bool { !home.charging && home.charge > 0.0 && home.charge <= LOW }
 
 /// `body` in the middle of the page's width.
 priv fn middle(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {
