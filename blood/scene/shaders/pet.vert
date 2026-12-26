@@ -207,6 +207,13 @@ void main() {
         p = part.a.xyz + vec3(cos(turn), sin(turn), 0.0) * uv.x * part.a.w;
         n = vec3(0.0, 0.0, 1.0);
         strip = vec2(uv.x, 0.0);
+    } else if (kind == STAR) {
+        // A flat star facing us with `b.y` points, turned by `b.x`: one column a corner, and the columns left over shut.
+        float corner = min(float(i), 2.0 * part.b.y);
+        float turn = part.b.x + corner * TAU / (2.0 * part.b.y);
+        float reach = (int(corner) % 2 == 0 ? 1.0 : 0.42) * part.a.w;
+        p = part.a.xyz + vec3(sin(turn), cos(turn), 0.0) * uv.y * reach;
+        n = vec3(0.0, 0.0, 1.0);
     } else if (kind == ARM) {
         // A limb along a curve through the elbow: broad and soft at the shoulder, narrow at the wrist, round at the
         // hand. The rows at both ends close it.

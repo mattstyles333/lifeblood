@@ -218,7 +218,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         return true;
     }
     PetInput input = { pet->state, pet->weather, pet->hat, pet->calm || s->world.state.calm, pet->touches, pet->busy,
-        pet->look_x, pet->look_y, 0 };
+        pet->look_x, pet->look_y, 0, pet->feel };
     const float dt = s->pet_ns && now_ns > s->pet_ns ? (float)(now_ns - s->pet_ns) * 1e-9f : 0.0f;
     s->pet_ns = now_ns;
     // Another pet: the one on show fades out in the same pose, then the new one is posed and fades in. A still picture

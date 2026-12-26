@@ -126,6 +126,7 @@ int main(int argc, char **argv) {
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f", &pet.feet, &pet.tall, &pet.head) < 2) return 2;
+    if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
     if (getenv("PET_WHO")) pet.kind = (uint32_t)strtoul(getenv("PET_WHO"), NULL, 10);
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     size_t size = (size_t)w * h * 4;
