@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
 import androidx.health.connect.client.HealthConnectClient
@@ -103,6 +104,8 @@ internal object HealthDesk {
     private val range = MutableStateFlow(7)
     private val asked = MutableStateFlow(0)
     private var requestedAt = 0L
+    /** What `connect` last asked for and has not had an answer to. Gone with the process. */
+    private var wanted: Set<String>? = null
 
     /** Bumped when a permission dialog closes, so both Health and Day read again. */
     val granted = MutableStateFlow(0)
@@ -114,22 +117,31 @@ internal object HealthDesk {
     fun refresh() = asked.update { it + 1 }
 
     fun connect(activity: Activity) {
+        // A second press before the dialog is up is answered at once and empty: it must not look like a refusal.
+        if (this.wanted != null && SystemClock.elapsedRealtime() - requestedAt < 500) return
         val wanted = HealthReader.PERMISSIONS.toMutableSet()
         // Asked with the data, as Android wants, so that hub syncs in the background can send readings too.
         if (!offersBackground(activity)) wanted.remove(HealthReader.BACKGROUND_PERMISSION)
         optional.forEach { wanted.add("android.permission.health.READ_${it.uppercase(Locale.ROOT)}") }
-        wanted.add("android.permission.health.READ_HEALTH_DATA_HISTORY")
+        // Only where Health Connect has it: elsewhere it can never be granted and would always count as missing.
+        if (offersHistory(activity)) wanted.add("android.permission.health.READ_HEALTH_DATA_HISTORY")
+        this.wanted = wanted
         requestedAt = SystemClock.elapsedRealtime()
         request(activity, wanted, REQUEST)
     }
 
     /** Whether this app's manifest declares background reading and Health Connect has it here. */
     private fun offersBackground(context: Context): Boolean =
-        HealthReader.BACKGROUND_PERMISSION in SettingsDesk.declared(context) && runCatching {
-            HealthConnectClient.getOrCreate(context).features
-                .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
-                HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
-        }.getOrDefault(false)
+        HealthReader.BACKGROUND_PERMISSION in SettingsDesk.declared(context) &&
+            offers(context, HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)
+
+    private fun offersHistory(context: Context): Boolean =
+        offers(context, HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY)
+
+    private fun offers(context: Context, feature: Int): Boolean = runCatching {
+        HealthConnectClient.getOrCreate(context).features.getFeatureStatus(feature) ==
+            HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+    }.getOrDefault(false)
 
     /** The platform's own dialog from Android 14, the Health Connect app's screen below it. */
     fun request(activity: Activity, wanted: Set<String>, code: Int) {
@@ -145,11 +157,15 @@ internal object HealthDesk {
         }
     }
 
-    fun answered(activity: Activity, any: Boolean) {
+    fun answered(activity: Activity) {
         granted.update { it + 1 }
         asked.update { it + 1 }
+        val set = wanted ?: return
+        wanted = null
         // Refused twice, Android answers without asking: then only Health Connect's own screen can grant.
-        if (!any && Build.VERSION.SDK_INT >= 34 && SystemClock.elapsedRealtime() - requestedAt < 500) {
+        if (Build.VERSION.SDK_INT < 34 || SystemClock.elapsedRealtime() - requestedAt >= 500) return
+        val declared = SettingsDesk.declared(activity)
+        if (set.any { it in declared && activity.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
             try {
                 activity.startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
             } catch (_: ActivityNotFoundException) {
@@ -164,13 +180,7 @@ internal object HealthDesk {
             send(HealthSlice("unavailable", "Health Connect isn't on this phone"))
             return@channelFlow
         }
-        val historySupported = withContext(Dispatchers.IO) {
-            runCatching {
-                HealthConnectClient.getOrCreate(app).features
-                    .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
-                    HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
-            }.getOrDefault(false)
-        }
+        val historySupported = withContext(Dispatchers.IO) { offersHistory(app) }
         val background = withContext(Dispatchers.IO) { offersBackground(app) }
         val read = MutableStateFlow(Read())
         launch {
