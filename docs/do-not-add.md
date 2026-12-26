@@ -1,4 +1,4 @@
-# Opagent — non-goals
+# Lifeblood — non-goals
 
 The full "do not add" list. The short form and its pointer are in `AGENTS.md`; this is the detail.
 
@@ -9,14 +9,14 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   the home screen), no foreground service, no media3, and no car templates or car voice search. Owner ask
   2026-12-21: "give opagent full access to all android permissions period - then expose em all to
   hub" — `SYSTEM_ALERT_WINDOW` is declared and asked for on Settings › Permissions; no overlay UI is
-  drawn yet. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front, and Search (one spoken phrase through Hex, after a press), only while Search is on screen and Opagent is in front.
+  drawn yet. No microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Lifeblood is in front, and Search (one spoken phrase through Hex, after a press), only while Search is on screen and Lifeblood is in front.
   No audio background listening. The same owner ask allows the hub phone-event listeners (Bluetooth
   ACL, Wi-Fi NetworkCallback, missed-call call-log ContentObserver, `SMS_RECEIVED`, Activity
   Recognition transitions and charger power) only while Settings › Hub control is on and each
   permission is granted; they queue the event shapes in `docs/hub.md` (names and types only, never
   message text, and `call_missed`/`sms` carry the contact name or null, never the number) and never
   log them. Only Settings › Routine holds reminder alarms.
-  Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send approvals, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
+  Lifeblood posts notifications only for its routine reminders, the owner's hub `notify` items and send approvals, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
   Nudges default on; without
   exact alarm access the next check is armed at most ten minutes ahead. Settings says
   “Nudges can be up to ~10 min late — tap to allow exact times”. Android can defer a check
@@ -28,7 +28,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
 - Scroll limit (owner ask 2026-12-26: "is there an anti doom scroll feature we could build … send a vibrate and
   progressively more/longer vibrate?"): off by default, only vibrates; no blocking, overlay, notification, foreground
   service or polling, and no app name, time or count leaves the phone or reaches a log.
-- Icon packs, accounts, ads, network beyond Bing wallpaper, GitHub's releases API and Opagent's own
+- Icon packs, accounts, ads, network beyond Bing wallpaper, GitHub's releases API and Lifeblood's own
   release APK (self-update only, Settings › Updates and its `update/` package), OpenRouter (Jev +
   DeepSeek, only with the user's own key), the user's own OpenCode server — only the https address
   and password entered in Settings → OpenCode, plain-https GETs (plus `/api/event` SSE while on
@@ -36,7 +36,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   "always" — a session create, and a prompt / follow-up prompt),
   only on a press: Send, Deny, a full approve-hold on the docket, Search's Start session, or Ask's Send with
   OpenCode chosen, with Basic auth; plus the client-MCP WebSocket (`/api/experimental/client-mcp`,
-  wss, saved server only, saved pair only, only while Opagent is on screen, on by default and
+  wss, saved server only, saved pair only, only while Lifeblood is on screen, on by default and
   answering only the phone tools the owner has left on and permitted); the owner's own hub, which supplies home lines
   (Settings › Hub address and device token, `https` only, stored in `Prefs` only; `GET /health`, `GET /v1/cards` and
   `POST /v1/sync` plus `/v1/notes` and its audio and item routes with the token only in the Authorization header to that address;
@@ -53,9 +53,9 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   posts no notification; `docs/hub.md` has the rules; and the diagnostics
   endpoint baked in by release CI (`FOLIO_DIAGNOSTICS_URL`; crash reports, errors and start-up time
   only, no content, no keys; off via Settings › Advanced › Diagnostics). Phone tools mostly read;
-  two (`settings_set`, `layout_set`) change Opagent's own settings and layout through an explicit
+  two (`settings_set`, `layout_set`) change Lifeblood's own settings and layout through an explicit
   allowlist (`home_style`, `motion_speed`, `show_clock`, `ask_provider`, `pass_held`, the four dock
-  pins and hidden apps). The connected hub (e.g. `https://hub.example`) can change Opagent's
+  pins and hidden apps). The connected hub (e.g. `https://hub.example`) can change Lifeblood's
   settings and layout through those same tools and allowlist, logged as Hub with Undo.
   `hub_receipts.json` keeps IDs, results, times, data/error and acknowledgement state, never a
   command payload; an approval's recipient, text or command lives only in its PendingIntent extras
@@ -86,25 +86,25 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   everything. Its input actions (`tap`, `type`, `scroll`, `global`) refuse in messaging apps (the
   editable list, the default SMS and dialer holders, `com.android.phone`,
   `com.android.server.telecom` and any app granted `CALL_PHONE` or `SEND_SMS`)
-  [`refused:messaging_app`], protected apps [`refused:protected_app`] and Opagent itself
-  [`refused:own_app`]; in `com.android.systemui`, `tap`, `type` and `scroll` are all refused
+  [`refused:messaging_app`], protected apps [`refused:protected_app`] and the owner's own apps
+  (`data/OwnApps.kt`) [`refused:own_app`]; in `com.android.systemui`, `tap`, `type` and `scroll` are all refused
   [`refused:systemui`]. Coordinate gestures must land in the active window (checked top-down in
   `service.windows`), are refused while any approval is showing [`refused:approval_open`], and are
   refused within 500 ms of a window change [`refused:window`]. `screen_read` refuses only in
-  protected apps. Guards are re-checked right before acting. Residual accepted by the owner:
+  protected apps and the owner's own apps other than Lifeblood. Guards are re-checked right before acting. Residual accepted by the owner:
   messaging inside a browser tab (e.g. WhatsApp Web, Gmail in Chrome) is not blocked. The optional
   **Shizuku module** (`power/shizuku/`, `dev.rikka.shizuku:api` + `provider`) needs its phone-local
   switch and Shizuku permission; `shell` is a **send** action (printable ASCII 0x20–0x7E, up to
   400 chars; runs only after the owner taps Send on an approval showing the exact command, 20 s
   limit), and `force_stop`, `wifi_set` and `bt_set` run fixed commands from validated args
-  (`force_stop` refuses Opagent itself and protected apps). Settings › Permissions declares every permission the actions and events use
+  (`force_stop` refuses the owner's own apps and protected apps). Settings › Permissions declares every permission the actions and events use
   under the owner's all-permissions ask (contacts, call log, phone state, calls, SMS, calendar,
   activity, Bluetooth, nearby Wi-Fi, photos, camera, body sensors, Wi-Fi state, write settings and
   overlay; `READ_PHONE_STATE`, `READ_MEDIA_IMAGES`, `CAMERA`, `BODY_SENSORS` and
   `SYSTEM_ALERT_WINDOW` are declared for that ask with no caller yet). Read actions may return
   contact names, call logs and SMS text only in the `do` result, never in logs; sends still need the
   owner's tap; the hub cannot flip its own switches; no money.
-  Apart from the hub actions above, no tool acts outside Opagent: no other app, no Android setting,
+  Apart from the hub actions above, no tool acts outside Lifeblood: no other app, no Android setting,
   no message, no money. Never settable by any tool, now or later: the OpenCode address or password,
   the hub address or token, any key, `automatic_updates` and anything under Updates, diagnostics,
   the phone-tools master switch and per-tool switches, the Hub control switch and app lists, and the
@@ -127,7 +127,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   any other scheme is refused before anything is saved); No cleartext anywhere:
   `res/xml/network_security_config.xml` is the `base-config cleartextTrafficPermitted="false"` rule
   alone (no `*.ts.net` exception).
-- `ACCESS_NETWORK_STATE` is declared here in Opagent's own manifest and read by
+- `ACCESS_NETWORK_STATE` is declared here in Lifeblood's own manifest and read by
   `data/Connectivity.kt` alone: the OpenCode poll stops while there is no network and backs off
   while the link fails. It reads the default network's capabilities only — no data, nothing logged.
 - `ACCESS_BACKGROUND_LOCATION` is shared by Settings › Hub and Places: Play Services geofences

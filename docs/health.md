@@ -1,6 +1,6 @@
-# Opagent — Health Connect
+# Lifeblood — Health Connect
 
-Opagent reads the owner's sleep, steps, heart and workouts from Health Connect on the phone —
+Lifeblood reads the owner's sleep, steps, heart and workouts from Health Connect on the phone —
 where the Google Health app (the renamed Fitbit app) writes on Android. Reads are on-device:
 nothing read is logged or sent to telemetry, and only readings, times and an exercise session's
 own title and type leave the phone, to the owner's own hub and the agents the owner has allowed.

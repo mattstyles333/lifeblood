@@ -1,6 +1,6 @@
-# Opagent — OpenCode
+# Lifeblood — OpenCode
 
-Opagent reads the owner's own OpenCode server and, on an explicit press, answers or steers it.
+Lifeblood reads the owner's own OpenCode server and, on an explicit press, answers or steers it.
 This is the whole edge: what is read, when the poll and SSE stream run, the board and its docket, the
 client-MCP phone socket and writes on a press.
 
@@ -37,13 +37,13 @@ client-MCP phone socket and writes on a press.
   that on the phone." otherwise), Cancel and Disconnect make a check in flight unable to save, and
   the summary after Connected comes from one best-effort read ("Connected." if it fails); the
   password typed there lives only in that composition.
-- Both values live in `Prefs`. The poll runs only while Opagent is on screen — home or its Settings —
+- Both values live in `Prefs`. The poll runs only while Lifeblood is on screen — home or its Settings —
   never in the background: at once, then every 5 s while the link is Ok; a failed read backs off
   5 → 10 → 20 → 40 → 60 s; with no network at all it stops until one comes back, and a return or a
   network change reads at once (`data/LinkPolicy.kt`, pure). A 401 stops the reads until the
   Settings form saves a pair OpenCode accepts; any other failure keeps the last board, however long,
   until a read answers, a 401, or a change of server or password (brief folio-off-2).
-- A board row that starts needing you buzzes once per process while Opagent is showing
+- A board row that starts needing you buzzes once per process while Lifeblood is showing
   (`DocketCoordinator.noteBuzz`), never twice for the same row until it stops needing you and asks
   again.
 - Native OpenCode sessions (`build`/`plan` roots with `general`/`explore` subagents) roll running
@@ -74,7 +74,7 @@ client-MCP phone socket and writes on a press.
   ASKS YOU shows numbered questions from a needs-owner message if no form is shown.
   Otherwise LAST SAID shows the message as plain text (about 1,200 characters). Pending question
   forms and permissions still appear above this section under ASKS when the row needs you. The
-  three GETs repeat every 5 s only while the sheet is open, never once it is closed or Opagent is
+  three GETs repeat every 5 s only while the sheet is open, never once it is closed or Lifeblood is
   off screen.
 - A question is answered on the docket, field by field (a full-width row per option, a box for
   free text, Yes/No), Send enabled only when `PeekAnswer.build` would produce a valid answer; only
@@ -84,9 +84,10 @@ client-MCP phone socket and writes on a press.
   control exists only when the action, resources and message are shown whole.
 - Invisible characters and stray emoji selectors (one after text that takes none, such as a letter)
   make a form read-only and a permission deny-only. A single emoji with its selector, such as
-  ❤️, passes everywhere. The joiners and variation selectors that joined emoji and some languages'
-  writing need, a CRLF line end and the flags of England, Scotland and Wales also pass in a form's
-  fields, not in its title or a permission.
+  ❤️, passes everywhere. A form's fields (not its title, and not a permission) also allow CRLF
+  line ends, the flags of England, Scotland and Wales, the joiners inside joined emoji and inside
+  words of scripts that use them, Mongolian variation selectors after a Mongolian letter, and the
+  variation selectors U+E0100–E01EF after a Han character.
 - A press takes its answer at touch-down from the ask it showed (its id and a fingerprint of the
   displayed text, `PeekFingerprint`), re-reads that session's asks, and sends one POST only if id
   and fingerprint still match; one answer at a time app-wide.
@@ -97,10 +98,10 @@ client-MCP phone socket and writes on a press.
   first). Kept lines are per server, root, session and request, in memory only; each docket opening
   shows the oldest. "Read again" on a subagent's card after a refused password reads the board first.
 
-### What OpenCode receives while Opagent is on screen
+### What OpenCode receives while Lifeblood is on screen
 
 - With an OpenCode address and password in Settings, plain-https calls to that address only: the
-  active map and the running jobs every 5 s while Opagent is on screen and the link is healthy — a
+  active map and the running jobs every 5 s while Lifeblood is on screen and the link is healthy — a
   failed read backs off 5 → 10 → 20 → 40 → 60 s, and with no network at all the poll stops until one
   comes back (a return or a network change reads at once) — the roots list on the first tick, when
   the running ids change and every 6th, the forms and permissions of the working sessions on the
@@ -111,7 +112,7 @@ client-MCP phone socket and writes on a press.
   most two quiet GETs of the newest assistant message (`?type=assistant&limit=1&order=desc`), each
   cached once per root id and finish time as a line or nothing (a failed read is retried on at most
   two later passes, then cached as nothing); nothing at all until both are set. The only paths sent
-  are the picked project's directory in the session create alongside Opagent's own client-made id,
+  are the picked project's directory in the session create alongside Lifeblood's own client-made id,
   and — while phone tools are on — each attached project directory in its client-MCP socket's
   `location[directory]` query, plus the two quiet `GET /api/location` reads that find and check the
   home folder, retried at most once a minute while either answer is unknown.
@@ -144,8 +145,8 @@ client-MCP phone socket and writes on a press.
 
 ### Phone tools
 
-- With the owner's OpenCode saved, Opagent can offer the owner's agents phone tools that mostly
-  read, plus two that change Opagent's own settings and layout through an allowlist. On by
+- With the owner's OpenCode saved, Lifeblood can offer the owner's agents phone tools that mostly
+  read, plus two that change Lifeblood's own settings and layout through an allowlist. On by
   default: Settings › OpenCode › Phone tools has a master switch (on) and one switch
   per tool (on); a tool is off only when its switch is turned off. A tool that needs an Android
   permission asks for exactly that list when its switch is turned on, stays off if that is refused,
@@ -161,10 +162,10 @@ client-MCP phone socket and writes on a press.
   wss WebSocket on the saved server with the saved Basic pair (`OpenCodeClient.openClientMcp` over
   the `data/OpenCodeWire.kt` transport).
   OpenCode is the MCP client and the phone the MCP server: one JSON-RPC 2.0 message per text frame
-  (`initialize`, `ping`, `tools/list`, `tools/call`; notifications get no reply; Opagent sends
+  (`initialize`, `ping`, `tools/list`, `tools/call`; notifications get no reply; Lifeblood sends
   `notifications/tools/list_changed` when the offered list changes). The tool list is read fresh on
   every frame, so a switched-off or unpermitted tool is never listed or callable.
-- A socket is open only while Opagent is on screen with a live OpenCode link, the master switch is
+- A socket is open only while Lifeblood is on screen with a live OpenCode link, the master switch is
   on, at least one tool left on has its Android permissions, and there is a recent project
   directory. Leaving the screen, a link failure, a 401, a server or pair change, switching the
   master off or switching off the last usable tool closes every socket and stops reconnecting.
@@ -184,7 +185,7 @@ client-MCP phone socket and writes on a press.
   names and app labels only; see Changed by an agent below).
 - `status` (no arguments, no permission) returns JSON with the fields the system gives up: `time`
   (local ISO offset time), `zone`, `battery_percent`, `charging`, `ringer` (`sound`/`vibrate`/
-  `silent`), `network` (`wifi`/`cellular`/`other`/`none`), `screen_on`, `app_version` (Opagent's
+  `silent`), `network` (`wifi`/`cellular`/`other`/`none`), `screen_on`, `app_version` (Lifeblood's
   version), `model`, `android` (release), `font_scale` and `dark_mode`; a field the system won't
   answer is left out.
 - `location` (no arguments; `ACCESS_COARSE_LOCATION` + `ACCESS_FINE_LOCATION`) returns `latitude`,
@@ -196,17 +197,17 @@ client-MCP phone socket and writes on a press.
   attendees or descriptions.
 - `notifications` (no arguments; needs the notification access Settings › Now playing grants)
   returns `count` and up to 20 `notifications`, newest first: `app`, `title`, `text` (200
-  characters each), `posted`. Opagent's own, ongoing, group-summary and secret notifications are
-  skipped. Nothing is kept: the listener only hands over what is in the shade at that moment.
+  characters each), `posted`. Those of the owner's own apps (`data/OwnApps.kt`), ongoing, group-summary and secret
+  notifications are skipped. Nothing is kept: the listener only hands over what is in the shade at that moment.
 - `clipboard` (no arguments, no permission) returns `text` (2,000 characters at most) and
   `truncated`. A clip marked sensitive is refused, never returned.
 - `apps` (no arguments, no permission; needs usage access for `today` and `last_app`) returns
-  `pins` (up to four dock apps: `label`, `package`), `most_used` (up to 20 apps by Opagent's own
+  `pins` (up to four dock apps: `label`, `package`), `most_used` (up to 20 apps by Lifeblood's own
   usage ranking: `label`, `package`, `opens_7d`, `opens_30d`, `last_opened` ISO), `hidden_count`
   and `installed_count`; with usage access also `today` (up to 15 apps, largest first: `label`,
-  `package`, `foreground_min`) and `last_app` (`label`, `package`, the most recently used app other
-  than Opagent). Labels come from Opagent's app repository.
-- `settings` (no arguments, no permission) returns Opagent's own settings as a flat JSON object:
+  `package`, `foreground_min`) and `last_app` (`label`, `package`, the most recently used app that
+  isn't one of the owner's own). Labels come from Lifeblood's app repository.
+- `settings` (no arguments, no permission) returns Lifeblood's own settings as a flat JSON object:
   `home_style`, `motion_speed`, `show_clock`, `ask_provider`, `automatic_updates`, `pass_held`,
   `diagnostics`, `open_code_connected`, `jev_key_set`, `phone_tools_on`, `phone_tools_off`, `pins`,
   `hidden_apps` and `photos_count`. The OpenCode address and password, the OpenRouter key and any
@@ -214,8 +215,8 @@ client-MCP phone socket and writes on a press.
 - `media` (no arguments; needs the notification access Settings › Now playing grants) returns
   `playing` (boolean), `app`, `title` and `artist` when known, or `{"playing": false}` when no
   session is active; without the access it returns an error ("Notification access is off for
-  Opagent.").
-- `screen` (no arguments, no permission) returns a JPEG of Opagent's own window (longest side
+  Lifeblood.").
+- `screen` (no arguments, no permission) returns a JPEG of Lifeblood's own window (longest side
   1,280 px, quality 70) as MCP image content, with one line naming what is showing (`home_print`,
   `home_pass`, `docket`, `settings`, `onboarding`, `safe_mode`) and its size. It cannot see other
   apps, needs no permission, and the picture is never written to disk.
@@ -239,7 +240,7 @@ client-MCP phone socket and writes on a press.
   lines drop off by themselves. A line dismissed on the home cannot be re-sent for 24 hours (its
   same id stays dismissed). Line text, detail and action never reach logs, telemetry or prefs.
 - `settings_set` (`key`, `value`: string or boolean; no permission) changes one allowlisted
-  Opagent setting per call and returns `key`, `from`, `to` and `changed` (`changed: false` is not
+  Lifeblood setting per call and returns `key`, `from`, `to` and `changed` (`changed: false` is not
   an error). The allowlist is `home_style` (`print` or `sessions`; `sessions` is refused with a
   plain sentence until an OpenCode server is saved), `motion_speed` (`calm`, `normal` or
   `lively`), `show_clock` (boolean), `ask_provider` (the name of an installed provider the
@@ -249,7 +250,7 @@ client-MCP phone socket and writes on a press.
   per-tool switches. Each key is its own branch
   calling the same setter as Settings and the hub; the tool writes no prefs itself.
 - `layout_set` (`pins`, `hide`, `unhide`, all optional, at least one; no permission) changes the
-  dock and hidden apps. `pins` is exactly four installed, launchable package names from Opagent's
+  dock and hidden apps. `pins` is exactly four installed, launchable package names from Lifeblood's
   app repository, in order, with no duplicates; `hide` and `unhide` are arrays of installed
   package names. A package cannot be both pinned and hidden in the same call (or left pinned while
   hidden). Everything is validated first; an invalid request changes nothing and returns an error
@@ -269,7 +270,7 @@ client-MCP phone socket and writes on a press.
 
 ### Home lines
 
-The [hub](hub.md) supplies home lines through `/v1/sync`. Opagent starts no OpenCode session
+The [hub](hub.md) supplies home lines through `/v1/sync`. Lifeblood starts no OpenCode session
 for them. Agents can still use `home_show`. The board still filters out sessions in the
 `opagent-home` folder and its subdirectories before choosing which sessions to read.
 
@@ -324,7 +325,7 @@ for them. Agents can still use `home_show`. The board still filters out sessions
   marks (three failures looked like six), so a mark is one unbroken stroke. A tap opens
   that session's docket from its mark, and the headline peeks at
   the first.
-- A failed row leaves the rail once it has been read — its docket opened in Opagent, or the session
+- A failed row leaves the rail once it has been read — its docket opened in Lifeblood, or the session
   viewed in OpenCode — not only when the server says viewed (`SessionRules.railShown`, the same
   seen notes the pass's finished group reads); unread, it stays its 24 h.
 - The docket is a bottom sheet laid on the pass rather than a card over it: at most 88% of the
@@ -365,12 +366,13 @@ for them. Agents can still use `home_show`. The board still filters out sessions
   "Read it first" until the END of the request has been on screen, and a tap on it scrolls the
   request's end into view; then a press held on the slab for 800 ms approves once. It is decided
   from pointer uptimes — a release on the slab at least 800 ms after its down — has no click action,
-  so TalkBack or a key can't approve, and leaving the slab cancels it. A request Opagent could not
+  so TalkBack or a key can't approve, and leaving the slab cancels it. A request Lifeblood could not
   show in full draws no approve control at all: it says "Open it in OpenCode to approve." and can
-  only be denied here. A field shape Opagent can't answer (a number, hidden, `when`, `external`, a
-  constraint) shows "Answer this one in OpenCode." instead. So does a form with a stray
-  emoji selector, or an invisible character that emoji and ordinary writing don't need there (in its
-  title, any invisible character at all); a permission with either can only be denied.
+  only be denied here. A field shape Lifeblood can't answer (a number, hidden, `when`, `external`, a
+  constraint) shows "Answer this one in OpenCode." instead. So does a form with a stray emoji
+  selector anywhere, an invisible character in its title, or one in a field beyond what the
+  form-field allowance above covers. A permission with a stray selector or an invisible character
+  can only be denied.
 - Two 350 ms clocks, counted separately. A tap on the dimmed home closes the docket only once
   350 ms have passed since it opened, checked as the tap ends, so the double tap's second tap lands
   there without closing it. The controls ignore any press that began less than 350 ms after the
