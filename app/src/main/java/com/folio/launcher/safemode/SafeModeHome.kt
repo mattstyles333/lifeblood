@@ -62,7 +62,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * The bare home (rule F): what Opagent shows when two starts in a row died before the real home was
- * up. A plain dark screen, a search field over the installed apps, and four ways out: the updater
+ * up, or when that home couldn't be built ([StartFactory]); [BareActivity] draws it. A plain dark screen, a search field over the installed apps, and four ways out: the updater
  * (rule 10), normal mode, Opagent's system App info page, and the system Settings. It shares nothing
  * with the normal tree (rule E): no ViewModel, no prefs, no wallpaper; only the updater touches the
  * network, so a fixed release can be fetched and installed from here.
@@ -73,6 +73,7 @@ fun SafeModeHome() {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val ledger = remember(context) { StartLedger(context) }
     val updates = remember(context) { (context.applicationContext as? FolioApp)?.updates }
+    val safe = remember(context) { (context.applicationContext as? FolioApp)?.safeMode != false }
     val updateStatus = updateStatus(updates)
     var query by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf(emptyList<BareApp>()) }
@@ -104,7 +105,11 @@ fun SafeModeHome() {
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "${BuildConfig.APP_NAME} stopped twice while starting, so it is running bare.",
+            text = if (safe) {
+                "${BuildConfig.APP_NAME} stopped twice while starting, so it is running bare."
+            } else {
+                "${BuildConfig.APP_NAME}'s home couldn't open, so this bare one stands in."
+            },
             color = PrintMute,
             fontSize = 14.sp,
             lineHeight = 19.sp,

@@ -99,6 +99,17 @@ class StartLedger(context: Context) {
         }
     }
 
+    /** This start failed without the process dying (the home could not be built): the next start counts it. */
+    @SuppressLint("ApplySharedPref", "UseKtx")
+    fun markFailed() {
+        try {
+            crashMarked = true
+            prefs.edit().putBoolean(KEY_CRASH, true).commit()
+        } catch (_: Exception) {
+            // Uncounted: the bare home is still up in this process.
+        }
+    }
+
     /** A MainActivity has been alive for the settle time: count back to 0 in normal mode (rule C'). */
     fun markHealthy() {
         try {

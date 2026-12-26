@@ -317,6 +317,17 @@ class FolioApp : Application() {
         healthyHandler.postDelayed(markHealthy, START_WINDOW_MS)
     }
 
+    /**
+     * The home could not be built and the bare one stands in ([com.folio.launcher.safemode.StartFactory]). Counted as a
+     * failed start, so the second one in a row is safe mode; this process is never counted healthy. No Blood home is
+     * open, so the death is safe mode's and not Blood's alone.
+     */
+    internal fun homeFailed() {
+        healthyHandler.removeCallbacks(markHealthy)
+        face?.leaving()
+        ledger?.markFailed()
+    }
+
     companion object {
         private val STOPPED = setOf(HandoverState.FROZEN, HandoverState.HANDED, HandoverState.RETURNING)
 
