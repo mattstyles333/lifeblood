@@ -109,7 +109,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 }
 
 /// The quote and what its height depends on.
-priv fn pet_words(c: next.screen.Ctx) -> str {
+priv fn pet_words(c: next.Ctx) -> str {
     "${c.model.home.quote}\n${c.model.home.author}\n${c.width}\n${c.look.pt(15.0)}"
 }
 
