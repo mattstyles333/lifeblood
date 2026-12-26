@@ -46,6 +46,6 @@ pub fn fonts(handle: u64) -> bool needs { ui.WindowHost } {
     let n = ui.android.font(handle, CAST_STRONG, CAST_FILE, 700u16, false)
     let o = ui.android.font(handle, WORLD_PLAIN, WORLD_FILE, 400u16, false)
     let p = ui.android.font(handle, WORLD_MEDIUM, WORLD_FILE, 500u16, false)
-    let q = ui.android.font(handle, WORLD_STRONG, WORLD_FILE, 700u16, false)
+    let q = ui.android.font(handle, WORLD_STRONG, WORLD_FILE, 850u16, false)
     a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q
 }

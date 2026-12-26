@@ -29,7 +29,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
         if home.hint == "silent" {
             // A row and not a button: its words have to wrap at large text.
-            v.col("hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
+            let tall = if look.stage is .World { next.home_world.hint_room(c) } else { 0.0f32 }
+            v.col("hint", ui.Box { w: .Fill, h: .Hug, min_h: tall, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
                 // On the theme's surface, so that it can be read over a bright scene.
                 let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })
                 v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
