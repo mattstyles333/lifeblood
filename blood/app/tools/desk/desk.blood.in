@@ -82,9 +82,13 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     if page == "search" {
                         f.open_layer(mut scene, .Search)
                         f.settle(mut scene)
-                        let words = said("DESK_WORDS")
-                        if !words.is_empty() { f.c.fields.write("search", words) }
                     }
+                }
+                // Typed once the field has been drawn, or there is none to type into.
+                if draws == 4 && page == "search" && !said("DESK_WORDS").is_empty() {
+                    f.c.fields.write("search", said("DESK_WORDS"))
+                    next.search.touch(mut f.screens.search, f.c, next.Touch { phase: .Edit, id: ui.Id.none() }, mut f.out)
+                    f.settle(mut scene)
                 }
                 draws += 1
                 f.draw(mut scene.draft)
@@ -94,6 +98,14 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                 // The host's own script presses Tab: no ring of it stays.
                 if !scene.focused().is_none() { scene.input(mut f, .Focus { id: ui.Id.none() }) }
                 f.obey(mut scene)
+                // Search part way up, as its springs would have it: the field on its way from the bar, the rest coming in.
+                if page == "search" && !said("DESK_RISE").is_empty() {
+                    let r = number("DESK_RISE")
+                    let root = next.within(.Search)
+                    let body = root.child("docked")
+                    for id in [body.child("lift"), body.child("tabs")] { hold_at(mut scene, id, .Y, (1.0 - r) * next.search.dock_height(f.c)) }
+                    for id in [root.child("ground"), body.child("results"), body.child("tabs")] { hold_at(mut scene, id, .Alpha, r) }
+                }
                 f.follow(mut scene)
                 let _ = f.arrive(scene)
                 let _ = f.pet_step(scene)

@@ -192,7 +192,7 @@ def render(o, viewer, scene_render, conf, out, tag):
     work.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
-               DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words,
+               DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
                FONTCONFIG_FILE=str(conf), VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json")
     told = {}
     for light in ["0", "1"]:
@@ -308,6 +308,7 @@ def main():
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")
+    p.add_argument("--rise", type=float, help="how far Search has come up, 0..1; risen without")
     p.add_argument("--words", default="", help="what Search has typed")
     p.add_argument("--slice", action="append", help="CODE=file.json replaces a made-up slice (home, sessions, settings, search, …)")
     p.add_argument("--scene", help="another blood/scene directory to draw the scene from")

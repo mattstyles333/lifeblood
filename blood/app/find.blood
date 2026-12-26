@@ -25,8 +25,16 @@ pub fn words_left(c: next.Ctx) -> f32 { c.look.page_pad + GLASS + GAP }
 pub fn draw(c: next.Ctx, mut v: ui.View<next.dock.Msg>) {
     let look = c.look
     v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: HEIGHT } }) { mut v =>
-        // Search has taken it up: nothing of it stays behind under the field that rises.
-        if c.searching { return }
+        // Search has taken it up: nothing of it shows under the field that rises. Its press stays, so that one going
+        // back down is caught and turned round by a tap where the bar is.
+        if c.searching {
+            v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                let none = ui.Color.clear()
+                let bare = v.style(ui.Style { color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none), bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none) })
+                v.button_box("go", "Search apps and the web", .Fill, .Fill, bare, .Search)
+            }
+            return
+        }
         v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             // Over a moving sky the older themes need the ground under the words; the stages give them their own.
             if look.stage is .Plain {

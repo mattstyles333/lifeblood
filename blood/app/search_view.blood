@@ -12,6 +12,10 @@ const LOW: f32 = 150.0
 /// Android's text size as a factor.
 priv fn scale(c: next.Ctx) -> f32 { std.num.max<f32>(1.0, c.look.pt(100.0) / 100.0) }
 
+/// The line height, over the size, for words that wrap: under what the face itself needs, wrapped lines are dropped
+/// without a word, and Cast's face needs more than the others.
+priv fn wrapped(c: next.Ctx) -> f32 { if c.look.stage is .Cast { 1.45 } else { 1.25 } }
+
 /// Roughly how wide `words` are in ems: enough to choose a size, and Android wraps the rest.
 priv fn ems(words: str) -> (f32, f32) {
     let all: f32 = 0.0
@@ -86,7 +90,7 @@ pub fn line_size(s: State, c: next.Ctx) -> (f32, f32) {
 
 pub fn line_font(s: State, c: next.Ctx) -> ui.Font {
     let (size, _) = line_size(s, c)
-    ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.25), ..next.find.font(c) }
+    ui.Font { size_pt: size, line_height: std.f32.ceil(size * wrapped(c)), ..next.find.font(c) }
 }
 
 /// The field's height: the bar's while one line, and a line more for each.
@@ -133,9 +137,16 @@ priv fn seen(s: State, c: next.Ctx) -> f32 {
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
-    // The scene shows softly through.
-    // Solid: blending is in linear light, where the home's words left through it still read, across the results.
-    let ground = v.style(ui.Style { bg: .Some(look.ground), transition: .Snap })
+    // Over a scene it is clear: the theme stays, softened by the frame's panel, and the frame takes the pages' words
+    // away. Its alpha is how far Search has risen. Without a scene it is the look's own ground.
+    let scene = c.model.look.scene
+    // Paper is the exception: the panel dims what it softens, which turns a light look grey, so its paper is laid back.
+    // Thin at the top, where the theme shows and few rows reach; full where the words are.
+    let ground = if scene && look.light {
+        v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.2), to: look.ground.with_alpha(0.92), vertical: true }), transition: .Snap })
+    } else {
+        v.style(ui.Style { bg: .Some(if scene { ui.Color.clear() } else { look.ground }), transition: .Snap })
+    }
     v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
     let at = s.at()
     let tabs = s.tabs()
@@ -154,11 +165,12 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                             if i + 1 >= at && i <= at + 1 {
                                 if i == 0 {
                                     draw_apps(s, c, open, mut v)
-                                    v.col("head", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                                    // Over the scene there is no one colour to fade into.
+                                    if !scene { v.col("head", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                                         v.decorative()
                                         let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground, to: look.ground.with_alpha(0.0), vertical: true }) })
                                         v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: 20.0 }, style: into })
-                                    }
+                                    } }
                                 }
                                 else if s.to(i) == "opencode" { draw_session(s, c, mut v) }
                                 else { draw_send(s, c, i, mut v) }
@@ -331,7 +343,7 @@ priv fn sum_type(s: State, c: next.Ctx) -> (ui.Font, f32) {
     let most = std.num.min<f32>(c.look.pt(64.0), 88.0)
     let size = std.num.clamp(room / std.num.max<f32>(all, 0.1), 32.0, most)
     let lines = std.num.min<f32>(std.f32.ceil(all * size / room), 3.0)
-    (ui.Font { size_pt: size, line_height: std.f32.ceil(size * 1.14), ..c.look.font(.Title) }, lines)
+    (ui.Font { size_pt: size, line_height: std.f32.ceil(size * wrapped(c)), ..c.look.font(.Title) }, lines)
 }
 
 priv fn sum_height(s: State, c: next.Ctx) -> f32 {

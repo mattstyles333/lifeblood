@@ -65,6 +65,8 @@ pub struct State {
     /// How far a finger has drawn the pages along, and the pull down, in points.
     drag: f32 = 0.0
     pull: f32 = 0.0
+    /// Where the field lay when a finger began to draw it down, part way up or not.
+    caught: Option<f32> = .None
     speed: f32 = 0.0
     settle: bool = false
 }
@@ -335,6 +337,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
     let at = s.at().to_f32() - s.drag / wide
     let longest = s.longest()
     let tab = tab_width(c, tabs, longest)
+    if s.pull == 0.0 { s.caught = .None }
     // A turned phone or a new list of places: lay the pages again.
     if s.laid_wide != wide || s.laid_tabs != tabs {
         s.laid_wide = wide
@@ -364,7 +367,11 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
         let part = place - base
         hold_mark(mut w, (base + part * part) * tab, (base + part * (2.0 - part)) * tab)
         next.hold_at(mut w, line_id(), .X, -tab_shift(c, tabs, longest, std.num.clamp(at, 0.0, (tabs - 1).to_f32())))
-        next.hold_at(mut w, lift_id(), .Y, std.num.min<f32>(s.pull * 0.35, dock_height(c)))
+        if s.pull > 0.0 {
+            let from = if s.caught is .Some(y) { y } else { w.motion.at(lift_id(), .Y, w.now_ns).x }
+            s.caught = .Some(from)
+            next.hold_at(mut w, lift_id(), .Y, std.num.min<f32>(from + s.pull * 0.35, dock_height(c)))
+        } else { next.hold_at(mut w, lift_id(), .Y, 0.0) }
     }
 }
 

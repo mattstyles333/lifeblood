@@ -87,8 +87,9 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let layer: f32 = 0.0
     for rank in 0..LAYERS {
         if !f.drawn[rank] || rank == Layer.Ringer.rank() { continue }
-        // Search's layer is all there at once; what fades is its ground.
-        let id = if rank == Layer.Search.rank() { next.search.ground_id() } else { layer_id(rank) }
+        // Search is told apart, below.
+        if rank == Layer.Search.rank() { continue }
+        let id = layer_id(rank)
         layer = std.num.max<f32>(layer, ui.clamp01(w.motion.at(id, .Alpha, w.now_ns).x))
     }
     let at = f.at(w)
@@ -99,7 +100,9 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         let near = ui.clamp01(1.0 - std.f32.abs(at - i.to_f32()))
         if f.pages[i] is .Home { home += near } else if f.pages[i] is .Sessions { sessions += near } else { other += near }
     }
-    let clear = (1.0 - covered) * (1.0 - layer)
+    // Under Search the scene stands as it does behind the app sheet: the time and its material out of the words' way.
+    let search = f.searched(w)
+    let clear = (1.0 - covered) * (1.0 - layer) * (1.0 - search)
 
     let timed = if f.timed == ui.NO_KEY { next.home.clock_id() } else { f.timed }
     if f.c.model.home.clock && home > 0.0 && w.rect_of(timed) is .Some(r) {
@@ -111,8 +114,8 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     out[4] = digits_of(f.c.model.clock).to_f32()
     out[5] = fine(home * clear)
     out[6] = fine(sessions * clear)
-    out[7] = fine(sheet)
-    out[8] = fine(std.num.max<f32>(ui.clamp01(other) * (1.0 - covered), layer))
+    out[7] = fine(std.num.max<f32>(sheet, search))
+    out[8] = fine(std.num.max<f32>(ui.clamp01(other) * (1.0 - covered) * (1.0 - search), layer))
     out[9] = fine(f.c.look.pt(15.0) / 15.0)
     out[10] = if f.c.model.home.waiting { 1.0 } else { 0.0 }
     out[12] = f.c.model.look.weather.to_f32()
@@ -134,7 +137,7 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             // Nor under the window over the dock, which cuts the grid while the sheet is on its way.
             if grid is .Some(g) { inside = ui.clamp01((r.y - rise - g.y) / 12.0 + 1.0) * ui.clamp01((std.num.min<f32>(g.y + g.h, f.most()) - r.y - r.h) / 12.0 + 1.0) }
         }
-        let weight = fine(seen * if m.on_sheet { inside * covered * (1.0 - layer) } else { clear })
+        let weight = fine(seen * if m.on_sheet { inside * covered * (1.0 - layer) * (1.0 - search) } else { clear })
         if !(weight > 0.0) { continue }
         let to = HEAD + n * 6
         out[to] = fine(r.x / wide)
