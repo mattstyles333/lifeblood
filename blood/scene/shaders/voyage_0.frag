@@ -48,11 +48,11 @@ Skin skin(int kind, vec2 uv, float seed, float r) {
         float grain = land(uv * vec2(8.0, 6.0) + seed).g;
         float tone = t.r * (small ? 1.0 : 0.82 + 0.36 * grain);
         if (kind == 4) {
-            float wide = land(uv * vec2(1.0, 1.0) + seed).b, dry = land(uv * vec2(3.0, 2.0) + seed * 2.0).r;
-            vec3 c = mix(vec3(0.085, 0.022, 0.008), vec3(0.50, 0.19, 0.055), smoothstep(0.28, 0.72, wide * 0.7 + dry * 0.3));
-            s.albedo = c * (0.25 + 1.55 * tone);
+            float wide = land(uv * vec2(1.0, 1.0) + seed).r, dry = land(uv * vec2(4.0, 3.0) + seed * 2.0).r;
+            vec3 c = mix(vec3(0.075, 0.026, 0.013), vec3(0.42, 0.17, 0.062), smoothstep(0.30, 0.70, wide * 0.6 + dry * 0.4));
+            s.albedo = c * (0.20 + 1.75 * t.r);
             s.air = vec3(0.90, 0.46, 0.24);
-            s.slope *= 0.8;
+            s.slope *= 1.3;
         } else {
             s.albedo = vec3(1.0, 0.95, 0.87) * tone * tone * 0.90;
         }
