@@ -69,7 +69,6 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 `OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
 `shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
 
-<<<<<<< HEAD
 ### Strand
 
 One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
@@ -94,7 +93,7 @@ time). No multisampling, no mesh, no baked texture. Not measured on a phone.
 
 The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
 the same measure.
-=======
+
 ## Cast time
 
 The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
@@ -126,7 +125,6 @@ wall once and, under the surface, the bake once more; a changing digit doubles t
 (llvmpipe, 1080x2340, loaded host, so rough) a frame took 123 to 144 ms against 76 to 105 ms for the bevel version
 before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
 gzipped. **Not measured on a phone.**
->>>>>>> origin/feat/looks-base
 
 ## Build
 
