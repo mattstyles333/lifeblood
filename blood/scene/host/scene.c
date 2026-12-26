@@ -14,12 +14,16 @@
 
 // What the launcher asked for since the last tick. It has its own lock, never held while drawing, so moving a finger
 // never waits for the GPU.
-// The render scale, where the GPU keeps time: each kind has its own, judged by what its frames take.
+// The render scale, where the GPU keeps time: each kind has its own. A step down needs both: the GPU takes long, and
+// frames are in fact missed.
 #define SCALE_MOST 0.75f
 #define SCALE_LEAST 0.5f
 #define SCALE_STEP 0.125f
 #define JUDGED 60u                     // frames a step down is judged over
 #define LATE_OF_JUDGED 10u             // this many of them near the budget or past it
+#define MISSED_OF_JUDGED 6u            // and this many of them a half frame or more behind the one before
+#define AWAY_NS 250000000ull           // a longer gap between two pictures is a rest or a cover, not a missed frame
+#define FALLEN 0.81                    // two steps down take at least this off the time (a tenth each), if pixels cost it
 #define ROOMY 600u                     // frames in a row with clear room before a step up
 #define SWIPE_NS 8333333.0             // a step up has to fit a swipe, at 120 a second
 #define BLOCKED_NS 300000000000ull     // a step up that failed is not tried again for this long, and twice that next time
@@ -27,8 +31,13 @@
 
 typedef struct Govern {
     float scale;                // wanted; 0 while it is the first
-    uint32_t frames, late, roomy;
+    uint32_t frames, late, missed, roomy;
+    uint32_t pace;              // the frame limit the stretch is at
+    uint64_t sum_ns;            // of the stretch's frames
     uint64_t blocked_ns, wait_ns;
+    // The check on two steps down: what a frame took before the first, at which limit, and since the second.
+    uint32_t before_ns, before_pace, since;
+    uint64_t since_ns, floor_ns, floor_wait_ns; // no step down before `floor_ns`
     bool rose;                  // the last step was up
     // What is reported: numbers only.
     uint32_t rest_ns, move_ns, shown_permille, first_ms, steps;
@@ -88,6 +97,8 @@ struct OpagentScene {
     bool news;             // something other than the hand has changed since the last picture
     uint64_t news_ns;      // when something last did
     Govern govern[SCENE_KINDS];
+    uint64_t drew_ns;      // the vsync of the last picture, and the frame limit then
+    uint32_t drew_fps;
     uint64_t asked_ns;     // since when `asked` has had no picture yet
     uint32_t asked;
     _Alignas(16) uint8_t rig[PET_RIG];
@@ -396,8 +407,8 @@ static bool covered(const OpagentScene *s) {
 
 static bool governed(const OpagentScene *s) { return !s->offscreen && s->gpu.queries; }
 
-// One frame's time on the GPU, of the kind it drew.
-static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, uint64_t now_ns) {
+// One frame's time on the GPU, of the kind it drew, and whether the picture just made came late.
+static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, bool missed, uint64_t now_ns) {
     Govern *g = &s->govern[kind];
     uint32_t *mean = now_ns - s->moved_ns < SETTLED_NS ? &g->move_ns : &g->rest_ns;
     const uint32_t took = ns < 1000000000ull ? (uint32_t)ns : 1000000000u;
@@ -405,26 +416,59 @@ static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, uint64_t now_ns) 
     if (!governed(s) || s->world.state.calm) return;
     const float scale = g->scale > 0.0f ? g->scale : SCALE_MOST;
     if (scale != s->scale) return; // a step is waiting for a still moment
+    if (g->pace != s->fps) { // a stretch is at one frame limit
+        g->pace = s->fps;
+        g->frames = g->late = g->missed = 0;
+        g->sum_ns = 0;
+    }
     g->frames++;
+    g->sum_ns += took;
+    if (missed) g->missed++;
     if ((double)took > 0.9e9 / (double)(s->fps ? s->fps : 60)) g->late++;
     const double more = (double)((scale + SCALE_STEP) / scale);
     g->roomy = (double)took * more * more < 0.7 * SWIPE_NS ? g->roomy + 1 : 0;
-    if (g->late >= LATE_OF_JUDGED && scale > SCALE_LEAST) {
+    // Two steps down and a frame takes about as long: it isn't its pixels that cost, so it is sharp again for a good
+    // while. Told apart at the frame limit of the first step only: the GPU's clock goes with the pace.
+    bool back = false;
+    if (g->before_ns && scale <= SCALE_LEAST && s->fps == g->before_pace) {
+        g->since_ns += took;
+        if (++g->since >= JUDGED) {
+            back = (double)g->since_ns / (double)g->since > FALLEN * (double)g->before_ns;
+            g->before_ns = 0;
+        }
+    }
+    if (back) {
+        g->floor_wait_ns = g->floor_wait_ns ? g->floor_wait_ns * 2 : BLOCKED_NS;
+        g->floor_ns = now_ns + g->floor_wait_ns;
+        g->rose = false;
+        g->scale = SCALE_MOST;
+    } else if (g->late >= LATE_OF_JUDGED && g->missed >= MISSED_OF_JUDGED && scale > SCALE_LEAST && now_ns >= g->floor_ns) {
         if (g->rose) {
             g->wait_ns = g->wait_ns ? g->wait_ns * 2 : BLOCKED_NS;
             g->blocked_ns = now_ns + g->wait_ns;
         }
         g->rose = false;
         g->scale = scale - SCALE_STEP;
+        if (scale >= SCALE_MOST) {
+            g->before_ns = (uint32_t)(g->sum_ns / g->frames);
+            g->before_pace = s->fps;
+        }
+        g->since = 0;
+        g->since_ns = 0;
     } else if (g->roomy >= ROOMY && scale < SCALE_MOST && now_ns >= g->blocked_ns) {
         g->rose = true;
         g->scale = scale + SCALE_STEP;
+        g->before_ns = 0;
     } else {
-        if (g->frames >= JUDGED) g->frames = g->late = 0;
+        if (g->frames >= JUDGED) {
+            g->frames = g->late = g->missed = 0;
+            g->sum_ns = 0;
+        }
         return;
     }
     g->steps++;
-    g->frames = g->late = g->roomy = 0;
+    g->frames = g->late = g->missed = g->roomy = 0;
+    g->sum_ns = 0;
 }
 
 static Outcome draw(OpagentScene *s, uint64_t now_ns) {
@@ -513,7 +557,14 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
-    if (s->gpu.timed_kind && s->gpu.timed_kind <= SCENE_KINDS) judge(s, s->gpu.timed_kind - 1, s->gpu.timed_ns, now_ns);
+    // Half a frame or more past its time, at the same limit as the picture before.
+    const uint64_t gap = now_ns - s->drew_ns;
+    const bool missed = s->drew_ns && s->drew_fps == s->fps && now_ns > s->drew_ns && gap < AWAY_NS
+        && gap > 1500000000ull / (s->fps ? s->fps : 60);
+    s->drew_ns = now_ns;
+    s->drew_fps = s->fps;
+    if (s->gpu.timed_kind && s->gpu.timed_kind <= SCENE_KINDS)
+        judge(s, s->gpu.timed_kind - 1, s->gpu.timed_ns, missed, now_ns);
     s->govern[kind].shown_permille = (uint32_t)(s->scale * 1000.0f + 0.5f);
     if (s->asked == kind + 1 && s->asked_ns) {
         if (!s->govern[kind].first_ms) s->govern[kind].first_ms = 1 + (uint32_t)((now_ns - s->asked_ns) / 1000000);
