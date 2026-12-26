@@ -1,0 +1,617 @@
+/// Deep: black water. One jellyfish swims through the upper half, and the time is a shoal of small silver fish.
+///
+/// This file swims the jellyfish (its beat, the push of each beat, where it goes, and the chain that trails behind it),
+/// lays out the strokes the shoal mills in, and builds the meshes. The fish themselves are placed by closed form in
+/// `shaders/deep_0.vert` from the tables `deep_bake` writes: nothing is kept per fish and nothing is allocated per frame.
+/// Shaders: `deep_0` fish and the rock (opaque), `deep_1` the jellyfish, `deep_2` marine snow and light from above.
+///
+/// World places are the shared camera's: the window is x -0.23..0.23, y -0.5..0.5 at z 0, z towards the eye.
+namespace scene
+
+/// Nodes of the chain behind the bell, and how far apart they are.
+priv const DEEP_NODES: u64 = 10
+priv const DEEP_LINK: f32 = 0.062
+/// Seconds of one beat of the bell.
+priv const DEEP_BEAT: f32 = 3.4
+/// Speed a beat gives, and how fast water takes it away.
+priv const DEEP_PUSH: f32 = 0.085
+priv const DEEP_DRAG: f32 = 1.15
+/// Seconds one minute takes to become the next.
+priv const DEEP_MINUTE: f32 = 1.5
+/// Fish in one figure, at rest and with every agent working; in one dot of the colon; strays.
+priv const DEEP_FISH: u32 = 540
+priv const DEEP_FISH_MORE: u32 = 150
+priv const DEEP_DOT: u32 = 80
+pub const DEEP_SLOTS: u64 = 768
+
+// The baked texture: stroke points in the top rows, then each glyph's fish, then noise and the bell's pigment.
+pub const DEEP_TEX_W: u64 = 1024
+pub const DEEP_TEX_H: u64 = 576
+priv const DEEP_POINTS: u64 = 48
+priv const DEEP_STROKES: u64 = 3
+priv const DEEP_GLYPHS: u64 = 11
+priv const DEEP_SLOT_ROW: u64 = 40
+priv const DEEP_PICTURE_ROW: u64 = 64
+
+// The meshes: cells along and across of each part.
+priv const BELL_U: u32 = 160
+priv const BELL_V: u32 = 44
+priv const FOLD_U: u32 = 40
+priv const FOLD_V: u32 = 8
+priv const ARMS: u32 = 4
+priv const CURTAINS: u32 = 2
+priv const ARM_S: u32 = 150
+priv const ARM_W: u32 = 8
+priv const TENTACLES: u32 = 28
+priv const TENT_S: u32 = 70
+priv const ROCK_U: u32 = 72
+priv const ROCK_V: u32 = 40
+priv const FISH_S: u32 = 9
+
+priv fn grid_vertices(u: u32, v: u32) -> u32 { (u + 1) * (v + 1) }
+priv fn grid_indices(u: u32, v: u32) -> u32 { u * v * 6 }
+
+priv fn deep_jelly_indices() -> u32 {
+    // The bell's far wall, its insides, the arms, the near wall, then the tentacles.
+    2 * grid_indices(BELL_U, BELL_V) + 4 * grid_indices(FOLD_U, FOLD_V) + ARMS * CURTAINS * grid_indices(ARM_S, ARM_W)
+        + TENTACLES * grid_indices(TENT_S, 1)
+}
+
+@repr(C)
+struct Deep {
+    px: f32
+    py: f32
+    pz: f32
+    ax: f32
+    ay: f32
+    az: f32
+    speed: f32
+    phase: f32
+    /// The chain behind the bell, x y z each.
+    chain: [f32; 30]
+    seed: u32
+    size: f32
+    /// Where it is heading, before the slow wander.
+    course: f32
+    age: f32
+    /// The time shown, the one it is leaving, and how far between.
+    seen: u32
+    was: u32
+    turned: f32
+    stir: f32
+    page: f32
+    started: u32
+}
+
+fn Deep.new() -> Deep {
+    let k = Deep {
+        px: 0.0, py: 0.0, pz: 0.0, ax: 0.0, ay: 1.0, az: 0.0, speed: 0.0, phase: 0.6
+        chain: [0.0f32; 30]
+        seed: 1, size: 1.0, course: 0.0, age: 0.0
+        seen: 0xffffu32, was: 0xffffu32, turned: 1.0, stir: 0.0, page: 0.0, started: 0
+    }
+    k.pose()
+    k
+}
+
+priv fn deep_rand(seed: u32, i: u32) -> f32 {
+    let x = seed.wrapping_mul(2654435761u32) ^ i.wrapping_mul(2246822519u32)
+    let y = (x ^ (x >> 15)).wrapping_mul(2769453197u32)
+    let z = (y ^ (y >> 13)).wrapping_mul(1274126177u32)
+    ((z ^ (z >> 16)) >> 8).to_f32() / 16777216.0
+}
+
+/// The picture: the bell up and to the right, everything it trails down and to the left.
+fn Deep.pose(mut k: Deep) {
+    k.px = 0.068
+    k.py = 0.272
+
+    k.pz = 0.0
+    let a = math.Vec3.new(0.50, 0.62, 0.55).normalize_or_zero()
+    k.ax = a.x
+    k.ay = a.y
+    k.az = a.z
+    k.size = 1.0
+    k.course = 0.78
+    k.speed = 0.02
+    k.phase = 0.55
+    k.age = 0.0
+    k.hang()
+}
+
+/// Lays the chain out behind the bell, falling away and waving.
+fn Deep.hang(mut k: Deep) {
+    let x = k.px - k.ax * 0.025 * k.size
+    let y = k.py - k.ay * 0.025 * k.size
+    let z = k.pz - k.az * 0.025 * k.size
+    let dx = -k.ax
+    let dy = -k.ay
+    let dz = -k.az
+    for i in 0..DEEP_NODES {
+        k.chain[i * 3] = x
+        k.chain[i * 3 + 1] = y
+        k.chain[i * 3 + 2] = z
+        // It turns to lie level as it goes, and snakes.
+        let t = i.to_f32()
+        dx += (-0.9 - dx) * 0.22
+        dy += (-0.22 - dy) * 0.22 + 0.16 * std.f32.sin(t * 1.3)
+        dz += (0.0 - dz) * 0.2
+        let d = math.Vec3.new(dx, dy, dz).normalize_or_zero()
+        x += d.x * DEEP_LINK * k.size
+        y += d.y * DEEP_LINK * k.size
+        z += d.z * DEEP_LINK * k.size
+    }
+}
+
+/// The bell's squeeze at `p` of a beat: quick in, slow out. `shaders/deep_1.vert` has the same.
+priv fn deep_squeeze(p: f32) -> f32 {
+    let q = p - std.f32.floor(p)
+    if q < 0.24 {
+        let t = q / 0.24
+        return t * t * (3.0 - 2.0 * t)
+    }
+    let t = std.num.min((q - 0.24) / 0.66, 1.0)
+    1.0 - t * t * (3.0 - 2.0 * t)
+}
+
+/// Another jellyfish comes in from outside, its own size and depth; now and then close past the glass.
+fn Deep.arrive(mut k: Deep) {
+    if k.seed < 0xfffffff0u32 { k.seed += 1 }
+    let a = deep_rand(k.seed, 1)
+    let near = deep_rand(k.seed, 2) < 0.2 && k.pz < 0.5
+    k.size = 0.8 + 0.4 * deep_rand(k.seed, 3)
+    k.pz = if near { 0.9 + 0.25 * a } else { -0.55 + 0.7 * deep_rand(k.seed, 4) }
+    let from_left = deep_rand(k.seed, 5) < 0.6
+    k.course = if from_left { 0.25 + 0.7 * a } else { 2.3 + 0.6 * a }
+    let wide = 0.33 - 0.10 * std.num.max(k.pz, 0.0)
+    k.px = if from_left { -wide - 0.04 } else { wide + 0.04 }
+    k.py = 0.10 + 0.25 * deep_rand(k.seed, 6)
+    k.ax = std.f32.cos(k.course)
+    k.ay = std.f32.sin(k.course)
+    k.az = 0.2
+    k.speed = 0.03
+    k.age = 0.0
+    k.hang()
+}
+
+fn Deep.swim(mut k: Deep, time: f32, dt: f32) {
+    let before = deep_squeeze(k.phase)
+    // Each beat takes a slightly different time, so no two look the same.
+    let pace = 1.0 + 0.16 * std.f32.sin(time * 0.21 + k.seed.to_f32()) + 0.09 * std.f32.sin(time * 0.57)
+    k.phase += dt * pace / DEEP_BEAT
+    if k.phase >= 1.0 { k.phase -= 1.0 }
+    let after = deep_squeeze(k.phase)
+    if after > before { k.speed += (after - before) * DEEP_PUSH }
+    k.speed *= std.f32.exp(-dt * DEEP_DRAG)
+    // It wanders: a slow turn of the head and a little lean towards and away from the eye.
+    let turn = k.course + 0.55 * std.f32.sin(time * 0.093 + k.seed.to_f32() * 2.1) + 0.25 * std.f32.sin(time * 0.237)
+    let aim = math.Vec3.new(std.f32.cos(turn), std.f32.sin(turn) + 0.12, 0.28 * std.f32.sin(time * 0.131 + 1.0))
+        .normalize_or_zero()
+    let slow = 1.0 - std.f32.exp(-dt * 0.35)
+    let axis = math.Vec3.new(k.ax, k.ay, k.az).lerp(aim, slow).normalize_or_zero()
+    k.ax = axis.x
+    k.ay = axis.y
+    k.az = axis.z
+    let go = (k.speed + 0.006) * k.size * dt
+    k.px += axis.x * go
+    k.py += axis.y * go - 0.0025 * dt
+    k.pz += axis.z * go * 0.3
+    k.age += dt
+    let wide = 0.36 + 0.06 * k.size
+    if k.age > 6.0 && (k.px.abs() > wide || k.py > 0.62 || k.py < -0.02) {
+        k.arrive()
+        return
+    }
+    // The chain: each node drifts with the water and is then drawn along by the one before it.
+    let x = k.px - k.ax * 0.025 * k.size
+    let y = k.py - k.ay * 0.025 * k.size
+    let z = k.pz - k.az * 0.025 * k.size
+    k.chain[0] = x
+    k.chain[1] = y
+    k.chain[2] = z
+    let link = DEEP_LINK * k.size
+    for i in 1..DEEP_NODES {
+        let t = i.to_f32()
+        let drift_x = -0.0045 + 0.0060 * std.f32.sin(time * 0.43 + t * 0.9)
+        let drift_y = -0.0015 + 0.0085 * std.f32.sin(time * 0.61 - t * 0.7 + 1.7)
+        let last = math.Vec3.new(k.chain[i * 3 - 3], k.chain[i * 3 - 2], k.chain[i * 3 - 1])
+        let p = math.Vec3.new(k.chain[i * 3] + drift_x * dt, k.chain[i * 3 + 1] + drift_y * dt, k.chain[i * 3 + 2])
+        if i > 1 {
+            // A little stiffness, so it bends in long curves and never folds.
+            let before = math.Vec3.new(k.chain[i * 3 - 6], k.chain[i * 3 - 5], k.chain[i * 3 - 4])
+            p = p.lerp(last.add(last.sub(before)), 1.0 - std.f32.exp(-dt * 0.22))
+        }
+        let q = last.add(p.sub(last).normalize_or_zero().scale(link))
+        k.chain[i * 3] = q.x
+        k.chain[i * 3 + 1] = q.y
+        k.chain[i * 3 + 2] = q.z
+    }
+}
+
+fn Deep.remember(mut k: Deep, b: Boards, dt: f32) {
+    if b.digits != k.seen {
+        k.was = k.seen
+        k.seen = b.digits
+        k.turned = if k.was == 0xffffu32 { 1.0 } else { 0.0 }
+    }
+    k.turned = std.num.min(k.turned + dt / DEEP_MINUTE, 1.0)
+}
+
+fn Deep.advance(mut k: Deep, state: State, b: Boards, dt: f32) {
+    let step = std.num.min(dt, 0.05)
+    if k.started == 0 {
+        k.started = 1
+        k.page = state.page
+    }
+    k.remember(b, step)
+    // A swipe of the pager pushes the water; it settles again.
+    k.stir += std.num.clamp(state.page - k.page, -0.3, 0.3)
+    k.stir *= std.f32.exp(-step * 2.4)
+    k.page = state.page
+    k.swim(b.time, step)
+}
+
+fn Deep.settle(mut k: Deep, state: State, b: Boards) {
+    k.seen = b.digits
+    k.was = b.digits
+    k.turned = 1.0
+    k.stir = 0.0
+    k.page = state.page
+    k.started = 1
+    k.pose()
+}
+
+/// A finger: the shoal's flinch is read from the shared touch; the jellyfish gives one beat.
+fn Deep.touch(mut k: Deep, aspect: f32, x: f32, y: f32) {
+    if y < 0.3 && k.phase > 0.5 { k.phase = 0.0 }
+}
+
+fn deep_plan(mut p: Plan) {
+    p.samples = 1
+    // Deep has no bedside picture of its own yet.
+    p.spare = 0
+    p.vertex_floats = 8
+    p.tex_w = DEEP_TEX_W.to_u32()
+    p.tex_h = DEEP_TEX_H.to_u32()
+    p.index_count = grid_indices(FISH_S, 1) + grid_indices(ROCK_U, ROCK_V) + deep_jelly_indices()
+    p.vertex_count = grid_vertices(FISH_S, 1) + grid_vertices(ROCK_U, ROCK_V) + 2 * grid_vertices(BELL_U, BELL_V)
+        + 4 * grid_vertices(FOLD_U, FOLD_V) + ARMS * CURTAINS * grid_vertices(ARM_S, ARM_W)
+        + TENTACLES * grid_vertices(TENT_S, 1)
+    p.pipe[0] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_WRITE }
+    p.pipe[1] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_TEST }
+    p.pipe[2] = Pipe { blend: BLEND_ADD, depth: DEPTH_TEST }
+}
+
+/// Where the next vertex and index go.
+@derive(Copy)
+struct DeepAt { v: u32 = 0, i: u32 = 0 }
+
+/// One sheet of `nu` by `nv` cells: every vertex says its part, which one of its kind it is, and where in it.
+priv fn deep_sheet(mut vertices: [f32], mut indices: [u32], mut at: DeepAt, part: f32, which: f32, nu: u32, nv: u32) {
+    for j in 0..nv + 1 {
+        for i in 0..nu + 1 {
+            let o = (at.v + j * (nu + 1) + i).to_u64() * 8
+            vertices[o] = part
+            vertices[o + 1] = which
+            vertices[o + 2] = i.to_f32() / nu.to_f32()
+            vertices[o + 3] = j.to_f32() / nv.to_f32()
+            vertices[o + 4] = 0.0
+            vertices[o + 5] = 0.0
+            vertices[o + 6] = 0.0
+            vertices[o + 7] = 0.0
+        }
+    }
+    for j in 0..nv {
+        for i in 0..nu {
+            let a = at.v + j * (nu + 1) + i
+            let c = a + nu + 1
+            let o = (at.i + (j * nu + i) * 6).to_u64()
+            indices[o] = a
+            indices[o + 1] = a + 1
+            indices[o + 2] = c
+            indices[o + 3] = c
+            indices[o + 4] = a + 1
+            indices[o + 5] = c + 1
+        }
+    }
+    at.v += grid_vertices(nu, nv)
+    at.i += grid_indices(nu, nv)
+}
+
+/// Value noise in three dimensions, 0..1.
+priv fn deep_noise(x: f32, y: f32, z: f32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fy = std.f32.floor(y)
+    let fz = std.f32.floor(z)
+    let tx = x - fx
+    let ty = y - fy
+    let tz = z - fz
+    let sx = tx * tx * (3.0 - 2.0 * tx)
+    let sy = ty * ty * (3.0 - 2.0 * ty)
+    let sz = tz * tz * (3.0 - 2.0 * tz)
+    let n = [0.0f32; 8]
+    for c in 0..8u64 {
+        let cx = (fx + (c & 1).to_f32() + 512.0).to_u64()
+        let cy = (fy + ((c >> 1) & 1).to_f32() + 512.0).to_u64()
+        let cz = (fz + ((c >> 2) & 1).to_f32() + 512.0).to_u64()
+        n[c] = deep_rand((cx * 7919 + cy * 104729 + cz * 1299709).to_u32(), 9)
+    }
+    let a = mix_f(mix_f(n[0], n[1], sx), mix_f(n[2], n[3], sx), sy)
+    let b = mix_f(mix_f(n[4], n[5], sx), mix_f(n[6], n[7], sx), sy)
+    mix_f(a, b, sz)
+}
+
+/// A point of the rock, in the pet's heights from his feet: a broken ledge he stands on, running off to the right.
+priv fn deep_rock(u: f32, v: f32) -> math.Vec3 {
+    let around = u * std.f32.TAU
+    let down = v * std.f32.TAU * 0.5
+    let s = std.f32.sin(down)
+    let x = s * std.f32.cos(around)
+    let y = std.f32.cos(down)
+    let z = s * std.f32.sin(around)
+    let rough = deep_noise(x * 2.1 + 7.0, y * 2.1, z * 2.1) - 0.5
+    let fine = deep_noise(x * 6.5, y * 6.5 + 3.0, z * 6.5) - 0.5
+    let grit = deep_noise(x * 17.0, y * 17.0, z * 17.0 + 5.0) - 0.5
+    let r = 1.0 + 0.62 * rough + 0.30 * fine + 0.10 * grit
+    let px = 1.15 + x * r * 2.45
+    let py = -1.75 + y * r * 1.95
+    // The top is worn flat where he stands, and climbs away to the right.
+    let top = 0.0 + std.num.max(px - 0.55, 0.0) * 0.55 + 0.16 * fine + 0.10 * grit - std.num.max(-0.5 - px, 0.0) * 0.55
+    math.Vec3.new(px, std.num.min(py, top), z * r * 1.1)
+}
+
+fn deep_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
+    let at = DeepAt {}
+    deep_sheet(mut vertices, mut indices, mut at, 0.0, 0.0, FISH_S, 1)
+    let first = at.v
+    deep_sheet(mut vertices, mut indices, mut at, 1.0, 0.0, ROCK_U, ROCK_V)
+    // The rock's places and normals are worked out here, once.
+    for j in 0..ROCK_V + 1 {
+        for i in 0..ROCK_U + 1 {
+            let o = (first + j * (ROCK_U + 1) + i).to_u64() * 8
+            let u = i.to_f32() / ROCK_U.to_f32()
+            let v = j.to_f32() / ROCK_V.to_f32()
+            let p = deep_rock(u, v)
+            let du = deep_rock(u + 0.006, v).sub(deep_rock(u - 0.006, v))
+            let dv = deep_rock(u, std.num.min(v + 0.01, 1.0)).sub(deep_rock(u, std.num.max(v - 0.01, 0.0)))
+            let n = dv.cross(du).normalize_or_zero()
+            vertices[o + 1] = p.x
+            vertices[o + 2] = p.y
+            vertices[o + 3] = p.z
+            // Outwards, whichever way the ledge's flat top folded the surface.
+            if n.dot(p.sub(math.Vec3.new(1.15, -1.75, 0.0))) < 0.0 { n = n.neg() }
+            vertices[o + 4] = n.x
+            vertices[o + 5] = n.y
+            vertices[o + 6] = n.z
+        }
+    }
+    // Back to front as the eye usually has them.
+    deep_sheet(mut vertices, mut indices, mut at, 2.0, 0.0, BELL_U, BELL_V)
+    for f in 0..4u32 { deep_sheet(mut vertices, mut indices, mut at, 3.0, f.to_f32(), FOLD_U, FOLD_V) }
+    for arm in 0..ARMS {
+        for c in 0..CURTAINS { deep_sheet(mut vertices, mut indices, mut at, 4.0 + c.to_f32(), arm.to_f32(), ARM_S, ARM_W) }
+    }
+    deep_sheet(mut vertices, mut indices, mut at, 2.0, 1.0, BELL_U, BELL_V)
+    for t in 0..TENTACLES { deep_sheet(mut vertices, mut indices, mut at, 6.0, t.to_f32(), TENT_S, 1) }
+}
+
+/// The strokes of each glyph: points in a cell 0.62 wide and 1 high, x y from the top left. A stroke ends at -1; one that
+/// ends where it began goes round.
+priv fn deep_stroke(glyph: u64, stroke: u64, mut x: [f32; 16], mut y: [f32; 16]) -> u64 {
+    let p: [f32; 32] = [-1.0; 32]
+    match glyph * 4 + stroke {
+        0 => deep_points(mut p, [0.31, 0.04, 0.50, 0.13, 0.57, 0.33, 0.57, 0.67, 0.50, 0.87, 0.31, 0.96, 0.12, 0.87, 0.05, 0.67, 0.05, 0.33, 0.12, 0.13, 0.31, 0.04, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        4 => deep_points(mut p, [0.10, 0.22, 0.25, 0.15, 0.37, 0.04, 0.37, 0.30, 0.37, 0.60, 0.37, 0.96, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        8 => deep_points(mut p, [0.08, 0.25, 0.16, 0.09, 0.32, 0.04, 0.49, 0.10, 0.55, 0.26, 0.48, 0.44, 0.28, 0.63, 0.07, 0.93, 0.32, 0.93, 0.57, 0.93, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        12 => deep_points(mut p, [0.08, 0.14, 0.22, 0.04, 0.40, 0.05, 0.52, 0.17, 0.52, 0.32, 0.41, 0.44, 0.24, 0.48, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        13 => deep_points(mut p, [0.24, 0.48, 0.43, 0.52, 0.55, 0.65, 0.55, 0.81, 0.42, 0.94, 0.23, 0.96, 0.07, 0.87, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        16 => deep_points(mut p, [0.42, 0.04, 0.31, 0.22, 0.18, 0.44, 0.05, 0.66, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        17 => deep_points(mut p, [0.05, 0.68, 0.25, 0.68, 0.45, 0.68, 0.60, 0.68, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        18 => deep_points(mut p, [0.43, 0.30, 0.43, 0.55, 0.43, 0.75, 0.43, 0.96, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        20 => deep_points(mut p, [0.52, 0.06, 0.32, 0.06, 0.14, 0.06, 0.12, 0.24, 0.10, 0.46, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        21 => deep_points(mut p, [0.10, 0.46, 0.27, 0.39, 0.45, 0.43, 0.56, 0.58, 0.56, 0.77, 0.45, 0.92, 0.27, 0.96, 0.07, 0.89, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        24 => deep_points(mut p, [0.48, 0.07, 0.31, 0.09, 0.17, 0.22, 0.09, 0.42, 0.07, 0.66, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        25 => deep_points(mut p, [0.31, 0.45, 0.48, 0.51, 0.56, 0.70, 0.48, 0.90, 0.31, 0.96, 0.14, 0.90, 0.07, 0.70, 0.14, 0.51, 0.31, 0.45, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        28 => deep_points(mut p, [0.05, 0.07, 0.30, 0.07, 0.56, 0.07, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        29 => deep_points(mut p, [0.56, 0.07, 0.42, 0.35, 0.29, 0.65, 0.22, 0.96, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        32 => deep_points(mut p, [0.31, 0.04, 0.47, 0.10, 0.52, 0.25, 0.46, 0.40, 0.31, 0.46, 0.16, 0.40, 0.10, 0.25, 0.15, 0.10, 0.31, 0.04, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        33 => deep_points(mut p, [0.31, 0.46, 0.50, 0.53, 0.57, 0.71, 0.49, 0.90, 0.31, 0.96, 0.13, 0.90, 0.05, 0.71, 0.12, 0.53, 0.31, 0.46, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        36 => deep_points(mut p, [0.31, 0.04, 0.48, 0.10, 0.55, 0.30, 0.48, 0.49, 0.31, 0.55, 0.14, 0.49, 0.06, 0.30, 0.14, 0.10, 0.31, 0.04, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        37 => deep_points(mut p, [0.55, 0.34, 0.53, 0.58, 0.45, 0.78, 0.31, 0.91, 0.14, 0.93, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        // The colon's dot: a small ball of fish about the cell's middle.
+        40 => deep_points(mut p, [0.31, 0.455, 0.355, 0.50, 0.31, 0.545, 0.265, 0.50, 0.31, 0.455, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+        _ => {}
+    }
+    let n: u64 = 0
+    loop (i: u64 = 0) {
+        if i >= 16 || p[i * 2] < 0.0 { break }
+        x[i] = p[i * 2]
+        y[i] = p[i * 2 + 1]
+        n = i + 1
+        continue(i + 1)
+    }
+    n
+}
+
+priv fn deep_points(mut p: [f32; 32], from: [f32; 28]) {
+    for i in 0..28u64 { p[i] = from[i] }
+}
+
+priv fn deep_spline(a: f32, b: f32, c: f32, d: f32, t: f32) -> f32 {
+    0.5 * (2.0 * b + (c - a) * t + (2.0 * a - 5.0 * b + 4.0 * c - d) * t * t + (3.0 * b - a - 3.0 * c + d) * t * t * t)
+}
+
+priv fn deep_texel(mut rgba: [u8], x: u64, y: u64, r: u32, g: u32, b: u32, a: u32) {
+    let o = (y * DEEP_TEX_W + x) * 4
+    rgba[o] = std.num.min(r, 255u32).to_u8()
+    rgba[o + 1] = std.num.min(g, 255u32).to_u8()
+    rgba[o + 2] = std.num.min(b, 255u32).to_u8()
+    rgba[o + 3] = std.num.min(a, 255u32).to_u8()
+}
+
+priv fn deep_byte(v: f32) -> u32 { (std.num.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// Two numbers of 0..1 in sixteen bits each.
+priv fn deep_pair(mut rgba: [u8], x: u64, y: u64, a: f32, b: f32) {
+    let i = (std.num.clamp(a, 0.0, 1.0) * 65535.0).to_u32()
+    let j = (std.num.clamp(b, 0.0, 1.0) * 65535.0).to_u32()
+    deep_texel(mut rgba, x, y, i >> 8, i & 255u32, j >> 8, j & 255u32)
+}
+
+/// Each stroke as `DEEP_POINTS` points evenly along it, and after them its length and whether it goes round. Then each
+/// glyph's fish, shared out by length so every stroke is as dense as the next.
+priv fn deep_bake_strokes(seed: u32, mut rgba: [u8]) {
+    for g in 0..DEEP_GLYPHS {
+        let lengths = [0.0f32; 3]
+        let closed = [0u32; 3]
+        for s in 0..DEEP_STROKES {
+            let x = [0.0f32; 16]
+            let y = [0.0f32; 16]
+            let n = deep_stroke(g, s, mut x, mut y)
+            if n < 2 { continue }
+            let round = (x[0] - x[n - 1]).abs() < 0.001 && (y[0] - y[n - 1]).abs() < 0.001
+            // Walked finely first, to measure it.
+            let fx = [0.0f32; 241]
+            let fy = [0.0f32; 241]
+            let far = [0.0f32; 241]
+            let steps: u64 = 240
+            for i in 0..steps + 1 {
+                let u = i.to_f32() / steps.to_f32() * (n - 1).to_f32()
+                let c = std.num.min(u.to_u64(), n - 2)
+                let t = u - c.to_f32()
+                let a = if c > 0 { c - 1 } else if round { n - 2 } else { c }
+                let d = if c + 2 < n { c + 2 } else if round { 1 } else { c + 1 }
+                fx[i] = deep_spline(x[a], x[c], x[c + 1], x[d], t)
+                fy[i] = deep_spline(y[a], y[c], y[c + 1], y[d], t)
+                if i > 0 {
+                    let dx = fx[i] - fx[i - 1]
+                    let dy = fy[i] - fy[i - 1]
+                    far[i] = far[i - 1] + std.f32.sqrt(dx * dx + dy * dy)
+                }
+            }
+            let length = far[steps]
+            lengths[s] = length
+            closed[s] = if round { 1u32 } else { 0u32 }
+            let j: u64 = 1
+            for i in 0..DEEP_POINTS {
+                let want = length * i.to_f32() / (DEEP_POINTS - 1).to_f32()
+                while j < steps && far[j] < want { j += 1 }
+                let span = far[j] - far[j - 1]
+                let t = if span > 0.0 { std.num.clamp((want - far[j - 1]) / span, 0.0, 1.0) } else { 0.0 }
+                deep_pair(mut rgba, i, g * DEEP_STROKES + s, mix_f(fx[j - 1], fx[j], t), mix_f(fy[j - 1], fy[j], t))
+            }
+            deep_pair(mut rgba, DEEP_POINTS, g * DEEP_STROKES + s, length / 4.0, if round { 1.0 } else { 0.0 })
+        }
+        let total = lengths[0] + lengths[1] + lengths[2]
+        for j in 0..DEEP_SLOTS {
+            // Spread by the golden ratio, so any first part of the slots covers every stroke evenly.
+            let w = j.to_f32() * 0.61803399
+            let along = (w - std.f32.floor(w)) * total
+            let s: u64 = if along < lengths[0] { 0 } else if along < lengths[0] + lengths[1] { 1 } else { 2 }
+            let from = if s == 0 { 0.0 } else if s == 1 { lengths[0] } else { lengths[0] + lengths[1] }
+            let phase = std.num.clamp((along - from) / std.num.max(lengths[s], 0.001), 0.0, 1.0)
+            deep_texel(mut rgba, j, DEEP_SLOT_ROW + g, s.to_u32(), deep_byte(phase),
+                deep_byte(deep_rand(seed, (g * 1000 + j).to_u32())), deep_byte(deep_rand(seed, (g * 1000 + j + 500000).to_u32())))
+        }
+    }
+}
+
+/// Noise that tiles over `period` cells.
+priv fn deep_tile(seed: u32, x: f32, y: f32, period: u32) -> f32 {
+    let fx = std.f32.floor(x)
+    let fy = std.f32.floor(y)
+    let tx = x - fx
+    let ty = y - fy
+    let sx = tx * tx * (3.0 - 2.0 * tx)
+    let sy = ty * ty * (3.0 - 2.0 * ty)
+    let x0 = fx.to_u64().to_u32() % period
+    let y0 = fy.to_u64().to_u32() % period
+    let x1 = (x0 + 1u32) % period
+    let y1 = (y0 + 1u32) % period
+    let a = mix_f(deep_rand(seed, x0 + y0 * 1031u32), deep_rand(seed, x1 + y0 * 1031u32), sx)
+    let b = mix_f(deep_rand(seed, x0 + y1 * 1031u32), deep_rand(seed, x1 + y1 * 1031u32), sx)
+    mix_f(a, b, sy)
+}
+
+/// The noise (four sizes of grain, 512 square) and the bell's pigment (u round, v apex to margin, 512 x 256).
+priv fn deep_bake_skin(seed: u32, mut rgba: [u8]) {
+    for j in 0..512u64 {
+        for i in 0..512u64 {
+            let x = i.to_f32() / 512.0
+            let y = j.to_f32() / 512.0
+            deep_texel(mut rgba, i, DEEP_PICTURE_ROW + j,
+                deep_byte(deep_tile(seed, x * 8.0, y * 8.0, 8)),
+                deep_byte(deep_tile(seed + 1u32, x * 24.0, y * 24.0, 24)),
+                deep_byte(deep_tile(seed + 2u32, x * 64.0, y * 64.0, 64)),
+                deep_byte(deep_tile(seed + 3u32, x * 192.0, y * 192.0, 192)))
+        }
+    }
+    for j in 0..256u64 {
+        let v = j.to_f32() / 255.0
+        for i in 0..512u64 {
+            let u = i.to_f32() / 512.0
+            let warp = deep_tile(seed + 4u32, u * 48.0, v * 10.0, 48) - 0.5
+            let broken = deep_tile(seed + 5u32, u * 96.0, v * 28.0, 96)
+            let speck = deep_tile(seed + 6u32, u * 256.0, v * 110.0, 256)
+            // Sixteen brown rays, broad wedges that widen and split towards the margin, as a compass jellyfish wears them.
+            let sector = u * 16.0 + warp * 0.20
+            let off = (sector - std.f32.floor(sector) - 0.5).abs()
+            let open = std.num.max(v - 0.55, 0.0) * 0.42
+            let thick = 0.030 + 0.24 * v * v
+            let ray = std.num.clamp(1.0 - (off - open).abs() / thick, 0.0, 1.0)
+            let grain = std.num.clamp(0.75 + 0.6 * broken, 0.0, 1.0)
+            let body = std.num.min(ray * 2.6, 1.0) * grain * smoothstep(0.16, 0.38, v) * (1.0 - smoothstep(0.84, 0.92, v))
+            // And a dark spot on every other lappet of the margin.
+            let lap = u * 32.0 - std.f32.floor(u * 32.0) - 0.5
+            let dot = smoothstep(0.34, 0.20, std.f32.sqrt(lap * lap + (v - 0.945) * (v - 0.945) * 90.0)) * (0.6 + 0.4 * broken)
+            let mark = std.num.max(body, dot)
+
+            let freckle = smoothstep(0.66, 0.84, speck) * smoothstep(0.08, 0.3, v)
+            // Fine canals running out from the middle.
+            let line = u * 128.0 + warp * 2.0
+            let canal = std.num.max(1.0 - (line - std.f32.floor(line) - 0.5).abs() * 4.0, 0.0) * smoothstep(0.45, 0.95, v)
+            deep_texel(mut rgba, 512 + i, DEEP_PICTURE_ROW + j, deep_byte(mark), deep_byte(freckle), deep_byte(canal),
+                deep_byte(broken))
+        }
+    }
+}
+
+fn deep_bake(seed: u32, mut rgba: [u8]) {
+    deep_bake_strokes(seed, mut rgba)
+    deep_bake_skin(seed, mut rgba)
+}
+
+/// How much daylight reaches down, 0 at night.
+priv fn deep_day(time_of_day: f32, night: f32) -> f32 {
+    let hour = time_of_day * 24.0
+    smoothstep(5.5, 9.0, hour) * (1.0 - smoothstep(16.5, 20.0, hour)) * (1.0 - std.num.min(night, 1.0))
+}
+
+fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = state.calm != 0
+    let near = smoothstep(0.45, 1.0, k.pz)
+    out.own[0] = V4 { x: k.px, y: k.py, z: k.pz, w: 0.118 * k.size
+ }
+    out.own[1] = V4 { x: k.ax, y: k.ay, z: k.az, w: k.phase }
+    let energy = std.num.min(state.agents.to_f32() / 4.0, 1.0)
+    out.own[2] = V4 { x: b.time, y: energy, z: b.needs.x, w: near }
+    let turned = if calm { 1.0 } else { k.turned }
+    out.own[3] = V4 { x: turned, y: deep_day(state.time_of_day, out.shared.who.w), z: if calm { 100.0 } else { b.age }, w: k.stir }
+    for i in 0..DEEP_NODES {
+        out.own[4 + i] = V4 { x: k.chain[i * 3], y: k.chain[i * 3 + 1], z: k.chain[i * 3 + 2], w: 0.0 }
+    }
+    let fish = DEEP_FISH + (energy * DEEP_FISH_MORE.to_f32()).to_u32()
+    let seen = if k.seen == 0xffffu32 { b.digits } else { k.seen }
+    let was = if k.was == 0xffffu32 { seen } else { k.was }
+    out.own[14] = V4 { x: seen.to_f32(), y: was.to_f32(), z: fish.to_f32(), w: DEEP_DOT.to_f32() }
+    out.clear = rgb(0x000000, 1.0)
+
+    let fish_indices = grid_indices(FISH_S, 1)
+    let rock_indices = grid_indices(ROCK_U, ROCK_V)
+    if pet.shown != 0 { out.add(0, fish_indices, rock_indices, 1) }
+    if out.shared.clock.z > 0.0 { out.add(0, 0, fish_indices, 4 * fish + 2 * DEEP_DOT) }
+    out.add(1, fish_indices + rock_indices, deep_jelly_indices(), 1)
+    // Snow, then by day the light from above.
+    out.add(2, 0, 6, 520)
+    if out.own[3].y > 0.01 { out.add(2, 6, 6, 1) }
+}
