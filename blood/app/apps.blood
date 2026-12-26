@@ -285,6 +285,15 @@ pub fn letter_line<Msg>(mut v: ui.View<Msg>, c: next.Ctx, move none: Msg) {
     }
 }
 
+/// The letter of the grid's top row at scroll `offset`: none while the most used apps are there.
+pub fn letter_here(c: next.Ctx, offset: f32) -> Option<u64> {
+    let n = c.model.letters.len()
+    if n == 0 || offset + 8.0 < letter_offset(c, 0) { return .None }
+    let here: u64 = 0
+    for i in 1..n { if letter_offset(c, i) <= offset + 8.0 && letter_offset(c, i) > letter_offset(c, here) { here = i } }
+    .Some(here)
+}
+
 /// The line's motion: it comes with the sheet's last part; letters near a finger swell and the one it is on stands large
 /// above it.
 pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Option<f32>) {
@@ -300,10 +309,9 @@ pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Op
     let on: Option<u64> = if finger is .Some(x) { letter_at(c, x) } else { .None }
     // The first letter of the last row that has reached the top.
     let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
-    let here: u64 = 0
-    for i in 1..n { if letter_offset(c, i) <= offset + 8.0 && letter_offset(c, i) > letter_offset(c, here) { here = i } }
+    let here: u64 = if letter_here(c, offset) is .Some(i) { i } else { 0u64 }
     // Over the first letter are the most used apps, which have none.
-    next.home.move_to(mut w, line.child("at").child("here"), .Alpha, if offset + 8.0 >= letter_offset(c, 0) { 1.0 } else { 0.0 })
+    next.home.move_to(mut w, line.child("at").child("here"), .Alpha, if letter_here(c, offset) is .Some(_) { 1.0 } else { 0.0 })
     next.home.move_to(mut w, line.child("at").child("here"), .X, LETTER_SIDE + (here.to_f32() + 0.5) * each - MARK * 0.5)
     for i in 0..n {
         let mid = LETTER_SIDE + (i.to_f32() + 0.5) * each

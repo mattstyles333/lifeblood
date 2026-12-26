@@ -33,6 +33,8 @@ pub struct Finger {
     pub who: Screen = .Home
     /// It stopped something that moved, so letting go is never a tap.
     pub caught: bool = false
+    /// It came down on the letter line: a tap or a slide along it is the line's, a drag up or down the sheet's.
+    pub line: bool = false
     /// Every move comes from the shell, not only what is left after its own slop.
     pub all: bool = false
     pub track: gesture.Tracker = gesture.Tracker {}
@@ -108,16 +110,15 @@ pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_n
     f.finger = Finger { mode: .Watch, x, y, id, who, taps }
     f.finger.track.add(x, y, t_ns)
     // A finger stops the grid that runs on, and then taps nothing.
-    f.finger.caught = stopped || f.glide is .Some(_)
+    // A run-on too slow to see swallows no tap.
+    f.finger.caught = stopped || (f.glide is .Some(g) && std.f32.abs(g.left) > g.secs * SEEN)
     f.glide = .None
     // The foot of the open sheet, at rest, is the letter line's.
     let line = f.most() - next.apps.LETTERS
     if f.top_layer() is .None && f.sheet > 0.0 && std.f32.abs(f.pull(w) - f.sheet) <= 1.0 && y >= line && y < f.most() && !f.c.model.letters.is_empty() {
+        // Which it is shows when it moves or lifts: the dock's grip is here too.
         f.take_press(mut w)
-        f.finger.mode = .Letters
-        f.finger.taps.forget()
-        f.on_line = .Some(x)
-        if next.apps.letter_at(f.c, x) is .Some(at) { f.to_letter(mut w, at) }
+        f.finger.line = true
         f.finger.all = true
         return true
     }
@@ -230,6 +231,10 @@ priv fn Frame.tell(mut f: Frame, phase: Phase, vx: f32, vy: f32) {
 priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
     f.take_press(mut w)
     f.finger.taps.forget()
+    if f.finger.line {
+        if axis is .Upright { f.take_sheet(mut w) } else { f.finger.mode = .Letters }
+        return
+    }
     // A drag to the left off an app icon or a line turns the page: only to the right hides.
     let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
     if !leftward && f.screens.grabs(f.finger.who, f.c, f.finger.id, axis) {
@@ -280,12 +285,7 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
             f.pull_end(mut w)
         }
         .Sheet => f.pull_by(mut w, step_y)
-        .Letters => {
-            let x = f.finger.x + f.finger.dx
-            f.on_line = .Some(x)
-            if next.apps.letter_at(f.c, x) is .Some(at) { if at != f.letter { f.to_letter(mut w, at) } }
-            w.pending = w.pending.join(.Paint)
-        }
+        .Letters => f.on_letters(mut w, f.finger.x + f.finger.dx)
         .Shade => {
             if f.finger.dy >= gesture.SHADE {
                 f.finger.mode = .Spent
@@ -298,6 +298,16 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
     }
     false
 }
+
+/// The finger on the letter line at `x`.
+priv fn Frame.on_letters(mut f: Frame, mut w: ui.Scene<Msg>, x: f32) {
+    f.on_line = .Some(x)
+    if next.apps.letter_at(f.c, x) is .Some(at) { if at != f.letter { f.to_letter(mut w, at) } }
+    w.pending = w.pending.join(.Paint)
+}
+
+/// The slowest run-on, in points a second, that a finger is taken to have stopped.
+const SEEN: f32 = 60.0
 
 priv fn past(x: f32, slop: f32) -> f32 {
     if x > slop { x - slop } else if x < -slop { x + slop } else { 0.0 }
@@ -379,6 +389,10 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
             w.pending = w.pending.join(.Paint)
         }
         .Given => f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
+        .Watch if g.line => {
+            f.finger.taps.forget()
+            if !cancelled && next.apps.letter_at(f.c, g.x) is .Some(at) { f.to_letter(mut w, at) }
+        }
         .Watch => {
             if cancelled || g.caught || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
             else {

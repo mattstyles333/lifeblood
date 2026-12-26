@@ -851,8 +851,13 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
     if id == next.apps.letters_id() {
         let n = f.c.model.letters.len()
         if n > 0 {
-            let at = std.num.min<u64>(f.letter, n - 1)
-            let to = if name == next.apps.NEXT_LETTER { std.num.min<u64>(at + 1, n - 1) } else if at > 0 { at - 1 } else { 0u64 }
+            // From the letter on screen, however the list got there.
+            let here = next.apps.letter_here(f.c, w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x)
+            let to = match here {
+                .None => 0u64
+                .Some(at) if name == next.apps.NEXT_LETTER => std.num.min<u64>(at + 1, n - 1)
+                .Some(at) => if at > 0 { at - 1 } else { 0u64 }
+            }
             f.to_letter(mut w, to)
             f.out.send(.Say { text: f.c.model.letters[to].of.clone() })
         }

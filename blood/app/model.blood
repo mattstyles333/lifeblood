@@ -233,6 +233,8 @@ priv fn letter_of(label: str) -> str {
     if label.len() == 0 { return "#" }
     let (code, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
     if code < 128u32 && !((code >= 65u32 && code <= 90u32) || (code >= 97u32 && code <= 122u32)) { return "#" }
+    // From the CJK blocks on nearly every name has its own first character: too many for one line.
+    if code >= 0x2E80u32 { return "#" }
     label[0..step].upper()
 }
 
