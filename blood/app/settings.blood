@@ -151,7 +151,7 @@ priv fn theme_name(c: next.Ctx) -> str {
 }
 
 priv fn theme_label(t: kit.Theme) -> str {
-    match t { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop" }
+    match t { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop", .Voyage => "Voyage" }
 }
 
 /// A group's state in words for its row.
@@ -204,7 +204,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
 }
 
 /// What the film can show, "Day and night" first. `.None` is that one.
-const FILM: [Option<kit.Theme>; 7] = [.None, .Some(.Strand), .Some(.Cast), .Some(.World), .Some(.Glass), .Some(.Signal), .Some(.Land)]
+const FILM: [Option<kit.Theme>; 8] = [.None, .Some(.Strand), .Some(.Cast), .Some(.World), .Some(.Voyage), .Some(.Glass), .Some(.Signal), .Some(.Land)]
 
 /// Only looks that are finished, and "Day and night" once both its halves are.
 priv fn offered(i: u64) -> bool {
@@ -221,6 +221,7 @@ priv fn film_about(i: u64) -> str {
         .Strand => "A red ribbon through your day"
         .Cast => "The time in glass, filling with red"
         .World => "Bloody's workshop, one floor per job"
+        .Voyage => "A small ship, on its way through space"
         .Glass => "Light through a prism"
         .Signal => "Points of light on black"
         .Land => "The valley at this hour"
@@ -242,7 +243,7 @@ priv fn film_said(i: u64, used: bool) -> str {
 
 /// The id a look's still arrives under; the shell numbers them the same way.
 priv fn still_of(t: kit.Theme) -> u32 {
-    match t { .Signal => 1u32, .Land => 2u32, .Glass => 3u32, .Strand => 4u32, .Cast => 5u32, .World => 6u32 }
+    match t { .Signal => 1u32, .Land => 2u32, .Glass => 3u32, .Strand => 4u32, .Cast => 5u32, .World => 6u32, .Voyage => 8u32 }
 }
 
 /// Asks for the stills while the page is in view, and lets them go once it has slid away. Out of view, the film is also

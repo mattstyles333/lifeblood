@@ -9,13 +9,13 @@ HOME = pathlib.Path.home()
 BLOOD = os.environ.get("OPAGENT_BLOOD", str(HOME / ".local/opt/blood-0.0.23/blood"))
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
-KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5}
+KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5, "voyage": 6}
 PAGES = ["home", "sessions", "apps", "settings", "search"]
 PETS = {"none": -1, "bloody": 0, "gimbal": 1, "oxide": 2}
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
 FACES = [("signal", 300), ("signal", 400), ("signal", 500), ("land", 250), ("land", 400), ("land", 600),
          ("glass", 400), ("glass", 500), ("strand", 400), ("strand", 500), ("strand", 700), ("cast", 400),
-         ("cast", 500), ("cast", 700), ("workshop", 400), ("workshop", 500), ("workshop", 850)]
+         ("cast", 500), ("cast", 700), ("workshop", 400), ("workshop", 500), ("workshop", 850), ("land", 400), ("land", 500), ("land", 700)]
 
 
 def run(args, **kw):

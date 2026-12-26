@@ -36,7 +36,7 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
 
     private companion object {
         /** In the order of the ids: `still_of` in settings.blood. */
-        val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world", "auto")
+        val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world", "auto", "voyage")
 
         /** `settings_extras.KEYS`, whose ids follow the looks'. */
         val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage")
