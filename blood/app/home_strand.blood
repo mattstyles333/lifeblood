@@ -224,7 +224,7 @@ priv fn button_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(18.0), 28.0
 priv fn button_high(c: next.Ctx) -> f32 { std.num.max<f32>(52.0, button_size(c) * 1.3 + 18.0) }
 
 /// The line that needs the owner: large words and one filled button, all of it one press.
-priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, high_up: f32) {
+priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, high_up: f32, left: u64) {
     let room = high_up - 4.0
     let look = c.look
     let beside = ask_right(c) - LEFT
@@ -233,7 +233,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     let over_room = if c.model.pet.on { pet_top(c) - head_foot(c) - 4.0 } else { 0.0 }
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     let high = button_high(c)
-    let text_room = room - high - 12.0
+    // Less the row's own padding and the gap over the button.
+    let text_room = room - high - 28.0
     // A short ask is large, two lines; a longer one steps down and may take three.
     let sizes = [std.num.min<f32>(look.pt(40.0), 46.0), std.num.min<f32>(look.pt(32.0), 40.0), std.num.min<f32>(look.pt(26.0), 34.0), std.num.min<f32>(look.pt(21.0), 30.0)]
     let size = sizes[3u64]
@@ -289,7 +290,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     let small = look.font(.Meta)
     // As wide as its words: the row takes taps and holds, and the pet is beside it.
     v.col("margin", ui.Box { w: .Fixed { pt: LEFT + wide + 16.0 }, h: .Fixed { pt: high_up }, pad: ui.Insets { left: LEFT, top: 4.0 } }) { mut v =>
-        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { key: line.id.clone() }) { mut v =>
+        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}${next.lines.and_more(left)}", .Tap { key: line.id.clone() }) { mut v =>
             v.col("wide", ui.Box { w: .Fixed { pt: wide }, h: .Hug }) { mut v =>
                 v.col("mark_ask", ui.Box { w: .Fixed { pt: taken }, h: .Hug }) { mut v =>
                     for i in 0..parts.len() { words(mut v, look, "text$i", parts[i], font, look.ink) }
@@ -302,9 +303,12 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
                 let label = face(button_size(c), look.title.face, 1.3)
                 let across = std.num.max<f32>(104.0, v.measure_text("Open", label) + 40.0)
                 let filled = v.style(ui.Style { bg: .Some(look.fill), radius: look.corner_control })
-                v.col("mark_button", ui.Box { w: .Fixed { pt: std.num.min<f32>(across, beside - BUTTON_IN) }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
-                    let st = v.style(ui.Style { color: .Some(look.on_fill.scale_alpha(look.words)), font: ui.Font { letter_spacing: 0.0, ..label } })
-                    v.text_box("open", "Open", .Hug, .Hug, st)
+                v.row("press", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                    v.col("mark_button", ui.Box { w: .Fixed { pt: std.num.min<f32>(across, beside - BUTTON_IN) }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
+                        let st = v.style(ui.Style { color: .Some(look.on_fill.scale_alpha(look.words)), font: ui.Font { letter_spacing: 0.0, ..label } })
+                        v.text_box("open", "Open", .Hug, .Hug, st)
+                    }
+                    next.lines.tally(mut v, look, left)
                 }
             }
         }
@@ -362,7 +366,13 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let first: u64 = if needs { 1 } else { 0 }
     let full = face(std.num.min<f32>(look.pt(22.0), 34.0), look.title.face, 1.32)
     let two_high = std.num.max<f32>(kit.TOUCH, full.line_height * 2.0 + 4.0)
-    for k in first..shown.len() {
+    // Under a held pet the strand climbs towards the words: the button ends over it.
+    let foot = if c.model.pet.on && !beside_beads(c) { c.height * HELD_ASK } else { feet }
+    let ask_high = std.num.max<f32>(foot - start, 0.0)
+    // Too short even for one row of the ask over its button: the coming lines are left out.
+    let small_ask = face(std.num.min<f32>(look.pt(21.0), 30.0), look.title.face, 1.25)
+    let coming_to = if needs && ask_high - button_high(c) - 32.0 < small_ask.line_height { first } else { shown.len() }
+    for k in first..coming_to {
         let line = home.lines[shown[k]]
         let wide = coming_wide(c, highs.len())
         let font = full
@@ -418,12 +428,10 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                 v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     // The ask, and the room down to his feet. The line's own node stays a child of `rows`, where the
                     // swipe, the hold and what was seen look for it.
-                    // Under a held pet the strand climbs towards the words: the button ends over it.
-                    let foot = if c.model.pet.on && !beside_beads(c) { c.height * HELD_ASK } else { feet }
-                    let ask_high = std.num.max<f32>(foot - start, 0.0)
                     if needs {
                         let line = home.lines[shown[0]]
-                        kit.enter(mut v, look, line.id, 0, open) { mut v => asking(c, mut v, line, ask_high) }
+                        let left = next.lines.more(s, c, shown.slice(0, first + highs.len()))
+                        kit.enter(mut v, look, line.id, 0, open) { mut v => asking(c, mut v, line, ask_high, left) }
                     } else {
                         v.spacer("ask", .Fill, .Fixed { pt: ask_high })
                     }

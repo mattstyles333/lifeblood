@@ -419,9 +419,8 @@ priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64)
 
 /// A long press. On the clock it opens Settings; on the empty ground of Settings it shows or hides the frame numbers.
 priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
-    let clock = app.surface.inner.window.rect_of(next.home.clock_id())
     let bare = app.frame.top_layer() is .None && app.frame.sheet == 0.0 && app.frame.finger.mode is .Watch
-    let on_clock = if clock is .Some(r) { r.contains(x, y) } else { false }
+    let on_clock = next.home.on_clock(app.frame.c, app.surface.inner.window, x, y)
     // On the pet a hold opens his page, also where he stands before the time. A hold that only stopped something that
     // moved is not one.
     if bare && app.frame.page == app.frame.home && app.frame.finger.who != .Dock && !app.frame.finger.caught
