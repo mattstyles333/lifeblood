@@ -11,10 +11,10 @@
 
     <!-- The splash of the looks with their own ground; the colours are Theme.ground's in Services.kt. -->
     <style name="Splash.Strand" parent="Theme.Folio">
-        <item name="android:windowBackground">#F3F1EC</item>
-        <item name="android:windowSplashScreenBackground">#F3F1EC</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:windowSplashScreenBackground">#000000</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
     <style name="Splash.Cast" parent="Theme.Folio">
         <item name="android:windowBackground">#0B0A0A</item>

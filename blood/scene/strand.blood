@@ -1,4 +1,4 @@
-/// Strand: one calm ribbon of red lacquer on an almost white page; it is the day. This file says where it runs and where
+/// Strand: one slim ribbon of dark red resin on black, or on oxblood by day. This file says where it runs and where
 /// what grows from it starts; the shaders (`shaders/strand*`) make one liquid of that, first as a field of distances at
 /// half size and then, at full size, its surface, shadow and the time behind it.
 ///
@@ -6,8 +6,8 @@
 namespace scene
 
 /// Where the pet stands across when the host does not say.
-priv const STRAND_PET_X: f32 = 0.5
-/// `Actor.kind` of Bloody, whom the strand becomes. It passes behind the others.
+priv const STRAND_PET_X: f32 = 0.27
+/// `Actor.kind` of Bloody.
 priv const STRAND_BLOODY: u32 = 0
 /// Thick liquid: it goes heavily, swings past and comes slowly to rest.
 priv const STRAND_GIVE: motion.Spring = motion.Spring { duration: 1.3, bounce: 0.38 }
@@ -25,37 +25,23 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
 priv fn p3(x: f32, y: f32, r: f32) -> math.Vec4 { math.Vec4.new(x, y, r, 0.0) }
 
-/// The path on Home, hung on the pet's place: in at the top right, one broad sweep past the time, through him, then one
-/// wide curve down to the left and out through the left edge, above 0.80 of the height. It never ends in view.
-/// `px` in widths, `top`, `mid`, `feet` and `high` down.
-fn home_spine(px: f32, top: f32, mid: f32, feet: f32, high: f32, pet: bool) -> [math.Vec4; 10] {
-    // A pet who stands low takes the way out down with him, so the curve never turns back up.
-    let out = std.num.max(0.755 * high, feet + 0.510)
-    let s: [math.Vec4; 10] = [
-        p3(0.700, -0.260, 0.092)
-        p3(0.905, 0.100, 0.102)
-        p3(0.815, top - 0.290, 0.080)
-        p3(px + 0.080, top - 0.040, 0.078)
-        p3(px + 0.045, mid + 0.050, 0.130)
-        p3(px - 0.110, feet - 0.018, 0.090)
-        p3(0.295 + 0.3 * (px - 0.65), feet - 0.004, 0.084)
-        p3(0.070, out - 0.305, 0.096)
-        p3(-0.030, out + 0.010, 0.090)
-        p3(-0.320, out + 0.300, 0.090)
-    ]
-    if pet { return s }
-    // Nobody there: the same curve, with one long calm sweep down the right into it.
+/// The path on Home, hung on the pet's place: in at the top right, past the end of the time, one bend out to the left
+/// and back, a second one he stands on, and out through the foot of the page. It keeps to the left of the lower right,
+/// where the words and the button are. It never ends in view. `px` in widths, `feet` and `high` down.
+fn home_spine(px: f32, feet: f32, high: f32) -> [math.Vec4; 10] {
+    // His feet are on its upper side, so its middle runs a radius below them.
+    let on = feet + 0.072
     [
-        s[0]
-        s[1]
-        p3(0.840, top - 0.180, 0.090)
-        p3(0.820, mid - 0.120, 0.088)
-        p3(0.725, mid + 0.110, 0.092)
-        p3(0.535, feet + 0.025, 0.094)
-        s[6]
-        s[7]
-        s[8]
-        s[9]
+        p3(0.975, -0.260, 0.064)
+        p3(0.970, 0.200, 0.064)
+        p3(0.990, 0.500, 0.066)
+        p3(0.360, on - 0.940, 0.058)
+        p3(0.090, on - 0.640, 0.068)
+        p3(0.400, on - 0.400, 0.060)
+        p3(px - 0.330, on - 0.090, 0.066)
+        p3(px + 0.070, on + 0.040, 0.080)
+        p3(px + 0.270, on + 0.210, 0.088)
+        p3(0.070, on + 0.640, 0.068)
     ]
 }
 
@@ -67,7 +53,7 @@ fn sessions_spine(px: f32, mid: f32, high: f32, room: f32) -> [math.Vec4; 10] {
         let wave = 0.095 * std.f32.cos(y * 4.4 - 0.3)
         let near = room * std.f32.exp(-(y - mid) * (y - mid) * 9.0)
         let at = std.num.clamp(px + 0.02, 0.52, 0.87)
-        s[i] = p3(mix_f(0.860 + wave, at, near), y, 0.090)
+        s[i] = p3(mix_f(0.860 + wave, at, near), y, 0.066)
     }
     s
 }
@@ -150,7 +136,7 @@ fn clear_of(mut spine: [math.Vec4; 10], b: Boards, high: f32, sessions: bool, fi
         let x1 = if drop && !before { box.x + box.w + STRAND_DROP_AT + 0.039 } else { box.x + box.w }
         push_from(mut spine, mut low, mut top, x0, x1, box.y * high, (box.y + box.h) * high, w, 0.34, box.x + 0.5 * box.w < 0.5, first, free)
     }
-    if cw > 0.0 { push_from(mut spine, mut low, mut top, cx0 - STRAND_DROP_AT - 0.039, cx1, cy0, cy1, cw, 0.50, 0.5 * (cx0 + cx1) < 0.5, first, free) }
+    if cw > 0.0 { push_from(mut spine, mut low, mut top, cx0 - (if sessions { STRAND_DROP_AT + 0.039 } else { 0.0 }), cx1, cy0, cy1, cw, 0.50, 0.5 * (cx0 + cx1) < 0.5, first, free) }
     let design: [f32; 10] = [0.0; 10]
     for i in 0..STRAND_POINTS { design[i] = spine[i].x }
     // The design's own bends are wanted: only what the boxes add is smoothed.
@@ -227,23 +213,6 @@ fn strand_at(s: [math.Vec4; 10], k: u64, t: f32) -> (f32, f32) {
     (x, y)
 }
 
-/// Where the strand passes height `y`, the first time from the top.
-fn strand_level(s: [math.Vec4; 10], y: f32) -> (f32, f32) {
-    let (px, py) = strand_at(s, 0, 0.0)
-    for k in 0..8u64 {
-        for j in 1..13u64 {
-            let (x, ny) = strand_at(s, k, j.to_f32() / 12.0)
-            if ny >= y && py <= y {
-                let t = if ny > py { (y - py) / (ny - py) } else { 0.0 }
-                return (mix_f(px, x, t), y)
-            }
-            px = x
-            py = ny
-        }
-    }
-    (px, py)
-}
-
 /// What Strand remembers between frames.
 @repr(C)
 struct Strand {
@@ -301,16 +270,10 @@ priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 
 /// Fills the kind's part of the frame: `own`, `clear` and the draws.
 fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
-    // Paper by day and by lamplight.
+    // A dark ground that the panels take too: black by night, oxblood by day. `page_colour` in shaders/strand_light.glsl.
     out.paper = 1000
-    // `page_colour` in shaders/strand_light.glsl: by day or by lamplight, colder in snow.
-    let day = out.shared.who.w
-    let snow = out.shared.who.z == 4.0
-    out.ground = V4 {
-        x: (243.0 - 29.0 * day) / 255.0 * (if snow { 0.975 } else { 1.0 })
-        y: (241.0 - 37.0 * day) / 255.0 * (if snow { 0.99 } else { 1.0 })
-        z: (236.0 - 48.0 * day) / 255.0 * (if snow { 1.012 } else { 1.0 })
-    }
+    let day = 1.0 - std.num.min(out.shared.who.w, 1.0)
+    out.ground = V4 { x: 23.0 / 255.0 * day, y: 7.0 / 255.0 * day, z: 10.0 / 255.0 * day }
     let size = out.shared.screen
     let high = size.y / size.x
     // His room opens and closes gently, and his last place is kept while it does.
@@ -318,38 +281,24 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     let has = pet.room > 0.0
     let bloody = has && pet.kind == STRAND_BLOODY
     let px: f32 = if has && pet.at_x > 0.0 { pet.at_x } else { STRAND_PET_X }
-    let feet = (if has { pet.at_feet } else { 0.52 }) * high
-    let tall = (if has { pet.at_tall } else { 0.19 }) * high
-    let top = feet - tall
+    let feet = (if has { pet.at_feet } else { 0.68 }) * high
+    let tall = (if has { pet.at_tall } else { 0.10 }) * high
     let mid = feet - 0.52 * tall
     let v = math.Vec4.new(b.views[0].x, b.views[1].x, b.views[2].x, b.views[3].x)
-    // Without him and with him, each kept off the words on its own, so one eases into the other. Below him the curve is
-    // the design's own: words leave it the left side, and it is never thinned or bent for them.
-    let home = home_spine(px, top, mid, feet, high, false)
-    if v.x > 0.001 && room < 1.0 {
+    // The same path with him and without: he stands on it, and it does not change for him.
+    let home = home_spine(px, feet, high)
+    if v.x > 0.001 {
         let free = home
-        clear_of(mut free, b, high, false, 0, 0)
-        for i in 0..3u64 { home[i] = free[i] }
+        // His bend is left alone, so he never stands on nothing.
+        clear_of(mut free, b, high, false, 5, 3)
+        home = free
     }
-    if has {
-        let his = home_spine(px, top, mid, feet, high, true)
-        if v.x > 0.001 {
-            let free = his
-            clear_of(mut free, b, high, false, 3, 3)
-            for i in 0..3u64 { his[i] = free[i] }
-        }
-        for i in 0..STRAND_POINTS { home[i] = home[i].scale(1.0 - room).add(his[i].scale(room)) }
-    }
-    // Bigger figures (text size) push its upper run aside, so it never hides more than a sliver of the last one.
-    let over = std.num.clamp((b.clock[0].x + b.clock[2].x - 0.80) * 1.2, 0.0, 0.14)
-    let lean: [f32; 3] = [1.0, 1.0, 0.6]
-    for i in 0..3 { home[i] = home[i].add(math.Vec4.new(over * lean[i], 0.0, 0.0, 0.0)) }
     let list = sessions_spine(px, mid, high, room)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
     if v.y > 0.001 {
         clear_of(mut list, b, high, true, 0, 0)
         // Where the rows squeeze it anywhere, the whole of it is that slim: one even width.
-        let width: f32 = 0.090
+        let width: f32 = 0.066
         for i in 0..STRAND_POINTS { width = std.num.min(width, list[i].z) }
         for i in 0..STRAND_POINTS {
             let p = list[i]
@@ -389,14 +338,12 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     // And the bottom one: between two views it could end on the page.
     spine[9] = just_off_page(spine[9], spine[8], high)
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
-    // He swells out of it where it passes through him; where it does not, there is nothing behind him.
-    let (lx, _) = strand_level(spine, mid)
-    // With the app sheet up he would stand over the icons: gone within the first third of its way, and his swell with him.
+    // With the app sheet up he would stand over the icons: gone within the first third of its way.
     let third = std.num.clamp(v.z * 3.0, 0.0, 1.0)
     let gone = third * third * (3.0 - 2.0 * third)
     out.hides = (gone * 1000.0).to_u32()
-    let swell = if bloody { room * (1.0 - gone) * (1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs())) } else { 0.0 }
-    out.own[10] = V4 { x: t, y: px, z: swell, w: if bloody { 1.0 } else if has { 2.0 } else { 0.0 } }
+    // He stands on it and is no part of it, so nothing swells round him.
+    out.own[10] = V4 { x: t, y: px, z: 0.0, w: if !has { 0.0 } else if pet.kind == STRAND_BLOODY { 1.0 } else { 2.0 } }
     // His feet and height, which the shaders need also while he leaves.
     let at_feet = out.own[4]
     at_feet.w = feet / high
@@ -407,7 +354,7 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     let at_room = out.own[6]
     at_room.w = room
     out.own[6] = at_room
-    out.clear = rgb(0xF3F1EC, 1.0)
+    out.clear = rgb(if day > 0.5 { 0x17070A } else { 0x000000 }, 1.0)
     out.half = Draw { pipe: 1, first: 0, count: 6, instances: STRAND_TILES }
     out.add(0, 0, 3, 1)
     if out.shared.who.z == PET_RAIN.to_f32() { out.add(2, 0, 6, 36) }

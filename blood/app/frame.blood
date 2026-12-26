@@ -290,7 +290,7 @@ priv fn draw_marks(f: Frame, mut v: ui.View<Msg>) {
 
 /// The edge that sets a mark off from what is under it: dark, or the ground itself where the ground is light.
 priv fn shade(look: kit.Look) -> ui.Color {
-    if look.light { look.ground.with_alpha(0.55) } else { ui.Color.from_rgb(0x000000, 0.55) }
+    ui.Color.from_rgb(0x000000, 0.55)
 }
 
 /// One shape in the middle of its place, edged so that it shows over a bright sky.
@@ -1090,7 +1090,7 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
     }
     if !f.themed {
         f.themed = true
-        f.shift = kit.Shift.new(theme, hour)
+        f.shift = kit.Shift.new(theme, hour, f.c.model.look.day)
         f.turning = true
         return
     }
@@ -1098,8 +1098,8 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
         // If this is refused, `retint` asks again.
         f.shift.go(theme, hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
         f.turning = true
-    } else if hour != was && !f.shift.moving(now_ns) {
-        f.shift.hour(hour, now_ns)
+    } else if (hour != was || f.c.model.look.day != f.shift.day) && !f.shift.moving(now_ns) {
+        f.shift.hour(hour, f.c.model.look.day, now_ns)
         f.turning = true
     }
 }
@@ -1118,7 +1118,7 @@ pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
         f.shift.go(named, f.c.model.look.hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
     }
     // An hour that changed while the theme did is taken up once it rests.
-    f.shift.hour(f.c.model.look.hour, now_ns)
+    f.shift.hour(f.c.model.look.hour, f.c.model.look.day, now_ns)
     let look = f.shift.look(now_ns)
     look.held = f.c.look.held
     look.calm = f.c.look.calm
@@ -1188,7 +1188,7 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         // Search's layer is all there at once. Its panel rises with it, and at rest is told once and covers the window.
         let shown = if rank == Layer.Search.rank() { f.searched(w) } else { std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0) }
         // A light look takes as little as still tells the scene it is covered (half or more): the panel darkens as it softens.
-        let strength: f32 = if rank == Layer.Search.rank() && f.c.look.light { 0.52 } else { 0.7 }
+        let strength: f32 = 0.7
         f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, strength * shown)
     }
     let same = n == f.told_panels
@@ -1347,7 +1347,7 @@ pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
     let pages = f.pages.len()
     let (themes, count) = f.warm_themes()
     let theme = themes[std.num.min<u64>(n / pages, count - 1)]
-    let other = kit.Look.of(theme, f.c.model.look.hour)
+    let other = kit.Look.of(theme, f.c.model.look.hour, f.c.model.look.day)
     other.curve = f.c.look.curve
     f.unstage(mut other)
     f.warm = .Some(n % pages)

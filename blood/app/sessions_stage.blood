@@ -20,9 +20,8 @@ const LANE: f32 = 48.0
 const COURSE: f32 = 56.0
 /// The state line's size, in sp.
 const STATE: f32 = 15.5
-/// The grey of the words on His world's shelves and plaster, by day and by night: the theme's measures under 4.5:1
+/// The grey of the words on His world's shelves and plaster, (lamp-lit by day too): the theme's measures under 4.5:1
 /// there. Home's grey words are on the same plaster.
-const SHELF_SOFT: u32 = 0x272321
 const SHELF_SOFT_NIGHT: u32 = 0xE0DAD2
 /// More rows than this and the groups are named to the eye too.
 const LONG: u64 = 8
@@ -54,7 +53,7 @@ priv fn name_size(stage: kit.Stage, lead: bool) -> f32 {
 
 pub fn shelved(look: kit.Look) -> kit.Look {
     let l = look
-    if l.stage is .World { l.soft = ui.Color.from_rgb(if l.light { SHELF_SOFT } else { SHELF_SOFT_NIGHT }, 1.0) }
+    if l.stage is .World { l.soft = ui.Color.from_rgb(SHELF_SOFT_NIGHT, 1.0) }
     l
 }
 

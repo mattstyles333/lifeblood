@@ -317,7 +317,7 @@ priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
     match weight {
         .Filled => Fill {
             // White words keep their contrast only if a held fill goes darker.
-            bg: ui.Color.mix_srgb(l.fill, if l.on_fill.r > 0.5 && !l.light { l.ground } else { l.ink }, 0.22 * p), ink: l.on_fill
+            bg: ui.Color.mix_srgb(l.fill, if l.on_fill.r > 0.5 { l.ground } else { l.ink }, 0.22 * p), ink: l.on_fill
             edge: ui.Color.mix_srgb(l.fill, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
         }
         .Quiet => Fill {

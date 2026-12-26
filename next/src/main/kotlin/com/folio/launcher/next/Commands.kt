@@ -298,6 +298,7 @@ internal class Commands(
                 // Before the buzz that follows it, so that the change is felt in the new look.
                 feel.look = themes.worn.value.theme.wire
             }
+            "sky" -> themes.sky(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
             "extra" -> ExtrasStore(activity).set(c.text("key"), c.text("value"))
             // A line of the pet's page: where its fact comes from.

@@ -276,16 +276,16 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
      * keeps them under sheets and the keyboard, and has them again when another activity leaves.
      */
     private fun dress(worn: Worn) {
-        val (theme, _, night) = worn
+        val (theme, _, day) = worn
         Feel.of(this).look = theme.wire
-        scene?.show(theme, night)
-        val light = theme.light(night)
-        home?.setDarkStatusBarIcons(light)
+        scene?.show(theme, day)
+        // Every ground is dark, so the bars' icons are light by day too.
+        home?.setDarkStatusBarIcons(false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = light
-            isAppearanceLightNavigationBars = light
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
-        window.setBackgroundDrawable(theme.ground(night).toDrawable())
+        window.setBackgroundDrawable(theme.ground(day).toDrawable())
         splashScreen.setSplashScreenTheme(theme.splash(worn.auto))
     }
 
