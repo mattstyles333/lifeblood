@@ -157,12 +157,13 @@ void main() {
     c += vec3(0.42, 0.010, 0.018) * back * (1.0 - reach * 0.7);
     c += vec3(0.060, 0.0012, 0.002) * fresnel * (0.3 + 0.7 * reach);
     // The long streaks a tube of resin carries on the side of the lamp: broken, sharp at the heart, red around it.
-    float run = smoothstep(0.30, 0.80, along + 0.40 * sun);
-    float streak = exp(-sq((o - 0.62) / 0.055)) * smoothstep(0.15, 0.85, side) * run * big;
+    float run = smoothstep(0.30 - 0.20 * day, 0.80 - 0.20 * day, along + 0.40 * sun);
+    float streak = exp(-sq((o - 0.62) / (0.055 + 0.030 * day))) * smoothstep(0.15, 0.85, side) * run * big;
     float thin = exp(-sq((o - 0.84) / 0.030)) * smoothstep(0.30, 0.90, -side) * (1.0 - 0.7 * run) * big;
     c += vec3(0.24, 0.0016, 0.005) * exp(-sq((o - 0.62) / 0.22)) * smoothstep(0.0, 0.9, side) * (0.25 + 0.75 * run);
     c = mix(c, white * 0.95, streak * 0.95);
     c += vec3(0.45, 0.012, 0.020) * thin;
+    c += vec3(0.55, 0.060, 0.030) * day * sun * smoothstep(0.2, 1.0, side * o) * big;
     float glint = pow(max(dot(r, key), 0.0), 220.0);
     c += white * glint * smoothstep(0.35, 0.95, reach) * 0.8 * big;
     c = mix(c, white * 0.90, bead_shine * 0.8);

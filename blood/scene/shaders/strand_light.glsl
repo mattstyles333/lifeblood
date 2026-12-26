@@ -27,7 +27,7 @@ vec3 page_at(vec2 place) {
     vec2 from = (place - vec2(0.95, 0.15)) / vec2(0.9, 1.1);
     c += vec3(0.075, 0.018, 0.012) * exp(-dot(from, from) * 1.6);
     float lit = window_light(place);
-    c = mix(c, vec3(0.70, 0.40, 0.23), lit * (0.20 + 0.78 * exp(-dot(from, from) * 2.6)));
+    c = mix(c, vec3(0.82, 0.50, 0.29), lit * (0.42 + 0.58 * exp(-dot(from, from) * 2.2)));
     if (int(f.who.z) == PET_SNOW) c *= vec3(0.975, 0.99, 1.012);
     return c * day;
 }
