@@ -50,6 +50,8 @@ struct OpagentScene {
     float pet_alpha;      // he fades in once what draws him is built
     uint64_t pet_ns;      // when he last moved
     float pet_feet, pet_tall; // where he last stood: he fades out there
+    uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
+    bool pet_drawn;        // the last picture made had him in it
     _Alignas(16) uint8_t rig[PET_RIG];
 };
 
@@ -80,6 +82,13 @@ static bool visible(const OpagentScene *s) {
     return (s->window != NULL || s->offscreen) && !s->paused && !s->lost && s->width != 0 && s->height != 0;
 }
 
+// What of his couldn't be built goes, and the scene carries on.
+static void pet_failed(OpagentScene *s) {
+    s->pet_failures++;
+    s->pet_alpha = 0.0f;
+    if (s->gpu.device) pet_close(&s->gpu);
+}
+
 static uint32_t give_up(OpagentScene *s) {
     gpu_close(&s->gpu);
     s->fits = false;
@@ -99,7 +108,12 @@ static uint32_t recover(OpagentScene *s, Outcome what, uint64_t now_ns) {
     s->failures++;
     if (what != OUTDATED) s->stats.recoveries++;
     if (what == NO_SURFACE) targets_close(&s->gpu, false);
-    if (what == NO_DEVICE) gpu_close(&s->gpu);
+    if (what == NO_DEVICE) {
+        // With him in it he may be the reason; the themes' own count can't tell, as frames without him come between.
+        if (s->pet_drawn) s->pet_failures++;
+        s->pet_drawn = false;
+        gpu_close(&s->gpu);
+    }
     if (s->failures >= TRIES) return give_up(s);
     // An outdated swapchain is part of turning the phone; once is no reason to wait.
     s->retry_ns = what == OUTDATED && s->failures == 1 ? 0 : now_ns + RETRY_NS * s->failures;
@@ -135,6 +149,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 
 #define PET_FADE_S 0.4f
 #define PET_LEAVE_S 0.2f
+#define PET_TRIES 3u // fewer than TRIES: he gives up before the scene would
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
 #define PET_LEFT 2.1f
 #define PET_UP 3.4f
@@ -152,13 +167,20 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
     return scene_world_pet_frame(s->rig, &place, kind, st->time_of_day, &theme, out) != 0;
 }
 
+// He is asked for, there is room for him, and he has not failed too often.
+static bool pet_wanted(const OpagentScene *s) {
+    const OpagentPet *pet = &s->pet;
+    return s->has_pet && s->pet_failures < PET_TRIES && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f
+        && pet->feet > 0.0f && pet->feet < 1.0f;
+}
+
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
 static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, uint64_t now_ns) {
     const OpagentPet *pet = &s->pet;
-    const bool here = s->has_pet && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f && pet->feet > 0.0f
-        && pet->feet < 1.0f;
+    const bool here = pet_wanted(s);
     // No room any more: he fades out where he stood, but not from a still picture.
-    const bool leaving = !here && s->has_pet && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm;
+    const bool leaving = !here && s->has_pet && s->pet_failures < PET_TRIES && s->pet_alpha > 0.0f && !pet->calm
+        && !s->world.state.calm;
     if (!here && !leaving) {
         s->pet_alpha = 0.0f;
         s->pet_ns = 0;
@@ -178,10 +200,17 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     for (uint32_t i = 0; i < 2; i++) {
         const uint32_t kind = shown[i];
         if (kind >= SCENE_KINDS) continue;
-        // A still picture or a desk has no later frame for him to turn up in.
-        // Otherwise one piece a frame, which also brings him back after a lost device.
-        if ((s->world.state.calm || s->offscreen) ? !pet_build(&s->gpu, kind)
-                : !pet_ready(&s->gpu, kind) && pet_prepare(&s->gpu, kind) < 0) return false;
+        // A still picture or a desk has no later frame for him to turn up in: all at once. Otherwise one piece a frame, which also brings him back after a lost device.
+        int built = 0;
+        if (s->world.state.calm || s->offscreen) {
+            while ((built = pet_piece(&s->gpu, kind)) > 0) {}
+        } else if (!pet_ready(&s->gpu, kind)) built = pet_piece(&s->gpu, kind);
+        if (built == PET_NO_PASS) return false;
+        if (built < 0) {
+            pet_failed(s);
+            p->pet = (PetShot){ 0 };
+            return true;
+        }
         if (!pet_ready(&s->gpu, kind)) continue;
         p->pet.on[kind] = any = true;
     }
@@ -248,6 +277,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     }
     fill_flat(s, &picture, size);
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
+    s->pet_drawn = picture.pet.on[SCENE_LAND] || picture.pet.on[SCENE_SIGNAL] || picture.pet.on[SCENE_GLASS];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
@@ -317,6 +347,7 @@ void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint3
     size_to(s, width, height);
     s->lost = false;
     s->failures = 0;
+    s->pet_failures = 0;
     s->busy = 0;
     s->retry_ns = 0;
     scene_world_rest(&s->world);
@@ -397,14 +428,15 @@ uint32_t scene_host_prepare(OpagentScene *s) {
     // Only beside a scene that draws well: the passes are for the window's pixel format.
     if (s->gpu.device && s->fits && visible(s) && s->failures == 0 && !s->world.state.calm) {
         const uint32_t on = s->world.hand.to;
-        const int him = s->has_pet ? pet_prepare(&s->gpu, on) : 0; // he was asked for, so he comes first
+        // He was asked for, so he comes first.
+        const int him = s->has_pet && s->pet_failures < PET_TRIES ? pet_prepare(&s->gpu, on) : 0;
         const uint32_t likely[] = { FLAT, (on + 1u) % SCENE_KINDS, (on + 2u) % SCENE_KINDS }; // panels, the next theme
         uint32_t i = 0;
         while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
         if (him > 0) more = 1;
         else if (him < 0) {
-            gpu_close(&s->gpu);
-            s->fits = false;
+            pet_failed(s);
+            more = 1;
         } else if (i == 3) gpu_cache_save(&s->gpu);
         else if (gpu_pass_step(&s->gpu, likely[i])) more = 1;
         else { // half made is never kept
@@ -469,6 +501,7 @@ static void take_wishes(OpagentScene *s) {
             s->pet_alpha = 0.0f;
             s->pet_ns = 0;
         }
+        if (w->has_pet != s->has_pet) s->pet_failures = 0; // chosen anew
         s->has_pet = w->has_pet;
         s->pet = w->pet;
         if (s->world.state.calm) s->world.stale = 1; // a still picture with another pet in it is another one
