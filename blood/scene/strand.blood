@@ -1,6 +1,5 @@
-/// Strand: one slim ribbon of dark red resin on black, or on oxblood by day. This file says where it runs and where
-/// what grows from it starts; the shaders (`shaders/strand*`) make one liquid of that, first as a field of distances at
-/// half size and then, at full size, its surface, shadow and the time behind it.
+/// Strand: one poured ribbon of dark red resin on black, or on oxblood by day. This file says where it runs, how wide
+/// its flat face is and how it turns; the shaders (`shaders/strand*`) make the resin of that, one strip about its curve.
 ///
 /// Places are in window widths from the top left, y down, so the page is 1 wide and `high` high.
 namespace scene
@@ -11,49 +10,70 @@ priv const STRAND_PET_X: f32 = 0.27
 priv const STRAND_BLOODY: u32 = 0
 /// Thick liquid: it goes heavily, swings past and comes slowly to rest.
 priv const STRAND_GIVE: motion.Spring = motion.Spring { duration: 1.3, bounce: 0.38 }
-/// Control points of the strand (a quadratic B-spline, so eight round pieces): `shaders/strand_shape.glsl` has the same.
+/// Places the strand goes through, its two ends off the page.
 priv const STRAND_POINTS: u64 = 10
-/// The tiles the field is drawn in.
-priv const STRAND_TILES: u32 = 12 * 26
+/// The control points of its cubic B-spline (two more, so nine pieces): `shaders/strand.glsl` has the same.
+priv const STRAND_CONTROLS: u64 = 12
+/// Vertices of the strip: eight pieces of 64 steps, two sides.
+priv const STRAND_STRIP: u32 = (9 * 64 + 1) * 2
+/// The most a bend may be of what the face's half width allows.
+priv const STRAND_TIGHT: f32 = 0.72
 /// How much the path gives up its own shape to stay calm, and how often that is worked through.
 priv const STRAND_BEND: f32 = 1.1
 priv const STRAND_PASSES: u64 = 90
-/// How far before its words a mark's loose drop lies: 28 pt (`drop_of` in `shaders/strand_shape.glsl`).
+/// How far before its words a mark's loose drop lies: 28 pt (`drop_of` in `shaders/strand.glsl`).
 priv const STRAND_DROP_AT: f32 = 0.0778
 
 fn mix_f(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
-priv fn p3(x: f32, y: f32, r: f32) -> math.Vec4 { math.Vec4.new(x, y, r, 0.0) }
+/// A place the strand goes through: where, the half width of its flat face there, and how far that face is turned.
+priv fn p4(x: f32, y: f32, a: f32, turn: f32) -> math.Vec4 { math.Vec4.new(x, y, a, turn) }
 
-/// The path on Home, hung on the pet's place: in at the top right, past the end of the time, one bend out to the left
-/// and back, a second one he stands on, and out through the foot of the page. It keeps to the left of the lower right,
-/// where the words and the button are. It never ends in view. `px` in widths, `feet` and `high` down.
-fn home_spine(px: f32, feet: f32, high: f32) -> [math.Vec4; 10] {
-    // His feet are on its upper side, so its middle runs a radius below them.
-    let on = feet + 0.072
+/// The path on Home, hung on the pet's place: in at the top right, over the end of the time, one bend out and back, then
+/// a shelf under his feet and on past it. With a dock it leaves at the left edge above the page marks (`floor`); without
+/// one (`floor` 0) it swells and runs out at the foot. It turns on its way, so that it shows its face, then an edge.
+fn home_spine(px: f32, feet: f32, high: f32, floor: f32) -> [math.Vec4; 10] {
+    // His feet are on its upper side, so its middle runs half its width below them.
+    let on = feet + 0.048
+    // With a dock he stands on a shelf that runs out to the left edge above the page marks.
+    if floor > 0.0 {
+        let out = std.num.min(std.num.max(floor - 0.080, on + 0.110), on + 0.150)
+        return [
+            p4(0.950, -0.160, 0.060, -0.4)
+            p4(0.830, 0.300, 0.046, 0.2)
+            p4(0.540, on - 1.010, 0.056, 1.50)
+            p4(0.690, on - 0.750, 0.070, 0.15)
+            p4(0.340, on - 0.500, 0.042, -1.45)
+            p4(px + 0.130, on - 0.220, 0.046, -0.4)
+            p4(px + 0.070, on - 0.005, 0.056, 0.05)
+            p4(px - 0.075, on + 0.028, 0.062, 0.05)
+            p4(px - 0.220, on + 0.075, 0.046, 0.9)
+            p4(-0.230, out, 0.028, 1.7)
+        ]
+    }
     [
-        p3(0.975, -0.260, 0.064)
-        p3(0.870, 0.220, 0.064)
-        p3(1.000, 0.520, 0.066)
-        p3(0.340, on - 0.900, 0.058)
-        p3(0.090, on - 0.640, 0.068)
-        p3(0.400, on - 0.400, 0.060)
-        p3(px - 0.330, on - 0.090, 0.066)
-        p3(px + 0.070, on + 0.040, 0.080)
-        p3(px + 0.270, on + 0.210, 0.088)
-        p3(0.070, on + 0.640, 0.068)
+        p4(0.950, -0.160, 0.060, -0.4)
+        p4(0.830, 0.300, 0.046, 0.2)
+        p4(0.540, on - 1.010, 0.056, 1.50)
+        p4(0.690, on - 0.750, 0.070, 0.15)
+        p4(0.310, on - 0.440, 0.042, -1.45)
+        p4(px - 0.205, on - 0.115, 0.052, -0.35)
+        p4(px - 0.090, on + 0.012, 0.060, 0.05)
+        p4(px + 0.075, on + 0.000, 0.066, 0.05)
+        p4(px + 0.135, on + 0.200, 0.038, 1.25)
+        p4(0.440, high + 0.170, 0.042, 2.4)
     ]
 }
 
 /// Down the right, three slow bends; it leans in to him where he stands.
 fn sessions_spine(px: f32, mid: f32, high: f32, room: f32) -> [math.Vec4; 10] {
-    let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
+    let s: [math.Vec4; 10] = [p4(0.0, 0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
         let y = -0.20 + (high + 0.40) * i.to_f32() / 9.0
         let wave = 0.095 * std.f32.cos(y * 4.4 - 0.3)
         let near = room * std.f32.exp(-(y - mid) * (y - mid) * 9.0)
         let at = std.num.clamp(px + 0.02, 0.52, 0.87)
-        s[i] = p3(mix_f(0.860 + wave, at, near), y, 0.066)
+        s[i] = p4(mix_f(0.860 + wave, at, near), y, 0.050, 1.1 * std.f32.sin(y * 4.0))
     }
     s
 }
@@ -61,22 +81,91 @@ fn sessions_spine(px: f32, mid: f32, high: f32, room: f32) -> [math.Vec4; 10] {
 /// One low, nearly straight curve across the very top.
 fn sheet_spine(high: f32) -> [math.Vec4; 10] {
     let top = high * 0.052
-    let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
+    let s: [math.Vec4; 10] = [p4(0.0, 0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
         let t = i.to_f32() / 9.0
-        s[i] = p3(1.300 - 1.600 * t, top + 0.012 + 0.030 * std.f32.sin(t * 6.0 - 1.0), 0.052 + 0.008 * std.f32.cos(t * 5.0))
+        s[i] = p4(1.300 - 1.600 * t, top + 0.012 + 0.030 * std.f32.sin(t * 6.0 - 1.0), 0.046 + 0.008 * std.f32.cos(t * 5.0), 4.0 * t - 1.0)
     }
     s
 }
 
 /// A slim ribbon at the right edge.
 fn other_spine(high: f32) -> [math.Vec4; 10] {
-    let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
+    let s: [math.Vec4; 10] = [p4(0.0, 0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
         let y = -0.20 + (high + 0.40) * i.to_f32() / 9.0
-        s[i] = p3(0.992 + 0.006 * std.f32.sin(y * 4.0), y, 0.020)
+        s[i] = p4(0.992 + 0.006 * std.f32.sin(y * 4.0), y, 0.020, y * 2.0)
     }
     s
+}
+
+/// Left of the right column, from a little above its first words: on Home nothing of it comes under them.
+fn keep_left(mut spine: [math.Vec4; 10], b: Boards, high: f32) {
+    let top: f32 = 9.0
+    for m in 0..STAGE_MARKS {
+        let box = b.marks[m]
+        if box.weight <= 0.001 || box.w <= 0.0 || box.kind == 6 || box.x < 0.30 { continue }
+        top = std.num.min(top, box.y * high)
+    }
+    for i in 0..STRAND_POINTS {
+        // The shelf is where he stands, words or not.
+        if i == 6 || i == 7 { continue }
+        let p = spine[i]
+        let near = smoothstep(top - 0.17, top - 0.02, p.y)
+        let most = 0.430 - p.z
+        if near > 0.0 && p.x > most {
+            p.x = mix_f(p.x, most, near)
+            spine[i] = p
+        }
+    }
+}
+
+/// The control points of the B-spline that goes through `q`, its ends straight.
+fn controls_of(q: [math.Vec4; 10]) -> [math.Vec4; 12] {
+    let c: [math.Vec4; 12] = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 12]
+    for i in 0..STRAND_POINTS { c[i + 1] = q[i] }
+    for pass_ in 0..14u64 {
+        for i in 2..10u64 { c[i] = q[i - 1].scale(1.5).add(c[i - 1].add(c[i + 1]).scale(-0.25)) }
+    }
+    c[0] = c[1].scale(2.0).add(c[2].scale(-1.0))
+    c[11] = c[10].scale(2.0).add(c[9].scale(-1.0))
+    c
+}
+
+/// Eases every bend that is tighter than the ribbon is wide, so that nowhere it has a corner.
+fn round_off(mut c: [math.Vec4; 12]) {
+    for pass_ in 0..24u64 {
+        let tight: [bool; 12] = [false; 12]
+        let any = false
+        for k in 0..9u64 {
+            let p0 = c[k]
+            let p1 = c[k + 1]
+            let p2 = c[k + 2]
+            let p3 = c[k + 3]
+            for j in 0..5u64 {
+                let t = j.to_f32() * 0.25
+                let u = 1.0 - t
+                let dx = 0.5 * (-u * u * p0.x + (3.0 * t * t - 4.0 * t) * p1.x + (-3.0 * t * t + 2.0 * t + 1.0) * p2.x + t * t * p3.x)
+                let dy = 0.5 * (-u * u * p0.y + (3.0 * t * t - 4.0 * t) * p1.y + (-3.0 * t * t + 2.0 * t + 1.0) * p2.y + t * t * p3.y)
+                let ex = u * p0.x + (3.0 * t - 2.0) * p1.x + (1.0 - 3.0 * t) * p2.x + t * p3.x
+                let ey = u * p0.y + (3.0 * t - 2.0) * p1.y + (1.0 - 3.0 * t) * p2.y + t * p3.y
+                let speed2 = dx * dx + dy * dy
+                if (dx * ey - dy * ex).abs() * (u * p1.z + t * p2.z) > STRAND_TIGHT * speed2 * std.f32.sqrt(speed2) {
+                    tight[k + 1] = true
+                    tight[k + 2] = true
+                    any = true
+                }
+            }
+        }
+        if !any { break }
+        for i in 1..11u64 {
+            if !tight[i] { continue }
+            let p = c[i]
+            p.x = mix_f(p.x, 0.5 * (c[i - 1].x + c[i + 1].x), 0.3)
+            p.y = mix_f(p.y, 0.5 * (c[i - 1].y + c[i + 1].y), 0.3)
+            c[i] = p
+        }
+    }
 }
 
 /// What one box of words asks of the points level with it, and less of those further off, out to `fall`.
@@ -199,17 +288,6 @@ fn just_off_page(end_: math.Vec4, by: math.Vec4, high: f32) -> math.Vec4 {
     last
 }
 
-/// The point of piece `k` at `t`, the same curve the shaders draw.
-fn strand_at(s: [math.Vec4; 10], k: u64, t: f32) -> (f32, f32) {
-    let u = 1.0 - t
-    let a = s[k]
-    let b = s[k + 1]
-    let c = s[k + 2]
-    let x = u * u * 0.5 * (a.x + b.x) + 2.0 * u * t * b.x + t * t * 0.5 * (b.x + c.x)
-    let y = u * u * 0.5 * (a.y + b.y) + 2.0 * u * t * b.y + t * t * 0.5 * (b.y + c.y)
-    (x, y)
-}
-
 /// What Strand remembers between frames.
 @repr(C)
 struct Strand {
@@ -252,9 +330,9 @@ fn Strand.touch(mut k: Strand, aspect: f32, x: f32, y: f32) {
 }
 
 fn strand_plan(mut p: Plan) {
-    // Every edge is worked out from the field, so one sample is enough.
+    // Every edge is worked out in the shader, so one sample is enough.
     p.samples = 1
-    p.half_pipe = 2
+    p.pipe[1] = Pipe { blend: BLEND_OVER, strip: 1 }
     p.pipe[2] = Pipe { blend: BLEND_OVER }
 }
 
@@ -282,15 +360,21 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     let tall = (if has { pet.at_tall } else { 0.122 }) * high
     let mid = feet - 0.52 * tall
     let v = math.Vec4.new(b.views[0].x, b.views[1].x, b.views[2].x, b.views[3].x)
-    // The same path with him and without: he stands on it, and it does not change for him. On Home it is not solved
-    // round the words: it is drawn clear of the clock and of the right column they keep to.
-    let home = home_spine(px, feet, high)
+    // The page marks' place, told only where a dock stands under them.
+    let floor: f32 = 0.0
+    for m in 0..STAGE_MARKS {
+        let box = b.marks[m]
+        if box.kind == 6 && box.weight > 0.001 { floor = box.y * high }
+    }
+    // The same path with him and without: he stands on it, and it does not change for him.
+    let home = home_spine(px, feet, high, floor)
+    keep_left(mut home, b, high)
     let list = sessions_spine(px, mid, high, room)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
     if v.y > 0.001 {
         clear_of(mut list, b, high)
         // Where the rows squeeze it anywhere, the whole of it is that slim: one even width.
-        let width: f32 = 0.066
+        let width: f32 = 0.050
         for i in 0..STRAND_POINTS { width = std.num.min(width, list[i].z) }
         for i in 0..STRAND_POINTS {
             let p = list[i]
@@ -300,9 +384,6 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     }
     let sheet = sheet_spine(high)
     let other = other_spine(high)
-    list[9] = off_page(list[9], list[8], high)
-    sheet[9] = off_page(sheet[9], sheet[8], high)
-    other[9] = off_page(other[9], other[8], high)
     let spine: [math.Vec4; 10] = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
         spine[i] = home[i].scale(v.x / sum).add(list[i].scale(v.y / sum)).add(sheet[i].scale(v.z / sum)).add(other[i].scale(v.w / sum))
@@ -316,8 +397,11 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     for i in 0..STRAND_POINTS {
         let p = spine[i]
         let n = i.to_f32()
-        p.x += 0.004 * std.f32.sin(t * 0.55 + n * 1.3)
-        p.z *= 1.0 + 0.025 * std.f32.sin(t * 1.1 - n * 1.6)
+        // Not the shelf he stands on.
+        let free: f32 = if i == 6 || i == 7 { 0.15 } else { 1.0 }
+        p.x += free * 0.004 * std.f32.sin(t * 0.55 + n * 1.3)
+        p.z *= 1.0 + 0.030 * std.f32.sin(t * 1.1 - n * 1.6)
+        p.w += free * 0.12 * std.f32.sin(t * 0.31 - n * 0.9)
         let dx = p.x - fx
         let dy = p.y - fy
         let reach = std.f32.exp(-(dx * dx + dy * dy) * 14.0)
@@ -325,29 +409,21 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
         p.y += k.push_y.x * reach * 0.5
         spine[i] = p
     }
-    // The top end stays off the page, also half way between two views.
+    // The ends stay off the page, also half way between two views.
     spine[0] = off_page(spine[0], spine[1], high)
-    // And the bottom one: between two views it could end on the page.
     spine[9] = just_off_page(spine[9], spine[8], high)
-    for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
+    let controls = controls_of(spine)
+    round_off(mut controls)
+    for i in 0..STRAND_CONTROLS { out.own[i] = strand_v4(controls[i]) }
     // With the app sheet up he would stand over the icons: gone within the first third of its way.
     let third = std.num.clamp(v.z * 3.0, 0.0, 1.0)
     let gone = third * third * (3.0 - 2.0 * third)
     out.hides = (gone * 1000.0).to_u32()
-    // He stands on it and is no part of it, so nothing swells round him.
-    out.own[10] = V4 { x: t, y: px, z: 0.0, w: if !has { 0.0 } else if pet.kind == STRAND_BLOODY { 1.0 } else { 2.0 } }
-    // His feet and height, which the shaders need also while he leaves.
-    let at_feet = out.own[4]
-    at_feet.w = feet / high
-    out.own[4] = at_feet
-    let at_tall = out.own[5]
-    at_tall.w = tall / high
-    out.own[5] = at_tall
-    let at_room = out.own[6]
-    at_room.w = room
-    out.own[6] = at_room
+    // He stands on it and is no part of it.
+    out.own[12] = V4 { x: t, y: px, z: feet / high, w: tall / high }
+    out.own[13] = V4 { z: (feet + 0.19) / high, x: room, y: if !has { 0.0 } else if pet.kind == STRAND_BLOODY { 1.0 } else { 2.0 } }
     out.clear = rgb(if day > 0.5 { 0x17070A } else { 0x000000 }, 1.0)
-    out.half = Draw { pipe: 1, first: 0, count: 6, instances: STRAND_TILES }
     out.add(0, 0, 3, 1)
+    out.add(1, 0, STRAND_STRIP, 2)
     if out.shared.who.z == PET_RAIN.to_f32() { out.add(2, 0, 6, 36) }
 }

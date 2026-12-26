@@ -8,9 +8,9 @@ namespace next.home_strand
 
 /// Where the pet's feet stand and his height, as parts of the window's height: small, on the strand.
 const FEET: f32 = 0.68
-const BLOODY_TALL: f32 = 0.122
+const BLOODY_TALL: f32 = 0.122 * 0.65
 /// The same for Gimbal and Oxide, who are wider.
-const HELD_TALL: f32 = 0.075
+const HELD_TALL: f32 = 0.075 * 0.65
 /// His middle across, as a part of the window's width.
 const PET_ACROSS: f32 = 0.27
 /// The height of four figures and the colon for their width, as the scene sets them.
@@ -30,15 +30,25 @@ const UNDER_SET: f32 = 8.0
 
 priv fn clock_wide(c: next.Ctx) -> f32 { c.width * 0.78 }
 
+/// "Saturday 26 December" as "Sat 26 Dec", which leaves the strand its air; anything else as it is.
+priv fn short_date(said: str) -> str {
+    let words = said.split(" ")
+    if words.len() != 3 || words[0].len() < 3 || words[2].len() < 3 { return said.clone() }
+    let day = words[0][0u64..words[0].floor_char_boundary(3)].clone()
+    let month = words[2][0u64..words[2].floor_char_boundary(3)].clone()
+    "$day ${words[1]} $month"
+}
+
 priv fn date_words(c: next.Ctx) -> str {
+    let date = short_date(c.model.line)
     match c.model.home.ringer {
-        "vibrate" => "${c.model.line} · Vibrate"
-        "silent" => "${c.model.line} · Silent"
-        _ => c.model.line.clone()
+        "vibrate" => "$date · Vibrate"
+        "silent" => "$date · Silent"
+        _ => date
     }
 }
 
-priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(22.0), 32.0) }
+priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(24.0), 32.0) }
 
 /// Whether the agents' line shows. At large text the ask has no height to give it.
 priv fn counted(c: next.Ctx) -> bool { c.working > 0 && c.look.pt(15.0) <= 17.25 }
@@ -202,7 +212,7 @@ priv fn set_ask<Msg>(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, room: f3
     // Less the gap over the button and the row's own padding.
     let text_room = room - high - 24.0
     // A short ask is large; a longer one steps down and may take three or four rows.
-    let sizes = [std.num.min<f32>(look.pt(34.0), 44.0), std.num.min<f32>(look.pt(28.0), 38.0), std.num.min<f32>(look.pt(24.0), 34.0), std.num.min<f32>(look.pt(20.0), 30.0)]
+    let sizes = [std.num.min<f32>(look.pt(36.0), 46.0), std.num.min<f32>(look.pt(30.0), 40.0), std.num.min<f32>(look.pt(26.0), 36.0), std.num.min<f32>(look.pt(22.0), 32.0)]
     let size = sizes[3u64]
     let lines: u64 = 1
     for i in 0..4u64 {
@@ -284,7 +294,7 @@ priv fn coming(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, sai
             v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
                 v.decorative()
                 v.col(if line.live { "mark_working" } else { "mark_coming" }, ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                    words(mut v, look, "text", said, font, if line.kind == "session" { look.accent } else { look.ink })
+                    words(mut v, look, "text", said, font, if line.kind == "session" { look.accent } else { look.soft })
                 }
             }
         }
@@ -318,7 +328,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let highs: Vec<f32> = []
     let used: f32 = 0.0
     let under = std.num.min<f32>(room - asked, c.height * 0.42)
-    let full = face(std.num.min<f32>(look.pt(20.0), 32.0), look.title.face, 1.3)
+    let full = face(std.num.min<f32>(look.pt(17.0), 30.0), look.title.face, 1.3)
     for k in first..shown.len() {
         let line = home.lines[shown[k]]
         let two = v.measure_text(line.text, full) > wide
@@ -338,19 +348,23 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let quote_high = body.line_height * quote_lines + (if home.author.is_empty() { 0.0 } else { look.font(.Meta).line_height })
     let quoting = !quote.is_empty() && !needs && (shown.is_empty() || !large) && quote_lines <= 5.0 && quote_high + 8.0 <= spare
     let over = std.num.max<f32>(spare - (if quoting { quote_high + 8.0 } else { 0.0 }), 0.0)
+    // With apps docked the strand is told where they begin, and leaves above them.
+    let under_dock: f32 = if c.model.dock.is_empty() { 0.0 } else { 1.0 }
 
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.spacer("over", .Fill, .Fixed { pt: over })
+        v.spacer("over", .Fill, .Fixed { pt: std.num.max<f32>(over - under_dock, 0.0) })
         if quoting {
             kit.enter(mut v, look, "arrival", 0, v.spring("quote", 1.0, look.enter)) { mut v =>
                 v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: c.width * COLUMN, right: SIDE, bottom: 8.0 } }) { mut v =>
+                      v.col("mark_done", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                         let said = next.lines.fit(mut v, "“${quote}”", body, wide, quote_lines.to_u64())
                         kit.text(mut v, look, "words", .Body, said)
                         if !home.author.is_empty() {
                             let who = next.lines.fit(mut v, home.author, look.font(.Meta), wide, 1)
                             kit.text(mut v, look, "author", .Meta, who, .Soft)
                         }
+                      }
                     }
                 }
             }
@@ -377,5 +391,6 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                 }
             }
         }
+        if under_dock > 0.0 { v.spacer("mark_floor", .Fill, .Fixed { pt: under_dock }) }
     }
 }
