@@ -173,7 +173,9 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         const uint32_t kind = shown[i];
         if (kind >= SCENE_KINDS) continue;
         // A still picture or a desk has no later frame for him to turn up in.
-        if ((s->world.state.calm || s->offscreen) ? !pet_build(&s->gpu, kind) : !pet_over(&s->gpu, kind)) return false;
+        // Otherwise one piece a frame, which also brings him back after a lost device.
+        if ((s->world.state.calm || s->offscreen) ? !pet_build(&s->gpu, kind)
+                : !pet_ready(&s->gpu, kind) && pet_prepare(&s->gpu, kind) < 0) return false;
         if (!pet_ready(&s->gpu, kind)) continue;
         p->pet.on[kind] = any = true;
     }
