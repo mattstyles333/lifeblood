@@ -38,7 +38,7 @@ a key made for the run) and `release.yml` before publishing. A new native lookup
 ## Ship
 
 The S23 is installed from **GitHub Releases**, not from a local `adb` on this machine. Do not `gh
-release create` by hand (one exception, in `AGENTS.md`: the old-name `folio-launcher` repo's copy of the current Opagent 2.24.x). Settings › Updates can also take a release once on the phone: with
+release create` by hand (one exception, in `AGENTS.md`: the small `mattstyles333/folio-launcher` repo's copy of the current Opagent 2.24.x). Settings › Updates can also take a release once on the phone: with
 "Automatic updates" on, Lifeblood checks GitHub once a day, downloads and verifies the release APK,
 and installs it by itself at the first screen-off after the release has been known 6 hours; with the
 switch off, the check, download and install buttons do each step by hand (the bare home's Update
@@ -76,8 +76,9 @@ branch) always publishes a normal release, so never tag a 3.x version there.
 ### Test release, then promote
 
 Lifeblood 3.0.0 has `versionCode` 200. It is its own app (`com.lifeblood.launcher`, its own key) and installs beside
-Opagent (`com.folio.launcher`), never over it. Opagent 2.24.x is built from `main` and released in its own place; no 2.24.x
-tag belongs on a commit of this line.
+Opagent (`com.folio.launcher`), never over it. Opagent 2.24.x is built from `main`, and from branch `opagent-2` once 3.0
+is on `main`; no 2.24.x tag belongs on a commit of this line. Once Lifeblood has a latest release, every Opagent release in
+this repo gets `--latest=false`.
 
 1. Test: with the channel at `prerelease`, tag `v3.0.0` as above. On the phone, download `lifeblood-3.0.0.apk` from the
    `v3.0.0` release page and install it. A later test build needs a new version and a higher code (3.0.1, 201), also
