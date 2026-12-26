@@ -807,7 +807,13 @@ internal class SessionCommands(
         val rows = g.waiting + g.running + g.finished
         val found = find(open, root) ?: rows.firstOrNull { it.openId == open }
             ?: rows.firstOrNull { it.rootId == root }
-        if (found != null) model.openInOpenCode(activity, found) else tell(notFound(s))
+        if (found != null) return model.openInOpenCode(activity, found)
+        val why = notFound(s)
+        tell(why)
+        // Only a screen reader presses this, and the line at the top is not among those Blood has said. Said on each
+        // press; no microphone is open over a Sessions row.
+        @Suppress("DEPRECATION")
+        view.announceForAccessibility(why)
     }
 
     private fun peek(open: String, root: String) {
