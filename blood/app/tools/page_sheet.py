@@ -10,7 +10,7 @@ BLOOD = os.environ.get("OPAGENT_BLOOD", str(HOME / ".local/opt/blood-0.0.23/bloo
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
 KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5}
-PAGES = ["home", "sessions", "apps", "settings", "search"]
+PAGES = ["home", "sessions", "apps", "settings", "search", "pet"]
 PETS = {"none": -1, "bloody": 0, "gimbal": 1, "oxide": 2}
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
 FACES = [("signal", 300), ("signal", 400), ("signal", 500), ("land", 250), ("land", 400), ("land", 600),
@@ -170,7 +170,7 @@ def slices(o):
     waiting = [row(1, "Release notes", ask="permission", print="git push origin notes", line="Wants to run git push")] if needs else []
     board = {"link": "live", "waiting": waiting, "running": working,
              "finished": [row(20, "Book the train", line="Done: two seats held")]}
-    pet = {"on": o.pet != "none", "name": o.pet.title(), "state": "Resting"}
+    pet = {"on": o.pet != "none", "name": o.pet.title(), "state": "Resting", "suit": o.suit}
     order = ["sessions", "home", "settings"]
     hh = int(o.hour)
     env = {
@@ -194,7 +194,7 @@ def render(o, viewer, scene_render, conf, out, tag):
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
                DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
                FONTCONFIG_FILE=str(conf), VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json")
-    told = {}
+    told, place = {}, {}
     for light in ["0", "1"]:
         shot = work / f"ui{light}.png"
         shot.unlink(missing_ok=True)
@@ -202,6 +202,8 @@ def render(o, viewer, scene_render, conf, out, tag):
         if not shot.exists():
             sys.exit("no picture from the interface:\n" + got)
         for line in got.splitlines():
+            if line.startswith("DESK_PLACE {"):
+                place = json.loads(line.split(" ", 1)[1])
             if line.startswith("DESK_TOLD "):
                 _, what, *values = line.split()
                 told[what] = [float(v) for v in values]
@@ -215,9 +217,13 @@ def render(o, viewer, scene_render, conf, out, tag):
     env = dict(os.environ, STAGE=stage, KIND=str(KINDS[o.look]), LAMPS=str(o.agents))
     if p:
         env["PANELS"] = " ".join(",".join(map(str, p[i:i + 6])) for i in range(0, len(p), 6))
-    top, tall, high, across, wide = told["pet"]
+    top, tall, high, across, wide, suit = told["pet"]
     if PETS[o.pet] >= 0 and top > 0:
         env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{(across or wide / 2) / wide}", PET_WHO=str(PETS[o.pet]))
+        if suit > 0:
+            env["PET_SUIT"] = str(suit)
+    if PETS[o.pet] >= 0 and o.page == "pet" and place.get("shown"):
+        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{place['feet']},{place['tall']},{place['head']},{place['x']}", PET_WHO=str(PETS[o.pet]), PET_SUIT=str(place["suit"]))
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])
@@ -307,6 +313,7 @@ def main():
     p.add_argument("--ringer", default="sound", choices=["sound", "vibrate", "silent"])
     p.add_argument("--charging", action="store_true")
     p.add_argument("--pet", default="bloody", choices=list(PETS))
+    p.add_argument("--suit", action="store_true", help="enough agents are at work: the pet in its suit")
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")

@@ -44,6 +44,11 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: inset }) { mut v =>
                 v.col("head", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     kit.text(mut v, look, "title", .Title, pet.name)
+                    // In the suit: how many it took.
+                    if pet.suit && c.working > 0 {
+                        let said = if c.working == 1 { "1 agent working" } else { "${c.working} agents working" }
+                        kit.text(mut v, look, "count", .Body, said)
+                    }
                 }
                 work(board, c, mut v)
                 day(c, mut v, "health", "Opens Health")

@@ -72,7 +72,7 @@ priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(22.0), 32.0) 
 priv fn counted(c: next.Ctx) -> bool { c.working > 0 && c.look.pt(15.0) <= 17.25 }
 
 /// Where the home stack ends, from the top of the window.
-priv fn head_foot(c: next.Ctx) -> f32 {
+pub fn head_foot(c: next.Ctx) -> f32 {
     let count = if counted(c) { c.look.pt(c.look.meta.size) * c.look.meta.line } else { 0.0 }
     let numbers = if c.counting { c.look.pt(c.look.meta.size) * c.look.meta.line + c.look.gap } else { 0.0 }
     c.top + ABOVE + clock_wide(c) * DIGITS + UNDER + date_size(c) * 1.25 + count + numbers
@@ -120,6 +120,13 @@ priv fn flow<Msg>(mut v: ui.View<Msg>, said: str, font: ui.Font, widths: Vec<f32
     // "…" is as long as a space and two letters, so the length alone can't tell that a word went.
     if held != said.len() + 1 || (rows.len() > 0 && rows[rows.len() - 1].ends_with("…") && !said.ends_with("…")) { return [] }
     move rows
+}
+
+/// An ask is up, which the words beside him must keep.
+pub fn asked(c: next.Ctx) -> bool {
+    let found = false
+    for i in 0..c.model.home.lines.len() { if c.model.home.lines[i].kind == "session" { found = true } }
+    found
 }
 
 /// The top of the pet's room.

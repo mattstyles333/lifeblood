@@ -7,6 +7,15 @@ const PET_TALL: f32 = 0.14
 /// Smaller in Cast, where he stands against the time.
 pub const CAST_TALL: f32 = 0.095
 const PET_FEET: f32 = 0.775
+/// The suit (scene/host/mech.c) stands over the same feet: its height in the pet's, at most and at least. Under the
+/// least there is no room for it and he stays as he is.
+const SUIT_MOST: f32 = 2.0
+const SUIT_LEAST: f32 = 1.3
+/// On Strand it is held under the date, and beside an ask no wider than the pet.
+const SUIT_STRAND: f32 = 1.6
+const SUIT_STRAND_ASKED: f32 = 1.05
+/// Cast's time has little room beside it.
+pub const SUIT_CAST: f32 = 1.1
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
 /// His feet stay this far above the middle of the page marks.
@@ -21,6 +30,8 @@ pub struct PetRoom {
     /// The top of his space, in points; 0 while he isn't shown.
     pub top: f32 = 0.0
     pub tall: f32 = 0.0
+    /// The suit's height in `tall`s while he is in it, else 0.
+    pub suit: f32 = 0.0
     /// His middle across, in points; 0 before Home has been looked at, which is the window's middle.
     pub across: f32 = 0.0
     /// The quote has room between the lines and him.
@@ -52,6 +63,16 @@ pub fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
     std.num.max<f32>(edge, std.num.min<f32>(at, c.width - edge))
 }
 
+/// The suit's height in `tall`s for the room between `ceiling` and his `feet`, or 0 where it has none.
+priv fn suit_in(feet: f32, ceiling: f32, tall: f32, most: f32, least: f32) -> f32 {
+    if tall <= 0.0 { return 0.0 }
+    let k = std.num.min<f32>(most, (feet - ceiling) / tall)
+    if k < least { 0.0 } else { k }
+}
+
+/// How high the tallest thing of him stands, for touch and TalkBack.
+priv fn height(room: PetRoom) -> f32 { room.tall * std.num.max<f32>(room.suit, 1.0) }
+
 /// His middle across, as Home has him.
 fn pet_middle(c: next.Ctx) -> f32 { if c.pet.across > 0.0 { c.pet.across } else { c.width * 0.5 } }
 
@@ -62,6 +83,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let tall = f.c.pet.tall
     let quote = f.c.pet.quote
     let fitted = f.c.pet.fitted
+    let suit: f32 = 0.0
+    let worn = f.c.model.pet.suit
     f.c.pet.measuring = false
     let reset = false
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
@@ -84,6 +107,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         tall = next.home_strand.pet_tall(f.c) * f.c.height
         top = next.home_strand.pet_top(f.c)
         quote = true
+        if worn {
+            let asked = next.home_strand.asked(f.c)
+            let most = if asked { SUIT_STRAND_ASKED } else { SUIT_STRAND }
+            suit = suit_in(top + tall, next.home_strand.head_foot(f.c), tall, most, if asked { 1.0 } else { SUIT_LEAST })
+        }
     } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
         // While the page is not built or the sheet is up, the last answer stands.
         let home = within(.Home).child("home")
@@ -144,6 +172,15 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
         quote = always || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= limit
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
+        // The suit takes only room nothing else has: never the quote's, never a line's.
+        if worn && top > 0.0 {
+            let ceiling = if quote && f.c.pet.said > 0.0 { std.num.max<f32>(end, start + f.c.pet.said) } else { end }
+            suit = match f.c.look.stage {
+                .Cast => SUIT_CAST
+                .World => SUIT_MOST
+                _ => suit_in(top + tall, ceiling, tall, SUIT_MOST, SUIT_LEAST)
+            }
+        }
     }
     // While Home is not built, as when the sheet is up, the last place stands. Nor is it looked at while the pages
     // move: the node slides with Home, and the scene, the touch and TalkBack's box stay where the pages rested.
@@ -155,18 +192,19 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     }
     let read = at_home && top > 0.0
     let changed = top != f.c.pet.top || tall != f.c.pet.tall || quote != f.c.pet.quote || read != f.c.pet.read
-        || fitted != f.c.pet.fitted || across != f.c.pet.across
+        || fitted != f.c.pet.fitted || across != f.c.pet.across || suit != f.c.pet.suit
     f.c.pet.across = across
     f.c.pet.top = top
     f.c.pet.tall = tall
     f.c.pet.quote = quote
     f.c.pet.read = read
+    f.c.pet.suit = suit
     // Only after something changed, so this ends: words that aren't built are asked for once and no more.
     f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
     let shown = top > 0.0 && f.c.height > 0.0 && f.c.width > 0.0
     let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height},\"x\":${pet_middle(f.c) / f.c.width}}"
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height},\"x\":${pet_middle(f.c) / f.c.width},\"suit\":$suit}"
     } else {
         PET_HIDDEN
     }
@@ -192,11 +230,12 @@ pub fn Frame.pet_say(mut f: Frame, w: ui.Scene<Msg>, now: str, shown: bool) {
 pub fn Frame.on_pet(f: Frame, x: f32, y: f32) -> Option<(f32, f32)> {
     let room = f.c.pet
     if room.top <= 0.0 { return .None }
-    let half_wide = room.tall * PET_WIDE * 0.5
+    let high = height(room)
+    let half_wide = high * PET_WIDE * 0.5
     let dx = x - pet_middle(f.c)
-    let dy = room.top + room.tall * 0.5 - y
-    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return .None }
-    .Some((dx / half_wide, dy / (room.tall * 0.5)))
+    let dy = room.top + room.tall - high * 0.5 - y
+    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > high * 0.5 { return .None }
+    .Some((dx / half_wide, dy / (high * 0.5)))
 }
 
 /// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle.
@@ -217,12 +256,13 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     // Home shows the owner's day in how he carries himself; TalkBack is told it.
     for i in 0..c.model.pet.day.len() { label = "$label. ${c.model.pet.day[i].words}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
-        v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
-        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>
-            let left = pet_middle(c) - c.pet.tall * PET_WIDE * 0.5
+        let high = height(c.pet)
+        v.spacer("above", .Fill, .Fixed { pt: std.num.max<f32>(c.pet.top + c.pet.tall - high, 0.0) })
+        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            let left = pet_middle(c) - high * PET_WIDE * 0.5
             v.spacer("left", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-            v.text_box("him", label, .Fixed { pt: c.pet.tall * PET_WIDE }, .Fill, unseen)
+            v.text_box("him", label, .Fixed { pt: high * PET_WIDE }, .Fill, unseen)
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })
         }
     }
