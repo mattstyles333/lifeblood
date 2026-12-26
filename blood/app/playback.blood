@@ -3,7 +3,7 @@
 /// moves when they grow in or out.
 namespace next.playback
 
-pub enum Msg { Previous, Toggle, Next, Grant, GrantMedia }
+pub enum Msg { Previous, Toggle, Next, Grant }
 
 pub struct State {
     /// Music was paused or skipped from here: the controls stay, so that it can be started again.
@@ -39,7 +39,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if home.hint == "media" && !(c.hint is .Hidden) { media_hint(look, mut v, c.hint is .Shown) }
         v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: ROOM }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
@@ -53,28 +52,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
         }
     }
-}
-
-/// Quiet, and gone for good once pressed, as in the daily app. Not `live`, it only takes its room, to be measured:
-/// nothing of it is painted, pressed or read, and its other key tells the pet that it isn't there.
-priv fn media_hint(look: kit.Look, mut v: ui.View<Msg>, live: bool) {
-    let key = if live { "media_hint" } else { "media_unseen" }
-    let all = v.style(ui.Style { opacity: if live { 1.0 } else { 0.0 } })
-    v.col(key, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0), style: all }) { mut v =>
-        let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })
-        v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-            if live {
-                kit.row(mut v, look, "grant", "Tap so Opagent can see what’s playing", .GrantMedia) { mut v => media_words(look, mut v) }
-            } else {
-                kit.row_room(mut v, look, "grant") { mut v => media_words(look, mut v) }
-            }
-        }
-    }
-    if !live { v.decorative() }
-}
-
-priv fn media_words(look: kit.Look, mut v: ui.View<Msg>) {
-    kit.text(mut v, look, "words", .Meta, "Tap so Opagent can see what’s playing.", .Soft)
 }
 
 /// `body` in the middle of the page's width.
@@ -199,10 +176,6 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
         .Next => "next"
         .Grant => {
             out.send(.RingerAccess)
-            return
-        }
-        .GrantMedia => {
-            out.send(.Raw { json: "{\"do\":\"media_access\"}" })
             return
         }
     }

@@ -217,17 +217,6 @@ pub fn row<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, move msg:
     close_row_part(mut v, move g)
 }
 
-/// The room a `row` takes, with nothing to press: for measuring one before it is shown.
-pub fn row_room<Msg>(mut v: ui.View<Msg>, look: Look, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let tall = TOUCH + 8.0
-    v.stack(key, ui.Box { min_h: tall }) { mut v =>
-        v.row("body", ui.Box { min_h: tall, gap: look.gap, align: .Center, pad: pads(0.0, 8.0) }) { mut v =>
-            v.decorative()
-            body(mut v)
-        }
-    }
-}
-
 fn open_row_part<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, move msg: Msg) -> Pair {
     let id = hit_id(v, key)
     let tall = TOUCH + 8.0

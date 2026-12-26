@@ -227,10 +227,6 @@ internal class Commands(
                 "silent" -> model.setRinger(RingerVisual.Silent)
             }
             "ringer_access" -> askAccess(AccessScreen.Dnd, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            "media_access" -> {
-                model.dismissMediaHint()
-                askAccess(AccessScreen.Media, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            }
             // A pull past the first or the last page, let go.
             "end_google" -> model.openGoogleSearch(activity)
             "end_ai" -> model.openAi(activity, "")

@@ -149,7 +149,6 @@ internal fun homeSlice(s: HomeUiState): HomeSlice {
         },
         hint = when {
             s.silentHint && s.mode == RingerVisual.Silent -> "silent"
-            s.mediaHint -> "media"
             else -> ""
         },
         onboarding = when (s.onboarding) {
