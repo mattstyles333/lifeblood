@@ -4,6 +4,7 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -175,6 +176,8 @@ class MainActivity : BloodActivity() {
             classicForProcess = true
         }
 
+        // Classic is dark: a Blood home's splash must not stay with it.
+        splashScreen.setSplashScreenTheme(Resources.ID_NULL)
         setContent {
             FolioTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
