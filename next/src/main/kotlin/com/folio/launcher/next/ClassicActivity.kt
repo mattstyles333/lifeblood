@@ -313,8 +313,8 @@ class ClassicActivity : ComponentActivity() {
             onPin = model::pin,
             onReorder = model::reorderRail,
             onSetRinger = model::setRinger,
-            onOpenSettings = ::toSettings,
-            onOpenHealth = ::toSettings,
+            onOpenSettings = { toSettings() },
+            onOpenHealth = { toSettings("health") },
             onPickPhoto = onPhoto,
             onSetDefault = onRole,
             onSkipRole = model::skipRole,
@@ -377,8 +377,8 @@ class ClassicActivity : ComponentActivity() {
     }
 
     /** Settings are Blood's page: close this and let the home under it show them. */
-    private fun toSettings() {
-        BloodActivity.settingsAsked = true
+    private fun toSettings(group: String = "") {
+        BloodActivity.settingsAsked = group
         finish()
     }
 

@@ -187,7 +187,7 @@ internal class SettingsCommands(
             }
             // After the writes of earlier presses.
             withContext(disk) {}
-            if (!app.switchHome(Face.CLASSIC)) SettingsDesk.notice("Couldn't save that. Nothing changed.")
+            if (!app.switchHome(Face.CLASSIC)) SettingsDesk.notice("Couldn't save; home unchanged. Try again.")
         }
     }
 

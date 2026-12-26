@@ -207,6 +207,20 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         }.apply { invokeOnCompletion { done() } }
     }
 
+    /** As [follow]: a recreated view takes no route until it has the pages. */
+    private fun openAskedSettings() {
+        val group = settingsAsked ?: return
+        val sender = publisher ?: return
+        following?.cancel()
+        following = scope.launch {
+            withTimeoutOrNull(FOLLOW_LIMIT_MS) {
+                Services.viewModel(this@BloodActivity).state.first { it.pageLayoutReady }
+                sender.holds(Bridge.PAGES)
+            }
+            commands?.route("settings", reset = true, group = group)
+        }.apply { invokeOnCompletion { settingsAsked = null } }
+    }
+
     /** From [Bridge.command], on the main thread. */
     override fun command(json: ByteArray) {
         commands?.run(json)
@@ -265,11 +279,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             it.resumed()
             ears.look()
             Services.viewModel(this).refreshSystemState()
-            if (settingsAsked) {
-                settingsAsked = false
-                it.route("settings", reset = true)
-            }
         }
+        openAskedSettings()
         // The clock always draws a frame, so this return to the screen can be checked.
         watchDrawn()
         sayTime()
@@ -415,8 +426,11 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     }
 
     companion object {
-        /** A Compose screen closed itself for Settings: the home under it shows them as it comes back. */
-        internal var settingsAsked = false
+        /**
+         * A Compose screen closed itself for Settings: the home under it shows them as it comes back. The group's
+         * wire name, "" for the top, null when not asked.
+         */
+        internal var settingsAsked: String? = null
 
         /** This process has shown the Blood home, so [ClassicActivity] may stand on it. */
         internal var drawsHere = false

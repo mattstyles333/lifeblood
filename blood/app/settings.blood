@@ -13,8 +13,6 @@ pub enum Msg {
     Pick { to: kit.Theme }
     Open { group: Group }
     Back
-    /// Today's Settings.
-    Classic
     // One press each, sent as it is. A switch carries the value wanted.
     Fix { id: str }
     FixDismiss { id: str }
@@ -87,16 +85,6 @@ fn Group.key(g: Group) -> str {
         .Perms => "perms"
         .Health => "health"
         .About => "about"
-    }
-}
-
-/// Whether a group has a page here yet.
-priv fn drawn(g: Group) -> bool {
-    match g {
-        .Look | .Home | .About => true
-        .Day | .Links | .Health => next.settings_day.drawn(g)
-        .Agents | .Perms => next.settings_agents.drawn(g)
-        .Top => false
     }
 }
 
@@ -347,8 +335,7 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
             for g in GROUPS {
                 if g is .Look || !shown(s, g) { continue }
-                let msg: Msg = if drawn(g) { .Open { group: g } } else { .Classic }
-                kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, move msg)
+                kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, .Open { group: g })
             }
         }
     }
@@ -475,6 +462,18 @@ pub fn heading(s: State) -> ui.Id {
 /// The group's node, for Back's preview.
 pub fn group_id(s: State) -> ui.Id { root().child("frame").child("body").child(s.at.key()) }
 
+/// Opens the group with this wire name; any other name leaves things as they are.
+pub fn show(mut s: State, name: str) {
+    for g in GROUPS { if g.key() == name { enter(mut s, g) } }
+}
+
+priv fn enter(mut s: State, group: Group) {
+    put_away(mut s)
+    s.at = group
+    s.arriving = true
+    s.read_at = .Some(group_id(s).child("title").child("hit"))
+}
+
 /// One step out.
 pub fn back(mut s: State) {
     if s.at is .Top { return }
@@ -540,14 +539,8 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
     if asks { s.stale = [] }
     match m {
         .Pick { to } => if to != next.theme_of(c.model.look.theme) { out.go(.Theme { to }) }
-        .Open { group } => {
-            put_away(mut s)
-            s.at = group
-            s.arriving = true
-            s.read_at = .Some(group_id(s).child("title").child("hit"))
-        }
+        .Open { group } => enter(mut s, group)
         .Back => back(mut s)
-        .Classic => out.send(.Classic { screen: "settings" })
         .Fix { id } => out.send(.Fix { id: id.clone() })
         .FixDismiss { id } => out.send(.FixDismiss { id: id.clone() })
         .FixAbout { id } => s.open_fix = if s.open_fix == id { "" } else { id.clone() }

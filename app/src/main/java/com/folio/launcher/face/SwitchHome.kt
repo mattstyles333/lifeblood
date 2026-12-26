@@ -5,27 +5,37 @@ import com.folio.launcher.FolioApp
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** The preferences Settings' switches save with `apply()`, which a kill can outrun. */
-private val APPLIED = listOf("folio_hub_control", "routine", "folio_places", "notebook", "next_look")
+/** The preferences a switch in Settings is saved to with `apply()`, which a kill can outrun, or can fail to save. */
+private val APPLIED = listOf(
+    "folio_hub_control", "routine", "folio_places", "notebook", "next_look", "next_settings", "folio_update",
+)
+
+/** How long a switch of home waits for earlier presses to reach the disk. */
+private const val SAVE_LIMIT_MS = 5_000L
 
 /**
  * The owner's press on the other home: what earlier presses still have on the way to disk first, so that no switch
- * turned off comes back on, then the choice and a restart. False: the choice wasn't saved and nothing restarts.
+ * turned off comes back on, then the choice and a restart. False: something couldn't be saved in time, the home is
+ * unchanged and nothing restarts.
  */
 internal suspend fun FolioApp.switchHome(to: Face): Boolean {
     val ledger = face ?: return false
-    try {
-        // A commit that changes nothing still waits for the writes queued before it.
-        withContext(Dispatchers.IO) {
-            for (name in APPLIED) getSharedPreferences(name, Context.MODE_PRIVATE).edit().commit()
-        }
-        // Writes to the store go in order, so this one lands after every earlier press.
-        prefsStore.update { it }
+    val saved = try {
+        withTimeoutOrNull(SAVE_LIMIT_MS) {
+            // A commit that changes nothing still waits for the writes queued before it, and tries a failed one again.
+            val applied = withContext(Dispatchers.IO) {
+                APPLIED.map { getSharedPreferences(it, Context.MODE_PRIVATE).edit().commit() }.all { it }
+            }
+            // Writes to the store go in order, so this one lands after every earlier press.
+            prefsStore.update { it }
+            applied && hub.disconnectStored()
+        } == true
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
-        return false
+        false
     }
-    return ledger.choose(to)
+    return saved && ledger.choose(to)
 }

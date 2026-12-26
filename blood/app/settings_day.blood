@@ -53,14 +53,6 @@ const RAIN_STEP: u64 = 10
 const DAYS: [str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 const SHORT: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-/// Whether the group's page is here. Until it is, its row opens today's Settings.
-pub fn drawn(group: next.settings.Group) -> bool {
-    match group {
-        .Day | .Links | .Health => true
-        .Top | .Look | .Home | .Agents | .Perms | .About => false
-    }
-}
-
 pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.settings.Group, mut v: ui.View<Msg>) {
     match group {
         .Day => draw_day(s, c, slice, mut v)

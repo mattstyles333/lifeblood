@@ -543,7 +543,7 @@ private fun NewHomeRow() {
     var failed by remember { mutableStateOf(false) }
     SettingsRow(
         "New home",
-        why ?: if (failed) "Couldn't save that. Nothing changed." else "Use it instead of this one. Opagent restarts.",
+        why ?: if (failed) "Couldn't save; home unchanged. Try again." else "Use it instead of this one. Opagent restarts.",
         enabled = why == null,
     ) {
         if (why == null) scope.launch { failed = !app.switchHome(Face.BLOOD) }

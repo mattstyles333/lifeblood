@@ -60,9 +60,6 @@ pub fn leave(mut s: State) {
     s.messaging_open = false
 }
 
-/// Whether the group's page is here. Until it is, its row opens today's Settings.
-pub fn drawn(group: next.settings.Group) -> bool { group is .Agents | .Perms }
-
 priv fn named(what: str) -> ui.Id { ui.Id.none().child(what) }
 
 priv fn removal(list: str, pkg: str) -> str { "remove $list $pkg" }

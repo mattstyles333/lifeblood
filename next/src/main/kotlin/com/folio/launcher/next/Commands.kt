@@ -219,9 +219,9 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean, docket: Boolean = false) {
+    fun route(page: String, reset: Boolean, docket: Boolean = false, group: String = "") {
         if (reset) pages.show("home")
-        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket)).toByteArray())
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket, group = group)).toByteArray())
     }
 
     /** Opagent is no longer in sight: questions that were open end. */

@@ -139,7 +139,7 @@ makes every start classic, so no start reaches the Blood host and no note shows.
 - A hang in giving the scene's surface up is an ANR with the marker still set, so it counts: Android destroys the
   surface in `Activity.performStop` before `onStop` clears the marker (not on a relaunch that keeps the window).
 - The scene keeps its built GPU pipelines in `cache/scene.pipelines`, and one can crash the driver. `FaceLedger` deletes
-  the file at a start that finds the marker still set, and in `choose`, before any scene opens; an ordinary start keeps it.
+  the file at a start that finds the marker still set (before any scene opens) and in `choose`; an ordinary start keeps it.
 - The "Classic home" shortcut on Opagent's icon is the way back that needs nothing drawn. While every start is forced
   to classic it saves no choice.
 - A tapped notice (`notify/NoticeOnce`) acts once, also when Android relaunches the activity with its old intent, and
@@ -147,5 +147,5 @@ makes every start classic, so no start reaches the Blood host and no note shows.
 - Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood. Settings is
   not one: every way in opens Blood's own.
 - Choosing a home (Blood's Settings › Look › Use the classic home; classic Settings › New home, dimmed while every start is
-  forced to classic) waits for earlier switch writes, drops the scene's pipeline cache, saves the choice with `commit()` and
+  forced to classic) waits up to 5 s for earlier switch writes (if one fails or is late, nothing restarts), drops the scene's pipeline cache, saves the choice with `commit()` and
   kills the process. A death before the save leaves the old choice; after it, the next start has the new one.
