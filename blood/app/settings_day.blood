@@ -71,8 +71,8 @@ pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.setti
 }
 
 /// A button on these pages: its words are what is seen, `name` what a screen reader hears.
-priv fn pick(mut v: ui.View<Msg>, c: next.Ctx, key: str, name: str, seen: str, chosen: bool, locked: bool, move msg: Msg) {
-    kit.wide_button(mut v, c.look, key, seen, .Quiet, move msg, name, .Fill, chosen, locked)
+priv fn pick(mut v: ui.View<Msg>, c: next.Ctx, key: str, name: str, seen: str, chosen: bool, locked: bool, move msg: Msg, h: ui.Sizing = .Hug) {
+    kit.wide_button(mut v, c.look, key, seen, .Quiet, move msg, name, .Fill, chosen, locked, h)
 }
 
 /// A held button. A tap asks for a second one, which is how a screen reader presses it, and that is said on screen too.
@@ -146,8 +146,8 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
         kit.text(mut v, c.look, "voice-name", .Body, "Voice notes are written down by")
         let hub = day.voice == "hub"
         v.row("voice", ui.Box { gap: 8.0 }) { mut v =>
-            pick(mut v, c, "hex", "Hex: voice notes on this phone${if !hub { ", chosen" } else { "" }}", "Hex", !hub, false, .Voice { hub: false })
-            pick(mut v, c, "hub", "Your hub writes down voice notes${if hub { ", chosen" } else { "" }}", "Your hub", hub, false, .Voice { hub: true })
+            pick(mut v, c, "hex", "Hex: voice notes on this phone${if !hub { ", chosen" } else { "" }}", "Hex", !hub, false, .Voice { hub: false }, .Fill)
+            pick(mut v, c, "hub", "Your hub writes down voice notes${if hub { ", chosen" } else { "" }}", "Your hub", hub, false, .Voice { hub: true }, .Fill)
         }
         kit.notice_line(mut v, c.look, "voice-why", day.voice_why, .Soft)
     }

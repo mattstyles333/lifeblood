@@ -457,10 +457,13 @@ priv fn permission(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked, words: 
     kit.text(mut v, look, "cut", .Body, "$why Open it in OpenCode to approve.", .Soft)
 }
 
+priv const HOLD_WORDS: str = "Hold to approve"
+priv const READ_WORDS: str = "Read it first"
+
 /// "Read it first" until the end of the request has been seen, then the hold.
 priv fn approval(s: State, look: kit.Look, mut v: ui.View<Msg>) {
-    if s.read { kit.hold_button(mut v, look, "approve", "Hold to approve", s.serial, s.hold, |step| .Hold(step)) }
-    else { kit.button(mut v, look, "read_first", "Read it first", .Filled, .ReadFirst) }
+    if s.read { kit.hold_button(mut v, look, "approve", HOLD_WORDS, s.serial, s.hold, |step| .Hold(step)) }
+    else { kit.button(mut v, look, "read_first", READ_WORDS, .Filled, .ReadFirst) }
 }
 
 /// Approve and Deny, each keyed by the request, so focus and a first confirming press end with it.
@@ -488,14 +491,19 @@ struct Fit {
     no_room: bool
 }
 
-priv fn fit(s: State, c: next.Ctx) -> Fit {
+priv fn fit(s: State, c: next.Ctx, mut v: ui.View<Msg>) -> Fit {
     let look = c.look
     let button = std.num.max<f32>(kit.TOUCH, look.pt(look.body.size) * look.body.line + 22.0)
     // Three buttons one under the other may take two fifths of the screen.
     let short = c.height - c.top - c.bottom - c.keyboard < (button * 3.0 + 52.0) * 2.5
     let answers = live(s) && s.at.asks[0].kind == "permission" && (s.at.asks[0].approvable || s.at.asks[0].answerable)
     let side = short && answers && c.width >= 520.0
-    let need = if !answers { 0.0 } else if side { button } else { button * 2.0 + 8.0 }
+    // The first button's words may wrap, in its own column or across the foot.
+    let across = c.width - 16.0 - look.page_pad * 2.0
+    let wide = if side { (across - 16.0) * 1.5 / 3.5 } else { across }
+    let first = if s.read { HOLD_WORDS } else { READ_WORDS }
+    let hold = if answers && s.at.asks[0].approvable { kit.hold_height(mut v, look, first, wide) } else { button }
+    let need = if !answers { 0.0 } else if side { std.num.max<f32>(hold, button) } else { hold + button + 8.0 }
     let no_room = c.keyboard > 0.0 && c.height - c.top - c.bottom - c.keyboard < need + kit.TOUCH * 2.0 + 32.0
     Fit { short, answers, side, close_below: short && (c.keyboard > 0.0 || answers && !side), no_room }
 }
@@ -539,7 +547,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let words = says(s)
     // The colour every page stands on, made solid: the list must not show through.
     let ground = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
-    let f = fit(s, c)
+    let f = fit(s, c, mut v)
     let above = if f.short { 8.0 } else { 40.0 }
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + above, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look

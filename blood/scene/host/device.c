@@ -132,6 +132,12 @@ static bool allocate(Gpu *g, VkMemoryRequirements need, VkMemoryPropertyFlags be
     bool lazy = (g->memory.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT) != 0;
     *allocated = lazy ? 0 : need.size;
     g->bytes += *allocated;
+    for (uint32_t i = 0; lazy && i < sizeof(g->lazy) / sizeof(g->lazy[0]); i++) {
+        if (g->lazy[i].memory) continue;
+        g->lazy[i].memory = made;
+        g->lazy[i].size = need.size;
+        break;
+    }
     return true;
 }
 
@@ -182,6 +188,9 @@ bool gpu_image(Gpu *g, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits
 void gpu_image_close(Gpu *g, Image *i) {
     if (i->view) g->DestroyImageView(g->device, i->view, NULL);
     if (i->image) g->DestroyImage(g->device, i->image, NULL);
+    for (uint32_t k = 0; i->memory && k < sizeof(g->lazy) / sizeof(g->lazy[0]); k++) {
+        if (g->lazy[k].memory == i->memory) g->lazy[k].memory = VK_NULL_HANDLE;
+    }
     if (i->memory) g->FreeMemory(g->device, i->memory, NULL);
     g->bytes -= i->allocated;
     *i = (Image){ 0 };
