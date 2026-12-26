@@ -365,14 +365,16 @@ internal class HubSync(
     fun disconnect() {
         HubAttempt.abort()
         // Before the generation: a sync that reads the new one also sees this.
-        forgetting = scope.async { forgetPair() }
+        val mine = scope.async { forgetPair() }
+        forgetting = mine
         generation++
         configured = false
         lastForegroundAtMs = 0L
         stopQuoteTicker()
         HubScheduler.cancel(app)
         updateStatus { HubStatus(configured = false) }
-        scope.launch { syncLock.withLock { forget() } }
+        // Not once a Connect has saved a pair again, or a later Disconnect has taken over.
+        scope.launch { syncLock.withLock { if (forgetting === mine) forget() } }
     }
 
     /** False: a Disconnect still isn't on disk, so a restart now could bring the hub back. */
