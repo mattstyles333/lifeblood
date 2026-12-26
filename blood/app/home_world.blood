@@ -63,7 +63,10 @@ pub fn room(open: f32) -> f32 { IDLE + (CONTROLS - IDLE) * open }
 /// button, and the status bar shows the battery.
 pub fn foot(c: next.Ctx) -> f32 {
     let home = c.model.home
-    if controls_up(c) && home.hint.is_empty() && home.lines.len() > 0 && home.lines[0].kind == "session" { return 0.0 }
+    // The ask is the first session line wherever the hub ranks it (lines.order).
+    let asked = false
+    for i in 0..home.lines.len() { if home.lines[i].kind == "session" { asked = true } }
+    if asked && controls_up(c) && home.hint.is_empty() { return 0.0 }
     if home.charging || (home.charge > 0.0 && home.charge <= 0.15) { CHARGE } else { 0.0 }
 }
 
