@@ -102,7 +102,12 @@ needs { Host, Wall, ui.WindowHost } {
     if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     // A hold in Settings and the row in About both change it; the meter starts again when it is turned on.
     let counting: u32 = if app.frame.c.counting { 1 } else { 0 }
-    if Host.counting() != counting { Host.set_counting(counting) }
+    if Host.counting() != counting {
+        Host.set_counting(counting)
+        // Nothing old shows, and the shell sends a line at once and then each second, or stops.
+        app.frame.c.model.numbers = ""
+        app.frame.out.send(.Numbers { on: app.frame.c.counting })
+    }
     app.send()
     app.reply(more)
 }
@@ -138,9 +143,9 @@ priv fn App.field(app: App) -> Option<(u64, ui.Id)> {
     if app.frame.c.fields.find(d.id[up.to_u64()], id) is .Some(i) { .Some((i, id)) } else { .None }
 }
 
-/// Whether text is still to be warmed and may be now: never with a finger down or out of sight.
+/// Whether text is still to be warmed and may be now: never with a finger down, on a control or not, or out of sight.
 priv fn App.warming(app: App) -> bool {
-    app.frame.heard_home && !app.hidden && app.warmed < app.frame.warm_steps() && app.frame.finger.id.is_none()
+    app.frame.heard_home && !app.hidden && app.warmed < app.frame.warm_steps() && app.frame.finger.mode is .Idle
 }
 
 /// One small step of warming, in a frame where nothing moves. The page is laid out, which measures its words, and
@@ -149,8 +154,8 @@ priv fn App.warm(mut app: App, handle: u64, now_ns: u64) needs { ui.WindowHost }
     if !app.warming() { return }
     // The first one waits for the first slices to have been drawn.
     if app.warm_after == 0 { app.warm_after = now_ns + WARM_AFTER_TOUCH }
-    let still = app.frame.finger.mode is .Idle && std.f32.abs(app.frame.at(app.surface.inner.window) - app.frame.page.to_f32()) < 0.002
-    if now_ns < app.warm_after || !still || app.frame.turning || app.frame.busy || app.ringing { return }
+    // Not while anything moves: a list that coasts, the pager or the sheet settling, a layer on its way.
+    if now_ns < app.warm_after || app.surface.inner.window.wants_frame_now() || app.frame.turning || app.frame.busy || app.ringing { return }
     let scratch = if std.mem.replace(mut app.scratch, .None) is .Some(s) { s } else {
         let s = ui.android.Surface.new<Msg>(2048, .Dark)
         s.inner.window.input(mut app.frame, .Resize { width: app.frame.c.width, height: app.frame.c.height })
@@ -195,8 +200,6 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
     }
     if ev.kind == ui.android.EV_TEXT_SCALE {
         app.frame.c.look.text_sizes(data)
-        // The hint is measured again at the new size.
-        app.frame.c.hint_hidden = false
         app.warmed = 0
         app.frame.c.fields.dress(app.frame.c.look)
         app.surface.inner.window.invalidate()
@@ -234,6 +237,7 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         let cancelled = ev.kind == ui.engine.EV_BLUR
         // Only a finger that never went anywhere may tap.
         if g.mode is .Idle | .Watch || cancelled { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
+        app.warm_after = ev.t_ns + WARM_AFTER_TOUCH
         let (vx, vy) = g.track.speed(ev.t_ns)
         app.frame.finger_up(mut app.surface.inner.window, vx, vy, cancelled, ev.t_ns)
         return 0
@@ -275,6 +279,9 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     }
     if code == STOPPED {
         app.hidden = true
+        // The numbers of this look are not the next one's.
+        app.frame.c.model.numbers = ""
+        if app.frame.c.counting { app.surface.inner.window.invalidate() }
         app.frame.left(mut app.surface.inner.window)
         // No frames come while hidden, so nothing may be left waiting for one.
         app.flush(handle, now_ns)
@@ -381,6 +388,8 @@ priv fn App.scrolled(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [
     let dx = ev.a.to_f32() / 16.0
     let dy = ev.b.to_f32() / 16.0
     let coasting = (ev.mods >> 19) & 7
+    // A drag, its end and the coasting after it all put warming off.
+    app.warm_after = ev.t_ns + WARM_AFTER_TOUCH
     if coasting != 0 {
         app.stopped = coasting == ui.android.BACK_CANCEL
         if app.frame.finger.mode != .Idle { return ui.android.REQ_STOP_FLING }

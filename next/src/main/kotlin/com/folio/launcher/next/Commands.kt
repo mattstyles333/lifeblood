@@ -76,6 +76,7 @@ internal class Commands(
     private val pet: PetFeed,
     private val ears: Ears,
     private val tokens: AskTokens,
+    private val numbers: () -> Unit,
     private val post: (Int, ByteArray) -> Unit,
 ) {
     private val state: HomeUiState get() = model.state.value
@@ -274,6 +275,7 @@ internal class Commands(
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
             -> sessions.run(c)
             "skip_role" -> model.skipRole()
+            "numbers" -> numbers()
             else -> if (!settings.run(c)) pages.run(c)
         }
     }
