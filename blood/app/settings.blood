@@ -24,6 +24,7 @@ pub enum Msg {
     Clock { on: bool }
     Photo { act: str }
     ClassicHome { on: bool }
+    Sessions { on: bool }
     SetDefault
     SetAi { key: str }
     Unhide { key: str }
@@ -386,7 +387,7 @@ priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.value_row(mut v, c.look, "previous", kit.Setting { label: "Previous picture", state: "The one before this", disabled: photo.busy }, .Photo { act: "previous" })
     }
     kit.section(mut v, c.look, "classic_head", "Classic home")
-    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Today's home instead of this one. Not available yet." }, look.classic, |on| .ClassicHome { on })
+    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Instead of this one. Opagent restarts." }, look.classic, |on| .ClassicHome { on })
 }
 
 priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
@@ -401,6 +402,9 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if gives != "" { kit.text(mut v, c.look, "default_gives", .Body, gives) }
         kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set Opagent as your home app")
     }
+    kit.section(mut v, c.look, "pages_head", "Pages")
+    let pages = if home.open_code_set { "Your OpenCode sessions on their own page. A page order from your hub can leave it out." } else { "Connect OpenCode first" }
+    kit.switch_row(mut v, c.look, "sessions_page", kit.Setting { label: "Sessions page", help: pages, disabled: !home.open_code_set }, home.sessions, |on| .Sessions { on })
     kit.section(mut v, c.look, "ask_head", "Ask app")
     if home.ais.is_empty() {
         kit.value_row(mut v, c.look, "no_ai", kit.Setting { label: "No Ask app found", state: "Install Grok, ChatGPT, Gemini, Claude or OpenCode", disabled: true }, .SetDefault)
@@ -552,6 +556,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Clock { on } => out.send(.SetClock { on })
         .Photo { act } => out.send(.Photo { act: act.clone() })
         .ClassicHome { on } => out.send(.ClassicHome { on })
+        .Sessions { on } => out.send(.SetSessions { on })
         .SetDefault => out.send(.SetDefault)
         .SetAi { key } => if key != "" { out.send(.SetAi { key: key.clone() }) }
         .Unhide { key } => out.send(.Unhide { key: key.clone() })

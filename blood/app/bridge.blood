@@ -118,6 +118,7 @@ pub enum Command {
     /// "choose", "roll", "bing" or "previous".
     Photo { act: str }
     ClassicHome { on: bool }
+    SetSessions { on: bool }
     SetDefault
     /// "Not now" to being the home app.
     SkipRole
@@ -227,6 +228,7 @@ pub fn Command.json(c: Command) -> str {
         .SetClock { on } => "{\"do\":\"set_clock\",\"on\":${on}}"
         .Photo { act } => "{\"do\":\"photo\",\"act\":${quoted(act)}}"
         .ClassicHome { on } => "{\"do\":\"classic_home\",\"on\":${on}}"
+        .SetSessions { on } => "{\"do\":\"set_sessions\",\"on\":${on}}"
         .SetDefault => "{\"do\":\"set_default\"}"
         .SkipRole => "{\"do\":\"skip_role\"}"
         .SetAi { key } => "{\"do\":\"set_ai\",\"key\":${quoted(key)}}"

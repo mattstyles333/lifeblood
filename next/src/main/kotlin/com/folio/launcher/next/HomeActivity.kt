@@ -253,6 +253,10 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             it.resumed()
             ears.look()
             Services.viewModel(this).refreshSystemState()
+            if (settingsAsked) {
+                settingsAsked = false
+                it.route("settings", reset = true)
+            }
         }
         // The clock always draws a frame, so this return to the screen can be checked.
         watchDrawn()
@@ -399,6 +403,9 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     }
 
     companion object {
+        /** A Compose screen closed itself for Settings: the home under it shows them as it comes back. */
+        internal var settingsAsked = false
+
         /** This process has shown the Blood home, so [ClassicActivity] may stand on it. */
         internal var drawsHere = false
             private set

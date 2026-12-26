@@ -8,6 +8,9 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.net.toUri
 import com.folio.launcher.FolioApp
+import com.folio.launcher.face.switchHome
+import com.folio.launcher.face.Face
+import com.folio.launcher.data.HomeStyle
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.MotionSpeed
@@ -96,7 +99,8 @@ internal class SettingsCommands(
                 "bing" -> model.nextBingPrint()
                 "previous" -> model.previousPrint()
             }
-            "classic_home" -> SettingsDesk.notice("Not yet")
+            "classic_home" -> if (!trial && on == true) classicHome()
+            "set_sessions" -> on?.let { model.setHomeStyle(if (it) HomeStyle.Sessions else HomeStyle.Print) }
             "set_default" -> setDefault()
             "set_ai" -> c.text("key").let { key ->
                 if (model.state.value.aiInstalled.any { it.name == key }) model.setAi(key)
@@ -172,6 +176,19 @@ internal class SettingsCommands(
             "diagnostics" -> if (on != null && model.state.value.diagnosticsBuiltIn) model.setDiagnostics(on)
         }
         return true
+    }
+
+    /** To the classic home, which restarts Opagent. A save still on its way to the hub would be lost with this process. */
+    private fun classicHome() {
+        saving.launch {
+            if (SettingsDesk.local.value.pending != null) {
+                SettingsDesk.notice("Still saving. Press again in a moment.")
+                return@launch
+            }
+            // After the writes of earlier presses.
+            withContext(disk) {}
+            if (!app.switchHome(Face.CLASSIC)) SettingsDesk.notice("Couldn't save that. Nothing changed.")
+        }
     }
 
     /**
@@ -554,7 +571,7 @@ internal class SettingsCommands(
         val saving = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
         val NAMES = setOf(
-            "set_motion", "set_clock", "photo", "classic_home", "set_default", "set_ai", "reset_pins", "connect",
+            "set_motion", "set_clock", "photo", "classic_home", "set_sessions", "set_default", "set_ai", "reset_pins", "connect",
             "disconnect", "sync_now", "jev_paste", "jev_remove", "line_source", "gym_days", "rain", "auto_file",
             "routine", "places", "place_here", "voice", "tools", "tool", "tools_allow", "change_undo", "control", "a11y",
             "shizuku", "shizuku_grant", "app_guard", "fix", "fix_dismiss", "grant", "grant_all", "sound_play",

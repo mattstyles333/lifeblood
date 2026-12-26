@@ -56,7 +56,6 @@ import com.folio.launcher.search.AppPicker
 import com.folio.launcher.settings.HubSettingsPage
 import com.folio.launcher.settings.OpenCodeConnectForm
 import com.folio.launcher.settings.PlaceConfirm
-import com.folio.launcher.settings.SettingsScreen
 import com.folio.launcher.ui.FolioTheme
 import com.folio.launcher.update.HomeInFront
 import kotlinx.coroutines.Dispatchers
@@ -64,9 +63,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Opagent's Compose screens, for what Blood does not draw yet: [open] takes "settings", "connect", "onboarding" or a page's
- * wire name. On top of the Blood home in the same task; Back, or a swipe to the home page, returns to it. The callbacks are
- * `MainActivity`'s, without the hub, the phone tools' permissions and the updates: those are in Blood's Settings.
+ * Opagent's Compose screens, for what Blood does not draw yet: [open] takes "connect", "onboarding", a picker or a
+ * page's wire name. Settings are not among them: Blood draws all of them.
+ * On top of the Blood home in the same task; Back, or a swipe to the home page, returns to it. The callbacks are
+ * `MainActivity`'s.
  */
 class ClassicActivity : ComponentActivity() {
     private var bare = false
@@ -124,8 +124,8 @@ class ClassicActivity : ComponentActivity() {
     @Composable
     private fun Classic(model: HomeViewModel, first: String) {
         val live by model.state.collectAsStateWithLifecycle()
-        var screen by rememberSaveable { mutableStateOf(first) }
-        fun back() = if (screen == first) finish() else screen = first
+        val screen = first
+        fun back() = finish()
 
         val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             uri?.let(model::setWallpaper)
@@ -170,32 +170,6 @@ class ClassicActivity : ComponentActivity() {
             role.launch(RingerController.roleIntent(this))
         }
         when (screen) {
-            "settings", "settings_health" -> SettingsScreen(
-                startHealth = screen == "settings_health",
-                state = live,
-                onBack = ::back,
-                onPickPhoto = onePhoto,
-                onPickPhotos = { pickPhotos.launch(PickVisualMediaRequest(ImageOnly, isOrderedSelection = true)) },
-                onNextBing = model::nextBingPrint,
-                onPreviousPrint = model::previousPrint,
-                onShowClock = model::setShowClock,
-                onDiagnostics = model::setDiagnostics,
-                onResetPins = model::resetPins,
-                onSetDefault = askRole,
-                onUnhideApp = model::unhideApp,
-                onCycleAi = model::cycleAi,
-                onHomeStyle = model::setHomeStyle,
-                onCycleMotionSpeed = model::cycleMotionSpeed,
-                onSetOpenRouterKey = model::setOpenRouterKey,
-                onClearOpenRouterKey = model::clearOpenRouterKey,
-                onRetryOpenRouterKey = model::retryOpenRouterKey,
-                onConnectOpenCode = model::connectOpenCode,
-                onOpenCodeSaved = model::savedOpenCode,
-                onClearOpenCode = model::clearOpenCode,
-                onOpenUsageAccess = { model.openAccess(AccessScreen.Usage) },
-                onOpenNotificationAccess = { model.openAccess(AccessScreen.Media) },
-                onUndoAgentChange = model::undoAgentChange,
-            )
             "connect" -> Box(Modifier.fillMaxSize().background(Color.Black)) {
                 OpenCodeConnectForm(
                     accent = live.accent,
@@ -218,7 +192,7 @@ class ClassicActivity : ComponentActivity() {
                 }
             }
             "guard_protected", "guard_messaging" -> GuardPicker(live, screen == "guard_protected", ::back)
-            else -> if (screen.startsWith(PLACE)) PlaceHere(screen.removePrefix(PLACE), ::back) else Pages(model, live, screen, onSettings = { screen = it }, onPhoto = onePhoto, onRole = askRole)
+            else -> if (screen.startsWith(PLACE)) PlaceHere(screen.removePrefix(PLACE), ::back) else Pages(model, live, screen, onPhoto = onePhoto, onRole = askRole)
         }
     }
 
@@ -292,7 +266,6 @@ class ClassicActivity : ComponentActivity() {
         model: HomeViewModel,
         live: HomeUiState,
         screen: String,
-        onSettings: (String) -> Unit,
         onPhoto: () -> Unit,
         onRole: () -> Unit,
     ) {
@@ -340,8 +313,8 @@ class ClassicActivity : ComponentActivity() {
             onPin = model::pin,
             onReorder = model::reorderRail,
             onSetRinger = model::setRinger,
-            onOpenSettings = { onSettings("settings") },
-            onOpenHealth = { onSettings("settings_health") },
+            onOpenSettings = ::toSettings,
+            onOpenHealth = ::toSettings,
             onPickPhoto = onPhoto,
             onSetDefault = onRole,
             onSkipRole = model::skipRole,
@@ -398,8 +371,15 @@ class ClassicActivity : ComponentActivity() {
             onServicePlayed = model::markServicePlayed,
             onQuickAnswer = model::sendQuickAnswer,
             onClosePeek = model::closePeek,
+            onPeekNoticeShown = model::noticeShown,
         )
         if (onboarding) BackHandler { finish() }
+    }
+
+    /** Settings are Blood's page: close this and let the home under it show them. */
+    private fun toSettings() {
+        BloodActivity.settingsAsked = true
+        finish()
     }
 
     private fun go(intent: Intent) {
@@ -414,7 +394,7 @@ class ClassicActivity : ComponentActivity() {
         private const val PLACE = "place_"
 
         private fun known(screen: String) =
-            screen in setOf("settings", "connect", "onboarding") ||
+            screen in setOf("connect", "onboarding") ||
                 // Settings' native screens. Nothing of the hub or the phone-control lists opens in the trial.
                 screen in setOf("photo", "roll") ||
                 !trial && (screen in setOf("connect_hub", "guard_protected", "guard_messaging") || screen.startsWith(PLACE)) ||

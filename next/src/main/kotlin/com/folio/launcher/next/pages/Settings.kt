@@ -16,6 +16,7 @@ import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.BrainStatus
+import com.folio.launcher.data.HomeStyle
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.MotionSpeed
 import com.folio.launcher.data.OpenCodeLink
@@ -100,6 +101,8 @@ internal data class HomeBlock(
     val aiLabel: String,
     val ais: List<AiChoice>,
     val hidden: List<KeyLabel>,
+    val sessions: Boolean,
+    val openCodeSet: Boolean,
     val usageAccess: Boolean,
     val mediaAccess: Boolean,
 )
@@ -461,6 +464,8 @@ internal object SettingsDesk {
             .distinctBy { it.packageName }
             .sortedWith(compareBy(Ranking.labelOrder()) { it.label })
             .map { KeyLabel(it.key, it.label) },
+        sessions = s.homeStyle == HomeStyle.Sessions,
+        openCodeSet = s.openCodeLink != OpenCodeLink.NotSet,
         usageAccess = s.hasUsageAccess,
         mediaAccess = s.hasNowPlayingAccess,
     )

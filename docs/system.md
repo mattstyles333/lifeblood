@@ -144,4 +144,8 @@ makes every start classic, so no start reaches the Blood host and no note shows.
   to classic it saves no choice.
 - A tapped notice (`notify/NoticeOnce`) acts once, also when Android relaunches the activity with its old intent, and
   is dropped if Opagent leaves the screen or Home is pressed while it still waits for Blood's pages.
-- Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood.
+- Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood. Settings is
+  not one: every way in opens Blood's own.
+- Choosing a home (Blood's Settings › Look › Use the classic home; classic Settings › New home, dimmed while every start is
+  forced to classic) waits for earlier switch writes, drops the scene's pipeline cache, saves the choice with `commit()` and
+  kills the process. A death before the save leaves the old choice; after it, the next start has the new one.

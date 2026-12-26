@@ -47,6 +47,9 @@ pub struct HomeBlock {
     @std.Json(rename: "aiLabel") pub ai_label: str = ""
     pub ais: Vec<AiChoice> = []
     pub hidden: Vec<KeyLabel> = []
+    /// The owner wants the Sessions page; never true without OpenCode.
+    pub sessions: bool = false
+    @std.Json(rename: "openCodeSet") pub open_code_set: bool = false
     @std.Json(rename: "usageAccess") pub usage_access: bool = false
     @std.Json(rename: "mediaAccess") pub media_access: bool = false
 }

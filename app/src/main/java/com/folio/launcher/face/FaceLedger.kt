@@ -129,6 +129,13 @@ internal class FaceLedger(context: Context) {
         restart()
     }
 
+    /** Why the Blood home can't be chosen here, or null. */
+    fun noBlood(): String? = when {
+        FORCE_CLASSIC -> "Not switched on in this version"
+        !vulkan() -> "This phone can't run it: it needs Vulkan 1.1"
+        else -> null
+    }
+
     /** The owner picks a home; the process restarts into it. False, and no restart, if it couldn't be saved. */
     @Synchronized
     fun choose(choice: Face): Boolean {

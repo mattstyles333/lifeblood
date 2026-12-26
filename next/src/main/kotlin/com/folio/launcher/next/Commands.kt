@@ -269,7 +269,10 @@ internal class Commands(
             "buzz" -> buzz(c.text("kind"))
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
-            "classic" -> ClassicActivity.open(activity, c.text("screen"))
+            // Settings is Blood's own page, whoever asks for it.
+            "classic" -> c.text("screen").let {
+                if (it == "settings") route("settings", reset = true) else ClassicActivity.open(activity, it)
+            }
             "line_tap" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { line ->
                 model.tapHomeLine(line.id)
                 line.action?.let(lines::perform)
