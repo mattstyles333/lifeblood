@@ -5,6 +5,10 @@ import androidx.core.content.edit
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.SessionState
+import com.folio.launcher.hub.Sky
+import com.folio.launcher.hub.Weather
+import com.folio.launcher.places.PlaceState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -44,7 +48,7 @@ internal class PetStore(context: Context) {
 
 /** What Home is told: whether there is a pet, what it is called, and what it may say of itself. "" is unknown. */
 @Serializable
-internal data class PetSlice(val on: Boolean, val state: String, val name: String)
+internal data class PetSlice(val on: Boolean, val state: String, val name: String, val around: String = "")
 
 /** `PetInput` of `blood/scene/pet.blood`, field for field and with its numbers. */
 internal data class PetInput(
@@ -125,13 +129,13 @@ internal class PetFeed {
         PetInput(mood.state, 0, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
     }
 
-    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean): PetSlice {
+    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String): PetSlice {
         pet = chosen
         mood = now
         month = monthNow
         calm = still
         offer()
-        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called)
+        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around)
     }
 
     /** A tap on his space, the finger's place from his middle: right and up, -1..1. */
@@ -152,4 +156,29 @@ internal class PetFeed {
     private fun offer() {
         toScene?.invoke(input(), place)
     }
+}
+
+/**
+ * The weather and the place as the pet's page says them, a line each. Only what is known: no weather older than the
+ * store allows, no place the phone hasn't settled. Never logged.
+ */
+internal fun petAround(weather: Weather?, place: PlaceState): String {
+    val at = (place as? PlaceState.At)?.name
+    val sky = when (weather?.sky) {
+        Sky.Clear -> "Clear"
+        Sky.Cloudy -> "Cloudy"
+        Sky.Fog -> "Foggy"
+        Sky.Rain -> "Raining"
+        Sky.Snow -> "Snowing"
+        Sky.Storm -> "Stormy"
+        Sky.Unknown, null -> null
+    }
+    // Weather for where the phone is, or for the saved place it is at, goes on one line with the place.
+    val there = weather?.place?.takeUnless { it.equals("here", true) || it.equals(at, true) }
+    val outside = sky?.let { "$it, ${weather!!.tempC.roundToInt()}°" }
+    return listOfNotNull(
+        outside?.let { words -> words + ((there ?: at)?.let { " at $it" } ?: "") },
+        at?.takeIf { outside == null || there != null }?.let { "At $it" },
+        "Out".takeIf { place == PlaceState.Out },
+    ).joinToString("\n")
 }

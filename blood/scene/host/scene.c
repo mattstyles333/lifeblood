@@ -2,6 +2,7 @@
 #include "gpu.h"
 
 #include <dlfcn.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -247,7 +248,10 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         return true;
     }
     const float passed = dt < 0.05f ? dt : 0.05f;
-    if (leaving || changing) {
+    // Pet page: given another place while showing (Home's and his page's), he fades out where he was and in at the new one.
+    const bool moving = here && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm && !s->offscreen
+        && (fabsf(pet->feet - s->pet_feet) > 0.15f || fabsf(pet->tall - s->pet_tall) > 0.02f);
+    if (leaving || changing || moving) {
         s->pet_alpha -= passed / PET_LEAVE_S;
         if (s->pet_alpha <= 0.0f) {
             s->pet_alpha = 0.0f;

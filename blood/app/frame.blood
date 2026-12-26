@@ -77,6 +77,11 @@ const SPARE: f32 = 200.0
 /// Rows built beyond each end of what shows, so that a scroll rebuilds once in a few rows.
 const SPARE_ROWS: u64 = 2
 /// How far a finished Back preview goes: a layer shrinks, the sheet sinks, a page moves over.
+/// The pet on his own page: how near the pager is before he comes in, and his height, most and least, as parts of the
+/// window's.
+const PET_PAGE_NEAR: f32 = 0.25
+const PET_PAGE_TALL: f32 = 0.2
+const PET_PAGE_LEAST: f32 = 0.08
 const SHRINK: f32 = 0.08
 const SINK: f32 = 0.18
 const LEAN: f32 = 0.14
@@ -247,7 +252,7 @@ priv fn Frame.follow_marks(f: Frame, mut w: ui.Scene<Msg>) {
     for i in 0..f.pages.len() {
         let near = ui.clamp01(1.0 - std.f32.abs(at - i.to_f32()))
         let page = f.pages[i]
-        if page is .Home | .Sessions { shown += near }
+        if page is .Home | .Sessions | .Pet { shown += near }
         if page is .Home { docked += near }
         let id = mark_row_id().child(page.name())
         next.home.move_to(mut w, id.child("on"), .Alpha, near)
@@ -527,6 +532,8 @@ pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
     // The Look page is there even when the owner's order leaves Settings out.
     if !list.contains(.Settings) { list.push(.Settings) }
+    // The pet's page comes last, and only while there is a pet.
+    if f.c.model.pet.on { list.push(.Pet) }
     if list == f.pages { return }
     f.drop_finger(mut w)
     f.pages = move list
@@ -838,6 +845,38 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     true
 }
 
+/// Once a frame, after the layout: where he stands. His own page takes him once the pager is nearly on it, and Home's
+/// room has him otherwise, so he is never in two places.
+pub fn Frame.pet_step(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let at = f.at(w)
+    for i in 0..f.pages.len() {
+        if f.pages[i] is .Pet && std.f32.abs(at - i.to_f32()) <= PET_PAGE_NEAR { return f.pet_page_fit(w) }
+    }
+    f.pet_fit(w)
+}
+
+/// He stands at the foot of the page's box, as large as it and the window's width allow. Scrolled off the top, or with
+/// no room for him, he isn't drawn.
+priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let now = "{\"do\":\"pet_place\",\"shown\":false}"
+    let h = f.c.height
+    if h > 0.0 && f.sheet == 0.0 && w.rect_of(within(.Pet).child("page").child("him")) is .Some(r) {
+        let tall = std.num.min<f32>(std.num.min<f32>(PET_PAGE_TALL * h, r.h * 0.6), f.c.width / 2.3)
+        let top = r.y + r.h - tall * 1.12
+        if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
+            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h}}"
+        }
+    }
+    // Home's own element for TalkBack is not over this page.
+    let read = f.c.pet.read
+    f.c.pet.read = false
+    if now != f.c.pet.told {
+        f.c.pet.told = now.clone()
+        f.out.send(.Raw { json: now.clone() })
+    }
+    read
+}
+
 /// Tells the pages which of them the pager shows. True if one has just come or gone.
 pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let at = f.at(w)
@@ -855,7 +894,7 @@ pub fn Frame.holds(f: Frame, w: ui.Scene<Msg>, code: i32) -> bool {
     if f.sheet != 0.0 || f.top_layer() is .Some(_) { return false }
     if !(f.finger.mode is .Pages) && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { return false }
     let page = f.pages[f.page]
-    if code == SESSIONS { return !(page is .Sessions) }
+    if code == SESSIONS { return !(page is .Sessions) && !(page is .Pet) }
     if code == NOTES { return !(page is .Notebook) }
     if code == FEED { return !(page is .Feed) }
     if code == DAY { return !(page is .Day) }
@@ -864,7 +903,8 @@ pub fn Frame.holds(f: Frame, w: ui.Scene<Msg>, code: i32) -> bool {
     if code == SETTINGS { return !(page is .Settings) }
     // Sessions reads the home slice too.
     if code == HOME { return !(page is .Home) && !(page is .Sessions) }
-    if code == CLOCK || code == PET { return !(page is .Home) }
+    if code == CLOCK { return !(page is .Home) }
+    if code == PET { return !(page is .Home) && !(page is .Pet) }
     false
 }
 

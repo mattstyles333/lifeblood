@@ -1,0 +1,79 @@
+/// The pet's own page, last in the pager while there is a pet. The scene draws him into the page's box (`pet_step` in
+/// `frame.blood`); here are his name, what he is working on, the weather and place, and the way to another pet. What
+/// isn't known isn't said.
+namespace next.pet_page
+
+pub enum Msg {
+    /// A session's own number on the board.
+    Open { n: u64 }
+    Poke
+    Pick { to: u64 }
+}
+
+/// The names a `pet` command takes, in the order of `NAMES`.
+const WIRES: [str; 3] = ["bloody", "gimbal", "oxide"]
+const NAMES: [str; 3] = ["Bloody", "Gimbal", "Oxide"]
+
+/// The box kept for him, as part of the window's height. With large words he has less.
+const ROOM: f32 = 0.40
+const ROOM_LARGE: f32 = 0.24
+/// The most sessions named under him.
+const MOST_WAITING: u64 = 1
+const MOST_RUNNING: u64 = 2
+
+pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let pet = c.model.pet
+    let pad = ui.Insets { left: look.page_pad, top: c.top, right: look.page_pad, bottom: c.bottom + 40.0 }
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad }) { mut v =>
+        let room = (if look.pt(15.0) > 20.0 { ROOM_LARGE } else { ROOM }) * c.height
+        let label = if pet.state.is_empty() { pet.name.clone() } else { "${pet.name}, ${pet.state}" }
+        // Never seen: he is behind it. A press is a touch for him, and TalkBack reads it as him.
+        kit.row(mut v, look, "him", label, .Poke) { mut v => v.spacer("room", .Fill, .Fixed { pt: room }) }
+        v.col("head", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            kit.text(mut v, look, "title", .Title, pet.name)
+        }
+        work(board, c, mut v)
+        if !pet.around.is_empty() { kit.text(mut v, look, "around", .Body, pet.around) }
+        let on = 0u64
+        for i in 0..3u64 { if NAMES[i] == pet.name { on = i } }
+        kit.tabs(mut v, look, "who", NAMES, on, |i| .Pick { to: i })
+    }
+}
+
+/// What he is working on, in the words of his own state, and the sessions behind it, each opening as on Home.
+priv fn work(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
+    let state = c.model.pet.state
+    if state.is_empty() { return }
+    // A board that is out of reach, or from before this start, lists nothing.
+    let live = state == "needs you" || state == "working" || state == "busy"
+    let waiting = if live { board.waiting.len() } else { 0u64 }
+    let running = if live { board.running.len() } else { 0u64 }
+    if waiting > 0 {
+        let words = if waiting == 1 { "1 needs you" } else { "$waiting need you" }
+        kit.text(mut v, c.look, "needs", .Body, words, .Accent)
+    }
+    if running > 0 {
+        let words = if running == 1 { "1 session working" } else { "$running sessions working" }
+        kit.text(mut v, c.look, "working", .Body, words)
+    }
+    if !live {
+        let words = if state == "asleep" { "Asleep" } else if state == "done" { "Done" }
+            else if state == "offline" { "Offline" } else { "Nothing running" }
+        kit.text(mut v, c.look, "state", .Body, words)
+        return
+    }
+    v.col("sessions", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..std.num.min<u64>(waiting, MOST_WAITING) { session(board.waiting[i], c, i, mut v) }
+        // One fewer under an ask, so that the names below stay clear of the page marks.
+        for i in 0..std.num.min<u64>(running, MOST_RUNNING - std.num.min<u64>(waiting, MOST_WAITING)) { session(board.running[i], c, MOST_WAITING + i, mut v) }
+    }
+}
+
+priv fn session(r: next.sessions.Row, c: next.Ctx, at: u64, mut v: ui.View<Msg>) {
+    v.col_ix(at, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        kit.value_row(mut v, c.look, "row", kit.Setting { label: r.title.clone(), state: r.since.clone() }, .Open { n: r.n })
+    }
+}
+
+pub fn wire(to: u64) -> str { WIRES[std.num.min<u64>(to, 2u64)] }

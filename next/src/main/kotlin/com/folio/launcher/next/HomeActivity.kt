@@ -34,11 +34,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.bloodlang.ui.BloodView
@@ -146,6 +149,7 @@ class HomeActivity : Activity() {
     }
 
     /** Joins the interface to Opagent's services, both ways. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun connect(view: BloodView, ground: SceneView) {
         val model = Services.viewModel(this)
         val tokens = AskTokens(model::mintAskToken)
@@ -154,9 +158,15 @@ class HomeActivity : Activity() {
         }
         // Collected on the main thread, where [PetFeed] lives; the publisher reads the result from its own.
         val petSlice = MutableStateFlow(PetSlice(false, "", ""))
+        val app = application as FolioApp
+        // Read only while there is a pet to say it.
+        val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
+            if (on) combine(app.weather.state, app.places.states, ::petAround) else flowOf("")
+        }
         scope.launch {
-            combine(pets.pet, model.state, calm, hour) { chosen, state, still, at ->
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still)
+            val mood = combine(model.state, calm, hour) { state, still, at -> Triple(state, still, at) }
+            combine(pets.pet, mood, around) { chosen, (state, still, at), outside ->
+                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, outside)
             }.collect { petSlice.value = it }
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
