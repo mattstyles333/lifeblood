@@ -136,7 +136,10 @@ pub fn Frame.most(f: Frame) -> f32 {
     std.num.max<f32>(0.0, f.c.height - f.c.top - GAP - next.dock.HEIGHT - f.c.bottom)
 }
 
-pub fn Frame.peek(f: Frame) -> f32 { gesture.sheet_peek(next.apps.ROW, f.most()) }
+pub fn Frame.peek(f: Frame) -> f32 {
+    let row = if f.c.look.stage is .Plain { next.apps.ROW } else { next.apps.row_height(f.c) }
+    gesture.sheet_peek(row, f.most())
+}
 
 pub fn Frame.top_layer(f: Frame) -> Option<u64> {
     let found: Option<u64> = .None
@@ -365,10 +368,13 @@ priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
     let still = v.style(ui.Style { transition: .Snap })
     v.stack("sheet", ui.Box { w: .Fill, h: .Fixed { pt: high + SPARE }, min_h: high + SPARE, style: still }) { mut v =>
         let round = c.look.corner_panel
-        let ground = v.style(ui.Style {
-            bg: .Some(c.look.panel), border: .Some(c.look.edge), border_w: 1.0,
-            radii: .Some(ui.CornerRadii.new(round, round, 0.0, 0.0)),
-        })
+        // In a stage the sheet is part of the scene: it has no ground to be seen.
+        let ground = if c.look.stage is .Plain {
+            v.style(ui.Style {
+                bg: .Some(c.look.panel), border: .Some(c.look.edge), border_w: 1.0,
+                radii: .Some(ui.CornerRadii.new(round, round, 0.0, 0.0)),
+            })
+        } else { still }
         v.stack("ground", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
             // While the sheet is up its blank parts take the press, so that none falls through to the page behind. Under
             // the sheet's own buttons, and nothing to TalkBack.
@@ -635,7 +641,8 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
     // Past its first rest the sheet covers the page, which would show through it.
     let first = f.peek()
-    let covered = std.num.clamp((f.pull(w) - first) / std.num.max<f32>(f.most() - first, 1.0) * 2.0, 0.0, 1.0)
+    // A sheet with no ground has nothing to hide the page with: in a stage the page leaves as the apps arrive.
+    let covered = if f.c.look.stage is .Plain { std.num.clamp((f.pull(w) - first) / std.num.max<f32>(f.most() - first, 1.0) * 2.0, 0.0, 1.0) } else { shown }
     let page = pages_id().child("home")
     if !w.motion.is_pinned(page, .Alpha) || w.motion.at(page, .Alpha, w.now_ns).x != 1.0 - covered { hold_at(mut w, page, .Alpha, 1.0 - covered) }
     for rank in 0..LAYERS {
@@ -646,6 +653,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
     if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
     next.apps.follow(f.c, mut w)
+    next.apps_stage.follow(f.c, mut w, f.pull(w), first, f.most())
     next.home.follow(mut w, f.pull(w))
     next.lines.follow(mut f.screens.lines, f.c, mut w, f.pull(w))
     next.settings.follow(mut f.screens.settings, f.c, mut w)
