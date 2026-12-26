@@ -68,6 +68,9 @@ pub struct Frame {
     heard_home: bool = false
     /// Slices for pages out of sight that came while the pager was moving, in the order they came.
     held: Vec<Held> = []
+    /// The control under the finger as `note_press` last saw it, and the picture it shrank.
+    pressed: ui.Id = ui.NO_KEY
+    shrunk: ui.Id = ui.NO_KEY
     /// Set only while one page is built out of sight, to warm its text: its place among the pages.
     warm: Option<u64> = .None
     /// How many times the tree has been declared, and which of those `asks` is from.
@@ -660,6 +663,46 @@ pub fn Frame.window_rows(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
     true
 }
 
+/// As far as the grid scrolls, as last laid out.
+priv fn grid_most(w: ui.Scene<Msg>) -> f32 {
+    let id = next.apps.grid_id()
+    for range in w.routing.displayed.scrolls { if range.key == id.bits { return range.most } }
+    std.f32.MAX
+}
+
+/// The control under the finger changed. A control whose press is drawn from `look.held` needs the tree built again.
+/// The app sheet's and the dock's don't: nearly every scroll and pull starts on one, and the engine paints their light
+/// while their pictures shrink on a track.
+pub fn Frame.note_press(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let id = w.pressed()
+    if id == f.pressed { return }
+    f.pressed = id
+    let picture: Option<ui.Id> = if next.apps.pressed_picture(f.c, id) is .Some(p) { .Some(p) } else { next.dock.pressed_picture(f.c, id) }
+    if f.shrunk != ui.NO_KEY {
+        shrink(mut w, f.shrunk, 1.0, f.c.look.press.exit)
+        f.shrunk = ui.NO_KEY
+    }
+    if picture is .Some(p) {
+        if !f.c.look.calm {
+            f.shrunk = p
+            shrink(mut w, p, 1.0 - 2.5 * f.c.look.press_scale, f.c.look.press.enter)
+        }
+    }
+    // Nor do the parts that show no press at all.
+    let plain = picture.is_some() || id == sheet_id().child("under").child("rest") || id == sheet_id().child("above").child("away")
+        || id == next.within(.Dock).child("dock").child("top").child("all")
+    let held = if plain { ui.NO_KEY } else { id }
+    if held != f.c.look.held {
+        f.c.look.held = held
+        w.invalidate()
+    }
+}
+
+priv fn shrink(mut w: ui.Scene<Msg>, id: ui.Id, to: f32, spring: ui.motion.Spring) {
+    let from = if w.motion.is_pinned(id, .Scale) { w.motion.at(id, .Scale, w.now_ns) } else { ui.motion.Pose { x: 1.0, v: 0.0 } }
+    pin(mut w, id, .Scale, from, to, spring)
+}
+
 /// Runs the grid on by a frame's worth of what is left, once the sheet is full.
 priv fn Frame.glide_on(mut f: Frame, mut w: ui.Scene<Msg>) {
     let .Some(g) = f.glide else { return }
@@ -854,8 +897,12 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
     if id == next.apps.letters_id() {
         let n = f.c.model.letters.len()
         if n > 0 {
-            // From the letter on screen, however the list got there.
-            let here = next.apps.letter_here(f.c, w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x)
+            // From the letter last asked for while the list is where that put it: letters of one row share a place, and at
+            // the end of the list the later ones cannot reach the top. Else from the letter on screen.
+            let run: f32 = if f.glide is .Some(g) { g.left } else { 0.0 }
+            let now = std.num.min<f32>(w.eph.scroll_at(next.apps.grid_id(), w.now_ns).x + run, grid_most(w))
+            let put = f.letter < n && std.f32.abs(now - std.num.min<f32>(next.apps.letter_offset(f.c, f.letter), grid_most(w))) <= 1.0
+            let here: Option<u64> = if put { .Some(f.letter) } else { next.apps.letter_here(f.c, now) }
             let to = match here {
                 .None => 0u64
                 .Some(at) if name == next.apps.NEXT_LETTER => std.num.min<u64>(at + 1, n - 1)

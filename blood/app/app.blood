@@ -557,11 +557,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     }
     app.frame.follow(mut app.surface.inner.window)
     if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
-    let held = app.surface.inner.window.pressed()
-    if held != app.frame.c.look.held {
-        app.frame.c.look.held = held
-        app.surface.inner.window.invalidate()
-    }
+    app.frame.note_press(mut app.surface.inner.window)
     app.surface.step(app.frame, handle)
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }

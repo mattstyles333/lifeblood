@@ -232,7 +232,12 @@ priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
     f.take_press(mut w)
     f.finger.taps.forget()
     if f.finger.line {
-        if axis is .Upright { f.take_sheet(mut w) } else { f.finger.mode = .Letters }
+        if axis is .Upright { f.take_sheet(mut w) }
+        else {
+            f.finger.mode = .Letters
+            // Whatever letter was last: the list may have been scrolled away from it since.
+            if next.apps.letter_at(f.c, f.finger.x + f.finger.dx) is .Some(at) { f.to_letter(mut w, at) }
+        }
         return
     }
     // A drag to the left off an app icon or a line turns the page: only to the right hides.
@@ -264,8 +269,9 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
     let step_x = dx
     let step_y = dy
     if f.finger.mode is .Watch {
-        // Only the way up is early: a tap or a hold that slips a little down is still one.
-        let slop_y = if f.finger.dy < 0.0 { gesture.SHEET_SLOP } else { gesture.SLOP }
+        // Only the way up is early: a tap or a hold that slips a little down is still one. Not on the letter line, where
+        // a slide sideways may set off a little upward.
+        let slop_y = if f.finger.dy < 0.0 && !f.finger.line { gesture.SHEET_SLOP } else { gesture.SLOP }
         let axis = if raw { gesture.axis(f.finger.dx, f.finger.dy, gesture.SLOP, slop_y) }
             else { gesture.axis(f.finger.dx, f.finger.dy, 0.01, 0.01) }
         if axis is .Unknown { return false }

@@ -294,7 +294,9 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let top = 0.165 * h
     if pet.shown != 0 && pet.feet > 0.06 && pet.feet < 0.4 { top = pet.feet * h }
     out.own[9] = V4 { x: 0.5 * w, y: top + high, z: 0.46 * w, w: high }
-    out.own[10] = V4 { x: cast_ease(b.views[1].x), y: cast_ease(b.views[2].x), z: 1.0 - cast_ease(b.views[3].x), w: unit }
+    // Gone within the first third of the app sheet's way up, and back the same way: nothing sinks through its rows.
+    let there = (1.0 - cast_ease(b.views[3].x)) * (1.0 - cast_ease(std.num.clamp(b.views[2].x * 3.0, 0.0, 1.0)))
+    out.own[10] = V4 { x: cast_ease(b.views[1].x), y: cast_ease(b.views[2].x), z: there, w: unit }
     out.clear = rgb(0x0B0807, 1.0)
     out.half = Draw { pipe: 1, count: 3 }
     out.add(0, 0, 3, 1)
