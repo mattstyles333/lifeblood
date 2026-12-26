@@ -461,9 +461,10 @@ static void take_wishes(OpagentScene *s) {
         s->panel_count = w->panel_count;
         if (s->world.state.calm) s->world.stale = 1; // a still picture with other panels is another one
     }
+    bool gone = false;
     if (w->has_pet != s->has_pet || (w->has_pet && memcmp(&s->pet, &w->pet, sizeof(s->pet)) != 0)) {
         if (!w->has_pet) { // nothing of his stays
-            if (s->gpu.device) pet_close(&s->gpu);
+            gone = true;
             s->rig_open = false;
             s->pet_alpha = 0.0f;
             s->pet_ns = 0;
@@ -475,6 +476,7 @@ static void take_wishes(OpagentScene *s) {
     bool back = w->rest;
     w->has_state = w->has_aim = w->rest = false;
     pthread_mutex_unlock(&w->lock);
+    if (gone && s->gpu.device) pet_close(&s->gpu); // it waits for the GPU, so never under the wishes' lock
     if (rest) scene_world_rest(&s->world);
     if (back) scene_world_arrive(&s->world); // nobody saw the middle of it
 }
