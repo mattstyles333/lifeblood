@@ -84,6 +84,7 @@ com/folio/launcher/next/Scene shown (JZ)V native
 com/folio/launcher/next/Scene size (J)J native
 com/folio/launcher/next/Scene kind (JI)V native
 com/folio/launcher/next/Scene panels (J[F)V native
+com/folio/launcher/next/Scene pet (J[F)V native
 com/folio/launcher/next/Scene agents (JI)V native
 com/folio/launcher/next/Scene moved (J)J native
 com/folio/launcher/next/Scene counted (ZI)V native

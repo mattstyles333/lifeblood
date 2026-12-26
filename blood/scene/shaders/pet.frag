@@ -160,6 +160,13 @@ void main() {
         float s2 = shine * shine, s8 = s2 * s2 * s2 * s2;
         c += f.key_colour.rgb * s8 * s8 * s2 * s2 * 0.22 * ink.w; // broad and faint
     }
+    // Never orange or amber on him or a prop. The dusk sun is both, so only his reds (his skin, the hat, his cheeks) take
+    // it as it is: elsewhere blue keeps up with it, which leaves a rose, and on white so does green, which leaves cream.
+    if (ink.r <= 4.0 * ink.g) {
+        float white = smoothstep(0.5, 0.7, min(ink.r, min(ink.g, ink.b)));
+        c.g = mix(c.g, max(c.g, 0.86 * c.r), white);
+        c.b = max(c.b, 0.95 * min(c.r, c.g));
+    }
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
