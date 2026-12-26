@@ -106,8 +106,9 @@ angles, where it leaves on the wall, how much air it crossed). Liquid is Beer's 
 
 - **Liquid**: low at 06:00, full by midnight, draining through the night. It tips with the phone, is pushed by the pager and
   a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
-- **Views**: Sessions wears the digits down as one low vessel fills out, its top at the pet's feet; the app sheet sinks
-  them to the bottom edge, out of focus, with a glass bar on each floor mark; other pages keep window and floor.
+- **Views**: Sessions wears the digits down; its one low vessel is the heading's mark, which scrolls with the title. The
+  app sheet sinks them to the bottom edge, out of focus, with a glass bar on each floor mark, and the pet is gone within
+  the first third of its way; other pages keep window and floor.
 - **The clock box**: off Home the interface tells none, so the digits are laid out from the last one that had a width.
 - **Textures**: the bake and the atlas are made in two ticks (unpack, then upload), when Cast is first on screen; building
   ahead for a double tap compiles its pipelines only. They are freed once Cast is left, and after five minutes hidden

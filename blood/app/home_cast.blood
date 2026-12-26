@@ -382,6 +382,20 @@ priv fn press(c: next.Ctx, mut v: ui.View<next.lines.Msg>, label: str, line: nex
     v.button_box("hit", label, .Fill, .Fill, st, .Tap { key: line.id.clone() })
 }
 
+/// The width that breaks `text` into two lines of about one length, so that no short word is left alone. The whole
+/// width where it fits on one line or no break does it.
+priv fn even(mut v: ui.View<next.lines.Msg>, text: str, font: ui.Font, room: f32) -> ui.Sizing {
+    if v.measure_text(text, font) <= room { return .Fill }
+    let best = room
+    for i in 1..text.len() {
+        if text.byte(i) != ' ' { continue }
+        // A little to spare, so that the host's own wrapping breaks at the same space.
+        let wide = std.num.max<f32>(v.measure_text(text[0..i], font), v.measure_text(text[(i + 1)..text.len()], font)) + 4.0
+        best = std.num.min<f32>(best, wide)
+    }
+    if best < room { .Fixed { pt: best } } else { .Fill }
+}
+
 priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: Plan, left: u64) {
     let look = c.look
     let edge = next.home.edge(look)
@@ -407,7 +421,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: 
                     }
                     if p.detail { more(c, mut v, line.detail, wide(c)) }
                 } else {
-                    v.text_box("text", text, .Fill, .Hug, ink)
+                    let w: ui.Sizing = if p.ask == 2 { even(mut v, text, font, room) } else { .Fill }
+                    v.text_box("text", text, w, .Hug, ink)
                     if p.under { more(c, mut v, line.detail, wide(c)) }
                     v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: APART, align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
                         v.col("beside", ui.Box { w: .Fill, h: .Hug }) { mut v =>

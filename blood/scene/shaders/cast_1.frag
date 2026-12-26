@@ -131,21 +131,11 @@ void main() {
         c *= 1.0 - 0.45 * smoothstep(u * 8.0, -u * 5.0, s) * there * (1.0 - sh);
     }
     c = pet_light_on_floor(c, px);
-    // What a mark or the vessel stands on: a dark line, and its red thrown down.
-    for (int m = -1; m < 12; m++) {
-        vec4 box;
-        float weight, fill;
-        if (m < 0) {
-            if (vessel_share() <= 0.0) continue;
-            box = vessel_box();
-            weight = vessel_share() * there;
-            fill = 0.42;
-        } else {
-            if (!drawn_mark(m)) continue;
-            box = mark_box(m);
-            weight = f.kinds[m].y;
-            fill = mark_fill(m);
-        }
+    // What a mark stands on: a dark line, and its red thrown down.
+    for (int m = 0; m < 12; m++) {
+        if (!drawn_mark(m)) continue;
+        vec4 box = mark_box(m);
+        float weight = f.kinds[m].y, fill = mark_fill(m);
         float below = px.y - (box.y + box.w);
         float across = (px.x - box.x) / box.z;
         float along = smoothstep(1.02, 0.75, abs(across));

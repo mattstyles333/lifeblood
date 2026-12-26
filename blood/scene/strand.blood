@@ -391,7 +391,11 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
     // He swells out of it where it passes through him; where it does not, there is nothing behind him.
     let (lx, _) = strand_level(spine, mid)
-    let swell = if bloody { room * (1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs())) } else { 0.0 }
+    // With the app sheet up he would stand over the icons: gone within the first third of its way, and his swell with him.
+    let third = std.num.clamp(v.z * 3.0, 0.0, 1.0)
+    let gone = third * third * (3.0 - 2.0 * third)
+    out.hides = (gone * 1000.0).to_u32()
+    let swell = if bloody { room * (1.0 - gone) * (1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs())) } else { 0.0 }
     out.own[10] = V4 { x: t, y: px, z: swell, w: if bloody { 1.0 } else if has { 2.0 } else { 0.0 } }
     // His feet and height, which the shaders need also while he leaves.
     let at_feet = out.own[4]

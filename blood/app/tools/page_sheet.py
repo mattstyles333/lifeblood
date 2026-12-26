@@ -198,7 +198,7 @@ def render(o, viewer, scene_render, conf, out, tag):
     for light in ["0", "1"]:
         shot = work / f"ui{light}.png"
         shot.unlink(missing_ok=True)
-        got = run([viewer, "--headless-render", shot, "--frames", o.frames], env=dict(env, DESK_LIGHT=light))
+        got = run([viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames], env=dict(env, DESK_LIGHT=light))
         if not shot.exists():
             sys.exit("no picture from the interface:\n" + got)
         for line in got.splitlines():
