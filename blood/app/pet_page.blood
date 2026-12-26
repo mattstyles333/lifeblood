@@ -47,7 +47,9 @@ priv fn work(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
     if state.is_empty() { return }
     // A board that is out of reach, or from before this start, lists nothing.
     let live = state == "needs you" || state == "working" || state == "busy"
-    let waiting = if live { board.waiting.len() } else { 0u64 }
+    // Held asks are not named or opened here either, as on the Sessions page.
+    let waiting = if live && !board.held { board.waiting.len() } else { 0u64 }
+    if live && board.held && !board.waiting.is_empty() { kit.text(mut v, c.look, "held", .Body, "Asks are held for later") }
     let running = if live { board.running.len() } else { 0u64 }
     if waiting > 0 {
         let words = if waiting == 1 { "1 needs you" } else { "$waiting need you" }
