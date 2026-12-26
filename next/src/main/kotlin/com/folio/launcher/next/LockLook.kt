@@ -6,8 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.util.Log
 import androidx.core.content.edit
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.handover.Handover
 import java.io.File
@@ -34,9 +38,12 @@ import kotlinx.coroutines.withContext
 private const val DAILY = 4
 private const val TAG = "LockLook"
 
-private const val CHANGED = "Turned off: the lock screen picture was changed outside Lifeblood, so yours stays."
-private const val LOST = "Android won't let Lifeblood read your current lock photo, so turning this off can't bring it back."
-private const val REFUSED = "This phone won't let Lifeblood set the lock screen picture."
+private const val CHANGED =
+    "Turned off: the lock screen picture was changed outside ${BuildConfig.APP_NAME}, so yours stays."
+private const val LOST =
+    "Android won't let ${BuildConfig.APP_NAME} read your current lock photo, so turning this off can't bring it back."
+private const val REFUSED = "This phone won't let ${BuildConfig.APP_NAME} set the lock screen picture."
+private const val TOMORROW = "The lock screen picture was set $DAILY times today already; it changes again tomorrow."
 
 /** What the lock screen had before the first picture of ours. */
 private const val NONE = "none" // no picture of its own: it showed the home one
@@ -53,7 +60,7 @@ internal class LockLook private constructor(private val app: FolioApp) {
     private var listening = false
 
     /** Brings the lock screen in step with [worn] and the switch. Main thread, and only at a moment that may set it. */
-    fun look(worn: Worn) {
+    fun look(worn: Worn, pet: Pet) {
         if ("lock" !in Extras.READY || !Handover.mayWork()) return
         listen()
         scope.launch {
@@ -61,7 +68,7 @@ internal class LockLook private constructor(private val app: FolioApp) {
                 val on = extras.state.value.lockScreen
                 val name = if (worn.auto && worn.theme == Theme.CAST) "cast-night" else worn.theme.wire
                 val why = withContext(Dispatchers.IO) {
-                    runCatching { if (on) show(name) else putBack() }.getOrElse {
+                    runCatching { if (on) show(name, pet) else putBack() }.getOrElse {
                         Log.w(TAG, "failed: ${it.javaClass.simpleName}")
                         REFUSED
                     }
@@ -78,7 +85,7 @@ internal class LockLook private constructor(private val app: FolioApp) {
         listening = true
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (extras.state.value.lockScreen) look(ThemeStore(app) { daylight(app) }.worn.value)
+                if (extras.state.value.lockScreen) look(ThemeStore(app) { daylight(app) }.worn.value, PetStore(app).pet.value)
             }
         }
         app.registerReceiver(receiver, IntentFilter(Intent.ACTION_SCREEN_OFF))
@@ -90,8 +97,8 @@ internal class LockLook private constructor(private val app: FolioApp) {
         return ours != 0 && paper.getWallpaperId(WallpaperManager.FLAG_LOCK) != ours
     }
 
-    /** Sets [name]. Answers why not, or what the owner should know; "" when there is nothing to say. */
-    private fun show(name: String): String {
+    /** Sets the look [name] with [pet] in it. Answers why not, or what the owner should know; "" when there is nothing to say. */
+    private fun show(name: String, pet: Pet): String {
         if (!paper.isWallpaperSupported || !paper.isSetWallpaperAllowed) return REFUSED
         if (replaced()) {
             forget()
@@ -100,16 +107,30 @@ internal class LockLook private constructor(private val app: FolioApp) {
         }
         if (prefs.getInt(OURS, 0) == 0) prefs.edit { putString(PRIOR, save()).remove(TAKEN) }
         val note = if (prefs.getString(PRIOR, null) == UNREADABLE) LOST else ""
-        if (prefs.getString(SHOWN, null) == name) return note
+        val shown = "$name ${pet.wire}"
+        if (prefs.getString(SHOWN, null) == shown) return note
         val today = LocalDate.now().toEpochDay()
         val sets = if (prefs.getLong(DAY, 0) == today) prefs.getInt(SETS, 0) else 0
-        if (sets >= DAILY) return note
-        val id = app.assets.open("lock/$name.webp").use {
-            paper.setStream(it, null, false, WallpaperManager.FLAG_LOCK)
-        }
+        if (sets >= DAILY) return if (prefs.getInt(OURS, 0) == 0) TOMORROW else note
+        val picture = picture(name, pet)
+        val id = paper.setBitmap(picture, null, false, WallpaperManager.FLAG_LOCK)
+        picture.recycle()
         if (id <= 0) return REFUSED
-        prefs.edit { putInt(OURS, id).putString(SHOWN, name).putLong(DAY, today).putInt(SETS, sets + 1) }
+        prefs.edit { putInt(OURS, id).putString(SHOWN, shown).putLong(DAY, today).putInt(SETS, sets + 1) }
         return note
+    }
+
+    /** The look's picture, and over it the layer of the owner's pet; with no pet, none. */
+    private fun picture(name: String, pet: Pet): Bitmap {
+        val options = BitmapFactory.Options().apply { inMutable = true }
+        fun read(file: String) = app.assets.open("lock/$file.webp").use { BitmapFactory.decodeStream(it, null, options) }
+        val picture = checkNotNull(read(name))
+        if (pet != Pet.OFF) {
+            val layer = checkNotNull(read("$name-${pet.wire}"))
+            Canvas(picture).drawBitmap(layer, 0f, 0f, null)
+            layer.recycle()
+        }
+        return picture
     }
 
     /**
@@ -127,10 +148,10 @@ internal class LockLook private constructor(private val app: FolioApp) {
             }
             forget()
         }
-        // Turned off from outside: the reason stays until it is turned on again.
-        if (prefs.getBoolean(TAKEN, false)) return CHANGED
         val own = paper.getWallpaperId(WallpaperManager.FLAG_LOCK) >= 0
-        return if (own && !readable()) LOST else ""
+        val lost = if (own && !readable()) LOST else ""
+        // Turned off from outside: the reason stays until it is turned on again, with the new photo's warning.
+        return if (prefs.getBoolean(TAKEN, false)) "$CHANGED $lost".trim() else lost
     }
 
     private fun forget() {
