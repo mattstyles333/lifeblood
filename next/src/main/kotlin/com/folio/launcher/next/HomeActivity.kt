@@ -195,6 +195,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         ) { (worn, state), calm, hour, alive, sky ->
             LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, sky)
         }.combine(explored()) { slice, explored -> slice.copy(explored = explored) }
+            .combine(ground.drawn) { slice, kind -> slice.copy(drawn = Theme.of(slice.theme).scene == kind) }
         // Read only while there is a pet to say it.
         val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
             if (on) combine(app.weather.state, app.places.states, ::Pair) else flowOf(null to PlaceState.Unknown)
