@@ -12,6 +12,8 @@ const PET_OVER_MARKS: f32 = 8.0
 /// How far into a swipe off Home he starts to leave, in pages.
 const PET_AWAY: f32 = 0.25
 const PET_HIDDEN: str = "{\"do\":\"pet_place\",\"shown\":false}"
+/// Hidden, and the scene keeps what it draws him with: he roams, or the pages are on the move.
+pub const PET_HELD: str = "{\"do\":\"pet_place\",\"shown\":false,\"roams\":true}"
 
 pub struct PetRoom {
     /// The top of his space, in points; 0 while he isn't shown.
@@ -24,8 +26,12 @@ pub struct PetRoom {
     /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
     said: f32 = 0.0
     said_of: str = ""
+    /// The theme they were last looked at in, and whether it was still changing.
+    faced: str = ""
     /// These words have been measured and have fitted; until then they are laid out unseen.
     pub fitted: bool = false
+    /// The words are to be measured in another frame, which nothing else may ask for.
+    pub measuring: bool = false
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
@@ -37,12 +43,19 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let tall = f.c.pet.tall
     let quote = f.c.pet.quote
     let fitted = f.c.pet.fitted
+    f.c.pet.measuring = false
+    let reset = false
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
-        f.pet_say(PET_HIDDEN)
+        // With motion off each new word redraws the still, so he isn't held if he was last told hidden.
+        let unseen = f.c.look.calm && (f.c.pet.told.is_empty() || f.c.pet.told == PET_HIDDEN)
+        f.pet_say(w, if f.travelling(w) && !unseen { PET_HELD.clone() } else { PET_HIDDEN.clone() }, false)
         let read = f.c.pet.read
         f.c.pet.read = false
-        return read
+        // A quote that arrives meanwhile is measured afresh before it is shown.
+        let fitted = f.c.pet.fitted
+        if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
+        return read || fitted != f.c.pet.fitted
     }
     if !f.c.model.pet.on {
         top = 0.0
@@ -74,8 +87,14 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         tall = PET_TALL * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
 
-        let words = "${f.c.model.home.quote}\n${f.c.model.home.author}\n${f.c.width}\n${f.c.look.pt(15.0)}"
-        if words != f.c.pet.said_of {
+        let words = pet_words(f.c)
+        let face = "${f.c.model.look.theme} ${f.turning}"
+        // Words with no room are not built, so another theme's face has to ask for them to be measured again. Ones
+        // that are shown are measured every time.
+        let refaced = face != f.c.pet.faced && !quote
+        f.c.pet.faced = face
+        reset = words != f.c.pet.said_of || refaced
+        if reset {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
             f.c.pet.fitted = false
@@ -92,6 +111,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.c.pet.tall = tall
     f.c.pet.quote = quote
     f.c.pet.read = read
+    // Only after something changed, so this ends: words that aren't built are asked for once and no more.
+    f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
     let shown = top > 0.0 && f.c.height > 0.0
     let now = if shown {
@@ -100,13 +121,19 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         PET_HIDDEN
     }
     // A new view says he has no room too: the shell may hold an older view's place.
-    if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(now) }
+    if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(w, now, shown) }
     changed
 }
 
-/// Tells the shell where he stands, once for each change.
-priv fn Frame.pet_say(mut f: Frame, now: str) {
-    if now == f.c.pet.told { return }
+/// The quote and what its height depends on.
+priv fn pet_words(c: next.Ctx) -> str {
+    "${c.model.home.quote}\n${c.model.home.author}\n${c.width}\n${c.look.pt(15.0)}"
+}
+
+/// Tells the shell where he stands, once for each change. A new place that shows him may need new pictures, so it
+/// waits for the pages to rest: nothing is allocated under a finger or a coasting page.
+pub fn Frame.pet_say(mut f: Frame, w: ui.Scene<Msg>, now: str, shown: bool) {
+    if now == f.c.pet.told || (shown && f.travelling(w)) { return }
     f.c.pet.told = now.clone()
     f.out.send(.Raw { json: now.clone() })
 }
@@ -125,7 +152,8 @@ pub fn Frame.pet_tap(mut f: Frame, x: f32, y: f32) {
 /// Him for TalkBack: one element, never seen, and it takes no touches.
 priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
-    let label = if c.model.pet.state.is_empty() { "Bloody" } else { "Bloody, ${c.model.pet.state}" }
+    let name = c.model.pet.name
+    let label = if c.model.pet.state.is_empty() { name.clone() } else { "${name}, ${c.model.pet.state}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
         v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
         v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>

@@ -4,6 +4,8 @@
 namespace scene
 
 pub const PET_PARTS: u32 = 64
+/// The most of them that are not tubes, which leaves the last places to tubes.
+priv const PET_MOST: u64 = 62
 
 /// Kinds of part. `shaders/pet.vert` has the same numbers.
 priv const PET_EGG: f32 = 0.0
@@ -16,6 +18,11 @@ priv const PET_CAP: f32 = 6.0
 priv const PET_KNOLL: f32 = 7.0
 priv const PET_ARM: f32 = 8.0
 priv const PET_TUFT: f32 = 9.0
+/// From 20 up, `pet.vert` reads the tens digit two at a time, so 10 more still says "moves with the body".
+priv const PET_ARC: f32 = 20.0
+priv const PET_SHELL: f32 = 21.0
+priv const PET_DISC: f32 = 22.0
+priv const PET_CONE: f32 = 23.0
 
 /// The egg: middle height, half sizes, and how much narrower it gets towards the top. `shaders/pet.vert` too.
 priv const PET_MID: f32 = 1.13
@@ -33,6 +40,9 @@ priv const PET_WHITE: math.Vec3 = math.Vec3 { x: 0.80, y: 0.82, z: 0.86 }
 priv const PET_HAT_RED: math.Vec3 = math.Vec3 { x: 0.34, y: 0.004, z: 0.006 }
 priv const PET_DROP: math.Vec3 = math.Vec3 { x: 0.25, y: 0.55, z: 0.85 }
 priv const PET_LIVE: math.Vec3 = math.Vec3 { x: 0.10, y: 0.85, z: 0.36 }
+
+/// A capsule of this gloss has a flat bottom at its first end. `shaders/pet.vert` has the same number.
+priv const PET_FLAT: f32 = 0.05
 
 /// One part. `gloss` over 1.5 gives its own light. Mirrors `Part` in `shaders/pet.vert`.
 @repr(C)
@@ -105,7 +115,8 @@ pub struct PetFrame {
 struct PetList { solid: [PetPart; 64], solids: u64, tube: [PetPart; 16], tubes: u64 }
 
 fn PetList.add(mut l: PetList, part: PetPart) {
-    if l.solids >= 48 { return }
+    // The tubes go in the same block after these (`pet_view`), so the two never take their last places.
+    if l.solids >= PET_MOST { return }
     l.solid[l.solids] = part
     l.solids += 1
 }
@@ -231,35 +242,8 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
         l.add(pet_bean(v3(side * (0.36 + apart), 0.42 + up, 0.02), 0.22, v3(side * (0.40 + apart * 1.6), 0.17 + up, 0.14), 0.18, v3(1.0, 1.0, 1.1), PET_BEAN, PET_SKIN, 0.3))
     }
 
-    if desk > 0.02 {
-        // A small keyboard held low in front of him, narrow enough to leave his feet in sight at its ends.
-        let drop = (desk - 1.0) * 0.35
-        let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0)
-        l.add(pet_bean(v3(-0.50, 0.34 + drop, 1.24), 0.14 * desk, v3(0.50, 0.34 + drop, 1.24), 0.14 * desk, v3(1.0, 0.55, 1.75), PET_BEAN, PET_SLATE, 0.6))
-        for i in 0..6u32 {
-            let x = (i.to_f32() - 2.5) * 0.19
-            let near: f32 = if i % 2 == 0 { 1.36 } else { 1.14 }
-            let top: f32 = if i % 2 == 0 { 0.425 } else { 0.475 }
-            // The half under a hand that is down is lit, and all of it far brighter the busier he is.
-            let angle = c[if i < 3 { CH_ARM_L } else { CH_ARM_R }]
-            let hit = 1.0 - std.num.clamp((angle - 0.55) * 9.0, 0.0, 1.0)
-            let glow = PET_LIVE.scale(0.10 + 0.35 * busy + (0.25 + 0.55 * busy) * hit * (0.5 + 0.5 * pet_wave(t + i.to_f32() * 0.37, 2.0)))
-            l.add(pet_bean(v3(x - 0.05, top + drop, near), 0.038 * desk, v3(x + 0.05, top + drop, near), 0.038 * desk, v3(1.0, 0.6, 1.4), PET_BEAN, glow, 2.0))
-        }
-        // Bits of work flying up off the keys when there is a lot of it.
-        let bits = std.num.clamp((busy - 0.5) * 2.0, 0.0, 1.0) * desk
-        if bits > 0.05 {
-            for i in 0..5u32 {
-                let run = t * (0.55 + 0.25 * pet_dice(i)) + i.to_f32() * 0.2 + 0.11
-                let up = run - std.f32.floor(run)
-                let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
-                let at = v3(side * (0.95 + 0.35 * up + 0.25 * pet_dice(i + 5)), 0.55 + 1.35 * up, 0.9)
-                let size = 0.042 * bits * (1.0 - smoothstep(0.65, 1.0, up))
-                if size < 0.02 { continue }
-                l.add(pet_bean(at, size, at.add(v3(0.10 + 0.14 * pet_dice(i + 9), 0.0, 0.0)), size, one, PET_BEAN, PET_LIVE.scale(0.8), 2.0))
-            }
-        }
-    }
+    pet_desk(mut l, c, t)
+    pet_work(mut l, c, t)
 
     let blush = c[CH_BLUSH]
     if blush > 0.05 {
@@ -306,19 +290,12 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
     if snow > 0.02 {
         // Lies on the top of the egg: `ar` is how far down it reaches, as a part of the egg's height, `br` how thick.
         l.add_tube(PetPart { ar: 0.30 * snow, br: 0.14 * snow, kind: PET_CAP + 10.0, r: 0.34, g: 0.41, b: 0.55, gloss: 0.1 })
-        for i in 0..7u32 {
-            let fall = t * (0.16 + 0.07 * pet_dice(i)) + pet_dice(i + 20)
-            let down = fall - std.f32.floor(fall)
-            let x = (pet_dice(i + 40) - 0.5) * 3.2 + 0.08 * pet_wave(t + i.to_f32(), 0.3)
-            l.add(pet_ball(v3(x, 2.9 - 2.7 * down, 0.5 + pet_dice(i + 60)), 0.032 * snow, one, PET_BEAN, PET_WHITE, 2.0))
-        }
+        pet_flakes(mut l, snow, t, 7)
     }
 
     let umbrella = c[CH_UMBRELLA]
     if umbrella > 0.02 {
         let (_, _, hand) = pet_arm(c, 0)
-        // Calm colours, one for each scene: orange and amber are kept for "needs you".
-        let cloth = if kind == LAND { v3(0.010, 0.090, 0.085) } else if kind == SIGNAL { v3(0.022, 0.070, 0.190) } else { v3(0.115, 0.045, 0.300) }
         let cap = hand.lerp(v3(-0.18, 2.42, 0.10), umbrella)
         l.add(pet_bean(hand, 0.032 * umbrella, cap, 0.032 * umbrella, one, PET_BEAN + 10.0, PET_SLATE, 0.8))
         // The handle below the fist, hooked, and the thumb closed over the shaft.
@@ -326,48 +303,111 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
         l.add(pet_bean(hand, 0.04 * umbrella, heel, 0.04 * umbrella, one, PET_BEAN + 10.0, PET_INK, 0.8))
         l.add(pet_bean(heel, 0.04 * umbrella, heel.add(v3(0.12, -0.03, 0.0)), 0.04 * umbrella, one, PET_BEAN + 10.0, PET_INK, 0.8))
         l.add(pet_bean(hand.add(v3(-0.09, 0.04, 0.13)), 0.07 * umbrella, hand.add(v3(0.07, -0.02, 0.14)), 0.055 * umbrella, one, PET_BEAN + 10.0, PET_SKIN, 0.3))
-        // Eight ribs and a scalloped edge: `pet.vert` makes it on the tubes' grid.
-        l.add_tube(pet_ball(cap, 1.34 * umbrella, v3(1.0, 0.60, 0.85), PET_DOME + 10.0, cloth, 0.3))
-        l.add(pet_ball(cap.add(v3(0.0, 0.60 * umbrella, 0.0)), 0.055 * umbrella, one, PET_BEAN + 10.0, PET_SLATE, 0.8))
+        pet_canopy(mut l, kind, umbrella, cap)
     }
 
     let hat = c[CH_HAT]
-    if hat > 0.02 {
-        // Tipped to his left side, its end flopping over, as hats of this kind do.
-        let y = 1.97 + (1.0 - hat) * 0.5
-        let bob = 0.02 * pet_wave(t, 0.5)
-        l.add_tube(PetPart { ax: 0.20, ay: y, ar: 0.43 * hat, bx: 0.13, br: 0.085 * hat, kind: PET_RING + 10.0 + 0.5, r: PET_WHITE.x, g: PET_WHITE.y, b: PET_WHITE.z })
-        l.add(pet_bean(v3(0.22, y - 0.02, 0.0), 0.40 * hat, v3(0.34, y + 0.34 * hat, 0.0), 0.17 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, 0.1))
-        l.add(pet_bean(v3(0.34, y + 0.34 * hat, 0.0), 0.17 * hat, v3(0.66, y + 0.24 * hat + bob, 0.06), 0.075 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, 0.1))
-        l.add(pet_ball(v3(0.70, y + 0.19 * hat + bob, 0.07), 0.12 * hat, one, PET_BEAN + 10.0, PET_WHITE, 0.0))
-    }
+    if hat > 0.02 { pet_hat(mut l, hat, t, 0.0, 1.97, 1.0, 0.1) }
+    pet_zzz(mut l, c[CH_ZZZ], t)
+    pet_sweat(mut l, c[CH_SWEAT], t, v3(0.80, 1.78, pet_front(0.72, 1.74) + 0.07))
+}
 
-    let zzz = c[CH_ZZZ]
-    if zzz > 0.02 {
-        for i in 0..3u32 {
-            let phase = t * 0.22 + i.to_f32() / 3.0
-            let up = phase - std.f32.floor(phase)
-            let size = (0.05 + 0.06 * up) * zzz * smoothstep(0.0, 0.15, up) * (1.0 - smoothstep(0.82, 1.0, up))
-            if size < 0.026 { continue }
-            let at = v3(0.74 + 0.38 * up + 0.05 * pet_wave(up, 1.0), 1.78 + 0.66 * up, 0.3)
-            let a = at.add(v3(-size, size, 0.0))
-            let b = at.add(v3(size, size, 0.0))
-            let d = at.add(v3(-size, -size, 0.0))
-            let e = at.add(v3(size, -size, 0.0))
-            let thick = size * 0.24
-            l.add(pet_bean(a, thick, b, thick, one, PET_BEAN, PET_WHITE, 2.0))
-            l.add(pet_bean(b, thick, d, thick, one, PET_BEAN, PET_WHITE, 2.0))
-            l.add(pet_bean(d, thick, e, thick, one, PET_BEAN, PET_WHITE, 2.0))
-        }
-    }
+// Props any of them may hold or wear.
 
-    let sweat = c[CH_SWEAT]
-    if sweat > 0.02 {
-        let run = t * 0.8 - std.f32.floor(t * 0.8)
-        let at = v3(0.80, 1.78 - 0.22 * run, pet_front(0.72, 1.74) + 0.07)
-        let size = sweat * (1.0 - smoothstep(0.75, 1.0, run))
-        l.add(pet_bean(at, 0.075 * size, at.add(v3(-0.03, 0.14 * size, -0.02)), 0.012 * size, one, PET_BEAN + 10.0, PET_DROP, 1.0))
+/// A small keyboard held low in front, narrow enough to leave the feet in sight at its ends.
+fn pet_desk(mut l: PetList, c: [f32; 30], t: f32) {
+    let one = math.Vec3.ONE
+    let desk = c[CH_DESK]
+    if desk <= 0.02 { return }
+    let drop = (desk - 1.0) * 0.35
+    let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0)
+    l.add(pet_bean(v3(-0.50, 0.34 + drop, 1.24), 0.14 * desk, v3(0.50, 0.34 + drop, 1.24), 0.14 * desk, v3(1.0, 0.55, 1.75), PET_BEAN, PET_SLATE, 0.6))
+    for i in 0..6u32 {
+        let x = (i.to_f32() - 2.5) * 0.19
+        let near: f32 = if i % 2 == 0 { 1.36 } else { 1.14 }
+        let top: f32 = if i % 2 == 0 { 0.425 } else { 0.475 }
+        // The half under a hand that is down is lit, and all of it far brighter the busier he is.
+        let angle = c[if i < 3 { CH_ARM_L } else { CH_ARM_R }]
+        let hit = 1.0 - std.num.clamp((angle - 0.55) * 9.0, 0.0, 1.0)
+        let glow = PET_LIVE.scale(0.10 + 0.35 * busy + (0.25 + 0.55 * busy) * hit * (0.5 + 0.5 * pet_wave(t + i.to_f32() * 0.37, 2.0)))
+        l.add(pet_bean(v3(x - 0.05, top + drop, near), 0.038 * desk, v3(x + 0.05, top + drop, near), 0.038 * desk, v3(1.0, 0.6, 1.4), PET_BEAN, glow, 2.0))
     }
+}
+
+/// Bits of work flying up off the keys when there is a lot of it.
+fn pet_work(mut l: PetList, c: [f32; 30], t: f32) {
+    pet_bits(mut l, std.num.clamp((std.num.clamp(c[CH_BUSY], 0.0, 1.0) - 0.5) * 2.0, 0.0, 1.0) * c[CH_DESK], t, PET_LIVE.scale(0.8))
+}
+
+fn pet_bits(mut l: PetList, bits: f32, t: f32, colour: math.Vec3) {
+    if bits <= 0.05 { return }
+    for i in 0..5u32 {
+        let run = t * (0.55 + 0.25 * pet_dice(i)) + i.to_f32() * 0.2 + 0.11
+        let up = run - std.f32.floor(run)
+        let side: f32 = if i % 2 == 0 { -1.0 } else { 1.0 }
+        let at = v3(side * (0.95 + 0.35 * up + 0.25 * pet_dice(i + 5)), 0.55 + 1.35 * up, 0.9)
+        let size = 0.042 * bits * (1.0 - smoothstep(0.65, 1.0, up))
+        if size < 0.02 { continue }
+        l.add(pet_bean(at, size, at.add(v3(0.10 + 0.14 * pet_dice(i + 9), 0.0, 0.0)), size, math.Vec3.ONE, PET_BEAN, colour, 2.0))
+    }
+}
+
+fn pet_flakes(mut l: PetList, snow: f32, t: f32, many: u32) {
+    for i in 0..many {
+        let fall = t * (0.16 + 0.07 * pet_dice(i)) + pet_dice(i + 20)
+        let down = fall - std.f32.floor(fall)
+        let x = (pet_dice(i + 40) - 0.5) * 3.2 + 0.08 * pet_wave(t + i.to_f32(), 0.3)
+        l.add(pet_ball(v3(x, 2.9 - 2.7 * down, 0.5 + pet_dice(i + 60)), 0.032 * snow, math.Vec3.ONE, PET_BEAN, PET_WHITE, 2.0))
+    }
+}
+
+/// The umbrella's cloth on its `cap`, eight ribs and a scalloped edge: `pet.vert` makes it on the tubes' grid.
+fn pet_canopy(mut l: PetList, kind: u32, umbrella: f32, cap: math.Vec3) {
+    // Calm colours, one for each scene: orange and amber are kept for "needs you".
+    let cloth = if kind == LAND { v3(0.010, 0.090, 0.085) } else if kind == SIGNAL { v3(0.022, 0.070, 0.190) } else { v3(0.115, 0.045, 0.300) }
+    l.add_tube(pet_ball(cap, 1.34 * umbrella, v3(1.0, 0.60, 0.85), PET_DOME + 10.0, cloth, 0.3))
+    l.add(pet_ball(cap.add(v3(0.0, 0.60 * umbrella, 0.0)), 0.055 * umbrella, math.Vec3.ONE, PET_BEAN + 10.0, PET_SLATE, 0.8))
+}
+
+/// Tipped to the left, its end flopping over, as hats of this kind do. `over` and `top` say where it sits, `size` how big.
+fn pet_hat(mut l: PetList, worn: f32, t: f32, over: f32, top: f32, size: f32, gloss: f32) {
+    let one = math.Vec3.ONE
+    let y = top + (1.0 - worn) * 0.5
+    let hat = worn * size
+    let bob = 0.02 * pet_wave(t, 0.5)
+    l.add_tube(PetPart { ax: 0.20 + over, ay: y, ar: 0.43 * hat, bx: 0.13 * size, br: 0.085 * hat, kind: PET_RING + 10.0 + 0.5, r: PET_WHITE.x, g: PET_WHITE.y, b: PET_WHITE.z })
+    l.add(pet_bean(v3(0.22 + over, y - 0.02, 0.0), 0.40 * hat, v3(0.34 + over, y + 0.34 * hat, 0.0), 0.17 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, gloss))
+    l.add(pet_bean(v3(0.34 + over, y + 0.34 * hat, 0.0), 0.17 * hat, v3(0.66 + over, y + 0.24 * hat + bob, 0.06), 0.075 * hat, one, PET_BEAN + 10.0, PET_HAT_RED, 0.1))
+    l.add(pet_ball(v3(0.70 + over, y + 0.19 * hat + bob, 0.07), 0.12 * hat, one, PET_BEAN + 10.0, PET_WHITE, 0.0))
+}
+
+fn pet_zzz(mut l: PetList, zzz: f32, t: f32) {
+    if zzz <= 0.02 { return }
+    let one = math.Vec3.ONE
+    for i in 0..3u32 {
+        let phase = t * 0.22 + i.to_f32() / 3.0
+        let up = phase - std.f32.floor(phase)
+        let size = (0.05 + 0.06 * up) * zzz * smoothstep(0.0, 0.15, up) * (1.0 - smoothstep(0.82, 1.0, up))
+        // A whole Z, three parts, or none.
+        if size < 0.026 || l.solids + 3 > PET_MOST { continue }
+        let at = v3(0.74 + 0.38 * up + 0.05 * pet_wave(up, 1.0), 1.78 + 0.66 * up, 0.3)
+        let a = at.add(v3(-size, size, 0.0))
+        let b = at.add(v3(size, size, 0.0))
+        let d = at.add(v3(-size, -size, 0.0))
+        let e = at.add(v3(size, -size, 0.0))
+        let thick = size * 0.24
+        l.add(pet_bean(a, thick, b, thick, one, PET_BEAN, PET_WHITE, 2.0))
+        l.add(pet_bean(b, thick, d, thick, one, PET_BEAN, PET_WHITE, 2.0))
+        l.add(pet_bean(d, thick, e, thick, one, PET_BEAN, PET_WHITE, 2.0))
+    }
+}
+
+fn pet_sweat(mut l: PetList, sweat: f32, t: f32, from: math.Vec3) {
+    if sweat <= 0.02 { return }
+    let run = t * 0.8 - std.f32.floor(t * 0.8)
+    let at = v3(from.x, from.y - 0.22 * run, from.z)
+    let size = sweat * (1.0 - smoothstep(0.75, 1.0, run))
+    l.add(pet_bean(at, 0.075 * size, at.add(v3(-0.03, 0.14 * size, -0.02)), 0.012 * size, math.Vec3.ONE, PET_BEAN + 10.0, PET_DROP, 1.0))
 }
 
 /// The frame of `p` as it stands.
@@ -378,17 +418,30 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     let squash = std.num.clamp(c[CH_SQUASH] + breath, 0.6, 1.35)
     let blink = if p.state == PET_ASLEEP { 1.0 } else { pet_blink(p.time) }
     let l = PetList { solid: [PetPart {}; 64], solids: 1, tube: [PetPart {}; 16], tubes: 0 }
-    l.solid[0] = PetPart { kind: PET_GROUND, ar: 1.0 }
+    // Which of them this is, for the shadow: its gloss on the ground and on the land's knoll (0 is Bloody).
+    let style = p.pet.to_f32()
+    l.solid[0] = PetPart { kind: PET_GROUND, ar: 1.0, gloss: style }
+    if p.pet == PET_GIMBAL {
+        // The pool of light under it, in its arcs' colour with some of the core's.
+        let pool = gimbal_light(kind).scale(0.20).add(v3(0.05, 0.045, 0.038)).scale(1.0 - 0.7 * std.num.clamp(c[CH_DIM] + c[CH_ZZZ], 0.0, 1.0))
+        l.solid[0].r = pool.x
+        l.solid[0].g = pool.y
+        l.solid[0].b = pool.z
+    }
     // The land has no near ground, so he brings a rock with grass at its foot.
     if kind == LAND {
-        l.add(PetPart { kind: PET_KNOLL })
-        l.add(PetPart { kind: PET_TUFT })
+        l.add(PetPart { kind: PET_KNOLL, gloss: style })
+        l.add(PetPart { kind: PET_TUFT, gloss: style })
     }
-    l.add(PetPart { kind: PET_EGG + 10.0, r: PET_SKIN.x, g: PET_SKIN.y, b: PET_SKIN.z, gloss: 0.3 })
+    // What is drawn on the egg's fine grid comes first: an egg, a shell, or nothing.
+    if p.pet == PET_OXIDE { l.add(oxide_shell()) }
+    if p.pet == PET_BLOODY { l.add(PetPart { kind: PET_EGG + 10.0, r: PET_SKIN.x, g: PET_SKIN.y, b: PET_SKIN.z, gloss: 0.3 }) }
     let eggs = l.solids - 1
-    pet_parts(mut l, c, kind, p.lift, p.time, blink)
+    if p.pet == PET_GIMBAL { gimbal_parts(mut l, c, kind, p.spin, p.arcs, p.time) }
+    else if p.pet == PET_OXIDE { oxide_parts(mut l, c, kind, p.time, blink) }
+    else { pet_parts(mut l, c, kind, p.lift, p.time, blink) }
     let beans = l.solids - 1 - eggs
-    for i in 0..l.tubes { l.solid[l.solids + i] = l.tube[i] }
+    for i in 0..std.num.min(l.tubes, 64 - l.solids) { l.solid[l.solids + i] = l.tube[i] }
 
     let lean = std.num.clamp(c[CH_LEAN], -0.4, 0.4)
     let yaw = std.num.clamp(c[CH_YAW], -1.2, 1.2)
@@ -438,7 +491,7 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
         shade
         parts: l.solid
         beans: beans.to_u32()
-        tubes: l.tubes.to_u32()
+        tubes: std.num.min(l.tubes, 64 - l.solids).to_u32()
         eggs: eggs.to_u32()
         mirror: if kind == GLASS { 1 } else { 0 }
     }

@@ -3,7 +3,7 @@
 namespace next
 
 @derive(Copy, Eq)
-pub enum Screen { Home, Lines, Playback, Dock, Apps, Sessions, Notebook, Feed, Day, Health, Gym, Settings, Search, Ask, Docket, Menu, Ringer, Onboarding }
+pub enum Screen { Home, Lines, Playback, Dock, Apps, Sessions, Notebook, Feed, Day, Health, Gym, Settings, Search, Ask, Docket, Menu, Ringer, Onboarding, Pet }
 
 pub enum Msg {
     /// A tap beside the open app sheet.
@@ -26,6 +26,7 @@ pub enum Msg {
     Menu(next.menu.Msg)
     Ringer(next.ringer.Msg)
     Onboarding(next.onboarding.Msg)
+    Pet(next.pet_page.Msg)
 }
 
 pub struct Screens {
@@ -50,7 +51,7 @@ pub struct Screens {
 }
 
 pub const LAYERS: u64 = 6
-const ALL: [Screen; 18] = [.Home, .Lines, .Playback, .Dock, .Apps, .Sessions, .Notebook, .Feed, .Day, .Health, .Gym, .Settings, .Search, .Ask, .Docket, .Menu, .Ringer, .Onboarding]
+const ALL: [Screen; 19] = [.Home, .Lines, .Playback, .Dock, .Apps, .Sessions, .Notebook, .Feed, .Day, .Health, .Gym, .Settings, .Search, .Ask, .Docket, .Menu, .Ringer, .Onboarding, .Pet]
 
 pub fn Screen.name(s: Screen) -> str {
     match s {
@@ -72,6 +73,7 @@ pub fn Screen.name(s: Screen) -> str {
         .Menu => "menu"
         .Ringer => "ringer"
         .Onboarding => "onboarding"
+        .Pet => "pet"
     }
 }
 
@@ -142,6 +144,7 @@ pub fn Screens.draw(s: Screens, which: Screen, c: Ctx, mut v: ui.View<Msg>) {
         .Menu => v.scope("in", |move m: next.menu.Msg| -> Msg { .Menu(move m) }, |mut v| { next.menu.draw(s.menu, c, mut v) })
         .Ringer => v.scope("in", |move m: next.ringer.Msg| -> Msg { .Ringer(move m) }, |mut v| { next.ringer.draw(s.ringer, c, mut v) })
         .Onboarding => v.scope("in", |move m: next.onboarding.Msg| -> Msg { .Onboarding(move m) }, |mut v| { next.onboarding.draw(s.onboarding, c, mut v) })
+        .Pet => v.scope("in", |move m: next.pet_page.Msg| -> Msg { .Pet(move m) }, |mut v| { next.pet_page.draw(s.sessions.board, c, mut v) })
     }
 }
 
@@ -170,6 +173,16 @@ pub fn pass<Child, Parent>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Parent>, w
 pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
     match m {
         .Away => out.go(.Sheet { open: false })
+        .Pet(it) => match it {
+            // Opened as from the Sessions page.
+            .Open { n } => {
+                let k = ui.Cmds.new<next.sessions.Msg>()
+                next.sessions.on(mut s.sessions, c, .Open { n }, mut k, mut out)
+                pass(move k, mut cmds, |move x| -> Msg { .Sessions(move x) })
+            }
+            .Poke => out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":0,\"y\":0}" })
+            .Pick { to } => out.send(.Raw { json: "{\"do\":\"pet\",\"to\":\"${next.pet_page.wire(to)}\"}" })
+        }
         .Home(it) => {
             let k = ui.Cmds.new<next.home.Msg>()
             next.home.on(mut s.home, c, it, mut k, mut out)
@@ -307,6 +320,7 @@ pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture
         .Menu => next.menu.grabs(s.menu, c, id, axis)
         .Ringer => next.ringer.grabs(s.ringer, c, id, axis)
         .Onboarding => next.onboarding.grabs(s.onboarding, c, id, axis)
+        .Pet => false
     }
 }
 
@@ -330,6 +344,7 @@ pub fn Screens.touch(mut s: Screens, which: Screen, c: Ctx, t: Touch, mut out: O
         .Menu => next.menu.touch(mut s.menu, c, t, mut out)
         .Ringer => next.ringer.touch(mut s.ringer, c, t, mut out)
         .Onboarding => next.onboarding.touch(mut s.onboarding, c, t, mut out)
+        .Pet => ()
     }
 }
 
