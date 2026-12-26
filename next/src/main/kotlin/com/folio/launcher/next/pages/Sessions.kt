@@ -698,7 +698,8 @@ internal class SessionCommands(
         }
     }
 
-    fun run(c: JsonObject) {
+    /** False for a command that is not Sessions'. */
+    fun run(c: JsonObject): Boolean {
         val open = c.text("open")
         when (c.text("do")) {
             "s_open" -> find(open, c.text("root"))?.let(::open)
@@ -738,7 +739,9 @@ internal class SessionCommands(
             "s_reread" -> model.rereadPeek()
             // As Blood sent it: the box is emptied only when it still holds exactly this.
             "s_send" -> reply(open, c.text("text"))
+            else -> return false
         }
+        return true
     }
 
     /** Opens the docket's card: a row here, or "Needs you" on home. */

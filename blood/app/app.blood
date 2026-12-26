@@ -90,6 +90,9 @@ needs { Host, Wall, ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    // No frame comes while nothing moves, so a press is timed by its own event: TalkBack's two taps are compared by it.
+    // The 800 ms of a finger's hold run on a timer of the window's clock, which this leaves alone.
+    app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, now_ns)
     app.frame.c.wall_ms = std.num.max<i64>(Wall.seconds(0), 0).to_u64() * 1000
     app.frame.c.look.calm = reduce_motion || app.frame.c.model.look.calm
     // Every spring of every screen follows the same setting.
@@ -333,6 +336,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
                 next.settings.end_questions(mut app.frame.screens.settings)
                 app.surface.inner.window.invalidate()
             }
+            if to.sent && app.frame.top_layer() == .Some(next.Layer.Ask.rank()) { next.ask.sent(mut app.frame.screens.ask) }
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
             if to.page != "" { app.frame.go(mut app.surface.inner.window, to.page) }
             if to.group != "" { next.settings.show(mut app.frame.screens.settings, to.group) }
@@ -510,7 +514,7 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
 
 priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Host, ui.WindowHost } {
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
-    app.frame.c.now_ns = app.surface.inner.window.now_ns
+    app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, app.surface.inner.window.now_ns)
     app.frame.finger_tick(ev.t_ns)
     if app.frame.due(app.surface.inner.window) { app.flush(handle, app.surface.inner.window.now_ns) }
     let rows = app.frame.screens.search.rows()

@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -25,6 +26,7 @@ import com.folio.launcher.data.StatusShade
 import com.folio.launcher.home.HomePage
 import com.folio.launcher.next.pages.PageCommands
 import com.folio.launcher.next.pages.SettingsCommands
+import com.folio.launcher.next.pages.notOpened
 import com.folio.launcher.next.pages.Shown
 import com.folio.launcher.notify.LineActions
 import com.folio.launcher.phone.ScreenSource
@@ -67,7 +69,7 @@ internal class AskTokens(private val mint: () -> Long) {
 
 /**
  * Does what the interface asks. Main thread only. Each command is one press and is carried out at most once: nothing here
- * waits, queues or tries again. What it doesn't know it ignores, and nothing it reads is logged.
+ * waits, queues or tries again. What it doesn't know it ignores, logging the command's name and nothing else it reads.
  */
 internal class Commands(
     private val activity: Activity,
@@ -169,6 +171,7 @@ internal class Commands(
         activity, view, model, scope, lines,
         openPage = ::openPage,
         askToken = tokens::of,
+        opened = { route("", reset = true, sent = true) },
     )
 
     private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
@@ -239,9 +242,10 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean, docket: Boolean = false, group: String = "") {
+    /** [sent]: another app has opened with the words. */
+    fun route(page: String, reset: Boolean, docket: Boolean = false, group: String = "", sent: Boolean = false) {
         if (reset) pages.show("home")
-        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket, group = group)).toByteArray())
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket, group = group, sent = sent)).toByteArray())
     }
 
     /** Opagent is no longer in sight: questions that were open end. */
@@ -314,12 +318,12 @@ internal class Commands(
                 if (!away) ScreenSource.attach(activity, screen)
                 felt.see(state, screen, away)
             }
-            "s_open", "s_close", "s_peek", "s_peek_end", "s_hold", "s_opencode", "s_quick", "s_undo", "s_answer", "s_deny",
-            "s_approve", "s_send", "s_seen", "s_forget", "s_reread", "s_app",
-            -> sessions.run(c)
             "skip_role" -> model.skipRole()
             "numbers" -> numbers()
-            else -> if (!settings.run(c)) pages.run(c)
+            // Each handler says whether the command was its own. The name only: the fields are never logged.
+            else -> if (!sessions.run(c) && !settings.run(c) && !pages.run(c)) {
+                Log.w("OpagentNext", "command not taken: ${c.text("do")}")
+            }
         }
     }
 
@@ -361,9 +365,10 @@ internal class Commands(
         // Opened: Search closes. Not: it keeps the words and says so.
         if (left) {
             leftAt = SystemClock.elapsedRealtime()
-            route("", reset = true)
+            route("", reset = true, sent = true)
         } else {
             ears.failed(to)
+            if (Shown.page.value == "ask") notOpened(activity)
         }
     }
 
