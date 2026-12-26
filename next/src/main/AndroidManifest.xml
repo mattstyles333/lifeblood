@@ -89,7 +89,7 @@
         <!-- Opagent's own screens for what Blood does not draw yet. Opened on top of the home, in its task. -->
         <activity
             android:name="com.folio.launcher.next.ClassicActivity"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|density"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden|density|fontScale|locale|layoutDirection"
             android:enableOnBackInvokedCallback="true"
             android:exported="false"
             android:screenOrientation="portrait"

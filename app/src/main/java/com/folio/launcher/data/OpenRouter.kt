@@ -1,5 +1,6 @@
 package com.folio.launcher.data
 
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.telemetry.Telemetry
 import java.net.HttpURLConnection
 import java.net.URL
@@ -195,7 +196,7 @@ class OpenRouter internal constructor(private val key: String, private val base:
             setRequestProperty("Authorization", "Bearer $key")
             setRequestProperty("Accept", "application/json")
             setRequestProperty("HTTP-Referer", REFERER)
-            setRequestProperty("X-Title", "Opagent")
+            setRequestProperty("X-Title", BuildConfig.APP_NAME)
         }
 
     companion object {

@@ -118,6 +118,10 @@ internal class TakeEngine(private val app: FolioApp) {
     @Volatile
     private var unremoved = false
 
+    /** A copy that is gone whose end couldn't be saved (a full phone): the finisher writes it again. */
+    @Volatile
+    private var unabandoned = false
+
     /** The last press was "Start fresh": "Try again" repeats that, never an import. */
     @Volatile
     private var freshAsked = false
@@ -152,7 +156,7 @@ internal class TakeEngine(private val app: FolioApp) {
                         store.oweUnfreeze(record.epoch)
                         store.show("failed")
                         drop()
-                        Handover.apply(HandoverEvent.Abandon(record.epoch))
+                        abandon(record.epoch)
                     }
                     record.state == HandoverState.COPYING -> place(journal)
                 }
@@ -204,7 +208,13 @@ internal class TakeEngine(private val app: FolioApp) {
         staging.clear()
         store.oweUnfreeze(journal.epoch)
         store.show("failed", journal.why)
-        if (Handover.apply(HandoverEvent.Abandon(journal.epoch)) is HandoverOutcome.Done) staging.forget()
+        if (abandon(journal.epoch)) staging.forget()
+    }
+
+    private fun abandon(epoch: Long): Boolean {
+        val saved = Handover.apply(HandoverEvent.Abandon(epoch)) is HandoverOutcome.Done
+        unabandoned = !saved
+        return saved
     }
 
     /** At the end of `Application.onCreate`, safe mode too. */
@@ -237,7 +247,8 @@ internal class TakeEngine(private val app: FolioApp) {
         HandoverState.COPIED, HandoverState.RETURNING -> true
         // Put in place, or refused, but that couldn't be saved.
         HandoverState.COPYING ->
-            import?.isActive != true && (unremoved || stuck != null || staging.journal()?.stage == PLACED)
+            import?.isActive != true &&
+                (unremoved || unabandoned || stuck != null || staging.journal()?.stage == PLACED)
         else -> false
     }
 
@@ -293,6 +304,12 @@ internal class TakeEngine(private val app: FolioApp) {
         if (unremoved && record.state != HandoverState.RETURNING) return "files"
         when (record.state) {
             HandoverState.COPYING -> {
+                if (unabandoned) {
+                    if (!abandon(record.epoch)) return "space"
+                    staging.forget()
+                    changed()
+                    return ""
+                }
                 val refused = stuck
                 if (refused != null) {
                     refuse(refused)
@@ -545,7 +562,7 @@ internal class TakeEngine(private val app: FolioApp) {
                 // Every other end: nothing of it stays, and Opagent is told to go back to work.
                 drop()
                 store.oweUnfreeze(epoch)
-                Handover.apply(HandoverEvent.Abandon(epoch))
+                abandon(epoch)
                 TakeNotice.clear(app)
                 ui.update { it.copy(stoppable = false) }
                 changed()

@@ -143,9 +143,10 @@ internal class PushSetup(context: Context) {
     @Synchronized
     fun clear() {
         configGeneration++
-        prefs.edit().clear().apply()
+        val gone = prefs.edit().clear().commit()
         removeFirebase()
         _state.value = PushState.Unknown
+        check(gone)
     }
 
     private fun initFirebase(config: PushConfig) {

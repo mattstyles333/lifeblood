@@ -19,6 +19,9 @@ enum class AiKind(
     OpenCode("OpenCode", listOf("ai.opencode.mobilecode", "ai.opencode.mobilecode.debug")),
 }
 
+/** What [AiApps.open] did. [Bare]: the app opened, but the words didn't go with it. */
+enum class AiOpened { No, Bare, Asked }
+
 object AiApps {
     fun installed(apps: List<LaunchableApp>): List<AiKind> =
         installedFrom(apps.map { it.packageName }.toSet())
@@ -54,14 +57,14 @@ object AiApps {
         return chips
     }
 
-    fun open(host: Context, kind: AiKind, prompt: String, pkg: String): Boolean {
+    fun open(host: Context, kind: AiKind, prompt: String, pkg: String): AiOpened {
         val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         val text = prompt.trim()
         if (text.isNotEmpty()) {
             val encoded = Uri.encode(text)
             // Every intent names pkg: a link the app doesn't claim would open the browser instead.
             for (uri in viewUris(kind, encoded)) {
-                if (start(host, viewIntent(uri, pkg, flags))) return true
+                if (start(host, viewIntent(uri, pkg, flags))) return AiOpened.Asked
             }
             val send = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
@@ -69,10 +72,11 @@ object AiApps {
                 putExtra(Intent.EXTRA_TEXT, text)
                 addFlags(flags)
             }
-            if (start(host, send)) return true
+            if (start(host, send)) return AiOpened.Asked
         }
         val launch = host.packageManager.getLaunchIntentForPackage(pkg)?.addFlags(flags)
-        return launch != null && start(host, launch)
+        if (launch == null || !start(host, launch)) return AiOpened.No
+        return if (text.isEmpty()) AiOpened.Asked else AiOpened.Bare
     }
 
     /**

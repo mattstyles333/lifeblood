@@ -45,9 +45,9 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.*
 
 private val clock = DateTimeFormatter.ofPattern("HH:mm")
-private val stamp = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm")
-private val day = DateTimeFormatter.ofPattern("d MMM")
-private val dated = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val stamp get() = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm")
+private val day get() = DateTimeFormatter.ofPattern("d MMM")
+private val dated get() = DateTimeFormatter.ofPattern("d MMM yyyy")
 private enum class Load { Loading, Failed, Ready }
 
 @Composable

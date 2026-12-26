@@ -181,6 +181,10 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             let r = reason(why)
             line(mut v, c, "why", r.line)
             button(mut v, c, "go", r.button, r.act)
+            if why == "busy" {
+                line(mut v, c, "hub", "Just gone back? Opagent must reach your hub once first.", .Soft)
+                button(mut v, c, "open", "Open Opagent", "open_opagent", .Quiet)
+            }
             if why != "unreadable" { button(mut v, c, "back", "Back", "back", .Quiet) }
             aside(mut v, c)
         }

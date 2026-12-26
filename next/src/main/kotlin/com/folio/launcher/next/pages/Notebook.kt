@@ -63,6 +63,7 @@ internal data class MicRow(
     val discarded: Boolean = false,
     val retry: Boolean = false,
     val hex: Boolean = false,
+    val tries: Int = 0,
 )
 
 @Serializable
@@ -124,9 +125,9 @@ internal object Notebook {
     private var unsent: Set<String> = emptySet()
 
     private val clock = DateTimeFormatter.ofPattern("HH:mm")
-    private val stamp = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm")
-    private val day = DateTimeFormatter.ofPattern("d MMM")
-    private val dated = DateTimeFormatter.ofPattern("d MMM yyyy")
+    private val stamp get() = DateTimeFormatter.ofPattern("EEE d MMM · HH:mm")
+    private val day get() = DateTimeFormatter.ofPattern("d MMM")
+    private val dated get() = DateTimeFormatter.ofPattern("d MMM yyyy")
 
     /** Main thread. Null without a hub address. */
     private suspend fun queue(app: FolioApp): NotesOutbox? {
@@ -162,7 +163,7 @@ internal object Notebook {
                 val micState = snapshotFlow {
                     MicRow(
                         message = mic.message, active = mic.active, handsFree = mic.handsFree,
-                        writing = mic.writing, discarded = mic.discarded, retry = mic.retry,
+                        writing = mic.writing, discarded = mic.discarded, retry = mic.retry, tries = mic.tries,
                     )
                     // A recording also ends by itself (its time limit, an error): the screen is let go with it.
                 }.onEach { Awake.want("mic", it.active && it.handsFree) }

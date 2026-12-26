@@ -1220,7 +1220,7 @@ internal fun FinishedRow(
 
 private fun localTime(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
 private val FinishClock = DateTimeFormatter.ofPattern("HH:mm")
-private val FinishDate = DateTimeFormatter.ofPattern("d MMM")
+private val FinishDate get() = DateTimeFormatter.ofPattern("d MMM")
 /** The ticking wait or run. */
 @Composable
 private fun PassTimerText(

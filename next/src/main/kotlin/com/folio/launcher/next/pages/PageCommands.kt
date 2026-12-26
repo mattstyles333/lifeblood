@@ -9,6 +9,7 @@ import android.view.ViewTreeObserver
 import android.widget.Toast
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.data.AiOpened
 import com.folio.launcher.data.AskStart
 import com.folio.launcher.notify.LineActions
 import java.time.LocalDate
@@ -109,7 +110,12 @@ internal class PageCommands(
                 if (Shown.page.value == "ask" && now - askedAi > 1000) {
                     askedAi = now
                     // Ask keeps the words until the app has opened.
-                    if (model.openAi(activity, command.text("text"))) opened() else notOpened(activity)
+                    val sent = model.openAi(activity, command.text("text"))
+                    if (sent == AiOpened.Asked) opened() else {
+                        // Nothing to hold a second press back from: the words are still there to send.
+                        askedAi = 0L
+                        if (sent == AiOpened.Bare) wordsKept(activity) else notOpened(activity)
+                    }
                 }
             }
             "ask_start" -> {
@@ -211,6 +217,10 @@ internal class PageCommands(
     private fun JsonObject.value(name: String) = this[name] as? JsonPrimitive
     private fun JsonObject.text(name: String) = value(name)?.contentOrNull.orEmpty()
     private fun JsonObject.int(name: String) = value(name)?.intOrNull
+}
+
+private fun wordsKept(activity: Activity) {
+    Toast.makeText(activity, "Opened without your words. They're still here.", Toast.LENGTH_LONG).show()
 }
 
 /** Ask stays open with the words; this says why nothing happened. */

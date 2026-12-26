@@ -1,6 +1,7 @@
 package com.folio.launcher.hub
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.core.content.edit
 import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
@@ -39,9 +40,13 @@ private const val RECHECK_MS = 60_000L
  * The last weather a sync reply carried, in private prefs. Unknown (null) once two hours old. The
  * age is taken from the hub's own clock at receipt and then counted on the phone's.
  */
-internal class WeatherStore(context: Context, private val nowMs: () -> Long = System::currentTimeMillis) {
+internal class WeatherStore(
+    context: Context,
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val sinceBootMs: () -> Long = SystemClock::elapsedRealtime,
+) {
     private val prefs = context.getSharedPreferences("folio_weather", Context.MODE_PRIVATE)
-    private data class Saved(val weather: Weather, val receivedAtMs: Long, val expiresAtMs: Long)
+    private data class Saved(val weather: Weather, val receivedAtMs: Long, val expiresAtMs: Long, val receivedBootMs: Long)
     private val saved = MutableStateFlow(read())
 
     fun now(): Weather? = saved.value?.takeIf { left(it) > 0 }?.weather
@@ -58,7 +63,11 @@ internal class WeatherStore(context: Context, private val nowMs: () -> Long = Sy
 
     private fun left(value: Saved): Long {
         val now = nowMs()
-        return if (now < value.receivedAtMs) 0L else value.expiresAtMs - now
+        if (now < value.receivedAtMs) return 0L
+        // The time since boot can't be set back. After a restart it is smaller, and says nothing.
+        val running = sinceBootMs() - value.receivedBootMs
+        val life = value.expiresAtMs - value.receivedAtMs
+        return minOf(value.expiresAtMs - now, if (running >= 0) life - running else life)
     }
 
     /** A whole sync reply: its `weather` replaces the stored one, and none at all means unknown. */
@@ -69,10 +78,12 @@ internal class WeatherStore(context: Context, private val nowMs: () -> Long = Sy
         if (raw == null || age == null || age >= MAX_AGE_MS) return clear()
         val received = nowMs()
         val expires = received + MAX_AGE_MS - age.coerceAtLeast(0L)
+        val boot = sinceBootMs()
         prefs.edit {
             putString("json", raw.toString()).putLong("received_at", received).putLong("expires_at", expires)
+                .putLong("received_boot", boot)
         }
-        saved.value = Saved(weather, received, expires)
+        saved.value = Saved(weather, received, expires, boot)
     }
 
     fun clear() {
@@ -82,7 +93,8 @@ internal class WeatherStore(context: Context, private val nowMs: () -> Long = Sy
 
     private fun read(): Saved? = runCatching {
         val raw = Json.parseToJsonElement(prefs.getString("json", null) ?: return null) as JsonObject
-        Saved(parse(raw) ?: return null, prefs.getLong("received_at", 0L), prefs.getLong("expires_at", 0L))
+        Saved(parse(raw) ?: return null, prefs.getLong("received_at", 0L), prefs.getLong("expires_at", 0L),
+            prefs.getLong("received_boot", 0L))
     }.getOrNull()
 
     private fun parse(raw: JsonObject): Weather? {

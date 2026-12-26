@@ -33,12 +33,12 @@ Disconnect leaves files for that hub. No note content, audio or search terms go 
 
 Nothing draws these yet. A phone sync reply may carry `weather` (contract v2.4). `WeatherPart`
 keeps the last one in the private `folio_weather` prefs; a reply without it clears it. It is
-unknown two hours after the hub fetched it, and on Disconnect or a new hub address. Its content
-is never logged.
+unknown two hours after the hub fetched it (counted by the time since boot too, so a clock set back
+keeps nothing longer), and on Disconnect or a new hub address. Its content is never logged.
 
 `PlaceTracker.state()` answers at a saved place, out, unknown or not set up, from the fixes and
-geofence events Opagent already gets. A verdict lasts 12 hours with background location, else 30
-minutes. A fix too vague to clear a boundary, lost permission, Location switched off, a reboot or
+geofence events Opagent already gets. A verdict lasts 12 hours with background location and fences
+registered, else 30 minutes. A fix too vague to clear a boundary, lost permission, Location switched off, a reboot or
 changed places make it unknown.
 
 ## Settings › Places
@@ -88,7 +88,9 @@ An available first-right page follows the active profile.
 - **Push wake**: `Instant wake: on`, `Instant wake: off — hub has no push set up` or
   `Instant wake: waiting for first sync`.
 - **Disconnect**: cancels the scheduled work, forgets the address, token, queued events, versions,
-  stored config, push config/Firebase app and last status.
+  stored config, push config/Firebase app and last status. The write that empties the pair also marks
+  the clearing as owed, so one cut short is finished at the next start. If the push config can't be
+  removed, the last status and the mark stay for that start.
 
 ## Settings › Permissions
 

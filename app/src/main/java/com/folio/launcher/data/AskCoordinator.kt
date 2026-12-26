@@ -44,12 +44,11 @@ internal class AskCoordinator(
     }
 
     /** Hand [prompt] to the chosen AI app. */
-    /** False when nothing opened. */
-    fun openAi(host: Context, prompt: String): Boolean {
+    fun openAi(host: Context, prompt: String): AiOpened {
         val packages = appsRepo.apps.value.map { it.packageName }.toSet()
         // state.aiPackage is the resolved app's package, so this lands on the same app the UI shows.
-        val kind = AiApps.resolve(aiPackageNow(), AiApps.installedFrom(packages)) ?: return false
-        val pkg = AiApps.matchedPackage(kind, packages) ?: return false
+        val kind = AiApps.resolve(aiPackageNow(), AiApps.installedFrom(packages)) ?: return AiOpened.No
+        val pkg = AiApps.matchedPackage(kind, packages) ?: return AiOpened.No
         return openAiApp(host, kind, prompt, pkg)
     }
 
@@ -72,13 +71,13 @@ internal class AskCoordinator(
             }
             // OpenCode through its server alone has no package: nothing to open here.
             is SearchTarget.Ai -> target.packageName in target.kind.packages &&
-                openAiApp(host, target.kind, typed, target.packageName)
+                openAiApp(host, target.kind, typed, target.packageName) != AiOpened.No
         }
     }
 
-    private fun openAiApp(host: Context, kind: AiKind, prompt: String, pkg: String): Boolean {
+    private fun openAiApp(host: Context, kind: AiKind, prompt: String, pkg: String): AiOpened {
         val opened = AiApps.open(host, kind, prompt, pkg)
-        if (opened && !appsRepo.isPaused(pkg)) scope.launch { usageStore.record(pkg) }
+        if (opened != AiOpened.No && !appsRepo.isPaused(pkg)) scope.launch { usageStore.record(pkg) }
         return opened
     }
 
