@@ -381,9 +381,9 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 priv fn pet_shows(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let health = c.model.pet.health
     let limit = !s.slice.trial
-    let from = if health != "" && limit { "Steps, sleep and training from Health Connect, scrolling from the scroll limit." }
+    let from = if health != "" && limit { "Steps, sleep and training from Health Connect, scrolling while the scroll limit is on." }
         else if health != "" { "Steps, sleep and training from Health Connect." }
-        else if limit { "Scrolling from the scroll limit." }
+        else if limit { "Scrolling while the scroll limit is on." }
         else { return }
     let said = "${c.model.pet.name}'s page shows your day. $from"
     if health == "connect" {

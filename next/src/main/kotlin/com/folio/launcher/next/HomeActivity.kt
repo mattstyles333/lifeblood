@@ -180,8 +180,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
                 if (!on || !resumed || !withContext(Dispatchers.IO) { app.healthReader.available() }) return@collect
                 val zone = ZoneId.systemDefault()
                 val sinceMidnight = System.currentTimeMillis() - LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-                app.healthHistory.refresh(maxAgeMs = minOf(HEALTH_OLD_MS, sinceMidnight))
-                healthKnown.value = true
+                if (app.healthHistory.refresh(maxAgeMs = minOf(HEALTH_OLD_MS, sinceMidnight))) healthKnown.value = true
             }
         }
         val day = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
