@@ -283,7 +283,9 @@ void stage_forget_passes(Gpu *gpu);
 void stage_close(Gpu *gpu);
 bool stage_targets(Gpu *gpu, uint32_t kind);     // the half size picture, and the textures bound to it
 void stage_half(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame);
-void stage_record(Gpu *gpu, VkCommandBuffer commands, uint32_t kind, const StageFrame *frame);
+// The frame's draws: those under the pet, or with `over` its last `after`, which may follow `pet_lay`.
+void stage_record(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame,
+    bool over);
 bool stage_texture(Gpu *gpu, Texture *texture, VkRenderPass pass); // half the window's size, to be read later
 void stage_readable(Gpu *gpu, VkCommandBuffer commands, const Texture *texture);
 

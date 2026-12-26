@@ -324,10 +324,15 @@ void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind,
     g->CmdEndRenderPass(c);
 }
 
-void stage_record(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageFrame *frame) {
+void stage_record(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind, const StageFrame *frame, bool over) {
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 1, 1, &s->sets[1], 0, NULL);
-    for (uint32_t i = 0; i < frame->draws && i < STAGE_DRAWS; i++) {
+    const uint32_t draws = frame->draws < STAGE_DRAWS ? frame->draws : STAGE_DRAWS;
+    const uint32_t under = frame->after < draws ? draws - frame->after : 0;
+    if (over && under == draws) return;
+    // Both sets each time: the pet's pictures are laid with a layout of their own.
+    const VkDescriptorSet sets[] = { block, s->sets[1] };
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 0, 2, sets, 0, NULL);
+    for (uint32_t i = over ? under : 0; i < (over ? draws : under); i++) {
         if (frame->draw[i].pipe + 1 != s->plan.half_pipe) draw(g, c, kind, &frame->draw[i]);
     }
 }
