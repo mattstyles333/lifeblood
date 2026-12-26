@@ -712,11 +712,14 @@ pub fn Frame.place_cursor(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
     let name = std.mem.replace(mut f.wants, "")
     let d = w.slab.v.decl
     let found = ui.Id.none()
-    for i in 0..d.len() {
-        let up = d.parent[i]
-        if up != ui.NO_NODE { if d.id[up.to_u64()].child(name) == d.id[i] { found = d.id[i] } }
+    // Fields only: the dock has a part named as the Notebook's search field is.
+    for field in w.slab.v.fields {
+        let up = d.parent[field.node.to_u64()]
+        if up != ui.NO_NODE && d.id[up.to_u64()].child(name) == field.id { found = field.id }
     }
     if found.is_none() { return false }
+    // A field that did not have the cursor yet: the shell sees that its keyboard comes up.
+    if w.focused() != found { f.out.send(.Field { name: name.clone() }) }
     w.input(mut f, .Focus { id: found })
     true
 }
