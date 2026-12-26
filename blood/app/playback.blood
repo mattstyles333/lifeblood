@@ -1,9 +1,9 @@
 /// The media controls on the home page, with what else belongs to the foot of it: the charge while charging or low, the
-/// ways to let Silent mute the ringer and to let Opagent see what plays, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
+/// way to let Silent mute the ringer, and TalkBack's ringer switch. The controls' room is always there, so nothing beside them
 /// moves when they grow in or out.
 namespace next.playback
 
-pub enum Msg { Previous, Toggle, Next, Grant, GrantMedia }
+pub enum Msg { Previous, Toggle, Next, Grant }
 
 pub struct State {
     /// Music was paused or skipped from here: the controls stay, so that it can be started again.
@@ -35,17 +35,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
                     kit.row(mut v, look, "grant", "Let Silent mute the ringer", .Grant) { mut v =>
                         kit.text(mut v, look, "words", .Body, "Let Silent mute the ringer")
-                    }
-                }
-            }
-        }
-        if home.hint == "media" {
-            // Quiet, and gone for good once pressed, as in the daily app.
-            v.col("media_hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
-                let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })
-                v.stack("pane", ui.Box { w: .Fill, h: .Hug, style: pane, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-                    kit.row(mut v, look, "grant", "Tap so Opagent can see what’s playing", .GrantMedia) { mut v =>
-                        kit.text(mut v, look, "words", .Meta, "Tap so Opagent can see what’s playing.", .Soft)
                     }
                 }
             }
@@ -187,10 +176,6 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
         .Next => "next"
         .Grant => {
             out.send(.RingerAccess)
-            return
-        }
-        .GrantMedia => {
-            out.send(.Raw { json: "{\"do\":\"media_access\"}" })
             return
         }
     }
