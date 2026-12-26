@@ -67,6 +67,8 @@ internal enum class ImportAct(val wire: String) {
     /** Lifeblood's own App info page. */
     AppInfo("app_info"),
     AndroidSettings("android_settings"),
+    /** Opagent's App info page, to uninstall one signed by someone else. */
+    OpagentInfo("opagent_info"),
 }
 
 internal interface ImportSource {

@@ -1,4 +1,4 @@
-/// Settings' "Opagent" block, on the first page once Lifeblood has taken over from Opagent: since when, what going back
+/// Settings' "Opagent" page, there once Lifeblood has taken over from Opagent: since when, what going back
 /// leaves behind, and the held button that does it. It reads the handover's own slice (`handover.blood`).
 namespace next.settings_opagent
 
@@ -46,8 +46,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let x = s.slice
     if x.since == "" { return }
     let look = c.look
-    v.col("block", ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: ui.Insets { top: look.gap } }) { mut v =>
-        kit.section(mut v, look, "head", "Opagent", "Lifeblood has been in charge since ${x.since}.")
+    v.col("block", ui.Box { w: .Fill, h: .Hug, gap: look.gap }) { mut v =>
+        kit.headline(mut v, look, "headline", "Lifeblood has been in charge since ${x.since}.")
         kit.text(mut v, look, "unsent", .Body, unsent(x))
         kit.text(mut v, look, "stays", .Body, "What you changed or added here doesn't go back. Things you ticked today may be reminded again.", .Soft)
         if x.refused != "" { kit.text(mut v, look, "refused", .Body, refusal(x.refused), .Accent) }

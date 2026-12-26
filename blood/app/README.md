@@ -16,6 +16,7 @@ Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in 
 | `bridge.blood` | codes and commands, mirrored in `Bridge.kt` |
 | `settings.blood` | Settings' first page and the way one step in and out (Look is drawn here); the last page of the pager when the page order has none |
 | `settings_data.blood`, `settings_day.blood`, `settings_agents.blood` | slice 23, and one file of groups per builder; their rows are `../kit/settings_rows.blood` |
+| `handover.blood`, `settings_opagent.blood` | the screens of bringing everything over from Opagent, and Settings' way back; their slice and commands are in `next/.../pages/Import.kt` |
 | `settings_access.blood` | what each access gives agents and the hub: the only place Settings words it |
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |
@@ -76,6 +77,9 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc2
 - `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` without its tests, shader sources and `bootstrap_android.c`)
 - `ui_*.h` from `pkg/ui/`, `mac/ui_types.h` from `pkg/ui/mac/`
 - `next/src/main/java/org/bloodlang/ui/` from `pkg/ui/android/java/`
+
+On the phone these split wrapped words into lines and set each as asked, so centred stays centred. Blood's Linux text
+host, which a desk drawing uses, sets every wrapped line left: don't change the kit for what only a desk drawing shows.
 
 Raising Blood means copying all of these again from the new tag, `blood pkg update`, and the version in `package.blood`,
 `buildSrc/src/main/kotlin/BloodLibraries.kt`, `.github/actions/blood/action.yml` and `.github/workflows/next-release.yml`
