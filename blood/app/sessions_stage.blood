@@ -103,10 +103,13 @@ pub fn draw(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Ms
                 }
             }
         }
-        v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { right: if strand { side } else { 0.0 }, bottom: c.bottom + next.MARKS_CLEAR + 8.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
-            v.decorative()
-            let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.92), vertical: true }) })
-            v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: LIST_END }, style: fade })
+        // Never over the peek card, which is no overlay and would be painted on.
+        if s.peek == "" {
+            v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { right: if strand { side } else { 0.0 }, bottom: c.bottom + next.MARKS_CLEAR + 8.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+                v.decorative()
+                let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.92), vertical: true }) })
+                v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: LIST_END }, style: fade })
+            }
         }
         if s.peek != "" {
             if next.sessions.find(b, s.peek) is .Some(r) { next.sessions.peek_card(s, c, mut v, r) }
@@ -171,21 +174,22 @@ priv fn lead(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.M
             v.col("under", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: MACHINE, bottom: 8.0 } }) { mut v =>
                 v.spacer("mark_ask", .Fill, .Fill)
             }
-            v.col("held", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: MACHINE, bottom: 16.0 } }) { mut v => body(s, c, mut v, first, answered, inline, avail) }
+            // No box of its own round these: the row must stay at `lead/body`, where `row_id` looks for it.
+            body(s, c, mut v, first, answered, inline, avail, ui.Insets { top: MACHINE, bottom: 16.0 })
         }
     } else {
-        v.col("lead", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { bottom: 8.0 } }) { mut v => body(s, c, mut v, first, answered, inline, avail) }
+        v.col("lead", ui.Box { w: .Fill, h: .Hug }) { mut v => body(s, c, mut v, first, answered, inline, avail, ui.Insets { bottom: 8.0 }) }
     }
 }
 
-priv fn body(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>, first: next.sessions.Row, answered: bool, inline: bool, avail: f32) {
+priv fn body(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>, first: next.sessions.Row, answered: bool, inline: bool, avail: f32, pad: ui.Insets) {
     if inline {
-        v.row("body", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        v.row("body", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad }) { mut v =>
             next.sessions.row(s, c, mut v, first, "needs you", .Accent, true, false)
             v.col("quick", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { right: next.sessions.INSET } }) { mut v => quick(mut v, c, first, false, .Hug) }
         }
     } else {
-        v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad }) { mut v =>
             next.sessions.row(s, c, mut v, first, "needs you", .Accent, true, false)
             if answered {
                 next.sessions.set_in(mut v, c.look, "quick") { mut v =>
