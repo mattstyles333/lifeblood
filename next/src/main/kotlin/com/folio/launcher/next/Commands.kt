@@ -254,6 +254,9 @@ internal class Commands(
         post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent("", false, away = true)).toByteArray())
     }
 
+    /** The keyboard of a field that was opened. */
+    val keys = Keys(view)
+
     fun run(bytes: ByteArray) {
         val c = runCatching { Json.parseToJsonElement(bytes.decodeToString()) as? JsonObject }.getOrNull() ?: return
         when (c.text("do")) {
@@ -298,8 +301,9 @@ internal class Commands(
                 "limit" -> route("settings", reset = true, group = "home_limit")
             }
             "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
-            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head")))
+            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x")))
             "buzz" -> buzz(c.text("kind"))
+            "field" -> keys.opened(c.text("name"))
             "say" -> say(c.text("text"))
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))

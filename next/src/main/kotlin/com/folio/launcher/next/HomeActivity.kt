@@ -158,6 +158,11 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         setContentView(object : FrameLayout(this) {
             override fun dispatchKeyEventPreIme(event: KeyEvent) = swallow(event) || super.dispatchKeyEventPreIme(event)
         }.apply {
+            // Heard on the way to the view, which still takes them.
+            setOnApplyWindowInsetsListener { parent, insets ->
+                commands?.keys?.insets(insets)
+                parent.onApplyWindowInsets(insets)
+            }
             addView(ground)
             addView(view)
         })
@@ -453,6 +458,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         super.onWindowFocusChanged(hasFocus)
         if (home == null) return
         if (hasFocus) tellScene()
+        commands?.keys?.windowFocus(hasFocus)
         // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
         if (!hasFocus) ears.off()
         // The notification shade and dialogs take focus without stopping this: an open question ends with it.

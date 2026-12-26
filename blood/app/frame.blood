@@ -738,11 +738,14 @@ pub fn Frame.place_cursor(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
     let name = std.mem.replace(mut f.wants, "")
     let d = w.slab.v.decl
     let found = ui.Id.none()
-    for i in 0..d.len() {
-        let up = d.parent[i]
-        if up != ui.NO_NODE { if d.id[up.to_u64()].child(name) == d.id[i] { found = d.id[i] } }
+    // Fields only: the dock has a part named as the Notebook's search field is.
+    for field in w.slab.v.fields {
+        let up = d.parent[field.node.to_u64()]
+        if up != ui.NO_NODE && d.id[up.to_u64()].child(name) == field.id { found = field.id }
     }
     if found.is_none() { return false }
+    // A field that did not have the cursor yet: the shell sees that its keyboard comes up.
+    if w.focused() != found { f.out.send(.Field { name: name.clone() }) }
     w.input(mut f, .Focus { id: found })
     true
 }
@@ -979,7 +982,7 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
         let top = r.y + r.h - PET_PAGE_FOOT * h - tall
         if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
-            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
+            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
             shown = true
         }
     }
