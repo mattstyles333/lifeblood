@@ -33,6 +33,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var ground = Theme.SIGNAL.ground(night = false)
     private var panels = FloatArray(0)
     private var agents = 0
+    private var year = 0
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
 
@@ -64,6 +65,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
             it.kind(kind, ground)
             it.panels(panels)
             it.agents(agents)
+            it.year(year)
             it.pet(petInput, petPlace)
             it.state(day, calm)
         }
@@ -128,6 +130,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         kind = theme.scene
         ground = theme.ground(night)
         loop?.kind(kind, ground)
+    }
+
+    fun year(word: Int) {
+        year = word
+        loop?.year(word)
     }
 
     fun agents(count: Int) {

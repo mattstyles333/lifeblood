@@ -40,6 +40,7 @@ typedef struct OpagentSceneState {
     uint32_t kind;              // one of SCENE_LAND to SCENE_VOYAGE. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
+    uint32_t year;              // the season and the day, as ../year.blood reads it; 0 is a plain day
 } OpagentSceneState;
 
 // A panel of the interface, in fractions of the window from its top left; `corner` is a radius in fractions of the width.

@@ -90,7 +90,7 @@ uint32_t scene_world_stage_frame(const SceneWorld *world, uint32_t kind, uint32_
 
 _Static_assert(sizeof(OpagentStage) == 344 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1536 && sizeof(StagePet) == 48,
     "layout shared with Blood");
-_Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 48, "layout shared with Blood");
+_Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 52, "layout shared with Blood");
 _Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 16384 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");
 
 uint32_t scene_world_open(SceneWorld *world, float start);

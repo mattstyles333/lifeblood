@@ -129,6 +129,46 @@ wall once and, under the surface, the bake once more; a changing digit doubles t
 before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
 gzipped. **Not measured on a phone.**
 
+## The year
+
+`OpagentSceneState.year` is one word made from the date alone (`next/Season.kt`): how far into spring, autumn and winter
+(blended over 14 days; summer is the remainder and changes nothing), and the day. `year.blood` turns it into changes to
+each look's own light, so 0 is the plain look to the byte and weather can be laid on top. No new pass, nothing on the pet.
+
+| Look | What the seasons move | Special days that show |
+| --- | --- | --- |
+| Land | the ground, woods, water and far tops; sun, sky and mist | Halloween: thick mist |
+| Signal | the colour of the field's points | each day has its own colour |
+| Glass | the three lamps round the glass | each day has its own lamps |
+| Cast | the light through the window, nothing else | Bonfire Night: orange firelight in the window |
+| Strand | wired (`own[13..15]`), not drawn yet: its dark look reads them | none drawn |
+| Workshop | wired, not drawn yet | none drawn |
+| Voyage | none | none |
+
+Land (`year_land` for light and air; `shaders/ground.frag` and `sky.frag` for the rest, from `Light.snow`, `turn`,
+`fresh`):
+
+- Winter: snow lies on what faces up, thin on steep ground, on ledges and drifts on rock; woods stand dark out of it,
+  the river is near black, the far tops are patched white. A low pale sun from the side; blue only in shadow.
+- Autumn: only the woods and patches of bracken turn; grass dries to straw. A low sun from the side, long shadows.
+- Spring: new green in the valley bottom only; higher up is still last year's.
+- Christmas, New Year, Easter, Bonfire Night and birthdays are left out of Land: none can be told from its season
+  without a colour filter.
+
+Cast's liquid is red on every day (red means "needs you") and its glass clear. Its other days are left out for the same
+reason. Frost on the glass was tried and left out: over the liquid it read as scum.
+
+For the dark looks of Strand and Workshop (`own[14].rgb` the light's change, `own[15].rgb` the material's, never a
+lifted black):
+
+- Strand: spring a brighter crimson under a faintly green light; autumn a russet lacquer in amber light; winter a wine
+  lacquer in cold light; Christmas and birthdays a thin gold thread along the edge (`own[14].w`).
+- Strand's other days: Halloween near-black plum, New Year old gold, Bonfire Night ember orange, Easter rose.
+- Workshop: spring fresh leaves; autumn turned leaves and a long dusk low in the window (`own[13]`); winter dull leaves
+  and snow banked in the window's corners (`own[14].w`); Halloween and Bonfire Night an orange glow low in the window.
+
+`build/render` takes `YEAR=spring,autumn,winter[,day]`.
+
 ## Build
 
 ```sh

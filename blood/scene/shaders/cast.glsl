@@ -48,7 +48,8 @@ float bump(float x, float at, float wide) { float a = (x - at) / wide; return ex
 // Warm white with a trace of rose.
 mediump vec3 window_tone() {
     mediump vec3 day = mix(vec3(1.0, 0.76, 0.62), vec3(0.74, 0.76, 0.80), CLOUD);
-    return mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
+    mediump vec3 tone = mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
+    return tone + tone * f.own[14].rgb; // the season's light
 }
 
 // ---------------------------------------------------------------- the bake

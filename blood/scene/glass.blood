@@ -113,6 +113,12 @@ pub struct GlassFrame {
     carried: [math.Vec4; 8]
 }
 
+fn hues_of(state: State) -> Hues {
+    let h = hues_for(state.theme)
+    year_hues(mut h, state.year)
+    h
+}
+
 fn hues_for(t: Theme) -> Hues {
     Hues {
         amber: tint(math.Vec3 { x: 1.0, y: 0.31, z: 0.035 }, t.accent, t.strength)
@@ -152,7 +158,7 @@ fn Glass.new() -> Glass {
 
 /// Glass is about to be shown again after another scene: colours jump to the theme's, and old touches are forgotten.
 fn Glass.enter(mut g: Glass, state: State) {
-    g.hues = hues_for(state.theme)
+    g.hues = hues_of(state)
     g.sweeps = [Sweep {}; 2]
     g.wobble_x = Follow {}
     g.wobble_y = Follow {}
@@ -172,7 +178,7 @@ fn Glass.advance(mut g: Glass, state: State, dt: f32) {
     g.page = g.page.toward(HEFT, state.page, dt)
     g.wobble_x = g.wobble_x.toward(WOBBLE, 0.0, dt)
     g.wobble_y = g.wobble_y.toward(WOBBLE, 0.0, dt)
-    g.hues = g.hues.toward(hues_for(state.theme), 1.0 - (-(dt * 3.0)).exp())
+    g.hues = g.hues.toward(hues_of(state), 1.0 - (-(dt * 3.0)).exp())
     for sweep in mut g.sweeps {
         if sweep.on > 0.0 {
             sweep.age += dt
@@ -197,7 +203,7 @@ fn Glass.advance(mut g: Glass, state: State, dt: f32) {
 /// The still picture for calm.
 fn Glass.settle(mut g: Glass, state: State) {
     g = Glass.new()
-    g.hues = hues_for(state.theme)
+    g.hues = hues_of(state)
     for i in 0..CARRIED {
         g.carried[i.to_u64()] = Carried {
             along: poise(i)

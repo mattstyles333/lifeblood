@@ -48,6 +48,8 @@ pub struct State {
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
+    /// The season and the day (year.blood); 0 is a plain day.
+    pub year: u32 = 0
 }
 
 /// A value on its way to where the launcher wants it.
@@ -128,7 +130,17 @@ fn ease_light(a: Light, b: Light, t: f32) -> Light {
         horizon: a.horizon.lerp(b.horizon, t)
         low: a.low.lerp(b.low, t)
         high: a.high.lerp(b.high, t)
+        snow: a.snow + (b.snow - a.snow) * t
+        turn: a.turn + (b.turn - a.turn) * t
+        fresh: a.fresh + (b.fresh - a.fresh) * t
     }
+}
+
+/// The hour's light as this day has it. The pet's stays the plain one.
+fn light_of(s: State) -> Light {
+    let l = light_at(s.time_of_day, s.theme)
+    year_land(mut l, s.year)
+    l
 }
 
 /// Moves the world on by `dt` seconds.
@@ -152,7 +164,7 @@ fn advance(mut w: World, dt: f32) {
     if w.travel >= LOOP { w.travel -= LOOP }
     w.ripple += dt
     if w.ripple >= RIPPLE_WRAP { w.ripple -= RIPPLE_WRAP }
-    w.light = ease_light(w.light, light_at(s.time_of_day, s.theme), 1.0 - (-(dt * 3.0)).exp())
+    w.light = ease_light(w.light, light_of(s), 1.0 - (-(dt * 3.0)).exp())
 }
 
 /// Puts the camera at rest and the light where the launcher wants it.
@@ -183,7 +195,7 @@ fn settle(mut w: World) {
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = s.agents.to_f32()
-            w.light = light_at(s.time_of_day, s.theme)
+            w.light = light_of(s)
         }
     }
 }
@@ -212,7 +224,7 @@ fn enter(mut w: World, kind: u32) {
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = w.state.agents.to_f32()
-            w.light = light_at(w.state.time_of_day, w.state.theme)
+            w.light = light_of(w.state)
         }
     }
 }
@@ -227,7 +239,7 @@ fn go_on(mut w: World) {
 
 /// Whether going from `a` to `b` changes the still picture. The clock counts in steps of five minutes.
 fn still_differs(a: State, b: State) -> bool {
-    if a.kind != b.kind || a.theme != b.theme || a.calm != b.calm { return true }
+    if a.kind != b.kind || a.theme != b.theme || a.calm != b.calm || a.year != b.year { return true }
     // Signal and Glass look the same all day, and show a light for each working agent.
     if b.kind == SIGNAL || b.kind == GLASS { return a.agents != b.agents }
     let slot_a = std.f32.floor(a.time_of_day * 288.0)
@@ -364,8 +376,8 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     if w.started == 0 {
         // The first frame after a start or a rest: the camera is where it was left, the light is already right.
         w.started = 1
-        w.light = light_at(w.state.time_of_day, w.state.theme)
-        w.signal.inks = inks_for(w.state.theme)
+        w.light = light_of(w.state)
+        w.signal.inks = inks_of(w.state)
         w.last_ns = now_ns
         w.due_ns = now_ns + period
         w.stale = 1

@@ -85,6 +85,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     /** Counts each return to the front, and each look at the clock. */
     private val fronts = MutableStateFlow(0)
     private val looks = MutableStateFlow(0)
+    /** The date as the clock last had it, for the season and the day. */
+    private val date = MutableStateFlow(LocalDate.now())
     private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
     }
@@ -284,6 +286,14 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
+        // The season and the day, looked at again on each return to the front and when the clock's date changes.
+        scope.launch {
+            combine(ExtrasStore(app).state, fronts, date) { extras, _, today -> extras to today }.collect { (extras, today) ->
+                if ("seasons" !in Extras.READY) return@collect
+                val birthday = extras.birthdays && withContext(Dispatchers.IO) { Season.birthday(app, today) }
+                ground.year(Season.word(today, extras.seasons, extras.specialDays, birthday))
+            }
+        }
         scope.launch {
             model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }
         }
@@ -561,6 +571,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // "Day and night" changes over here, on the minute's tick and on every return.
         themes.look()
         val day = LocalTime.now().toSecondOfDay() / DAY_SECONDS
+        // Past midnight, or after the date or zone is changed.
+        date.value = LocalDate.now()
         // To the quarter hour: the colours move no faster, and the slice is not sent for less.
         hour.value = (day * 96).toInt() / 4f
         scene?.set(day, still)

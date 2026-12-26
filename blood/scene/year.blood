@@ -1,0 +1,213 @@
+/// The year in the scenes: each look changes a little with the season and on days that matter, in its own light and
+/// material. The word that says which is `OpagentSceneState.year`, made from the date alone by the shell
+/// (next/Season.kt). Its values only move each look's own light, air, inks, lamps and materials, so anything else (the
+/// weather) can be laid on top of them. The word: how far into spring, autumn and winter, 0..255 each from the lowest byte up, then the day. Summer
+/// is what is left of the three and changes nothing, and so does the word 0.
+namespace scene
+
+pub const DAY_NEW_YEAR: u32 = 1
+pub const DAY_CHRISTMAS: u32 = 2
+pub const DAY_HALLOWEEN: u32 = 3
+pub const DAY_EASTER: u32 = 4
+pub const DAY_BONFIRE: u32 = 5
+pub const DAY_BIRTHDAY: u32 = 6
+
+@derive(Copy)
+struct Year { spring: f32, autumn: f32, winter: f32, day: u32 }
+
+fn year_of(word: u32) -> Year {
+    Year {
+        spring: (word & 0xffu32).to_f32() / 255.0
+        autumn: ((word >> 8) & 0xffu32).to_f32() / 255.0
+        winter: ((word >> 16) & 0xffu32).to_f32() / 255.0
+        day: (word >> 24) & 0xfu32
+    }
+}
+
+priv fn v(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3 { x, y, z } }
+
+/// A change the seasons make, each as it is when the season is whole: what is added to the plain look.
+fn Year.blend(y: Year, spring: math.Vec3, autumn: math.Vec3, winter: math.Vec3) -> math.Vec3 {
+    spring.scale(y.spring).add(autumn.scale(y.autumn)).add(winter.scale(y.winter))
+}
+
+priv fn times(a: math.Vec3, b: math.Vec3) -> math.Vec3 { v(a.x * b.x, a.y * b.y, a.z * b.z) }
+
+// ---------------------------------------------------------------- Land
+
+/// The valley this day. The ground itself (snow, turned leaves, new grass) is drawn by shaders/ground.frag from the
+/// three amounts; here are the sun, the air and what lies under them. Of the special days only Halloween shows: thick
+/// mist. The others can't be told from their season without a colour filter.
+fn year_land(mut l: Light, word: u32) {
+    if word == 0 { return }
+    let y = year_of(word)
+    let low_sun = y.autumn + y.winter
+    // Low in the sky and from the side, so the hills throw long shadows.
+    if low_sun > 0.0 {
+        let t = std.num.min(low_sun, 1.0)
+        let side = v(-0.66, l.toward.y * (1.0 - 0.55 * y.winter - 0.45 * y.autumn), 0.66)
+        l.toward = l.toward.lerp(side, t).normalize_or_zero()
+    }
+    // A pale winter sun and a paler sky; autumn's a little warm.
+    let grey = l.glow.dot(v(0.2126, 0.7152, 0.0722))
+    l.glow = l.glow.lerp(v(1.10, 0.98, 0.82).scale(grey), 0.8 * y.winter)
+    l.glow = times(l.glow, v(1.0, 1.0, 1.0).add(v(0.06, -0.06, -0.22).scale(y.autumn)))
+    l.horizon = times(l.horizon, y.blend(v(0.0, 0.0, 0.0), v(0.06, -0.05, -0.12), v(0.28, 0.04, -0.06)).add(v(1.0, 1.0, 1.0)))
+    l.zenith = times(l.zenith, y.blend(v(0.0, 0.0, 0.0), v(0.0, -0.06, -0.08), v(1.10, 0.55, 0.10)).add(v(1.0, 1.0, 1.0)))
+    // Dead grass under the snow and straw in autumn; the rock is dark against snow.
+    l.low = l.low.lerp(v(0.205, 0.150, 0.052), 0.92 * y.autumn).lerp(v(0.095, 0.070, 0.032), 0.95 * y.winter)
+    l.high = l.high.lerp(v(0.062, 0.060, 0.058), 0.9 * y.winter)
+    l.mist = l.mist * (1.0 + 0.20 * y.autumn - 0.55 * y.winter)
+    if y.day == DAY_HALLOWEEN { l.mist = l.mist * 2.2 }
+    l.snow = y.winter
+    l.turn = y.autumn
+    l.fresh = y.spring
+}
+
+// ---------------------------------------------------------------- Signal
+
+/// The colour of the field's points: what each of the three inks is times.
+fn year_inks(mut k: Inks, word: u32) {
+    if word == 0 { return }
+    let y = year_of(word)
+    let d = y.blend(v(0.20, 0.12, -0.35), v(1.20, -0.16, -0.66), v(0.30, 0.02, 0.55))
+    if y.day == DAY_CHRISTMAS { d = v(1.60, 0.20, -0.35) }
+    else if y.day == DAY_NEW_YEAR { d = v(1.55, 0.12, -0.45) }
+    else if y.day == DAY_HALLOWEEN { d = v(0.55, -0.62, -0.82) }
+    else if y.day == DAY_BONFIRE { d = v(1.45, -0.42, -0.72) }
+    else if y.day == DAY_EASTER { d = v(0.75, 0.22, -0.20) }
+    else if y.day == DAY_BIRTHDAY { d = v(1.45, 0.02, -0.55) }
+    let by = v(1.0, 1.0, 1.0).add(d)
+    k.close = times(k.close, by)
+    k.middle = times(k.middle, by)
+    k.far = times(k.far, by)
+}
+
+// ---------------------------------------------------------------- Glass
+
+/// The lamps round the glass: the warm one, the cool one and the deep one.
+fn year_hues(mut h: Hues, word: u32) {
+    if word == 0 { return }
+    let y = year_of(word)
+    let amber = y.blend(v(0.0, 0.14, 0.09), v(0.02, -0.10, -0.02), v(-0.42, 0.18, 0.56))
+    let teal = y.blend(v(0.16, 0.08, -0.33), v(0.42, -0.24, -0.43), v(0.10, -0.08, 0.30))
+    let violet = y.blend(v(0.34, 0.03, -0.45), v(0.34, 0.02, -0.82), v(-0.24, 0.16, 0.0))
+    if y.day == DAY_CHRISTMAS {
+        amber = v(0.0, 0.14, 0.10)
+        teal = v(0.0, 0.06, -0.38)
+        violet = v(0.54, -0.07, -0.93)
+    } else if y.day == DAY_NEW_YEAR {
+        amber = v(0.0, 0.26, 0.22)
+        teal = v(0.60, -0.05, -0.30)
+        violet = v(0.45, 0.35, -0.75)
+    } else if y.day == DAY_HALLOWEEN {
+        amber = v(0.05, -0.15, -0.03)
+        teal = v(0.55, -0.40, -0.47)
+        violet = v(-0.18, -0.06, -0.55)
+    } else if y.day == DAY_BONFIRE {
+        amber = v(0.10, -0.17, -0.02)
+        teal = v(0.75, -0.38, -0.45)
+        violet = v(0.50, -0.06, -0.92)
+    } else if y.day == DAY_EASTER {
+        amber = v(0.0, 0.25, 0.18)
+        teal = v(0.30, 0.14, -0.30)
+        violet = v(0.40, 0.14, -0.20)
+    } else if y.day == DAY_BIRTHDAY {
+        amber = v(0.0, 0.16, 0.05)
+        teal = v(0.70, -0.30, -0.38)
+        violet = v(0.55, 0.02, -0.55)
+    }
+    h.amber = h.amber.add(amber)
+    h.teal = h.teal.add(teal.scale(0.56))
+    h.violet = h.violet.add(violet)
+}
+
+// ---------------------------------------------------------------- the stages
+
+priv fn w4(a: math.Vec3, w: f32) -> V4 { V4 { x: a.x, y: a.y, z: a.z, w } }
+
+/// What a stage's shaders are told, in `own[13..15]`, all zero on a plain day. Cast reads them; Strand's and Workshop's
+/// are wired for their dark looks, which don't read them yet (README.md, The year). Each kind reads them as its own:
+/// 13 a colour low in Workshop's window and how much of it; 14 a change of the light (or of Strand's paper) and, in w,
+/// snow (Workshop) or a gold edge (Strand); 15 a change of the material: Strand's lacquer, Workshop's
+/// leaves.
+fn year_stage(kind: u32, word: u32, mut out: StageFrame) {
+    if word == 0 { return }
+    let y = year_of(word)
+    let none = v(0.0, 0.0, 0.0)
+    let low = none
+    let much: f32 = 0.0
+    let light = none
+    let extra: f32 = 0.0
+    let stuff = none
+    if kind == CAST {
+        // Only the light through the window changes. The glass stays
+        // clear and the liquid red: red means "needs you". Bonfire Night is the one day with a light of its own.
+        light = y.blend(v(-0.12, 0.10, 0.03), v(0.10, -0.14, -0.40), v(-0.28, -0.02, 0.45))
+        if y.day == DAY_BONFIRE { light = v(0.18, -0.30, -0.65) }
+    } else if kind == STRAND {
+        // The paper, and the lacquer: what is added for each part of its red.
+        light = y.blend(v(-0.016, 0.0, -0.020), v(0.0, -0.030, -0.092), v(-0.040, -0.018, 0.014))
+        stuff = y.blend(v(0.04, 0.0, 0.040), v(-0.20, 0.036, -0.004), v(-0.32, -0.002, 0.026))
+        if y.day == DAY_CHRISTMAS {
+            light = v(0.0, -0.014, -0.040)
+            stuff = v(-0.34, -0.002, -0.004)
+            extra = 1.0
+        } else if y.day == DAY_NEW_YEAR {
+            light = v(-0.040, -0.035, -0.015)
+            stuff = v(-0.08, 0.400, 0.030)
+        } else if y.day == DAY_HALLOWEEN {
+            light = v(-0.035, -0.125, -0.270)
+            stuff = v(-0.94, 0.0, 0.0)
+        } else if y.day == DAY_BONFIRE {
+            light = v(-0.010, -0.060, -0.140)
+            stuff = v(0.06, 0.140, -0.006)
+        } else if y.day == DAY_EASTER {
+            light = v(-0.005, -0.002, -0.055)
+            stuff = v(0.06, 0.060, 0.100)
+        } else if y.day == DAY_BIRTHDAY {
+            stuff = v(-0.14, -0.002, 0.0)
+            extra = 1.0
+        }
+    } else if kind == WORKSHOP {
+        // The window's light, the leaves, and snow on the sill.
+        light = y.blend(v(-0.02, 0.03, 0.0), v(0.09, -0.04, -0.17), v(-0.10, -0.01, 0.12))
+        stuff = y.blend(v(0.25, 0.80, -0.05), v(2.10, 0.02, -0.20), v(0.45, -0.20, 0.35))
+        extra = y.winter
+        low = v(0.93, 0.62, 0.34)
+        much = 0.35 * y.autumn
+        if y.day == DAY_CHRISTMAS {
+            light = v(0.06, -0.04, -0.12)
+            stuff = v(-0.10, -0.10, 0.05)
+            extra = 1.0
+        } else if y.day == DAY_NEW_YEAR {
+            extra = 1.0
+            low = v(0.98, 0.74, 0.40)
+            much = 0.65
+        } else if y.day == DAY_HALLOWEEN {
+            light = v(0.14, -0.14, -0.34)
+            stuff = v(2.40, -0.15, -0.20)
+            extra = 0.0
+            low = v(0.90, 0.36, 0.08)
+            much = 0.95
+        } else if y.day == DAY_BONFIRE {
+            light = v(0.10, -0.08, -0.22)
+            extra = 0.0
+            low = v(0.96, 0.44, 0.14)
+            much = 0.85
+        } else if y.day == DAY_EASTER {
+            light = v(0.02, 0.03, -0.06)
+            stuff = v(0.60, 1.10, -0.10)
+            extra = 0.0
+        } else if y.day == DAY_BIRTHDAY {
+            light = v(0.08, -0.02, -0.14)
+            low = v(0.98, 0.70, 0.46)
+            much = 0.55
+        }
+    } else {
+        return
+    }
+    out.own[13] = w4(low, much)
+    out.own[14] = w4(light, extra)
+    out.own[15] = w4(stuff, 0.0)
+}

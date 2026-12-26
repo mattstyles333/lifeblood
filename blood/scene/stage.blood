@@ -429,5 +429,6 @@ pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: 
         _ => w.workshop.frame(w.state, w.boards, pet, mut out)
     }
     if w.boards.told.night == BEDSIDE { bedside_frame(kind, mut out) }
+    else { year_stage(kind, w.state.year, mut out) }
     1
 }
