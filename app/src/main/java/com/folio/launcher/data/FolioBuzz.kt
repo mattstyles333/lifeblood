@@ -8,8 +8,19 @@ import android.os.VibrationEffect
 import android.os.VibratorManager
 
 object FolioBuzz {
-    fun play(context: Context) = vibrate(
+    enum class Cue { PLAY, ASK, TEAR, CLEAR, HOLD }
+
+    /** Set by Lifeblood, whose looks each feel their own way: true when it has seen to [Cue]. Null: as below. */
+    @Volatile var voice: ((Cue) -> Boolean)? = null
+
+    /** A session newly waits for the owner: [play]'s buzz, told apart for [voice]. */
+    fun ask(context: Context) = play(context, Cue.ASK)
+
+    fun play(context: Context) = play(context, Cue.PLAY)
+
+    private fun play(context: Context, cue: Cue) = vibrate(
         context,
+        cue,
         longArrayOf(0, 34, 42, 34),
         intArrayOf(0, 220, 0, 180),
     )
@@ -17,6 +28,7 @@ object FolioBuzz {
     /** Three crisp descending ticks as an answered ticket tears off the pass. */
     fun tear(context: Context) = vibrate(
         context,
+        Cue.TEAR,
         longArrayOf(0, 10, 18, 8, 18, 6),
         intArrayOf(0, 140, 0, 110, 0, 80),
     )
@@ -24,6 +36,7 @@ object FolioBuzz {
     /** Two-part gentle pulse for the once-a-day "Service." inbox-zero clear. */
     fun serviceClear(context: Context) = vibrate(
         context,
+        Cue.CLEAR,
         longArrayOf(0, 16, 64, 24),
         intArrayOf(0, 130, 0, 180),
     )
@@ -31,12 +44,14 @@ object FolioBuzz {
     /** Crisp detent snap when an 800 ms approve hold completes. */
     fun holdSnap(context: Context) = vibrate(
         context,
+        Cue.HOLD,
         longArrayOf(0, 14),
         intArrayOf(0, 200),
     )
 
-    private fun vibrate(context: Context, timings: LongArray, amplitudes: IntArray) {
+    private fun vibrate(context: Context, cue: Cue, timings: LongArray, amplitudes: IntArray) {
         runCatching {
+            if (voice?.invoke(cue) == true) return
             val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
                 ?: return
             if (!vibrator.hasVibrator()) return

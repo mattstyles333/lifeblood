@@ -479,9 +479,11 @@ fn Frame.keep(mut f: Frame, mut w: ui.Scene<Msg>, low: u64, high: u64) {
     w.invalidate()
 }
 
-/// `sheet_to` for a rest the owner asked for: one that shows the apps is felt, if the sheet has some way to go.
+/// `sheet_to` for a rest the owner asked for, felt: one that shows the apps, if the sheet has some way to go, and
+/// one that shuts them.
 pub fn Frame.raise(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
     if to > 0.0 && std.f32.abs(to - f.pull(w)) > 8.0 { f.out.send(.Buzz { kind: "sheet" }) }
+    if to <= 0.0 && f.sheet > 0.0 { f.out.send(.Buzz { kind: "shut" }) }
     f.sheet_to(mut w, to, v)
 }
 
@@ -1028,7 +1030,7 @@ pub fn Frame.bare_home(f: Frame) -> bool {
 }
 
 /// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.
-pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64, buzz: str = "tick") {
+pub fn Frame.choose_theme(mut f: Frame, theme: kit.Theme, x: f32, y: f32, now_ns: u64, buzz: str = "look") {
     if theme == f.shift.theme {
         // Picking what "Day and night" happens to show now keeps it on after the evening.
         if f.c.model.look.chosen == "auto" {
@@ -1055,7 +1057,7 @@ priv fn Frame.pick(mut f: Frame, to: str) {
 }
 
 /// "Day and night": the shell picks the theme and names it in the next `look` slice.
-pub fn Frame.choose_auto(mut f: Frame, buzz: str = "tick") {
+pub fn Frame.choose_auto(mut f: Frame, buzz: str = "look") {
     if f.c.model.look.chosen == "auto" { return }
     f.asked = ""
     f.pick("auto")
