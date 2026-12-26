@@ -98,6 +98,26 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                         f.settle(mut scene)
                     }
                 }
+                // A finger held on a row, or on the docket's head, this far up: as the frame and the screens would have it.
+                if draws == 3 && page == "sessions" && !said("DESK_HELD").is_empty() && said("DESK_S_PEEK").is_empty() {
+                    f.screens.sessions.peek = "s1"
+                    f.screens.sessions.peeked = next.sessions.Peeked { open: "s1", said: "I tidied the notes and left the branch ready. Nothing is pushed yet." }
+                    f.screens.sessions.rise = number("DESK_HELD")
+                    f.screens.sessions.armed = number("DESK_HELD") >= next.gesture.PEEK_OPEN
+                    scene.invalidate()
+                }
+                if draws == 3 && !said("DESK_S_PEEK").is_empty() {
+                    f.open_layer(mut scene, .Docket)
+                    feed(mut f, PEEK, said("DESK_S_PEEK"))
+                    f.screens.docket.lifting = f.screens.docket.at.open.clone()
+                    f.screens.docket.rise = number("DESK_HELD")
+                    f.screens.docket.armed = number("DESK_HELD") >= next.gesture.PEEK_OPEN
+                    scene.invalidate()
+                }
+                if draws >= 5 && !said("DESK_HELD").is_empty() {
+                    next.sessions.follow(f.screens.sessions, f.c, mut scene)
+                    next.docket.follow_lift(f.screens.docket, f.c, mut scene, false)
+                }
                 if draws == SCROLL_AT && scroll > 0.0 {
                     for range in scene.routing.displayed.scrolls {
                         if scene.eph.scroll_by(ui.Id { bits: range.key }, scroll, range.most, scene.now_ns) { scene.scroll_moved = true }

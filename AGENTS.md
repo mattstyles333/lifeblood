@@ -105,7 +105,7 @@ a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Life
 - The photo home never scrolls; the Sessions page is a list. Swipe sideways to change pages.
 - Safe mode touches no ViewModel and no prefs, and composes `SafeModeHome` from the ledger alone.
 - Nothing an Activity or Service builds as a field may touch its context (it has none yet): use `by lazy`.
-- A tap is a tap and a hold is a hold, never both. Sessions holds peek; slide up 72 dp and release to open. The docket ignores presses begun in its first 350 ms.
+- A tap is a tap and a hold is a hold, never both. Sessions holds peek; slide up 72 dp and release to open in the OpenCode app, as does the docket's head. The docket ignores presses begun in its first 350 ms.
 - Silent stashes the owner's DND policy in `folio_dnd` and restores it on every ringer/DND broadcast and resume.
 - The OpenCode poll runs only while Lifeblood is on screen; without both address and password nothing is read.
 
