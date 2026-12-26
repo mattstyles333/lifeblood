@@ -119,4 +119,5 @@ height is held between two anchors, so the floors stand where the interface's wo
 Budget, counted from the bake: 63,138 vertices and 104,598 triangles (Home's building 68,954 indices, its front 10,272,
 machines 15,116, shelf 2,352, niche 7,904). On the GPU: 2.0 MB of vertices (32 bytes each), 1.3 MB of indices, the shared
 digit atlas, and the window-sized colour and depth at four samples. One full-screen pass, the meshes and two small quads
-a frame; nothing is allocated per frame. `workshop_data.blood` is 1.3 MB of source. Not measured on a phone.
+a frame; nothing is allocated per frame. `workshop_data.blood` is 1.3 MB of source. The desk build reports 126 MB of GPU memory at
+1080x2340, over the 60 MB budget, nearly all of it the four-sample targets. Not measured on a phone.
