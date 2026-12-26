@@ -1,64 +1,214 @@
-/// His world: Bloody's workshop, floor over floor. A placeholder for now: the wall, the time, the marks, the floor under
-/// the pet and a slab under each floor mark. Its shaders are `shaders/workshop_<n>`.
+/// His world: Bloody's workshop, floor over floor. The model and its light are ours, made by `tools/workshop_bake.py`
+/// into `workshop_data.blood`; here they are unpacked, the floors are stood where the interface's words are, and the
+/// machines run while their agents do. Its shaders are `shaders/workshop_<n>`: 0 the far wall and the window's sky,
+/// 1 everything built, 2 the time and the pet's shadow.
 namespace scene
 
-@repr(C)
-struct Workshop { run: f32 }
+/// Mirrors the anchors of `tools/workshop_bake_geo.py`: BOTTOM, TOP, F0T, F0B, F1T, F1B, F2T, F2B, F3T, F3B, BTN.
+priv const ANCHORS: u64 = 11
+priv const SLOTS: u64 = 4
+priv const KIND_FLOOR: u32 = 6
+priv const KIND_BUTTON: u32 = 5
+priv const KIND_DONE: u32 = 4
+priv const KIND_WORKING: u32 = 2
 
-fn Workshop.new() -> Workshop { Workshop { run: 0.0 } }
+@repr(C)
+struct Workshop {
+    /// Where each anchor stands, as a window fraction from the top.
+    at: [f32; 11]
+    /// Each machine's place: how much it is there, whether it runs, how far its wheels have gone.
+    there: [f32; 4]
+    run: [f32; 4]
+    turned: [f32; 4]
+    started: u32
+}
+
+/// The floors of the picture, when the interface has said none.
+priv fn resting() -> [f32; 11] { [1.0, 0.0, 0.205, 0.250, 0.365, 0.402, 0.605, 0.680, 0.680, 0.890, 0.815] }
+
+fn Workshop.new() -> Workshop {
+    Workshop { at: resting(), there: [0.0f32; 4], run: [0.0f32; 4], turned: [0.0f32; 4], started: 0 }
+}
+
+/// Where the anchors go: the floor marks from the top down, and the button. Only Home's marks say.
+priv fn floors(b: Boards, mut to: [f32; 11]) {
+    let t = b.told
+    let last: f32 = -1.0
+    for floor in 0..4u64 {
+        let top: f32 = 9.0
+        let tall: f32 = 0.0
+        for i in 0..t.mark_count.to_u64() {
+            let m = t.marks[i]
+            if m.kind == KIND_FLOOR && m.weight > 0.5 && m.y > last && m.y < top {
+                top = m.y
+                tall = m.h
+            }
+        }
+        if top > 8.0 { break }
+        last = top
+        to[2 + floor * 2] = top
+        to[3 + floor * 2] = top + tall
+    }
+    for i in 0..t.mark_count.to_u64() {
+        let m = t.marks[i]
+        if m.kind == KIND_BUTTON { to[10] = m.y + 0.5 * m.h }
+    }
+}
+
+/// How many marks of `kind` there are.
+priv fn counted(b: Boards, kind: u32) -> u32 {
+    let n = 0u32
+    for i in 0..b.told.mark_count.to_u64() {
+        if b.told.marks[i].kind == kind && b.told.marks[i].weight > 0.5 { n += 1 }
+    }
+    n
+}
+
+priv fn Workshop.aim(mut k: Workshop, state: State, b: Boards, dt: f32) {
+    let near = if dt < 0.0 { 1.0f32 } else { 1.0 - (-(dt * 9.0)).exp() }
+    if b.told.home > 0.5 {
+        let to = k.at
+        floors(b, mut to)
+        for i in 0..ANCHORS { k.at[i] += (to[i] - k.at[i]) * near }
+    }
+    let working = std.num.min(std.num.max(state.agents, counted(b, KIND_WORKING)), 4u32)
+    let there = std.num.min(working + counted(b, KIND_DONE), 4u32)
+    for i in 0..SLOTS {
+        let here: f32 = if i < there.to_u64() { 1.0 } else { 0.0 }
+        let on: f32 = if i < working.to_u64() { 1.0 } else { 0.0 }
+        k.there[i] += (here - k.there[i]) * near
+        k.run[i] += (on - k.run[i]) * near
+        if dt > 0.0 {
+            k.turned[i] += k.run[i] * dt
+            // A whole number of turns for every wheel.
+            if k.turned[i] >= 3600.0 { k.turned[i] -= 3600.0 }
+        }
+    }
+}
 
 /// Moves it on by `dt` seconds. `b` has already moved.
 fn Workshop.advance(mut k: Workshop, state: State, b: Boards, dt: f32) {
-    k.run += dt
-    if k.run >= 60.0 { k.run -= 60.0 }
+    if k.started == 0 {
+        k.started = 1
+        k.aim(state, b, -1.0)
+    }
+    k.aim(state, b, dt)
 }
 
 /// The still picture for calm, and the state to be shown again from.
-fn Workshop.settle(mut k: Workshop, state: State, b: Boards) { k.run = 0.0 }
+fn Workshop.settle(mut k: Workshop, state: State, b: Boards) {
+    k.started = 1
+    k.aim(state, b, -1.0)
+}
 
-/// A finger came down, 0..1 from the top left.
+/// A finger came down, 0..1 from the top left. The shaders read the touch from the shared block.
 fn Workshop.touch(mut k: Workshop, aspect: f32, x: f32, y: f32) {}
 
 fn workshop_plan(mut p: Plan) {
     p.samples = 4
     p.vertex_floats = 8
-    p.vertex_count = 24
-    p.index_count = 36
+    p.vertex_count = WORKSHOP_VERTICES
+    p.index_count = WORKSHOP_INDICES
     p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE, cull: 1 }
+    p.pipe[2] = Pipe { blend: BLEND_OVER, depth: DEPTH_TEST }
 }
 
-/// A box from -0.5 to 0.5: place, then the normal.
+/// Byte `i` of a base 85 text: five letters are four bytes, lowest first.
+priv fn letter(c: u8) -> u64 {
+    let v = c.to_u64() - 35
+    if c > 92 { v - 2 } else if c > 36 { v - 1 } else { v }
+}
+
+priv fn word(text: str, at: u64) -> u32 {
+    let n = 0u64
+    for k in 0..5u64 { n = n * 85 + letter(text.byte(at * 5 + 4 - k)) }
+    (n & 0xffffffffu64).to_u32()
+}
+
+/// A signed 16 bit number in units of 1/8192 of the window's width.
+priv fn fixed(v: u32) -> f32 {
+    let n = v.to_f32()
+    (if v >= 32768u32 { n - 65536.0 } else { n }) / 8192.0
+}
+
+/// Eight floats a vertex, all of them whole numbers or plain lengths: x, z, the height above its anchor, the anchors,
+/// the normal, the sky's light, the sun's and the lamps', then material, moving part and piece.
 fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
-    for face in 0..6u32 {
-        let axis = face / 2
-        let side: f32 = if face % 2 == 0 { 1.0 } else { -1.0 }
-        for corner in 0..4u32 {
-            // Anticlockwise seen from outside.
-            let u: f32 = if corner == 1 || corner == 2 { 0.5 } else { -0.5 }
-            let v: f32 = if corner >= 2 { 0.5 } else { -0.5 }
-            let place = [0.0f32, 0.0, 0.0]
-            let normal = [0.0f32, 0.0, 0.0]
-            place[axis.to_u64()] = 0.5 * side
-            place[((axis + 1) % 3).to_u64()] = u * side
-            place[((axis + 2) % 3).to_u64()] = v
-            normal[axis.to_u64()] = side
-            let values = [place[0], place[1], place[2], 1.0, normal[0], normal[1], normal[2], 0.0]
-            let at = (face * 4 + corner).to_u64() * 8
-            for n in 0..8u64 { vertices[at + n] = values[n] }
+    let piece = 0u64
+    for v in 0..WORKSHOP_VERTICES.to_u64() {
+        while v >= WORKSHOP_VERTEX_END[piece] { piece += 1 }
+        let a = word(WORKSHOP_VERTEX, v * 4)
+        let b = word(WORKSHOP_VERTEX, v * 4 + 1)
+        let c = word(WORKSHOP_VERTEX, v * 4 + 2)
+        let d = word(WORKSHOP_VERTEX, v * 4 + 3)
+        let at = v * 8
+        vertices[at] = fixed(a & 0xffffu32)
+        vertices[at + 1] = fixed(a >> 16)
+        vertices[at + 2] = fixed(b & 0xffffu32)
+        let anchors = (b >> 16) & 0xffu32
+        let along = b >> 24
+        vertices[at + 3] = (anchors + along * 256).to_f32()
+        vertices[at + 4] = (((c >> 8) & 0xffu32) * 256 + ((c >> 16) & 0xffu32)).to_f32()
+        vertices[at + 5] = ((c >> 24) * 65536 + (d & 0xffu32) * 256 + ((d >> 8) & 0xffu32)).to_f32()
+        vertices[at + 6] = (((d >> 16) & 0xffu32) * 256 + (d >> 24)).to_f32()
+        vertices[at + 7] = ((c & 0xffu32) + piece.to_u32() * 256).to_f32()
+    }
+    let out = 0u64
+    let grid = 0u64
+    let loose = 0u64
+    for p in 0..WORKSHOP_GRID_END.len() {
+        while grid < WORKSHOP_GRID_END[p] {
+            let first = word(WORKSHOP_GRID, grid * 4)
+            let steps = word(WORKSHOP_GRID, grid * 4 + 1)
+            let shape = word(WORKSHOP_GRID, grid * 4 + 2)
+            let flip = word(WORKSHOP_GRID, grid * 4 + 3)
+            let along = steps & 0xffffu32
+            let down = steps >> 16
+            let wide = shape & 0xffffu32
+            let tall = shape >> 16
+            for j in 0..tall - 1 {
+                for i in 0..wide - 1 {
+                    let a = first + j * down + i * along
+                    let b = a + along
+                    let d = a + down
+                    let c = d + along
+                    let six = if flip == 0 { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] }
+                    for n in 0..6u64 { indices[out + n] = six[n] }
+                    out += 6
+                }
+            }
+            grid += 1
         }
-        let first = face * 4
-        let six = [first, first + 1, first + 2, first, first + 2, first + 3]
-        for n in 0..6u64 { indices[face.to_u64() * 6 + n] = six[n] }
+        while loose < WORKSHOP_LOOSE_END[p] {
+            for n in 0..3u64 { indices[out + n] = word(WORKSHOP_TRI, loose * 3 + n) }
+            out += 3
+            loose += 1
+        }
     }
 }
 
 /// No texture.
 fn workshop_bake(seed: u32, mut rgba: [u8]) {}
 
-/// Fills the kind's part of the frame: `own`, `clear` and the draws.
+/// Fills the kind's part of the frame: `own`, `clear` and the draws. `own`: the anchors (0..2), then for each machine
+/// how much it is there (3), whether it runs (4) and how far it has gone (5).
 fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
-    out.own[0] = V4 { x: k.run }
+    let a = k.at
+    out.own[0] = V4 { x: a[0], y: a[1], z: a[2], w: a[3] }
+    out.own[1] = V4 { x: a[4], y: a[5], z: a[6], w: a[7] }
+    out.own[2] = V4 { x: a[8], y: a[9], z: a[10], w: 0.0 }
+    out.own[3] = V4 { x: k.there[0], y: k.there[1], z: k.there[2], w: k.there[3] }
+    out.own[4] = V4 { x: k.run[0], y: k.run[1], z: k.run[2], w: k.run[3] }
+    out.own[5] = V4 { x: k.turned[0], y: k.turned[1], z: k.turned[2], w: k.turned[3] }
     out.clear = rgb(0xE9E6E0, 1.0)
     out.add(0, 0, 3, 1)
-    out.add(1, 0, 36, 1 + b.told.mark_count)
+    let rows = b.told.mark_count
+    out.add(1, AT_HOME, LEN_HOME + LEN_FRONT, 1)
+    // The machines: two places of each kind on Home, then a row each on Sessions.
+    let machines: u32 = if b.views[1].x > 0.001 { 2 + rows } else { 2 }
+    if k.there[0] > 0.02 || machines > 2 { out.add(1, AT_GEARS, LEN_GEARS, machines) }
+    if k.there[1] > 0.02 || machines > 2 { out.add(1, AT_DRUM, LEN_DRUM, machines) }
+    if b.views[1].x > 0.001 { out.add(1, AT_SHELF, LEN_SHELF, rows) }
+    if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, rows) }
+    out.add(2, 0, 12, 1)
 }
