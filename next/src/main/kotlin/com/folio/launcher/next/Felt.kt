@@ -29,14 +29,20 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
     /** The requests waiting when anything was last live, with their marks. */
     private var asked: Collection<Pair<String, Long>> = emptyList()
 
+    /** The sessions at work or waiting at the last read in view, and when that was. Null: no baseline. */
+    private var busy: Set<String>? = null
+    private var busyAt = 0L
+
     fun see(s: HomeUiState, screen: String, away: Boolean) {
         val live = s.homeLink == HomeLink.Live && !s.boardPreRead
+        val finished = finished(s, live && !away && (screen == "home" || screen == "sessions" || screen == "docket"))
         if (away || !live || (screen != "sessions" && screen != "docket")) {
             waiting = null
             old = s.openCodeReadAtMs
             hadLive = false
             arrived = null
             asked = emptyList()
+            if (finished && !quiet(context)) Feel.of(context).play(Moment.DONE)
             return
         }
         if (arrived == null) arrived = answerMark()
@@ -47,7 +53,23 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
         when {
             cleared -> FolioBuzz.serviceClear(context)
             left -> FolioBuzz.tear(context)
+            finished -> Feel.of(context).play(Moment.DONE)
         }
+    }
+
+    /** True if a session that was at work or waiting is finished at this read. */
+    private fun finished(s: HomeUiState, inView: Boolean): Boolean {
+        if (!inView) {
+            busy = null
+            busyAt = s.openCodeReadAtMs
+            return false
+        }
+        // The read in hand on coming back is no baseline: it may be from before.
+        if (s.openCodeReadAtMs == busyAt) return false
+        val before = busy?.takeIf { s.openCodeReadAtMs - busyAt < PASS_STALE_MS }
+        busyAt = s.openCodeReadAtMs
+        busy = (s.sessionGroups.running + s.sessionGroups.waiting).mapTo(HashSet()) { it.rootId }
+        return before != null && s.sessionGroups.finished.any { it.rootId in before }
     }
 
     /** True if a waiting request left without the owner's answer. */

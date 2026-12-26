@@ -1,4 +1,4 @@
-/// What Strand, Cast and Workshop share: what the interface tells them, how it moves, what they ask the host to build and
+/// What Strand, Cast, Workshop and Voyage share: what the interface tells them, how it moves, what they ask the host to build and
 /// draw, and the first 1024 bytes of their shaders' block (`shaders/stage.glsl`). Each kind then has 256 bytes of its own.
 namespace scene
 
@@ -380,6 +380,7 @@ pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {
     match kind {
         STRAND => strand_plan(mut out)
         CAST => cast_plan(mut out)
+        VOYAGE => voyage_plan(mut out)
         _ => workshop_plan(mut out)
     }
     1
@@ -391,6 +392,7 @@ pub fn world_stage_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: 
     match kind {
         STRAND => strand_mesh(seed, mut vertices, mut indices)
         CAST => cast_mesh(seed, mut vertices, mut indices)
+        VOYAGE => voyage_mesh(seed, mut vertices, mut indices)
         _ => workshop_mesh(seed, mut vertices, mut indices)
     }
     1
@@ -402,6 +404,7 @@ pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
     match kind {
         STRAND => strand_bake(seed, mut rgba)
         CAST => cast_bake(seed, mut rgba)
+        VOYAGE => voyage_bake(seed, mut rgba)
         _ => workshop_bake(seed, mut rgba)
     }
     1
@@ -421,6 +424,7 @@ pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: 
     match kind {
         STRAND => w.strand.frame(w.state, w.boards, pet, mut out)
         CAST => w.cast.frame(w.state, w.boards, pet, mut out)
+        VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
         _ => w.workshop.frame(w.state, w.boards, pet, mut out)
     }
     1
