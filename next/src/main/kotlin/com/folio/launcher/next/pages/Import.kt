@@ -19,7 +19,8 @@ import kotlinx.serialization.json.contentOrNull
  * [share]: with "copying", the bytes copied of all bytes, 0 to 1. [stoppable]: false from the last step on.
  * [since], in every stage: the day Lifeblood took over, in words ("26 December"), "" when it never did. Settings shows
  * "Go back to Opagent" only with it. [notes], [changes], [events]: still unsent. [refused]: why going back isn't
- * possible now: "gone", "not_handed", "disabled", "other" or "".
+ * possible now: "gone", "not_handed", "disabled", "other" or "". [asking]: a press is waiting on an answer; its buttons
+ * give way to a line saying so.
  */
 @Serializable
 internal data class ImportSlice(
@@ -34,6 +35,7 @@ internal data class ImportSlice(
     val changes: Int = 0,
     val events: Int = 0,
     val refused: String = "",
+    val asking: Boolean = false,
 )
 
 /** [id]: "settings", "pictures", "notes" or "gym" (gym and routine). [state]: "waiting", "copying" or "done". */

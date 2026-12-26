@@ -21,6 +21,7 @@ pub struct Slice {
     pub changes: u64 = 0
     pub events: u64 = 0
     pub refused: str = ""
+    pub asking: bool = false
 }
 
 pub enum Msg {
@@ -108,6 +109,9 @@ priv fn reason(why: str) -> Reason {
     }
 }
 
+/// In place of the buttons while a press waits on its answer.
+pub const ASKING: str = "Asking Opagent…"
+
 /// What a move that has arrived still waits for.
 priv fn waiting(why: str) -> Reason {
     match why {
@@ -169,23 +173,32 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     match s.slice.stage {
         "welcome" => if s.sure {
             line(mut v, c, "why", "Lifeblood starts empty. Opagent keeps everything and goes on working, and your hub can't be connected here while Opagent is installed.")
-            button(mut v, c, "go", "Start empty", "fresh")
-            kit.button(mut v, c.look, "keep", "Back", .Quiet, .Keep)
+            if s.slice.asking { line(mut v, c, "asking", ASKING, .Soft) }
+            else {
+                button(mut v, c, "go", "Start empty", "fresh")
+                kit.button(mut v, c.look, "keep", "Back", .Quiet, .Keep)
+            }
         } else {
             line(mut v, c, "why", "Your apps and settings, pictures, notes, gym, routine and connections come over from Opagent, which keeps its copy.")
-            button(mut v, c, "go", "Bring everything over", "bring")
-            kit.button(mut v, c.look, "fresh", "Start fresh", .Quiet, .Fresh)
+            if s.slice.asking { line(mut v, c, "asking", ASKING, .Soft) }
+            else {
+                button(mut v, c, "go", "Bring everything over", "bring")
+                kit.button(mut v, c.look, "fresh", "Start fresh", .Quiet, .Fresh)
+            }
             aside(mut v, c)
         }
         "blocked" => {
             let r = reason(why)
             line(mut v, c, "why", r.line)
-            button(mut v, c, "go", r.button, r.act)
-            if why == "busy" {
-                line(mut v, c, "hub", "Just gone back? Opagent must reach your hub once first.", .Soft)
-                button(mut v, c, "open", "Open Opagent", "open_opagent", .Quiet)
+            if s.slice.asking { line(mut v, c, "asking", ASKING, .Soft) }
+            else {
+                button(mut v, c, "go", r.button, r.act)
+                if why == "busy" {
+                    line(mut v, c, "hub", "Just gone back? Opagent must reach your hub once first.", .Soft)
+                    button(mut v, c, "open", "Open Opagent", "open_opagent", .Quiet)
+                }
+                if why != "unreadable" { button(mut v, c, "back", "Back", "back", .Quiet) }
             }
-            if why != "unreadable" { button(mut v, c, "back", "Back", "back", .Quiet) }
             aside(mut v, c)
         }
         "copying" => {
@@ -212,8 +225,11 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         "failed" => {
             line(mut v, c, "why", failure(why))
             line(mut v, c, "safe", "Nothing is lost: Opagent still has everything.", .Soft)
-            button(mut v, c, "go", "Try again", "retry")
-            button(mut v, c, "back", "Back", "back", .Quiet)
+            if s.slice.asking { line(mut v, c, "asking", ASKING, .Soft) }
+            else {
+                button(mut v, c, "go", "Try again", "retry")
+                button(mut v, c, "back", "Back", "back", .Quiet)
+            }
         }
         "returning" => {
             line(mut v, c, "why", "Lifeblood has stopped working. It keeps asking until Opagent answers.")

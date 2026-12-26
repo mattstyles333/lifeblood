@@ -187,8 +187,8 @@ impl ui.App<Msg> for Frame {
             if !bare { draw_marks(f, mut v) }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
             f.end_sign(mut v)
-            // Over everything, and it takes no touches.
-            v.stack("ringer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, transition: .Snap }) }) { mut v =>
+            // Over everything, and it takes no touches: said outright, as an overlay blocks everything under it by default.
+            v.stack("ringer", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { overlay: true, blocks_input: false, transition: .Snap }) }) { mut v =>
                 v.stack("ringer", ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(.Ringer, c, mut v) }
             }
         }

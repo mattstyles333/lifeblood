@@ -52,7 +52,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.text(mut v, look, "unsent", .Body, unsent(x))
         kit.text(mut v, look, "stays", .Body, "What you changed or added here doesn't go back. Things you ticked today may be reminded again.", .Soft)
         if x.refused != "" { kit.text(mut v, look, "refused", .Body, refusal(x.refused), .Accent) }
-        kit.hold_button(mut v, look, "back", "Hold to go back to Opagent", 1, s.hold, |step| .Hold(step))
+        if x.asking { kit.text(mut v, look, "asking", .Body, next.handover.ASKING, .Soft) }
+        else { kit.hold_button(mut v, look, "back", "Hold to go back to Opagent", 1, s.hold, |step| .Hold(step)) }
     }
 }
 

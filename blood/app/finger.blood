@@ -168,7 +168,8 @@ pub fn Frame.end_sign(f: Frame, mut v: ui.View<Msg>) {
     let armed = std.f32.abs(past) >= END_PULL
     let name = if past < 0.0 { "Google" } else { f.c.model.home.ai.clone() }
     let words = if armed { "Release for $name" } else { "Pull for $name" }
-    let over = v.style(ui.Style { overlay: true, transition: .Snap })
+    // Only a sign: an overlay blocks everything under it unless told not to.
+    let over = v.style(ui.Style { overlay: true, blocks_input: false, transition: .Snap })
     v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: over }) { mut v =>
         v.row("side", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             if past > 0.0 { v.spacer("left", .Fill, .Fixed { pt: 1.0 }) }

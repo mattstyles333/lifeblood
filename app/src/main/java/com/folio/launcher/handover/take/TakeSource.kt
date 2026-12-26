@@ -70,7 +70,7 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
                 store.screen == "failed" -> ImportSlice("failed", store.why)
                 store.screen == "returned" -> ImportSlice("returned")
                 else -> ImportSlice("welcome")
-            }
+            }.copy(asking = ui.asking)
             HandoverState.COPYING, HandoverState.COPIED -> {
                 // After the restart everything has arrived.
                 val arrived = state == HandoverState.COPIED || engine.staging.journal() != null
@@ -84,7 +84,7 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
             }
             HandoverState.RETURNING -> ImportSlice("returning", since = since)
             HandoverState.ACTIVE -> {
-                val base = ImportSlice(since = since, refused = ui.refused)
+                val base = ImportSlice(since = since, refused = ui.refused, asking = ui.asking)
                 when (store.screen) {
                     "done" -> base.copy(stage = "done")
                     "access" -> base.copy(stage = "access", access = access())
