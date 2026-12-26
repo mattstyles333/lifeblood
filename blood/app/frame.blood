@@ -193,7 +193,7 @@ impl ui.App<Msg> for Frame {
         let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             // A stage look stands on its own plain ground until its scene's picture is there, and without one.
-            if !(c.model.look.scene && f.pictured == c.model.look.theme) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World) {
+            if !(c.model.look.scene && f.pictured == c.model.look.theme) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World | .Voyage) {
                 v.rect("plain", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c.look.ground), transition: .Snap }) })
                 v.decorative()
             }

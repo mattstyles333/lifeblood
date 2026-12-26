@@ -1,0 +1,317 @@
+/// Home's words, lines and quote in Voyage, after picture c: a small date, the time as two rows of moon rock across the
+/// page (the scene sets it in the "stage_clock" box), the pet's ship over its foot, the coming lines beside their
+/// worlds and the ask with one red button low on the left.
+///
+/// The ship stands at one place whatever else there is, so everything is sums from the window, not from the layout:
+///
+/// - date, then the clock box down to `CLOCK_FOOT` of the window (one row only for large text or landscape);
+/// - ship: down to `SHIP_FOOT`, the pet's feet at `PET_FEET` (the node `him` holds its middle across).
+///   Nothing but "2 agents working", at its right, is ever laid there;
+/// - under the ship: coming lines, then the ask standing on the media strip, or with none the quote.
+///
+/// What goes first when room runs out: the quote, then the coming lines from the last; the ask always stays.
+///
+/// 360x780, 32 above and 24 below, 100 %: the clock box has 69..312; the ship 281..382; under it 382..552 with no music
+/// and 382..516 with it: an ask on one line and one coming line, or an ask on two.
+namespace next.home_voyage
+
+const SHIP_FOOT: f32 = 0.49
+/// Where the pet's feet stand in the ship and its height, as parts of the window's height.
+const PET_FEET: f32 = 0.455
+const PET_TALL: f32 = 0.092
+/// The ship's middle across, as a part of the window's width.
+const SHIP_ACROSS: f32 = 0.5
+/// Where the two rows of figures end, as a part of the window's height.
+const CLOCK_FOOT: f32 = 0.40
+/// The height of one row of four figures and the colon for its width, as the scene sets them.
+const DIGITS: f32 = 0.3014
+/// Window edge to the clock box.
+const EDGE: f32 = 14.0
+const ABOVE: f32 = 8.0
+const UNDER: f32 = 4.0
+/// Window edge to the words.
+const LEFT: f32 = 24.0
+/// The words of a coming line, as a part of the window's width at most: its world stands to the right of them.
+const COMING: f32 = 0.66
+/// What an ask needs for one line and its button, before a coming line may stand over it.
+const ASK_LEAST: f32 = 118.0
+
+/// The pet's height, as a part of the window's.
+pub fn pet_tall() -> f32 { PET_TALL }
+
+/// The top of the pet's room.
+pub fn pet_top(c: next.Ctx) -> f32 { c.height * (PET_FEET - PET_TALL) }
+
+priv fn face(size: f32, face: u8, line: f32) -> ui.Font {
+    ui.Font { line_height: size * line, letter_spacing: 0.0, ..ui.Font.aligned(size, face, .Left) }
+}
+
+priv fn words<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, said: str, font: ui.Font, ink: ui.Color) {
+    let st = v.style(ui.Style { color: .Some(ink.scale_alpha(look.words)), font })
+    v.text_box(key, said, .Fill, .Hug, st)
+}
+
+priv fn date_words(c: next.Ctx) -> str {
+    match c.model.home.ringer {
+        "vibrate" => "${c.model.line} · Vibrate"
+        "silent" => "${c.model.line} · Silent"
+        _ => c.model.line.clone()
+    }
+}
+
+priv fn large(c: next.Ctx) -> bool { c.look.pt(15.0) > 17.25 }
+
+priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(19.0), 30.0) }
+
+/// Two rows of figures, unless large text or a wide window leaves no height for them.
+priv fn clock_high(c: next.Ctx) -> f32 {
+    let wide = c.width - 2.0 * EDGE
+    let one = wide * DIGITS
+    if large(c) || c.width > c.height { return std.num.min<f32>(one, c.height * 0.24) }
+    let room = c.height * CLOCK_FOOT - c.top - ABOVE - date_size(c) * 1.3 - UNDER
+    std.num.clamp(room, one, wide * 0.8)
+}
+
+/// Where the home stack ends, from the top of the window.
+priv fn head_foot(c: next.Ctx) -> f32 {
+    let numbers = if c.counting { c.look.pt(c.look.meta.size) * c.look.meta.line + c.look.gap } else { 0.0 }
+    c.top + ABOVE + date_size(c) * 1.3 + UNDER + clock_high(c) + numbers
+}
+
+/// Draws the clock and the date and says true.
+pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
+    let look = c.look
+    let wide = c.width - 2.0 * EDGE
+    let high = clock_high(c)
+    v.stack("home", ui.Box { w: .Fill, h: .Fixed { pt: head_foot(c) } }) { mut v =>
+        // Where the pet stands: the pet code takes the middle of this node.
+        v.rect("him", ui.Box { w: .Fixed { pt: c.width * SHIP_ACROSS * 2.0 }, h: .Fixed { pt: 1.0 } })
+        v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: EDGE, top: c.top + ABOVE } }) { mut v =>
+            let none = ui.Color.clear()
+            v.col("date", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT - EDGE, right: LEFT, bottom: UNDER } }) { mut v =>
+                let said = date_words(c)
+                let size = date_size(c)
+                // One line, smaller where the ringer's word would not fit.
+                let room = c.width - 2.0 * LEFT
+                let long = v.measure_text(said, face(size, look.title.face, 1.3))
+                let font = face(if long > room { size * room / long } else { size }, look.title.face, 1.3)
+                let ink = if !c.model.home.clock { none }
+                    else if c.model.home.ringer == "silent" { look.soft }
+                    else { look.ink }
+                words(mut v, look, "words", said, font, ink)
+            }
+            v.stack("clock", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high } }) { mut v =>
+                v.rect("stage_clock", ui.Box { w: .Fill, h: .Fill })
+                let unseen = v.style(ui.Style { color: .Some(none), font: look.font(.Body) })
+                v.text_box("time", c.model.clock, .Fill, .Fill, unseen)
+                if !c.model.home.clock {
+                    v.decorative()
+                    let st = v.style(ui.Style {
+                        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none)
+                        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                        font: ui.Font.sized(1.0, look.body.face)
+                    })
+                    v.button_box("hidden", "Settings", .Fill, .Fill, st, .Nothing)
+                }
+            }
+            if c.counting {
+                v.col("numbers", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT - EDGE, top: look.gap } }) { mut v =>
+                    kit.text(mut v, look, "words", .Meta, c.model.numbers, .Soft)
+                }
+            }
+        }
+    }
+    true
+}
+
+priv fn button_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(19.0), 28.0) }
+
+priv fn button_high(c: next.Ctx) -> f32 { std.num.max<f32>(50.0, button_size(c) * 1.3 + 16.0) }
+
+/// The room kept for the ask under any coming line: at large text, two lines and the button.
+priv fn ask_least(c: next.Ctx) -> f32 {
+    if !large(c) { return ASK_LEAST }
+    std.num.max<f32>(ASK_LEAST, std.num.min<f32>(c.look.pt(21.0), 30.0) * 2.44 + button_high(c) + 20.0)
+}
+
+/// The line that needs the owner: large words and one filled button, all of it one press.
+priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, high_up: f32, left: u64) {
+    let look = c.look
+    let wide = c.width - 2.0 * LEFT
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    let high = button_high(c)
+    // Less the air under the button and the gap over it.
+    let text_room = high_up - high - 20.0
+    let sizes = [std.num.min<f32>(look.pt(38.0), 46.0), std.num.min<f32>(look.pt(32.0), 40.0), std.num.min<f32>(look.pt(26.0), 34.0), std.num.min<f32>(look.pt(21.0), 30.0)]
+    let size = sizes[3u64]
+    let lines: u64 = 1
+    for i in 0..4u64 {
+        let font = face(sizes[i], look.title.face, 1.22)
+        let most = std.num.clamp(std.f32.floor(text_room / font.line_height), 1.0, if i == 0 { 2.0 } else { 3.0 }).to_u64()
+        size = sizes[i]
+        lines = most
+        if font.line_height <= text_room && next.home_strand.wrapped(mut v, line.text, font, wide) <= most { break }
+    }
+    let font = face(size, look.title.face, 1.22)
+    // A word wider than the room takes the size down until it goes in; a very long address breaks instead.
+    let longest: f32 = 0.0
+    for word in line.text.split(" ") { longest = std.num.max<f32>(longest, v.measure_text(word, font)) }
+    if longest > wide { font = face(std.num.max<f32>(size * wide / longest * 0.98, std.num.min<f32>(size, 20.0)), look.title.face, 1.22) }
+    let said = next.home_strand.cut(mut v, line.text, font, wide, lines)
+    let used = font.line_height * std.num.min<u64>(next.home_strand.wrapped(mut v, said, font, wide), lines).to_f32()
+    let small = look.font(.Meta)
+    // The detail shows only whole, and only with room.
+    let told = !line.detail.is_empty() && used + small.line_height <= text_room && v.measure_text(line.detail, small) <= wide
+    let taken = std.num.min<f32>(wide, v.measure_text(said, font) + 2.0)
+    v.col("margin", ui.Box { w: .Fill, h: .Fixed { pt: high_up }, justify: .End, pad: ui.Insets { left: LEFT, right: LEFT, bottom: 8.0 } }) { mut v =>
+        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}${next.lines.and_more(left)}", .Tap { key: line.id.clone() }) { mut v =>
+            v.col("wide", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.col("mark_ask", ui.Box { w: .Fixed { pt: taken }, h: .Hug }) { mut v => words(mut v, look, "text", said, font, look.ink) }
+                if told { kit.text(mut v, look, "detail", .Meta, line.detail, .Soft) }
+                v.spacer("gap", .Fill, .Fixed { pt: 10.0 })
+                let label = face(button_size(c), look.title.face, 1.3)
+                let across = std.num.min<f32>(std.num.max<f32>(124.0, v.measure_text("Open", label) + 56.0), wide)
+                let filled = v.style(ui.Style { bg: .Some(look.fill), radius: look.corner_control })
+                v.row("press", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+                    v.col("mark_button", ui.Box { w: .Fixed { pt: across }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
+                        let st = v.style(ui.Style { color: .Some(look.on_fill.scale_alpha(look.words)), font: ui.Font { letter_spacing: 0.0, ..label } })
+                        v.text_box("open", "Open", .Hug, .Hug, st)
+                    }
+                    next.lines.tally(mut v, look, left)
+                }
+            }
+        }
+    }
+}
+
+priv fn coming_font(c: next.Ctx) -> ui.Font { face(std.num.min<f32>(c.look.pt(19.0), 30.0), c.look.title.face, 1.3) }
+
+/// A coming line: only its words, with its world beside them. The row, its button and its ids are those of `lines.blood`.
+priv fn coming(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, high: f32, above: f32) {
+    let look = c.look
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    let wide = c.width * COMING - LEFT
+    let font = coming_font(c)
+    let two = high >= font.line_height * 2.0
+    let said = if two { next.home_strand.cut(mut v, line.text, font, wide, 2) } else { next.lines.fit(mut v, line.text, font, wide, 1) }
+    let taken = std.num.min<f32>(wide, v.measure_text(said, font) + 2.0)
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top: above, right: LEFT } }) { mut v =>
+        v.stack("row", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high } }) { mut v =>
+            let wash = look.ink.with_alpha(look.wash * 1.5 + 0.06 * look.press_edge)
+            let none = ui.Color.clear()
+            let st = v.style(ui.Style {
+                bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(wash)
+                color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+            })
+            v.button_box("hit", "${line.text}${detail}", .Fill, .Fill, st, .Tap { key: line.id.clone() })
+            v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                v.decorative()
+                v.col(if line.live { "mark_working" } else { "mark_coming" }, ui.Box { w: .Fixed { pt: taken }, h: .Hug }) { mut v =>
+                    words(mut v, look, "text", said, font, if line.kind == "session" { look.accent } else { look.ink })
+                }
+            }
+        }
+    }
+}
+
+/// The ship's room in the lines' layer, from the clock's foot down: "2 agents working" at its right, by the escorts.
+/// Not at large text.
+priv fn agents(c: next.Ctx, mut v: ui.View<next.lines.Msg>, high: f32) {
+    let look = c.look
+    let shows = c.working > 0 && !large(c) && high >= 40.0
+    v.col("agents", ui.Box { w: .Fill, h: .Fixed { pt: high }, align: .End, justify: .End, pad: ui.Insets { right: EDGE } }) { mut v =>
+        if shows {
+            let font = face(look.pt(14.0), look.number.face, 1.3)
+            let across = std.num.max<f32>(c.width * 0.22, 80.0)
+            v.col("mark_working", ui.Box { w: .Fixed { pt: across }, h: .Hug }) { mut v =>
+                words(mut v, look, "words", if c.working == 1 { "1 agent working" } else { "${c.working} agents working" }, font, look.ink)
+            }
+        }
+    }
+}
+
+/// The lines and the quote, where `lines.blood` has them.
+pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
+    let look = c.look
+    let home = c.model.home
+    let shown = next.lines.order(s, c)
+    let needs = shown.len() > 0 && home.lines[shown[0]].kind == "session"
+    let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
+    let start = head_foot(c)
+    let ship_foot = std.num.max<f32>(c.height * SHIP_FOOT, start)
+    // The media strip's height, as `playback.blood` sets it in Voyage.
+    let strip = (if home.music || home.media || c.transport { 76.0 } else { 40.0 }) + (if home.charging || next.playback.low(home) { 24.0 } else { 0.0 })
+        + (if next.lines.hinted(c) { kit.TOUCH + 16.0 } else { 0.0 })
+    let floor = c.height - c.bottom - next.dock.HEIGHT - strip
+
+    // The coming lines that fit under the ship, over the ask where there is one.
+    let under = std.num.max<f32>(floor - ship_foot, 0.0)
+    let room = if needs { std.num.max<f32>(under - ask_least(c), 0.0) } else { under }
+    let font = coming_font(c)
+    let wide = c.width * COMING - LEFT
+    let big = large(c)
+    let first: u64 = if needs { 1 } else { 0 }
+    let highs: Vec<f32> = []
+    let used: f32 = 0.0
+    for k in first..shown.len() {
+        let line = home.lines[shown[k]]
+        let two_high = std.num.max<f32>(kit.TOUCH, font.line_height * 2.0 + 2.0)
+        let one_high = std.num.max<f32>(kit.TOUCH, font.line_height + 4.0)
+        let high = if big && v.measure_text(line.text, font) > wide && used + two_high <= room + 0.5 { two_high } else { one_high }
+        if used + high > room + 0.5 { break }
+        highs.push(high)
+        used += high
+    }
+    let count = highs.len()
+
+    let body = look.font(.Body)
+    let quote = home.quote
+    let quote_wide = c.width * 0.72
+    let quote_lines = std.f32.ceil(v.measure_text(quote, body) / std.num.max<f32>(quote_wide * 0.86, 1.0))
+    let quote_high = body.line_height * quote_lines + (if home.author.is_empty() { 0.0 } else { look.font(.Meta).line_height })
+    let quoting = !quote.is_empty() && !needs && look.pt(15.0) <= 19.5 && quote_lines <= 4.0 && used + quote_high + 16.0 <= room
+    let spare = std.num.max<f32>(room - used - (if quoting { quote_high + 16.0 } else { 0.0 }), 0.0)
+    // With nothing asking, the lines stand well apart, as worlds on the way do.
+    let apart = if needs { 0.0 } else { std.num.min<f32>(spare / std.num.max<f32>(count.to_f32(), 1.0), 34.0) }
+
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if next.lines.shows(c) {
+            v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    agents(c, mut v, ship_foot - start)
+                    for i in 0..count {
+                        let line = home.lines[shown[i + first]]
+                        kit.enter(mut v, look, line.id, i + first, open) { mut v => coming(c, mut v, line, highs[i], apart) }
+                    }
+                    if needs {
+                        // The line's own node stays a child of `rows`, where the swipe, the hold and what was seen
+                        // look for it.
+                        let line = home.lines[shown[0]]
+                        let left = next.lines.more(s, c, shown.slice(0, first + count))
+                        kit.enter(mut v, look, line.id, 0, open) { mut v => asking(c, mut v, line, std.num.max<f32>(under - used, 0.0), left) }
+                    }
+                }
+            }
+        } else {
+            agents(c, mut v, ship_foot - start)
+        }
+        if quoting {
+            // Low, above the media strip.
+            let above = std.num.max<f32>(floor - (if next.lines.shows(c) && count > 0 { ship_foot + used + apart * count.to_f32() } else { ship_foot }) - quote_high - 8.0, 0.0)
+            v.spacer("room", .Fill, .Fixed { pt: above })
+            kit.enter(mut v, look, "arrival", 0, v.spring("quote", 1.0, look.enter)) { mut v =>
+                v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, right: c.width - LEFT - quote_wide, bottom: 8.0 } }) { mut v =>
+                        let said = next.lines.fit(mut v, "“${quote}”", body, quote_wide, quote_lines.to_u64())
+                        kit.text(mut v, look, "words", .Body, said)
+                        if !home.author.is_empty() {
+                            let who = next.lines.fit(mut v, home.author, look.font(.Meta), quote_wide, 1)
+                            kit.text(mut v, look, "author", .Meta, who, .Soft)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
