@@ -21,7 +21,7 @@
 #define SCALE_STEP 0.125f
 #define JUDGED 60u                     // frames a step down is judged over
 #define LATE_OF_JUDGED 10u             // this many of them near the budget or past it
-#define MISSED_OF_JUDGED 6u            // and this many of them a half frame or more behind the one before
+#define MISSED_OF_JUDGED 6u            // and this many of them 1.4 frames or more behind the one before
 #define AWAY_NS 250000000ull           // a longer gap between two pictures is a rest or a cover, not a missed frame
 #define FALLEN 0.81                    // two steps down take at least this off the time (a tenth each), if pixels cost it
 #define ROOMY 600u                     // frames in a row with clear room before a step up
@@ -557,10 +557,11 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
-    // Half a frame or more past its time, at the same limit as the picture before.
+    // A vsync or more past its time, at the same limit as the picture before. Not half a frame exactly: at 60 on a
+    // 120 Hz screen one missed vsync is 25 ms, on the line.
     const uint64_t gap = now_ns - s->drew_ns;
     const bool missed = s->drew_ns && s->drew_fps == s->fps && now_ns > s->drew_ns && gap < AWAY_NS
-        && gap > 1500000000ull / (s->fps ? s->fps : 60);
+        && gap > 1400000000ull / (s->fps ? s->fps : 60);
     s->drew_ns = now_ns;
     s->drew_fps = s->fps;
     if (s->gpu.timed_kind && s->gpu.timed_kind <= SCENE_KINDS)
