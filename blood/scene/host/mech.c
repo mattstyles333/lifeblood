@@ -47,6 +47,8 @@ static void turned(Mesh *m, V3 origin, V3 axis, const Point *p, uint32_t n, uint
     const V3 u = unit(cross(fabsf(w.z) < 0.9f ? v3(0, 0, 1) : v3(0, 1, 0), w));
     const V3 v = cross(u, w);
     const uint32_t what = mat | bone << 8;
+    // Half the sides asked for, ten at the least: the frame's cost goes with the triangles.
+    round = round > 20 ? (round + 1) / 2 : 10;
     uint32_t before = 0;
     for (uint32_t band = 0; band + 1 < n; band++) {
         uint32_t rows[2];
@@ -172,12 +174,12 @@ static void build_cavity(Mesh *m) {
 
 static void build_body(Mesh *m) {
     // The ball.
-    Point ball[49];
-    for (uint32_t i = 0; i <= 48; i++) {
-        const float t = -1.5707963f + 3.1415927f * (float)i / 48.0f;
+    Point ball[29];
+    for (uint32_t i = 0; i <= 28; i++) {
+        const float t = -1.5707963f + 3.1415927f * (float)i / 28.0f;
         ball[i] = (Point){ RX * cosf(t), RY * sinf(t), 0.0f };
     }
-    turned(m, v3(0, MID_Y, 0), v3(0, 1, 0), ball, 49, 96, BODY, B_BODY, true, 1.0f, RZ / RX);
+    turned(m, v3(0, MID_Y, 0), v3(0, 1, 0), ball, 29, 96, BODY, B_BODY, true, 1.0f, RZ / RX);
 
     // Two chimneys, each on a bolted collar.
     for (int side = -1; side <= 1; side += 2) {

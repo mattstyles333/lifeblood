@@ -199,6 +199,13 @@ int main(int argc, char **argv) {
             pet.touches++;
             opagent_scene_set_pet(scene, &pet);
         }
+        // PET_THEN_SUIT=k,left: the suit is wished `k` high with `left` seconds to go, to see him get in or out.
+        float then_suit, suit_left;
+        if (him && getenv("PET_THEN_SUIT") && sscanf(getenv("PET_THEN_SUIT"), "%f,%f", &then_suit, &suit_left) == 2
+            && frames == (uint32_t)((seconds - suit_left) * 60.0f)) {
+            pet.suit = then_suit;
+            opagent_scene_set_pet(scene, &pet);
+        }
         for (uint32_t i = 0; i < moves; i++) {
             if (frames != (uint32_t)((seconds - to[i].left) * 60.0f + 0.5f)) continue;
             state.kind = to[i].kind;

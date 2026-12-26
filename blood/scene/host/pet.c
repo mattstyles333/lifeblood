@@ -51,7 +51,9 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1 };
     const VkPipelineRasterizationStateCreateInfo raster = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL,
-        .lineWidth = 1.0f };
+        .lineWidth = 1.0f,
+        // The suit's solid metal is closed pieces: its far faces aren't shaded. The pet's own shapes are drawn as before.
+        .cullMode = vertices && solid ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE };
     const VkPipelineMultisampleStateCreateInfo multisample = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = samples };
     const VkPipelineDepthStencilStateCreateInfo depth = {
