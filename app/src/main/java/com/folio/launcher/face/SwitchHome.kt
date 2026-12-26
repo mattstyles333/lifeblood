@@ -37,5 +37,6 @@ internal suspend fun FolioApp.switchHome(to: Face): Boolean {
     } catch (_: Exception) {
         false
     }
-    return saved && ledger.choose(to)
+    // choose() commits, so off the main thread; it ends the process itself once the choice is saved.
+    return saved && withContext(Dispatchers.IO) { ledger.choose(to) }
 }

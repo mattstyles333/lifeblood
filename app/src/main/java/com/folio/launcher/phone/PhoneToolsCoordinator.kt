@@ -10,6 +10,7 @@ import com.folio.launcher.data.Prefs
 import com.folio.launcher.data.PrefsStore
 import com.folio.launcher.data.SessionRules
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -79,11 +80,13 @@ internal class PhoneToolsCoordinator(
         applyPrefs(next, fromStore = false)
         pendingPhoneWrites++
         scope.launch {
+            var failed = false
             try {
-                runCatching { prefsStore.update { it.copy(phoneToolsEnabled = on) } }
+                failed = runCatching { prefsStore.update { it.copy(phoneToolsEnabled = on) } }.isFailure
             } finally {
                 pendingPhoneWrites--
             }
+            if (failed) showStored()
         }
     }
 
@@ -96,15 +99,17 @@ internal class PhoneToolsCoordinator(
         applyPrefs(next, fromStore = false)
         pendingPhoneWrites++
         scope.launch {
+            var failed = false
             try {
-                runCatching {
+                failed = runCatching {
                     prefsStore.update {
                         it.copy(phoneToolsOff = if (on) it.phoneToolsOff - name else it.phoneToolsOff + name)
                     }
-                }
+                }.isFailure
             } finally {
                 pendingPhoneWrites--
             }
+            if (failed) showStored()
         }
     }
 
@@ -121,12 +126,21 @@ internal class PhoneToolsCoordinator(
             pendingPhoneWrites++
         }
         scope.launch {
+            var failed = false
             try {
-                runCatching { prefsStore.update { it.copy(phoneToolsOff = it.phoneToolsOff + names) } }
+                failed = runCatching {
+                    prefsStore.update { it.copy(phoneToolsOff = it.phoneToolsOff + names) }
+                }.isFailure
             } finally {
                 if (base != null) pendingPhoneWrites--
             }
+            if (failed) showStored()
         }
+    }
+
+    /** After a failed save: the switches show what is stored, not what was pressed. */
+    private suspend fun showStored() {
+        runCatching { applyPrefs(prefsStore.data.first(), fromStore = true) }
     }
 
     /** A permission granted or revoked in system settings: re-read grants and reconcile now. */

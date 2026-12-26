@@ -180,14 +180,20 @@ internal class SettingsCommands(
 
     /** To the classic home, which restarts Opagent. A save still on its way to the hub would be lost with this process. */
     private fun classicHome() {
+        if (switching) return
+        switching = true
         saving.launch {
-            if (SettingsDesk.local.value.pending != null) {
-                SettingsDesk.notice("Still saving. Press again in a moment.")
-                return@launch
+            try {
+                if (SettingsDesk.local.value.pending != null) {
+                    SettingsDesk.notice("Still saving. Press again in a moment.")
+                    return@launch
+                }
+                // After the writes of earlier presses.
+                withContext(disk) {}
+                if (!app.switchHome(Face.CLASSIC)) SettingsDesk.notice("Couldn't save; home unchanged. Try again.")
+            } finally {
+                switching = false
             }
-            // After the writes of earlier presses.
-            withContext(disk) {}
-            if (!app.switchHome(Face.CLASSIC)) SettingsDesk.notice("Couldn't save; home unchanged. Try again.")
         }
     }
 
@@ -562,6 +568,9 @@ internal class SettingsCommands(
         const val ROW_PERMISSIONS = 33
 
         var roleAskedAt = 0L
+
+        /** A switch of home is running: another press is ignored. Main thread only. */
+        var switching = false
 
         /** Writes go one at a time, in the order pressed. */
         @OptIn(ExperimentalCoroutinesApi::class)

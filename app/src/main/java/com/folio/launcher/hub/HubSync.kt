@@ -26,6 +26,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -122,7 +123,10 @@ internal class HubSync(
     @Volatile
     private var generation = 0L
 
-    /** Set from a Disconnect to the next Connect: the write of the emptied pair. While set, nothing syncs. */
+    /**
+     * Set from a Disconnect until a Connect saves a pair: the write of the emptied pair. A sync waits for it and runs
+     * nothing if it failed; once it is on disk the saved pair decides.
+     */
     @Volatile
     private var forgetting: Deferred<Boolean>? = null
 
@@ -374,7 +378,12 @@ internal class HubSync(
     /** False: a Disconnect still isn't on disk, so a restart now could bring the hub back. */
     suspend fun disconnectStored(): Boolean {
         val write = forgetting ?: return true
-        return write.await() || forgetPair()
+        if (write.await()) return true
+        // The retry waits for a Connect in hand: one that saved a pair has cleared the flag, and its pair stays.
+        return syncLock.withLock {
+            val now = forgetting
+            now == null || now.await() || forgetPair()
+        }
     }
 
     private suspend fun forgetPair(): Boolean = try {
@@ -488,7 +497,7 @@ internal class HubSync(
             HubScheduler.onSyncStarted()
             // Read before the pair: a Disconnect from here on makes this sync stale.
             val since = generation
-            if (forgetting != null) return@withLock HubSyncOutcome.NotConfigured
+            if (forgetting?.await() == false) return@withLock HubSyncOutcome.NotConfigured
             val prefs = runCatching { prefsStore.data.first() }.getOrNull()
                 ?: return@withLock HubSyncOutcome.NotConfigured
             if (prefs.hubAddress.isEmpty() || prefs.hubToken.isEmpty()) {
@@ -595,9 +604,13 @@ internal class HubSync(
                         try {
                             if (fresh) withContext(Dispatchers.IO) { clearConfig() }
                             // Asked again inside the write: a Disconnect's own write must not be followed by this one.
-                            prefsStore.update {
-                                if (!HubAttempt.isCurrent(connectAttempt)) return@update it
-                                it.copy(hubAddress = address, hubToken = token, hubDeviceId = deviceId)
+                            // Not cancellable, so that a saved pair always clears the flag a retry reads.
+                            withContext(NonCancellable) {
+                                prefsStore.update {
+                                    if (!HubAttempt.isCurrent(connectAttempt)) return@update it
+                                    it.copy(hubAddress = address, hubToken = token, hubDeviceId = deviceId)
+                                }
+                                if (HubAttempt.isCurrent(connectAttempt)) forgetting = null
                             }
                         } catch (e: CancellationException) {
                             throw e

@@ -541,12 +541,22 @@ private fun NewHomeRow() {
     val why = remember(face) { face.noBlood() }
     val scope = rememberCoroutineScope()
     var failed by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
     SettingsRow(
         "New home",
         why ?: if (failed) "Couldn't save; home unchanged. Try again." else "Use it instead of this one. Opagent restarts.",
         enabled = why == null,
     ) {
-        if (why == null) scope.launch { failed = !app.switchHome(Face.BLOOD) }
+        if (why == null && !switching) {
+            switching = true
+            scope.launch {
+                try {
+                    failed = !app.switchHome(Face.BLOOD)
+                } finally {
+                    switching = false
+                }
+            }
+        }
     }
 }
 

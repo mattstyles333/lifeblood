@@ -210,7 +210,10 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     /** As [follow]: a recreated view takes no route until it has the pages. */
     private fun openAskedSettings() {
         val group = settingsAsked ?: return
-        val sender = publisher ?: return
+        val sender = publisher ?: run {
+            settingsAsked = null
+            return
+        }
         following?.cancel()
         following = scope.launch {
             withTimeoutOrNull(FOLLOW_LIMIT_MS) {
