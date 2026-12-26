@@ -11,6 +11,17 @@ namespace scene
 priv const VOYAGE_BODIES: u64 = 6
 priv const VOYAGE_STARS: u32 = 81
 priv const VOYAGE_PEEL: f32 = 3.5
+/// Seconds a great world stays, and how long one takes to come in while the last leaves.
+priv const GREAT_PASS: f64 = 1500.0
+priv const GREAT_TURN: f32 = 240.0
+/// The same for the moon that keeps a corner.
+priv const MOON_PASS: f64 = 620.0
+priv const MOON_TURN: f32 = 100.0
+/// The little moons of the road to a coming world.
+priv const ROAD: u32 = 5
+/// Where the pilot's feet are in the model, and their height in model units: they sit up, arms over the collar.
+priv const SEAT: f32 = 0.34
+priv const SITS: f32 = 0.62
 /// Kinds of world, as `shaders/voyage_0.frag` paints them.
 priv const ICE: u32 = 1
 priv const BANDS: u32 = 2
@@ -82,34 +93,45 @@ pub fn world_voyage_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 
     if width == 0 || height == 0 { return 0 }
     let wide = width.to_f32()
     let tall = height.to_f32()
-    let ship = w.voyage.ship(w.boards, wide, tall)
-    // The seat (-0.1, 0.27, 0) of the model, turned as `shaders/voyage_2.frag` turns it.
+    let ship = voyage_view(w.voyage, w.boards, w.pointer_x.x, w.pointer_y.x, wide, tall).ship
+    // The seat of the model, turned as `shaders/voyage_2.frag` turns it.
     let yaw = -0.45 - 0.75 * w.boards.needs.x
     let (cy, sy) = (std.f32.cos(yaw), std.f32.sin(yaw))
     let (cp, sp) = (std.f32.cos(0.22), std.f32.sin(0.22))
     let (cr, sr) = (std.f32.cos(ship.w), std.f32.sin(ship.w))
     let x = -0.1 * cy
     let z = 0.1 * sy
-    let y = 0.27 * cp - z * sp
+    let y = SEAT * cp - z * sp
     out = V4 {
         x: (ship.x + (x * cr - y * sr) * ship.z) / wide
         y: (ship.y - (x * sr + y * cr) * ship.z) / tall
-        z: 0.57 * ship.z / tall
+        z: SITS * ship.z / tall
         w: 1.0
     }
     1
 }
 
-/// The ship now: centre and pixels a unit, then its roll.
-fn Voyage.ship(k: Voyage, b: Boards, w: f32, h: f32) -> V4 {
+/// What the camera sees and where the ship flies in it: the one place that knows the point of view. A seat in the
+/// cockpit would be another answer from here; the worlds and the figures would not know.
+@repr(C)
+@derive(Copy)
+struct View {
+    /// Centre and pixels a unit, then its roll.
+    ship: V4
+    /// How far the far things stand off their places for the way the camera leans, in pixels.
+    lean_x: f32
+    lean_y: f32
+}
+
+fn voyage_view(k: Voyage, b: Boards, lean_x: f32, lean_y: f32, w: f32, h: f32) -> View {
     let home = b.views[0].x
     let sessions = b.views[1].x
     let away = std.num.clamp(b.views[2].x + b.views[3].x, 0.0, 1.0)
     let all = std.num.max(home + sessions + away, 0.001)
-    // Home: before the big world. Sessions: small and far, high up. Apps and the rest: out of the way.
-    let x = (0.56 * home + 0.80 * sessions + 0.86 * away) / all
-    let y = (0.515 * home + 0.085 * sessions + 0.055 * away) / all
-    let size = (0.205 * home + 0.075 * sessions + 0.055 * away) / all
+    // Home: over the figures' foot. Sessions: small and far, high up. Apps and the rest: out of the way.
+    let x = (0.52 * home + 0.80 * sessions + 0.86 * away) / all
+    let y = (0.462 * home + 0.085 * sessions + 0.055 * away) / all
+    let size = (0.168 * home + 0.072 * sessions + 0.055 * away) / all
     let cx = x * w
     let cy = y * h
     // Asked: it comes down to wait just above the question.
@@ -127,7 +149,10 @@ fn Voyage.ship(k: Voyage, b: Boards, w: f32, h: f32) -> V4 {
     let pace = 1.0 - 0.6 * b.needs.x
     cx += std.f32.sin(t * 0.31067) * size * w * 0.09 * pace
     cy += std.f32.sin(t * 0.46949) * size * w * 0.11 * pace - std.f32.sin(k.nudge * 3.14159) * size * w * 0.12
-    V4 { x: cx, y: cy, z: size * w, w: k.roll + 0.04 * std.f32.sin(t * 0.23038) - 0.06 }
+    View {
+        ship: V4 { x: cx, y: cy, z: size * w, w: k.roll + 0.04 * std.f32.sin(t * 0.23038) - 0.06 }
+        lean_x: -lean_x * w * 0.014, lean_y: lean_y * w * 0.014
+    }
 }
 
 /// A number in 0..1 that is always the same for the same `n`.
@@ -137,87 +162,127 @@ priv fn chance(n: u32) -> f32 {
     ((y ^ (y >> 16)) >> 8).to_f32() / 16777216.0
 }
 
-/// The `n`th world of a lane that sends one every `period` seconds, `lag` of a period after the others: which one it is,
-/// and how far through its passing.
-priv fn passing(k: Voyage, period: f64, lag: f64, lane: u32) -> (u32, f32) {
-    let s = k.day.to_f64() * 86400.0 + k.second.to_f64()
-    let turns = s / period + lag
+/// Which pass of a lane this is and how many seconds into it, counted from one start for ever: no day ends it, so
+/// midnight is like any other moment.
+priv fn pass_of(k: Voyage, period: f64, lag: f64) -> (u64, f32) {
+    let turns = (k.day.to_f64() * 86400.0 + k.second.to_f64()) / period + lag
     let whole = turns.to_u64()
-    let u = (turns - whole.to_f64()).to_f32()
-    // The day picks the system: every day its own worlds.
-    let pick = (whole & 0xffffffu64).to_u32().wrapping_mul(2654435761u32) ^ k.day.wrapping_mul(40503u32) ^ (lane.wrapping_mul(668265263u32))
-    (pick, u)
+    (whole, ((turns - whole.to_f64()) * period).to_f32())
 }
 
-/// One lane's world now. It comes from far ahead near the middle and goes by to one side; sizes are in window widths.
-priv fn flown(k: Voyage, pick: u32, u: f32, far: f32, near: f32, size: f32, side_at: f32, down_at: f32, rightward: f32, w: f32, h: f32) -> Orb {
-    let z = far * std.f32.exp(u * (near / far).ln())
-    let side: f32 = if chance(pick.wrapping_add(1u32)) < rightward { 1.0 } else { -1.0 }
-    // It swings wide as it comes by, so the nearest leaves the picture whole.
-    // At the end of its pass it slides off sideways, gone before the next one starts from far.
-    let x = side * side_at * (0.82 + 0.36 * chance(pick.wrapping_add(2u32))) * (0.45 + 1.35 * u * u * u) * (1.0 + 8.0 * smoothstep(0.85, 1.0, u))
-    let y = down_at * (0.75 + 0.5 * chance(pick.wrapping_add(3u32)))
+priv fn picked(whole: u64, lane: u32) -> u32 { (whole & 0xffffffu64).to_u32().wrapping_mul(2654435761u32) ^ lane.wrapping_mul(668265263u32) }
+
+/// The great world of pass `whole`: mostly out of the picture, low on the right, its top below the figures. `through`
+/// is how far it is through its stay.
+priv fn great(whole: u64, through: f32, w: f32, h: f32) -> Orb {
+    let p = picked(whole, 1u32)
+    // Turn and turn about, so that two in a row are never alike.
+    let c = chance(p.wrapping_add(7u32))
+    let kind = if (whole & 1u64) == 0 { if c < 0.72 { BANDS } else { PALE_BANDS } } else if c < 0.45 { OCEAN } else if c < 0.75 { RUST } else { ICE }
+    let ringed = kind == BANDS || kind == PALE_BANDS || kind == ICE && chance(p.wrapping_add(8u32)) < 0.7
+    let r = w * (0.96 + 0.20 * chance(p.wrapping_add(2u32))) * (0.96 + 0.08 * through)
+    let top = h * (0.445 + 0.055 * chance(p.wrapping_add(3u32)))
     Orb {
-        x: (0.5 + x / z) * w
-        y: 0.44 * h + y / z * w
-        r: size * (0.85 + 0.3 * chance(pick.wrapping_add(4u32))) / z * w
-        seed: chance(pick.wrapping_add(5u32)) * 7.0
-        tilt: (chance(pick.wrapping_add(6u32)) - 0.5) * 0.9
-        here: smoothstep(0.0, 0.05, u)
-        depth: z
+        x: w * (1.06 + 0.16 * chance(p.wrapping_add(4u32)) - 0.05 * through)
+        y: top + r, r, kind
+        seed: chance(p.wrapping_add(5u32)) * 7.0
+        tilt: -0.44 + 0.14 * chance(p.wrapping_add(6u32))
+        ring: if ringed { 1.0 } else { 0.0 }
+        here: 1.0, depth: 40.0
     }
 }
 
-/// The worlds of this moment and the coming events' own, farthest first.
-priv fn Voyage.worlds(k: Voyage, b: Boards, w: f32, h: f32, mut orbs: [Orb; 6]) -> u64 {
-    let n = 0u64
-    // The giant: slow, huge, often ringed, always somewhere about.
-    let (g, gu) = passing(k, 1500.0, 0.37, 1u32)
-    let giant = flown(k, g, gu, 2.4, 0.56, 0.72, 0.36, 0.60, 0.78, w, h)
-    giant.kind = if chance(g.wrapping_add(7u32)) < 0.6 { BANDS } else { PALE_BANDS }
-    giant.ring = if chance(g.wrapping_add(8u32)) < 0.8 { 1.0 } else { 0.0 }
-    giant.tilt = (if chance(g.wrapping_add(9u32)) < 0.5 { -1.0 } else { 1.0 }) * (0.16 + 0.34 * chance(g.wrapping_add(10u32)))
-    giant.depth = 50.0
-    orbs[n] = giant
-    n += 1
-    // Two lanes of worlds, half a turn apart.
-    for lane in 0..2u64 {
-        let (p, u) = passing(k, 470.0, 0.5 * lane.to_f64(), 2u32 + lane.to_u32())
-        let o = flown(k, p, u, 4.6, 0.30, 0.30, 0.60, 0.70, 0.45, w, h)
-        let c = chance(p.wrapping_add(7u32))
-        o.kind = if c < 0.30 { OCEAN } else if c < 0.55 { RUST } else if c < 0.78 { ICE } else { MOON }
-        orbs[n] = o
-        n += 1
-    }
-    // A moon that goes by above.
-    let (m, mu) = passing(k, 310.0, 0.61, 5u32)
-    let moon = flown(k, m, mu, 2.0, 0.34, 0.29, 0.58, -0.50, 0.7, w, h)
-    moon.kind = MOON
-    orbs[n] = moon
-    n += 1
-    // Coming events: a world each, where the interface says.
-    let coming = 0u32
+/// The worlds of this moment, farthest first: a great one, at times a moon in a corner, and one for each of the next
+/// two coming events. `road` comes back with where the first of those stands and how much of it there is.
+priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs: [Orb; 6], mut road: V4) -> u64 {
+    let home = b.views[0].x
+    // The coming events' own, beside their words.
+    let spot = [Orb {}; 2]
+    let coming: u64 = 0
     for i in 0..b.told.mark_count.to_u64() {
         let mark = b.marks[i]
-        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 2 || n >= VOYAGE_BODIES { continue }
-        let r = 0.5 * std.num.min(mark.w * w, mark.h * h)
-        orbs[n] = Orb {
-            x: mark.x * w + 0.5 * mark.w * w, y: mark.y * h + 0.5 * mark.h * h, r
-            kind: if coming == 0 { RUST } else { OCEAN }, seed: 1.7 + coming.to_f32(), tilt: 0.2
+        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 2 { continue }
+        let right = (mark.x + mark.w) * w
+        let room = std.num.max(w * 0.99 - right - w * 0.04, w * 0.05)
+        let r = std.num.min(if coming == 0 { w * 0.15 } else { w * 0.085 }, room * 0.5)
+        spot[coming] = Orb {
+            x: std.num.min(right + w * 0.04 + r + (if coming == 0 { w * 0.04 } else { 0.0 }), w - r * 0.8)
+            y: mark.y * h + 0.5 * mark.h * h, r
+            kind: if coming == 0 { OCEAN } else { RUST }, seed: 1.7 + coming.to_f32() * 2.2, tilt: 0.2
             here: 2.0 * mark.weight, depth: 0.0
         }
-        n += 1
         coming += 1
     }
-    for i in 1..n {
-        let j = i
-        while j > 0 && orbs[j - 1].depth < orbs[j].depth {
-            let a = orbs[j]
-            orbs[j] = orbs[j - 1]
-            orbs[j - 1] = a
-            j -= 1
+    if coming == 2 {
+        let apart = (spot[0].y - spot[1].y).abs()
+        if spot[0].r + spot[1].r > apart * 0.96 {
+            let less = apart * 0.96 / (spot[0].r + spot[1].r)
+            spot[0].r *= less
+            spot[1].r *= less
         }
     }
+
+    let n: u64 = 0
+    let (whole, into) = pass_of(k, GREAT_PASS, 0.37)
+    let turn = smoothstep(0.0, GREAT_TURN, into)
+    let now = great(whole, into / GREAT_PASS.to_f32(), w, h)
+    if turn < 1.0 {
+        // It comes from far off behind the one that is leaving.
+        let near = turn * turn
+        now.x = w * 0.90 + (now.x - w * 0.90) * near
+        now.y = h * 0.60 + (now.y - h * 0.60) * near
+        now.r *= 0.10 + 0.90 * near
+        now.here = smoothstep(0.0, 0.12, turn)
+    }
+    // Room for the road of coming worlds: the great one sinks until there is clear sky round each.
+    for i in 0..coming {
+        let s = spot[i]
+        let reach = now.r * (if now.ring > 0.5 { 1.12 } else { 1.0 }) + s.r + w * 0.05
+        let across = s.x - now.x
+        let least = s.y + std.num.max(reach * reach - across * across, 0.0).sqrt()
+        now.y += std.num.max(least - now.y, 0.0) * std.num.min(s.here * 0.5, 1.0) * home
+    }
+    orbs[n] = now
+    n += 1
+    if turn < 1.0 {
+        let old = great(whole - 1, 1.0, w, h)
+        old.y += turn * turn * h * 0.75
+        old.x += turn * turn * w * 0.35
+        old.depth = 30.0
+        orbs[n] = old
+        n += 1
+    }
+
+    // A moon that keeps a corner for a while: across from where the sun stood when it came.
+    let (m, gone) = pass_of(k, MOON_PASS, 0.61)
+    let p = picked(m, 5u32)
+    let began = ((m.to_f64() - 0.61) * MOON_PASS / 86400.0)
+    let sun_right = voyage_sun((began - began.floor()).to_f32()).x >= 0.0
+    let there = smoothstep(0.0, MOON_TURN, gone) * (1.0 - smoothstep(MOON_PASS.to_f32() - MOON_TURN, MOON_PASS.to_f32(), gone))
+    // Not while two great worlds are about.
+    let alone = smoothstep(0.0, GREAT_TURN * 0.5, into - GREAT_TURN) * (1.0 - smoothstep(GREAT_PASS.to_f32() - 60.0, GREAT_PASS.to_f32(), into))
+    if chance(p.wrapping_add(9u32)) < 0.75 && there * alone > 0.001 {
+        let r = w * (if sun_right { 0.095 + 0.03 * chance(p.wrapping_add(1u32)) } else { 0.20 + 0.06 * chance(p.wrapping_add(1u32)) })
+        let off = 1.0 - there * alone
+        let x = if sun_right { w * 0.02 - off * (r * 2.6) } else { w * 0.97 + off * (r * 2.6) }
+        let y = h * (if sun_right { 0.447 } else { 0.092 } + 0.02 * chance(p.wrapping_add(3u32)))
+        orbs[n] = Orb { x: x + (gone / MOON_PASS.to_f32() - 0.5) * w * 0.05, y, r, kind: MOON, seed: chance(p.wrapping_add(5u32)) * 7.0, here: 1.0, depth: 20.0 }
+        // Lists and words that reach over there have the room.
+        orbs[n].here = if sun_right && coming > 0 && spot[0].y - spot[0].r < y + r * 1.6 { 0.0 } else { 1.0 }
+        n += 1
+    }
+
+    for i in 0..n {
+        orbs[i].x += view.lean_x * (if orbs[i].depth > 25.0 { 0.5 } else { 1.0 })
+        orbs[i].y += view.lean_y * (if orbs[i].depth > 25.0 { 0.5 } else { 1.0 })
+    }
+    road = V4 {}
+    for i in 0..coming {
+        if n >= VOYAGE_BODIES { break }
+        orbs[n] = spot[i]
+        n += 1
+    }
+    if coming > 0 { road = V4 { x: spot[0].x - spot[0].r * 0.75, y: spot[0].y - spot[0].r * 0.75, z: std.num.min(spot[0].here * 0.5, 1.0) * home, w: 0.0 } }
     n
 }
 
@@ -234,8 +299,8 @@ fn voyage_sun(day: f32) -> math.Vec3 {
 
 fn voyage_plan(mut p: Plan) {
     p.samples = 1
-    p.tex_w = 512
-    p.tex_h = 512
+    p.tex_w = VTEX_W.to_u32()
+    p.tex_h = VTEX_H.to_u32()
     p.pipe[0] = Pipe { blend: BLEND_OVER }
     p.pipe[1] = Pipe { blend: BLEND_OVER }
     p.pipe[2] = Pipe { blend: BLEND_OVER }
@@ -243,110 +308,34 @@ fn voyage_plan(mut p: Plan) {
 
 fn voyage_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
 
-priv fn knot(seed: u32, x: u32, y: u32, period: u32) -> f32 { chance(seed.wrapping_add((y % period) * 7919u32 + x % period).wrapping_mul(2246822519u32)) }
-
-/// Value noise that tiles over the texture: `period` cells across.
-priv fn noise(seed: u32, x: f32, y: f32, period: u32) -> f32 {
-    let px = x * period.to_f32()
-    let py = y * period.to_f32()
-    let ix = px.to_u32()
-    let iy = py.to_u32()
-    let fx = px - ix.to_f32()
-    let fy = py - iy.to_f32()
-    let sx = fx * fx * (3.0 - 2.0 * fx)
-    let sy = fy * fy * (3.0 - 2.0 * fy)
-    let a = knot(seed, ix, iy, period)
-    let c = knot(seed, ix, iy + 1, period)
-    let top = a + (knot(seed, ix + 1, iy, period) - a) * sx
-    let low = c + (knot(seed, ix + 1, iy + 1, period) - c) * sx
-    top + (low - top) * sy
-}
-
-priv fn layered(seed: u32, x: f32, y: f32, first: u32) -> f32 {
-    let sum: f32 = 0.0
-    let part: f32 = 0.5
-    let period = first
-    for o in 0..5u32 {
-        sum += part * noise(seed.wrapping_add(o * 101), x, y, period)
-        part *= 0.5
-        period *= 2
-    }
-    sum / 0.96875
-}
-
-priv fn byte(v: f32) -> u8 { (std.num.clamp(v, 0.0, 1.0) * 255.0).to_u32().to_u8() }
-
-/// Adds one size of craters to a height of `level`: `cells` across, one maybe in each.
-priv fn crater(seed: u32, x: f32, y: f32, cells: u32, deep: f32) -> f32 {
-    let px = x * cells.to_f32()
-    let py = y * cells.to_f32()
-    let ix = px.to_u32()
-    let iy = py.to_u32()
-    let h: f32 = 0.0
-    for dy in 0..3u32 {
-        for dx in 0..3u32 {
-            let cx = ix + cells + dx - 1
-            let cy = iy + cells + dy - 1
-            let at = seed.wrapping_add(cx % cells).wrapping_add((cy % cells) * 4099u32)
-            if chance(at) > 0.55 { continue }
-            let r = 0.16 + 0.32 * chance(at.wrapping_add(1u32)) * chance(at.wrapping_add(1u32))
-            let ox = (ix + dx).to_f32() - 1.0 + 0.2 + 0.6 * chance(at.wrapping_add(2u32)) - px
-            let oy = (iy + dy).to_f32() - 1.0 + 0.2 + 0.6 * chance(at.wrapping_add(3u32)) - py
-            let d = (ox * ox + oy * oy).sqrt() / r
-            if d > 1.5 { continue }
-            // A bowl with a raised lip.
-            let bowl = if d < 1.0 { d * d - 0.85 } else { 0.0 }
-            let lip = std.num.max(1.0 - (d - 1.0).abs() / 0.35, 0.0)
-            h += (bowl + lip * lip * 0.45) * deep
-        }
-    }
-    h
-}
-
-/// R noise, G craters (half is level), B the noise drawn out by two more of itself, A grain.
-fn voyage_bake(seed: u32, mut rgba: [u8]) {
-    for y in 0..512u64 {
-        let v = y.to_f32() / 512.0
-        for x in 0..512u64 {
-            let u = x.to_f32() / 512.0
-            let a = layered(seed, u, v, 8u32)
-            let qx = layered(seed.wrapping_add(977u32), u, v, 4u32) - 0.5
-            let qy = layered(seed.wrapping_add(1931u32), u, v, 4u32) - 0.5
-            let wx = u + qx * 0.35 + 1.0
-            let wy = v + qy * 0.35 + 1.0
-            let warped = layered(seed.wrapping_add(2953u32), wx, wy, 6u32)
-            let pits = 0.5 + crater(seed.wrapping_add(11u32), u, v, 7u32, 0.42) + crater(seed.wrapping_add(23u32), u, v, 19u32, 0.28) + crater(seed.wrapping_add(37u32), u, v, 53u32, 0.16) + (a - 0.5) * 0.25
-            let at = (y * 512 + x) * 4
-            rgba[at] = byte((a - 0.5) * 1.35 + 0.5)
-            rgba[at + 1] = byte(pits)
-            rgba[at + 2] = byte((warped - 0.5) * 1.5 + 0.5)
-            rgba[at + 3] = byte((noise(seed.wrapping_add(41u32), u, v, 256u32) + noise(seed.wrapping_add(43u32), u, v, 128u32)) * 0.5)
-        }
-    }
-}
-
 fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let w = out.shared.screen.x
     let h = out.shared.screen.y
     out.clear = rgb(0x000000, 1.0)
+    let view = voyage_view(k, b, out.shared.mood.z, out.shared.mood.w, w, h)
     let orbs = [Orb {}; 6]
-    let n = k.worlds(b, w, h, mut orbs)
+    let road = V4 {}
+    let n = k.worlds(b, view, w, h, mut orbs, mut road)
     for i in 0..n {
         let o = orbs[i]
         out.own[i * 2] = V4 { x: o.x, y: o.y, z: std.num.max(o.r, 1.0), w: o.kind.to_f32() }
         out.own[i * 2 + 1] = V4 { x: o.seed, y: o.tilt, z: o.ring, w: o.here }
     }
     let working = std.num.min(std.num.max(state.agents, counted(b, KIND_WORKING)), 5u32)
-    out.own[12] = V4 { x: k.peel, y: working.to_f32(), z: 0.0, w: 0.0 }
+    out.own[12] = V4 { x: k.peel, y: working.to_f32(), z: road.x, w: road.y }
     let sun = voyage_sun(state.time_of_day)
+    // The worlds are lit from well to the side whatever the hour, so a good part of each is in its own night.
+    let light = math.Vec3.new(sun.x * 0.85, 0.42, std.num.clamp(sun.z - 0.5, -0.62, -0.22)).normalize_or_zero()
+    out.own[13] = V4 { x: light.x, y: light.y, z: light.z, w: road.z }
     // Black behind the apps and lists; the journey goes on, quietly.
     let dim = 1.0 - 0.45 * b.views[1].x - 0.72 * b.views[2].x - 0.6 * b.views[3].x
     out.own[14] = V4 { x: sun.x, y: sun.y, z: sun.z, w: std.num.clamp(dim, 0.2, 1.0) }
-    out.own[15] = k.ship(b, w, h)
+    out.own[15] = view.ship
 
     out.add(0, 0, VOYAGE_STARS * 6, 1)
     out.add(0, VOYAGE_STARS * 6, n.to_u32() * 6, 1)
-    if b.stood[2].x > 0.0 || b.clock[2].x > 0.0 { out.add(1, 0, 6, 1) }
+    if road.z > 0.001 { out.add(0, (VOYAGE_STARS + 6u32) * 6, ROAD * 6, 1) }
+    if b.stood[2].x > 0.0 || b.clock[2].x > 0.0 { out.add(1, 0, 36, 1) }
     out.add(2, 0, working * 6, 1)
     if k.peel < 1.0 { out.add(2, 30, 6, 1) }
     out.add(2, 36, 6, 1)

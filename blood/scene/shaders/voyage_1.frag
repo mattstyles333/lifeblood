@@ -2,114 +2,85 @@
 #extension GL_GOOGLE_include_directive : require
 #include "voyage.glsl"
 
-// The time as slabs of moon rock under the same sun. In a wide, low box one row with two small moons for a colon; in a
-// squarer one hours over minutes. A new minute: the old figure breaks into stones that drop, the new one gathers.
+// The time as blocks of moon rock under the same sun, carved ahead in `../voyage_bake.blood`: a frame only lights them.
+// A new minute: the old figure breaks into stones that drop, the new one gathers.
+layout(location = 0) in vec2 at;
+layout(location = 1) flat in int quad;
+layout(location = 2) flat in vec4 place;
 layout(location = 0) out vec4 colour;
 
-vec2 cell_size, origin;
-int rows;
+const vec2 CELLS = vec2(448.0, 384.0);
 
-vec4 land(vec2 uv) { return textureLod(baked, fract(uv), 0.0); }
-
-// Top left of digit `i`'s cell. The ink is about 0.72 of the cell across and 0.78 down.
-vec2 place(int i) {
-    if (rows == 2) return origin + vec2(float(i % 2) * cell_size.x * 0.82, float(i / 2) * cell_size.y * 0.86);
-    return origin + vec2((float(i) * 0.80 + (i > 1 ? 0.34 : 0.0)) * cell_size.x, 0.0);
-}
-
-// Distance inside the nearest figure, pixels, with its edge broken as rock is.
-float rock(vec2 px) {
-    float best = -1e3;
-    float k = f.digits.z;
-    float scale = cell_size.x / CELL.x;
-    for (int i = 0; i < 4; i++) {
-        vec2 t = (px - place(i)) / cell_size;
-        if (t.x < 0.0 || t.x > 1.0 || t.y < 0.0 || t.y > 1.0) continue;
-        int shift = 12 - 4 * i;
-        int now = (int(f.digits.x) >> shift) & 15, was = (int(f.digits.y) >> shift) & 15;
-        float d = digit_distance(now, t);
-        if (now != was && k < 1.0) {
-            float stone = land(px / f.screen.x * 2.3).r * 1.8 - 0.4;
-            float fall = k * k * 0.22 * (0.4 + stone);
-            float old = digit_distance(was, t - vec2((stone - 0.5) * 0.12 * k, fall)) - k * k * 22.0;
-            d = stone < k ? d - (1.0 - k) * 7.0 : old;
-        }
-        best = max(best, (d + 5.0) * scale);
-    }
-    return best;
-}
-
-float height(vec2 px, float d, float unit) {
-    vec2 uv = px / f.screen.x;
-    float bevel = sqrt(clamp(d / (unit * 0.075), 0.0, 1.0));
-    float pits = land(uv * 0.80 + 0.13).g - 0.5, small = land(uv * 2.3 + 0.37).g - 0.5;
-    return bevel * unit * 0.075 + pits * unit * 0.13 + small * unit * 0.045;
+// Figure `d` at `q` of its cell: slopes, tone, and how far outside the block in cell pixels.
+vec4 carved(int d, vec2 q) {
+    if (d > 9 || any(lessThan(q, vec2(1.0))) || any(greaterThan(q, CELLS - 1.0))) return vec4(0.5, 0.5, 0.0, 24.0);
+    vec4 t = textureLod(baked, (vec2(float(d % 4), float(d / 4)) * CELLS + vec2(0.0, 1536.0) + q) / VTEX, 0.0);
+    return vec4(t.rgb, (0.5 - t.a) * 48.0);
 }
 
 void main() {
-    if (f.clock.z <= 0.0 || f.digits.x > 65534.0) discard;
-    vec2 from = f.clock.xy * f.screen.xy, size = f.clock.zw * f.screen.xy;
-    rows = size.x < 1.9 * size.y ? 2 : 1;
-    vec2 units = rows == 2 ? vec2(1.82, 1.86) : vec2(3.74, 1.0);
-    float wide = min(size.x / units.x, size.y / units.y * CELL.x / CELL.y);
-    cell_size = vec2(wide, wide * CELL.y / CELL.x);
-    origin = from + 0.5 * (size - units * cell_size);
     vec2 px = gl_FragCoord.xy;
-    float unit = cell_size.x;
     vec3 l = SUN, sun = sunlight();
-    // The face always keeps enough of the light to be read, whatever the hour.
-    vec3 lf = normalize(vec3(l.x, l.y, max(l.z, 0.35) + 0.25));
-    float grain_n = land(px / f.screen.x * 5.0).a;
-    float edge = (land(px / f.screen.x * 1.3 + 0.6).x - 0.5) * unit * 0.05 + (land(px / f.screen.x * 2.6).g - 0.5) * unit * 0.022;
-    float d = rock(px) + edge;
-    vec2 away = normalize(vec2(-lf.x, lf.y) + vec2(0.001, 0.25)); // down the screen is +y
-    float deep = unit * 0.21;
+    // The key stands on the sun's side, and always far enough round to the front for the faces to be read.
+    float side = clamp(l.x * 3.0, -1.0, 1.0);
+    vec3 key = normalize(vec3(side * 0.72, 0.52 + 0.25 * max(l.y, 0.0), 0.50));
+    float dim = mix(1.0, 0.62, f.views.z);
+    if (quad > 3) {
+        vec2 p = at;
+        float d = length(p), cover = clamp((1.0 - d) * place.z + 0.5, 0.0, 1.0);
+        if (cover <= 0.0) discard;
+        vec3 n = vec3(p, sqrt(max(1.0 - d * d, 0.0)));
+        vec4 t = chart(MOON_SMALL, p * vec2(0.11, 0.22) + place.w * 0.4 + 0.2);
+        vec2 slope = (t.ba - 0.5) / 0.34;
+        n = normalize(n - vec3(slope, 0.0) * 0.45);
+        vec3 lin = vec3(1.0, 0.90, 0.76) * t.r * (sun * max(dot(n, key), 0.0) * 2.0 + 0.05);
+        colour = vec4(shown(lin), 1.0) * cover * dim;
+        return;
+    }
+    int shift = 12 - 4 * quad;
+    int now = (int(f.digits.x) >> shift) & 15, was = (int(f.digits.y) >> shift) & 15;
+    float k = f.digits.z;
+    vec4 t;
+    if (now != was && k < 1.0) {
+        float stone = land((at + float(quad) * 97.0) / 260.0).r * 1.8 - 0.4;
+        t = stone < k ? carved(now, at) : carved(was, at - vec2((stone - 0.5) * 46.0 * k, k * k * 90.0 * (0.4 + stone)));
+        t.w += stone < k ? (1.0 - k) * 9.0 : k * k * 26.0;
+    } else {
+        t = carved(now, at);
+    }
+    float cover = clamp(0.5 - t.w * min(place.x, place.y), 0.0, 1.0);
+    float thrown = ship_shadow(px);
     vec4 out_colour = vec4(0.0);
-    float face = clamp(d + 0.5, 0.0, 1.0);
-    if (face < 1.0) {
-        // The slab's side, then its long shadow over whatever is behind.
-        float side = 0.0, depth = 1.0;
-        for (int k = 1; k <= 7; k++) {
-            float s = clamp(rock(px - away * deep * float(k) / 7.0) + edge + 0.5, 0.0, 1.0);
-            if (s > side) { side = s; depth = float(k) / 7.0; }
-            if (side >= 1.0) break;
-        }
-        float cast_on = 0.0;
-        if (side < 1.0) {
-            for (int k = 1; k <= 4; k++)
-                cast_on = max(cast_on, clamp((rock(px - away * (deep + unit * 0.09 * float(k))) + unit * 0.04) / (unit * 0.08), 0.0, 1.0)
-                    * (1.0 - 0.18 * float(k)));
-            float near = clamp(1.0 + d / (unit * 0.075), 0.0, 1.0); // gone before a cell's edge
-            out_colour = vec4(0.0, 0.0, 0.0, max(cast_on * 0.8, near * near * 0.55));
-        }
-        vec3 wall = vec3(0.34, 0.27, 0.20) * sun * (0.62 - 0.50 * depth) * (0.3 + 1.4 * land(px / f.screen.x * 2.6).g) * (0.6 + 0.8 * grain_n);
-        out_colour = vec4(shown(wall), 1.0) * side + out_colour * (1.0 - side);
+    if (cover < 1.0) {
+        // What the block throws on whatever lies behind: towards the side away from the light.
+        vec2 up = vec2(key.x, -key.y) * 1.0;
+        float near = smoothstep(14.0, -6.0, carved(now, at + up * 30.0).w);
+        float far = smoothstep(20.0, -12.0, carved(now, at + up * 68.0).w);
+        float shade = max(near * 0.78, far * 0.52) * (1.0 - smoothstep(0.0, 4.0, -t.w));
+        out_colour = vec4(0.0, 0.0, 0.0, shade);
     }
-    if (face > 0.0) {
-        float e = 2.0;
-        float h = height(px, d, unit);
-        float hx = height(px + vec2(e, 0.0), rock(px + vec2(e, 0.0)) + edge, unit);
-        float hy = height(px + vec2(0.0, e), rock(px + vec2(0.0, e)) + edge, unit);
-        vec3 n = normalize(vec3((h - hx) / e, (hy - h) / e, 0.85));
-        vec4 m = land(px / f.screen.x * 1.1 + 0.21);
-        vec3 albedo = mix(vec3(0.34, 0.27, 0.19), vec3(0.74, 0.65, 0.51), smoothstep(0.32, 0.68, m.x))
-            * (0.84 + 0.32 * grain_n) * (0.40 + 1.2 * land(px / f.screen.x * 0.80 + 0.13).g);
-        float diffuse = max(dot(n, lf), 0.0);
-        vec3 lin = albedo * (sun * diffuse * diffuse * 1.9 + vec3(0.16, 0.15, 0.16));
-        lin = max(lin, vec3(0.20, 0.175, 0.145)); // never under 4.5:1 against the dark
-        out_colour = vec4(shown(lin), 1.0) * face + out_colour * (1.0 - face);
+    if (cover > 0.0) {
+        vec2 nxy = t.xy * 2.0 - 1.0;
+        nxy = sign(nxy) * max(abs(nxy) - 0.004, 0.0);
+        vec3 n = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.04)));
+        n = normalize(n);
+        float face = smoothstep(0.34, 0.75, n.z);
+        float diffuse = max(dot(n, key), 0.0);
+        // Grain finer than the carving, and the warmth of the sun falling off across the whole time.
+        vec4 g = land(px / f.screen.x * 2.4);
+        float grain = 0.95 + 0.10 * g.a + (g.g - 0.5) * 0.10;
+        vec2 whole = (px - f.clock.xy * f.screen.xy) / (f.clock.zw * f.screen.xy);
+        float fall = 1.30 - 0.80 * clamp(distance(whole, vec2(side > 0.0 ? 1.0 : 0.0, 0.0)) * 0.80, 0.0, 1.0);
+        vec3 rock = mix(vec3(0.50, 0.33, 0.20), vec3(0.66, 0.53, 0.40), land(px / f.screen.x * 0.9 + 0.3).b);
+        vec3 albedo = rock * t.z * grain;
+        vec3 lin = albedo * (sun * diffuse * diffuse * 2.5 * fall + vec3(0.040, 0.033, 0.032));
+        // Faces keep enough light to read at every hour.
+        lin = max(lin, vec3(0.11, 0.090, 0.070) * face * (0.4 + t.z));
+        // A warm edge on the sides that look at the sun.
+        lin += sun * albedo * (1.0 - face) * pow(max(dot(normalize(n.xy + 1e-4), normalize(key.xy)), 0.0), 3.0) * 0.55 * fall;
+        lin *= 1.0 - 0.74 * thrown;
+        out_colour = vec4(shown(lin), 1.0) * cover + out_colour * (1.0 - cover);
     }
-    if (rows == 1) { // the colon: two small moons
-        for (int i = 0; i < 2; i++) {
-            vec2 c = origin + vec2(1.945 * unit, cell_size.y * (0.36 + 0.30 * float(i)));
-            float r = unit * 0.105;
-            vec2 p = (px - c) / r * vec2(1.0, -1.0);
-            float dd = length(p), cover = clamp((1.0 - dd) * r + 0.5, 0.0, 1.0);
-            if (cover <= 0.0) continue;
-            vec3 n = normalize(vec3(p, sqrt(max(1.0 - dd * dd, 0.0))));
-            vec3 lin = vec3(0.55, 0.51, 0.45) * (sun * max(dot(n, lf), 0.0) + 0.22) * (0.5 + land(p * 0.2 + float(i) * 0.4).g);
-            out_colour = vec4(shown(lin), 1.0) * cover + out_colour * (1.0 - cover);
-        }
-    }
-    colour = out_colour * mix(1.0, 0.7, f.views.z); // behind apps it stands back
+    if (out_colour.a <= 0.003) discard;
+    colour = out_colour * dim;
 }
