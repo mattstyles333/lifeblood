@@ -24,6 +24,8 @@ pub struct PetRoom {
     /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
     said: f32 = 0.0
     said_of: str = ""
+    /// These words have been measured and have fitted; until then they are laid out unseen.
+    pub fitted: bool = false
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
@@ -34,6 +36,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let top = f.c.pet.top
     let tall = f.c.pet.tall
     let quote = f.c.pet.quote
+    let fitted = f.c.pet.fitted
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
         f.pet_say(PET_HIDDEN)
@@ -76,13 +79,16 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if words != f.c.pet.said_of {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
+            f.c.pet.fitted = false
             quote = true
         }
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
         quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
+        if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
     let read = at_home && top > 0.0
     let changed = top != f.c.pet.top || tall != f.c.pet.tall || quote != f.c.pet.quote || read != f.c.pet.read
+        || fitted != f.c.pet.fitted
     f.c.pet.top = top
     f.c.pet.tall = tall
     f.c.pet.quote = quote
