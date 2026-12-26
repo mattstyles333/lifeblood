@@ -14,6 +14,10 @@ const GROUPS: [Group; 9] = [.Look, .Home, .Day, .Links, .Agents, .Perms, .Health
 
 pub enum Msg {
     Pick { to: kit.Theme }
+    /// "Day and night".
+    PickAuto
+    /// A press on the film between its windows: nothing.
+    Between
     Open { group: Group }
     Back
     Opagent(next.settings_opagent.Msg)
@@ -51,6 +55,16 @@ pub struct State {
     pub slice: Slice = Slice {}
     pub have: bool = false
     pub at: Group = .Top
+    /// The window of the film that is, or is going to be, in the middle: its place in `FILM`.
+    front: u64 = 0
+    /// Which window was in use when the film last went to it, as its place plus one.
+    used: u64 = 0
+    /// How far a finger has drawn the film, in points, and whether one is on it.
+    drag: f32 = 0.0
+    dragging: bool = false
+    /// The film has been let go or sent somewhere: the next frame springs it there, from the speed it has.
+    gliding: bool = false
+    fling: f32 = 0.0
     pub opagent: next.settings_opagent.State = next.settings_opagent.State {}
     pub day: next.settings_day.State = next.settings_day.State {}
     pub agents: next.settings_agents.State = next.settings_agents.State {}
@@ -122,7 +136,12 @@ priv fn shown(s: State, g: Group) -> bool {
 }
 
 priv fn theme_name(c: next.Ctx) -> str {
-    match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop" }
+    if c.model.look.chosen == "auto" && kit.auto_ready() { return "Day and night" }
+    theme_label(next.theme_of(c.model.look.theme))
+}
+
+priv fn theme_label(t: kit.Theme) -> str {
+    match t { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop" }
 }
 
 /// A group's state in words for its row.
@@ -173,45 +192,234 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
     }
 }
 
-/// The three themes as windows, the one in use the widest. Side by side while the words are small enough, else one
-/// under another. One press changes the whole interface.
-priv fn looks(mut v: ui.View<Msg>, c: next.Ctx) {
-    let inner = c.width - 2.0 * c.look.page_pad
+/// What the film can show, "Day and night" first. `.None` is that one.
+const FILM: [Option<kit.Theme>; 7] = [.None, .Some(.Strand), .Some(.Cast), .Some(.World), .Some(.Glass), .Some(.Signal), .Some(.Land)]
+
+/// Only looks that are finished, and "Day and night" once both its halves are.
+priv fn offered(i: u64) -> bool {
+    if FILM[i] is .Some(t) { kit.is_ready(t) } else { kit.auto_ready() }
+}
+
+priv fn film_name(i: u64) -> str {
+    if FILM[i] is .Some(t) { theme_label(t) } else { "Day and night" }
+}
+
+priv fn film_about(i: u64) -> str {
+    let .Some(t) = FILM[i] else { return "Strand while it is light, Cast after sunset." }
+    match t {
+        .Strand => "One red line runs through your day."
+        .Cast => "A red form stands in a dark room."
+        .World => "His workshop, floor over floor."
+        .Glass => "Light through a prism. It has weight."
+        .Signal => "Points of light. Quick and exact."
+        .Land => "The valley at this hour. Slow and soft."
+    }
+}
+
+priv fn film_key(i: u64) -> str {
+    let .Some(t) = FILM[i] else { return "auto" }
+    next.theme_wire(t)
+}
+
+priv fn in_use(c: next.Ctx) -> u64 {
+    if c.model.look.chosen == "auto" && kit.auto_ready() { return 0 }
     let now = next.theme_of(c.model.look.theme)
-    let stacked = c.look.pt(15.0) > 20.0
-    let gap: f32 = 8.0
-    v.stack("looks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        let signal = v.spring("signal", if now is .Signal { 1.0 } else { 0.0 }, c.look.r#move)
-        let land = v.spring("land", if now is .Land { 1.0 } else { 0.0 }, c.look.r#move)
-        let glass = v.spring("glass", if now is .Glass { 1.0 } else { 0.0 }, c.look.r#move)
-        let share = [1.0 + 0.6 * ui.clamp01(signal), 1.0 + 0.6 * ui.clamp01(land), 1.0 + 0.6 * ui.clamp01(glass)]
-        let each = (inner - 2.0 * gap) / (share[0u64] + share[1u64] + share[2u64])
-        let side = ui.Box { w: .Fill, h: .Hug, gap }
-        if stacked {
-            v.col("list", side) { mut v =>
-                window(mut v, c, "signal", .Signal, "Points of light. Quick and exact.", inner, 72.0)
-                window(mut v, c, "land", .Land, "The valley at this hour. Slow and soft.", inner, 72.0)
-                window(mut v, c, "glass", .Glass, "Light through a prism. It has weight.", inner, 72.0)
-            }
+    for i in 1..FILM.len() { if FILM[i] is .Some(t) && t == now { return i } }
+    0
+}
+
+/// The window that stands in the middle: `s.front` if it is offered, else the first that is.
+priv fn front(s: State) -> u64 {
+    if offered(s.front) { return s.front }
+    for i in 0..FILM.len() { if offered(i) { return i } }
+    0
+}
+
+/// The offered window `by` windows along from `i`, stopping at the ends.
+priv fn along(i: u64, by: i64) -> u64 {
+    let at = i
+    let left = by
+    loop {
+        if left == 0 { return at }
+        let next_at = at
+        if left > 0 {
+            for j in at + 1u64..FILM.len() { if offered(j) { next_at = j; break } }
+            left -= 1
         } else {
-            v.row("list", side) { mut v =>
-                window(mut v, c, "signal", .Signal, "Points of light. Quick and exact.", each * share[0u64], 168.0)
-                window(mut v, c, "land", .Land, "The valley at this hour. Slow and soft.", each * share[1u64], 168.0)
-                window(mut v, c, "glass", .Glass, "Light through a prism. It has weight.", each * share[2u64], 168.0)
+            let j = at
+            while j > 0 {
+                j -= 1
+                if offered(j) { next_at = j; break }
+            }
+            left += 1
+        }
+        if next_at == at { return at }
+        at = next_at
+    }
+}
+
+/// The place of window `i` among those offered.
+priv fn slot(i: u64) -> f32 {
+    let n: u64 = 0
+    for j in 0..i { if offered(j) { n += 1 } }
+    n.to_f32()
+}
+
+/// A film of windows is too much to read at large text, and a screen reader can't reach what is off the screen.
+priv fn listed(c: next.Ctx) -> bool { c.reading || c.look.pt(10.0) >= 15.9 }
+
+/// How wide and tall a window is: larger on Look's own page than on the first one.
+priv fn window_size(c: next.Ctx, large: bool) -> (f32, f32) {
+    let w = std.num.min<f32>(c.width * (if large { 0.64 } else { 0.50 }), if large { 260.0 } else { 200.0 })
+    (w, w * 1.70)
+}
+
+/// From the middle of one window to the middle of the next.
+priv fn step(w: f32) -> f32 { w * 0.91 + 14.0 }
+
+priv const SIDE: f32 = 0.82
+
+/// The looks as a slow film of tall windows, the one in the middle the largest, its name and one sentence under it.
+/// One press changes the whole phone.
+priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
+    let used = in_use(c)
+    if listed(c) {
+        v.col("looks", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            for i in 0..FILM.len() {
+                if !offered(i) { continue }
+                let state = if i == used { "In use. ${film_about(i)}" } else { film_about(i) }
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    kit.value_row(mut v, c.look, "look", kit.Setting { label: film_name(i), state }, pick(i))
+                }
+            }
+        }
+        return
+    }
+    let (w, h) = window_size(c, large)
+    let time = if c.model.clock != "" { c.model.clock.clone() } else { "14:05" }
+    let inner = c.width - 2.0 * c.look.page_pad
+    v.col("looks", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Center }) { mut v =>
+        v.stack("film", ui.Box { w: .Fill, h: .Fixed { pt: h }, align: .Center, justify: .Center }) { mut v =>
+            // Under the windows, so that a swipe between them is the film's too.
+            let none = ui.Color.clear()
+            let bare = v.style(ui.Style { bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none), color: .Some(none), font: ui.Font.sized(1.0, c.look.body.face) })
+            v.button_box("between", "", .Fill, .Fill, bare, .Between)
+            v.decorative()
+            for i in 0..FILM.len() {
+                if !offered(i) { continue }
+                let on = i == used
+                let said = if on { "${film_name(i)}, in use. ${film_about(i)}" } else { "${film_name(i)}. ${film_about(i)}" }
+                let hour = c.model.look.hour
+                let (own, night) = if FILM[i] is .Some(t) { (own_look(c, t, hour), Option<kit.Look>.None) }
+                    else { (own_look(c, .Strand, hour), Option.Some(own_look(c, .Cast, hour))) }
+                kit.look_window(mut v, own, night, film_key(i), said, on, time, w, h, pick(i))
+            }
+        }
+        // The names lie one over another, each showing as its window comes to the middle.
+        v.stack("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            for i in 0..FILM.len() {
+                if !offered(i) { continue }
+                v.col(film_key(i), ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    let face = if FILM[i] is .Some(t) { own_look(c, t, c.model.look.hour).display.face } else { c.look.display.face }
+                    let size = c.look.pt(34.0)
+                    let big = ui.Font { line_height: size * 1.2, letter_spacing: size * -0.02, ..ui.Font.aligned(size, face, .Center) }
+                    v.text_box("name", film_name(i), .Fixed { pt: inner }, .Hug, v.style(ui.Style { color: .Some(c.look.ink), font: big }))
+                    let said = if i == used { "In use. ${film_about(i)}" } else { film_about(i) }
+                    v.text_box("about", said, .Fixed { pt: inner }, .Hug, v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body, .Center) }))
+                    v.decorative()
+                }
             }
         }
     }
 }
 
-priv fn window(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, about: str, w: f32, art: f32) {
-    let own = kit.Look.of(theme, c.model.look.hour)
+priv fn pick(i: u64) -> Msg {
+    if FILM[i] is .Some(t) { .Pick { to: t } } else { .PickAuto }
+}
+
+priv fn own_look(c: next.Ctx, theme: kit.Theme, hour: f32) -> kit.Look {
+    let own = kit.Look.of(theme, hour)
     own.curve = c.look.curve
     own.held = c.look.held
     own.calm = c.look.calm
-    let on = next.theme_of(c.model.look.theme) == theme
-    let name = match theme { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop" }
-    let said = if on { "$name, in use. $about" } else { "$name. $about" }
-    kit.look_window(mut v, own, key, name, on, said, w, art, .Pick { to: theme })
+    own
+}
+
+/// Puts every window and name of one film where the finger or the last spring has it.
+priv fn roll(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>, film: ui.Id, large: bool) {
+    let (wide, _) = window_size(c, large)
+    let by = step(wide)
+    let at = slot(front(s)) - s.drag / by
+    for i in 0..FILM.len() {
+        if !offered(i) { continue }
+        let off = slot(i) - at
+        let away = ui.clamp01(std.f32.abs(off))
+        let window = film.child("film").child(film_key(i))
+        let name = film.child("names").child(film_key(i))
+        let x = off * by
+        let scale = 1.0 - (1.0 - SIDE) * away
+        let shown = ui.clamp01(1.0 - 2.2 * std.f32.abs(off))
+        if s.dragging || c.look.calm || !w.motion.is_pinned(window, .X) {
+            next.home.move_to(mut w, window, .X, x)
+            next.home.move_to(mut w, window, .Scale, scale)
+            next.home.move_to(mut w, name, .Alpha, shown)
+        } else if s.gliding {
+            glide(mut w, window, .X, x, s.fling)
+            glide(mut w, window, .Scale, scale, 0.0)
+            glide(mut w, name, .Alpha, shown, 0.0)
+        }
+    }
+}
+
+/// Large things move slowly.
+priv const GLIDE: ui.motion.Spring = ui.motion.Spring { duration: 0.62, bounce: 0.0 }
+
+priv fn glide(mut w: ui.Scene<next.Msg>, id: ui.Id, prop: ui.Prop, to: f32, v: f32) {
+    let from = w.motion.at(id, prop, w.now_ns)
+    let speed = if v != 0.0 { v } else { from.v }
+    w.motion.animate(id, prop, ui.motion.Pose { x: from.x, v: speed }, to, w.now_ns, .Curve(GLIDE))
+    w.pending = w.pending.join(.Paint)
+}
+
+/// The film a finger or a press began on, if it began on one of its windows or between them.
+priv fn on_film(s: State, id: ui.Id) -> bool {
+    let films = [top_id().child("looks").child("film"), group_id(s).child("looks").child("film")]
+    for film in films {
+        if film.child("between") == id { return true }
+        for i in 0..FILM.len() { if film.child(film_key(i)).child("hit") == id { return true } }
+    }
+    false
+}
+
+/// The film under a finger. It goes one window on for a flick, and as many as it was drawn past otherwise.
+priv fn draw_film(mut s: State, c: next.Ctx, t: next.Touch) {
+    let (wide, _) = window_size(c, s.at is .Look)
+    let by = step(wide)
+    let here = front(s)
+    match t.phase {
+        .Move => {
+            // Past an end it gives only a little.
+            let more = if t.dx > 0.0 { along(here, -1) != here } else { along(here, 1) != here }
+            s.drag = if more { t.dx } else { t.dx * 0.25 }
+            s.dragging = true
+        }
+        .End => {
+            let past = std.num.clamp(t.dx + t.vx * 0.14, -3.0 * by, 3.0 * by)
+            let n = (std.f32.abs(past) / by + 0.5).to_u64().to_i64()
+            s.front = along(here, if past < 0.0 { n } else { -n })
+            s.fling = t.vx
+            s.drag = 0.0
+            s.dragging = false
+            s.gliding = true
+        }
+        .Cancel => {
+            s.drag = 0.0
+            s.fling = 0.0
+            s.dragging = false
+            s.gliding = true
+        }
+        _ => ()
+    }
 }
 
 /// The access a "needs you" row asks for, where it gives agents or the hub something.
@@ -353,10 +561,9 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         kit.text(mut v, c.look, "title", .Title, "Settings")
         v.describe_heading()
         fixes(s, c, mut v)
-        looks(mut v, c)
-        let in_use = match next.theme_of(c.model.look.theme) { .Signal => "Signal: points of light, quick and exact.", .Land => "Land: the valley at this hour, slow and soft.", .Glass => "Glass: light through a prism, with weight.", .Strand => "Strand: one red line through the day.", .Cast => "Cast: a new red form each minute.", .World => "Workshop: his world, floor over floor." }
-        // The looks' own line: what the one in use is like, and the way to the rest of them.
-        kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" }, help: in_use }, .Open { group: .Look })
+        looks(s, mut v, c, false)
+        // The way to the rest of the looks' settings.
+        kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" } }, .Open { group: .Look })
         v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
             for g in GROUPS {
                 if g is .Look || !shown(s, g) { continue }
@@ -371,8 +578,7 @@ priv const MOTIONS: [str; 3] = ["calm", "normal", "lively"]
 priv fn motion_at(wire: str) -> u64 { if wire == "calm" { 0u64 } else if wire == "lively" { 2u64 } else { 1u64 } }
 
 priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    kit.headline(mut v, c.look, "headline", "${theme_name(c)} is in use.")
-    looks(mut v, c)
+    looks(s, mut v, c, true)
     if !s.have { return }
     let look = s.slice.look
     if look.motion != "" {
@@ -603,6 +809,10 @@ pub fn end_questions(mut s: State) {
 pub fn put_away(mut s: State) {
     end_questions(mut s)
     s.to_control = false
+    // The film is left at the look in use.
+    s.used = 0
+    s.drag = 0.0
+    s.dragging = false
     let stale: Vec<str> = []
     stale.push(s.slice.notice.clone())
     if s.slice.sounds is .Some(x) {
@@ -629,6 +839,19 @@ pub fn take_read(mut s: State) -> Option<ui.Id> {
 pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     let top = top_id()
     next.home.move_to(mut w, top, .Y, if s.at is .Top { 0.0 } else { c.height * 2.0 })
+    // A look changed, here or by a double tap: the film goes to it.
+    let used = in_use(c) + 1u64
+    if used != s.used {
+        s.gliding = s.used != 0
+        s.fling = 0.0
+        s.front = used - 1u64
+        s.used = used
+    }
+    if !listed(c) {
+        roll(mut s, c, mut w, top.child("looks"), false)
+        if s.at is .Look { roll(mut s, c, mut w, group_id(s).child("looks"), true) }
+    }
+    s.gliding = false
     if !s.arriving { return }
     s.arriving = false
     let id = if s.at is .Top { top } else { group_id(s) }
@@ -670,12 +893,15 @@ pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> boo
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
     // A press that asks for something may be refused in the very words that were put away.
     let asks = match m {
-        .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .PetHealth | .Day(_) | .Agents(_) => false
+        .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .PickAuto | .Between | .PetHealth | .Day(_) | .Agents(_) => false
         _ => true
     }
     if asks { s.stale = [] }
     match m {
-        .Pick { to } => if to != next.theme_of(c.model.look.theme) { out.go(.Theme { to }) }
+        // Under "Day and night" a press on what it shows now keeps that one.
+        .Pick { to } => if to != next.theme_of(c.model.look.theme) || c.model.look.chosen == "auto" { out.go(.Theme { to }) }
+        .PickAuto => if c.model.look.chosen != "auto" { out.go(.Auto) }
+        .Between => ()
         .Open { group } => enter(mut s, group)
         .Back => back(mut s)
         .Fix { id } => out.send(.Fix { id: id.clone() })
@@ -728,10 +954,15 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
-    next.settings_day.grabs(s.day, c, id, axis) || next.settings_agents.grabs(s.agents, c, id, axis)
+    // A sideways drag that began on the film is the film's, so it never turns the page.
+    (axis is .Sideways && on_film(s, id)) || next.settings_day.grabs(s.day, c, id, axis) || next.settings_agents.grabs(s.agents, c, id, axis)
 }
 
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if on_film(s, t.id) {
+        draw_film(mut s, c, t)
+        return
+    }
     match s.at {
         .Day | .Links | .Health => next.settings_day.touch(mut s.day, c, t, mut out)
         .Agents | .Perms => next.settings_agents.touch(mut s.agents, c, t, mut out)
