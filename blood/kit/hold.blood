@@ -83,7 +83,7 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
         border_w: if quiet { 1.0 } else { 1.5 }
         border: .Some(if quiet { tint.with_alpha(0.3) } else { tint })
     })
-    v.stack(key, ui.Box { h: .Fixed { pt: h }, style: clip }) { mut v =>
+    v.stack(key, ui.Box { h: .Hug, min_h: h, style: clip }) { mut v =>
         // Fills as the time runs, and empties fast from wherever it got to.
         let full = ui.clamp01(v.spring("full", if on { 1.0 } else { 0.0 }, ui.motion.Token {
             enter: ui.motion.Spring { duration: 0.8, bounce: 0.0 }
@@ -109,7 +109,7 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
             }
         }
         if hold.asked == id && hold.item == item { v.describe(0u8, "Tap twice again to confirm") }
-        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
+        v.row("middle", ui.Box { w: .Fill, h: .Hug, min_h: h, align: .Center, pad: ui.Insets.all(10.0) }) { mut v =>
             let words = ui.Style { color: .Some(look.ink), font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) } }
             v.text_box("label", label, .Fill, .Hug, v.style(words))
             v.decorative()
