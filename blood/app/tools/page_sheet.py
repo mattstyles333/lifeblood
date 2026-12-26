@@ -15,7 +15,7 @@ PETS = {"none": -1, "bloody": 0, "gimbal": 1, "oxide": 2}
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
 FACES = [("signal", 300), ("signal", 400), ("signal", 500), ("land", 250), ("land", 400), ("land", 600),
          ("glass", 400), ("glass", 500), ("strand", 400), ("strand", 500), ("strand", 700), ("cast", 400),
-         ("cast", 500), ("cast", 700), ("workshop", 400), ("workshop", 500), ("workshop", 850), ("land", 400), ("land", 500), ("land", 700)]
+         ("cast", 500), ("cast", 700), ("workshop", 400), ("workshop", 500), ("workshop", 850), ("voyage", 400), ("voyage", 500), ("voyage", 700)]
 
 
 def run(args, **kw):
@@ -58,6 +58,8 @@ def fonts():
         from fontTools.ttLib import TTFont
         from fontTools.varLib.instancer import instantiateVariableFont
         out.mkdir(parents=True, exist_ok=True)
+        # Fontconfig keeps its list of a folder's faces after they are rewritten.
+        shutil.rmtree(WORK / "fccache", ignore_errors=True)
         for i, (name, wght) in enumerate(FACES, 16):
             font = TTFont(REPO / f"next/src/main/assets/fonts/{name}.ttf")
             if "fvar" in font:

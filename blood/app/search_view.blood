@@ -285,31 +285,52 @@ priv fn entry(mut v: ui.View<Msg>, c: next.Ctx, key: str, title: str, detail: st
         let go = v.style(ui.Style { color: .Some(ui.Color.clear()), radius: look.corner_control, bg: .Some(ui.Color.clear()), pressed_bg: .Some(look.edge) })
         let name = if detail.is_empty() { title.clone() } else { "${title}, ${detail}" }
         v.button_box("go", name, .Fill, .Fill, go, move press)
-        v.row("face", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(if big { 8.0 } else { 10.0 }, 0.0) }) { mut v =>
-            v.decorative()
-            v.col("picture", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
-                let image = c.icons.image(icon)
-                if image.is_none() {
-                    let high = std.num.min<f32>(name_font.line_height, side)
-                    let disc = v.style(ui.Style { radius: side / 2.0, bg: .Some(look.ink.with_alpha(0.14)) })
-                    v.col("letter", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: disc }) { mut v =>
-                        v.spacer("above", .Fill, .Fill)
-                        let ink = v.style(ui.Style { color: .Some(look.ink), font: ui.Font { align: .Center, ..name_font } })
-                        v.text_box("char", initial(title), .Fill, .Fixed { pt: high }, ink)
-                        v.spacer("below", .Fill, .Fill)
-                    }
-                } else {
-                    v.image_styled("image", ui.Size { w: side, h: side }, image, v.style(ui.Style { radius: side / 2.0 }))
-                }
+        // Voyage: what Enter takes is the world ahead, large and in the middle; the others pass it in a list.
+        let ahead = big && look.stage is .Voyage
+        let face = ui.Box { w: .Fill, h: .Fill, align: .Center, gap: if ahead { 6.0 } else { 14.0 }, justify: if ahead { .Center } else { .Start }, pad: ui.Insets.xy(if big { 8.0 } else { 10.0 }, 0.0) }
+        if ahead {
+            v.col("face", face) { mut v =>
+                v.decorative()
+                picture(mut v, c, title, icon, side, name_font)
+                names(mut v, c, title, detail, name_font, .Center)
             }
-            v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                let big_name = v.style(ui.Style { color: .Some(look.ink), font: name_font })
-                v.text_box("title", title, .Fill, .Fixed { pt: name_font.line_height }, big_name)
-                if !detail.is_empty() {
-                    let small = v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) })
-                    v.text_box("detail", detail, .Fill, .Fixed { pt: line_of(c, .Meta) }, small)
-                }
+        } else {
+            v.row("face", face) { mut v =>
+                v.decorative()
+                picture(mut v, c, title, icon, side, name_font)
+                names(mut v, c, title, detail, name_font, .Left)
             }
+        }
+    }
+}
+
+priv fn picture(mut v: ui.View<Msg>, c: next.Ctx, title: str, icon: u32, side: f32, name_font: ui.Font) {
+    let look = dressed(c)
+    v.col("picture", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side } }) { mut v =>
+        let image = c.icons.image(icon)
+        if image.is_none() {
+            let high = std.num.min<f32>(name_font.line_height, side)
+            let disc = v.style(ui.Style { radius: side / 2.0, bg: .Some(look.ink.with_alpha(0.14)) })
+            v.col("letter", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: disc }) { mut v =>
+                v.spacer("above", .Fill, .Fill)
+                let ink = v.style(ui.Style { color: .Some(look.ink), font: ui.Font { align: .Center, ..name_font } })
+                v.text_box("char", initial(title), .Fill, .Fixed { pt: high }, ink)
+                v.spacer("below", .Fill, .Fill)
+            }
+        } else {
+            v.image_styled("image", ui.Size { w: side, h: side }, image, v.style(ui.Style { radius: side / 2.0 }))
+        }
+    }
+}
+
+priv fn names(mut v: ui.View<Msg>, c: next.Ctx, title: str, detail: str, name_font: ui.Font, align: ui.TextAlign) {
+    let look = dressed(c)
+    v.col("names", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        let big_name = v.style(ui.Style { color: .Some(look.ink), font: ui.Font { align, ..name_font } })
+        v.text_box("title", title, .Fill, .Fixed { pt: name_font.line_height }, big_name)
+        if !detail.is_empty() {
+            let small = v.style(ui.Style { color: .Some(look.soft), font: ui.Font { align, ..look.font(.Meta) } })
+            v.text_box("detail", detail, .Fill, .Fixed { pt: line_of(c, .Meta) }, small)
         }
     }
 }
@@ -356,6 +377,8 @@ priv fn quiet_google(mut v: ui.View<Msg>, c: next.Ctx, query: str) {
 priv fn entry_height(c: next.Ctx, detail: bool, big: bool) -> f32 {
     let name = sized(c, if big { .Title } else { .Body }, if big { 32.0 } else { 20.0 })
     let words = name.line_height + if detail { line_of(c, .Meta) } else { 0.0 }
+    // Voyage's first one stands over its name.
+    if big && c.look.stage is .Voyage { return words + 66.0 + 6.0 + 20.0 }
     std.num.max<f32>(if big { 88.0 } else { ROW }, words + 16.0)
 }
 

@@ -29,8 +29,7 @@ priv const GLASS_FILE: str = "fonts/glass.ttf"
 priv const STRAND_FILE: str = "fonts/strand.ttf"
 priv const CAST_FILE: str = "fonts/cast.ttf"
 priv const WORLD_FILE: str = "fonts/workshop.ttf"
-// Voyage borrows Land's family until its interface picks one.
-priv const VOYAGE_FILE: str = "fonts/land.ttf"
+priv const VOYAGE_FILE: str = "fonts/voyage.ttf"
 
 /// Binds every face for `handle`. Call it once, before the first frame. False if one didn't bind; that text then shows
 /// in Android's own face.
