@@ -213,7 +213,14 @@ impl ui.App<Msg> for Frame {
                     } else {
                         v.stack(page.name(), ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
                             if near {
-                                v.stack(page.name(), ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(page, c, mut v) }
+                                // These scroll from their own top edge, so they begin under the status bar: no words run
+                                // behind its clock. Their ground goes on above; the pet's page has the scene there.
+                                let under = page is .Day | .Feed | .Health | .Pet
+                                if under && !(page is .Pet) {
+                                    v.col("bar", ui.Box { w: .Fill, h: .Fixed { pt: c.top } }) { mut v => kit.page_ground(mut v, c.look, "ground") }
+                                }
+                                let inset = ui.Insets { top: if under { c.top } else { 0.0 } }
+                                v.stack(page.name(), ui.Box { w: .Fill, h: .Fill, pad: inset }) { mut v => f.screens.draw(page, c, mut v) }
                             }
                         }
                     }

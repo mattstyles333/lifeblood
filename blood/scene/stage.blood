@@ -383,6 +383,7 @@ pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {
         VOYAGE => voyage_plan(mut out)
         _ => workshop_plan(mut out)
     }
+    bedside_plan(kind, mut out)
     1
 }
 
@@ -427,5 +428,6 @@ pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: 
         VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
         _ => w.workshop.frame(w.state, w.boards, pet, mut out)
     }
+    if w.boards.told.night == BEDSIDE { bedside_frame(kind, mut out) }
     1
 }

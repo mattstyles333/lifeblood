@@ -96,7 +96,7 @@ priv fn clear_style<Msg>(mut v: ui.View<Msg>, font: ui.Font) -> ui.StyleId {
 
 /// The window with the time in it and the date on the top floor's front.
 pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
-    let look = c.look
+    let look = next.sessions_stage.shelved(c.look)
     let home = c.model.home
     let wide = std.num.max<f32>(c.width - 2.0 * LEFT, 120.0)
     let date = match home.ringer {
@@ -336,7 +336,7 @@ priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str, detail: str, row
 /// The line that needs the owner: very large on the lower wall, with one wide button. The whole of it is lines.blood's
 /// one row, so the button does what a tap on the line does, and approves nothing.
 priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: Ask, top: f32, left: u64) {
-    let look = c.look
+    let look = next.sessions_stage.shelved(c.look)
     let wide = ask_wide(c)
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top, right: LEFT + CABLE } }) { mut v =>
@@ -385,7 +385,7 @@ priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: A
 
 /// The quote on the lower wall while nothing is asked, under the ids lines.blood reports it by.
 priv fn quote(c: next.Ctx, mut v: ui.View<next.lines.Msg>, wanted: bool, top: f32, rows: u64) {
-    let look = c.look
+    let look = next.sessions_stage.shelved(c.look)
     let words = c.model.home.quote
     let wide = std.num.max<f32>(c.width - 2.0 * LEFT, 120.0)
     let each = line_h(look, look.body)
