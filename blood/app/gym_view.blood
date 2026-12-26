@@ -201,7 +201,8 @@ priv fn step_key(mut v: ui.View<Msg>, l: kit.Look, which: Stepped, up: bool, lab
                 match ev.kind {
                     .Start => .Some(.Down { key: which, up })
                     .Move => if ev.dx * ev.dx + ev.dy * ev.dy > kit.SLOP * kit.SLOP { .Some(.Lift) } else { .None }
-                    .End | .Cancel => .Some(.Lift)
+                    .End => .Some(.Release { key: which, up })
+                    .Cancel => .Some(.Lift)
                 }
             }
         } else {

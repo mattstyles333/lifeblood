@@ -417,30 +417,37 @@ internal class TakeEngine(private val app: FolioApp) {
         ui.update { it.copy(asking = true) }
         back = scope.launch {
             finishing.withLock {
-                if (Handover.restarting) return@withLock Handover.say()
-                val record = Handover.record()
-                if (record?.state != HandoverState.ACTIVE) return@withLock dropped("state")
-                if (store.since.isEmpty()) return@withLock dropped("since")
-                ui.update { it.copy(refused = "") }
-                // One last sync; what still isn't sent stays here.
-                withTimeoutOrNull(SYNC_LIMIT_MS) {
-                    runCatching { app.hubOrNull?.sync("manual", background = false) }
-                }
-                val reply = client.call("state")
-                val answer = (reply as? GiverReply.Answer)?.answer
-                val refused = when {
-                    reply == GiverReply.Gone -> "gone"
-                    reply == GiverReply.Disabled -> "disabled"
-                    answer == null || answer.state == "UNREADABLE" -> "other"
-                    answer.state != HandoverState.HANDED.name || answer.epoch != record.epoch -> "not_handed"
-                    Handover.apply(HandoverEvent.BeginReturn(HandoverState.HANDED, answer.epoch))
-                        !is HandoverOutcome.Done -> {
-                        if (Handover.restarting) Handover.say()
-                        "other"
+                try {
+                    if (Handover.restarting) return@withLock Handover.say()
+                    val record = Handover.record()
+                    if (record?.state != HandoverState.ACTIVE) return@withLock dropped("state")
+                    if (store.since.isEmpty()) return@withLock dropped("since")
+                    ui.update { it.copy(refused = "") }
+                    // One last sync; what still isn't sent stays here.
+                    withTimeoutOrNull(SYNC_LIMIT_MS) {
+                        runCatching { app.hubOrNull?.sync("manual", background = false) }
                     }
-                    else -> ""
+                    val reply = client.call("state")
+                    val answer = (reply as? GiverReply.Answer)?.answer
+                    val refused = when {
+                        reply == GiverReply.Gone -> "gone"
+                        reply == GiverReply.Disabled -> "disabled"
+                        answer == null || answer.state == "UNREADABLE" -> "other"
+                        answer.state != HandoverState.HANDED.name || answer.epoch != record.epoch -> "not_handed"
+                        Handover.apply(HandoverEvent.BeginReturn(HandoverState.HANDED, answer.epoch))
+                            !is HandoverOutcome.Done -> {
+                            if (Handover.restarting) Handover.say()
+                            "other"
+                        }
+                        else -> ""
+                    }
+                    if (refused.isNotEmpty()) ui.update { it.copy(refused = refused) } else stopWork(app)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Telemetry.warn("handover.press", attrs = mapOf("error" to e.javaClass.simpleName))
+                    ui.update { it.copy(refused = "other") }
                 }
-                if (refused.isNotEmpty()) ui.update { it.copy(refused = refused) } else stopWork(app)
             }
             finish()
         }.also(::answered)

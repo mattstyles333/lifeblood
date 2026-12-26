@@ -349,7 +349,15 @@ priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
             bg: .Some(c.look.panel), border: .Some(c.look.edge), border_w: 1.0,
             radii: .Some(ui.CornerRadii.new(round, round, 0.0, 0.0)),
         })
-        v.stack("ground", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut _v => }
+        v.stack("ground", ui.Box { w: .Fill, h: .Fill, style: ground }) { mut v =>
+            // While the sheet is up its blank parts take the press, so that none falls through to the page behind. Under
+            // the sheet's own buttons, and nothing to TalkBack.
+            if f.sheet > 0.0 {
+                let none = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
+                v.button_box("rest", "", .Fill, .Fill, none, .Rest)
+                v.decorative()
+            }
+        }
         v.stack("apps", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets { left: 0.0, top: next.dock.HEIGHT, right: 0.0, bottom: 0.0 } }) { mut v =>
             f.screens.draw(.Apps, c, mut v)
         }

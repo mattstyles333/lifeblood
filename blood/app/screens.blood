@@ -8,6 +8,8 @@ pub enum Screen { Home, Lines, Playback, Dock, Apps, Sessions, Notebook, Feed, D
 pub enum Msg {
     /// A tap beside the open app sheet.
     Away
+    /// A tap on the sheet's blank ground.
+    Rest
     Home(next.home.Msg)
     Lines(next.lines.Msg)
     Playback(next.playback.Msg)
@@ -177,6 +179,7 @@ pub fn pass<Child, Parent>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Parent>, w
 pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
     match m {
         .Away => out.go(.Sheet { open: false })
+        .Rest => ()
         .Pet(it) => match it {
             // Opened as from the Sessions page.
             .Open { n } => {
