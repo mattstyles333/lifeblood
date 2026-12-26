@@ -13,27 +13,46 @@ void main() {
 
     vec3 c = porcelain(p);
 
-    // The round window, where Home's building has it.
+    // The round window, where Home's building has it: a true circle on the top floor.
     vec2 off = home_off();
-    // The wall with the window stretches between the top floor and the top, as the mesh does.
-    float floor0 = H * (1.0 - f.own[0].z), stretch = (H - floor0) / (H * 0.205);
-    vec2 at = (p - off - vec2(0.535, floor0 + 0.245 * stretch)) / vec2(0.405, 0.285 * stretch);
-    float inside = pow(pow(abs(at.x), 2.6) + pow(abs(at.y), 2.6), 1.0 / 2.6);
-    if (inside < 1.06) {
+    vec2 at = (p - off - window_at()) / 0.39;
+    float inside = length(at);
+    if (inside < 1.04) {
         float weather = f.who.z;
         float low = low_sun();
-        float h = clamp(at.y * 0.5 + 0.5, 0.0, 1.0);
-        vec3 top = mix(vec3(0.46, 0.62, 0.79), vec3(0.50, 0.54, 0.72), low);
-        vec3 foot = mix(vec3(0.89, 0.91, 0.92), vec3(0.99, 0.77, 0.58), low);
+        float h = clamp(at.y * 0.5 + 0.55, 0.0, 1.0);
+        bool dull = weather >= 1.0 && weather <= 4.0;
+        vec3 top = mix(vec3(0.30, 0.46, 0.66), vec3(0.36, 0.40, 0.60), low);
+        vec3 foot = mix(vec3(0.80, 0.85, 0.89), vec3(0.98, 0.74, 0.57), low);
+        if (dull || weather == 5.0) {
+            top = vec3(0.36, 0.40, 0.46);
+            foot = vec3(0.70, 0.72, 0.75);
+        }
         vec3 sky = mix(foot, top, smoothstep(0.0, 1.0, h));
-        sky = mix(sky, mix(vec3(0.165, 0.180, 0.260), vec3(0.070, 0.080, 0.140), h), night);
-        // Cloud drifts; more of it in worse weather.
-        float cover = weather >= 1.0 ? 0.75 : 0.34;
-        vec2 cp = p * vec2(3.2, 7.0) + vec2(f.screen.z * 0.018, 0.0) - off * 2.0 + vec2(f.mood.z * 0.2, 0.0);
-        float cloud = noise(cp) * 0.55 + noise(cp * 2.13) * 0.28 + noise(cp * 4.7) * 0.17;
-        cloud = smoothstep(1.0 - cover - 0.12, 1.0 - cover + 0.28, cloud);
-        sky = mix(sky, mix(mix(vec3(0.97, 0.96, 0.95), vec3(0.78, 0.79, 0.81), step(1.0, weather)),
-            vec3(0.17, 0.18, 0.23), night), cloud * 0.85);
+        sky = mix(sky, mix(vec3(0.150, 0.190, 0.310), vec3(0.045, 0.065, 0.135), h), night);
+        // Heaped cloud, lit from above: what has more cloud over it is in shade. More of it in worse weather.
+        float cover = weather >= 2.0 && weather <= 4.0 ? 0.80 : weather >= 1.0 ? 0.68 : 0.40;
+        vec2 cp = p * vec2(3.0, 5.2) + vec2(f.screen.z * 0.012, 0.0) - off * 2.0 + vec2(f.mood.z * 0.2, 0.0);
+        cp += 0.35 * vec2(noise(cp * 1.7), noise(cp * 1.7 + 9.0));
+        float dense = 0.0, above = 0.0, part = 0.52;
+        vec2 q = cp;
+        for (int k = 0; k < 5; k++) {
+            dense += part * noise(q);
+            above += part * noise(q + vec2(-0.10, 0.34));
+            q = mat2(1.6, 1.2, -1.2, 1.6) * q;
+            part *= 0.52;
+        }
+        float cloud = smoothstep(1.0 - cover - 0.06, 1.0 - cover + 0.26, dense);
+        float shade = smoothstep(-0.05, 0.16, above - dense);
+        vec3 bright = dull ? vec3(0.78, 0.79, 0.82) : mix(vec3(0.99, 0.98, 0.97), vec3(1.0, 0.86, 0.76), low);
+        vec3 under = dull ? vec3(0.30, 0.33, 0.39) : mix(vec3(0.62, 0.68, 0.77), vec3(0.62, 0.52, 0.64), low);
+        vec3 body = mix(bright, under, shade);
+        body = mix(body, mix(vec3(0.20, 0.23, 0.34), vec3(0.085, 0.10, 0.17), shade), night);
+        sky = mix(sky, body, cloud * 0.92);
+        // The moon, over the ledge.
+        float moon = length(at - vec2(0.52, -0.20));
+        sky += night * (1.0 - cloud * 0.8) * (vec3(0.80, 0.84, 0.90) * smoothstep(0.085, 0.072, moon) * (0.85 + 0.15 * noise(at * 30.0))
+            + vec3(0.10, 0.13, 0.22) * exp(-moon * moon * 14.0));
         // Stars.
         vec2 cell = floor(p * 55.0);
         vec2 in_cell = fract(p * 55.0) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.6;
@@ -55,10 +74,12 @@ void main() {
         }
         // The pane's own soft sheen.
         sky += 0.035 * smoothstep(0.5, 0.0, abs(at.x - at.y * 0.6 + 0.35)) * (1.0 - night);
-        c = mix(sky, c, smoothstep(0.985, 1.02, inside));
+        // The reveal's shade round the glass.
+        sky *= 1.0 - 0.16 * smoothstep(0.90, 1.0, inside);
+        c = mix(sky, c, smoothstep(0.995, 1.01, inside));
     }
     // At night the lamp on the top ledge throws a warm ring on what is behind it.
-    vec2 lamp = p - off - vec2(0.90, floor0 + 0.155 * stretch);
-    c += vec3(0.34, 0.21, 0.09) * night * exp(-dot(lamp, lamp) * 55.0);
+    vec2 lamp = p - off - vec2(0.905, tall() * (1.0 - f.own[0].z) + 0.13);
+    c += vec3(0.40, 0.24, 0.09) * night * exp(-dot(lamp, lamp) * 60.0);
     colour = vec4(c + (hash(px) - 0.5) / 255.0, 1.0);
 }

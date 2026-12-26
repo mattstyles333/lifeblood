@@ -32,23 +32,24 @@ float low_sun() {
     return (1.0 - smoothstep(6.5, 10.0, h)) + smoothstep(15.0, 18.5, h);
 }
 
+// Cool from the sky, one soft low sun, warm lamps; at night the moon is where the sun was.
 vec3 sky_light() {
-    vec3 c = mix(vec3(1.02, 1.00, 0.985), vec3(0.96, 0.86, 0.80), low_sun());
-    return mix(c, vec3(0.100, 0.102, 0.140), night_amount());
+    vec3 c = mix(vec3(0.815, 0.795, 0.825), vec3(0.74, 0.67, 0.73), low_sun());
+    return mix(c, vec3(0.110, 0.135, 0.225), night_amount());
 }
 
 vec3 sun_light() {
-    vec3 c = mix(vec3(1.0, 0.91, 0.74), vec3(1.15, 0.62, 0.32), low_sun());
-    float cloud = f.who.z >= 1.0 && f.who.z <= 4.0 ? 0.35 : 1.0;
-    return c * 0.62 * cloud * (1.0 - night_amount());
+    vec3 c = mix(vec3(1.0, 0.845, 0.715), vec3(1.10, 0.61, 0.43), low_sun()) * 1.08;
+    float cloud = f.who.z >= 1.0 && f.who.z <= 4.0 ? 0.42 : 1.0;
+    return mix(c * cloud, vec3(0.085, 0.140, 0.290) * cloud, night_amount());
 }
 
-vec3 lamp_light() { return vec3(1.0, 0.66, 0.34) * mix(0.09, 2.1, max(night_amount(), 0.5 * f.mood.x)); }
+vec3 lamp_light() { return vec3(1.0, 0.655, 0.37) * mix(0.42, 2.6, max(night_amount(), 0.45 * f.mood.x)); }
 
-// Linear light to the screen: the top is rolled off so nothing clips.
+// Linear light to the screen: a gentle shoulder, so that nothing clips and nothing turns cream.
 vec3 shown(vec3 c) {
-    vec3 over = max(c - 0.72, 0.0);
-    c = min(c, vec3(0.72)) + 0.27 * (1.0 - exp(-over / 0.27));
+    vec3 over = max(c - 0.56, 0.0);
+    c = min(c, vec3(0.56)) + 0.38 * (1.0 - exp(-over / 0.38));
     return pow(c, vec3(1.0 / 2.2));
 }
 
@@ -64,20 +65,33 @@ float noise(vec2 p) {
     return mix(mix(hash(i), hash(i + vec2(1, 0)), t.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), t.x), t.y);
 }
 
-// The far wall of porcelain, brighter towards the window side, with the sun's patch falling across it; `p` in widths,
-// y up.
+// The plain porcelain wall behind everything, with the window's light falling softly across it; `p` in widths, y up.
 vec3 porcelain(vec2 p) {
     float H = tall();
-    vec3 wall = vec3(0.73, 0.650, 0.548) * (sky_light() * mix(0.80, 1.06, p.y / H) * (1.04 - 0.12 * p.x));
-    // Sun through a window up and to the left: one broad patch with its frame's shadow, and fainter bands round it.
-    vec2 q = p - vec2(0.60, H * 0.56) + vec2(f.mood.z, f.mood.w) * 0.02;
+    vec3 wall = vec3(0.600, 0.530, 0.485) * sky_light() * mix(0.76, 1.06, p.y / H) * (1.05 - 0.14 * p.x);
+    vec2 q = p - vec2(0.50, H * 0.62) + f.mood.zw * 0.02;
     q.x += q.y * 0.55;
-    float sunlit = (1.0 - smoothstep(0.22, 0.34, abs(q.x))) * (1.0 - smoothstep(0.46, 0.72, abs(q.y)));
-    float bars = smoothstep(0.006, 0.034, abs(q.x - 0.01)) * smoothstep(0.006, 0.040, abs(q.y - 0.12));
-    float bands = smoothstep(-0.3, 0.5, sin(q.x * 9.0 + 1.0));
-    wall += wall * sun_light() * (sunlit * bars * 0.55 + bands * 0.07);
-    wall *= 1.0 + 0.012 * (noise(p * 380.0) - 0.5);
+    float sunlit = (1.0 - smoothstep(0.16, 0.46, abs(q.x))) * (1.0 - smoothstep(0.40, 0.95, abs(q.y)));
+    wall += wall * sun_light() * sunlit * 0.40;
+    wall *= 1.0 + 0.014 * (noise(p * 380.0) - 0.5);
     return shown(wall);
+}
+
+// Where the round window is: its middle, y up in widths; its radius is 0.39.
+vec2 window_at() { return vec2(0.535, tall() * (1.0 - f.own[0].z) + 0.405); }
+
+// Where machine `slot` of Home stands (0..3, left to right) and how big it is.
+vec2 machine_at(int slot) {
+    float n = f.own[3].x + f.own[3].y + f.own[3].z + f.own[3].w;
+    float gap = n > 2.5 ? 0.19 : 0.39;
+    float first = n > 2.5 ? 0.115 : 0.215 + 0.19 * clamp(2.0 - n, 0.0, 1.0);
+    return vec2(first + gap * float(slot), (n > 2.5 ? 0.86 : 1.18) * smoothstep(0.0, 1.0, f.own[3][slot]));
+}
+
+// How near a finger's last touch was to a place, fading in a second or two.
+float nudge(vec2 p, float reach) {
+    vec2 finger = vec2(f.touch.x, 1.0 - f.touch.y) * vec2(1.0, tall());
+    return exp(-dot(p - finger, p - finger) * reach) * exp(-f.touch.z * 1.8) * (1.0 - f.counts.z);
 }
 
 // How far the Home building has moved out of the way, in widths.

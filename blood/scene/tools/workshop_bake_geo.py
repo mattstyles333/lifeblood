@@ -28,10 +28,10 @@ CANON = {
  M_WOOD, M_DARK) = range(16)
 
 ALBEDO = {
-    M_WALL: (0.66, 0.58, 0.49), M_FRONT: (0.76, 0.69, 0.60), M_DECK: (0.66, 0.575, 0.47), M_STEEL: (0.50, 0.47, 0.43),
+    M_WALL: (0.60, 0.550, 0.515), M_FRONT: (0.72, 0.672, 0.635), M_DECK: (0.64, 0.590, 0.548), M_STEEL: (0.56, 0.54, 0.52),
     M_CABLE: (0.58, 0.008, 0.018), M_RED: (0.62, 0.008, 0.022), M_GLASS: (0.03, 0.027, 0.024),
-    M_LEAF: (0.085, 0.20, 0.022), M_WHITE: (0.78, 0.73, 0.65), M_BULB: (1.0, 0.78, 0.45), M_POT: (0.72, 0.65, 0.55),
-    M_PAPER: (0.82, 0.76, 0.66), M_NICHE: (0.45, 0.39, 0.32), M_LAPTOP: (0.58, 0.55, 0.50), M_WOOD: (0.68, 0.57, 0.43),
+    M_LEAF: (0.040, 0.100, 0.028), M_WHITE: (0.78, 0.745, 0.71), M_BULB: (1.0, 0.78, 0.45), M_POT: (0.68, 0.625, 0.585),
+    M_PAPER: (0.80, 0.765, 0.72), M_NICHE: (0.42, 0.38, 0.355), M_LAPTOP: (0.55, 0.535, 0.52), M_WOOD: (0.62, 0.55, 0.47),
     M_DARK: (0.09, 0.08, 0.07),
 }
 
@@ -42,6 +42,7 @@ class Mesh:
         self.grids = []  # (first, step along a row, step between rows, columns, rows, flip)
         self.loose = []  # triangles that are not of a grid
         self.piece = 0
+        self.uv = {}  # vertex -> (u, v): a place in the light map, or along and across a leaf
 
     def y(self, i):
         v = self.v[i]
@@ -233,7 +234,7 @@ def tube(m, points, radius, mat, seg=10, part=0, step=0.04, caps=False):
         for k in range(n):
             t = k / n
             p = add(a[:3], mul(d, t))
-            if a[3] == b[3]:
+            if a[3] == b[3] or n == 1:
                 anchor = a[3]
             else:
                 pa = a[3] if isinstance(a[3], int) else a[3][0]
@@ -346,23 +347,84 @@ def ring_profile(m, cx, cy, rx, ry, power, profile, mat, anchor_of, seg=120, par
 
 
 def leaf(m, base, tip_dir, up, length, width, mat=M_LEAF, anchor=None, part=1, curl=0.35):
-    """A broad leaf from its stem, bent along its length and folded a little at the rib. Both sides."""
+    """A heart leaf from its stem: bent along its length, folded at the midrib, waved at the edge. Both sides, a hair
+    apart. Each vertex remembers how far along and across it is, for the veins."""
     d = norm(tip_dir)
     side = norm(cross(d, up))
     n = norm(cross(side, d))
+    along, across = 10, 6
     for way in (1, -1):
         rows = []
-        for j in range(8):
-            t = j / 7
-            # Broad shoulders close to the stem, drawn out to a point.
-            wide = width * (1.0 - t) ** 0.8 * min(t * 5 + 0.55, 1.0) * (1 + 0.9 * t * (1 - t))
-            spine = add(add(base, mul(d, length * t)), mul(n, -curl * length * t * t + way * 0.0002))
+        for j in range(along + 1):
+            t = j / along
+            wide = width * min((1.0 - t) ** 0.75 * (0.62 + 2.0 * t - 1.1 * t * t), 1.0)
+            spine = add(add(base, mul(d, length * t)), mul(n, -curl * length * t * t + way * 0.0007 * (1 - t)))
             row = []
-            for i in range(5):
-                s = i / 4 * 2 - 1
-                p = add(add(spine, mul(side, s * wide * 0.52)), mul(n, abs(s) * wide * 0.20))
-                p = add(p, mul(d, -length * 0.11 * s * s * (1 - t) ** 3))
-                nn = norm(add(add(n, mul(side, -s * 0.45)), mul(d, curl * t * 1.4)))
-                row.append(m.vert(p[0], p[1], p[2], mul(nn, way), mat, part, anchor))
+            for i in range(across + 1):
+                s = i / across * 2 - 1
+                wave = 0.035 * math.sin(t * 11.0 + s * 2.0) * s * s
+                p = add(add(spine, mul(side, s * wide * 0.5)), mul(n, wide * (0.16 * abs(s) ** 0.8 - 0.05 * s * s + wave)))
+                p = add(p, mul(d, -length * 0.13 * abs(s) ** 1.5 * (1 - t) ** 3))
+                slope = 0.34 * (1 if s > 0 else -1 if s < 0 else 0) * min(abs(s) * 5, 1) - 0.2 * s
+                nn = norm(add(add(n, mul(side, -slope)), mul(d, curl * t * 1.4)))
+                v = m.vert(p[0], p[1], p[2], mul(nn, way), mat, part, anchor)
+                m.uv[v] = (t, (s + 1) / 2)
+                row.append(v)
+            rows.append(row)
+        m.grid(rows)
+
+
+def spline(points, step=0.012):
+    """A smooth curve through (x, y, z, anchor) points; between two of different anchors the height is shared."""
+    out = []
+    n = len(points)
+    first = lambda a: a if isinstance(a, int) else a[0]
+    for i in range(n - 1):
+        p0, p1, p2, p3 = (points[max(min(k, n - 1), 0)] for k in (i - 1, i, i + 1, i + 2))
+        length = math.dist(p1[:3], p2[:3])
+        # Tangents no longer than the span, so that a long run does not overshoot a short one.
+        m1 = mul(sub(p2[:3], p0[:3]), 0.5)
+        m2 = mul(sub(p3[:3], p1[:3]), 0.5)
+        clip = lambda v: mul(v, min(1.0, length / (math.sqrt(sum(c * c for c in v)) or 1.0)))
+        m1, m2 = clip(m1), clip(m2)
+        count = max(2, int(math.ceil(length / step)))
+        for k in range(count):
+            t = k / count
+            t2, t3 = t * t, t * t * t
+            p = tuple(p1[c] * (2 * t3 - 3 * t2 + 1) + m1[c] * (t3 - 2 * t2 + t)
+                      + p2[c] * (-2 * t3 + 3 * t2) + m2[c] * (t3 - t2) for c in range(3))
+            anchor = p1[3] if p1[3] == p2[3] else (first(p1[3]), first(p2[3]), t)
+            out.append((*p, anchor))
+    out.append(points[-1])
+    return out
+
+
+def slab(m, cx, cz, hx, hz, y0, y1, bevel, mat, anchor, part=0, ends=10):
+    """A board with round ends, seen from above, and rounded edges."""
+    plan = []  # (x, z, outward x, outward z)
+    straight = hx - hz
+    for side, start in ((1, 0.0), (-1, math.pi)):
+        for k in range(ends + 1):
+            a = start + math.pi * k / ends
+            plan.append((cx + side * straight + math.sin(a) * hz, cz + math.cos(a) * hz, math.sin(a), math.cos(a)))
+    plan.append(plan[0])
+    prof = []  # (inset, y, out, up)
+    for k in range(4):
+        a = math.pi / 2 * k / 3
+        prof.append((bevel * (1 - math.sin(a)), y0 + bevel * (1 - math.cos(a)), math.sin(a), -math.cos(a)))
+    for k in range(4):
+        a = math.pi / 2 * k / 3
+        prof.append((bevel * (1 - math.cos(a)), y1 - bevel * (1 - math.sin(a)), math.cos(a), math.sin(a)))
+    rows = [[m.vert(x - ox * i, y, z - oz * i, (ox * no, ny, oz * no), mat, part, anchor) for x, z, ox, oz in plan]
+            for i, y, no, ny in prof]
+    m.grid(rows)
+    for y, way in ((y1, 1), (y0, -1)):
+        rows = []
+        for f in (1.0, 0.66, 0.33, 0.0):
+            row = []
+            for x, z, ox, oz in plan:
+                ex, ez = x - ox * bevel, z - oz * bevel
+                mid = min(max(ex, cx - straight), cx + straight)
+                row.append(m.vert(mid + (ex - mid) * f, y, cz + (ez - cz) * f, (0, way, 0), mat, part, anchor))
             rows.append(row)
         m.grid(rows)

@@ -10,6 +10,7 @@ import struct
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -51,23 +52,82 @@ def material(mat, emit=0.0):
     return m
 
 
-def make_object(name, mesh, offset=(0.0, 0.0, 0.0), mats=None):
+def make_object(name, mesh, offset=(0.0, 0.0, 0.0), mats=None, tris=None):
+    tris = mesh.tri if tris is None else tris
     me = bpy.data.meshes.new(name)
     verts = []
     for i in range(len(mesh.v)):
         p = mesh.pos(i)
         verts.append(to_blender(p[0] + offset[0], p[1] + offset[1], p[2] + offset[2]))
-    me.from_pydata(verts, [], mesh.tri)
+    me.from_pydata(verts, [], tris)
     used = sorted({v[9] for v in mesh.v})
     for mat in used:
         me.materials.append(mats[mat])
     index = {mat: k for k, mat in enumerate(used)}
-    me.polygons.foreach_set('material_index', [index[mesh.v[t[0]][9]] for t in mesh.tri])
-    me.polygons.foreach_set('use_smooth', [True] * len(mesh.tri))
+    me.polygons.foreach_set('material_index', [index[mesh.v[t[0]][9]] for t in tris])
+    me.polygons.foreach_set('use_smooth', [True] * len(tris))
     me.normals_split_custom_set_from_vertices([to_blender(*v[6:9]) for v in mesh.v])
     ob = bpy.data.objects.new(name, me)
     bpy.context.collection.objects.link(ob)
     return ob
+
+
+# The light map: the flat things that shadows fall on (walls and decks) keep their light in texels, not in corners.
+LM_W = 512
+WALL_DENSITY, DECK_DENSITY = 150, 176
+
+
+def charts(mesh):
+    """Picks the flat grids of `mesh`, lays each out in the light map, and says where each of its vertices is in it.
+    Returns the triangles that are charted and those that are not, and the rectangles."""
+    picked = []
+    for g in mesh.grids:
+        first, along, down, cols, rows, _ = g
+        ids = [first + j * down + i * along for j in range(rows) for i in range(cols)]
+        ns = [mesh.v[i][6:9] for i in ids]
+        if all(n[1] > 0.99 for n in ns):
+            axes, density = (0, 2), DECK_DENSITY
+        elif all(n[2] > 0.99 for n in ns):
+            axes, density = (0, 1), WALL_DENSITY
+        else:
+            continue
+        pts = [mesh.pos(i) for i in ids]
+        lo, hi = [], []
+        for a, limit in zip(axes, ((-0.16, 1.16), (-0.45, 0.55) if axes[1] == 2 else (-0.1, H + 0.6))):
+            lo.append(max(min(p[a] for p in pts), limit[0]))
+            hi.append(min(max(p[a] for p in pts), limit[1]))
+        if hi[0] - lo[0] < 0.03 or hi[1] - lo[1] < 0.012:
+            continue
+        w = max(4, int(math.ceil((hi[0] - lo[0]) * density)))
+        h = max(4, int(math.ceil((hi[1] - lo[1]) * density)))
+        picked.append((ids, axes, lo, hi, min(w, LM_W - 8), h, g))
+    picked.sort(key=lambda c: -c[5])
+    shelves, rects, top = [], [], 0
+    for c in picked:
+        w, h = c[4] + 6, c[5] + 6
+        for s in shelves:
+            if s[2] + w <= LM_W and h <= s[1]:
+                rects.append((s[2] + 3, s[0] + 3))
+                s[2] += w
+                break
+        else:
+            shelves.append([top, h, w])
+            rects.append((3, top + 3))
+            top += h
+    height = (top + 3) // 4 * 4
+    charted = set()
+    areas = []
+    for (ids, axes, lo, hi, w, h, g), (x, y) in zip(picked, rects):
+        for i in ids:
+            p = mesh.pos(i)
+            f = [min(max((p[a] - lo[k]) / (hi[k] - lo[k]), 0.0), 1.0) for k, a in enumerate(axes)]
+            mesh.uv[i] = ((x + 0.5 + f[0] * (w - 1)) / LM_W, (y + 0.5 + f[1] * (h - 1)) / height)
+        charted.update(ids)
+        areas.append((x, y, w, h))
+    inside = [t for t in mesh.tri if t[0] in charted]
+    outside = [t for t in mesh.tri if t[0] not in charted]
+    print(f'light map {LM_W}x{height}: {len(areas)} charts')
+    return inside, outside, areas, height, charted
 
 
 def clear():
@@ -129,28 +189,29 @@ def sun(strength, angle=11.0):
 
 # The three lights. Each returns what it made so it can be taken away again.
 def light_sky(lamps_at):
-    world_light(0.62)
-    made = [area('fill', (-0.5, H * 0.9, 1.1), (0.6, -0.35, -0.7), 1.4, 1.6, 6.0),
-            area('window', (0.53, pieces.Y(F0T) + 0.25, -0.385), (0, -0.25, 1), 0.7, 0.42, 0.55, (0.82, 0.9, 1.0))]
+    # Little from everywhere, so that corners and undersides go dark; most from the window, the room in front and above.
+    world_light(0.20)
+    made = [area('fill', (-0.7, H * 0.85, 1.3), (0.6, -0.35, -0.7), 0.9, 1.0, 7.0),
+            area('above', (0.35, H * 1.15, 0.55), (0.05, -1.0, -0.35), 0.8, 0.5, 5.0),
+            area('window', (0.53, pieces.Y(F0T) + 0.34, -0.37), (0, -0.3, 1), 0.6, 0.5, 1.1)]
     return made
 
 
 def light_sun(lamps_at):
     world_light(0.0)
-    return [sun(3.4)]
+    return [sun(3.4, 6.0)]
 
 
 def light_lamps(lamps_at):
     world_light(0.0)
-    return [point(f'l{i}', at, watts) for i, (at, watts) in enumerate(lamps_at)]
+    return [point(f'l{i}', at, watts, 0.022) for i, (at, watts) in enumerate(lamps_at)]
 
 
-def bake(obs, set_up, lamps_at):
+def bake(obs, set_up, lamps_at, flat=None):
+    """Bakes one of the three lights: into the corners of `obs`, and into the texels of `flat` if there is one."""
     scene = bpy.context.scene
     made = set_up(lamps_at)
-    for ob in obs:
-        bpy.ops.object.select_all(action='DESELECT')
-    names = []
+    bpy.ops.object.select_all(action='DESELECT')
     for ob in obs:
         attr = ob.data.color_attributes.new(set_up.__name__, 'FLOAT_COLOR', 'POINT')
         ob.data.color_attributes.active_color = attr
@@ -158,14 +219,67 @@ def bake(obs, set_up, lamps_at):
     bpy.context.view_layer.objects.active = obs[0]
     scene.render.bake.target = 'VERTEX_COLORS'
     bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'})
+    texels = None
+    if flat:
+        ob, image = flat
+        bpy.ops.object.select_all(action='DESELECT')
+        ob.select_set(True)
+        bpy.context.view_layer.objects.active = ob
+        scene.render.bake.target = 'IMAGE_TEXTURES'
+        bpy.ops.object.bake(type='DIFFUSE', pass_filter={'DIRECT', 'INDIRECT'}, margin=3, use_clear=True)
+        w, h = image.size
+        pixels = np.empty(w * h * 4, np.float32)
+        image.pixels.foreach_get(pixels)
+        texels = pixels.reshape(h, w, 4)[:, :, :3].mean(axis=2).astype(np.float64)
     for ob in made:
         bpy.data.objects.remove(ob)
     out = []
     for ob in obs:
         data = ob.data.color_attributes[set_up.__name__].data
-        flat = [0.0] * (len(data) * 4)
-        data.foreach_get('color', flat)
-        out.append([(flat[i], flat[i + 1], flat[i + 2]) for i in range(0, len(flat), 4)])
+        flat_list = [0.0] * (len(data) * 4)
+        data.foreach_get('color', flat_list)
+        out.append([(flat_list[i], flat_list[i + 1], flat_list[i + 2]) for i in range(0, len(flat_list), 4)])
+    return out, texels
+
+
+def soften(texels, areas, turns=2):
+    """Takes the grain out of each chart without letting one bleed into another."""
+    for x, y, w, h in areas:
+        part = texels[y - 3:y + h + 3, x - 3:x + w + 3]
+        for _ in range(turns):
+            a = np.pad(part, 1, mode='edge')
+            a = (a[:-2] + 2 * a[1:-1] + a[2:]) / 4
+            part[:] = (a[:, :-2] + 2 * a[:, 1:-1] + a[:, 2:]) / 4
+    return texels
+
+
+def squeeze(plane):
+    """A plane of bytes as differences from the left (the first of a row: from above), with runs of none counted.
+    `workshop.blood` undoes it."""
+    q = (plane.astype(np.int32) + 1) // 2
+    out = bytearray()
+    run = 0
+
+    def flush():
+        nonlocal run
+        while run:
+            n = min(run, 128)
+            out.append(64 if n == 1 else 126 + n)
+            run -= n
+
+    for y in range(q.shape[0]):
+        for x in range(q.shape[1]):
+            before = q[y, x - 1] if x else (q[y - 1, 0] if y else 0)
+            d = int(q[y, x] - before)
+            if d == 0:
+                run += 1
+                continue
+            flush()
+            if -64 <= d < 64:
+                out.append(d + 64)
+            else:
+                out += bytes((255, int(q[y, x])))
+    flush()
     return out
 
 
@@ -206,12 +320,13 @@ def byte(v, top):
 
 
 SKY_TOP, SUN_TOP, LAMP_TOP = 1.6, 2.0, 2.0
+TOPS = (SKY_TOP, SUN_TOP, LAMP_TOP)
 # Where in the canonical layout the pieces drawn again stand while their light is baked.
 FIXED = 8192
 
 
 def pack(mesh, sky, sunl, lamp):
-    """Sixteen bytes a vertex; `workshop.blood` unpacks them."""
+    """Twenty bytes a vertex; `workshop.blood` unpacks them."""
     out = bytearray()
     for i, v in enumerate(mesh.v):
         x, z, a, b, t, dy, nx, ny, nz, mat, part = v
@@ -220,6 +335,8 @@ def pack(mesh, sky, sunl, lamp):
                            round(t * 255), mat | part << 4, u, w,
                            byte(sky[i][0], SKY_TOP), byte(sky[i][1], SKY_TOP), byte(sky[i][2], SKY_TOP),
                            byte(sum(sunl[i]) / 3, SUN_TOP), byte(sum(lamp[i]) / 3, LAMP_TOP))
+        uv = mesh.uv.get(i)
+        out += struct.pack('<2H', *((round(uv[0] * 65534), round(uv[1] * 65534)) if uv else (65535, 65535)))
     return bytes(out)
 
 
@@ -238,22 +355,48 @@ def base85(data):
     return ''.join(out)
 
 
-def bake_group(groups, lamps_at, extra=()):
-    """`groups` are meshes lit together; `extra` are (mesh, offset) that only cast and bounce."""
+def bake_group(groups, lamps_at, extra=(), mapped=None):
+    """`groups` are meshes lit together; `extra` are (mesh, offset) that only cast and bounce. `mapped` is the one of
+    `groups` whose flat parts go into the light map."""
     clear()
     setup_cycles()
     mats = {}
     for mat in ALBEDO:
         mats[mat] = material(mat, 1.0 if mat == M_BULB else 0.0)
-    obs = [make_object(f'p{i}', m, offset, mats) for i, (m, offset) in enumerate(groups)]
+    obs, flat, areas, texels_of = [], None, None, []
+    for i, (m, offset) in enumerate(groups):
+        if i == mapped:
+            inside, outside, areas, height, _ = charts(m)
+            image = bpy.data.images.new('lm', LM_W, height, alpha=True, float_buffer=True)
+            own = {}
+            for mat in ALBEDO:
+                own[mat] = material(mat, 0.0)
+                nodes = own[mat].node_tree.nodes
+                node = nodes.new('ShaderNodeTexImage')
+                node.image = image
+                nodes.active = node
+            ob = make_object(f'flat{i}', m, offset, own, inside)
+            layer = ob.data.uv_layers.new(name='lm')
+            uvs = [m.uv.get(v, (0.0, 0.0)) for t in inside for v in t]
+            layer.data.foreach_set('uv', [c for uv in uvs for c in uv])
+            flat = (ob, image)
+            obs.append(make_object(f'p{i}', m, offset, mats, outside))
+        else:
+            obs.append(make_object(f'p{i}', m, offset, mats))
     for i, (m, offset) in enumerate(extra):
         make_object(f'x{i}', m, offset, mats)
-    lights = [bake(obs, f, lamps_at) for f in (light_sky, light_sun, light_lamps)]
+    lights = []
+    for k, f in enumerate((light_sky, light_sun, light_lamps)):
+        corners, texels = bake(obs, f, lamps_at, flat)
+        lights.append(corners)
+        if texels is not None:
+            texels = soften(texels, areas, 2 if k else 3)
+            texels_of.append(np.rint(np.sqrt(np.clip(texels / TOPS[k], 0.0, 1.0)) * 255))
     out = []
     for i, (m, _) in enumerate(groups):
         sky, sunl, lamp = (smooth(m, lights[k][i], 2) for k in range(3))
         out.append((m, sky, sunl, lamp))
-    return out, mats
+    return out, texels_of
 
 
 def camera(width, height, eye_y):
@@ -316,8 +459,8 @@ NAMES = ['home', 'front', 'gears', 'drum', 'shelf', 'niche']
 
 def main():
     far, near = pieces.home()
-    lamps_at = [((0.868, pieces.Y(F0T) + 0.128, -0.11), 0.55), ((0.150, pieces.Y(F2T) + 0.255, -0.235), 0.40),
-                ((0.50, pieces.Y(F2T) + 0.30, -0.20), 0.30)]
+    lamps_at = [((0.905, pieces.Y(F0T) + 0.128, -0.10), 0.75), ((0.150, pieces.Y(F2T) + 0.255, -0.150), 0.60),
+                ((0.40, pieces.Y(F2T) + 0.315, -0.17), 0.55)]
     gears, drum = pieces.gears_machine(), pieces.drum_machine()
     f1 = pieces.Y(F1T)
     shown = [(far, (0, 0, 0)), (near, (0, 0, 0))]
@@ -330,7 +473,7 @@ def main():
             make_object(f'p{i}', m, offset, mats)
         preview(PREVIEW, lamps_at)
         return
-    home, _ = bake_group(shown, lamps_at)
+    home, lightmap = bake_group(shown, lamps_at, mapped=0)
     ms = []
     for m in (gears, drum):
         baked, _ = bake_group([(m, (0.5, 0.7, -0.15))], [((0.55, 0.79, -0.07), 0.02)],
@@ -345,10 +488,10 @@ def main():
     baked, _ = bake_group([(niche, (0, 0.8, 0))], [((0.5, 1.2, 0.3), 0.5)],
                           [(niche, (0, 0.55, 0)), (backdrop(-0.3, 1.3, 0.4, 1.4, -0.09), (0, 0, 0))])
     ms += baked
-    write(list(zip(NAMES, home + ms)))
+    write(list(zip(NAMES, home + ms)), lightmap)
 
 
-def write(parts):
+def write(parts, lightmap):
     blob, grids, loose, table = bytearray(), bytearray(), bytearray(), []
     base = triangles = 0
     for name, (mesh, sky, sunl, lamp) in parts:
@@ -379,7 +522,15 @@ def write(parts):
     lines.append('/// The grid after each piece\'s last, and the loose triangle after its last.')
     lines.append(f'const WORKSHOP_GRID_END: [u64; {len(table)}] = [{", ".join(str(e) for e in ends)}]')
     lines.append(f'const WORKSHOP_LOOSE_END: [u64; {len(table)}] = [{", ".join(str(t[4]) for t in table)}]')
-    for label, data in (('VERTEX', blob), ('GRID', grids), ('TRI', loose)):
+    height, width = lightmap[0].shape
+    packed = bytearray()
+    for plane in lightmap:
+        packed += squeeze(plane)
+    lines.append('/// The light map: sky, sun and lamps, one after another, squeezed (`workshop_bake`).')
+    lines.append(f'const WORKSHOP_LIGHT_W: u32 = {width}')
+    lines.append(f'const WORKSHOP_LIGHT_H: u32 = {height}')
+    print(f'light map {width}x{height}: {len(packed) / 1e3:.0f} KB squeezed')
+    for label, data in (('VERTEX', blob), ('GRID', grids), ('TRI', loose), ('LIGHT', packed)):
         lines.append(f'const WORKSHOP_{label}: str = r"{base85(bytes(data))}"')
     path = os.path.join(ROOT, 'workshop_data.blood')
     with open(path, 'w') as f:

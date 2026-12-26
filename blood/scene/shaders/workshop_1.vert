@@ -3,11 +3,14 @@
 #include "workshop.glsl"
 layout(location = 0) in vec4 a; // x, z, height above its anchor, anchors
 layout(location = 1) in vec4 b; // normal, sky, sun and lamp, material part piece
+layout(location = 2) in vec4 c; // place in the light map (or along and across a leaf); below 0: none
 layout(location = 0) out vec3 normal;
 layout(location = 1) out vec3 place;
 layout(location = 2) out vec4 light; // sky, sun
 layout(location = 3) out vec4 more;  // lamp, running, cable length, ambient shade
 layout(location = 4) flat out int material;
+layout(location = 5) out vec2 tex;     // light map or leaf; on a machine, where on it
+layout(location = 6) flat out int kind_of; // 1 a machine
 
 const vec3 SHOULDER = vec3(0.094, 0.098, 0.020);
 const vec3 ELBOW = vec3(0.140, 0.140, 0.020);
@@ -41,32 +44,49 @@ void main() {
 
     float H = tall();
     vec3 p = vec3(a.x, 0.0, a.y);
+    tex = c.xy;
+    kind_of = 0;
     bool gone = false;
     if (piece <= 1) {
         p.y = mix(anchor(low), anchor(high), along) + a.z;
         more.z = p.y;
+        if (part == 9) {
+            // The cable's end goes to the words' button, or with none behind the floor's front.
+            float right = f.own[2].w;
+            if (right > 0.0) p.x += (right - 0.80) * clamp((0.885 - p.x) / 0.085, 0.0, 1.0);
+            else p.z -= 0.6 * smoothstep(anchor(7), anchor(7) - 0.07, p.y);
+        }
+        if (part == 10) {
+            kind_of = 2;
+            // The lamp nods under a finger.
+            vec2 foot = vec2(0.905, anchor(2));
+            float swing = sin(f.touch.z * 13.0) * 0.09 * nudge(foot + vec2(0.0, 0.17), 40.0);
+            p.xy = foot + spin(p.xy - foot, swing);
+            n.xy = spin(n.xy, swing);
+        }
         p.xy += home_off();
     } else if (piece <= 3) {
         // A machine, from its foot.
         p.y = a.z;
+        tex = vec2(a.x, a.z);
+        kind_of = 1;
         int kind = piece - 2, i = gl_InstanceIndex;
+        int places = f.own[6].x > 0.5 ? 2 : 0;
         int slot = i * 2 + kind;
         float on = 0.0, turned = 0.0, size = 1.0;
         vec3 foot = vec3(0.0);
-        if (i < 2) {
+        if (i < places) {
             float there = f.own[3][slot];
             on = f.own[4][slot];
             turned = f.own[5][slot];
-            float n_there = f.own[3].x + f.own[3].y + f.own[3].z + f.own[3].w;
-            float gap = n_there > 2.5 ? 0.19 : 0.39;
-            float first = n_there > 2.5 ? 0.115 : 0.215 + 0.19 * clamp(2.0 - n_there, 0.0, 1.0);
-            size = (n_there > 2.5 ? 0.86 : 1.18) * smoothstep(0.0, 1.0, there);
-            foot = vec3(first + gap * float(slot), anchor(4), -0.14) + vec3(home_off(), 0.0);
+            vec2 at = machine_at(slot);
+            size = at.y;
+            foot = vec3(at.x, anchor(4), -0.14) + vec3(home_off(), 0.0);
             gone = there < 0.02;
         } else {
-            int m = i - 2;
+            int m = (i - places) * 2 + kind;
             float k = f.kinds[m].x;
-            gone = !(k == 2.0 || k == 4.0 || k == 1.0) || (m & 1) != kind || f.views.y < 0.001;
+            gone = !(k == 2.0 || k == 4.0 || k == 1.0) || m >= 12 || f.views.y < 0.001;
             on = k == 2.0 ? 1.0 : 0.0;
             turned = f.screen.z * on;
             size = min(0.86, f.boxes[m].w * H * 8.0) * f.kinds[m].y;
@@ -81,7 +101,7 @@ void main() {
             n.xy = spin(n.xy, w);
         } else if (part == 4 || part == 5) {
             // The arm dips to the stack and comes back.
-            float dip = on * (0.5 - 0.5 * cos(t * 0.45));
+            float dip = on * (0.5 - 0.5 * cos(t * 0.45)) + nudge(foot.xy + vec2(0.13, 0.12) * size, 60.0) * abs(sin(f.touch.z * 9.0));
             float upper = -0.30 * dip, fore = -0.55 * dip;
             vec3 elbow = SHOULDER + vec3(spin(ELBOW.xy - SHOULDER.xy, upper), 0.0);
             if (part == 4) p.xy = SHOULDER.xy + spin(p.xy - SHOULDER.xy, upper);
@@ -116,10 +136,9 @@ void main() {
 
     // Leaves stir on their own, and more under a finger.
     if (part == 1 && piece == 0) {
-        vec2 finger = vec2(f.touch.x, 1.0 - f.touch.y) * vec2(1.0, H);
-        float near = exp(-dot(p.xy - finger, p.xy - finger) * 60.0) * exp(-f.touch.z * 1.8);
-        float sway = sin(f.screen.z * 0.9 + p.y * 14.0 + p.x * 9.0) * 0.0022 + sin(f.touch.z * 11.0 + p.y * 30.0) * near * 0.016;
-        p.x += sway * (1.0 - f.counts.z);
+        float sway = sin(f.screen.z * 0.9 + p.y * 14.0 + p.x * 9.0) * 0.0018 * (1.0 - f.counts.z)
+            + sin(f.touch.z * 11.0 + p.y * 30.0) * nudge(p.xy, 60.0) * 0.016;
+        p.x += sway;
     }
 
     normal = n;

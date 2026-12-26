@@ -122,21 +122,25 @@ def arch(m, xa, xb, ya, yb, h0, h1, top_gap, radius, z_front, z_back, mat=M_WALL
     m.grid(rows, flip=True)
 
 
-def plant_pot(m, x, z, anchor, floor, s, leaves, seed=0):
+def plant_pot(m, x, z, anchor, floor, s, leaves, seed=0.0):
+    """A pot, and a few broad leaves on bent stalks."""
     y = Y(floor) if anchor is None else anchor
-    r, h = 0.052 * s, 0.085 * s
-    lathe(m, x, y, z, [(0.0, 0.0), (r * 0.78, 0.0), (r * 0.9, 0.006), (r, h - 0.006), (r * 0.96, h), (r * 0.86, h),
-                       (r * 0.84, h - 0.014), (0.0, h - 0.014)], M_POT, floor, 28)
-    for k in range(leaves):
-        a = 2.4 * k + seed
-        lift = 0.35 + 0.65 * ((k * 7) % 5) / 5
-        stem = 0.02 * s + 0.085 * s * ((k * 3) % 7) / 7
-        base = (x + 0.012 * s * math.sin(a), y + h - 0.012, z + 0.012 * s * math.cos(a))
-        tip = (x + 0.04 * s * math.sin(a), y + h + stem, z + 0.035 * s * math.cos(a))
-        tube(m, [(*base, floor), (*tip, floor)], 0.0022 * s, M_LEAF, 5, 1, 0.02)
-        big = 0.75 + 0.35 * ((k * 5) % 6) / 5
-        leaf(m, tip, (math.sin(a), lift - 0.55, math.cos(a) * 0.55 + 0.35), (0, 0.65, 0.75), 0.072 * s * big,
-             0.052 * s * big, anchor=floor)
+    r, h = 0.050 * s, 0.082 * s
+    lathe(m, x, y, z, [(0.0, 0.0), (r * 0.76, 0.0), (r * 0.82, 0.002), (r * 0.87, 0.006), (r, h - 0.006),
+                       (r * 0.99, h - 0.001), (r * 0.95, h), (r * 0.90, h), (r * 0.86, h - 0.003), (r * 0.84, h - 0.014),
+                       (0.0, h - 0.012)], M_POT, floor, 40)
+    # Where each leaf goes: sideways, up, towards the eye, size.
+    PLACES = [(-0.052, 0.075, 0.012, 1.0), (0.050, 0.062, 0.020, 0.95), (-0.010, 0.115, -0.012, 0.9),
+              (0.026, 0.100, 0.006, 0.82), (-0.038, 0.035, 0.040, 0.78), (0.018, 0.030, 0.046, 0.72),
+              (-0.018, 0.080, 0.030, 0.66), (0.055, 0.028, -0.006, 0.62)]
+    for k, (dx, up, dz, size) in enumerate(PLACES[:leaves]):
+        base = (x + dx * 0.12 * s, y + h - 0.014, z + dz * 0.12 * s)
+        mid = (x + dx * 0.45 * s, y + h + up * s * 0.75, z + dz * 0.4 * s)
+        tip = (x + dx * s * 0.8, y + h + up * s, z + dz * s * 0.8)
+        tube(m, spline([(*base, floor), (*mid, floor), (*tip, floor)], 0.02), 0.0019 * s, M_LEAF, 6, 1, 0.03)
+        way = 1 if dx > 0 else -1
+        lean = (way * (0.55 + 0.25 * math.sin(k * 2.7 + seed)), -0.35 - 0.35 * math.sin(k * 1.9 + seed) ** 2, 0.35)
+        leaf(m, tip, lean, (0.15 * -way, 0.55, 0.82), 0.078 * s * size, 0.058 * s * size, anchor=floor, curl=0.30)
 
 
 def books(m, x, z, floor, n, w=0.095, y0=None):
@@ -147,35 +151,36 @@ def books(m, x, z, floor, n, w=0.095, y0=None):
             0.005, M_POT if k % 2 else M_WOOD, floor, 0.02)
 
 
-def cable(m, points, clips=()):
-    tube(m, round_path(points, 0.028), 0.0072, M_CABLE, 10, 3, 0.022)
+def cable(m, points, clips=(), part=0):
+    tube(m, spline(points, 0.022), 0.0068, M_CABLE, 8, part, 0.03, True)
     for x, y, z, anchor, axis in clips:
-        lathe(m, x, y, z, [(0.0095, -0.007), (0.0118, -0.005), (0.0118, 0.005), (0.0095, 0.007)], M_STEEL, anchor, 16,
-              axis=axis)
+        lathe(m, x, y, z, [(0.0075, -0.0075), (0.0105, -0.0065), (0.0112, -0.004), (0.0112, 0.004), (0.0105, 0.0065),
+                           (0.0075, 0.0075)], M_STEEL, anchor, 20, part, axis=axis)
 
 
 def home():
     """The building behind Home. Returns the far part and what stands in front of the pet."""
     m, fg = Mesh(), Mesh()
     z = BACK_Z
-    # The back wall, and the round window in its top storey.
-    upper = blend(F0T, TOP)
-    cx, cy, rx, ry, power = 0.535, Y(F0T) + 0.245, 0.405, 0.285, 2.6
-    holed_wall(m, cx, cy, rx, ry, power, (-0.12, 1.12, Y(F0T), Y(TOP) + 0.14), z, M_WALL, upper)
-    ring_profile(m, cx, cy, rx, ry, power, [(0.0, z - 0.012), (0.0, z + 0.022), (0.006, z + 0.036), (0.016, z + 0.042),
-                                            (0.030, z + 0.038), (0.038, z + 0.024), (0.046, z + 0.004),
-                                            (0.050, z + 0.0)], M_WHITE, upper)
+    # The back wall, and the round window in its top storey: a true circle, so all of it stands on the top floor.
+    cx, cy, r = 0.535, Y(F0T) + 0.405, 0.390
+    head = Y(F0T) + 1.05
+    holed_wall(m, cx, cy, r, r, 2.0, (-0.12, 1.12, Y(F0T), head), z, M_WALL, lambda y: F0T, 120, 6)
+    ring_profile(m, cx, cy, r, r, 2.0, [(-0.004, z - 0.01), (-0.004, z + 0.030), (-0.001, z + 0.034), (0.008, z + 0.035),
+                                        (0.012, z + 0.031), (0.012, z + 0.012)], M_STEEL, lambda y: F0T, 100)
+    ring_profile(m, cx, cy, r, r, 2.0, [(0.012, z + 0.012), (0.020, z + 0.024), (0.036, z + 0.026), (0.050, z + 0.018),
+                                        (0.058, z + 0.0)], M_WHITE, lambda y: F0T, 100)
     rows = []
-    for j in range(61):
-        y = -0.1 + (Y(F0T) + 0.1) * j / 60
+    for j in range(25):
+        y = -0.1 + (Y(F0T) + 0.1) * j / 24
         at = None
         for a, b in ((BOTTOM, F3B), (F3B, F3T), (F2B, F2T), (F2T, F1B), (F1B, F1T), (F1T, F0B), (F0B, F0T)):
             if Y(a) <= y <= Y(b) + 1e-6:
                 at = blend(a, b)(y)
                 break
-        rows.append([m.vert(-0.12 + 1.24 * i / 44, y, z, (0, 0, 1), M_WALL, 0, at or BOTTOM) for i in range(45)])
+        rows.append([m.vert(-0.12 + 1.24 * i / 44, y, z, (0, 0, 1), M_WALL, 0, at or BOTTOM) for i in range(9)])
     m.grid(rows)
-    for x0, x1, y0, y1, a0, a1 in ((1.12, 2.7, -0.1, Y(F0T), BOTTOM, F0T), (1.12, 2.7, Y(F0T), Y(TOP) + 0.14, F0T, TOP),
+    for x0, x1, y0, y1, a0, a1 in ((1.12, 2.7, -0.1, Y(F0T), BOTTOM, F0T), (1.12, 2.7, Y(F0T), head, F0T, F0T),
                                    (-0.12, 2.7, -2.6, -0.1, BOTTOM, BOTTOM)):
         rows = []
         for j in range(9):
@@ -201,8 +206,8 @@ def home():
             M_DECK, F3B, 0.03)
 
     # The alcove behind the desk, its wall lamp, and a soft step behind the machines.
-    arch(m, -0.14, 0.80, F2T, F1B, 0.235, 0.775, 0.045, 0.11, -0.295, z + 0.002)
-    lathe(m, 0.150, Y(F2T) + 0.255, -0.295, [(0.0, 0.028), (0.016, 0.025), (0.026, 0.015), (0.030, 0.0),
+    arch(m, -0.14, 0.80, F2T, F1B, 0.235, 0.775, 0.048, 0.12, -0.215, z + 0.002)
+    lathe(m, 0.150, Y(F2T) + 0.255, -0.215, [(0.0, 0.028), (0.016, 0.025), (0.026, 0.015), (0.030, 0.0),
                                              (0.034, -0.001), (0.036, 0.006), (0.033, 0.008)][::-1], M_BULB,
           blend(F2T, F1B)(Y(F2T) + 0.255), 24, axis='z')
 
@@ -237,96 +242,102 @@ def home():
     # The lamp, books and pot on the top ledge.
     f = Y(F0T)
     lx, lz = 0.905, -0.11
-    lathe(m, lx, f, lz, [(0.0, 0.0), (0.046, 0.0), (0.046, 0.012), (0.040, 0.017), (0.0, 0.018)], M_STEEL, F0T)
-    lathe(m, lx, f, lz, [(0.0075, 0.016), (0.0065, 0.165)], M_STEEL, F0T, 14)
-    lathe(m, lx, f, lz, [(0.0, 0.150), (0.074, 0.150), (0.078, 0.154), (0.076, 0.163), (0.066, 0.188), (0.047, 0.209),
-                         (0.024, 0.220), (0.0, 0.223)], M_STEEL, F0T, 40)
-    lathe(m, lx, f, lz, [(0.0, 0.1485), (0.066, 0.1495)][::-1], M_BULB, F0T, 40)
+    lathe(m, lx, f, lz, [(0.0, 0.0), (0.045, 0.0), (0.047, 0.003), (0.047, 0.009), (0.043, 0.013), (0.012, 0.016),
+                         (0.0, 0.016)], M_STEEL, F0T, 44)
+    lathe(m, lx, f, lz, [(0.0065, 0.014), (0.0052, 0.030), (0.0052, 0.158), (0.009, 0.166)], M_STEEL, F0T, 16, 10)
+    lathe(m, lx, f, lz, [(0.070, 0.150), (0.078, 0.150), (0.0805, 0.154), (0.079, 0.162), (0.073, 0.180),
+                         (0.062, 0.197), (0.046, 0.211), (0.026, 0.220), (0.010, 0.2235), (0.0, 0.224)], M_STEEL, F0T,
+          56, 10)
+    lathe(m, lx, f, lz, [(0.0, 0.138), (0.020, 0.139), (0.050, 0.145), (0.070, 0.150)], M_BULB, F0T, 44, 10)
     books(m, 0.795, -0.11, F0T, 3)
     plant_pot(m, 0.030, -0.12, None, F0T, 0.85, 11, 1.0)
 
     # The trailing vine down the left edge.
-    vine = []
-    top, bottom = Y(TOP) + 0.03, Y(F1T) + 0.03
-    for k in range(15):
-        t = k / 14
-        vine.append((0.034 + 0.020 * math.sin(t * 11.0) - 0.022 * t, top + (bottom - top) * t, 0.035 + 0.01 * math.sin(t * 7),
-                     blend(F1T, TOP)(top + (bottom - top) * t)))
-    tube(m, vine, 0.0028, M_LEAF, 5, 1, 0.02)
-    for k in range(21):
-        t = (k + 0.4) / 21
-        i = min(int(t * 14), 13)
-        u = t * 14 - i
-        p = add(vine[i][:3], mul(sub(vine[i + 1][:3], vine[i][:3]), u))
-        side = (1 if k % 2 else -0.7) * (0.7 + 0.3 * ((k * 7) % 3) / 2)
-        size = (0.043 + 0.022 * ((k * 5) % 4) / 3) * (1.0 - 0.35 * t * t)
-        a = blend(F1T, TOP)(p[1])
-        q = (p[0] + 0.022 * side, p[1] - 0.004, p[2] + 0.012 + 0.008 * (k % 3))
-        tube(m, [(*p, a), (*q, a)], 0.0017, M_LEAF, 5, 1, 0.02)
-        leaf(m, q, (side * 0.8, -0.65 - 0.25 * ((k * 3) % 3), 0.2), (0.25 * side, 0.3, 1.0), size, size * 0.82,
-             anchor=a, curl=0.22)
-    for k, (dx, a) in enumerate([(0.06, 0.3), (0.115, -0.15), (0.175, -0.5)]):
-        p = (dx, Y(TOP) - 0.022 - 0.014 * k, 0.04)
-        leaf(m, p, (0.55 if k % 2 else -0.3, -0.75, 0.2), (0, 0.3, 1), 0.064, 0.052, anchor=TOP, curl=0.25)
-    tube(m, [(-0.05, Y(TOP) + 0.01, 0.04, TOP), (0.09, Y(TOP) - 0.02, 0.04, TOP), (0.19, Y(TOP) - 0.05, 0.04, TOP)],
-         0.0028, M_LEAF, 5, 1)
+    top, bottom = Y(TOP) + 0.03, Y(F1T) + 0.05
+    up = blend(F1T, TOP)
+    vine = [(0.040 + 0.016 * math.sin(k * 2.1) - 0.020 * k / 8, top + (bottom - top) * k / 8, 0.030,
+             up(top + (bottom - top) * k / 8)) for k in range(9)]
+    tube(m, spline(vine, 0.03), 0.0024, M_LEAF, 6, 1, 0.04)
+    for k in range(13):
+        t = (k + 0.5) / 13
+        i = min(int(t * 8), 7)
+        p = add(vine[i][:3], mul(sub(vine[i + 1][:3], vine[i][:3]), t * 8 - i))
+        side = 1.0 if k % 2 else -0.55
+        size = (0.062 - 0.022 * t) * (1.0 + 0.14 * math.sin(k * 2.3))
+        a = up(p[1])
+        q = (p[0] + 0.016 * side, p[1] - 0.006, p[2] + 0.012 + 0.006 * (k % 3))
+        tube(m, [(*p, a), (*q, a)], 0.0014, M_LEAF, 5, 1, 0.02)
+        leaf(m, q, (side * 0.55, -0.85, 0.15 + 0.1 * math.sin(k)), (0.22 * side, 0.2, 1.0), size, size * 0.86,
+             anchor=a, curl=0.20)
+    for k, (dx, turn) in enumerate([(0.085, -0.5), (0.165, 0.45)]):
+        p = (dx, Y(TOP) - 0.030 - 0.018 * k, 0.04)
+        leaf(m, p, (turn, -0.8, 0.2), (0, 0.3, 1), 0.066, 0.056, anchor=TOP, curl=0.25)
+    tube(m, spline([(-0.05, Y(TOP) + 0.01, 0.04, TOP), (0.09, Y(TOP) - 0.025, 0.04, TOP),
+                    (0.17, Y(TOP) - 0.048, 0.04, TOP)], 0.03), 0.0024, M_LEAF, 6, 1, 0.04)
 
     # A plant at the foot, close to the eye.
-    plant_pot(m, 0.955, 0.17, None, F3B, 1.35, 13, 2.2)
+    plant_pot(m, 0.965, 0.17, None, F3B, 1.45, 6, 2.2)
 
     # The plant beside the alcove.
-    plant_pot(m, 0.092, -0.13, None, F2T, 1.45, 12, 0.4)
+    plant_pot(m, 0.092, -0.12, None, F2T, 1.40, 7, 0.4)
 
-    # The desk, in front of him, with what is on it.
+    # The desk, in front of him: a round-ended board on two steel drums.
     f = Y(F2T)
-    top = f + 0.088
-    ledge_top = top
-    # A thick rounded board on two steel drums.
-    box(fg, 0.215, 0.775, top - 0.022, top, -0.135, -0.025, 0.011, M_FRONT, F2T, 0.022)
-    for x in (0.285, 0.70):
-        lathe(fg, x, f, -0.08, [(0.0, 0.0), (0.033, 0.0), (0.035, 0.004), (0.035, 0.064), (0.033, 0.067)], M_STEEL,
-              F2T, 28)
-    books(fg, 0.285, -0.082, F2T, 2, 0.092, top)
-    cup = top + 0.037
-    lathe(fg, 0.295, cup, -0.082, [(0.0, 0.0), (0.021, 0.0), (0.024, 0.004), (0.024, 0.047), (0.022, 0.049),
-                                   (0.019, 0.047), (0.019, 0.010), (0.0, 0.010)], M_WHITE, F2T, 24)
-    tube(fg, [(0.318, cup + 0.038, -0.082, F2T), (0.333, cup + 0.036, -0.082, F2T), (0.337, cup + 0.025, -0.082, F2T),
-              (0.330, cup + 0.013, -0.082, F2T), (0.318, cup + 0.011, -0.082, F2T)], 0.0042, M_WHITE, 8)
-    # The laptop, its back to us.
-    box(fg, 0.450, 0.590, top, top + 0.008, -0.085, -0.030, 0.0035, M_LAPTOP, F2T, 0.02)
+    top = f + 0.100
+    slab(fg, 0.488, -0.055, 0.330, 0.074, top - 0.026, top, 0.009, M_FRONT, F2T)
+    for x in (0.262, 0.714):
+        lathe(fg, x, f, -0.058, [(0.0, 0.0), (0.043, 0.0), (0.046, 0.003), (0.046, 0.010), (0.043, 0.012),
+                                 (0.043, 0.062), (0.046, 0.064), (0.046, 0.071), (0.043, 0.074)], M_STEEL, F2T, 36)
+    for k, (dx, w) in enumerate(((0.0, 0.110), (0.007, 0.102))):
+        box(fg, 0.262 + dx - w / 2, 0.262 + dx + w / 2, top + 0.019 * k + 0.0008, top + 0.019 * (k + 1), -0.093, -0.018,
+            0.0045, M_POT if k else M_PAPER, F2T, 0.03)
+    cup = top + 0.038
+    lathe(fg, 0.262, cup, -0.055, [(0.0, 0.0), (0.022, 0.0), (0.025, 0.004), (0.026, 0.046), (0.0245, 0.049),
+                                   (0.022, 0.049), (0.021, 0.046), (0.021, 0.010), (0.0, 0.010)], M_WHITE, F2T, 32)
+    tube(fg, spline([(0.286, cup + 0.039, -0.055, F2T), (0.300, cup + 0.037, -0.055, F2T),
+                     (0.304, cup + 0.025, -0.055, F2T), (0.297, cup + 0.013, -0.055, F2T),
+                     (0.285, cup + 0.012, -0.055, F2T)], 0.008), 0.0038, M_WHITE, 8)
+    # The laptop, its back to us, the lid leaning away.
+    box(fg, 0.512, 0.640, top, top + 0.0065, -0.082, -0.005, 0.003, M_LAPTOP, F2T, 0.03)
     start = len(fg.v)
-    box(fg, 0.462, 0.592, top + 0.006, top + 0.088, -0.092, -0.084, 0.0035, M_LAPTOP, F2T, 0.02)
+    box(fg, 0.522, 0.648, top + 0.006, top + 0.086, -0.079, -0.072, 0.0032, M_LAPTOP, F2T, 0.03)
     for v in fg.v[start:]:
         lift = v[5] + Y(v[2]) - (top + 0.006)
-        v[1] -= lift * 0.22
-    lathe(fg, 0.527, top + 0.046, -0.094, [(0.0, -0.002), (0.011, -0.002)][::-1], M_WHITE, F2T, 20, axis='z')
-    # The one red button.
-    lathe(fg, 0.700, top, -0.078, [(0.0, 0.0), (0.048, 0.0), (0.050, 0.004), (0.050, 0.022), (0.047, 0.026),
-                                   (0.035, 0.026)], M_STEEL, F2T, 36)
-    lathe(fg, 0.700, top, -0.078, [(0.035, 0.022), (0.035, 0.043), (0.032, 0.047), (0.0, 0.049)], M_RED, F2T, 36)
-    lathe(fg, 0.749, top + 0.013, -0.078, [(0.0, 0.0), (0.012, 0.0), (0.012, 0.016), (0.008, 0.019)], M_STEEL, F2T, 16,
-          axis='x')
+        v[1] -= lift * 0.24
+        v[0] += lift * 0.08
+    # The one red button, on a steel base.
+    bx = 0.736
+    lathe(fg, bx, top, -0.050, [(0.0, 0.0), (0.048, 0.0), (0.050, 0.003), (0.050, 0.019), (0.048, 0.023),
+                                (0.038, 0.024), (0.0365, 0.021)], M_STEEL, F2T, 44)
+    lathe(fg, bx, top, -0.050, [(0.035, 0.018), (0.035, 0.040), (0.033, 0.045), (0.028, 0.047), (0.0, 0.049)], M_RED,
+          F2T, 44)
+    lathe(fg, bx + 0.049, top + 0.012, -0.050, [(0.0, 0.0), (0.010, 0.0), (0.010, 0.015), (0.0085, 0.018), (0.0, 0.019)],
+          M_STEEL, F2T, 20, axis='x')
 
     # The one red cable, from the lamp through every floor to the button and down to the words' button.
     f0, f1, f2 = Y(F0T) + 0.0075, Y(F1T) + 0.0075, Y(F2T) + 0.0075
-    under0 = Y(F0B) - 0.078
-    cable(m, [(0.905, f0, -0.11, F0T), (0.925, f0, -0.06, F0T), (0.905, f0, 0.007, F0T), (0.905, Y(F0B), 0.013, F0B),
-              (0.90, Y(F0B) - 0.030, 0.0, F0B), (0.86, Y(F0B) - 0.042, -0.05, F0B), (0.74, Y(F0B) - 0.050, -0.22, F0B),
-              (0.69, Y(F0B) - 0.085, -0.385, F0B), (0.69, f1, -0.385, F1T), (0.70, f1, -0.21, F1T),
-              (0.772, f1, -0.12, F1T), (0.778, f1, 0.006, F1T),
-              (0.778, Y(F1B) - 0.012, 0.006, F1B), (0.778, Y(F1B) - 0.035, -0.12, F1B),
-              (0.79, f2 + 0.02, -0.21, F2T), (0.785, f2, -0.12, F2T), (0.80, f2, -0.078, F2T)],
-          [(0.905, Y(F0B) - 0.004, 0.013, F0B, 'y')])
+    cable(m, [(0.905, f0 + 0.004, -0.10, F0T), (0.928, f0, -0.050, F0T), (0.916, f0 - 0.004, 0.006, F0T),
+              (0.908, Y(F0B) + 0.012, 0.010, F0B), (0.880, Y(F0B) - 0.034, -0.020, F0B),
+              (0.790, Y(F0B) - 0.048, -0.130, F0B), (0.722, Y(F0B) - 0.070, -0.300, F0B),
+              (0.700, Y(F0B) - 0.130, -0.385, F0B), (0.700, f1 + 0.050, -0.375, F1T), (0.716, f1, -0.270, F1T),
+              (0.760, f1, -0.130, F1T), (0.780, f1 - 0.003, -0.020, F1T), (0.780, f1 - 0.020, 0.008, F1T),
+              (0.780, Y(F1B) - 0.010, 0.006, F1B), (0.784, Y(F1B) - 0.050, -0.060, F1B),
+              (0.792, f2 + 0.070, -0.170, F2T), (0.795, f2 + 0.004, -0.150, F2T), (0.820, f2, -0.100, F2T)],
+          [(0.800, Y(F0B) - 0.047, -0.120, F0B, 'x'), (0.780, Y(F1B) + 0.012, 0.008, F1B, 'y')])
     # And along the machines' shelf, behind them, to each in turn.
-    cable(m, [(-0.12, f1, -0.19, F1T), (0.30, f1, -0.19, F1T), (0.38, f1, -0.12, F1T), (0.47, f1, -0.19, F1T),
-              (0.70, f1, -0.21, F1T)])
-    y = Y(F2T) + 0.101
-    cable(fg, [(0.762, y, -0.078, F2T), (0.805, y, -0.078, F2T), (0.835, f2 + 0.01, -0.06, F2T),
-               (0.885, f2, -0.02, F2T), (0.885, f2, 0.012, F2T), (0.885, Y(F2B), 0.012, F2B),
-               (0.885, Y(F2B) - 0.05, -0.01, F2B), (0.855, Y(F2B) - 0.11, -0.012, F2B),
-               (0.855, Y(BTN) + 0.06, -0.012, BTN), (0.895, Y(BTN) + 0.03, -0.012, BTN),
-               (0.895, Y(BTN), -0.012, BTN), (0.84, Y(BTN), -0.012, BTN), (0.80, Y(BTN), -0.018, BTN)],
-          [(0.885, Y(F2B) - 0.015, 0.008, F2B, 'y'), (0.855, Y(BTN) + 0.10, -0.012, BTN, 'y')])
+    cable(m, [(-0.12, f1, -0.19, F1T), (0.20, f1, -0.19, F1T), (0.34, f1, -0.150, F1T), (0.46, f1, -0.19, F1T),
+              (0.70, f1, -0.215, F1T), (0.716, f1, -0.270, F1T)])
+    # From the button, over the desk's end, to the floor.
+    y = top + 0.012
+    cable(fg, [(0.803, y, -0.050, F2T), (0.832, y - 0.004, -0.048, F2T), (0.858, y - 0.040, -0.040, F2T),
+               (0.868, f2 + 0.014, -0.030, F2T), (0.878, f2, 0.000, F2T), (0.885, f2 - 0.012, 0.014, F2T),
+               (0.885, Y(F2B) + 0.010, 0.014, F2B)],
+          [(0.885, Y(F2T) - 0.050, 0.015, (F2T, F2B, 0.5), 'y')])
+    # The end that goes to the words' button (part 9): it follows the button, or ducks behind the floor.
+    tail = [(0.885, Y(F2B) + 0.012, 0.014, F2B), (0.884, Y(F2B) - 0.040, -0.004, F2B),
+            (0.874, Y(F2B) - 0.100, -0.012, F2B), (0.872, Y(BTN) + 0.060, -0.012, BTN),
+            (0.868, Y(BTN) + 0.022, -0.012, BTN), (0.845, Y(BTN) + 0.001, -0.014, BTN), (0.800, Y(BTN), -0.020, BTN)]
+    cable(m, tail, [(0.872, Y(BTN) + 0.075, -0.012, BTN, 'y')], part=9)
     return m, fg
 
 
@@ -343,7 +354,8 @@ def machine_body(m, w=0.168, h=0.122):
     rows = [[m.vert(cx, cy, 0.0595, (0, 0, 1), M_GLASS, 0, BOTTOM) for _ in path],
             [m.vert(x, y, 0.0595, (0, 0, 1), M_GLASS, 0, BOTTOM) for x, y in path]]
     m.grid(rows)
-    tube(m, [(x, y, 0.061, BOTTOM) for x, y in path], 0.006, M_WHITE, 8, 0, 0.05)
+    tube(m, [(x, y, 0.062, BOTTOM) for x, y in path], 0.0072, M_WHITE, 12, 0, 0.05)
+    tube(m, [(cx + (x - cx) * 0.87, cy + (y - cy) * 0.82, 0.0615, BOTTOM) for x, y in path], 0.0022, M_STEEL, 8, 0, 0.05)
     lathe(m, -w * 0.27, 0.030, 0.058, [(0.0, 0.0), (0.011, 0.0), (0.011, 0.006), (0.008, 0.010), (0.0, 0.010)],
           M_STEEL, BOTTOM, 20, axis='z')
     for k in range(3):
@@ -385,8 +397,14 @@ HAND = (0.168, 0.084, 0.020)
 def gears_machine():
     m = Mesh()
     machine_body(m)
-    gear(m, -0.008, 0.079, 0.0625, 0.028, 11, 2)
-    gear(m, 0.033, 0.069, 0.0625, 0.019, 8, 3)
+    gear(m, -0.008, 0.079, 0.0605, 0.028, 15, 2)
+    gear(m, 0.033, 0.069, 0.0605, 0.019, 10, 3)
+    for gx, gy, gr, part in ((-0.008, 0.079, 0.028, 2), (0.033, 0.069, 0.019, 3)):
+        lathe(m, gx, gy, 0.066, [(0.0, 0.006), (gr * 0.13, 0.005), (gr * 0.17, 0.0)][::-1], M_STEEL, BOTTOM, 16, part, 'z')
+        for k in range(3):
+            a = math.tau * k / 3
+            tube(m, [(gx, gy, 0.0665, BOTTOM), (gx + math.cos(a) * gr * 0.72, gy + math.sin(a) * gr * 0.72, 0.0665, BOTTOM)],
+                 0.0018, M_STEEL, 6, part, 0.05)
     lathe(m, 0.050, 0.098, 0.060, [(0.0, 0.0), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], M_BULB, BOTTOM, 12, 8, 'z')
     # A rail with a stack of work on it, and the arm over it.
     tube(m, [(0.084, 0.030, 0.02, BOTTOM), (0.215, 0.030, 0.02, BOTTOM)], 0.009, M_STEEL, 12, 0, 0.02, True)
@@ -411,7 +429,7 @@ def drum_machine():
     lathe(m, 0.052, 0.102, 0.062, [(0.0, 0.0), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], M_BULB, BOTTOM, 12, 8, 'z')
     # The tongue of paper: off the drum, out of the window, down and along the floor.
     path = [(cy + 0.0238, 0.066), (cy + 0.012, 0.086), (cy - 0.010, 0.092), (cy - 0.035, 0.093), (0.022, 0.095),
-            (0.006, 0.104), (0.0035, 0.122), (0.0035, 0.142)]
+            (0.006, 0.104), (0.0035, 0.122), (0.0045, 0.140), (0.010, 0.151), (0.019, 0.153)]
     fine = []
     for i in range(len(path) - 1):
         for k in range(4):

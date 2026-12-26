@@ -9,7 +9,7 @@ layout(location = 0) out vec4 colour;
 // card on a spindle: a changed one turns over, the old one leaving on the way down.
 float time_at(vec2 at, float soft) {
     vec2 size = f.clock.zw * f.screen.xy;
-    float wide = min(size.x / 3.60, size.y * 1.25 * CELL.x / CELL.y), high = wide * CELL.y / CELL.x;
+    float wide = min(size.x / 3.02, size.y * 1.55 * CELL.x / CELL.y), high = wide * CELL.y / CELL.x;
     at -= f.clock.xy * f.screen.xy + vec2(0.5 * (size.x - wide * 3.60), 0.5 * (size.y - high));
     float ink = 0.0;
     for (int i = 0; i < 4; i++) {
@@ -51,6 +51,20 @@ void main() {
     float side = 0.0;
     for (int i = 1; i <= 7; i++) side = max(side, time_at(pixel - fall * depth * float(i) / 7.0, 1.0));
     float shade = time_at(pixel - fall * depth - vec2(unit * 0.012, unit * 0.022), unit * 0.030);
+    // Each figure stands on two thin steel feet.
+    vec2 size = f.clock.zw * f.screen.xy;
+    float wide = min(size.x / 3.02, size.y * 1.55 * CELL.x / CELL.y), high = wide * CELL.y / CELL.x;
+    vec2 local = pixel - f.clock.xy * f.screen.xy - vec2(0.5 * (size.x - wide * 3.60), 0.5 * (size.y - high));
+    float peg = 0.0, shine = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float mid = wide * (0.76 * float(i) + (i > 1 ? 0.32 : 0.0) + 0.50);
+        vec2 d = vec2(local.x - mid, local.y - high * 0.885);
+        float post = clamp(wide * 0.030 - abs(d.x) + 0.5, 0.0, 1.0) * step(0.0, d.y) * step(d.y, high * 0.070);
+        float foot = clamp(wide * 0.085 - abs(d.x) + 0.5, 0.0, 1.0) * step(high * 0.055, d.y) * step(d.y, high * 0.085);
+        float here = max(post, foot);
+        if (here > peg) shine = exp(-pow((d.x + wide * 0.012) / (wide * 0.022), 2.0));
+        peg = max(peg, here);
+    }
     // A lit edge along the top of the face.
     float edge = face * (1.0 - time_at(pixel - vec2(1.0, unit * 0.0035), 1.0));
 
@@ -65,6 +79,9 @@ void main() {
 
     float a = shade * 0.22 * (1.0 - night * 0.3);
     vec3 c = vec3(0.12, 0.08, 0.05) * a;
+    vec3 steel = mix(vec3(0.34, 0.31, 0.29), vec3(0.93, 0.90, 0.86), shine) * mix(1.0, 0.45, night);
+    c = c * (1.0 - peg) + steel * peg;
+    a = a * (1.0 - peg) + peg;
     c = c * (1.0 - side) + flank * side;
     a = a * (1.0 - side) + side;
     c = c * (1.0 - face) + ink * face;
