@@ -3,6 +3,11 @@
 # the desk (page_sheet.sh beside this) with made-up words and an empty dock. Needs Pillow with WebP.
 #
 #   look_stills.sh [--scene look=DIR]... [look]...
+#   look_stills.sh --lock
+#
+# --lock remakes the lock screen's pictures, next/src/main/assets/lock/: each look's scene alone at 1080x2340, no clock,
+# digits or words, the pet to the right of the fingerprint mark, and cast-night (him asleep) for "Day and night".
+# Build the desk first (blood/scene/tools/build.sh desk).
 #
 # look is signal, land, glass, strand, cast or world (Workshop); none named means all six. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
@@ -13,6 +18,32 @@ out=$here/../../../next/src/main/assets/looks
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 printf '{"slots":[]}' > "$work/dock.json"
+if [ "${1:-}" = --lock ]; then
+    out=$here/../../../next/src/main/assets/lock
+    mkdir -p "$out"
+    cd "$here/../../scene"
+    # name, scene kind, time of day, the pet (0 awake, 1 asleep), his feet, extra stage words
+    shot() {
+        KIND=$2 LAMPS=0 PET=$4,0,0,0,0,0,0 PET_AT=$5,${8:-0.12},0,${7:-0.73} \
+            STAGE="views=1,0,0,0 clock=0,0,0,0 digits=____ $6" \
+            build/render "$work/$1.png" "$3" 0.2 0 1 "${9:-1080x2340}" 2 >/dev/null
+        python3 -P "$here/lock_still.py" "$1" "$work/$1.png" "$out/$1.webp"
+    }
+    floor="mark=6,0,0.90,1,0.01"
+    vessel="mark=1,0.14,0.60,0.34,0.09 $floor"
+    # Four floors lift the Workshop's window out from behind the phone's clock and leave it plain wall.
+    floors="mark=6,0,0.0,1,0.02 mark=6,0,0.50,1,0.035 mark=6,0,0.74,1,0.13 mark=6,0,0.87,1,0.01"
+    shot land 0 0.74 0 0.875 ""
+    shot signal 1 0.90 0 0.875 ""
+    shot glass 2 0.74 0 0.747 ""
+    shot strand 3 0.50 0 0.875 "$floor"
+    shot cast 4 0.85 0 0.875 "$vessel"
+    shot cast-night 4 0.02 1 0.875 "$vessel"
+    # Drawn 15 % larger and cut from the bottom left, which takes the red cable clear of the clock's last figure.
+    shot world 5 0.55 0 0.891 "$floors" 0.635 0.104 1242x2691
+    du -cb "$out"/*.webp | tail -1
+    exit 0
+fi
 scenes= looks=
 while [ $# -gt 0 ]; do
     case $1 in
