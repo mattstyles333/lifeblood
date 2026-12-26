@@ -169,12 +169,14 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_RAIN 1u        // `OpagentPet.weather` (../pet.blood)
 #define PET_DOWN 0.6f
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
-#define PET_WIDE 1.25f   // half of him with his arms, in the same units: the nearest his middle comes to an edge
 #define PET_SPRING 7.0f  // the pull to a new place across, radians a second; damped so he does not overshoot
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
 #define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
 #define PET_OXIDE 2u
+// Half of each in `PET_HIGH`'s units, dry and in rain (the umbrella is held out to one side): the nearest the middle
+// comes to an edge. Oxide's raised claw is wider than its umbrella.
+static const float PET_HALF[2][PET_KINDS] = { { 1.25f, 1.25f, 2.15f }, { 1.55f, 1.55f, 2.15f } };
 #define SIGNAL_RIDE 0.015f // the most Signal's wave lifts him (../pet_light.blood)
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
@@ -198,7 +200,7 @@ static bool pet_wanted(const OpagentScene *s) {
 // Where he is wished across the window: the middle unless said, and never so far out that part of him leaves it.
 static float pet_across(const OpagentPet *pet, VkExtent2D size) {
     const float x = pet->x > 0.0f && pet->x <= 1.0f ? pet->x : 0.5f;
-    const float edge = fminf(0.5f, PET_WIDE / PET_HIGH * pet->tall * (float)size.height / (float)size.width);
+    const float edge = fminf(0.5f, PET_HALF[pet->weather == PET_RAIN][pet->kind < PET_KINDS ? pet->kind : 0] / PET_HIGH * pet->tall * (float)size.height / (float)size.width);
     return fminf(fmaxf(x, edge), 1.0f - edge);
 }
 
