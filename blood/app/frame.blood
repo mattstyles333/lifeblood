@@ -212,7 +212,7 @@ impl ui.App<Msg> for Frame {
 
     fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
         f.screens.on(f.c, msg, mut cmds, mut f.out)
-        f.c.kept = f.screens.playback.kept
+        f.c.transport = f.screens.playback.kept
     }
 }
 
@@ -541,6 +541,11 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
 
 /// Does what the screens asked the frame for.
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
+    // In view, also while it slides in or out beside another page.
+    let at = f.at(w)
+    let seen = false
+    for i in 0..f.pages.len() { if f.pages[i] is .Settings && std.f32.abs(at - i.to_f32()) < 0.98 { seen = true } }
+    next.settings.want_stills(mut f.screens.settings, f.c, seen, mut f.out)
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     for m in f.out.take_moves() {
@@ -736,11 +741,14 @@ pub fn Frame.place_cursor(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
     let name = std.mem.replace(mut f.wants, "")
     let d = w.slab.v.decl
     let found = ui.Id.none()
-    for i in 0..d.len() {
-        let up = d.parent[i]
-        if up != ui.NO_NODE { if d.id[up.to_u64()].child(name) == d.id[i] { found = d.id[i] } }
+    // Fields only: the dock has a part named as the Notebook's search field is.
+    for field in w.slab.v.fields {
+        let up = d.parent[field.node.to_u64()]
+        if up != ui.NO_NODE && d.id[up.to_u64()].child(name) == field.id { found = field.id }
     }
     if found.is_none() { return false }
+    // A field that did not have the cursor yet: the shell sees that its keyboard comes up.
+    if w.focused() != found { f.out.send(.Field { name: name.clone() }) }
     w.input(mut f, .Focus { id: found })
     true
 }
@@ -795,9 +803,10 @@ pub fn theme_wire(theme: kit.Theme) -> str {
     match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world" }
 }
 
-/// The empty home page, with nothing over it.
+/// The empty home page, with nothing over it. The unseen button over a clock that is off is empty ground too.
 pub fn Frame.bare_home(f: Frame) -> bool {
-    f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && f.finger.who != .Dock && f.finger.id.is_none()
+    f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && f.finger.who != .Dock
+        && (f.finger.id.is_none() || f.finger.id == next.home.unseen_id())
 }
 
 /// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.

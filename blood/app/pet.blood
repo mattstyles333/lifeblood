@@ -4,6 +4,8 @@ namespace next
 
 /// His height and where his feet go at the lowest, as parts of the window's height.
 const PET_TALL: f32 = 0.14
+/// Smaller in Cast, where he stands against the time.
+pub const CAST_TALL: f32 = 0.095
 const PET_FEET: f32 = 0.775
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
@@ -101,11 +103,25 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         } else if w.rect_of(playback.child("foot").child("across")) is .Some(charge) {
             floor = std.num.min<f32>(floor, charge.y)
         }
-        tall = PET_TALL * f.c.height
+        tall = (if f.c.look.stage is .Cast { CAST_TALL } else { PET_TALL }) * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
-        // His world has a floor of its own for him, which nothing takes.
-        let world = f.c.look.stage is .World
-        if world { top = next.home_world.pet_top(f.c, tall) }
+        // A stage's own place for him. The quote has down to `limit`: where he starts, unless the stage says otherwise.
+        let limit = top
+        let always = false
+        match f.c.look.stage {
+            // In Cast it is the foot of the time, whatever is under it, and the quote has down to playback.
+            .Cast => {
+                let .Some(feet) = next.home_cast.feet(w) else { return false }
+                top = feet - tall
+                limit = foot.y
+            }
+            // His world has a floor of its own for him, which nothing takes.
+            .World => {
+                top = next.home_world.pet_top(f.c, tall)
+                always = true
+            }
+            _ => {}
+        }
 
         let words = pet_words(f.c)
         let face = "${f.c.model.look.theme} ${f.turning}"
@@ -121,11 +137,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             quote = true
         }
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
-        quote = world || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
+        quote = always || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= limit
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
-    // While Home is not built, as when the sheet is up, the last place stands. So it does while the pages move: the
-    // node slides with Home, and the scene, the touch and TalkBack's box stay where the pages rested.
+    // While Home is not built, as when the sheet is up, the last place stands. Nor is it looked at while the pages
+    // move: the node slides with Home, and the scene, the touch and TalkBack's box stay where the pages rested.
     let across = f.c.pet.across
     if f.c.model.pet.on && f.sheet == 0.0 && !f.travelling(w) && w.rect_of(within(.Home).child("home")) is .Some(_) {
         let at = f.c.width * 0.5
@@ -145,7 +161,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 
     let shown = top > 0.0 && f.c.height > 0.0 && f.c.width > 0.0
     let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${PET_TALL},\"x\":${pet_middle(f.c) / f.c.width}}"
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height},\"x\":${pet_middle(f.c) / f.c.width}}"
     } else {
         PET_HIDDEN
     }

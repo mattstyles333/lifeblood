@@ -191,9 +191,10 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
-    if c.look.stage is .World {
-        next.home_world.lines(s, c, mut v)
-        return
+    match c.look.stage {
+        .Cast => { next.home_cast.lines(s, c, mut v); return }
+        .World => { next.home_world.lines(s, c, mut v); return }
+        _ => {}
     }
     let look = c.look
     let lines = c.model.home.lines

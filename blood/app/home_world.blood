@@ -78,7 +78,7 @@ pub fn hint_room(c: next.Ctx) -> f32 {
 }
 
 /// As playback.blood shows them.
-priv fn controls_up(c: next.Ctx) -> bool { c.model.home.music || c.model.home.media || c.kept }
+priv fn controls_up(c: next.Ctx) -> bool { c.model.home.music || c.model.home.media || c.transport }
 
 /// Where the lower wall ends, in the window.
 priv fn wall_end(c: next.Ctx) -> f32 {
