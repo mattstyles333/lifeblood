@@ -59,6 +59,15 @@ typedef struct OpagentSceneStats {
     char device[64];
 } OpagentSceneStats;
 
+// Bloody. The first eight mirror `PetInput` in ../pet.blood; the rest say where he stands.
+typedef struct OpagentPet {
+    uint32_t state, weather, hat, calm, touches;
+    float busy, look_x, look_y;
+    float feet, tall;           // his feet's y and his body's height, as parts of the window's height
+    uint32_t shown;             // 0 while the interface has no room for him
+    uint32_t cheap;             // not 0 while the phone is warm: a coarser mesh and fewer pixels
+} OpagentPet;
+
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.
 OpagentScene *opagent_scene_create(uint32_t seed, float start);
 void opagent_scene_destroy(OpagentScene *scene);
@@ -78,6 +87,9 @@ void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.
 // Without it, or with a file that doesn't fit this GPU and driver, they are built from nothing.
 void opagent_scene_set_cache(OpagentScene *scene, const char *path);
+// The pet over the scene, or NULL for none. With none there is nothing of his on the GPU. What he needs is built by
+// `opagent_scene_prepare`, and he fades in once it is there; a calm still or a desk picture builds it at once.
+void opagent_scene_set_pet(OpagentScene *scene, const OpagentPet *pet);
 // Builds one piece of what will likely be needed next, for panels or for another theme: a mesh or one pipeline. At the
 // end it has the cache saved, on a thread of its own. Call it from the ticking thread while nothing moves: it can take as
 // long as a shader compile. Not 0: there

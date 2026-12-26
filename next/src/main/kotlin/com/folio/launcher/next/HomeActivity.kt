@@ -176,6 +176,8 @@ class HomeActivity : Activity() {
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
         })
         scope.launch { themes.theme.collect(ground::show) }
+        // The scene draws him from here on.
+        pet.toScene = ground::pet
         scope.launch {
             Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
         }

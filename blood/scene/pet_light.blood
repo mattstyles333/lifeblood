@@ -87,14 +87,14 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             left: none, right: none, scene: tag
         }
     } else {
-        // Glass: its own orange, green and violet streaks on his sides and edge.
+        // Glass: its violet and green streaks on his sides and edge. Not its orange, which is kept for "needs you".
         let streak = 1.0 - 0.5 * night
         PetLight {
             key, rim: pet_toward(0.7, 0.55, -0.45), key_colour: pet_vec(key_colour)
             rim_colour: pet_vec(math.Vec3.new(0.90, 0.30, 2.40).lerp(sun.scale(1.8), low).scale(streak))
             sky: pet_vec(above.scale(0.5 * dim).add(math.Vec3.new(0.006, 0.004, 0.024)))
             ground: pet_vec(math.Vec3.new(0.05, 0.05, 0.07).scale(streak))
-            left: pet_vec(math.Vec3.new(1.50, 0.55, 0.03).scale(streak))
+            left: pet_vec(math.Vec3.new(0.80, 0.18, 1.40).scale(streak))
             right: pet_vec(math.Vec3.new(0.02, 0.95, 0.62).scale(streak))
             scene: tag
         }

@@ -59,7 +59,7 @@
     X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CmdBeginRenderPass) X(CmdEndRenderPass) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) \
-    X(CmdBindIndexBuffer) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier)
+    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier)
 
 // The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
 #define PULSE_SPRITES 65u
@@ -70,6 +70,17 @@ typedef struct FlatFrame {
     struct { float left, top, width, height, corner, strength, spare[2]; } panels[SCENE_PANELS];
 } FlatFrame;
 
+// Bloody in one frame: a picture of him for each scene on show, and in Land his ground. Boxes are in the picture's pixels.
+typedef struct PetShot {
+    float alpha;
+    bool cheap;
+    bool on[SCENE_KINDS];
+    VkRect2D box[SCENE_KINDS];
+    VkRect2D ground_box;          // only with `on[SCENE_LAND]`
+    PetFrame him[SCENE_KINDS];
+    PetFrame ground;
+} PetShot;
+
 // One frame. Only the scenes on show are filled in.
 typedef struct Picture {
     SceneHandover hand;
@@ -78,6 +89,7 @@ typedef struct Picture {
     GlassFrame glass;
     FlatFrame flat;
     uint32_t panels; // how many of `flat.panels`
+    PetShot pet;
 } Picture;
 
 typedef struct Buffer {
@@ -155,6 +167,34 @@ typedef struct Targets {
     bool readable;  // `copy` holds a finished picture
 } Targets;
 
+enum { PET_GROUND_AT = SCENE_KINDS, PET_PICTURES };  // a picture of him for each scene, and his ground
+
+// One picture drawn apart, then laid into a scene.
+typedef struct PetImage {
+    Image colour, depth, multisample;
+    VkFramebuffer framebuffer;
+    VkExtent2D extent;
+    uint32_t idle;
+} PetImage;
+
+// Everything of his, all of it empty while there is no pet (pet.c).
+typedef struct PetGpu {
+    VkRenderPass pass;
+    VkDescriptorSetLayout block_layout, picture_layout;
+    VkPipelineLayout layout, over_layout;
+    VkDescriptorPool descriptors;
+    VkPipeline pipeline;
+    VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
+    Buffer indices[2][4];                   // the grids, full and cheap
+    Buffer blocks[SLOTS];
+    VkDescriptorSet sets[SLOTS][PET_PICTURES];
+    VkDescriptorSet pictures[PET_PICTURES];
+    PetImage images[PET_PICTURES];
+    uint8_t baked[PET_BLOCK];               // what the ground picture was drawn from
+    bool has_ground;                        // it holds that
+    uint32_t triangles;                     // drawn for him in the last frame
+} PetGpu;
+
 typedef struct Gpu {
     void *library;
     PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
@@ -188,6 +228,7 @@ typedef struct Gpu {
     size_t cache_saved;      // bytes in the file
 
     Targets targets;
+    PetGpu pet;
     uint64_t bytes;
     char name[64];
 } Gpu;
@@ -212,6 +253,18 @@ void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
     VkImageAspectFlags aspect, Image *out);
 void gpu_image_close(Gpu *gpu, Image *image);
+
+// pet.c. A failure ends the device, as a half made pass does.
+int pet_prepare(Gpu *gpu, uint32_t shown);       // one piece: 1 built one, 0 nothing left, -1 failed
+bool pet_ready(const Gpu *gpu, uint32_t kind);
+bool pet_build(Gpu *gpu, uint32_t kind);         // all a scene's pet needs, now
+bool pet_over(Gpu *gpu, uint32_t kind);          // the one small pipeline, if he himself is built
+bool pet_targets(Gpu *gpu, const PetShot *shot);
+void pet_record(Gpu *gpu, VkCommandBuffer commands, const PetShot *shot);
+void pet_lay(Gpu *gpu, VkCommandBuffer commands, uint32_t kind, const PetShot *shot);
+void pet_drop_images(Gpu *gpu);                  // the GPU must be done with them
+void pet_forget_passes(Gpu *gpu);
+void pet_close(Gpu *gpu);
 
 // targets.c. `window` NULL means offscreen.
 void targets_trim(Gpu *gpu, bool all);       // lets go now of what the last frame didn't use, or of every texture
