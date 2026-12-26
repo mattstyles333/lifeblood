@@ -36,6 +36,7 @@ import com.folio.launcher.FolioApp
 import com.folio.launcher.R
 import com.folio.launcher.next.pages.Gym
 import com.folio.launcher.places.PlaceState
+import com.folio.launcher.quiet.quiet
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalDate
 import java.time.LocalTime
@@ -253,7 +254,12 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
-            Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+            Gym.restOver.collect {
+                // Nobody's finger is on it: not while he sleeps.
+                if (resumed && !quiet(this@BloodActivity) && !Feel.of(this@BloodActivity).play(Moment.HOLD)) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
         scope.launch {
@@ -267,6 +273,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
      */
     private fun dress(worn: Worn) {
         val (theme, _, night) = worn
+        Feel.of(this).look = theme.wire
         scene?.show(theme, night)
         val light = theme.light(night)
         home?.setDarkStatusBarIcons(light)

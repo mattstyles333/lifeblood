@@ -378,6 +378,7 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
             let wide = std.num.max<f32>(f.c.width, 1.0)
             let at = f.at(w)
             let to = gesture.page_rest(at, g.from, -fast_x / wide, wide, f.last()).to_u64()
+            if to != f.page { f.out.send(.Buzz { kind: "page" }) }
             f.turn_to(mut w, to, fast_x)
             let past = g.past_end
             if past != 0.0 {
@@ -486,5 +487,5 @@ pub fn Frame.finger_tick(mut f: Frame, now_ns: u64) {
         return
     }
     let next = kit.next_ready(f.shift.theme)
-    f.choose_theme(next, f.finger.x, f.finger.y, now_ns, "confirm")
+    f.choose_theme(next, f.finger.x, f.finger.y, now_ns, "look")
 }
