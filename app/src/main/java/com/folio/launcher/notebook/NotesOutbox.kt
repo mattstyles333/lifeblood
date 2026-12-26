@@ -77,17 +77,20 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     }
 
     suspend fun write(text: String) = withContext(Dispatchers.IO) {
-        if (!Handover.mayWork()) {
-            Handover.say()
-            return@withContext false
+        var saved = false
+        // Not the drain's mutex (an upload holds it for long): the gate's own lock, so the note is
+        // on disk before a freeze can be saved, or not at all.
+        val open = Handover.ifWorking {
+            saved = runCatching {
+                val target = newFile("txt")
+                val temp = File("$target.tmp")
+                temp.outputStream().use { it.write(text.toByteArray()); it.fd.sync() }
+                check(temp.renameTo(target))
+            }.isSuccess
         }
-        runCatching {
-            val target = newFile("txt")
-            val temp = File("$target.tmp")
-            temp.outputStream().use { it.write(text.toByteArray()); it.fd.sync() }
-            check(temp.renameTo(target))
-            changed()
-        }.isSuccess
+        if (!open) Handover.say()
+        if (saved) changed()
+        saved
     }
 
     fun pending() = dir.listFiles().orEmpty().filter {

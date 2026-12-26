@@ -8,6 +8,7 @@ import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,19 +64,18 @@ internal class NotesApi(private val app: FolioApp, val address: String) {
     }
 
     suspend fun get(id: String) = request(id, parse = ::note)
-    suspend fun delete(id: String): Boolean {
+    // Checked and sent under the notes mutex: a freeze takes it, so nothing is in flight behind it.
+    suspend fun delete(id: String): Boolean = NotesOutbox.lock.withLock {
         if (!Handover.mayWork()) {
             Handover.say()
-            return false
-        }
-        return request(id, method = "DELETE") { true } == true
+            false
+        } else request(id, method = "DELETE") { true } == true
     }
-    suspend fun edit(id: String, text: String): Note? {
+    suspend fun edit(id: String, text: String): Note? = NotesOutbox.lock.withLock {
         if (!Handover.mayWork()) {
             Handover.say()
-            return null
-        }
-        return request(id, method = "PATCH", body = JSONObject().put("text", text).json(), parse = ::note)
+            null
+        } else request(id, method = "PATCH", body = JSONObject().put("text", text).json(), parse = ::note)
     }
 
     private fun JSONObject.json() = toString().toRequestBody("application/json".toMediaType())

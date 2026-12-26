@@ -15,9 +15,12 @@ import android.widget.Toast
 import com.folio.launcher.FolioApp
 import java.io.File
 import java.time.Instant
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 const val OPAGENT_PACKAGE = "com.folio.launcher"
 const val LIFEBLOOD_PACKAGE = "com.lifeblood.launcher"
@@ -45,6 +48,18 @@ object Handover {
     private const val RESTART_DELAY_MS = 2_000L
     private const val WAKE_DELAY_MS = 3_000L
 
+    /** The most a restart waits (awake time) for work that had started. */
+    private const val RESTART_WORK_LIMIT_MS = 60_000L
+    private const val RUNNING_POLL_MS = 200L
+
+    /** A receiver holds its broadcast this long: under Android's 10 s for a foreground one. */
+    private const val HOLD_MS = 8_000L
+    private const val WAKE_AGAIN_MS = 10_000L
+    private const val ALARM_MIN_MS = 60_000L
+
+    /** Exists only around the very first save, so a death in it is told from a damaged file. */
+    private const val FIRST_SAVE = "handover.first"
+
     private val lock = Any()
 
     /**
@@ -68,6 +83,11 @@ object Handover {
     @Volatile
     private var started = false
 
+    /** ACTIVE is being saved, or is saved, and this process is about to end: no work in it. */
+    @Volatile
+    var restarting = false
+        private set
+
     private val flow = MutableStateFlow<HandoverRecord?>(null)
 
     /** The saved record, for screens and links that follow it; null while unreadable or not yet read. */
@@ -82,8 +102,17 @@ object Handover {
         get() = if (context?.packageName?.startsWith("com.lifeblood.") == true) HandoverRole.TAKER
         else HandoverRole.GIVER
 
-    /** The gate: one volatile read once the record is loaded. */
-    fun mayWork(): Boolean = record()?.state == HandoverState.ACTIVE
+    /** The gate: two volatile reads once the record is loaded. */
+    fun mayWork(): Boolean = !restarting && record()?.state == HandoverState.ACTIVE
+
+    /**
+     * Runs [block] with the gate held open: no change of state can land inside it, so what it saves
+     * and what it queues happen both or neither. False, and nothing ran, when the gate is closed.
+     * Keep [block] short and never suspend in it.
+     */
+    fun ifWorking(block: () -> Unit): Boolean = synchronized(lock) {
+        mayWork().also { if (it) block() }
+    }
 
     /** The saved record, or null when it can't be read. */
     fun record(): HandoverRecord? {
@@ -110,8 +139,10 @@ object Handover {
         val record = record()
         if (record?.state == HandoverState.FROZEN) setUnfreezeAlarm(app, record)
         if (role == HandoverRole.GIVER && exists(app)) {
-            val stuck = record == null || record.state == HandoverState.HANDED
-            HandoverNotice.update(app, stuck && !takerInstalled())
+            val taker = takerInstalled()
+            // Unreadable speaks either way; handed over only once Lifeblood is gone.
+            val stuck = record == null || record.state == HandoverState.HANDED && !taker
+            HandoverNotice.update(app, stuck, unreadable = record == null, takerInstalled = taker)
         }
     }
 
@@ -122,6 +153,10 @@ object Handover {
 
     fun apply(event: HandoverEvent): HandoverOutcome = synchronized(lock) {
         val app = context ?: return HandoverOutcome.Refused(HandoverRefusal.UNREADABLE)
+        // Nothing new begins in a process that is about to end.
+        if (restarting && (event is HandoverEvent.Freeze || event is HandoverEvent.BeginReturn)) {
+            return HandoverOutcome.Refused(HandoverRefusal.WRONG_STATE)
+        }
         val before = record()
         val step = when {
             before != null -> handoverStep(role, before, event, clock(app))
@@ -137,8 +172,14 @@ object Handover {
         if (next != before) {
             // Before FROZEN is saved: a process that dies right after still unfreezes.
             if (next.state == HandoverState.FROZEN && before?.state != HandoverState.FROZEN) setUnfreezeAlarm(app, next)
-            if (!save(app, next)) return HandoverOutcome.Refused(HandoverRefusal.NOT_SAVED)
-            if (started && next.state == HandoverState.ACTIVE && before?.state != HandoverState.ACTIVE) restart(app)
+            val restarts = started && next.state == HandoverState.ACTIVE && before?.state != HandoverState.ACTIVE
+            // Before the save: the gate must not open for even a moment in this process.
+            if (restarts) restarting = true
+            if (!save(app, next)) {
+                if (restarts) restarting = false
+                return HandoverOutcome.Refused(HandoverRefusal.NOT_SAVED)
+            }
+            if (restarts) restart(app)
         }
         return when (step) {
             is HandoverStep.Next -> HandoverOutcome.Done(next)
@@ -182,6 +223,7 @@ object Handover {
     fun refusal(): String {
         val state = record()?.state
         return when {
+            restarting -> "Not now · restarting, try again in a moment"
             state == null -> "Not now · the hand-over record can't be read"
             role == HandoverRole.GIVER && state == HandoverState.FROZEN -> "Not now · Lifeblood is copying"
             role == HandoverRole.GIVER -> "Not now · Lifeblood is in charge"
@@ -208,14 +250,18 @@ object Handover {
         return File(dir, "$FILE.xml").exists() || File(dir, "$FILE.xml.bak").exists()
     }
 
+    private fun firstSaveMark(app: Context) = File(app.noBackupFilesDir, FIRST_SAVE)
+
     private fun prefs(app: Context) = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     private fun read(app: Context): HandoverRecord? {
-        if (!exists(app)) {
-            return HandoverRecord(if (role == HandoverRole.GIVER) HandoverState.ACTIVE else HandoverState.NEW)
-        }
+        val initial = HandoverRecord(if (role == HandoverRole.GIVER) HandoverState.ACTIVE else HandoverState.NEW)
+        if (!exists(app)) return initial
         val saved = prefs(app)
-        val state = HandoverState.entries.find { it.name == saved.getString(KEY_STATE, null) } ?: return null
+        val state = HandoverState.entries.find { it.name == saved.getString(KEY_STATE, null) }
+            // A death inside the first save: it never returned, so nothing was answered or given away.
+            // A later save keeps the file before it, which Android puts back itself.
+            ?: return if (firstSaveMark(app).exists()) initial else null
         return HandoverRecord(
             state = state,
             epoch = saved.getLong(KEY_EPOCH, 0L),
@@ -228,6 +274,8 @@ object Handover {
 
     /** `commit()`: the new state counts only once it is on disk. Caller holds [lock]. */
     private fun save(app: Context, record: HandoverRecord): Boolean {
+        val mark = firstSaveMark(app)
+        if (!exists(app) && runCatching { mark.createNewFile() }.isFailure) return false
         val saved = prefs(app).edit()
             .putString(KEY_STATE, record.state.name)
             .putLong(KEY_EPOCH, record.epoch)
@@ -237,6 +285,7 @@ object Handover {
             .putString(KEY_MOVED, record.moved)
             .commit()
         if (saved) {
+            mark.delete()
             current = record
             flow.value = record
         }
@@ -262,32 +311,81 @@ object Handover {
         alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, atElapsedMs, target)
     }
 
-    internal fun setUnfreezeAlarm(app: Context, record: HandoverRecord) =
-        alarm(app, record.callElapsedMs + FREEZE_TIMEOUT_MS, HandoverReceiver.ACTION_UNFREEZE)
+    internal fun setUnfreezeAlarm(app: Context, record: HandoverRecord) {
+        val now = SystemClock.elapsedRealtime()
+        // Never in the past (a timeout that could not be saved would wake the phone every few
+        // seconds), never more than a timeout ahead (a time from before a reboot).
+        val at = (record.callElapsedMs + FREEZE_TIMEOUT_MS).coerceIn(now + ALARM_MIN_MS, now + FREEZE_TIMEOUT_MS)
+        alarm(app, at, HandoverReceiver.ACTION_UNFREEZE)
+    }
+
+    private fun wakeIn(app: Context, ms: Long) {
+        runCatching { alarm(app, SystemClock.elapsedRealtime() + ms, HandoverReceiver.ACTION_WAKE) }
+    }
 
     /**
-     * Ends this process about 2 s from now with a wake alarm behind it. Never a loop: only a change
-     * made after work started restarts, and the next process finds nothing left to change.
+     * Ends this process about 2 s from now with a wake alarm behind it, once work that had started is
+     * over: the sync lock, the notes mutex and the receipts lock are held and no receipt is running.
+     * After [RESTART_WORK_LIMIT_MS] it ends anyway, so a stuck call can't leave the gate shut for
+     * good; a receipt still running is then reported `failed:interrupted` by a later sync and is
+     * never run again. Never a loop: only a change made after work started restarts, and the next
+     * process finds nothing left to change.
      */
     private fun restart(app: Context) {
-        runCatching { alarm(app, SystemClock.elapsedRealtime() + WAKE_DELAY_MS, HandoverReceiver.ACTION_WAKE) }
+        wakeIn(app, WAKE_DELAY_MS)
         Thread {
             SystemClock.sleep(RESTART_DELAY_MS)
-            // A deliberate death must not count towards safe mode.
-            runCatching { (app.applicationContext as? FolioApp)?.beforeRestart() }
-            Process.killProcess(Process.myPid())
+            val folio = app.applicationContext as? FolioApp
+            if (folio != null) {
+                runCatching {
+                    runBlocking {
+                        withTimeoutOrNull(RESTART_WORK_LIMIT_MS) {
+                            // Null: a lock was not free in time; ask again.
+                            while (
+                                holdingWorkLocks(folio) {
+                                    while (folio.receipts.anyRunning()) delay(RUNNING_POLL_MS)
+                                    end(folio) // with the locks still held
+                                } == null
+                            ) delay(RUNNING_POLL_MS)
+                        }
+                    }
+                }
+            }
+            end(app)
         }.start()
+    }
+
+    private fun end(app: Context) {
+        // A deliberate death must not count towards safe mode.
+        runCatching { (app.applicationContext as? FolioApp)?.beforeRestart() }
+        // The first wake may already have been used up by this process.
+        wakeIn(app, WAKE_DELAY_MS)
+        Process.killProcess(Process.myPid())
+    }
+
+    /**
+     * An alarm reached the process that is about to end. The broadcast is held, so the phone stays
+     * awake for the restart thread (its sleep and waits stop while suspended), and the alarm is set
+     * again for whatever comes after this hold.
+     */
+    internal fun holdForRestart(app: Context, pending: BroadcastReceiver.PendingResult) {
+        wakeIn(app, WAKE_AGAIN_MS)
+        Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, HOLD_MS)
     }
 }
 
 /** The unfreeze alarm and the wake after a restart (the process start itself does that work). */
 class HandoverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ACTION_UNFREEZE) return
-        Handover.apply(HandoverEvent.Check)
-        val record = Handover.record() ?: return
-        // A call moved the deadline on: the alarm sets itself again.
-        if (record.state == HandoverState.FROZEN) Handover.setUnfreezeAlarm(context.applicationContext, record)
+        val app = context.applicationContext
+        if (intent.action == ACTION_UNFREEZE && !Handover.restarting) {
+            Handover.apply(HandoverEvent.Check)
+            val record = Handover.record()
+            // A call moved the deadline on, or the timeout could not be saved: set it again.
+            if (record?.state == HandoverState.FROZEN) Handover.setUnfreezeAlarm(app, record)
+        }
+        // Also when the timeout just applied is what started the restart.
+        if (Handover.restarting) Handover.holdForRestart(app, goAsync())
     }
 
     companion object {

@@ -36,6 +36,7 @@ class ApprovalActivity : Activity() {
         val app = application as? FolioApp
         // A closed gate just closes: no refusal is written.
         if (app == null || app.safeMode || !Handover.mayWork()) {
+            if (Handover.restarting) Handover.say()
             finish()
             return
         }
@@ -97,6 +98,7 @@ class ApprovalActivity : Activity() {
                         return@launch
                     }
                     if (!claimRunning(app, outboxId, nowIso)) {
+                        if (!Handover.mayWork()) Handover.say()
                         Approvals.clear(app, outboxId)
                         return@launch
                     }
@@ -124,6 +126,7 @@ class ApprovalActivity : Activity() {
                 return@launch
             }
             if (!claimRunning(app, outboxId, nowIso)) {
+                if (!Handover.mayWork()) Handover.say()
                 Approvals.clear(app, outboxId)
                 return@launch
             }
