@@ -4,6 +4,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.AppIndex
+import com.folio.launcher.data.OwnApps
 import com.folio.launcher.data.Ranking
 import com.folio.launcher.data.RingerController
 import java.time.Instant
@@ -182,7 +183,7 @@ internal class AppsTool(private val app: Context) : PhoneTool {
         var last: Pair<String, String>? = null
         for (stat in stats) {
             val pkg = stat.packageName ?: continue
-            if (pkg == app.packageName || pkg !in byPackage) continue
+            if (OwnApps.has(pkg) || pkg !in byPackage) continue
             val ms = stat.totalTimeInForeground
             if (ms > 0L) foreground[pkg] = maxOf(foreground[pkg] ?: 0L, ms)
             val usedAt = stat.lastTimeUsed

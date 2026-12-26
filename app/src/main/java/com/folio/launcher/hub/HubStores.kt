@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONArray
@@ -29,6 +30,8 @@ internal class HubEventsStore(context: Context) {
     }
     private val lock = Any()
     private var epoch = 0L
+    @Volatile
+    private var unsaved = false
     private val events = ArrayList<JsonObject>()
     private val shown = LinkedHashSet<String>()
 
@@ -36,44 +39,68 @@ internal class HubEventsStore(context: Context) {
         load()
     }
 
-    fun enqueue(event: JsonObject) = synchronized(lock) {
-        if (!Handover.mayWork()) return@synchronized
-        addEvent(event)
-        persistLocked()
+    // The gate's lock first, then [lock]: a freeze lands before the event or after it is queued,
+    // and [flush] waits for what was queued.
+    fun enqueue(event: JsonObject) {
+        Handover.ifWorking {
+            synchronized(lock) {
+                addEvent(event)
+                persistLocked()
+            }
+        }
     }
 
     /** Called off main. Don't expose a workout change to sync or the UI before its atomic write. */
     fun saveWorkout(event: JsonObject): Boolean {
         val gen = synchronized(lock) { epoch }
         return writer.submit<Boolean> {
-            synchronized(lock) {
-                if (gen != epoch || !Handover.mayWork()) return@synchronized false
-                val before = events.toList()
-                if (!addEvent(event)) return@synchronized false
-                val saved = runCatching {
-                    val raw = toJson().toString()
-                    raw.toByteArray().size <= MAX_FILE_BYTES && writeAtomic(file, temp, raw)
-                }.getOrDefault(false)
-                if (!saved) {
-                    events.clear()
-                    events.addAll(before)
+            var saved = false
+            Handover.ifWorking {
+                synchronized(lock) {
+                    val before = events.toList()
+                    if (gen != epoch || !addEvent(event)) return@synchronized
+                    saved = runCatching {
+                        val raw = toJson().toString()
+                        raw.toByteArray().size <= MAX_FILE_BYTES && writeAtomic(file, temp, raw)
+                    }.getOrDefault(false)
+                    if (!saved) {
+                        events.clear()
+                        events.addAll(before)
+                    }
                 }
-                saved
             }
+            saved
         }.get()
     }
 
     /** Queues a `line_state: shown` for [lineId] unless one was already queued for that id. */
-    fun shownOnce(lineId: String, nowMs: Long): Boolean = synchronized(lock) {
-        if (lineId in shown || !Handover.mayWork()) return false
-        shown.add(lineId)
-        while (shown.size > MAX_SHOWN) {
-            val oldest = shown.firstOrNull() ?: break
-            shown.remove(oldest)
+    fun shownOnce(lineId: String, nowMs: Long): Boolean {
+        var queued = false
+        Handover.ifWorking {
+            synchronized(lock) {
+                if (lineId in shown) return@synchronized
+                shown.add(lineId)
+                while (shown.size > MAX_SHOWN) {
+                    val oldest = shown.firstOrNull() ?: break
+                    shown.remove(oldest)
+                }
+                addEvent(HubProtocol.lineStateEvent(UUID.randomUUID().toString(), nowMs, lineId, "shown"))
+                persistLocked()
+                queued = true
+            }
         }
-        addEvent(HubProtocol.lineStateEvent(UUID.randomUUID().toString(), nowMs, lineId, "shown"))
-        persistLocked()
-        true
+        return queued
+    }
+
+    /** For the hand-over: waits for the queued writes, and tries a failed one again. */
+    fun flush(timeoutMs: Long): Boolean {
+        val done = synchronized(lock) {
+            writer.submit<Boolean> {
+                !unsaved || writeAtomic(file, temp, synchronized(lock) { toJson().toString() })
+                    .also { unsaved = !it }
+            }
+        }
+        return runCatching { done.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
     }
 
     fun pending(limit: Int): List<JsonObject> = synchronized(lock) {
@@ -121,7 +148,7 @@ internal class HubEventsStore(context: Context) {
                 if (gen != epoch) return@execute
                 toJson().toString()
             }
-            writeAtomic(file, temp, raw)
+            unsaved = !writeAtomic(file, temp, raw)
         }
     }
 
@@ -212,6 +239,8 @@ internal class HubStateStore(context: Context) {
     private val lock = Any()
     private var epoch = 0L
     private var state: HubState = load()
+    @Volatile
+    private var unsaved = false
 
     fun read(): HubState = synchronized(lock) { state }
 
@@ -226,8 +255,16 @@ internal class HubStateStore(context: Context) {
         writer.execute {
             val stale = synchronized(lock) { raw.second != epoch }
             if (stale) return@execute
-            writeAtomic(file, temp, raw.first)
+            unsaved = !writeAtomic(file, temp, raw.first)
         }
+    }
+
+    /** For the hand-over: waits for the queued writes, and tries a failed one again. */
+    fun flush(timeoutMs: Long): Boolean {
+        val done = writer.submit<Boolean> {
+            !unsaved || writeAtomic(file, temp, toJson(read()).toString()).also { unsaved = !it }
+        }
+        return runCatching { done.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
     }
 
     fun clear() {

@@ -83,9 +83,10 @@ client-MCP phone socket and writes on a press.
   OpenCode." A permission has Deny and a hold-to-approve-once (never "always"), and the approve
   control exists only when the action, resources and message are shown whole.
 - Invisible characters and stray emoji selectors (one after text that takes none, such as a letter)
-  make a form read-only and a permission deny-only. Ordinary emoji such as ❤️ pass everywhere. The
-  joiners that joined emoji and some languages' writing need pass in a form's fields, not in its
-  title or a permission.
+  make a form read-only and a permission deny-only. A single emoji with its selector, such as
+  ❤️, passes everywhere. The joiners and variation selectors that joined emoji and some languages'
+  writing need, a CRLF line end and the flags of England, Scotland and Wales also pass in a form's
+  fields, not in its title or a permission.
 - A press takes its answer at touch-down from the ask it showed (its id and a fingerprint of the
   displayed text, `PeekFingerprint`), re-reads that session's asks, and sends one POST only if id
   and fingerprint still match; one answer at a time app-wide.
@@ -369,7 +370,7 @@ for them. Agents can still use `home_show`. The board still filters out sessions
   only be denied here. A field shape Opagent can't answer (a number, hidden, `when`, `external`, a
   constraint) shows "Answer this one in OpenCode." instead. So does a form with a stray
   emoji selector, or an invisible character that emoji and ordinary writing don't need there (in its
-  title, any joiner); a permission with either can only be denied.
+  title, any invisible character at all); a permission with either can only be denied.
 - Two 350 ms clocks, counted separately. A tap on the dimmed home closes the docket only once
   350 ms have passed since it opened, checked as the tap ends, so the double tap's second tap lands
   there without closing it. The controls ignore any press that began less than 350 ms after the

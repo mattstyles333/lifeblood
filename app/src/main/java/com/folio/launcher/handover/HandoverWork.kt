@@ -27,7 +27,7 @@ internal suspend fun stopWork(app: FolioApp) {
 }
 
 /**
- * Runs [block] with the sync lock and the notes mutex held, after any receipt claim in progress has
+ * Runs [block] with the sync lock and the two notes mutexes held, after any receipt claim in progress has
  * finished (later claims see the closed gate, so save that state first). Null when a lock wasn't
  * free within 10 s; nothing ran.
  */
@@ -37,8 +37,13 @@ internal suspend fun <T : Any> holdingWorkLocks(app: FolioApp, block: suspend ()
     try {
         if (!NotesOutbox.lock.lockWithin(LOCK_WAIT_MS)) return null
         try {
-            if (!app.receipts.barrier(LOCK_WAIT_MS)) return null
-            return block()
+            if (!NotesOutbox.editLock.lockWithin(LOCK_WAIT_MS)) return null
+            try {
+                if (!app.receipts.barrier(LOCK_WAIT_MS)) return null
+                return block()
+            } finally {
+                NotesOutbox.editLock.unlock()
+            }
         } finally {
             NotesOutbox.lock.unlock()
         }

@@ -40,7 +40,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     fun allowed() = SoundChannels.enabled(app, SoundRole.Nudge)
 
     @Synchronized fun enable(value: Boolean) {
-        store.enabled = value
+        if (!Handover.ifWorking { store.enabled = value }) return Handover.say()
         replan()
     }
 

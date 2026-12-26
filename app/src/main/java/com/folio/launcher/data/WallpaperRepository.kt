@@ -23,6 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class WallpaperRepository(private val context: Context) : PrintFiles {
+    /** Held while the print is renamed; the hand-over copies it under this. */
+    internal val swapLock = Any()
+
     val file: File get() = File(context.filesDir, "wallpaper.jpg")
     private val prevFile: File get() = File(context.filesDir, "wallpaper.prev.jpg")
     private val nextFile: File get() = File(context.filesDir, "wallpaper.next.jpg")
@@ -74,16 +77,15 @@ class WallpaperRepository(private val context: Context) : PrintFiles {
     }
 
     override suspend fun addToRoll(uri: Uri): String? = withContext(Dispatchers.IO) {
-        val dest = runCatching {
-            rollDir.mkdirs()
-            File.createTempFile("photo", ".jpg", rollDir)
-        }.getOrNull() ?: return@withContext null
-        if (runCatching { encodeForPrint(uri, dest) }.getOrDefault(false)) {
-            dest.name
-        } else {
-            dest.delete()
-            null
-        }
+        // Written outside the roll and renamed in, so a hand-over never copies half a picture.
+        val temp = runCatching { File.createTempFile("photo", ".jpg", context.cacheDir) }
+            .getOrNull() ?: return@withContext null
+        val dest = File(rollDir, temp.name)
+        val saved = runCatching {
+            encodeForPrint(uri, temp) && (rollDir.isDirectory || rollDir.mkdirs()) && temp.renameTo(dest)
+        }.getOrDefault(false)
+        if (!saved) temp.delete()
+        dest.name.takeIf { saved }
     }
 
     override suspend fun showFromRoll(name: String): Boolean = withContext(Dispatchers.IO) {
@@ -147,17 +149,21 @@ class WallpaperRepository(private val context: Context) : PrintFiles {
     }
 
     override suspend fun swapWithPrev(): Boolean = withContext(Dispatchers.IO) {
-        if (!prevExists()) return@withContext false
+        synchronized(swapLock) { swap() }
+    }
+
+    private fun swap(): Boolean {
+        if (!prevExists()) return false
         val tmp = File(context.filesDir, "wallpaper.swap.jpg")
         if (tmp.exists()) tmp.delete()
         val hadCurrent = file.exists()
-        if (hadCurrent && !file.renameTo(tmp)) return@withContext false
+        if (hadCurrent && !file.renameTo(tmp)) return false
         if (!prevFile.renameTo(file)) {
             if (hadCurrent) tmp.renameTo(file)
-            return@withContext false
+            return false
         }
         if (tmp.exists()) tmp.renameTo(prevFile)
-        exists()
+        return exists()
     }
 
     @SuppressLint("MissingPermission")
@@ -190,7 +196,7 @@ class WallpaperRepository(private val context: Context) : PrintFiles {
         file.copyTo(prevFile, overwrite = true)
     }
 
-    private fun promoteNext() {
+    private fun promoteNext(): Unit = synchronized(swapLock) {
         if (!nextFile.exists() || nextFile.length() <= 0L) return
         stashCurrentAsPrev()
         if (file.exists()) file.delete()

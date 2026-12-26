@@ -88,6 +88,9 @@ internal class HubSync(
     /** Held by one sync, connect or disconnect at a time; the hand-over takes it to stop work. */
     internal val syncLock = Mutex()
 
+    /** For the hand-over, under [syncLock]: the sync state is on disk. */
+    internal fun flushState(timeoutMs: Long): Boolean = stateStore.flush(timeoutMs)
+
     /** Keep a cards read and its pending-event overlay together across ack and hub changes. */
     suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { read() }
 
@@ -329,6 +332,7 @@ internal class HubSync(
         var ackNeeded = false
         val result = syncLock.withLock {
             if (!HubAttempt.isCurrent(attempt)) return@withLock HubConnectResult.Cancelled
+            if (!Handover.mayWork()) return@withLock HubConnectResult.Refused(Handover.refusal())
             val outcome = performSync(
                 address = url,
                 token = secret,
@@ -379,6 +383,8 @@ internal class HubSync(
         updateStatus { HubStatus(configured = false) }
         scope.launch {
             syncLock.withLock {
+                // A freeze that got the lock first has copied all this; keep it as it was copied.
+                if (!Handover.mayWork()) return@withLock Handover.say()
                 clearFeed()
                 eventsStore.clear()
                 stateStore.clear()

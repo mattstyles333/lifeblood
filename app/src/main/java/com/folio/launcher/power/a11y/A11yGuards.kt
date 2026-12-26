@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.provider.Telephony
 import android.telecom.TelecomManager
+import com.folio.launcher.data.OwnApps
 import com.folio.launcher.notify.Approvals
 import com.folio.launcher.phone.actions.HubControl
 
@@ -42,8 +43,9 @@ internal object A11yGuards {
     ): String? {
         val pkg = activePackage ?: return null
         if (pkg in protectedApps) return "refused:protected_app"
-        if (op == A11yOp.ScreenRead) return null
-        if (pkg == ownPackage) return "refused:own_app"
+        // It may read itself, as it can picture itself (`screen`), but never another of the owner's apps.
+        if (op == A11yOp.ScreenRead) return if (pkg != ownPackage && OwnApps.has(pkg)) "refused:own_app" else null
+        if (pkg == ownPackage || OwnApps.has(pkg)) return "refused:own_app"
         if (pkg in messagingApps) return "refused:messaging_app"
         if (pkg == SYSTEM_UI_PACKAGE && (op == A11yOp.Type || op == A11yOp.Tap || op == A11yOp.Scroll)) {
             return "refused:systemui"

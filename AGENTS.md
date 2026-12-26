@@ -19,9 +19,10 @@ no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 1
 - **Never "always".** A permission sent to OpenCode is approved once (hold) or denied; "always" is never sent. Android grants for hub actions are given on the phone itself (Settings › Hub control and system dialogs); a send action still needs a tap for that exact text or command.
 - **Nothing of a session's content is logged.** No titles, text, prompts or URLs; telemetry carries names, codes and statuses only.
 - **Health Connect:** Gym Finish can write a strength session with its own grant. With the owner's grants in Settings › Health, the phone can show sleep, steps, heart, workouts, distance, calories, weight, body fat, blood oxygen, respiratory rate and VO2 max. Never log readings or send them to telemetry. Only existing snapshot fields go to the owner's hub; allowed agents get only existing readings, times and exercise titles and types (never notes or routes). Dashboard history stays on the phone.
+- **One exported provider of Opagent's own**, `handover/HandoverProvider` (`docs/hub.md`, Hand-over): it gives all of the owner's data and keys to Lifeblood and to nothing else. Every entry checks the caller's user, package and pinned certificate first; never loosen that, add a method without it, or declare its authority in another app.
 - **No secrets in the build, the repo or prose.** Never build an API key or server credential, or any Firebase client value, into the APK, repo or CI (the hub sends its public FCM client config at runtime); never write
   the diagnostics URL in code, tests, docs or commits; the OpenRouter key and the OpenCode pair live only in `Prefs`. No cleartext.
-- **Release only through a tag.** Never `gh release create` by hand. One exception: the old `folio-launcher` repo holds one hand-made copy of v2.24.4, only so that older phones find their way; nothing else is ever released there.
+- **Release only through a tag.** Never `gh release create` by hand. One exception: the old-name `folio-launcher` repo holds one hand-made copy of the current Opagent 2.24.x, only so that phones find their way; nothing else is ever released there.
 
 ## Layout
 

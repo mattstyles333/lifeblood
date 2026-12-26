@@ -343,8 +343,12 @@ class PrintController(
         withClaim {
             // Read again under the claim: a double-tap may have moved the roll on meanwhile.
             val now = prefsStore.data.first()
-            val at = rollNext(now.rollAt, now.rollFiles.size)
-            if (now.rollDay != day && at != null) showRoll(now, at)
+            var at = rollNext(now.rollAt, now.rollFiles.size)
+            if (now.rollDay != day) {
+                // A photo the roll names but the phone lacks is passed over, not waited on for ever.
+                var left = now.rollFiles.size
+                while (at != null && left-- > 0 && !showRoll(now, at)) at = rollNext(at, now.rollFiles.size)
+            }
             null
         }
     }

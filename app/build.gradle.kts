@@ -49,10 +49,15 @@ android {
         applicationId = "com.folio.launcher"
         minSdk = 31
         targetSdk = 35
-        versionCode = 100
-        versionName = "2.24.4"
+        versionCode = 101
+        versionName = "2.24.5"
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")
+        // The hand-over's provider is Opagent's alone: two installed apps can't declare one authority.
+        val giver = applicationId == "com.folio.launcher"
+        manifestPlaceholders["handoverAuthority"] =
+            if (giver) "com.folio.launcher.handover" else "$applicationId.handover_off"
+        manifestPlaceholders["handoverOn"] = giver.toString()
     }
 
     signingConfigs {

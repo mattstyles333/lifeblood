@@ -21,14 +21,19 @@ import androidx.activity.viewModels
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -40,6 +45,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.folio.launcher.handover.HandoverBanner
 import com.folio.launcher.telemetry.Telemetry
 import com.folio.launcher.data.HomeLine
 import com.folio.launcher.data.PrintController
@@ -320,83 +326,88 @@ class MainActivity : ComponentActivity() {
                     exitTransition = { fadeOut(tween(180)) },
                 ) {
                     composable("home") {
-                        HomeScreen(
-                            state = state,
-                            idleEpoch = idleEpoch,
-                            requestedPage = requestedPage,
-                            onPageHandled = { requestedPage = null },
-                            launches = state.launches,
-                            onLaunch = { viewModel.launch(it) },
-                            onAppInfo = { viewModel.openAppInfo(it) },
-                            onPin = { slot, app -> viewModel.pin(slot, app) },
-                            onReorder = { from, to -> viewModel.reorderRail(from, to) },
-                            onSetRinger = { viewModel.setRinger(it) },
-                            onOpenSettings = { nav.navigate("settings") },
-                            onOpenHealth = { nav.navigate("settings?start=health") },
-                            onPickPhoto = { openPhotoPicker() },
-                            onSetDefault = { openHomeRole() },
-                            onSkipRole = { viewModel.skipRole() },
-                            onSkipWallpaper = { viewModel.skipWallpaper() },
-                            onUseSystemWallpaper = { viewModel.useSystemWallpaper() },
-                            onOpenDnd = { viewModel.startAccessWalk() },
-                            onSkipAccess = { viewModel.skipAccess() },
-                            onSilentHint = {
-                                viewModel.dismissSilentHint()
-                                viewModel.openAccess(AccessScreen.Dnd)
-                            },
-                            onMediaHint = {
-                                viewModel.dismissMediaHint()
-                                viewModel.openAccess(AccessScreen.Media)
-                            },
-                            onNextBing = { viewModel.nextPrint() },
-                            onPreviousTrack = { viewModel.previousTrack() },
-                            onPlayPause = { viewModel.playPause(this@MainActivity) },
-                            onSkipTrack = { viewModel.skipTrack() },
-                            onOpenPlayer = { viewModel.openPlayer(this@MainActivity) },
-                            onHideApp = { viewModel.hideApp(it) },
-                            onAskAi = { viewModel.openAi(this@MainActivity, it) },
-                            onAskOpenCode = { text, project, ticket, token ->
-                                viewModel.askOpenCode(text, project, ticket, token)
-                            },
-                            onAskResultShown = { viewModel.clearAskResult() },
-                            onNewAskToken = { viewModel.mintAskToken() },
-                            onOpenGoogleSearch = { viewModel.openGoogleSearch(this@MainActivity) },
-                            searchHint = searchHint,
-                            onSearchQuery = viewModel::onSearchQuery,
-                            onSearchOpen = viewModel::onSearchOpened,
-                            searchPicks = searchPicks,
-                            onSearchPick = viewModel::recordSearchPick,
-                            onSearchSend = { target, text -> viewModel.sendTo(this@MainActivity, target, text) },
-                            onSearchMusic = { viewModel.playMusic(this@MainActivity, it) },
-                            onSearchOpenCode = { text, project, ticket, token ->
-                                viewModel.askOpenCode(text, project, ticket, token, fromSearch = true)
-                            },
-                            shortcuts = { viewModel.shortcuts(it) },
-                            onShortcut = { viewModel.startShortcut(it) },
-                            onOpenPeek = { session ->
-                                viewModel.reportsDrawnLines()
-                                viewModel.openPeek(session)
-                            },
-                            onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },
-                            onHoldSession = {
-                                viewModel.reportsDrawnLines()
-                                viewModel.openInOpenCode(this@MainActivity, it)
-                            },
-                            peekOnce = viewModel::peekOnce,
-                            onHomeLineTap = { line -> tapHomeLine(line) },
-                            onOpenLink = noticeActions::openLink,
-                            onHomeLineDismiss = viewModel::dismissHomeLine,
-                            onSendPeekAnswer = viewModel::sendFormAnswer,
-                            onDenyPeekPermission = { id, fingerprint -> viewModel.answerPermission(id, fingerprint, approve = false) },
-                            onApprovePeekPermission = { id, fingerprint -> viewModel.answerPermission(id, fingerprint, approve = true) },
-                            onSendFollowUp = viewModel::sendFollowUp,
-                            onTogglePassHeld = viewModel::togglePassHeld,
-                            onServicePlayed = viewModel::markServicePlayed,
-                            onQuickAnswer = viewModel::sendQuickAnswer,
-                            onClosePeek = { viewModel.closePeek() },
-                            onPeekNoticeShown = viewModel::noticeShown,
-                            onPassPageShown = { passPage = it },
-                        )
+                        Box {
+                            HomeScreen(
+                                state = state,
+                                idleEpoch = idleEpoch,
+                                requestedPage = requestedPage,
+                                onPageHandled = { requestedPage = null },
+                                launches = state.launches,
+                                onLaunch = { viewModel.launch(it) },
+                                onAppInfo = { viewModel.openAppInfo(it) },
+                                onPin = { slot, app -> viewModel.pin(slot, app) },
+                                onReorder = { from, to -> viewModel.reorderRail(from, to) },
+                                onSetRinger = { viewModel.setRinger(it) },
+                                onOpenSettings = { nav.navigate("settings") },
+                                onOpenHealth = { nav.navigate("settings?start=health") },
+                                onPickPhoto = { openPhotoPicker() },
+                                onSetDefault = { openHomeRole() },
+                                onSkipRole = { viewModel.skipRole() },
+                                onSkipWallpaper = { viewModel.skipWallpaper() },
+                                onUseSystemWallpaper = { viewModel.useSystemWallpaper() },
+                                onOpenDnd = { viewModel.startAccessWalk() },
+                                onSkipAccess = { viewModel.skipAccess() },
+                                onSilentHint = {
+                                    viewModel.dismissSilentHint()
+                                    viewModel.openAccess(AccessScreen.Dnd)
+                                },
+                                onMediaHint = {
+                                    viewModel.dismissMediaHint()
+                                    viewModel.openAccess(AccessScreen.Media)
+                                },
+                                onNextBing = { viewModel.nextPrint() },
+                                onPreviousTrack = { viewModel.previousTrack() },
+                                onPlayPause = { viewModel.playPause(this@MainActivity) },
+                                onSkipTrack = { viewModel.skipTrack() },
+                                onOpenPlayer = { viewModel.openPlayer(this@MainActivity) },
+                                onHideApp = { viewModel.hideApp(it) },
+                                onAskAi = { viewModel.openAi(this@MainActivity, it) },
+                                onAskOpenCode = { text, project, ticket, token ->
+                                    viewModel.askOpenCode(text, project, ticket, token)
+                                },
+                                onAskResultShown = { viewModel.clearAskResult() },
+                                onNewAskToken = { viewModel.mintAskToken() },
+                                onOpenGoogleSearch = { viewModel.openGoogleSearch(this@MainActivity) },
+                                searchHint = searchHint,
+                                onSearchQuery = viewModel::onSearchQuery,
+                                onSearchOpen = viewModel::onSearchOpened,
+                                searchPicks = searchPicks,
+                                onSearchPick = viewModel::recordSearchPick,
+                                onSearchSend = { target, text -> viewModel.sendTo(this@MainActivity, target, text) },
+                                onSearchMusic = { viewModel.playMusic(this@MainActivity, it) },
+                                onSearchOpenCode = { text, project, ticket, token ->
+                                    viewModel.askOpenCode(text, project, ticket, token, fromSearch = true)
+                                },
+                                shortcuts = { viewModel.shortcuts(it) },
+                                onShortcut = { viewModel.startShortcut(it) },
+                                onOpenPeek = { session ->
+                                    viewModel.reportsDrawnLines()
+                                    viewModel.openPeek(session)
+                                },
+                                onOpenInOpenCode = { viewModel.openSession(this@MainActivity, it) },
+                                onHoldSession = {
+                                    viewModel.reportsDrawnLines()
+                                    viewModel.openInOpenCode(this@MainActivity, it)
+                                },
+                                peekOnce = viewModel::peekOnce,
+                                onHomeLineTap = { line -> tapHomeLine(line) },
+                                onOpenLink = noticeActions::openLink,
+                                onHomeLineDismiss = viewModel::dismissHomeLine,
+                                onSendPeekAnswer = viewModel::sendFormAnswer,
+                                onDenyPeekPermission = { id, fingerprint -> viewModel.answerPermission(id, fingerprint, approve = false) },
+                                onApprovePeekPermission = { id, fingerprint -> viewModel.answerPermission(id, fingerprint, approve = true) },
+                                onSendFollowUp = viewModel::sendFollowUp,
+                                onTogglePassHeld = viewModel::togglePassHeld,
+                                onServicePlayed = viewModel::markServicePlayed,
+                                onQuickAnswer = viewModel::sendQuickAnswer,
+                                onClosePeek = { viewModel.closePeek() },
+                                onPeekNoticeShown = viewModel::noticeShown,
+                                onPassPageShown = { passPage = it },
+                            )
+                            HandoverBanner(
+                                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(16.dp),
+                            )
+                        }
                     }
                     composable(
                         "settings?start={start}",
