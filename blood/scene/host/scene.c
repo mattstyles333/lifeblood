@@ -382,6 +382,13 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         if (s->offscreen) break; // a desk picture is made in one tick
         return stage_things(&s->gpu, at) ? BUILDING : NO_DEVICE;
     }
+    // And a kind's pipelines one a tick: all of them at once is the longest wait of a first switch.
+    const uint32_t need[] = { s->world.hand.to, s->world.hand.from,
+        s->panel_count || s->world.hand.from != SCENE_NONE ? SCENE_KINDS : SCENE_NONE }; // the last is FLAT
+    for (uint32_t i = 0; i < 3 && !s->offscreen; i++) {
+        if (need[i] > SCENE_KINDS || s->gpu.passes[need[i]].whole) continue;
+        return gpu_pass_step(&s->gpu, need[i]) ? BUILDING : NO_DEVICE;
+    }
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
     const uint32_t kind = picture.hand.to;

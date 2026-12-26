@@ -61,6 +61,8 @@ class SceneLoop(
     private val cache: String,
     /** Told on the scene thread whether there is a scene. */
     private val alive: (Boolean) -> Unit,
+    /** Asked on the main thread for a new surface: a lost scene has painted this one, and no GPU can have it after. */
+    private val renew: () -> Unit,
 ) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -214,6 +216,8 @@ class SceneLoop(
                 if (scene == 0L || lost) paintPlain()
             }
             if (next == kind && !kindStale) return@post
+            // Another theme is another try: a new surface resets the scene's count of failures.
+            if (lost && next != kind) main.post(renew)
             kind = next
             kindStale = true
             ask()

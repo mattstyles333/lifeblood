@@ -194,6 +194,28 @@ fn off_page(end_: math.Vec4, by: math.Vec4, high: f32) -> math.Vec4 {
     last
 }
 
+/// `off_page` moving the point no further than it must, so that the end follows a swipe without steps.
+fn just_off_page(end_: math.Vec4, by: math.Vec4, high: f32) -> math.Vec4 {
+    let last = end_
+    let dx = last.x - by.x
+    let dy = last.y - by.y
+    let x = 0.5 * (last.x + by.x)
+    let y = 0.5 * (last.y + by.y)
+    let r = last.z + 0.02
+    if x < -r || x > 1.0 + r || y < -r || y > high + r { return last }
+    // How far along its own way the end has to go to leave by each side it is heading for; the nearest wins.
+    let go: f32 = 4.2
+    if dx < 0.0 { go = std.num.min(go, 2.0 * (-r - x) / dx) }
+    if dx > 0.0 { go = std.num.min(go, 2.0 * (1.0 + r - x) / dx) }
+    if dy < 0.0 { go = std.num.min(go, 2.0 * (-r - y) / dy) }
+    if dy > 0.0 { go = std.num.min(go, 2.0 * (high + r - y) / dy) }
+    // A hair past the edge, so the next look finds it off.
+    go += 0.001
+    last.x += go * dx
+    last.y += go * dy
+    last
+}
+
 /// The point of piece `k` at `t`, the same curve the shaders draw.
 fn strand_at(s: [math.Vec4; 10], k: u64, t: f32) -> (f32, f32) {
     let u = 1.0 - t
@@ -354,13 +376,8 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     }
     // The top end stays off the page, also half way between two views.
     spine[0] = off_page(spine[0], spine[1], high)
-    // And the bottom one as Home leaves: half way between two other views it could end on the page.
-    let gone = off_page(spine[9], spine[8], high)
-    let away = 1.0 - v.x / sum
-    let tip = spine[9]
-    tip.x = mix_f(tip.x, gone.x, away)
-    tip.y = mix_f(tip.y, gone.y, away)
-    spine[9] = tip
+    // And the bottom one: between two views it could end on the page.
+    spine[9] = just_off_page(spine[9], spine[8], high)
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
     // He swells out of it where it passes through him; where it does not, there is nothing behind him.
     let (lx, _) = strand_level(spine, mid)
