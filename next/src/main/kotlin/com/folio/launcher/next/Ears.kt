@@ -3,8 +3,6 @@ package com.folio.launcher.next
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import com.folio.launcher.R
 import com.folio.launcher.notebook.Hex
@@ -30,15 +28,7 @@ internal class Ears(
     private var hex: Hex? = null
 
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-        .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build())
-        // Not for a duck: a message's chime doesn't end the phrase.
-        .setOnAudioFocusChangeListener {
-            if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) off()
-        }
-        .build()
-
-    // A call that rings without a sound asks for no audio focus, but it does change the mode.
+    // A call ends the phrase. No audio focus is asked for: Hex is another app, and may ask for it or stop on losing it.
     private val calls = AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) off() }
     private var holding = false
 
@@ -58,6 +48,10 @@ internal class Ears(
             askPermission()
             return
         }
+        if (audio.mode != AudioManager.MODE_NORMAL) {
+            _state.update { it.copy(note = "Not during a call") }
+            return
+        }
         said.clear()
         _state.update { it.copy(mic = "listening", heard = "", note = "") }
         runCatching {
@@ -75,10 +69,9 @@ internal class Ears(
                     release()
                     _state.update { it.copy(mic = "done") }
                 },
-                // Not before it listens: a recogniser that asks for the focus as it starts would take it from us.
-                ready = ::hold,
             )
             hex = session
+            hold()
             session.start()
         }.onFailure {
             cancel()
@@ -119,14 +112,12 @@ internal class Ears(
         if (holding) return
         holding = true
         audio.addOnModeChangedListener(context.mainExecutor, calls)
-        audio.requestAudioFocus(focus)
     }
 
     private fun release() {
         if (!holding) return
         holding = false
         audio.removeOnModeChangedListener(calls)
-        audio.abandonAudioFocusRequest(focus)
     }
 
     private fun hear(words: String) {

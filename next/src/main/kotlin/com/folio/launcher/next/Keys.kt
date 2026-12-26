@@ -1,6 +1,8 @@
 package com.folio.launcher.next
 
+import android.app.KeyguardManager
 import android.content.res.Configuration
+import android.os.PowerManager
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
@@ -16,6 +18,8 @@ import com.folio.launcher.telemetry.Telemetry
  * - [opened] (the field was opened, or clicked again by TalkBack) starts a round.
  * - A keyboard that came up and then left while the window kept the focus was sent away by the owner (Back, a swipe):
  *   nothing asks again until [opened], or until Android brings it up itself after a tap on the field.
+ * - A keyboard that leaves as the screen goes off, or as another window takes over within [LEFT_MS], was taken, not
+ *   sent away.
  * - The focus coming back starts a round if the keyboard was up when it went, or never came.
  * - The cursor leaving the field (Search closed) ends everything.
  *
@@ -24,6 +28,8 @@ import com.folio.launcher.telemetry.Telemetry
  */
 internal class Keys(private val view: View) {
     private val input = view.context.getSystemService(InputMethodManager::class.java)
+    private val power = view.context.getSystemService(PowerManager::class.java)
+    private val keyguard = view.context.getSystemService(KeyguardManager::class.java)
 
     private var field = ""
     private var startedAt = 0L
@@ -38,18 +44,37 @@ internal class Keys(private val view: View) {
     private var rose = false
     private var away = false
     private var upAtLoss = false
+    /** It left with the screen off or locked. */
+    private var taken = false
     private var moving = false
 
     private val look = Runnable { look() }
 
-    // Waits a moment: a screen going off can take the keyboard before it takes the focus.
-    private val left = Runnable {
-        if (!view.hasWindowFocus() || visibleNow()) return@Runnable
-        away = true
-        view.removeCallbacks(look)
-        tell("shown")
-    }
     private var leaving = false
+
+    // Waits a moment: a screen going off or another window can take the keyboard before it takes the focus.
+    private val left: Runnable = object : Runnable {
+        override fun run() {
+            // Without the focus it was taken, and [windowFocus] has it.
+            if (!view.hasWindowFocus() || visibleNow()) return
+            if (!power.isInteractive || keyguard.isKeyguardLocked) {
+                // The focus may go long after, or never: looked at until the phone is in use again.
+                taken = true
+                view.postDelayed(this, DARK_MS)
+                return
+            }
+            if (taken) {
+                taken = false
+                leaving = false
+                rose = false
+                start()
+                return
+            }
+            away = true
+            view.removeCallbacks(look)
+            tell("shown")
+        }
+    }
 
     /** Set on a parent of the interface's view, which keeps its own. */
     val animation = object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
@@ -79,6 +104,7 @@ internal class Keys(private val view: View) {
         rose = false
         upAtLoss = false
         leaving = false
+        taken = false
         visible = visibleNow()
         view.removeCallbacks(left)
         start()
@@ -94,6 +120,7 @@ internal class Keys(private val view: View) {
             rose = true
             away = false
             leaving = false
+            taken = false
             view.removeCallbacks(left)
         } else if (rose) {
             leaving = true
@@ -104,16 +131,17 @@ internal class Keys(private val view: View) {
     fun windowFocus(focused: Boolean) {
         if (field.isEmpty()) return
         if (!focused) {
-            upAtLoss = !away && (leaving || visibleNow())
+            upAtLoss = !away && (leaving || taken || visibleNow())
             leaving = false
+            taken = false
             view.removeCallbacks(left)
             view.removeCallbacks(look)
             return
         }
         visible = visibleNow()
         if (away || (rose && !upAtLoss)) return
-        // Still up: from here on, its leaving is the owner's doing.
-        rose = visible
+        // It may still be counted as up and be on its way out: the round finds out.
+        rose = false
         upAtLoss = false
         start()
     }
@@ -199,6 +227,7 @@ internal class Keys(private val view: View) {
         /** When a round looks, in ms after its start. */
         val LOOKS = longArrayOf(0, 50, 120, 250, 450, 700, 1000, 1500)
         const val SETTLE_MS = 250L
-        const val LEFT_MS = 200L
+        const val LEFT_MS = 500L
+        const val DARK_MS = 500L
     }
 }

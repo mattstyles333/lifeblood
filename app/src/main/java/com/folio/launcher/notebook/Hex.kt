@@ -37,7 +37,6 @@ internal class Hex(
     private val once: Boolean = false,
     private val partial: ((String) -> Unit)? = null,
     private val ended: () -> Unit = {},
-    private val ready: () -> Unit = {},
 ) : RecognitionListener {
     private val recognizer = SpeechRecognizer.createSpeechRecognizer(context, component)
     private val handler = Handler(Looper.getMainLooper())
@@ -131,9 +130,7 @@ internal class Hex(
         }
     }
 
-    override fun onReadyForSpeech(params: Bundle?) {
-        if (!closed && !stopping) ready()
-    }
+    override fun onReadyForSpeech(params: Bundle?) = Unit
     override fun onRmsChanged(rmsdB: Float) = Unit
     override fun onBufferReceived(buffer: ByteArray?) = Unit
     override fun onPartialResults(partialResults: Bundle?) {
