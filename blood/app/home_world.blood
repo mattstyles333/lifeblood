@@ -94,6 +94,8 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
         _ => c.model.line.clone()
     }
     v.stack("home", ui.Box { w: .Fill, h: .Fixed { pt: head_h(c) } }) { mut v =>
+        // Where he stands across (pet.blood): the middle, behind the scene's desk.
+        v.rect("him", ui.Box { w: .Fill, h: .Fill })
         v.col("front", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
             v.rect("mark_floor", ui.Box { w: .Fill, h: .Fixed { pt: date_h(c) } })
             v.decorative()

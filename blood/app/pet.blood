@@ -124,9 +124,10 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         quote = world || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
-    // While Home is not built, as when the sheet is up, the last place stands.
+    // While Home is not built, as when the sheet is up, the last place stands. So it does while the pages move: the
+    // node slides with Home, and the scene, the touch and TalkBack's box stay where the pages rested.
     let across = f.c.pet.across
-    if f.c.model.pet.on && f.sheet == 0.0 && w.rect_of(within(.Home).child("home")) is .Some(_) {
+    if f.c.model.pet.on && f.sheet == 0.0 && !f.travelling(w) && w.rect_of(within(.Home).child("home")) is .Some(_) {
         let at = f.c.width * 0.5
         if w.rect_of(pet_holder()) is .Some(r) { at = r.x + r.w * 0.5 }
         across = pet_inside(f.c, at, tall)
