@@ -24,6 +24,7 @@ pub enum Msg {
     Voice { hub: bool }
     HealthConnect
     HealthRead
+    AllowNotifications
     Play { i: u64 }
     Channel { i: u64 }
     AddSounds
@@ -99,6 +100,7 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
     for i in 0..day.sources.len() { if day.sources[i].on { on += 1 } }
     let count = "$on of ${day.sources.len()} kinds of line ${if on == 1 { "is" } else { "are" }} on Home."
     kit.headline(mut v, c.look, "headline", if day.why != "" { "${day.why}." } else { count.clone() })
+    if day.why == "" { kit.text(mut v, c.look, "shared", .Meta, "Changes to Home lines are shared across your devices.", .Soft) }
     v.col("sources", ui.Box { gap: 4.0 }) { mut v =>
         for i in 0..day.sources.len() {
             let src = day.sources[i]
@@ -286,6 +288,7 @@ priv fn draw_links(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.
         }
         kit.notice_line(mut v, c.look, "hub-said", h.notice, .Accent)
         kit.text(mut v, c.look, "hub-sends", .Meta, next.settings_access.EVERY_SYNC, .Soft)
+        kit.text(mut v, c.look, "hub-texts", .Meta, "Syncs send no message or notification text; hub actions can, with Hub control on.", .Soft)
         if h.set {
             pick(mut v, c, "hub-change", "Change the hub connection", "Change the connection", false, false, .ConnectHub)
             held(mut v, s, c, "hub-off", "Hold to disconnect", "Hold to disconnect the hub", HUB)
@@ -330,6 +333,10 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
         pick(mut v, c, "connect", "Choose readings from Health Connect", "Choose readings", false, false, .HealthConnect)
     }
     if !health.reading { pick(mut v, c, "read", "Read now from Health Connect", "Read now", false, false, .HealthRead) }
+    // The trial has no hub and no agents to send to.
+    if slice.agents.control is .Some(_) {
+        kit.text(mut v, c.look, "where", .Body, "Exercise titles and types go too. Health numbers, times, titles and types go only to your own hub and the agents you allow. They are never logged or put in diagnostics.")
+    }
     let gives = next.settings_access.gives(slice, "health")
     if gives != "" { kit.text(mut v, c.look, "agents", .Body, gives) }
     v.col("readings", ui.Box { gap: 8.0 }) { mut v =>
@@ -344,6 +351,12 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
 
     if slice.sounds is .Some(sounds) {
         kit.section(mut v, c.look, "sounds", "Sounds")
+        if sounds.blocked == "" {
+            kit.text(mut v, c.look, "allowed", .Meta, "Notifications are allowed.", .Soft)
+        } else {
+            let allow = kit.Setting { label: "Allow notifications", state: sounds.blocked.clone(), waiting: true }
+            kit.value_row(mut v, c.look, "allow", allow, .AllowNotifications)
+        }
         v.col("roles", ui.Box { gap: c.look.gap }) { mut v =>
             for i in 0..sounds.roles.len() {
                 let role = sounds.roles[i]
@@ -359,6 +372,7 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
         }
         if sounds.adding { kit.progress(mut v, c.look, "adding", "Adding the sounds") }
         else { pick(mut v, c, "add", "Add to phone: Opagent's sounds", "Add to phone", false, false, .AddSounds) }
+        kit.text(mut v, c.look, "add-help", .Meta, "So WhatsApp and other apps can use them", .Soft)
     }
 }
 
@@ -419,6 +433,7 @@ pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmd
         }
         .HealthConnect => out.send(.HealthConnect)
         .HealthRead => out.send(.HealthRefresh)
+        .AllowNotifications => out.send(.Fix { id: "notifications" })
         .Play { i } => if slice.sounds is .Some(x) && i < x.roles.len() { out.send(.SoundPlay { id: x.roles[i].id.clone() }) }
         .Channel { i } => if slice.sounds is .Some(x) && i < x.roles.len() { out.send(.SoundOpen { id: x.roles[i].id.clone() }) }
         .AddSounds => out.send(.SoundsAdd)

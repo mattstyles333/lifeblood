@@ -2,6 +2,7 @@ package com.folio.launcher.next.pages
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
@@ -111,13 +112,21 @@ internal object HealthDesk {
 
     fun connect(activity: Activity) {
         val wanted = HealthReader.PERMISSIONS.toMutableSet()
-        // Nothing here reads in the background, and Next's manifest doesn't declare it.
-        wanted.remove(HealthReader.BACKGROUND_PERMISSION)
+        // Asked with the data, as Android wants, so that hub syncs in the background can send readings too.
+        if (!offersBackground(activity)) wanted.remove(HealthReader.BACKGROUND_PERMISSION)
         optional.forEach { wanted.add("android.permission.health.READ_${it.uppercase(Locale.ROOT)}") }
         wanted.add("android.permission.health.READ_HEALTH_DATA_HISTORY")
         requestedAt = SystemClock.elapsedRealtime()
         request(activity, wanted, REQUEST)
     }
+
+    /** Whether this app's manifest declares background reading and Health Connect has it here. */
+    private fun offersBackground(context: Context): Boolean =
+        HealthReader.BACKGROUND_PERMISSION in SettingsDesk.declared(context) && runCatching {
+            HealthConnectClient.getOrCreate(context).features
+                .getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
+                HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+        }.getOrDefault(false)
 
     /** The platform's own dialog from Android 14, the Health Connect app's screen below it. */
     fun request(activity: Activity, wanted: Set<String>, code: Int) {
@@ -159,6 +168,7 @@ internal object HealthDesk {
                     HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
             }.getOrDefault(false)
         }
+        val background = withContext(Dispatchers.IO) { offersBackground(app) }
         val read = MutableStateFlow(Read())
         launch {
             var handled = asked.value
@@ -178,7 +188,7 @@ internal object HealthDesk {
         }
         val config = if (trial) flowOf(null) else app.hubConfig.state
         combine(repo.history, config, range, read) { history, c, days, now ->
-            slice(history, c?.zone ?: ZoneId.systemDefault(), c?.routine?.bedBy, days, now, historySupported)
+            slice(history, c?.zone ?: ZoneId.systemDefault(), c?.routine?.bedBy, days, now, historySupported, background)
         }.collect { send(it) }
     }.distinctUntilChanged()
 
@@ -190,6 +200,7 @@ internal object HealthDesk {
     /** `home/HealthPage.kt` as values. */
     private fun slice(
         data: HealthHistory?, zone: ZoneId, bedBy: String?, range: Int, read: Read, historySupported: Boolean,
+        background: Boolean,
     ): HealthSlice {
         val today = LocalDate.now()
         val heading = "Health · ${today.format(DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.UK))}"
@@ -233,7 +244,8 @@ internal object HealthDesk {
             body = body(data.days, days.last().spo2Pct),
             source = (names?.let { "From $it · read " } ?: "Read ") + time(data.readAt, zone),
             connectMore = !data.granted.containsAll(optional) ||
-                (historySupported && "health_data_history" !in data.granted),
+                (historySupported && "health_data_history" !in data.granted) ||
+                (background && "health_data_in_background" !in data.granted),
         )
     }
 
