@@ -42,7 +42,10 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         f.pet_say(PET_HIDDEN)
         let read = f.c.pet.read
         f.c.pet.read = false
-        return read
+        // A quote that arrives meanwhile is measured afresh before it is shown.
+        let fitted = f.c.pet.fitted
+        if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
+        return read || fitted != f.c.pet.fitted
     }
     if !f.c.model.pet.on {
         top = 0.0
@@ -74,7 +77,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         tall = PET_TALL * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
 
-        let words = "${f.c.model.home.quote}\n${f.c.model.home.author}\n${f.c.width}\n${f.c.look.pt(15.0)}"
+        let words = pet_words(f.c)
         if words != f.c.pet.said_of {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
@@ -104,6 +107,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     changed
 }
 
+/// The quote and what its height depends on.
+priv fn pet_words(c: next.Ctx) -> str {
+    "${c.model.home.quote}\n${c.model.home.author}\n${c.width}\n${c.look.pt(15.0)}"
+}
+
 /// Tells the shell where he stands, once for each change.
 priv fn Frame.pet_say(mut f: Frame, now: str) {
     if now == f.c.pet.told { return }
@@ -125,7 +133,8 @@ pub fn Frame.pet_tap(mut f: Frame, x: f32, y: f32) {
 /// Him for TalkBack: one element, never seen, and it takes no touches.
 priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
-    let label = if c.model.pet.state.is_empty() { "Bloody" } else { "Bloody, ${c.model.pet.state}" }
+    let name = c.model.pet.name
+    let label = if c.model.pet.state.is_empty() { name.clone() } else { "${name}, ${c.model.pet.state}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
         v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
         v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>

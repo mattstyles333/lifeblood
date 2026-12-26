@@ -90,6 +90,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
+    private var stirredNs = Long.MIN_VALUE / 2
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -395,6 +396,12 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
             petStale = false
             ifThere { Scene.pet(scene, petInput?.let { petValues(it) }) }
         }
+        // A drag on the dock row moves nothing the scene is told of, and no shader may be compiled under a finger.
+        val dragged = movedNs
+        if (dragged != stirredNs) {
+            stirredNs = dragged
+            ifThere { Scene.stir(scene) }
+        }
         val x = pointerX
         val y = pointerY
         if (stateStale || x != sentX || y != sentY) {
@@ -423,6 +430,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private fun petValues(him: PetInput): FloatArray = floatArrayOf(
         him.state.toFloat(), him.weather.toFloat(), him.hat.toFloat(), him.calm.toFloat(), him.touches.toFloat(),
         him.busy, him.lookX, him.lookY, petPlace.feet, petPlace.tall, if (petPlace.shown) 1f else 0f, if (hot) 1f else 0f,
+        him.kind.toFloat(),
     )
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */

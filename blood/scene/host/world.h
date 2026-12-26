@@ -68,7 +68,7 @@ uint32_t scene_world_points(SignalPoint *points, size_t count);
 uint32_t scene_world_mesh(uint32_t seed, SceneVertex *vertices, size_t vertex_count, uint16_t *indices, size_t index_count);
 
 // Bloody: `PetInput`, `PetPlace`, `PetFrame` and `Theme` in Blood.
-typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; } PetInput;
+typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; uint32_t kind; } PetInput;
 typedef struct PetPlace { float x, y, tall, aspect; } PetPlace;
 typedef struct PetTheme { uint32_t sky, horizon, ground, accent; float strength; } PetTheme;
 // The shaders' block, then how many to draw.
@@ -89,6 +89,7 @@ void scene_host_set_surface(OpagentScene *scene, void *window, uint32_t width, u
 void scene_host_resize(OpagentScene *scene, uint32_t width, uint32_t height);
 void scene_host_set_state(OpagentScene *scene, const OpagentSceneState *state);
 void scene_host_touch(OpagentScene *scene, float x, float y);
+void scene_host_stir(OpagentScene *scene);
 void scene_host_set_pet(OpagentScene *scene, const OpagentPet *pet);
 void scene_host_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);
 void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);

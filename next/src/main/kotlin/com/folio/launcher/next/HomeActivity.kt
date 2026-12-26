@@ -153,7 +153,7 @@ class HomeActivity : Activity() {
             LookSlice(theme.wire, state.motionSpeed.scale, calm, hour)
         }
         // Collected on the main thread, where [PetFeed] lives; the publisher reads the result from its own.
-        val petSlice = MutableStateFlow(PetSlice(false, ""))
+        val petSlice = MutableStateFlow(PetSlice(false, "", ""))
         scope.launch {
             combine(pets.pet, model.state, calm, hour) { chosen, state, still, at ->
                 pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still)
