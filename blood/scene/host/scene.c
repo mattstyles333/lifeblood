@@ -862,7 +862,7 @@ static void take_wishes(OpagentScene *s) {
     if (w->has_state) {
         const OpagentSceneState *a = &w->state, *b = &s->world.state;
         // All but the finger: a covered scene does not follow the hand.
-        if (a->time_of_day != b->time_of_day || a->calm != b->calm || a->kind != b->kind || a->agents != b->agents
+        if (a->time_of_day != b->time_of_day || a->calm != b->calm || a->kind != b->kind || a->agents != b->agents || a->year != b->year
             || a->page != b->page || a->accent != b->accent || a->theme_strength != b->theme_strength
             || a->sky != b->sky || a->horizon != b->horizon || a->ground != b->ground) s->news = true;
         scene_world_state(&s->world, &w->state);

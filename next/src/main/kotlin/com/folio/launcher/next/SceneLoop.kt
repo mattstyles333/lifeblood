@@ -214,7 +214,7 @@ class SceneLoop(
                 crossing = false
             }
             if (scene != 0L) Scene.shown(scene, now)
-            // The C side keeps one year for every loop, and another's (the bedside's plain one) may have come after ours.
+            // The C side keeps one year for every loop, and another loop's may have come after ours.
             if (now) yearStale = true
             handler.removeCallbacks(away)
             if (now) {
