@@ -22,6 +22,9 @@ import com.folio.launcher.data.RingerController
 /** Long enough after leaving Opagent for the next app to have resumed. */
 private const val LEFT_MS = 3_000L
 
+/** One more look for a window that couldn't be read while an app was opening. */
+private const val AGAIN_MS = 1_000L
+
 /** The most usage history read in one go. */
 private const val HISTORY_MS = 60 * 60_000L
 
@@ -45,6 +48,7 @@ internal class ScrollLimit(private val app: Application) {
 
     private val timer = Runnable { look(Why.Timer) }
     private val left = Runnable { look(Why.Left) }
+    private val again = Runnable { look(Why.Timer) }
     private val calls = AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) buzz.stop() }
 
     private val screen = object : BroadcastReceiver() {
@@ -93,6 +97,13 @@ internal class ScrollLimit(private val app: Application) {
         look(Why.Other)
     }
 
+    /** The minutes changed: the time spent stands, the buzzes start over. */
+    fun minutesChanged() {
+        buzz.stop()
+        keep(stretch.copy(nextMs = null, level = 0))
+        changed()
+    }
+
     fun connected(it: AccessibilityService) {
         service = it
         handler.removeCallbacks(left)
@@ -104,6 +115,7 @@ internal class ScrollLimit(private val app: Application) {
         if (service !== it) return
         service = null
         handler.removeCallbacks(timer)
+        handler.removeCallbacks(again)
         buzz.stop()
         if (store.on) look(Why.Other)
     }
@@ -135,6 +147,7 @@ internal class ScrollLimit(private val app: Application) {
     private fun forget() {
         handler.removeCallbacks(timer)
         handler.removeCallbacks(left)
+        handler.removeCallbacks(again)
         cancelAlarm()
         buzz.stop()
         keep(Stretch())
@@ -158,7 +171,10 @@ internal class ScrollLimit(private val app: Application) {
         when {
             watcher != null -> {
                 // What can't be seen says nothing: the last answer stands.
-                val front = usable() && (inFront(watcher, store.counted()) ?: (stretch.since != null))
+                val seen = inFront(watcher, store.counted())
+                val front = usable() && (seen.front ?: (stretch.since != null))
+                handler.removeCallbacks(again)
+                if (seen.unsure && why != Why.Timer) handler.postDelayed(again, AGAIN_MS)
                 val wake = apply(front, SystemClock.elapsedRealtime(), limitMs + AWAY_RESET_MS)
                 handler.removeCallbacks(timer)
                 if (wake != null) handler.postDelayed(timer, wake - SystemClock.elapsedRealtime())
@@ -166,6 +182,7 @@ internal class ScrollLimit(private val app: Application) {
             RingerController.hasUsageAccess(app) -> read(why)
             // No way to tell. The stretch stays: at process start the Accessibility service is not connected yet.
             else -> {
+                handler.removeCallbacks(timer)
                 cancelAlarm()
                 buzz.stop()
             }
@@ -196,10 +213,13 @@ internal class ScrollLimit(private val app: Application) {
         val counting = front && screens == 0 && usable()
         val wake = apply(counting, now, null)
         val away = stretch.awayAt
+        // The timer is on time while the process lives; the alarm may be held back without exact alarm access.
+        handler.removeCallbacks(timer)
+        if (wake != null) handler.postDelayed(timer, wake - now)
         when {
             wake != null -> setAlarm(wake)
             // One look later for what was opened after the first, and no more.
-            why == Why.Left -> setAlarm(now + limitMs)
+            why == Why.Left || why == Why.Unlocked -> setAlarm(now + limitMs)
             // Just left a counted app: one look when the stretch would end.
             away != null && now - away < AWAY_RESET_MS -> setAlarm(away + AWAY_RESET_MS)
             else -> cancelAlarm()

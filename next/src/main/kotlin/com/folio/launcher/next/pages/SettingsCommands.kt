@@ -94,7 +94,11 @@ internal class SettingsCommands(
         when (name) {
             "limit" -> on?.let { wanted -> limit { it.store.on = wanted } }
             "limit_minutes" -> (c["minutes"] as? JsonPrimitive)?.intOrNull?.let { minutes ->
-                limit { it.store.minutes = minutes }
+                app.limit?.let {
+                    it.store.minutes = minutes
+                    it.minutesChanged()
+                    SettingsDesk.touch()
+                }
             }
             "limit_app" -> c.text("pkg").let { pkg ->
                 if (pkg.isNotEmpty() && on != null) limit { it.store.count(pkg, on) }
