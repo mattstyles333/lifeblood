@@ -7,8 +7,8 @@ namespace next.settings_extras
 pub const KEYS: [str; 7] = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage"]
 /// Under these ids the shell sends the pictures, after the looks' own.
 pub const FIRST_STILL: u32 = 9
-/// The pictures' shape, as `Stills.kt` cuts them.
-priv const PICTURE: f32 = 2.25
+/// Every picture's height; its width is the page's (`Stills.kt` cuts to that shape on a 360 pt phone).
+priv const PICTURE_H: f32 = 120.0
 
 priv const LOOKS: [str; 4] = ["theme", "cast", "strand", "world"]
 priv const LOOK_NAMES: [str; 4] = ["Your look", "Cast", "Strand", "Workshop"]
@@ -99,9 +99,8 @@ priv fn picture(mut v: ui.View<Msg>, c: next.Ctx, key: str) {
         let id = c.stills.image(FIRST_STILL + i.to_u32())
         if id.is_none() { return }
         let w = c.width - 2.0 * c.look.page_pad
-        let h = w / PICTURE
         let round = v.style(ui.Style { radius: c.look.corner_panel })
-        v.image_styled("picture", ui.Size { w, h }, id, round)
+        v.image_styled("picture", ui.Size { w, h: PICTURE_H }, id, round)
         v.decorative()
     }
 }
@@ -109,11 +108,12 @@ priv fn picture(mut v: ui.View<Msg>, c: next.Ctx, key: str) {
 /// A switch under a section's head. `set` is the word of the command.
 priv fn toggle(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, help: str, on: bool) {
     let set = key.clone()
-    kit.switch_row(mut v, c.look, key, kit.Setting { label: label.clone(), help: help.clone() }, on, |want| .Set { key: set.clone(), value: "$want" })
+    kit.switch_row(mut v, c.look, key, kit.Setting { label: label.clone(), help: help.clone(), bare: true }, on, |want| .Set { key: set.clone(), value: "$want" })
 }
 
-/// One of a few, under its own words: side by side while they fit, else one under another.
-priv fn choice(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, names: [str], values: [str], now: str) {
+/// One of a few, under its own words: side by side while they fit, else one under another. `tried` puts "Try it" at
+/// the right of the words.
+priv fn choice(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, names: [str], values: [str], now: str, tried: bool = false) {
     let n = names.len()
     let at: u64 = 0
     for i in 0..n { if values[i] == now { at = i } }
@@ -121,7 +121,14 @@ priv fn choice(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, names: [s
     // Four side by side are full at the ordinary size; three hold one size more.
     let across = scale <= 10.5 || (n <= 3 && scale <= 13.5)
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        kit.text(mut v, c.look, "label", .Body, label)
+        if tried {
+            v.row("line", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
+                v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "label", .Body, label) }
+                kit.wide_button(mut v, c.look, "try", "Try it", .Quiet, .Try, "Try the feel", .Hug)
+            }
+        } else {
+            kit.text(mut v, c.look, "label", .Body, label)
+        }
         if across {
             kit.tabs(mut v, c.look, "of", names, at, |i| .Set { key: key.clone(), value: values[i].clone() })
         } else {
@@ -150,7 +157,7 @@ priv fn bedside(c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
         }
         choice(mut v, c, "bedsideLook", "Its look", LOOK_NAMES, LOOKS, e.bedside_look)
         v.col("shows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            toggle(mut v, c, "bedsideNext", "Tomorrow's first event", "", e.bedside_next)
+            toggle(mut v, c, "bedsideNext", "Your next event", "", e.bedside_next)
             toggle(mut v, c, "bedsideAlarm", "Your next alarm", "", e.bedside_alarm)
             toggle(mut v, c, "bedsideCharge", "Battery charge", "", e.bedside_charge)
             if slice.sounds is .Some(sounds) {
@@ -183,12 +190,8 @@ priv fn away(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
 priv fn feel(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "feel") { mut v =>
         kit.title_row(mut v, c.look, "Feel", "Each look answers your finger with its own touch.")
-        choice(mut v, c, "feel", "How much you feel it", FEEL_NAMES, FEELS, e.feel)
-        if e.feel == "off" {
-            kit.text(mut v, c.look, "still", .Meta, "No feel under your finger. A session that needs you still buzzes.", .Soft)
-        } else {
-            kit.value_row(mut v, c.look, "try", kit.Setting { label: "Try it" }, .Try)
-        }
+        choice(mut v, c, "feel", "How much you feel it", FEEL_NAMES, FEELS, e.feel, e.feel != "off")
+        if e.feel == "off" { kit.text(mut v, c.look, "still", .Meta, "No feel under your finger. A session that needs you still buzzes.", .Soft) }
     }
 }
 

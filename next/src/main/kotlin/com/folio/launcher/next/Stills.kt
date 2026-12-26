@@ -1,6 +1,7 @@
 package com.folio.launcher.next
 
 import android.content.res.AssetManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.core.graphics.scale
 import kotlinx.coroutines.CoroutineScope
@@ -29,9 +30,16 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
             if (id == 0) return@mapNotNull null
             val path = if (extra == null) "looks/$name.webp" else "extras/$extra.webp"
             runCatching { assets.open(path).use(BitmapFactory::decodeStream) }.getOrNull()
-                ?.let { id to if (extra == null) it.scale(WIDTH, HEIGHT) else it.scale(EXTRA_WIDTH, EXTRA_HEIGHT) }
+                ?.let { id to if (extra == null) it.scale(WIDTH, HEIGHT) else cut(it, EXTRA_WIDTH, EXTRA_HEIGHT) }
         }
         return IconBook.write(found.map { it.first }, found.map { it.second })
+    }
+
+    /** The middle of [picture] in the shape wanted, at that size. */
+    private fun cut(picture: Bitmap, width: Int, height: Int): Bitmap {
+        val w = minOf(picture.width, picture.height * width / height).coerceAtLeast(1)
+        val h = minOf(picture.height, picture.width * height / width).coerceAtLeast(1)
+        return Bitmap.createBitmap(picture, (picture.width - w) / 2, (picture.height - h) / 2, w, h).scale(width, height)
     }
 
     private companion object {
@@ -41,8 +49,8 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
         /** `settings_extras.KEYS`, whose ids follow the looks'. */
         val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage")
 
-        /** 2.25 to 1; seven are under 4 MB. */
-        const val EXTRA_WIDTH = 540
+        /** 2.75 to 1, the page's width by 120 pt; seven are under 5 MB. */
+        const val EXTRA_WIDTH = 660
         const val EXTRA_HEIGHT = 240
 
         /** Seven of these fit in what the icons leave of the host's 16 MiB. */

@@ -10,6 +10,8 @@ pub struct Setting {
     pub state: str = ""
     pub disabled: bool = false
     pub waiting: bool = false
+    /// A switch that writes no "On" or "Off" under itself; a screen reader still hears it.
+    pub bare: bool = false
 }
 
 /// A switch drawn from what the slice says. `set` gets the value wanted, which is the other one.
@@ -25,7 +27,7 @@ pub fn switch_row<Msg>(mut v: ui.View<Msg>, look: Look, key: str, s: Setting, on
         }
         v.row("body", ui.Box { min_h: TOUCH + 8.0, gap: look.gap, align: .Center, pad: pads(0.0, 8.0) }) { mut v =>
             if !s.disabled { v.decorative() }
-            words(mut v, look, s, state)
+            words(mut v, look, s, if s.bare && s.state == "" { "" } else { state.clone() })
             v.stack("switch", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { opacity: if s.disabled { 0.4 } else { 1.0 } }) }) { mut v => track(mut v, look, at, press) }
         }
     }
