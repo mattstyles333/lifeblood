@@ -12,7 +12,7 @@
 
 const int ASK = 1, WORKING = 2, COMING = 3, DONE = 4;
 // Pieces of the strand; then twelve arms, one a mark; then the swell round the pet.
-const int PIECES = 8, ARMS = 8, SWELL = 20, BEADS = 6;
+const int PIECES = 8, SWELL = 20, BEADS = 6;
 // The field keeps distances from `-INSIDE` to `OUTSIDE` widths; its thickness up to `THICK`.
 const float OUTSIDE = 0.14, INSIDE = 0.46, THICK = 0.30;
 const ivec2 TILES = ivec2(12, 26);

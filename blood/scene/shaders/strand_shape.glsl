@@ -6,7 +6,10 @@ struct Arm {
     float root, neck, head, pale, there; // there 0: the mark has no arm
 };
 
-vec2 root_of(int i) { return (i & 1) == 0 ? f.own[11 + i / 2].xy : f.own[11 + i / 2].zw; }
+vec2 root_of(int i) {
+    if (i >= 10) return vec2(f.own[2 * (i - 10)].w, f.own[2 * (i - 10) + 1].w);
+    return (i & 1) == 0 ? f.own[11 + i / 2].xy : f.own[11 + i / 2].zw;
+}
 
 // The arm of mark `i`. A thing at work has one on Sessions only: on Home it is a bead inside.
 Arm arm_of(int i) {
