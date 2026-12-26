@@ -61,6 +61,7 @@ internal data class PetInput(
     val lookX: Float,
     val lookY: Float,
     val kind: Int,
+    val feel: Int = 0,
 )
 
 /**

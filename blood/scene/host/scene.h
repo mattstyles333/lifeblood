@@ -61,7 +61,7 @@ typedef struct OpagentSceneStats {
     uint64_t lazy_committed; // how much of that the GPU really backs
 } OpagentSceneStats;
 
-// Bloody. The first eight mirror `PetInput` in ../pet.blood; the rest say where he stands.
+// Bloody. The first eight, and `feel` at the end, mirror `PetInput` in ../pet.blood; the rest say where he stands.
 typedef struct OpagentPet {
     uint32_t state, weather, hat, calm, touches;
     float busy, look_x, look_y;
@@ -73,6 +73,7 @@ typedef struct OpagentPet {
                                 // his ground for the whole window, so no step of a drag allocates, frees or waits
     float head;                 // how far above his feet what he holds may reach, as a part of the window's height;
                                 // 0 is no limit
+    uint32_t feel;              // how his day has been (`PetInput.feel`): 0 nothing, 1 to 4; any other is 0
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.

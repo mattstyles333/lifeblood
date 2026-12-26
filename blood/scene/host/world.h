@@ -68,7 +68,7 @@ uint32_t scene_world_points(SignalPoint *points, size_t count);
 uint32_t scene_world_mesh(uint32_t seed, SceneVertex *vertices, size_t vertex_count, uint16_t *indices, size_t index_count);
 
 // Bloody: `PetInput`, `PetPlace`, `PetFrame` and `Theme` in Blood.
-typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; uint32_t kind; } PetInput;
+typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; uint32_t kind, feel; } PetInput;
 typedef struct PetPlace { float x, y, tall, aspect, head; } PetPlace;
 typedef struct PetTheme { uint32_t sky, horizon, ground, accent; float strength; } PetTheme;
 // The shaders' block, then how many to draw.

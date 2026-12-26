@@ -443,7 +443,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private fun petValues(him: PetInput): FloatArray = floatArrayOf(
         him.state.toFloat(), him.weather.toFloat(), him.hat.toFloat(), him.calm.toFloat(), him.touches.toFloat(),
         him.busy, him.lookX, him.lookY, petPlace.feet, petPlace.tall, if (petPlace.shown) 1f else 0f, if (hot) 1f else 0f,
-        him.kind.toFloat(), if (petPlace.roams) 1f else 0f, petPlace.head,
+        him.kind.toFloat(), if (petPlace.roams) 1f else 0f, petPlace.head, him.feel.toFloat(),
     )
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */

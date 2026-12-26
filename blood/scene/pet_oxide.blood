@@ -33,19 +33,28 @@ fn oxide_stroke(mut l: PetList, x: f32, y: f32, half: f32, bend: f32, thick: f32
     }
 }
 
-fn oxide_face(mut l: PetList, c: [f32; 30], blink: f32) {
+fn oxide_face(mut l: PetList, c: [f32; 35], t: f32, blink: f32) {
     let lx = c[CH_LOOK_X] * 0.11
     let ly = c[CH_LOOK_Y] * 0.075
     let open = std.num.clamp(c[CH_EYES], 0.0, 1.15) * blink
     let shut = std.num.clamp(1.0 - open * 2.2, 0.0, 1.0)
     for i in 0..2u64 {
         let side: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let x = side * 0.46 + lx
-        let y = 1.17 + ly
+        let (dx, dy) = pet_swirl(c[CH_DIZZY], i, t)
+        let x = side * 0.46 + lx + dx
+        let y = 1.17 + ly + dy
         if shut < 0.98 {
             let proud = 0.055 - 0.09 * std.num.clamp(c[CH_GLASSES], 0.0, 1.0)
             l.add(pet_ball(v3(x, y, oxide_front(x, y) + proud), 0.112, v3(0.95, 1.12 * std.num.max(open, 0.2), 0.75), PET_BEAN + 10.0, PET_INK, 1.0))
         }
+        let heavy = c[CH_SLEEPY] * (1.0 - shut)
+        // A lid lying across the top of what is left of the bead.
+        if heavy > 0.05 {
+            let top = y + 0.125 * std.num.max(open, 0.2) - 0.006
+            let z = oxide_front(x, top) + 0.075
+            l.add(pet_bean(v3(x - 0.15 * heavy, top - 0.008, z), 0.030 * heavy, v3(x + 0.15 * heavy, top - 0.008, z), 0.030 * heavy, math.Vec3.ONE, PET_BEAN + 10.0, PET_INK, 0.0))
+        }
+        pet_glint(mut l, c, v3(x, y, oxide_front(x, y) + 0.125), shut)
         if shut > 0.02 {
             oxide_stroke(mut l, x, y - 0.012, 0.10 * (0.6 + 0.4 * shut), c[CH_HAPPY] * 0.055, 0.024 * shut)
         }
@@ -63,7 +72,7 @@ fn oxide_face(mut l: PetList, c: [f32; 30], blink: f32) {
 }
 
 /// Where a claw is and how big: raised beside the shell at rest, up to call, down on the keys at work, low asleep.
-fn oxide_claw(c: [f32; 30], i: u64) -> (math.Vec3, f32) {
+fn oxide_claw(c: [f32; 35], i: u64) -> (math.Vec3, f32) {
     let side: f32 = if i == 0 { -1.0 } else { 1.0 }
     let angle = c[if i == 0 { CH_ARM_L } else { CH_ARM_R }]
     let size: f32 = if i == 0 { 1.12 } else { 0.62 }
@@ -90,7 +99,7 @@ fn oxide_claw(c: [f32; 30], i: u64) -> (math.Vec3, f32) {
 /// A point of a claw in its own plane: `u` away from the shell and `v` up, at size `k`.
 fn oxide_at(at: math.Vec3, side: f32, k: f32, u: f32, v: f32) -> math.Vec3 { at.add(v3(side * u * k, v * k, 0.0)) }
 
-fn oxide_claws(mut l: PetList, c: [f32; 30], t: f32) {
+fn oxide_claws(mut l: PetList, c: [f32; 35], t: f32) {
     let one = math.Vec3.ONE
     let flat = v3(1.0, 1.0, 0.72)
     for i in 0..2u64 {
@@ -116,7 +125,7 @@ fn oxide_claws(mut l: PetList, c: [f32; 30], t: f32) {
     }
 }
 
-fn oxide_legs(mut l: PetList, c: [f32; 30]) {
+fn oxide_legs(mut l: PetList, c: [f32; 35]) {
     let one = math.Vec3.ONE
     for i in 0..2u64 {
         let side: f32 = if i == 0 { -1.0 } else { 1.0 }
@@ -142,9 +151,9 @@ fn oxide_shell() -> PetPart {
     }
 }
 
-fn oxide_parts(mut l: PetList, c: [f32; 30], kind: u32, t: f32, blink: f32) {
+fn oxide_parts(mut l: PetList, c: [f32; 35], kind: u32, t: f32, blink: f32) {
     let one = math.Vec3.ONE
-    oxide_face(mut l, c, blink)
+    oxide_face(mut l, c, t, blink)
     oxide_legs(mut l, c)
     oxide_claws(mut l, c, t)
     pet_desk(mut l, c, t)
@@ -173,6 +182,20 @@ fn oxide_parts(mut l: PetList, c: [f32; 30], kind: u32, t: f32, blink: f32) {
         let z = oxide_front(x, y) + 0.05
         l.add(pet_bean(v3(x - 0.20, y + 0.03, z), 0.035 * glasses, v3(x + 0.20, y + 0.03, z), 0.035 * glasses, one, PET_BEAN + 10.0, rim, 0.8))
     }
+    let band = pet_band(c)
+    if band > 0.02 {
+        // Tied across the front of his shell above the eyes, and round its sides.
+        let cloth = pet_quiet(kind).scale(2.2)
+        let last = v3(0.0, 0.0, 0.0)
+        for i in 0..6u32 {
+            let s = (i.to_f32() - 2.5) / 2.5
+            let x = 0.93 * s
+            let y = 1.53 - 0.07 * s * s + (1.0 - band) * 0.4
+            let at = v3(x, y, oxide_front(x, y) + 0.025)
+            if i > 0 { l.add(pet_bean(last, 0.072 * band, at, 0.072 * band, one, PET_BEAN + 10.0, cloth, 0.0)) }
+            last = at
+        }
+    }
     let snow = c[CH_SNOW]
     if snow > 0.02 {
         // Heaps lying along the top of the shell.
@@ -198,4 +221,5 @@ fn oxide_parts(mut l: PetList, c: [f32; 30], kind: u32, t: f32, blink: f32) {
     pet_zzz(mut l, c[CH_ZZZ], t)
     if snow > 0.02 { pet_flakes(mut l, snow, t, 4) }
     pet_work(mut l, c, t)
+    pet_stars(mut l, c[CH_DIZZY], t, v3(0.0, 2.10, 0.1), 0.78)
 }
