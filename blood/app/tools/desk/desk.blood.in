@@ -80,6 +80,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     else if pull > 0.0 { f.sheet_to(mut scene, f.most() * pull, 0.0) }
                     if page == "search" {
                         f.open_layer(mut scene, .Search)
+                        f.settle(mut scene)
                         let words = said("DESK_WORDS")
                         if !words.is_empty() { f.c.fields.write("search", words) }
                     }
