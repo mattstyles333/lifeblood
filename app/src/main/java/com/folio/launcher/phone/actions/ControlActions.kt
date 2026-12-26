@@ -1,5 +1,6 @@
 package com.folio.launcher.phone.actions
 
+import com.folio.launcher.quiet.quiet
 import android.os.PowerManager
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -43,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -164,6 +166,24 @@ internal object VolumeSetAction : PhoneAction {
     }
 }
 
+/** While quiet, words an action would have shown or said arrive as a silent notice instead. */
+private fun quietNotice(
+    context: Context,
+    title: String,
+    text: String,
+    view: Intent? = null,
+    result: JsonObjectBuilder.() -> Unit,
+): ActionResult {
+    if (!HubNotices.post(context, "do-" + UUID.randomUUID(), title, text, null, null, null, view)) {
+        return ActionResult.error("failed:notify")
+    }
+    return ActionResult.ok(buildJsonObject {
+        result()
+        put("posted", true)
+        put("quiet", true)
+    })
+}
+
 private fun interruptions(context: Context): Int =
     context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
 
@@ -251,13 +271,14 @@ internal object OpenUrlAction : PhoneAction {
         return runCatching { URI(url).host?.isNotBlank() == true }.getOrDefault(false)
     }
 
-    override fun loud(context: Context, args: JsonObject): Boolean = screenOff(context)
-
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val url = args.stringArg("url") ?: return ActionResult.error("bad_args")
         // https only, ACTION_VIEW, never Intent.parseUri.
         val uri = Uri.parse(url)
         val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (screenOff(context) && quiet(context)) {
+            return quietNotice(context, "Link to open", url, view = intent) { put("url", url) }
+        }
         return try {
             context.startActivity(intent)
             ActionResult.ok(buildJsonObject { put("url", url) })
@@ -277,8 +298,6 @@ internal object NotifyAction : PhoneAction {
 
     override fun argsOk(context: Context, args: JsonObject): Boolean = HubNotices.parse(args) != null
 
-    override fun loud(context: Context, args: JsonObject): Boolean = true
-
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val notice = HubNotices.parse(args) ?: return ActionResult.error("bad_args")
         val posted = HubNotices.post(
@@ -291,7 +310,11 @@ internal object NotifyAction : PhoneAction {
             notice.sound,
         )
         if (!posted) return ActionResult.error("failed:notify")
-        return ActionResult.ok(buildJsonObject { put("posted", true) })
+        return ActionResult.ok(buildJsonObject {
+            put("posted", true)
+            // It went on the silent channel: nothing sounded and the screen stayed dark.
+            if (quiet(context)) put("quiet", true)
+        })
     }
 }
 
@@ -378,10 +401,9 @@ internal object SpeakAction : PhoneAction {
         return text.isNotBlank() && text.length <= 500
     }
 
-    override fun loud(context: Context, args: JsonObject): Boolean = true
-
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val text = args.stringArg("text") ?: return ActionResult.error("bad_args")
+        if (quiet(context)) return quietNotice(context, "Not read aloud", text) { put("spoken", false) }
         return withContext(Dispatchers.Main.immediate) {
             val appContext = context.applicationContext
             val engine = suspendCancellableCoroutine<TextToSpeech?> { continuation ->

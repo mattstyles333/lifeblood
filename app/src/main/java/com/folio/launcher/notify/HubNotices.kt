@@ -69,6 +69,8 @@ internal object HubNotices {
         channel: String?,
         action: String?,
         sound: String?,
+        /** What a tap opens instead of Opagent. */
+        view: Intent? = null,
     ): Boolean {
         SoundChannels.ensure(context)
         val role = SoundRole.fromWire(sound) ?: SoundRole.forChannel(channel)
@@ -79,7 +81,7 @@ internal object HubNotices {
         val requestCode = outboxId.hashCode()
         val open = NoticeOnce.mark(Intent(context, MainActivity::class.java).putExtra("hub_action", action.orEmpty()))
         val content = PendingIntent.getActivity(
-            context, requestCode, open,
+            context, requestCode, view ?: open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val builder = Notification.Builder(context, SoundChannels.now(context, SoundChannels.id(role)))
@@ -88,7 +90,7 @@ internal object HubNotices {
             .setContentIntent(content)
             .setAutoCancel(true)
             .setTimeoutAfter(TIMEOUT_MS)
-        if (text.isNotEmpty()) builder.setContentText(text)
+        if (text.isNotEmpty()) builder.setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
         if (action != null && action.startsWith("check:")) {
             val item = action.removePrefix("check:")
             if (item.isNotEmpty()) {
