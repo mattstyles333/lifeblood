@@ -231,8 +231,10 @@ priv fn still_of(t: kit.Theme) -> u32 {
     match t { .Signal => 1u32, .Land => 2u32, .Glass => 3u32, .Strand => 4u32, .Cast => 5u32, .World => 6u32 }
 }
 
-/// Asks for the stills while the film is on the page, and lets them go when it isn't.
+/// Asks for the stills while the page is in view, and lets them go once it has slid away. Out of view, the film is also
+/// forgotten, so that it comes back standing on the look in use.
 pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
+    if !open { s.used = 0 }
     let want = ""
     if open && !listed(c) {
         for i in 1..FILM.len() {
@@ -826,6 +828,8 @@ pub fn show(mut s: State, name: str) {
 
 priv fn enter(mut s: State, group: Group) {
     put_away(mut s)
+    // The other page's film has not followed.
+    s.used = 0
     s.at = group
     s.arriving = true
     s.read_at = .Some(group_id(s).child("title").child("hit"))
@@ -840,6 +844,7 @@ pub fn back(mut s: State) {
     s.at = .Top
     s.arriving = true
     put_away(mut s)
+    s.used = 0
 }
 
 /// Ends what was begun and not finished. Alone, this is for when Opagent goes out of sight: what was said stays, since
@@ -853,8 +858,6 @@ pub fn end_questions(mut s: State) {
 pub fn put_away(mut s: State) {
     end_questions(mut s)
     s.to_control = false
-    // The film is left at the look in use.
-    s.used = 0
     s.drag = 0.0
     s.dragging = false
     let stale: Vec<str> = []
