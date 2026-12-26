@@ -5,7 +5,7 @@ import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.hub.HubConfig.Profile
 
 /** Only called on an actual change of place. Never enforce again on a broadcast or resume. */
-internal class ProfileApplier(private val ringer: RingerController) {
+internal class ProfileApplier(private val ringer: RingerController, private val quiet: () -> Boolean) {
     fun change(profile: Profile?, returning: Boolean) {
         val mode = when (profile?.ringer) {
             "sound" -> RingerVisual.Sound
@@ -13,6 +13,12 @@ internal class ProfileApplier(private val ringer: RingerController) {
             "silent" -> if (ringer.hasPolicyAccess()) RingerVisual.Silent else RingerVisual.Vibrate
             else -> null
         }
-        ringer.changePlace(mode.takeUnless { returning }, profile?.ringVolumeMaxPct)
+        // A place may make the phone quieter while quiet, never louder: not at 03:00 because a fix wandered.
+        val louder = mode != null && quiet() && when (mode) {
+            RingerVisual.Sound -> true
+            RingerVisual.Vibrate -> ringer.readSystem() == RingerVisual.Silent
+            RingerVisual.Silent -> false
+        }
+        ringer.changePlace(mode.takeUnless { returning || louder }, profile?.ringVolumeMaxPct)
     }
 }

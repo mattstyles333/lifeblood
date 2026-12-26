@@ -1,5 +1,6 @@
 package com.folio.launcher.home
 
+import com.folio.launcher.quiet.quiet
 import android.animation.ValueAnimator
 import android.content.Context
 import android.os.PowerManager
@@ -307,7 +308,7 @@ internal class PassTicketMotion {
                 departing.remove(ghost)
             }
         }
-        if (tore) FolioBuzz.tear(context)
+        if (tore && !quiet(context)) FolioBuzz.tear(context)
     }
 }
 

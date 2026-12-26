@@ -1,5 +1,7 @@
 package com.folio.launcher.next.pages
 
+import com.folio.launcher.quiet.QuietStore
+import com.folio.launcher.quiet.pickQuietTime
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -185,6 +187,11 @@ internal class SettingsCommands(
                 )
             }
             "sounds_add" -> if (!trial) addSounds()
+            "quiet" -> if (!trial && on != null) {
+                QuietStore(activity).on = on
+                SettingsDesk.touch()
+            }
+            "quiet_time" -> if (!trial) pickQuietTime(activity, c.text("end") == "until") { SettingsDesk.touch() }
             "updates_auto" -> if (!trial && on != null) app.updates.setAutomatic(on)
             "update" -> if (!trial) update(c.text("act"))
             "diagnostics" -> if (on != null && model.state.value.diagnosticsBuiltIn) model.setDiagnostics(on)
@@ -616,7 +623,7 @@ internal class SettingsCommands(
             "disconnect", "sync_now", "jev_paste", "jev_remove", "line_source", "gym_days", "rain", "auto_file",
             "routine", "places", "place_here", "voice", "tools", "tool", "tools_allow", "change_undo", "control", "a11y",
             "shizuku", "shizuku_grant", "app_guard", "fix", "fix_dismiss", "grant", "grant_all", "sound_play",
-            "sound_open", "sounds_add", "updates_auto", "update", "diagnostics", "limit", "limit_minutes", "limit_app",
+            "sound_open", "sounds_add", "quiet", "quiet_time", "updates_auto", "update", "diagnostics", "limit", "limit_minutes", "limit_app",
             "limit_add",
         )
     }

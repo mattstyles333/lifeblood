@@ -1,5 +1,8 @@
 package com.folio.launcher.phone.actions
 
+import android.os.PowerManager
+import java.time.LocalTime
+import java.time.ZonedDateTime
 import android.app.NotificationManager
 import android.provider.AlarmClock
 import android.content.ActivityNotFoundException
@@ -53,6 +56,15 @@ internal object RingerSetAction : PhoneAction {
     override fun argsOk(context: Context, args: JsonObject): Boolean =
         args.stringArg("mode") in setOf("sound", "vibrate", "silent")
 
+    // Sound, or anything that lifts a Silent or Do not disturb, is louder.
+    override fun loud(context: Context, args: JsonObject): Boolean = when (args.stringArg("mode")) {
+        "sound" -> true
+        "vibrate" -> interruptions(context) > NotificationManager.INTERRUPTION_FILTER_ALL ||
+            context.getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_SILENT
+        // Silent is priority Do not disturb, which lets more through than total silence or alarms only.
+        else -> interruptions(context) > NotificationManager.INTERRUPTION_FILTER_PRIORITY
+    }
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val mode = args.stringArg("mode") ?: return ActionResult.error("bad_args")
         val folio = context.applicationContext as? FolioApp ?: return ActionResult.error("failed:unavailable")
@@ -81,6 +93,9 @@ internal object DndSetAction : PhoneAction {
 
     override fun argsOk(context: Context, args: JsonObject): Boolean = args.boolArg("on") != null
 
+    override fun loud(context: Context, args: JsonObject): Boolean =
+        args.boolArg("on") != true || interruptions(context) > NotificationManager.INTERRUPTION_FILTER_PRIORITY
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val on = args.boolArg("on") ?: return ActionResult.error("bad_args")
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -108,6 +123,19 @@ internal object VolumeSetAction : PhoneAction {
         return pct in 0..100
     }
 
+    // The alarm stream is left alone either way: turned down, a wake alarm may not be heard.
+    override fun loud(context: Context, args: JsonObject): Boolean {
+        val stream = when (args.stringArg("stream")) {
+            "ring" -> AudioManager.STREAM_RING
+            "media" -> AudioManager.STREAM_MUSIC
+            "notification" -> AudioManager.STREAM_NOTIFICATION
+            else -> return true
+        }
+        val audio = context.getSystemService(AudioManager::class.java)
+        val level = ((args.intArg("pct") ?: return false) * audio.getStreamMaxVolume(stream) / 100.0).roundToInt()
+        return level > audio.getStreamVolume(stream)
+    }
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val streamName = args.stringArg("stream") ?: return ActionResult.error("bad_args")
         val pct = args.intArg("pct") ?: return ActionResult.error("bad_args")
@@ -133,6 +161,12 @@ internal object VolumeSetAction : PhoneAction {
         })
     }
 }
+
+private fun interruptions(context: Context): Int =
+    context.getSystemService(NotificationManager::class.java).currentInterruptionFilter
+
+private fun screenOff(context: Context): Boolean =
+    !context.getSystemService(PowerManager::class.java).isInteractive
 
 private fun backgroundStartNeeds(context: Context): List<String> =
     if (Needs.hasHomeRole(context) || OpagentAccessibilityService.isActive(context)) {
@@ -184,6 +218,8 @@ internal object OpenAppAction : PhoneAction {
         return pkg.length <= 200 && validPackage.matches(pkg)
     }
 
+    override fun loud(context: Context, args: JsonObject): Boolean = screenOff(context)
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val pkg = args.stringArg("package") ?: return ActionResult.error("bad_args")
         val launch = context.packageManager.getLaunchIntentForPackage(pkg)
@@ -213,6 +249,8 @@ internal object OpenUrlAction : PhoneAction {
         return runCatching { URI(url).host?.isNotBlank() == true }.getOrDefault(false)
     }
 
+    override fun loud(context: Context, args: JsonObject): Boolean = screenOff(context)
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val url = args.stringArg("url") ?: return ActionResult.error("bad_args")
         // https only, ACTION_VIEW, never Intent.parseUri.
@@ -236,6 +274,8 @@ internal object NotifyAction : PhoneAction {
         listOfNotNull(Needs.postNotificationsMissing(context))
 
     override fun argsOk(context: Context, args: JsonObject): Boolean = HubNotices.parse(args) != null
+
+    override fun loud(context: Context, args: JsonObject): Boolean = true
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val notice = HubNotices.parse(args) ?: return ActionResult.error("bad_args")
@@ -267,6 +307,8 @@ internal object VibrateAction : PhoneAction {
         return ms in 1..5000
     }
 
+    override fun loud(context: Context, args: JsonObject): Boolean = true
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val ms = args.intArg("ms") ?: 400
         val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -287,6 +329,8 @@ internal object TorchAction : PhoneAction {
     override fun needs(context: Context): List<String> = emptyList()
 
     override fun argsOk(context: Context, args: JsonObject): Boolean = args.boolArg("on") != null
+
+    override fun loud(context: Context, args: JsonObject): Boolean = args.boolArg("on") == true
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val on = args.boolArg("on") ?: return ActionResult.error("bad_args")
@@ -331,6 +375,8 @@ internal object SpeakAction : PhoneAction {
         val text = args.stringArg("text") ?: return false
         return text.isNotBlank() && text.length <= 500
     }
+
+    override fun loud(context: Context, args: JsonObject): Boolean = true
 
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val text = args.stringArg("text") ?: return ActionResult.error("bad_args")
@@ -427,6 +473,13 @@ internal object MediaAction : PhoneAction {
     override fun argsOk(context: Context, args: JsonObject): Boolean =
         args.stringArg("cmd") in setOf("play", "pause", "next", "prev")
 
+    // Play, and a skip with nothing playing, which many players take as play.
+    override fun loud(context: Context, args: JsonObject): Boolean = when (args.stringArg("cmd")) {
+        "pause" -> false
+        "play" -> true
+        else -> !context.getSystemService(AudioManager::class.java).isMusicActive
+    }
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult = withContext(Dispatchers.IO) {
         val cmd = args.stringArg("cmd") ?: return@withContext ActionResult.error("bad_args")
         val manager = context.getSystemService(MediaSessionManager::class.java)
@@ -474,6 +527,8 @@ internal object TimerStartAction : PhoneAction {
         return true
     }
 
+    override fun loud(context: Context, args: JsonObject): Boolean = true
+
     override suspend fun run(context: Context, args: JsonObject): ActionResult {
         val minutes = args.intArg("minutes") ?: return ActionResult.error("bad_args")
         val label = args.stringArg("label")?.takeIf { it.isNotEmpty() }
@@ -489,6 +544,15 @@ internal object TimerStartAction : PhoneAction {
             ActionResult.error("failed:no_clock")
         }
     }
+}
+
+/** When an alarm set now for [hour]:[minute] rings, in the phone's own time. */
+private fun nextAt(hour: Int, minute: Int): String {
+    val now = ZonedDateTime.now()
+    val at = LocalTime.of(hour, minute)
+    val today = now.toLocalDate().atTime(at).atZone(now.zone)
+    val next = if (today > now) today else now.toLocalDate().plusDays(1).atTime(at).atZone(now.zone)
+    return next.toOffsetDateTime().toString()
 }
 
 internal object AlarmSetAction : PhoneAction {
@@ -524,7 +588,10 @@ internal object AlarmSetAction : PhoneAction {
         if (label != null) intent.putExtra(AlarmClock.EXTRA_MESSAGE, label)
         return try {
             context.startActivity(intent)
-            ActionResult.ok(buildJsonObject { put("at", at) })
+            ActionResult.ok(buildJsonObject {
+                put("at", at)
+                put("rings_at", nextAt(hour, minute))
+            })
         } catch (_: ActivityNotFoundException) {
             ActionResult.error("failed:no_clock")
         }

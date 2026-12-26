@@ -1,5 +1,6 @@
 package com.folio.launcher.places
 
+import com.folio.launcher.quiet.quiet
 import com.folio.launcher.handover.Handover
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
@@ -43,7 +44,7 @@ internal sealed interface PlaceState {
 internal class PlaceTracker(private val app: FolioApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val fences = GeofenceRegistrar(app)
-    private val profiles = ProfileApplier(app.ringer)
+    private val profiles = ProfileApplier(app.ringer) { quiet(app) }
     val store = PlacesStore(app)
     val current get() = store.current
     private var newest: Location? = null

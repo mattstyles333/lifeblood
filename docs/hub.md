@@ -198,7 +198,14 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
 - **`do` (contract v2.3)**: payload `{"action":"<[a-z0-9_]{1,40}>","args":{…}}`. Checks in order:
   master switch off → `failed` `off:hub_control`; unknown action → `unknown_action`; missing
   grant/role → `needs:<x>`; bad args → `bad_args`; then the action runs under
-  `withContext(NonCancellable) { withTimeout(10_000) }` (timeout → `timeout`). Registered actions
+  `withContext(NonCancellable) { withTimeout(10_000) }` (timeout → `timeout`). While the phone is
+  quiet (Do not disturb, the app's own Silent included, or the owner's sleep window: Settings ›
+  Sounds, 23:00 until the wake time by default, phone-local) an action that would sound, buzz, light
+  or unmute fails `refused:quiet`: `vibrate`, `speak`, `notify`, `timer_start`, `torch` on, `media`
+  play (and next/prev with nothing playing), `volume_set` up and any `alarm` stream change,
+  `ringer_set` and `dnd_set` towards louder, `open_app` and `open_url` with the screen off. Volume
+  down, pause and torch off still run; `alarm_set` is allowed and returns `rings_at`. An outbox
+  `notify` still arrives, silently, and a place profile never makes the ringer louder. Registered actions
   live in `phone/actions/` (one line each in `PhoneActions`): read `state`, `location` (8 s cap),
   `notifications_read {app?, limit?=20}`, `apps_list`, `usage_today`, `calendar_read {days?=1}`,
   `contacts_find {q, limit?=10}` (name, numbers, emails), `calls_recent {limit?=20}` (who, type, at,

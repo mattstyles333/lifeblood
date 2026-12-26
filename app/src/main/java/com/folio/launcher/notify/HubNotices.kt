@@ -82,7 +82,7 @@ internal object HubNotices {
             context, requestCode, open,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val builder = Notification.Builder(context, SoundChannels.id(role))
+        val builder = Notification.Builder(context, SoundChannels.now(context, SoundChannels.id(role)))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(title)
             .setContentIntent(content)

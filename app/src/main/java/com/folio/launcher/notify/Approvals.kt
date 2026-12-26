@@ -65,6 +65,7 @@ internal object Approvals {
         args: JsonObject,
         content: ApprovalContent,
         expiresMs: Long,
+        replay: Boolean = false,
     ): Boolean {
         SoundChannels.ensure(context)
         if (!SoundChannels.enabled(context, SoundRole.AgentNeedsYou)) return false
@@ -98,7 +99,8 @@ internal object Approvals {
             Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val notification = Notification.Builder(context, SoundChannels.id(SoundRole.AgentNeedsYou))
+        val channel = SoundChannels.now(context, SoundChannels.id(SoundRole.AgentNeedsYou), replay)
+        val notification = Notification.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("Send to: ${content.recipient}")
             .setContentText(content.text)
