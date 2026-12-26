@@ -204,12 +204,13 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 2 { continue }
         let right = (mark.x + mark.w) * w
         let room = std.num.max(w * 0.99 - right - w * 0.04, w * 0.05)
-        let r = std.num.min(if coming == 0 { w * 0.15 } else { w * 0.085 }, room * 0.5)
+        let r = std.num.min(if coming == 0 { w * 0.175 } else { w * 0.11 }, room * 0.5)
         spot[coming] = Orb {
             x: std.num.min(right + w * 0.04 + r + (if coming == 0 { w * 0.04 } else { 0.0 }), w - r * 0.8)
             y: mark.y * h + 0.5 * mark.h * h, r
             kind: if coming == 0 { OCEAN } else { RUST }, seed: 1.7 + coming.to_f32() * 2.2, tilt: 0.2
-            here: 2.0 * mark.weight, depth: 0.0
+            // A ring below nothing marks it for the shader: it is lit from the front, so that it reads small.
+            ring: -1.0, here: 2.0 * mark.weight, depth: 0.0
         }
         coming += 1
     }
@@ -280,6 +281,11 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
     for i in 0..coming {
         if n >= VOYAGE_BODIES { break }
         orbs[n] = spot[i]
+        // It gives way where the ship comes down to it.
+        let dx = spot[i].x - view.ship.x
+        let dy = spot[i].y - view.ship.y
+        let clear = (dx * dx + dy * dy).sqrt() - spot[i].r - 1.2 * view.ship.z
+        orbs[n].here *= smoothstep(-0.6 * view.ship.z, 0.2 * view.ship.z, clear)
         n += 1
     }
     if coming > 0 { road = V4 { x: spot[0].x - spot[0].r * 0.75, y: spot[0].y - spot[0].r * 0.75, z: std.num.min(spot[0].here * 0.5, 1.0) * home, w: 0.0 } }

@@ -65,7 +65,7 @@ vec4 world(int i) {
     vec2 p = (gl_FragCoord.xy - b.xy) / b.z * vec2(1.0, -1.0);
     float px = 1.0 / b.z, d = length(p);
     int kind = int(b.w + 0.5);
-    vec3 l = LIGHT, sun = sunlight();
+    vec3 l = m.z < -0.5 ? normalize(vec3(-0.55, 0.52, 0.40)) : LIGHT, sun = sunlight();
     vec4 out_colour = vec4(0.0);
     float disc = clamp((1.0 - d) / px * 0.8 + 0.5, 0.0, 1.0);
     vec3 n = normalize(vec3(p, sqrt(max(1.0 - d * d, 0.0))));
@@ -179,7 +179,7 @@ void main() {
         int i = quad - 81;
         colour = world(i);
         // A coming world keeps its light; the rest stand back behind lists and apps.
-        bool coming = f.own[i * 2 + 1].w > 1.5 || f.own[i * 2].w == 3.0 && f.own[i * 2].z < f.screen.x * 0.2;
+        bool coming = f.own[i * 2 + 1].z < -0.5;
         colour.rgb *= coming ? max(f.views.x, DIM) : DIM * low;
         colour.a = min(colour.a, 1.0);
     } else {
