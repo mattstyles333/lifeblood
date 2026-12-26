@@ -1014,11 +1014,11 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
 }
 
 pub fn theme_of(wire: str) -> kit.Theme {
-    if wire == "land" { .Land } else if wire == "glass" { .Glass } else if wire == "strand" { .Strand } else if wire == "cast" { .Cast } else if wire == "world" { .World } else { .Signal }
+    if wire == "land" { .Land } else if wire == "glass" { .Glass } else if wire == "strand" { .Strand } else if wire == "cast" { .Cast } else if wire == "world" { .World } else if wire == "voyage" { .Voyage } else { .Signal }
 }
 
 pub fn theme_wire(theme: kit.Theme) -> str {
-    match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world" }
+    match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world", .Voyage => "voyage" }
 }
 
 /// The empty home page, with nothing over it. The unseen button over a clock that is off is empty ground too.
@@ -1321,7 +1321,7 @@ pub fn Frame.warm_set(f: Frame) -> u32 {
     let (themes, count) = f.warm_themes()
     let set: u32 = 0
     for i in 0..count {
-        set = set | match themes[i] { .Signal => 1u32, .Land => 2u32, .Glass => 4u32, .Strand => 8u32, .Cast => 16u32, .World => 32u32 }
+        set = set | match themes[i] { .Signal => 1u32, .Land => 2u32, .Glass => 4u32, .Strand => 8u32, .Cast => 16u32, .World => 32u32, .Voyage => 64u32 }
     }
     set
 }
