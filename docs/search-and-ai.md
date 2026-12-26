@@ -1,4 +1,4 @@
-# Opagent — search and AI
+# Lifeblood — search and AI
 
 The Search screen, Jev under its rows, and the Ask overlay: routes, gating, and what leaves the phone.
 
@@ -38,7 +38,7 @@ The Search screen, Jev under its rows, and the Ask overlay: routes, gating, and 
   opening search with a usable key opens OpenRouter's connection (one `GET /key`, no tokens; at most
   once a minute), so the first answer doesn't wait on DNS, TCP and TLS.
 - On the Apps tab, once typing is 3+ characters and isn't an app's name (prefix or word prefix) — or has a space —
-  Opagent asks Jev for an intent (open app / web / answer / ask / music if Spotify is installed) and
+  Lifeblood asks Jev for an intent (open app / web / answer / ask / music if Spotify is installed) and
   which installed app (≤254, most-used first, plus `none`): at once if that query (any case or
   spacing) was answered this session or its call is still on its way, otherwise once typing has
   paused 280 ms.

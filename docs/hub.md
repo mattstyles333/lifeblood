@@ -1,6 +1,6 @@
-# Opagent — the hub link
+# Lifeblood — the hub link
 
-Opagent now also talks to the owner's own hub (contract `opagent-hub-contract`, v1): an always-on
+Lifeblood also talks to the owner's own hub (contract `opagent-hub-contract`, v1): an always-on
 mirror of the phone that holds the home lines, config and an outbox. The phone syncs in the
 background with WorkManager — no foreground service — and draws the lines the hub sends.
 
@@ -37,7 +37,7 @@ unknown two hours after the hub fetched it, and on Disconnect or a new hub addre
 is never logged.
 
 `PlaceTracker.state()` answers at a saved place, out, unknown or not set up, from the fixes and
-geofence events Opagent already gets. A verdict lasts 12 hours with background location, else 30
+geofence events Lifeblood already gets. A verdict lasts 12 hours with background location, else 30
 minutes. A fix too vague to clear a boundary, lost permission, Location switched off, a reboot or
 changed places make it unknown.
 
@@ -80,9 +80,9 @@ An available first-right page follows the active profile.
 - **Background location**: the row asks for fine location first; once granted, a tap opens App
   info where Android's "Allow all the time" grants `ACCESS_BACKGROUND_LOCATION`. Background syncs
   include location only when that permission is granted; foreground syncs use fine location.
-- **Background wake**: shows whether Opagent is exempt from battery optimisation
+- **Background wake**: shows whether Lifeblood is exempt from battery optimisation
   (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`), and a tap fires
-  `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for Opagent. On Samsung it also says to add Opagent
+  `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` for Lifeblood. On Samsung it also says to add Lifeblood
   to “Never auto sleeping apps” (Settings › Battery › Background usage limits); the
   “Never auto sleeping apps” row opens the app's battery page (App info), never a private intent.
 - **Push wake**: `Instant wake: on`, `Instant wake: off — hub has no push set up` or
@@ -112,7 +112,7 @@ special `WRITE_SETTINGS`, `SYSTEM_ALERT_WINDOW`. `READ_PHONE_STATE`, `READ_MEDIA
 - `hub-sync`: one unique periodic WorkManager job every 15 minutes, network-connected constraint,
   exponential backoff from 30 s (the worker returns `Result.retry()` on no network, unreachable or
   a 5xx; never on 401). Scheduled whenever both address and token are saved.
-- `hub-sync-now`: one unique one-shot, expedited when Opagent comes to the front (at most once every
+- `hub-sync-now`: one unique one-shot, expedited when Lifeblood comes to the front (at most once every
   two minutes) and scheduled 10 seconds after a home line is tapped or dismissed.
 - **Push and ack wakes** (`push` from a hub push, `ack` reserved for after a `do` item runs): these
   never cancel a running or queued sync (`ExistingWorkPolicy.KEEP` plus a dirty flag). If a sync is
@@ -127,14 +127,14 @@ Owner ask (2026-12-21): "give opagent full access … expose em all to hub". Pus
 
 - The hub's `POST /v1/sync` response gains `"push":{"project_id","app_id","api_key","sender_id"}`
   when the hub has push set up (public client values only, never the service account). Absent means
-  off. Opagent stores them in the phone's `folio_push` prefs; status is “Instant wake: on” or
+  off. Lifeblood stores them in the phone's `folio_push` prefs; status is “Instant wake: on” or
   “Instant wake: off — hub has no push set up” (“waiting for first sync” until the first reply).
 - On the next app start (`FolioApp.onCreate`, before the safe-mode return) and whenever the values
-  change, Opagent initialises Firebase's default app at runtime with those values
+  change, Lifeblood initialises Firebase's default app at runtime with those values
   (`FirebaseApp.initializeApp` with `FirebaseOptions`; an already initialised app with different
   options is deleted first). No `google-services.json` or google-services plugin; Firebase's
   auto-init provider is removed and analytics/ad-id collection is off.
-- Opagent fetches the FCM token (`FirebaseMessaging.token`) and includes it as `device.push_token`
+- Lifeblood fetches the FCM token (`FirebaseMessaging.token`) and includes it as `device.push_token`
   only when it changed since the hub last accepted it (200). A refreshed token (`onNewToken`) is
   stored and queues an expedited sync. Nothing is sent when Firebase is not configured.
 - `WakeService` (manifest `com.google.firebase.MESSAGING_EVENT`) handles data `t == "sync"` by
@@ -146,7 +146,7 @@ Owner ask (2026-12-21): "give opagent full access … expose em all to hub". Pus
 
 ## Snapshot
 
-Built from what Opagent already reads; every field optional, absent means unknown, never guessed:
+Built from what Lifeblood already reads; every field optional, absent means unknown, never guessed:
 status (`screen`, `battery`, `ringer`, `dnd`), `location` (permission rules above), `place`
 (`placeSource`, the phone's current place if known), `calendar` (next 24 h, ≤ 10, titles and times only),
 `notifications` (grouped by app and conversation title, `since` and `count`, **no message,
@@ -174,12 +174,12 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
 - **Settings › Routine** defaults on. The phone schedules from the saved plan offline, using one
   alarm for the next reminder or routine rollover, 90 minutes before the wake window (04:00
   without a routine or if the window starts before 01:30). Reminders expire at rollover.
-  Android groups the `snd_<role>_v1` channels under Sounds. Reminders use Opagent · Nudge (`snd_nudge_v1`). Allow notifications
+  Android groups the `snd_<role>_v1` channels under Sounds. Reminders use Lifeblood · Nudge (`snd_nudge_v1`). Allow notifications
   to see nudges and exact times for punctual delivery. Done and `check:` update the same local ticks.
   After four hours away, a foreground counts as wake only from 90 minutes before the configured
   wake window through three hours after it. An in-band Health Connect sleep end takes priority,
   even if read later. The phone keeps 60 local days of ticks and wakes.
-- A connected hub (e.g. `https://hub.example`) can change Opagent's settings and layout through
+- A connected hub (e.g. `https://hub.example`) can change Lifeblood's settings and layout through
   the same allowlist as the phone tools. Changes appear under **Changed by an agent** with a Hub
   label and Undo. `hub_receipts.json` records IDs, results, times, data/error and acknowledgement
   state, never payloads; an approval's recipient, text or command lives only in its PendingIntent
@@ -213,10 +213,10 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   number. Background starts (`open_page`, `open_app`, `open_url`, `timer_start`, `alarm_set`) need
   the Home role (`home_role`) or the active Accessibility module.
   **Accessibility module** (`power/a11y/`, `isAccessibilityTool="false"`): `screen_read {max_nodes?=200}`
-  (refused only in protected apps; capped inside 16 KB), `tap {text?|id?|x,y}`, `type {text}`,
+  (refused in protected apps and in the owner's own apps other than Lifeblood; capped inside 16 KB), `tap {text?|id?|x,y}`, `type {text}`,
   `scroll {dir: up|down|left|right}` and `global {action: back|home|recents|notifications|quick_settings|lock}`.
-  `tap`, `type`, `scroll` and `global` refuse in protected apps (`refused:protected_app`), Opagent
-  itself (`refused:own_app`), messaging apps (`refused:messaging_app`: editable list, default SMS
+  `tap`, `type`, `scroll` and `global` refuse in protected apps (`refused:protected_app`), the owner's
+  own apps (`refused:own_app`: `data/OwnApps.kt`, Lifeblood, Opagent and the trial), messaging apps (`refused:messaging_app`: editable list, default SMS
   and dialer holders, `com.android.phone`, `com.android.server.telecom` and any app granted
   `CALL_PHONE` or `SEND_SMS`) and `com.android.systemui` (`tap`, `type` and `scroll` refused as
   `refused:systemui`). Coordinate gestures check the top window under the point(s) in
@@ -228,7 +228,7 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   is kind **send** (printable ASCII 0x20–0x7E, ≤ 400 chars, 20 s total budget; runs via a
   raw-`Binder` `UserService` only after the owner taps Send on an approval showing the exact
   command, returning `{exit, stdout, stderr}` inside 16 KB);
-  `force_stop {package}` (validates package, refuses Opagent itself and protected apps),
+  `force_stop {package}` (validates package, refuses the owner's own apps and protected apps),
   `wifi_set {on}` and `bt_set {on}` run fixed commands. After a reboot, non-root Shizuku needs wireless debugging started
   again. `notifications_read` and `sms_recent` text appear only in the `do`
   result, never in logs.
@@ -265,7 +265,7 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
   logged.
 - Events: `line_state` (`shown` once per line id, reported by the visible home renderer — the rows
   actually drawn within its font-scale limit and the quote slot, keyed on the rendered line's id,
-  on the home page while Opagent is in front; lines received in Settings, on another page or while
+  on the home page while Lifeblood is in front; lines received in Settings, on another page or while
   locked wait until drawn, and a cold start before Prefs load replays what was drawn — and
   `tapped`/`dismissed`), `wake` and `routine_check`, file-backed in
   `hub_events.json` (≤ 500, oldest non-Gym event dropped; if all 500 are workout events,
@@ -307,6 +307,8 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   inside the very first save is told apart by a marker file and leaves the app in its first state.
 
 ### Opagent's giving side (the exported provider)
+
+Only Opagent does this, including the screens below.
 
 `HandoverProvider`, authority `com.folio.launcher.handover`, is exported. Every entry first checks the caller: same user,
 the uid's one package is `com.lifeblood.launcher`, and the pinned signing certificate; anything else gets a bare
