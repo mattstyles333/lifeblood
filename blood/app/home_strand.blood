@@ -95,6 +95,32 @@ priv fn ask_right(c: next.Ctx) -> f32 {
     next.pet_inside(c, c.width * PET_ACROSS, tall) - tall * half - CLEAR
 }
 
+/// The right edge words may have down to `y`, beside Bloody and the ribbon that bends round him. Read off the scene:
+/// down the page as parts of his height from his head, across as parts of it from his middle.
+priv fn free_edge(c: next.Ctx, y: f32) -> f32 {
+    let tall = c.height * pet_tall(c)
+    let down: [f32; 7] = [-0.39, -0.25, -0.11, 0.0, 0.155, 0.29, 0.56]
+    let out: [f32; 7] = [0.08, 0.02, -0.14, -0.34, -0.51, -0.59, -0.68]
+    let u = (y - pet_top(c)) / tall
+    let at = if u <= down[0u64] { out[0u64] } else { out[6u64] }
+    for i in 1..7u64 {
+        if u > down[i - 1] && u <= down[i] { at = out[i - 1] + (out[i] - out[i - 1]) * (u - down[i - 1]) / (down[i] - down[i - 1]) }
+    }
+    next.pet_inside(c, c.width * PET_ACROSS, tall) + tall * at - 8.0
+}
+
+/// Every word of `said` in rows as wide as `widths`, with no short word alone on one. Empty where that can't be.
+priv fn flow<Msg>(mut v: ui.View<Msg>, said: str, font: ui.Font, widths: Vec<f32>) -> Vec<str> {
+    let rows = stair(mut v, said, font, widths)
+    let held: u64 = 0
+    for i in 0..rows.len() {
+        if rows.len() > 1 && rows[i].len() <= 3 && !rows[i].contains(" ") { return [] }
+        held += rows[i].len() + 1
+    }
+    if held != said.len() + 1 { return [] }
+    move rows
+}
+
 /// The top of the pet's room.
 pub fn pet_top(c: next.Ctx) -> f32 { c.height * (feet_part(c) - pet_tall(c)) }
 
@@ -282,6 +308,33 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
         for i in 0..parts.len() { held += parts[i].len() }
         if held <= said.len() { parts.clear() }
     }
+    // Cut, or a short word left alone: each row takes what is free beside him and the ribbon at its height, a little
+    // smaller if need be.
+    let alone = false
+    for word in line.text.split(" ") {
+        if word.len() <= 3 && v.measure_text(word, font) <= wide && wrapped(mut v, line.text, font, wide) > 2 { alone = true }
+    }
+    if beside_beads(c) && (alone || wrapped(mut v, line.text, font, wide) > lines) {
+        let from = head_foot(c) + 12.0
+        let small = size
+        loop {
+            let tried = face(small, look.title.face, 1.25)
+            let most = std.num.clamp(std.f32.floor(text_room / tried.line_height), 0.0, 3.0).to_u64()
+            let widths: Vec<f32> = []
+            for i in 0..most {
+                let free = free_edge(c, from + (i + 1).to_f32() * tried.line_height) - LEFT
+                widths.push(std.num.clamp(free, beside, over))
+            }
+            let found = flow(mut v, line.text, tried, widths)
+            if !found.is_empty() {
+                font = tried
+                parts = move found
+                break
+            }
+            if small <= 20.0 { break }
+            small = std.num.max<f32>(small - 1.0, 20.0)
+        }
+    }
     let rows = if parts.is_empty() { std.num.min<u64>(wrapped(mut v, said, font, wide), lines) } else { parts.len() }
     if parts.is_empty() { parts.push(said) } else { wide = over }
     let taken: f32 = 0.0
@@ -303,13 +356,19 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
                 let label = face(button_size(c), look.title.face, 1.3)
                 let across = std.num.max<f32>(104.0, v.measure_text("Open", label) + 40.0)
                 let filled = v.style(ui.Style { bg: .Some(look.fill), radius: look.corner_control })
+                let button = std.num.min<f32>(across, beside - BUTTON_IN)
+                // "+1" stands beside the button only where all of it is clear of him and the ribbon; else under it.
+                let middle = head_foot(c) + 12.0 + used + 10.0 + high * 0.5 + small.line_height * 0.5
+                let under = left > 0 && beside_beads(c) && button + 12.0 + v.measure_text("+$left", small) > free_edge(c, middle) - LEFT
+                    && used + small.line_height <= text_room
                 v.row("press", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-                    v.col("mark_button", ui.Box { w: .Fixed { pt: std.num.min<f32>(across, beside - BUTTON_IN) }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
+                    v.col("mark_button", ui.Box { w: .Fixed { pt: button }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
                         let st = v.style(ui.Style { color: .Some(look.on_fill.scale_alpha(look.words)), font: ui.Font { letter_spacing: 0.0, ..label } })
                         v.text_box("open", "Open", .Hug, .Hug, st)
                     }
-                    next.lines.tally(mut v, look, left)
+                    if !under { next.lines.tally(mut v, look, left) }
                 }
+                if under { next.lines.tally(mut v, look, left) }
             }
         }
     }
@@ -384,7 +443,8 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let gaps = highs.len().to_f32() * (APART - kit.TOUCH)
         let two = large && v.measure_text(line.text, font) > wide && used + two_high + gaps <= below + 0.5
         let high = if two { two_high } else { std.num.max<f32>(kit.TOUCH, font.line_height + 4.0) }
-        if !highs.is_empty() && used + high + gaps > below + 0.5 { break }
+        // Under an ask, a line with no room is left out and counted, not laid over the strip.
+        if (needs || !highs.is_empty()) && used + high + gaps > below + 0.5 { break }
         fonts.push(font)
         highs.push(high)
         used += high
@@ -400,6 +460,19 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
             highs[i] = two_high
             fonts[i] = full
             two = true
+        }
+        // Whole on its two rows, a little smaller if that does it.
+        if two && wrapped(mut v, line.text, fonts[i], wide) > 2 {
+            let size = fonts[i].size_pt
+            let least = std.num.max<f32>(19.0, look.pt(16.0))
+            while size > least {
+                size = std.num.max<f32>(size - 1.0, least)
+                let tried = face(size, look.title.face, 1.32)
+                if wrapped(mut v, line.text, tried, wide) <= 2 {
+                    fonts[i] = tried
+                    break
+                }
+            }
         }
         texts.push(if two { cut(mut v, line.text, fonts[i], wide, 2) } else { next.lines.fit(mut v, line.text, fonts[i], wide, 1) })
     }

@@ -15,6 +15,8 @@ namespace next.home_world
 /// The room a long date keeps short of the cable.
 const AIR: f32 = 24.0
 const CABLE: f32 = 16.0
+/// A coming line stops this much shorter still: red words against the red cable run into it.
+const OFF_CABLE: f32 = 6.0
 /// The date stops growing here: a taller front would cover the machines under it.
 const DATE_SIZE: f32 = 22.0
 const DATE_TALL: f32 = 30.0
@@ -197,13 +199,18 @@ priv fn mark<Msg>(mut v: ui.View<Msg>, under: str, key: str) {
     }
 }
 
-/// A line printed on a front: lines.blood's quiet row, at its place.
+/// The room before a printed ask's words for its red mark, inside the window's left margin.
+const DOT_ROOM: f32 = 16.0
+
+/// A line printed on a front: lines.blood's quiet row, at its place. Another line that needs the owner is in ink with
+/// a red dot before it: red words this small don't read on the plaster, least of all at night.
 priv fn printed(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, top: f32, working: bool) {
     let tall = if working { row_h(c) } else { coming_h(c) }
     let look = c.look
-    let wide = std.num.max<f32>(c.width - 2.0 * LEFT, 120.0)
+    let wide = if working { std.num.max<f32>(c.width - 2.0 * LEFT, 120.0) } else { ask_wide(c) - OFF_CABLE }
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
-    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top, right: LEFT } }) { mut v =>
+    let gutter = if line.kind == "session" { DOT_ROOM } else { 0.0 }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT - gutter, top, right: LEFT } }) { mut v =>
         v.stack("row", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
             let wash = look.ink.with_alpha(look.wash * 1.5 + 0.06 * look.press_edge)
             let none = ui.Color.clear()
@@ -214,9 +221,15 @@ priv fn printed(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, to
             })
             v.button_box("hit", "${line.text}${detail}", .Fill, .Fill, st, .Tap { key: line.id.clone() })
             mark(mut v, "at", if working { "mark_working" } else { "mark_coming" })
-            v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+            if line.kind == "session" {
+                v.col("dot", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: 3.0 } }) { mut v =>
+                    v.decorative()
+                    v.rect("red", ui.Box { w: .Fixed { pt: 7.0 }, h: .Fixed { pt: 7.0 }, style: v.style(ui.Style { bg: .Some(look.fill), radius: 3.5 }) })
+                }
+            }
+            v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: gutter } }) { mut v =>
                 v.decorative()
-                front(mut v, look, "text", line.text, front_font(look), wide, if line.kind == "session" { look.accent } else { look.ink })
+                front(mut v, look, "text", line.text, front_font(look), wide, look.ink)
             }
         }
     }
