@@ -14,6 +14,8 @@ Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under 
   `world.blood` calls the file of each scene. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
 - `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws the pet: Bloody, Gimbal (`pet_gimbal.blood`) or Oxide (`pet_oxide.blood`), by `PetInput.kind`; a number with no shape draws nothing.
+  `PetInput.feel` colours idle, work and done: 1 dizzy, 2 sleepy, 3 lively, 4 trained (`pet_feel` in `pet.blood`); needing
+  you, offline and asleep win over it. The sweatband gives way to the December hat and to snow.
 - `shaders/` is GLSL. `host/<kind>_spv.h` is made from it and committed, so a build needs no shader compiler.
 
 To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For

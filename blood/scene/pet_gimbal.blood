@@ -33,14 +33,14 @@ fn gimbal_on(at: math.Vec3, radius: f32, th: f32, tip: f32, turn: f32) -> math.V
 }
 
 /// How glad it is: every arc closed into a ring. A touch is not that.
-fn gimbal_glad(c: [f32; 30]) -> f32 {
+fn gimbal_glad(c: [f32; 35]) -> f32 {
     let touched = std.num.clamp(c[CH_BLUSH], 0.0, 1.0)
     std.num.clamp(c[CH_HAPPY], 0.0, 1.0) * (1.0 - touched) * std.num.clamp((c[CH_ARM_L] - 0.7) / 1.2, 0.0, 1.0)
 }
 
 /// How fast each arc goes round for each unit of `spin`, in radians: its own speed, by how much it is at work or, less,
 /// cold.
-fn gimbal_pace(c: [f32; 30], i: u64) -> f32 {
+fn gimbal_pace(c: [f32; 35], i: u64) -> f32 {
     let speed: [f32; 4] = [0.30, -0.55, 0.85, -1.20]
     let desk = std.num.clamp(c[CH_DESK], 0.0, 1.0)
     let cold = std.num.clamp(c[CH_SCARF], 0.0, 1.0)
@@ -49,7 +49,7 @@ fn gimbal_pace(c: [f32; 30], i: u64) -> f32 {
 
 /// Moves on how far each arc has gone round from where it rests, held within half a turn of it. Work and cold add to
 /// it; without them, or glad, it eases back the short way. No change of state ever multiplies what has gathered.
-fn gimbal_turn(mut arcs: [f32; 4], c: [f32; 30], spun: f32, step: f32) {
+fn gimbal_turn(mut arcs: [f32; 4], c: [f32; 35], spun: f32, step: f32) {
     let busy_or_cold = std.num.clamp(std.num.max(c[CH_DESK], c[CH_SCARF]), 0.0, 1.0)
     let back = std.num.min(std.num.max(1.0 - busy_or_cold, gimbal_glad(c)) * 2.5 * step, 1.0)
     for i in 0..4u64 {
@@ -59,7 +59,7 @@ fn gimbal_turn(mut arcs: [f32; 4], c: [f32; 30], spun: f32, step: f32) {
     }
 }
 
-fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 4], t: f32) {
+fn gimbal_parts(mut l: PetList, c: [f32; 35], kind: u32, spin: f32, arcs: [f32; 4], t: f32) {
     let cool = gimbal_light(kind)
     let asleep = std.num.clamp(c[CH_ZZZ], 0.0, 1.0)
     let dim = std.num.clamp(c[CH_DIM] / 0.75, 0.0, 1.0)
@@ -67,14 +67,21 @@ fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 
     let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0) * desk
     let touched = std.num.clamp(c[CH_BLUSH], 0.0, 1.0)
     let glad = gimbal_glad(c)
-    // One arm raised alone is a call: the big arc leans out and beckons.
-    let call = std.num.clamp((c[CH_ARM_R] - c[CH_ARM_L] - 0.3) / 1.2, 0.0, 1.0) * (1.0 - desk)
+    // One arm raised alone is a call: the big arc leans out and beckons. A yawn or a dizzy sway is not one.
+    let call = std.num.clamp((c[CH_ARM_R] - c[CH_ARM_L] - 0.3) / 1.2, 0.0, 1.0) * (1.0 - desk) * (1.0 - std.num.clamp(std.num.max(c[CH_SLEEPY], c[CH_DIZZY]), 0.0, 1.0))
     let wave = if call > 0.05 { c[CH_ARM_R] - 2.1 } else { 0.0 }
     let droop = std.num.max(asleep, dim)
-    let hover = 0.035 * pet_wave(t, 0.22) * (1.0 - droop)
-    let mid = v3(0.0, GIMBAL_MID + hover - 0.30 * droop, 0.0)
-    let core = mid.add(v3(0.10 * c[CH_LOOK_X], 0.07 * c[CH_LOOK_Y] + 0.10 * droop, 0.30 * droop))
-    let grow = 1.0 + 0.10 * touched + 0.06 * call
+    // His day: arcs out of step when dizzy, sagging under a heavy lid when sleepy, quick and bright when lively, thrown
+    // wide in a stretch after training.
+    let dizzy = c[CH_DIZZY]
+    let sleepy = c[CH_SLEEPY]
+    let lively = c[CH_LIVELY]
+    let yawn = std.num.clamp(c[CH_MOUTH_OPEN] * 7.0, 0.0, 1.0) * sleepy
+    let stretch = c[CH_STRETCH]
+    let hover = 0.035 * pet_wave(t, 0.22) * (1.0 - droop) + 0.03 * lively * pet_wave(t, 1.1)
+    let mid = v3(0.0, GIMBAL_MID + hover - 0.30 * droop - 0.14 * sleepy * (1.0 - yawn), 0.0)
+    let core = mid.add(v3(0.10 * c[CH_LOOK_X] + 0.14 * dizzy * std.f32.cos(std.f32.TAU * 0.45 * t), 0.07 * c[CH_LOOK_Y] + 0.10 * droop + 0.10 * dizzy * std.f32.sin(std.f32.TAU * 0.45 * t), 0.30 * droop))
+    let grow = 1.0 + 0.10 * touched + 0.06 * call + 0.05 * lively + 0.14 * stretch + 0.07 * yawn
     let tau = std.f32.TAU
     // In the cold the arcs draw in close round the core and turn slowly: it wears nothing.
     let cold = std.num.clamp(c[CH_SCARF], 0.0, 1.0)
@@ -101,9 +108,11 @@ fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 
         // Glad: every arc closes into a ring.
         let a1 = a0 + run[i] + (tau - run[i] + 0.12) * glad + 0.45 * touched
         // Asleep or offline they lie down flat and stack.
-        let lie = tip[i] * (1.0 - glad) * (1.0 - call)
+        // Each arc on its own slow wobble when dizzy; sagging when sleepy.
+        let off = i.to_f32() * 0.29
+        let lie = tip[i] * (1.0 - glad) * (1.0 - call) + dizzy * 0.75 * std.f32.sin(std.f32.TAU * (0.35 * t + off + 0.1)) + 0.55 * sleepy * (1.0 - yawn)
         let tipped = lie + busy * gyre[i] * pet_wave(spin * 0.19 + i.to_f32() * 0.23, 1.0) + droop * (1.33 - lie)
-        let turned = turn[i] * (1.0 - glad) * (1.0 - call) * (1.0 - droop) + busy * gyre[3 - i] * pet_wave(spin * 0.13 + i.to_f32() * 0.4, 1.0)
+        let turned = turn[i] * (1.0 - glad) * (1.0 - call) * (1.0 - droop) + busy * gyre[3 - i] * pet_wave(spin * 0.13 + i.to_f32() * 0.4, 1.0) + dizzy * 0.80 * std.f32.sin(std.f32.TAU * (0.27 * t + off * 1.9))
         let at = mid.add(v3(-0.16 * call * first, -0.34 * droop * (1.0 - 0.22 * i.to_f32()) + 0.12 * call * first, 0.0))
         let r = (radius[i] - drawn_in[i] * cold) * grow * (1.0 + 0.05 * pet_wave(t + i.to_f32() * 0.6, 0.3) * (1.0 - droop))
         if i == 0 {
@@ -126,9 +135,30 @@ fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 
 
     // The core: it flickers where others blink, swells to call and to be glad of a touch, and sinks to an ember asleep.
     let beat = if call > 0.05 { 0.16 * std.num.max(pet_wave(t, 1.9), 0.0) } else { 0.0 }
-    let size = 0.215 * (1.0 + 0.25 * call + beat + 0.28 * touched + 0.15 * glad + 0.06 * busy * pet_wave(t, 2.6)) * (1.0 - 0.34 * droop)
-    let shine = 1.0 - 0.62 * droop
+    let size = 0.215 * (1.0 + 0.25 * call + beat + 0.28 * touched + 0.15 * glad + 0.06 * busy * pet_wave(t, 2.6)) * (1.0 - 0.34 * droop) * (1.0 - 0.10 * sleepy + 0.45 * yawn + 0.10 * lively)
+    let shine = (1.0 - 0.62 * droop) * (1.0 - 0.45 * sleepy + 0.28 * lively)
     l.add(pet_ball(core, size, math.Vec3.ONE, PET_BEAN + 10.0, GIMBAL_CORE.scale(shine), 2.0))
+
+    // A heavy lid over the core: a thick half ring in the arcs' own colour, down to its middle.
+    let lid = sleepy * (1.0 - 0.7 * yawn)
+    if lid > 0.02 {
+        let half = std.f32.TAU * 0.5
+        l.add_tube(pet_arc(core.add(v3(0.0, 0.015, size * 0.85)), size * 0.74, 0.04, half - 0.04, 0.0, 0.0, size * 0.42 * lid, 0.8, 0.9 - 0.3 * lid, cool.scale(0.55), 0.3))
+    }
+    // The sweatband: a ring of the scene's quiet colour round the top of the core.
+    let band = pet_band(c)
+    if band > 0.02 {
+        let at = core.add(v3(0.0, size * 0.30 + (1.0 - band) * 0.3, 0.0))
+        l.add_tube(pet_arc(at, size * 1.04, 0.0, tau, 1.30, 0.0, 0.052 * band, 1.0, 1.0, pet_quiet(kind).scale(2.6), 0.3))
+    }
+    if lively > 0.05 {
+        // Glints popping round it, each in its own time.
+        let at: [f32; 6] = [-0.92, 0.80, 0.86, 0.98, 1.02, -0.50]
+        for i in 0..3u64 {
+            let pop = 0.78 + 0.22 * pet_wave(t + i.to_f32() * 0.37, 1.1)
+            l.add_tube(pet_star(mid.add(v3(at[i * 2], at[i * 2 + 1], 0.2)), 0.17 * pop * lively, 0.0, 4.0, cool.scale(1.4).add(v3(0.35, 0.35, 0.35))))
+        }
+    }
 
     // Weather, on a thing with no body: shades over the core, snow lying on the big arc.
     let glasses = c[CH_GLASSES]
@@ -165,8 +195,9 @@ fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 
     // Bits of work thrown off the arcs, a few at any work and many when it is hard.
     pet_bits(mut l, std.num.clamp(0.45 + busy, 0.0, 1.0) * desk, t, cool.scale(2.0))
     pet_zzz(mut l, c[CH_ZZZ], t)
+    pet_stars(mut l, dizzy, t, mid.add(v3(0.0, 1.08, 0.1)), 0.70)
 
     // A soft light round the core, drawn last: it only adds light and hides nothing.
-    let halo = cool.scale(0.22).add(GIMBAL_CORE.scale(0.16)).scale(shine * (1.0 + 0.5 * call + beat * 2.0 + 0.4 * touched + 0.5 * glad))
+    let halo = cool.scale(0.22).add(GIMBAL_CORE.scale(0.16)).scale(shine * (1.0 + 0.5 * call + beat * 2.0 + 0.4 * touched + 0.5 * glad + 0.6 * lively))
     l.add_tube(PetPart { ax: core.x, ay: core.y, az: core.z - 0.05, ar: size * 3.1, kind: PET_DISC + 10.0, r: halo.x, g: halo.y, b: halo.z, gloss: 2.0 })
 }
