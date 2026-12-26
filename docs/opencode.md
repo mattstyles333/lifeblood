@@ -82,6 +82,9 @@ client-MCP phone socket and writes on a press.
   field, a constraint or a malformed option makes the whole form read-only with "Answer this one in
   OpenCode." A permission has Deny and a hold-to-approve-once (never "always"), and the approve
   control exists only when the action, resources and message are shown whole.
+- Invisible characters and stray emoji selectors (one that changes nothing you can see) make a form
+  read-only and a permission deny-only. A form's fields may still hold the invisible characters that
+  emoji and some languages' ordinary writing need; its title and a permission may not.
 - A press takes its answer at touch-down from the ask it showed (its id and a fingerprint of the
   displayed text, `PeekFingerprint`), re-reads that session's asks, and sends one POST only if id
   and fingerprint still match; one answer at a time app-wide.
@@ -363,7 +366,8 @@ for them. Agents can still use `home_show`. The board still filters out sessions
   so TalkBack or a key can't approve, and leaving the slab cancels it. A request Opagent could not
   show in full draws no approve control at all: it says "Open it in OpenCode to approve." and can
   only be denied here. A field shape Opagent can't answer (a number, hidden, `when`, `external`, a
-  constraint) shows "Answer this one in OpenCode." instead.
+  constraint) shows "Answer this one in OpenCode." instead. So does a form with an invisible
+  character or a stray emoji selector in it; a permission with one can only be denied.
 - Two 350 ms clocks, counted separately. A tap on the dimmed home closes the docket only once
   350 ms have passed since it opened, checked as the tap ends, so the double tap's second tap lands
   there without closing it. The controls ignore any press that began less than 350 ms after the
