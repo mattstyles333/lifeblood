@@ -43,7 +43,7 @@ pub struct PetRoom {
 pub fn pet_holder() -> ui.Id { within(.Home).child("home").child("him") }
 
 /// `at`, kept far enough in for him, `tall` high, to stay in the window.
-fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
+pub fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
     // Half of each pet for its height, more with its umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
     let half: f32 = if c.model.pet.name == "Oxide" { 2.15 } else if c.model.look.weather == 1 { 1.55 } else { 1.25 }
     let edge = std.num.min<f32>(c.width * 0.5, tall * half / 1.9)
@@ -79,7 +79,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         quote = true
     } else if f.c.look.stage is .Strand {
         // His place there is one for every mix of lines, music and text.
-        tall = next.home_strand.PET_TALL * f.c.height
+        tall = next.home_strand.pet_tall(f.c) * f.c.height
         top = next.home_strand.pet_top(f.c)
         quote = true
     } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
@@ -146,7 +146,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 
     let shown = top > 0.0 && f.c.height > 0.0 && f.c.width > 0.0
     let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${if f.c.look.stage is .Strand { next.home_strand.PET_TALL } else { PET_TALL }},\"x\":${pet_middle(f.c) / f.c.width}}"
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${if f.c.look.stage is .Strand { next.home_strand.pet_tall(f.c) } else { PET_TALL }},\"x\":${pet_middle(f.c) / f.c.width}}"
     } else {
         PET_HIDDEN
     }

@@ -538,6 +538,11 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
 
 /// Does what the screens asked the frame for.
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let working = f.screens.sessions.board.running.len()
+    if working != f.c.working {
+        f.c.working = working
+        w.invalidate()
+    }
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     for m in f.out.take_moves() {
