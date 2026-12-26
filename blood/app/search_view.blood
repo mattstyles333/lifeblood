@@ -378,7 +378,8 @@ priv fn late_height(s: State, c: next.Ctx) -> f32 {
     if !later.text.is_empty() {
         let body = c.look.font(.Body)
         let (all, _) = ems(later.text)
-        let lines = std.f32.ceil(all * body.size_pt / (c.width - 2.0 * c.look.page_pad - 20.0)) + later.text.lines().len().to_f32()
+        // Guessed generously: too much is a gap past the far end, too little an opening the list can't scroll to.
+        let lines = std.f32.ceil(all * body.size_pt / ((c.width - 2.0 * c.look.page_pad - 20.0) * 0.8)) + later.text.lines().len().to_f32()
         high += lines * body.line_height + std.num.max<f32>(52.0, body.line_height + 24.0) + 32.0
     }
     high
