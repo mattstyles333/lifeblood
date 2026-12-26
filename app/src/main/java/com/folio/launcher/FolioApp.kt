@@ -19,6 +19,8 @@ import com.folio.launcher.health.HealthReader
 import com.folio.launcher.hub.HubSync
 import com.folio.launcher.hub.ConfigPart
 import com.folio.launcher.hub.GymPart
+import com.folio.launcher.hub.WeatherPart
+import com.folio.launcher.hub.WeatherStore
 import com.folio.launcher.hub.HubEventsStore
 import com.folio.launcher.gym.GymStore
 import com.folio.launcher.feed.FeedStore
@@ -115,6 +117,8 @@ class FolioApp : Application() {
         private set
     internal lateinit var gym: GymStore
         private set
+    internal lateinit var weather: WeatherStore
+        private set
     internal lateinit var feed: FeedStore
         private set
     internal lateinit var routine: com.folio.launcher.routine.RoutineAlarms
@@ -200,13 +204,14 @@ class FolioApp : Application() {
         val events = HubEventsStore(this)
         gym = GymStore(this, events)
         feed = FeedStore(this, events)
+        weather = WeatherStore(this)
         routine = com.folio.launcher.routine.RoutineAlarms(this, healthyScope)
         hub = HubSync(
             this, prefsStore, tidbitsStore, connectivity,
             eventsStore = events,
             clearFeed = feed::clear,
-            parts = listOf(ConfigPart(hubConfig), OutboxPart(this), GymPart(gym)),
-            clearConfig = { hubConfig.clear(); gym.clear() },
+            parts = listOf(ConfigPart(hubConfig), OutboxPart(this), GymPart(gym), WeatherPart(weather)),
+            clearConfig = { hubConfig.clear(); gym.clear(); weather.clear() },
             placeSource = { places.current.value },
             healthSource = healthReader::snapshot,
             tick = { id, at -> routine.tick(id, atMs = at) },

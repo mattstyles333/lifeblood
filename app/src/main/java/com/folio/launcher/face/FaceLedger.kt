@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Process
 import android.os.SystemClock
+import com.folio.launcher.next.pipelineCache
 import com.folio.launcher.safemode.ExitObserved
 
 /** How long the Blood host waits for a first frame, and for a sign of life after Home, before [FaceLedger.silentFailure]. */
@@ -48,7 +49,10 @@ internal class FaceLedger(context: Context) {
     @Synchronized
     fun begin(versionCode: Int, crashMarked: Boolean): Judgement = try {
         val exits = exits()
-        val judged = judgeStart(read(), versionCode, System.currentTimeMillis(), exits.orEmpty(), crashMarked)
+        val saved = read()
+        // A marker nothing cleared: the last start died with Blood up, and a pipeline cache can be why.
+        if (saved.open != null) dropPipelines()
+        val judged = judgeStart(saved, versionCode, System.currentTimeMillis(), exits.orEmpty(), crashMarked)
             // Exits that couldn't be read aren't passed on as none: safe mode then asks for itself.
             .copy(seen = exits)
         if (write(judged.state)) {
@@ -128,6 +132,7 @@ internal class FaceLedger(context: Context) {
     /** The owner picks a home; the process restarts into it. False, and no restart, if it couldn't be saved. */
     @Synchronized
     fun choose(choice: Face): Boolean {
+        dropPipelines()
         val saved = runCatching { write(read().chosen(choice)) }.getOrDefault(false)
         if (saved) restart()
         return saved
@@ -164,6 +169,11 @@ internal class FaceLedger(context: Context) {
      * and the face only when it repeats with the marker set, which [silentFailure] and [choose] clear.
      */
     fun restart() = Process.killProcess(Process.myPid())
+
+    /** Before any scene opens: a cache that passes its checksum can still crash the driver. */
+    private fun dropPipelines() {
+        runCatching { pipelineCache(app).delete() }
+    }
 
     private fun vulkan(): Boolean = runCatching {
         app.packageManager.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_1)

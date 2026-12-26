@@ -2,10 +2,17 @@
 // still loads and `open` answers 0. This file and Scene.kt are all that know the scene's C interface.
 #include "../scene/host/scene.h"
 
+#include "hint.h"
+
 #include <android/native_window_jni.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
+#include <stdatomic.h>
+#include <string.h>
+
+void next_meter_add(uint32_t which, bool late, uint32_t us); // drawn.c
+void next_meter_read(int64_t out[6]);
 
 static struct {
     __typeof__(&opagent_scene_create) create;
@@ -22,6 +29,8 @@ static struct {
 
 // What only a newer scene has: Glass and panels. The engine takes six numbers a panel, in the order the shell sends them.
 static void (*set_panels)(OpagentScene *, const float *, uint32_t);
+static __typeof__(&opagent_scene_set_cache) set_cache;
+static __typeof__(&opagent_scene_prepare) prepare;
 
 // The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
@@ -36,7 +45,11 @@ static bool load_scene(void) {
         api.create = NULL;
         dlclose(library);
     }
-    else set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
+    else {
+        set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
+        set_cache = (__typeof__(set_cache))dlsym(library, "opagent_scene_set_cache");
+        prepare = (__typeof__(prepare))dlsym(library, "opagent_scene_prepare");
+    }
     return whole;
 }
 
@@ -49,11 +62,36 @@ static OpagentScene *showing;
 static OpagentSceneState state;
 static bool told; // the shell has given a state
 static float page;
-static uint32_t kind = SCENE_SIGNAL;
+static _Atomic uint32_t kind = SCENE_SIGNAL;
 static uint32_t agents;
 
+uint32_t next_theme(void) { return atomic_load(&kind); }
+
+// The panels as the interface last reported them, under `lock`. The scene is handed these, whole, straight from the
+// interface's thread, and takes the latest at the start of its own frame.
+enum { MOST_PANELS = 8, EACH = 6 };
+static float panels_now[MOST_PANELS * EACH];
+static uint32_t panel_count;
+
+static void give_panels(void) {
+    if (showing && set_panels) set_panels(showing, panels_now, panel_count);
+}
+
+// What moves: one change is a jump, a second within a tenth of a second is motion. Panels count by where they are, not
+// by how strong. A hand-over to another theme is motion for as long as it lasts.
+static _Atomic uint64_t moved_ns, gliding_ns;
+static const uint64_t APART_NS = 100000000ull, HANDOVER_NS = 900000000ull;
+
+static void changed(uint64_t *last) {
+    const uint64_t now = clock_ns();
+    if (now - *last < APART_NS) atomic_store(&moved_ns, now);
+    *last = now;
+}
+
 void next_set_page(float at) {
+    static uint64_t last; // the interface's thread only
     pthread_mutex_lock(&lock);
+    if (page != at) changed(&last);
     page = at;
     if (showing && told && state.page != at) {
         state.page = at;
@@ -69,6 +107,18 @@ static jclass bridge;
 static jmethodID panels_to;
 
 void next_set_panels(const float *values, uint64_t count) {
+    static uint64_t last; // the interface's thread only
+    if (count > MOST_PANELS * EACH) return;
+    pthread_mutex_lock(&lock);
+    bool moved = count / EACH != panel_count;
+    for (uint32_t i = 0; !moved && i < panel_count; i++)
+        moved = memcmp(&panels_now[i * EACH], &values[i * EACH], 4 * sizeof(float)) != 0;
+    if (moved) changed(&last);
+    panel_count = (uint32_t)(count / EACH);
+    if (count) memcpy(panels_now, values, count * sizeof(float));
+    give_panels();
+    pthread_mutex_unlock(&lock);
+    // Java is told too: only the scene's thread can start its vsyncs again.
     JNIEnv *env = NULL;
     // The interface's thread is Java's, so it is attached already.
     if (!panels_to || count > 48 || (*machine)->GetEnv(machine, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
@@ -80,6 +130,9 @@ void next_set_panels(const float *values, uint64_t count) {
     }
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
 }
+
+static _Thread_local Hint scene_hint; // the scene's thread only, as are the calls that use it
+static _Thread_local uint64_t scene_target_ns;
 
 static jlong scene_open(JNIEnv *env, jclass type, jint seed, jfloat start) {
     (void)env, (void)type;
@@ -97,6 +150,7 @@ static void scene_close(JNIEnv *env, jclass type, jlong handle) {
     pthread_mutex_lock(&lock);
     if (showing == scene_of(handle)) showing = NULL;
     pthread_mutex_unlock(&lock);
+    hint_close(&scene_hint);
     api.destroy(scene_of(handle));
 }
 
@@ -104,6 +158,7 @@ static void scene_surface(JNIEnv *env, jclass type, jlong handle, jobject surfac
     (void)type;
     // The scene takes its own reference, so this one is given back at once.
     ANativeWindow *window = surface ? ANativeWindow_fromSurface(env, surface) : NULL;
+    if (!window) hint_close(&scene_hint);
     api.set_surface(scene_of(handle), window, window ? (uint32_t)width : 0, window ? (uint32_t)height : 0);
     if (window) ANativeWindow_release(window);
 }
@@ -129,8 +184,9 @@ static void scene_kind(JNIEnv *env, jclass type, jlong handle, jint next) {
     // An older scene knows two kinds.
     if (next < 0 || next > (set_panels ? 2 : (jint)SCENE_SIGNAL)) return;
     pthread_mutex_lock(&lock);
-    kind = (uint32_t)next;
+    const bool other = atomic_exchange(&kind, (uint32_t)next) != (uint32_t)next;
     if (showing == scene_of(handle) && told) {
+        if (other) atomic_store(&gliding_ns, clock_ns() + HANDOVER_NS);
         state.kind = kind;
         api.set_state(showing, &state);
     }
@@ -148,15 +204,48 @@ static void scene_agents(JNIEnv *env, jclass type, jlong handle, jint count) {
     pthread_mutex_unlock(&lock);
 }
 
+// The wake after a change of panels: `next_set_panels` has them already, and newer ones must not be written over.
 static void scene_panels(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
+    (void)env, (void)type, (void)handle, (void)values;
+    pthread_mutex_lock(&lock);
+    give_panels();
+    pthread_mutex_unlock(&lock);
+}
+
+// When something last moved on screen, on the clock of System.nanoTime.
+static jlong scene_moved(JNIEnv *env, jclass type, jlong now) {
+    (void)env, (void)type;
+    const uint64_t moved = atomic_load(&moved_ns), gliding = atomic_load(&gliding_ns);
+    const uint64_t glided = gliding < (uint64_t)now ? gliding : (uint64_t)now;
+    return (jlong)(gliding && glided > moved ? glided : moved);
+}
+
+static void scene_counted(JNIEnv *env, jclass type, jboolean late, jint us) {
+    (void)env, (void)type;
+    next_meter_add(1, late, us < 0 ? 0 : (uint32_t)us);
+}
+
+static void scene_meter(JNIEnv *env, jclass type, jlongArray out) {
     (void)type;
-    enum { MOST = 8, EACH = 6 };
-    jfloat panels[MOST * EACH];
-    if (!set_panels || !values) return;
-    jsize count = (*env)->GetArrayLength(env, values) / EACH;
-    if (count > MOST) count = MOST;
-    (*env)->GetFloatArrayRegion(env, values, 0, count * EACH, panels);
-    set_panels(scene_of(handle), panels, (uint32_t)count);
+    int64_t values[6];
+    next_meter_read(values);
+    jlong copy[6];
+    for (int i = 0; i < 6; i++) copy[i] = values[i];
+    (*env)->SetLongArrayRegion(env, out, 0, 6, copy);
+}
+
+static void scene_cache(JNIEnv *env, jclass type, jlong handle, jstring path) {
+    (void)type;
+    if (!set_cache) return;
+    const char *text = (*env)->GetStringUTFChars(env, path, NULL);
+    if (!text) return;
+    set_cache(scene_of(handle), text);
+    (*env)->ReleaseStringUTFChars(env, path, text);
+}
+
+static jboolean scene_prepare(JNIEnv *env, jclass type, jlong handle) {
+    (void)env, (void)type;
+    return prepare && prepare(scene_of(handle)) != 0;
 }
 
 static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y) {
@@ -166,12 +255,16 @@ static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat
 
 static void scene_quality(JNIEnv *env, jclass type, jlong handle, jfloat scale, jint fps) {
     (void)env, (void)type;
+    scene_target_ns = fps > 0 ? 1000000000ull / (uint64_t)fps : 0;
     api.set_quality(scene_of(handle), scale, (uint32_t)fps);
 }
 
 static jint scene_tick(JNIEnv *env, jclass type, jlong handle, jlong ns) {
     (void)env, (void)type;
-    return (jint)api.tick(scene_of(handle), (uint64_t)ns);
+    const uint64_t start = clock_ns();
+    const uint32_t answer = api.tick(scene_of(handle), (uint64_t)ns);
+    if (answer == SCENE_DREW) hint_report(&scene_hint, scene_target_ns, clock_ns() - start);
+    return (jint)answer;
 }
 
 static void scene_shown(JNIEnv *env, jclass type, jlong handle, jboolean shown) {
@@ -223,8 +316,13 @@ void next_scene_register(uint64_t vm_bits) {
         { "kind", "(JI)V", (void *)scene_kind },
         { "panels", "(J[F)V", (void *)scene_panels },
         { "agents", "(JI)V", (void *)scene_agents },
+        { "moved", "(J)J", (void *)scene_moved },
+        { "counted", "(ZI)V", (void *)scene_counted },
+        { "meter", "([J)V", (void *)scene_meter },
+        { "cache", "(JLjava/lang/String;)V", (void *)scene_cache },
+        { "prepare", "(J)Z", (void *)scene_prepare },
     };
-    for (int i = 0; type && i < 3; i++) {
+    for (size_t i = 0; type && i < sizeof(newer) / sizeof(newer[0]); i++) {
         (*env)->RegisterNatives(env, type, &newer[i], 1);
         if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     }

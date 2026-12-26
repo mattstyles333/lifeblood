@@ -99,9 +99,52 @@ internal object Gym {
     /** A finished workout and when Finish was pressed, waiting for the write grant. */
     private var finished: Pair<Workout, Long>? = null
     private var tokens = 0
+    private var restored = false
+
+    /**
+     * Android may end the process mid-workout. Opagent's page gets its rest and added exercises back, so these are kept
+     * too: ids and times only. An Undo offered for three seconds is not, there as here.
+     */
+    private fun restore(app: FolioApp) {
+        if (restored) return
+        restored = true
+        val prefs = app.getSharedPreferences("next_gym", Context.MODE_PRIVATE)
+        val until = prefs.getLong("restUntil", 0)
+        val resting = until > System.currentTimeMillis()
+        held.value = Held(
+            workout = prefs.getString("workout", null).orEmpty(),
+            added = prefs.getString("added", null).orEmpty().split('\n').filter { it.isNotEmpty() },
+            restUntil = if (resting) until else 0,
+            restSeconds = if (resting) prefs.getInt("restSeconds", 0) else 0,
+        )
+        if (resting) ring(until)
+        scope.launch {
+            held.collect {
+                prefs.edit {
+                    putString("workout", it.workout)
+                    putString("added", it.added.joinToString("\n"))
+                    putLong("restUntil", it.restUntil)
+                    putInt("restSeconds", it.restSeconds)
+                }
+            }
+        }
+    }
+
+    /** Buzzes when the rest that ends at [until] runs out, and puts it away. */
+    private fun ring(until: Long) {
+        scope.launch {
+            delay(until - System.currentTimeMillis())
+            // A skipped or replaced rest has another end, and says nothing.
+            // The wait stands still while the phone sleeps; a buzz long after the rest says nothing true.
+            val late = System.currentTimeMillis() - until
+            if (held.value.restUntil == until && late < 2000) over.tryEmit(Unit)
+            held.update { if (it.restUntil == until) it.copy(restUntil = 0, restSeconds = 0) else it }
+        }
+    }
 
     fun slices(app: FolioApp): Flow<GymSlice> {
         if (trial) return flow { emit(GymSlice(why = TRIAL_WHY)) }
+        restore(app)
         val store = app.gym
         return combine(
             store.state, store.waiting, store.failed, held, Shown.active("gym"),
@@ -223,14 +266,7 @@ internal object Gym {
             if (lift.rest_s > 0) {
                 val until = System.currentTimeMillis() + lift.rest_s * 1000L
                 held.value = mine(open.id).copy(restUntil = until, restSeconds = lift.rest_s)
-                scope.launch {
-                    delay(lift.rest_s * 1000L)
-                    // A skipped or replaced rest has another end, and says nothing.
-                    // The wait stands still while the phone sleeps; a buzz long after the rest says nothing true.
-                    val late = System.currentTimeMillis() - until
-                    if (held.value.restUntil == until && late < 2000) over.tryEmit(Unit)
-                    held.update { if (it.restUntil == until) it.copy(restUntil = 0, restSeconds = 0) else it }
-                }
+                ring(until)
             }
         }
     }

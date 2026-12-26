@@ -138,6 +138,8 @@ makes every start classic, so no start reaches the Blood host and no note shows.
   A working home always has the sheet's handle and the clock (or, with the clock off, the page marks) on it.
 - A hang in giving the scene's surface up is an ANR with the marker still set, so it counts: Android destroys the
   surface in `Activity.performStop` before `onStop` clears the marker (not on a relaunch that keeps the window).
+- The scene keeps its built GPU pipelines in `cache/scene.pipelines`, and one can crash the driver. `FaceLedger` deletes
+  the file at a start that finds the marker still set, and in `choose`, before any scene opens; an ordinary start keeps it.
 - The "Classic home" shortcut on Opagent's icon is the way back that needs nothing drawn. While every start is forced
   to classic it saves no choice.
 - A tapped notice (`notify/NoticeOnce`) acts once, also when Android relaunches the activity with its old intent, and

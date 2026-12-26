@@ -42,6 +42,7 @@ struct OpagentScene {
     uint32_t busy;      // ticks in a row without a display buffer
     uint64_t retry_ns;
     OpagentSceneStats stats;
+    char cache_path[512]; // for pipelines; empty for none
 };
 
 // A mutex is not fair: a render thread that ticks back to back could keep the UI thread waiting for ever. So tick stands
@@ -125,7 +126,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 }
 
 static Outcome draw(OpagentScene *s) {
-    if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed)) return NO_DEVICE;
+    if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed, s->cache_path)) return NO_DEVICE;
     if (!s->fits) {
         Outcome o = targets_open(&s->gpu, s->window, s->width, s->height, s->scale);
         if (o != DREW) return o;
@@ -272,6 +273,35 @@ void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     s->wishes.scale = render_scale >= 0.25f ? (render_scale < 1.0f ? render_scale : 1.0f) : 0.25f; // NaN: 0.25
     s->wishes.fps = fps >= 90 ? 120 : fps >= 45 ? 60 : 30;
     pthread_mutex_unlock(&s->wishes.lock);
+}
+
+void scene_host_set_cache(OpagentScene *s, const char *path) {
+    if (s == NULL || path == NULL || strlen(path) >= sizeof(s->cache_path)) return;
+    enter(s);
+    strcpy(s->cache_path, path);
+    pthread_mutex_unlock(&s->lock);
+}
+
+uint32_t scene_host_prepare(OpagentScene *s) {
+    if (s == NULL) return 0;
+    if (atomic_load(&s->callers) != 0) return 1;
+    pthread_mutex_lock(&s->lock);
+    uint32_t more = 0;
+    // Only beside a scene that draws well: the passes are for the window's pixel format.
+    if (s->gpu.device && s->fits && visible(s) && s->failures == 0 && !s->world.state.calm) {
+        const uint32_t on = s->world.hand.to;
+        const uint32_t likely[] = { FLAT, (on + 1u) % SCENE_KINDS, (on + 2u) % SCENE_KINDS }; // panels, the next theme
+        uint32_t i = 0;
+        while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
+        if (i == 3) gpu_cache_save(&s->gpu);
+        else if (gpu_pass_step(&s->gpu, likely[i])) more = 1;
+        else { // half made is never kept
+            gpu_close(&s->gpu);
+            s->fits = false;
+        }
+    }
+    pthread_mutex_unlock(&s->lock);
+    return more;
 }
 
 void scene_host_pause(OpagentScene *s) {

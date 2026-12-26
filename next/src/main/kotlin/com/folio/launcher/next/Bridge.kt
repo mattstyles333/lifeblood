@@ -59,6 +59,9 @@ object Bridge {
     /** The answer to the command "shortcuts". */
     const val SHORTCUTS = 41
 
+    /** Opagent went out of sight. Empty. */
+    const val STOPPED = 43
+
     private val main = Handler(Looper.getMainLooper())
 
     /** What the home on screen hears from Blood's thread. Main thread only. */

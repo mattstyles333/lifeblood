@@ -9,6 +9,26 @@ import android.view.Surface
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
+/** The longest step of building ahead since the process began. Scene threads write it. */
+@Volatile private var longestStepNs = 0L
+
+/**
+ * How smooth it has been, for the theme on screen, since the start or since the numbers line was last turned on: late
+ * frames of all frames and the worst one, for the interface and then the scene. Numbers only, kept in memory, never sent
+ * or logged. Then the longest step of building ahead, which a surface going away may have to sit out. From any thread;
+ * empty without the library. The numbers line shows it, and a Settings › About row can.
+ */
+fun smoothness(): String {
+    val n = LongArray(6)
+    try {
+        Scene.meter(n)
+    } catch (_: UnsatisfiedLinkError) {
+        return ""
+    }
+    fun part(name: String, at: Int) = "$name ${n[at + 1]}/${n[at]} late, worst ${(n[at + 2] + 500) / 1000} ms"
+    return part("ui", 0) + " · " + part("scene", 3) + " · step ${(longestStepNs + 500_000) / 1_000_000} ms"
+}
+
 /** For the numbers line. [fps] counts only while RUNNING. */
 class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: Int) {
     enum class State {
@@ -31,7 +51,7 @@ class SceneNumbers(val state: State, val fps: Int, val width: Int, val height: I
  * The thread the scene ticks on, and every call into it: the public functions only post there, so nothing else needs a
  * lock. Without a scene ([allowed] false, no library, or a GPU that gave up) it paints the surface one plain colour.
  */
-class SceneLoop(private val allowed: Boolean) {
+class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
 
@@ -39,6 +59,11 @@ class SceneLoop(private val allowed: Boolean) {
     @Volatile private var pointerX = 0f
     @Volatile private var pointerY = 0f
     @Volatile private var movedNs = Long.MIN_VALUE / 2
+
+    // Written by the main thread as soon as it knows, ahead of what it posts: neither a frame nor a step of building starts
+    // after them.
+    @Volatile private var going = false
+    @Volatile private var hiding = false
 
     // From here down, the scene thread only.
     private var scene = 0L
@@ -53,6 +78,8 @@ class SceneLoop(private val allowed: Boolean) {
     private var kindStale = true
     private var panels = FloatArray(0)
     private var panelsStale = false
+    private var covered = false
+    private var hot = false
     private var agents = 0
     // A new loop tells its count, even none: the scene's C side keeps the last one.
     private var agentsStale = true
@@ -76,19 +103,25 @@ class SceneLoop(private val allowed: Boolean) {
 
     /** A new surface, or a new size for this one. */
     fun surface(next: Surface, width: Int, height: Int) {
+        going = false
         handler.post {
             if (!opened) {
                 opened = true
                 scene = if (allowed) open() else 0
-                if (scene != 0L) Scene.shown(scene, shown)
+                if (scene != 0L) {
+                    ifThere { Scene.cache(scene, cache) }
+                    Scene.shown(scene, shown)
+                }
             }
             surface = next
-            voted = 0f
+            // Unknown: the same surface at a new size keeps its vote, which calm has yet to take back.
+            voted = Float.NaN
             if (scene == 0L || lost) {
                 paintPlain()
             } else {
                 Scene.surface(scene, next, width, height)
                 ask()
+                prepareSoon()
             }
         }
     }
@@ -98,6 +131,7 @@ class SceneLoop(private val allowed: Boolean) {
      * Posted behind anything that came before, so an earlier [surface] can't bring a dead one back.
      */
     fun surfaceGone() {
+        going = true
         val done = CountDownLatch(1)
         handler.post {
             stop()
@@ -120,17 +154,24 @@ class SceneLoop(private val allowed: Boolean) {
 
     /** Hidden means no ticks at all, not ticks that draw nothing. */
     fun shown(now: Boolean) {
+        hiding = !now
         handler.post {
             if (now == shown) return@post
             shown = now
             if (scene != 0L) Scene.shown(scene, now)
-            if (now) ask() else stop()
+            if (now) {
+                ask()
+                prepareSoon()
+            } else {
+                stop()
+            }
         }
     }
 
     fun state(day: Float, calm: Boolean) {
         handler.post {
             if (day == this.day && calm == this.calm && !stateStale) return@post
+            if (this.calm && !calm) prepareSoon()
             this.day = day
             this.calm = calm
             stateStale = true
@@ -145,6 +186,7 @@ class SceneLoop(private val allowed: Boolean) {
             kind = next
             kindStale = true
             ask()
+            prepareSoon()
         }
     }
 
@@ -163,16 +205,29 @@ class SceneLoop(private val allowed: Boolean) {
         handler.post {
             if (values.contentEquals(panels)) return@post
             panels = values
+            covered = coversWindow(values)
             panelsStale = true
             ask()
         }
     }
 
     /** Main thread. Doesn't wake a resting scene: at rest it is calm and ignores the finger. */
-    fun pointer(x: Float, y: Float, moving: Boolean) {
+    fun pointer(x: Float, y: Float) {
         pointerX = x
         pointerY = y
-        if (moving) movedNs = System.nanoTime()
+    }
+
+    /** Main thread: a finger is dragging, wherever it began. */
+    fun dragged() {
+        movedNs = System.nanoTime()
+    }
+
+    /** The phone says it is warm: no 120 until it says otherwise. */
+    fun hot(now: Boolean) {
+        handler.post {
+            hot = now
+            ask()
+        }
     }
 
     /** One ring from a place in the window, 0..1 from the top left. */
@@ -216,7 +271,8 @@ class SceneLoop(private val allowed: Boolean) {
 
     private val frame = Choreographer.FrameCallback { ns ->
         scheduled = false
-        if (!canDraw()) return@FrameCallback
+        // A frame may have to build all a scene needs: not one while the main thread waits, or is about to.
+        if (going || hiding || !canDraw()) return@FrameCallback
         if (drewNs == 0L) drewNs = ns // counts a wait for the very first picture too
         sendWishes(ns)
         when (Scene.tick(scene, ns)) {
@@ -238,6 +294,38 @@ class SceneLoop(private val allowed: Boolean) {
                 resting = true
             }
         }
+    }
+
+    /** Builds what will likely be needed next, a piece at a time while nothing moves, then stops asking. */
+    private val prepare = object : Runnable {
+        override fun run() {
+            if (going || hiding || !canDraw() || calm) return
+            var more = System.nanoTime() - lastMoved(System.nanoTime()) < SECOND_NS
+            if (!more) {
+                val from = System.nanoTime()
+                ifThere { more = Scene.prepare(scene) }
+                longestStepNs = maxOf(longestStepNs, System.nanoTime() - from)
+            }
+            if (more) handler.postDelayed(this, PREPARE_STEP_MS)
+        }
+    }
+
+    private fun prepareSoon() {
+        handler.removeCallbacks(prepare)
+        handler.postDelayed(prepare, PREPARE_AFTER_MS)
+    }
+
+    private fun lastMoved(now: Long): Long {
+        var onScreen = 0L
+        ifThere { onScreen = Scene.moved(now) }
+        return if (onScreen == 0L) movedNs else maxOf(movedNs, onScreen)
+    }
+
+    /** A softening panel over all of the window, but for a status bar's height at the top. */
+    private fun coversWindow(values: FloatArray): Boolean = (0 until values.size / 6).any {
+        val at = it * 6
+        values[at] <= EDGE && values[at + 1] <= STATUS_BAR && values[at] + values[at + 2] >= 1 - EDGE &&
+            values[at + 1] + values[at + 3] >= 1 - EDGE && values[at + 5] >= COVERS
     }
 
     private fun canDraw() = scene != 0L && surface != null && shown && !lost
@@ -288,14 +376,20 @@ class SceneLoop(private val allowed: Boolean) {
             sentX = x
             sentY = y
         }
-        val wanted = if (ns - movedNs < FINGER_NS) FAST_FPS else FPS
+        val moving = !calm && ns - lastMoved(ns) < HOLD_NS
+        val wanted = when {
+            moving -> if (hot) FPS else FAST_FPS
+            covered && !calm -> COVERED_FPS
+            else -> FPS
+        }
         if (wanted != sentFps || scale != sentScale) {
             Scene.quality(scene, scale, wanted)
             sentFps = wanted
             sentScale = scale
             restartCounts()
         }
-        vote(if (calm) 0f else wanted.toFloat())
+        // Never under 60: the display would slow the interface down with it.
+        vote(if (calm) 0f else maxOf(wanted, FPS).toFloat())
     }
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */
@@ -314,6 +408,11 @@ class SceneLoop(private val allowed: Boolean) {
     }
 
     private fun count(ns: Long) {
+        // Late: half a frame or more past its time.
+        if (lastNs != 0L && sentFps > 0) {
+            val gap = ns - lastNs
+            ifThere { Scene.counted(gap > SECOND_NS * 3 / (2 * sentFps), (gap / 1000).toInt()) }
+        }
         if (secondNs == 0L) {
             secondNs = ns
             secondFrames = 0
@@ -359,7 +458,14 @@ class SceneLoop(private val allowed: Boolean) {
         const val FPS = 60
         const val FAST_FPS = 120
         const val SECOND_NS = 1_000_000_000L
-        const val FINGER_NS = 250_000_000L
+        const val COVERED_FPS = 30
+        /** 120 lasts this long after the last movement, so a finger that pauses mid-drag doesn't switch the display. */
+        const val HOLD_NS = 400_000_000L
+        const val PREPARE_AFTER_MS = 2_000L
+        const val PREPARE_STEP_MS = 500L
+        const val EDGE = 0.01f
+        const val STATUS_BAR = 0.06f
+        const val COVERS = 0.5f
 
         const val FIRST_SCALE = 0.75f
         const val LEAST_SCALE = 0.5f

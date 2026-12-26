@@ -36,7 +36,6 @@ struct Slice {
     failed: bool = false
     lead: Lead = Lead {}
     groups: Vec<Group> = []
-    more: bool = false
 }
 
 /// A new card that is in view, and since when.
@@ -290,7 +289,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
         v.col("end", ui.Box { gap: look.gap, style: glide(mut v, c) }) { mut v =>
             if held > 0 { kit.button(mut v, look, "show", "${held} more", .Quiet, .More) }
-            if s.slice.more && held == 0 { kit.text(mut v, look, "words", .Meta, "More cards wait on your hub.", .Soft) }
+            if !s.slice.groups.is_empty() && held == 0 { kit.text(mut v, look, "words", .Meta, "That’s everything.", .Soft) }
             if s.slice.read != "" { kit.text(mut v, look, "read", .Meta, s.slice.read, if s.slice.failed { .Fail } else { .Soft }) }
         }
     }
