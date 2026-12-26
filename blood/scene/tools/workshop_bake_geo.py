@@ -120,7 +120,7 @@ def norm(a):
     return (a[0] / n, a[1] / n, a[2] / n)
 
 
-def stations(lo, hi, r, step, bevel=3):
+def stations(lo, hi, r, step, bevel=2):
     """Grid lines along one side of a rounded box: a few across each rounded edge, `step` apart between."""
     out = [lo + r * (1 - math.cos(math.pi / 2 * k / bevel)) for k in range(bevel)] if r > 0 else []
     inner = max(hi - lo - 2 * r, 0.0)
@@ -352,7 +352,7 @@ def leaf(m, base, tip_dir, up, length, width, mat=M_LEAF, anchor=None, part=1, c
     d = norm(tip_dir)
     side = norm(cross(d, up))
     n = norm(cross(side, d))
-    along, across = 10, 6
+    along, across = 8, 4
     for way in (1, -1):
         rows = []
         for j in range(along + 1):

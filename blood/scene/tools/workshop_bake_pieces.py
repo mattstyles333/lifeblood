@@ -15,7 +15,7 @@ def blend(a, b):
     return lambda y: (a, b, min(max((y - Y(a)) / (Y(b) - Y(a)), 0.0), 1.0))
 
 
-def ledge(m, x0, x1, ya, yb, z_back, z_front, round_end, bevel, mat=M_FRONT, top=M_DECK, step=0.028, part=0,
+def ledge(m, x0, x1, ya, yb, z_back, z_front, round_end, bevel, mat=M_FRONT, top=M_DECK, step=0.045, part=0,
           left_round=0.0, anchors=None):
     """A floor: its front face, its rounded end in plan, and the deck on top. `ya`, `yb` are anchors below and above."""
     lo, hi = Y(ya), Y(yb)
@@ -158,17 +158,22 @@ def cable(m, points, clips=(), part=0):
                            (0.0075, 0.0075)], M_STEEL, anchor, 20, part, axis=axis)
 
 
+# The window: its middle, half width, half height and how square. Mirrors `workshop_0.frag`.
+WINDOW = (0.50, 0.43, 0.37, 2.7)
+
+
 def home():
     """The building behind Home. Returns the far part and what stands in front of the pet."""
     m, fg = Mesh(), Mesh()
     z = BACK_Z
     # The back wall, and the round window in its top storey: a true circle, so all of it stands on the top floor.
-    cx, cy, r = 0.535, Y(F0T) + 0.405, 0.390
+    cx, rx, ry, p = WINDOW
+    cy = Y(F0T) + ry + 0.004
     head = Y(F0T) + 1.05
-    holed_wall(m, cx, cy, r, r, 2.0, (-0.12, 1.12, Y(F0T), head), z, M_WALL, lambda y: F0T, 120, 6)
-    ring_profile(m, cx, cy, r, r, 2.0, [(-0.004, z - 0.01), (-0.004, z + 0.030), (-0.001, z + 0.034), (0.008, z + 0.035),
-                                        (0.012, z + 0.031), (0.012, z + 0.012)], M_STEEL, lambda y: F0T, 100)
-    ring_profile(m, cx, cy, r, r, 2.0, [(0.012, z + 0.012), (0.020, z + 0.024), (0.036, z + 0.026), (0.050, z + 0.018),
+    holed_wall(m, cx, cy, rx, ry, p, (-0.12, 1.12, Y(F0T), head), z, M_WALL, lambda y: F0T, 120, 6)
+    ring_profile(m, cx, cy, rx, ry, p, [(-0.004, z - 0.01), (-0.004, z + 0.030), (-0.001, z + 0.034), (0.008, z + 0.035),
+                                        (0.012, z + 0.031), (0.012, z + 0.012)], M_STEEL, lambda y: F0T, 96)
+    ring_profile(m, cx, cy, rx, ry, p, [(0.012, z + 0.012), (0.020, z + 0.024), (0.036, z + 0.026), (0.050, z + 0.018),
                                         (0.058, z + 0.0)], M_WHITE, lambda y: F0T, 100)
     rows = []
     for j in range(25):
@@ -190,10 +195,10 @@ def home():
         m.grid(rows)
 
     # Floors: the ledge under the time, the machines' shelf, the desk's floor, the plinth, the ground.
-    ledge(m, -0.14, 0.945, F0B, F0T, z, 0.0, 0.05, 0.014)
+    ledge(m, -0.14, 1.17, F0B, F0T, z, 0.0, 0.05, 0.014)
     ledge(m, -0.14, 0.80, F1B, F1T, z, -0.004, 0.03, 0.012)
-    ledge(m, -0.14, 0.985, F2B, F2T, z, 0.0, 0.15, 0.022)
-    ledge(m, -0.14, 0.925, F3B, F3T, z, -0.028, 0.11, 0.008, top=M_WALL, anchors=None)
+    ledge(m, -0.14, 1.17, F2B, F2T, z, 0.0, 0.15, 0.022)
+    ledge(m, -0.14, 1.17, F3B, F3T, z, -0.028, 0.11, 0.008, top=M_WALL, anchors=None)
     # The ground at the foot, running on past the window's foot: no step or edge under the lower wall.
     rows = []
     for j in range(21):
@@ -217,35 +222,33 @@ def home():
         zz = -0.095 - 0.022 * i
         top = Y(F2T) + rise * (i + 1)
         box(m, x, 1.14, Y(F2T) if i == 0 else top - rise - 0.014, top, max(zz - 0.12, z), zz + 0.02, 0.006, M_DECK,
-            None, 0.035, anchor_y=((F2T, F1T, max(i / steps - 0.01, 0.0)), (F2T, F1T, t)))
-        box(m, x + 0.012, 1.14, Y(F2T), top - rise, z, zz - 0.06, 0.004, M_WALL, None, 0.06,
+            None, 0.09, anchor_y=((F2T, F1T, max(i / steps - 0.01, 0.0)), (F2T, F1T, t)))
+        box(m, x + 0.012, 1.14, Y(F2T), top - rise, z, zz - 0.06, 0.004, M_WALL, None, 0.2,
             anchor_y=(F2T, (F2T, F1T, i / steps)), skip=('-y', '-z', '+x'))
-    rail = []
-    for k in range(13):
-        t = k / 12
-        i = t * (steps - 1)
-        x = 0.805 + 0.010 * i + 0.0016 * i * i + 0.022
-        zz = -0.095 - 0.022 * i + 0.02
-        rail.append((x, Y(F2T) + rise * (i + 1) + 0.155, zz, (F2T, F1T, min(t * 0.92 + 0.08, 1.0))))
-    start = (rail[0][0] - 0.008, Y(F2T) + rise + 0.105, rail[0][2] + 0.008, rail[0][3])
-    rail.append((1.14, rail[-1][1] + 0.06, rail[-1][2] - 0.03, F1T))
-    tube(m, round_path([start] + rail, 0.02, 3), 0.0085, M_STEEL, 12, 0, 0.025, True)
-    for k in (0, 4, 8, 11):
-        p = rail[k]
-        i = k / 12 * (steps - 1)
-        foot = Y(F2T) + rise * (math.floor(i) + 1)
-        tube(m, [(p[0], foot, p[2], (F2T, F1T, (math.floor(i) + 1) / steps)), p], 0.0058, M_STEEL, 10, 0, 0.05)
+    # One sweep from a curl at its foot up and away to the right.
+    def step_at(i, up):
+        t = i / (steps - 1)
+        return (0.805 + 0.010 * i + 0.0016 * i * i + 0.022, Y(F2T) + rise * (i + 1) + up, -0.095 - 0.022 * i + 0.02,
+                (F2T, F1T, min(t * 0.92 + 0.08, 1.0)))
+    foot, head = step_at(0, 0.10), step_at(10, 0.20)
+    rail = [(foot[0] + 0.018, foot[1] - 0.030, foot[2] + 0.02, foot[3]), (foot[0] - 0.014, foot[1] - 0.006, foot[2] + 0.015, foot[3]),
+            (foot[0] - 0.004, foot[1] + 0.040, foot[2], foot[3]), step_at(2, 0.155), step_at(4, 0.140), step_at(6, 0.135),
+            step_at(8, 0.160), head, (1.16, head[1] + 0.11, head[2] - 0.02, F1T)]
+    tube(m, spline(rail, 0.03), 0.0105, M_STEEL, 8, 0, 0.04, True)
+    for i, up in ((0, 0.118), (4, 0.140), (7, 0.148), (10, 0.190)):
+        p = step_at(i, up)
+        tube(m, [(p[0], Y(F2T) + rise * (i + 1), p[2], (F2T, F1T, (i + 1) / steps)), p], 0.0060, M_STEEL, 6, 0, 0.3)
 
     # The lamp, books and pot on the top ledge.
     f = Y(F0T)
     lx, lz = 0.905, -0.11
     lathe(m, lx, f, lz, [(0.0, 0.0), (0.045, 0.0), (0.047, 0.003), (0.047, 0.009), (0.043, 0.013), (0.012, 0.016),
-                         (0.0, 0.016)], M_STEEL, F0T, 44)
+                         (0.0, 0.016)], M_STEEL, F0T, 32)
     lathe(m, lx, f, lz, [(0.0065, 0.014), (0.0052, 0.030), (0.0052, 0.158), (0.009, 0.166)], M_STEEL, F0T, 16, 10)
     lathe(m, lx, f, lz, [(0.070, 0.150), (0.078, 0.150), (0.0805, 0.154), (0.079, 0.162), (0.073, 0.180),
                          (0.062, 0.197), (0.046, 0.211), (0.026, 0.220), (0.010, 0.2235), (0.0, 0.224)], M_STEEL, F0T,
-          56, 10)
-    lathe(m, lx, f, lz, [(0.0, 0.138), (0.020, 0.139), (0.050, 0.145), (0.070, 0.150)], M_BULB, F0T, 44, 10)
+          40, 10)
+    lathe(m, lx, f, lz, [(0.0, 0.124), (0.034, 0.127), (0.058, 0.137), (0.073, 0.150)], M_BULB, F0T, 28, 10)
     books(m, 0.795, -0.11, F0T, 3)
     plant_pot(m, 0.030, -0.12, None, F0T, 0.85, 11, 1.0)
 
@@ -281,7 +284,7 @@ def home():
     slab(fg, 0.488, -0.055, 0.330, 0.074, top - 0.026, top, 0.009, M_FRONT, F2T)
     for x in (0.262, 0.714):
         lathe(fg, x, f, -0.058, [(0.0, 0.0), (0.043, 0.0), (0.046, 0.003), (0.046, 0.010), (0.043, 0.012),
-                                 (0.043, 0.062), (0.046, 0.064), (0.046, 0.071), (0.043, 0.074)], M_STEEL, F2T, 36)
+                                 (0.043, 0.062), (0.046, 0.064), (0.046, 0.071), (0.043, 0.074)], M_STEEL, F2T, 24)
     for k, (dx, w) in enumerate(((0.0, 0.110), (0.007, 0.102))):
         box(fg, 0.262 + dx - w / 2, 0.262 + dx + w / 2, top + 0.019 * k + 0.0008, top + 0.019 * (k + 1), -0.093, -0.018,
             0.0045, M_POT if k else M_PAPER, F2T, 0.03)
@@ -292,7 +295,8 @@ def home():
                      (0.304, cup + 0.025, -0.055, F2T), (0.297, cup + 0.013, -0.055, F2T),
                      (0.285, cup + 0.012, -0.055, F2T)], 0.008), 0.0038, M_WHITE, 8)
     # The laptop, its back to us, the lid leaning away.
-    box(fg, 0.512, 0.640, top, top + 0.0065, -0.082, -0.005, 0.003, M_LAPTOP, F2T, 0.03)
+    box(fg, 0.490, 0.648, top, top + 0.007, -0.092, 0.012, 0.003, M_WHITE, F2T, 0.08)
+    tube(fg, [(0.512, top + 0.012, -0.070, F2T), (0.650, top + 0.012, -0.070, F2T)], 0.0062, M_STEEL, 8, 0, 0.2, True)
     start = len(fg.v)
     box(fg, 0.522, 0.648, top + 0.006, top + 0.086, -0.079, -0.072, 0.0032, M_LAPTOP, F2T, 0.03)
     for v in fg.v[start:]:
@@ -302,9 +306,9 @@ def home():
     # The one red button, on a steel base.
     bx = 0.736
     lathe(fg, bx, top, -0.050, [(0.0, 0.0), (0.048, 0.0), (0.050, 0.003), (0.050, 0.019), (0.048, 0.023),
-                                (0.038, 0.024), (0.0365, 0.021)], M_STEEL, F2T, 44)
+                                (0.038, 0.024), (0.0365, 0.021)], M_STEEL, F2T, 32)
     lathe(fg, bx, top, -0.050, [(0.035, 0.018), (0.035, 0.040), (0.033, 0.045), (0.028, 0.047), (0.0, 0.049)], M_RED,
-          F2T, 44)
+          F2T, 32)
     lathe(fg, bx + 0.049, top + 0.012, -0.050, [(0.0, 0.0), (0.010, 0.0), (0.010, 0.015), (0.0085, 0.018), (0.0, 0.019)],
           M_STEEL, F2T, 20, axis='x')
 
@@ -339,27 +343,27 @@ def machine_body(m, w=0.168, h=0.122):
     """The white case they share: feet, a rounded body, a dark window in its face, a knob and vents."""
     for x in (-w * 0.33, w * 0.33):
         for z in (-0.04, 0.035):
-            lathe(m, x, 0.0, z, [(0.0, 0.0), (0.012, 0.0), (0.013, 0.012), (0.0, 0.012)], M_STEEL, BOTTOM, 14)
-    box(m, -w / 2, w / 2, 0.010, 0.010 + h, -0.058, 0.058, 0.030, M_WHITE, BOTTOM, 0.022)
+            lathe(m, x, 0.0, z, [(0.0, 0.0), (0.012, 0.0), (0.013, 0.012), (0.0, 0.012)], M_STEEL, BOTTOM, 8)
+    box(m, -w / 2, w / 2, 0.010, 0.010 + h, -0.058, 0.058, 0.030, M_WHITE, BOTTOM, 0.05)
     # The window: a dark plate with a rounded white rim standing proud of it.
     cx, cy, rx, ry = 0.010, 0.010 + h * 0.56, w * 0.33, h * 0.30
     path = [(cx + px, cy + py) for px, py in
-            (superellipse(0, 0, rx, ry, 5, math.tau * k / 48) for k in range(49))]
+            (superellipse(0, 0, rx, ry, 5, math.tau * k / 24) for k in range(25))]
     rows = [[m.vert(cx, cy, 0.0595, (0, 0, 1), M_GLASS, 0, BOTTOM) for _ in path],
             [m.vert(x, y, 0.0595, (0, 0, 1), M_GLASS, 0, BOTTOM) for x, y in path]]
     m.grid(rows)
-    tube(m, [(x, y, 0.062, BOTTOM) for x, y in path], 0.0072, M_WHITE, 12, 0, 0.05)
-    tube(m, [(cx + (x - cx) * 0.87, cy + (y - cy) * 0.82, 0.0615, BOTTOM) for x, y in path], 0.0022, M_STEEL, 8, 0, 0.05)
+    tube(m, [(x, y, 0.062, BOTTOM) for x, y in path], 0.0072, M_WHITE, 7, 0, 0.05)
+    tube(m, [(cx + (x - cx) * 0.87, cy + (y - cy) * 0.82, 0.0615, BOTTOM) for x, y in path], 0.0022, M_STEEL, 5, 0, 0.05)
     lathe(m, -w * 0.27, 0.030, 0.058, [(0.0, 0.0), (0.011, 0.0), (0.011, 0.006), (0.008, 0.010), (0.0, 0.010)],
-          M_STEEL, BOTTOM, 20, axis='z')
+          M_STEEL, BOTTOM, 12, axis='z')
     for k in range(3):
         box(m, -w / 2 - 0.0008, -w / 2 + 0.004, 0.080 + k * 0.009, 0.084 + k * 0.009, 0.0, 0.030, 0.0012, M_DARK,
-            BOTTOM, 0.02)
+            BOTTOM, 0.05)
 
 
 def gear(m, cx, cy, z, r, teeth, part):
     """A toothed wheel facing the room; it turns about its own middle."""
-    n = teeth * 8
+    n = teeth * 4
     rows = []
     for radius, zz, nz in ((0.0, z + 0.007, 1.0), (r * 0.34, z + 0.007, 1.0), (r * 0.40, z + 0.003, 0.7),
                            (r * 0.74, z + 0.003, 1.0), (r * 0.80, z + 0.006, 0.7), (1.0, z + 0.006, 1.0),
@@ -367,7 +371,7 @@ def gear(m, cx, cy, z, r, teeth, part):
         row = []
         for k in range(n + 1):
             a = math.tau * k / n
-            tooth = r * (1.0 if (k % 8) in (2, 3, 4, 5) else 0.84)
+            tooth = r * (1.0 if (k % 4) in (1, 2) else 0.84)
             rr = tooth if radius == 1.0 else radius
             normal = (math.cos(a) * (1 - nz), math.sin(a) * (1 - nz), nz)
             row.append(m.vert(cx + math.cos(a) * rr, cy + math.sin(a) * rr, zz, normal, M_STEEL, part, BOTTOM))
@@ -376,10 +380,10 @@ def gear(m, cx, cy, z, r, teeth, part):
 
 
 def bar(m, a, b, r, part, mat=M_WHITE):
-    tube(m, [(*a, BOTTOM), (*b, BOTTOM)], r, mat, 10, part, 0.03, True)
+    tube(m, [(*a, BOTTOM), (*b, BOTTOM)], r, mat, 6, part, 0.025, True)
     for p in (a, b):
         lathe(m, p[0], p[1], p[2] - r * 1.25, [(0.0, 0.0), (r * 1.35, 0.0), (r * 1.35, r * 2.5), (0.0, r * 2.5)],
-              M_STEEL, BOTTOM, 14, part, axis='z')
+              M_STEEL, BOTTOM, 8, part, axis='z')
 
 
 # Where the arm's joints are, from the machine's foot. Mirrors `shaders/workshop_0.vert`.
@@ -394,21 +398,21 @@ def gears_machine():
     gear(m, -0.008, 0.079, 0.0605, 0.028, 15, 2)
     gear(m, 0.033, 0.069, 0.0605, 0.019, 10, 3)
     for gx, gy, gr, part in ((-0.008, 0.079, 0.028, 2), (0.033, 0.069, 0.019, 3)):
-        lathe(m, gx, gy, 0.066, [(0.0, 0.006), (gr * 0.13, 0.005), (gr * 0.17, 0.0)][::-1], M_STEEL, BOTTOM, 16, part, 'z')
+        lathe(m, gx, gy, 0.066, [(0.0, 0.006), (gr * 0.13, 0.005), (gr * 0.17, 0.0)][::-1], M_STEEL, BOTTOM, 8, part, 'z')
         for k in range(3):
             a = math.tau * k / 3
             tube(m, [(gx, gy, 0.0665, BOTTOM), (gx + math.cos(a) * gr * 0.72, gy + math.sin(a) * gr * 0.72, 0.0665, BOTTOM)],
                  0.0018, M_STEEL, 6, part, 0.05)
-    lathe(m, 0.050, 0.098, 0.060, [(0.0, 0.0), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], M_BULB, BOTTOM, 12, 8, 'z')
+    lathe(m, 0.050, 0.098, 0.060, [(0.0, 0.0), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], M_BULB, BOTTOM, 8, 8, 'z')
     # A rail with a stack of work on it, and the arm over it.
-    tube(m, [(0.084, 0.030, 0.02, BOTTOM), (0.215, 0.030, 0.02, BOTTOM)], 0.009, M_STEEL, 12, 0, 0.02, True)
-    lathe(m, 0.208, 0.0, 0.02, [(0.009, 0.0), (0.006, 0.006), (0.006, 0.028)], M_STEEL, BOTTOM, 12)
+    tube(m, [(0.084, 0.030, 0.02, BOTTOM), (0.215, 0.030, 0.02, BOTTOM)], 0.009, M_STEEL, 6, 0, 0.05, True)
+    lathe(m, 0.208, 0.0, 0.02, [(0.009, 0.0), (0.006, 0.006), (0.006, 0.028)], M_STEEL, BOTTOM, 8)
     for k in range(3):
         box(m, 0.142 + 0.002 * (k % 2), 0.194 + 0.002 * (k % 2), 0.040 + 0.0125 * k, 0.052 + 0.0125 * k, -0.006, 0.046,
-            0.003, M_PAPER, BOTTOM, 0.02)
+            0.003, M_PAPER, BOTTOM, 0.05)
     bar(m, SHOULDER, ELBOW, 0.0065, 4)
     bar(m, ELBOW, HAND, 0.0055, 5)
-    lathe(m, HAND[0], HAND[1] - 0.004, HAND[2], [(0.010, -0.006), (0.010, 0.002), (0.0, 0.004)], M_STEEL, BOTTOM, 14, 5)
+    lathe(m, HAND[0], HAND[1] - 0.004, HAND[2], [(0.010, -0.006), (0.010, 0.002), (0.0, 0.004)], M_STEEL, BOTTOM, 8, 5)
     return m
 
 
@@ -419,15 +423,15 @@ def drum_machine():
     for x0, x1, r, mat in ((-0.044, -0.030, 0.019, M_STEEL), (-0.030, 0.048, 0.0235, M_PAPER),
                            (0.048, 0.062, 0.019, M_STEEL)):
         lathe(m, x0, cy, 0.064, [(0.0, 0.0), (r * 0.8, 0.0), (r, 0.003), (r, x1 - x0 - 0.003), (r * 0.8, x1 - x0),
-                                 (0.0, x1 - x0)], mat, BOTTOM, 24, 6, 'x')
-    lathe(m, 0.052, 0.102, 0.062, [(0.0, 0.0), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], M_BULB, BOTTOM, 12, 8, 'z')
+                                 (0.0, x1 - x0)], mat, BOTTOM, 12, 6, 'x')
+    lathe(m, 0.052, 0.102, 0.062, [(0.0, 0.0), (0.006, 0.0), (0.005, 0.004), (0.0, 0.006)], M_BULB, BOTTOM, 8, 8, 'z')
     # The tongue of paper: off the drum, out of the window, down and along the floor.
     path = [(cy + 0.0238, 0.066), (cy + 0.012, 0.086), (cy - 0.010, 0.092), (cy - 0.035, 0.093), (0.022, 0.095),
             (0.006, 0.104), (0.0035, 0.122), (0.0045, 0.140), (0.010, 0.151), (0.019, 0.153)]
     fine = []
     for i in range(len(path) - 1):
-        for k in range(4):
-            t = k / 4
+        for k in range(2):
+            t = k / 2
             fine.append((path[i][0] * (1 - t) + path[i + 1][0] * t, path[i][1] * (1 - t) + path[i + 1][1] * t))
     fine.append(path[-1])
     rows = []
@@ -435,7 +439,7 @@ def drum_machine():
         y0, z0 = fine[max(i - 1, 0)]
         y1, z1 = fine[min(i + 1, len(fine) - 1)]
         n = norm((0.0, z1 - z0, -(y1 - y0)))
-        rows.append([m.vert(-0.020 + 0.058 * k / 6, y, z, n, M_PAPER, 7, BOTTOM) for k in range(7)])
+        rows.append([m.vert(-0.020 + 0.058 * k / 3, y, z, n, M_PAPER, 7, BOTTOM) for k in range(4)])
     m.grid(rows, flip=True)
     return m
 
@@ -443,7 +447,7 @@ def drum_machine():
 def shelf():
     """A shelf for one row of Sessions: the row's words stand on its front."""
     m = Mesh()
-    ledge(m, -0.14, 0.945, LO, HI, -0.19, 0.0, 0.05, 0.014)
+    ledge(m, -0.14, 0.945, LO, HI, -0.19, 0.0, 0.05, 0.014, step=0.3)
     return m
 
 
@@ -459,9 +463,9 @@ def niche():
     for i in range(NICHE_CELLS):
         x0, cx = i * cell, (i + 0.5) * cell
         cy, rx, ry = 0.150, 0.100, 0.070
-        holed_wall(m, cx, cy, rx, ry, 9.0, (x0, x0 + cell, 0.0, 0.25), 0.0, M_FRONT, at, 72, 7)
-        outline = [superellipse(cx, cy, rx, ry, 9.0, math.tau * k / 72) for k in range(73)]
-        inner = [superellipse(cx, cy, rx - 0.008, ry - 0.008, 9.0, math.tau * k / 72) for k in range(73)]
+        holed_wall(m, cx, cy, rx, ry, 9.0, (x0, x0 + cell, 0.0, 0.25), 0.0, M_FRONT, at, 40, 2)
+        outline = [superellipse(cx, cy, rx, ry, 9.0, math.tau * k / 40) for k in range(41)]
+        inner = [superellipse(cx, cy, rx - 0.008, ry - 0.008, 9.0, math.tau * k / 40) for k in range(41)]
         rows = []
         for ring, z, s in ((outline, 0.0, 0.0), ([((a[0] * 2 + b[0]) / 3, (a[1] * 2 + b[1]) / 3)
                                                   for a, b in zip(outline, inner)], -0.004, 0.6), (inner, -0.012, 1.0),
@@ -481,5 +485,5 @@ def niche():
         m.grid(rows)
         floor = cy - ry + 0.008
         lathe(m, cx, floor, -0.038, [(0.0, 0.0), (0.062, 0.0), (0.064, 0.003), (0.064, 0.009), (0.060, 0.012),
-                                     (0.0, 0.012)], M_STEEL, at(floor), 32)
+                                     (0.0, 0.012)], M_STEEL, at(floor), 16)
     return m

@@ -22,7 +22,7 @@ SAMPLES = int(args[args.index('--samples') + 1]) if '--samples' in args else 256
 PREVIEW = args[args.index('--preview') + 1] if '--preview' in args else None
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-SUN_TOWARD = Vector((-0.50, 0.62, 0.60)).normalized()  # x right, y up, z to the eye
+SUN_TOWARD = Vector((-0.68, 0.44, 0.58)).normalized()  # x right, y up, z to the eye
 EYE_D = 3.2
 EYE_Y = H * 0.98
 
@@ -199,7 +199,7 @@ def light_sky(lamps_at):
 
 def light_sun(lamps_at):
     world_light(0.0)
-    return [sun(3.4, 6.0)]
+    return [sun(3.4, 9.0)]
 
 
 def light_lamps(lamps_at):

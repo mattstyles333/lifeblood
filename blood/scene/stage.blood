@@ -87,10 +87,14 @@ fn Boards.new() -> Boards {
     }
 }
 
+/// With Home out of view the interface sends no clock box. The last one stands, so that the time doesn't fly in from
+/// the corner on the way back.
+fn Boards.keeps_clock(b: Boards) -> bool { !(b.told.clock_w > 0.0) && b.told.home < 0.001 }
+
 /// Everything where it is going, at once.
 fn Boards.snap(mut b: Boards) {
     let t = b.told
-    b.clock = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }]
+    if !b.keeps_clock() { b.clock = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }] }
     b.views = [Follow { x: t.home }, Follow { x: t.sessions }, Follow { x: t.sheet }, Follow { x: t.other }]
     b.needs = Follow { x: if t.needs != 0 { 1.0 } else { 0.0 } }
     b.marks = t.marks
@@ -118,7 +122,11 @@ fn Boards.advance(mut b: Boards, state: State, dt: f32) {
     if b.time >= 3600.0 { b.time -= 3600.0 }
     b.age = std.num.min(b.age + dt, 100.0)
     let to = [t.clock_x, t.clock_y, t.clock_w, t.clock_h]
-    for i in 0..4u64 { b.clock[i] = b.clock[i].toward(FOLLOW, to[i], dt) }
+    if !b.keeps_clock() {
+        // A first box is taken as it is.
+        let first = !(b.clock[2].x > 0.0) && t.clock_w > 0.0
+        for i in 0..4u64 { b.clock[i] = if first { Follow { x: to[i] } } else { b.clock[i].toward(FOLLOW, to[i], dt) } }
+    }
     let views = [t.home, t.sessions, t.sheet, t.other]
     for i in 0..4u64 { b.views[i] = b.views[i].toward(FOLLOW, views[i], dt) }
     b.needs = b.needs.toward(FOLLOW, if t.needs != 0 { 1.0 } else { 0.0 }, dt)
@@ -233,7 +241,8 @@ struct StageFrame {
     draws: u32
     /// How many of the last draws go over the pet, who is laid down between: things that stand before him.
     pub after: u32
-    spare_b: u32
+    /// How much of him this scene hides, in thousandths: a page of its own stands where he would.
+    hides: u32
     spare_c: u32
     draw: [Draw; 12]
     /// The earlier pass, if `Plan.half_pipe` asks for one.
@@ -373,13 +382,14 @@ pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
 
 /// One frame of kind `kind`, for a picture of `width` by `height` pixels.
 @export("scene_world_stage_frame")
-pub fn world_stage_frame(w: World, kind: u32, width: u32, height: u32, pet: Actor, mut out: StageFrame) -> u32 {
+pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: Actor, mut out: StageFrame) -> u32 {
     if width == 0 || height == 0 { return 0 }
     share(w, width.to_f32(), height.to_f32(), pet, mut out.shared)
     out.own = [V4 {}; 16]
     out.clear = V4 { w: 1.0 }
     out.draws = 0
     out.after = 0
+    out.hides = 0
     out.half = Draw {}
     match kind {
         STRAND => w.strand.frame(w.state, w.boards, pet, mut out)

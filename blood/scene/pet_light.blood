@@ -86,6 +86,18 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             ground: pet_vec(math.Vec3.new(0.02, 0.42, 0.20).scale(1.0 - 0.45 * night))
             left: none, right: none, scene: tag
         }
+    } else if kind == WORKSHOP {
+        // A lit room, not an open sky: soft white from above, the terrazzo's warmth from below and only a faint warm
+        // edge, so that he is one even red. At night the lamps light him, from the side and near enough to see him by.
+        let lamp = math.Vec3.new(1.0, 0.66, 0.42)
+        PetLight {
+            key: pet_toward(from * (1.0 - night) - 0.5 * night, high, 0.75)
+            rim, key_colour: pet_vec(key_colour.lerp(lamp.scale(1.25), night))
+            rim_colour: pet_vec(math.Vec3.new(0.30, 0.20, 0.16).lerp(lamp.scale(0.22), night))
+            sky: pet_vec(math.Vec3.new(0.50, 0.45, 0.42).lerp(math.Vec3.new(0.30, 0.21, 0.16), night))
+            ground: pet_vec(math.Vec3.new(0.26, 0.19, 0.14).lerp(math.Vec3.new(0.24, 0.14, 0.08), night))
+            left: none, right: none, scene: tag
+        }
     } else {
         // Glass: its violet and green streaks on his sides and edge. Not its orange, which is kept for "needs you".
         let streak = 1.0 - 0.5 * night

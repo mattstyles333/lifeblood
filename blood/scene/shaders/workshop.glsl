@@ -20,6 +20,11 @@ vec4 project(vec3 p) {
     return vec4(ndc * w, depth * w, w);
 }
 
+// How far the Home building has moved out of the way, in widths.
+vec2 home_off() {
+    return vec2(-1.35 * smoothstep(0.0, 1.0, f.views.y + f.views.w), 1.15 * tall() * smoothstep(0.0, 1.0, f.views.z));
+}
+
 // The hour's light: how dark it is, and how low the sun.
 float night_amount() {
     float h = f.screen.w * 24.0;
@@ -65,6 +70,18 @@ float noise(vec2 p) {
     return mix(mix(hash(i), hash(i + vec2(1, 0)), t.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), t.x), t.y);
 }
 
+// The low sun through the window: two long slanting patches with soft edges, down to the right. `p` in widths, y up,
+// from where the Home building stands.
+float sun_patch(vec2 p) {
+    float u = p.x * 0.85 + p.y / tall() * 1.45;
+    float lower = 1.0 - smoothstep(0.09, 0.19, abs(u - 0.67));
+    float upper = 1.0 - smoothstep(0.07, 0.17, abs(u - 1.22));
+    // The window's glazing bar across the lower one.
+    lower *= 1.0 - 0.45 * (1.0 - smoothstep(0.008, 0.040, abs(u - 0.645)));
+    float calm = 1.0 - 0.65 * max(f.views.y, max(f.views.z, f.views.w));
+    return max(lower, upper) * calm * (1.0 - night_amount());
+}
+
 // The plain porcelain wall behind everything, with the window's light falling softly across it; `p` in widths, y up.
 vec3 porcelain(vec2 p) {
     float H = tall();
@@ -72,13 +89,15 @@ vec3 porcelain(vec2 p) {
     vec2 q = p - vec2(0.50, H * 0.62) + f.mood.zw * 0.02;
     q.x += q.y * 0.55;
     float sunlit = (1.0 - smoothstep(0.16, 0.46, abs(q.x))) * (1.0 - smoothstep(0.40, 0.95, abs(q.y)));
-    wall += wall * sun_light() * sunlit * 0.40;
+    wall += wall * sun_light() * (sunlit * 0.18 + sun_patch(p - home_off()) * 0.42);
     wall *= 1.0 + 0.014 * (noise(p * 380.0) - 0.5);
     return shown(wall);
 }
 
-// Where the round window is: its middle, y up in widths; its radius is 0.39.
-vec2 window_at() { return vec2(0.535, tall() * (1.0 - f.own[0].z) + 0.405); }
+// The window: its middle, y up in widths, and its half width and height. Mirrors WINDOW in the bake.
+const vec2 WINDOW_HALF = vec2(0.43, 0.37);
+const float WINDOW_SQUARE = 2.7;
+vec2 window_at() { return vec2(0.50, tall() * (1.0 - f.own[0].z) + WINDOW_HALF.y + 0.004); }
 
 // Where machine `slot` of Home stands (0..3, left to right) and how big it is.
 vec2 machine_at(int slot) {
@@ -92,9 +111,4 @@ vec2 machine_at(int slot) {
 float nudge(vec2 p, float reach) {
     vec2 finger = vec2(f.touch.x, 1.0 - f.touch.y) * vec2(1.0, tall());
     return exp(-dot(p - finger, p - finger) * reach) * exp(-f.touch.z * 1.8) * (1.0 - f.counts.z);
-}
-
-// How far the Home building has moved out of the way, in widths.
-vec2 home_off() {
-    return vec2(-1.35 * smoothstep(0.0, 1.0, f.views.y + f.views.w), 1.15 * tall() * smoothstep(0.0, 1.0, f.views.z));
 }

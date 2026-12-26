@@ -35,11 +35,11 @@ float time_at(vec2 at, float soft) {
 void main() {
     float night = night_amount();
     if (quad == 0) {
-        vec2 size = vec2(f.pet.y * f.screen.y) * vec2(1.15, 0.22);
-        vec2 q = (pixel - (vec2(0.5 * f.screen.x, f.pet.x * f.screen.y) - vec2(0.0, size.y * 0.05))) / size * 2.0;
+        vec2 size = vec2(f.own[7].y * f.screen.y) * vec2(1.15, 0.22);
+        vec2 q = (pixel - (vec2(f.own[6].z * f.screen.x, f.own[7].x * f.screen.y) - vec2(0.0, size.y * 0.05))) / size * 2.0;
         float r = length(q);
         float a = (exp(-r * r * 3.2) * 0.34 + exp(-r * r * 14.0) * 0.20);
-        colour = vec4(vec3(0.10, 0.065, 0.035) * a, a) * mix(0.45, 1.0, f.views.x);
+        colour = vec4(vec3(0.10, 0.065, 0.035) * a, a) * mix(0.45, 1.0, f.views.x) * f.own[6].w * (1.0 - smoothstep(0.0, 0.5, f.views.z));
         return;
     }
     if (f.clock.z <= 0.0) discard;
@@ -62,7 +62,8 @@ void main() {
         float post = clamp(wide * 0.030 - abs(d.x) + 0.5, 0.0, 1.0) * step(0.0, d.y) * step(d.y, high * 0.070);
         float foot = clamp(wide * 0.085 - abs(d.x) + 0.5, 0.0, 1.0) * step(high * 0.055, d.y) * step(d.y, high * 0.085);
         float here = max(post, foot);
-        if (here > peg) shine = exp(-pow((d.x + wide * 0.012) / (wide * 0.022), 2.0));
+        float across = (d.x + wide * 0.012) / (wide * 0.022);
+        if (here > peg) shine = exp(-across * across);
         peg = max(peg, here);
     }
     // A lit edge along the top of the face.

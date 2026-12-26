@@ -3,7 +3,20 @@
 #include "workshop.glsl"
 layout(location = 0) out vec4 colour;
 
-// The far side of everything: a plain porcelain wall with a sunlit of sun, and in Home's round window the hour's sky.
+// How much cloud is at a place: broad heaps, their edges rounded into billows.
+float heap(vec2 q) {
+    float broad = noise(q) * 0.66 + noise(q * 2.1 + 5.0) * 0.34;
+    float billow = 0.0, part = 0.22;
+    vec2 b = q * 3.6;
+    for (int k = 0; k < 3; k++) {
+        billow += part * (1.0 - abs(noise(b) * 2.0 - 1.0));
+        b = mat2(1.6, 1.2, -1.2, 1.6) * b;
+        part *= 0.55;
+    }
+    return broad * 0.82 + billow * 0.55 - 0.08;
+}
+
+// The far side of everything: a plain porcelain wall with a sunlit of sun, and in Home's window the hour's sky.
 void main() {
     vec2 px = gl_FragCoord.xy;
     float unit = f.screen.x;
@@ -13,10 +26,11 @@ void main() {
 
     vec3 c = porcelain(p);
 
-    // The round window, where Home's building has it: a true circle on the top floor.
+    // The window, where Home's building has it: a wide rounded opening on the top floor.
     vec2 off = home_off();
-    vec2 at = (p - off - window_at()) / 0.39;
-    float inside = length(at);
+    vec2 from = p - off - window_at();
+    vec2 at = from / WINDOW_HALF;
+    float inside = pow(pow(abs(at.x), WINDOW_SQUARE) + pow(abs(at.y), WINDOW_SQUARE), 1.0 / WINDOW_SQUARE);
     if (inside < 1.04) {
         float weather = f.who.z;
         float low = low_sun();
@@ -30,27 +44,20 @@ void main() {
         }
         vec3 sky = mix(foot, top, smoothstep(0.0, 1.0, h));
         sky = mix(sky, mix(vec3(0.150, 0.190, 0.310), vec3(0.045, 0.065, 0.135), h), night);
-        // Heaped cloud, lit from above: what has more cloud over it is in shade. More of it in worse weather.
-        float cover = weather >= 2.0 && weather <= 4.0 ? 0.80 : weather >= 1.0 ? 0.68 : 0.40;
-        vec2 cp = p * vec2(3.0, 5.2) + vec2(f.screen.z * 0.012, 0.0) - off * 2.0 + vec2(f.mood.z * 0.2, 0.0);
-        cp += 0.35 * vec2(noise(cp * 1.7), noise(cp * 1.7 + 9.0));
-        float dense = 0.0, above = 0.0, part = 0.52;
-        vec2 q = cp;
-        for (int k = 0; k < 5; k++) {
-            dense += part * noise(q);
-            above += part * noise(q + vec2(-0.10, 0.34));
-            q = mat2(1.6, 1.2, -1.2, 1.6) * q;
-            part *= 0.52;
-        }
-        float cloud = smoothstep(1.0 - cover - 0.06, 1.0 - cover + 0.26, dense);
-        float shade = smoothstep(-0.05, 0.16, above - dense);
+        // Heaped cloud, lit from above: separate heaps with billowed heads and flatter, shaded bellies. More of it in
+        // worse weather.
+        float cover = weather >= 2.0 && weather <= 4.0 ? 0.80 : weather >= 1.0 ? 0.68 : 0.47;
+        vec2 cp = p * vec2(3.4, 4.6) + vec2(f.screen.z * 0.012, 0.0) - off * 2.0 + vec2(f.mood.z * 0.2, 0.0);
+        float dense = heap(cp), above = heap(cp + vec2(-0.07, 0.20));
+        float cloud = smoothstep(1.0 - cover, 1.0 - cover + 0.07, dense);
+        float shade = smoothstep(-0.10, 0.20, above - dense + 0.04);
         vec3 bright = dull ? vec3(0.78, 0.79, 0.82) : mix(vec3(0.99, 0.98, 0.97), vec3(1.0, 0.86, 0.76), low);
-        vec3 under = dull ? vec3(0.30, 0.33, 0.39) : mix(vec3(0.62, 0.68, 0.77), vec3(0.62, 0.52, 0.64), low);
+        vec3 under = dull ? vec3(0.30, 0.33, 0.39) : mix(vec3(0.60, 0.67, 0.78), vec3(0.62, 0.52, 0.64), low);
         vec3 body = mix(bright, under, shade);
         body = mix(body, mix(vec3(0.20, 0.23, 0.34), vec3(0.085, 0.10, 0.17), shade), night);
-        sky = mix(sky, body, cloud * 0.92);
+        sky = mix(sky, body, cloud * 0.94);
         // The moon, over the ledge.
-        float moon = length(at - vec2(0.52, -0.20));
+        float moon = length(from / 0.39 - vec2(0.62, -0.18));
         sky += night * (1.0 - cloud * 0.8) * (vec3(0.80, 0.84, 0.90) * smoothstep(0.085, 0.072, moon) * (0.85 + 0.15 * noise(at * 30.0))
             + vec3(0.10, 0.13, 0.22) * exp(-moon * moon * 14.0));
         // Stars.

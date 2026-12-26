@@ -21,13 +21,20 @@ struct Workshop {
     run: [f32; 4]
     turned: [f32; 4]
     started: u32
+    /// How much he is on Home, sprung, and where he last stood: he fades out there when he is told to hide.
+    with: f32
+    feet: f32
+    across: f32
+    tall: f32
+    /// The scene's time when those last moved.
+    seen: f32
 }
 
 /// The floors of the picture, when the interface has said none.
 priv fn resting() -> [f32; 11] { [1.0, 0.0, 0.205, 0.250, 0.365, 0.402, 0.605, 0.680, 0.680, 0.890, 0.815] }
 
 fn Workshop.new() -> Workshop {
-    Workshop { at: resting(), there: [0.0f32; 4], run: [0.0f32; 4], turned: [0.0f32; 4], started: 0 }
+    Workshop { at: resting(), there: [0.0f32; 4], run: [0.0f32; 4], turned: [0.0f32; 4], started: 0, with: 0.0, feet: 0.0, across: 0.5, tall: 0.0, seen: -1.0 }
 }
 
 /// Where the anchors go when the interface lays Home out. The time stands on the top floor, so the clock's box says
@@ -64,14 +71,28 @@ priv fn floors(b: Boards, mut to: [f32; 11]) {
     }
 }
 
+/// Follows him. A still, or a scene not drawn for a while, goes straight there.
+priv fn Workshop.follow(mut k: Workshop, b: Boards, pet: Actor) {
+    let dt = b.time - k.seen
+    let snap = k.seen < 0.0 || dt < 0.0 || dt > 0.25 || b.age >= 100.0 && dt == 0.0
+    k.seen = b.time
+    let shown: f32 = if pet.shown != 0 { 1.0 } else { 0.0 }
+    k.with += (shown - k.with) * (if snap { 1.0 } else { 1.0 - (-(dt * 9.0)).exp() })
+    if pet.shown != 0 {
+        k.feet = pet.feet
+        k.across = pet.x
+        k.tall = pet.tall
+    }
+}
+
 /// The floors as drawn. He stands on the third, wherever the interface puts his feet: the one above it is shared out
 /// between him and the time, the one below follows.
-priv fn stood(at: [f32; 11], b: Boards, pet: Actor) -> [f32; 11] {
+priv fn stood(at: [f32; 11], b: Boards, k: Workshop) -> [f32; 11] {
     let a = [0.0f32; 11]
     for i in 0..ANCHORS { a[i] = at[i] }
-    if pet.shown != 0 && counted(b, KIND_FLOOR) < 4 {
-        let w = b.views[0].x
-        let feet = std.num.max(std.num.min(pet.feet, 0.88), a[3] + 0.2)
+    if k.with > 0.001 && counted(b, KIND_FLOOR) < 4 {
+        let w = b.views[0].x * k.with
+        let feet = std.num.max(std.num.min(k.feet, 0.88), a[3] + 0.2)
         a[6] += (feet - a[6]) * w
         a[7] = a[6] + 0.075
         a[4] = a[2] + (a[6] - a[2]) * 0.40
@@ -80,7 +101,7 @@ priv fn stood(at: [f32; 11], b: Boards, pet: Actor) -> [f32; 11] {
         a[9] = std.num.max(a[9], std.num.min(a[7] + 0.08, 0.96))
     }
     // The cable ends below the desk's floor.
-    a[10] = std.num.max(std.num.min(a[10], 0.97), a[7] + 0.05)
+    a[10] = std.num.max(std.num.min(a[10], 0.97), a[7] + 0.08)
     a
 }
 
@@ -140,6 +161,7 @@ fn workshop_plan(mut p: Plan) {
     p.tex_h = WORKSHOP_LIGHT_H
     p.vertex_count = WORKSHOP_VERTICES
     p.index_count = WORKSHOP_INDICES
+    p.pipe[0] = Pipe { depth: DEPTH_TEST }
     p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE, cull: 1 }
     p.pipe[2] = Pipe { blend: BLEND_OVER, depth: DEPTH_TEST }
 }
@@ -275,30 +297,43 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
 
 /// Fills the kind's part of the frame: `own`, `clear` and the draws. `own`: the anchors (0..2), then for each machine
 /// how much it is there (3), whether it runs (4) and how far it has gone (5).
-fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
-    let a = stood(k.at, b, pet)
+fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    k.follow(b, pet)
+    let a = stood(k.at, b, k)
     out.own[0] = V4 { x: a[0], y: a[1], z: a[2], w: a[3] }
     out.own[1] = V4 { x: a[4], y: a[5], z: a[6], w: a[7] }
-    // Where the words' button ends, for the cable; 0 when there is none.
+    // Where the words' button ends, for the cable, and how much it is there.
     let button: f32 = 0.0
+    let buttoned: f32 = 0.0
     for i in 0..b.told.mark_count.to_u64() {
         let m = b.marks[i]
-        if m.kind == KIND_BUTTON && m.weight > 0.5 { button = m.x + m.w }
+        if m.kind == KIND_BUTTON && m.weight > buttoned {
+            button = m.x + m.w
+            buttoned = m.weight
+        }
     }
     out.own[2] = V4 { x: a[8], y: a[9], z: a[10], w: button }
     out.own[3] = V4 { x: k.there[0], y: k.there[1], z: k.there[2], w: k.there[3] }
     out.own[4] = V4 { x: k.run[0], y: k.run[1], z: k.run[2], w: k.run[3] }
     out.own[5] = V4 { x: k.turned[0], y: k.turned[1], z: k.turned[2], w: k.turned[3] }
     out.clear = rgb(0xE9E6E0, 1.0)
-    out.add(0, 0, 3, 1)
+    // The app sheet's niches take the whole page: he fades as they rise.
+    let sheet = std.num.clamp(b.views[2].x * 2.0, 0.0, 1.0)
+    out.hides = (sheet * 1000.0).to_u32()
     let rows = b.told.mark_count
     // The building, while any of it is still on screen.
     let home = b.views[1].x + b.views[3].x < 0.999 && b.views[2].x < 0.999
     if home { out.add(1, AT_HOME, LEN_HOME, 1) }
-    out.own[6] = V4 { x: if home { 1.0 } else { 0.0 }, y: 0.0, z: 0.0, w: 0.0 }
-    // The machines: two places on Home, then on Sessions each kind takes every other row, as many as fit a screen.
-    let places: u32 = if home { 2 } else { 0 }
-    let each: u32 = if b.views[1].x > 0.001 { std.num.min((rows + 1) / 2, 4u32) } else { 0 }
+    // Its machines only while they are: the building leaves to the left, the outermost ends 0.9 widths across.
+    let gone = std.num.clamp(b.views[1].x + b.views[3].x, 0.0, 1.0)
+    let machines = home && 1.35 * gone * gone * (3.0 - 2.0 * gone) < 0.9
+    out.own[6] = V4 { x: if machines { 1.0 } else { 0.0 }, y: buttoned, z: k.across, w: k.with }
+    out.own[7] = V4 { x: k.feet, y: k.tall, z: 0.0, w: 0.0 }
+    // The machines: two places on Home, then on Sessions each kind takes every other row, as many as fit a screen, one
+    // fewer while Home is still there.
+    let places: u32 = if machines { 2 } else { 0 }
+    let most: u32 = if home && b.views[1].x < 0.99 { 3 } else { 4 }
+    let each: u32 = if b.views[1].x > 0.001 { std.num.min((rows + 1) / 2, most) } else { 0 }
     let gears: u32 = if k.there[0] > 0.02 || k.there[2] > 0.02 { places } else { 0 }
     let drums: u32 = if k.there[1] > 0.02 || k.there[3] > 0.02 { places } else { 0 }
     if each > 0 {
@@ -310,6 +345,8 @@ fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: Sta
     }
     if b.views[1].x > 0.001 { out.add(1, AT_SHELF, LEN_SHELF, rows) }
     if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, rows) }
+    // The wall and sky last, only where nothing is built.
+    out.add(0, 0, 3, 1)
     out.add(2, 0, 12, 1)
     // The desk and what is on it stand before him, so they are laid over him.
     if home {

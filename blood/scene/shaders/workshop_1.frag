@@ -11,7 +11,7 @@ layout(location = 6) flat in int kind_of;
 layout(location = 0) out vec4 colour;
 
 // Mirrors ALBEDO in tools/workshop_bake_geo.py.
-const vec3 ALBEDO[16] = vec3[](
+const mediump vec3 ALBEDO[16] = vec3[](
     vec3(0.585, 0.515, 0.468), vec3(0.735, 0.662, 0.610), vec3(0.650, 0.575, 0.520), vec3(0.56, 0.54, 0.52),
     vec3(0.52, 0.006, 0.020), vec3(0.58, 0.006, 0.024), vec3(0.022, 0.022, 0.024), vec3(0.036, 0.092, 0.030),
     vec3(0.79, 0.745, 0.705), vec3(1.0, 0.78, 0.48), vec3(0.69, 0.622, 0.575), vec3(0.80, 0.765, 0.72),
@@ -19,8 +19,8 @@ const vec3 ALBEDO[16] = vec3[](
 
 // What polished things see: the room's floor, wall and ceiling, the window up and to the left, and two narrow strips of
 // light that draw the long streaks on steel.
-vec3 room_seen(vec3 r, float rough) {
-    vec3 c = mix(vec3(0.20, 0.165, 0.140), vec3(0.66, 0.62, 0.59), smoothstep(-0.45 - rough, 0.02 + rough, r.y));
+mediump vec3 room_seen(vec3 r, float rough) {
+    mediump vec3 c = mix(vec3(0.20, 0.165, 0.140), vec3(0.66, 0.62, 0.59), smoothstep(-0.45 - rough, 0.02 + rough, r.y));
     c = mix(c, vec3(0.34, 0.32, 0.32), smoothstep(0.30, 0.90, r.y));
     float window = (1.0 - smoothstep(0.20, 0.30 + rough, abs(r.x + 0.52))) * (1.0 - smoothstep(0.20, 0.34 + rough, abs(r.y - 0.42)));
     window *= mix(smoothstep(0.012, 0.035, abs(r.x + 0.50)), 1.0, min(rough * 4.0, 1.0));
@@ -32,7 +32,7 @@ vec3 room_seen(vec3 r, float rough) {
 
 void main() {
     vec3 n = normalize(normal);
-    vec3 albedo = ALBEDO[material];
+    mediump vec3 albedo = ALBEDO[material];
     vec3 v = normalize(eye() - place);
     float night = night_amount();
 
@@ -52,7 +52,7 @@ void main() {
     if (material <= 2) {
         vec2 q = vec2(place.x + place.y * 0.13, place.z + place.y);
         float amount = material == 2 ? 0.30 : material == 1 ? 0.075 : 0.022;
-        for (int k = 0; k < 2; k++) {
+        for (int k = 0; k < (material == 2 ? 2 : 1); k++) {
             vec2 g = (k == 0 ? mat2(0.8, 0.6, -0.6, 0.8) * q * 190.0 : mat2(0.5, -0.87, 0.87, 0.5) * q * 340.0);
             g += 0.7 * vec2(noise(g * 0.43), noise(g * 0.43 + 17.0));
             vec2 id = floor(g);
@@ -105,27 +105,32 @@ void main() {
         sun += 0.22 * spill * open;
         if (material == 1 && n.z > 0.6) sky *= 1.05 - 0.16 * smoothstep(0.1, 0.95, place.x);
     }
-    vec3 lit = sky * sky_light() * softly + sun * sun_light() + lamp * lamp_light();
-    vec3 c = albedo * lit;
+    // The window's patches of sun on fronts and floors: they only ever add, so the words lose no contrast.
+    if (material <= 2 && kind_of == 0) {
+        vec2 at = vec2(gl_FragCoord.x, f.screen.y - gl_FragCoord.y) / f.screen.x - home_off();
+        sun += 0.34 * sun_patch(at) * open * smoothstep(-0.1, 0.4, dot(n, vec3(-0.55, 0.65, 0.52)));
+    }
+    mediump vec3 lit = sky * sky_light() * softly + sun * sun_light() + lamp * lamp_light();
+    mediump vec3 c = albedo * lit;
 
     vec3 r = reflect(-v, n);
     float facing = max(dot(n, v), 0.0);
-    float fresnel = pow(1.0 - facing, 5.0);
+    float fresnel = pow(max(1.0 - facing, 0.0), 5.0);
     float held = 0.35 + 0.65 * open;
-    vec3 warm = lamp * lamp_light();
+    mediump vec3 warm = lamp * lamp_light();
     if (material == 3 || material == 13) {
         // Brushed: the finish runs round the piece, so each highlight is drawn out along it.
         float rough = material == 3 ? 0.05 : 0.16;
         vec3 bn = n + 0.05 * (noise(vec2(place.x * 90.0 + place.z * 70.0, place.y * 1400.0)) - 0.5) * vec3(0.3, 1.0, 0.3);
-        vec3 seen = room_seen(reflect(-v, normalize(bn)), rough);
-        vec3 tint = material == 3 ? vec3(0.66, 0.635, 0.61) : vec3(0.62, 0.61, 0.60);
+        mediump vec3 seen = room_seen(reflect(-v, normalize(bn)), rough);
+        mediump vec3 tint = material == 3 ? vec3(0.66, 0.635, 0.61) : vec3(0.62, 0.61, 0.60);
         if (kind_of == 2) tint = vec3(0.30, 0.255, 0.215);
         float metal = material == 3 ? 1.0 : 0.55;
         c = mix(c, tint * (seen * held + warm * 0.55) + fresnel * seen * 0.3, metal);
     } else if (material == 4 || material == 5 || material == 8 || material == 10 || material == 6 || material == 7) {
         // Glaze and lacquer: a sharp little window and a thin shine at the edge.
         float shine = material == 7 ? 0.45 : material == 6 ? 0.9 : 1.0;
-        vec3 seen = room_seen(r, material == 7 ? 0.25 : 0.02);
+        mediump vec3 seen = room_seen(r, material == 7 ? 0.25 : 0.02);
         float key = pow(max(dot(r, normalize(vec3(-0.50, 0.55, 0.66))), 0.0), material == 7 ? 14.0 : 48.0);
         c += seen * (0.030 + 0.55 * fresnel) * shine * held;
         c += key * (material == 7 ? 0.05 : 0.30) * (sky_light() * 0.6 + sun_light() * sun) * held;

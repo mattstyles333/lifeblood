@@ -118,13 +118,16 @@ which is checked in. From `blood/scene`, after editing a shape:
 blender -b --factory-startup -P tools/workshop_bake.py     # add -- --preview out.png --look for a Blender render
 ```
 
-The flat walls and decks, where shadows fall, keep their light in a 512x428 map (sky, sun, lamps), squeezed into the
+The flat walls and decks, where shadows fall, keep their light in a 512x460 map (sky, sun, lamps), squeezed into the
 data and opened by `workshop_bake`; everything else keeps the three lights in its vertices. The shaders colour them by the
 hour. Every height is held between two anchors, so the floors stand where the interface's words are with no seam. The
-round window stands on the top floor alone, so it stays a circle.
+window stands on the top floor alone, so it keeps its shape; `WINDOW` in the bake and `WINDOW_HALF` in
+`shaders/workshop.glsl` say the same opening. The wall and sky are drawn after what is built, at the far plane. With the
+app sheet up the pet fades out (`StageFrame.hides`): its niches take the whole page.
 
-Budget, counted from the bake: 57,117 vertices and 94,376 triangles; a Home frame with two agents draws 110,219, Sessions
-and the app sheet fewer. On the GPU: 2.7 MB of vertices (48 bytes each), 1.2 MB of indices, the light map (0.9 MB), the
-shared digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.7 MB of source. The
-desk build reports 131 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets.
-Not measured on a phone.
+Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
+half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view
+under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices, the light map (0.9 MB), the shared
+digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
+build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
+phone with lazily allocated memory need not back. Not measured on a phone.
