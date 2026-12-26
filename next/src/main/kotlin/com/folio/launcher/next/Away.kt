@@ -40,6 +40,7 @@ internal class Away(context: Context, private val scope: CoroutineScope, private
     private var looking = false
     private var counting: Job? = null
     private var glance: Job? = null
+    private var onScreen = false
 
     fun look() {
         if (looking) return
@@ -78,6 +79,21 @@ internal class Away(context: Context, private val scope: CoroutineScope, private
 
     /** It is on screen: a glance long, then it goes. */
     fun seen() {
+        onScreen = true
+        time()
+    }
+
+    /** Under the shade or a dialog the glance waits, and starts again after. */
+    fun focus(has: Boolean) {
+        if (!has) {
+            glance?.cancel()
+            glance = null
+        } else if (onScreen) {
+            time()
+        }
+    }
+
+    private fun time() {
         if (glance == null && shown.value.on) {
             glance = scope.launch {
                 delay(GLANCE_MS)
@@ -92,6 +108,7 @@ internal class Away(context: Context, private val scope: CoroutineScope, private
         counting = null
         glance?.cancel()
         glance = null
+        onScreen = false
         if (shown.value.on) shown.value = shown.value.copy(on = false)
     }
 

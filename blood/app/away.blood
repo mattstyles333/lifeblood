@@ -151,7 +151,7 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
         .World => At { x: std.num.clamp(x, 10.0, std.num.max<f32>(right - side, 10.0)), y, under: false }
         .Plain | .Voyage => {
             if x + side <= right { At { x, y, under: false } }
-            else { let below = std.num.min<f32>(y - 8.0, low - 24.0)
+            else { let below = std.num.min<f32>(y - 8.0, low + 16.0)
                 At { x: std.num.max<f32>(std.num.min<f32>(x, right - std.num.max<f32>(beads, label)), 10.0), y: below, under: true } }
         }
     }

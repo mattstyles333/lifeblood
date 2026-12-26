@@ -478,6 +478,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         if (home == null) return
         if (hasFocus) tellScene()
         lookAway(hasFocus)
+        away.focus(hasFocus)
         commands?.keys?.windowFocus(hasFocus)
         // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
         if (!hasFocus) ears.off()
@@ -491,15 +492,17 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             scene?.watch(event)
             holds.onTouchEvent(event)
             com.folio.launcher.next.pages.seeTouch(this, event) { home?.postEvent(Bridge.SLIP, ByteArray(0)) }
-            // Once the finger is up, so that a press on the beads' own words still finds them.
-            if (event.actionMasked == MotionEvent.ACTION_UP) away.end()
         }
-        return super.dispatchTouchEvent(event)
+        val taken = super.dispatchTouchEvent(event)
+        // Once the finger is up and has been delivered, so that a press on the beads' own words still finds them.
+        if (home != null && event.actionMasked == MotionEvent.ACTION_UP) away.end()
+        return taken
     }
 
     /** Home with the focus on an unlocked phone: a look, for "while you were away". */
     private fun lookAway(focused: Boolean) {
-        if (focused && resumed && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) away.look()
+        // Safe mode and the plain page have no home, and must not build the ViewModel `away` reads.
+        if (home != null && focused && resumed && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) away.look()
     }
 
     /** Blood knows what was held: if that turns the numbers line on or off, it says so with a command. */
