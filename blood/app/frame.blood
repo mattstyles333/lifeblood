@@ -482,6 +482,10 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
         match m {
             .Page { name } => f.go(mut w, name)
             .Open { layer } => f.open_layer(mut w, layer)
+            .Numbers { on } => {
+                f.c.counting = on
+                w.invalidate()
+            }
             .Close => { if f.top_layer() is .Some(rank) { f.close_layer(mut w, rank) } }
             .Sheet { open } => {
                 if open && f.page == f.home { f.sheet_to(mut w, f.peek(), 0.0) } else if !open { f.sheet_to(mut w, 0.0, 0.0) }

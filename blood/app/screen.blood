@@ -39,6 +39,8 @@ pub enum Layer { Search, Ask, Docket, Menu, Ringer, Onboarding }
 
 @derive(Eq)
 pub enum Move {
+    /// Shows or hides the numbers line.
+    Numbers { on: bool }
     /// To a page, by its wire name.
     Page { name: str }
     Open { layer: Layer }

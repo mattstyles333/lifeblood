@@ -100,6 +100,9 @@ needs { Host, Wall, ui.WindowHost } {
     let rows = app.frame.screens.search.rows()
     app.frame.obey(mut app.surface.inner.window)
     if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
+    // A hold in Settings and the row in About both change it; the meter starts again when it is turned on.
+    let counting: u32 = if app.frame.c.counting { 1 } else { 0 }
+    if Host.counting() != counting { Host.set_counting(counting) }
     app.send()
     app.reply(more)
 }
@@ -360,7 +363,6 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     // A hold that only stopped a coasting list is not one.
     if bare && app.frame.pages[app.frame.page] is .Settings && app.frame.finger.id.is_none() && !app.frame.finger.caught {
         app.frame.c.counting = !app.frame.c.counting
-        Host.set_counting(if app.frame.c.counting { 1 } else { 0 })
         app.frame.out.send(.Buzz { kind: "hold" })
         app.surface.inner.window.invalidate()
     }
