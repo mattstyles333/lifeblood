@@ -35,6 +35,8 @@ pub struct Frame {
     asked: str = ""
     /// The same for the choice, which may be "auto".
     asked_chosen: str = ""
+    /// The last `look.scene` the look on screen was made for.
+    scened: bool = true
     /// What the stages were last told (stage.blood), the nodes that are marks in the tree of `stage_scanned`, and the
     /// node the time stands in.
     staged: [f32; 86] = [0.0; 86]
@@ -168,6 +170,11 @@ impl ui.App<Msg> for Frame {
         // Under the first step there is only the scene: no home to see, press or read out.
         let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
+            // A stage look without its scene stands on its own plain ground.
+            if !c.model.look.scene && (theme_of(c.model.look.theme) is .Strand | .Cast | .World) {
+                v.rect("plain", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c.look.ground), transition: .Snap }) })
+                v.decorative()
+            }
             v.row("pages", ui.Box { w: .Fixed { pt: c.width * f.pages.len().to_f32() }, h: .Fill, style: still }) { mut v =>
                 for i in 0..f.pages.len() {
                     let near = !bare && i >= f.low && i <= f.high
@@ -833,6 +840,10 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
         if f.c.model.look.theme == f.asked { f.asked = "" }
         else { f.c.model.look.theme = f.asked.clone() }
     }
+    if f.scened != f.c.model.look.scene {
+        f.scened = f.c.model.look.scene
+        f.turning = true
+    }
     if !f.themed {
         f.themed = true
         f.shift = kit.Shift.new(theme, hour)
@@ -849,6 +860,11 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
     }
 }
 
+/// Without the scene there is nothing to draw a stage's time, so the interface draws it as in the older themes.
+priv fn Frame.unstage(f: Frame, mut look: kit.Look) {
+    if !f.c.model.look.scene { look.stage = .Plain }
+}
+
 /// Before a frame is drawn: the look as it is now. The whole tree is drawn again only while the theme is on the move.
 pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     if !f.turning { return }
@@ -861,6 +877,7 @@ pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     look.held = f.c.look.held
     look.calm = f.c.look.calm
     look.curve = f.c.look.curve
+    f.unstage(mut look)
     f.c.look = look
     // The native editors take their ink and face once, at the end.
     if !f.shift.moving(now_ns) && (f.asked != "" || theme_of(f.c.model.look.theme) == f.shift.theme) {
@@ -1038,6 +1055,7 @@ pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
     let theme: kit.Theme = if turn == 0 { .Signal } else if turn == 1 { .Land } else { .Glass }
     let other = kit.Look.of(theme, f.c.model.look.hour)
     other.curve = f.c.look.curve
+    f.unstage(mut other)
     f.warm = .Some(n % pages)
     std.mem.replace(mut f.c.look, move other)
 }
