@@ -46,6 +46,8 @@ pub const PET: i32 = 28
 pub const IMPORT: i32 = 29
 /// App icons, as icons.blood reads them.
 pub const ICONS: i32 = 30
+/// Pictures of the looks' Homes, in the icons' form.
+pub const STILLS: i32 = 31
 /// Go to a page. With `reset`, everything closes first.
 pub const ROUTE: i32 = 40
 pub const SLIP: i32 = 42
@@ -107,6 +109,8 @@ pub enum Command {
     Say { text: str }
     Copy { text: str }
     Classic { screen: str }
+    /// The looks whose pictures are wanted, by wire name with a space between; none lets them all go.
+    Stills { want: str }
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
@@ -227,6 +231,7 @@ pub fn Command.json(c: Command) -> str {
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
         .Copy { text } => "{\"do\":\"copy\",\"text\":${quoted(text)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"
+        .Stills { want } => "{\"do\":\"stills\",\"want\":${quoted(want)}}"
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"

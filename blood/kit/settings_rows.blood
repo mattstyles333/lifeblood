@@ -163,37 +163,26 @@ priv fn spoken(label: str, help: str, state: str) -> str {
     out
 }
 
-/// One look as a tall window onto itself: a small drawing of it in `own`, that look's own colours, type and shapes, so
-/// that it is what you will get: the time, its red form and a line of words. With `night` the window is split down the
-/// middle between `own` and `night`. `said` is what a screen reader hears.
-pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, night: Option<Look>, key: str, said: str, chosen: bool, time: str, w: f32, h: f32, move msg: Msg) {
+/// One look as a tall window: a still picture of its Home, `picture`, on the look's own ground until it has arrived.
+/// With `night` the window is cut down the middle, `picture` on the left and `night` on the right. `said` is what a screen
+/// reader hears.
+pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, night: Option<ui.ImageId>, key: str, said: str, chosen: bool, w: f32, h: f32, move msg: Msg) {
     let id = hit_id(v, key)
     let corner = own.corner_panel + 4.0
-    let k = w / 200.0
-    // Land's sky lightens towards the hills; the others stay their own ground.
-    let dawn = ui.clamp01((own.mist - 14.0) / 30.0)
-    let shell = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: own.ground, to: ui.Color.mix_srgb(own.ground, own.accent, 0.45 * dawn), vertical: true })
-        radius: corner
-        clip_children: true
-        shadow_blur: 24.0 * k, shadow_dy: 10.0 * k, shadow_alpha: 0.28
-        focus_for: id
-    })
+    let shell = v.style(ui.Style { bg: .Some(own.ground), radius: corner, clip_children: true, shadow_blur: 28.0, shadow_dy: 12.0, shadow_alpha: 0.28, focus_for: id })
     v.stack(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
         let press = held(mut v, own, id)
         press_target(mut v, own, said, press, corner, move msg)
         v.describe(if chosen { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         v.stack("window", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: shell }) { mut v =>
+            let round = v.style(ui.Style { radius: corner })
             if night is .Some(dark) {
-                split_picture(mut v, own, dark, time, w, h)
-            } else if own.stage is .Strand {
-                strand_picture(mut v, own, time, w, h)
-            } else if own.stage is .Cast {
-                cast_picture(mut v, own, time, w, h)
-            } else if own.stage is .World {
-                world_picture(mut v, own, time, w, h)
-            } else {
-                plain_picture(mut v, own, time, w, h)
+                v.row("halves", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+                    half(mut v, "day", picture, .Start, w, h)
+                    half(mut v, "night", dark, .End, w, h)
+                }
+            } else if !picture.is_none() {
+                v.image_styled("picture", ui.Size { w, h }, picture, round)
             }
         }
         v.decorative()
@@ -203,315 +192,13 @@ pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, night: Option<Look>, key
     }
 }
 
-/// Words of a drawing, at a size in proportion to the window and not to the owner's text size, at `x`, `y` in it.
-priv fn drawn<Msg>(mut v: ui.View<Msg>, key: str, words: str, x: f32, y: f32, w: f32, face: u8, size: f32, tracking: f32, ink: ui.Color, align: ui.TextAlign = .Left) {
-    let font = ui.Font { line_height: size * 1.15, letter_spacing: size * tracking, ..ui.Font.aligned(size, face, align) }
-    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
-        v.text_box("t", words, .Fixed { pt: w }, .Fixed { pt: size * 1.15 }, v.style(ui.Style { color: .Some(ink), font }))
-    }
-    v.decorative()
-}
-
-/// A disc of radius `r`: a line of no length with round ends, so that discs and bars lie over one another in the
-/// order they are drawn.
-priv fn disc(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, ink: ui.Color) {
-    c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + 0.01, y), ui.canvas.StrokeStyle { width: r * 2.0, ink, caps: ui.CAP_ROUND })
-}
-
-priv fn quad(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
-    c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x0, y1), ink, 0u32)
-    c.tri_solid(ui.canvas.Pt.new(x1, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, y1), ink, 0u32)
-}
-
-/// A flat oval, soft towards its rim.
-priv fn pool(mut c: ui.canvas.Ctx, x: f32, y: f32, rx: f32, ry: f32, ink: ui.Color) {
-    let parts: u64 = 24
-    let at = ui.canvas.Pt.new(x, y)
-    let none = ink.with_alpha(0.0)
-    for i in 0..parts {
-        let a = 6.2832 * i.to_f32() / parts.to_f32()
-        let b = 6.2832 * (i + 1).to_f32() / parts.to_f32()
-        c.tri(at, ui.canvas.Pt.new(x + rx * std.f32.cos(a), y + ry * std.f32.sin(a)), ui.canvas.Pt.new(x + rx * std.f32.cos(b), y + ry * std.f32.sin(b)), ink, none, none, 0u32)
-    }
-}
-
-/// A bead of liquid with light on it.
-priv fn bead(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, red: ui.Color) {
-    disc(mut c, x, y, r, red)
-    disc(mut c, x - r * 0.3, y - r * 0.32, r * 0.3, ui.Color.mix_srgb(red, ui.Color.from_rgb(0xFFFFFF, 1.0), 0.45))
-}
-
-/// Bloody, small: a round red body with arms, feet and two eyes, `r` in radius about `x`, `y`.
-priv fn bloody(mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, red: ui.Color) {
-    disc(mut c, x - r * 0.40, y + r * 0.95, r * 0.22, red)
-    disc(mut c, x + r * 0.40, y + r * 0.95, r * 0.22, red)
-    disc(mut c, x - r * 1.04, y + r * 0.22, r * 0.24, red)
-    disc(mut c, x + r * 1.04, y - r * 0.14, r * 0.24, red)
-    // Twice: one pass of a stroke lets a little of what is under it through.
-    disc(mut c, x, y, r, red)
-    disc(mut c, x, y, r, red)
-    let eye = ui.Color.from_rgb(0x171514, 1.0)
-    disc(mut c, x - r * 0.34, y - r * 0.18, r * 0.11, eye)
-    disc(mut c, x + r * 0.34, y - r * 0.18, r * 0.11, eye)
-    c.line(ui.canvas.Pt.new(x - r * 0.17, y + r * 0.18), ui.canvas.Pt.new(x + r * 0.17, y + r * 0.18), ui.canvas.StrokeStyle { width: r * 0.09, ink: eye, caps: ui.CAP_ROUND })
-}
-
-/// A thick thread along a curve through four points, `from` wide to `to` wide, glossy along one side.
-priv fn thread(mut c: ui.canvas.Ctx, p: [f32; 8], from: f32, to: f32, red: ui.Color) {
-    let steps: u64 = 40
-    let deep = ui.Color.mix_srgb(red, ui.Color.from_rgb(0x000000, 1.0), 0.28)
-    let light = ui.Color.mix_srgb(red, ui.Color.from_rgb(0xFFFFFF, 1.0), 0.34)
-    for pass in 0..3u64 {
-        let last = ui.canvas.Pt.new(p[0u64], p[1u64])
-        for i in 1..=steps {
-            let t = i.to_f32() / steps.to_f32()
-            let u = 1.0 - t
-            let a = u * u * u
-            let b = 3.0 * u * u * t
-            let d = 3.0 * u * t * t
-            let e = t * t * t
-            let x = a * p[0u64] + b * p[2u64] + d * p[4u64] + e * p[6u64]
-            let y = a * p[1u64] + b * p[3u64] + d * p[5u64] + e * p[7u64]
-            // A little swell and pinch, as liquid has.
-            let r = (from + (to - from) * t) * (1.0 + 0.16 * std.f32.sin(9.0 * t))
-            let (dx, dy, wide, ink) = if pass == 0 { (r * 0.10, r * 0.14, r * 2.0, deep) }
-                else if pass == 1 { (0.0f32, 0.0f32, r * 1.72, red) }
-                else { (-r * 0.36, -r * 0.24, r * 0.28, light) }
-            let here = ui.canvas.Pt.new(x, y)
-            c.line(ui.canvas.Pt.new(last.x + dx, last.y + dy), ui.canvas.Pt.new(x + dx, y + dy), ui.canvas.StrokeStyle { width: wide, ink, caps: ui.CAP_ROUND })
-            last = here
-        }
-    }
-}
-
-priv fn strand_picture<Msg>(mut v: ui.View<Msg>, l: Look, time: str, w: f32, h: f32) {
-    let k = w / 200.0
-    v.canvas_static("art", ui.Size { w, h }) { mut c =>
-        thread(mut c, [w * 1.02, h * 0.02, w * 0.62, h * 0.24, w * 1.10, h * 0.40, w * 0.72, h * 0.55], 8.0 * k, 16.0 * k, l.fill)
-        thread(mut c, [w * 0.72, h * 0.55, w * 0.26, h * 0.70, w * 0.02, h * 0.76, w * 0.30, h * 1.02], 16.0 * k, 10.0 * k, l.fill)
-        bloody(mut c, w * 0.775, h * 0.475, 25.0 * k, l.fill)
-        bead(mut c, w * 0.83, h * 0.125, 6.0 * k, l.fill)
-        bead(mut c, w * 0.31, h * 0.795, 11.0 * k, l.fill)
-    }
-    drawn(mut v, "time", time, 14.0 * k, h * 0.10, w, l.display.face, 58.0 * k, -0.045, l.ink)
-    drawn(mut v, "date", "Sat 26 Dec", 16.0 * k, h * 0.10 + 68.0 * k, w, l.title.face, 14.0 * k, 0.0, l.ink)
-    drawn(mut v, "a", "Tea with", 16.0 * k, h * 0.40, w, l.display.face, 25.0 * k, -0.03, l.ink)
-    drawn(mut v, "b", "Sam?", 16.0 * k, h * 0.40 + 28.0 * k, w, l.display.face, 25.0 * k, -0.03, l.ink)
-    drawn(mut v, "line", "Rain at 16:00", w * 0.42, h * 0.795 - 9.0 * k, w * 0.58, l.title.face, 14.0 * k, 0.0, l.ink)
-}
-
-/// The words of a drawing again in another colour, showing only below `level`: liquid standing in a glass form.
-priv fn filled<Msg>(mut v: ui.View<Msg>, key: str, words: str, y: f32, level: f32, w: f32, face: u8, size: f32, ink: ui.Color) {
-    let tall = size * 1.15
-    let font = ui.Font { line_height: tall, letter_spacing: size * -0.02, ..ui.Font.aligned(size, face, .Center) }
+/// Half a window: the left or the right half of a picture as wide as the whole.
+priv fn half<Msg>(mut v: ui.View<Msg>, key: str, picture: ui.ImageId, side: ui.Align, w: f32, h: f32) {
     let clip = v.style(ui.Style { clip_children: true })
-    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: level } }) { mut v =>
-        v.col("clip", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: y + tall - level }, justify: .End, style: clip }) { mut v =>
-            v.text_box("t", words, .Fixed { pt: w }, .Fixed { pt: tall }, v.style(ui.Style { color: .Some(ink), font }))
-        }
+    v.col(key, ui.Box { w: .Fixed { pt: w * 0.5 }, h: .Fixed { pt: h }, align: side, style: clip }) { mut v =>
+        if !picture.is_none() { v.image("picture", ui.Size { w, h }, picture) }
     }
     v.decorative()
-}
-
-priv fn cast_picture<Msg>(mut v: ui.View<Msg>, l: Look, time: str, w: f32, h: f32) {
-    let k = w / 200.0
-    let size = 108.0 * k
-    let top = h * 0.025
-    let second = top + size * 0.86
-    v.canvas_static("art", ui.Size { w, h }) { mut c =>
-        // A window's light on the wall: two panes wide, three high, leaning.
-        let light = l.ink.with_alpha(0.035)
-        for i in 0..2u64 {
-            for j in 0..3u64 {
-                let x = 6.0 * k + i.to_f32() * 17.0 * k + j.to_f32() * 8.0 * k
-                let y = 8.0 * k + j.to_f32() * 22.0 * k + i.to_f32() * 9.0 * k
-                c.tri_solid(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + 13.0 * k, y + 7.0 * k), ui.canvas.Pt.new(x + 7.0 * k, y + 18.0 * k), light, 0u32)
-                c.tri_solid(ui.canvas.Pt.new(x + 13.0 * k, y + 7.0 * k), ui.canvas.Pt.new(x + 20.0 * k, y + 25.0 * k), ui.canvas.Pt.new(x + 7.0 * k, y + 18.0 * k), light, 0u32)
-            }
-        }
-        pool(mut c, w * 0.5, h * 0.695, w * 0.62, h * 0.06, l.fill.with_alpha(0.50))
-    }
-    let cut = time.find(":") catch { std.NotFound => 2u64 }
-    let hours = if cut < time.len() { time[0..cut].clone() } else { time.clone() }
-    let minutes = if cut + 1u64 < time.len() { time[cut + 1u64..time.len()].clone() } else { "" }
-    let glass = l.ink.with_alpha(0.30)
-    drawn(mut v, "hh", hours, 0.0, top, w, l.display.face, size, -0.02, glass, .Center)
-    drawn(mut v, "mm", minutes, 0.0, second, w, l.display.face, size, -0.02, glass, .Center)
-    filled(mut v, "red-hh", hours, top, top + size * 0.58, w, l.display.face, size, l.fill)
-    filled(mut v, "red-mm", minutes, second, second + size * 0.55, w, l.display.face, size, l.fill)
-    v.canvas_static("him", ui.Size { w, h }) { mut c => bloody(mut c, w * 0.83, h * 0.66, 15.0 * k, l.fill) }
-    drawn(mut v, "a", "Tea with Sam?", 16.0 * k, h * 0.77, w, l.display.face, 19.0 * k, -0.01, l.ink)
-    drawn(mut v, "line", "Rain at 16:00", 16.0 * k, h * 0.77 + 30.0 * k, w, l.body.face, 13.0 * k, 0.0, l.soft)
-    drawn(mut v, "more", "Gym at 17:30", 16.0 * k, h * 0.77 + 48.0 * k, w, l.body.face, 13.0 * k, 0.0, l.soft)
-}
-
-priv fn world_picture<Msg>(mut v: ui.View<Msg>, l: Look, time: str, w: f32, h: f32) {
-    let k = w / 200.0
-    let white = ui.Color.from_rgb(0xFFFFFF, 1.0)
-    let shelf = ui.Color.mix_srgb(l.ground, white, if l.light { 0.60 } else { 0.10 })
-    let under = ui.Color.mix_srgb(l.ground, ui.Color.from_rgb(0x000000, 1.0), if l.light { 0.13 } else { 0.35 })
-    let metal = ui.Color.mix_srgb(l.ground, l.ink, 0.38)
-    let sky = if l.light { ui.Color.from_rgb(0xAEBDCB, 1.0) } else { ui.Color.from_rgb(0x222B3A, 1.0) }
-    v.canvas_static("art", ui.Size { w, h }) { mut c =>
-        // The round window behind the clock, then floor over floor.
-        disc(mut c, w * 0.5, h * 0.135, 76.0 * k, under)
-        disc(mut c, w * 0.5, h * 0.135, 70.0 * k, sky)
-        ledge(mut c, w, h * 0.262, 15.0 * k, shelf, under)
-        // His two machines, and the lamp.
-        for x in [w * 0.12, w * 0.55] {
-            bar(mut c, x, h * 0.345, x + 44.0 * k, h * 0.345 + 30.0 * k, shelf)
-            disc(mut c, x + 14.0 * k, h * 0.345 + 14.0 * k, 8.0 * k, metal)
-            disc(mut c, x + 33.0 * k, h * 0.345 + 10.0 * k, 3.0 * k, l.accent)
-        }
-        ledge(mut c, w, h * 0.345 + 30.0 * k, 9.0 * k, shelf, under)
-        disc(mut c, w * 0.87, h * 0.228, 8.0 * k, metal)
-        c.line(ui.canvas.Pt.new(w * 0.87, h * 0.228), ui.canvas.Pt.new(w * 0.87, h * 0.262), ui.canvas.StrokeStyle { width: 2.0 * k, ink: metal })
-        // A plant.
-        let leaf = ui.Color.from_rgb(0x4E7A45, 1.0)
-        for i in 0..5u64 {
-            let y = 10.0 * k + i.to_f32() * 15.0 * k
-            disc(mut c, (if i % 2u64 == 0u64 { 9.0 } else { 17.0 }) * k, y, 6.0 * k, leaf)
-        }
-        ledge(mut c, w, h * 0.625, 17.0 * k, shelf, under)
-        // The red pipe from the lamp, past every floor, to the button.
-        let pipe = ui.canvas.StrokeStyle { width: 2.6 * k, ink: l.fill, caps: ui.CAP_ROUND }
-        c.line(ui.canvas.Pt.new(w * 0.93, h * 0.262), ui.canvas.Pt.new(w * 0.93, h * 0.865), pipe)
-        c.line(ui.canvas.Pt.new(w * 0.93, h * 0.865), ui.canvas.Pt.new(w * 0.76, h * 0.865), pipe)
-        // Bloody at his desk.
-        bloody(mut c, w * 0.48, h * 0.525, 29.0 * k, l.fill)
-        bar(mut c, w * 0.17, h * 0.562, w * 0.83, h * 0.578, shelf)
-        bar(mut c, w * 0.23, h * 0.578, w * 0.28, h * 0.625, metal)
-        bar(mut c, w * 0.72, h * 0.578, w * 0.77, h * 0.625, metal)
-        bar(mut c, w * 0.66, h * 0.548, w * 0.77, h * 0.562, l.fill)
-        // The button.
-        let y = h * 0.865
-        disc(mut c, w * 0.22, y, 14.0 * k, l.fill)
-        disc(mut c, w * 0.76, y, 14.0 * k, l.fill)
-        bar(mut c, w * 0.22, y - 14.0 * k, w * 0.76, y + 14.0 * k, l.fill)
-    }
-    drawn(mut v, "time", time, 0.0, h * 0.262 - 55.0 * k, w, l.display.face, 48.0 * k, -0.02, l.ink, .Center)
-    drawn(mut v, "date", "Sat 26 Dec", 26.0 * k, h * 0.262 + 1.0 * k, w, l.title.face, 10.0 * k, 0.0, l.ink)
-    drawn(mut v, "line", "Rain at 16:00", 16.0 * k, h * 0.625 + 23.0 * k, w, l.title.face, 11.0 * k, 0.0, l.ink)
-    drawn(mut v, "a", "Tea with Sam?", 0.0, h * 0.745, w, l.display.face, 21.0 * k, -0.01, l.ink, .Center)
-    drawn(mut v, "go", "Open", w * 0.22, h * 0.865 - 9.0 * k, w * 0.54, l.display.face, 15.0 * k, 0.0, l.on_fill, .Center)
-}
-
-/// A flat bar from `x0` to `x1`, `y0` to `y1`. A canvas lays every stroke over every triangle, so what has to lie over a
-/// disc or under one in turn is a stroke as well.
-priv fn bar(mut c: ui.canvas.Ctx, x0: f32, y0: f32, x1: f32, y1: f32, ink: ui.Color) {
-    let y = (y0 + y1) * 0.5
-    c.line(ui.canvas.Pt.new(x0, y), ui.canvas.Pt.new(x1, y), ui.canvas.StrokeStyle { width: y1 - y0, ink })
-}
-
-/// A floor of the workshop, seen a little from above.
-priv fn ledge(mut c: ui.canvas.Ctx, w: f32, y: f32, thick: f32, top: ui.Color, under: ui.Color) {
-    bar(mut c, 0.0, y, w, y + thick, top)
-    bar(mut c, 0.0, y + thick, w, y + thick + thick * 0.22, under)
-}
-
-/// Strand on the left and Cast on the right: one red form and one time, parted down the middle.
-priv fn split_picture<Msg>(mut v: ui.View<Msg>, day: Look, night: Look, time: str, w: f32, h: f32) {
-    let k = w / 200.0
-    let half = w * 0.5
-    v.canvas_static("art", ui.Size { w, h }) { mut c =>
-        quad(mut c, half, 0.0, w, h, night.ground)
-        pool(mut c, w * 0.75, h * 0.69, half * 0.62, h * 0.06, night.fill.with_alpha(0.50))
-        thread(mut c, [w * 0.5, h * 0.60, w * 0.30, h * 0.78, w * 0.02, h * 0.80, w * 0.16, h * 1.03], 13.0 * k, 9.0 * k, day.fill)
-        bloody(mut c, w * 0.5, h * 0.55, 42.0 * k, night.fill)
-        thread(mut c, [w * 0.44, -h * 0.03, w * 0.48, h * 0.15, w * 0.06, h * 0.08, -w * 0.08, h * 0.27], 8.0 * k, 11.0 * k, day.fill)
-        for y in [h * 0.235 + 27.0 * k, h * 0.235 + 50.0 * k] {
-            disc(mut c, half - 0.5 * k, y, 5.0 * k, night.fill)
-        }
-    }
-    let cut = time.find(":") catch { std.NotFound => 2u64 }
-    let hours = if cut < time.len() { time[0..cut].clone() } else { time.clone() }
-    let minutes = if cut + 1u64 < time.len() { time[cut + 1u64..time.len()].clone() } else { "" }
-    drawn(mut v, "hh", hours, 0.0, h * 0.235, half - 10.0 * k, day.display.face, 60.0 * k, -0.04, day.ink, .Right)
-    drawn(mut v, "mm", minutes, half + 10.0 * k, h * 0.235, half - 10.0 * k, night.display.face, 60.0 * k, -0.04, night.ink)
-    drawn(mut v, "day", "Light", 0.0, h * 0.87, half - 12.0 * k, day.title.face, 17.0 * k, 0.0, day.ink, .Right)
-    drawn(mut v, "night", "Dark", half + 12.0 * k, h * 0.87, half - 12.0 * k, night.title.face, 17.0 * k, 0.0, night.ink)
-}
-
-/// Signal's points and ring, Land's sun over hills, or Glass's prism, under the time and over a line of words. Which
-/// one comes from the look's own numbers.
-priv fn plain_picture<Msg>(mut v: ui.View<Msg>, l: Look, time: str, w: f32, h: f32) {
-    let k = w / 200.0
-    v.canvas_static("art", ui.Size { w, h }) { mut c =>
-        if l.dots >= 0.5 {
-            points(mut c, l, w, h)
-        } else if l.edge_top >= 0.5 {
-            prism(mut c, l, w, h)
-        } else {
-            hills(mut c, l, w, h)
-        }
-    }
-    drawn(mut v, "time", time, 16.0 * k, h * 0.09, w, l.display.face, 56.0 * k, -0.03, l.ink)
-    drawn(mut v, "date", "Sat 26 Dec", 18.0 * k, h * 0.09 + 66.0 * k, w, l.body.face, 14.0 * k, 0.0, l.soft)
-    drawn(mut v, "line", "Tea with Sam?", 18.0 * k, h * 0.86, w, l.title.face, 18.0 * k, 0.0, l.ink)
-}
-
-priv fn points(mut c: ui.canvas.Ctx, l: Look, w: f32, h: f32) {
-    let k = w / 200.0
-    let step: f32 = 13.0 * k
-    let faint = ui.canvas.StrokeStyle { width: 1.8 * k, ink: l.ink.with_alpha(0.24), dash_period: step, dash_duty: 1.8 * k / step, caps: ui.CAP_DASH }
-    let rows = (h * 0.44 / step).to_u64()
-    for i in 0..rows {
-        let y = h * 0.35 + i.to_f32() * step
-        c.line(ui.canvas.Pt.new(8.0 * k, y), ui.canvas.Pt.new(w - 6.0 * k, y), faint)
-    }
-    let at = ui.canvas.Pt.new(w * 0.5, h * 0.56)
-    c.arc(at, 23.0 * k, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 46.0 * k, ink: l.ground })
-    c.arc(at, 42.0 * k, 0.0, 6.2832, ui.canvas.StrokeStyle { width: 2.0 * k, ink: l.accent })
-    disc(mut c, at.x, at.y, 9.0 * k, l.accent)
-    disc(mut c, w * 0.22, h * 0.73, 5.0 * k, l.live)
-    disc(mut c, w * 0.80, h * 0.42, 5.0 * k, l.live)
-}
-
-priv fn hills(mut c: ui.canvas.Ctx, l: Look, w: f32, h: f32) {
-    let k = w / 200.0
-    disc(mut c, w * 0.68, h * 0.45, 24.0 * k, l.accent)
-    let far = ui.Color.mix_srgb(l.ground, l.ink, 0.28)
-    let mid = ui.Color.mix_srgb(l.ground, l.ink, 0.13)
-    ridge(mut c, w, h, h * 0.58, h * 0.07, 0.8, far)
-    ridge(mut c, w, h, h * 0.68, h * 0.06, 3.4, mid)
-    ridge(mut c, w, h, h * 0.79, h * 0.04, 5.6, l.ground)
-}
-
-/// Ground up to a rolling top, `base` down the picture.
-priv fn ridge(mut c: ui.canvas.Ctx, w: f32, h: f32, base: f32, tall: f32, phase: f32, ink: ui.Color) {
-    let parts: u64 = 16
-    for i in 0..parts {
-        let x0 = w * i.to_f32() / parts.to_f32()
-        let x1 = w * (i + 1).to_f32() / parts.to_f32()
-        let y0 = base - tall * std.f32.sin(phase + 5.0 * x0 / w)
-        let y1 = base - tall * std.f32.sin(phase + 5.0 * x1 / w)
-        c.tri_solid(ui.canvas.Pt.new(x0, y0), ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x0, h), ink, 0u32)
-        c.tri_solid(ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x1, h), ui.canvas.Pt.new(x0, h), ink, 0u32)
-    }
-}
-
-priv fn prism(mut c: ui.canvas.Ctx, l: Look, w: f32, h: f32) {
-    let s = w * 0.62
-    let top = ui.canvas.Pt.new(w * 0.5, h * 0.36)
-    let left = ui.canvas.Pt.new(w * 0.5 - s * 0.55, h * 0.36 + s * 0.92)
-    let right = ui.canvas.Pt.new(w * 0.5 + s * 0.55, h * 0.36 + s * 0.92)
-    let heart = ui.canvas.Pt.new(w * 0.55, h * 0.36 + s * 0.62)
-    let clear = ui.Color.clear()
-    let mid = h * 0.36 + s * 0.42
-    // Light in from the left, and out as three.
-    c.line(ui.canvas.Pt.new(0.0, mid + s * 0.20), ui.canvas.Pt.new(w * 0.5 - s * 0.24, mid), ui.canvas.StrokeStyle { width: 2.0, ink: l.ink })
-    let from = ui.canvas.Pt.new(w * 0.5 + s * 0.24, mid)
-    let inks = [l.accent, ui.Color.mix_srgb(l.accent, l.ink, 0.55), ui.Color.mix_srgb(l.accent, l.ground, 0.40)]
-    for i in 0..3u64 {
-        c.line(from, ui.canvas.Pt.new(w, mid + s * (0.02 + 0.16 * i.to_f32())), ui.canvas.StrokeStyle { width: 3.5, ink: inks[i] })
-    }
-    c.tri(top, left, heart, l.ink.with_alpha(0.34), l.accent.with_alpha(0.10), clear, 0u32)
-    c.tri(top, heart, right, l.ink.with_alpha(0.14), clear, l.accent.with_alpha(0.55), 0u32)
-    c.tri(left, right, heart, l.accent.with_alpha(0.18), l.ink.with_alpha(0.10), clear, 0u32)
-    let edge = ui.canvas.StrokeStyle { width: 1.2, ink: l.ink.with_alpha(0.75) }
-    c.line(top, left, edge)
-    c.line(left, right, edge)
-    c.line(right, top, edge)
 }
 
 /// The ground under a whole page of words, to every edge of the screen, so that every tone reads at 4.5:1 or better over

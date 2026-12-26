@@ -6,6 +6,8 @@ pub struct Ctx {
     pub look: kit.Look
     pub model: Model = Model {}
     pub icons: Icons = Icons {}
+    /// The pictures of the looks, by `still_of`, while Settings is open.
+    pub stills: Icons = Icons {}
     /// Room taken by the status bar and by the navigation bar.
     pub top: f32 = 0.0
     pub bottom: f32 = 0.0

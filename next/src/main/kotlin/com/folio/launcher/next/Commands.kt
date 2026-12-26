@@ -174,6 +174,7 @@ internal class Commands(
         opened = { route("", reset = true, sent = true) },
     )
 
+    private val stills = Stills(activity.assets, scope, post)
     private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
 
     /** To a page in the pager; one that isn't there opens as today's screen, which says why it is empty. */
@@ -287,6 +288,7 @@ internal class Commands(
             "send" -> send(c.text("target"), c.text("text"))
             "ask_opencode" -> ask(c)
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
+            "stills" -> stills.want(c.text("want"))
             "theme" -> themes.choose(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
             // A line of the pet's page: where its fact comes from.
