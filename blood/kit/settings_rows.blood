@@ -95,6 +95,43 @@ pub fn section<Msg>(mut v: ui.View<Msg>, look: Look, key: str, name: str, about:
     }
 }
 
+/// The name of a section of a page is larger than a row's words and smaller than the page's.
+priv fn name_style<Msg>(mut v: ui.View<Msg>, look: Look) -> ui.StyleId {
+    let size = look.pt(look.body.size) * 1.35
+    let font = ui.Font { line_height: size * 1.4, ..ui.Font.sized(size, look.title.face) }
+    v.style(ui.Style { color: .Some(look.ink), font })
+}
+
+/// A section's name and its sentence, for one with no switch of its own.
+pub fn title_row<Msg>(mut v: ui.View<Msg>, look: Look, name: str, about: str) {
+    v.col("head", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        let st = name_style(mut v, look)
+        v.text_box("name", name, .Fill, .Hug, st)
+        v.describe_heading()
+        text(mut v, look, "about", .Body, about, .Soft)
+    }
+}
+
+/// A section's name and its sentence with its switch beside the name. The whole of it is the switch.
+pub fn title_switch<Msg>(mut v: ui.View<Msg>, look: Look, name: str, about: str, on: bool, move msg: Msg) {
+    let id = hit_id(v, "head")
+    v.stack("head", ui.Box { min_h: TOUCH + 8.0 }) { mut v =>
+        let press = held(mut v, look, id)
+        let at = v.spring("on", if on { 1.0 } else { 0.0 }, look.r#move)
+        press_target(mut v, look, "$name. $about", press, look.corner_control, move msg)
+        v.describe_switch(on)
+        v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+            v.decorative()
+            v.row("top", ui.Box { w: .Fill, h: .Hug, gap: look.gap, align: .Center }) { mut v =>
+                let st = name_style(mut v, look)
+                v.text_box("name", name, .Fill, .Hug, st)
+                track(mut v, look, at, press)
+            }
+            text(mut v, look, "about", .Body, about, .Soft)
+        }
+    }
+}
+
 /// The question, the thing that does it and the way out, under the row that asked.
 pub fn confirm_block<Msg>(mut v: ui.View<Msg>, look: Look, key: str, question: str, yes: str, move msg: Msg, move no: Msg) {
     v.col(key, ui.Box { gap: 8.0, pad: ui.Insets { top: 4.0, bottom: 12.0 } }) { mut v =>

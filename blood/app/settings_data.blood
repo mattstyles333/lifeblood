@@ -312,6 +312,30 @@ pub struct Limit {
     pub watch: str = ""
 }
 
+/// The additions' choices and which of them are finished (`Extras.kt`).
+@derive(std.Json)
+pub struct Extras {
+    pub ready: Vec<str> = []
+    @std.Json(rename: "bedsideLook") pub bedside_look: str = "theme"
+    @std.Json(rename: "bedsideNext") pub bedside_next: bool = true
+    @std.Json(rename: "bedsideAlarm") pub bedside_alarm: bool = true
+    @std.Json(rename: "bedsideCharge") pub bedside_charge: bool = true
+    pub mech: bool = true
+    @std.Json(rename: "mechAt") pub mech_at: i64 = 4
+    pub away: bool = true
+    @std.Json(rename: "awayAfter") pub away_after: i64 = 60
+    pub feel: str = "soft"
+    @std.Json(rename: "feelSound") pub feel_sound: bool = false
+    pub seasons: bool = true
+    @std.Json(rename: "specialDays") pub special_days: bool = true
+    pub birthdays: bool = true
+    @std.Json(rename: "lockScreen") pub lock_screen: bool = false
+    @std.Json(rename: "voyageView") pub voyage_view: str = "ship"
+    /// Android's screen saver is ours.
+    pub chosen: bool = false
+    pub why: str = ""
+}
+
 @derive(std.Json)
 pub struct Slice {
     pub trial: bool = false
@@ -329,4 +353,5 @@ pub struct Slice {
     pub sounds: Option<Sounds> = .None
     pub about: About = About {}
     pub limit: Limit = Limit {}
+    pub extras: Extras = Extras {}
 }

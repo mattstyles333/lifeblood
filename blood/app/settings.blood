@@ -3,14 +3,14 @@
 namespace next.settings
 
 /// `Top` is the first page. `Day`, `Links` and `Health` are drawn in `settings_day.blood`, `Agents` and `Perms` in
-/// `settings_agents.blood`, the rest here.
+/// `settings_agents.blood`, `Extras` in `settings_extras.blood`, the rest here.
 @derive(Copy, Eq)
-pub enum Group { Top, Look, Home, Day, Links, Agents, Perms, Health, About, Opagent }
+pub enum Group { Top, Look, Extras, Home, Day, Links, Agents, Perms, Health, About, Opagent }
 
 /// The pets by the name a `pet` command takes and by the name shown.
 const PETS: [str; 4] = ["off", "bloody", "gimbal", "oxide"]
 const PET_NAMES: [str; 4] = ["Off", "Bloody", "Gimbal", "Oxide"]
-const GROUPS: [Group; 9] = [.Look, .Home, .Day, .Links, .Agents, .Perms, .Health, .About, .Opagent]
+const GROUPS: [Group; 10] = [.Look, .Extras, .Home, .Day, .Links, .Agents, .Perms, .Health, .About, .Opagent]
 
 pub enum Msg {
     Pick { to: kit.Theme }
@@ -48,6 +48,7 @@ pub enum Msg {
     Diagnostics { on: bool }
     Day(next.settings_day.Msg)
     Agents(next.settings_agents.Msg)
+    Extras(next.settings_extras.Msg)
 }
 
 pub struct State {
@@ -72,6 +73,9 @@ pub struct State {
     pub opagent: next.settings_opagent.State = next.settings_opagent.State {}
     pub day: next.settings_day.State = next.settings_day.State {}
     pub agents: next.settings_agents.State = next.settings_agents.State {}
+    pub extras: next.settings_extras.State = next.settings_extras.State {}
+    /// Health was reached from Extras, so Back goes there.
+    from_extras: bool = false
     /// The fix whose words are open.
     open_fix: str = ""
     /// The page has just changed and has yet to arrive.
@@ -102,6 +106,7 @@ fn Group.title(g: Group) -> str {
     match g {
         .Top => "Settings"
         .Look => "Look"
+        .Extras => "Extras"
         .Home => "Home and apps"
         .Day => "Home lines and day"
         .Links => "Connections"
@@ -117,6 +122,7 @@ fn Group.key(g: Group) -> str {
     match g {
         .Top => "page"
         .Look => "look"
+        .Extras => "extras"
         .Home => "home"
         .Day => "day"
         .Links => "links"
@@ -160,6 +166,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
     let all = s.slice
     match g {
         .Top | .Look => ""
+        .Extras => next.settings_extras.state(all.extras)
         .Home => {
             let n = all.home.hidden.len()
             if !all.home.is_default { "${next.app_name(all.trial)} isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
@@ -243,7 +250,14 @@ priv fn still_of(t: kit.Theme) -> u32 {
 pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
     if !open { s.used = 0 }
     let want = ""
-    if open && !listed(c) {
+    if open && s.at is .Extras {
+        // Its own pictures, and the film's let go: the host has no room for both.
+        for key in next.settings_extras.KEYS {
+            if !next.settings_extras.ready(s.slice.extras, key) { continue }
+            if !want.is_empty() { want.push(" ") }
+            want.push("extra_$key")
+        }
+    } else if open && !listed(c) {
         for i in 0..FILM.len() {
             if !offered(i) { continue }
             if !want.is_empty() { want.push(" ") }
@@ -603,6 +617,7 @@ priv fn draw_group(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         }
         match g {
             .Look => look_page(s, c, mut v)
+            .Extras => v.scope("sub", |move m: next.settings_extras.Msg| -> Msg { .Extras(move m) }, |mut v| { next.settings_extras.draw(s.extras, c, s.slice, mut v) })
             .Home => home_page(s, c, mut v)
             .About => about_page(s, c, mut v)
             .Day | .Links | .Health => v.scope("sub", |move m: next.settings_day.Msg| -> Msg { .Day(move m) }, |mut v| { next.settings_day.draw(s.day, c, s.slice, g, mut v) })
@@ -622,9 +637,12 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         looks(s, mut v, c, false)
         // The way to the rest of the looks' settings.
         kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" } }, .Open { group: .Look })
+        if next.settings_extras.any(s.slice.extras) {
+            kit.value_row(mut v, c.look, Group.key(.Extras), kit.Setting { label: Group.title(.Extras), state: summary(s, c, .Extras) }, .Open { group: .Extras })
+        }
         v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
             for g in GROUPS {
-                if g is .Look || !shown(s, g) { continue }
+                if g is .Look || g is .Extras || !shown(s, g) { continue }
                 kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, .Open { group: g })
             }
         }
@@ -835,11 +853,12 @@ pub fn show(mut s: State, name: str) {
         s.to_control = true
         return
     }
-    for g in GROUPS { if g.key() == name { enter(mut s, g) } }
+    for g in GROUPS { if g.key() == name && (!(g is .Extras) || next.settings_extras.any(s.slice.extras)) { enter(mut s, g) } }
 }
 
 priv fn enter(mut s: State, group: Group) {
     put_away(mut s)
+    s.from_extras = false
     // The other page's film has not followed.
     s.used = 0
     s.at = group
@@ -850,8 +869,13 @@ priv fn enter(mut s: State, group: Group) {
 /// One step out.
 pub fn back(mut s: State) {
     if s.at is .Top { return }
+    if s.from_extras {
+        enter(mut s, .Extras)
+        s.read_at = .Some(group_id(s).child("sub").child("bedside").child("shows").child("quiet").child("hit"))
+        return
+    }
     // TalkBack returns to the row it left.
-    let rows = if s.at is .Look { top_id() } else { top_id().child("rows") }
+    let rows = if s.at is .Look || s.at is .Extras { top_id() } else { top_id().child("rows") }
     s.read_at = .Some(rows.child(s.at.key()).child("hit"))
     s.at = .Top
     s.arriving = true
@@ -864,6 +888,7 @@ pub fn back(mut s: State) {
 pub fn end_questions(mut s: State) {
     next.settings_day.leave(mut s.day)
     next.settings_agents.leave(mut s.agents)
+    s.extras.asking = false
 }
 
 /// What was begun or said on the page being left stays there: on Back and on a swipe to another page.
@@ -933,7 +958,7 @@ pub fn touched(mut s: State) { s.to_control = false }
 pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> bool {
     if !s.to_control { return false }
     let page = group_id(s)
-    let section = if s.at is .Home { page.child("limit_head") } else { page.child("sub").child("control") }
+    let section = if s.at is .Home { page.child("limit_head") } else if s.at is .Health { page.child("sub").child("sounds") } else { page.child("sub").child("control") }
     let .Some(at) = w.slab.shown.find(page) else { return false }
     let .Some(mark) = w.slab.shown.find(section) else { return false }
     let window = w.slab.shown.presented[at]
@@ -956,7 +981,7 @@ pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> boo
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
     // A press that asks for something may be refused in the very words that were put away.
     let asks = match m {
-        .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .PickAuto | .Between | .PetHealth | .Day(_) | .Agents(_) => false
+        .Extras(_) | .Open { group: _ } | .Back | .FixAbout { id: _ } | .Pick { to: _ } | .PickAuto | .Between | .PetHealth | .Day(_) | .Agents(_) => false
         _ => true
     }
     if asks { s.stale = [] }
@@ -970,6 +995,24 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .Between => ()
         .Open { group } => enter(mut s, group)
         .Back => back(mut s)
+        .Extras(it) => {
+            s.stale = []
+            match it {
+                .Set { key, value } => {
+                    s.extras.asking = false
+                    out.send(.Raw { json: "{\"do\":\"extra\",\"key\":\"$key\",\"value\":\"$value\"}" })
+                }
+                .Dream => out.send(.Raw { json: "{\"do\":\"dream_settings\"}" })
+                .Try => out.send(.Raw { json: "{\"do\":\"feel_try\"}" })
+                .Quiet => {
+                    enter(mut s, .Health)
+                    s.from_extras = true
+                    s.to_control = true
+                }
+                .AskLock => s.extras.asking = true
+                .NoLock => s.extras.asking = false
+            }
+        }
         .Fix { id } => out.send(.Fix { id: id.clone() })
         .FixDismiss { id } => out.send(.FixDismiss { id: id.clone() })
         .FixAbout { id } => s.open_fix = if s.open_fix == id { "" } else { id.clone() }

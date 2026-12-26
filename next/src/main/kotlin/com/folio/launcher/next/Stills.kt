@@ -10,8 +10,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * The pictures of the looks' Homes, decoded only while Settings asks for them. `blood/app/tools/look_stills.sh` makes
- * the files.
+ * The pictures Settings asks for, decoded only while it does: the looks' Homes (`blood/app/tools/look_stills.sh` makes
+ * those) and, as `extra_<key>`, one for each section of Extras in `assets/extras/<key>.webp`, where there is one.
  */
 internal class Stills(private val assets: AssetManager, private val scope: CoroutineScope, private val post: (Int, ByteArray) -> Unit) {
     private var job: Job? = null
@@ -24,10 +24,12 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
 
     private fun batch(names: String): ByteArray {
         val found = names.split(' ').mapNotNull { name ->
-            val id = NAMES.indexOf(name) + 1
+            val extra = name.removePrefix("extra_").takeIf { it != name }
+            val id = if (extra == null) NAMES.indexOf(name) + 1 else EXTRAS.indexOf(extra).let { if (it < 0) 0 else NAMES.size + 1 + it }
             if (id == 0) return@mapNotNull null
-            runCatching { assets.open("looks/$name.webp").use(BitmapFactory::decodeStream) }.getOrNull()
-                ?.let { id to it.scale(WIDTH, HEIGHT) }
+            val path = if (extra == null) "looks/$name.webp" else "extras/$extra.webp"
+            runCatching { assets.open(path).use(BitmapFactory::decodeStream) }.getOrNull()
+                ?.let { id to if (extra == null) it.scale(WIDTH, HEIGHT) else it.scale(EXTRA_WIDTH, EXTRA_HEIGHT) }
         }
         return IconBook.write(found.map { it.first }, found.map { it.second })
     }
@@ -35,6 +37,13 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
     private companion object {
         /** In the order of the ids: `still_of` in settings.blood. */
         val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world", "auto")
+
+        /** `settings_extras.KEYS`, whose ids follow the looks'. */
+        val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage")
+
+        /** 2.25 to 1; seven are under 4 MB. */
+        const val EXTRA_WIDTH = 540
+        const val EXTRA_HEIGHT = 240
 
         /** Seven of these fit in what the icons leave of the host's 16 MiB. */
         const val WIDTH = 250

@@ -181,6 +181,13 @@ def slices(o):
         "DESK_S_SESSIONS": board, "DESK_S_PET": pet,
         "DESK_S_PAGES": {"order": order, "home": 1},
     }
+    if o.group == "extras":
+        # Every feature finished, or those named: none draws the row and the page's sections not at all.
+        ready = "bedside mech away feel seasons lock voyage" if o.ready is None else o.ready
+        env["DESK_S_SETTINGS"] = {"extras": {"ready": ready.split()},
+                                  "sounds": {"quiet": True, "from": "23:00", "until": "7:00"}}
+    elif o.ready is not None:
+        env["DESK_S_SETTINGS"] = {"extras": {"ready": o.ready.split()}}
     for path in o.slice or []:
         code, file = path.split("=", 1)
         env[f"DESK_S_{code.upper()}"] = json.loads(pathlib.Path(file).read_text())
@@ -192,7 +199,7 @@ def render(o, viewer, scene_render, conf, out, tag):
     work.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
-               DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
+               DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words, DESK_GROUP=o.group, DESK_SCROLL=str(float(o.scroll)) if o.scroll else "", DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
                FONTCONFIG_FILE=str(conf), VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json")
     told = {}
     for light in ["0", "1"]:
@@ -312,6 +319,9 @@ def main():
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")
     p.add_argument("--rise", type=float, help="how far Search has come up, 0..1; risen without")
     p.add_argument("--words", default="", help="what Search has typed")
+    p.add_argument("--group", default="", help="with page settings: the group to open, such as extras or health")
+    p.add_argument("--scroll", type=float, default=0.0, help="how far down the group's page is scrolled, in points")
+    p.add_argument("--ready", help="the finished extras Settings is told of; with --group extras, all without it")
     p.add_argument("--slice", action="append", help="CODE=file.json replaces a made-up slice (home, sessions, settings, search, …)")
     p.add_argument("--scene", help="another blood/scene directory to draw the scene from")
     p.add_argument("--scene-only", help="also save the scene without the interface here")
