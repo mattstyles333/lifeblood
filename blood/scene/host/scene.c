@@ -539,8 +539,13 @@ uint32_t scene_host_prepare(OpagentScene *s) {
         // He was asked for, so he comes first.
         const int him = s->has_pet && s->pet_failures < PET_TRIES ? pet_prepare(&s->gpu, on) : 0;
         // Panels, then what a double tap goes to next, and from the evening's theme back to the day's.
-        static const uint32_t NEXT[SCENE_KINDS] = { SCENE_STRAND, SCENE_LAND, SCENE_SIGNAL, SCENE_CAST, SCENE_WORLD, SCENE_GLASS };
-        const uint32_t likely[] = { FLAT, NEXT[on], on == SCENE_CAST ? SCENE_STRAND : NEXT[on] };
+        // The first three kinds are the themes a double tap goes round. A stage joins them as `kit.READY` takes it in; until
+        // then it goes on to the next stage, and Cast back to the day's.
+        uint32_t likely[] = { FLAT, (on + 1) % 3, (on + 2) % 3 };
+        if (on >= SCENE_STRAND) {
+            likely[1] = on == SCENE_STRAND ? SCENE_CAST : on == SCENE_CAST ? SCENE_STRAND : SCENE_SIGNAL;
+            likely[2] = likely[1];
+        }
         uint32_t i = 0;
         while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
         if (him > 0) more = 1;
