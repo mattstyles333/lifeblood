@@ -310,6 +310,16 @@ static jlong scene_size(JNIEnv *env, jclass type, jlong handle) {
     return (jlong)stats.width << 32 | stats.height;
 }
 
+// The GPU memory for the numbers line: asked for, then of the lazily allocated part the committed and the asked for.
+static void scene_memory(JNIEnv *env, jclass type, jlong handle, jlongArray out) {
+    (void)type;
+    OpagentSceneStats stats = { 0 };
+    api.stats(scene_of(handle), &stats);
+    const jlong values[3] = { (jlong)(stats.gpu_bytes + stats.lazy_bytes), (jlong)stats.lazy_committed,
+        (jlong)stats.lazy_bytes };
+    (*env)->SetLongArrayRegion(env, out, 0, 3, values);
+}
+
 // A library built by Blood exports only what Blood exports, so these are registered by hand. If that fails, Scene.open
 // throws a LinkageError, which the shell takes as "no scene".
 void next_scene_register(uint64_t vm_bits) {
@@ -352,6 +362,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "prepare", "(J)Z", (void *)scene_prepare },
         { "pet", "(J[F)V", (void *)scene_pet },
         { "stir", "(J)V", (void *)scene_stir },
+        { "memory", "(J[J)V", (void *)scene_memory },
     };
     for (size_t i = 0; type && i < sizeof(newer) / sizeof(newer[0]); i++) {
         (*env)->RegisterNatives(env, type, &newer[i], 1);

@@ -99,12 +99,12 @@ pub fn confirm_block<Msg>(mut v: ui.View<Msg>, look: Look, key: str, question: s
 
 /// A `button` whose words wrap, so none is cut at any text size or in any width. `said` is its screen reader name when
 /// that says more than the words, such as what "Allow" allows. `chosen` draws it as a choice that is taken. A `locked`
-/// one can't be pressed, and still says its name.
-pub fn wide_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, weight: Weight, move msg: Msg, said: str = "", w: ui.Sizing = .Fill, chosen: bool = false, locked: bool = false) {
+/// one can't be pressed, and still says its name. `h` is `.Fill` where buttons side by side must stand equally tall.
+pub fn wide_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, weight: Weight, move msg: Msg, said: str = "", w: ui.Sizing = .Fill, chosen: bool = false, locked: bool = false, h: ui.Sizing = .Hug) {
     let id = hit_id(v, key)
     let tall = std.num.max<f32>(TOUCH, look.pt(look.body.size) * look.body.line + 22.0)
     let name = if said == "" { label.clone() } else { said.clone() }
-    v.stack(key, ui.Box { w, h: .Hug, min_h: tall, style: v.style(ui.Style { opacity: if locked { 0.45 } else { 1.0 } }) }) { mut v =>
+    v.stack(key, ui.Box { w, h, min_h: tall, style: v.style(ui.Style { opacity: if locked { 0.45 } else { 1.0 } }) }) { mut v =>
         let press = held(mut v, look, id)
         if locked {
             // Unseen words, so that a screen reader still hears what is chosen.
@@ -121,7 +121,7 @@ pub fn wide_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, w
             scale: give(mut v, look, id, press)
             focus_for: id
         })
-        v.row("middle", ui.Box { w: .Fill, h: .Hug, min_h: tall, align: .Center, pad: pads(10.0, 10.0), style: shape }) { mut v =>
+        v.row("middle", ui.Box { w: .Fill, h, min_h: tall, align: .Center, pad: pads(10.0, 10.0), style: shape }) { mut v =>
             let ink = if chosen { look.ground } else { f.ink.scale_alpha(f.words) }
             let words = ui.Style { color: .Some(ink), font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) } }
             v.text_box("label", label, .Fill, .Hug, v.style(words))

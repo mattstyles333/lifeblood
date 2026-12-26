@@ -610,6 +610,13 @@ void scene_host_stats(OpagentScene *s, OpagentSceneStats *out) {
     s->stats.gpu_bytes = s->gpu.bytes;
     memcpy(s->stats.device, s->gpu.name, sizeof(s->stats.device));
     *out = s->stats;
+    for (uint32_t i = 0; i < sizeof(s->gpu.lazy) / sizeof(s->gpu.lazy[0]); i++) {
+        if (!s->gpu.lazy[i].memory) continue;
+        VkDeviceSize committed = 0;
+        s->gpu.GetDeviceMemoryCommitment(s->gpu.device, s->gpu.lazy[i].memory, &committed); // waits for nothing
+        out->lazy_bytes += s->gpu.lazy[i].size;
+        out->lazy_committed += committed;
+    }
     pthread_mutex_unlock(&s->lock);
 }
 
