@@ -69,7 +69,8 @@ typedef struct StageFrame {
     _Alignas(16) float block[STAGE_BLOCK / 4]; // the block of the shaders: the shared part, then the kind's own 256 bytes
     float clear[4];
     uint32_t draws, after;        // the last `after` draws go over the pet
-    uint32_t hides, spare;        // how much of the pet this scene hides, in thousandths
+    uint32_t hides;               // how much of the pet this scene hides, in thousandths
+    uint32_t paper;               // how light the picture is, in thousandths
     StageDraw draw[STAGE_DRAWS];
     StageDraw half;               // the earlier pass at half size; a count of 0 is none
 } StageFrame;

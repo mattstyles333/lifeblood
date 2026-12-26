@@ -299,6 +299,10 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
 /// how much it is there (3), whether it runs (4) and how far it has gone (5).
 fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     k.follow(b, pet)
+    // Plaster by day; the same hours of dark as `night_amount` in shaders/workshop.glsl.
+    let hour = state.time_of_day * 24.0
+    let dark = std.num.max(1.0 - smoothstep(5.0, 7.5, hour), smoothstep(18.0, 20.5, hour))
+    out.paper = if b.told.night != 0 { 0u32 } else { ((1.0 - dark) * 1000.0).to_u32() }
     // `home_off` carries the time away with the building, so it starts from the box at rest.
     out.shared.clock = V4 { x: b.stood[0].x, y: b.stood[1].x, z: b.stood[2].x, w: b.stood[3].x }
     let a = stood(k.at, b, k)
@@ -346,7 +350,7 @@ fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out:
         out.add(1, AT_DRUM, LEN_DRUM, drums)
     }
     if b.views[1].x > 0.001 { out.add(1, AT_SHELF, LEN_SHELF, rows) }
-    if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, rows) }
+    if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, std.num.max(rows, 1u32)) }
     // The wall and sky last, only where nothing is built.
     out.add(0, 0, 3, 1)
     out.add(2, 0, 12, 1)

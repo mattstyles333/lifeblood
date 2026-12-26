@@ -33,7 +33,9 @@ half a second later. Calm, a new surface and a return from pause skip it.
 
 `opagent_scene_set_panels` says where the interface's panels are. The scene under them is made a quarter of the size, then a
 sixteenth, blurred there, and drawn back through each panel's rounded shape, softer and darker with its strength: up to half
-as bright. Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
+as bright. Over a light picture (`StageFrame.paper`: Strand, and Workshop by day, mixed along a hand-over)
+it does not darken, which would give grey: the picture is softened and drawn in towards its own ground.
+Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
 
 ## The stages: Strand, Cast and Workshop
 
@@ -182,6 +184,7 @@ hour. Every height is held between two anchors, so the floors stand where the in
 window stands on the top floor alone, so it keeps its shape; `WINDOW` in the bake and `WINDOW_HALF` in
 `shaders/workshop.glsl` say the same opening. The wall and sky are drawn after what is built, at the far plane. With the
 app sheet up the pet fades out (`StageFrame.hides`): its niches take the whole page.
+The niches are behind the marked rows, which ride the sheet; with no row marked, the sheet raises a bare wall.
 
 Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
 half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view

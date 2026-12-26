@@ -86,6 +86,7 @@ struct OpagentScene {
     bool stirred;          // a finger, a page or a panel has moved since the last picture
     uint64_t moved_ns;     // when it last had
     bool news;             // something other than the hand has changed since the last picture
+    float kept_paper;      // `flat.spare[0]` of the kept picture
     uint64_t news_ns;      // when something last did
     Govern govern[SCENE_KINDS];
     uint64_t asked_ns;     // since when `asked` has had no picture yet
@@ -184,6 +185,20 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
         p->flat.panels[at].corner = corner > 0.0f ? (corner < most ? corner : most) : 0.0f;
         p->flat.panels[at].strength = from->strength < 1.0f ? from->strength : 1.0f;
     }
+}
+
+// How light a scene's picture is, 0 to 1: only Strand's and Workshop's frames say any.
+static float paper_of(const Picture *p, uint32_t kind) {
+    return kind >= SCENE_STRAND && kind < SCENE_KINDS ? fminf((float)p->stage[kind - SCENE_STRAND].paper / 1000.0f, 1.0f) : 0.0f;
+}
+
+// For the panels, mixed along a hand-over. A kept picture keeps the number it was drawn with.
+static void mix_paper(OpagentScene *s, Picture *p) {
+    const float to = paper_of(p, p->hand.to);
+    const float from = p->hand.from == SCENE_NONE ? to
+        : p->hand.from == SCENE_STILL ? s->kept_paper : paper_of(p, p->hand.from);
+    p->flat.spare[0] = from + (to - from) * p->hand.progress;
+    if (p->hand.keep) s->kept_paper = p->flat.spare[0];
 }
 
 #define PET_FADE_S 0.4f
@@ -509,6 +524,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             || f->draws > STAGE_DRAWS) return NO_DEVICE;
         if (at == kind) picture.pet.alpha *= 1.0f - fminf((float)f->hides, 1000.0f) / 1000.0f;
     }
+    mix_paper(s, &picture);
     s->pet_drawn = false;
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);

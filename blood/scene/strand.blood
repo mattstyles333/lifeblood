@@ -301,6 +301,8 @@ priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 
 /// Fills the kind's part of the frame: `own`, `clear` and the draws.
 fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    // Paper by day and by lamplight.
+    out.paper = 1000
     let size = out.shared.screen
     let high = size.y / size.x
     // His room opens and closes gently, and his last place is kept while it does.
