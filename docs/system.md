@@ -76,6 +76,16 @@ guard, and the diagnostics that carry names and codes only.
   install buttons still contact GitHub when pressed, and the bare home's Update Opagent asks once
   too.
 
+## Scroll limit
+
+Owner ask 2026-12-26: vibrate when YouTube, X or Instagram (or an added app) stays open past a limit, longer each time.
+Settings › Home and apps, off by default, not in the trial. `limit/Rules.kt` is the whole rule as a pure function
+(elapsed time; 5 minutes away starts over; buzzes 0.3, 0.6, 1, 1.5, 2, 3 s, a minute apart). With Accessibility on,
+window changes give the app in front and one handler timer the buzz. With Usage access only, history is read when
+Opagent is left, on unlock and at one alarm, so an app reached from another can be missed. The vibration uses the alarm
+usage: background touch vibrations are dropped, and ringtone and notification ones are silent on a silent ringer; Do not
+disturb and calls are checked by hand. Nothing is logged or sent.
+
 ## Safe mode
 
 - **Safe mode** is the crash-loop guard. The ledger is judged first in `FolioApp.onCreate`, before

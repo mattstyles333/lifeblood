@@ -306,6 +306,7 @@
             </intent-filter>
         </activity-alias>
         <receiver android:name=".routine.RoutineReceiver" android:exported="false" />
+        <receiver android:name=".limit.LimitReceiver" android:exported="false" />
         <receiver android:name=".notify.NoticeReceiver" android:exported="false" />
         <!-- Hub phone events (contract v2.3): refused unless Settings › Hub control is on and the
              permission is granted. Names and types only; an SMS event never reads the body. -->

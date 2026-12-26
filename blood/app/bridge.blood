@@ -164,6 +164,10 @@ pub enum Command {
     SoundPlay { id: str }
     SoundOpen { id: str }
     SoundsAdd
+    Limit { on: bool }
+    LimitMinutes { minutes: i64 }
+    LimitApp { pkg: str, on: bool }
+    LimitAdd
     UpdatesAuto { on: bool }
     /// "check", "download" or "install".
     Update { act: str }
@@ -271,6 +275,10 @@ pub fn Command.json(c: Command) -> str {
         .SoundPlay { id } => "{\"do\":\"sound_play\",\"id\":${quoted(id)}}"
         .SoundOpen { id } => "{\"do\":\"sound_open\",\"id\":${quoted(id)}}"
         .SoundsAdd => "{\"do\":\"sounds_add\"}"
+        .Limit { on } => "{\"do\":\"limit\",\"on\":${on}}"
+        .LimitMinutes { minutes } => "{\"do\":\"limit_minutes\",\"minutes\":${minutes}}"
+        .LimitApp { pkg, on } => "{\"do\":\"limit_app\",\"pkg\":${quoted(pkg)},\"on\":${on}}"
+        .LimitAdd => "{\"do\":\"limit_add\"}"
         .UpdatesAuto { on } => "{\"do\":\"updates_auto\",\"on\":${on}}"
         .Update { act } => "{\"do\":\"update\",\"act\":${quoted(act)}}"
         .Diagnostics { on } => "{\"do\":\"diagnostics\",\"on\":${on}}"

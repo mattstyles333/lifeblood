@@ -123,6 +123,9 @@ class FolioApp : Application() {
         private set
     internal lateinit var routine: com.folio.launcher.routine.RoutineAlarms
         private set
+    /** The scroll limit (Settings › Home and apps); null in the trial and in safe mode. */
+    internal var limit: com.folio.launcher.limit.ScrollLimit? = null
+        private set
     private lateinit var phoneEventMonitors: com.folio.launcher.hub.PhoneEventMonitors
 
     internal val hubOrNull: HubSync?
@@ -225,6 +228,7 @@ class FolioApp : Application() {
             runCatching { com.folio.launcher.power.shizuku.ShizukuState.start() }
             healthyScope.launch { SoundChannels.ensure(this@FolioApp) }
             routine.start()
+            runCatching { limit = com.folio.launcher.limit.ScrollLimit(this).also { it.start() } }
         }
         // Once per process, never stopped: a MainActivity going away (Back, or one opened from a
         // drawer or the installer) must not take the app list or ringer away from the home one.
