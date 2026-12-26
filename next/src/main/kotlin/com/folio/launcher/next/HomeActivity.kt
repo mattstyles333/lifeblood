@@ -167,6 +167,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
                 commands?.keys?.insets(insets)
                 parent.onApplyWindowInsets(insets)
             }
+            setWindowInsetsAnimationCallback(commands?.keys?.animation)
             addView(ground)
             addView(view)
         })
