@@ -104,9 +104,8 @@ priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32,
     let p = ui.clamp01(press)
     let r = std.num.min<f32>(corner, h * 0.5)
     let tall = lerp(r * 2.0, h, p)
-    v.col("inner", ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v =>
+    v.col("inner", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         // Nothing here may fill sideways: in a control sized by its words, that costs the words their room.
-        v.spacer("above", .Fixed { pt: 0.0 }, .Fixed { pt: h - tall })
         let st = v.style(ui.Style {
             gradient: .Some(ui.Gradient {
                 from: l.ink.with_alpha(0.035 * p * k), to: l.ink.with_alpha((0.012 + 0.063 * p) * k), vertical: true
@@ -336,11 +335,11 @@ priv fn face<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, label: str, role: Rol
         scale: give(mut v, l, id, press)
         focus_for: id
     })
-    v.stack("face", ui.Box { h: .Fixed { pt: h }, style: shape, ..box }) { mut v =>
+    v.stack("face", ui.Box { h: .Hug, min_h: h, style: shape, ..box }) { mut v =>
         // Sized by its words, it must be drawn as they are measured, or they are cut: see `hugged`.
         let drawn = if box.w is .Hug { hugged(l, role, .Center) } else { l.font(role, .Center) }
         let words = ui.Style { color: .Some(f.ink.scale_alpha(f.words)), font: ui.Font { face: l.title.face, ..drawn } }
-        v.row("middle", ui.Box { w: box.w, h: .Fill, align: .Center, pad: pads(if box.w is .Hug { 16.0 } else { 6.0 }, 0.0) }) { mut v =>
+        v.row("middle", ui.Box { w: box.w, h: .Hug, min_h: h, align: .Center, pad: pads(if box.w is .Hug { 16.0 } else { 6.0 }, 10.0) }) { mut v =>
             v.text_box("label", label, box.w, .Hug, v.style(words))
         }
         pane(mut v, l, l.corner_control, h, press)
@@ -352,7 +351,7 @@ priv fn face<Msg>(mut v: ui.View<Msg>, l: Look, id: ui.Id, label: str, role: Rol
 /// A button. Its words are its screen reader name.
 pub fn button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, weight: Weight, move msg: Msg, w: ui.Sizing = .Fill) {
     let id = hit_id(v, key)
-    v.stack(key, ui.Box { w, h: .Fixed { pt: control_h(look, .Body) } }) { mut v =>
+    v.stack(key, ui.Box { w, h: .Hug, min_h: control_h(look, .Body) }) { mut v =>
         press_target(mut v, look, label, 0.0, look.corner_control, move msg)
         let press = held(mut v, look, id)
         face(mut v, look, id, label, .Body, fill_of(look, weight, press), ui.Box { w })
