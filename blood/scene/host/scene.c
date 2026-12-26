@@ -839,6 +839,18 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
     return answer;
 }
 
+// One number about one kind, for the smoothness report: 0 GPU µs at rest, 1 the same while moving, 2 render scale in
+// thousandths, 3 ms to the first picture, 4 how often the scale stepped. 0 for what has not been seen.
+uint64_t scene_host_figure(OpagentScene *s, uint32_t kind, uint32_t which) {
+    if (s == NULL || kind >= SCENE_KINDS) return 0;
+    enter(s);
+    const Govern *g = &s->govern[kind];
+    const uint32_t all[] = { g->rest_ns / 1000, g->move_ns / 1000, g->shown_permille, g->first_ms, g->steps };
+    const uint64_t answer = which < sizeof(all) / sizeof(all[0]) ? all[which] : 0;
+    pthread_mutex_unlock(&s->lock);
+    return answer;
+}
+
 void scene_host_stats(OpagentScene *s, OpagentSceneStats *out) {
     if (s == NULL || out == NULL) return;
     enter(s);

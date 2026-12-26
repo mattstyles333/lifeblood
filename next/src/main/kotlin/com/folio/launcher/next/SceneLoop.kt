@@ -7,6 +7,7 @@ import android.os.Process
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
+import com.folio.launcher.telemetry.Telemetry
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
@@ -189,6 +190,7 @@ class SceneLoop(
                 prepareSoon()
             } else {
                 stop()
+                measured().forEach { Telemetry.event("scene.smoothness", it) }
                 handler.postDelayed(away, AWAY_MS)
             }
         }
@@ -331,7 +333,7 @@ class SceneLoop(
                 fps == 0 -> SceneNumbers.State.MEASURING
                 else -> SceneNumbers.State.RUNNING
             }
-            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory()))
+            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory() + figures()))
         }
     }
 
@@ -346,6 +348,33 @@ class SceneLoop(
         }
         fun mb(at: Int) = (n[at] + 500_000) / 1_000_000
         return " · gpu ${mb(0)} MB, lazy ${mb(1)} of ${mb(2)}"
+    }
+
+    /** What each kind seen so far has cost, by its number: numbers only. */
+    private fun measured(): List<Map<String, Long>> {
+        if (scene == 0L) return emptyList()
+        return try {
+            (0 until SceneFigures.KINDS).mapNotNull { at ->
+                val n = LongArray(5) { SceneFigures.read(scene, at, it) }
+                if (n[2] == 0L) {
+                    null
+                } else {
+                    mapOf(
+                        "kind" to at.toLong(), "rest_us" to n[0], "move_us" to n[1], "scale" to n[2],
+                        "first_ms" to n[3], "steps" to n[4],
+                    )
+                }
+            }
+        } catch (_: UnsatisfiedLinkError) {
+            emptyList()
+        }
+    }
+
+    /** The same for the numbers line: GPU ms at rest and moving, render scale, first picture, steps of the scale. */
+    private fun figures(): String = measured().joinToString("") {
+        fun ms(name: String) = (it.getValue(name) + 50) / 100 / 10.0
+        " · k${it["kind"]} gpu ${ms("rest_us")}/${ms("move_us")} ms ×${it.getValue("scale") / 1000.0}" +
+            " first ${it["first_ms"]} ms steps ${it["steps"]}"
     }
 
     /** The last call. Ticking has stopped before the scene is destroyed because both happen on this thread. */
