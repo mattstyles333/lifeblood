@@ -188,9 +188,19 @@ internal fun agentsWorking(s: HomeUiState): Int =
 
 internal fun dockSlice(s: HomeUiState) = DockSlice(s.rail.map { DockSlot(it.app?.key.orEmpty(), it.pinned) })
 
-/** As today's Compose grid has it: the dock's and hidden apps left out, most used first, then A to Z. */
-internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: Map<String, List<Long>>, hidden: Set<String>) =
-    GridSlice(Ranking.drawer(apps, rail, launches, hidden = hidden).map { it.key })
+/** How many of the drawer's "Recent" apps are the ones opened last; the rest of the group is the most used. */
+private const val LAST_OPENED = 4
+
+/** As today's Compose grid has it, the dock's and hidden apps left out, but with the last opened in front. */
+internal fun gridSlice(apps: List<LaunchableApp>, rail: Set<String>, launches: Map<String, List<Long>>, hidden: Set<String>): GridSlice {
+    val ranked = Ranking.drawer(apps, rail, launches, hidden = hidden)
+    val last = ranked.mapNotNull { app -> launches[app.packageName]?.maxOrNull()?.let { app to it } }
+        .sortedByDescending { it.second }
+        .distinctBy { it.first.packageName }
+        .take(LAST_OPENED)
+        .map { it.first }
+    return GridSlice((last + ranked).map { it.key }.distinct())
+}
 
 internal fun pagesSlice(s: HomeUiState) = PagesSlice(s.pageLayout.pages.map { it.wire }, s.pageLayout.homeIndex, BuildConfig.TRIAL)
 
