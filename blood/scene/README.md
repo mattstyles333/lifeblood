@@ -56,12 +56,17 @@ Pipeline `n` is `shaders/<kind>_<n>.vert` and `.frag`; add or remove files and `
 Shaders include `stage.glsl`: the shared block (camera, time of day, touch, views, clock box, digits, needs, pet, weather,
 night, theme colours, marks), your `own[16]`, and the textures `atlas` (digits), `baked` and `earlier`. The earlier pass is
 the one pipeline named by `half_pipe` (1 + its number), drawn with `out.half` at half size and one sample; the others can
-then sample `earlier`. Depth is cleared each frame; draws run in the order added. `digit`, `time_distance` (with the
+then sample `earlier`. Depth is cleared each frame; draws run in the order added. `out.after = n` puts the last
+`n` draws over the pet (things that stand before him), in the same pass with the same depth and samples; 0, the default,
+has him over everything. His picture is laid without depth, so it neither hides nor is hidden by depth there. `digit`, `time_distance` (with the
 minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
 `host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast Rethink Sans, Workshop Gabarito (OFL).
 
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
 field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
+
+`OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
+`shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
 
 ## Build
 
