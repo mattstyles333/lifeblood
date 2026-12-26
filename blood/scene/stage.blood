@@ -294,7 +294,8 @@ fn share(w: World, width: f32, height: f32, pet: Actor, mut s: Shared) {
         x: b.told.mark_count.to_f32()
         y: state.agents.to_f32()
         z: if state.calm != 0 { 1.0 } else { 0.0 }
-        w: if pet.shown != 0 { pet.x } else { 0.5 }
+        // Kept while he fades out: the host holds his last place. 0.5 with no pet at all.
+        w: if pet.shown != 0 || pet.x > 0.0 { pet.x } else { 0.5 }
     }
     let t = state.theme
     s.colours = [rgb(t.sky, t.strength), rgb(t.horizon, t.strength), rgb(t.ground, t.strength), rgb(t.accent, t.strength)]
