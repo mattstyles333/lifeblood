@@ -20,7 +20,7 @@ Arm arm_of(int i) {
     if (kind < ASK || kind > DONE || box.z <= 0.0) return g;
     if (kind == WORKING || kind == DONE) w *= smoothstep(0.0, 1.0, f.views.y);
     // On Home the pet asks: there is no arm beside him.
-    if (kind == ASK && f.own[10].w > 0.5) w *= smoothstep(0.0, 1.0, f.views.y);
+    if (kind == ASK && f.own[10].w > 0.5) w *= mix(1.0, smoothstep(0.0, 1.0, f.views.y), HIS_ROOM);
     if (w <= 0.02) return g;
     float grow = smoothstep(0.0, 1.0, w);
     vec2 from = root_of(i);
@@ -34,12 +34,19 @@ Arm arm_of(int i) {
     float reach = max(far_, kind == DONE ? 0.19 : 0.15);
     // A strand with no room left beside the words has no arm for them.
     if (aim.x * side <= 0.0) return g;
-    // A thing that is coming is no arm at all: the strand swells once, softly, toward its words.
+    // A thing that is coming: one fat drop reaches out and ends a little before its words. A single smooth teardrop,
+    // thick where it leaves and round at its end, never a string of small knobs.
     if (kind == COMING) {
-        float room = smoothstep(0.11, 0.17, far_);
+        float head = 0.050, tip = box.x - 0.044 - head;
+        if (side < 0.0) tip = box.x + box.z + 0.044 + head;
+        float room = smoothstep(0.020, 0.070, (tip - from.x) * side);
         if (room <= 0.0) return g;
-        g.from = g.bend = g.to = from + aim / far_ * 0.050 * grow;
-        g.root = g.neck = 0.062 * grow * room;
+        g.from = from;
+        g.to = mix(from, vec2(tip, y), grow);
+        g.bend = mix(from, g.to, 0.5);
+        g.root = 0.062 * grow * room;
+        g.neck = 0.046 * grow * room;
+        g.head = head * grow * room;
         g.there = 1.0;
         return g;
     }
@@ -60,7 +67,7 @@ Arm arm_of(int i) {
 
 // The pet's outline and a margin: centre and half sizes, shrunk away when he is not on the strand.
 void swell_of(out vec2 centre, out vec2 half_) {
-    float tall = f.pet.y * HIGH, how = f.own[10].z;
-    centre = vec2(f.own[10].y, f.pet.x * HIGH - 0.505 * tall);
+    float tall = HIS_TALL * HIGH, how = f.own[10].z;
+    centre = vec2(f.own[10].y, HIS_FEET * HIGH - 0.505 * tall);
     half_ = tall * vec2(0.655, 0.610) * mix(0.55, 1.0, how);
 }

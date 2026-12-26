@@ -54,6 +54,8 @@ struct OpagentScene {
     uint32_t pet_on;      // the kind in the rig: the one wished for takes over once this one has faded out
     uint64_t pet_ns;      // when he last moved
     float pet_feet, pet_tall, pet_head; // where he last stood, and his room there: he fades out with those
+    float stage_room, stage_x, stage_feet, stage_tall; // for a stage: eased 0..1 while he has a place, and the last one
+    uint64_t room_ns;
     float pet_x, pet_vx;   // where he is across, on its way to where he is wished
     bool pet_rained; // it has rained on him where he stands
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
@@ -159,6 +161,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 
 #define PET_FADE_S 0.4f
 #define PET_LEAVE_S 0.2f
+#define PET_ROOM_S 0.6f
 #define PET_TRIES 3u // fewer than TRIES: he gives up before the scene would
 #define PET_STILL_NS 1000000000ull // nothing has moved for this long: a shader may be compiled
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
@@ -169,12 +172,14 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_RAIN 1u        // `OpagentPet.weather` (../pet.blood)
 #define PET_DOWN 0.6f
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
-#define PET_WIDE 1.25f   // half of him with his arms, in the same units: the nearest his middle comes to an edge
 #define PET_SPRING 7.0f  // the pull to a new place across, radians a second; damped so he does not overshoot
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
 #define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
 #define PET_OXIDE 2u
+// Half of each in `PET_HIGH`'s units, dry and in rain (the umbrella is held out to one side): the nearest the middle
+// comes to an edge. Oxide's raised claw is wider than its umbrella.
+static const float PET_HALF[2][PET_KINDS] = { { 1.25f, 1.25f, 2.15f }, { 1.55f, 1.55f, 2.15f } };
 #define SIGNAL_RIDE 0.015f // the most Signal's wave lifts him (../pet_light.blood)
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
@@ -198,7 +203,7 @@ static bool pet_wanted(const OpagentScene *s) {
 // Where he is wished across the window: the middle unless said, and never so far out that part of him leaves it.
 static float pet_across(const OpagentPet *pet, VkExtent2D size) {
     const float x = pet->x > 0.0f && pet->x <= 1.0f ? pet->x : 0.5f;
-    const float edge = fminf(0.5f, PET_WIDE / PET_HIGH * pet->tall * (float)size.height / (float)size.width);
+    const float edge = fminf(0.5f, PET_HALF[pet->weather == PET_RAIN][pet->kind < PET_KINDS ? pet->kind : 0] / PET_HIGH * pet->tall * (float)size.height / (float)size.width);
     return fminf(fmaxf(x, edge), 1.0f - edge);
 }
 
@@ -208,6 +213,19 @@ static bool undress(OpagentScene *s, Picture *p) {
     p->pet = (PetShot){ 0 };
     s->owed = s->world.state.calm; // a moving picture tries again by itself
     return true;
+}
+
+// A stage makes room for him and takes it back gently: told to hide, the place he had is kept while the room closes.
+static void make_room(OpagentScene *s, uint64_t now_ns) {
+    const bool here = pet_wanted(s), still = s->pet.calm || s->world.state.calm || !s->room_ns;
+    const float dt = s->room_ns && now_ns > s->room_ns ? (float)(now_ns - s->room_ns) * 1e-9f : 0.0f;
+    const float step = still ? 1.0f : fminf(dt, 0.05f) / PET_ROOM_S;
+    s->room_ns = now_ns;
+    s->stage_room = here ? fminf(s->stage_room + step, 1.0f) : fmaxf(s->stage_room - step, 0.0f);
+    if (!here) return;
+    s->stage_x = s->pet_x;
+    s->stage_feet = s->pet.feet;
+    s->stage_tall = s->pet.tall;
 }
 
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
@@ -372,8 +390,9 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     }
     fill_flat(s, &picture, size);
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
+    make_room(s, now_ns);
     const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        s->pet.weather, s->pet.busy, s->pet_x };
+        s->pet.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];

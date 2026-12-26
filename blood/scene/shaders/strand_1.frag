@@ -72,8 +72,8 @@ void main() {
         float left = pow(1.0 - n.y, 2.2);
         float r = mix(g.neck, g.root, left);
         vec2 one = vec2(n.x - r, r);
-        if (g.head > 0.0) one = join(one, vec2(length(place - g.to) - g.head, g.head), 0.030);
-        float k = g.pale > 0.0 ? 0.035 : (g.root == g.neck ? 0.150 : 0.085);
+        if (g.head > 0.0) one = join(one, vec2(length(place - g.to) - g.head, g.head), 0.045);
+        float k = g.pale > 0.0 ? 0.035 : (g.neck > 0.5 * g.root ? 0.060 : 0.085);
         if (one.x < all_.x + k * 0.5) pale = mix(pale, g.pale * smoothstep(0.25, 0.95, n.y), clamp(0.5 + (all_.x - one.x) / k, 0.0, 1.0));
         all_ = join(all_, one, k);
     }

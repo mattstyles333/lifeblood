@@ -93,21 +93,26 @@ void main() {
     // comes through the far side, brighter where it thins.
     vec3 key = normalize(vec3(-0.56, -0.62, 0.55));
     float wrap = clamp(dot(n, key) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 body = mix(vec3(0.085, 0.0003, 0.004), vec3(0.640, 0.0040, 0.016), smoothstep(0.34, 0.98, wrap));
+    vec3 body = mix(vec3(0.190, 0.0008, 0.008), vec3(0.640, 0.0040, 0.016), smoothstep(0.30, 0.98, wrap));
     float stream = 0.5 + 0.5 * sin(place.y * 5.3 - place.x * 7.0 - t * 0.22 + 1.7 * sin(place.y * 2.1 + place.x * 3.0));
-    body = mix(body, vec3(0.130, 0.0005, 0.006), smoothstep(0.55, 1.0, nz) * smoothstep(0.035, 0.090, thick) * stream * 0.7);
+    body = mix(body, vec3(0.105, 0.0003, 0.005), smoothstep(0.50, 1.0, nz) * smoothstep(0.035, 0.095, thick) * (0.35 + 0.65 * stream) * 0.8);
     float away = clamp(dot(n.xy, -key.xy) * 1.25, 0.0, 1.0);
     // Light that has crossed it gathers on the side away from the key, a little inside the edge.
     float through = away * smoothstep(0.15, 0.55, edge) * (1.0 - smoothstep(0.62, 0.95, edge));
     body += vec3(0.50, 0.006, 0.012) * through;
     body = mix(body, vec3(0.64, 0.006, 0.016), (1.0 - smoothstep(0.008, 0.040, thick)) * 0.75);
-    // Round him it is the red he is, lit as he is, so he grows out of it.
+    // Round him it opens like a shell: the red he is, lit as he is, deeper where it closes behind him and lighter at the
+    // lip, so there is never a dark line round him or round itself.
+    float shell = 0.0;
     if (f.own[10].w == 1.0 && f.own[10].z > 0.0) {
-        float tall = f.pet.y * HIGH;
-        float by_him = (1.0 - smoothstep(0.50, 0.95, distance(place, vec2(f.own[10].y, f.pet.x * HIGH - 0.505 * tall)) / tall)) * f.own[10].z;
-        vec3 his = mix(vec3(0.200, 0.0008, 0.009), vec3(0.560, 0.0045, 0.022), smoothstep(0.20, 0.95, wrap));
-        body = mix(body, his, by_him * 0.85);
+        float tall = HIS_TALL * HIGH;
+        float by_him = (1.0 - smoothstep(0.50, 0.95, distance(place, vec2(f.own[10].y, HIS_FEET * HIGH - 0.505 * tall)) / tall)) * f.own[10].z;
+        vec3 his = mix(vec3(0.360, 0.0022, 0.015), vec3(0.600, 0.0048, 0.022), smoothstep(0.20, 0.95, wrap));
+        body = mix(body, his, by_him * 0.9);
+        shell = by_him;
     }
+    float lip = smoothstep(0.30, 0.80, edge) * (1.0 - smoothstep(0.85, 1.0, edge));
+    body = mix(body, vec3(0.760, 0.030, 0.040), lip * (0.30 + 0.45 * shell));
 
     // Beads inside: glossy lit balls, each with its own window and its shadow in the liquid.
     float bead_shine = 0.0;
@@ -136,17 +141,17 @@ void main() {
 
     // The clear coat: a broad soft window up and left with a sharp heart, broken into long patches by the liquid's
     // own swell, a narrow one low on the right, the white room above and the page below.
-    float patch_ = smoothstep(0.05, 0.95, 0.5 + 0.55 * sin(place.y * 5.6 - place.x * 4.4 - t * 0.18 + 1.0 * sin(place.y * 3.0 + place.x * 2.0)));
-    float broad = window_at(r, vec3(-0.58, -0.48, 0.66), vec3(0.55, -0.80, 0.0), vec2(0.90, 0.22), 0.45);
-    float crisp = window_at(r, vec3(-0.62, -0.46, 0.64), vec3(0.55, -0.80, 0.0), vec2(0.55, 0.095), 0.13);
-    float low = window_at(r, vec3(0.78, 0.36, 0.50), vec3(-0.35, 1.0, 0.0), vec2(0.60, 0.075), 0.12);
+    float patch_ = smoothstep(0.05, 0.95, 0.5 + 0.50 * sin(place.y * 3.4 - place.x * 2.6 - t * 0.18 + 0.6 * sin(place.y * 1.8 + place.x * 1.4)));
+    float broad = window_at(r, vec3(-0.58, -0.48, 0.66), vec3(0.55, -0.80, 0.0), vec2(0.90, 0.30), 0.55);
+    float crisp = window_at(r, vec3(-0.62, -0.46, 0.64), vec3(0.55, -0.80, 0.0), vec2(0.45, 0.18), 0.30);
+    float low = window_at(r, vec3(0.78, 0.36, 0.50), vec3(-0.35, 1.0, 0.0), vec2(0.55, 0.15), 0.32);
     float roof = window_at(r, vec3(0.05, -0.90, 0.42), vec3(1.0, 0.0, 0.0), vec2(0.60, 0.22), 0.35);
     float fresnel = 0.040 + 0.960 * pow(edge, 5.0);
     float big = smoothstep(0.018, 0.070, thick);
     vec3 c = body;
     c += vec3(0.70, 0.045, 0.055) * broad * (0.35 + 0.55 * patch_);
-    c = mix(c, white * 0.95, crisp * smoothstep(0.55, 1.0, patch_) * 0.55 * big);
-    c += vec3(0.60, 0.060, 0.060) * low * (0.35 + 0.45 * (1.0 - patch_));
+    c = mix(c, white * 0.95, crisp * smoothstep(0.55, 1.0, patch_) * 0.36 * big);
+    c += vec3(0.60, 0.060, 0.060) * low * (0.20 + 0.30 * (1.0 - patch_));
     c += white * roof * (0.04 + fresnel) * 0.45;
     c += vec3(0.80, 0.22, 0.20) * smoothstep(0.20, 0.95, r.y) * fresnel * 0.55;
     float glint = pow(max(dot(r, normalize(vec3(-0.40, -0.66, 0.63))), 0.0), 140.0);

@@ -9,6 +9,10 @@
 #define PIXEL (1.0 / f.screen.x)
 #define TIME (f.own[10].x)
 #define MARKS (int(f.counts.x + 0.5))
+// His feet and height as fractions of the page, kept while he leaves.
+#define HIS_FEET (f.own[4].w)
+#define HIS_TALL (f.own[5].w)
+#define HIS_ROOM (f.own[6].w)
 
 const int ASK = 1, WORKING = 2, COMING = 3, DONE = 4;
 // Pieces of the strand; then twelve arms, one a mark; then the swell round the pet.

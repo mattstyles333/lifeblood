@@ -65,11 +65,18 @@ minute's blend) and `time_line` are ready. The digits come from `tools/digits.py
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
 field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
 
+`OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
+`shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
+
 ### Strand
 
 One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
-pieces), kept off the marks' boxes by solving for the path that bends least, then blended between views, breathed, and
-both ends pushed off the page. The shaders draw it in two passes:
+pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
+one bend), then blended between views, breathed, and both ends pushed off the page. On Home it runs from under the pet
+to the left, back right, and slim between the dock's icons off the bottom; the dock's places are taken from the design
+(an icon row 76 to 128 dp above the bottom of 360 x 780), not told by the interface. A coming line gets one drop. When
+the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s (`StagePet.room`, `at_*`), so
+the loop closes where it was. The shaders draw it in two passes:
 
 - `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
   bytes), its thickness and how pale it is. The strand, the arms, the swell round the pet and the soft bulges toward

@@ -26,7 +26,7 @@ fn mix_f(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 priv fn p3(x: f32, y: f32, r: f32) -> math.Vec4 { math.Vec4.new(x, y, r, 0.0) }
 
 /// The path on Home, hung on the pet's place: in at the top right, one broad sweep past the time, through him, a long
-/// sweep to the lower left under him and off the page before the dock. `px` in widths, `top`, `mid` and `feet` down.
+/// sweep to the lower left under him, back to the right and, slim between the dock's icons, off the bottom. `px` in widths, `top`, `mid` and `feet` down.
 fn home_spine(px: f32, top: f32, mid: f32, feet: f32, high: f32, pet: bool) -> [math.Vec4; 10] {
     let s: [math.Vec4; 10] = [
         p3(0.700, -0.260, 0.092)
@@ -34,11 +34,11 @@ fn home_spine(px: f32, top: f32, mid: f32, feet: f32, high: f32, pet: bool) -> [
         p3(0.815, top - 0.290, 0.080)
         p3(px + 0.080, top - 0.040, 0.078)
         p3(px + 0.045, mid + 0.050, 0.130)
-        p3(px - 0.150, feet + 0.035, 0.098)
-        p3(0.200, feet + 0.000, 0.090)
-        p3(0.030, feet + 0.190, 0.094)
-        p3(0.000, feet + 0.420, 0.092)
-        p3(-0.170, feet + 0.640, 0.084)
+        p3(px - 0.130, feet - 0.010, 0.095)
+        p3(0.200, feet - 0.010, 0.078)
+        p3(0.102, feet + 0.385, 0.070)
+        p3(0.265, high - 0.360, 0.012)
+        p3(0.400, high + 0.550, 0.076)
     ]
     if pet { return s }
     // Nobody there: one long calm sweep, down the right and off to the lower left.
@@ -49,10 +49,10 @@ fn home_spine(px: f32, top: f32, mid: f32, feet: f32, high: f32, pet: bool) -> [
         p3(0.790, mid - 0.080, 0.086)
         p3(0.690, mid + 0.220, 0.096)
         p3(0.450, feet + 0.000, 0.098)
-        p3(0.190, feet + 0.050, 0.090)
-        p3(0.040, feet + 0.230, 0.092)
-        p3(0.000, feet + 0.440, 0.092)
-        p3(-0.170, feet + 0.640, 0.084)
+        p3(0.170, feet + 0.090, 0.084)
+        p3(0.105, feet + 0.410, 0.070)
+        p3(0.265, high - 0.360, 0.012)
+        p3(0.400, high + 0.550, 0.076)
     ]
 }
 
@@ -75,12 +75,12 @@ fn loop_spine(px: f32, mid: f32, feet: f32, tall: f32) -> [math.Vec4; 10] {
 }
 
 /// Down the right, three slow bends; it leans in to him where he stands.
-fn sessions_spine(px: f32, mid: f32, high: f32, pet: bool) -> [math.Vec4; 10] {
+fn sessions_spine(px: f32, mid: f32, high: f32, room: f32) -> [math.Vec4; 10] {
     let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
         let y = -0.20 + (high + 0.40) * i.to_f32() / 9.0
         let wave = 0.095 * std.f32.cos(y * 4.4 - 0.3)
-        let near = if pet { std.f32.exp(-(y - mid) * (y - mid) * 9.0) } else { 0.0 }
+        let near = room * std.f32.exp(-(y - mid) * (y - mid) * 9.0)
         let at = std.num.clamp(px + 0.02, 0.52, 0.87)
         s[i] = p3(mix_f(0.860 + wave, at, near), y, 0.090 + 0.012 * std.f32.cos(y * 3.1) + 0.012 * near)
     }
@@ -108,34 +108,54 @@ fn other_spine(high: f32) -> [math.Vec4; 10] {
     s
 }
 
+/// What one box of words asks of the points level with it, and less of those further off, out to `fall`.
+fn push_from(spine: [math.Vec4; 10], mut low: [f32; 10], mut top: [f32; 10], x0: f32, x1: f32, y0: f32, y1: f32, w: f32, fall: f32, first: u64, free: u64) {
+    let mid = 0.5 * (y0 + y1)
+    let half = 0.5 * (y1 - y0)
+    let left = 0.5 * (x0 + x1) < 0.5
+    for i in 0..STRAND_POINTS {
+        if i >= first && i < first + free { continue }
+        let p = spine[i]
+        let near = (1.0 - smoothstep(0.04, fall, std.num.max((p.y - mid).abs() - half, 0.0))) * w
+        if near <= 0.0 { continue }
+        if left {
+            let want = std.num.min(x1 + p.z + 0.035, 0.93)
+            low[i] = std.num.max(low[i], p.x + std.num.max(want - p.x, 0.0) * near)
+        } else {
+            let want = std.num.max(x0 - p.z - 0.035, 0.07)
+            top[i] = std.num.min(top[i], p.x - std.num.max(p.x - want, 0.0) * near)
+        }
+    }
+}
+
 /// The same path kept off the words, and as calm as it can be: the x of its points that bends least, stays nearest the
 /// design and leaves each mark's box on its own side. Solved as a whole, so no single point is ever pushed into a kink.
 /// `free` points from `first` are the pet's: no word is laid there.
 fn clear_of(mut spine: [math.Vec4; 10], b: Boards, high: f32, sessions: bool, first: u64, free: u64) {
     let low: [f32; 10] = [-9.0; 10]
     let top: [f32; 10] = [9.0; 10]
+    // The coming lines are one place to go round, so the path makes one calm bend for all of them, never one each.
+    let cx0: f32 = 9.0
+    let cx1: f32 = -9.0
+    let cy0: f32 = 9.0
+    let cy1: f32 = -9.0
+    let cw: f32 = 0.0
     for m in 0..STAGE_MARKS {
         let box = b.marks[m]
         let w = box.weight
         if w <= 0.001 || box.w <= 0.0 || box.kind == 5 || box.kind == 6 { continue }
         if box.kind == 2 && !sessions { continue }
-        let mid = (box.y + 0.5 * box.h) * high
-        let half = 0.5 * box.h * high
-        let left = box.x + 0.5 * box.w < 0.5
-        for i in 0..STRAND_POINTS {
-            if i >= first && i < first + free { continue }
-            let p = spine[i]
-            let near = (1.0 - smoothstep(0.04, 0.34, std.num.max((p.y - mid).abs() - half, 0.0))) * w
-            if near <= 0.0 { continue }
-            if left {
-                let want = std.num.min(box.x + box.w + p.z + 0.035, 0.93)
-                low[i] = std.num.max(low[i], p.x + std.num.max(want - p.x, 0.0) * near)
-            } else {
-                let want = std.num.max(box.x - p.z - 0.035, 0.07)
-                top[i] = std.num.min(top[i], p.x - std.num.max(p.x - want, 0.0) * near)
-            }
+        if box.kind == 3 {
+            cx0 = std.num.min(cx0, box.x)
+            cx1 = std.num.max(cx1, box.x + box.w)
+            cy0 = std.num.min(cy0, box.y * high)
+            cy1 = std.num.max(cy1, (box.y + box.h) * high)
+            cw = std.num.max(cw, w)
+            continue
         }
+        push_from(spine, mut low, mut top, box.x, box.x + box.w, box.y * high, (box.y + box.h) * high, w, 0.34, first, free)
     }
+    if cw > 0.0 { push_from(spine, mut low, mut top, cx0, cx1, cy0, cy1, cw, 0.50, first, free) }
     let design: [f32; 10] = [0.0; 10]
     for i in 0..STRAND_POINTS { design[i] = spine[i].x }
     // The design's own bends are wanted: only what the boxes add is smoothed.
@@ -288,23 +308,31 @@ priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let size = out.shared.screen
     let high = size.y / size.x
-    let has = pet.shown != 0
+    // His room opens and closes gently, and his last place is kept while it does.
+    let room = smoothstep(0.0, 1.0, pet.room)
+    let has = pet.room > 0.0
     let bloody = has && pet.kind == STRAND_BLOODY
-    let px: f32 = if has && pet.x > 0.0 { pet.x } else { STRAND_PET_X }
-    let feet = (if has { pet.feet } else { 0.52 }) * high
-    let tall = (if has { pet.tall } else { 0.19 }) * high
+    let px: f32 = if has && pet.at_x > 0.0 { pet.at_x } else { STRAND_PET_X }
+    let feet = (if has { pet.at_feet } else { 0.52 }) * high
+    let tall = (if has { pet.at_tall } else { 0.19 }) * high
     let top = feet - tall
     let mid = feet - 0.52 * tall
     let looped = has && !bloody
-    let home = if looped { loop_spine(px, mid, feet, if pet.kind == STRAND_OXIDE { 1.18 * tall } else { tall }) } else { home_spine(px, top, mid, feet, high, has) }
+    let v = math.Vec4.new(b.views[0].x, b.views[1].x, b.views[2].x, b.views[3].x)
+    // Without him and with him, each kept off the words on its own, so one eases into the other.
+    let home = home_spine(px, top, mid, feet, high, false)
+    if v.x > 0.001 && room < 1.0 { clear_of(mut home, b, high, false, 0, 0) }
+    if has {
+        let his = if looped { loop_spine(px, mid, feet, if pet.kind == STRAND_OXIDE { 1.18 * tall } else { tall }) } else { home_spine(px, top, mid, feet, high, true) }
+        if v.x > 0.001 && !looped { clear_of(mut his, b, high, false, 3, 3) }
+        for i in 0..STRAND_POINTS { home[i] = home[i].scale(1.0 - room).add(his[i].scale(room)) }
+    }
     // Bigger figures (text size) push its upper run aside, so it never hides more than a sliver of the last one.
     let over = std.num.clamp((b.clock[0].x + b.clock[2].x - 0.80) * 1.2, 0.0, 0.14)
     let lean: [f32; 3] = [1.0, 1.0, 0.6]
     for i in 0..3 { home[i] = home[i].add(math.Vec4.new(over * lean[i], 0.0, 0.0, 0.0)) }
-    let list = sessions_spine(px, mid, high, has)
-    let v = math.Vec4.new(b.views[0].x, b.views[1].x, b.views[2].x, b.views[3].x)
+    let list = sessions_spine(px, mid, high, room)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
-    if v.x > 0.001 && !looped { clear_of(mut home, b, high, false, 3, if has { 3 } else { 0 }) }
     if v.y > 0.001 { clear_of(mut list, b, high, true, 0, 0) }
     let sheet = sheet_spine(high)
     let other = other_spine(high)
@@ -336,7 +364,7 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
     // He swells out of it where it passes through him; where it does not, there is nothing behind him.
     let (lx, _) = strand_level(spine, mid)
-    let swell = if bloody { 1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs()) } else { 0.0 }
+    let swell = if bloody { room * (1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs())) } else { 0.0 }
     out.own[10] = V4 { x: t, y: px, z: swell, w: if bloody { 1.0 } else if has { 2.0 } else { 0.0 } }
     // Where each mark's arm leaves the strand: a little above its box, so it droops to it.
     let marks = std.num.min(out.shared.counts.x.to_u32().to_u64(), STAGE_MARKS)
@@ -345,7 +373,9 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
         // Words in the right column are reached from their left, those in the left from their right.
         let side: f32 = if box.x + 0.5 * box.w > 0.5 { 1.0 } else { -1.0 }
         let near = if side > 0.0 { box.x - 0.035 } else { std.num.min(box.x + box.w + 0.035, 0.48) }
-        let (x, y) = strand_root(spine, near, (box.y + 0.5 * box.h) * high, side)
+        let level = (box.y + 0.5 * box.h) * high
+        // A coming line's drop swells from the strand just above its words.
+        let (x, y) = if box.kind == 3 { strand_level(spine, level - 0.040) } else { strand_root(spine, near, level, side) }
         // Five vectors hold ten roots. The last two go in the unused fourth places of the first four points.
         if m >= 10 {
             let j = 2 * (m - 10)
@@ -367,6 +397,16 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
         }
         out.own[11 + m / 2] = at
     }
+    // His feet and height, which the shaders need also while he leaves.
+    let at_feet = out.own[4]
+    at_feet.w = feet / high
+    out.own[4] = at_feet
+    let at_tall = out.own[5]
+    at_tall.w = tall / high
+    out.own[5] = at_tall
+    let at_room = out.own[6]
+    at_room.w = room
+    out.own[6] = at_room
     out.clear = rgb(0xF3F1EC, 1.0)
     out.half = Draw { pipe: 1, first: 0, count: 6, instances: STRAND_TILES }
     out.add(0, 0, 3, 1)
