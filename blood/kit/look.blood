@@ -3,11 +3,11 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
-pub enum Stage { Plain, Strand, Cast, World }
+pub enum Stage { Plain, Strand, Cast, World, Voyage }
 
 /// The themes Settings, double tap and `auto` may use, in the order double tap goes round. A theme joins in the merge
 /// that finishes it, here and in `READY` in the shell's `Services.kt`: change both together.
@@ -132,6 +132,7 @@ pub fn Look.of(theme: Theme, hour: f32) -> Look {
         .Strand => strand()
         .Cast => cast()
         .World => world(night(hour))
+        .Voyage => voyage()
     }
 }
 
@@ -337,6 +338,27 @@ priv fn world(dark: bool) -> Look {
         enter: token(0.32, 0.0, 0.22, 0.0), exit: token(0.18, 0.0, 0.16, 0.0), stagger_ms: 34.0
         edge_w: 0.34, edge_top: 0.0, mist: 0.0, wash: 0.060, dots: 0.0, rule: 1.0, underline: 0.0
         press_scale: 0.020, press_edge: 0.7, sweep: 0.0, give: 0.0, rise: 6.0, grow: 0.0, from_touch: 0.0
+    }
+}
+
+/// A small ship in open space: black that is black, ivory words, slow and weightless.
+@budget(max_heap_allocs: 0)
+priv fn voyage() -> Look {
+    Look {
+        ground: rgb(0x000000), ink: rgb(0xF2EEE6), soft: rgb(0xB4AEA4)
+        accent: rgb(0xFF4A5C), fill: rgb(0xE1122B), on_fill: rgb(0xFFFFFF), live: rgb(0xF2EEE6), fail: rgb(0xFFB454)
+        panel: rgb(0x0C0C0E, 0.94), edge: rgb(0xF2EEE6, 0.14)
+        stage: .Voyage
+        corner_panel: 18.0, corner_control: 14.0, gap: 14.0, page_pad: 24.0
+        display: Type { face: VOYAGE_STRONG, size: 88.0, line: 1.0, tracking: -0.02 }
+        title: Type { face: VOYAGE_STRONG, size: 23.0, line: 1.25, tracking: -0.005 }
+        body: Type { face: VOYAGE_PLAIN, size: 16.5, line: 1.38, tracking: 0.0 }
+        meta: Type { face: VOYAGE_PLAIN, size: 13.5, line: 1.35, tracking: 0.01 }
+        number: Type { face: VOYAGE_MEDIUM, size: 16.5, line: 1.3, tracking: 0.0 }
+        press: token(0.24, 0.0, 0.50, 0.0), r#move: token(0.62, 0.0, 0.44, 0.0), sheet: token(0.64, 0.0, 0.46, 0.0)
+        enter: token(0.80, 0.0, 0.50, 0.0), exit: token(0.40, 0.0, 0.34, 0.0), stagger_ms: 60.0
+        edge_w: 0.34, edge_top: 0.0, mist: 0.0, wash: 0.070, dots: 0.0, rule: 1.0, underline: 0.0
+        press_scale: 0.025, press_edge: 0.5, sweep: 0.0, give: 0.0, rise: 12.0, grow: 0.02, from_touch: 0.0
     }
 }
 

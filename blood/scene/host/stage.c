@@ -16,6 +16,7 @@ typedef struct StageShader {
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "strand_spv.h"
+#include "voyage_spv.h"
 #include "workshop_spv.h"
 
 static const struct {
@@ -26,6 +27,8 @@ static const struct {
     { SHADERS_STRAND, DIGITS_STRAND, DIGITS_STRAND_W, DIGITS_STRAND_H },
     { SHADERS_CAST, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
     { SHADERS_WORKSHOP, DIGITS_WORKSHOP, DIGITS_WORKSHOP_W, DIGITS_WORKSHOP_H },
+    // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
+    { SHADERS_VOYAGE, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.

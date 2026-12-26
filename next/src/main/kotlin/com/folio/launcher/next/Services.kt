@@ -47,7 +47,8 @@ enum class Theme(val wire: String, val scene: Int, val title: String, private va
     GLASS("glass", 2, "Glass", 0xFF050607.toInt()),
     STRAND("strand", 3, "Strand", 0xFFF3F1EC.toInt()),
     CAST("cast", 4, "Cast", 0xFF0B0A0A.toInt()),
-    WORLD("world", 5, "Workshop", 0xFFE9E6E0.toInt());
+    WORLD("world", 5, "Workshop", 0xFFE9E6E0.toInt()),
+    VOYAGE("voyage", 6, "Voyage", 0xFF000000.toInt());
 
     /** The Workshop has a night of its own. */
     fun ground(night: Boolean): Int = if (this == WORLD && night) 0xFF1A1715.toInt() else ground
