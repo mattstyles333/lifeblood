@@ -85,6 +85,8 @@ const PET_PAGE_NARROW_TALL: f32 = 0.25
 /// How far his feet are above the foot of his room, as part of the window's height.
 const PET_PAGE_FOOT: f32 = 0.03
 const PET_PAGE_LEAST: f32 = 0.08
+/// Kept between the status bar and the highest thing he holds, in points.
+const PET_PAGE_AIR: f32 = 8.0
 const SHRINK: f32 = 0.08
 const SINK: f32 = 0.18
 const LEAN: f32 = 0.14
@@ -886,7 +888,7 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
         let top = r.y + r.h - PET_PAGE_FOOT * h - tall
         if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
-            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"roams\":true}"
+            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
             shown = true
         }
     }
