@@ -80,9 +80,10 @@ internal data class AnswerRow(
     val music: String = "",
 )
 
-/** What one press did. [token] is the one the press carried. */
+/** What one press did. [token] is the one the press carried; [n] makes each answer a change of the slice, so that
+ *  "Starting…" ends even when a second press gets the same answer as the first. */
 @Serializable
-internal data class OutcomeRow(val token: String, val started: Boolean, val text: String, val result: String)
+internal data class OutcomeRow(val token: String, val started: Boolean, val text: String, val result: String, val n: Long)
 
 @Serializable
 internal data class SearchSlice(
@@ -119,7 +120,7 @@ internal data class GridSlice(val keys: List<String>)
 internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean, val hour: Float)
 
 @Serializable
-internal data class RouteEvent(val page: String, val reset: Boolean, val docket: Boolean = false, val away: Boolean = false, val group: String = "")
+internal data class RouteEvent(val page: String, val reset: Boolean, val docket: Boolean = false, val away: Boolean = false, val group: String = "", val sent: Boolean = false)
 
 @Serializable
 internal data class ShortcutRow(val id: String, val label: String)
@@ -217,7 +218,7 @@ internal fun searchSlice(
     ticket = s.askTicket.toString(),
     sending = s.askSending,
     outcome = s.askOutcome?.let { done ->
-        tokenOf(done.token)?.let { OutcomeRow(it, done.start is AskStart.Started, done.start.line, done.start.result) }
+        tokenOf(done.token)?.let { OutcomeRow(it, done.start is AskStart.Started, done.start.line, done.start.result, done.n) }
     },
     doubts = memory.rows,
     standing = memory.standing,

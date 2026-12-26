@@ -96,7 +96,8 @@ sealed interface AskStart {
  * One press's outcome, tied to the overlay instance that sent it (brief folio-9b): an overlay that
  * has since closed and reopened ([token] differs) drops it, while telemetry still records it.
  */
-data class AskOutcome(val token: Long, val start: AskStart)
+/** [n] counts the answers, so that one equal to the last is still heard as a new one. */
+data class AskOutcome(val token: Long, val start: AskStart, val n: Long = 0)
 
 /** A project's name as Ask shows it: the directory's last segment ("/home/me/code/folio" → "folio"). */
 fun projectName(directory: String): String =

@@ -32,6 +32,7 @@ internal class AskCoordinator(
 
     /** Minted once per opening of the Ask overlay, never reused by this process (brief folio-9c). */
     private var askTokenSeq = 0L
+    private var answers = 0L
 
     fun cycleAi() {
         scope.launch {
@@ -43,12 +44,13 @@ internal class AskCoordinator(
     }
 
     /** Hand [prompt] to the chosen AI app. */
-    fun openAi(host: Context, prompt: String) {
+    /** False when nothing opened. */
+    fun openAi(host: Context, prompt: String): Boolean {
         val packages = appsRepo.apps.value.map { it.packageName }.toSet()
         // state.aiPackage is the resolved app's package, so this lands on the same app the UI shows.
-        val kind = AiApps.resolve(aiPackageNow(), AiApps.installedFrom(packages)) ?: return
-        val pkg = AiApps.matchedPackage(kind, packages) ?: return
-        openAiApp(host, kind, prompt, pkg)
+        val kind = AiApps.resolve(aiPackageNow(), AiApps.installedFrom(packages)) ?: return false
+        val pkg = AiApps.matchedPackage(kind, packages) ?: return false
+        return openAiApp(host, kind, prompt, pkg)
     }
 
     /**
@@ -159,7 +161,7 @@ internal class AskCoordinator(
                 outcome = AskStart.Unknown
             } finally {
                 askInFlight = false
-                extra.update { it.copy(askSending = false, askOutcome = AskOutcome(openToken, outcome)) }
+                extra.update { it.copy(askSending = false, askOutcome = AskOutcome(openToken, outcome, ++answers)) }
                 noteAsk(outcome)
             }
         }

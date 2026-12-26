@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -67,7 +68,8 @@ fun ClockDisplay(
         }
     }
     val is24 = DateFormat.is24HourFormat(context)
-    val locale = remember { Locale.getDefault() }
+    // From the configuration: a change of language reaches this activity without rebuilding it.
+    val locale = LocalConfiguration.current.locales[0]
     val datePattern = remember(locale) {
         ClockCopy.datePattern(locale) { DateFormat.getBestDateTimePattern(locale, it) }
     }

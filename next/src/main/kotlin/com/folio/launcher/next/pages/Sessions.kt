@@ -202,6 +202,11 @@ private var sends = 0L
 /** The last of [answers] for each session, kept after its row has left. Main thread only. */
 private val answered = HashMap<String, Outcome>()
 
+/** Why a session asked for by its id is not on the board. */
+internal fun notFound(state: HomeUiState) =
+    if (state.homeLink == HomeLink.Live && !state.boardPreRead) "That session is no longer listed."
+    else "Couldn't find that session. The list hasn't been read just now."
+
 /** Where the count of answers stands now, for [answeredSince]. */
 internal fun answerMark() = sends
 
@@ -693,7 +698,8 @@ internal class SessionCommands(
         }
     }
 
-    fun run(c: JsonObject) {
+    /** False for a command that is not Sessions'. */
+    fun run(c: JsonObject): Boolean {
         val open = c.text("open")
         when (c.text("do")) {
             "s_open" -> find(open, c.text("root"))?.let(::open)
@@ -707,7 +713,7 @@ internal class SessionCommands(
             }
             "s_opencode" -> if (mature(open)) model.openSession(activity, open)
             // A screen reader's action on a row, which has no docket up.
-            "s_app" -> find(open, c.text("root"))?.let { model.openInOpenCode(activity, it) }
+            "s_app" -> openRow(open, c.text("root"))
             "s_quick" -> quick(c)
             "s_undo" -> undoQuick()
             "s_seen" -> {
@@ -733,7 +739,9 @@ internal class SessionCommands(
             "s_reread" -> model.rereadPeek()
             // As Blood sent it: the box is emptied only when it still holds exactly this.
             "s_send" -> reply(open, c.text("text"))
+            else -> return false
         }
+        return true
     }
 
     /** Opens the docket's card: a row here, or "Needs you" on home. */
@@ -793,6 +801,22 @@ internal class SessionCommands(
     private fun find(open: String, root: String): BoardSession? {
         val g = model.state.value.sessionGroups
         return (g.waiting + g.running + g.finished).firstOrNull { it.openId == open && it.rootId == root }
+    }
+
+    /** The row as drawn may have changed since: the session is still opened while it is listed under either id. */
+    private fun openRow(open: String, root: String) {
+        val s = model.state.value
+        val g = s.sessionGroups
+        val rows = g.waiting + g.running + g.finished
+        val found = find(open, root) ?: rows.firstOrNull { it.openId == open }
+            ?: rows.firstOrNull { it.rootId == root }
+        if (found != null) return model.openInOpenCode(activity, found)
+        val why = notFound(s)
+        tell(why)
+        // Only a screen reader presses this, and the line at the top is not among those Blood has said. Said on each
+        // press; no microphone is open over a Sessions row.
+        @Suppress("DEPRECATION")
+        view.announceForAccessibility(why)
     }
 
     private fun peek(open: String, root: String) {

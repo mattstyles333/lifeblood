@@ -66,7 +66,9 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
     private fun cleared(s: HomeUiState): Boolean {
         if (s.sessionGroups.waiting.isNotEmpty() || s.sessionGroups.running.isNotEmpty()) {
             hadLive = true
-            asked = s.sessionGroups.waiting.mapNotNull { waiting?.get(it.rootId) }
+            // Before the first read after arriving there is no baseline: what is up counts from the arrival.
+            val mark = arrived ?: answerMark()
+            asked = s.sessionGroups.waiting.mapNotNull { waiting?.get(it.rootId) ?: (it.openId to mark).takeIf { waiting == null } }
             return false
         }
         if (!hadLive) return false

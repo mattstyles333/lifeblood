@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.Toast
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.AskStart
@@ -34,6 +35,7 @@ internal class PageCommands(
     private val links: LineActions,
     private val openPage: (String) -> Unit,
     private val askToken: (String) -> Long,
+    private val opened: () -> Unit,
 ) {
     private val app = activity.application as FolioApp
     private var resumed = activity.hasWindowFocus()
@@ -106,7 +108,8 @@ internal class PageCommands(
                 val now = SystemClock.elapsedRealtime()
                 if (Shown.page.value == "ask" && now - askedAi > 1000) {
                     askedAi = now
-                    model.openAi(activity, command.text("text"))
+                    // Ask keeps the words until the app has opened.
+                    if (model.openAi(activity, command.text("text"))) opened() else notOpened(activity)
                 }
             }
             "ask_start" -> {
@@ -208,4 +211,9 @@ internal class PageCommands(
     private fun JsonObject.value(name: String) = this[name] as? JsonPrimitive
     private fun JsonObject.text(name: String) = value(name)?.contentOrNull.orEmpty()
     private fun JsonObject.int(name: String) = value(name)?.intOrNull
+}
+
+/** Ask stays open with the words; this says why nothing happened. */
+internal fun notOpened(activity: Activity) {
+    Toast.makeText(activity, "Couldn't open it. Your words are still here.", Toast.LENGTH_LONG).show()
 }
