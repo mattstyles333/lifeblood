@@ -39,6 +39,15 @@ vec3 face_point(float x, float y) {
 // on the right, where the road and the river show past it. `across` goes from left to right, `down` from behind the
 // crest (0) over the crest (BACK) and down the face to below the window (1).
 const float BACK = 0.22;
+// How much the hill is filled out to the right, 0..1. Home, and his own page at 100 % text, keep the hill drawn in: there
+// its end stays out of sight. With him smaller or higher than that, the drawn-in flank would end in a wall in the window.
+float filled(float broad) {
+    float half_wide = 1.0 / f.view.z, tall = (f.view.y + 1.0) / f.view.w * f.view.z; // feet to bottom, in half widths
+    float own = broad > 0.0 ? 2.21 : 1.77; // the half width, in units, at his page's 100 %
+    float smaller = smoothstep(own, own + 0.45, half_wide), higher = smoothstep(2.70, 3.10, tall);
+    return smoothstep(1.8, 2.4, tall) * max(smaller, higher); // 0 on Home, where his feet are low
+}
+
 vec3 rock_point(float across, float down, float broad) {
     // A broader one reaches as much further right, so its flank still ends below the screen.
     float x = mix(-4.4, 3.5, across);
@@ -53,8 +62,10 @@ vec3 rock_point(float across, float down, float broad) {
     float z = -0.45 - 0.45 * m + (1.05 + 0.20 * smoothstep(0.0, 2.0, left)) * sin(min(k * 2.2, 1.0) * TAU * 0.25);
     float fall = 0.30 * k + 5.2 * pow(max(k - 0.10, 0.0), 1.6) + 1.1 * m * m;
     float rib = free * 0.10 * sin(3.1 * x + 7.0 * k + 1.0) * smoothstep(0.1, 0.45, k);
-    // The right side draws in as it comes down, so the valley shows past it.
+    // The right side draws in as it comes down, so the valley shows past it. A filled one only falls away along its crest.
+    float full = filled(broad);
     float in_from_right = max(x - 0.15 - broad, 0.0) * 0.68 * smoothstep(0.0, 0.45, k);
+    if (full > 0.0) in_from_right *= 1.0 - full;
     // With his feet high (his own page) the foot is carried on down, past the bottom of the window.
     float reach = max((f.view.y + 1.15) / f.view.w - 4.3, 0.0) * k * k * k;
     return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib - reach, z + rib);
@@ -81,6 +92,9 @@ void main() {
         float broad = part.ink.w > 1.5 ? 1.05 : 0.0;
         // The wider one reaches further right too (`to`), so its flank still ends below the screen.
         float to = part.ink.w > 1.5 ? 1.133 : 1.0;
+        // A filled one still ends past the window's right edge when he is smallest.
+        float full = filled(broad);
+        if (full > 0.0) to += full * max(1.0 / f.view.z - 3.1, 0.0) * 0.13;
         p = rock_point(uv.x * to, uv.y, broad);
         const float E = 0.015;
         vec2 o = clamp(uv, vec2(E), vec2(1.0 - E));
