@@ -302,14 +302,15 @@ internal class TakeEngine(private val app: FolioApp) {
         val record = Handover.record() ?: return ""
         // Nothing more is done with a copy that is on its way out.
         if (unremoved && record.state != HandoverState.RETURNING) return "files"
+        // The files are gone and only the end is unsaved, from a copy still under way or a finished one.
+        if (unabandoned && (record.state == HandoverState.COPYING || record.state == HandoverState.COPIED)) {
+            if (!abandon(record.epoch)) return "space"
+            staging.forget()
+            changed()
+            return ""
+        }
         when (record.state) {
             HandoverState.COPYING -> {
-                if (unabandoned) {
-                    if (!abandon(record.epoch)) return "space"
-                    staging.forget()
-                    changed()
-                    return ""
-                }
                 val refused = stuck
                 if (refused != null) {
                     refuse(refused)
