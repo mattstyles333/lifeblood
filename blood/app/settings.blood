@@ -62,7 +62,12 @@ pub struct State {
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
-    if code == next.IMPORT { return next.settings_opagent.read(mut s.opagent, code, data) }
+    if code == next.IMPORT {
+        let fresh = next.settings_opagent.read(mut s.opagent, code, data)
+        // Its page is gone with its row.
+        if s.at is .Opagent && s.opagent.slice.since == "" { s.at = .Top }
+        return fresh
+    }
     if code != next.SETTINGS { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
     s.slice = move got
