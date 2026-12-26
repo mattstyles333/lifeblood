@@ -878,11 +878,15 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     // Home's own element for TalkBack is not over this page.
     let read = f.c.pet.read
     f.c.pet.read = false
+    // Nothing here is measured, so no frame is asked for. A quote that arrives meanwhile is measured before it shows.
+    f.c.pet.measuring = false
+    let fitted = f.c.pet.fitted
+    if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
     if now != f.c.pet.told {
         f.c.pet.told = now.clone()
         f.out.send(.Raw { json: now.clone() })
     }
-    read
+    read || fitted != f.c.pet.fitted
 }
 
 /// Tells the pages which of them the pager shows. True if one has just come or gone.
