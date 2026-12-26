@@ -8,9 +8,9 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock {
     vec3 toward;  float stars;
     vec3 glow;    float sun;
     vec3 zenith;  float haze;
-    vec3 horizon; float spare_c;
-    vec3 low;     float spare_d;
-    vec3 high;    float spare_e;
+    vec3 horizon; float snow;       // winter, autumn and spring (year.blood), 0 on a plain day
+    vec3 low;     float turn;
+    vec3 high;    float fresh;
     uint first_row, spare_f, spare_g, spare_h;
     vec4 gusts[4];                   // x, z, radius of the front, power
 } f;
@@ -96,7 +96,11 @@ vec3 hazy(vec3 ray) {
 }
 
 // The far hills themselves, under all that air.
-vec3 far_hill() { return f.zenith * 0.50 + f.horizon * 0.06 + f.low * f.glow * 0.05; }
+vec3 far_hill() {
+    vec3 c = f.zenith * 0.50 + f.horizon * 0.06 + f.low * f.glow * 0.05;
+    if (f.snow > 0.0) c = mix(c, shade_air() * 0.95 + f.glow * 0.07, 0.30 * f.snow);
+    return c;
+}
 
 // Filmic curve, sRGB, and just enough noise to hide the steps of 8-bit colour.
 vec4 finish(vec3 c, vec2 pixel) {

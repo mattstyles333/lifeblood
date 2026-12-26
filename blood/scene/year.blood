@@ -35,67 +35,33 @@ priv fn times(a: math.Vec3, b: math.Vec3) -> math.Vec3 { v(a.x * b.x, a.y * b.y,
 
 // ---------------------------------------------------------------- Land
 
-/// The valley's colours this day: the ground, and the colour of its air.
+/// The valley this day. The ground itself (snow, turned leaves, new grass) is drawn by shaders/ground.frag from the
+/// three amounts; here are the sun, the air and what lies under them. Of the special days only Halloween shows: thick
+/// mist. The others can't be told from their season without a colour filter.
 fn year_land(mut l: Light, word: u32) {
     if word == 0 { return }
     let y = year_of(word)
-    // Spring, autumn and winter as parts of the whole; a day has its own instead.
-    let spring = y.spring
-    let autumn = y.autumn
-    let winter = y.winter
-    let glow = v(1.0, 1.0, 1.0)
-    let horizon = v(1.0, 1.0, 1.0)
-    let zenith = v(1.0, 1.0, 1.0)
-    let mist: f32 = 1.0 + 0.45 * autumn + 0.15 * spring
-    let stars: f32 = 0.0
-    if y.day == DAY_CHRISTMAS || y.day == DAY_NEW_YEAR {
-        winter = 1.0
-        autumn = 0.0
-        spring = 0.0
-        mist = 1.0
-        stars = 0.35
-        horizon = if y.day == DAY_CHRISTMAS { v(1.60, 0.90, 0.70) } else { v(1.75, 1.15, 0.52) }
-        glow = if y.day == DAY_CHRISTMAS { v(1.55, 0.86, 0.45) } else { v(1.60, 1.02, 0.36) }
-        // The midwinter sun stands low: long warm light across the snow.
-        l.toward = v(l.toward.x - 0.20, l.toward.y * 0.42, l.toward.z).normalize_or_zero()
-        zenith = if y.day == DAY_CHRISTMAS { v(0.86, 0.82, 0.92) } else { v(0.55, 0.58, 0.80) }
-    } else if y.day == DAY_HALLOWEEN {
-        autumn = 0.70
-        winter = 0.0
-        spring = 0.0
-        mist = 2.3
-        glow = v(1.06, 0.72, 0.45)
-        horizon = v(1.22, 0.82, 0.60)
-        zenith = v(0.66, 0.62, 0.68)
-    } else if y.day == DAY_BONFIRE {
-        autumn = 1.0
-        winter = 0.0
-        spring = 0.0
-        mist = 1.7
-        horizon = v(1.75, 0.82, 0.45)
-        glow = v(1.15, 0.85, 0.60)
-    } else if y.day == DAY_EASTER {
-        spring = 1.0
-        autumn = 0.0
-        winter = 0.0
-        glow = v(1.08, 1.04, 0.82)
-    } else if y.day == DAY_BIRTHDAY {
-        glow = v(1.25, 1.0, 0.68)
-        horizon = v(1.22, 1.02, 0.80)
+    let low_sun = y.autumn + y.winter
+    // Low in the sky and from the side, so the hills throw long shadows.
+    if low_sun > 0.0 {
+        let t = std.num.min(low_sun, 1.0)
+        let side = v(-0.66, l.toward.y * (1.0 - 0.55 * y.winter - 0.45 * y.autumn), 0.66)
+        l.toward = l.toward.lerp(side, t).normalize_or_zero()
     }
-    l.low = l.low.lerp(v(0.120, 0.200, 0.022), 0.85 * spring).lerp(v(0.215, 0.095, 0.014), 0.90 * autumn)
-        .lerp(v(0.085, 0.120, 0.200), 0.92 * winter)
-    l.high = l.high.lerp(v(0.170, 0.115, 0.075), 0.65 * autumn).lerp(v(0.200, 0.235, 0.320), 0.85 * winter)
-    horizon = horizon.add(v(-0.07, -0.03, -0.14).scale(spring)).add(v(0.10, -0.05, -0.17).scale(autumn))
-        .add(v(-0.28, -0.20, -0.06).scale(winter))
-    zenith = zenith.add(v(-0.05, 0.04, -0.06).scale(spring)).add(v(0.05, -0.08, -0.14).scale(autumn))
-        .add(v(0.02, -0.06, -0.06).scale(winter))
-    glow = glow.add(v(0.10, -0.08, -0.25).scale(autumn)).add(v(-0.18, -0.02, 0.16).scale(winter))
-    l.horizon = times(l.horizon, horizon)
-    l.zenith = times(l.zenith, zenith)
-    l.glow = times(l.glow, glow)
-    l.mist = l.mist * mist
-    l.stars = std.num.min(l.stars * (1.0 + stars), 1.4)
+    // A pale winter sun and a paler sky; autumn's a little warm.
+    let grey = l.glow.dot(v(0.2126, 0.7152, 0.0722))
+    l.glow = l.glow.lerp(v(1.10, 0.98, 0.82).scale(grey), 0.8 * y.winter)
+    l.glow = times(l.glow, v(1.0, 1.0, 1.0).add(v(0.06, -0.06, -0.22).scale(y.autumn)))
+    l.horizon = times(l.horizon, y.blend(v(0.0, 0.0, 0.0), v(0.06, -0.05, -0.12), v(0.28, 0.04, -0.06)).add(v(1.0, 1.0, 1.0)))
+    l.zenith = times(l.zenith, y.blend(v(0.0, 0.0, 0.0), v(0.0, -0.06, -0.08), v(1.10, 0.55, 0.10)).add(v(1.0, 1.0, 1.0)))
+    // Dead grass under the snow and straw in autumn; the rock is dark against snow.
+    l.low = l.low.lerp(v(0.205, 0.150, 0.052), 0.92 * y.autumn).lerp(v(0.095, 0.070, 0.032), 0.95 * y.winter)
+    l.high = l.high.lerp(v(0.062, 0.060, 0.058), 0.9 * y.winter)
+    l.mist = l.mist * (1.0 + 0.20 * y.autumn - 0.55 * y.winter)
+    if y.day == DAY_HALLOWEEN { l.mist = l.mist * 2.2 }
+    l.snow = y.winter
+    l.turn = y.autumn
+    l.fresh = y.spring
 }
 
 // ---------------------------------------------------------------- Signal
@@ -163,7 +129,7 @@ priv fn w4(a: math.Vec3, w: f32) -> V4 { V4 { x: a.x, y: a.y, z: a.z, w } }
 /// What a stage's shaders are told, in `own[13..15]`, all zero on a plain day. Cast reads them; Strand's and Workshop's
 /// are wired for their dark looks, which don't read them yet (README.md, The year). Each kind reads them as its own:
 /// 13 a colour low in Workshop's window and how much of it; 14 a change of the light (or of Strand's paper) and, in w,
-/// snow (Workshop) or a gold edge (Strand); 15 a change of the material: Cast's liquid, Strand's lacquer, Workshop's
+/// snow (Workshop) or a gold edge (Strand); 15 a change of the material: Strand's lacquer, Workshop's
 /// leaves.
 fn year_stage(kind: u32, word: u32, mut out: StageFrame) {
     if word == 0 { return }
@@ -175,27 +141,10 @@ fn year_stage(kind: u32, word: u32, mut out: StageFrame) {
     let extra: f32 = 0.0
     let stuff = none
     if kind == CAST {
+        // Only the light through the window changes. The glass stays
+        // clear and the liquid red: red means "needs you". Bonfire Night is the one day with a light of its own.
         light = y.blend(v(-0.12, 0.10, 0.03), v(0.10, -0.14, -0.40), v(-0.28, -0.02, 0.45))
-        stuff = y.blend(v(0.06, 0.0, 0.065), v(-0.16, 0.015, -0.002), v(-0.26, -0.001, 0.035))
-        if y.day == DAY_CHRISTMAS {
-            light = v(0.45, -0.04, -0.45)
-            stuff = v(-0.22, 0.0, 0.004)
-        } else if y.day == DAY_NEW_YEAR {
-            light = v(0.14, 0.04, -0.24)
-            stuff = v(-0.05, 0.085, 0.006)
-        } else if y.day == DAY_HALLOWEEN {
-            light = v(0.20, -0.45, -0.85)
-            stuff = v(-0.06, 0.048, -0.002)
-        } else if y.day == DAY_BONFIRE {
-            light = v(0.18, -0.30, -0.65)
-            stuff = v(0.06, 0.040, -0.002)
-        } else if y.day == DAY_EASTER {
-            light = v(0.0, 0.10, -0.12)
-            stuff = v(0.04, 0.008, 0.040)
-        } else if y.day == DAY_BIRTHDAY {
-            light = v(0.18, -0.02, -0.30)
-            stuff = v(0.06, 0.012, 0.010)
-        }
+        if y.day == DAY_BONFIRE { light = v(0.18, -0.30, -0.65) }
     } else if kind == STRAND {
         // The paper, and the lacquer: what is added for each part of its red.
         light = y.blend(v(-0.016, 0.0, -0.020), v(0.0, -0.030, -0.092), v(-0.040, -0.018, 0.014))

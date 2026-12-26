@@ -201,7 +201,7 @@ priv fn seasons(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
         v.col("shows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             toggle(mut v, c, "seasons", "Seasons", "Spring, summer, autumn and winter.", e.seasons)
             toggle(mut v, c, "specialDays", "Special days", "Holidays and the turn of the year.", e.special_days)
-            toggle(mut v, c, "birthdays", "Birthdays", "A warmer light on a contact's birthday, with contacts access.", e.birthdays)
+            toggle(mut v, c, "birthdays", "Birthdays", "Signal and Glass turn warmer on a contact's birthday, with contacts access.", e.birthdays)
         }
     }
 }

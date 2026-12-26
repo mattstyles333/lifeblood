@@ -130,6 +130,9 @@ fn ease_light(a: Light, b: Light, t: f32) -> Light {
         horizon: a.horizon.lerp(b.horizon, t)
         low: a.low.lerp(b.low, t)
         high: a.high.lerp(b.high, t)
+        snow: a.snow + (b.snow - a.snow) * t
+        turn: a.turn + (b.turn - a.turn) * t
+        fresh: a.fresh + (b.fresh - a.fresh) * t
     }
 }
 
