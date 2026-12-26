@@ -1,6 +1,8 @@
 package com.folio.launcher.next
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.os.Build
 import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
@@ -77,7 +79,11 @@ internal class Feel private constructor(private val app: Context) {
         app.getSystemService(VibratorManager::class.java)?.defaultVibrator?.takeIf { it.hasVibrator() }
     private val power = app.getSystemService(PowerManager::class.java)
     private val extras = ExtrasStore(app)
-    private val touch = VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH)
+    private val touch =
+        if (Build.VERSION.SDK_INT >= 33) VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH) else null
+    /** The same usage, as Android 12 takes it. */
+    private val older =
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build()
 
     /** The look on screen, by its wire name. */
     @Volatile var look = "signal"
@@ -107,7 +113,10 @@ internal class Feel private constructor(private val app: Context) {
                 if (strength < FULL) VibrationEffect.EFFECT_TICK else VibrationEffect.EFFECT_CLICK
             Moment.HOLD ->
                 if (strength < FULL) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_HEAVY_CLICK
-            Moment.YES, Moment.NO, Moment.ASK, Moment.ATTENTION, Moment.CLEAR -> VibrationEffect.EFFECT_DOUBLE_CLICK
+            Moment.NO ->
+                if (strength < FULL) VibrationEffect.EFFECT_TICK else VibrationEffect.EFFECT_DOUBLE_CLICK
+            Moment.YES, Moment.ASK, Moment.ATTENTION, Moment.CLEAR ->
+                if (strength < FULL) VibrationEffect.EFFECT_CLICK else VibrationEffect.EFFECT_DOUBLE_CLICK
         }
         if (motor.areAllEffectsSupported(plain) == Vibrator.VIBRATION_EFFECT_SUPPORT_NO) return null
         return VibrationEffect.createPredefined(plain)
@@ -120,7 +129,14 @@ internal class Feel private constructor(private val app: Context) {
         if (choice == "off" || power.isPowerSaveMode || !touchFeedback()) return true
         val set = if (choice == "full") full else soft
         val effect = (set[look] ?: set.getValue("signal"))[moment.ordinal] ?: return true
-        runCatching { vibrator?.vibrate(effect, touch) }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33 && touch != null) {
+                vibrator?.vibrate(effect, touch)
+            } else {
+                @Suppress("DEPRECATION")
+                vibrator?.vibrate(effect, older)
+            }
+        }
         return true
     }
 
