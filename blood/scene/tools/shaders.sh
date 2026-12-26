@@ -9,7 +9,7 @@ mkdir -p build
 [ $# -gt 0 ] || set -- land signal glass flat strand cast workshop
 for kind; do
     case "$kind" in
-    land) names="ground.vert ground.frag water.vert water.frag sky.vert sky.frag" ;;
+    land) names="ground.vert ground.frag sky.vert sky.frag" ;;
     signal) names="signal.vert signal.frag pulse.vert pulse.frag" ;;
     glass) names="glass_back.vert glass_back.frag glass.vert glass.frag" ;;
     flat) names="flat.vert copy.frag join.frag shrink.frag soften.frag panel.vert panel.frag" ;;

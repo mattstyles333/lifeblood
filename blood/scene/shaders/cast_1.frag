@@ -44,6 +44,14 @@ mediump vec3 wall(vec2 px) {
 }
 
 // The floor under the sculpture: dark polished stone, what it mirrors and the light thrown through the liquid.
+// `sculpture`, behind a cheap look at the box the digits stand in: further than `margin` pixels from it nothing of them
+// reaches, neither shadow nor mirror image.
+float glass_near(vec2 px, float margin, out int which) {
+    vec2 past = abs(px - f.own[8].xy) - f.own[8].zw;
+    which = 0;
+    return sunk() <= 0.0 && max(past.x, past.y) > margin + UNIT * 32.0 ? 1e4 : sculpture(px, which);
+}
+
 mediump vec3 floor_at(vec2 px) {
     float u = UNIT, w = f.screen.x, h = f.screen.y;
     float floor_y = floor_now();
@@ -64,8 +72,8 @@ mediump vec3 floor_at(vec2 px) {
     if (vessel_share() < 0.5) {
         // The mirror image: it blurs and is gone within a tenth of the window.
         vec2 m = vec2(px.x + (noise(px * vec2(0.02, 0.09)) - 0.5) * dy * 0.08, floor_y - dy * 1.3 - u * 1.0);
-        float d = sculpture(m, i);
         float blur = 2.0 + dy * 0.18;
+        float d = glass_near(m, 4.0 * (blur + u), i);
         float ins = smoothstep(blur, -blur, d);
         float wet = smoothstep(-blur, blur, m.y - level_of(i));
         float edge = bump(d, -u * 1.5, blur + u);
@@ -74,13 +82,13 @@ mediump vec3 floor_at(vec2 px) {
         c += mix(window_tone() * 0.10, RED_HOT * 0.14, wet) * edge * sq(fade) * fade;
     }
     // Where the glass stands, and whether there is liquid low in it.
-    float stand = sculpture(vec2(px.x, floor_y - u * 2.0), i);
+    float stand = glass_near(vec2(px.x, floor_y - u * 2.0), u * 9.0, i);
     float red = step(level_of(i), floor_y - u * 8.0);
     // Where the glass stands it keeps the light off the stone, close under it and softly round it.
     c *= 1.0 - 0.72 * smoothstep(u * 9.0, -u * 3.0, stand) * exp(-dy / (u * 5.0));
     // Red light let through, lying on the stone just in front: a tight pool, and broad ones further out where the
     // liquid's curve gathers it, leaning away from the window.
-    float near = smoothstep(u * 9.0, -u * 4.0, sculpture(vec2(px.x - dy * 0.7, floor_y - u * 5.0), i)) * red;
+    float near = smoothstep(u * 9.0, -u * 4.0, glass_near(vec2(px.x - dy * 0.7, floor_y - u * 5.0), u * 9.0, i)) * red;
     float pool = exp(-dy / (u * 3.2)) * near;
     c += RED * pool * (0.60 + 0.40 * noise(vec2(px.x / (u * 12.0), dy / (u * 5.0)))) * (1.0 + PULSE);
     float along = px.x - dy * 0.9;
@@ -112,11 +120,14 @@ void main() {
     float u = UNIT, floor_y = floor_now();
     float there = f.own[10].z, sh = sunk();
     mediump vec3 c = wall(px);
-    if (px.y > floor_y - u * 2.0) c = mix(c, floor_at(vec2(px.x, max(px.y, floor_y))), smoothstep(floor_y - u * 2.0, floor_y + u * 0.5, px.y));
+    // The floor leaves as the app sheet rises: its edge would travel down the page under the icons, so it is gone early.
+    float floored = 1.0 - smoothstep(0.0, 0.14, sh);
+    if (floored > 0.0 && px.y > floor_y - u * 2.0)
+        c = mix(c, floor_at(vec2(px.x, max(px.y, floor_y))), floored * smoothstep(floor_y - u * 2.0, floor_y + u * 0.5, px.y));
     // The shadow each digit leaves on the wall, away from the window.
     if (px.y < floor_y && there > 0.0 && sh < 1.0 && vessel_share() < 0.5) {
         int i;
-        float s = sculpture(px - vec2(u * 9.0, u * 6.0), i);
+        float s = glass_near(px - vec2(u * 9.0, u * 6.0), u * 8.0, i);
         c *= 1.0 - 0.45 * smoothstep(u * 8.0, -u * 5.0, s) * there * (1.0 - sh);
     }
     c = pet_light_on_floor(c, px);
