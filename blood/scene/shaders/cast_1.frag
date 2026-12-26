@@ -112,7 +112,10 @@ void main() {
     float u = UNIT, floor_y = floor_now();
     float there = f.own[10].z, sh = sunk();
     mediump vec3 c = wall(px);
-    if (px.y > floor_y - u * 2.0) c = mix(c, floor_at(vec2(px.x, max(px.y, floor_y))), smoothstep(floor_y - u * 2.0, floor_y + u * 0.5, px.y));
+    // The floor leaves as the app sheet rises: its edge would travel down the page under the icons, so it is gone early.
+    float floored = 1.0 - smoothstep(0.0, 0.14, sh);
+    if (floored > 0.0 && px.y > floor_y - u * 2.0)
+        c = mix(c, floor_at(vec2(px.x, max(px.y, floor_y))), floored * smoothstep(floor_y - u * 2.0, floor_y + u * 0.5, px.y));
     // The shadow each digit leaves on the wall, away from the window.
     if (px.y < floor_y && there > 0.0 && sh < 1.0 && vessel_share() < 0.5) {
         int i;
