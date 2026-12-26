@@ -1,5 +1,6 @@
 package com.folio.launcher.home
 
+import com.folio.launcher.handover.Handover
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.drawBehind
@@ -57,6 +58,7 @@ internal fun GymPage(visible: Boolean) {
                 }
             }
             val status = when {
+                failed && !Handover.mayWork() -> Handover.refusal()
                 failed -> "Not saved · check storage, then try again"
                 waiting -> "Saved on the phone · sends when there's signal"
                 else -> null

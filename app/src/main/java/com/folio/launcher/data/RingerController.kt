@@ -1,5 +1,6 @@
 package com.folio.launcher.data
 
+import com.folio.launcher.handover.Handover
 import android.annotation.SuppressLint
 import android.app.NotificationManager
 import android.app.role.RoleManager
@@ -125,6 +126,7 @@ class RingerController(private val context: Context) {
 
     /** Separate from Vibrate's one-shot stash: going back to Sound doesn't end a stay. */
     internal fun changePlace(mode: RingerVisual?, capPct: Int?) {
+        if ((mode != null || capPct != null) && !Handover.mayWork()) return
         restoreUserPolicyIfIdle()
         val blocked = externalDnd()
         saved.edit {

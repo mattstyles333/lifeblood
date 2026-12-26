@@ -1,5 +1,6 @@
 package com.folio.launcher.notebook
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import android.content.ComponentName
 import android.os.Handler
@@ -36,6 +37,10 @@ internal class NotesRecorder(private val context: Context, private val queue: No
 
     fun start(component: ComponentName?, tap: Boolean) {
         if (active || writing || discarded || retry) return
+        if (!Handover.mayWork()) {
+            message = Handover.refusal()
+            return
+        }
         handsFree = tap
         words = ""
         duration = 0

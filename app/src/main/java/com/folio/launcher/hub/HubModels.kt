@@ -32,6 +32,9 @@ data class HubSaved(val address: String, val tokenSet: Boolean)
 
 /** What Settings › Hub shows after one Connect: always something, never the token or server text. */
 sealed interface HubConnectResult {
+    /** Not allowed now; [why] is said on screen and nothing typed is lost. */
+    data class Refused(val why: String) : HubConnectResult
+
     /** Health answered and the first sync succeeded: saved, scheduled and synced. */
     data class Connected(val summary: String) : HubConnectResult
 

@@ -1,5 +1,6 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -38,6 +39,7 @@ internal object HubScheduler {
 
     /** Starts or refreshes the 15-minute background sync; called whenever both address and token are saved. */
     fun configure(context: Context) {
+        if (!Handover.mayWork()) return
         val request = PeriodicWorkRequestBuilder<HubSyncWorker>(INTERVAL_MS, TimeUnit.MILLISECONDS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MS, TimeUnit.MILLISECONDS)
@@ -63,6 +65,7 @@ internal object HubScheduler {
      * REPLACE for the ordinary triggers.
      */
     fun enqueueNow(context: Context, delayMs: Long, trigger: String) {
+        if (!Handover.mayWork()) return
         val builder = OneTimeWorkRequestBuilder<HubSyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MS, TimeUnit.MILLISECONDS)
@@ -86,6 +89,7 @@ internal object HubScheduler {
      */
     fun enqueueWake(context: Context, trigger: String) {
         require(trigger in WAKE_TRIGGERS) { "not a wake trigger" }
+        if (!Handover.mayWork()) return
         synchronized(wakeLock) {
             wakeDirty = true
             wakeTrigger = trigger
@@ -112,6 +116,7 @@ internal object HubScheduler {
     }
 
     private fun enqueueUniqueExpedited(context: Context, trigger: String, policy: ExistingWorkPolicy) {
+        if (!Handover.mayWork()) return
         val request: OneTimeWorkRequest = OneTimeWorkRequestBuilder<HubSyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MS, TimeUnit.MILLISECONDS)

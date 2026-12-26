@@ -124,6 +124,17 @@ internal object Approvals {
         readNonces(context)[outboxId] == nonce
     }
 
+    /** Every waiting approval, for a hand-over's stop; the receipts stay. */
+    fun clearAll(context: Context) {
+        val ids = synchronized(lock) { readNonces(context).keys.toList() }
+        for (id in ids) clear(context, id)
+        runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.activeNotifications.filter { it.tag?.startsWith("approval:") == true }
+                .forEach { manager.cancel(it.tag, it.id) }
+        }
+    }
+
     /** Clears the nonce for [outboxId] and cancels its approval notification. */
     fun clear(context: Context, outboxId: String) {
         synchronized(lock) {

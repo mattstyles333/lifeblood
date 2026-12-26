@@ -1,5 +1,6 @@
 package com.folio.launcher.routine
 
+import com.folio.launcher.handover.Handover
 import android.Manifest
 import android.app.AlarmManager
 import android.app.Notification
@@ -48,7 +49,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         val previous = store.lastSeen
         store.lastSeen = now.toEpochMilli()
         val current = config ?: return
-        if (!visible || !store.enabled || current.routine == null) return
+        if (!Handover.mayWork() || !visible || !store.enabled || current.routine == null) return
         replan()
         val local = now.atZone(current.zone)
         val day = local.toLocalDate()
@@ -71,6 +72,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     @Synchronized fun tick(
         id: String, done: Boolean = true, atMs: Long = System.currentTimeMillis(), expected: LocalDate? = null,
     ) {
+        if (!Handover.mayWork()) return Handover.say()
         val day = RoutineDay.current(Instant.ofEpochMilli(atMs), config).date
         if (expected != null && day != expected) return
         val ticks = store.ticks(day)
@@ -100,6 +102,14 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     }
 
     private fun updatePlan(delivery: Set<String>?, newWake: LocalDate?) {
+        // Closed: no alarm and no reminders. The stored plan stays for the next start.
+        if (!Handover.mayWork()) {
+            alarms.cancel(timer(emptySet()))
+            notices.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }
+                .forEach { notices.cancel(it.tag, it.id) }
+            chainStarted = false
+            return
+        }
         val current = config?.takeIf { store.enabled && it.routine != null }
         val now = Instant.now()
         val routineDay = current?.let { RoutineDay.current(now, it) }

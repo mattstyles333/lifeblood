@@ -27,6 +27,7 @@ no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 1
 
 One package per decision under `app/src/main/java/com/folio/launcher/`:
 
+- `handover/` — the Opagent ↔ Lifeblood states and the `Handover.mayWork()` gate every work path asks (`docs/hub.md`).
 - `home/` — print, Notebook and Sessions home, pass layout/motion, Pulse Rail, the peek docket (`SessionPeek.kt`, `SessionPeekParts.kt`), sheet, rail, long-press menus.
 - `notebook/` — Hex or hub voice notes, typed notes, private queue and the owner's `/v1/notes` routes. No note content in logs or telemetry.
 - `data/` — state and edges: prefs, ranking, Bing, quotes, OpenCode client/board, search brain, ringer and DND.
@@ -40,7 +41,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `feed/` — cached hub cards and pending seen/dismissed changes. Never log card text.
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and reminders; `home/DayPage.kt` shows the checklist and health.
-- `notify/` — Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
+- `notify/` — Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications (plus `handover/`'s one notice), on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
 - `update/` — self-updater; `safemode/` — crash-loop ledger, decision, bare home.
 - `settings/` — the one Settings screen, the OpenCode connect form and Settings › Permissions (`SettingsPermissions.kt`).
 - `telemetry/`, `ui/`, `recents/`, `onboarding/` — diagnostics install, theme/icons, dock, first-run walk.

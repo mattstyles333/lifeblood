@@ -1,5 +1,6 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.Manifest
 import android.app.PendingIntent
 import android.bluetooth.BluetoothClass
@@ -67,7 +68,7 @@ internal object PhoneEvents {
 
     fun allowed(context: Context, vararg permissions: String?): Boolean {
         val app = context.applicationContext as? FolioApp ?: return false
-        if (app.safeMode) return false
+        if (app.safeMode || !Handover.mayWork()) return false
         if (!HubControl(app).enabled()) return false
         for (permission in permissions) {
             if (permission != null && !Needs.granted(app, permission)) return false
@@ -328,7 +329,7 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
         fun syncActivityTransitions(context: Context) {
             val app = context.applicationContext
             if (app is FolioApp && app.safeMode) return
-            if (!HubControl(app).enabled()) {
+            if (!Handover.mayWork() || !HubControl(app).enabled()) {
                 unregisterActivityTransitions(app)
                 return
             }
@@ -339,7 +340,7 @@ internal class PhoneEventMonitors(private val app: FolioApp) {
         fun registerActivityTransitions(context: Context) {
             val app = context.applicationContext
             if (app is FolioApp && app.safeMode) return
-            if (!HubControl(app).enabled()) return
+            if (!Handover.mayWork() || !HubControl(app).enabled()) return
             if (ContextCompat.checkSelfPermission(app, Manifest.permission.ACTIVITY_RECOGNITION) !=
                 PackageManager.PERMISSION_GRANTED
             ) {

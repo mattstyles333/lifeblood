@@ -1,10 +1,14 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -36,14 +40,14 @@ internal data class Receipt(
 internal class OutboxReceipts(context: Context) {
     private val file = File(context.applicationContext.filesDir, "hub_receipts.json")
     private val json = Json { ignoreUnknownKeys = true }
-    private val lock = Any()
+    private val lock = ReentrantLock()
 
-    fun all(): Map<String, Receipt> = synchronized(lock) { readLocked().toMap() }
+    fun all(): Map<String, Receipt> = lock.withLock { readLocked().toMap() }
 
-    fun get(id: String): Receipt? = synchronized(lock) { readLocked()[id] }
+    fun get(id: String): Receipt? = lock.withLock { readLocked()[id] }
 
     fun mutate(transform: (MutableMap<String, Receipt>) -> Unit) {
-        synchronized(lock) {
+        lock.withLock {
             val receipts = readLocked()
             transform(receipts)
             saveLocked(receipts)
@@ -51,13 +55,22 @@ internal class OutboxReceipts(context: Context) {
     }
 
     /** Atomically moves an `awaiting` receipt; false when it is missing or already resolved. */
-    fun resolveAwaiting(id: String, transform: (Receipt) -> Receipt): Boolean = synchronized(lock) {
+    fun resolveAwaiting(id: String, transform: (Receipt) -> Receipt): Boolean = lock.withLock {
+        // Inside the lock: a claim either finishes before a freeze looks again, or sees it closed.
+        if (!Handover.mayWork()) return false
         val receipts = readLocked()
         val current = receipts[id] ?: return false
         if (current.result != "awaiting") return false
         receipts[id] = transform(current)
         saveLocked(receipts)
         true
+    }
+
+    /** True once the lock was free within [ms]: nothing that started earlier is still writing. */
+    fun barrier(ms: Long): Boolean {
+        if (!lock.tryLock(ms, TimeUnit.MILLISECONDS)) return false
+        lock.unlock()
+        return true
     }
 
     private fun readLocked(): MutableMap<String, Receipt> =
