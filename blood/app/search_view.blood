@@ -6,6 +6,9 @@ const ROW: f32 = 58.0
 const MARK: f32 = 44.0
 /// How tall the line that listens is.
 const LINE: f32 = 56.0
+/// How much of a light look's own ground lies over its scene: less in Strand, whose ribbon is to be seen through it.
+const PAPER: f32 = 0.9
+const PAPER_STRAND: f32 = 0.8
 /// Under this much room for the results, the places lose their words.
 const LOW: f32 = 150.0
 
@@ -140,13 +143,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // Over a scene it is clear: the theme stays, softened by the frame's panel, and the frame takes the pages' words
     // away. Its alpha is how far Search has risen. Without a scene it is the look's own ground.
     let scene = c.model.look.scene
-    // Paper is the exception: the panel dims what it softens, which turns a light look grey, so its paper is laid back.
-    // Thin at the top, where the theme shows and few rows reach; full where the words are.
-    let ground = if scene && look.light {
-        v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.2), to: look.ground.with_alpha(0.92), vertical: true }), transition: .Snap })
-    } else {
-        v.style(ui.Style { bg: .Some(if scene { ui.Color.clear() } else { look.ground }), transition: .Snap })
-    }
+    // Paper is the exception: what shows through turns it grey, so a light look lays its own ground over the scene. Most
+    // of it: the paper stays as on its Home, and what stands on it goes quiet.
+    let paper = if look.stage is .Strand { PAPER_STRAND } else { PAPER }
+    let under = if !scene { look.ground } else if look.light { look.ground.with_alpha(paper) } else { ui.Color.clear() }
+    let ground = v.style(ui.Style { bg: .Some(under), transition: .Snap })
     v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
     let at = s.at()
     let tabs = s.tabs()

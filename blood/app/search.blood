@@ -205,6 +205,9 @@ priv fn around() -> [ui.Id; 3] { [root_id().child("ground"), body_id().child("re
 /// The ground that shuts the home out, for the scene to fade with it.
 pub fn ground_id() -> ui.Id { root_id().child("ground") }
 
+/// The line under the empty field, which the frame shows only once the pages' words are gone.
+pub fn hint_id() -> ui.Id { rows_id().child("rows").child("first").child("in").child("none") }
+
 /// The frame's keyboard hook asks this of a search on its way out: what rides the keyboard.
 pub fn docked_id() -> ui.Id { body_id() }
 
