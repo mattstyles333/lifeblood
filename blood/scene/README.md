@@ -120,8 +120,8 @@ data and opened by `workshop_bake`; everything else keeps the three lights in it
 hour. Every height is held between two anchors, so the floors stand where the interface's words are with no seam. The
 round window stands on the top floor alone, so it stays a circle.
 
-Budget, counted from the bake: 61,095 vertices and 100,840 triangles; a Home frame with two agents draws 116,683, Sessions
-and the app sheet fewer. On the GPU: 2.9 MB of vertices (48 bytes each), 1.2 MB of indices, the light map (0.9 MB), the
-shared digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.8 MB of source. The
+Budget, counted from the bake: 57,117 vertices and 94,376 triangles; a Home frame with two agents draws 110,219, Sessions
+and the app sheet fewer. On the GPU: 2.7 MB of vertices (48 bytes each), 1.2 MB of indices, the light map (0.9 MB), the
+shared digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.7 MB of source. The
 desk build reports 131 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets.
 Not measured on a phone.

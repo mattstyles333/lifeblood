@@ -194,16 +194,13 @@ def home():
     ledge(m, -0.14, 0.80, F1B, F1T, z, -0.004, 0.03, 0.012)
     ledge(m, -0.14, 0.985, F2B, F2T, z, 0.0, 0.15, 0.022)
     ledge(m, -0.14, 0.925, F3B, F3T, z, -0.028, 0.11, 0.008, top=M_WALL, anchors=None)
-    # The ground at the foot, coming forward, with a step on the left.
+    # The ground at the foot, running on past the window's foot: no step or edge under the lower wall.
     rows = []
-    for j in range(17):
-        zz = z + (0.52 - z) * j / 16
+    for j in range(21):
+        zz = z + (1.7 - z) * (j / 20) ** 1.5
         rows.append([m.vert(x, Y(F3B), zz, (0, 1, 0), M_DECK, 0, F3B)
                      for x in [-0.18 + 1.36 * i / 40 for i in range(41)] + [1.5, 1.9, 2.3, 2.7]])
     m.grid(rows, flip=True)
-    for k in range(3):
-        box(m, -0.2, 0.135 - 0.045 * k, Y(F3B) + 0.026 * k, Y(F3B) + 0.026 * (k + 1), -0.028, 0.14 - 0.05 * k, 0.007,
-            M_DECK, F3B, 0.03)
 
     # The alcove behind the desk, its wall lamp, and a soft step behind the machines.
     arch(m, -0.14, 0.80, F2T, F1B, 0.235, 0.775, 0.048, 0.12, -0.215, z + 0.002)
@@ -274,9 +271,6 @@ def home():
         leaf(m, p, (turn, -0.8, 0.2), (0, 0.3, 1), 0.066, 0.056, anchor=TOP, curl=0.25)
     tube(m, spline([(-0.05, Y(TOP) + 0.01, 0.04, TOP), (0.09, Y(TOP) - 0.025, 0.04, TOP),
                     (0.17, Y(TOP) - 0.048, 0.04, TOP)], 0.03), 0.0024, M_LEAF, 6, 1, 0.04)
-
-    # A plant at the foot, close to the eye.
-    plant_pot(m, 0.965, 0.17, None, F3B, 1.45, 6, 2.2)
 
     # The plant beside the alcove.
     plant_pot(m, 0.092, -0.12, None, F2T, 1.40, 7, 0.4)
