@@ -1,5 +1,6 @@
 package com.folio.launcher.notify
 
+import com.folio.launcher.handover.Handover
 import android.app.Activity
 import android.os.Bundle
 import com.folio.launcher.FolioApp
@@ -33,7 +34,8 @@ class ApprovalActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as? FolioApp
-        if (app == null || app.safeMode) {
+        // A closed gate just closes: no refusal is written.
+        if (app == null || app.safeMode || !Handover.mayWork()) {
             finish()
             return
         }

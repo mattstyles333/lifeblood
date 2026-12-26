@@ -1,5 +1,6 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import android.util.AtomicFile
 import androidx.core.util.writeBytes
@@ -103,7 +104,7 @@ internal class HubConfigStore(context: Context) {
 internal class ConfigPart(private val store: HubConfigStore) : HubSyncPart {
     override val name = "config"
     override fun requestFields(fresh: Boolean) =
-        mapOf("config_version" to JsonPrimitive(if (fresh) null else store.state.value?.version))
+        mapOf("config_version" to JsonPrimitive(if (fresh || Handover.returnPending()) null else store.state.value?.version))
 
     override suspend fun apply(response: JsonObject, fresh: Boolean) {
         if (fresh) store.clear()

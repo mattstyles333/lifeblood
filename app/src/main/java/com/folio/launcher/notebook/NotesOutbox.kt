@@ -1,5 +1,6 @@
 package com.folio.launcher.notebook
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import com.folio.launcher.FolioApp
 import java.io.File
@@ -38,10 +39,13 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     private val dir = File(app.noBackupFilesDir, "notes/$key")
 
     companion object {
-        private val lock = Mutex()
+        /** Held by the drain; the hand-over takes it to stop work. */
+        internal val lock = Mutex()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val changes = MutableStateFlow(0)
         @Volatile private var recording: File? = null
+        /** A voice note is being taken: a reason not to freeze. */
+        val isRecording get() = recording != null
         private var lastRecorder: Pair<UUID, NotesRecorder>? = null
 
         suspend fun flush(context: Context) = withContext(Dispatchers.IO) {
@@ -73,6 +77,10 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     }
 
     suspend fun write(text: String) = withContext(Dispatchers.IO) {
+        if (!Handover.mayWork()) {
+            Handover.say()
+            return@withContext false
+        }
         runCatching {
             val target = newFile("txt")
             val temp = File("$target.tmp")
@@ -92,6 +100,7 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     }
 
     fun retry(item: Pending) {
+        if (!Handover.mayWork()) return Handover.say()
         scope.launch {
             lock.withLock { runCatching { if (item.file.exists()) item.defer(reset = true) } }
             changed()
@@ -101,6 +110,7 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     private suspend fun drain() = lock.withLock {
         for (item in pending()) {
             currentCoroutineContext().ensureActive()
+            if (!Handover.mayWork()) break
             if (item.failed || item.due > System.currentTimeMillis()) continue
             if (app.prefsStore.data.first().hubAddress != api.address) break
             if (runCatching { api.send(item.file, item.time) }.getOrDefault(false)) item.acknowledge()

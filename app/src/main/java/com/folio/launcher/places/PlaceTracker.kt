@@ -1,5 +1,6 @@
 package com.folio.launcher.places
 
+import com.folio.launcher.handover.Handover
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -74,7 +75,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     private suspend fun register() = fences.reconcile {
-        if (app.hub.status.value.configured) store.places.value else emptyList()
+        if (Handover.mayWork() && app.hub.status.value.configured) store.places.value else emptyList()
     }
 
     fun enable(on: Boolean) {
@@ -82,8 +83,20 @@ internal class PlaceTracker(private val app: FolioApp) {
         if (!on) profiles.change(null, false)
     }
 
+    /** The hand-over's stop: fences off, the place forgotten and its ring limit released. */
+    fun stop() {
+        scope.launch {
+            if (current.value != null) {
+                store.move(null)
+                profiles.change(null, false)
+            }
+            store.check(false)
+            register()
+        }
+    }
+
     fun resume() = scope.launch {
-        if (!app.hub.status.value.configured) return@launch
+        if (!Handover.mayWork() || !app.hub.status.value.configured) return@launch
         if (!app.precise()) {
             store.check(false)
             transition(null)
@@ -105,12 +118,13 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     private suspend fun checkLast() {
-        if (!app.hub.status.value.configured) return
+        if (!Handover.mayWork() || !app.hub.status.value.configured) return
         val fix = fix(false) ?: return
         if (fix.hasAccuracy() && fix.accuracy <= 100) locate(fix, margin = fix.accuracy)
     }
 
     fun set(place: Place, fix: Location) {
+        if (!Handover.mayWork()) return Handover.say()
         if (!app.hub.status.value.configured || !app.precise()) return
         val radius = place.radiusM ?: 150
         store.set(place.copy(lat = fix.latitude, lon = fix.longitude, radiusM = radius))
@@ -126,7 +140,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     private fun locate(fix: Location, margin: Float = 0f, dwelled: List<String>? = null) {
-        if (fix.elapsedRealtimeNanos < (newest?.elapsedRealtimeNanos ?: 0L) ||
+        if (!Handover.mayWork() || fix.elapsedRealtimeNanos < (newest?.elapsedRealtimeNanos ?: 0L) ||
             !app.hub.status.value.configured || !app.precise()) return
         newest = fix
         // A fallback fix must clear the boundary by its own uncertainty in either direction.
@@ -183,7 +197,7 @@ internal class PlaceTracker(private val app: FolioApp) {
 
     private fun transition(next: String?) {
         val previous = current.value
-        if (previous == next) return
+        if (previous == next || !Handover.mayWork()) return
         val returning = store.move(next)
         val profile = app.hubConfig.state.value?.profiles?.find { it.place == next }
         profiles.change(profile.takeIf { store.enabled.value }, returning)
@@ -196,7 +210,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     suspend fun receive(intent: Intent) {
-        if (!app.background() || app.hubConfig.state.value == null) return
+        if (!Handover.mayWork() || !app.background() || app.hubConfig.state.value == null) return
         app.hub.status.first { it.configured }
         if (intent.action == Intent.ACTION_USER_PRESENT) return checkLast()
         val event = GeofencingEvent.fromIntent(intent) ?: return

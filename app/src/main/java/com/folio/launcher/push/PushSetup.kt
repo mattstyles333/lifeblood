@@ -106,6 +106,12 @@ internal class PushSetup(context: Context) {
         return token
     }
 
+    /** Send the token again: after a return the hub holds the other app's. */
+    @Synchronized
+    fun forgetSent() {
+        prefs.edit().remove(KEY_SENT_TOKEN).apply()
+    }
+
     /** The hub answered 200 to a request carrying this token. */
     @Synchronized
     fun markAccepted(token: String) {

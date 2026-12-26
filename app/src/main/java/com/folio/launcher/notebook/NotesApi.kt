@@ -1,5 +1,6 @@
 package com.folio.launcher.notebook
 
+import com.folio.launcher.handover.Handover
 import com.folio.launcher.FolioApp
 import com.folio.launcher.hub.HubClient
 import com.folio.launcher.hub.HubProtocol
@@ -62,9 +63,20 @@ internal class NotesApi(private val app: FolioApp, val address: String) {
     }
 
     suspend fun get(id: String) = request(id, parse = ::note)
-    suspend fun delete(id: String) = request(id, method = "DELETE") { true } == true
-    suspend fun edit(id: String, text: String) =
-        request(id, method = "PATCH", body = JSONObject().put("text", text).json(), parse = ::note)
+    suspend fun delete(id: String): Boolean {
+        if (!Handover.mayWork()) {
+            Handover.say()
+            return false
+        }
+        return request(id, method = "DELETE") { true } == true
+    }
+    suspend fun edit(id: String, text: String): Note? {
+        if (!Handover.mayWork()) {
+            Handover.say()
+            return null
+        }
+        return request(id, method = "PATCH", body = JSONObject().put("text", text).json(), parse = ::note)
+    }
 
     private fun JSONObject.json() = toString().toRequestBody("application/json".toMediaType())
 

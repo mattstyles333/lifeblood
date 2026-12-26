@@ -179,6 +179,8 @@
         <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
 
         <receiver android:name=".places.GeofenceReceiver" android:exported="false" />
+        <!-- The hand-over's unfreeze alarm and the wake after its restart. -->
+        <receiver android:name=".handover.HandoverReceiver" android:exported="false" />
 
         <activity
             android:name=".MainActivity"
