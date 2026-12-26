@@ -21,6 +21,7 @@ void main() {
         float t = f.screen.z, n = float(id);
         centre = SHIP.xy + FORM[id % 5] * SHIP.z + vec2(sin(t * 0.7 + n * 2.1), sin(t * 0.9 + n * 1.3)) * SHIP.z * 0.06;
         roll = SHIP.w * 0.7 + 0.04 * sin(t * 0.6 + n);
+        centre.x = max(centre.x, unit * 1.8); // the formation never leaves the picture
         // A working mark's box, if the interface gives one: the escort flies at its left end.
         int found = 0;
         for (int i = 0; i < int(f.counts.x + 0.5) && id < 5; i++) {
