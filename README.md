@@ -1,6 +1,6 @@
 # Opagent
 
-An Android 12+ (API 31) home-screen launcher, sideload only. Idle is a print: a Bing photograph or your own, with a quote above the clock. With your own OpenCode server connected, the pass of its sessions is one swipe to the right of the photograph. Apps are four icons, a Search pill and a pull-up grid. The ringer is the theme: **Sound** is full colour, **Vibrate** half saturation, **Silent** black and white. No ads, no outside feeds, no account. The optional [Feed page](docs/hub.md#feed) shows cards from your own hub.
+An Android 12+ (API 31) home-screen launcher, sideload only. It has two homes. The default, on a phone with Vulkan 1.1, is the Blood home, drawn over a living 3D scene. Classic home is one setting away, and there idle is a print: a Bing photograph or your own, with a quote above the clock; with your own OpenCode server connected, the pass of its sessions is one swipe to the right of the photograph; apps are four icons, a Search pill and a pull-up grid; the ringer is the theme: **Sound** is full colour, **Vibrate** half saturation, **Silent** black and white. No ads, no outside feeds, no account. The optional [Feed page](docs/hub.md#feed) shows cards from your own hub.
 
 Primary device: Galaxy S23 on Android 14+ (6.1", 1080×2340, 120 Hz AMOLED, centre punch-hole); requires Android 12+.
 
@@ -28,6 +28,8 @@ export ANDROID_HOME
 `assembleRelease` needs `keystore.properties` (copy `keystore.properties.example`).
 
 ## Use
+
+The table below describes Classic home. In the Blood home, **Settings → Look → Use the classic home** switches to it; Classic's **Settings → New home** switches back. If the Blood home is broken, make another app the Home app, hold Opagent's icon and choose **Classic home**.
 
 | Gesture | What |
 |---|---|

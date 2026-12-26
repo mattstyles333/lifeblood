@@ -108,12 +108,11 @@ guard, and the diagnostics that carry names and codes only.
 
 ## Home face: classic or Blood
 
-Outside safe mode `MainActivity` draws classic or Blood. **Blood is in the APK but not drawn yet**: `FORCE_CLASSIC`
-makes every start classic, so no start reaches the Blood host and no note shows.
+Outside safe mode `MainActivity` draws classic or Blood. Blood is the home when the owner never chose.
 
 - `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
   death times, the openings count and the versionCode. It is judged in `FolioApp.onCreate` before any native library
-  loads. No Vulkan 1.1, a fallback or a write the disk refused gives classic.
+  loads. No Vulkan 1.1, a fallback, values that can't be read or a write the disk refused gives classic.
 - A death is a marker still set at the next start plus a crash, native crash, ANR, initialisation
   failure or self-exit recorded for that pid (or safe mode's crash mark), or a native crash of that pid
   within 10 s of Blood leaving the screen (its teardown). A marker or teardown with no record waits up
@@ -140,12 +139,13 @@ makes every start classic, so no start reaches the Blood host and no note shows.
   surface in `Activity.performStop` before `onStop` clears the marker (not on a relaunch that keeps the window).
 - The scene keeps its built GPU pipelines in `cache/scene.pipelines`, and one can crash the driver. `FaceLedger` deletes
   the file at a start that finds the marker still set (before any scene opens) and in `choose`; an ordinary start keeps it.
-- The "Classic home" shortcut on Opagent's icon is the way back that needs nothing drawn. While every start is forced
-  to classic it saves no choice.
+- The "Classic home" shortcut on Opagent's icon is the way back that needs nothing drawn. It always saves Classic as
+  the owner's choice, and ends the process if Blood is loaded in it.
+- Known gap: a home that draws frames but ignores touch passes every watch. The shortcut or a force stop gets out.
 - A tapped notice (`notify/NoticeOnce`) acts once, also when Android relaunches the activity with its old intent, and
   is dropped if Opagent leaves the screen or Home is pressed while it still waits for Blood's pages.
 - Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood. Settings is
   not one: every way in opens Blood's own.
-- Choosing a home (Blood's Settings › Look › Use the classic home; classic Settings › New home, dimmed while every start is
-  forced to classic) waits up to 5 s for earlier switch writes (if one fails or is late, nothing restarts), drops the scene's pipeline cache, saves the choice with `commit()` and
+- Choosing a home (Blood's Settings › Look › Use the classic home; classic Settings › New home, dimmed on a phone without
+  Vulkan 1.1) waits up to 5 s for earlier switch writes (if one fails or is late, nothing restarts), drops the scene's pipeline cache, saves the choice with `commit()` and
   kills the process. A death before the save leaves the old choice; after it, the next start has the new one.
