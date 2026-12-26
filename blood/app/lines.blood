@@ -241,6 +241,12 @@ pub fn taken<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, mut room: next.away.R
         room.rects[room.n] = r
         room.n += 1
     }
+    // Cast's date stands on the floor under the time, where the beads lie.
+    let date = next.within(.Home).child("home").child("words").child("date").child("words")
+    if c.look.stage is .Cast && room.n < 8 && w.rect_of(date) is .Some(r) && r.h > 0.0 {
+        room.rects[room.n] = r
+        room.n += 1
+    }
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {

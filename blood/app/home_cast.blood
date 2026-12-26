@@ -39,8 +39,8 @@ const STRETCH: f32 = 1.55
 
 const BESIDE: f32 = 0.45
 /// The suit: the room the time gives up to it and half its width, as parts of its height.
-const SUIT_ROOM: f32 = 0.82
-const SUIT_HALF: f32 = 0.52
+const SUIT_ROOM: f32 = 1.05
+const SUIT_HALF: f32 = 0.54
 
 priv fn fore(c: next.Ctx) -> f32 { FORE * next.CAST_TALL * c.height }
 

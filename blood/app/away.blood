@@ -191,8 +191,8 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
     let (x, y) = match c.look.stage {
         // At his feet on the strand, their words beside them.
         .Strand => (h.across - beads * 0.5, feet + 10.0)
-        // On the floor he stands on, left of him.
-        .Cast => (h.across - h.tall * 0.72 - side, feet - 18.0)
+        // On the floor he stands on, left of him, under the figures' feet: never over the time.
+        .Cast => (h.across - h.tall * 0.72 - side, feet + 6.0)
         // On the shelf under him.
         .World => (h.across - side * 0.5, feet - 6.0)
         // Beside his feet.
