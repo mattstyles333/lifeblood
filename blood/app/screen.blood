@@ -29,6 +29,8 @@ pub struct Ctx {
     /// Where the finger was when the app menu opened, so that it opens beside the icon.
     pub at_x: f32 = 0.0
     pub at_y: f32 = 0.0
+    /// Home's room for the pet, as `pet.blood` found it in the last layout.
+    pub pet: PetRoom = PetRoom {}
 }
 
 /// What can lie over the pages.
