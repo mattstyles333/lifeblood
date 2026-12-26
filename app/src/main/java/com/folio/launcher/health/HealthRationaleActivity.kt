@@ -61,9 +61,9 @@ class HealthRationaleActivity : ComponentActivity() {
                             "times and an exercise session's own title and type it sends to the " +
                             "owner's own hub and to agents the owner has allowed. Nothing from " +
                             "Health Connect is logged or sent to telemetry, and nothing is sent " +
-                            "to anyone else or sold. With Routine nudges on, the owner's own hub is also told when " +
-                            "they woke: from their sleep once sleep is allowed, or else from when they opened " +
-                            "Opagent that morning.",
+                            "to anyone else or sold. With Routine nudges on and a routine, the owner's own hub is " +
+                            "also told when they woke: from their sleep if Health Connect has it, or else from " +
+                            "when they opened Opagent that morning.",
                         color = PrintInk,
                         fontSize = 16.sp,
                         modifier = Modifier.padding(top = 16.dp),

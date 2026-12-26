@@ -72,6 +72,8 @@ internal class Commands(
     private val model: HomeViewModel,
     private val scope: CoroutineScope,
     private val themes: ThemeStore,
+    private val pets: PetStore,
+    private val pet: PetFeed,
     private val ears: Ears,
     private val tokens: AskTokens,
     private val post: (Int, ByteArray) -> Unit,
@@ -217,9 +219,14 @@ internal class Commands(
         }
     }
 
-    fun route(page: String, reset: Boolean, docket: Boolean = false) {
+    fun route(page: String, reset: Boolean, docket: Boolean = false, group: String = "") {
         if (reset) pages.show("home")
-        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket)).toByteArray())
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent(page, reset, docket, group = group)).toByteArray())
+    }
+
+    /** Opagent is no longer in sight: questions that were open end. */
+    fun away() {
+        post(Bridge.ROUTE, wireJson.encodeToString(RouteEvent.serializer(), RouteEvent("", false, away = true)).toByteArray())
     }
 
     fun run(bytes: ByteArray) {
@@ -261,10 +268,16 @@ internal class Commands(
             "ask_opencode" -> ask(c)
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
             "theme" -> themes.choose(c.text("to"))
+            "pet" -> pets.choose(c.text("to"))
+            "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
+            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall")))
             "buzz" -> buzz(c.text("kind"))
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
-            "classic" -> ClassicActivity.open(activity, c.text("screen"))
+            // Settings is Blood's own page, whoever asks for it.
+            "classic" -> c.text("screen").let {
+                if (it == "settings") route("settings", reset = true) else ClassicActivity.open(activity, it)
+            }
             "line_tap" -> state.homeLines.firstOrNull { it.id == c.text("id") }?.let { line ->
                 model.tapHomeLine(line.id)
                 line.action?.let(lines::perform)
@@ -373,6 +386,7 @@ internal class Commands(
     private fun JsonObject.value(name: String) = this[name] as? JsonPrimitive
     private fun JsonObject.text(name: String) = value(name)?.contentOrNull.orEmpty()
     private fun JsonObject.int(name: String) = value(name)?.intOrNull
+    private fun JsonObject.float(name: String) = value(name)?.doubleOrNull?.takeIf { it.isFinite() }?.toFloat() ?: 0f
     private fun JsonObject.flag(name: String) = value(name)?.booleanOrNull == true
     private fun JsonObject.px(name: String) =
         value(name)?.doubleOrNull?.takeIf { it.isFinite() }?.let { (it * density).coerceIn(-1e6, 1e6).roundToInt() }

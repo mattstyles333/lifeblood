@@ -233,8 +233,14 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     }
     if code == ROUTE {
         if decode<Route>(data) is .Some(to) {
+            // The screen went off or something else came in front.
+            if to.away {
+                next.settings.end_questions(mut app.frame.screens.settings)
+                app.surface.inner.window.invalidate()
+            }
             if to.reset { app.frame.reset(mut app.surface.inner.window) }
             if to.page != "" { app.frame.go(mut app.surface.inner.window, to.page) }
+            if to.group != "" { next.settings.show(mut app.frame.screens.settings, to.group) }
             if to.docket { app.frame.open_layer(mut app.surface.inner.window, .Docket) }
         }
         return
@@ -409,6 +415,11 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    // After the layout: the pet's room, which moves the quote.
+    if app.frame.pet_fit(app.surface.inner.window) {
+        app.surface.inner.window.invalidate()
+        app.surface.step(app.frame, handle)
+    }
     // After the layout: how far the docket's request has been read, and "Read it first".
     if app.frame.screens.docket.at.open != "" && next.docket.follow(mut app.frame.screens.docket, mut app.surface.inner.window) {
         app.surface.inner.window.invalidate()

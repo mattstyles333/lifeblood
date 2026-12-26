@@ -5,6 +5,8 @@
 // TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
+// PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall places him, PET_CHEAP=1
+// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end.
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,6 +121,12 @@ int main(int argc, char **argv) {
     if (getenv("LAMPS")) state.agents = (uint32_t)strtoul(getenv("LAMPS"), NULL, 10); // Land with agents
     if (getenv("KIND")) state.kind = (uint32_t)strtoul(getenv("KIND"), NULL, 10);
     if (touch && sscanf(touch, "%f,%f,%f", &touch_x, &touch_y, &touch_left) != 3) return 2;
+    OpagentPet pet = { .feet = 0.775f, .tall = 0.14f, .shown = 1, .cheap = getenv("PET_CHEAP") != NULL };
+    const char *him = getenv("PET"), *tap = getenv("PET_TOUCH");
+    if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
+            &pet.look_y) != 7) return 2;
+    if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f", &pet.feet, &pet.tall) != 2) return 2;
+    const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     size_t size = (size_t)w * h * 4;
     uint8_t *rgba = malloc(size);
     FILE *film = getenv("FRAMES") ? fopen(argv[1], "wb") : NULL;
@@ -127,6 +135,7 @@ int main(int argc, char **argv) {
     opagent_scene_set_offscreen(scene, w, h);
     opagent_scene_set_quality(scene, 1.0f, 60);
     opagent_scene_set_panels(scene, panels, panel_count);
+    if (him) opagent_scene_set_pet(scene, &pet);
 
     uint64_t now = 1000000000ull;
     double begun = ms_now();
@@ -137,6 +146,10 @@ int main(int argc, char **argv) {
     while (answer == SCENE_DREW && (float)frames < seconds * 60.0f) {
         now += 16666667ull;
         if (touch && frames == (uint32_t)((seconds - touch_left) * 60.0f)) opagent_scene_touch(scene, touch_x, touch_y);
+        if (him && tap && frames == (uint32_t)((seconds - tap_left) * 60.0f)) {
+            pet.touches++;
+            opagent_scene_set_pet(scene, &pet);
+        }
         for (uint32_t i = 0; i < moves; i++) {
             if (frames != (uint32_t)((seconds - to[i].left) * 60.0f + 0.5f)) continue;
             state.kind = to[i].kind;

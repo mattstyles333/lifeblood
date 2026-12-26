@@ -1,24 +1,558 @@
-/// Agents and Permissions: one step in from Settings, which draws the heading and the way back above what `draw` adds. S4
-/// fills this file. A safety switch sends only from a real press on its own row.
+/// Agents and Permissions: one step in from Settings, which draws the heading and the way back above what `draw` adds.
+/// Every switch and button is drawn from the slice and sends from its own press only. What removes a guard or allows
+/// several things at once asks first.
+///
+/// Three rules keep a press to what was seen. A switch's node is keyed by the value it shows, so a press that began on
+/// the other value, or a held key, finds nothing once the slice changes. A confirmation is keyed by what it names, so it
+/// ends when that changes. One row sends at most once within `AGAIN`, whichever way it asks; turning something off is
+/// never held back. Rows move when a question opens or closes, so for `SETTLE` nothing that a second tap could land on
+/// by chance is taken: not the answer to a question just opened, and nothing turned on after one closed. Both waits end
+/// on a timer, which needs no new frame.
 namespace next.settings_agents
 
+priv const AGAIN: i64 = 800
+priv const SETTLE: i64 = 500
+
 pub enum Msg {
-    Hold(kit.HoldStep)
+    Tools { on: bool }
+    Tool { name: str, on: bool }
+    AskAllow
+    Allow { waiting: str }
+    Undo { id: str }
+    Control { on: bool }
+    A11y { on: bool }
+    Shizuku { on: bool }
+    ShizukuGrant
+    AskRemove { list: str, pkg: str }
+    Remove { list: str, pkg: str }
+    Add { list: str }
+    Grant { id: str }
+    GrantAll
+    Cancel
+    /// Shows or hides one of the lists of guarded apps.
+    Fold { list: str }
+    /// The wait after the send numbered `turn` is over.
+    Free { turn: u64 }
+    /// The question numbered `turn` has been up long enough to answer.
+    Answerable { turn: u64 }
+    /// The rows that moved at `turn` have been still long enough.
+    Still { turn: u64 }
 }
 
+@derive(Copy)
 pub struct State {
+    /// The confirmation that is open, as the node it names. `Settings` drops it on Back and on leaving the page.
     pub hold: kit.Hold = kit.no_hold()
+    sent: ui.Id = ui.NO_KEY
+    sent_turn: u64 = 0
+    asked_new: bool = false
+    asked_turn: u64 = 0
+    moved: bool = false
+    moved_turn: u64 = 0
+    protected_open: bool = false
+    messaging_open: bool = false
 }
 
-/// Whether the group's page is here. Until it is, its row opens today's Settings.
-pub fn drawn(_group: next.settings.Group) -> bool { false }
+/// Ends an open confirmation and folds the lists.
+pub fn leave(mut s: State) {
+    s.hold = kit.no_hold()
+    s.protected_open = false
+    s.messaging_open = false
+}
 
-pub fn draw(_s: State, _c: next.Ctx, _slice: next.settings.Slice, _group: next.settings.Group, mut _v: ui.View<Msg>) {}
+priv fn named(what: str) -> ui.Id { ui.Id.none().child(what) }
 
-pub fn on(mut s: State, c: next.Ctx, _slice: next.settings.Slice, m: Msg, mut cmds: ui.Cmds<Msg>, mut _out: next.Out) {
-    match m {
-        .Hold(step) => { let _ = s.hold.on(step, c.now_ns, mut cmds, |_item| false, |x| .Hold(x)) }
+priv fn removal(list: str, pkg: str) -> str { "remove $list $pkg" }
+
+priv fn allowance(waiting: str) -> str { "allow $waiting" }
+
+priv fn onoff(on: bool) -> str { if on { "on" } else { "off" } }
+
+priv fn add_name(mut list: str, name: str) {
+    if list != "" { list.push(", ") }
+    list.push(name)
+}
+
+/// The tools that are stored on and wait for a permission, by name.
+priv fn waiting_tools(slice: next.settings.Slice) -> str {
+    let names = ""
+    if slice.agents.tools is .Some(t) {
+        for i in 0..t.rows.len() { if t.rows[i].waiting { add_name(mut names, t.rows[i].title) } }
     }
+    names
+}
+
+/// The slice says which tools wait, not for what, so the two tools with an Android permission are named here.
+priv fn tool_waits_for(slice: next.settings.Slice, name: str) -> str {
+    if slice.agents.tools is .Some(t) {
+        for i in 0..t.rows.len() { if t.rows[i].waiting && t.rows[i].name == name { return t.rows[i].title.clone() } }
+    }
+    ""
+}
+
+/// The tools a waiting permission would make live.
+priv fn turns_on(slice: next.settings.Slice, perm: str) -> str {
+    match perm {
+        "calendar" => tool_waits_for(slice, "calendar")
+        "location" | "background_location" => tool_waits_for(slice, "location")
+        _ => ""
+    }
+}
+
+/// Whether the access is known to be missing.
+priv fn lacks(slice: next.settings.Slice, perm: str) -> bool {
+    for i in 0..slice.perms.len() { if slice.perms[i].id == perm { return !slice.perms[i].granted } }
+    false
+}
+
+priv fn guards_have(list: Vec<next.settings.Guard>, pkg: str) -> bool {
+    for i in 0..list.len() { if list[i].pkg == pkg { return true } }
+    false
+}
+
+priv fn line<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, words: str) {
+    if words == "" { return }
+    kit.text(mut v, look, key, .Meta, words, .Soft)
+}
+
+pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.settings.Group, mut v: ui.View<Msg>) {
+    match group {
+        .Agents => draw_agents(s, c.look, slice, mut v)
+        .Perms => draw_perms(c.look, slice, mut v)
+        _ => ()
+    }
+}
+
+priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    let tools_line = ""
+    if slice.agents.tools is .Some(t) {
+        if !t.on { tools_line = "Phone tools are off." }
+        else {
+            let live: u64 = 0
+            for i in 0..t.rows.len() { if t.rows[i].on { live += 1 } }
+            tools_line = if t.rows.is_empty() { "Phone tools are on." } else { "$live of ${t.rows.len()} phone tools ${if live == 1 { "is" } else { "are" }} on." }
+        }
+    }
+    let control_line = ""
+    if slice.agents.control is .Some(k) {
+        control_line = if k.on { "The hub can control this phone." } else { "Hub control is off." }
+    }
+    if tools_line == "" && control_line == "" {
+        if slice.trial {
+            kit.headline(mut v, look, "headline", "Agents can't act from here.",
+                "This trial app has no phone tools and no hub control. Opagent itself answers for this phone, with its own settings.")
+        } else {
+            kit.headline(mut v, look, "headline", "Not read yet.")
+        }
+    } else if tools_line == "" {
+        kit.headline(mut v, look, "headline", control_line)
+    } else {
+        kit.headline(mut v, look, "headline", tools_line, control_line)
+    }
+
+    if slice.agents.tools is .Some(t) { draw_tools(s, look, slice, t, mut v) }
+    draw_changes(look, slice, mut v)
+    if slice.agents.control is .Some(k) { draw_control(s, look, slice, k, mut v) }
+}
+
+priv fn draw_tools(s: State, look: kit.Look, slice: next.settings.Slice, t: next.settings.Tools, mut v: ui.View<Msg>) {
+    kit.section(mut v, look, "tools", "Phone tools",
+        "Lets your agents ask this phone things while Opagent is showing. Through these tools an agent gets only what it asks for and you leave on. Agents can also change Opagent's settings and layout. Hub syncs are separate.")
+    let master: kit.Setting = kit.Setting { label: "Phone tools", help: t.status.clone() }
+    kit.switch_row(mut v, look, "tools:${onoff(t.on)}", master, t.on, |on: bool| -> Msg { .Tools { on } })
+
+    let waiting = ""
+    for i in 0..t.rows.len() { if t.rows[i].waiting { add_name(mut waiting, t.rows[i].title) } }
+    if t.on && t.lacking > 0 && waiting != "" {
+        let help = "Waiting for Android: $waiting"
+        for access in ["calendar", "location"] {
+            if !lacks(slice, access) { continue }
+            let words = next.settings_access.hub_gets(slice, access)
+            if words != "" { help.push("\n"); help.push(words) }
+        }
+        let ask: kit.Setting = kit.Setting { label: "Allow all", help, state: "Asks first ›", waiting: true }
+        kit.value_row(mut v, look, "allow", ask, .AskAllow)
+        let what = allowance(waiting)
+        if s.hold.id == named(what) {
+            kit.confirm_block(mut v, look, what, "Ask Android for what these need, and turn them on: $waiting?", "Allow them",
+                .Allow { waiting: waiting.clone() }, .Cancel)
+        }
+    }
+
+    for i in 0..t.rows.len() {
+        let name = t.rows[i].name.clone()
+        let title = t.rows[i].title.clone()
+        let on = t.rows[i].on
+        let waits = t.rows[i].waiting
+        let state = if !t.on { if on { "On, but phone tools are off" } else if waits { "Waiting, and phone tools are off" } else { "Off" } }
+            else if waits { "Waiting for Android to allow it" }
+            else if t.rows[i].needs != "" { "Off. ${t.rows[i].needs}." }
+            else if on && (name == "notifications" || name == "media") && lacks(slice, "notification_access") {
+                "On. It reads nothing until notification access is allowed in Permissions."
+            }
+            else if on && name == "apps" && lacks(slice, "usage_access") {
+                "On. Today's minutes and the last app used need usage access, in Permissions."
+            }
+            else if on { "On" } else { "Off" }
+        let help = t.rows[i].detail.clone()
+        if (name == "calendar" || name == "location") && (waits || t.rows[i].needs != "") {
+            let words = next.settings_access.hub_gets(slice, name)
+            if words != "" { help.push("\n"); help.push(words) }
+        }
+        let row: kit.Setting = kit.Setting {
+            label: title.clone(), help, state: state.clone(), disabled: !t.on, waiting: waits && t.on
+        }
+        let key = name.clone()
+        kit.switch_row(mut v, look, "tool:$key:${onoff(on)}:${onoff(waits)}", row, on,
+            |want: bool| -> Msg { .Tool { name: name.clone(), on: want } })
+        if waits && t.on {
+            v.row("drop:$key", ui.Box { pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+                kit.wide_button(mut v, look, "stop", "Stop waiting", .Quiet, .Tool { name: key.clone(), on: false },
+                    "Stop waiting: don't turn $title on",
+                    // At large text a width of its own would run off the page.
+                    if look.pt(look.body.size) > look.body.size * 1.4 { .Fill } else { .Fixed { pt: 160.0 } })
+            }
+        }
+    }
+}
+
+priv fn draw_changes(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    if slice.agents.changes.is_empty() { return }
+    kit.section(mut v, look, "changes", "Recent changes by agents")
+    for i in 0..slice.agents.changes.len() {
+        let label = slice.agents.changes[i].label.clone()
+        let time = slice.agents.changes[i].time.clone()
+        let id = slice.agents.changes[i].id.clone()
+        if id == "" {
+            let done: kit.Setting = kit.Setting { label: label.clone(), state: time.clone(), disabled: true }
+            kit.value_row(mut v, look, "done:$i", done, .Cancel)
+        } else {
+            let row: kit.Setting = kit.Setting { label: label.clone(), state: "$time · Undo ›" }
+            kit.value_row(mut v, look, "undo:$id", row, .Undo { id: id.clone() })
+        }
+    }
+}
+
+priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: next.settings.Control, mut v: ui.View<Msg>) {
+    kit.section(mut v, look, "control", "Hub control")
+    let hub: kit.Setting = kit.Setting {
+        label: "Let the hub control this phone"
+        help: "The hub can run actions here: read state, location, messages, calls, contacts, calendar and notifications, change sound and settings, open apps and pages. The hub's own send actions need your tap for that exact text. With the Accessibility module on, it can also type and press buttons, Send included, in a browser or an app not guarded below. The hub can't turn this on.\n${next.settings_access.EVERY_SYNC}"
+    }
+    kit.switch_row(mut v, look, "hub:${onoff(k.on)}", hub, k.on, |on: bool| -> Msg { .Control { on } })
+
+    let off = if k.on { "" } else { " · hub control is off, so the hub can't use it" }
+    let a11y: kit.Setting = kit.Setting {
+        label: "Accessibility module"
+        help: "Lets the hub read the screen, tap, type and scroll, go Back or Home, open recent apps, notifications and quick settings, and lock the phone. It won't read protected apps, or tap, type or scroll in them or in the messaging apps guarded below. It does read the screen in messaging apps. Notifications of both can still be read.\n${k.a11y.status}"
+        state: "${if k.a11y.on { "On" } else { "Off" }}$off"
+    }
+    kit.switch_row(mut v, look, "a11y:${onoff(k.a11y.on)}", a11y, k.a11y.on, |on: bool| -> Msg { .A11y { on } })
+    let screen: kit.Setting = kit.Setting { label: "Android's Accessibility settings", state: "Turn Opagent on there ›" }
+    kit.value_row(mut v, look, "a11y_settings", screen, .Grant { id: "a11y_settings" })
+    let info: kit.Setting = kit.Setting {
+        label: "App info", help: "On Android 13 and later, first use ⋮ › Allow restricted settings.", state: "Open ›"
+    }
+    kit.value_row(mut v, look, "app_info", info, .Grant { id: "app_info" })
+
+    let shizuku: kit.Setting = kit.Setting {
+        label: "Shizuku module"
+        help: "Lets the hub run shell commands, stop apps and switch Wi-Fi and Bluetooth. A shell command waits for your tap on the phone for that exact command.\n${k.shizuku.status}"
+        state: "${if k.shizuku.on { "On" } else { "Off" }}$off"
+    }
+    kit.switch_row(mut v, look, "shizuku:${onoff(k.shizuku.on)}", shizuku, k.shizuku.on, |on: bool| -> Msg { .Shizuku { on } })
+    let grant: kit.Setting = kit.Setting { label: "Grant Shizuku", state: "${k.shizuku.action} ›" }
+    kit.value_row(mut v, look, "shizuku_grant", grant, .ShizukuGrant)
+    let get: kit.Setting = kit.Setting {
+        label: "Get Shizuku", help: "After a reboot, Shizuku without root needs wireless debugging started again.", state: "Open its site ›"
+    }
+    kit.value_row(mut v, look, "shizuku_get", get, .Grant { id: "shizuku_get" })
+
+    kit.section(mut v, look, "actions", "What the hub can do",
+        if k.on { "" } else { next.settings_access.CONTROL_OFF })
+    for i in 0..k.actions.len() {
+        let id = k.actions[i].id.clone()
+        let missing = k.actions[i].missing.clone()
+        let grantable = k.actions[i].grantable
+        let state = if missing == "" { "Ready" } else if grantable { "Needs $missing · Allow ›" } else { "Needs $missing" }
+        let help = ""
+        if grantable {
+            for n in 0..k.actions[i].access.len() {
+                let words = next.settings_access.gives(slice, k.actions[i].access[n])
+                if words == "" { continue }
+                if help != "" { help.push("\n") }
+                help.push(words)
+            }
+        }
+        let row: kit.Setting = kit.Setting {
+            label: k.actions[i].label.clone(), help: help.clone(), state: state.clone()
+            disabled: !grantable, waiting: grantable && k.on
+        }
+        kit.value_row(mut v, look, "action:$id:${onoff(grantable)}", row, .Grant { id: "action:$id" })
+    }
+
+    kit.section(mut v, look, "guards", "Guarded apps")
+    draw_guards(s, look, mut v, "protected", "Protected apps",
+        "Accessibility actions refuse while an app on this list is in front, and Shizuku won't stop it. Only the apps listed here are protected. Check that your bank is here. A shell command isn't checked: it waits for your tap on that exact command. Their notifications can still be read.", k.guarded, s.protected_open)
+    draw_guards(s, look, mut v, "messaging", "Messaging apps",
+        "Accessibility tap, type, scroll and global refuse while an app on this list is in front, and always in your default SMS and phone apps and any app allowed to call or send texts. The hub can still read the screen in these, unless an app is also protected. Their notifications can still be read.",
+        k.messaging, s.messaging_open)
+
+    kit.section(mut v, look, "log", "Recent hub actions")
+    if k.recent.is_empty() { line(mut v, look, "none", "No actions yet.") }
+    v.col("recent", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..k.recent.len() {
+            v.col_ix(i, ui.Box { gap: 2.0 }) { mut v =>
+                kit.text(mut v, look, "label", .Body, k.recent[i].label)
+                line(mut v, look, "time", k.recent[i].time)
+            }
+        }
+    }
+}
+
+/// A list of apps, folded to its count until it is pressed.
+priv fn draw_guards(s: State, look: kit.Look, mut v: ui.View<Msg>, list: str, name: str, about: str, apps: Vec<next.settings.Guard>, open: bool) {
+    let count = if apps.len() == 1 { "1 app" } else { "${apps.len()} apps" }
+    let head: kit.Setting = kit.Setting { label: name.clone(), state: "$count · ${if open { "Hide" } else { "Show ›" }}" }
+    kit.value_row(mut v, look, "fold:$list", head, .Fold { list: list.clone() })
+    if !open { return }
+    line(mut v, look, "about:$list", about)
+    for i in 0..apps.len() {
+        let pkg = apps[i].pkg.clone()
+        let label = apps[i].label.clone()
+        let row: kit.Setting = kit.Setting { label: label.clone(), state: "Remove… ›" }
+        kit.value_row(mut v, look, "$list:$pkg", row, .AskRemove { list: list.clone(), pkg: pkg.clone() })
+        let what = removal(list, pkg)
+        if s.hold.id == named(what) {
+            let stop = if list == "protected" { " Shizuku will be able to stop it." } else { "" }
+            kit.confirm_block(mut v, look, what, "Remove $label from ${name}? Accessibility actions will no longer refuse in it for this reason.$stop",
+                "Remove $label", .Remove { list: list.clone(), pkg: pkg.clone() }, .Cancel)
+        }
+    }
+    let add: kit.Setting = kit.Setting { label: "Add an app", help: "To ${name}", state: "Choose ›" }
+    kit.value_row(mut v, look, "add:$list", add, .Add { list: list.clone() })
+}
+
+/// Access that Android gives on a page of its own, which `grant_all` can't ask for.
+priv fn special(id: str) -> bool {
+    match id {
+        "background_location" | "notification_access" | "usage_access" | "dnd" | "overlay" | "write_settings"
+            | "exact_alarms" | "battery" | "default_home" => true
+        _ => false
+    }
+}
+
+/// Granted access that can be taken back on the page its id opens.
+priv fn reopens(id: str) -> bool {
+    match id {
+        "notification_access" | "usage_access" | "dnd" | "overlay" | "write_settings" | "exact_alarms" => true
+        _ => false
+    }
+}
+
+priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    let missing: u64 = 0
+    let askable = false
+    let also = ""
+    for i in 0..slice.perms.len() {
+        if slice.perms[i].granted { continue }
+        missing += 1
+        if !special(slice.perms[i].id) {
+            // Android is asked for a blocked one too, so its tool is named as well.
+            if !slice.perms[i].blocked { askable = true }
+            let t = turns_on(slice, slice.perms[i].id)
+            if t != "" { add_name(mut also, t) }
+        }
+    }
+    let head = if slice.perms.is_empty() { "Nothing to show yet." } else if missing == 0 { "Everything is allowed." }
+        else if missing == 1 { "1 permission needs you." } else { "$missing permissions need you." }
+    // The trial has neither switch.
+    let switches = if slice.trial { "" } else { " Hub control and phone tools also have their own switches, in Agents on this phone." }
+    kit.headline(mut v, look, "headline", head, "What Opagent can ask Android for.$switches")
+
+    if missing > 0 {
+        kit.section(mut v, look, "attention", "Needs you")
+        if askable {
+            let all: kit.Setting = kit.Setting {
+                label: "Grant all", help: if also == "" { "Android asks for each one it can, one after another. Each row below says what it gives." } else { "Also turns on $also. Each row below says what it gives." }
+                state: "Ask Android ›"
+            }
+            kit.value_row(mut v, look, "grant_all", all, .GrantAll)
+        }
+    }
+    for i in 0..slice.perms.len() {
+        if slice.perms[i].granted { continue }
+        let id = slice.perms[i].id.clone()
+        let blocked = slice.perms[i].blocked
+        // A blocked row keeps the way past Android's block, which the slice words.
+        let help = next.settings_access.about(slice, id)
+        if blocked { help = "${slice.perms[i].detail}\n$help" }
+        if blocked {
+            let row: kit.Setting = kit.Setting {
+                label: slice.perms[i].label.clone(), help: help.clone(), state: "Blocked by Android · Open App info ›", waiting: true
+            }
+            kit.value_row(mut v, look, "blocked:$id", row, .Grant { id: "app_info" })
+            let again: kit.Setting = kit.Setting { label: "Try ${slice.perms[i].label} again", state: "Ask Android ›" }
+            kit.value_row(mut v, look, "again:$id", again, .Grant { id: id.clone() })
+        } else {
+            let row: kit.Setting = kit.Setting {
+                label: slice.perms[i].label.clone(), help: help.clone(), waiting: true
+                state: if slice.perms[i].partial { "Not fully allowed · Allow ›" } else { "Not allowed · Allow ›" }
+            }
+            kit.value_row(mut v, look, "need:$id", row, .Grant { id: id.clone() })
+        }
+    }
+
+    if missing < slice.perms.len() { kit.section(mut v, look, "allowed", "Allowed") }
+    for i in 0..slice.perms.len() {
+        if !slice.perms[i].granted { continue }
+        let id = slice.perms[i].id.clone()
+        let opens = reopens(id)
+        let row: kit.Setting = kit.Setting {
+            label: slice.perms[i].label.clone(), help: next.settings_access.about(slice, id)
+            state: if opens { "Allowed · Change ›" } else { "Allowed" }, disabled: !opens
+        }
+        kit.value_row(mut v, look, "ok:$id", row, .Grant { id: id.clone() })
+    }
+    if missing < slice.perms.len() {
+        let info: kit.Setting = kit.Setting { label: "App info", help: "Take a permission back in Android.", state: "Open ›" }
+        kit.value_row(mut v, look, "app_info", info, .Grant { id: "app_info" })
+    }
+}
+
+/// False for the same row again so soon: a held key, or a finger twice before the slice answered. A press that is
+/// refused here doesn't start the wait again.
+priv fn fresh(mut s: State, mut cmds: ui.Cmds<Msg>, what: str) -> bool {
+    let id = named(what)
+    if s.sent == id { return false }
+    s.sent = id
+    s.sent_turn += 1
+    cmds.after(std.time.millis(AGAIN), .Free { turn: s.sent_turn })
+    true
+}
+
+/// Rows have just moved under the finger.
+priv fn settle(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.moved = true
+    s.moved_turn += 1
+    cmds.after(std.time.millis(SETTLE), .Still { turn: s.moved_turn })
+}
+
+priv fn ask(mut s: State, mut cmds: ui.Cmds<Msg>, what: str) {
+    s.hold.id = named(what)
+    s.asked_new = true
+    s.asked_turn += 1
+    cmds.after(std.time.millis(SETTLE), .Answerable { turn: s.asked_turn })
+}
+
+/// What a press that moved rows can't be followed by at once: it would turn something on, take it back or ask Android.
+priv fn waits_for_rows(m: Msg) -> bool {
+    match m {
+        .Tools { on } => on
+        .Tool { name: _, on } => on
+        .Control { on } => on
+        .A11y { on } => on
+        .Shizuku { on } => on
+        .Undo { id: _ } | .Grant { id: _ } | .ShizukuGrant => true
+        _ => false
+    }
+}
+
+/// Each arm checks the slice again: what no longer holds sends nothing.
+pub fn on(mut s: State, _c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    // The timers are no press: they leave an open question alone.
+    match m {
+        .Free { turn } => { if turn == s.sent_turn { s.sent = ui.NO_KEY }; return }
+        .Answerable { turn } => { if turn == s.asked_turn { s.asked_new = false }; return }
+        .Still { turn } => { if turn == s.moved_turn { s.moved = false }; return }
+        _ => ()
+    }
+    // The second half of a double tap: the question stays as it is.
+    if s.asked_new && s.hold.id != ui.NO_KEY && (m is .Allow { waiting: _ } | .Remove { list: _, pkg: _ }) { return }
+    let asked = s.hold.id
+    // Any press ends an open confirmation.
+    s.hold = kit.no_hold()
+    if s.moved && waits_for_rows(m) {
+        // The question this press closed was above these rows.
+        if asked != ui.NO_KEY { settle(mut s, mut cmds) }
+        return
+    }
+    match m {
+        .Tools { on } => {
+            if slice.agents.tools is .Some(t) {
+                if t.on != on {
+                    if fresh(mut s, mut cmds, "tools") || !on { out.send(.Tools { on }) }
+                }
+            }
+        }
+        .Tool { name, on } => {
+            if slice.agents.tools is .Some(t) {
+                for i in 0..t.rows.len() {
+                    if !t.on || t.rows[i].name != name || (t.rows[i].on == on && !t.rows[i].waiting) { continue }
+                    if fresh(mut s, mut cmds, "tool $name") || !on {
+                        // "Stop waiting" goes with this press, and the rows under it move up.
+                        if !on && t.rows[i].waiting { settle(mut s, mut cmds) }
+                        out.send(.Tool { name: name.clone(), on })
+                    }
+                }
+            }
+        }
+        .AskAllow => ask(mut s, mut cmds, allowance(waiting_tools(slice)))
+        .Allow { waiting } => {
+            if slice.agents.tools is .Some(t) {
+                let what = allowance(waiting)
+                if t.on && t.lacking > 0 && waiting == waiting_tools(slice) && asked == named(what) && fresh(mut s, mut cmds, what) {
+                    out.send(.ToolsAllow)
+                }
+            }
+        }
+        .Undo { id } => {
+            for i in 0..slice.agents.changes.len() {
+                if id != "" && slice.agents.changes[i].id == id && fresh(mut s, mut cmds, "undo $id") { out.send(.ChangeUndo { id: id.clone() }) }
+            }
+        }
+        .Control { on } => {
+            if slice.agents.control is .Some(k) {
+                if k.on != on {
+                    if fresh(mut s, mut cmds, "control") || !on { out.send(.Control { on }) }
+                }
+            }
+        }
+        .A11y { on } => {
+            if slice.agents.control is .Some(k) {
+                if k.a11y.on != on {
+                    if fresh(mut s, mut cmds, "a11y") || !on { out.send(.A11y { on }) }
+                }
+            }
+        }
+        .Shizuku { on } => {
+            if slice.agents.control is .Some(k) {
+                if k.shizuku.on != on {
+                    if fresh(mut s, mut cmds, "shizuku") || !on { out.send(.Shizuku { on }) }
+                }
+            }
+        }
+        .ShizukuGrant => { if fresh(mut s, mut cmds, "shizuku_grant") { out.send(.ShizukuGrant) } }
+        .AskRemove { list, pkg } => ask(mut s, mut cmds, removal(list, pkg))
+        .Remove { list, pkg } => {
+            if slice.agents.control is .Some(k) {
+                let there = if list == "protected" { guards_have(k.guarded, pkg) } else { guards_have(k.messaging, pkg) }
+                let what = removal(list, pkg)
+                if there && asked == named(what) && fresh(mut s, mut cmds, what) {
+                    out.send(.AppGuard { list: list.clone(), pkg: pkg.clone(), on: false })
+                }
+            }
+        }
+        .Add { list } => { if fresh(mut s, mut cmds, "add $list") { out.send(.AppGuard { list: list.clone(), pkg: "", on: true }) } }
+        .Grant { id } => { if fresh(mut s, mut cmds, "grant $id") { out.send(.Grant { id: id.clone() }) } }
+        .GrantAll => { if fresh(mut s, mut cmds, "grant_all") { out.send(.GrantAll) } }
+        .Cancel => ()
+        .Fold { list } => {
+            if list == "protected" { s.protected_open = !s.protected_open } else { s.messaging_open = !s.messaging_open }
+        }
+        .Free { turn: _ } | .Answerable { turn: _ } | .Still { turn: _ } => ()
+    }
+    if asked != ui.NO_KEY && s.hold.id != asked { settle(mut s, mut cmds) }
 }
 
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }

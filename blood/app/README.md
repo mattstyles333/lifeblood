@@ -16,6 +16,7 @@ Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in 
 | `bridge.blood` | codes and commands, mirrored in `Bridge.kt` |
 | `settings.blood` | Settings' first page and the way one step in and out (Look is drawn here); the last page of the pager when the page order has none |
 | `settings_data.blood`, `settings_day.blood`, `settings_agents.blood` | slice 23, and one file of groups per builder; their rows are `../kit/settings_rows.blood` |
+| `settings_access.blood` | what each access gives agents and the hub: the only place Settings words it |
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |
 | `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt`, and the place between the pages |

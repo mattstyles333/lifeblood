@@ -12,7 +12,7 @@
 
 #include <vulkan/vulkan.h>
 
-#include "pet_spv.h"
+#include "../host/pet_spv.h"
 
 // Mirrors `PetInput`, `PetPlace` and `Theme` in Blood.
 typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; } PetInput;

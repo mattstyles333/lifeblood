@@ -218,6 +218,10 @@ static void count_idle(Gpu *g) {
 
 void targets_trim(Gpu *g, bool all) {
     if (!g->device) return;
+    if (all && g->pet.pipeline) {
+        g->DeviceWaitIdle(g->device);
+        pet_drop_images(g);
+    }
     const Targets *t = &g->targets;
     // 1 is what the last frame used.
     const uint32_t frames = all ? 0 : 2;
@@ -237,6 +241,7 @@ void targets_trim(Gpu *g, bool all) {
 void targets_close(Gpu *g, bool keep_surface) {
     Targets *t = &g->targets;
     g->DeviceWaitIdle(g->device);
+    pet_drop_images(g);
     drop_idle(g, 0, 0);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) close_stage(g, kind); // also one that was only half made
     for (uint32_t i = 0; i < t->count; i++) {
@@ -311,6 +316,7 @@ static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, 
     if (kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
     else if (kind == SCENE_GLASS) draw_glass(g, c, &p->glass);
     else draw_land(g, c, p->land.first_row);
+    if (p->pet.on[kind]) pet_lay(g, c, kind, &p->pet);
     g->CmdEndRenderPass(c);
 }
 
@@ -386,6 +392,8 @@ static bool joins(const Picture *p) { return moving(p) && (p->panels != 0 || p->
 static bool ready(Gpu *g, const Picture *p) {
     Targets *t = &g->targets;
     if (!ready_stage(g, p->hand.to)) return false;
+    if (p->hand.from < SCENE_KINDS && !ready_stage(g, p->hand.from)) return false;
+    if (!pet_targets(g, &p->pet)) return false;
     if (straight(p)) return true;
     if (!gpu_pass(g, FLAT) || !ready_texture(g, &t->scenes[p->hand.to], p->hand.to, 1)) return false;
     if (p->hand.from < SCENE_KINDS && (!ready_stage(g, p->hand.from)
@@ -441,6 +449,7 @@ static bool record_flat(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image
 
 static bool record(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image, const Picture *p) {
     Targets *t = &g->targets;
+    pet_record(g, c, &p->pet);
     if (straight(p)) {
         const uint32_t kind = p->hand.to;
         VkFramebuffer *to = &t->stages[kind].framebuffers[image];

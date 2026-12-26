@@ -22,8 +22,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -120,6 +123,13 @@ internal class HubSync(
     @Volatile
     private var generation = 0L
 
+    /**
+     * Set from a Disconnect until a Connect saves a pair: the write of the emptied pair. A sync waits for it and runs
+     * nothing if it failed; once it is on disk the saved pair decides.
+     */
+    @Volatile
+    private var forgetting: Deferred<Boolean>? = null
+
     /** What the visible home renderer last drew, replayed once Prefs finish loading on a cold start. */
     @Volatile
     private var lastDrawnIds: List<String> = emptyList()
@@ -160,6 +170,7 @@ internal class HubSync(
             prefsStore.data.collect { prefs ->
                 val on = prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()
                 if (lastOn == on) return@collect
+                val atStart = lastOn == null
                 lastOn = on
                 configured = on
                 updateStatus { it.copy(configured = on) }
@@ -175,6 +186,7 @@ internal class HubSync(
                 } else {
                     stopQuoteTicker()
                     HubScheduler.cancel(app)
+                    if (atStart) finishDisconnect()
                 }
             }
         }
@@ -323,6 +335,7 @@ internal class HubSync(
             when (outcome) {
                 is HubSyncOutcome.Ok -> {
                     generation++
+                    forgetting = null
                     configured = true
                     updateStatus { it.copy(configured = true) }
                     lastForegroundAtMs = nowMs()
@@ -345,26 +358,61 @@ internal class HubSync(
 
     /**
      * Settings › Hub: Disconnect — stops the background sync and forgets the pair and hub state.
-     * The file clear and the Prefs write wait for any sync in flight (the same Mutex), so a late
-     * reply can never restore the old hub's state afterwards.
+     * The emptied pair is written at once, so that a process death can't undo it. The file clear
+     * waits for any sync in flight (the same Mutex), so a late reply can never restore the old
+     * hub's state afterwards.
      */
     fun disconnect() {
         HubAttempt.abort()
+        // Before the generation: a sync that reads the new one also sees this.
+        forgetting = scope.async { forgetPair() }
         generation++
         configured = false
         lastForegroundAtMs = 0L
         stopQuoteTicker()
         HubScheduler.cancel(app)
         updateStatus { HubStatus(configured = false) }
+        scope.launch { syncLock.withLock { forget() } }
+    }
+
+    /** False: a Disconnect still isn't on disk, so a restart now could bring the hub back. */
+    suspend fun disconnectStored(): Boolean {
+        val write = forgetting ?: return true
+        if (write.await()) return true
+        // The retry waits for a Connect in hand: one that saved a pair has cleared the flag, and its pair stays.
+        return syncLock.withLock {
+            val now = forgetting
+            now == null || now.await() || forgetPair()
+        }
+    }
+
+    private suspend fun forgetPair(): Boolean = try {
+        prefsStore.update { it.copy(hubAddress = "", hubToken = "") }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Only under syncLock. The sync state goes last: it is what shows that the rest may still be there. */
+    private suspend fun forget() {
+        clearFeed()
+        eventsStore.clear()
+        clearConfig()
+        runCatching { push.clear() }
+        forgetPair()
+        stateStore.clear()
+        updateStatus { HubStatus(configured = false) }
+    }
+
+    /** At process start with no pair saved: a Disconnect the last process didn't live to finish. */
+    private fun finishDisconnect() {
         scope.launch {
             syncLock.withLock {
-                clearFeed()
-                eventsStore.clear()
-                stateStore.clear()
-                clearConfig()
-                runCatching { push.clear() }
-                runCatching { prefsStore.update { it.copy(hubAddress = "", hubToken = "") } }
-                updateStatus { HubStatus(configured = false) }
+                val prefs = runCatching { prefsStore.data.first() }.getOrNull() ?: return@withLock
+                val paired = prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()
+                if (!paired && stateStore.read().lastSyncAtMs != null) forget()
             }
         }
     }
@@ -447,6 +495,9 @@ internal class HubSync(
         if (BuildConfig.TRIAL) return HubSyncOutcome.NotConfigured
         val outcome = syncLock.withLock {
             HubScheduler.onSyncStarted()
+            // Read before the pair: a Disconnect from here on makes this sync stale.
+            val since = generation
+            if (forgetting?.await() == false) return@withLock HubSyncOutcome.NotConfigured
             val prefs = runCatching { prefsStore.data.first() }.getOrNull()
                 ?: return@withLock HubSyncOutcome.NotConfigured
             if (prefs.hubAddress.isEmpty() || prefs.hubToken.isEmpty()) {
@@ -459,7 +510,7 @@ internal class HubSync(
                 trigger = trigger,
                 background = background,
                 fresh = false,
-                expectedGeneration = generation,
+                expectedGeneration = since,
             )
         }
         // The lock is released: a `do` item that ran or resolved (or acks over budget) asks for one
@@ -531,6 +582,8 @@ internal class HubSync(
                 sentEvents = events.take(count.coerceAtLeast(0))
                 request = buildRequest(null, sentEvents)
             }
+            // Disconnected while the request was being made: nothing is sent.
+            if (expectedGeneration != generation) return HubSyncOutcome.NotConfigured
             requestStartMs = SystemClock.elapsedRealtime()
             val reply = client.sync(address, token, request.toString())
             when (reply) {
@@ -550,7 +603,15 @@ internal class HubSync(
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured
                         try {
                             if (fresh) withContext(Dispatchers.IO) { clearConfig() }
-                            prefsStore.update { it.copy(hubAddress = address, hubToken = token, hubDeviceId = deviceId) }
+                            // Asked again inside the write: a Disconnect's own write must not be followed by this one.
+                            // Not cancellable, so that a saved pair always clears the flag a retry reads.
+                            withContext(NonCancellable) {
+                                prefsStore.update {
+                                    if (!HubAttempt.isCurrent(connectAttempt)) return@update it
+                                    it.copy(hubAddress = address, hubToken = token, hubDeviceId = deviceId)
+                                }
+                                if (HubAttempt.isCurrent(connectAttempt)) forgetting = null
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {

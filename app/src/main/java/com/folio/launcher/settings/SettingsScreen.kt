@@ -1,5 +1,10 @@
 package com.folio.launcher.settings
 
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.folio.launcher.face.switchHome
+import com.folio.launcher.face.Face
+import com.folio.launcher.FolioApp
 import com.folio.launcher.data.PhoneToolsState
 import android.content.Context
 import android.content.ClipboardManager
@@ -252,6 +257,7 @@ fun SettingsScreen(
                             onHomeStyle(if (state.homeStyle == HomeStyle.Sessions) HomeStyle.Print else HomeStyle.Sessions)
                         }
                     }
+                    if (!BuildConfig.TRIAL) NewHomeRow()
                     // Hidden, the clock's invisible slot is the way into Settings: say so where it's switched off.
                     SwitchRow(
                         "Show clock",
@@ -524,6 +530,33 @@ fun SettingsScreen(
             onDismiss = { openCodeForm = false },
         )
     }
+    }
+}
+
+/** To the Blood home. Dimmed, with the reason, where it can't be shown; choosing it restarts Opagent. */
+@Composable
+private fun NewHomeRow() {
+    val app = LocalContext.current.applicationContext as FolioApp
+    val face = app.face ?: return
+    val why = remember(face) { face.noBlood() }
+    val scope = rememberCoroutineScope()
+    var failed by remember { mutableStateOf(false) }
+    var switching by remember { mutableStateOf(false) }
+    SettingsRow(
+        "New home",
+        why ?: if (failed) "Couldn't save; home unchanged. Try again." else "Use it instead of this one. Opagent restarts.",
+        enabled = why == null,
+    ) {
+        if (why == null && !switching) {
+            switching = true
+            scope.launch {
+                try {
+                    failed = !app.switchHome(Face.BLOOD)
+                } finally {
+                    switching = false
+                }
+            }
+        }
     }
 }
 

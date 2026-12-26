@@ -66,18 +66,22 @@ pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<
 
 /// `label` says what holding does, such as "Hold to send". `item` numbers what it acts on, so a
 /// hold never passes to the next item; two buttons on one screen need different numbers. Give `hold` from the screen's state and send every step back to `Hold.on`.
-pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, item: u64, hold: Hold, send: |HoldStep| -> Msg from {}) {
+/// A `quiet` one is drawn in the page's ink, for taking something away. `said` is its screen reader name when that says
+/// more than `label`.
+pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, item: u64, hold: Hold, send: |HoldStep| -> Msg from {}, quiet: bool = false, said: str = "") {
     let id = hit_id(v, key)
     // A finger on this button lets go of whatever it was holding, even if the item under it has changed since.
     let down = hold.id == id
     let on = down && hold.item == item
     let h = control_h(look, .Body)
+    let tint = if quiet { look.ink } else { look.accent }
     let clip = v.style(ui.Style {
         radius: look.corner_control
         clip_children: true
-        bg: .Some(look.accent.with_alpha(0.03))
-        border_w: 1.5
-        border: .Some(look.accent)
+        // A quiet one has no ground of its own, so that it stands lighter than the buttons beside it.
+        bg: .Some(tint.with_alpha(if quiet { 0.0 } else { 0.03 }))
+        border_w: if quiet { 1.0 } else { 1.5 }
+        border: .Some(if quiet { tint.with_alpha(0.3) } else { tint })
     })
     v.stack(key, ui.Box { h: .Fixed { pt: h }, style: clip }) { mut v =>
         // Fills as the time runs, and empties fast from wherever it got to.
@@ -85,15 +89,18 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
             enter: ui.motion.Spring { duration: 0.8, bounce: 0.0 }
             exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 }
         }))
-        v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fixed { pt: 2.0 }, .Fr { n: 1.0 - full }]) { mut v =>
-            v.decorative()
-            let bar = v.style(ui.Style { bg: .Some(look.accent.with_alpha(0.11)) })
-            v.rect("done", ui.Box { w: .Fill, h: .Fill, style: bar })
-            let front = v.style(ui.Style { bg: .Some(look.accent.with_alpha(ui.clamp01(full * 12.0))) })
-            v.rect("front", ui.Box { w: .Fill, h: .Fill, style: front })
-            v.spacer("left", .Fill, .Fill)
+        // A quiet one draws no fill at rest: an empty share of the grid still painted the whole button.
+        if !quiet || full > 0.001 {
+            v.grid("fill", ui.Box { w: .Fill, h: .Fill }, [.Fr { n: full }, .Fixed { pt: 2.0 }, .Fr { n: 1.0 - full }]) { mut v =>
+                v.decorative()
+                let bar = v.style(ui.Style { bg: .Some(tint.with_alpha(0.11)) })
+                v.rect("done", ui.Box { w: .Fill, h: .Fill, style: bar })
+                let front = v.style(ui.Style { bg: .Some(tint.with_alpha(ui.clamp01(full * 12.0))) })
+                v.rect("front", ui.Box { w: .Fill, h: .Fill, style: front })
+                v.spacer("left", .Fill, .Fill)
+            }
         }
-        press_target(mut v, look, label, 0.0, look.corner_control, send(.Tap { id, item }))
+        press_target(mut v, look, if said == "" { label.clone() } else { said.clone() }, 0.0, look.corner_control, send(.Tap { id, item }))
         v.on_drag() { ev =>
             match ev.kind {
                 .Start => .Some(send(.Down { id, item }))
@@ -105,6 +112,7 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
         v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
             let words = ui.Style { color: .Some(look.ink), font: ui.Font { face: look.title.face, ..look.font(.Body, .Center) } }
             v.text_box("label", label, .Fill, .Hug, v.style(words))
+            v.decorative()
         }
         v.decorative()
     }

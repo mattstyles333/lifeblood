@@ -107,10 +107,8 @@ void main() {
         n = normalize(n + 0.35 * vec3(fine - 0.5, grit - 0.5, noise(q * 9.0) - 0.5));
         vec3 c = base * ground_light(n) * (0.70 + 0.30 * smoothstep(-0.9, -0.15, at.y));
         c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8)) * step(-0.3, at.y);
-        // Its foot goes into the land under it, with no line.
-        float alpha = smoothstep(-0.90, -0.48, at.y + 0.22 * (fine - 0.5) + 0.25 * (broad - 0.5));
-        if (alpha < 0.004) discard;
-        colour = vec4((as_land(c) + (grit - 0.5) / 255.0) * alpha, alpha);
+        // Opaque to its foot, which is below the window.
+        colour = vec4(as_land(c) + (grit - 0.5) / 255.0, 1.0);
         return;
     }
     if (kind == TUFT) {

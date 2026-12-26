@@ -131,12 +131,21 @@ internal class FaceLedger(context: Context) {
         restart()
     }
 
+    /** Why the Blood home can't be chosen here, or null. */
+    fun noBlood(): String? = when {
+        FORCE_CLASSIC -> "Not switched on in this version"
+        !vulkan() -> "This phone can't run it: it needs Vulkan 1.1"
+        else -> null
+    }
+
     /** The owner picks a home; the process restarts into it. False, and no restart, if it couldn't be saved. */
     @Synchronized
     fun choose(choice: Face): Boolean {
         dropPipelines()
-        val saved = runCatching { write(read().chosen(choice)) }.getOrDefault(false)
-        if (saved) restart()
+        val before = read()
+        val saved = runCatching { write(before.chosen(choice)) }.getOrDefault(false)
+        // A failed commit() still changes what is held in memory, which a later write would put on disk.
+        if (saved) restart() else runCatching { write(before) }
         return saved
     }
 
@@ -172,7 +181,7 @@ internal class FaceLedger(context: Context) {
      */
     fun restart() = Process.killProcess(Process.myPid())
 
-    /** Before any scene opens: a cache that passes its checksum can still crash the driver. */
+    /** A cache that passes its checksum can still crash the driver. */
     private fun dropPipelines() {
         runCatching { pipelineCache(app).delete() }
     }

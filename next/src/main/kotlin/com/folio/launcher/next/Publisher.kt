@@ -93,7 +93,7 @@ private data class GridInput(
 )
 
 /** Every slice there is. Settings' is sent only while it is on screen. A page's own is sent only while it or its neighbour is on screen. */
-internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
+internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, pet: Flow<PetSlice>, ears: Ears, tokens: AskTokens): List<Slice<*>> {
     val book = IconBook()
     val app = model.getApplication<FolioApp>()
     fun <T : Any> of(pick: (HomeUiState) -> T): Flow<T> = model.state.map { pick(it) }
@@ -102,6 +102,7 @@ internal fun slices(model: HomeViewModel, look: Flow<LookSlice>, ears: Ears, tok
     val apps = of { it.apps to it.hiddenPackages }.distinctUntilChanged()
     return listOf(
         json(Bridge.LOOK, look),
+        json(Bridge.PET, pet),
         json(Bridge.ONBOARDING, Onboarding.slices(model)),
         json(Bridge.PAGES, of(::pagesSlice)),
         json(Bridge.HOME, of(::homeSlice)),

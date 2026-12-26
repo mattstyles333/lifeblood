@@ -47,6 +47,9 @@ pub struct HomeBlock {
     @std.Json(rename: "aiLabel") pub ai_label: str = ""
     pub ais: Vec<AiChoice> = []
     pub hidden: Vec<KeyLabel> = []
+    /// The owner wants the Sessions page; never true without OpenCode.
+    pub sessions: bool = false
+    @std.Json(rename: "openCodeSet") pub open_code_set: bool = false
     @std.Json(rename: "usageAccess") pub usage_access: bool = false
     @std.Json(rename: "mediaAccess") pub media_access: bool = false
 }
@@ -56,6 +59,8 @@ pub struct OpenCode {
     pub set: bool = false
     pub status: str = ""
     pub ok: bool = false
+    /// "not_set", "checking", "ok", "refused" or "unreachable".
+    pub state: str = ""
 }
 
 @derive(std.Json)
@@ -178,6 +183,8 @@ pub struct Action {
     pub label: str = ""
     pub missing: str = ""
     pub grantable: bool = false
+    /// The `settings_access` ids of what the action lacks.
+    pub access: Vec<str> = []
 }
 
 @derive(std.Json)
@@ -211,6 +218,8 @@ pub struct Perm {
     pub detail: str = ""
     pub granted: bool = false
     pub blocked: bool = false
+    /// Some of the group is allowed and some isn't.
+    pub partial: bool = false
 }
 
 @derive(std.Json)

@@ -1,13 +1,13 @@
 /// Home lines and day, Connections, and Health and sounds: one step in from Settings, which draws the heading and the way
-/// back above what `draw` adds. Each page is one panel with one large thing at its top. Every value drawn is the slice's,
+/// back above what `draw` adds. Each page has one large sentence at its top. Every value drawn is the slice's,
 /// so nothing looks saved until the shell says it is.
 namespace next.settings_day
 
 @derive(Copy)
 pub enum Msg {
     Hold(kit.HoldStep)
-    /// The time to tap a second time on a held button has passed.
-    Forget
+    /// The time to tap a second time on a held button has passed, for the tap numbered `turn`.
+    Forget { turn: u64 }
     ConnectOpenCode
     ConnectHub
     Sync
@@ -34,8 +34,10 @@ pub struct State {
     pub hold: kit.Hold = kit.no_hold()
     /// The held button tapped once, 0 for none: it says that another tap confirms.
     asked: u64 = 0
-    /// The part last pressed, so that "Saving…" and a refusal show beside it, 0 for none.
-    last: u64 = 0
+    /// Counts first taps, so that one button's time running out leaves another's prompt alone.
+    turn: u64 = 0
+    /// A held button has just sent its command.
+    pub sent: bool = false
     /// The rain value under a dragging finger.
     drag: Option<u64> = .None
 }
@@ -44,14 +46,6 @@ const OPENCODE: u64 = 1
 const HUB: u64 = 2
 const JEV: u64 = 3
 
-const SOURCES: u64 = 11
-const GYM: u64 = 12
-const RAIN: u64 = 13
-const FILE: u64 = 14
-const ROUTINE: u64 = 15
-const PLACES: u64 = 16
-const VOICE: u64 = 17
-
 const RAIN_LOW: u64 = 30
 const RAIN_HIGH: u64 = 90
 const RAIN_STEP: u64 = 10
@@ -59,95 +53,33 @@ const RAIN_STEP: u64 = 10
 const DAYS: [str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 const SHORT: [str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-/// Whether the group's page is here. Until it is, its row opens today's Settings.
-pub fn drawn(group: next.settings.Group) -> bool {
-    match group {
-        .Day | .Links | .Health => true
-        .Top | .Look | .Home | .Agents | .Perms | .About => false
-    }
-}
-
 pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.settings.Group, mut v: ui.View<Msg>) {
-    // Keyed "ask_panel" so that the scene softens what lies under it.
-    if group is .Links && slice.links.open_code.set && !slice.links.open_code.ok {
-        kit.ask_panel(mut v, c.look, "ask_panel") { mut v => draw_links(s, c, slice, mut v) }
-        return
-    }
-    kit.panel(mut v, c.look, "ask_panel") { mut v =>
-        match group {
-            .Day => draw_day(s, c, slice, mut v)
-            .Links => draw_links(s, c, slice, mut v)
-            .Health => draw_health(s, c, slice, mut v)
-            .Top | .Look | .Home | .Agents | .Perms | .About => ()
-        }
+    match group {
+        .Day => draw_day(s, c, slice, mut v)
+        .Links => draw_links(s, c, slice, mut v)
+        .Health => draw_health(s, c, slice, mut v)
+        .Top | .Look | .Home | .Agents | .Perms | .About => ()
     }
 }
 
-// Parts the row kit doesn't have.
-
-/// The one large thing on a page. It fills its row, so it is never cut to dots.
-priv fn headline(mut v: ui.View<Msg>, c: next.Ctx, key: str, words: str, tone: kit.Tone = .Ink) {
-    let font = c.look.font(.Title)
-    let by: f32 = if c.look.pt(c.look.title.size) > c.look.title.size * 1.4 { 1.0 } else { 1.45 }
-    let large = ui.Font {
-        size_pt: font.size_pt * by, line_height: font.line_height * by, letter_spacing: font.letter_spacing * by, ..font
-    }
-    v.text_box(key, words, .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.colour(tone)), font: large }))
-    v.describe_heading()
-}
-
-priv fn part(mut v: ui.View<Msg>, c: next.Ctx, key: str, name: str) {
-    v.col(key, ui.Box { gap: 8.0, pad: ui.Insets { top: 8.0 } }) { mut v =>
-        kit.divider(mut v, c.look, "line")
-        kit.text(mut v, c.look, "name", .Body, name, .Soft)
-        v.describe_heading()
-    }
-}
-
-/// "Saving…", why it failed and why a press was refused, beside the part that was pressed.
-priv fn said(mut v: ui.View<Msg>, c: next.Ctx, key: str, saving: str, notice: str) {
-    kit.notice_line(mut v, c.look, "$key-saving", saving)
-    kit.notice_line(mut v, c.look, "$key-notice", notice, .Accent)
-}
-
-/// A button whose TalkBack name says more than the words on it. `on` draws it as a choice that is taken.
-priv fn pick(mut v: ui.View<Msg>, c: next.Ctx, key: str, name: str, seen: str, on: bool, locked: bool, w: ui.Sizing, move msg: Msg) {
-    let look = c.look
-    let tall = std.num.max<f32>(kit.TOUCH, look.pt(look.body.size) * look.body.line + 22.0)
-    let shape = v.style(ui.Style {
-        bg: .Some(if on { look.ink } else { look.ink.with_alpha(look.wash) })
-        border_w: 1.0
-        border: .Some(if on { look.ink } else { look.ink.with_alpha(0.3) })
-        radius: look.corner_control
-        opacity: if locked { 0.45 } else { 1.0 }
-    })
-    v.stack(key, ui.Box { w, h: .Fixed { pt: tall }, style: shape }) { mut v =>
-        let none = ui.Color.clear()
-        if locked {
-            // Unseen words, so that a screen reader still hears what is chosen.
-            v.text_box("name", name, .Fill, .Fill, v.style(ui.Style { color: .Some(none), font: ui.Font.sized(1.0, look.body.face) }))
-        } else {
-            let under = v.style(ui.Style {
-                bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.2))
-                color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
-                radius: look.corner_control
-                font: ui.Font.sized(1.0, look.body.face)
-            })
-            v.button_box("hit", name, .Fill, .Fill, under, move msg)
-        }
-        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center }) { mut v =>
-            let words = ui.Style { color: .Some(if on { look.ground } else { look.ink }), font: look.font(.Body, .Center) }
-            v.text_box("label", seen, .Fill, .Hug, v.style(words))
-            v.decorative()
-        }
-    }
+/// A button on these pages: its words are what is seen, `name` what a screen reader hears.
+priv fn pick(mut v: ui.View<Msg>, c: next.Ctx, key: str, name: str, seen: str, chosen: bool, locked: bool, move msg: Msg) {
+    kit.wide_button(mut v, c.look, key, seen, .Quiet, move msg, name, .Fill, chosen, locked)
 }
 
 /// A held button. A tap asks for a second one, which is how a screen reader presses it, and that is said on screen too.
-priv fn held(mut v: ui.View<Msg>, s: State, c: next.Ctx, key: str, label: str, does: str, item: u64) {
-    let row = kit.Setting { label: label.clone(), help: does.clone() }
-    kit.held_row(mut v, c.look, key, row, item, s.hold) { step => .Hold(step) }
+priv fn held(mut v: ui.View<Msg>, s: State, c: next.Ctx, key: str, label: str, name: str, item: u64) {
+    kit.held_row(mut v, c.look, key, label, name, item, s.hold) { step => .Hold(step) }
     if s.asked == item { kit.notice_line(mut v, c.look, "$key-again", "Tap once more to confirm, or hold.", .Accent) }
+}
+
+/// Puts away what was begun here: a held button half asked for, a drag.
+pub fn leave(mut s: State) {
+    // Lets go without starting the hold's count again, so the timer of a dropped hold never matches the next one.
+    s.hold.id = ui.NO_KEY
+    s.hold.item = 0
+    s.asked = 0
+    s.drag = .None
 }
 
 // Home lines and day.
@@ -157,77 +89,89 @@ priv fn locked(day: next.settings.Day) -> bool { day.busy || day.why != "" }
 priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
     let day = slice.day
     if day.sources.is_empty() {
-        if day.why != "" { headline(mut v, c, "why", day.why) }
+        kit.headline(mut v, c.look, "headline", if day.why != "" { "${day.why}." } else { "Nothing to show yet." })
         return
     }
     let off = locked(day)
     let on: u64 = 0
     for i in 0..day.sources.len() { if day.sources[i].on { on += 1 } }
-    headline(mut v, c, "count", "$on of ${day.sources.len()}")
-    kit.text(mut v, c.look, "of", .Body, "kinds of line on Home", .Soft)
-    kit.notice_line(mut v, c.look, "why", day.why, .Accent)
-    // Always shown, whatever was pressed.
-    kit.notice_line(mut v, c.look, "saving", day.saving)
-    for i in 0..day.sources.len() {
-        let src = day.sources[i]
-        v.col_ix(i, ui.Box { gap: 8.0 }) { mut v =>
-            let row = kit.Setting { label: src.label.clone(), disabled: off }
-            kit.switch_row(mut v, c.look, "source", row, src.on) { want => .Source { i, on: want } }
-        }
-    }
-    if s.last == SOURCES { said(mut v, c, "sources", day.saving, slice.notice) }
-
-    if day.gym_days.len() == 7 {
-        part(mut v, c, "gym", "Gym days")
-        v.grid("week", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }, [.Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }, .Fr { n: 1.0 }]) { mut v =>
-            for i in 0..7u64 {
-                let chosen = day.gym_days[i]
-                let name = "${DAYS[i]}, ${if chosen { "a gym day" } else { "not a gym day" }}"
-                v.col_ix(i, ui.Box {}) { mut v => pick(mut v, c, "day", name, SHORT[i], chosen, off, .Fill, .GymDay { i }) }
+    let count = "$on of ${day.sources.len()} kinds of line ${if on == 1 { "is" } else { "are" }} on Home."
+    kit.headline(mut v, c.look, "headline", if day.why != "" { "${day.why}." } else { count.clone() })
+    v.col("sources", ui.Box { gap: 4.0 }) { mut v =>
+        for i in 0..day.sources.len() {
+            let src = day.sources[i]
+            v.col_ix(i, ui.Box {}) { mut v =>
+                let row = kit.Setting { label: src.label.clone(), disabled: off }
+                kit.switch_row(mut v, c.look, "source", row, src.on) { want => .Source { i, on: want } }
             }
         }
-        if s.last == GYM { said(mut v, c, "gym", day.saving, slice.notice) }
     }
 
-    part(mut v, c, "rain", "Rain warning")
-    draw_rain(s, c, day, mut v)
-    if s.last == RAIN { said(mut v, c, "rain", day.saving, slice.notice) }
+    if day.gym_days.len() == 7 {
+        kit.section(mut v, c.look, "gym", "Gym days")
+        // Large text takes fewer to a line, so no day's name is broken in two.
+        let large = c.look.pt(c.look.body.size) > c.look.body.size * 1.4
+        v.col("week", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            let across: u64 = if large { 3 } else { 4 }
+            let each = (c.width - c.look.page_pad * 2.0 - 8.0 * (across.to_f32() - 1.0)) / across.to_f32()
+            for r in 0..(7 + across - 1) / across {
+                v.row_ix(r, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                    for k in 0..across {
+                        let i = r * across + k
+                        if i >= 7 { break }
+                        let chosen = day.gym_days[i]
+                        let name = "${DAYS[i]}, ${if chosen { "a gym day" } else { "not a gym day" }}"
+                        v.col_ix(i, ui.Box { w: .Fixed { pt: each } }) { mut v => pick(mut v, c, "day", name, SHORT[i], chosen, off, .GymDay { i }) }
+                    }
+                }
+            }
+        }
+    }
 
-    part(mut v, c, "notes", "Notes")
+    kit.section(mut v, c.look, "rain", "Rain warning")
+    draw_rain(s, c, day, mut v)
+
+    kit.section(mut v, c.look, "notes", "Notes")
     let filing = kit.Setting { label: "File my notes automatically", help: "Let the hub file new notes", disabled: off }
     kit.switch_row(mut v, c.look, "file", filing, day.auto_file) { want => .AutoFile { on: want } }
-    if s.last == FILE { said(mut v, c, "file", day.saving, slice.notice) }
     if day.voice != "" {
         kit.text(mut v, c.look, "voice-name", .Body, "Voice notes are written down by")
         let hub = day.voice == "hub"
         v.row("voice", ui.Box { gap: 8.0 }) { mut v =>
-            pick(mut v, c, "hex", "Voice notes by Hex on this phone${if !hub { ", chosen" } else { "" }}", "Hex", !hub, false, .Fill, .Voice { hub: false })
-            pick(mut v, c, "hub", "Voice notes by your hub${if hub { ", chosen" } else { "" }}", "Your hub", hub, false, .Fill, .Voice { hub: true })
+            pick(mut v, c, "hex", "Hex: voice notes on this phone${if !hub { ", chosen" } else { "" }}", "Hex", !hub, false, .Voice { hub: false })
+            pick(mut v, c, "hub", "Your hub writes down voice notes${if hub { ", chosen" } else { "" }}", "Your hub", hub, false, .Voice { hub: true })
         }
         kit.notice_line(mut v, c.look, "voice-why", day.voice_why, .Soft)
-        if s.last == VOICE { said(mut v, c, "voice", "", slice.notice) }
     }
 
     if day.routine is .Some(r) {
-        part(mut v, c, "routine", "Routine")
+        kit.section(mut v, c.look, "routine", "Routine")
         let row = kit.Setting { label: "Nudges", help: r.summary.clone() }
         kit.switch_row(mut v, c.look, "nudges", row, r.on) { want => .Routine { on: want } }
-        if s.last == ROUTINE { said(mut v, c, "routine", "", slice.notice) }
+        // The trial has no hub to tell.
+        if slice.agents.control is .Some(_) {
+            kit.text(mut v, c.look, "woke", .Meta, "With Nudges on, your hub is told when you woke.", .Soft)
+        }
     }
 
     if day.places is .Some(p) {
-        part(mut v, c, "places", "Places")
-        let row = kit.Setting { label: "Notice where you are", help: p.place.clone() }
+        kit.section(mut v, c.look, "places", "Places")
+        let row = kit.Setting { label: "Behave by place", help: "Changes the ringer and the page next to home" }
         kit.switch_row(mut v, c.look, "notice-places", row, p.on) { want => .Places { on: want } }
-        for i in 0..p.rows.len() {
-            let place = p.rows[i]
-            v.col_ix(i, ui.Box { gap: 8.0 }) { mut v =>
-                // The shell's label, "Home is here", says what the press does.
-                kit.button(mut v, c.look, "here", place.label, .Quiet, .Here { i })
-                if place.detail != "" { kit.text(mut v, c.look, "detail", .Meta, place.detail, .Soft) }
+        if slice.agents.control is .Some(_) {
+            kit.text(mut v, c.look, "told", .Meta, "On or off, your hub is told when you arrive at or leave a saved place.", .Soft)
+        }
+        kit.text(mut v, c.look, "where", .Meta, p.place.clone(), .Soft)
+        v.col("here", ui.Box { gap: 8.0 }) { mut v =>
+            for i in 0..p.rows.len() {
+                let place = p.rows[i]
+                v.col_ix(i, ui.Box { gap: 6.0 }) { mut v =>
+                    // The shell's label, "Home is here", says what the press does.
+                    kit.wide_button(mut v, c.look, "here", place.label, .Quiet, .Here { i })
+                    if place.detail != "" { kit.text(mut v, c.look, "detail", .Meta, place.detail, .Soft) }
+                }
             }
         }
-        if s.last == PLACES { said(mut v, c, "places", "", slice.notice) }
     }
 }
 
@@ -235,12 +179,12 @@ priv fn rain_key(pct: u64) -> str { "rain-$pct" }
 
 /// The track's node. Its key carries the value it was drawn with, which is what a drag starts from.
 priv fn rain_id(pct: u64) -> ui.Id {
-    next.within(.Settings).child("day").child("sub").child("ask_panel").child("body").child(rain_key(pct)).child("hit")
+    next.within(.Settings).child("frame").child("body").child("day").child("sub").child(rain_key(pct)).child("hit")
 }
 
 priv fn rain_now(day: next.settings.Day) -> u64 { std.num.clamp(day.rain_pct, 30, 90).to_u64() }
 
-priv fn track_width(c: next.Ctx) -> f32 { c.width - 2.0 * c.look.page_pad - 2.0 * (c.look.gap + 4.0) }
+priv fn track_width(c: next.Ctx) -> f32 { c.width - 2.0 * c.look.page_pad }
 
 priv fn draw_rain(s: State, c: next.Ctx, day: next.settings.Day, mut v: ui.View<Msg>) {
     let off = locked(day)
@@ -277,8 +221,8 @@ priv fn draw_rain(s: State, c: next.Ctx, day: next.settings.Day, mut v: ui.View<
     v.row("steps", ui.Box { gap: 8.0 }) { mut v =>
         let lower = if saved >= RAIN_LOW + RAIN_STEP { saved - RAIN_STEP } else { RAIN_LOW }
         let higher = std.num.min<u64>(saved + RAIN_STEP, RAIN_HIGH)
-        pick(mut v, c, "less", "Warn from a lower chance of rain, $lower%. Now $saved%", "Lower", false, off || saved == RAIN_LOW, .Fill, .Rain { pct: lower })
-        pick(mut v, c, "more", "Warn from a higher chance of rain, $higher%. Now $saved%", "Higher", false, off || saved == RAIN_HIGH, .Fill, .Rain { pct: higher })
+        pick(mut v, c, "less", "Lower: warn from a $lower% chance of rain. Now $saved%", "Lower", false, off || saved == RAIN_LOW, .Rain { pct: lower })
+        pick(mut v, c, "more", "Higher: warn from a $higher% chance of rain. Now $saved%", "Higher", false, off || saved == RAIN_HIGH, .Rain { pct: higher })
     }
 }
 
@@ -287,22 +231,27 @@ priv fn draw_rain(s: State, c: next.Ctx, day: next.settings.Day, mut v: ui.View<
 priv fn draw_links(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
     let links = slice.links
     let code = links.open_code
-    kit.text(mut v, c.look, "code-name", .Body, "OpenCode", .Soft)
-    let tone: kit.Tone = if code.set && !code.ok { .Accent } else { .Ink }
-    if code.ok { headline(mut v, c, "code-status", code.status, tone) }
-    else {
-        kit.row(mut v, c.look, "code-state", "OpenCode: ${code.status}", .ConnectOpenCode) { mut v => headline(mut v, c, "code-status", code.status, tone) }
-    }
-    if code.set {
-        pick(mut v, c, "code-connect", "Change the OpenCode connection", "Change", false, false, .Fill, .ConnectOpenCode)
-        held(mut v, s, c, "code-off", "Hold: disconnect", "Disconnects OpenCode from this phone", OPENCODE)
+    let line = if code.ok { "OpenCode is connected." }
+        else if !code.set { "OpenCode isn't set up." }
+        else if code.state == "refused" { "OpenCode refused the password." }
+        else if code.state == "unreachable" { "OpenCode isn't answering." }
+        else if code.state == "checking" { "Checking OpenCode." }
+        else { "OpenCode isn't connected." }
+    kit.headline(mut v, c.look, "headline", line, if code.ok { code.status.clone() } else { "" })
+    // The accent is for the one thing that puts it right.
+    if !code.set {
+        kit.wide_button(mut v, c.look, "code-connect", "Connect OpenCode", .Filled, .ConnectOpenCode)
+    } else if code.state == "refused" {
+        kit.wide_button(mut v, c.look, "code-connect", "Enter the password again", .Filled, .ConnectOpenCode, "Enter the password again for OpenCode")
+    } else if code.state == "unreachable" {
+        kit.wide_button(mut v, c.look, "code-connect", "Check the connection", .Filled, .ConnectOpenCode, "Check the connection to OpenCode")
     } else {
-        kit.button(mut v, c.look, "code-connect", "Connect OpenCode", .Filled, .ConnectOpenCode)
+        pick(mut v, c, "code-connect", "Change the OpenCode connection", "Change the connection", false, false, .ConnectOpenCode)
     }
-    if s.last == OPENCODE { said(mut v, c, "code", "", slice.notice) }
+    if code.set { held(mut v, s, c, "code-off", "Hold to disconnect", "Hold to disconnect OpenCode", OPENCODE) }
 
     if links.hub is .Some(h) {
-        part(mut v, c, "hub", "Hub")
+        kit.section(mut v, c.look, "hub", "Hub")
         if h.set {
             let state = if h.syncing { "${h.status}\nSyncing…" } else { "${h.status}\nTap to sync now" }
             kit.value_row(mut v, c.look, "sync", kit.Setting { label: "Your hub", state, disabled: h.syncing }, .Sync)
@@ -311,19 +260,21 @@ priv fn draw_links(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.
             kit.text(mut v, c.look, "hub-status", .Body, h.status)
         }
         kit.notice_line(mut v, c.look, "hub-said", h.notice, .Accent)
-        if h.set { pick(mut v, c, "hub-change", "Change the hub connection", "Change", false, false, .Fill, .ConnectHub) }
-        else { kit.button(mut v, c.look, "hub-connect", "Connect hub", .Quiet, .ConnectHub) }
-        if h.set { held(mut v, s, c, "hub-off", "Hold: disconnect", "Disconnects the hub from this phone", HUB) }
-        if s.last == HUB { said(mut v, c, "hub", "", slice.notice) }
+        kit.text(mut v, c.look, "hub-sends", .Meta, next.settings_access.EVERY_SYNC, .Soft)
+        if h.set {
+            pick(mut v, c, "hub-change", "Change the hub connection", "Change the connection", false, false, .ConnectHub)
+            held(mut v, s, c, "hub-off", "Hold to disconnect", "Hold to disconnect the hub", HUB)
+        } else {
+            kit.wide_button(mut v, c.look, "hub-connect", "Connect hub", .Quiet, .ConnectHub)
+        }
     }
 
-    part(mut v, c, "jev", "Jev key")
+    kit.section(mut v, c.look, "jev", "Jev key")
     let jev = links.jev
     kit.text(mut v, c.look, "jev-status", .Body, jev.status)
     if jev.state == "checking" { kit.progress(mut v, c.look, "checking", "Checking the key") }
-    else if jev.state != "ready" { pick(mut v, c, "paste", "Paste the key from the clipboard", "Paste key", false, false, .Fill, .Paste) }
-    if jev.state != "off" { held(mut v, s, c, "jev-off", "Hold: remove key", "Removes the Jev key from this phone", JEV) }
-    if s.last == JEV { said(mut v, c, "jev", "", slice.notice) }
+    else if jev.state != "ready" { pick(mut v, c, "paste", "Paste key for Jev from the clipboard", "Paste key", false, false, .Paste) }
+    if jev.state != "off" { held(mut v, s, c, "jev-off", "Hold to remove key", "Hold to remove the Jev key", JEV) }
 }
 
 /// Whether a held button's connection is still there to be removed.
@@ -339,28 +290,27 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
     let health = slice.health
     let allowed: u64 = 0
     for i in 0..health.rows.len() { if health.rows[i].granted { allowed += 1 } }
-    if health.why != "" {
-        headline(mut v, c, "why", health.why)
-    } else if !health.rows.is_empty() {
-        headline(mut v, c, "allowed", "$allowed of ${health.rows.len()}")
-        kit.text(mut v, c.look, "of", .Body, "Health Connect readings allowed", .Soft)
-    } else if health.status == "" {
-        headline(mut v, c, "unread", "Not read yet")
-    }
-    // With no list to head, "why" already says it.
-    if health.status != health.why {
+    let line = if health.why != "" { "${health.why}." }
+        else if !health.rows.is_empty() { "$allowed of ${health.rows.len()} Health Connect readings ${if allowed == 1 { "is" } else { "are" }} allowed." }
+        else if health.status == "" { "Health Connect isn't read yet." }
+        else { health.status.clone() }
+    kit.headline(mut v, c.look, "headline", line)
+    // What the headline already says is not said twice.
+    if health.status != health.why && !health.rows.is_empty() {
         kit.text(mut v, c.look, "status", .Body, health.status)
     }
     kit.notice_line(mut v, c.look, "last", health.last, .Soft)
     if health.reading { kit.progress(mut v, c.look, "reading", "Reading Health Connect") }
     if health.why == "" {
-        pick(mut v, c, "connect", "Choose what Opagent reads from Health Connect", "Choose readings", false, false, .Fill, .HealthConnect)
+        pick(mut v, c, "connect", "Choose readings from Health Connect", "Choose readings", false, false, .HealthConnect)
     }
-    if !health.reading { kit.button(mut v, c.look, "read", "Read now", .Quiet, .HealthRead) }
-    for i in 0..health.rows.len() {
-        let row = health.rows[i]
-        v.col_ix(i, ui.Box { gap: 8.0 }) { mut v =>
-            v.col("grant", ui.Box { pad: ui.Insets { top: 2.0, bottom: 2.0 } }) { mut v =>
+    if !health.reading { pick(mut v, c, "read", "Read now from Health Connect", "Read now", false, false, .HealthRead) }
+    let gives = next.settings_access.gives(slice, "health")
+    if gives != "" { kit.text(mut v, c.look, "agents", .Body, gives) }
+    v.col("readings", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..health.rows.len() {
+            let row = health.rows[i]
+            v.col_ix(i, ui.Box {}) { mut v =>
                 kit.text(mut v, c.look, "label", .Body, row.label)
                 kit.text(mut v, c.look, "state", .Meta, if row.granted { "Allowed" } else { "Not allowed" }, if row.granted { .Soft } else { .Accent })
             }
@@ -368,22 +318,22 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
     }
 
     if slice.sounds is .Some(sounds) {
-        part(mut v, c, "sounds", "Sounds")
-        kit.notice_line(mut v, c.look, "sound-notice", sounds.notice, .Accent)
-        for i in 0..sounds.roles.len() {
-            let role = sounds.roles[i]
-            v.col_ix(i, ui.Box { gap: 8.0 }) { mut v =>
-                kit.text(mut v, c.look, "role", .Body, role.label)
-                if role.off { kit.text(mut v, c.look, "off", .Meta, "Turned off in Android", .Accent) }
-                v.row("does", ui.Box { gap: 8.0 }) { mut v =>
-                    pick(mut v, c, "play", "Play the ${role.label} sound", "Play", false, false, .Fill, .Play { i })
-                    pick(mut v, c, "open", "Android settings for the ${role.label} sound", "Settings", false, false, .Fill, .Channel { i })
+        kit.section(mut v, c.look, "sounds", "Sounds")
+        v.col("roles", ui.Box { gap: c.look.gap }) { mut v =>
+            for i in 0..sounds.roles.len() {
+                let role = sounds.roles[i]
+                v.col_ix(i, ui.Box { gap: 8.0 }) { mut v =>
+                    kit.text(mut v, c.look, "role", .Body, role.label)
+                    if role.off { kit.text(mut v, c.look, "off", .Meta, "Turned off in Android", .Accent) }
+                    v.row("does", ui.Box { gap: 8.0 }) { mut v =>
+                        pick(mut v, c, "play", "Play the ${role.label} sound", "Play", false, false, .Play { i })
+                        pick(mut v, c, "open", "Settings in Android for the ${role.label} sound", "Settings", false, false, .Channel { i })
+                    }
                 }
             }
         }
-        kit.notice_line(mut v, c.look, "added", sounds.added)
         if sounds.adding { kit.progress(mut v, c.look, "adding", "Adding the sounds") }
-        else { pick(mut v, c, "add", "Add Opagent's sounds to the phone's sounds", "Add to phone", false, false, .Fill, .AddSounds) }
+        else { pick(mut v, c, "add", "Add to phone: Opagent's sounds", "Add to phone", false, false, .AddSounds) }
     }
 }
 
@@ -392,54 +342,52 @@ pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmd
     match m {
         // The item it gives back is the row whose command to send.
         .Hold(step) => {
-            if step is .Tap { item } { s.asked = item; cmds.after(std.time.millis(5000), .Forget) }
-            if step is .Down { item } { s.asked = 0; s.last = item }
+            if step is .Tap { item } {
+                s.asked = item
+                s.turn += 1
+                cmds.after(std.time.millis(5000), .Forget { turn: s.turn })
+            }
+            if step is .Down { item } { s.asked = 0 }
             if s.hold.on(step, c.now_ns, mut cmds, |item| removable(slice, item), |x| .Hold(x)) is .Some(item) {
                 s.asked = 0
-                s.last = item
+                s.sent = true
                 if item == OPENCODE { out.send(.Disconnect { which: "opencode" }) }
                 else if item == HUB { out.send(.Disconnect { which: "hub" }) }
                 else { out.send(.JevRemove) }
             }
         }
-        .Forget => s.asked = 0
-        .ConnectOpenCode => { s.last = OPENCODE; out.send(.Connect { which: "opencode" }) }
-        .ConnectHub => { s.last = HUB; out.send(.Connect { which: "hub" }) }
-        .Sync => { s.last = HUB; out.send(.SyncNow) }
-        .Paste => { s.last = JEV; out.send(.JevPaste) }
+        .Forget { turn } => if turn == s.turn { s.asked = 0 }
+        .ConnectOpenCode => out.send(.Connect { which: "opencode" })
+        .ConnectHub => out.send(.Connect { which: "hub" })
+        .Sync => out.send(.SyncNow)
+        .Paste => out.send(.JevPaste)
         .Source { i, on } => {
             if locked(day) || i >= day.sources.len() { return }
-            s.last = SOURCES
             out.send(.LineSource { id: day.sources[i].id.clone(), on })
         }
         .GymDay { i } => {
             if locked(day) || day.gym_days.len() != 7 || i >= 7 { return }
-            s.last = GYM
             let days: Vec<bool> = []
             for d in 0..7u64 { days.push(if d == i { !day.gym_days[d] } else { day.gym_days[d] }) }
             out.send(.GymDays { days: move days })
         }
         .Rain { pct } => {
             if locked(day) { return }
-            s.last = RAIN
             out.send(.Rain { pct })
         }
         .AutoFile { on } => {
             if locked(day) { return }
-            s.last = FILE
             out.send(.AutoFile { on })
         }
-        .Routine { on } => { s.last = ROUTINE; out.send(.Routine { on }) }
-        .Places { on } => { s.last = PLACES; out.send(.Places { on }) }
+        .Routine { on } => out.send(.Routine { on })
+        .Places { on } => out.send(.Places { on })
         .Here { i } => {
             if day.places is .Some(p) && i < p.rows.len() {
-                s.last = PLACES
                 out.send(.PlaceHere { id: p.rows[i].id.clone() })
             }
         }
         .Voice { hub } => {
             if (day.voice == "hub") == hub { return }
-            s.last = VOICE
             out.send(.Voice { to: if hub { "hub" } else { "hex" } })
         }
         .HealthConnect => out.send(.HealthConnect)
@@ -479,7 +427,6 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         .Move => s.drag = .Some(dragged(c, from, t.dx))
         .End => {
             if s.drag is .Some(to) && to != from {
-                s.last = RAIN
                 out.send(.Rain { pct: to })
             }
             s.drag = .None
