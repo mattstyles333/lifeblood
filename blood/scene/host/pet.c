@@ -195,8 +195,12 @@ int pet_prepare(Gpu *g, uint32_t shown) {
 
 bool pet_ready(const Gpu *g, uint32_t kind) { return g->pet.pipeline && g->pet.over[kind]; }
 
-bool pet_build(Gpu *g, uint32_t kind) {
-    return gpu_pass(g, kind) && (g->pet.pass || open_base(g)) && (g->pet.pipeline || open_him(g)) && pet_over(g, kind);
+int pet_piece(Gpu *g, uint32_t kind) {
+    if (!g->pet.pass) return open_base(g) ? 1 : -1;
+    if (!g->pet.pipeline) return open_him(g) ? 1 : -1;
+    if (!g->passes[kind].shown) return gpu_pass(g, kind) ? 1 : PET_NO_PASS;
+    if (!g->pet.over[kind]) return pet_over(g, kind) ? 1 : -1;
+    return 0;
 }
 
 static void close_image(Gpu *g, PetImage *image) {

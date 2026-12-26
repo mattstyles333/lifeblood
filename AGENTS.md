@@ -1,6 +1,6 @@
 # Opagent — notes for coding agents
 
-Sideloadable Android 12+ (API 31) home-screen launcher. Package `com.folio.launcher`, label Opagent. Idle is a print. No ads,
+Sideloadable Android 12+ (API 31) home-screen launcher. Package `com.folio.launcher`, label Opagent. Two homes: Blood (scenes drawn over 3D, the default) and Classic (idle is a print). No ads,
 no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 120 Hz AMOLED, centre punch-hole.
 
 ## Hard rules
@@ -69,7 +69,8 @@ export ANDROID_HOME
 ```
 
 JDK 17, AGP 9 (built-in Kotlin), Gradle 9, compileSdk 37, targetSdk 35, minSdk 31. CI runs the `Version bump` check (a changed
-versionName needs a higher versionCode), `assembleDebug`, `assembleRelease` and `.github/check-apk.sh` on that APK, no tests.
+versionName needs a higher versionCode), `lintDebug`, `assembleDebug`, `assembleRelease` and `.github/check-apk.sh` on that
+APK, and the same for Opagent Next in a second job; no tests.
 An APK (not the fast check) needs Blood 0.0.23 and the NDK: `app/` carries the Blood home too, arm64 only, and compiles
 `next/`'s sources beside its own. A build proves nothing on its own: read the diff.
 

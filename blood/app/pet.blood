@@ -9,6 +9,9 @@ const PET_FEET: f32 = 0.775
 const PET_WIDE: f32 = 1.2
 /// His feet stay this far above the middle of the page marks.
 const PET_OVER_MARKS: f32 = 8.0
+/// How far into a swipe off Home he starts to leave, in pages.
+const PET_AWAY: f32 = 0.25
+const PET_HIDDEN: str = "{\"do\":\"pet_place\",\"shown\":false}"
 
 pub struct PetRoom {
     /// The top of his space, in points; 0 while he isn't shown.
@@ -21,6 +24,8 @@ pub struct PetRoom {
     /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
     said: f32 = 0.0
     said_of: str = ""
+    /// These words have been measured and have fitted; until then they are laid out unseen.
+    pub fitted: bool = false
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
@@ -31,6 +36,14 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let top = f.c.pet.top
     let tall = f.c.pet.tall
     let quote = f.c.pet.quote
+    let fitted = f.c.pet.fitted
+    // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
+    if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
+        f.pet_say(PET_HIDDEN)
+        let read = f.c.pet.read
+        f.c.pet.read = false
+        return read
+    }
     if !f.c.model.pet.on {
         top = 0.0
         quote = true
@@ -66,13 +79,16 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if words != f.c.pet.said_of {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
+            f.c.pet.fitted = false
             quote = true
         }
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
         quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
+        if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
     let read = at_home && top > 0.0
     let changed = top != f.c.pet.top || tall != f.c.pet.tall || quote != f.c.pet.quote || read != f.c.pet.read
+        || fitted != f.c.pet.fitted
     f.c.pet.top = top
     f.c.pet.tall = tall
     f.c.pet.quote = quote
@@ -82,14 +98,18 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let now = if shown {
         "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${PET_TALL}}"
     } else {
-        "{\"do\":\"pet_place\",\"shown\":false}"
+        PET_HIDDEN
     }
     // A new view says he has no room too: the shell may hold an older view's place.
-    if now != f.c.pet.told && (shown || !f.c.pet.told.is_empty() || f.c.model.pet.on) {
-        f.c.pet.told = now.clone()
-        f.out.send(.Raw { json: now.clone() })
-    }
+    if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(now) }
     changed
+}
+
+/// Tells the shell where he stands, once for each change.
+priv fn Frame.pet_say(mut f: Frame, now: str) {
+    if now == f.c.pet.told { return }
+    f.c.pet.told = now.clone()
+    f.out.send(.Raw { json: now.clone() })
 }
 
 /// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle: right and up.

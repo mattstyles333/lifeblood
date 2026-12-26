@@ -477,7 +477,10 @@ internal fun capHeadline(text: String?): String? {
     val trimmed = text?.trim().orEmpty()
     if (trimmed.isEmpty()) return null
     if (trimmed.length <= SessionRules.ASK_HEADLINE_MAX) return trimmed
-    return trimmed.take(SessionRules.ASK_HEADLINE_MAX).trimEnd()
+    // Never half a surrogate pair: a cut that would split one stops before it.
+    val max = SessionRules.ASK_HEADLINE_MAX
+    val cut = if (trimmed[max - 1].isHighSurrogate()) max - 1 else max
+    return trimmed.take(cut).trimEnd()
 }
 
 /** One ask as the probe read it: its kind, one-line headline, id and shown-question count. */
