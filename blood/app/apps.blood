@@ -177,7 +177,7 @@ pub fn row_top(c: next.Ctx, r: u64) -> f32 {
 /// The air over the first row at rest, the first words in it. Strand's ribbon lies along the top, so there the list
 /// starts under it, and the room scrolls away with the list.
 pub fn lead(c: next.Ctx) -> f32 {
-    if c.look.stage is .Strand { std.num.max<f32>(12.0, c.height * 0.1) + head_high(c) * 0.5 }
+    if c.look.stage is .Strand { std.num.max<f32>(12.0, c.height * RIBBON - c.top + std.num.max<f32>(12.0, head_high(c))) }
     else { std.num.max<f32>(12.0, head_high(c)) }
 }
 
@@ -202,6 +202,8 @@ const STAGGERED: u64 = 7
 /// How far down the window Strand's ribbon reaches, as a share of its height, and how long a row takes to go before it.
 const RIBBON: f32 = 0.15
 const UNDER: f32 = 24.0
+/// The room over a heading's words, in its box.
+const HEAD_AIR: f32 = 8.0
 
 /// Fades each row out as it leaves the grid, at the top and over the letter line, and while the sheet is `p` of the way
 /// up, holds it back by its place, so that the grid gathers under the finger. Once a frame, and only what is painted
@@ -241,7 +243,8 @@ pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, pull: f32) {
         let held = (1.0 - ui.clamp01(p)) * i * STAGGER
         let top = row_top(c, r) - tall - offset + held
         let edge = if c.look.stage is .Strand { under } else { 0.0 }
-        let seen = ui.clamp01((top - edge) / (tall * 0.5) + if c.look.stage is .Strand { 0.0 } else { 1.0 })
+        // Under the ribbon it is the words that count: they stand at the foot of their box, `HEAD_AIR` down it.
+        let seen = if c.look.stage is .Strand { ui.clamp01((top + HEAD_AIR - edge) / HEAD_AIR) } else { ui.clamp01(top / (tall * 0.5) + 1.0) }
         let id = grid_id().child("rows").child(key)
         next.home.move_to(mut w, id, .Alpha, seen * ui.clamp01((p - i * 0.05) / 0.45) * if top + tall <= view { 1.0 } else { 0.0 })
         next.home.move_to(mut w, id, .Y, held)
