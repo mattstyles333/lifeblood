@@ -261,9 +261,6 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     // Pet page: given another place while showing (Home's and his page's), he fades out where he was and in at the new one.
     const bool moving = here && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm && !s->offscreen
         && (fabsf(pet->feet - s->pet_feet) > 0.15f || fabsf(pet->tall - s->pet_tall) > 0.02f);
-    // The taller box for the umbrella stays until he is somewhere else, so that it is not cut while it goes down and
-    // nothing is made again at rest. Without rain the box is as it was, to the pixel.
-    if (s->pet_alpha <= 0.0f || pet->feet != s->pet_feet || pet->tall != s->pet_tall) s->pet_rained = false;
     if (leaving || changing || moving) {
         s->pet_alpha -= passed / PET_LEAVE_S;
         if (s->pet_alpha <= 0.0f) {
@@ -272,13 +269,17 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
             return true;
         }
     } else {
+        // The taller box for the umbrella stays until he is somewhere else, so that it is not cut while it goes down and
+        // nothing is made again at rest. It is chosen only where he stands, never while he fades out under a finger or a
+        // coasting page. Without rain the box is as it was, to the pixel.
+        if (s->pet_alpha <= 0.0f || pet->feet != s->pet_feet || pet->tall != s->pet_tall) s->pet_rained = false;
+        s->pet_rained = s->pet_rained || pet->weather == PET_RAIN;
         s->pet_alpha = s->world.state.calm ? 1.0f : s->pet_alpha + passed / PET_FADE_S;
         if (s->pet_alpha > 1.0f) s->pet_alpha = 1.0f;
         s->pet_feet = pet->feet;
         s->pet_tall = pet->tall;
         s->pet_head = pet->head;
     }
-    s->pet_rained = s->pet_rained || pet->weather == PET_RAIN;
     const float up = s->pet_rained ? PET_UP_RAIN : PET_UP;
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
