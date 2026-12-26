@@ -171,6 +171,15 @@ priv fn quote_wanted(s: State, c: next.Ctx) -> bool {
 /// Where home.blood puts the quote's words.
 priv fn quote_id() -> ui.Id { next.within(.Lines).child("page").child("arrival").child("said").child("margin").child("words") }
 
+/// Where the last row ends in the last layout, whether or not it fits.
+pub fn bottom<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>) -> Option<f32> {
+    let end: Option<f32> = .None
+    for i in order(s, c) {
+        if w.rect_of(row_id(c.model.home.lines[i].id)) is .Some(r) { end = .Some(std.num.max<f32>(r.y + r.h, end ?? 0.0)) }
+    }
+    end
+}
+
 /// Which lines, and whether the quote, the last frame really showed: each laid out whole above `floor`. Only ids.
 pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<str>, bool) {
     let ids: Vec<str> = []
