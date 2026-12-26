@@ -35,6 +35,8 @@ const LEFT: f32 = 24.0
 const COMING: f32 = 0.66
 /// What an ask needs for one line and its button, before a coming line may stand over it.
 const ASK_LEAST: f32 = 118.0
+/// What the ask takes besides its words and button: the row's padding 16, the gap 10, the margin 8.
+const OVER_ASK: f32 = 34.0
 
 /// The pet's height, as a part of the window's.
 pub fn pet_tall() -> f32 { PET_TALL }
@@ -131,7 +133,7 @@ priv fn button_high(c: next.Ctx) -> f32 { std.num.max<f32>(50.0, button_size(c) 
 /// The room kept for the ask under any coming line: at large text, two lines and the button.
 priv fn ask_least(c: next.Ctx) -> f32 {
     if !large(c) { return ASK_LEAST }
-    std.num.max<f32>(ASK_LEAST, std.num.min<f32>(c.look.pt(21.0), 30.0) * 2.44 + button_high(c) + 20.0)
+    std.num.max<f32>(ASK_LEAST, std.num.min<f32>(c.look.pt(21.0), 30.0) * 2.44 + button_high(c) + OVER_ASK)
 }
 
 /// The line that needs the owner: large words and one filled button, all of it one press.
@@ -140,8 +142,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     let wide = c.width - 2.0 * LEFT
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     let high = button_high(c)
-    // Less the air under the button and the gap over it.
-    let text_room = high_up - high - 20.0
+    // Less the row's own padding, the gap over the button and the air under the ask.
+    let text_room = high_up - high - OVER_ASK
     let sizes = [std.num.min<f32>(look.pt(38.0), 46.0), std.num.min<f32>(look.pt(32.0), 40.0), std.num.min<f32>(look.pt(26.0), 34.0), std.num.min<f32>(look.pt(21.0), 30.0)]
     let size = sizes[3u64]
     let lines: u64 = 1
