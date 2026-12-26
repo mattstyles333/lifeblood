@@ -182,7 +182,6 @@ bool stage_things(Gpu *g, uint32_t kind) {
 void stage_drop(Gpu *g, uint32_t kind) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!s->ready && !s->staging.buffer) return;
-    g->DeviceWaitIdle(g->device);
     gpu_buffer_close(g, &s->staging);
     gpu_image_close(g, &s->digits);
     gpu_image_close(g, &s->baked);

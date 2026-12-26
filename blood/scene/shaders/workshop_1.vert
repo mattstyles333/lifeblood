@@ -130,6 +130,14 @@ void main() {
             float local = mix(low == 12 ? 0.25 : 0.0, high == 12 ? 0.25 : 0.0, along) + a.z;
             // The wall between two rows belongs to the lower one.
             p.y = head - 0.082 + local + (local > 0.2499 ? 0.056 : 0.0);
+            // One wall from the top of the page to its foot: the first row's reaches up, the last one's down, and a
+            // row under a heading reaches the foot of the row above it.
+            if (local > 0.2499) {
+                bool under = m > 0 && f.kinds[m - 1].x == 6.0 && f.kinds[m - 1].y >= 0.02;
+                p.y = under ? max(p.y, (1.0 - f.boxes[m - 1].y) * H - 0.072) : H + 0.2;
+            }
+            bool over = m < 11 && f.kinds[m + 1].x == 6.0 && f.kinds[m + 1].y >= 0.02;
+            if (local < 0.0001 && !over) p.y = -0.2;
             p.y -= 1.15 * H * (1.0 - smoothstep(0.0, 1.0, f.views.z));
         }
     }

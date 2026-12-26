@@ -7,6 +7,7 @@ import android.os.Process
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
+import com.folio.launcher.telemetry.Telemetry
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
@@ -61,6 +62,8 @@ class SceneLoop(
     private val cache: String,
     /** Told on the scene thread whether there is a scene. */
     private val alive: (Boolean) -> Unit,
+    /** Asked on the main thread for a new surface: a lost scene has painted this one, and no GPU can have it after. */
+    private val renew: () -> Unit,
 ) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -100,6 +103,8 @@ class SceneLoop(
     private var petPlace = PetPlace()
     private var petStale = false
     private var stirredNs = Long.MIN_VALUE / 2
+    // When something was last told or touched: at rest the scene runs at 60 for a while after it, then slower.
+    private var toldNs = System.nanoTime()
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -185,6 +190,7 @@ class SceneLoop(
                 prepareSoon()
             } else {
                 stop()
+                measured().forEach { Telemetry.event("scene.smoothness", it) }
                 handler.postDelayed(away, AWAY_MS)
             }
         }
@@ -202,6 +208,7 @@ class SceneLoop(
             this.day = day
             this.calm = calm
             stateStale = true
+            told()
             ask()
         }
     }
@@ -214,8 +221,11 @@ class SceneLoop(
                 if (scene == 0L || lost) paintPlain()
             }
             if (next == kind && !kindStale) return@post
+            // Another theme is another try: a new surface resets the scene's count of failures.
+            if (lost && next != kind) main.post(renew)
             kind = next
             kindStale = true
+            told()
             ask()
             prepareSoon()
         }
@@ -252,6 +262,7 @@ class SceneLoop(
             if (count == agents) return@post
             agents = count
             agentsStale = true
+            told()
             ask()
         }
     }
@@ -263,6 +274,7 @@ class SceneLoop(
             panels = values
             covered = coversWindow(values)
             panelsStale = true
+            told()
             ask()
         }
     }
@@ -294,6 +306,7 @@ class SceneLoop(
             petInput = input
             petPlace = place
             petStale = true
+            told()
             ask()
             // What draws him is built a piece at a time, as the themes are.
             prepareSoon()
@@ -302,7 +315,10 @@ class SceneLoop(
 
     /** One ring from a place in the window, 0..1 from the top left. */
     fun touch(x: Float, y: Float) {
-        handler.post { if (canDraw() && !calm) Scene.touch(scene, x, y) }
+        handler.post {
+            told()
+            if (canDraw() && !calm && !covered) Scene.touch(scene, x, y)
+        }
     }
 
     /** Answers on the scene thread. */
@@ -317,7 +333,7 @@ class SceneLoop(
                 fps == 0 -> SceneNumbers.State.MEASURING
                 else -> SceneNumbers.State.RUNNING
             }
-            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory()))
+            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory() + figures()))
         }
     }
 
@@ -332,6 +348,33 @@ class SceneLoop(
         }
         fun mb(at: Int) = (n[at] + 500_000) / 1_000_000
         return " · gpu ${mb(0)} MB, lazy ${mb(1)} of ${mb(2)}"
+    }
+
+    /** What each kind seen so far has cost, by its number: numbers only. */
+    private fun measured(): List<Map<String, Long>> {
+        if (scene == 0L) return emptyList()
+        return try {
+            (0 until SceneFigures.KINDS).mapNotNull { at ->
+                val n = LongArray(5) { SceneFigures.read(scene, at, it) }
+                if (n[2] == 0L) {
+                    null
+                } else {
+                    mapOf(
+                        "kind" to at.toLong(), "rest_us" to n[0], "move_us" to n[1], "scale" to n[2],
+                        "first_ms" to n[3], "steps" to n[4],
+                    )
+                }
+            }
+        } catch (_: UnsatisfiedLinkError) {
+            emptyList()
+        }
+    }
+
+    /** The same for the numbers line: GPU ms at rest and moving, render scale, first picture, steps of the scale. */
+    private fun figures(): String = measured().joinToString("") {
+        fun ms(name: String) = (it.getValue(name) + 50) / 100 / 10.0
+        " · k${it["kind"]} gpu ${ms("rest_us")}/${ms("move_us")} ms ×${it.getValue("scale") / 1000.0}" +
+            " first ${it["first_ms"]} ms steps ${it["steps"]}"
     }
 
     /** The last call. Ticking has stopped before the scene is destroyed because both happen on this thread. */
@@ -413,6 +456,10 @@ class SceneLoop(
             values[at + 1] + values[at + 3] >= 1 - EDGE && values[at + 5] >= COVERS
     }
 
+    private fun told() {
+        toldNs = System.nanoTime()
+    }
+
     private fun canDraw() = scene != 0L && surface != null && shown && !lost
 
     private fun ask() {
@@ -466,6 +513,7 @@ class SceneLoop(
         }
         val x = pointerX
         val y = pointerY
+        if (x != sentX || y != sentY) told()
         if (stateStale || x != sentX || y != sentY) {
             Scene.state(scene, day, x, y, calm)
             stateStale = false
@@ -476,7 +524,8 @@ class SceneLoop(
         val wanted = when {
             moving -> if (hot) FPS else FAST_FPS
             covered && !calm -> COVERED_FPS
-            else -> FPS
+            calm || System.nanoTime() - toldNs < AWAKE_NS -> FPS
+            else -> IDLE_FPS
         }
         if (wanted != sentFps || scale != sentScale) {
             Scene.quality(scene, scale, wanted)
@@ -563,6 +612,9 @@ class SceneLoop(
         const val FAST_FPS = 120
         const val SECOND_NS = 1_000_000_000L
         const val COVERED_FPS = 30
+        const val IDLE_FPS = 30
+        /** At rest, 60 lasts this long after the last thing told or touched. */
+        const val AWAKE_NS = 8 * SECOND_NS
         /** 120 lasts this long after the last movement, so a finger that pauses mid-drag doesn't switch the display. */
         const val HOLD_NS = 400_000_000L
         const val PREPARE_AFTER_MS = 2_000L
