@@ -252,7 +252,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             isAppearanceLightNavigationBars = light
         }
         window.setBackgroundDrawable(theme.ground(night).toDrawable())
-        splashScreen.setSplashScreenTheme(theme.splash(night))
+        splashScreen.setSplashScreenTheme(theme.splash(worn.auto))
     }
 
     /**

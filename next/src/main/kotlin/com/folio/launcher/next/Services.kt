@@ -53,11 +53,15 @@ enum class Theme(val wire: String, val scene: Int, val title: String, private va
     /** A light ground: the status and navigation bars take dark icons. */
     fun light(night: Boolean): Boolean = this == STRAND || this == WORLD && !night
 
-    /** The splash for the next start; none for the dark three, which keep the manifest's. */
-    fun splash(night: Boolean): Int = when (this) {
-        STRAND -> R.style.Splash_Strand
-        CAST -> R.style.Splash_Cast
-        WORLD -> if (night) R.style.Splash_WorldNight else R.style.Splash_World
+    /**
+     * The splash for the next start; none for the dark three, which keep the manifest's. It is stored and can't follow
+     * the clock, and a light one at night glares where a dark one by day does no harm: so it is dark wherever the next
+     * start may be. That is all of "Day and night" ([auto]) and the Workshop. Strand's night paper is still light.
+     */
+    fun splash(auto: Boolean): Int = when {
+        auto || this == CAST -> R.style.Splash_Cast
+        this == WORLD -> R.style.Splash_World
+        this == STRAND -> R.style.Splash_Strand
         else -> Resources.ID_NULL
     }
 
@@ -66,7 +70,10 @@ enum class Theme(val wire: String, val scene: Int, val title: String, private va
     }
 }
 
-/** The looks that are finished. A theme joins in the merge that finishes it. */
+/**
+ * The looks that are finished. A theme joins in the merge that finishes it, here and in `READY` in
+ * `blood/kit/look.blood`: change both together.
+ */
 private val READY = setOf(Theme.SIGNAL, Theme.LAND, Theme.GLASS)
 
 /** "Day and night": Strand by day, Cast after. Not in the trial, and not until both of its looks are ready. */
@@ -74,7 +81,9 @@ private const val AUTO = "auto"
 private val AUTO_READY = !BuildConfig.TRIAL && Theme.STRAND in READY && Theme.CAST in READY
 
 /** What is on: [theme] is [chosen] resolved for the moment; [night] is the Workshop's. */
-internal data class Worn(val theme: Theme, val chosen: String, val night: Boolean)
+internal data class Worn(val theme: Theme, val chosen: String, val night: Boolean) {
+    val auto: Boolean get() = chosen == AUTO
+}
 
 /** The chosen look, in this app's own preference. [day] says whether the sun is up. Main thread only. */
 internal class ThemeStore(context: Context, private val day: () -> Boolean) {
