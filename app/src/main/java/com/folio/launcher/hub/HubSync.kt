@@ -92,7 +92,7 @@ internal class HubSync(
     internal val syncLock = Mutex()
 
     /** Keep a cards read and its pending-event overlay together across ack and hub changes. */
-    suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { read() }
+    suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { if (Handover.mayWork()) read() }
 
     /** Keep config edits and their cache writes serial with sync, reconnect and disconnect. */
     suspend fun editConfig(edit: suspend () -> ConfigResult): ConfigResult =

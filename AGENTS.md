@@ -31,7 +31,7 @@ no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 1
 
 One package per decision under `app/src/main/java/com/folio/launcher/`:
 
-- `handover/` — the Opagent ↔ Lifeblood states and the `Handover.mayWork()` gate every work path asks (`docs/hub.md`).
+- `handover/` — the Opagent ↔ Lifeblood states and the `Handover.mayWork()` gate every work path asks; `handover/take/` is Lifeblood's import and way back (`docs/hub.md`).
 - `home/` — print, Notebook and Sessions home, pass layout/motion, Pulse Rail, the peek docket (`SessionPeek.kt`, `SessionPeekParts.kt`), sheet, rail, long-press menus.
 - `notebook/` — Hex or hub voice notes, typed notes, private queue and the owner's `/v1/notes` routes. No note content in logs or telemetry.
 - `data/` — state and edges: prefs, the owner's own apps (`OwnApps.kt`: Opagent, the trial and Lifeblood, never acted on or read by an agent through another), ranking, Bing, quotes, OpenCode client/board, search brain, ringer and DND.

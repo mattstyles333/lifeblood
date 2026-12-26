@@ -116,6 +116,13 @@ disturb and calls are checked by hand. Nothing is logged or sent.
   never leave the phone silenced and a fixed release can be ready. CI's "Version bump" step fails a PR whose versionName moved
   without a higher versionCode.
 
+## Lifeblood's import at start
+
+In Lifeblood `FolioApp.onCreate` puts a staged import in place (or removes a refused one) right after the hand-over
+record is read and before any store, push or `hub.start()`, safe mode too. An unfinished commit or return is retried
+with growing waits and a 15-minute wake alarm, under one notification. Leaving the Blood home is refused while
+Lifeblood is not in charge (`docs/hub.md`).
+
 ## Home face: classic or Blood
 
 Outside safe mode `MainActivity` draws classic or Blood. Blood is the home when the owner never chose.

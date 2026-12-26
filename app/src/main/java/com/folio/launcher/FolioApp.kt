@@ -3,6 +3,10 @@ package com.folio.launcher
 import com.folio.launcher.handover.Handover
 import com.folio.launcher.handover.HandoverState
 import com.folio.launcher.handover.stopWork
+import com.folio.launcher.handover.HandoverRole
+import com.folio.launcher.handover.take.TakeEngine
+import com.folio.launcher.handover.take.TakeSource
+import com.folio.launcher.next.pages.Import
 import android.app.Application
 import android.content.Context
 import android.os.Handler
@@ -180,6 +184,12 @@ class FolioApp : Application() {
         runCatching { Telemetry.install(this, "folio", BuildConfig.VERSION_NAME) { diagnosticsEndpoint() } }
         // Read before anything starts, safe mode too: a run-out freeze ends here.
         runCatching { Handover.onProcessStart() }
+        // Lifeblood only: a staged import goes in (or a refused one out) before any store below opens.
+        val take = if (!BuildConfig.TRIAL && Handover.role == HandoverRole.TAKER) {
+            runCatching { TakeEngine(this) }.getOrNull()?.also { runCatching { it.prepare() } }
+        } else {
+            null
+        }
         // The updater runs in both modes (contract 10), so a crashing build can still check and
         // download its fixed release. Installing it from the bare home is the next brief; rules 9
         // and 11 run here, before anything can draw the row.
@@ -198,6 +208,8 @@ class FolioApp : Application() {
                 runCatching { Telemetry.event("safe_mode.enter", mapOf("failures" to start.count)) }
             }
             runCatching { RingerController(this).start() }
+            // A half-done move still finishes: it only talks to Opagent and the hand-over record.
+            runCatching { take?.start() }
             return
         }
         prefsStore = PrefsStore(this)
@@ -263,6 +275,10 @@ class FolioApp : Application() {
         signals.start()
         // Handed over, frozen or going back: repeat the stop, in case a process died half way.
         if (Handover.record()?.state in STOPPED) stopWork(this)
+        take?.let {
+            Import.source = TakeSource(this, it)
+            it.start()
+        }
     }
 
     /** The healthy tick: an activity create has been alive for the start window, in normal mode (rule C'). */

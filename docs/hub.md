@@ -297,3 +297,32 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   omits the cached versions and sends the push token again. `do`, `settings_set` and `layout_set` items created at or
   before that time (and due by then) are recorded failed `moved`.
 - Handed over with Lifeblood uninstalled: each process start posts one notification.
+
+### Lifeblood takes over (`handover/take/`)
+
+Never in the trial. Every call to Opagent checks its package, pinned certificate and version first, on an unstable
+provider client with a time limit. An item with an unknown name, `..` or an absolute path refuses the whole import; size
+and SHA-256 are checked and each file is synced. Staging (`noBackupFilesDir/handover_in/`, it holds keys) is deleted at
+every end. A journal beside it makes each step repeatable.
+
+| Step | If it dies here: Lifeblood | Opagent |
+| --- | --- | --- |
+| 1 `BeginCopy` saved | `COPYING`, no journal: at next start unfreeze, staging deleted, `Abandon`, "failed" | still working |
+| 2 `freeze` | the same | `FROZEN` until the unfreeze, 10 minutes or a reboot |
+| 3 copy into staging (Stop possible) | the same | the same |
+| 4 journal `staged`, own restart | next start puts it in place, before any store opens | the same |
+| 5 put in place (hub pair last), journal `placed` | `COPYING`: repeated from the journal | the same |
+| 6 `CopyDone` | `COPIED`: commit again, at every start and by wake alarm | `FROZEN`, or working once that ends |
+| 7 `commit` | answer lost: `state()`; still unknown, stays `COPIED` | `HANDED` |
+| 8 `GiverSeen`, `ACTIVE`, restart | `ACTIVE`: leftover staging deleted | `HANDED` |
+
+A refused commit (Opagent `ACTIVE` again, another epoch) writes journal `remove` and restarts; the next process deletes
+exactly the listed items (the files and notes copied, the typed prefs files named, `folio_prefs`, `was.json`), then
+`Abandon`. A death during removal repeats it. A file that can't be put in place is removed the same way.
+
+Going back: one sync, `state()` must be `HANDED` with our epoch, `BeginReturn`, stop work, `release`, `Released`. A death
+in `RETURNING` takes it up again at every start; if Opagent is already `ACTIVE` or gone, that ends it.
+
+**Empty** (needed for an import and for Start fresh): no hub or OpenCode pair or OpenRouter key, own pictures, pins,
+notes, hub files, `tidbits.json`, gym workout, routine switch, wake or ticks, place, hub notebook choice or hub-control
+switch. What a first start writes by itself doesn't count; anything unreadable does.

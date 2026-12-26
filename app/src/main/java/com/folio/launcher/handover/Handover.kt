@@ -269,7 +269,7 @@ object Handover {
      * Ends this process about 2 s from now with a wake alarm behind it. Never a loop: only a change
      * made after work started restarts, and the next process finds nothing left to change.
      */
-    private fun restart(app: Context) {
+    internal fun restart(app: Context) {
         runCatching { alarm(app, SystemClock.elapsedRealtime() + WAKE_DELAY_MS, HandoverReceiver.ACTION_WAKE) }
         Thread {
             SystemClock.sleep(RESTART_DELAY_MS)

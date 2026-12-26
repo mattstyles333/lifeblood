@@ -63,7 +63,8 @@ internal class PushSetup(context: Context) {
         if (push == null) {
             configGeneration++
             removeFirebase()
-            prefs.edit().clear().putString(KEY_STATE, PushState.Off.name).apply()
+            val owed = prefs.getBoolean(KEY_EMPTY_OWED, false)
+            prefs.edit().clear().putString(KEY_STATE, PushState.Off.name).putBoolean(KEY_EMPTY_OWED, owed).apply()
             _state.value = PushState.Off
             return
         }
@@ -100,10 +101,17 @@ internal class PushSetup(context: Context) {
     /** The token to put in `device.push_token`, only when it changed since the hub last accepted it. */
     @Synchronized
     fun tokenToSend(): String? {
-        if (storedConfig() == null) return null
-        val token = storedToken()
-        if (token.isEmpty() || token == sentToken()) return null
+        val token = if (storedConfig() == null) "" else storedToken()
+        // After an import with no token of its own: an empty one, so the hub stops waking Opagent.
+        if (token.isEmpty()) return "".takeIf { prefs.getBoolean(KEY_EMPTY_OWED, false) }
+        if (token == sentToken()) return null
         return token
+    }
+
+    /** The import is done: until a token of its own is accepted, the hub is told there is none. */
+    @Synchronized
+    fun oweEmptyToken() {
+        prefs.edit().putBoolean(KEY_EMPTY_OWED, true).commit()
     }
 
     /** Send the token again: after a return the hub holds the other app's. */
@@ -115,6 +123,7 @@ internal class PushSetup(context: Context) {
     /** The hub answered 200 to a request carrying this token. */
     @Synchronized
     fun markAccepted(token: String) {
+        prefs.edit().remove(KEY_EMPTY_OWED).apply()
         if (token.isEmpty() || storedConfig() == null) return
         prefs.edit().putString(KEY_SENT_TOKEN, token).apply()
     }
@@ -223,5 +232,6 @@ internal class PushSetup(context: Context) {
         const val KEY_TOKEN = "token"
         const val KEY_SENT_TOKEN = "sent_token"
         const val KEY_STATE = "hub_state"
+        const val KEY_EMPTY_OWED = "empty_owed"
     }
 }
