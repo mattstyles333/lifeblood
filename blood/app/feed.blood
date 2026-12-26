@@ -248,7 +248,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
     kit.page_ground(mut v, look, "ground")
-    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: kit.HEAD_TOP, right: pad, bottom: c.bottom + 24.0 } }) { mut v =>
         let open = v.spring("open", if s.open { 1.0 } else { 0.0 }, look.enter)
         let day = if s.slice.heading == "" { "Feed" } else { s.slice.heading.clone() }
         let bare = s.slice.why != ""
