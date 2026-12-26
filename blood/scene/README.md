@@ -129,6 +129,8 @@ wall once and, under the surface, the bake once more; a changing digit doubles t
 before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
 gzipped. **Not measured on a phone.**
 
+Photo-real looks (baked parts, live light on what moves): [docs/photo-real.md](docs/photo-real.md).
+
 ## Build
 
 ```sh
