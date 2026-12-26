@@ -1,6 +1,10 @@
 package com.folio.launcher
 
+import com.folio.launcher.handover.Handover
+import com.folio.launcher.handover.HandoverState
+import com.folio.launcher.handover.stopWork
 import android.app.Application
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.folio.launcher.telemetry.DiagnosticsEndpoint
@@ -126,6 +130,23 @@ class FolioApp : Application() {
     internal val pushOrNull: PushSetup?
         get() = if (::push.isInitialized) push else null
 
+    internal val routineOrNull: com.folio.launcher.routine.RoutineAlarms?
+        get() = if (::routine.isInitialized) routine else null
+
+    internal val placesOrNull: PlaceTracker?
+        get() = if (::places.isInitialized) places else null
+
+    /** A restart we ask for ourselves is not a crash. */
+    internal fun beforeRestart() {
+        if (!safeMode) runCatching { ledger?.markHealthy() }
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Before any provider and onCreate, so the gate is right whoever asks first.
+        Handover.attach(this)
+    }
+
     override fun onCreate() {
         super.onCreate()
         // First, before Telemetry and before anything else is constructed: the start ledger decides
@@ -137,6 +158,8 @@ class FolioApp : Application() {
         // Still first, so a crash anywhere below is caught. The endpoint is asked on the telemetry
         // thread: none in debug/local builds; in release, off when Settings › Diagnostics is off.
         runCatching { Telemetry.install(this, "folio", BuildConfig.VERSION_NAME) { diagnosticsEndpoint() } }
+        // Read before anything starts, safe mode too: a run-out freeze ends here.
+        runCatching { Handover.onProcessStart() }
         // The updater runs in both modes (contract 10), so a crashing build can still check and
         // download its fixed release. Installing it from the bare home is the next brief; rules 9
         // and 11 run here, before anything can draw the row.
@@ -201,6 +224,8 @@ class FolioApp : Application() {
             push = push,
         )
         // The trial app lives beside Opagent: one of them may act on the hub and the phone, and it isn't the trial.
+        // From here on a change back to ACTIVE needs a new process.
+        Handover.started()
         if (!BuildConfig.TRIAL) {
             hub.start()
             phoneEventMonitors = com.folio.launcher.hub.PhoneEventMonitors(this)
@@ -215,6 +240,8 @@ class FolioApp : Application() {
         ringer.start()
         if (!BuildConfig.TRIAL) places.start()
         signals.start()
+        // Handed over, frozen or going back: repeat the stop, in case a process died half way.
+        if (Handover.record()?.state in STOPPED) healthyScope.launch { stopWork(this@FolioApp) }
     }
 
     /** The healthy tick: an activity create has been alive for the start window, in normal mode (rule C'). */
@@ -241,6 +268,8 @@ class FolioApp : Application() {
     }
 
     companion object {
+        private val STOPPED = setOf(HandoverState.FROZEN, HandoverState.HANDED, HandoverState.RETURNING)
+
         /**
          * Opagent's diagnostics endpoint: the build's default ([builtIn], from release CI; "" in
          * local and debug builds, so off) unless Settings › Diagnostics is off. No override in

@@ -1,5 +1,6 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
@@ -36,6 +37,7 @@ internal class HubEventsStore(context: Context) {
     }
 
     fun enqueue(event: JsonObject) = synchronized(lock) {
+        if (!Handover.mayWork()) return@synchronized
         addEvent(event)
         persistLocked()
     }
@@ -45,7 +47,7 @@ internal class HubEventsStore(context: Context) {
         val gen = synchronized(lock) { epoch }
         return writer.submit<Boolean> {
             synchronized(lock) {
-                if (gen != epoch) return@synchronized false
+                if (gen != epoch || !Handover.mayWork()) return@synchronized false
                 val before = events.toList()
                 if (!addEvent(event)) return@synchronized false
                 val saved = runCatching {
@@ -63,7 +65,7 @@ internal class HubEventsStore(context: Context) {
 
     /** Queues a `line_state: shown` for [lineId] unless one was already queued for that id. */
     fun shownOnce(lineId: String, nowMs: Long): Boolean = synchronized(lock) {
-        if (lineId in shown) return false
+        if (lineId in shown || !Handover.mayWork()) return false
         shown.add(lineId)
         while (shown.size > MAX_SHOWN) {
             val oldest = shown.firstOrNull() ?: break

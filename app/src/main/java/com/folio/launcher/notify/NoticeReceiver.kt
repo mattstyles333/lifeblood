@@ -1,5 +1,6 @@
 package com.folio.launcher.notify
 
+import com.folio.launcher.handover.Handover
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -13,6 +14,7 @@ class NoticeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val app = context.applicationContext as FolioApp
         if (app.safeMode || intent.action != ACTION_DONE) return
+        if (!Handover.mayWork()) return Handover.say()
         val outboxId = intent.getStringExtra("id") ?: return
         val item = intent.getStringExtra("item")
         val date = intent.getStringExtra("date")

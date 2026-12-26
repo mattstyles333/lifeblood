@@ -1,5 +1,6 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.os.SystemClock
 import com.folio.launcher.FolioApp
 import com.folio.launcher.notify.Approvals
@@ -77,9 +78,7 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
                         expired += id
                     }
                     "running" -> {
-                        val startedAt = runCatching { Instant.parse(receipt.at) }.getOrNull()
-                        val timeoutMs = receipt.action?.let { PhoneActions.find(it)?.timeoutMs } ?: DEFAULT_ACTION_TIMEOUT_MS
-                        if (startedAt != null && phoneNow < startedAt.plusMillis(timeoutMs + RUNNING_GRACE_MS)) continue
+                        if (receipt.withinTimeLimit(phoneNow)) continue
                         map[id] = receipt.copy(
                             result = "failed",
                             at = phoneNow.toString(),
@@ -165,6 +164,8 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         var didDo = false
         for (element in response["outbox"] as? JsonArray ?: return) {
             val item = element as? JsonObject ?: continue
+            // Closed: no receipt at all, so the hub gives the item again.
+            if (!Handover.mayWork()) break
             val id = item.text("id")?.takeIf(validId::matches) ?: continue
             val kind = item.text("kind")
             if (kind != SettingsSetTool.NAME && kind != LayoutSetTool.NAME && kind != HubNotices.KIND &&
@@ -179,6 +180,17 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             val now = upperNow()
             if (now >= expires) continue
             val previous = receipts.get(id)
+            // Older than our return: the other app's to do. A finished receipt keeps its result.
+            if (kind != HubNotices.KIND && previous?.result != "done" && previous?.result != "failed" &&
+                movedAway(item)
+            ) {
+                receipts.mutate { map ->
+                    map[id] = Receipt("failed", now.toString(), expires.toString(), destination, error = "moved")
+                }
+                Approvals.clear(app, id)
+                ackRequested = true
+                continue
+            }
             if (kind == DO_KIND) {
                 if (previous != null) {
                     if (previous.result == "awaiting" || previous.result == "running") {
@@ -258,6 +270,15 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             }
         }
         if (didDo) ackRequested = true
+    }
+
+    /** `created_at` at or before the return's hub time, and already due then. Same hub clock. */
+    private fun movedAway(item: JsonObject): Boolean {
+        val returned = Handover.movedBefore() ?: return false
+        val due = item.time("not_before")
+        if (due != null && due > returned) return false
+        val created = item.time("created_at") ?: return true
+        return created <= returned
     }
 
     /** Runs one new `do` item in the contract's check order; true when it resolved (not awaiting). */
@@ -466,7 +487,5 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         const val MAX_ACK_DATA_BYTES = 128 * 1024
         const val MAX_ACK_DATA_ITEM_BYTES = 16 * 1024
         const val PRUNE_AFTER_EXPIRY_SECONDS = 24L * 60 * 60
-        const val RUNNING_GRACE_MS = 30_000L
-        const val DEFAULT_ACTION_TIMEOUT_MS = 10_000L
     }
 }

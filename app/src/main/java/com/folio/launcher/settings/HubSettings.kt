@@ -166,6 +166,11 @@ internal fun HubSettingsPage(
                     savedAnything = saved.address.isNotEmpty() || saved.tokenSet
                     address = saved.address
                 }
+                is HubConnectResult.Refused -> {
+                    checking = false
+                    noticeOk = false
+                    notice = result.why
+                }
                 HubConnectResult.BadAddress -> {
                     checking = false
                     addressError = "That isn't an https address, e.g. https://hub.example"
