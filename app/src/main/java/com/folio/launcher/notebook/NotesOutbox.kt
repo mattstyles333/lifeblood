@@ -6,6 +6,7 @@ import com.folio.launcher.FolioApp
 import java.io.File
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -43,6 +44,8 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
         internal val lock = Mutex()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val changes = MutableStateFlow(0)
+        /** Typed notes being written: the hand-over waits for them before it copies. */
+        internal val writes = AtomicInteger()
         @Volatile private var recording: File? = null
         /** A voice note is being taken: a reason not to freeze. */
         val isRecording get() = recording != null
@@ -77,17 +80,23 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
     }
 
     suspend fun write(text: String) = withContext(Dispatchers.IO) {
-        if (!Handover.mayWork()) {
-            Handover.say()
-            return@withContext false
+        // Counted before the gate is asked, so a freeze either waits for this note or refuses it.
+        writes.incrementAndGet()
+        try {
+            if (!Handover.mayWork()) {
+                Handover.say()
+                return@withContext false
+            }
+            runCatching {
+                val target = newFile("txt")
+                val temp = File("$target.tmp")
+                temp.outputStream().use { it.write(text.toByteArray()); it.fd.sync() }
+                check(temp.renameTo(target))
+                changed()
+            }.isSuccess
+        } finally {
+            writes.decrementAndGet()
         }
-        runCatching {
-            val target = newFile("txt")
-            val temp = File("$target.tmp")
-            temp.outputStream().use { it.write(text.toByteArray()); it.fd.sync() }
-            check(temp.renameTo(target))
-            changed()
-        }.isSuccess
     }
 
     fun pending() = dir.listFiles().orEmpty().filter {

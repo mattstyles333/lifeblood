@@ -39,6 +39,11 @@ class SearchPicks(context: Context) {
         }
     }
 
+    /** For the hand-over: returns once earlier picks are saved. */
+    suspend fun settle() {
+        ds.edit {}
+    }
+
     private fun decode(raw: String?): Map<String, String> =
         raw?.let { runCatching { Json.decodeFromString<Map<String, String>>(it) }.getOrNull() }.orEmpty()
 

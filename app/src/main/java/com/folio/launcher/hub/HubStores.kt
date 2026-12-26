@@ -8,6 +8,7 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONArray
@@ -29,6 +30,8 @@ internal class HubEventsStore(context: Context) {
     }
     private val lock = Any()
     private var epoch = 0L
+    @Volatile
+    private var unsaved = false
     private val events = ArrayList<JsonObject>()
     private val shown = LinkedHashSet<String>()
 
@@ -76,6 +79,17 @@ internal class HubEventsStore(context: Context) {
         true
     }
 
+    /** For the hand-over: waits for the queued writes, and tries a failed one again. */
+    fun flush(timeoutMs: Long): Boolean {
+        val done = synchronized(lock) {
+            writer.submit<Boolean> {
+                !unsaved || writeAtomic(file, temp, synchronized(lock) { toJson().toString() })
+                    .also { unsaved = !it }
+            }
+        }
+        return runCatching { done.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+    }
+
     fun pending(limit: Int): List<JsonObject> = synchronized(lock) {
         events.take(limit)
     }
@@ -121,7 +135,7 @@ internal class HubEventsStore(context: Context) {
                 if (gen != epoch) return@execute
                 toJson().toString()
             }
-            writeAtomic(file, temp, raw)
+            unsaved = !writeAtomic(file, temp, raw)
         }
     }
 
@@ -212,6 +226,8 @@ internal class HubStateStore(context: Context) {
     private val lock = Any()
     private var epoch = 0L
     private var state: HubState = load()
+    @Volatile
+    private var unsaved = false
 
     fun read(): HubState = synchronized(lock) { state }
 
@@ -226,8 +242,16 @@ internal class HubStateStore(context: Context) {
         writer.execute {
             val stale = synchronized(lock) { raw.second != epoch }
             if (stale) return@execute
-            writeAtomic(file, temp, raw.first)
+            unsaved = !writeAtomic(file, temp, raw.first)
         }
+    }
+
+    /** For the hand-over: waits for the queued writes, and tries a failed one again. */
+    fun flush(timeoutMs: Long): Boolean {
+        val done = writer.submit<Boolean> {
+            !unsaved || writeAtomic(file, temp, toJson(read()).toString()).also { unsaved = !it }
+        }
+        return runCatching { done.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
     }
 
     fun clear() {

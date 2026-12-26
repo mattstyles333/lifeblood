@@ -285,6 +285,7 @@ class HandoverReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_UNFREEZE) return
         Handover.apply(HandoverEvent.Check)
+        runCatching { HandoverSnapshot.sweep(context.applicationContext) }
         val record = Handover.record() ?: return
         // A call moved the deadline on: the alarm sets itself again.
         if (record.state == HandoverState.FROZEN) Handover.setUnfreezeAlarm(context.applicationContext, record)

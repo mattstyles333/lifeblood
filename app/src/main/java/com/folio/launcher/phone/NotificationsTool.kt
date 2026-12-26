@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 import com.folio.launcher.data.FolioSessionListener
+import com.folio.launcher.data.OwnApps
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -107,7 +108,7 @@ internal class NotificationsTool(private val app: Context) : PhoneTool {
 
     private fun detailRow(sbn: StatusBarNotification): DetailRow? {
         val pkg = sbn.packageName ?: return null
-        if (pkg == app.packageName) return null
+        if (OwnApps.has(pkg)) return null
         val notification = sbn.notification ?: return null
         val flags = notification.flags
         if (flags and Notification.FLAG_ONGOING_EVENT != 0) return null
@@ -157,7 +158,7 @@ internal class NotificationsTool(private val app: Context) : PhoneTool {
 
     private fun hubRow(sbn: StatusBarNotification): HubRow? {
         val pkg = sbn.packageName ?: return null
-        if (pkg == app.packageName) return null
+        if (OwnApps.has(pkg)) return null
         val notification = sbn.notification ?: return null
         val flags = notification.flags
         if (flags and Notification.FLAG_ONGOING_EVENT != 0) return null
@@ -175,7 +176,7 @@ internal class NotificationsTool(private val app: Context) : PhoneTool {
 
     private fun row(sbn: StatusBarNotification): Row? {
         val pkg = sbn.packageName ?: return null
-        if (pkg == app.packageName) return null
+        if (OwnApps.has(pkg)) return null
         val notification = sbn.notification ?: return null
         val flags = notification.flags
         if (flags and Notification.FLAG_ONGOING_EVENT != 0) return null

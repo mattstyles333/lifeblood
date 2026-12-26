@@ -88,6 +88,9 @@ internal class HubSync(
     /** Held by one sync, connect or disconnect at a time; the hand-over takes it to stop work. */
     internal val syncLock = Mutex()
 
+    /** For the hand-over, under [syncLock]: the sync state is on disk. */
+    internal fun flushState(timeoutMs: Long): Boolean = stateStore.flush(timeoutMs)
+
     /** Keep a cards read and its pending-event overlay together across ack and hub changes. */
     suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { read() }
 

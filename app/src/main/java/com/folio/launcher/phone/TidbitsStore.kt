@@ -6,6 +6,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +37,9 @@ internal class TidbitsStore(context: Context) {
     }
 
     private val lock = Any()
+
+    @Volatile
+    private var unsaved = false
 
     /** Bumped by every invalidation; a queued write from before it is dropped, not applied. */
     @Volatile
@@ -127,6 +131,14 @@ internal class TidbitsStore(context: Context) {
         writer.execute { deleteFiles() }
     }
 
+    /** For the hand-over: waits for the queued writes, and tries a failed one again. */
+    fun flush(timeoutMs: Long): Boolean {
+        val done = writer.submit<Boolean> {
+            !unsaved || write(toJson(_state.value).toString()).also { unsaved = !it }
+        }
+        return runCatching { done.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
+    }
+
     private fun update(transform: (TidbitsSnapshot) -> TidbitsSnapshot) {
         val (next, gen) = synchronized(lock) {
             val old = _state.value
@@ -150,7 +162,7 @@ internal class TidbitsStore(context: Context) {
         writer.execute {
             if (gen != epoch) return@execute
             val raw = runCatching { toJson(snapshot).toString() }.getOrNull() ?: return@execute
-            write(raw)
+            unsaved = !write(raw)
         }
     }
 

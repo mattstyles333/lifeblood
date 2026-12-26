@@ -27,6 +27,9 @@ internal class GymStore(private val app: Context, private val queue: HubEventsSt
         runCatching { overlay(json.decodeFromString(file.readFully().decodeToString())) }
     }
 
+    /** For the hand-over: returns once a change under way is saved. */
+    @Synchronized fun settle() = Unit
+
     @Synchronized fun clear() {
         current.value = null
         cached = null

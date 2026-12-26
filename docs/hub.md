@@ -297,3 +297,22 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   omits the cached versions and sends the push token again. `do`, `settings_set` and `layout_set` items created at or
   before that time (and due by then) are recorded failed `moved`.
 - Handed over with Lifeblood uninstalled: each process start posts one notification.
+
+### Opagent's giving side (the exported provider)
+
+`HandoverProvider`, authority `com.folio.launcher.handover`, is exported. Every entry first checks the caller: same user,
+the uid's one package is `com.lifeblood.launcher`, and the pinned signing certificate; anything else gets a bare
+`SecurityException`. `query`, `insert`, `update`, `delete` and `getType` do nothing more. `call` takes `state`, `freeze`,
+`commit`, `release` and `unfreeze`; until `FolioApp.onCreate` has finished it says `busy`, and in safe mode only `state`
+and `release` work. In any other application id the build gives the provider another authority and turns it off
+(`app/build.gradle.kts`), so both apps can be installed.
+
+- **Freeze** (`HandoverSnapshot`): reasons, `FROZEN`, the work locks, reasons again, every pending save to disk, a
+  hashed copy in `noBackupFilesDir/handover_out/<epoch>/`, then `stopWork`. 10 s for each wait, 30 s in all; running
+  out ends the freeze. Free space is checked first.
+- **Copy:** `openFile` gives a read-only pipe of a manifest item, only while frozen with that epoch. Prefs files move as
+  typed JSON with named keys only; `was.json` says which permissions and switches were on.
+- The copy holds keys and notes: it is deleted at commit, unfreeze, timeout and any process start without that freeze.
+  Nothing of it is logged.
+- **Screens** (`HandoverBanner`, Home, Settings and the safe-mode home): "Lifeblood is copying", or "Lifeblood is in
+  charge" with "Open Lifeblood" and how to go back; with Lifeblood uninstalled, a hold of 800 ms takes over again.
