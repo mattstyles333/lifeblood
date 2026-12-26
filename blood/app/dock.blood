@@ -100,6 +100,14 @@ const ASK: str = "Ask"
 priv fn find(c: next.Ctx, mut v: ui.View<Msg>) {
     v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: FIND }, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 4.0 } }) { mut v =>
         v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            if !(c.look.stage is .Plain) {
+                // On the scene there is no bar: the words stand on it.
+                let none = ui.Color.clear()
+                let press = v.style(ui.Style { color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none), bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)), radius: c.look.corner_control })
+                v.button_box("go", "Search apps and the web", .Fill, .Fill, press, .Search)
+                next.apps_stage.words(c, mut v)
+                return
+            }
             let fill = c.look.panel
             let line = v.style(ui.Style {
                 bg: .Some(fill), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 3.0)), hover_bg: .Some(fill),
@@ -143,7 +151,8 @@ priv fn slot(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64) {
             v.stack("cell", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(0.0, x) } }) { mut v =>
                 v.stack("cell", ui.Box { w: .Fixed { pt: each }, h: .Fill, style: see }) { mut v =>
                     if c.model.app(entry.key) is .Some(a) {
-                        next.apps.icon(mut v, c, a, ICON, false, .Launch { app: ui.key(entry.key) })
+                        let stand = if c.look.stage is .Strand { next.apps.Stand { on: true, top: 2.0, shadow: true } } else { next.apps.Stand {} }
+                        next.apps.icon(mut v, c, a, ICON, false, .Launch { app: ui.key(entry.key) }, stand)
                         // A small mark: this one stays.
                         if entry.pinned {
                             v.col("pin", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End }) { mut v =>
@@ -190,6 +199,12 @@ priv fn under(c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
         }
     }
     .None
+}
+
+/// The picture inside the button `id`, if that is an app's in the dock.
+pub fn pressed_picture(c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
+    let .Some((i, app)) = under(c, id) else { return .None }
+    .Some(next.apps.picture_id(c, slot_id(i, app.key).child("cell"), app))
 }
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {

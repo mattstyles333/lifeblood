@@ -108,7 +108,8 @@ pub fn place(s: Screen) -> ui.Id {
     let name = s.name()
     match s {
         .Home | .Lines | .Playback => root.child("pages").child("home").child(name)
-        .Dock | .Apps => root.child("shelf").child("sheet").child(name)
+        .Dock => root.child("shelf").child("foot").child(name)
+        .Apps => root.child("shelf").child("window").child("sheet").child(name)
         .Search | .Ask | .Docket | .Menu | .Ringer | .Onboarding | .Handover => root.child(name).child(name)
         _ => root.child("pages").child(name).child(name)
     }

@@ -102,7 +102,7 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let timed = if f.timed == ui.NO_KEY { next.home.clock_id() } else { f.timed }
     if f.c.model.home.clock && home > 0.0 && w.rect_of(timed) is .Some(r) {
         out[0] = fine(r.x / wide)
-        out[1] = fine((r.y - pull * 0.5) / high)
+        out[1] = fine(r.y / high)
         out[2] = fine(r.w / wide)
         out[3] = fine(r.h / high)
     }
@@ -116,6 +116,10 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     out[12] = f.c.model.look.weather.to_f32()
     out[13] = if f.c.look.light { 0.0 } else { 1.0 }
 
+    // The sheet's floors are drawn only while the whole of them is inside its grid: never behind the dock's or
+    // Search's words.
+    let grid = w.rect_of(next.apps.grid_id())
+    let rise = if f.c.look.stage is .Plain { 0.0 } else { next.apps_stage.row(f.c).rise }
     let n: u64 = 0
     for i in 0..f.marked.len() {
         if n >= MARKS { break }
@@ -123,7 +127,12 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         let .Some(r) = w.rect_of(m.id) else { continue }
         if !(r.w > 0.0) || !(r.h > 0.0) || r.y >= high || r.y + r.h <= 0.0 { continue }
         let seen = ui.clamp01((std.num.min<f32>(r.x + r.w, wide) - std.num.max<f32>(r.x, 0.0)) / r.w)
-        let weight = fine(seen * if m.on_sheet { covered * (1.0 - layer) } else { clear })
+        let inside: f32 = 1.0
+        if m.on_sheet && m.kind == 6 {
+            // Nor under the window over the dock, which cuts the grid while the sheet is on its way.
+            if grid is .Some(g) { inside = ui.clamp01((r.y - rise - g.y) / 12.0 + 1.0) * ui.clamp01((std.num.min<f32>(g.y + g.h, f.most()) - r.y - r.h) / 12.0 + 1.0) }
+        }
+        let weight = fine(seen * if m.on_sheet { inside * covered * (1.0 - layer) } else { clear })
         if !(weight > 0.0) { continue }
         let to = HEAD + n * 6
         out[to] = fine(r.x / wide)
