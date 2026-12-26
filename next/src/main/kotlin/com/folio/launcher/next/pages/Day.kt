@@ -9,6 +9,7 @@ import com.folio.launcher.routine.RoutinePlanner
 import com.folio.launcher.routine.routineTime
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
@@ -206,7 +207,7 @@ internal fun daySlices(app: FolioApp): Flow<DaySlice> = channelFlow {
     val revision = if (trial) flowOf(0) else app.routine.store.revision
     combine(Shown.active("day"), config, revision, HealthDesk.granted) { active, c, _, _ -> active to c }
         .collectLatest { (active, current) ->
-            var read = false
+            var readFor: LocalDate? = null
             while (true) {
                 val now = Instant.now().truncatedTo(ChronoUnit.MINUTES)
                 val routine = RoutineDay.current(now, current)
@@ -215,9 +216,10 @@ internal fun daySlices(app: FolioApp): Flow<DaySlice> = channelFlow {
                 var health = app.healthReader.cachedDay(routine.date)
                 send(day(current, routine, now, wake, ticks, health))
                 if (!active) return@collectLatest
-                if (!read) {
+                // Once a routine day: a new one reads again.
+                if (readFor != routine.date) {
                     health = withContext(Dispatchers.IO) { app.healthReader.day(routine.date, routine.zone) }
-                    read = true
+                    readFor = routine.date
                     send(day(current, routine, now, wake, ticks, health))
                 }
                 delay(60_000 - System.currentTimeMillis() % 60_000)

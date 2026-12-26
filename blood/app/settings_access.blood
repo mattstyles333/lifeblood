@@ -49,7 +49,7 @@ pub fn of(id: str) -> Access {
         }
         "health" => Access {
             tools: ["health"]
-            sync: "your health readings, once all the main ones are allowed"
+            sync: "your health readings, once all the main ones are allowed (a sync in the background needs background reading allowed too)"
             also: "With Nudges on and a routine, your hub is also told when you woke: from your sleep if Opagent can read it from Health Connect, or else from when you opened Opagent that morning."
         }
         "contacts" => Access { control: "the hub searches contacts and gets names for calls and texts" }

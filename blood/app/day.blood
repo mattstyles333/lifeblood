@@ -5,6 +5,7 @@ namespace next.day
 pub enum Msg {
     Tick { id: str, done: bool, date: str }
     Connect
+    OpenHealth
     More
     /// The shell has had its time to say a tick back.
     Expire { id: str, n: u32 }
@@ -227,22 +228,32 @@ priv fn night<Msg>(mut v: ui.View<Msg>, look: kit.Look, stages: Vec<Stage>, widt
 priv fn week(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     if !s.slice.nights.is_empty() {
-        v.row("week", ui.Box { gap: 10.0, h: .Fixed { pt: 14.0 }, align: .Center }) { mut v =>
-            for i in 0..s.slice.nights.len() {
-                let night = s.slice.nights[i]
-                let side: f32 = if night == "none" { 4.0 } else { 14.0 }
-                let st = v.style(ui.Style {
-                    bg: .Some(if night == "on" { look.ink } else if night == "late" { ui.Color.clear() } else { look.ink.with_alpha(0.4) })
-                    border_w: if night == "late" { 1.5 } else { 0.0 }
-                    border: .Some(look.soft)
-                    radius: side * 0.5
-                })
-                v.col_ix(i, ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, pad: ui.Insets.all((14.0 - side) * 0.5) }) { mut v =>
-                    v.rect("night", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: st })
+        let heard = "Oldest first: "
+        for i in 0..s.slice.nights.len() {
+            let night = s.slice.nights[i]
+            if i > 0 { heard.push(", ") }
+            heard.push(if night == "on" { "on time" } else if night == "late" { "late" } else { "no data" })
+        }
+        v.stack("nights", ui.Box { w: .Fill, h: .Fixed { pt: 14.0 } }) { mut v =>
+            // Unseen words: the marks say each night only to the eye.
+            v.text_box("said", heard, .Fill, .Fill, v.style(ui.Style { color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, look.body.face) }))
+            v.row("week", ui.Box { gap: 10.0, h: .Fixed { pt: 14.0 }, align: .Center }) { mut v =>
+                for i in 0..s.slice.nights.len() {
+                    let night = s.slice.nights[i]
+                    let side: f32 = if night == "none" { 4.0 } else { 14.0 }
+                    let st = v.style(ui.Style {
+                        bg: .Some(if night == "on" { look.ink } else if night == "late" { ui.Color.clear() } else { look.ink.with_alpha(0.4) })
+                        border_w: if night == "late" { 1.5 } else { 0.0 }
+                        border: .Some(look.soft)
+                        radius: side * 0.5
+                    })
+                    v.col_ix(i, ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, pad: ui.Insets.all((14.0 - side) * 0.5) }) { mut v =>
+                        v.rect("night", ui.Box { w: .Fixed { pt: side }, h: .Fixed { pt: side }, style: st })
+                    }
                 }
             }
+            v.decorative()
         }
-        v.decorative()
     }
     if s.slice.bed != "" { kit.text(mut v, look, "bed", .Meta, s.slice.bed, .Soft) }
 }
@@ -253,13 +264,13 @@ priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     if slice.title == "" { return }
     // A time or a length of sleep is short enough to be drawn large.
-    let big: kit.Role = if slice.title.len() <= 7 { .Display } else { .Title }
+    let big: kit.Role = if slice.title.len() <= 7 && !very_large(look) { .Display } else { .Title }
     let asks = slice.line != ""
     if asks {
         kit.ask_panel(mut v, look, "ask_panel") { mut v =>
             kit.text(mut v, look, "title", big, slice.title)
             // At very large text the task gives way to its time.
-            let size: kit.Role = if look.pt(look.body.size) > look.body.size * 1.5 { .Body } else { .Title }
+            let size: kit.Role = if very_large(look) { .Body } else { .Title }
             kit.text(mut v, look, "line", size, slice.line)
             if slice.meta != "" { kit.text(mut v, look, "meta", .Meta, slice.meta, .Accent) }
         }
@@ -270,6 +281,43 @@ priv fn lead(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if slice.title.len() <= 7 && slice.title.contains("h ") { kit.text(mut v, look, "slept", .Title, "slept") }
             if slice.meta != "" { kit.text(mut v, look, "meta", .Body, slice.meta, .Soft) }
         }
+    }
+}
+
+priv fn very_large(look: kit.Look) -> bool { look.pt(look.body.size) > look.body.size * 1.5 }
+
+priv fn stat<Msg>(mut v: ui.View<Msg>, look: kit.Look, stat: Stat) {
+    kit.text(mut v, look, "value", .Title, stat.value)
+    kit.text(mut v, look, "label", .Meta, if stat.label == "sleep" { "slept" } else { stat.label.clone() }, .Soft)
+}
+
+priv fn stats(s: State, c: next.Ctx, opens: bool, mut v: ui.View<Msg>) {
+    let look = c.look
+    let said = "Open Health"
+    for stat in s.slice.stats {
+        said.push(", ${stat.value} ${if stat.label == "sleep" { "slept" } else { stat.label.clone() }}")
+    }
+    v.stack("stats", ui.Box { w: .Fill, h: .Hug, min_h: 48.0 }) { mut v =>
+        if opens {
+            // The words are for TalkBack: unseen, so they don't lie over the numbers.
+            let unseen = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), font: ui.Font.sized(1.0, look.body.face) })
+            v.button_box("open", said, .Fill, .Fill, unseen, .OpenHealth)
+        }
+        // Very large text takes one number to a line, so none is broken in two.
+        if very_large(look) {
+            v.col("row", ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: ui.Insets { top: look.gap } }) { mut v =>
+                for i in 0..s.slice.stats.len() {
+                    v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v => stat(mut v, look, s.slice.stats[i]) }
+                }
+            }
+        } else {
+            v.row("row", ui.Box { w: .Fill, h: .Hug, gap: look.gap * 2.0, pad: ui.Insets { top: look.gap } }) { mut v =>
+                for i in 0..s.slice.stats.len() {
+                    v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v => stat(mut v, look, s.slice.stats[i]) }
+                }
+            }
+        }
+        if opens { v.decorative() }
     }
 }
 
@@ -290,17 +338,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if s.slice.note != "" { kit.text(mut v, look, "note", .Meta, s.slice.note, .Soft) }
         if s.slice.loading { kit.progress(mut v, look, "loading", "Reading Health Connect") }
         if s.slice.connect { kit.button(mut v, look, "connect", "Connect Health", .Quiet, .Connect) }
-        if !s.slice.stats.is_empty() {
-            v.row("stats", ui.Box { gap: look.gap * 2.0, pad: ui.Insets { top: look.gap } }) { mut v =>
-                for i in 0..s.slice.stats.len() {
-                    let stat = s.slice.stats[i]
-                    v.col_ix(i, ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
-                        kit.text(mut v, look, "value", .Title, stat.value)
-                        kit.text(mut v, look, "label", .Meta, if stat.label == "sleep" { "slept" } else { stat.label.clone() }, .Soft)
-                    }
-                }
-            }
-        }
+        // The numbers open Health, where the page order has it.
+        if !s.slice.stats.is_empty() { stats(s, c, c.model.pages.order.contains("health"), mut v) }
         week(s, c, mut v)
     }
 }
@@ -329,6 +368,7 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: n
         .Expire { id, n } => drop_pending(mut s, id, .Some(n))
         .More => s.all = true
         .Connect => out.send(.HealthConnect)
+        .OpenHealth => out.go(.Page { name: "health" })
     }
 }
 

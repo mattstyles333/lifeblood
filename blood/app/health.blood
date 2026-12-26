@@ -73,6 +73,8 @@ pub struct Slice {
     pub body: Vec<Stat> = []
     pub source: str = ""
     pub connectMore: bool = false
+    /// Background reading for the hub is all that is missing.
+    pub backgroundOnly: bool = false
     pub dates: Vec<str> = []
 }
 
@@ -221,7 +223,10 @@ priv fn ready(mut v: ui.View<Msg>, s: State, c: next.Ctx) {
     body(mut v, c, h)
     v.col("foot", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
         kit.text(mut v, c.look, "source", .Meta, h.source, .Soft)
-        if h.connectMore { kit.text(mut v, c.look, "morewhy", .Meta, "Some readings aren't shared with Opagent yet.", .Soft) }
+        if h.connectMore { 
+            let why = if h.backgroundOnly { "Your hub gets no readings in the background yet." } else { "Some readings aren't shared with Opagent yet." }
+            kit.text(mut v, c.look, "morewhy", .Meta, why, .Soft)
+        }
         if large(c) {
             foot_buttons(mut v, c, h)
         } else {
@@ -268,17 +273,24 @@ priv fn night<Msg>(mut v: ui.View<Msg>, s: State, c: next.Ctx, wide: f32) {
         let said = "Last night, ${n.from} to ${n.to}, ${spoken(n.title)} asleep against a goal of ${spoken(duration(h.goal))}.${stages_said(n.stages)}"
         if n.phases.is_empty() || n.span == 0 {
             plain(mut v, c, asleep, h.goal, wide, "$said No record of how the night went.")
-            kit.text(mut v, c.look, "nostages", .Meta, "${n.from} to ${n.to} · No stages recorded", .Soft)
+            // Stage totals can come without the times they happened.
+            let totals = stage_totals(n.stages)
+            let below = if totals == "" { "No stages recorded" } else { totals }
+            kit.text(mut v, c.look, "nostages", .Meta, "${n.from} to ${n.to} · $below", .Soft)
         } else {
             phases(mut v, c, n, wide, said)
-            let totals = ""
-            for st in n.stages {
-                if totals != "" { totals.push(" · ") }
-                totals.push("${st.name} ${duration(st.minutes)}")
-            }
-            kit.text(mut v, c.look, "totals", .Meta, totals, .Soft)
+            kit.text(mut v, c.look, "totals", .Meta, stage_totals(n.stages), .Soft)
         }
     }
+}
+
+priv fn stage_totals(stages: Vec<Stage>) -> str {
+    let totals = ""
+    for st in stages {
+        if totals != "" { totals.push(" · ") }
+        totals.push("${st.name} ${duration(st.minutes)}")
+    }
+    totals
 }
 
 priv fn stages_said(stages: Vec<Stage>) -> str {

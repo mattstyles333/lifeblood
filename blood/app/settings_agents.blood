@@ -369,6 +369,10 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
     // The trial has neither switch.
     let switches = if slice.trial { "" } else { " Hub control and phone tools also have their own switches, in Agents on this phone." }
     kit.headline(mut v, look, "headline", head, "What Opagent can ask Android for.$switches")
+    if slice.agents.control is .Some(_) {
+        kit.text(mut v, look, "every-sync", .Meta, next.settings_access.EVERY_SYNC, .Soft)
+    }
+    kit.text(mut v, look, "health-where", .Meta, "Health is under Health and sounds.", .Soft)
 
     if missing > 0 {
         kit.section(mut v, look, "attention", "Needs you")

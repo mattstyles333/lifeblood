@@ -432,7 +432,7 @@ priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     kit.switch_row(mut v, c.look, "smoothness", kit.Setting { label: "Smoothness", help: "A line under the date on Home: late frames / frames drawn, and the worst one, for the screen (ui) and the background (scene). If the display runs at 60 Hz, the background's late count misleads." }, c.counting, |on| .Smoothness { on })
     if s.slice.about.updates is .Some(u) {
         kit.section(mut v, c.look, "updates_head", "Updates")
-        kit.switch_row(mut v, c.look, "auto", kit.Setting { label: "Automatic updates" }, u.auto, |on| .UpdatesAuto { on })
+        kit.switch_row(mut v, c.look, "auto", kit.Setting { label: "Automatic updates", help: "Checks daily, installs when the phone is idle" }, u.auto, |on| .UpdatesAuto { on })
         kit.notice_line(mut v, c.look, "status", u.status, .Soft)
         if u.busy { kit.notice_line(mut v, c.look, "busy", "Working…", .Soft) }
         if u.can_check { kit.action_row(mut v, c.look, "check", kit.Setting { label: "Check for updates" }, .Update { act: "check" }) }

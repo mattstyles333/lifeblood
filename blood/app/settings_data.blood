@@ -263,6 +263,8 @@ pub struct Sounds {
     pub roles: Vec<Role> = []
     pub adding: bool = false
     pub added: str = ""
+    /// Why notifications can't show, "" when they can.
+    pub blocked: str = ""
 }
 
 @derive(std.Json)
