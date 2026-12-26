@@ -55,6 +55,7 @@ pub struct Mic {
     pub discarded: bool = false
     pub retry: bool = false
     pub hex: bool = false
+    pub tries: u64 = 0
 }
 
 /// Code 18, as the shell sends it.
@@ -624,7 +625,9 @@ pub fn status(s: State, c: next.Ctx) -> (Vec<str>, Vec<str>) {
     let hidden: Vec<str> = []
     if mic.writing { lines.push("Writing…") }
     if !mic.message.is_empty() {
-        if docked(s, c) { lines.push(mic.message.clone()) } else { hidden.push(mic.message.clone()) }
+        // A line is said when it changes. A space, which isn't heard, makes the same words after another press new.
+        let said = if mic.tries % 2 == 1 { "${mic.message} " } else { mic.message.clone() }
+        if docked(s, c) { lines.push(said) } else { hidden.push(said) }
     }
     if s.slice.state == "failed" { lines.push("Couldn’t load notes.") }
     (lines, hidden)

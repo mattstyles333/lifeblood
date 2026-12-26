@@ -416,7 +416,8 @@ internal class HubSync(
     }
 
     private suspend fun forgetPair(): Boolean = try {
-        prefsStore.update { it.copy(hubAddress = "", hubToken = "") }
+        // The mark goes in the same write, so that a Disconnect cut short is finished at the next start.
+        prefsStore.update { it.copy(hubAddress = "", hubToken = "", hubForgetOwed = true) }
         true
     } catch (e: CancellationException) {
         throw e
@@ -424,14 +425,23 @@ internal class HubSync(
         false
     }
 
-    /** Only under syncLock. The sync state goes last: it is what shows that the rest may still be there. */
+    /** Only under syncLock. The sync state and the mark go last: they show that the rest may still be there. */
     private suspend fun forget() {
         clearFeed()
         eventsStore.clear()
         clearConfig()
-        runCatching { push.clear() }
+        val pushGone = runCatching { push.clear() }.isSuccess
         forgetPair()
-        stateStore.clear()
+        if (pushGone) {
+            stateStore.clear()
+            try {
+                prefsStore.update { it.copy(hubForgetOwed = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Still marked: the next start goes over it again.
+            }
+        }
         updateStatus { HubStatus(configured = false) }
     }
 
@@ -443,7 +453,7 @@ internal class HubSync(
                 if (!Handover.mayWork()) return@withLock
                 val prefs = runCatching { prefsStore.data.first() }.getOrNull() ?: return@withLock
                 val paired = prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()
-                if (!paired && stateStore.read().lastSyncAtMs != null) forget()
+                if (!paired && (prefs.hubForgetOwed || stateStore.read().lastSyncAtMs != null)) forget()
             }
         }
     }
@@ -654,7 +664,10 @@ internal class HubSync(
                             withContext(NonCancellable) {
                                 prefsStore.update {
                                     if (!HubAttempt.isCurrent(connectAttempt)) return@update it
-                                    it.copy(hubAddress = address, hubToken = token, hubDeviceId = deviceId)
+                                    it.copy(
+                                        hubAddress = address, hubToken = token, hubDeviceId = deviceId,
+                                        hubForgetOwed = false,
+                                    )
                                 }
                                 if (HubAttempt.isCurrent(connectAttempt)) forgetting = null
                             }

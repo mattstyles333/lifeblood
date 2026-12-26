@@ -24,6 +24,11 @@ internal class GeofenceRegistrar(private val context: Context) {
     private var registered: List<Place>? = null
     private var registeredAt = 0L
     suspend fun invalidate() = lock.withLock { registered = null }
+
+    /** The last registration failed: nothing may be watching for a move. */
+    @Volatile
+    var failed = false
+        private set
     private val target by lazy {
         PendingIntent.getBroadcast(context, 0, Intent(context, GeofenceReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
@@ -36,7 +41,7 @@ internal class GeofenceRegistrar(private val context: Context) {
         val refresh = registered == places
         if (refresh && SystemClock.elapsedRealtime() - registeredAt < 3_600_000L) return@withLock
         registered = null
-        runCatching {
+        failed = runCatching {
             val client = LocationServices.getGeofencingClient(context)
             if (!refresh) client.removeGeofences(target).await()
             if (places.isNotEmpty()) {
@@ -53,7 +58,6 @@ internal class GeofenceRegistrar(private val context: Context) {
             }
             registered = places
             registeredAt = SystemClock.elapsedRealtime()
-        }
-        Unit
+        }.isFailure
     }
 }

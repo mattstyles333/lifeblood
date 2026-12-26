@@ -42,7 +42,10 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         // from the permission dialog and from Android's settings.
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
-                if (notices.areNotificationsEnabled() && store.withdrawn.isNotEmpty()) replan()
+                if (store.withdrawn.isEmpty()) return
+                // The channel may not be there yet, which would read as off.
+                SoundChannels.ensure(app)
+                if (allowed()) replan()
             }
 
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

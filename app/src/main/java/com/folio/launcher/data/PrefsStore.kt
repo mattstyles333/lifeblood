@@ -113,6 +113,8 @@ data class Prefs(
     val hubToken: String = "",
     /** Stable random id made once on the first hub connect. */
     val hubDeviceId: String = "",
+    /** A Disconnect whose clearing hasn't finished. */
+    val hubForgetOwed: Boolean = false,
 ) {
     val isBingPrint: Boolean get() = bingId.isNotEmpty()
 

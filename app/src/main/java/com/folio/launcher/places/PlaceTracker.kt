@@ -178,14 +178,14 @@ internal class PlaceTracker(private val app: FolioApp) {
 
     /**
      * Where the phone is, from what's already known: no location read. A verdict lasts 12 h while
-     * geofences can watch it (background location), else 30 min.
+     * geofences can watch it (background location, and they registered), else 30 min.
      */
     fun state(): PlaceState {
         val located = store.located()
         if (located.isEmpty()) return PlaceState.NotSetUp
         forgetIfOff()
         val checked = store.checked.value
-        val maxAge = if (app.background()) WATCHED_MS else UNWATCHED_MS
+        val maxAge = if (app.background() && !fences.failed) WATCHED_MS else UNWATCHED_MS
         if (!app.precise() || checked.places != store.signature() ||
             System.currentTimeMillis() - checked.atMs !in 0L..maxAge) return PlaceState.Unknown
         val id = current.value ?: return PlaceState.Out

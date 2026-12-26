@@ -34,9 +34,13 @@ internal class NotesRecorder(private val context: Context, private val queue: No
     var active by mutableStateOf(false)
         private set
     var message by mutableStateOf("")
+    /** Presses of record that were taken up: the same words after another one are said again. */
+    var tries by mutableIntStateOf(0)
+        private set
 
     fun start(component: ComponentName?, tap: Boolean) {
         if (active || writing || discarded || retry) return
+        tries++
         if (!Handover.mayWork()) {
             message = Handover.refusal()
             return
