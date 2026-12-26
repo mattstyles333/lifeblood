@@ -100,16 +100,20 @@ const ASK: str = "Ask"
 priv fn find(c: next.Ctx, mut v: ui.View<Msg>) {
     v.col("find", ui.Box { w: .Fill, h: .Fixed { pt: FIND }, pad: ui.Insets { left: SIDE, top: 4.0, right: SIDE, bottom: 4.0 } }) { mut v =>
         v.stack("go", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            let fill = c.look.panel
+            // In Cast: plain words on the dark floor, on the page's edge, with a magnifying glass.
+            let plain = c.look.stage is .Cast
+            let fill = if plain { ui.Color.clear() } else { c.look.panel }
             let line = v.style(ui.Style {
                 bg: .Some(fill), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 3.0)), hover_bg: .Some(fill),
                 color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), hover_color: .Some(ui.Color.clear()),
-                border_w: 1.0, border: .Some(c.look.soft), radius: 24.0,
+                border_w: if plain { 0.0 } else { 1.0 }, border: .Some(c.look.soft), radius: 24.0,
             })
             v.button_box("go", "Search apps and the web", .Fill, .Fill, line, .Search)
-            v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(20.0, 0.0) }) { mut v =>
+            v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: 12.0, pad: ui.Insets.xy(if plain { 8.0 } else { 20.0 }, 0.0) }) { mut v =>
                 v.decorative()
-                let words = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) })
+                if plain { next.home_cast.magnifier(mut v, c.look) }
+                let font = if plain { c.look.font(.Title) } else { c.look.font(.Body) }
+                let words = v.style(ui.Style { color: .Some(if plain { c.look.ink } else { c.look.soft }), font })
                 v.text_box("label", "Search", .Fill, .Hug, words)
             }
         }

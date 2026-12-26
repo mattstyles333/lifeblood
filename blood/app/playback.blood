@@ -39,13 +39,17 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: ROOM }, align: .Center }) { mut v =>
+        // In Cast the time takes what the controls don't: their room closes up with them.
+        let closes = look.stage is .Cast
+        let room = if closes { 8.0 + (ROOM - 8.0) * open } else { ROOM }
+        v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: room }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
             v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
             if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
         }
-        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: CHARGE }, align: .Center }) { mut v =>
+        let spent = closes && !home.charging && !(home.charge > 0.0 && home.charge <= LOW)
+        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if spent { 0.0 } else { CHARGE } }, align: .Center }) { mut v =>
             // No charge at all is a slice that has not come yet.
             let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
             let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
