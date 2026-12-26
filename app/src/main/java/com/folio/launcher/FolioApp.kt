@@ -252,7 +252,7 @@ class FolioApp : Application() {
         if (!BuildConfig.TRIAL) places.start()
         signals.start()
         // Handed over, frozen or going back: repeat the stop, in case a process died half way.
-        if (Handover.record()?.state in STOPPED) stopWork(this)
+        if (Handover.record()?.state in STOPPED) healthyScope.launch { stopWork(this@FolioApp) }
         ready = true
     }
 

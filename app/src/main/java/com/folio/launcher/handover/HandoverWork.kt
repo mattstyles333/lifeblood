@@ -14,9 +14,10 @@ private const val LOCK_WAIT_MS = 10_000L
  * Stops what the closed gate alone can't: jobs, the routine alarm and reminders, approvals,
  * geofences, transitions and a ring limit set by a place. Phone-tool links follow [Handover.records]
  * themselves. The hub's unread notices and the unfreeze alarm stay. Safe to repeat; only call it
- * with the gate closed.
+ * with the gate closed. On return the fences are off (or 10 s have passed and the removal is still
+ * running).
  */
-internal fun stopWork(app: FolioApp) {
+internal suspend fun stopWork(app: FolioApp) {
     if (Handover.mayWork()) return
     runCatching { HubScheduler.cancel(app) }
     runCatching { app.routineOrNull?.replan() }

@@ -65,7 +65,7 @@ internal fun HandoverBanner(modifier: Modifier = Modifier) {
             }
             installed = Handover.takerInstalled()
             if (outcome is HandoverOutcome.Done) {
-                HandoverNotice.update(context, false)
+                HandoverNotice.update(context, false, unreadable = false, takerInstalled = installed)
             } else {
                 Handover.say("Couldn't take over")
             }

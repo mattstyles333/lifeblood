@@ -78,9 +78,7 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
                         expired += id
                     }
                     "running" -> {
-                        val startedAt = runCatching { Instant.parse(receipt.at) }.getOrNull()
-                        val timeoutMs = receipt.action?.let { PhoneActions.find(it)?.timeoutMs } ?: DEFAULT_ACTION_TIMEOUT_MS
-                        if (startedAt != null && phoneNow < startedAt.plusMillis(timeoutMs + RUNNING_GRACE_MS)) continue
+                        if (receipt.withinTimeLimit(phoneNow)) continue
                         map[id] = receipt.copy(
                             result = "failed",
                             at = phoneNow.toString(),
@@ -489,7 +487,5 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
         const val MAX_ACK_DATA_BYTES = 128 * 1024
         const val MAX_ACK_DATA_ITEM_BYTES = 16 * 1024
         const val PRUNE_AFTER_EXPIRY_SECONDS = 24L * 60 * 60
-        const val RUNNING_GRACE_MS = 30_000L
-        const val DEFAULT_ACTION_TIMEOUT_MS = 10_000L
     }
 }

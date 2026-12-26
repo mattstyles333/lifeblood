@@ -80,7 +80,7 @@ class HandoverProvider : ContentProvider() {
             record.state == HandoverState.ACTIVE -> answer(app, null)
             record.state != HandoverState.FROZEN -> answer(app, HandoverRefusal.WRONG_STATE.name)
             record.epoch != epoch -> answer(app, HandoverRefusal.WRONG_EPOCH.name)
-            else -> finish(app, Handover.apply(HandoverEvent.Unfreeze))
+            else -> finish(app, Handover.apply(HandoverEvent.Unfreeze(epoch)))
         }
     }
 
@@ -107,7 +107,7 @@ class HandoverProvider : ContentProvider() {
                 is Prepared.No -> {
                     val record = Handover.record()
                     if (record?.state == HandoverState.FROZEN && record.epoch == epoch) {
-                        Handover.apply(HandoverEvent.Unfreeze)
+                        Handover.apply(HandoverEvent.Unfreeze(epoch))
                     }
                     HandoverSnapshot.sweep(app)
                     answer(app, result.reason, listOf(result.reason))
@@ -150,7 +150,7 @@ class HandoverProvider : ContentProvider() {
             throw e
         } catch (_: Exception) {
             listOf("busy")
-        }
+        }.let { if (Handover.restarting) it + "busy" else it }
         return if (Handover.record()?.state == HandoverState.HANDED) reasons + "handed" else reasons
     }
 

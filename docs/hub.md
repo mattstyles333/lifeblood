@@ -292,11 +292,17 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   closed), approval claims, routine alarms and ticks, places and ring limits, phone events and tools, gym and notebook
   writes. Updater and telemetry are exempt. A refused press says why.
 - **Freeze:** an alarm ends it 10 minutes after the last call; a reboot always does. `stopWork` (repeatable) cancels jobs,
-  reminders, approvals, geofences, transitions and a place's ring limit. Every later change to `ACTIVE` restarts the process.
+  reminders, approvals, geofences, transitions and a place's ring limit. Reminders taken off screen come back.
+  `Unfreeze` names its epoch.
+- **Restart:** every later change to `ACTIVE` restarts the process. From just before the save the gate stays shut and a
+  press says so. The process ends about 2 s later, once the sync and notes locks are free and no receipt is `running`; after
+  60 s of waiting it ends anyway, and a receipt still running is later reported `failed:interrupted`, never re-run. An alarm
+  that reaches the old process is set again and holds its broadcast, so a suspended phone still finishes the restart.
 - **Return** (`HANDED` -> `ACTIVE` only): the first successful sync saves the hub's `server_time` before applying anything,
   omits the cached versions and sends the push token again. `do`, `settings_set` and `layout_set` items created at or
   before that time (and due by then) are recorded failed `moved`.
-- Handed over with Lifeblood uninstalled: each process start posts one notification.
+- Handed over with Lifeblood uninstalled, or the record unreadable: each process start posts one notification. A death
+  inside the very first save is told apart by a marker file and leaves the app in its first state.
 
 ### Opagent's giving side (the exported provider)
 

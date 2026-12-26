@@ -25,7 +25,6 @@ import java.security.MessageDigest
 import java.time.Instant
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -90,10 +89,6 @@ internal object HandoverSnapshot {
      * gate closed. False: something couldn't be saved in time, so nothing may be copied.
      */
     suspend fun flush(app: FolioApp): Boolean {
-        // A typed note that got past the gate before it closed.
-        withTimeoutOrNull(FLUSH_WAIT_MS) {
-            while (NotesOutbox.writes.get() > 0) delay(50)
-        } ?: return false
         if (!app.hubEvents.flush(FLUSH_WAIT_MS)) return false
         if (!app.hub.flushState(FLUSH_WAIT_MS)) return false
         if (!app.tidbitsStore.flush(FLUSH_WAIT_MS)) return false

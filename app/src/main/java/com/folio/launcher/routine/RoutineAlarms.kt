@@ -62,9 +62,11 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
                 ?: now.takeIf { rested && it in morning } ?: return@launch
             synchronized(this@RoutineAlarms) {
                 if (!store.enabled || config != current || store.wake(day) != null) return@synchronized
-                store.recordWake(day, wake)
-                replan(newWake = day)
-                app.hub.recordWake(wake.toEpochMilli())
+                val saved = Handover.ifWorking {
+                    store.recordWake(day, wake)
+                    app.hub.recordWake(wake.toEpochMilli())
+                }
+                if (saved) replan(newWake = day) else Handover.say()
             }
         }
     }
@@ -72,14 +74,18 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     @Synchronized fun tick(
         id: String, done: Boolean = true, atMs: Long = System.currentTimeMillis(), expected: LocalDate? = null,
     ) {
-        if (!Handover.mayWork()) return Handover.say()
         val day = RoutineDay.current(Instant.ofEpochMilli(atMs), config).date
         if (expected != null && day != expected) return
-        val ticks = store.ticks(day)
-        if ((id in ticks) == done) return
-        store.recordTicks(day, if (done) ticks + id else ticks - id)
-        app.hub.recordCheck(id, day.toString(), done, atMs)
-        replan()
+        var changed = false
+        val open = Handover.ifWorking {
+            val ticks = store.ticks(day)
+            if ((id in ticks) == done) return@ifWorking
+            store.recordTicks(day, if (done) ticks + id else ticks - id)
+            app.hub.recordCheck(id, day.toString(), done, atMs)
+            changed = true
+        }
+        if (!open) return Handover.say()
+        if (changed) replan()
     }
 
     @Synchronized fun receive(intent: Intent) {
@@ -102,11 +108,13 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     }
 
     private fun updatePlan(delivery: Set<String>?, newWake: LocalDate?) {
-        // Closed: no alarm and no reminders. The stored plan stays for the next start.
+        // Closed: no alarm and no reminders. The stored plan stays for the next start, and what was
+        // on screen is noted so it comes back.
         if (!Handover.mayWork()) {
             alarms.cancel(timer(emptySet()))
-            notices.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }
-                .forEach { notices.cancel(it.tag, it.id) }
+            val shown = notices.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }
+            store.withdraw(shown.mapNotNull { it.tag?.removePrefix(TAG_PREFIX) })
+            shown.forEach { notices.cancel(it.tag, it.id) }
             chainStarted = false
             return
         }
@@ -115,6 +123,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         val routineDay = current?.let { RoutineDay.current(now, it) }
         val day = routineDay?.date
         val previous = store.pending + delivery.orEmpty()
+        val withdrawn = store.withdrawn
         val plan = if (current == null || day == null) emptyList() else {
             store.prune(day)
             listOf(day, day.plusDays(1)).flatMap {
@@ -130,6 +139,10 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             when {
                 id in store.posted(date) -> false
                 nudge.time > now -> true
+                nudge.key in withdrawn -> {
+                    post(nudge, date, routineDay!!.end)
+                    false
+                }
                 // A live chain can be delayed by Doze. Only trim stale persisted work on recovery.
                 delivery == null && !chainStarted && nudge.time < now.minusSeconds(15 * 60L) -> false
                 nudge.key !in previous && !(date == newWake && nudge.item.afterWakeMin != null) -> false
@@ -141,6 +154,8 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             }
         }
         store.pending = next.map { it.key }.toSet()
+        // Kept until there is a plan to put them back from (the config may not be read yet).
+        if (current != null && withdrawn.isNotEmpty()) store.withdrawn = emptySet()
         val timer = timer(store.pending)
         if (routineDay == null) alarms.cancel(timer)
         else {
