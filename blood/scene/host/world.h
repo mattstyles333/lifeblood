@@ -89,6 +89,7 @@ void scene_host_set_surface(OpagentScene *scene, void *window, uint32_t width, u
 void scene_host_resize(OpagentScene *scene, uint32_t width, uint32_t height);
 void scene_host_set_state(OpagentScene *scene, const OpagentSceneState *state);
 void scene_host_touch(OpagentScene *scene, float x, float y);
+void scene_host_stir(OpagentScene *scene);
 void scene_host_set_pet(OpagentScene *scene, const OpagentPet *pet);
 void scene_host_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);
 void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);

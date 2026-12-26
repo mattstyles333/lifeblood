@@ -90,6 +90,7 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
+    private var stirredNs = 0L
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -394,6 +395,12 @@ class SceneLoop(private val allowed: Boolean, private val cache: String) {
         if (petStale) {
             petStale = false
             ifThere { Scene.pet(scene, petInput?.let { petValues(it) }) }
+        }
+        // A drag on the dock row moves nothing the scene is told of, and no shader may be compiled under a finger.
+        val dragged = movedNs
+        if (dragged != stirredNs) {
+            stirredNs = dragged
+            ifThere { Scene.stir(scene) }
         }
         val x = pointerX
         val y = pointerY

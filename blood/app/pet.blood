@@ -42,7 +42,10 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         f.pet_say(PET_HIDDEN)
         let read = f.c.pet.read
         f.c.pet.read = false
-        return read
+        // A quote that arrives meanwhile is measured afresh before it is shown.
+        let fitted = f.c.pet.fitted
+        if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
+        return read || fitted != f.c.pet.fitted
     }
     if !f.c.model.pet.on {
         top = 0.0
@@ -75,7 +78,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         tall = PET_TALL * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
 
-        let words = "${f.c.model.home.quote}\n${f.c.model.home.author}\n${f.c.width}\n${f.c.look.pt(15.0)}"
+        let words = pet_words(f.c)
         if words != f.c.pet.said_of {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
@@ -103,6 +106,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     // A new view says he has no room too: the shell may hold an older view's place.
     if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(now) }
     changed
+}
+
+/// The quote and what its height depends on.
+priv fn pet_words(c: next.screen.Ctx) -> str {
+    "${c.model.home.quote}\n${c.model.home.author}\n${c.width}\n${c.look.pt(15.0)}"
 }
 
 /// Tells the shell where he stands, once for each change.

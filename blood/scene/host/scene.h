@@ -80,6 +80,8 @@ void opagent_scene_set_state(OpagentScene *scene, const OpagentSceneState *state
 // The scene answers a finger at x, y: 0..1 of the window from the top left. A ring in Signal, a gust in the land. Nothing
 // happens when calm or while hidden. A change of kind starts from the last touch.
 void opagent_scene_touch(OpagentScene *scene, float x, float y);
+// A finger is moving somewhere the scene is told nothing else of: no shader is compiled under it.
+void opagent_scene_stir(OpagentScene *scene);
 // The panels over the scene now, all of them, the lowest first; more than SCENE_PANELS are left out. They stay until the
 // next call. NULL or 0 for none, which costs nothing.
 void opagent_scene_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);

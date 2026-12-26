@@ -20,7 +20,7 @@ typedef struct Wishes {
     bool has_state, has_touch, has_aim, rest, paused;
     float touch_x, touch_y;
     OpagentPet pet;
-    bool has_pet;
+    bool has_pet, has_stir;
     float scale;
     uint32_t fps;
 } Wishes;
@@ -89,6 +89,7 @@ static bool visible(const OpagentScene *s) {
 static void pet_failed(OpagentScene *s) {
     s->pet_failures++;
     s->pet_alpha = 0.0f;
+    s->rig_open = false;
     if (s->gpu.device) pet_close(&s->gpu);
 }
 
@@ -180,6 +181,13 @@ static bool pet_wanted(const OpagentScene *s) {
         && pet->feet > 0.0f && pet->feet < 1.0f;
 }
 
+// His own code trapped: that counts against him, and the themes go on without him.
+static bool undress(OpagentScene *s, Picture *p) {
+    pet_failed(s);
+    p->pet = (PetShot){ 0 };
+    return true;
+}
+
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
 static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, uint64_t now_ns) {
     const OpagentPet *pet = &s->pet;
@@ -213,7 +221,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     }
     input.kind = s->pet_on;
     if (!s->rig_open) {
-        if (!scene_world_pet_open(s->rig, &input)) return false;
+        if (!scene_world_pet_open(s->rig, &input)) return undress(s, p);
         s->rig_open = true;
     } else scene_world_pet_step(s->rig, &input, dt);
 
@@ -230,11 +238,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
             while ((built = pet_piece(&s->gpu, kind)) > 0) {}
         } else if (still && !pet_ready(&s->gpu, kind)) built = pet_piece(&s->gpu, kind);
         if (built == PET_NO_PASS) return false;
-        if (built < 0) {
-            pet_failed(s);
-            p->pet = (PetShot){ 0 };
-            return true;
-        }
+        if (built < 0) return undress(s, p);
         if (!pet_ready(&s->gpu, kind)) continue;
         p->pet.on[kind] = any = true;
     }
@@ -269,12 +273,12 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         // In Signal the wave under him carries him.
         const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
-        if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return false;
+        if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
         const int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
         p->pet.ground_box = (VkRect2D){ { 0, top }, { size.width, (uint32_t)((int32_t)size.height - top) } };
-        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, &p->pet.ground)) return false;
+        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, &p->pet.ground)) return undress(s, p);
     }
     return true;
 }
@@ -293,7 +297,10 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         const int built = pet_piece(&s->gpu, s->world.hand.to);
         if (built > 0) return BUILDING;
         if (built == PET_NO_PASS) return NO_DEVICE;
-        if (built < 0) pet_failed(s);
+        if (built < 0) { // the retry waits for the next tick too
+            pet_failed(s);
+            return BUILDING;
+        }
     }
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
@@ -440,6 +447,13 @@ void scene_host_set_pet(OpagentScene *s, const OpagentPet *pet) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_stir(OpagentScene *s) {
+    if (s == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.has_stir = true;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
 void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
@@ -506,6 +520,8 @@ static void take_wishes(OpagentScene *s) {
     if (w->has_aim || (w->has_state && (w->state.pointer_x != s->world.state.pointer_x
             || w->state.pointer_y != s->world.state.pointer_y || w->state.page != s->world.state.page))) s->stirred = true;
     if (w->has_state) scene_world_state(&s->world, &w->state);
+    if (w->has_stir) s->stirred = true;
+    w->has_stir = false;
     bool rest = w->rest;
     if (rest) { // shown again: a display that was stalled gets a fresh start, a failing GPU does not
         s->busy = 0;
@@ -539,7 +555,7 @@ static void take_wishes(OpagentScene *s) {
             s->pet_alpha = 0.0f;
             s->pet_ns = 0;
         }
-        if (w->has_pet != s->has_pet) s->pet_failures = 0; // chosen anew
+        if (w->has_pet != s->has_pet || (w->has_pet && w->pet.kind != s->pet.kind)) s->pet_failures = 0; // chosen anew
         s->has_pet = w->has_pet;
         s->pet = w->pet;
         if (s->world.state.calm) s->world.stale = 1; // a still picture with another pet in it is another one

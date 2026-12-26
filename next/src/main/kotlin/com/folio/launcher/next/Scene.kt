@@ -67,6 +67,9 @@ object Scene {
      */
     @JvmStatic external fun pet(scene: Long, values: FloatArray?)
 
+    /** A finger is dragging somewhere the scene is told nothing else of. Registered on its own, as [kind] is. */
+    @JvmStatic external fun stir(scene: Long)
+
     /** The last picture's width in the high half and height in the low half. */
     @JvmStatic external fun size(scene: Long): Long
 }
