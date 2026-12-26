@@ -6,24 +6,32 @@ import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
+import com.folio.launcher.FolioApp
 import com.folio.launcher.phone.actions.HubControl
 
 /**
  * Optional Accessibility service for the owner's hub (contract v2.3).
  *
  * Requires both the phone-local "Accessibility module" switch in Settings › Hub control and
- * Android's own accessibility toggle. When the switch is off, this service ignores everything.
+ * Android's own accessibility toggle. When the switch is off, this service ignores everything for the hub.
+ *
+ * The scroll limit (`limit/`, its own switch, off by default) needs only Android's toggle: with it on, each window
+ * change is passed to it, and it reads nothing but the package names of the app windows.
  */
 class OpagentAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        limit()?.connected(this)
     }
+
+    private fun limit() = (application as? FolioApp)?.limit
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Minimal event subscription (typeWindowStateChanged | typeWindowsChanged). Nothing is
-        // logged or stored; when the phone-local module switch is off, ignore everything.
+        // logged or stored; when the phone-local module switch is off, ignore everything for the hub.
+        limit()?.windows()
         if (!HubControl(this).accessibilityEnabled()) return
         val type = event?.eventType ?: return
         if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED ||
@@ -39,6 +47,7 @@ class OpagentAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
+        limit()?.disconnected(this)
         super.onDestroy()
     }
 

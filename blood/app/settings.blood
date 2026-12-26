@@ -31,6 +31,10 @@ pub enum Msg {
     SetAi { key: str }
     Unhide { key: str }
     ResetPins
+    Limit { on: bool }
+    LimitMinutes { minutes: i64 }
+    LimitApp { pkg: str, on: bool }
+    LimitAdd
     Grant { id: str }
     UpdatesAuto { on: bool }
     Smoothness { on: bool }
@@ -400,6 +404,7 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         if gives != "" { kit.text(mut v, c.look, "default_gives", .Body, gives) }
         kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set ${next.app_name(s.slice.trial)} as your home app")
     }
+    limit_block(s, c, mut v)
     kit.section(mut v, c.look, "pages_head", "Pages")
     let pages = if home.open_code_set { "Your OpenCode sessions on their own page. A page order from your hub can leave it out." } else { "Connect OpenCode first" }
     kit.switch_row(mut v, c.look, "sessions_page", kit.Setting { label: "Sessions page", help: pages, disabled: !home.open_code_set }, home.sessions, |on| .Sessions { on })
@@ -432,6 +437,54 @@ priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     kit.section(mut v, c.look, "access_head", "Access")
     kit.value_row(mut v, c.look, "usage", kit.Setting { label: "Usage access", help: next.settings_access.gives(s.slice, "usage_access"), state: if home.usage_access { "Allowed. Apps are ranked by use" } else { "Not allowed. Press to allow" }, waiting: !home.usage_access }, .Grant { id: "usage_access" })
     kit.value_row(mut v, c.look, "media", kit.Setting { label: "Media access", help: next.settings_access.gives(s.slice, "notification_access"), state: if home.media_access { "Allowed. Shows what is playing" } else { "Not allowed. Press to allow" }, waiting: !home.media_access }, .Grant { id: "notification_access" })
+}
+
+/// The scroll limit: a switch, and with it on how it can tell, the minutes and the apps.
+priv fn limit_block(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let limit = s.slice.limit
+    kit.section(mut v, c.look, "limit_head", "Scroll limit")
+    if limit.why != "" {
+        kit.text(mut v, c.look, "limit_why", .Body, limit.why)
+        return
+    }
+    let help = "Vibrates when you stay too long: longer and stronger each minute. Not during calls or Do not disturb."
+    kit.switch_row(mut v, c.look, "limit", kit.Setting { label: "Buzz when I scroll too long", help }, limit.on, |on| .Limit { on })
+    if !limit.on { return }
+    if limit.watch == "exact" {
+        kit.text(mut v, c.look, "limit_watch", .Meta, "Accessibility is on, so the timing is exact.", .Soft)
+    } else {
+        let line = if limit.watch == "usage" { "With Usage access only, it looks when you leave Home or unlock. An app reached from another app can be missed, and a buzz can be late, or finish after you leave." }
+            else { "Not working yet. Allow Accessibility (exact) or Usage access (misses some)." }
+        kit.text(mut v, c.look, "limit_watch", .Body, line, .Accent)
+        kit.value_row(mut v, c.look, "limit_a11y", kit.Setting { label: "Allow Accessibility", help: "Turn ${next.app_name(s.slice.trial)} on there. If it is greyed out: App info, ⋮, Allow restricted settings.", state: "Opens Android's settings", waiting: limit.watch == "none" }, .Grant { id: "a11y_settings" })
+        if limit.watch == "none" {
+            kit.value_row(mut v, c.look, "limit_usage", kit.Setting { label: "Allow Usage access", help: next.settings_access.gives(s.slice, "usage_access"), state: "Opens Android's settings", waiting: true }, .Grant { id: "usage_access" })
+        }
+    }
+    let m = limit.minutes
+    kit.text(mut v, c.look, "limit_after", .Body, "Buzz after $m ${if m == 1 { "minute" } else { "minutes" }}")
+    let steps: [i64; 4] = [-5, -1, 1, 5]
+    v.row("limit_steps", ui.Box { gap: 8.0 }) { mut v =>
+        for i in 0..4u64 {
+            let by = steps[i]
+            let to = std.num.clamp(m + by, 1, 60)
+            let seen = if by > 0 { "+$by" } else { "−${0 - by}" }
+            let said = "Set to $to minutes. Now $m"
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                kit.wide_button(mut v, c.look, "step", seen, .Quiet, .LimitMinutes { minutes: to }, said, .Fill, false, to == m)
+            }
+        }
+    }
+    v.col("limit_apps", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        for i in 0..limit.apps.len() {
+            let app = limit.apps[i]
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let pkg = app.pkg.clone()
+                kit.switch_row(mut v, c.look, "counted", kit.Setting { label: app.label.clone(), state: if app.on { "Counts" } else { "Not counted" } }, app.on, |on| .LimitApp { pkg: pkg.clone(), on })
+            }
+        }
+    }
+    kit.action_row(mut v, c.look, "limit_add", kit.Setting { label: "Count another app" }, .LimitAdd)
 }
 
 priv fn about_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
@@ -603,6 +656,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .SetAi { key } => if key != "" { out.send(.SetAi { key: key.clone() }) }
         .Unhide { key } => out.send(.Unhide { key: key.clone() })
         .ResetPins => out.send(.ResetPins)
+        .Limit { on } => out.send(.Limit { on })
+        .LimitMinutes { minutes } => out.send(.LimitMinutes { minutes })
+        .LimitApp { pkg, on } => out.send(.LimitApp { pkg: pkg.clone(), on })
+        .LimitAdd => out.send(.LimitAdd)
         .Grant { id } => out.send(.Grant { id: id.clone() })
         .UpdatesAuto { on } => out.send(.UpdatesAuto { on })
         .Update { act } => out.send(.Update { act: act.clone() })

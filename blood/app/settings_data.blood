@@ -291,6 +291,24 @@ pub struct About {
 }
 
 @derive(std.Json)
+pub struct Counted {
+    pub pkg: str = ""
+    pub label: str = ""
+    pub on: bool = false
+}
+
+/// The scroll limit. With `why` set there is nothing to switch.
+@derive(std.Json)
+pub struct Limit {
+    pub why: str = ""
+    pub on: bool = false
+    pub minutes: i64 = 9
+    pub apps: Vec<Counted> = []
+    /// "exact", "usage" or "none".
+    pub watch: str = ""
+}
+
+@derive(std.Json)
 pub struct Slice {
     pub trial: bool = false
     pub version: str = ""
@@ -306,4 +324,5 @@ pub struct Slice {
     pub health: Health = Health {}
     pub sounds: Option<Sounds> = .None
     pub about: About = About {}
+    pub limit: Limit = Limit {}
 }

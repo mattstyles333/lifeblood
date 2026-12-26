@@ -192,6 +192,7 @@ class ClassicActivity : ComponentActivity() {
                 }
             }
             "guard_protected", "guard_messaging" -> GuardPicker(live, screen == "guard_protected", ::back)
+            "limit_add" -> LimitPicker(live, ::back)
             else -> if (screen.startsWith(PLACE)) PlaceHere(screen.removePrefix(PLACE), ::back) else Pages(model, live, screen, onPhoto = onePhoto, onRole = askRole)
         }
     }
@@ -237,6 +238,29 @@ class ClassicActivity : ComponentActivity() {
                         }
                         back()
                     }
+                },
+                onDismiss = back,
+            )
+        }
+    }
+
+    /** Adds one app to those the scroll limit counts. */
+    @Composable
+    private fun LimitPicker(live: HomeUiState, back: () -> Unit) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AppPicker(
+                title = "Count an app",
+                placeholder = "Find app",
+                empty = "No apps",
+                apps = live.apps,
+                launches = live.launches,
+                accent = live.accent,
+                onPick = { picked ->
+                    (application as FolioApp).limit?.let {
+                        it.store.count(picked.packageName, true)
+                        it.changed()
+                    }
+                    back()
                 },
                 onDismiss = back,
             )
@@ -397,7 +421,7 @@ class ClassicActivity : ComponentActivity() {
             screen in setOf("connect", "onboarding") ||
                 // Settings' native screens. Nothing of the hub or the phone-control lists opens in the trial.
                 screen in setOf("photo", "roll") ||
-                !trial && (screen in setOf("connect_hub", "guard_protected", "guard_messaging") || screen.startsWith(PLACE)) ||
+                !trial && (screen in setOf("connect_hub", "guard_protected", "guard_messaging", "limit_add") || screen.startsWith(PLACE)) ||
                 HomePage.fromWire(screen).let { it != null && it != HomePage.Home }
 
         /** Does nothing for a screen there isn't. */

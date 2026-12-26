@@ -21,6 +21,7 @@ import com.folio.launcher.hub.ConfigApi
 import com.folio.launcher.hub.ConfigResult
 import com.folio.launcher.hub.HubConfig
 import com.folio.launcher.hub.PhoneEventMonitors
+import com.folio.launcher.limit.ScrollLimit
 import com.folio.launcher.notebook.voiceSource
 import com.folio.launcher.notify.PhoneSounds
 import com.folio.launcher.notify.SoundChannels
@@ -91,6 +92,18 @@ internal class SettingsCommands(
         val on = (c["on"] as? JsonPrimitive)?.booleanOrNull
         val id = c.text("id")
         when (name) {
+            "limit" -> on?.let { wanted -> limit { it.store.on = wanted } }
+            "limit_minutes" -> (c["minutes"] as? JsonPrimitive)?.intOrNull?.let { minutes ->
+                app.limit?.let {
+                    it.store.minutes = minutes
+                    it.minutesChanged()
+                    SettingsDesk.touch()
+                }
+            }
+            "limit_app" -> c.text("pkg").let { pkg ->
+                if (pkg.isNotEmpty() && on != null) limit { it.store.count(pkg, on) }
+            }
+            "limit_add" -> if (!trial) open("limit_add")
             "set_motion" -> MotionSpeed.entries.firstOrNull { it.name.lowercase() == c.text("to") }
                 ?.let(model::setMotionSpeed)
             "set_clock" -> on?.let(model::setShowClock)
@@ -177,6 +190,13 @@ internal class SettingsCommands(
             "diagnostics" -> if (on != null && model.state.value.diagnosticsBuiltIn) model.setDiagnostics(on)
         }
         return true
+    }
+
+    private fun limit(change: (ScrollLimit) -> Unit) {
+        val limit = app.limit ?: return
+        change(limit)
+        limit.changed()
+        SettingsDesk.touch()
     }
 
     /** To the classic home, which restarts Opagent. A save still on its way to the hub would be lost with this process. */
@@ -596,7 +616,8 @@ internal class SettingsCommands(
             "disconnect", "sync_now", "jev_paste", "jev_remove", "line_source", "gym_days", "rain", "auto_file",
             "routine", "places", "place_here", "voice", "tools", "tool", "tools_allow", "change_undo", "control", "a11y",
             "shizuku", "shizuku_grant", "app_guard", "fix", "fix_dismiss", "grant", "grant_all", "sound_play",
-            "sound_open", "sounds_add", "updates_auto", "update", "diagnostics",
+            "sound_open", "sounds_add", "updates_auto", "update", "diagnostics", "limit", "limit_minutes", "limit_app",
+            "limit_add",
         )
     }
 }

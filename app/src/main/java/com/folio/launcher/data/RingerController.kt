@@ -341,6 +341,13 @@ class RingerController(private val context: Context) {
         private const val KEY_SAVED_POLICY = "saved_policy"
         private const val KEY_RING_VOLUME = "ring_volume"
 
+        /** Whether a priority Do not disturb is Opagent's own Silent: the same test as `externalDnd`. */
+        internal fun isOwnSilent(context: Context): Boolean =
+            context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted &&
+                SavedDndPolicy.decode(
+                    context.getSharedPreferences("folio_dnd", Context.MODE_PRIVATE).getString(KEY_SAVED_POLICY, null),
+                ) != null
+
         /**
          * The look: [override], a request the system ignored (null when none; only a Silent is held),
          * while the system is still where it stayed then ([overrideFrom]); otherwise the system's own
