@@ -39,7 +39,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        if home.hint == "media" {
+        if home.hint == "media" && !c.hint_hidden {
             // Quiet, and gone for good once pressed, as in the daily app.
             v.col("media_hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
                 let pane = v.style(ui.Style { bg: .Some(look.panel), radius: look.corner_control, border_w: look.edge_w, border: .Some(look.edge) })

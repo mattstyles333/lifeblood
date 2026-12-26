@@ -893,6 +893,27 @@ pub fn Frame.warm_end(mut f: Frame, move real: kit.Look) {
     f.warm = .None
 }
 
+/// After a layout: whether the media access hint fits in what the hub's lines, and the quote under them, leave. True
+/// when it has to go or can come back, so that the tree is built again. The answer doesn't depend on which it is now.
+pub fn Frame.hint_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let hidden = false
+    if f.c.model.home.hint == "media" && next.lines.shows(f.c) {
+        let page = next.within(.Lines).child("page")
+        let .Some(room) = w.rect_of(page) else { return false }
+        let .Some(rows) = w.rect_of(page.child("top")) else { return false }
+        let free = room.h - rows.h
+        if w.rect_of(page.child("arrival").child("said")) is .Some(said) { free -= said.h }
+        if w.rect_of(next.within(.Playback).child("playback").child("media_hint")) is .Some(hint) {
+            f.c.hint_tall = hint.h
+            free += hint.h
+        }
+        hidden = free < f.c.hint_tall
+    }
+    if hidden == f.c.hint_hidden { return false }
+    f.c.hint_hidden = hidden
+    true
+}
+
 /// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.
 pub fn Frame.watch(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let clear = f.pages[f.page] is .Feed && f.sheet == 0.0 && f.top_layer() is .None

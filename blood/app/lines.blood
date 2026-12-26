@@ -38,8 +38,9 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     true
 }
 
-/// A hint takes the lines' place, as on the classic home.
-pub fn shows(c: next.Ctx) -> bool { c.model.home.hint.is_empty() && !c.model.home.lines.is_empty() }
+/// A hint takes the lines' place, as on the classic home. The media access one doesn't: the lines come first, and it
+/// has only the room they leave.
+pub fn shows(c: next.Ctx) -> bool { (c.model.home.hint.is_empty() || c.model.home.hint == "media") && !c.model.home.lines.is_empty() }
 
 priv fn at(lines: [next.Line], id: str) -> Option<u64> {
     for i in 0..lines.len() { if lines[i].id == id { return .Some(i) } }
