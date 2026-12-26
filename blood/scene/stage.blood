@@ -231,7 +231,8 @@ struct StageFrame {
     own: [V4; 16]
     clear: V4
     draws: u32
-    spare_a: u32
+    /// How many of the last draws go over the pet, who is laid down between: things that stand before him.
+    pub after: u32
     spare_b: u32
     spare_c: u32
     draw: [Draw; 12]
@@ -377,6 +378,7 @@ pub fn world_stage_frame(w: World, kind: u32, width: u32, height: u32, pet: Acto
     out.own = [V4 {}; 16]
     out.clear = V4 { w: 1.0 }
     out.draws = 0
+    out.after = 0
     out.half = Draw {}
     match kind {
         STRAND => w.strand.frame(w.state, w.boards, pet, mut out)
