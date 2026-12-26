@@ -165,7 +165,7 @@ priv fn tasks(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         for i in 0..shown_tasks(s) {
             let t = s.slice.tasks[i]
             let done = done_now(s, t)
-            let said = "${t.label}, ${t.time}, ${if done { "done. Press to undo" } else { "not done. Press to tick" }}"
+            let said = "${t.label}, ${t.time}, ${if done { "done. Press to undo" } else if t.next { "next, not done. Press to tick" } else { "not done. Press to tick" }}"
             v.col("task:${t.id}", ui.Box {}) { mut v =>
                 if i > 0 { kit.divider(mut v, look, "line") }
                 kit.row(mut v, look, "row", said, .Tick { id: t.id.clone(), done: !done, date: s.slice.date.clone() }) { mut v =>

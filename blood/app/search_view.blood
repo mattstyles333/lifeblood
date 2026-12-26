@@ -458,7 +458,7 @@ priv fn draw_tabs(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                         let none = ui.Color.clear()
                         let st = v.style(ui.Style { bg: .Some(none), color: .Some(none), pressed_bg: .Some(look.edge), radius: look.corner_control })
                         v.button_box("tab", name, .Fill, .Fill, st, .Tab { at: i })
-                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+                        v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "tab")
                         let ink = if on { look.ink } else { look.soft }
                         v.col("face", ui.Box { w: .Fill, h: .Fill, gap: 4.0, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                             v.decorative()

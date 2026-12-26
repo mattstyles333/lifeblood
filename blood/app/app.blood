@@ -49,6 +49,9 @@ pub struct App {
     warm_after: u64 = 0
     /// The home has been stopped or something has come in front of it.
     hidden: bool = false
+    /// What `say` saw last: the surface on top and its status lines.
+    spoken_at: str = ""
+    spoken: Vec<str> = []
 }
 
 @export("JNI_OnLoad")
@@ -125,11 +128,27 @@ priv fn App.reply(app: App, more: u32) -> u32 {
 /// Each command and launch leaves the queue before it is sent, so nothing is sent twice.
 priv fn App.send(mut app: App) needs { Host } {
     app.frame.tell_page()
+    app.say()
     for command in app.frame.out.take_commands() { let _ = Host.command(std.bytes.of_str(command.json()).view_of()) }
     for (key, from) in app.frame.out.take_launches() {
         let at = if app.surface.inner.window.rect_of(from) is .Some(r) { r } else { ui.Rect.zero() }
         let _ = Host.command(std.bytes.of_str(Command.Launch { key: key.clone(), at }.json()).view_of())
     }
+}
+
+/// Has each status line said once, as it comes. A surface just come to is read by focus, so it is only taken note of.
+priv fn App.say(mut app: App) {
+    let page = app.frame.pages[app.frame.page]
+    let (at, lines) = app.frame.screens.status(page, app.frame.top_layer(), app.frame.c.fields.text("ask"))
+    if at == app.spoken_at {
+        for line in lines {
+            let old = false
+            for had in app.spoken { if had == line { old = true } }
+            if !old { app.frame.out.send(.Say { text: line.clone() }) }
+        }
+    }
+    app.spoken_at = at
+    app.spoken = lines.clone()
 }
 
 /// The text field with the cursor, and its node.

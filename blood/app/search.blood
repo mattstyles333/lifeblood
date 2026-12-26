@@ -500,3 +500,15 @@ const CLOSE: str = "Close search"
 pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     if s.open { list.push(ui.android.ReaderAction { id: field_box(), label: CLOSE }) }
 }
+
+/// The lines a screen reader is told as they change: the voice note's and what became of a send.
+pub fn status(s: State) -> Vec<str> {
+    let lines: Vec<str> = []
+    if s.slice.mic != "listening" && !s.slice.note.is_empty() { lines.push(s.slice.note.clone()) }
+    if s.pressed || s.slice.sending { lines.push("Starting…") }
+    if s.outcome() is .Some(o) && o.result != "unknown" { lines.push(o.text.clone()) }
+    let doubt = doubt_of(s.slice.doubts, "${s.typed.trim()}")
+    if !doubt.is_empty() { lines.push(doubt) }
+    if s.slice.standing is .Some(d) { lines.push(d.line.clone()) }
+    lines
+}

@@ -385,3 +385,16 @@ pub fn Screens.actions(s: Screens, c: Ctx) -> Vec<ui.android.ReaderAction> {
     next.onboarding.actions(s.onboarding, c, mut list)
     list
 }
+
+/// The status lines of what is on top, and a name for it: `layer` over `page`. `asked` is what Ask's field holds.
+pub fn Screens.status(s: Screens, page: Screen, layer: Option<u64>, asked: str) -> (str, Vec<str>) {
+    if layer is .Some(rank) {
+        if rank == Layer.Search.rank() { return ("search", next.search.status(s.search)) }
+        if rank == Layer.Ask.rank() { return ("ask", next.ask.status(s.ask, asked)) }
+        if rank == Layer.Docket.rank() { return ("docket ${s.docket.at.open}", next.docket.status(s.docket)) }
+        return ("", [])
+    }
+    if page is .Notebook { return ("notebook", next.notebook.status(s.notebook)) }
+    if page is .Sessions { return ("sessions", next.sessions.status(s.sessions)) }
+    ("", [])
+}

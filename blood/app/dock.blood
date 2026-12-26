@@ -222,6 +222,7 @@ pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool
 }
 
 priv fn hide(mut s: State, key: str, label: str, mut out: next.Out) {
+    out.send(.Buzz { kind: "hold" })
     out.send(.Hide { key: key.clone() })
     s.gone = .Some(next.apps.Swipe { key: key.clone(), label: label.clone() })
 }
@@ -236,7 +237,6 @@ priv fn pin(c: next.Ctx, slot: u64, key: str, mut out: next.Out) {
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     if t.id == find_id() {
         if t.phase is .Hold || (t.phase is .Act && c.action == ASK) {
-            out.send(.Buzz { kind: "hold" })
             out.go(.Open { layer: .Ask })
         }
         return

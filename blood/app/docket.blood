@@ -161,6 +161,8 @@ pub struct State {
     pub read: bool = false
     /// "Read it first" was pressed: `follow` goes on by a screen.
     pub onward: bool = false
+    /// The question Send waits for, for `follow` to bring into view.
+    pub seek: Option<u64> = .None
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
@@ -213,6 +215,29 @@ priv fn Input.has(x: Input, value: str) -> bool {
 }
 
 /// The field the reply box fills: the one question that takes typed words, if only one does.
+/// The first question still holding Send up.
+priv fn unanswered(s: State, a: Asked, words: str) -> u64 {
+    let box = typed(a)
+    for i in 0..a.fields.len() {
+        if i >= s.inputs.len() { break }
+        let x = s.inputs[i]
+        let has = x.flag >= 0 || !x.picked.is_empty() || (box == .Some(i) && words.trim() != "")
+        if a.fields[i].required && !has { return i }
+    }
+    0
+}
+
+/// The sentences about sends and reads that a screen reader is told as they change. Fixed words only.
+pub fn status(s: State) -> Vec<str> {
+    let w = says(s)
+    let read = if s.at.read == "loading" || s.at.read == "waiting" { "" } else { w.read.clone() }
+    let lines: Vec<str> = []
+    for line in [w.refused.clone(), read, w.reply.clone(), w.kept.clone(), w.past.clone(), w.answer.clone(), w.wait.clone(), w.unread.clone(), w.earlier.clone()] {
+        if line != "" { lines.push(line.clone()) }
+    }
+    lines
+}
+
 priv fn typed(a: Asked) -> Option<u64> {
     let found: Option<u64> = .None
     let many: u64 = 0
@@ -370,6 +395,9 @@ priv fn question(s: State, c: next.Ctx, mut v: ui.View<Msg>, a: Asked, words: Sa
         v.col("q$i", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
             kit.text(mut v, look, "title", .Body, f.title)
             if f.detail != "" { kit.text(mut v, look, "detail", .Meta, f.detail, .Soft) }
+            if a.answerable && live(s) && (f.kind == "bool" || !f.options.is_empty()) {
+                kit.text(mut v, look, "many", .Meta, if f.kind == "multi" { "Pick any" } else { "Pick one" }, .Soft)
+            }
             if a.answerable && live(s) && i < s.inputs.len() {
                 let x = s.inputs[i]
                 if f.kind == "bool" {
@@ -413,9 +441,27 @@ const OVERLAP: f32 = 64.0
 
 priv fn body_id(page: u64) -> ui.Id { next.within(.Docket).child("sheet").child("docked").child("card").child("body$page") }
 
+/// After a layout: brings the question that Send waits for into view. True if the screen must be drawn again.
+priv fn seek<M>(mut s: State, mut w: ui.Scene<M>) -> bool {
+    let .Some(i) = s.seek else { return false }
+    s.seek = .None
+    let body = body_id(s.page)
+    let .Some(at) = w.slab.shown.find(body) else { return false }
+    let .Some(mark) = w.slab.shown.find(body.child("ask").child("q$i")) else { return false }
+    let by = w.slab.shown.presented[mark].y - w.slab.shown.presented[at].y - 8.0
+    for range in w.routing.displayed.scrolls {
+        if range.key == body.bits && w.eph.scroll_by(body, by, range.most, w.now_ns) {
+            w.scroll_moved = true
+            return true
+        }
+    }
+    false
+}
+
 /// After a layout: notes that the end of the request has been in the window, and when asked goes on towards it by one
 /// screen, less an overlap, so that nothing on the way is passed undrawn. True if the screen must be drawn again.
 pub fn follow<M>(mut s: State, mut w: ui.Scene<M>) -> bool {
+    if s.seek is .Some(_) { return seek(mut s, mut w) }
     if !unfinished(s) { return false }
     let body = body_id(s.page)
     // What is on the screen now.
@@ -656,7 +702,13 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             if s.at.asks.is_empty() || item != s.serial { return }
             let a = s.at.asks[0]
             let words = c.fields.text("reply")
-            if !live(s) || !a.answerable || missing(s, a, words) != 0 { return }
+            if !live(s) || !a.answerable { return }
+            if missing(s, a, words) != 0 {
+                if !fits(a) { return }
+                s.seek = .Some(unanswered(s, a, words))
+                out.send(.Buzz { kind: "play" })
+                return
+            }
             let box = typed(a)
             let inputs: Vec<Input> = []
             for i in 0..s.inputs.len() {
@@ -680,7 +732,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             out.send(.Buzz { kind: "press" })
         }
         .Forget { n } => send(mut out, Command { act: "s_forget", open: s.at.open.clone(), text: "$n" })
-        .ReadFirst => s.onward = true
+        .ReadFirst => {
+            s.onward = true
+            out.send(.Buzz { kind: "play" })
+        }
         .Reread => send(mut out, Command { act: "s_reread", open: s.at.open.clone() })
         .Send => {
             let words = "${c.fields.text("reply").trim()}"

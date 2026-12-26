@@ -184,7 +184,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
-            Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+            Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
         scope.launch {

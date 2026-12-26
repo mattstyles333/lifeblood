@@ -15,6 +15,7 @@ import com.folio.launcher.data.DocketCoordinator
 import com.folio.launcher.data.FieldInput
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
+import com.folio.launcher.data.OpenCodeApp
 import com.folio.launcher.data.PeekAsk
 import com.folio.launcher.data.PeekAskKind
 import com.folio.launcher.data.PeekFieldType
@@ -198,6 +199,16 @@ private val replies = MutableStateFlow<Map<String, List<Outcome>>>(emptyMap())
 private val answers = MutableStateFlow<Map<String, Outcome>>(emptyMap())
 private var sends = 0L
 
+/** Where the count of answers stands now, for [answeredSince]. */
+internal fun answerMark() = sends
+
+/** Whether the owner answered [open] here after [mark], and it was not turned back. */
+internal fun answeredSince(open: String, mark: Long) =
+    answers.value[open]?.let { it.n > mark && (it.state == "sending" || it.state == "sent" || it.state == "unknown") } == true
+
+/** Whether the OpenCode app is there to open a session in, as the docket's button asks. */
+private val appThere = MutableStateFlow(false)
+
 /** "sending" never replaces its own result, and nothing replaces a later one. */
 private fun MutableStateFlow<Map<String, Outcome>>.note(open: String, outcome: Outcome) = update { all ->
     val had = all[open]?.n ?: 0L
@@ -277,6 +288,8 @@ private data class Board(
     val earlier: Int,
     /** A line at the top may or may not have arrived: command `s_clear` takes it down. */
     val clear: Boolean,
+    /** The OpenCode app is installed. */
+    val app: Boolean,
 )
 
 @Serializable
@@ -381,11 +394,11 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
             delay(TICK_MS)
         }
     }
-    val answered = combine(bar, doubts) { shown, doubted -> shown to doubted }
+    val answered = combine(bar, doubts, appThere) { shown, doubted, app -> Triple(shown, doubted, app) }
     val board = combine(model.state, answered, Press.down, ticks) { s, more, down, _ -> Triple(s, more, down) }
         .filterNot { it.third }
         .map { (s, more, _) ->
-            val (shown, doubted) = more
+            val (shown, doubted, app) = more
             val now = System.currentTimeMillis()
             // A board that is not being read keeps the ages it had when it was.
             val at = if (s.homeLink == HomeLink.Live || s.openCodeReadAtMs <= 0L) now else s.openCodeReadAtMs
@@ -428,6 +441,7 @@ internal fun sessionSlices(model: HomeViewModel): Array<Slice<*>> {
                 seen = seen,
                 earlier = folded.size,
                 clear = loose.any { it.unknown },
+                app = app,
             )
         }
     val news = combine(replies, answers, presses, doubts) { sent, told, count, doubted -> News(sent, told, count, doubted) }
@@ -681,6 +695,8 @@ internal class SessionCommands(
                 model.togglePassHeld()
             }
             "s_opencode" -> if (mature(open)) model.openSession(activity, open)
+            // A screen reader's action on a row, which has no docket up.
+            "s_app" -> model.openSession(activity, open)
             "s_quick" -> quick(c)
             "s_undo" -> undoQuick()
             "s_seen" -> {
@@ -885,6 +901,11 @@ internal class SessionCommands(
         if (waiting?.isActive != true) return
         waiting.cancel()
         show(told = "Not sent: “$label”. $why")
+    }
+
+    /** The app may have been installed or removed while away. */
+    fun look() {
+        appThere.value = OpenCodeApp.installed(activity.packageManager) != null
     }
 
     /** The screen is going: a docket this page opened goes with it, or it would count as being left open. */

@@ -419,3 +419,14 @@ const CLOSE: str = "Close Ask"
 pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     if s.open { list.push(ui.android.ReaderAction { id: title_id(), label: CLOSE }) }
 }
+
+/// The lines a screen reader is told as they change. `words` is what the field holds.
+pub fn status(s: State, words: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    if !s.slice.why.is_empty() { lines.push(s.slice.why.clone()) }
+    if s.answer() is .Some(a) && !a.0 { lines.push(a.1) }
+    if s.slice.sending { lines.push("The last one is still being sent.") }
+    let doubt = next.search.doubt_of(s.slice.doubts, "${words.trim()}")
+    if !doubt.is_empty() { lines.push(doubt) }
+    lines
+}

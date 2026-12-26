@@ -76,6 +76,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                                 v.image_styled("image", ui.Size { w: 48.0, h: 48.0 }, image, v.style(ui.Style { radius: 24.0 }))
                             }
                             kit.text(mut v, c.look, "name", if c.look.font(.Title).size_pt > 28.0 { .Body } else { .Title }, app.label)
+                            v.describe_heading()
                         }
                         kit.divider(mut v, c.look, "under")
                         v.scroll("rows", ui.Box { w: .Fill, h: .Hug, max_h: std.num.max<f32>(120.0, room - 100.0) }) { mut v =>
