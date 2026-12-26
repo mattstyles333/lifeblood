@@ -224,7 +224,10 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         if (!pet_ready(&s->gpu, kind)) continue;
         p->pet.on[kind] = any = true;
     }
-    if (!any) return true;
+    if (!any) { // none of him is built here, so he fades in again once he is
+        s->pet_alpha = 0.0f;
+        return true;
+    }
     const float passed = dt < 0.05f ? dt : 0.05f;
     if (leaving) {
         s->pet_alpha -= passed / PET_LEAVE_S;
