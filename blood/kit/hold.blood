@@ -112,7 +112,11 @@ pub fn hold_button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, i
         let pref = v.springs.pref
         if on { v.springs.pref = .Full }
         let ran = if on { held_share(v.spring("clock", 1.0, ui.motion.Token { enter: ui.motion.Spring { duration: 0.8, bounce: 0.0 }, exit: NOW })) }
-            else { v.spring("clock", 0.0, ui.motion.Token { enter: NOW, exit: NOW }) }
+            else {
+                // Only reset: its old place must not raise the fill on the way out.
+                let _ = v.spring("clock", 0.0, ui.motion.Token { enter: NOW, exit: NOW })
+                0.0
+            }
         let full = ui.clamp01(v.spring("full", ran, ui.motion.Token { enter: NOW, exit: ui.motion.Spring { duration: 0.22, bounce: 0.0 } }))
         v.springs.pref = pref
         // A quiet one draws no fill at rest: an empty share of the grid still painted the whole button.

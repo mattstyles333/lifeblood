@@ -361,7 +361,7 @@ pub fn button<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, weight
 /// A small choice that is on or off, such as a filter.
 pub fn chip<Msg>(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move msg: Msg) {
     let id = hit_id(v, key)
-    v.stack(key, ui.Box { w: .Hug, h: .Fixed { pt: control_h(look, .Meta) }, min_w: TOUCH }) { mut v =>
+    v.stack(key, ui.Box { w: .Hug, h: .Hug, min_h: control_h(look, .Meta), min_w: TOUCH }) { mut v =>
         press_target(mut v, look, label, 0.0, look.corner_control, move msg)
         v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
         let press = held(mut v, look, id)
