@@ -59,7 +59,8 @@
     X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CmdBeginRenderPass) X(CmdEndRenderPass) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) \
-    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdCopyBufferToImage) X(CmdPipelineBarrier)
+    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdCopyBufferToImage) X(CmdPipelineBarrier) \
+    X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp) X(GetQueryPoolResults)
 
 // The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
 #define PULSE_SPRITES 65u
@@ -249,6 +250,14 @@ typedef struct Gpu {
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
     bool built;              // a kind has become whole and the file has not been written since
+
+    // How long the GPU takes over a frame: two timestamps a slot. No pool where the GPU keeps no time.
+    VkQueryPool queries;
+    float tick_ns;
+    uint64_t tick_mask;
+    uint32_t stamped[SLOTS]; // the kind the slot's frame was of, plus one; 0 for a hand-over or none
+    uint32_t timed_kind;     // the same for `timed_ns`, the frame last read
+    uint64_t timed_ns;
 
     Targets targets;
     PetGpu pet;

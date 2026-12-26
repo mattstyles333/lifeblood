@@ -14,6 +14,26 @@
 
 // What the launcher asked for since the last tick. It has its own lock, never held while drawing, so moving a finger
 // never waits for the GPU.
+// The render scale, where the GPU keeps time: each kind has its own, judged by what its frames take.
+#define SCALE_MOST 0.75f
+#define SCALE_LEAST 0.5f
+#define SCALE_STEP 0.125f
+#define JUDGED 60u                     // frames a step down is judged over
+#define LATE_OF_JUDGED 10u             // this many of them near the budget or past it
+#define ROOMY 600u                     // frames in a row with clear room before a step up
+#define SWIPE_NS 8333333.0             // a step up has to fit a swipe, at 120 a second
+#define BLOCKED_NS 300000000000ull     // a step up that failed is not tried again for this long, and twice that next time
+#define SETTLED_NS 500000000ull        // the targets are made anew only once nothing has moved for this long
+
+typedef struct Govern {
+    float scale;                // wanted; 0 while it is the first
+    uint32_t frames, late, roomy;
+    uint64_t blocked_ns, wait_ns;
+    bool rose;                  // the last step was up
+    // What is reported: numbers only.
+    uint32_t rest_ns, move_ns, shown_permille, first_ms, steps;
+} Govern;
+
 typedef struct Wishes {
     pthread_mutex_t lock;
     OpagentSceneState state;
@@ -67,6 +87,9 @@ struct OpagentScene {
     uint64_t moved_ns;     // when it last had
     bool news;             // something other than the hand has changed since the last picture
     uint64_t news_ns;      // when something last did
+    Govern govern[SCENE_KINDS];
+    uint64_t asked_ns;     // since when `asked` has had no picture yet
+    uint32_t asked;
     _Alignas(16) uint8_t rig[PET_RIG];
 };
 
@@ -371,8 +394,54 @@ static bool covered(const OpagentScene *s) {
     return false;
 }
 
+static bool governed(const OpagentScene *s) { return !s->offscreen && s->gpu.queries; }
+
+// One frame's time on the GPU, of the kind it drew.
+static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, uint64_t now_ns) {
+    Govern *g = &s->govern[kind];
+    uint32_t *mean = now_ns - s->moved_ns < SETTLED_NS ? &g->move_ns : &g->rest_ns;
+    const uint32_t took = ns < 1000000000ull ? (uint32_t)ns : 1000000000u;
+    *mean = *mean ? (uint32_t)((int64_t)*mean + ((int64_t)took - (int64_t)*mean) / 16) : took;
+    if (!governed(s) || s->world.state.calm) return;
+    const float scale = g->scale > 0.0f ? g->scale : SCALE_MOST;
+    if (scale != s->scale) return; // a step is waiting for a still moment
+    g->frames++;
+    if ((double)took > 0.9e9 / (double)(s->fps ? s->fps : 60)) g->late++;
+    const double more = (double)((scale + SCALE_STEP) / scale);
+    g->roomy = (double)took * more * more < 0.7 * SWIPE_NS ? g->roomy + 1 : 0;
+    if (g->late >= LATE_OF_JUDGED && scale > SCALE_LEAST) {
+        if (g->rose) {
+            g->wait_ns = g->wait_ns ? g->wait_ns * 2 : BLOCKED_NS;
+            g->blocked_ns = now_ns + g->wait_ns;
+        }
+        g->rose = false;
+        g->scale = scale - SCALE_STEP;
+    } else if (g->roomy >= ROOMY && scale < SCALE_MOST && now_ns >= g->blocked_ns) {
+        g->rose = true;
+        g->scale = scale + SCALE_STEP;
+    } else {
+        if (g->frames >= JUDGED) g->frames = g->late = 0;
+        return;
+    }
+    g->steps++;
+    g->frames = g->late = g->roomy = 0;
+}
+
 static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed, s->cache_path)) return NO_DEVICE;
+    const uint32_t on = s->world.hand.to;
+    if (on < SCENE_KINDS && s->asked != on + 1) {
+        s->asked = on + 1;
+        s->asked_ns = now_ns;
+    }
+    // Making the targets anew takes a moment and loses the picture a hand-over leaves from: only when all is still.
+    if (governed(s) && on < SCENE_KINDS && s->world.hand.from == SCENE_NONE && now_ns - s->moved_ns >= SETTLED_NS) {
+        const float wanted = s->govern[on].scale > 0.0f ? s->govern[on].scale : SCALE_MOST;
+        if (wanted != s->scale) {
+            s->scale = wanted;
+            s->fits = false;
+        }
+    }
     if (!s->fits) {
         Outcome o = targets_open(&s->gpu, s->window, s->width, s->height, s->scale);
         if (o != DREW) return o;
@@ -443,6 +512,12 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
+    if (s->gpu.timed_kind && s->gpu.timed_kind <= SCENE_KINDS) judge(s, s->gpu.timed_kind - 1, s->gpu.timed_ns, now_ns);
+    s->govern[kind].shown_permille = (uint32_t)(s->scale * 1000.0f + 0.5f);
+    if (s->asked == kind + 1 && s->asked_ns) {
+        if (!s->govern[kind].first_ms) s->govern[kind].first_ms = 1 + (uint32_t)((now_ns - s->asked_ns) / 1000000);
+        s->asked_ns = 0;
+    }
     s->stats.frames++;
     // A kind that has just become whole is written out now: the app may be gone before anything is built ahead.
     if (s->gpu.built && !s->offscreen && gpu_cache_save(&s->gpu)) s->gpu.built = false;
@@ -688,7 +763,7 @@ static void take_wishes(OpagentScene *s) {
         s->busy = 0;
         if (s->failures == 0) s->retry_ns = 0;
     }
-    if (w->scale != s->scale) {
+    if (w->scale != s->scale && !governed(s)) { // a governed scene picks its own
         s->scale = w->scale;
         s->fits = false;
         rest = true;

@@ -502,6 +502,14 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
     Targets *t = &g->targets;
     Slot *s = &g->slots[g->slot];
     if (g->WaitForFences(g->device, 1, &s->done, VK_TRUE, GPU_WAIT_NS) != VK_SUCCESS) return NO_DEVICE;
+    g->timed_kind = 0;
+    uint64_t at_ns[2];
+    if (g->stamped[g->slot] && g->GetQueryPoolResults(g->device, g->queries, 2 * g->slot, 2, sizeof(at_ns), at_ns,
+            sizeof(at_ns[0]), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS) {
+        g->timed_kind = g->stamped[g->slot];
+        g->timed_ns = (uint64_t)((double)((at_ns[1] - at_ns[0]) & g->tick_mask) * g->tick_ns);
+    }
+    g->stamped[g->slot] = 0;
     // That was the last frame that could have used what KEEP_FRAMES frames have not.
     drop_idle(g, KEEP_FRAMES, KEEP_FRAMES);
     // Cast's textures are big. They are kept a while after it is left, and go sooner, though never in the frame that
@@ -535,8 +543,13 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     if (g->ResetCommandPool(g->device, s->pool, 0) != VK_SUCCESS
         || g->BeginCommandBuffer(s->commands, &once) != VK_SUCCESS) return NO_DEVICE;
-    if (!record(g, s->commands, s, image, picture)
-        || g->EndCommandBuffer(s->commands) != VK_SUCCESS
+    if (g->queries) {
+        g->CmdResetQueryPool(s->commands, g->queries, 2 * g->slot, 2);
+        g->CmdWriteTimestamp(s->commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g->queries, 2 * g->slot);
+    }
+    if (!record(g, s->commands, s, image, picture)) return NO_DEVICE;
+    if (g->queries) g->CmdWriteTimestamp(s->commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g->queries, 2 * g->slot + 1);
+    if (g->EndCommandBuffer(s->commands) != VK_SUCCESS
         || g->ResetFences(g->device, 1, &s->done) != VK_SUCCESS) return NO_DEVICE;
 
     const VkPipelineStageFlags at_output = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
@@ -545,6 +558,7 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         .pWaitSemaphores = &s->acquired, .pWaitDstStageMask = &at_output, .commandBufferCount = 1,
         .pCommandBuffers = &s->commands, .signalSemaphoreCount = shown, .pSignalSemaphores = &t->drawn[image] };
     if (g->QueueSubmit(g->queue, 1, &submit, s->done) != VK_SUCCESS) return NO_DEVICE;
+    if (g->queries && picture->hand.from == SCENE_NONE) g->stamped[g->slot] = picture->hand.to + 1;
     g->slot = (g->slot + 1) % SLOTS;
     count_idle(g);
     if (moving(picture) && picture->hand.keep != 0) {

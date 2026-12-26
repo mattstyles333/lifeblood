@@ -72,6 +72,8 @@ static bool open_device(Gpu *g, bool offscreen) {
             if ((families[k].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) continue;
             g->physical = found[i];
             g->family = k;
+            const uint32_t bits = families[k].timestampValidBits;
+            g->tick_mask = bits >= 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
             break;
         }
     }
@@ -107,6 +109,12 @@ static bool open_device(Gpu *g, bool offscreen) {
     if (!offscreen) { SWAPCHAIN_FNS(LOAD) }
 #undef LOAD
     if (ok) g->GetDeviceQueue(device, g->family, 0, &g->queue);
+    g->tick_ns = about.limits.timestampPeriod;
+    const VkQueryPoolCreateInfo timed = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+        .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * SLOTS };
+    VkQueryPool queries;
+    if (ok && g->tick_mask && g->tick_ns > 0.0f && g->CreateQueryPool(device, &timed, NULL, &queries) == VK_SUCCESS)
+        g->queries = queries;
     return ok;
 }
 
@@ -625,6 +633,7 @@ void gpu_close(Gpu *g) {
         close_passes(g);
         stage_close(g);
         if (g->cache) g->DestroyPipelineCache(g->device, g->cache, NULL);
+        if (g->queries) g->DestroyQueryPool(g->device, g->queries, NULL);
         for (uint32_t i = 0; i < SLOTS; i++) {
             Slot *s = &g->slots[i];
             gpu_buffer_close(g, &s->frame);
