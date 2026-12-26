@@ -730,7 +730,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             s.sent = a.id.clone()
             s.refused = false
             send(mut out, Command { act: "s_deny", open: s.at.open.clone(), ask: a.id.clone(), print: a.print.clone() })
-            out.send(.Buzz { kind: "press" })
+            out.send(.Buzz { kind: "no" })
         }
         .Forget { n } => send(mut out, Command { act: "s_forget", open: s.at.open.clone(), text: "$n" })
         .ReadFirst => {
