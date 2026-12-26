@@ -1,64 +1,358 @@
-/// His world: Bloody's workshop, floor over floor. A placeholder for now: the wall, the time, the marks, the floor under
-/// the pet and a slab under each floor mark. Its shaders are `shaders/workshop_<n>`.
+/// His world: Bloody's workshop, floor over floor. The model and its light are ours, made by `tools/workshop_bake.py`
+/// into `workshop_data.blood`; here they are unpacked, the floors are stood where the interface's words are, and the
+/// machines run while their agents do. Its shaders are `shaders/workshop_<n>`: 0 the far wall and the window's sky,
+/// 1 everything built, 2 the time and the pet's shadow.
 namespace scene
 
-@repr(C)
-struct Workshop { run: f32 }
+/// Mirrors the anchors of `tools/workshop_bake_geo.py`: BOTTOM, TOP, F0T, F0B, F1T, F1B, F2T, F2B, F3T, F3B, BTN.
+priv const ANCHORS: u64 = 11
+priv const SLOTS: u64 = 4
+priv const KIND_FLOOR: u32 = 6
+priv const KIND_BUTTON: u32 = 5
+priv const KIND_DONE: u32 = 4
+priv const KIND_WORKING: u32 = 2
 
-fn Workshop.new() -> Workshop { Workshop { run: 0.0 } }
+@repr(C)
+struct Workshop {
+    /// Where each anchor stands, as a window fraction from the top.
+    at: [f32; 11]
+    /// Each machine's place: how much it is there, whether it runs, how far its wheels have gone.
+    there: [f32; 4]
+    run: [f32; 4]
+    turned: [f32; 4]
+    started: u32
+    /// How much he is on Home, sprung, and where he last stood: he fades out there when he is told to hide.
+    with: f32
+    feet: f32
+    across: f32
+    tall: f32
+    /// The scene's time when those last moved.
+    seen: f32
+}
+
+/// The floors of the picture, when the interface has said none.
+priv fn resting() -> [f32; 11] { [1.0, 0.0, 0.205, 0.250, 0.365, 0.402, 0.605, 0.680, 0.680, 0.890, 0.815] }
+
+fn Workshop.new() -> Workshop {
+    Workshop { at: resting(), there: [0.0f32; 4], run: [0.0f32; 4], turned: [0.0f32; 4], started: 0, with: 0.0, feet: 0.0, across: 0.5, tall: 0.0, seen: -1.0 }
+}
+
+/// Where the anchors go when the interface lays Home out. The time stands on the top floor, so the clock's box says
+/// where that is; four floor marks or more say all four floors, from the top down. Only Home's marks say.
+priv fn floors(b: Boards, mut to: [f32; 11]) {
+    let t = b.told
+    let rest = resting()
+    for i in 0..ANCHORS { to[i] = rest[i] }
+    if b.stood[2].x > 0.0 {
+        to[2] = std.num.max(std.num.min(b.stood[1].x + b.stood[3].x + 0.012, 0.4), 0.14)
+        to[3] = to[2] + 0.045
+    }
+    if counted(b, KIND_FLOOR) >= 4 {
+        let last: f32 = -1.0
+        for floor in 0..4u64 {
+            let top: f32 = 9.0
+            let tall: f32 = 0.0
+            for i in 0..t.mark_count.to_u64() {
+                let m = t.marks[i]
+                if m.kind == KIND_FLOOR && m.weight > 0.5 && m.y > last && m.y < top {
+                    top = m.y
+                    tall = m.h
+                }
+            }
+            if top > 8.0 { break }
+            last = top
+            to[2 + floor * 2] = top
+            to[3 + floor * 2] = top + tall
+        }
+    }
+    for i in 0..t.mark_count.to_u64() {
+        let m = t.marks[i]
+        if m.kind == KIND_BUTTON { to[10] = m.y + 0.5 * m.h }
+    }
+}
+
+/// Follows him. A still, or a scene not drawn for a while, goes straight there.
+priv fn Workshop.follow(mut k: Workshop, b: Boards, pet: Actor) {
+    let dt = b.time - k.seen
+    let snap = k.seen < 0.0 || dt < 0.0 || dt > 0.25 || b.age >= 100.0 && dt == 0.0
+    k.seen = b.time
+    let shown: f32 = if pet.shown != 0 { 1.0 } else { 0.0 }
+    k.with += (shown - k.with) * (if snap { 1.0 } else { 1.0 - (-(dt * 9.0)).exp() })
+    if pet.shown != 0 {
+        k.feet = pet.feet
+        k.across = pet.x
+        k.tall = pet.tall
+    }
+}
+
+/// The floors as drawn. He stands on the third, wherever the interface puts his feet: the one above it is shared out
+/// between him and the time, the one below follows.
+priv fn stood(at: [f32; 11], b: Boards, k: Workshop) -> [f32; 11] {
+    let a = [0.0f32; 11]
+    for i in 0..ANCHORS { a[i] = at[i] }
+    if k.with > 0.001 && counted(b, KIND_FLOOR) < 4 {
+        let w = b.views[0].x * k.with
+        let feet = std.num.max(std.num.min(k.feet, 0.88), a[3] + 0.2)
+        a[6] += (feet - a[6]) * w
+        a[7] = a[6] + 0.075
+        a[4] = a[2] + (a[6] - a[2]) * 0.40
+        a[5] = a[4] + 0.037
+        a[8] = a[7]
+        a[9] = std.num.max(a[9], std.num.min(a[7] + 0.08, 0.96))
+    }
+    // The cable ends below the desk's floor.
+    a[10] = std.num.max(std.num.min(a[10], 0.97), a[7] + 0.08)
+    a
+}
+
+/// How many marks of `kind` there are.
+priv fn counted(b: Boards, kind: u32) -> u32 {
+    let n = 0u32
+    for i in 0..b.told.mark_count.to_u64() {
+        if b.told.marks[i].kind == kind && b.told.marks[i].weight > 0.5 { n += 1 }
+    }
+    n
+}
+
+priv fn Workshop.aim(mut k: Workshop, state: State, b: Boards, dt: f32) {
+    let near = if dt < 0.0 { 1.0f32 } else { 1.0 - (-(dt * 9.0)).exp() }
+    if b.told.home > 0.5 {
+        let to = k.at
+        floors(b, mut to)
+        for i in 0..ANCHORS { k.at[i] += (to[i] - k.at[i]) * near }
+    }
+    let working = std.num.min(std.num.max(state.agents, counted(b, KIND_WORKING)), 4u32)
+    let there = std.num.min(working + counted(b, KIND_DONE), 4u32)
+    for i in 0..SLOTS {
+        let here: f32 = if i < there.to_u64() { 1.0 } else { 0.0 }
+        let on: f32 = if i < working.to_u64() { 1.0 } else { 0.0 }
+        k.there[i] += (here - k.there[i]) * near
+        k.run[i] += (on - k.run[i]) * near
+        if dt > 0.0 {
+            k.turned[i] += k.run[i] * dt
+            // A whole number of turns for every wheel.
+            if k.turned[i] >= 3600.0 { k.turned[i] -= 3600.0 }
+        }
+    }
+}
 
 /// Moves it on by `dt` seconds. `b` has already moved.
 fn Workshop.advance(mut k: Workshop, state: State, b: Boards, dt: f32) {
-    k.run += dt
-    if k.run >= 60.0 { k.run -= 60.0 }
+    if k.started == 0 {
+        k.started = 1
+        k.aim(state, b, -1.0)
+    }
+    k.aim(state, b, dt)
 }
 
 /// The still picture for calm, and the state to be shown again from.
-fn Workshop.settle(mut k: Workshop, state: State, b: Boards) { k.run = 0.0 }
+fn Workshop.settle(mut k: Workshop, state: State, b: Boards) {
+    k.started = 1
+    k.aim(state, b, -1.0)
+}
 
-/// A finger came down, 0..1 from the top left.
+/// A finger came down, 0..1 from the top left. The shaders read the touch from the shared block.
 fn Workshop.touch(mut k: Workshop, aspect: f32, x: f32, y: f32) {}
 
 fn workshop_plan(mut p: Plan) {
     p.samples = 4
-    p.vertex_floats = 8
-    p.vertex_count = 24
-    p.index_count = 36
+    p.vertex_floats = 12
+    p.tex_w = WORKSHOP_LIGHT_W
+    p.tex_h = WORKSHOP_LIGHT_H
+    p.vertex_count = WORKSHOP_VERTICES
+    p.index_count = WORKSHOP_INDICES
+    p.pipe[0] = Pipe { depth: DEPTH_TEST }
     p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE, cull: 1 }
+    p.pipe[2] = Pipe { blend: BLEND_OVER, depth: DEPTH_TEST }
 }
 
-/// A box from -0.5 to 0.5: place, then the normal.
+/// Byte `i` of a base 85 text: five letters are four bytes, lowest first.
+priv fn letter(c: u8) -> u64 {
+    let v = c.to_u64() - 35
+    if c > 92 { v - 2 } else if c > 36 { v - 1 } else { v }
+}
+
+priv fn word(text: str, at: u64) -> u32 {
+    let n = 0u64
+    for k in 0..5u64 { n = n * 85 + letter(text.byte(at * 5 + 4 - k)) }
+    (n & 0xffffffffu64).to_u32()
+}
+
+/// A signed 16 bit number in units of 1/8192 of the window's width.
+priv fn fixed(v: u32) -> f32 {
+    let n = v.to_f32()
+    (if v >= 32768u32 { n - 65536.0 } else { n }) / 8192.0
+}
+
+/// Twelve floats a vertex, all of them whole numbers or plain lengths: x, z, the height above its anchor, the anchors,
+/// the normal, the sky's light, the sun's and the lamps', material, moving part and piece, then the place in the light map.
 fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
-    for face in 0..6u32 {
-        let axis = face / 2
-        let side: f32 = if face % 2 == 0 { 1.0 } else { -1.0 }
-        for corner in 0..4u32 {
-            // Anticlockwise seen from outside.
-            let u: f32 = if corner == 1 || corner == 2 { 0.5 } else { -0.5 }
-            let v: f32 = if corner >= 2 { 0.5 } else { -0.5 }
-            let place = [0.0f32, 0.0, 0.0]
-            let normal = [0.0f32, 0.0, 0.0]
-            place[axis.to_u64()] = 0.5 * side
-            place[((axis + 1) % 3).to_u64()] = u * side
-            place[((axis + 2) % 3).to_u64()] = v
-            normal[axis.to_u64()] = side
-            let values = [place[0], place[1], place[2], 1.0, normal[0], normal[1], normal[2], 0.0]
-            let at = (face * 4 + corner).to_u64() * 8
-            for n in 0..8u64 { vertices[at + n] = values[n] }
+    let piece = 0u64
+    for v in 0..WORKSHOP_VERTICES.to_u64() {
+        while v >= WORKSHOP_VERTEX_END[piece] { piece += 1 }
+        let a = word(WORKSHOP_VERTEX, v * 5)
+        let b = word(WORKSHOP_VERTEX, v * 5 + 1)
+        let c = word(WORKSHOP_VERTEX, v * 5 + 2)
+        let d = word(WORKSHOP_VERTEX, v * 5 + 3)
+        let at = v * 12
+        let e = word(WORKSHOP_VERTEX, v * 5 + 4)
+        let mapped = (e & 0xffffu32) != 0xffffu32
+        vertices[at + 8] = if mapped { (e & 0xffffu32).to_f32() / 65534.0 } else { -1.0 }
+        vertices[at + 9] = if mapped { (e >> 16).to_f32() / 65534.0 } else { -1.0 }
+        vertices[at + 10] = 0.0
+        vertices[at + 11] = 0.0
+        vertices[at] = fixed(a & 0xffffu32)
+        vertices[at + 1] = fixed(a >> 16)
+        vertices[at + 2] = fixed(b & 0xffffu32)
+        let anchors = (b >> 16) & 0xffu32
+        let along = b >> 24
+        vertices[at + 3] = (anchors + along * 256).to_f32()
+        vertices[at + 4] = (((c >> 8) & 0xffu32) * 256 + ((c >> 16) & 0xffu32)).to_f32()
+        vertices[at + 5] = ((c >> 24) * 65536 + (d & 0xffu32) * 256 + ((d >> 8) & 0xffu32)).to_f32()
+        vertices[at + 6] = (((d >> 16) & 0xffu32) * 256 + (d >> 24)).to_f32()
+        vertices[at + 7] = ((c & 0xffu32) + piece.to_u32() * 256).to_f32()
+    }
+    let out = 0u64
+    let grid = 0u64
+    let loose = 0u64
+    for p in 0..WORKSHOP_GRID_END.len() {
+        while grid < WORKSHOP_GRID_END[p] {
+            let first = word(WORKSHOP_GRID, grid * 4)
+            let steps = word(WORKSHOP_GRID, grid * 4 + 1)
+            let shape = word(WORKSHOP_GRID, grid * 4 + 2)
+            let flip = word(WORKSHOP_GRID, grid * 4 + 3)
+            let along = steps & 0xffffu32
+            let down = steps >> 16
+            let wide = shape & 0xffffu32
+            let tall = shape >> 16
+            for j in 0..tall - 1 {
+                for i in 0..wide - 1 {
+                    let a = first + j * down + i * along
+                    let b = a + along
+                    let d = a + down
+                    let c = d + along
+                    let six = if flip == 0 { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] }
+                    for n in 0..6u64 { indices[out + n] = six[n] }
+                    out += 6
+                }
+            }
+            grid += 1
         }
-        let first = face * 4
-        let six = [first, first + 1, first + 2, first, first + 2, first + 3]
-        for n in 0..6u64 { indices[face.to_u64() * 6 + n] = six[n] }
+        while loose < WORKSHOP_LOOSE_END[p] {
+            for n in 0..3u64 { indices[out + n] = word(WORKSHOP_TRI, loose * 3 + n) }
+            out += 3
+            loose += 1
+        }
     }
 }
 
-/// No texture.
-fn workshop_bake(seed: u32, mut rgba: [u8]) {}
+/// The light map, opened out: sky in red, sun in green, lamps in blue. Each plane is differences from the texel to the
+/// left (the first of a row: from the one above), runs of none counted (`squeeze` in `tools/workshop_bake.py`).
+fn workshop_bake(seed: u32, mut rgba: [u8]) {
+    let wide = WORKSHOP_LIGHT_W.to_u64()
+    let tall = WORKSHOP_LIGHT_H.to_u64()
+    let at = 0u64
+    let four = 0u32
+    let held = 0u64
+    let still = 0u64
+    for plane in 0..3u64 {
+        let first = 0u64
+        for y in 0..tall {
+            let before = first
+            for x in 0..wide {
+                if still > 0 {
+                    still -= 1
+                } else {
+                    if held == 0 {
+                        four = word(WORKSHOP_LIGHT, at)
+                        at += 1
+                        held = 4
+                    }
+                    let c = (four & 0xffu32).to_u64()
+                    four = four >> 8
+                    held -= 1
+                    if c < 128 {
+                        before = before + c - 64
+                    } else if c < 255 {
+                        still = c - 127
+                    } else {
+                        if held == 0 {
+                            four = word(WORKSHOP_LIGHT, at)
+                            at += 1
+                            held = 4
+                        }
+                        before = (four & 0xffu32).to_u64()
+                        four = four >> 8
+                        held -= 1
+                    }
+                }
+                if x == 0 { first = before }
+                let here = (y * wide + x) * 4
+                rgba[here + plane] = std.num.min(before * 2, 255u64).to_u8()
+                if plane == 0 { rgba[here + 3] = 255u8 }
+            }
+        }
+    }
+}
 
-/// Fills the kind's part of the frame: `own`, `clear` and the draws.
-fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
-    out.own[0] = V4 { x: k.run }
+/// Fills the kind's part of the frame: `own`, `clear` and the draws. `own`: the anchors (0..2), then for each machine
+/// how much it is there (3), whether it runs (4) and how far it has gone (5).
+fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    k.follow(b, pet)
+    // `home_off` carries the time away with the building, so it starts from the box at rest.
+    out.shared.clock = V4 { x: b.stood[0].x, y: b.stood[1].x, z: b.stood[2].x, w: b.stood[3].x }
+    let a = stood(k.at, b, k)
+    out.own[0] = V4 { x: a[0], y: a[1], z: a[2], w: a[3] }
+    out.own[1] = V4 { x: a[4], y: a[5], z: a[6], w: a[7] }
+    // Where the words' button ends, for the cable, and how much it is there.
+    let button: f32 = 0.0
+    let buttoned: f32 = 0.0
+    for i in 0..b.told.mark_count.to_u64() {
+        let m = b.marks[i]
+        if m.kind == KIND_BUTTON && m.weight > buttoned {
+            button = m.x + m.w
+            buttoned = m.weight
+        }
+    }
+    out.own[2] = V4 { x: a[8], y: a[9], z: a[10], w: button }
+    out.own[3] = V4 { x: k.there[0], y: k.there[1], z: k.there[2], w: k.there[3] }
+    out.own[4] = V4 { x: k.run[0], y: k.run[1], z: k.run[2], w: k.run[3] }
+    out.own[5] = V4 { x: k.turned[0], y: k.turned[1], z: k.turned[2], w: k.turned[3] }
     out.clear = rgb(0xE9E6E0, 1.0)
+    // The app sheet's niches take the whole page: he fades as they rise.
+    let sheet = std.num.clamp(b.views[2].x * 2.0, 0.0, 1.0)
+    out.hides = (sheet * 1000.0).to_u32()
+    let rows = b.told.mark_count
+    // The building, while any of it is still on screen.
+    let home = b.views[1].x + b.views[3].x < 0.999 && b.views[2].x < 0.999
+    if home { out.add(1, AT_HOME, LEN_HOME, 1) }
+    // Its machines only while they are: the building leaves to the left, the outermost ends 0.9 widths across.
+    let gone = std.num.clamp(b.views[1].x + b.views[3].x, 0.0, 1.0)
+    let machines = home && 1.35 * gone * gone * (3.0 - 2.0 * gone) < 0.9
+    out.own[6] = V4 { x: if machines { 1.0 } else { 0.0 }, y: buttoned, z: k.across, w: k.with }
+    out.own[7] = V4 { x: k.feet, y: k.tall, z: 0.0, w: 0.0 }
+    // The machines: two places on Home, then on Sessions each kind takes every other row, as many as fit a screen, one
+    // fewer while Home is still there.
+    let places: u32 = if machines { 2 } else { 0 }
+    let most: u32 = if home && b.views[1].x < 0.99 { 3 } else { 4 }
+    let each: u32 = if b.views[1].x > 0.001 { std.num.min((rows + 1) / 2, most) } else { 0 }
+    let gears: u32 = if k.there[0] > 0.02 || k.there[2] > 0.02 { places } else { 0 }
+    let drums: u32 = if k.there[1] > 0.02 || k.there[3] > 0.02 { places } else { 0 }
+    if each > 0 {
+        out.add(1, AT_GEARS, LEN_GEARS, places + each)
+        out.add(1, AT_DRUM, LEN_DRUM, places + each)
+    } else {
+        out.add(1, AT_GEARS, LEN_GEARS, gears)
+        out.add(1, AT_DRUM, LEN_DRUM, drums)
+    }
+    if b.views[1].x > 0.001 { out.add(1, AT_SHELF, LEN_SHELF, rows) }
+    if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, rows) }
+    // The wall and sky last, only where nothing is built.
     out.add(0, 0, 3, 1)
-    out.add(1, 0, 36, 1 + b.told.mark_count)
+    out.add(2, 0, 12, 1)
+    // The desk and what is on it stand before him, so they are laid over him.
+    if home {
+        out.add(1, AT_FRONT, LEN_FRONT, 1)
+        out.after = 1
+    }
 }

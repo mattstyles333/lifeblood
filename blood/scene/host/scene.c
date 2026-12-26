@@ -388,6 +388,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         const StagePet none = { 0 };
         if (!scene_world_stage_frame(&s->world, at, size.width, size.height, s->has_pet ? &on_stage : &none, f)
             || f->draws > STAGE_DRAWS) return NO_DEVICE;
+        if (at == kind) picture.pet.alpha *= 1.0f - fminf((float)f->hides, 1000.0f) / 1000.0f;
     }
     s->pet_drawn = false;
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
