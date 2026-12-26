@@ -22,6 +22,23 @@ internal class RoutineStore(context: Context) {
         get() = prefs.getStringSet("pending", null).orEmpty()
         set(value) = prefs.edit { putStringSet("pending", value) }
 
+    /** Keys (`date:item`) of reminders taken off screen by a closed gate. */
+    var withdrawn: Set<String>
+        get() = prefs.getStringSet("withdrawn", null).orEmpty()
+        set(value) = prefs.edit { putStringSet("withdrawn", value) }
+
+    /** Taken off screen, not by the owner: no longer posted, to be posted again. */
+    fun withdraw(keys: List<String>) {
+        if (keys.isEmpty()) return
+        prefs.edit {
+            keys.groupBy({ it.substringBefore(':') }, { it.substringAfter(':') }).forEach { (day, ids) ->
+                val key = "$day:posted"
+                putStringSet(key, prefs.getStringSet(key, null).orEmpty() - ids.toSet())
+            }
+            putStringSet("withdrawn", withdrawn + keys)
+        }
+    }
+
     fun wake(day: LocalDate) = prefs.getLong("$day:wake", 0).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
     fun ticks(day: LocalDate) = prefs.getStringSet("$day:ticks", null).orEmpty()
     fun posted(day: LocalDate) = prefs.getStringSet("$day:posted", null).orEmpty()

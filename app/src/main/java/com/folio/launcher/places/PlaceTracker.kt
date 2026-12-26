@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -84,8 +85,8 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     /** The hand-over's stop: fences off, the place forgotten and its ring limit released. */
-    fun stop() {
-        scope.launch {
+    suspend fun stop() {
+        val job = scope.launch {
             if (current.value != null) {
                 store.move(null)
                 profiles.change(null, false)
@@ -93,6 +94,8 @@ internal class PlaceTracker(private val app: FolioApp) {
             store.check(false)
             register()
         }
+        // Waited for, not cancelled: a slow Play services call still finishes after the limit.
+        withTimeoutOrNull(STOP_WAIT_MS) { job.join() }
     }
 
     fun resume() = scope.launch {
@@ -238,6 +241,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     companion object {
+        private const val STOP_WAIT_MS = 10_000L
         private const val WATCHED_MS = 12L * 60 * 60 * 1000
         private const val UNWATCHED_MS = 30L * 60 * 1000
 

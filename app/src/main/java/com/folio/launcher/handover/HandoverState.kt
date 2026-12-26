@@ -64,7 +64,7 @@ sealed interface HandoverEvent {
     data class Release(val epoch: Long) : HandoverEvent
 
     /** A freeze that failed (a lock or a reason found late): back to work, nothing moved. */
-    data object Unfreeze : HandoverEvent
+    data class Unfreeze(val epoch: Long) : HandoverEvent
     data class TakeOver(val takerInstalled: Boolean) : HandoverEvent
 
     /** Only applies the timeout (process start, alarm). */
@@ -127,7 +127,7 @@ fun handoverStep(role: HandoverRole, saved: HandoverRecord, event: HandoverEvent
 
     val giverEvent = when (event) {
         is HandoverEvent.Freeze, is HandoverEvent.Call, is HandoverEvent.Commit, is HandoverEvent.Release,
-        is HandoverEvent.TakeOver, HandoverEvent.Unfreeze,
+        is HandoverEvent.TakeOver, is HandoverEvent.Unfreeze,
         -> true
         is HandoverEvent.StartFresh, is HandoverEvent.BeginCopy, is HandoverEvent.CopyDone, is HandoverEvent.Abandon,
         is HandoverEvent.GiverSeen, is HandoverEvent.BeginReturn, is HandoverEvent.Released,
@@ -163,9 +163,10 @@ fun handoverStep(role: HandoverRole, saved: HandoverRecord, event: HandoverEvent
             event.epoch != record.epoch -> no(HandoverRefusal.WRONG_EPOCH)
             else -> to(record.returned())
         }
-        HandoverEvent.Unfreeze -> when (state) {
-            HandoverState.FROZEN, HandoverState.ACTIVE -> to(record.copy(state = HandoverState.ACTIVE))
-            else -> no(HandoverRefusal.WRONG_STATE)
+        is HandoverEvent.Unfreeze -> when {
+            state != HandoverState.FROZEN && state != HandoverState.ACTIVE -> no(HandoverRefusal.WRONG_STATE)
+            event.epoch != record.epoch -> no(HandoverRefusal.WRONG_EPOCH)
+            else -> to(record.copy(state = HandoverState.ACTIVE))
         }
         is HandoverEvent.TakeOver -> when {
             event.takerInstalled -> no(HandoverRefusal.TAKER_INSTALLED)

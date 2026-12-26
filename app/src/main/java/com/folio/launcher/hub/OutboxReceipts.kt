@@ -2,10 +2,12 @@ package com.folio.launcher.hub
 
 import com.folio.launcher.handover.Handover
 import android.content.Context
+import com.folio.launcher.phone.actions.PhoneActions
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
@@ -36,6 +38,16 @@ internal data class Receipt(
     val action: String? = null,
 )
 
+/** Whether a `running` receipt's action can still be at work at [now] (phone time). */
+internal fun Receipt.withinTimeLimit(now: Instant): Boolean {
+    val startedAt = runCatching { Instant.parse(at) }.getOrNull() ?: return false
+    val timeoutMs = action?.let { PhoneActions.find(it)?.timeoutMs } ?: DEFAULT_ACTION_TIMEOUT_MS
+    return now < startedAt.plusMillis(timeoutMs + RUNNING_GRACE_MS)
+}
+
+private const val RUNNING_GRACE_MS = 30_000L
+private const val DEFAULT_ACTION_TIMEOUT_MS = 10_000L
+
 /** Thread-safe `hub_receipts.json` shared by hub sync and the approval activity. */
 internal class OutboxReceipts(context: Context) {
     private val file = File(context.applicationContext.filesDir, "hub_receipts.json")
@@ -65,6 +77,14 @@ internal class OutboxReceipts(context: Context) {
         saveLocked(receipts)
         true
     }
+
+    /**
+     * True while some action may still be running: a `running` receipt inside its time limit and
+     * grace. An older one was left by a process that died.
+     */
+    fun anyRunning(now: Instant = Instant.now()): Boolean = runCatching {
+        all().values.any { it.result == "running" && it.withinTimeLimit(now) }
+    }.getOrDefault(false)
 
     /** True once the lock was free within [ms]: nothing that started earlier is still writing. */
     fun barrier(ms: Long): Boolean {

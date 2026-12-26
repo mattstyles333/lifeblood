@@ -292,16 +292,25 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   closed), approval claims, routine alarms and ticks, places and ring limits, phone events and tools, gym and notebook
   writes. Updater and telemetry are exempt. A refused press says why.
 - **Freeze:** an alarm ends it 10 minutes after the last call; a reboot always does. `stopWork` (repeatable) cancels jobs,
-  reminders, approvals, geofences, transitions and a place's ring limit. Every later change to `ACTIVE` restarts the process.
+  reminders, approvals, geofences, transitions and a place's ring limit. Reminders taken off screen come back.
+  `Unfreeze` names its epoch.
+- **Restart:** every later change to `ACTIVE` restarts the process. From just before the save the gate stays shut and a
+  press says so. The process ends about 2 s later, once the sync and notes locks are free and no receipt is `running`; after
+  60 s of waiting it ends anyway, and a receipt still running is later reported `failed:interrupted`, never re-run. An alarm
+  that reaches the old process is set again and holds its broadcast, so a suspended phone still finishes the restart.
 - **Return** (`HANDED` -> `ACTIVE` only): the first successful sync saves the hub's `server_time` before applying anything,
   omits the cached versions and sends the push token again. `do`, `settings_set` and `layout_set` items created at or
   before that time (and due by then) are recorded failed `moved`.
-- Handed over with Lifeblood uninstalled: each process start posts one notification.
+- Handed over with Lifeblood uninstalled, or the record unreadable: each process start posts one notification. A death
+  inside the very first save is told apart by a marker file and leaves the app in its first state.
 
 ### Lifeblood takes over (`handover/take/`)
 
 Never in the trial. Every call to Opagent checks its package, pinned certificate and version first, on an unstable
-provider client with a time limit. An item with an unknown name, `..` or an absolute path refuses the whole import; size
+provider client with a time limit. Only the package manager says "not installed"; no answer and an unreadable record
+are neither. Each import has a new epoch and sends `freeze` once. "Start fresh" asks `state()` first: refused while
+Opagent is `HANDED` (any epoch), and not decided while it doesn't answer. The classic home of a Lifeblood that hasn't
+taken over says so and offers the new home, which draws these screens. An item with an unknown name, `..` or an absolute path refuses the whole import; size
 and SHA-256 are checked and each file is synced. Staging (`noBackupFilesDir/handover_in/`, it holds keys) is deleted at
 every end. A journal beside it makes each step repeatable.
 
@@ -313,14 +322,25 @@ every end. A journal beside it makes each step repeatable.
 | 4 journal `staged`, own restart | next start puts it in place, before any store opens | the same |
 | 5 put in place (hub pair last), journal `placed` | `COPYING`: repeated from the journal | the same |
 | 6 `CopyDone` | `COPIED`: commit again, at every start and by wake alarm | `FROZEN`, or working once that ends |
-| 7 `commit` | answer lost: `state()`; still unknown, stays `COPIED` | `HANDED` |
+| 7 `commit` | answer lost: `state()`; unsure, stays `COPIED` and asks again | `HANDED` |
 | 8 `GiverSeen`, `ACTIVE`, restart | `ACTIVE`: leftover staging deleted | `HANDED` |
 
-A refused commit (Opagent `ACTIVE` again, another epoch) writes journal `remove` and restarts; the next process deletes
-exactly the listed items (the files and notes copied, the typed prefs files named, `folio_prefs`, `was.json`), then
+After `commit`, `state` and `epoch` decide, never `result`:
+
+| Answer | Lifeblood |
+| --- | --- |
+| `HANDED`, our epoch | `ACTIVE` |
+| refusal `busy`, `safe_mode`, `version` | keeps the copy, asks again |
+| `ACTIVE`; `HANDED` or `FROZEN` with another epoch | copy removed |
+| `FROZEN` with our epoch, `UNREADABLE`, unknown, timeout, no answer | keeps the copy, asks again |
+| Opagent not installed | `ACTIVE` |
+
+A removal writes journal `remove` and restarts; the next process deletes the prefs blob (the hub pair) first, then
+exactly the other listed items (the files and notes copied, the typed prefs files named, `folio_prefs`, `was.json`), then
 `Abandon`. A death during removal repeats it. A file that can't be put in place is removed the same way.
 
-Going back: one sync, `state()` must be `HANDED` with our epoch, `BeginReturn`, stop work, `release`, `Released`. A death
+Going back: one sync, `state()` must be `HANDED` with our epoch, `BeginReturn`, take the work locks, wait until no action is running (60 s, else later), stop work, `release`,
+`Released`. A death
 in `RETURNING` takes it up again at every start; if Opagent is already `ACTIVE` or gone, that ends it.
 
 **Empty** (needed for an import and for Start fresh): no hub or OpenCode pair or OpenRouter key, own pictures, pins,
