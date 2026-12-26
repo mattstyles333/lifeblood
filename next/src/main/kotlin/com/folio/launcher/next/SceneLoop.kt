@@ -216,17 +216,21 @@ class SceneLoop(
 
     /**
      * Runs [done] on the main thread once the next picture is out, or at once where none is coming, and never later
-     * than [DRAWN_LIMIT_MS]: the window is waiting on it.
+     * than [DRAWN_LIMIT_MS]: the window is waiting on it. Main thread; the limit is kept there too, so that a scene
+     * thread busy opening can't hold it up.
      */
     fun onceDrawn(done: Runnable) {
-        handler.post {
-            awaiting += done
-            if (canDraw()) {
-                ask()
-                handler.postDelayed(drawn, DRAWN_LIMIT_MS)
-            } else {
-                drawn.run()
+        var ran = false
+        val once = Runnable {
+            if (!ran) {
+                ran = true
+                done.run()
             }
+        }
+        main.postDelayed(once, DRAWN_LIMIT_MS)
+        handler.post {
+            awaiting += once
+            if (canDraw()) ask() else drawn.run()
         }
     }
 

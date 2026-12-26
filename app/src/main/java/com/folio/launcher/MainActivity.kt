@@ -153,6 +153,9 @@ class MainActivity : BloodActivity() {
             repairInstance = null
         }
 
+        // Classic and safe mode are dark: a Blood home's splash must not stay with them. `showBlood` sets its own.
+        if (bare) splashScreen.setSplashScreenTheme(Resources.ID_NULL)
+
         // Rule E: in bare mode the normal tree is never composed and the ViewModel is never touched.
         if (bare) {
             setContent { FolioTheme { SafeModeHome() } }
@@ -176,7 +179,6 @@ class MainActivity : BloodActivity() {
             classicForProcess = true
         }
 
-        // Classic is dark: a Blood home's splash must not stay with it.
         splashScreen.setSplashScreenTheme(Resources.ID_NULL)
         setContent {
             FolioTheme {
