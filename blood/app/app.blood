@@ -396,6 +396,10 @@ priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64)
         if app.frame.screens.onboarding.offer { app.frame.open_layer(mut app.surface.inner.window, .Onboarding) }
         else { app.frame.close_layer(mut app.surface.inner.window, Layer.Onboarding.rank()) }
     }
+    if code == IMPORT && own {
+        if next.handover.open(app.frame.screens.handover) { app.frame.open_layer(mut app.surface.inner.window, .Handover) }
+        else { app.frame.close_layer(mut app.surface.inner.window, Layer.Handover.rank()) }
+    }
     // The numbers come every second and show only after they were asked for.
     if own || (shared && (code != NUMBERS || app.frame.c.counting)) { app.surface.inner.window.invalidate() }
 }

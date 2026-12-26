@@ -16,6 +16,7 @@ pub enum Msg {
     Pick { to: kit.Theme }
     Open { group: Group }
     Back
+    Opagent(next.settings_opagent.Msg)
     // One press each, sent as it is. A switch carries the value wanted.
     Fix { id: str }
     FixDismiss { id: str }
@@ -45,6 +46,7 @@ pub struct State {
     pub slice: Slice = Slice {}
     pub have: bool = false
     pub at: Group = .Top
+    pub opagent: next.settings_opagent.State = next.settings_opagent.State {}
     pub day: next.settings_day.State = next.settings_day.State {}
     pub agents: next.settings_agents.State = next.settings_agents.State {}
     /// The fix whose words are open.
@@ -60,6 +62,7 @@ pub struct State {
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code == next.IMPORT { return next.settings_opagent.read(mut s.opagent, code, data) }
     if code != next.SETTINGS { return false }
     let .Some(got) = next.decode<Slice>(data) else { return false }
     s.slice = move got
@@ -345,6 +348,7 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
                 kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, .Open { group: g })
             }
         }
+        v.scope("opagent", |move m: next.settings_opagent.Msg| -> Msg { .Opagent(move m) }, |mut v| { next.settings_opagent.draw(s.opagent, c, mut v) })
     }
 }
 
@@ -607,6 +611,11 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         .UpdatesAuto { on } => out.send(.UpdatesAuto { on })
         .Update { act } => out.send(.Update { act: act.clone() })
         .Diagnostics { on } => out.send(.Diagnostics { on })
+        .Opagent(it) => {
+            let k = ui.Cmds.new<next.settings_opagent.Msg>()
+            next.settings_opagent.on(mut s.opagent, c, it, mut k, mut out)
+            next.pass(move k, mut cmds, |move x| -> Msg { .Opagent(move x) })
+        }
         .Day(it) => {
             let k = ui.Cmds.new<next.settings_day.Msg>()
             let press = match it { .Hold(_) | .Forget { turn: _ } | .Nothing => false, _ => true }

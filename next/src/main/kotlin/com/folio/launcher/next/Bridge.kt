@@ -49,6 +49,7 @@ object Bridge {
 
     /** Whether there is a pet, and what he says of himself. */
     const val PET = 28
+    const val IMPORT = 29
 
     /** Every app icon in one binary batch, as Icons.kt writes it. An id it doesn't list is gone. */
     const val ICONS = 30

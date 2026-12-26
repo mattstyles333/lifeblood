@@ -1,0 +1,316 @@
+/// Bringing everything over from Opagent: the first start, over everything, and going back from Settings. One slice
+/// (`pages/Import.kt`, `ImportSlice`) says which screen; each button sends one command. No slice shows nothing.
+namespace next.handover
+
+@derive(std.Json, std.Eq)
+pub struct Part { pub id: str = "", pub state: str = "" }
+
+@derive(std.Json, std.Eq)
+pub struct Access { pub id: str = "", pub granted: bool = false, pub was: bool = false }
+
+@derive(std.Json, std.Eq)
+pub struct Slice {
+    pub stage: str = "none"
+    pub why: str = ""
+    pub share: f32 = 0.0
+    pub stoppable: bool = false
+    pub parts: Vec<Part> = []
+    pub access: Vec<Access> = []
+    pub since: str = ""
+    pub notes: u64 = 0
+    pub changes: u64 = 0
+    pub events: u64 = 0
+    pub refused: str = ""
+}
+
+pub enum Msg {
+    Act { act: str }
+    Allow { id: str }
+    /// "Start fresh" asks once more.
+    Fresh
+    Keep
+}
+
+pub struct State {
+    pub slice: Slice = Slice {}
+    /// "Start fresh" is being confirmed.
+    pub sure: bool = false
+}
+
+/// The screen is over everything.
+pub fn open(s: State) -> bool { s.slice.stage != "none" && s.slice.stage != "" }
+
+pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
+    if code != next.IMPORT { return false }
+    let .Some(got) = next.decode<Slice>(data) else { return false }
+    if got == s.slice { return false }
+    if got.stage != s.slice.stage { s.sure = false }
+    s.slice = move got
+    true
+}
+
+pub fn command(act: str) -> next.Command { .Raw { json: "{\"do\":\"import\",\"act\":${std.json.encode(act)}}" } }
+
+pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
+    match m {
+        .Act { act } => out.send(command(act))
+        .Allow { id } => out.send(.Raw { json: "{\"do\":\"import_allow\",\"id\":${std.json.encode(id)}}" })
+        .Fresh => s.sure = true
+        .Keep => s.sure = false
+    }
+}
+
+/// Back never leaves these screens for what is under them. It takes one step back where there is one.
+pub fn back(mut s: State, mut out: next.Out) {
+    if s.sure {
+        s.sure = false
+        return
+    }
+    let stage = s.slice.stage
+    if stage == "blocked" || stage == "failed" { out.send(command("back")) }
+    if stage == "access" { out.send(command("finish")) }
+}
+
+/// The screen's heading, which TalkBack says when the screen changes under it.
+pub fn headline(s: State) -> str {
+    let why = s.slice.why
+    match s.slice.stage {
+        "welcome" => if s.sure { "Start fresh?" } else { "Welcome to Lifeblood" }
+        "blocked" => if why == "has_data" { "Lifeblood already has data" } else { "Not yet" }
+        "copying" => "Bringing everything over"
+        "done" => "Everything is here"
+        "failed" => "That didn't work"
+        "access" => "What Lifeblood may use"
+        "returning" => "Going back to Opagent"
+        "returned" => "Opagent is in charge"
+        _ => ""
+    }
+}
+
+priv struct Reason { line: str, button: str = "", act: str = "" }
+
+priv fn reason(why: str) -> Reason {
+    match why {
+        "missing" => Reason { line: "Opagent isn't on this phone, so there is nothing to bring over.", button: "Get Opagent", act: "get_opagent" }
+        "old" => Reason { line: "This Opagent is too old to hand over. Update it to 2.24.5 first.", button: "Get the update", act: "get_opagent" }
+        "wrong" => Reason { line: "The Opagent on this phone isn't the real one, so nothing is taken from it.", button: "Get the real Opagent", act: "get_opagent" }
+        "recording" => Reason { line: "Opagent is recording a voice note. Finish it first.", button: "Open Opagent", act: "open_opagent" }
+        "approval_waiting" => Reason { line: "A message is waiting for your tap in Opagent. Send or cancel it first.", button: "Open Opagent", act: "open_opagent" }
+        "action_running" => Reason { line: "Opagent is in the middle of an action. Give it a moment.", button: "Try again", act: "retry" }
+        "silent_on" => Reason { line: "Silent is on. Turn it off in Opagent first, so your phone isn't left silent.", button: "Open Opagent", act: "open_opagent" }
+        "safe_mode" => Reason { line: "Opagent is in safe mode. Open it and leave safe mode first.", button: "Open Opagent", act: "open_opagent" }
+        "handed" => Reason { line: "Opagent already handed over. Uninstall Lifeblood, tap Take over again in Opagent, then install Lifeblood again.", button: "Open app info", act: "app_info" }
+        "has_data" => Reason { line: "The two are never mixed. Clear Lifeblood's storage, then open it again.", button: "Open app info", act: "app_info" }
+        _ => Reason { line: "Opagent is busy. Try again in a moment.", button: "Try again", act: "retry" }
+    }
+}
+
+priv fn failure(why: str) -> str {
+    match why {
+        "space" => "There isn't room for it. Free some storage, then try again."
+        "files" => "A file didn't arrive whole."
+        "timeout" => "It took too long, and Opagent took over again."
+        "opagent" => "Lifeblood lost touch with Opagent part way."
+        _ => "Something stopped it part way."
+    }
+}
+
+priv fn part_name(id: str) -> str {
+    match id { "settings" => "Settings and connections", "pictures" => "Pictures", "notes" => "Notes", "gym" => "Gym and routine", _ => id.clone() }
+}
+
+pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !open(s) { return }
+    if s.slice.stage == "access" {
+        access(s, c, mut v)
+        return
+    }
+    let pad = c.look.page_pad
+    let room = std.num.max<f32>(kit.TOUCH, c.height - c.top - c.bottom - pad * 2.0)
+    // Low on the screen, so the scene keeps the sky, as the first step has it.
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad, top: c.top + pad, right: pad, bottom: c.bottom + pad } }) { mut v =>
+        v.spacer("sky", .Fill, .Fill)
+        // A card of its own for each screen: it opens at its top, and TalkBack starts there.
+        v.scroll(s.slice.stage, ui.Box { w: .Fill, h: .Hug, max_h: room }) { mut v =>
+            kit.ask_panel(mut v, c.look, "ask_panel") { mut v =>
+                kit.text(mut v, c.look, "title", .Title, headline(s))
+                body(s, c, mut v)
+            }
+        }
+    }
+}
+
+priv fn line(mut v: ui.View<Msg>, c: next.Ctx, key: str, words: str, tone: kit.Tone = .Ink) {
+    kit.text(mut v, c.look, key, .Body, words, tone)
+}
+
+priv fn button(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, act: str, weight: kit.Weight = .Filled) {
+    kit.button(mut v, c.look, key, label, weight, .Act { act: act.clone() })
+}
+
+priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let why = s.slice.why
+    match s.slice.stage {
+        "welcome" => if s.sure {
+            line(mut v, c, "why", "Lifeblood starts empty. Opagent keeps everything and goes on working, and your hub can't be connected here while Opagent is installed.")
+            button(mut v, c, "go", "Start empty", "fresh")
+            kit.button(mut v, c.look, "keep", "Back", .Quiet, .Keep)
+        } else {
+            line(mut v, c, "why", "Your apps and settings, pictures, notes, gym, routine and connections come over. Opagent keeps its copy.")
+            button(mut v, c, "go", "Bring everything over from Opagent", "bring")
+            kit.button(mut v, c.look, "fresh", "Start fresh", .Quiet, .Fresh)
+            aside(mut v, c)
+        }
+        "blocked" => {
+            let r = reason(why)
+            line(mut v, c, "why", r.line)
+            button(mut v, c, "go", r.button, r.act)
+            button(mut v, c, "back", "Back", "back", .Quiet)
+            aside(mut v, c)
+        }
+        "copying" => {
+            bar(mut v, c, s.slice.share)
+            v.col("parts", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                for i in 0..s.slice.parts.len() {
+                    let p = s.slice.parts[i]
+                    let (mark, tone): (str, kit.Tone) = if p.state == "done" { (", done", .Soft) }
+                        else if p.state == "copying" { (", copying now", .Ink) } else { (", waiting", .Soft) }
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => line(mut v, c, "part", "${part_name(p.id)}$mark", tone) }
+                }
+            }
+            if s.slice.stoppable { button(mut v, c, "stop", "Stop", "stop", .Quiet) }
+            else { line(mut v, c, "last", "Nearly there. It can't be stopped now.", .Soft) }
+        }
+        "done" => {
+            line(mut v, c, "why", "Next, what Android should let Lifeblood use.")
+            button(mut v, c, "go", "Continue", "continue")
+        }
+        "failed" => {
+            line(mut v, c, "why", failure(why))
+            line(mut v, c, "safe", "Nothing is lost: Opagent still has everything.", .Soft)
+            button(mut v, c, "go", "Try again", "retry")
+            button(mut v, c, "back", "Back", "back", .Quiet)
+        }
+        "returning" => {
+            line(mut v, c, "why", "Lifeblood has stopped working. It keeps asking until Opagent answers.")
+            button(mut v, c, "go", "Open Opagent", "open_opagent")
+        }
+        "returned" => {
+            line(mut v, c, "why", "Lifeblood is doing nothing now. What it has stays here, unused.")
+            button(mut v, c, "go", "Choose your home app", "choose_home")
+            line(mut v, c, "again", "To bring everything over again, first clear Lifeblood's storage.", .Soft)
+            button(mut v, c, "info", "Open app info", "app_info", .Quiet)
+        }
+        _ => ()
+    }
+}
+
+/// The way to Android's own settings, small: it is never the thing to do here.
+priv fn aside(mut v: ui.View<Msg>, c: next.Ctx) {
+    v.row("aside", ui.Box { w: .Fill, h: .Hug, justify: .Center }) { mut v =>
+        kit.chip(mut v, c.look, "android", "Android settings", false, .Act { act: "android_settings" })
+    }
+}
+
+/// How much has been copied. It only moves when bytes have.
+priv fn bar(mut v: ui.View<Msg>, c: next.Ctx, share: f32) {
+    let look = c.look
+    let done = ui.clamp01(share)
+    let percent = (done * 100.0).to_u64()
+    v.col("progress", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        line(mut v, c, "share", "$percent% copied")
+        let bed = v.style(ui.Style { bg: .Some(look.ink.with_alpha(0.18)), radius: 3.0, clip_children: true })
+        v.stack("bed", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: bed }) { mut v =>
+            v.grid("fill", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 } }, [.Fr { n: done }, .Fr { n: 1.0 - done }]) { mut v =>
+                v.rect("done", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: v.style(ui.Style { bg: .Some(look.accent) }) })
+                v.spacer("left", .Fill, .Fixed { pt: 6.0 })
+            }
+            v.decorative()
+        }
+    }
+}
+
+priv struct Words { name: str, about: str }
+
+priv fn words(id: str) -> Words {
+    match id {
+        "home" => Words { name: "Home app", about: "Lifeblood opens when you go home" }
+        "notifications" => Words { name: "Notifications", about: "Reminders and messages to approve" }
+        "notification_access" => Words { name: "Notification access", about: "Shows what is playing" }
+        "dnd" => Words { name: "Do Not Disturb access", about: "Lets Silent quieten the phone" }
+        "usage" => Words { name: "Usage access", about: "Ranks your apps by use" }
+        "alarms" => Words { name: "Exact alarms", about: "Wakes and reminds you on time" }
+        "location" => Words { name: "Location", about: "Weather and places" }
+        "location_always" => Words { name: "Location all the time", about: "Places while the screen is off" }
+        "phone" => Words { name: "Phone", about: "Calls you approve, and missed calls" }
+        "sms" => Words { name: "Messages", about: "Texts you approve" }
+        "contacts" => Words { name: "Contacts", about: "Names who a call is from" }
+        "calendar" => Words { name: "Calendar", about: "Your next event" }
+        "photos" => Words { name: "Photos", about: "Your own pictures" }
+        "microphone" => Words { name: "Microphone", about: "Voice notes and spoken search" }
+        "health" => Words { name: "Health Connect", about: "Sleep, steps and workouts" }
+        "battery" => Words { name: "Unrestricted battery", about: "Syncs while the phone is idle" }
+        "accessibility" => Words { name: "Accessibility", about: "Lets your agents use the screen" }
+        "shizuku" => Words { name: "Shizuku", about: "Wi-Fi, Bluetooth and shell for your agents" }
+        "hub_control" => Words { name: "Hub control", about: "Your hub may act on this phone. Off until you turn it on" }
+        _ => Words { name: id.clone(), about: "" }
+    }
+}
+
+/// The first one he had on that isn't allowed yet.
+priv fn wanted(s: State) -> Option<str> {
+    for i in 0..s.slice.access.len() {
+        let a = s.slice.access[i]
+        if a.was && !a.granted { return .Some(a.id.clone()) }
+    }
+    .None
+}
+
+priv fn access(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let pad = look.page_pad
+    v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, look, "ground") }
+    v.col("frame", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad, top: c.top, right: pad, bottom: c.bottom + pad }, gap: look.gap }) { mut v =>
+        v.scroll("access", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { top: kit.HEAD_TOP, bottom: look.gap } }) { mut v =>
+            kit.heading(mut v, look, "head", .Title, headline(s))
+            line(mut v, c, "why", "Android asks for each one itself. Tap a row to open it.", .Soft)
+            let had = false
+            let rest = false
+            for i in 0..s.slice.access.len() { if s.slice.access[i].was { had = true } else { rest = true } }
+            if had { rows(s, c, "had", "You had these on", true, mut v) }
+            if rest { rows(s, c, "later", "Later, if you want them", false, mut v) }
+            kit.section(mut v, look, "restricted_head", "If Android says “Restricted setting”")
+            line(mut v, c, "restricted", "Android does this to apps from outside a store. Open app info, tap ⋮, then Allow restricted settings.", .Soft)
+            button(mut v, c, "info", "Open app info", "app_info", .Quiet)
+        }
+        // Always in reach, under the list.
+        if wanted(s) is .Some(id) {
+            kit.button(mut v, look, "go", "Allow ${words(id).name}", .Filled, .Allow { id: id.clone() })
+            button(mut v, c, "later", "Later", "finish", .Quiet)
+        } else {
+            button(mut v, c, "go", "Done", "finish")
+        }
+    }
+}
+
+priv fn rows(s: State, c: next.Ctx, key: str, title: str, was: bool, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        kit.section(mut v, c.look, "head", title)
+        for i in 0..s.slice.access.len() {
+            let a = s.slice.access[i]
+            if a.was != was { continue }
+            let w = words(a.id)
+            v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let state = if a.granted { "Allowed" } else { "Not allowed" }
+                kit.value_row(mut v, c.look, "row", kit.Setting { label: w.name.clone(), help: w.about.clone(), state, waiting: was && !a.granted }, .Allow { id: a.id.clone() })
+            }
+        }
+    }
+}
+
+/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
+pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
+
+pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+
+pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

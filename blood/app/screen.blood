@@ -35,7 +35,7 @@ pub struct Ctx {
 
 /// What can lie over the pages.
 @derive(Copy, Eq)
-pub enum Layer { Search, Ask, Docket, Menu, Ringer, Onboarding }
+pub enum Layer { Search, Ask, Docket, Menu, Ringer, Onboarding, Handover }
 
 @derive(Eq)
 pub enum Move {
