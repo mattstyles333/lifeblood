@@ -74,7 +74,7 @@ typedef struct StageFrame {
     StageDraw half;               // the earlier pass at half size; a count of 0 is none
 } StageFrame;
 // Who is on stage, from `OpagentPet`.
-typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy, x; } StagePet;
+typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy, x, room, at_x, at_feet, at_tall; } StagePet;
 
 uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
@@ -83,7 +83,7 @@ uint32_t scene_world_stage_bake(uint32_t kind, uint32_t seed, uint8_t *rgba, siz
 uint32_t scene_world_stage_frame(const SceneWorld *world, uint32_t kind, uint32_t width, uint32_t height,
     const StagePet *pet, StageFrame *out);
 
-_Static_assert(sizeof(OpagentStage) == 344 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1520 && sizeof(StagePet) == 32,
+_Static_assert(sizeof(OpagentStage) == 344 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1520 && sizeof(StagePet) == 48,
     "layout shared with Blood");
 _Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 48, "layout shared with Blood");
 _Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 16384 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");

@@ -283,6 +283,11 @@ struct Actor {
     busy: f32
     /// His feet across the window, 0..1.
     x: f32
+    /// 0..1, eased: how much room a stage gives him. It and his last place outlive `shown`, so nothing jumps.
+    room: f32
+    at_x: f32
+    at_feet: f32
+    at_tall: f32
 }
 
 fn rgb(c: u32, a: f32) -> V4 {
