@@ -43,8 +43,8 @@ priv fn floors(b: Boards, mut to: [f32; 11]) {
     let t = b.told
     let rest = resting()
     for i in 0..ANCHORS { to[i] = rest[i] }
-    if t.clock_w > 0.0 {
-        to[2] = std.num.max(std.num.min(t.clock_y + t.clock_h + 0.012, 0.4), 0.14)
+    if b.stood[2].x > 0.0 {
+        to[2] = std.num.max(std.num.min(b.stood[1].x + b.stood[3].x + 0.012, 0.4), 0.14)
         to[3] = to[2] + 0.045
     }
     if counted(b, KIND_FLOOR) >= 4 {
@@ -299,6 +299,8 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
 /// how much it is there (3), whether it runs (4) and how far it has gone (5).
 fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     k.follow(b, pet)
+    // `home_off` carries the time away with the building, so it starts from the box at rest.
+    out.shared.clock = V4 { x: b.stood[0].x, y: b.stood[1].x, z: b.stood[2].x, w: b.stood[3].x }
     let a = stood(k.at, b, k)
     out.own[0] = V4 { x: a[0], y: a[1], z: a[2], w: a[3] }
     out.own[1] = V4 { x: a[4], y: a[5], z: a[6], w: a[7] }

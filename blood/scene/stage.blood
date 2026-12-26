@@ -51,6 +51,9 @@ struct Told {
 struct Boards {
     told: Told
     clock: [Follow; 4]
+    /// The clock's box where it rests on Home. The one the interface sends slides with the page and the sheet: a kind
+    /// that moves what it draws by itself takes this one, or it would go twice as far.
+    stood: [Follow; 4]
     /// Home, Sessions, app sheet, anything else.
     views: [Follow; 4]
     needs: Follow
@@ -72,7 +75,7 @@ struct Boards {
 fn Boards.new() -> Boards {
     Boards {
         told: Told {}
-        clock: [Follow {}; 4]
+        clock: [Follow {}; 4], stood: [Follow {}; 4]
         views: [Follow { x: 1.0 }, Follow {}, Follow {}, Follow {}]
         needs: Follow {}
         marks: [Mark {}; 12]
@@ -91,10 +94,17 @@ fn Boards.new() -> Boards {
 /// the corner on the way back.
 fn Boards.keeps_clock(b: Boards) -> bool { !(b.told.clock_w > 0.0) && b.told.home < 0.001 }
 
+/// Home is what shows and nothing is over it, or no box has been taken yet: the one sent is where the time rests.
+fn Boards.rests(b: Boards) -> bool {
+    let t = b.told
+    t.clock_w > 0.0 && (!(b.stood[2].x > 0.0) || t.sessions < 0.004 && t.sheet < 0.004 && t.other < 0.004)
+}
+
 /// Everything where it is going, at once.
 fn Boards.snap(mut b: Boards) {
     let t = b.told
     if !b.keeps_clock() { b.clock = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }] }
+    if b.rests() { b.stood = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }] }
     b.views = [Follow { x: t.home }, Follow { x: t.sessions }, Follow { x: t.sheet }, Follow { x: t.other }]
     b.needs = Follow { x: if t.needs != 0 { 1.0 } else { 0.0 } }
     b.marks = t.marks
@@ -126,6 +136,10 @@ fn Boards.advance(mut b: Boards, state: State, dt: f32) {
         // A first box is taken as it is.
         let first = !(b.clock[2].x > 0.0) && t.clock_w > 0.0
         for i in 0..4u64 { b.clock[i] = if first { Follow { x: to[i] } } else { b.clock[i].toward(FOLLOW, to[i], dt) } }
+    }
+    if b.rests() {
+        let first = !(b.stood[2].x > 0.0)
+        for i in 0..4u64 { b.stood[i] = if first { Follow { x: to[i] } } else { b.stood[i].toward(FOLLOW, to[i], dt) } }
     }
     let views = [t.home, t.sessions, t.sheet, t.other]
     for i in 0..4u64 { b.views[i] = b.views[i].toward(FOLLOW, views[i], dt) }
