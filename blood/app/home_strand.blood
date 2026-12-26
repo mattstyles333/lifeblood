@@ -207,7 +207,7 @@ priv fn stair<Msg>(mut v: ui.View<Msg>, said: str, font: ui.Font, widths: Vec<f3
             // The last row takes all that is left, cut.
             let taken: u64 = 0
             for i in 0..rows.len() { taken += rows[i].len() + 1 }
-            let rest = said[taken..said.len()].clone()
+            let rest = said[said.floor_char_boundary(taken)..said.len()].clone()
             rows.push(next.lines.fit(mut v, rest, font, widths[rows.len()], 1))
             return move rows
         }
