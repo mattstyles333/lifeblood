@@ -1,6 +1,6 @@
 /// The search bar at rest: a glass and "Search" straight on the page, and the microphone at its right end while there
-/// is one to press. It is the same object Search's field is: the same places, the same type, so that the tap only
-/// lifts it (search_view.blood). `dock.blood` places it in its bottom slot.
+/// is one to press. It is the same object Search's field is, in the same places, so that the tap only lifts it
+/// (search_view.blood); at rest the word is small ink, and grows into the field's hint on the way up. `dock.blood` places it in its bottom slot.
 namespace next.find
 
 pub const HEIGHT: f32 = 56.0
@@ -12,7 +12,7 @@ pub const MIC: f32 = 56.0
 /// The node the bar is, for whoever needs to know where it stands.
 pub fn id() -> ui.Id { next.within(.Dock).child("dock").child("find") }
 
-/// The words' type, the same in the bar and in the field: the look's title face, without tracking, which Android's
+/// The field's type, typed words and hint: the look's title face, without tracking, which Android's
 /// editor doesn't set.
 pub fn font(c: next.Ctx) -> ui.Font {
     let size = std.f32.floor(std.num.min<f32>(c.look.pt(28.0), 40.0))
@@ -61,9 +61,8 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.dock.Msg>) {
             v.row("words", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: GAP, pad: ui.Insets.xy(look.page_pad, 0.0), style: small }) { mut v =>
                 v.decorative()
                 next.search.magnifier(mut v, look, "glass", look.ink)
-                let f = font(c)
-                // The colour Android gives an empty field's word.
-                let words = v.style(ui.Style { color: .Some(look.soft), font: f })
+                let f = look.font(.Body)
+                let words = v.style(ui.Style { color: .Some(look.ink), font: f })
                 v.text_box("label", "Search", .Fill, .Fixed { pt: f.line_height }, words)
             }
             if c.ears {

@@ -143,6 +143,11 @@ pub fn Fields.declare<Msg>(f: Fields, mut v: ui.View<Msg>, name: str, label: str
     if f.at(name) is .Some(i) { f.all[i].editor.declare(mut v, name, label, style) }
 }
 
+/// What an empty field says from now on. A blank one says nothing.
+pub fn Fields.hint(mut f: Fields, name: str, move text: str) {
+    if f.at(name) is .Some(i) { f.all[i].editor.placeholder = text }
+}
+
 /// A field set larger than the others, in a role's size: Search's words.
 pub fn Fields.enlarge(mut f: Fields, name: str, font: ui.Font, lines: f32) {
     if f.at(name) is .Some(i) {

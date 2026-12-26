@@ -41,6 +41,8 @@ pub struct State {
     copied: bool = false
     /// The field is up, or on its way back to the bar.
     up: bool = false
+    /// The field has arrived at the top, and Android's own hint may stand in it.
+    risen: bool = false
     /// Where that way ends, as it was when it set out: the keyboard leaving can change the places' height on the way.
     down: f32 = 0.0
     /// What the list was last hung for: the words, its height and the room it is seen in.
@@ -252,6 +254,25 @@ pub fn docked_id() -> ui.Id { body_id() }
 /// The field and the places under it, which travel together so that neither crosses the other.
 priv fn riders() -> [ui.Id; 2] { [lift_id(), body_id().child("tabs")] }
 
+/// The two words the bar's word turns into the field's hint with, while the field is on its way.
+fn rest_word() -> ui.Id { field_box().child("rest") }
+fn hint_word() -> ui.Id { field_box().child("hint") }
+
+/// Once a frame: the bar's word gives way to the field's hint early in the rise, and takes over again on the way back.
+pub fn word(mut s: State, mut c: next.Ctx, mut w: ui.Scene<next.Msg>) {
+    let at = w.motion.at(lift_id(), .Y, w.now_ns).x
+    let r = 1.0 - ui.clamp01(at / std.num.max<f32>(dock_height(c), 1.0))
+    next.hold_at(mut w, rest_word(), .Alpha, 1.0 - ui.clamp01(r / 0.3))
+    next.hold_at(mut w, hint_word(), .Alpha, ui.clamp01((r - 0.15) / 0.35))
+    let risen = s.open && at < 0.5
+    if risen != s.risen {
+        s.risen = risen
+        // Android's own hint can neither fade nor grow, so it says nothing while ours does both.
+        c.fields.hint("search", if risen { "Search" } else { " " })
+        w.invalidate()
+    }
+}
+
 /// An unfinished Back, `by` of the way: the field goes back towards its place in the bar. `by` 0 lets go.
 pub fn lean(c: next.Ctx, mut w: ui.Scene<next.Msg>, by: f32) {
     if c.look.calm { return }
@@ -296,6 +317,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             s.step = 0
             s.hung_room = -1.0
             s.token = "search-${c.now_ns}"
+            if !s.risen { c.fields.hint("search", " ") }
             s.refresh("")
             s.rest = true
             out.go(.Write { field: "search", text: "" })

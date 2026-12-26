@@ -223,6 +223,18 @@ priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             // Over the apps it is the bar's own word, so that nothing changes as it is taken up.
             let label = if s.at() > 0 && s.slice.tabs.len() > s.at() { s.slice.tabs[s.at()].hint.clone() } else { "Search" }
             c.fields.declare(mut v, "search", label, words)
+            // On the way up and down the hint is drawn here, so that the bar's small word can turn into it.
+            if !s.risen && c.fields.text("search").is_empty() {
+                v.col("rest", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                    v.decorative()
+                    let small = look.font(.Body)
+                    v.text_box("word", "Search", .Fill, .Fixed { pt: small.line_height }, v.style(ui.Style { color: .Some(look.ink), font: small }))
+                }
+                v.col("hint", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: edge } }) { mut v =>
+                    v.decorative()
+                    v.text_box("word", "Search", .Fill, .Fixed { pt: font.line_height }, v.style(ui.Style { color: .Some(look.soft), font }))
+                }
+            }
         }
         if s.slice.ears {
             v.col("end", ui.Box { w: .Fixed { pt: MIC }, h: .Fill, justify: .End, pad: ui.Insets { bottom: std.num.max<f32>(0.0, level - next.find.HEIGHT / 2.0) } }) { mut v =>
