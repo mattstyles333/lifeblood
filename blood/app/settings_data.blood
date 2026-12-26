@@ -73,7 +73,7 @@ pub struct Hub {
 
 @derive(std.Json)
 pub struct Jev {
-    /// "off", "checking", "ready", "unverified", "rejected", "no_credit" or "no_clip".
+    /// "off", "checking", "ready", "unverified", "rejected", "no_credit", "refused", "kept" or "no_clip".
     pub state: str = ""
     pub status: str = ""
 }

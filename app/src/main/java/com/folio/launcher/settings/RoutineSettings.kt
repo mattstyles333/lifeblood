@@ -92,7 +92,7 @@ internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back
 
 /** The nudge switch's own line. */
 internal fun routineSummary(connected: Boolean, routine: HubConfig.Routine?): String = when {
-    !connected -> "Routine comes from your hub. Connect it in Settings › Hub."
+    !connected -> "Routine comes from your hub. Connect your hub in Settings."
     routine == null || routine.items.isEmpty() -> "No routine set."
     else -> "Bed by ${routine.bedBy} · wake ${routine.wakeWindow.joinToString("–")}"
 }

@@ -10,11 +10,15 @@ internal fun RoutineAlarms.todayRows(config: HubConfig): List<Pair<String, Strin
     val day = RoutineDay.current(now, config).date
     val wake = store.wake(day)
     val allowed = allowed()
+    // As [RoutineAlarms.foreground] records one: nudges on and the morning window not over.
+    val canWake = store.enabled && RoutinePlanner.morning(config, now.atZone(config.zone).toLocalDate())
+        ?.let { now <= it.endInclusive } == true
     fun clock(at: Instant) = at.atZone(config.zone).toLocalTime().truncatedTo(ChronoUnit.MINUTES)
     return RoutinePlanner.today(config, day, wake).map { (item, time) ->
         val detail = when {
             item.id in store.ticks(day) -> "Done ✓"
-            time == null && wake == null && item.afterWakeMin != null -> "Waiting for morning wake"
+            time == null && wake == null && item.afterWakeMin != null ->
+                if (canWake) "Waiting for morning wake" else "No nudge"
             item.id in store.posted(day) -> "Nudge sent"
             !store.enabled || !allowed || !item.notify -> "No nudge"
             time != null && Nudge(item, time, day).key in store.pending -> "Will nudge"

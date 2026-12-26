@@ -11,7 +11,7 @@ enum class RingerVisual { Sound, Vibrate, Silent }
 enum class OnboardingStep { Role, Wallpaper, Access }
 
 /** Jev in search: no key, key being checked, working, refused, saved but unreachable, or out of credit (or over its spending limit). */
-enum class BrainStatus { Off, Checking, Ready, Rejected, Unverified, NoCredit }
+enum class BrainStatus { Off, Checking, Ready, Rejected, Unverified, NoCredit, Refused, Kept }
 
 /** How home looks (brief sh-1): the sessions board, or the print. Nothing reads it yet. */
 enum class HomeStyle { Sessions, Print }

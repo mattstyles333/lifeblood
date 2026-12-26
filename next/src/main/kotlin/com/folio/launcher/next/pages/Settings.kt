@@ -266,6 +266,9 @@ internal data class SettingsSlice(
 
 /** What Settings remembers between presses. It outlives the activity, so a dialog's answer finds it. */
 internal object SettingsDesk {
+    private const val ROUTINE_ITEMS = 50
+    private const val ROUTINE_TITLE = 200
+
     data class Local(
         val tick: Int = 0,
         val notice: String = "",
@@ -517,6 +520,8 @@ internal object SettingsDesk {
                     BrainStatus.Unverified -> "unverified"
                     BrainStatus.Rejected -> "rejected"
                     BrainStatus.NoCredit -> "no_credit"
+                    BrainStatus.Refused -> "refused"
+                    BrainStatus.Kept -> "kept"
                 },
                 status = jevWords(s.brain, now.keyMissing),
             ),
@@ -549,10 +554,15 @@ internal object SettingsDesk {
     private fun routine(app: FolioApp, hub: Boolean, config: HubConfig?) = RoutineRow(
         on = app.routine.store.enabled,
         summary = routineSummary(hub, config?.routine),
-        today = config?.let { app.routine.todayRows(it) }.orEmpty().map { (label, detail) -> TodayRow(label, detail) },
+        today = config?.let { app.routine.todayRows(it) }.orEmpty().take(ROUTINE_ITEMS)
+            .map { (label, detail) -> TodayRow(label.whole(ROUTINE_TITLE), detail) },
         exact = if (app.routine.exact()) "Allowed" else "Nudges can be up to ~10 min late — tap to allow exact times",
         notices = if (app.routine.allowed()) "Allowed" else "Tap to allow",
     )
+
+    /** At most [n] units, never half a character. */
+    private fun String.whole(n: Int) =
+        if (length <= n) this else substring(0, if (this[n - 1].isHighSurrogate()) n - 1 else n)
 
     private fun places(app: FolioApp, connected: Boolean, fix: Location?): PlacesBlock? {
         if (!connected) return null

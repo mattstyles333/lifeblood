@@ -133,10 +133,17 @@ internal class SearchCoordinator(
     private suspend fun noteJevStatus(key: String, router: OpenRouter) {
         val httpStatus = router.lastStatus
         if (httpStatus == OpenRouter.RATE_LIMITED) jevPausedUntil = SystemClock.elapsedRealtime() + JEV_PAUSE_MS
-        val status = OpenRouter.keyStatus(httpStatus, overLimit = router.lastOverLimit) ?: return
-        val (_, pasted) = brainState()
-        if (pasted == BrainStatus.Checking || prefsStore.data.first().openRouterKey != key) return
-        updateBrain(status, null)
+        val status = OpenRouter.keyStatus(httpStatus, overLimit = router.lastOverLimit)
+        if (status == null && httpStatus !in 200..299) return
+        if (prefsStore.data.first().openRouterKey != key) return
+        val (brain, pasted) = brainState()
+        if (pasted == BrainStatus.Checking) return
+        if (status != null) {
+            updateBrain(status, null)
+        } else if (pasted == BrainStatus.Refused || pasted == BrainStatus.Kept) {
+            // The saved key just worked: what was said about the other one is over.
+            updateBrain(brain, null)
+        }
     }
 
     fun setOpenRouterKey(text: String): Boolean {
@@ -147,16 +154,22 @@ internal class SearchCoordinator(
         keyCheck?.cancel()
         keyCheck = scope.launch {
             val checked = OpenRouter(key).check()
-            val (currentBrain, _) = brainState()
-            val save = checked != false
-            if (save) {
+            val saved = prefsStore.data.first().openRouterKey
+            // A saved key gives way only to one OpenRouter confirmed; with none, no answer still saves.
+            if (checked == true || (checked == null && saved.isEmpty())) {
                 prefsStore.update { it.copy(openRouterKey = key) }
                 jevPausedUntil = 0L
             }
-            when (checked) {
-                false -> updateBrain(currentBrain, BrainStatus.Rejected)
-                true -> updateBrain(BrainStatus.Ready, null)
-                null -> updateBrain(BrainStatus.Unverified, null)
+            val (currentBrain, _) = brainState()
+            when {
+                checked == true -> updateBrain(BrainStatus.Ready, null)
+                checked == null && saved.isEmpty() -> updateBrain(BrainStatus.Unverified, null)
+                checked == null -> updateBrain(currentBrain, BrainStatus.Kept)
+                saved.isEmpty() -> updateBrain(currentBrain, BrainStatus.Rejected)
+                key == saved -> updateBrain(BrainStatus.Rejected, null)
+                currentBrain == BrainStatus.Rejected || currentBrain == BrainStatus.NoCredit ->
+                    updateBrain(currentBrain, BrainStatus.Rejected)
+                else -> updateBrain(currentBrain, BrainStatus.Refused)
             }
         }
         return true

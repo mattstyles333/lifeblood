@@ -210,7 +210,7 @@ class ClassicActivity : ComponentActivity() {
                 onConnect = app.hub::connect,
                 onSyncNow = app.hub::syncNow,
                 onDisconnect = app.hub::disconnect,
-                onHubControl = { toSettings("agents") },
+                onHubControl = { toSettings("agents_control") },
                 onBackToSettings = back,
             )
         }

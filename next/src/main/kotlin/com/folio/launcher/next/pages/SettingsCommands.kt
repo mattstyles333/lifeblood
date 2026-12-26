@@ -314,7 +314,7 @@ internal class SettingsCommands(
         jevJob = scope.launch {
             val done = model.state.map { it.brain }.dropWhile { it != BrainStatus.Checking }
                 .first { it != BrainStatus.Checking }
-            // A key OpenRouter refused stays on the clipboard to paste again.
+            // A key that was not saved stays on the clipboard to paste again.
             if (done == BrainStatus.Ready || done == BrainStatus.Unverified) clearClipIfStill(activity, key)
         }
     }

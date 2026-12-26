@@ -167,8 +167,9 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
             }
         }
         if r.exact != "" {
-            kit.value_row(mut v, c.look, "exact", kit.Setting { label: "Exact times", state: r.exact.clone() }, .ExactTimes)
+            kit.section(mut v, c.look, "perms", "Permissions")
             kit.value_row(mut v, c.look, "notices", kit.Setting { label: "Notifications", state: r.notices.clone() }, .Notices)
+            kit.value_row(mut v, c.look, "exact", kit.Setting { label: "Exact times", state: r.exact.clone() }, .ExactTimes)
         }
     }
 

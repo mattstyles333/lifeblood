@@ -153,7 +153,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var hiddenOpen by remember { mutableStateOf(false) }
     var keyMissing by remember { mutableStateOf(false) }
-    // A pasted key leaves the clipboard once it's saved, not before: one OpenRouter refuses, or a
+    // A pasted key leaves the clipboard once it's saved, not before: one that isn't saved, or a
     // check cut short, stays there to paste again (OpenRouter shows a key only once).
     var pendingKey by remember { mutableStateOf<String?>(null) }
     // The OpenCode form (brief folio-13): an address and a password, checked before they're saved.
