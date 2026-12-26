@@ -229,10 +229,10 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         val suit = MutableStateFlow(false)
         scope.launch {
             combine(model.state, ExtrasStore(app).state) { state, extras ->
-                "mech" in Extras.READY && extras.mech && agentsAtWork(state) >= extras.mechAt
+                if ("mech" in Extras.READY && extras.mech) agentsAtWork(state) >= extras.mechAt else null
             }.distinctUntilChanged().collectLatest { on ->
-                if (!on) delay(SUIT_HOLD_MS)
-                suit.value = on
+                if (on == false) delay(SUIT_HOLD_MS) // switched off (null) takes it off at once
+                suit.value = on == true
             }
         }
         scope.launch {
