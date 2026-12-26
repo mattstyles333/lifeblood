@@ -76,14 +76,15 @@ priv fn work(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
         return
     }
     v.col("sessions", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-        for i in 0..std.num.min<u64>(waiting, MOST_WAITING) { session(board.waiting[i], c, i, mut v) }
+        for i in 0..std.num.min<u64>(waiting, MOST_WAITING) { session(board.waiting[i], c, mut v) }
         // One fewer under an ask, so that the names below stay clear of the page marks.
-        for i in 0..std.num.min<u64>(running, MOST_RUNNING - std.num.min<u64>(waiting, MOST_WAITING)) { session(board.running[i], c, MOST_WAITING + i, mut v) }
+        for i in 0..std.num.min<u64>(running, MOST_RUNNING - std.num.min<u64>(waiting, MOST_WAITING)) { session(board.running[i], c, mut v) }
     }
 }
 
-priv fn session(r: next.sessions.Row, c: next.Ctx, at: u64, mut v: ui.View<Msg>) {
-    v.col_ix(at, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+/// Keyed by the session, as on Sessions: a tap or a TalkBack press never passes to another one.
+priv fn session(r: next.sessions.Row, c: next.Ctx, mut v: ui.View<Msg>) {
+    v.col(r.open, ui.Box { w: .Fill, h: .Hug }) { mut v =>
         kit.value_row(mut v, c.look, "row", kit.Setting { label: r.title.clone(), state: r.since.clone() }, .Open { n: r.n })
     }
 }

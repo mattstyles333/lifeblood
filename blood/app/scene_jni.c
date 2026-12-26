@@ -261,17 +261,18 @@ static void scene_stir(JNIEnv *env, jclass type, jlong handle) {
 static void scene_pet(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
     (void)type;
     if (!set_pet) return;
-    jfloat v[13];
+    jfloat v[14];
     if (!values) {
         set_pet(scene_of(handle), NULL);
         return;
     }
-    if ((*env)->GetArrayLength(env, values) != 13) return;
-    (*env)->GetFloatArrayRegion(env, values, 0, 13, v);
+    if ((*env)->GetArrayLength(env, values) != 14) return;
+    (*env)->GetFloatArrayRegion(env, values, 0, 14, v);
     const OpagentPet pet = {
         .state = (uint32_t)v[0], .weather = (uint32_t)v[1], .hat = (uint32_t)v[2], .calm = (uint32_t)v[3],
         .touches = (uint32_t)v[4], .busy = v[5], .look_x = v[6], .look_y = v[7], .feet = v[8], .tall = v[9],
         .shown = (uint32_t)v[10], .cheap = (uint32_t)v[11], .kind = (uint32_t)v[12],
+        .roams = (uint32_t)v[13],
     };
     set_pet(scene_of(handle), &pet);
 }

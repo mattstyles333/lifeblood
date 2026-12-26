@@ -200,6 +200,8 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     }
     const bool still = now_ns - s->moved_ns >= PET_STILL_NS;
     const bool here = pet_wanted(s);
+    s->gpu.pet.roams = s->has_pet && pet->roams;
+    p->pet.roams = here && pet->roams;
     // No room any more: he fades out where he stood, but not from a still picture.
     const bool leaving = !here && s->has_pet && s->pet_failures < PET_TRIES && s->pet_alpha > 0.0f && !pet->calm
         && !s->world.state.calm;
@@ -282,7 +284,8 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
-        const int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
+        int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
+        if (top < 0) top = 0; // never more of the window than there is
         p->pet.ground_box = (VkRect2D){ { 0, top }, { size.width, (uint32_t)((int32_t)size.height - top) } };
         if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, &p->pet.ground)) return undress(s, p);
     }
