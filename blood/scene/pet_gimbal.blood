@@ -32,14 +32,41 @@ fn gimbal_on(at: math.Vec3, radius: f32, th: f32, tip: f32, turn: f32) -> math.V
     at.add(v3(x * ct + z * st, y * cp, z * ct - x * st))
 }
 
-fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, t: f32) {
+/// How glad it is: every arc closed into a ring. A touch is not that.
+fn gimbal_glad(c: [f32; 30]) -> f32 {
+    let touched = std.num.clamp(c[CH_BLUSH], 0.0, 1.0)
+    std.num.clamp(c[CH_HAPPY], 0.0, 1.0) * (1.0 - touched) * std.num.clamp((c[CH_ARM_L] - 0.7) / 1.2, 0.0, 1.0)
+}
+
+/// How fast each arc goes round for each unit of `spin`, in radians: its own speed, by how much it is at work or, less,
+/// cold.
+fn gimbal_pace(c: [f32; 30], i: u64) -> f32 {
+    let speed: [f32; 4] = [0.30, -0.55, 0.85, -1.20]
+    let desk = std.num.clamp(c[CH_DESK], 0.0, 1.0)
+    let cold = std.num.clamp(c[CH_SCARF], 0.0, 1.0)
+    speed[i] * (desk * 2.2 + (1.0 - desk) * cold * 0.7)
+}
+
+/// Moves on how far each arc has gone round from where it rests, held within half a turn of it. Work and cold add to
+/// it; without them, or glad, it eases back the short way. No change of state ever multiplies what has gathered.
+fn gimbal_turn(mut arcs: [f32; 4], c: [f32; 30], spun: f32, step: f32) {
+    let busy_or_cold = std.num.clamp(std.num.max(c[CH_DESK], c[CH_SCARF]), 0.0, 1.0)
+    let back = std.num.min(std.num.max(1.0 - busy_or_cold, gimbal_glad(c)) * 2.5 * step, 1.0)
+    for i in 0..4u64 {
+        let a = arcs[i] + gimbal_pace(c, i) * spun
+        a -= std.f32.TAU * std.f32.floor(a / std.f32.TAU + 0.5)
+        arcs[i] = a - a * back
+    }
+}
+
+fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, arcs: [f32; 4], t: f32) {
     let cool = gimbal_light(kind)
     let asleep = std.num.clamp(c[CH_ZZZ], 0.0, 1.0)
     let dim = std.num.clamp(c[CH_DIM] / 0.75, 0.0, 1.0)
     let desk = std.num.clamp(c[CH_DESK], 0.0, 1.0)
     let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0) * desk
     let touched = std.num.clamp(c[CH_BLUSH], 0.0, 1.0)
-    let glad = std.num.clamp(c[CH_HAPPY], 0.0, 1.0) * (1.0 - touched) * std.num.clamp((c[CH_ARM_L] - 0.7) / 1.2, 0.0, 1.0)
+    let glad = gimbal_glad(c)
     // One arm raised alone is a call: the big arc leans out and beckons.
     let call = std.num.clamp((c[CH_ARM_R] - c[CH_ARM_L] - 0.3) / 1.2, 0.0, 1.0) * (1.0 - desk)
     let wave = if call > 0.05 { c[CH_ARM_R] - 2.1 } else { 0.0 }
@@ -58,20 +85,19 @@ fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, t: f32) {
     let outer_tip: f32 = 0.0
     let outer_turn: f32 = 0.0
 
-    // Radius, thickness, where it starts and how far it runs, its own speed, and how it is tipped and turned at rest.
+    // Radius, thickness, where it starts and how far it runs, and how it is tipped and turned at rest.
     let radius: [f32; 4] = [0.96, 0.70, 0.49, 0.37]
     let thick: [f32; 4] = [0.078, 0.060, 0.050, 0.046]
     let start: [f32; 4] = [1.05, 0.50, 1.80, 4.55]
     let run: [f32; 4] = [4.70, 3.55, 2.05, 2.15]
-    let speed: [f32; 4] = [0.30, -0.55, 0.85, -1.20]
     let tip: [f32; 4] = [0.20, -0.30, 0.34, -0.22]
     let turn: [f32; 4] = [-0.34, 0.22, -0.16, 0.28]
     let gyre: [f32; 4] = [0.75, -1.05, 1.20, -0.95]
     for i in 0..4u64 {
         let first: f32 = if i == 0 { 1.0 } else { 0.0 }
         // Turning is slow at rest, so they drift about where they were drawn; at work they go round and round.
-        let drift = (1.0 - desk) * 0.16 * pet_wave(t + i.to_f32() * 1.7, 0.09) + desk * spin * speed[i] * 2.2 + (1.0 - desk) * cold * spin * speed[i] * 0.7
-        let a0 = start[i] + drift * (1.0 - glad) + first * wave * 0.9 * call
+        let drift = (1.0 - desk) * 0.16 * pet_wave(t + i.to_f32() * 1.7, 0.09)
+        let a0 = start[i] + drift * (1.0 - glad) + arcs[i] + first * wave * 0.9 * call
         // Glad: every arc closes into a ring.
         let a1 = a0 + run[i] + (tau - run[i] + 0.12) * glad + 0.45 * touched
         // Asleep or offline they lie down flat and stack.

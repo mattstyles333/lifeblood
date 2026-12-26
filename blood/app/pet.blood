@@ -24,6 +24,8 @@ pub struct PetRoom {
     /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
     said: f32 = 0.0
     said_of: str = ""
+    /// The theme they were last looked at in, and whether it was still changing.
+    faced: str = ""
     /// These words have been measured and have fitted; until then they are laid out unseen.
     pub fitted: bool = false
     /// The last `pet_place` the shell was sent.
@@ -78,7 +80,12 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
 
         let words = pet_words(f.c)
-        if words != f.c.pet.said_of {
+        let face = "${f.c.model.look.theme} ${f.turning}"
+        // Words with no room are not built, so another theme's face has to ask for them to be measured again. Ones
+        // that are shown are measured every time.
+        let refaced = face != f.c.pet.faced && !quote
+        f.c.pet.faced = face
+        if words != f.c.pet.said_of || refaced {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
             f.c.pet.fitted = false

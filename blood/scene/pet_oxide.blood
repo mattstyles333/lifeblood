@@ -181,7 +181,6 @@ fn oxide_parts(mut l: PetList, c: [f32; 30], kind: u32, t: f32, blink: f32) {
             let top = OXIDE_MID + OXIDE_H * (1.0 - (x / OXIDE_W) * (x / OXIDE_W)).sqrt()
             l.add(pet_ball(v3(x, top - 0.03, 0.04 * pet_dice(i)), (0.23 + 0.06 * pet_dice(i + 3)) * snow, v3(1.45, 0.45, 1.5), PET_BEAN + 10.0, v3(0.45, 0.54, 0.72), 0.1))
         }
-        pet_flakes(mut l, snow, t, 4)
     }
     let umbrella = c[CH_UMBRELLA]
     if umbrella > 0.02 {
@@ -193,6 +192,10 @@ fn oxide_parts(mut l: PetList, c: [f32; 30], kind: u32, t: f32, blink: f32) {
     }
     let hat = c[CH_HAT]
     if hat > 0.02 { pet_hat(mut l, hat, t, -0.05, OXIDE_MID + OXIDE_H - 0.06, 0.95, 0.1) }
-    pet_zzz(mut l, c[CH_ZZZ], t)
+    // What only decorates comes last: with no places left it is the first to go, each whole, and never a piece of him,
+    // of a prop or of the hat.
     pet_sweat(mut l, c[CH_SWEAT], t, v3(0.86, 1.56, oxide_front(0.80, 1.45) + 0.12))
+    pet_zzz(mut l, c[CH_ZZZ], t)
+    if snow > 0.02 { pet_flakes(mut l, snow, t, 4) }
+    pet_work(mut l, c, t)
 }

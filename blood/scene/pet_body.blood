@@ -4,6 +4,8 @@
 namespace scene
 
 pub const PET_PARTS: u32 = 64
+/// The most of them that are not tubes, which leaves the last places to tubes.
+priv const PET_MOST: u64 = 62
 
 /// Kinds of part. `shaders/pet.vert` has the same numbers.
 priv const PET_EGG: f32 = 0.0
@@ -113,8 +115,8 @@ pub struct PetFrame {
 struct PetList { solid: [PetPart; 64], solids: u64, tube: [PetPart; 16], tubes: u64 }
 
 fn PetList.add(mut l: PetList, part: PetPart) {
-    // Oxide is the longest list by far. Bloody and Gimbal stay under 48, which leaves their tubes room in the block.
-    if l.solids >= 62 { return }
+    // The tubes go in the same block after these (`pet_view`), so the two never take their last places.
+    if l.solids >= PET_MOST { return }
     l.solid[l.solids] = part
     l.solids += 1
 }
@@ -241,6 +243,7 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
     }
 
     pet_desk(mut l, c, t)
+    pet_work(mut l, c, t)
 
     let blush = c[CH_BLUSH]
     if blush > 0.05 {
@@ -311,7 +314,7 @@ fn pet_parts(mut l: PetList, c: [f32; 30], kind: u32, lift: f32, t: f32, blink: 
 
 // Props any of them may hold or wear.
 
-/// A small keyboard held low in front, narrow enough to leave the feet in sight at its ends, and the work flying off it.
+/// A small keyboard held low in front, narrow enough to leave the feet in sight at its ends.
 fn pet_desk(mut l: PetList, c: [f32; 30], t: f32) {
     let one = math.Vec3.ONE
     let desk = c[CH_DESK]
@@ -329,8 +332,11 @@ fn pet_desk(mut l: PetList, c: [f32; 30], t: f32) {
         let glow = PET_LIVE.scale(0.10 + 0.35 * busy + (0.25 + 0.55 * busy) * hit * (0.5 + 0.5 * pet_wave(t + i.to_f32() * 0.37, 2.0)))
         l.add(pet_bean(v3(x - 0.05, top + drop, near), 0.038 * desk, v3(x + 0.05, top + drop, near), 0.038 * desk, v3(1.0, 0.6, 1.4), PET_BEAN, glow, 2.0))
     }
-    // Bits of work flying up off the keys when there is a lot of it.
-    pet_bits(mut l, std.num.clamp((std.num.clamp(c[CH_BUSY], 0.0, 1.0) - 0.5) * 2.0, 0.0, 1.0) * desk, t, PET_LIVE.scale(0.8))
+}
+
+/// Bits of work flying up off the keys when there is a lot of it.
+fn pet_work(mut l: PetList, c: [f32; 30], t: f32) {
+    pet_bits(mut l, std.num.clamp((std.num.clamp(c[CH_BUSY], 0.0, 1.0) - 0.5) * 2.0, 0.0, 1.0) * c[CH_DESK], t, PET_LIVE.scale(0.8))
 }
 
 fn pet_bits(mut l: PetList, bits: f32, t: f32, colour: math.Vec3) {
@@ -382,7 +388,8 @@ fn pet_zzz(mut l: PetList, zzz: f32, t: f32) {
         let phase = t * 0.22 + i.to_f32() / 3.0
         let up = phase - std.f32.floor(phase)
         let size = (0.05 + 0.06 * up) * zzz * smoothstep(0.0, 0.15, up) * (1.0 - smoothstep(0.82, 1.0, up))
-        if size < 0.026 { continue }
+        // A whole Z, three parts, or none.
+        if size < 0.026 || l.solids + 3 > PET_MOST { continue }
         let at = v3(0.74 + 0.38 * up + 0.05 * pet_wave(up, 1.0), 1.78 + 0.66 * up, 0.3)
         let a = at.add(v3(-size, size, 0.0))
         let b = at.add(v3(size, size, 0.0))
@@ -430,7 +437,7 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     if p.pet == PET_OXIDE { l.add(oxide_shell()) }
     if p.pet == PET_BLOODY { l.add(PetPart { kind: PET_EGG + 10.0, r: PET_SKIN.x, g: PET_SKIN.y, b: PET_SKIN.z, gloss: 0.3 }) }
     let eggs = l.solids - 1
-    if p.pet == PET_GIMBAL { gimbal_parts(mut l, c, kind, p.spin, p.time) }
+    if p.pet == PET_GIMBAL { gimbal_parts(mut l, c, kind, p.spin, p.arcs, p.time) }
     else if p.pet == PET_OXIDE { oxide_parts(mut l, c, kind, p.time, blink) }
     else { pet_parts(mut l, c, kind, p.lift, p.time, blink) }
     let beans = l.solids - 1 - eggs
@@ -484,7 +491,7 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
         shade
         parts: l.solid
         beans: beans.to_u32()
-        tubes: l.tubes.to_u32()
+        tubes: std.num.min(l.tubes, 64 - l.solids).to_u32()
         eggs: eggs.to_u32()
         mirror: if kind == GLASS { 1 } else { 0 }
     }
