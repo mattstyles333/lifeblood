@@ -336,6 +336,21 @@ pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture
     }
 }
 
+/// Whether a hold on `id` does something on this screen. Every screen with a `.Hold` in its `touch` is named here.
+pub fn Screens.holds(s: Screens, which: Screen, c: Ctx, id: ui.Id) -> bool {
+    match which {
+        .Home => next.home.holds(s.home, c, id)
+        .Playback => next.playback.holds(s.playback, c, id)
+        .Dock => next.dock.holds(s.dock, c, id)
+        .Apps => next.apps.holds(s.apps, c, id)
+        .Sessions => next.sessions.holds(s.sessions, c, id)
+        .Notebook => next.notebook.holds(s.notebook, c, id)
+        .Search => next.search.holds(s.search, c, id)
+        .Ringer => next.ringer.holds(s.ringer, c, id)
+        _ => false
+    }
+}
+
 pub fn Screens.touch(mut s: Screens, which: Screen, c: Ctx, t: Touch, mut out: Out) {
     match which {
         .Home => next.home.touch(mut s.home, c, t, mut out)

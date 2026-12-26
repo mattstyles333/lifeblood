@@ -239,6 +239,9 @@ pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool
     axis is .Sideways && under(c, id).is_some()
 }
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { under(c, id).is_some() }
+
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     match t.phase {
         // The menu has its own layer; the finger that opened it does nothing more.

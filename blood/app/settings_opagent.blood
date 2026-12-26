@@ -61,7 +61,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
     match m {
         .Hold(step) => {
             let there = s.slice.since != ""
-            if s.hold.on(step, c.now_ns, mut cmds, |_item| there, |x| .Hold(x)) is .Some(_) { out.send(next.handover.command("return")) }
+            if s.hold.on(step, c.now_ns, mut cmds, |_item| there, |x| .Hold(x), .Some(c.pressed)) is .Some(_) { out.send(next.handover.command("return")) }
         }
     }
 }

@@ -67,7 +67,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("card", ui.Box { w: .Fixed { pt: wide }, h: .Hug }) { mut v =>
             kit.enter(mut v, c.look, "in", 0, open) { mut v =>
                 // Nearly solid under the glass of the panel: the card lies over a grid of names.
-                let back = v.style(ui.Style { bg: .Some(c.look.ground.with_alpha(0.92)), radius: c.look.corner_panel })
+                // An overlay that blocks: a tap on a blank part of the card does not reach "Close menu" under it.
+                let back = v.style(ui.Style { bg: .Some(c.look.ground.with_alpha(0.92)), radius: c.look.corner_panel, overlay: true, blocks_input: true })
                 v.col("back", ui.Box { w: .Fill, h: .Hug, style: back }) { mut v =>
                     kit.panel(mut v, c.look, "panel") { mut v =>
                         v.row("app", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 }, gap: 14.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>

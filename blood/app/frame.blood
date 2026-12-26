@@ -337,8 +337,10 @@ priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
     let c = f.c
     let closed = std.num.max<f32>(0.0, c.height - next.dock.HEIGHT - c.bottom)
     let away = v.style(ui.Style { bg: .Some(ui.Color.clear()), color: .Some(ui.Color.clear()), pressed_bg: .Some(ui.Color.clear()) })
-    if f.sheet > 0.0 { v.button_box("away", "Close all apps", .Fill, .Fixed { pt: closed }, away, .Away) }
-    else { v.spacer("away", .Fill, .Fixed { pt: closed }) }
+    // As tall as what shows above the sheet, so that a tap on the sheet's own empty ground does not close it.
+    v.col("above", ui.Box { w: .Fill, h: .Fixed { pt: closed } }) { mut v =>
+        if f.sheet > 0.0 { v.button_box("away", "Close all apps", .Fill, .Fixed { pt: std.num.max<f32>(0.0, closed - f.sheet) }, away, .Away) }
+    }
     let high = next.dock.HEIGHT + f.most() + c.bottom
     let still = v.style(ui.Style { transition: .Snap })
     v.stack("sheet", ui.Box { w: .Fill, h: .Fixed { pt: high + SPARE }, min_h: high + SPARE, style: still }) { mut v =>
@@ -424,8 +426,8 @@ pub fn Frame.raise(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
 
 /// Sends the sheet to a rest, from where it is and as fast as it goes (down is positive).
 pub fn Frame.sheet_to(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
-    // The way out beside the sheet is there only while it is open.
-    if (to > 0.0) != (f.sheet > 0.0) { w.invalidate() }
+    // The way out beside the sheet is there only while it is open, and ends where the sheet begins.
+    if to != f.sheet { w.invalidate() }
     f.sheet = to
     pin(mut w, sheet_id(), .Y, ui.motion.Pose { x: -f.pull(w), v }, -to, gesture.SHEET)
     if to == 0.0 { let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns) }
@@ -444,6 +446,8 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
         f.c.at_x = f.finger.x
         f.c.at_y = f.finger.y
     }
+    // A hold under it must not go through unseen.
+    f.drop_drag(mut w)
     // One that was still leaving turns round where it is.
     if !f.drawn[rank] {
         hold_at(mut w, layer_id(rank), .Alpha, 0.0)
@@ -464,6 +468,8 @@ pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     if layer_screen(rank) is .Docket { f.out.send(.Raw { json: next.docket.CLOSE }) }
     send_to(mut w, layer_id(rank), .Alpha, 0.0, gesture.FALL)
     send_to(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0, gesture.FALL)
+    // Nor one on it, which is on its way out.
+    f.drop_drag(mut w)
     f.blur(mut w)
     w.invalidate()
 }

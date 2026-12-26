@@ -50,7 +50,8 @@ pub fn no_hold() -> Hold { Hold {} }
 /// Takes a step in the screen's `on`. Gives the item once, at the moment the action should
 /// happen. `shown` says whether that item's button is still on screen and still waiting: a button that goes away while
 /// held sends no `Drop`, so this is what stops it from acting.
-pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, shown: |u64| -> bool, send: |HoldStep| -> Msg from {}) -> Option<u64> {
+/// `pressed` is `window.pressed()` now: given, a hold goes through only while the finger is still down on its button.
+pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<Msg>, shown: |u64| -> bool, send: |HoldStep| -> Msg from {}, pressed: Option<ui.Id> = .None) -> Option<u64> {
     match step {
         .Down { id, item } => {
             h.id = id
@@ -71,6 +72,7 @@ pub fn Hold.on<Msg>(mut h: Hold, step: HoldStep, now_ns: u64, mut cmds: ui.Cmds<
             if turn != h.turn || h.id.is_none() { return .None }
             let id = h.id
             h.id = ui.NO_KEY
+            if pressed is .Some(down) && down != id { return .None }
             if !shown(h.item) { return .None }
             h.fired = id
             .Some(h.item)

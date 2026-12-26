@@ -438,6 +438,9 @@ pub fn grabs(s: State, _c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool
     }
 }
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(s: State, _c: next.Ctx, id: ui.Id) -> bool { s.row_of(id).is_some() }
+
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     match t.phase {
         .Edit => {

@@ -61,6 +61,9 @@ priv fn after(ringer: str) -> str {
     if ringer == "sound" { "vibrate" } else if ringer == "vibrate" { "silent" } else { "sound" }
 }
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(_s: State, _c: next.Ctx, id: ui.Id) -> bool { id.is_none() }
+
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     // Once a press: the shell reports a hold once, and only for a finger that stayed still.
     if !(t.phase is .Hold) || !t.id.is_none() { return }
