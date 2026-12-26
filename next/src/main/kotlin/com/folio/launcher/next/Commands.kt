@@ -294,6 +294,7 @@ internal class Commands(
             "stills" -> stills.want(c.text("want"))
             "theme" -> themes.choose(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
+            "extra" -> ExtrasStore(activity).set(c.text("key"), c.text("value"))
             // A line of the pet's page: where its fact comes from.
             "pet_open" -> when (c.text("to")) {
                 "health" -> openPage("health")

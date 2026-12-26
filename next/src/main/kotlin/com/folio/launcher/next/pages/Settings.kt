@@ -27,6 +27,8 @@ import com.folio.launcher.health.HealthReader
 import com.folio.launcher.health.HealthStatus
 import com.folio.launcher.hub.HubConfig
 import com.folio.launcher.hub.HubText
+import com.folio.launcher.next.Extras
+import com.folio.launcher.next.ExtrasStore
 import com.folio.launcher.notebook.voiceSource
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.notify.SoundRole
@@ -267,6 +269,31 @@ internal data class LimitBlock(
     val watch: String = "none",
 )
 
+/** [Extras] with its own names, the finished features in [ready], and what only the phone knows. */
+@Serializable
+internal data class ExtrasBlock(
+    val ready: List<String>,
+    val bedsideLook: String,
+    val bedsideNext: Boolean,
+    val bedsideAlarm: Boolean,
+    val bedsideCharge: Boolean,
+    val mech: Boolean,
+    val mechAt: Int,
+    val away: Boolean,
+    val awayAfter: Int,
+    val feel: String,
+    val feelSound: Boolean,
+    val seasons: Boolean,
+    val specialDays: Boolean,
+    val birthdays: Boolean,
+    val lockScreen: Boolean,
+    val voyageView: String,
+    /** Android's screen saver is on and is ours. */
+    val chosen: Boolean,
+    /** Why the lock screen's picture could not be set. */
+    val why: String,
+)
+
 @Serializable
 internal data class SettingsSlice(
     val trial: Boolean,
@@ -284,6 +311,7 @@ internal data class SettingsSlice(
     val sounds: SoundsBlock?,
     val about: AboutBlock,
     val limit: LimitBlock,
+    val extras: ExtrasBlock,
 )
 
 /** What Settings remembers between presses. It outlives the activity, so a dialog's answer finds it. */
@@ -370,6 +398,8 @@ internal object SettingsDesk {
             add(local)
             add(app.hubConfig.state)
             add(HealthDesk.granted)
+            add(ExtrasStore(app).state)
+            add(ExtrasStore.lockWhy)
             if (!trial) {
                 add(app.hub.status)
                 add(app.push.state)
@@ -422,6 +452,31 @@ internal object SettingsDesk {
             sounds = if (trial) null else sounds(app, now),
             about = about(app, s),
             limit = limit(app, s),
+            extras = extras(app),
+        )
+    }
+
+    private fun extras(app: FolioApp): ExtrasBlock {
+        val e = ExtrasStore(app).state.value
+        return ExtrasBlock(
+            ready = Extras.READY.toList(),
+            bedsideLook = e.bedsideLook,
+            bedsideNext = e.bedsideNext,
+            bedsideAlarm = e.bedsideAlarm,
+            bedsideCharge = e.bedsideCharge,
+            mech = e.mech,
+            mechAt = e.mechAt,
+            away = e.away,
+            awayAfter = e.awayAfter,
+            feel = e.feel,
+            feelSound = e.feelSound,
+            seasons = e.seasons,
+            specialDays = e.specialDays,
+            birthdays = e.birthdays,
+            lockScreen = e.lockScreen,
+            voyageView = e.voyageView,
+            chosen = ExtrasStore.screenSaver(app),
+            why = ExtrasStore.lockWhy.value,
         )
     }
 
