@@ -102,3 +102,21 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
+
+## His world (kind 5)
+
+`workshop.blood` draws a small porcelain workshop of our own making. The model and its light are made by
+`tools/workshop_bake.py` (Blender, Cycles on the CPU; `_geo` and `_pieces` hold the shapes) into `workshop_data.blood`,
+which is checked in. From `blood/scene`, after editing a shape:
+
+```sh
+blender -b --factory-startup -P tools/workshop_bake.py     # add -- --preview out.png --look for a Blender render
+```
+
+Each vertex keeps the sky's light with its bounce, the sun's and the lamps', so the shaders colour them by the hour. Every
+height is held between two anchors, so the floors stand where the interface's words are with no seam between pieces.
+
+Budget, counted from the bake: 63,138 vertices and 104,598 triangles (Home's building 68,954 indices, its front 10,272,
+machines 15,116, shelf 2,352, niche 7,904). On the GPU: 2.0 MB of vertices (32 bytes each), 1.3 MB of indices, the shared
+digit atlas, and the window-sized colour and depth at four samples. One full-screen pass, the meshes and two small quads
+a frame; nothing is allocated per frame. `workshop_data.blood` is 1.3 MB of source. Not measured on a phone.

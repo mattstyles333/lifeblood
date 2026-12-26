@@ -23,7 +23,7 @@ void main() {
         from = f.clock.xy * f.screen.xy - size * vec2(0.08, 0.22);
         size *= vec2(1.20, 1.56);
         from += vec2(home_off().x, -home_off().y) * f.screen.x;
-        z = -0.2;
+        z = 0.3; // in front: nothing on the ledge may cover a figure
     }
     pixel = from + at * size;
     vec2 ndc = vec2(pixel.x / f.screen.x, 1.0 - pixel.y / f.screen.y) * 2.0 - 1.0;

@@ -11,21 +11,13 @@ void main() {
     vec2 p = vec2(px.x, f.screen.y - px.y) / unit;
     float H = tall(), night = night_amount();
 
-    // The wall: brighter towards the window side, with the sun's sunlit falling across it.
-    float up = p.y / H;
-    vec3 wall = vec3(0.70, 0.645, 0.57) * (sky_light() * mix(0.82, 1.08, up) * (1.04 - 0.12 * p.x));
-    vec2 q = p - vec2(0.62, H * 0.56) + vec2(f.mood.z, f.mood.w) * 0.02;
-    q.x += q.y * 0.55;
-    float sunlit = (1.0 - smoothstep(0.20, 0.30, abs(q.x))) * (1.0 - smoothstep(0.42, 0.62, abs(q.y)));
-    float bars = smoothstep(0.006, 0.030, abs(q.x - 0.01));
-    wall += sun_light() * sunlit * bars * 0.20 * f.views.w;
-    wall *= 1.0 + 0.012 * (noise(p * 380.0) - 0.5);
-    vec3 c = shown(wall);
+    vec3 c = porcelain(p);
 
     // The round window, where Home's building has it.
     vec2 off = home_off();
-    float middle = H * (1.0 - f.own[0].z) + 0.245;
-    vec2 at = (p - off - vec2(0.535, middle)) / vec2(0.405, 0.285);
+    // The wall with the window stretches between the top floor and the top, as the mesh does.
+    float floor0 = H * (1.0 - f.own[0].z), stretch = (H - floor0) / (H * 0.205);
+    vec2 at = (p - off - vec2(0.535, floor0 + 0.245 * stretch)) / vec2(0.405, 0.285 * stretch);
     float inside = pow(pow(abs(at.x), 2.6) + pow(abs(at.y), 2.6), 1.0 / 2.6);
     if (inside < 1.06) {
         float weather = f.who.z;
@@ -65,5 +57,8 @@ void main() {
         sky += 0.035 * smoothstep(0.5, 0.0, abs(at.x - at.y * 0.6 + 0.35)) * (1.0 - night);
         c = mix(sky, c, smoothstep(0.985, 1.02, inside));
     }
+    // At night the lamp on the top ledge throws a warm ring on what is behind it.
+    vec2 lamp = p - off - vec2(0.90, floor0 + 0.155 * stretch);
+    c += vec3(0.34, 0.21, 0.09) * night * exp(-dot(lamp, lamp) * 55.0);
     colour = vec4(c + (hash(px) - 0.5) / 255.0, 1.0);
 }

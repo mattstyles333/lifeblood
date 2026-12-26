@@ -72,8 +72,14 @@ void main() {
     }
     // Lamps, and the machines' small lights, which are out when they are off.
     if (material == 9) {
-        float on = more.y < 0.0 ? max(night, 0.12 + 0.88 * f.mood.x) : more.y;
+        float on = more.y < 0.0 ? max(night, 0.55 + 0.45 * f.mood.x) : more.y;
         c = mix(vec3(0.42, 0.38, 0.32) * lit, vec3(1.35, 0.95, 0.58), on);
     }
-    colour = vec4(shown(c), 1.0);
+    c = shown(c);
+    // On the other pages the building's back wall becomes the plain one, so that no edge of it shows as it leaves.
+    if (material == 0) {
+        vec2 p = vec2(gl_FragCoord.x, f.screen.y - gl_FragCoord.y) / f.screen.x;
+        c = mix(c, porcelain(p), smoothstep(0.0, 0.7, f.views.y + f.views.z + f.views.w));
+    }
+    colour = vec4(c, 1.0);
 }

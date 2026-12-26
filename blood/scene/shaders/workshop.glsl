@@ -43,7 +43,7 @@ vec3 sun_light() {
     return c * 0.62 * cloud * (1.0 - night_amount());
 }
 
-vec3 lamp_light() { return vec3(1.0, 0.66, 0.34) * mix(0.10, 2.1, night_amount()); }
+vec3 lamp_light() { return vec3(1.0, 0.66, 0.34) * mix(0.09, 2.1, max(night_amount(), 0.5 * f.mood.x)); }
 
 // Linear light to the screen: the top is rolled off so nothing clips.
 vec3 shown(vec3 c) {
@@ -62,6 +62,22 @@ float noise(vec2 p) {
     vec2 i = floor(p), t = fract(p);
     t = t * t * (3.0 - 2.0 * t);
     return mix(mix(hash(i), hash(i + vec2(1, 0)), t.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), t.x), t.y);
+}
+
+// The far wall of porcelain, brighter towards the window side, with the sun's patch falling across it; `p` in widths,
+// y up.
+vec3 porcelain(vec2 p) {
+    float H = tall();
+    vec3 wall = vec3(0.73, 0.650, 0.548) * (sky_light() * mix(0.80, 1.06, p.y / H) * (1.04 - 0.12 * p.x));
+    // Sun through a window up and to the left: one broad patch with its frame's shadow, and fainter bands round it.
+    vec2 q = p - vec2(0.60, H * 0.56) + vec2(f.mood.z, f.mood.w) * 0.02;
+    q.x += q.y * 0.55;
+    float sunlit = (1.0 - smoothstep(0.22, 0.34, abs(q.x))) * (1.0 - smoothstep(0.46, 0.72, abs(q.y)));
+    float bars = smoothstep(0.006, 0.034, abs(q.x - 0.01)) * smoothstep(0.006, 0.040, abs(q.y - 0.12));
+    float bands = smoothstep(-0.3, 0.5, sin(q.x * 9.0 + 1.0));
+    wall += wall * sun_light() * (sunlit * bars * 0.55 + bands * 0.07);
+    wall *= 1.0 + 0.012 * (noise(p * 380.0) - 0.5);
+    return shown(wall);
 }
 
 // How far the Home building has moved out of the way, in widths.

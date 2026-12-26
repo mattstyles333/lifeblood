@@ -30,29 +30,58 @@ fn Workshop.new() -> Workshop {
     Workshop { at: resting(), there: [0.0f32; 4], run: [0.0f32; 4], turned: [0.0f32; 4], started: 0 }
 }
 
-/// Where the anchors go: the floor marks from the top down, and the button. Only Home's marks say.
+/// Where the anchors go when the interface lays Home out. The time stands on the top floor, so the clock's box says
+/// where that is; four floor marks or more say all four floors, from the top down. Only Home's marks say.
 priv fn floors(b: Boards, mut to: [f32; 11]) {
     let t = b.told
-    let last: f32 = -1.0
-    for floor in 0..4u64 {
-        let top: f32 = 9.0
-        let tall: f32 = 0.0
-        for i in 0..t.mark_count.to_u64() {
-            let m = t.marks[i]
-            if m.kind == KIND_FLOOR && m.weight > 0.5 && m.y > last && m.y < top {
-                top = m.y
-                tall = m.h
+    let rest = resting()
+    for i in 0..ANCHORS { to[i] = rest[i] }
+    if t.clock_w > 0.0 {
+        to[2] = std.num.max(std.num.min(t.clock_y + t.clock_h + 0.012, 0.4), 0.14)
+        to[3] = to[2] + 0.045
+    }
+    if counted(b, KIND_FLOOR) >= 4 {
+        let last: f32 = -1.0
+        for floor in 0..4u64 {
+            let top: f32 = 9.0
+            let tall: f32 = 0.0
+            for i in 0..t.mark_count.to_u64() {
+                let m = t.marks[i]
+                if m.kind == KIND_FLOOR && m.weight > 0.5 && m.y > last && m.y < top {
+                    top = m.y
+                    tall = m.h
+                }
             }
+            if top > 8.0 { break }
+            last = top
+            to[2 + floor * 2] = top
+            to[3 + floor * 2] = top + tall
         }
-        if top > 8.0 { break }
-        last = top
-        to[2 + floor * 2] = top
-        to[3 + floor * 2] = top + tall
     }
     for i in 0..t.mark_count.to_u64() {
         let m = t.marks[i]
         if m.kind == KIND_BUTTON { to[10] = m.y + 0.5 * m.h }
     }
+}
+
+/// The floors as drawn. He stands on the third, wherever the interface puts his feet: the one above it is shared out
+/// between him and the time, the one below follows.
+priv fn stood(at: [f32; 11], b: Boards, pet: Actor) -> [f32; 11] {
+    let a = [0.0f32; 11]
+    for i in 0..ANCHORS { a[i] = at[i] }
+    if pet.shown != 0 && counted(b, KIND_FLOOR) < 4 {
+        let w = b.views[0].x
+        let feet = std.num.max(std.num.min(pet.feet, 0.88), a[3] + 0.2)
+        a[6] += (feet - a[6]) * w
+        a[7] = a[6] + 0.075
+        a[4] = a[2] + (a[6] - a[2]) * 0.40
+        a[5] = a[4] + 0.037
+        a[8] = a[7]
+        a[9] = std.num.max(a[9], std.num.min(a[7] + 0.08, 0.96))
+    }
+    // The cable ends below the desk's floor.
+    a[10] = std.num.max(std.num.min(a[10], 0.97), a[7] + 0.05)
+    a
 }
 
 /// How many marks of `kind` there are.
@@ -193,7 +222,7 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {}
 /// Fills the kind's part of the frame: `own`, `clear` and the draws. `own`: the anchors (0..2), then for each machine
 /// how much it is there (3), whether it runs (4) and how far it has gone (5).
 fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
-    let a = k.at
+    let a = stood(k.at, b, pet)
     out.own[0] = V4 { x: a[0], y: a[1], z: a[2], w: a[3] }
     out.own[1] = V4 { x: a[4], y: a[5], z: a[6], w: a[7] }
     out.own[2] = V4 { x: a[8], y: a[9], z: a[10], w: 0.0 }

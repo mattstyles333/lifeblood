@@ -39,7 +39,7 @@ void main() {
         vec2 q = (pixel - (vec2(0.5 * f.screen.x, f.pet.x * f.screen.y) - vec2(0.0, size.y * 0.05))) / size * 2.0;
         float r = length(q);
         float a = (exp(-r * r * 3.2) * 0.34 + exp(-r * r * 14.0) * 0.20);
-        colour = vec4(vec3(0.10, 0.065, 0.035) * a, a);
+        colour = vec4(vec3(0.10, 0.065, 0.035) * a, a) * mix(0.45, 1.0, f.views.x);
         return;
     }
     if (f.clock.z <= 0.0) discard;

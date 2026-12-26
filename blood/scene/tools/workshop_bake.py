@@ -343,7 +343,7 @@ def main():
     ms += baked
     niche = pieces.niche()
     baked, _ = bake_group([(niche, (0, 0.8, 0))], [((0.5, 1.2, 0.3), 0.5)],
-                          [(niche, (0, 1.05, 0)), (niche, (0, 0.55, 0)), (backdrop(-0.3, 1.3, 0.4, 1.4, -0.09), (0, 0, 0))])
+                          [(niche, (0, 0.55, 0)), (backdrop(-0.3, 1.3, 0.4, 1.4, -0.09), (0, 0, 0))])
     ms += baked
     write(list(zip(NAMES, home + ms)))
 

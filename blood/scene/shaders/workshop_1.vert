@@ -69,7 +69,7 @@ void main() {
             gone = !(k == 2.0 || k == 4.0 || k == 1.0) || (m & 1) != kind || f.views.y < 0.001;
             on = k == 2.0 ? 1.0 : 0.0;
             turned = f.screen.z * on;
-            size = 0.86 * f.kinds[m].y;
+            size = min(0.86, f.boxes[m].w * H * 8.0) * f.kinds[m].y;
             foot = vec3(0.745 + 1.35 * (1.0 - f.views.y), (1.0 - f.boxes[m].y) * H, -0.09);
         }
         more.y = on;
@@ -108,7 +108,8 @@ void main() {
         } else {
             gone = k != 6.0 || f.kinds[m].y < 0.02;
             float local = mix(low == 12 ? 0.25 : 0.0, high == 12 ? 0.25 : 0.0, along) + a.z;
-            p.y = head - 0.082 + local;
+            // The wall between two rows belongs to the lower one.
+            p.y = head - 0.082 + local + (local > 0.2499 ? 0.056 : 0.0);
             p.y -= 1.15 * H * (1.0 - smoothstep(0.0, 1.0, f.views.z));
         }
     }

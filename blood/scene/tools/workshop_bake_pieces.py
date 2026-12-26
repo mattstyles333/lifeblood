@@ -236,14 +236,14 @@ def home():
 
     # The lamp, books and pot on the top ledge.
     f = Y(F0T)
-    lx, lz = 0.868, -0.11
+    lx, lz = 0.905, -0.11
     lathe(m, lx, f, lz, [(0.0, 0.0), (0.046, 0.0), (0.046, 0.012), (0.040, 0.017), (0.0, 0.018)], M_STEEL, F0T)
     lathe(m, lx, f, lz, [(0.0075, 0.016), (0.0065, 0.165)], M_STEEL, F0T, 14)
     lathe(m, lx, f, lz, [(0.0, 0.150), (0.074, 0.150), (0.078, 0.154), (0.076, 0.163), (0.066, 0.188), (0.047, 0.209),
                          (0.024, 0.220), (0.0, 0.223)], M_STEEL, F0T, 40)
     lathe(m, lx, f, lz, [(0.0, 0.1485), (0.066, 0.1495)][::-1], M_BULB, F0T, 40)
-    books(m, 0.765, -0.11, F0T, 3)
-    plant_pot(m, 0.078, -0.12, None, F0T, 1.15, 11, 1.0)
+    books(m, 0.795, -0.11, F0T, 3)
+    plant_pot(m, 0.030, -0.12, None, F0T, 0.85, 11, 1.0)
 
     # The trailing vine down the left edge.
     vine = []
