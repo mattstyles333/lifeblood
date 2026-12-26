@@ -294,7 +294,7 @@ fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: Sta
     let rows = b.told.mark_count
     // The building, while any of it is still on screen.
     let home = b.views[1].x + b.views[3].x < 0.999 && b.views[2].x < 0.999
-    if home { out.add(1, AT_HOME, LEN_HOME + LEN_FRONT, 1) }
+    if home { out.add(1, AT_HOME, LEN_HOME, 1) }
     out.own[6] = V4 { x: if home { 1.0 } else { 0.0 }, y: 0.0, z: 0.0, w: 0.0 }
     // The machines: two places on Home, then on Sessions each kind takes every other row, as many as fit a screen.
     let places: u32 = if home { 2 } else { 0 }
@@ -311,4 +311,9 @@ fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: Sta
     if b.views[1].x > 0.001 { out.add(1, AT_SHELF, LEN_SHELF, rows) }
     if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, rows) }
     out.add(2, 0, 12, 1)
+    // The desk and what is on it stand before him, so they are laid over him.
+    if home {
+        out.add(1, AT_FRONT, LEN_FRONT, 1)
+        out.after = 1
+    }
 }
