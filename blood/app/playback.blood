@@ -7,7 +7,7 @@ pub enum Msg { Previous, Toggle, Next, Grant }
 
 pub struct State {
     /// Music was paused or skipped from here: the controls stay, so that it can be started again.
-    kept: bool = false
+    pub kept: bool = false
 }
 
 const BUTTON: f32 = 56.0
@@ -46,11 +46,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
             if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
         }
-        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if look.stage is .World { next.home_world.foot(home) } else { CHARGE } }, align: .Center }) { mut v =>
+        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if look.stage is .World { next.home_world.foot(c) } else { CHARGE } }, align: .Center }) { mut v =>
             // No charge at all is a slice that has not come yet.
             let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
             let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
-            if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
+            if lit > 0.01 && (!(look.stage is .World) || next.home_world.foot(c) > 0.0) { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
         }
     }
 }

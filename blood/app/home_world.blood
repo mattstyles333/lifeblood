@@ -59,24 +59,30 @@ pub fn pet_top(c: next.Ctx, tall: f32) -> f32 { std.num.max<f32>(feet(c) - tall,
 /// The playback's rooms here: nothing of them is held while nothing plays or charges, so the lower wall has it.
 pub fn room(open: f32) -> f32 { IDLE + (CONTROLS - IDLE) * open }
 
-pub fn foot(home: next.HomeSlice) -> f32 {
+/// The charge gauge waits while an ask and the controls are both up: the ask needs that room for its words and its
+/// button, and the status bar shows the battery.
+pub fn foot(c: next.Ctx) -> f32 {
+    let home = c.model.home
+    if controls_up(c) && home.hint.is_empty() && home.lines.len() > 0 && home.lines[0].kind == "session" { return 0.0 }
     if home.charging || (home.charge > 0.0 && home.charge <= 0.15) { CHARGE } else { 0.0 }
 }
 
 /// The room playback.blood gives the Silent hint, so that it stands on the lower wall where the quote does.
 pub fn hint_room(c: next.Ctx) -> f32 {
     let home = c.model.home
-    let below = next.dock.HEIGHT + foot(home) + room(if home.music || home.media { 1.0 } else { 0.0 }) + 8.0
+    let below = next.dock.HEIGHT + foot(c) + room(if controls_up(c) { 1.0 } else { 0.0 }) + 8.0
     std.num.max<f32>(c.height - c.bottom - below - feet(c) - 0.015 * c.height - front_h(c, 0) - 12.0, 0.0)
 }
+
+/// As playback.blood shows them.
+priv fn controls_up(c: next.Ctx) -> bool { c.model.home.music || c.model.home.media || c.kept }
 
 /// Where the lower wall ends, in the window.
 priv fn wall_end(c: next.Ctx) -> f32 {
     let home = c.model.home
-    let controls = room(if home.music || home.media { 1.0 } else { 0.0 })
-    let hint = if home.hint == "silent" { std.num.max<f32>(64.0, 2.0 * line_h(c.look, c.look.body) + 24.0) } else { 0.0f32 }
-    let air: f32 = if controls > IDLE { 8.0 } else { 0.0 }
-    c.height - c.bottom - next.dock.HEIGHT - hint - controls - air - foot(home)
+    let hint = if home.hint == "silent" { std.num.max<f32>(64.0, 2.0 * line_h(c.look, c.look.body) + 24.0) + 8.0 } else { 0.0f32 }
+    // The 8 is the playback column's gap between its room and its foot.
+    c.height - c.bottom - next.dock.HEIGHT - hint - room(if controls_up(c) { 1.0 } else { 0.0 }) - 8.0 - foot(c)
 }
 
 priv fn clear_style<Msg>(mut v: ui.View<Msg>, font: ui.Font) -> ui.StyleId {

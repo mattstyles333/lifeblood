@@ -210,7 +210,10 @@ impl ui.App<Msg> for Frame {
         }
     }
 
-    fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) { f.screens.on(f.c, msg, mut cmds, mut f.out) }
+    fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        f.screens.on(f.c, msg, mut cmds, mut f.out)
+        f.c.kept = f.screens.playback.kept
+    }
 }
 
 /// One page alone, at its own width: what a warming step lays out, and nothing shows.

@@ -25,6 +25,8 @@ pub struct Ctx {
     pub action: str = ""
     /// The frame numbers are shown: asked for by a hold on the empty ground of Settings, or by Smoothness in About.
     pub counting: bool = false
+    /// The media controls are kept up after a press from Home (playback.blood).
+    pub kept: bool = false
     /// The app sheet's rows that are built: those in view and a few beside them, the first screenful while it is closed.
     pub rows_from: u64 = 0
     pub rows_to: u64 = 0
