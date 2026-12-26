@@ -27,7 +27,9 @@ def run(args, **kw):
 
 def kit():
     """The C toolchain wrapper with wgpu-native and the desktop headers; copied once out of /tmp."""
-    cc = KIT / "bin/clang"
+    # One per worktree, so no parallel run catches it half written. It must stay in the kit: Blood takes the
+    # headers beside the compiler and refuses them from anywhere else.
+    cc = KIT / f"bin/clang-{WORK.name}"
     if not (KIT / "wgpu/lib").exists():
         src = pathlib.Path("/tmp/opencode/kit")
         if not (src / "wgpu/lib").exists():
@@ -49,9 +51,9 @@ def kit():
 
 
 def fonts():
-    out = KIT / "fonts"
-    conf = KIT / "fonts.conf"
-    stamp = hashlib.sha1(b"".join((REPO / f"next/src/main/assets/fonts/{n}.ttf").read_bytes() for n, _ in FACES)).hexdigest()
+    out = WORK / "fonts"
+    conf = WORK / "fonts.conf"
+    stamp = hashlib.sha1(b"".join((REPO / f"next/src/main/assets/fonts/{n}.ttf").read_bytes() for n, _ in FACES) + repr(FACES).encode()).hexdigest()
     if not (out / "stamp").exists() or (out / "stamp").read_text() != stamp:
         from fontTools.ttLib import TTFont
         from fontTools.varLib.instancer import instantiateVariableFont
@@ -71,7 +73,7 @@ def fonts():
             font.save(out / f"Desk{i}.ttf")
         (out / "stamp").write_text(stamp)
     conf.write_text(f'<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>{out}</dir>'
-                    f'<dir>/usr/share/fonts</dir><cachedir>{KIT}/fccache</cachedir></fontconfig>')
+                    f'<dir>/usr/share/fonts</dir><cachedir>{WORK}/fccache</cachedir></fontconfig>')
     return conf
 
 
@@ -290,7 +292,7 @@ def main():
     p = argparse.ArgumentParser(prog="page_sheet.sh", description=__doc__)
     p.add_argument("look", help="|".join(KINDS) + ", or all")
     p.add_argument("page", help="|".join(PAGES) + "; after all: the look")
-    p.add_argument("-o", "--out", help="the PNG (default /tmp/opencode/desk/<look>-<page>.png)")
+    p.add_argument("-o", "--out", help="the PNG (default <look>-<page>.png in this worktree's folder under /tmp/opencode/desk/)")
     p.add_argument("--text", type=float, default=1.0, help="text size: 1.0, 1.3, 2.0")
     p.add_argument("--hour", type=float, default=17.7)
     p.add_argument("--agents", type=int, default=2, help="working agents, 0..8")
@@ -319,10 +321,11 @@ def main():
         p.error("unknown look or page")
     scene = pathlib.Path(o.scene).resolve() if o.scene else BLOOD_DIR / "scene"
     WORK.mkdir(parents=True, exist_ok=True)
+    out = pathlib.Path(o.out or WORK / f"{o.look}-{'sheet' if whole else o.page}.png").resolve()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.unlink(missing_ok=True)  # a failed run must leave no old picture behind
     viewer, scene_render = build(scene)
     built = (viewer, scene_render, fonts())
-    out = pathlib.Path(o.out or f"/tmp/opencode/desk/{o.look}-{'sheet' if whole else o.page}.png").resolve()
-    out.parent.mkdir(parents=True, exist_ok=True)
     if whole:
         sheet(o, built, out)
     else:
