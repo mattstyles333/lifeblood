@@ -139,8 +139,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // One ground behind the whole page, instead of a frame round each part.
     kit.page_ground(mut v, c.look, "ground")
     v.scroll("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.stack("sheet", ui.Box { w: .Fill, h: .Hug, min_h: c.height }) { mut v =>
-            v.col("all", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets { left: pad, top: c.top + kit.HEAD_TOP, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
+        v.stack("sheet", ui.Box { w: .Fill, h: .Hug, min_h: c.height - c.top }) { mut v =>
+            v.col("all", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets { left: pad, top: kit.HEAD_TOP, right: pad, bottom: c.bottom + 32.0 } }) { mut v =>
                 head(mut v, c, h)
                 v.col("body", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap * 2.0 }) { mut v =>
                     if h.state == "ready" {
