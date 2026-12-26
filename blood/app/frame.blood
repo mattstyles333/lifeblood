@@ -50,7 +50,12 @@ pub struct Frame {
     refused: bool = false
     /// A home slice has come: before it there is nowhere to slide from.
     heard_home: bool = false
+    /// Slices for pages out of sight that came while the pager was moving, in the order they came.
+    held: Vec<Held> = []
 }
+
+/// A slice that waits for the pager to rest.
+pub struct Held { code: i32, data: Vec<u8> }
 
 /// What an unfinished Back would close.
 @derive(Copy, Eq)
@@ -804,6 +809,43 @@ pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if f.screens.shown(f.pages[i], on) { news = true }
     }
     news
+}
+
+/// Whether a slice waits: the pager is moving and it is for a page other than the one it rests on or is going to.
+/// With the app sheet or a layer open nothing waits.
+pub fn Frame.holds(f: Frame, w: ui.Scene<Msg>, code: i32) -> bool {
+    if f.sheet != 0.0 || f.top_layer() is .Some(_) { return false }
+    if !(f.finger.mode is .Pages) && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { return false }
+    let page = f.pages[f.page]
+    if code == SESSIONS { return !(page is .Sessions) }
+    if code == NOTES { return !(page is .Notebook) }
+    if code == FEED { return !(page is .Feed) }
+    if code == DAY { return !(page is .Day) }
+    if code == HEALTH { return !(page is .Health) }
+    if code == GYM { return !(page is .Gym) }
+    if code == SETTINGS { return !(page is .Settings) }
+    // Sessions reads the home slice too.
+    if code == HOME { return !(page is .Home) && !(page is .Sessions) }
+    if code == CLOCK || code == PET { return !(page is .Home) }
+    false
+}
+
+/// Whether what waits has to be applied now: the pager rests, or one of them is for the page it is now on.
+pub fn Frame.due(f: Frame, w: ui.Scene<Msg>) -> bool {
+    for i in 0..f.held.len() { if !f.holds(w, f.held[i].code) { return true } }
+    false
+}
+
+pub fn Frame.hold(mut f: Frame, code: i32, data: [u8]) {
+    let kept: Vec<u8> = []
+    for i in 0..data.len() { kept.push(data[i]) }
+    f.held.push(Held { code, data: move kept })
+}
+
+/// Whether an older slice of this kind still waits, which a new one must not overtake.
+pub fn Frame.waits(f: Frame, code: i32) -> bool {
+    for i in 0..f.held.len() { if f.held[i].code == code { return true } }
+    false
 }
 
 /// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.

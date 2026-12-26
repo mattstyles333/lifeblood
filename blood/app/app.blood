@@ -99,7 +99,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -229,6 +229,8 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     }
     if code == STOPPED {
         app.frame.left(mut app.surface.inner.window)
+        // No frames come while hidden, so nothing may be left waiting for one.
+        app.flush(handle, now_ns)
         return
     }
     if code == ROUTE {
@@ -248,6 +250,23 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if app.frame.c.icons.read(handle, data) { app.surface.inner.window.invalidate() }
         return
     }
+    if app.frame.holds(app.surface.inner.window, code) {
+        app.frame.hold(code, data)
+        return
+    }
+    if app.frame.waits(code) { app.flush(handle, now_ns) }
+    app.apply(handle, code, data, now_ns)
+}
+
+/// Applies what waited for the pager, all of it and in order; the tree is built once for the lot.
+priv fn App.flush(mut app: App, handle: u64, now_ns: u64) needs { Host, ui.WindowHost } {
+    if app.frame.held.is_empty() { return }
+    let waiting = std.mem.replace(mut app.frame.held, [])
+    for i in 0..waiting.len() { app.apply(handle, waiting[i].code, waiting[i].data.view_of(), now_ns) }
+}
+
+/// A slice of the model or of a screen.
+priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) needs { Host, ui.WindowHost } {
     let hour = app.frame.c.model.look.hour
     let shared = app.frame.c.model.read(code, data)
     if code == LOOK && shared {
@@ -393,6 +412,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     app.frame.c.now_ns = app.surface.inner.window.now_ns
     app.frame.finger_tick(ev.t_ns)
+    if app.frame.due(app.surface.inner.window) { app.flush(handle, app.surface.inner.window.now_ns) }
     let rows = app.frame.screens.search.rows()
     let (redraw, again) = app.frame.screens.beat(app.frame.c, mut app.frame.out)
     if redraw { app.surface.inner.window.invalidate() }
