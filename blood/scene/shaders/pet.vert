@@ -40,6 +40,7 @@ vec3 face_point(float x, float y) {
 // crest (0) over the crest (BACK) and down the face to below the window (1).
 const float BACK = 0.22;
 vec3 rock_point(float across, float down, float broad) {
+    // A broader one reaches as much further right, so its flank still ends below the screen.
     float x = mix(-4.4, 3.5, across);
     float left = max(-x - 0.45, 0.0), right = max(x - 0.35 - broad, 0.0);
     // Slow bumps only, so no face folds, and none under his feet.
@@ -74,11 +75,13 @@ void main() {
     if (kind == KNOLL) {
         // Oxide (ink.w 2) stands wider, so the shoulder stays level further under him.
         float broad = part.ink.w > 1.5 ? 1.05 : 0.0;
-        p = rock_point(uv.x, uv.y, broad);
+        // The wider one reaches further right too (`to`), so its flank still ends below the screen.
+        float to = part.ink.w > 1.5 ? 1.133 : 1.0;
+        p = rock_point(uv.x * to, uv.y, broad);
         const float E = 0.015;
         vec2 o = clamp(uv, vec2(E), vec2(1.0 - E));
-        n = normalize(cross(rock_point(o.x, o.y + E, broad) - rock_point(o.x, o.y - E, broad),
-            rock_point(o.x + E, o.y, broad) - rock_point(o.x - E, o.y, broad)));
+        n = normalize(cross(rock_point(o.x * to, o.y + E, broad) - rock_point(o.x * to, o.y - E, broad),
+            rock_point((o.x + E) * to, o.y, broad) - rock_point((o.x - E) * to, o.y, broad)));
         at = p;
         normal = n;
     } else if (kind == TUFT) {

@@ -2,8 +2,8 @@
 /// bent legs a side that stay on the ground while the shell moves.
 namespace scene
 
-priv const OXIDE_SHELL: math.Vec3 = math.Vec3 { x: 0.205, y: 0.046, z: 0.014 }
-priv const OXIDE_LIMB: math.Vec3 = math.Vec3 { x: 0.165, y: 0.034, z: 0.011 }
+priv const OXIDE_SHELL: math.Vec3 = math.Vec3 { x: 0.130, y: 0.032, z: 0.016 }
+priv const OXIDE_LIMB: math.Vec3 = math.Vec3 { x: 0.104, y: 0.025, z: 0.012 }
 
 /// The shell: middle height, half sizes, and how much flatter it is underneath. `shaders/pet.vert` too.
 priv const OXIDE_MID: f32 = 1.02
