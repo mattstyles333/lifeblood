@@ -116,7 +116,7 @@ fun SettingsScreen(
     onSetOpenRouterKey: (String) -> Boolean,
     onClearOpenRouterKey: () -> Unit,
     /** Out of credit, tapped with no new key on the clipboard (topped up since): try the saved key again. */
-    onRetryOpenRouterKey: () -> Unit = {},
+    onRetryOpenRouterKey: () -> Boolean = { false },
     /** Settings' OpenCode form: what it opens with — the saved address, and whether a password is saved. */
     onOpenCodeSaved: suspend () -> OpenCodeSaved,
     /** Settings' OpenCode form: one check before anything is saved; its result is what the form shows. */
@@ -195,8 +195,7 @@ fun SettingsScreen(
         val text = clipText(context)
         val pasted = onSetOpenRouterKey(text)
         // Out of credit and no new key: the saved one, after a top-up.
-        val retried = !pasted && state.brain == BrainStatus.NoCredit
-        if (retried) onRetryOpenRouterKey()
+        val retried = !pasted && onRetryOpenRouterKey()
         // A second tap while a key is being checked isn't a missing key.
         keyMissing = !pasted && !retried && state.brain != BrainStatus.Checking
         // Cleared from the clipboard once the check has saved it (above): the key lives only in Prefs then.
@@ -207,6 +206,8 @@ fun SettingsScreen(
     } else {
         {
             keyMissing = false
+            // A check cut short saved nothing: its key stays on the clipboard.
+            pendingKey = null
             onClearOpenRouterKey()
         }
     }

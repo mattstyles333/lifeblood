@@ -469,7 +469,7 @@ class MainActivity : BloodActivity() {
                             onCycleMotionSpeed = { viewModel.cycleMotionSpeed() },
                             onSetOpenRouterKey = viewModel::setOpenRouterKey,
                             onClearOpenRouterKey = { viewModel.clearOpenRouterKey() },
-                            onRetryOpenRouterKey = { viewModel.retryOpenRouterKey() },
+                            onRetryOpenRouterKey = viewModel::retryOpenRouterKey,
                             onConnectOpenCode = viewModel::connectOpenCode,
                             onOpenCodeSaved = viewModel::savedOpenCode,
                             onClearOpenCode = { viewModel.clearOpenCode() },

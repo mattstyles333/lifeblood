@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.folio.launcher.FolioApp
 import com.folio.launcher.MainActivity
+import com.folio.launcher.health.HealthReader
 import com.folio.launcher.notify.NoticeOnce
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.notify.SoundRole
@@ -38,6 +39,8 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
 
     fun exact() = alarms.canScheduleExactAlarms()
     fun allowed() = SoundChannels.enabled(app, SoundRole.Nudge)
+    /** Android 14 and up answers here at once; older Health Connect grants read as not given. */
+    fun sleepGranted() = app.checkSelfPermission(HealthReader.PERMISSION_SLEEP) == PackageManager.PERMISSION_GRANTED
 
     @Synchronized fun enable(value: Boolean) {
         store.enabled = value

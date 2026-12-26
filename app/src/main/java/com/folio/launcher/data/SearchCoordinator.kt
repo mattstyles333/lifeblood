@@ -175,9 +175,12 @@ internal class SearchCoordinator(
         return true
     }
 
-    fun retryOpenRouterKey() {
+    /** True if the saved key itself was out of credit, whatever is shown about a pasted one; it is trusted again. */
+    fun retryOpenRouterKey(): Boolean {
         val (brain, pasted) = brainState()
-        if (brain == BrainStatus.NoCredit) updateBrain(null, pasted)
+        if (brain != BrainStatus.NoCredit) return false
+        updateBrain(null, pasted.takeIf { it == BrainStatus.Checking })
+        return true
     }
 
     fun clearOpenRouterKey() {

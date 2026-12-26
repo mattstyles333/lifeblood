@@ -15,6 +15,7 @@ import androidx.health.connect.client.permission.HealthPermission
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
+import android.icu.text.BreakIterator
 import com.folio.launcher.data.BrainStatus
 import com.folio.launcher.data.HomeStyle
 import com.folio.launcher.data.HomeUiState
@@ -554,15 +555,25 @@ internal object SettingsDesk {
     private fun routine(app: FolioApp, hub: Boolean, config: HubConfig?) = RoutineRow(
         on = app.routine.store.enabled,
         summary = routineSummary(hub, config?.routine),
-        today = config?.let { app.routine.todayRows(it) }.orEmpty().take(ROUTINE_ITEMS)
+        today = config?.let { app.routine.todayRows(it) }.orEmpty().capped(ROUTINE_ITEMS)
             .map { (label, detail) -> TodayRow(label.whole(ROUTINE_TITLE), detail) },
         exact = if (app.routine.exact()) "Allowed" else "Nudges can be up to ~10 min late — tap to allow exact times",
         notices = if (app.routine.allowed()) "Allowed" else "Tap to allow",
     )
 
-    /** At most [n] units, never half a character. */
-    private fun String.whole(n: Int) =
-        if (length <= n) this else substring(0, if (this[n - 1].isHighSurrogate()) n - 1 else n)
+    /** At most [n] rows in their order: done ones give way first, so none still to come is cut while one stays. */
+    private fun List<Pair<String, String>>.capped(n: Int): List<Pair<String, String>> {
+        var over = size - n
+        return filterNot { (_, detail) -> over > 0 && detail.endsWith("Done ✓") && over-- > 0 }.take(n)
+    }
+
+    /** At most [n] units, never part of a character, a joined emoji included. */
+    private fun String.whole(n: Int): String {
+        if (length <= n) return this
+        val characters = BreakIterator.getCharacterInstance()
+        characters.setText(this)
+        return substring(0, characters.preceding(n + 1).coerceAtLeast(0))
+    }
 
     private fun places(app: FolioApp, connected: Boolean, fix: Location?): PlacesBlock? {
         if (!connected) return null

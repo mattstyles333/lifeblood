@@ -305,8 +305,7 @@ internal class SettingsCommands(
         val brain = model.state.value.brain
         val pasted = model.setOpenRouterKey(text)
         // Out of credit and no new key: the saved one, after a top-up.
-        val retried = !pasted && brain == BrainStatus.NoCredit
-        if (retried) model.retryOpenRouterKey()
+        val retried = !pasted && model.retryOpenRouterKey()
         SettingsDesk.change { it.copy(keyMissing = !pasted && !retried && brain != BrainStatus.Checking) }
         if (!pasted) return
         val key = text.trim()
