@@ -6,7 +6,7 @@
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
 // PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall[,head[,x]] places him, PET_CHEAP=1
-// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end, PET_WHO=1 or 2 is Gimbal or Oxide.
+// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end.
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop), as words apart:
 //   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
@@ -162,7 +162,6 @@ int main(int argc, char **argv) {
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
-    if (getenv("PET_WHO")) pet.kind = (uint32_t)strtoul(getenv("PET_WHO"), NULL, 10);
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     OpagentStage stage = { .digits = 0x0941, .home = 1.0f, .text = 1.0f, .clock_x = 0.08f, .clock_y = 0.09f, .clock_w = 0.6f,
         .clock_h = 0.09f };

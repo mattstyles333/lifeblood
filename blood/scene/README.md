@@ -13,9 +13,9 @@ Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under 
 - Blood owns the world: mesh, points, camera, light, motion, the hand-over (`handover.blood`), and whether a frame is due.
   `world.blood` calls the file of each scene. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
-- `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws the pet: Bloody, Gimbal (`pet_gimbal.blood`) or Oxide (`pet_oxide.blood`), by `PetInput.kind`; a number with no shape draws nothing.
+- `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws the pet, Bloody (`pet.blood`, `pet_body.blood`); a `PetInput.kind` other than 0 draws nothing. His size on screen is set in `../app/pet.blood`.
   `PetInput.feel` colours idle, work and done: 1 dizzy, 2 sleepy, 3 lively, 4 trained (`pet_feel` in `pet.blood`); needing
-  you, offline and asleep win over it. The sweatband gives way to the December hat and to snow.
+  you, offline and asleep win over it. The sweatband gives way to snow.
 - `shaders/` is GLSL. `host/<kind>_spv.h` is made from it and committed, so a build needs no shader compiler.
 
 To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For
@@ -78,7 +78,7 @@ pieces), kept off the marks' boxes by solving for the path that bends least (the
 one bend), then blended between views and breathed. On Home it runs from under the pet in one wide curve to the left and
 out through the left edge between 0.60 and 0.80 of the height; that lower half is not moved for words, which have the right side. It
 never ends in view, and nothing grows from it. A coming line, and a question where the pet doesn't ask, has one loose drop
-of 28 pt, 28 pt before its words (`drop_of`). Gimbal and Oxide stand on it as Bloody does, without the swell. On Sessions
+of 28 pt, 28 pt before its words (`drop_of`). On Sessions
 it has one width. When the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s
 (`StagePet.room`, `at_*`). The shaders draw it in two passes:
 
@@ -136,7 +136,7 @@ tools/build.sh android   # build/libopagent_scene.so, arm64
 tools/build.sh desk      # the same code for this machine, and build/render
 tools/shaders.sh         # after editing shaders/
 tools/pet.sh shaders     # after editing shaders/pet* or over*
-PET=2,0,0,0,1,0,0 build/render out.png   # with Bloody, busy (PET_WHO=1 Gimbal, 2 Oxide); see the top of tools/render.c
+PET=2,0,0,0,1,0,0 build/render out.png   # with Bloody, busy; see the top of tools/render.c
 build/render out.png 0.75 0.55   # time of day, where along the valley
 AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS, KIND, TO, PANELS, TOUCH, TILT, FRAMES and SWITCH
 LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley

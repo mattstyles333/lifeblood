@@ -228,7 +228,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             combine(pets.pet, mood, around, day) { chosen, (state, still, at), (weather, place), (his, health) ->
                 // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
                 val dress = petWeather(weather, place, System.currentTimeMillis())
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress, his, health)
+                pet.update(chosen, petMood(state, at), still, petAround(weather, place), dress, his, health)
             }.collect { petSlice.value = it }
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
