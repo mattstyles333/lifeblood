@@ -29,8 +29,8 @@ the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build ne
 neither. Opagent is arm64-v8a only. The manifest declares one of Next's activities, `ClassicActivity`; `MainActivity` is
 the Blood host and loads the libraries only on a Blood start, which `FORCE_CLASSIC` rules out for now.
 
-R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` keeps `org.bloodlang.ui.**` and
-`com.folio.launcher.next.**` whole. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
+R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` keeps `org.bloodlang.ui.**` whole and, of
+`com.folio.launcher.next`, only the `Bridge` and `Scene` members the libraries name. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
 ELF and the zip, every looked-up method still in the dex, one HOME activity and the version. CI runs it on every PR (with
 a key made for the run) and `release.yml` before publishing. A new native lookup goes into its list.
 
