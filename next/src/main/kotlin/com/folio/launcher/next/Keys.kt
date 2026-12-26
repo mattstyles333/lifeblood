@@ -12,7 +12,7 @@ import com.folio.launcher.telemetry.Telemetry
  * opening, never once it has been seen and closed, and never beside a hardware keyboard. An opening made while the window
  * had no focus is looked at when the focus comes. A field left with its keyboard up gets it back the same one time.
  *
- * `search.keys` says how each opening went: names and milliseconds, nothing typed.
+ * `search.keys` says how each opening went (shown, second_ask, none, gone): names and milliseconds, nothing typed.
  */
 internal class Keys(private val view: View) {
     private var field = ""
@@ -45,7 +45,12 @@ internal class Keys(private val view: View) {
         if (!focused) {
             upAtLoss = view.rootWindowInsets?.let(::up) == true
             view.removeCallbacks(look)
+        } else if (view.rootWindowInsets?.let(::up) == true) {
+            // Still there: closed from here on, it is the owner who closed it.
+            upAtLoss = false
+            came()
         } else if (!asked && (!seen || upAtLoss)) {
+            view.removeCallbacks(look)
             view.postDelayed(look, WAIT_MS)
         }
     }
@@ -60,14 +65,15 @@ internal class Keys(private val view: View) {
 
     private fun look() {
         // Looked at again when the focus comes.
-        if (!view.hasWindowFocus()) return
+        if (asked || !view.hasWindowFocus()) return
         if (view.rootWindowInsets?.let(::up) == true) return came()
         val editor = view.rootView.findFocus()?.takeIf { it.onCheckIsTextEditor() }
         val keys = view.resources.configuration
         val hard = keys.keyboard != Configuration.KEYBOARD_NOKEYS &&
             keys.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
         if (editor == null || hard) {
-            tell("none")
+            // "gone": the field was closed first, which is no fault of the keyboard's.
+            tell(if (editor == null) "gone" else "none")
             field = ""
             return
         }
