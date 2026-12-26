@@ -27,7 +27,10 @@ void main() {
     // The first copy is a quarter of the picture, the second a sixteenth; both round up.
     vec3 near = smooth_read(first, gl_FragCoord.xy / 4.0 / vec2(textureSize(first, 0)));
     vec3 deep = smooth_read(second, gl_FragCoord.xy / 16.0 / vec2(textureSize(second, 0)));
-    vec3 c = mix(near, deep, smoothstep(0.1, 0.7, strength)) * mix(1.0, 0.5, strength);
+    vec3 soft = mix(near, deep, smoothstep(0.1, 0.7, strength));
+    vec3 c = soft * mix(1.0, 0.5, strength);
+    // Over a light picture, darkening gives grey: it is drawn in towards its own ground instead.
+    if (f.paper > 0.0) c = mix(c, mix(soft, f.ground.rgb, 0.6 * smoothstep(0.0, 0.5, strength)), f.paper);
     c += (hash(gl_FragCoord.xy) - 0.5) / 255.0;
     colour = vec4(c * cover, cover);
 }

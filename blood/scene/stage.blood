@@ -261,10 +261,13 @@ struct StageFrame {
     pub after: u32
     /// How much of him this scene hides, in thousandths: a page of its own stands where he would.
     hides: u32
-    spare_c: u32
+    /// How light the picture is, in thousandths: a panel over a light one softens it without darkening it.
+    paper: u32
     draw: [Draw; 12]
     /// The earlier pass, if `Plan.half_pipe` asks for one.
     half: Draw
+    /// With `paper`: the colour the picture stands on, as the picture holds it. A light panel is drawn in towards it.
+    ground: V4
 }
 
 /// Adds a draw to the frame.

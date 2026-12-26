@@ -295,10 +295,39 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
     }
 }
 
+/// The plain wall at its lit end, as `porcelain` in shaders/workshop.glsl colours it at this hour: what a light panel
+/// over the picture is drawn in towards.
+priv fn plaster(hour: f32, dark: f32, weather: f32) -> V4 {
+    let low = (1.0 - smoothstep(6.5, 10.0, hour)) + smoothstep(15.0, 18.5, hour)
+    let cloud: f32 = if weather >= 1.0 && weather <= 4.0 { 0.42 } else { 1.0 }
+    let sky = (dark, low)
+    V4 {
+        x: plaster_one(0.600, 0.815, 0.74, 0.110, 1.0, 1.10, 0.085, sky, cloud)
+        y: plaster_one(0.530, 0.795, 0.67, 0.135, 0.845, 0.61, 0.140, sky, cloud)
+        z: plaster_one(0.485, 0.825, 0.73, 0.225, 0.715, 0.43, 0.290, sky, cloud)
+    }
+}
+
+/// One channel: the wall's own, the sky's by day, by a low sun and at night, then the sun's the same way.
+priv fn plaster_one(wall: f32, noon: f32, late: f32, night: f32, sun: f32, red: f32, moon: f32, hour: (f32, f32), cloud: f32) -> f32 {
+    let (dark, low) = hour
+    let sky = noon + (late - noon) * low + (night - noon - (late - noon) * low) * dark
+    let day_sun = (sun + (red - sun) * low) * 1.08 * cloud
+    let shine = day_sun + (moon * cloud - day_sun) * dark
+    let c = wall * sky * 0.95 * (1.0 + shine * 0.3)
+    let soft = std.num.min(c, 0.56) + 0.38 * (1.0 - std.f32.exp(-std.num.max(c - 0.56, 0.0) / 0.38))
+    std.f32.pow(soft, 1.0 / 2.2)
+}
+
 /// Fills the kind's part of the frame: `own`, `clear` and the draws. `own`: the anchors (0..2), then for each machine
 /// how much it is there (3), whether it runs (4) and how far it has gone (5).
 fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     k.follow(b, pet)
+    // Plaster by day; the same hours of dark as `night_amount` in shaders/workshop.glsl.
+    let hour = state.time_of_day * 24.0
+    let dark = std.num.max(1.0 - smoothstep(5.0, 7.5, hour), smoothstep(18.0, 20.5, hour))
+    out.paper = if b.told.night != 0 { 0u32 } else { ((1.0 - dark) * 1000.0).to_u32() }
+    out.ground = plaster(hour, dark, out.shared.who.z)
     // `home_off` carries the time away with the building, so it starts from the box at rest.
     out.shared.clock = V4 { x: b.stood[0].x, y: b.stood[1].x, z: b.stood[2].x, w: b.stood[3].x }
     let a = stood(k.at, b, k)
@@ -346,7 +375,7 @@ fn Workshop.frame(mut k: Workshop, state: State, b: Boards, pet: Actor, mut out:
         out.add(1, AT_DRUM, LEN_DRUM, drums)
     }
     if b.views[1].x > 0.001 { out.add(1, AT_SHELF, LEN_SHELF, rows) }
-    if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, rows) }
+    if b.views[2].x > 0.001 { out.add(1, AT_NICHE, LEN_NICHE, std.num.max(rows, 1u32)) }
     // The wall and sky last, only where nothing is built.
     out.add(0, 0, 3, 1)
     out.add(2, 0, 12, 1)

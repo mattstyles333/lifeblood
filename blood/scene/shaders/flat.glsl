@@ -3,7 +3,10 @@ struct Panel { vec4 box, look; }; // left, top, width, height in pixels; corner 
 layout(set = 0, binding = 0, std140) uniform FlatBlock {
     vec2 pixels;  // size of the whole picture
     vec2 from;    // where the hand-over starts, 0..1 from the top left
-    float progress, spare_a, spare_b, spare_c;
+    float progress;
+    float paper;  // how light the picture is, 0 to 1
+    float spare_b, spare_c;
+    vec4 ground;  // with `paper`: the colour a light picture stands on
     Panel panels[8];
 } f;
 layout(set = 1, binding = 0) uniform sampler2D first;
