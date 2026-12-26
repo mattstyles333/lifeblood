@@ -59,7 +59,7 @@
     X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CmdBeginRenderPass) X(CmdEndRenderPass) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) \
-    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdCopyBufferToImage) X(CmdPipelineBarrier) \
+    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdClearAttachments) X(CmdCopyImageToBuffer) X(CmdCopyBufferToImage) X(CmdPipelineBarrier) \
     X(CreateQueryPool) X(DestroyQueryPool) X(CmdResetQueryPool) X(CmdWriteTimestamp) X(GetQueryPoolResults)
 
 // The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
@@ -73,8 +73,13 @@ typedef struct FlatFrame {
 } FlatFrame;
 
 // Bloody in one frame: a picture of him for each scene on show, and in Land his ground. Boxes are in the picture's pixels.
+// The suit's frame: mirrors `MechBlock` in ../shaders/mech.glsl.
+typedef struct MechBlock { float view[4], pose[4], light[36], misc[4], bones[120]; } MechBlock;
+typedef struct MechShot { MechBlock block; PetFrame inner; bool outside; } MechShot;
+
 typedef struct PetShot {
     float alpha;
+    bool suit; // the suit is worn: `mech` has it, and `him` is the pet as he stands outside it while climbing in
     bool cheap;
     bool roams; // shown at a place where his feet move: his ground is made for the whole window
     bool crab; // Oxide has many parts, so they and his shell are drawn on coarser grids
@@ -83,6 +88,7 @@ typedef struct PetShot {
     VkRect2D ground_box;          // only with `on[SCENE_LAND]`
     PetFrame him[SCENE_KINDS];
     PetFrame ground;
+    MechShot mech[SCENE_KINDS];
 } PetShot;
 
 // One frame. Only the scenes on show are filled in.
@@ -184,6 +190,17 @@ typedef struct PetImage {
     uint32_t idle;
 } PetImage;
 
+enum { MECH_SHADOW, MECH_CAVITY, MECH_SOLID, MECH_GLASS, MECH_RANGES };
+typedef struct MechRange { uint32_t first, count; } MechRange;
+typedef struct MechGpu {
+    bool ready;
+    Buffer vertices, indices, blocks[SLOTS];
+    MechRange ranges[MECH_RANGES];
+    VkDescriptorPool descriptors;
+    VkDescriptorSet sets[SLOTS][SCENE_KINDS], inner[SLOTS][SCENE_KINDS];
+    VkPipeline solid, flat; // with depth, and without for what lies under or over all
+} MechGpu;
+
 // Everything of his, all of it empty while there is no pet (pet.c).
 typedef struct PetGpu {
     VkRenderPass pass;
@@ -201,6 +218,7 @@ typedef struct PetGpu {
     bool has_ground;                        // it holds that
     bool roams;                             // `OpagentPet.roams`: nothing of his is let go or made smaller
     uint32_t triangles;                     // drawn for him in the last frame
+    MechGpu mech;                           // empty until the suit is first worn (mech.c)
 } PetGpu;
 
 // What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.

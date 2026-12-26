@@ -100,6 +100,8 @@ typedef struct OpagentPet {
     uint32_t feel;              // how his day has been (`PetInput.feel`): 0 nothing, 1 to 4; any other is 0
     float x;                    // where his feet stand across, as a part of the window's width; 0 (or no number) is the
                                 // middle. Kept far enough in for him to stay in the window. A change is sprung to.
+    float suit;                 // the suit's height in the pet's own `tall`s (mech.c): he is in it, over the same
+                                // feet; 0 is the plain pet
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.

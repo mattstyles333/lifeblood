@@ -102,6 +102,8 @@ pub struct PetSlice {
     pub day: Vec<PetLine> = []
     /// "connect" when Health Connect gives him nothing yet, "ok" when it does, "" when unknown or absent.
     pub health: str = ""
+    /// Enough agents are at work: he is in the suit, where there is room.
+    pub suit: bool = false
 }
 
 @derive(std.Json, std.Eq)

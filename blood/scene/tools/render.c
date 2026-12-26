@@ -161,6 +161,7 @@ int main(int argc, char **argv) {
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
+    pet.suit = getenv("PET_SUIT") ? strtof(getenv("PET_SUIT"), NULL) : 0.0f;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
     if (getenv("PET_WHO")) pet.kind = (uint32_t)strtoul(getenv("PET_WHO"), NULL, 10);
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
@@ -196,6 +197,13 @@ int main(int argc, char **argv) {
         }
         if (him && tap && frames == (uint32_t)((seconds - tap_left) * 60.0f)) {
             pet.touches++;
+            opagent_scene_set_pet(scene, &pet);
+        }
+        // PET_THEN_SUIT=k,left: the suit is wished `k` high with `left` seconds to go, to see him get in or out.
+        float then_suit, suit_left;
+        if (him && getenv("PET_THEN_SUIT") && sscanf(getenv("PET_THEN_SUIT"), "%f,%f", &then_suit, &suit_left) == 2
+            && frames == (uint32_t)((seconds - suit_left) * 60.0f)) {
+            pet.suit = then_suit;
             opagent_scene_set_pet(scene, &pet);
         }
         for (uint32_t i = 0; i < moves; i++) {

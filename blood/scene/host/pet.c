@@ -2,7 +2,7 @@
 // scene's own pass after everything else. So the scenes are drawn as they always are, and with no pet there is no
 // pipeline, buffer, picture or pass of his at all. Land's ground under him is a picture too, drawn only when its light
 // changes. The draw order in his picture: his shadow, his likeness in Glass's floor, him (../tools/pet_render.c).
-#include "gpu.h"
+#include "mech.h"
 
 #include <string.h>
 
@@ -35,7 +35,7 @@ static VkShaderModule module_of(Gpu *g, const uint32_t *code, size_t size) {
 // Premultiplied over whatever is there. `solid` draws with depth; without it the picture is only laid down.
 static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment,
     size_t fragment_size, bool solid, VkSampleCountFlagBits samples, VkPipelineLayout layout, VkRenderPass pass,
-    VkPipeline *out) {
+    VkPipeline *out, const VkPipelineVertexInputStateCreateInfo *vertices) {
     const VkShaderModule modules[2] = { module_of(g, vertex, vertex_size), module_of(g, fragment, fragment_size) };
     const VkPipelineShaderStageCreateInfo stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
@@ -51,7 +51,9 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1 };
     const VkPipelineRasterizationStateCreateInfo raster = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL,
-        .lineWidth = 1.0f };
+        .lineWidth = 1.0f,
+        // The suit's solid metal is closed pieces: its far faces aren't shaded. The pet's own shapes are drawn as before.
+        .cullMode = vertices && solid ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE };
     const VkPipelineMultisampleStateCreateInfo multisample = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = samples };
     const VkPipelineDepthStencilStateCreateInfo depth = {
@@ -68,7 +70,7 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
     const VkPipelineDynamicStateCreateInfo dynamic = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .dynamicStateCount = 2, .pDynamicStates = moving };
     const VkGraphicsPipelineCreateInfo info = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-        .stageCount = 2, .pStages = stages, .pVertexInputState = &input, .pInputAssemblyState = &assembly,
+        .stageCount = 2, .pStages = stages, .pVertexInputState = vertices ? vertices : &input, .pInputAssemblyState = &assembly,
         .pViewportState = &viewport, .pRasterizationState = &raster, .pMultisampleState = &multisample,
         .pDepthStencilState = &depth, .pColorBlendState = &blend, .pDynamicState = &dynamic, .layout = layout,
         .renderPass = pass };
@@ -179,13 +181,19 @@ static bool open_base(Gpu *g) {
 
 static bool open_him(Gpu *g) {
     return open_pipeline(g, SPV_PET_VERT, sizeof(SPV_PET_VERT), SPV_PET_FRAG, sizeof(SPV_PET_FRAG), true,
-        g->most_samples, g->pet.layout, g->pet.pass, &g->pet.pipeline);
+        g->most_samples, g->pet.layout, g->pet.pass, &g->pet.pipeline, NULL);
+}
+
+bool pet_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment, size_t fragment_size,
+    const VkPipelineVertexInputStateCreateInfo *input, bool solid, VkPipeline *out) {
+    return open_pipeline(g, vertex, vertex_size, fragment, fragment_size, solid, g->most_samples, g->pet.layout,
+        g->pet.pass, out, input);
 }
 
 bool pet_over(Gpu *g, uint32_t kind) {
     if (!g->pet.pipeline || g->pet.over[kind] || !g->passes[kind].shown) return true;
     return open_pipeline(g, SPV_OVER_VERT, sizeof(SPV_OVER_VERT), SPV_OVER_FRAG, sizeof(SPV_OVER_FRAG), false,
-        g->passes[kind].samples, g->pet.over_layout, g->passes[kind].shown, &g->pet.over[kind]);
+        g->passes[kind].samples, g->pet.over_layout, g->passes[kind].shown, &g->pet.over[kind], NULL);
 }
 
 int pet_prepare(Gpu *g, uint32_t shown) {
@@ -323,11 +331,53 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t detail, uint32_t grid, uint
     g->pet.triangles += cells[0] * cells[1] * 2 * count;
 }
 
+// His body alone: the egg and what is on it, no shadow, floor or likeness.
+static void himself(Gpu *g, VkCommandBuffer c, const PetShot *shot, const PetFrame *f, uint32_t kind, VkDescriptorSet block) {
+    const uint32_t ground = kind == SCENE_LAND ? 2 : 0;
+    const uint32_t egg = 1 + ground, eggs = f->eggs - ground, beans = egg + eggs, tubes = beans + f->beans;
+    const uint32_t detail = (shot->crab ? 2u : 0u) + (shot->cheap ? 1u : 0u);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.pipeline);
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.layout, 0, 1, &block, 0, NULL);
+    draw(g, c, detail, 1, egg, eggs, false);
+    draw(g, c, detail, 2, beans, f->beans, false);
+    draw(g, c, detail, 3, tubes, f->tubes, false);
+}
+
+static void clear_depth(Gpu *g, VkCommandBuffer c, const PetImage *image) {
+    const VkClearAttachment what = { .aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT, .clearValue = { .depthStencil = { 1.0f, 0 } } };
+    const VkClearRect where = { { { 0, 0 }, image->part }, 0, 1 };
+    g->CmdClearAttachments(c, 1, &what, 1, &where);
+}
+
+// The suit, in the order that needs no shared depth with the pet: its shadow and the dark behind the porthole, the pet,
+// then the metal over him, then the glass. While he is climbing in he stands in front of it.
+static void suit(Gpu *g, VkCommandBuffer c, const PetShot *shot, uint32_t kind) {
+    const MechShot *m = &shot->mech[kind];
+    const PetImage *image = &g->pet.images[kind];
+    mech_begin(g, kind, &m->block, m->inner.block);
+    begin(g, c, image, g->pet.sets[g->slot][kind]);
+    mech_draw(g, c, kind, MECH_SHADOW);
+    mech_draw(g, c, kind, MECH_CAVITY);
+    if (!m->outside) himself(g, c, shot, &m->inner, kind, g->pet.mech.inner[g->slot][kind]);
+    clear_depth(g, c, image);
+    mech_draw(g, c, kind, MECH_SOLID);
+    mech_draw(g, c, kind, MECH_GLASS);
+    if (m->outside) {
+        clear_depth(g, c, image);
+        himself(g, c, shot, &m->inner, kind, g->pet.mech.inner[g->slot][kind]);
+    }
+    g->CmdEndRenderPass(c);
+}
+
 void pet_record(Gpu *g, VkCommandBuffer c, const PetShot *shot) {
     g->pet.triangles = 0;
     uint8_t *blocks = g->pet.blocks[g->slot].mapped;
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!shot->on[kind]) continue;
+        if (shot->suit) {
+            suit(g, c, shot, kind);
+            continue;
+        }
         const PetFrame *f = &shot->him[kind];
         memcpy(blocks + BLOCK_ROOM * kind, f->block, PET_BLOCK);
         // In the order of the parts: the shadow's quad, in Land the knoll and its tufts, the egg, beans, tubes.
@@ -411,6 +461,7 @@ void pet_close(Gpu *g) {
     g->DeviceWaitIdle(g->device);
     pet_drop_images(g);
     pet_forget_passes(g);
+    mech_close(g);
     if (p->pipeline) g->DestroyPipeline(g->device, p->pipeline, NULL);
     if (p->descriptors) g->DestroyDescriptorPool(g->device, p->descriptors, NULL);
     if (p->layout) g->DestroyPipelineLayout(g->device, p->layout, NULL);
