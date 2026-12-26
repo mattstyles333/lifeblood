@@ -136,8 +136,8 @@ internal fun ColumnScope.SettingsHealthPage(
             "Reads sleep, steps, heart and workouts from Health Connect on this phone — where the " +
                 "Google Health app writes. Health numbers, times and an exercise session's own " +
                 "title and type go only to your own hub and the agents you allow; nothing is " +
-                "logged or sent to telemetry. With Routine nudges on, your hub is also told when you woke: " +
-                "from your sleep once sleep is allowed, or else from when you opened Opagent that morning.",
+                "logged or sent to telemetry. With Routine nudges on and a routine, your hub is also told when you " +
+                "woke: from your sleep if Health Connect has it, or else from when you opened Opagent that morning.",
             color = PrintInk.copy(alpha = 0.4f),
             fontSize = 12.sp,
         )
