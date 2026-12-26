@@ -357,6 +357,10 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if app.frame.c.icons.read(handle, data) { app.surface.inner.window.invalidate() }
         return
     }
+    if code == STILLS {
+        if app.frame.c.stills.read(handle, data) { app.surface.inner.window.invalidate() }
+        return
+    }
     if app.frame.holds(app.surface.inner.window, code) {
         app.frame.hold(code, data)
         return

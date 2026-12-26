@@ -538,6 +538,11 @@ pub fn Frame.go(mut f: Frame, mut w: ui.Scene<Msg>, name: str) {
 
 /// Does what the screens asked the frame for.
 pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
+    // In view, also while it slides in or out beside another page.
+    let at = f.at(w)
+    let seen = false
+    for i in 0..f.pages.len() { if f.pages[i] is .Settings && std.f32.abs(at - i.to_f32()) < 0.98 { seen = true } }
+    next.settings.want_stills(mut f.screens.settings, f.c, seen, mut f.out)
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     for m in f.out.take_moves() {
