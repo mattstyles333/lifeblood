@@ -7,9 +7,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The preferences a switch in Settings is saved to with `apply()`, which a kill can outrun, or can fail to save. */
+/** Every preferences file written with `apply()`, which a kill can outrun, or can fail to save. */
 private val APPLIED = listOf(
     "folio_hub_control", "routine", "folio_places", "notebook", "next_look", "next_settings", "folio_update",
+    "folio_dnd", "folio_notices", "gym", "next_gym", "folio_push", "folio_weather", "folio_telemetry",
+    "folio_migrations", "folio_home_front",
 )
 
 /** How long a switch of home waits for earlier presses to reach the disk. */

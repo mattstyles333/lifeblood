@@ -325,12 +325,14 @@ priv fn draw_sent(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn State.to_app(mut s: State, prompt: str, mut out: next.Out) {
+/// Ask stays up, words and all, until the shell says the app opened.
+priv fn State.to_app(mut _s: State, prompt: str, mut out: next.Out) {
     out.send(.Buzz { kind: "press" })
     out.send(.AskAi { text: "${prompt}" })
-    s.done = true
-    out.go(.Close)
 }
+
+/// The words left for another app: the next opening starts empty.
+pub fn sent(mut s: State) { s.done = true }
 
 /// One session for one press. Nothing goes while one is on its way or after one has started.
 priv fn State.start(mut s: State, c: next.Ctx, mut out: next.Out) {
@@ -367,8 +369,6 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
             if s.slice.openCode { s.to_app("${words}", mut out) }
             else if !words.is_empty() {
                 out.send(.Send { target: "web", text: "${words}" })
-                s.done = true
-                out.go(.Close)
             }
         }
         .Chip { at } => { if at < s.slice.chips.len() && !s.gone() { s.to_app(s.slice.chips[at].prompt, mut out) } }

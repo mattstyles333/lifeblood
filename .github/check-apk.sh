@@ -199,7 +199,13 @@ PY
   echo "version: $name ($code)"
 fi
 
-echo "size: $(stat -c %s "$apk") bytes; libraries, unpacked:"
+size=$(stat -c %s "$apk")
+# The updater refuses a bigger download, so no phone could take the release. ReleasesClient.MAX_APK_BYTES, the same sum.
+# A debug APK (--libs-only) and Opagent Next are never downloaded by it.
+if [[ -z "$libs_only" && "$module" == app ]] && (( size > 60 * 1024 * 1024 )); then
+  fail "the APK is $size bytes, over the updater's limit of $((60 * 1024 * 1024)) (60 MB)"
+fi
+echo "size: $size bytes; libraries, unpacked:"
 (cd "$work" && find lib -name '*.so' -printf '  %s %p\n' 2>/dev/null | sort -k2) || true
 [ "$failed" = 0 ] || exit 1
 echo "APK OK"

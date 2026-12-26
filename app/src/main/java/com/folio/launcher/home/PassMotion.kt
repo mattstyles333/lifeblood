@@ -357,7 +357,7 @@ internal fun FlipCount(count: Int, colour: Color, flip: Boolean, speed: MotionSp
 private fun FlipDigit(digit: Char, colour: Color, flip: Boolean, speed: MotionSpeed) {
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-    val laid = remember(digit) { measurer.measure(digit.toString(), PassCountStyle, maxLines = 1) }
+    val laid = remember(digit, measurer) { measurer.measure(digit.toString(), PassCountStyle, maxLines = 1) }
     val cellWidth = with(density) { laid.size.width.toDp() }
     val cellHeight = with(density) { laid.size.height.toDp() }
 

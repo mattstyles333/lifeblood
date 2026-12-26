@@ -30,6 +30,8 @@ pub struct OutcomeRow {
     pub text: str = ""
     /// "sent", "not_sent", "refused" or "unknown".
     pub result: str = ""
+    /// Which answer this is: two equal ones are still two.
+    pub n: u64 = 0
 }
 
 /// A question that may or may not have arrived, and the line saying so.
