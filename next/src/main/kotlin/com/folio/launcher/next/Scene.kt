@@ -36,6 +36,9 @@ object Scene {
     /** How many agents work now, 0 to 8. Registered on its own, as [kind] is. */
     @JvmStatic external fun agents(scene: Long, count: Int)
 
+    /** The time of year, as [Season.word] packs it. */
+    @JvmStatic external fun year(scene: Long, word: Int)
+
     /** One ring out from [x], [y]: 0..1 of the window from the top left. */
     @JvmStatic external fun touch(scene: Long, x: Float, y: Float)
 

@@ -32,9 +32,13 @@ const float FAT = 3.5;
 mediump vec3 pack_light(mediump vec3 c) { return sqrt(max(c, 0.0) * 0.8); }
 mediump vec3 unpack_light(mediump vec3 c) { return c * c * 1.25; }
 
-const mediump vec3 RED_DEEP = vec3(0.024, 0.0, 0.0006);
-const mediump vec3 RED = vec3(0.38, 0.0008, 0.003);
-const mediump vec3 RED_HOT = vec3(1.0, 0.010, 0.006);
+// The liquid, and on some days a little other than red (year.blood): that much of each red's own strength added.
+const mediump vec3 DEEP_PLAIN = vec3(0.024, 0.0, 0.0006);
+const mediump vec3 RED_PLAIN = vec3(0.38, 0.0008, 0.003);
+const mediump vec3 HOT_PLAIN = vec3(1.0, 0.010, 0.006);
+#define RED_DEEP (DEEP_PLAIN + DEEP_PLAIN.r * f.own[15].rgb)
+#define RED (RED_PLAIN + RED_PLAIN.r * f.own[15].rgb)
+#define RED_HOT (HOT_PLAIN + HOT_PLAIN.r * f.own[15].rgb)
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 43758.5453); }
 float noise(vec2 p) {
@@ -48,7 +52,8 @@ float bump(float x, float at, float wide) { float a = (x - at) / wide; return ex
 // Warm white with a trace of rose.
 mediump vec3 window_tone() {
     mediump vec3 day = mix(vec3(1.0, 0.76, 0.62), vec3(0.74, 0.76, 0.80), CLOUD);
-    return mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
+    mediump vec3 tone = mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
+    return tone + tone * f.own[14].rgb; // the season's light
 }
 
 // ---------------------------------------------------------------- the bake

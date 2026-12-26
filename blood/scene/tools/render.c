@@ -2,6 +2,7 @@
 //   render OUT.png [time_of_day] [start] [page] [calm] [WxH] [seconds] [theme_strength sky horizon ground accent]
 // Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
 // end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times. KIND=2 is Glass.
+// YEAR=spring,autumn,winter[,day] is the time of year, 0..1 each; day as ../year.blood numbers them.
 // TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
@@ -155,6 +156,10 @@ int main(int argc, char **argv) {
     if (agents) { state.kind = SCENE_SIGNAL; state.agents = (uint32_t)strtoul(agents, NULL, 10); }
     if (getenv("LAMPS")) state.agents = (uint32_t)strtoul(getenv("LAMPS"), NULL, 10); // Land with agents
     if (getenv("KIND")) state.kind = (uint32_t)strtoul(getenv("KIND"), NULL, 10);
+    float spring, autumn, winter;
+    unsigned day = 0;
+    if (getenv("YEAR") && sscanf(getenv("YEAR"), "%f,%f,%f,%u", &spring, &autumn, &winter, &day) >= 3)
+        state.year = (uint32_t)(spring * 255.0f) | (uint32_t)(autumn * 255.0f) << 8 | (uint32_t)(winter * 255.0f) << 16 | day << 24;
     if (touch && sscanf(touch, "%f,%f,%f", &touch_x, &touch_y, &touch_left) != 3) return 2;
     OpagentPet pet = { .feet = 0.775f, .tall = 0.14f, .shown = 1, .cheap = getenv("PET_CHEAP") != NULL };
     const char *him = getenv("PET"), *tap = getenv("PET_TOUCH");

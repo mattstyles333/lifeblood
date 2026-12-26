@@ -266,6 +266,15 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
+        // The season and the day, looked at again each time Home comes to the front.
+        scope.launch {
+            combine(ExtrasStore(app).state, fronts) { extras, _ -> extras }.collect { extras ->
+                if ("seasons" !in Extras.READY) return@collect
+                val today = LocalDate.now()
+                val birthday = extras.birthdays && withContext(Dispatchers.IO) { Season.birthday(app, today) }
+                ground.year(Season.word(today, extras.seasons, extras.specialDays, birthday))
+            }
+        }
         scope.launch {
             model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }
         }

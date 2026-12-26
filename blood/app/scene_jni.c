@@ -70,6 +70,7 @@ static bool told; // the shell has given a state
 static float page;
 static _Atomic uint32_t kind = SCENE_SIGNAL;
 static uint32_t agents;
+static uint32_t year; // the season and the day
 
 uint32_t next_theme(void) { return atomic_load(&kind); }
 
@@ -212,7 +213,7 @@ static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jflo
     pthread_mutex_lock(&lock);
     const OpagentSceneState now = {
         .time_of_day = day, .pointer_x = x, .pointer_y = y, .page = page, .calm = calm,
-        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = kind, .agents = agents,
+        .accent = 0xFF8A3B, .theme_strength = 0.0f, .kind = kind, .agents = agents, .year = year,
     };
     if (showing == scene_of(handle)) {
         state = now;
@@ -242,6 +243,17 @@ static void scene_agents(JNIEnv *env, jclass type, jlong handle, jint count) {
     agents = count < 0 ? 0 : count > 8 ? 8 : (uint32_t)count;
     if (showing == scene_of(handle) && told) {
         state.agents = agents;
+        api.set_state(showing, &state);
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void scene_year(JNIEnv *env, jclass type, jlong handle, jint word) {
+    (void)env, (void)type;
+    pthread_mutex_lock(&lock);
+    year = (uint32_t)word;
+    if (showing == scene_of(handle) && told) {
+        state.year = year;
         api.set_state(showing, &state);
     }
     pthread_mutex_unlock(&lock);
@@ -453,6 +465,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "kind", "(JI)V", (void *)scene_kind },
         { "panels", "(J[F)V", (void *)scene_panels },
         { "agents", "(JI)V", (void *)scene_agents },
+        { "year", "(JI)V", (void *)scene_year },
         { "moved", "(J)J", (void *)scene_moved },
         { "counted", "(ZI)V", (void *)scene_counted },
         { "meter", "([J)V", (void *)scene_meter },

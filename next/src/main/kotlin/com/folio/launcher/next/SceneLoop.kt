@@ -118,6 +118,8 @@ class SceneLoop(
     private var agents = 0
     // A new loop tells its count, even none: the scene's C side keeps the last one.
     private var agentsStale = true
+    private var year = 0
+    private var yearStale = true
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
@@ -212,6 +214,8 @@ class SceneLoop(
                 crossing = false
             }
             if (scene != 0L) Scene.shown(scene, now)
+            // The C side keeps one year for every loop, and another's (the bedside's plain one) may have come after ours.
+            if (now) yearStale = true
             handler.removeCallbacks(away)
             if (now) {
                 ask()
@@ -306,6 +310,17 @@ class SceneLoop(
     private val drawn = Runnable {
         awaiting.forEach { main.post(it) }
         awaiting.clear()
+    }
+
+    /** The time of year; wakes a resting scene, as [agents] does. */
+    fun year(word: Int) {
+        handler.post {
+            if (word == year) return@post
+            year = word
+            yearStale = true
+            told()
+            ask()
+        }
     }
 
     /** Wakes a resting scene once, to draw its lights again. */
@@ -574,6 +589,10 @@ class SceneLoop(
         if (kindStale) {
             kindStale = false
             ifThere { Scene.kind(scene, kind) }
+        }
+        if (yearStale) {
+            yearStale = false
+            ifThere { Scene.year(scene, year) }
         }
         if (agentsStale) {
             agentsStale = false
