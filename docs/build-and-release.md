@@ -64,40 +64,29 @@ release's map (`retrace <map> <trace>`, cmdline-tools). Local `assembleRelease` 
 
 ### Release channel
 
-`.github/release-channel` holds one word, and `release.yml` reads it from the tagged commit:
+Lifeblood is `app/` of branch `feat/opagent-3` (package `com.lifeblood.launcher`), released from that branch by tag, and
+each release becomes latest, so phones take it.
 
-- `stable`: the release is published as above and can become latest, so phones take it.
-- `prerelease`: published as a prerelease and not latest. No phone's updater sees it; install the APK by hand from the
-  release page.
+`.github/release-channel` holds one word, and `release.yml` reads it from the tagged commit. It says `stable`:
+
+- `stable`: the release is published as above and can become latest.
+- `prerelease`: a test build, published as a prerelease and not latest. No phone's updater sees it; install the APK by
+  hand from the release page. Set the channel back to `stable` in the next commit.
 
 Anything else, or no file, stops the run before the build. A commit whose `release.yml` predates this file (a 2.24.x
 branch) always publishes a normal release, so never tag a 3.x version there.
 
-### Test release, then promote
+Opagent 2.24.x (`com.folio.launcher`, its own key) is built from `main`, and from branch `opagent-2` once 3.0 is on
+`main`; Lifeblood installs beside it, never over it. No 2.24.x tag belongs on a commit of this line, and every Opagent
+release in this repo gets `--latest=false`.
 
-Lifeblood 3.0.0 has `versionCode` 200. It is its own app (`com.lifeblood.launcher`, its own key) and installs beside
-Opagent (`com.folio.launcher`), never over it. Opagent 2.24.x is built from `main`, and from branch `opagent-2` once 3.0
-is on `main`; no 2.24.x tag belongs on a commit of this line. Once Lifeblood has a latest release, every Opagent release in
-this repo gets `--latest=false`.
+### Pulling back
 
-1. Test: with the channel at `prerelease`, tag `v3.0.0` as above. On the phone, download `lifeblood-3.0.0.apk` from the
-   `v3.0.0` release page and install it. A later test build needs a new version and a higher code (3.0.1, 201), also
-   installed by hand, or taken by the updater once it is latest.
-2. Promote, only on the owner's go. The same release and APK become latest, with no rebuild:
+```bash
+gh release edit vX.Y.Z --repo mattstyles333/lifeblood --prerelease --latest=false
+```
 
-   ```bash
-   gh release edit v3.0.0 --repo mattstyles333/lifeblood --prerelease=false --latest
-   ```
-
-   Then set the channel to `stable` in the next commit, so later releases reach phones. Do not clear the prerelease mark
-   any other way: without `--latest` or `--latest=false`, GitHub chooses what is latest.
-3. Pull back:
-
-   ```bash
-   gh release edit v3.0.0 --repo mattstyles333/lifeblood --prerelease --latest=false
-   ```
-
-   Then set `.github/release-channel` back to `prerelease` in the next commit, or a later 3.0.1 goes straight to latest.
+Do not change the prerelease mark without `--latest` or `--latest=false`: GitHub then chooses what is latest.
 
 Pulling back does not undo an install, and **Android refuses a downgrade**. The ways back are Classic home, a release with a
 higher version, or making Opagent the Home app again.
