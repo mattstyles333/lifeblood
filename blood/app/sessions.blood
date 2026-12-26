@@ -115,7 +115,7 @@ priv fn row_id(b: Board, r: Row) -> ui.Id {
     at.child(r.open).child(hit_key(r))
 }
 
-priv fn find(b: Board, open: str) -> Option<Row> {
+pub fn find(b: Board, open: str) -> Option<Row> {
     for r in b.waiting { if r.open == open { return .Some(r.clone()) } }
     for r in b.running { if r.open == open { return .Some(r.clone()) } }
     for r in b.finished { if r.open == open { return .Some(r.clone()) } }
@@ -154,15 +154,16 @@ priv fn meta(r: Row) -> str {
 }
 
 /// The room between a row's words and the edge of what is pressed. What stands between rows is set in by as much.
-const INSET: f32 = 12.0
-const ABOVE: f32 = 8.0
+pub const INSET: f32 = 12.0
+pub const ABOVE: f32 = 8.0
 
-priv fn set_in(mut v: ui.View<Msg>, look: kit.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
+pub fn set_in(mut v: ui.View<Msg>, look: kit.Look, key: str, body: |mut ui.View<Msg>| -> ()) {
     v.col(key, ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: ui.Insets.xy(INSET, 0.0) }) { mut v => body(mut v) }
 }
 
 /// The words of one row. `lead` is the one that needs an answer most.
 priv fn words(mut v: ui.View<Msg>, look: kit.Look, r: Row, tone: kit.Tone, lead: bool, live: bool) {
+    if !(look.stage is .Plain) { next.sessions_stage.words(mut v, look, r, tone, lead, live); return }
     v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(INSET, ABOVE) }) { mut v =>
         v.decorative()
         let title = if r.unread { "${r.title} · new" } else { r.title.clone() }
@@ -176,7 +177,7 @@ priv fn words(mut v: ui.View<Msg>, look: kit.Look, r: Row, tone: kit.Tone, lead:
 }
 
 /// The oldest ask has waited long. A tag in the theme's own edge and wash, in plain ink: the accent is "needs you".
-priv fn rush(mut v: ui.View<Msg>, look: kit.Look) {
+pub fn rush(mut v: ui.View<Msg>, look: kit.Look) {
     v.row("rush", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let plate = v.style(ui.Style {
             radius: look.corner_control
@@ -190,7 +191,7 @@ priv fn rush(mut v: ui.View<Msg>, look: kit.Look) {
     }
 }
 
-priv fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone: kit.Tone, lead: bool, live: bool) {
+pub fn row(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row, state: str, tone: kit.Tone, lead: bool, live: bool) {
     let look = c.look
     let swiping = s.swipe == r.open
     let dx = if swiping { s.dx } else { 0.0 }
@@ -227,7 +228,7 @@ pub fn status(s: State) -> Vec<str> {
     lines
 }
 
-priv fn note(link: str) -> str {
+pub fn note(link: str) -> str {
     match link {
         "offline" => "Offline. These are the last ones read."
         "not_answering" => "OpenCode isn't answering. Check the computer is on."
@@ -238,6 +239,7 @@ priv fn note(link: str) -> str {
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !(c.look.stage is .Plain) && next.sessions_stage.draw(s, c, mut v) { return }
     let look = c.look
     let b = s.board
     v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -322,7 +324,7 @@ priv fn answers(mut v: ui.View<Msg>, look: kit.Look, first: Row) {
     if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }) }
 }
 
-priv fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {
+pub fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {
     let look = c.look
     let dim = v.style(ui.Style { bg: .Some(look.ground.with_alpha(0.75)) })
     // From the top, so a long card loses its end and never its title or what to do.

@@ -5,8 +5,11 @@
 // TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
-// PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall[,head] places him, PET_CHEAP=1
+// PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall[,head[,x]] places him, PET_CHEAP=1
 // is him on a warm phone, PET_TOUCH=seconds taps him that long before the end, PET_WHO=1 or 2 is Gimbal or Oxide.
+// STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop), as words apart:
+//   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 mark=kind,x,y,w,h[,weight]
+// with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
 #include <stdlib.h>
@@ -86,6 +89,38 @@ static double ms_now(void) {
     return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
 }
 
+// Digits as typed, "0941" or "_941", to four bits each.
+static uint32_t digits_of(const char *text) {
+    uint32_t packed = 0;
+    for (int i = 0; i < 4; i++) {
+        char c = *text ? *text++ : '_';
+        packed = packed << 4 | (c >= '0' && c <= '9' ? (uint32_t)(c - '0') : 0xfu);
+    }
+    return packed;
+}
+
+// Reads STAGE. A word it doesn't know ends the run.
+static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint32_t *then_digits) {
+    char word[128];
+    int used = 0;
+    while (sscanf(text, " %127s%n", word, &used) == 1) {
+        text += used;
+        OpagentMark m = { .weight = 1.0f };
+        char digits[8];
+        if (sscanf(word, "clock=%f,%f,%f,%f", &s->clock_x, &s->clock_y, &s->clock_w, &s->clock_h) == 4) continue;
+        if (sscanf(word, "digits=%7s", digits) == 1) { s->digits = digits_of(digits); continue; }
+        if (sscanf(word, "then=%f,%7s", then_left, digits) == 2) { *then_digits = digits_of(digits); continue; }
+        if (sscanf(word, "views=%f,%f,%f,%f", &s->home, &s->sessions, &s->sheet, &s->other) == 4) continue;
+        if (sscanf(word, "text=%f", &s->text) == 1 || sscanf(word, "needs=%u", &s->needs) == 1
+            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1) continue;
+        if (sscanf(word, "mark=%u,%f,%f,%f,%f,%f", &m.kind, &m.x, &m.y, &m.w, &m.h, &m.weight) >= 5
+            && s->mark_count < STAGE_MARKS) { s->marks[s->mark_count++] = m; continue; }
+        fprintf(stderr, "STAGE: what is %s?\n", word);
+        return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: render OUT.png [time] [start] [page] [calm] [WxH] [seconds] [strength sky horizon ground accent]\n"); return 2; }
     float number[4] = { 0.76f, 0.0f, 0.0f, 0.0f };
@@ -125,10 +160,16 @@ int main(int argc, char **argv) {
     const char *him = getenv("PET"), *tap = getenv("PET_TOUCH");
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
-    if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f", &pet.feet, &pet.tall, &pet.head) < 2) return 2;
+    if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
     if (getenv("PET_WHO")) pet.kind = (uint32_t)strtoul(getenv("PET_WHO"), NULL, 10);
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
+    OpagentStage stage = { .digits = 0x0941, .home = 1.0f, .text = 1.0f, .clock_x = 0.08f, .clock_y = 0.09f, .clock_w = 0.6f,
+        .clock_h = 0.09f };
+    const char *told = getenv("STAGE");
+    float then_left = -1.0f;
+    uint32_t then_digits = 0;
+    if (told && !read_stage(told, &stage, &then_left, &then_digits)) return 2;
     size_t size = (size_t)w * h * 4;
     uint8_t *rgba = malloc(size);
     FILE *film = getenv("FRAMES") ? fopen(argv[1], "wb") : NULL;
@@ -137,6 +178,7 @@ int main(int argc, char **argv) {
     opagent_scene_set_offscreen(scene, w, h);
     opagent_scene_set_quality(scene, 1.0f, 60);
     opagent_scene_set_panels(scene, panels, panel_count);
+    opagent_scene_set_stage(scene, &stage);
     if (him) opagent_scene_set_pet(scene, &pet);
 
     uint64_t now = 1000000000ull;
@@ -148,6 +190,10 @@ int main(int argc, char **argv) {
     while (answer == SCENE_DREW && (float)frames < seconds * 60.0f) {
         now += 16666667ull;
         if (touch && frames == (uint32_t)((seconds - touch_left) * 60.0f)) opagent_scene_touch(scene, touch_x, touch_y);
+        if (then_left >= 0.0f && frames == (uint32_t)((seconds - then_left) * 60.0f)) {
+            stage.digits = then_digits;
+            opagent_scene_set_stage(scene, &stage);
+        }
         if (him && tap && frames == (uint32_t)((seconds - tap_left) * 60.0f)) {
             pet.touches++;
             opagent_scene_set_pet(scene, &pet);
@@ -160,6 +206,13 @@ int main(int argc, char **argv) {
         if (film && opagent_scene_read(scene, rgba, size)) fwrite(rgba, 1, size, film);
         answer = opagent_scene_tick(scene, now);
         if (answer == SCENE_DREW) frames++;
+    }
+    // A still picture rests after one frame: the change of `then` has to bring another.
+    if (then_left >= 0.0f && stage.digits != then_digits && answer != SCENE_DREW) {
+        stage.digits = then_digits;
+        opagent_scene_set_stage(scene, &stage);
+        answer = opagent_scene_tick(scene, now += 16666667ull);
+        printf("still picture changed: answer %u\n", answer);
     }
     uint32_t turns = switches ? (uint32_t)strtoul(switches, NULL, 10) * 2u : 0u;
     for (uint32_t i = 0; i < turns; i++) {

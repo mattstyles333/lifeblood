@@ -1,4 +1,4 @@
-/// The three type families, as APK assets under `next/src/main/assets/fonts/`. Each file has a weight axis, so one file
+/// The type families, as APK assets under `next/src/main/assets/fonts/`. Each file has a weight axis, so one file
 /// serves its light, plain and strong faces.
 namespace kit
 
@@ -10,10 +10,22 @@ const LAND_PLAIN: u8 = 20u8
 const LAND_STRONG: u8 = 21u8
 const GLASS_PLAIN: u8 = 22u8
 const GLASS_MEDIUM: u8 = 23u8
+const STRAND_PLAIN: u8 = 24u8
+const STRAND_MEDIUM: u8 = 25u8
+const STRAND_STRONG: u8 = 26u8
+const CAST_PLAIN: u8 = 27u8
+const CAST_MEDIUM: u8 = 28u8
+const CAST_STRONG: u8 = 29u8
+const WORLD_PLAIN: u8 = 30u8
+const WORLD_MEDIUM: u8 = 31u8
+const WORLD_STRONG: u8 = 32u8
 
 priv const SIGNAL_FILE: str = "fonts/signal.ttf"
 priv const LAND_FILE: str = "fonts/land.ttf"
 priv const GLASS_FILE: str = "fonts/glass.ttf"
+priv const STRAND_FILE: str = "fonts/strand.ttf"
+priv const CAST_FILE: str = "fonts/cast.ttf"
+priv const WORLD_FILE: str = "fonts/workshop.ttf"
 
 /// Binds every face for `handle`. Call it once, before the first frame. False if one didn't bind; that text then shows
 /// in Android's own face.
@@ -26,5 +38,14 @@ pub fn fonts(handle: u64) -> bool needs { ui.WindowHost } {
     let f = ui.android.font(handle, LAND_STRONG, LAND_FILE, 600u16, false)
     let g = ui.android.font(handle, GLASS_PLAIN, GLASS_FILE, 400u16, false)
     let h = ui.android.font(handle, GLASS_MEDIUM, GLASS_FILE, 500u16, false)
-    a && b && c && d && e && f && g && h
+    let i = ui.android.font(handle, STRAND_PLAIN, STRAND_FILE, 400u16, false)
+    let j = ui.android.font(handle, STRAND_MEDIUM, STRAND_FILE, 500u16, false)
+    let k = ui.android.font(handle, STRAND_STRONG, STRAND_FILE, 700u16, false)
+    let l = ui.android.font(handle, CAST_PLAIN, CAST_FILE, 400u16, false)
+    let m = ui.android.font(handle, CAST_MEDIUM, CAST_FILE, 500u16, false)
+    let n = ui.android.font(handle, CAST_STRONG, CAST_FILE, 700u16, false)
+    let o = ui.android.font(handle, WORLD_PLAIN, WORLD_FILE, 400u16, false)
+    let p = ui.android.font(handle, WORLD_MEDIUM, WORLD_FILE, 500u16, false)
+    let q = ui.android.font(handle, WORLD_STRONG, WORLD_FILE, 850u16, false)
+    a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q
 }

@@ -18,6 +18,22 @@ pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 /// The clock's node. Holding it opens Settings.
 pub fn clock_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("time") }
 
+/// Whether `x`, `y` is on the time, for a hold. Where a stage draws it in a part of its box, that part alone counts.
+pub fn on_clock<Msg>(c: next.Ctx, w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    let clock = next.within(.Home).child("home").child("words").child("clock")
+    if c.model.home.clock {
+        match c.look.stage {
+            .Cast => return if w.rect_of(clock.child("stage_clock")) is .Some(r) { next.home_cast.digits(c, r).contains(x, y) } else { false }
+            .World => return if w.rect_of(clock.child("pane").child("stage_clock")) is .Some(r) { r.contains(x, y) } else { false }
+            .Strand | .Plain => {}
+        }
+    }
+    if w.rect_of(clock_id()) is .Some(r) { r.contains(x, y) } else { false }
+}
+
+/// The button over the clock's place while it is off: a touch on him there is still his.
+pub fn unseen_id() -> ui.Id { next.within(.Home).child("home").child("words").child("clock").child("hidden") }
+
 /// The one left edge of the page's words: the page's own, or further in where a panel's words can't reach it.
 pub fn edge(look: kit.Look) -> f32 { std.num.max<f32>(look.page_pad, 8.0 + look.gap + 4.0) }
 
@@ -28,7 +44,8 @@ pub fn panel_margin(look: kit.Look) -> f32 { edge(look) - look.gap - 4.0 }
 /// takes its material from the look, and is denser where the look's air is brighter (`mist`), so that small white
 /// text keeps 4.5:1 over cloud at midday.
 pub fn ground<Msg>(mut v: ui.View<Msg>, look: kit.Look, fade: bool) {
-    let dense = look.panel.with_alpha(0.45 + 0.36 * ui.clamp01(look.mist / 26.0))
+    // Dark words on a light ground need it nearly solid.
+    let dense = look.panel.with_alpha(if look.light { 0.92 } else { 0.45 + 0.36 * ui.clamp01(look.mist / 26.0) })
     v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.rect("solid", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(dense) }) })
         if fade {
@@ -48,23 +65,27 @@ priv fn face(look: kit.Look) -> ui.Font {
 }
 
 priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str, ink: ui.Color) {
+    // In a stage the scene draws the time; the unseen words stay for TalkBack and the hold.
+    let drawn = look.stage is .Plain
     v.stack("clock", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // Unseen and only as wide as the time: what TalkBack reads and where a hold counts.
         let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: face(look) })
         v.text_box("time", time, .Hug, .Hug, unseen)
         // The time as one text in all the width there is. A box only as wide as its words gets "…" instead of them
         // as soon as the draw step measures a hair wider than the layout did. Keyed by the time, so a minute fades.
-        v.stack("seen", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            let moving = v.style(ui.Style {
-                color: .Some(ink)
-                font: face(look)
-                fade_enter: true
-                fade_exit: true
-                enter_dy: if look.calm { 0.0 } else { look.rise }
-                transition: .Curve(look.enter.enter)
-            })
-            v.text_box(time, time, .Fill, .Hug, moving)
-            v.decorative()
+        if drawn {
+            v.stack("seen", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let moving = v.style(ui.Style {
+                    color: .Some(ink)
+                    font: face(look)
+                    fade_enter: true
+                    fade_exit: true
+                    enter_dy: if look.calm { 0.0 } else { look.rise }
+                    transition: .Curve(look.enter.enter)
+                })
+                v.text_box(time, time, .Fill, .Hug, moving)
+                v.decorative()
+            }
         }
     }
 }
@@ -94,6 +115,13 @@ priv fn no_clock(look: kit.Look, mut v: ui.View<Msg>, time: str) {
 
 pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
+    let staged = match look.stage {
+        .Plain => false
+        .Strand => next.home_strand.draw(c, mut v)
+        .Cast => next.home_cast.draw(c, mut v)
+        .World => next.home_world.draw(c, mut v)
+    }
+    if staged { return }
     let followed = next.lines.shows(c)
     v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // With lines under it, the ground runs on into theirs, and fades there.
@@ -127,7 +155,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 }
 
 /// How far the quote's veil takes to fade out under it.
-const SOFT: f32 = 28.0
+pub const SOFT: f32 = 28.0
 
 /// The kit's veil with a lower edge that fades too: the scene runs on under the quote.
 priv fn soft<Msg>(mut v: ui.View<Msg>, look: kit.Look) {
@@ -184,14 +212,6 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
             }
         }
     }
-}
-
-/// The clock and the date rise and fade as the app sheet comes up, so the sheet never cuts them. `pull` is how far the
-/// sheet shows. The frame calls this once a frame: it only moves what is drawn, and never rebuilds it.
-pub fn follow<Msg>(mut w: ui.Scene<Msg>, pull: f32) {
-    let id = next.within(.Home).child("home")
-    move_to(mut w, id, .Y, -pull * 0.5)
-    move_to(mut w, id, .Alpha, 1.0 - ui.clamp01(pull / 160.0))
 }
 
 /// Holds a node at `x`, asking for a repaint only when it isn't there already.

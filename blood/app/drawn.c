@@ -17,7 +17,7 @@
 
 // The meter: frames, late ones and the worst, for the interface (0) and the scene (1), each theme by its scene's kind.
 // In memory only. The scene's worst is the longest time between two pictures, the interface's from vsync to handed over.
-enum { METERS = 2, THEMES = 3 };
+enum { METERS = 2, THEMES = 6 };
 static _Atomic uint32_t meter[METERS][THEMES][3];
 
 uint32_t next_theme(void); // scene_jni.c

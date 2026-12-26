@@ -33,7 +33,101 @@ half a second later. Calm, a new surface and a return from pause skip it.
 
 `opagent_scene_set_panels` says where the interface's panels are. The scene under them is made a quarter of the size, then a
 sixteenth, blurred there, and drawn back through each panel's rounded shape, softer and darker with its strength: up to half
-as bright. Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
+as bright. Over a light picture (`StageFrame.paper`: Strand, and Workshop by day, mixed along a hand-over)
+it does not darken, which would give grey: the picture is softened and drawn in towards its ground, a colour the scene gives (`StageFrame.ground`).
+Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
+
+## The stages: Strand, Cast and Workshop
+
+Kinds 3 to 5 share one host path (`host/stage.c`) and one contract (`stage.blood`, `shaders/stage.glsl`). A stage is built
+**only** in its own files, `<kind>.blood` and `shaders/<kind>_*` (`kind` is `strand`, `cast` or `workshop`). Each has a
+working placeholder. The hooks, all in `<kind>.blood`:
+
+| hook (Strand; the same for `Cast`/`cast_`, `Workshop`/`workshop_`) | what it does |
+| --- | --- |
+| `struct Strand`, `Strand.new()` | what the kind remembers (the whole `World` has 16 KB) |
+| `Strand.advance(mut k, state, b, dt)` | motion; `b: Boards` is what the interface said, already sprung |
+| `Strand.settle(mut k, state, b)` | the calm still, and the state to be shown again from |
+| `Strand.touch(mut k, aspect, x, y)` | a finger |
+| `strand_plan(mut p)` | once: 1 or 4 samples, mesh sizes, baked texture size, up to 4 pipelines (blend, mesh, depth, cull, strip), `half_pipe` |
+| `strand_mesh(seed, vertices, indices)` | once: `vec4` attributes, 4 to 16 floats a vertex, `u32` indices (none for unindexed) |
+| `strand_bake(seed, rgba)` | once: one RGBA8 texture |
+| `Strand.frame(k, state, b, pet, mut out)` | each frame: `out.own` (256 bytes), `out.clear`, `out.add(pipe, first, count, instances)`, `out.half` |
+
+Pipeline `n` is `shaders/<kind>_<n>.vert` and `.frag`; add or remove files and `tools/shaders.sh <kind>` picks them up.
+Shaders include `stage.glsl`: the shared block (camera, time of day, touch, views, clock box, digits, needs, pet, weather,
+night, theme colours, marks), your `own[16]`, and the textures `atlas` (digits), `baked` and `earlier`. The earlier pass is
+the one pipeline named by `half_pipe` (1 + its number), drawn with `out.half` at half size and one sample; the others can
+then sample `earlier`. Depth is cleared each frame; draws run in the order added. `out.after = n` puts the last
+`n` draws over the pet (things that stand before him), in the same pass with the same depth and samples; 0, the default,
+has him over everything. His picture is laid without depth, so it neither hides nor is hidden by depth there. `digit`, `time_distance` (with the
+minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
+`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
+`shaders/cast-OFL.txt`), Workshop Gabarito (OFL).
+
+The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
+field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
+
+`OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
+`shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
+
+### Strand
+
+One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
+pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
+one bend), then blended between views and breathed. On Home it runs from under the pet in one wide curve to the left and
+out through the left edge between 0.60 and 0.80 of the height; that lower half is not moved for words, which have the right side. It
+never ends in view, and nothing grows from it. A coming line, and a question where the pet doesn't ask, has one loose drop
+of 28 pt, 28 pt before its words (`drop_of`). Gimbal and Oxide stand on it as Bloody does, without the swell. On Sessions
+it has one width. When the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s
+(`StagePet.room`, `at_*`). The shaders draw it in two passes:
+
+- `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
+  bytes) and its thickness. The strand and the swell round the pet are joined by a smooth minimum, so there are no seams.
+- `strand_0`, full size: outline, round cross-section, coat, beads, shadow, red bounce, and the time (dimmed and bent where
+  it passes behind). The field is filtered by hand with `textureGather`: hardware filtering rounds each byte and makes the
+  highlights ripple.
+- `strand_2`: rain drops, only when it rains.
+
+Cost at 1080 × 2340: the half pass shades at most 540 × 1170 pixels, each against the pieces its tile names. The full
+pass reads 4 gathers for bare page, 8 where the shadow can fall, and 12 on the lacquer (4 more atlas samples over the
+time). No multisampling, no mesh, no baked texture. Not measured on a phone.
+
+The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
+the same measure.
+
+## Cast time
+
+The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
+`cast.blood` moves and lays it out; `shaders/cast.glsl` (places, the bake), `cast_1.frag` (the room) and `cast_0.frag`
+(glass and liquid) draw it. No mesh, no ray march at run time: each digit, and a capsule, is rendered once as a hollow
+round-section glass solid, and the shader reads back what a ray through it did (mirrored window and rim light at two
+angles, where it leaves on the wall, how much air it crossed). Liquid is Beer's law on that depth below the level.
+
+- **Liquid**: low at 06:00, full by midnight, draining through the night. It tips with the phone, is pushed by the pager and
+  a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
+- **Views**: Sessions wears the digits down; its one low vessel is the heading's mark, which scrolls with the title. The
+  app sheet sinks them to the bottom edge, out of focus, with a glass bar on each floor mark, and the pet is gone within
+  the first third of its way; other pages keep window and floor.
+- **The clock box**: off Home the interface tells none, so the digits are laid out from the last one that had a width.
+- **Textures**: the bake and the atlas are made in two ticks (unpack, then upload), when Cast is first on screen; building
+  ahead for a double tap compiles its pipelines only. They are freed once Cast is left, and after five minutes hidden
+  (the shell ticks once while paused). The way back costs the unpack and upload again, about 60 to 90 ms and 25 to 35 ms
+  on a loaded desk: a pause in the 3D ground, not measured on a phone.
+- **Weather**: rain runs down the window, cloud, fog, snow and rain soften its light; night is moonlight and a low lamp.
+- **Remake the glass**: `python3 -P tools/cast_bake.py MPLUSRounded1c-Black.ttf` (C tracer `tools/cast_bake.c`, about
+  8 min on 96 cores) writes `cast_data.blood`: 1.1 MB deflated, unpacked into one 2688x1470 texture when the stage
+  starts. `--repack` packs the last trace again. Then `tools/digits.py MPLUSRounded1c-Black.ttf cast` for the atlas the
+  floor and shadows use; `CAST_LEFT`, `CAST_WIDE`, `CAST_INK` in `cast.blood` are the grown ink's measures.
+
+### What a frame costs
+
+Two passes, no depth test, no multisampling, nothing allocated per frame: one triangle at half size (room, floor,
+shadows, reflections) and one at full size (glass, over that picture). On the glass a pixel reads the bake twice, the
+wall once and, under the surface, the bake once more; a changing digit doubles the bake's reads. On the desk build
+(llvmpipe, 1080x2340, loaded host, so rough) a frame took 123 to 144 ms against 76 to 105 ms for the bevel version
+before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
+gzipped. **Not measured on a phone.**
 
 ## Build
 
@@ -72,5 +166,32 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 - Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
   five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
+  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed, and goes
+  back up where two steps don't shorten them.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
+
+## His world (kind 5)
+
+`workshop.blood` draws a small porcelain workshop of our own making. The model and its light are made by
+`tools/workshop_bake.py` (Blender, Cycles on the CPU; `_geo` and `_pieces` hold the shapes) into `workshop_data.blood`,
+which is checked in. From `blood/scene`, after editing a shape:
+
+```sh
+blender -b --factory-startup -P tools/workshop_bake.py     # add -- --preview out.png --look for a Blender render
+```
+
+The flat walls and decks, where shadows fall, keep their light in a 512x460 map (sky, sun, lamps), squeezed into the
+data and opened by `workshop_bake`; everything else keeps the three lights in its vertices. The shaders colour them by the
+hour. Every height is held between two anchors, so the floors stand where the interface's words are with no seam. The
+window stands on the top floor alone, so it keeps its shape; `WINDOW` in the bake and `WINDOW_HALF` in
+`shaders/workshop.glsl` say the same opening. The wall and sky are drawn after what is built, at the far plane. With the
+app sheet up the pet fades out (`StageFrame.hides`): its niches take the whole page.
+The niches are behind the marked rows, which ride the sheet; with no row marked, the sheet raises a bare wall.
+
+Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
+half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view
+under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices, the light map (0.9 MB), the shared
+digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
+build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
+phone with lazily allocated memory need not back. Not measured on a phone.

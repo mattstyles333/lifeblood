@@ -8,18 +8,29 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewConfiguration
 import kotlin.math.hypot
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * The surface the 3D scene draws on, under the interface. A SurfaceView's surface is a layer behind the window, seen
  * through a hole in it. This one keeps the usual place, the lowest; a translucent BloodView asks for "media overlay",
  * one above. So the order is scene, interface, window, whatever order the views are in.
  */
-class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(context), SurfaceHolder.Callback {
+class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(context), SurfaceHolder.Callback2 {
     private var loop: SceneLoop? = null
+    private val _alive = MutableStateFlow(allowed)
+
+    /** There is a 3D scene, or one is still to be opened. */
+    val alive: StateFlow<Boolean> = _alive
+    private val _drawn = MutableStateFlow(SceneLoop.NO_PICTURE)
+
+    /** The scene's kind whose picture is on screen; [SceneLoop.NO_PICTURE] while there is none. Kept while hidden. */
+    val drawn: StateFlow<Int> = _drawn
     private var aggregated = false
     private var day = 0.5f
     private var calm = true
     private var kind = 1
+    private var ground = Theme.SIGNAL.ground(night = false)
     private var panels = FloatArray(0)
     private var agents = 0
     private var petInput: PetInput? = null
@@ -47,9 +58,10 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     }
 
     override fun onAttachedToWindow() {
-        loop = SceneLoop(allowed, pipelineCache(context).path).also {
+        _drawn.value = SceneLoop.NO_PICTURE
+        loop = SceneLoop(allowed, pipelineCache(context).path, { _alive.value = it }, ::renewSurface, { _drawn.value = it }).also {
             it.hot(hot)
-            it.kind(kind)
+            it.kind(kind, ground)
             it.panels(panels)
             it.agents(agents)
             it.pet(petInput, petPlace)
@@ -68,6 +80,12 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         loop = null
     }
 
+    /** Gives the surface up and takes another. */
+    private fun renewSurface() {
+        visibility = GONE
+        postDelayed({ visibility = VISIBLE }, RENEW_MS)
+    }
+
     override fun onVisibilityAggregated(isVisible: Boolean) {
         super.onVisibilityAggregated(isVisible)
         aggregated = isVisible
@@ -84,6 +102,17 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         loop?.surface(holder.surface, width, height)
     }
 
+    override fun surfaceRedrawNeeded(holder: SurfaceHolder) = Unit
+
+    /**
+     * A surface with no picture yet is black, which a stage's ground must not flash: the window waits for the first one,
+     * and shows its own ground until then. The dark three go on as they did.
+     */
+    override fun surfaceRedrawNeededAsync(holder: SurfaceHolder, drawingFinished: Runnable) {
+        val loop = loop
+        if (loop != null && kind > Theme.GLASS.scene) loop.onceDrawn(drawingFinished) else drawingFinished.run()
+    }
+
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         loop?.surfaceGone()
     }
@@ -95,9 +124,10 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         loop?.state(day, calm)
     }
 
-    fun show(theme: Theme) {
+    fun show(theme: Theme, night: Boolean) {
         kind = theme.scene
-        loop?.kind(kind)
+        ground = theme.ground(night)
+        loop?.kind(kind, ground)
     }
 
     fun agents(count: Int) {
@@ -158,5 +188,10 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         }
         lastX = x
         lastY = y
+    }
+
+    private companion object {
+        /** Long enough for the old surface to have been let go. */
+        const val RENEW_MS = 100L
     }
 }

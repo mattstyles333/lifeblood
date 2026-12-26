@@ -11,6 +11,7 @@ extern service Host {
     fn set_state(scene: u64, state: u64) = "scene_host_set_state"
     fn touch(scene: u64, x: f32, y: f32) = "scene_host_touch"
     fn set_panels(scene: u64, panels: u64, count: u32) = "scene_host_set_panels"
+    fn set_stage(scene: u64, stage: u64) = "scene_host_set_stage"
     fn set_pet(scene: u64, pet: u64) = "scene_host_set_pet"
     fn stir(scene: u64) = "scene_host_stir"
     fn set_quality(scene: u64, render_scale: f32, fps: u32) = "scene_host_set_quality"
@@ -21,6 +22,7 @@ extern service Host {
     fn resume(scene: u64) = "scene_host_resume"
     fn stats(scene: u64, out: u64) = "scene_host_stats"
     fn read(scene: u64, rgba: u64, len: u64) -> u32 = "scene_host_read"
+    fn figure(scene: u64, kind: u32, which: u32) -> u64 = "scene_host_figure"
 }
 
 @export("opagent_scene_create")
@@ -52,6 +54,9 @@ pub fn stir(scene: u64) needs { Host } { Host.stir(scene) }
 @export("opagent_scene_set_panels")
 pub fn set_panels(scene: u64, panels: u64, count: u32) needs { Host } { Host.set_panels(scene, panels, count) }
 
+@export("opagent_scene_set_stage")
+pub fn set_stage(scene: u64, stage: u64) needs { Host } { Host.set_stage(scene, stage) }
+
 @export("opagent_scene_set_pet")
 pub fn set_pet(scene: u64, pet: u64) needs { Host } { Host.set_pet(scene, pet) }
 
@@ -80,3 +85,9 @@ pub fn stats(scene: u64, out: u64) needs { Host } { Host.stats(scene, out) }
 
 @export("opagent_scene_read")
 pub fn read(scene: u64, rgba: u64, len: u64) -> u32 needs { Host } { Host.read(scene, rgba, len) }
+
+// For the shell's `SceneFigures`, straight from Java: the environment and class are not used.
+@export("Java_com_folio_launcher_next_SceneFigures_read")
+pub fn figure(env: u64, class: u64, scene: u64, kind: u32, which: u32) -> u64 needs { Host } {
+    Host.figure(scene, kind, which)
+}

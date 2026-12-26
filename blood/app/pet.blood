@@ -4,6 +4,8 @@ namespace next
 
 /// His height and where his feet go at the lowest, as parts of the window's height.
 const PET_TALL: f32 = 0.14
+/// Smaller in Cast, where he stands against the time.
+pub const CAST_TALL: f32 = 0.095
 const PET_FEET: f32 = 0.775
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
@@ -19,6 +21,8 @@ pub struct PetRoom {
     /// The top of his space, in points; 0 while he isn't shown.
     pub top: f32 = 0.0
     pub tall: f32 = 0.0
+    /// His middle across, in points; 0 before Home has been looked at, which is the window's middle.
+    pub across: f32 = 0.0
     /// The quote has room between the lines and him.
     pub quote: bool = true
     /// TalkBack has him: he is shown and home is what is on screen.
@@ -35,6 +39,21 @@ pub struct PetRoom {
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
+
+/// The node that holds him across: a Home that wants him elsewhere than the middle lays out a child `him` of its root
+/// with its centre there. Its height and what it draws don't matter.
+pub fn pet_holder() -> ui.Id { within(.Home).child("home").child("him") }
+
+/// `at`, kept far enough in for him, `tall` high, to stay in the window.
+pub fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
+    // Half of each pet for its height, more with its umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
+    let half: f32 = if c.model.pet.name == "Oxide" { 2.15 } else if c.model.look.weather == 1 { 1.55 } else { 1.25 }
+    let edge = std.num.min<f32>(c.width * 0.5, tall * half / 1.9)
+    std.num.max<f32>(edge, std.num.min<f32>(at, c.width - edge))
+}
+
+/// His middle across, as Home has him.
+fn pet_middle(c: next.Ctx) -> f32 { if c.pet.across > 0.0 { c.pet.across } else { c.width * 0.5 } }
 
 /// Once a frame, after the layout: finds his room from what was laid out. True if anything it says has changed.
 pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
@@ -60,6 +79,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     if !f.c.model.pet.on {
         top = 0.0
         quote = true
+    } else if f.c.look.stage is .Strand {
+        // His place there is one for every mix of lines, music and text.
+        tall = next.home_strand.pet_tall(f.c) * f.c.height
+        top = next.home_strand.pet_top(f.c)
+        quote = true
     } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
         // While the page is not built or the sheet is up, the last answer stands.
         let home = within(.Home).child("home")
@@ -84,8 +108,25 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         } else if w.rect_of(playback.child("foot").child("across")) is .Some(charge) {
             floor = std.num.min<f32>(floor, charge.y)
         }
-        tall = PET_TALL * f.c.height
+        tall = (if f.c.look.stage is .Cast { CAST_TALL } else { PET_TALL }) * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
+        // A stage's own place for him. The quote has down to `limit`: where he starts, unless the stage says otherwise.
+        let limit = top
+        let always = false
+        match f.c.look.stage {
+            // In Cast it is the foot of the time, whatever is under it, and the quote has down to playback.
+            .Cast => {
+                let .Some(feet) = next.home_cast.feet(w) else { return false }
+                top = feet - tall
+                limit = foot.y
+            }
+            // His world has a floor of its own for him, which nothing takes.
+            .World => {
+                top = next.home_world.pet_top(f.c, tall)
+                always = true
+            }
+            _ => {}
+        }
 
         let words = pet_words(f.c)
         let face = "${f.c.model.look.theme} ${f.turning}"
@@ -101,12 +142,21 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             quote = true
         }
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
-        quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
+        quote = always || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= limit
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
+    }
+    // While Home is not built, as when the sheet is up, the last place stands. Nor is it looked at while the pages
+    // move: the node slides with Home, and the scene, the touch and TalkBack's box stay where the pages rested.
+    let across = f.c.pet.across
+    if f.c.model.pet.on && f.sheet == 0.0 && !f.travelling(w) && w.rect_of(within(.Home).child("home")) is .Some(_) {
+        let at = f.c.width * 0.5
+        if w.rect_of(pet_holder()) is .Some(r) { at = r.x + r.w * 0.5 }
+        across = pet_inside(f.c, at, tall)
     }
     let read = at_home && top > 0.0
     let changed = top != f.c.pet.top || tall != f.c.pet.tall || quote != f.c.pet.quote || read != f.c.pet.read
-        || fitted != f.c.pet.fitted
+        || fitted != f.c.pet.fitted || across != f.c.pet.across
+    f.c.pet.across = across
     f.c.pet.top = top
     f.c.pet.tall = tall
     f.c.pet.quote = quote
@@ -114,9 +164,9 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     // Only after something changed, so this ends: words that aren't built are asked for once and no more.
     f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
-    let shown = top > 0.0 && f.c.height > 0.0
+    let shown = top > 0.0 && f.c.height > 0.0 && f.c.width > 0.0
     let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${PET_TALL}}"
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height},\"x\":${pet_middle(f.c) / f.c.width}}"
     } else {
         PET_HIDDEN
     }
@@ -143,7 +193,7 @@ pub fn Frame.on_pet(f: Frame, x: f32, y: f32) -> Option<(f32, f32)> {
     let room = f.c.pet
     if room.top <= 0.0 { return .None }
     let half_wide = room.tall * PET_WIDE * 0.5
-    let dx = x - f.c.width * 0.5
+    let dx = x - pet_middle(f.c)
     let dy = room.top + room.tall * 0.5 - y
     if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return .None }
     .Some((dx / half_wide, dy / (room.tall * 0.5)))
@@ -169,7 +219,8 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
         v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
         v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>
-            v.spacer("left", .Fill, .Fixed { pt: 1.0 })
+            let left = pet_middle(c) - c.pet.tall * PET_WIDE * 0.5
+            v.spacer("left", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
             v.text_box("him", label, .Fixed { pt: c.pet.tall * PET_WIDE }, .Fill, unseen)
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })

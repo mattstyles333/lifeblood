@@ -17,22 +17,25 @@ import android.os.Process
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
-import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import com.folio.launcher.places.PlaceState
-import com.folio.launcher.next.pages.Gym
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
+import androidx.core.graphics.drawable.toDrawable
+import androidx.core.view.WindowCompat
 import com.folio.launcher.FolioApp
 import com.folio.launcher.R
+import com.folio.launcher.next.pages.Gym
+import com.folio.launcher.places.PlaceState
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalDate
 import java.time.LocalTime
@@ -44,7 +47,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -69,7 +74,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     private lateinit var holds: GestureDetector
 
     private val scope = MainScope()
-    private val themes by lazy { ThemeStore(this) }
+    private val themes by lazy { ThemeStore(this) { daylight(application as FolioApp) } }
     private val calm = MutableStateFlow(false)
     private val pets by lazy { PetStore(this) }
     private val pet = PetFeed()
@@ -110,7 +115,11 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> scene?.onScreen = false
-                Intent.ACTION_SCREEN_ON -> scene?.onScreen = true
+                // The sun may have turned while the screen slept: the look is right before the scene draws again.
+                Intent.ACTION_SCREEN_ON -> {
+                    tellScene()
+                    scene?.onScreen = true
+                }
                 PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> tellScene()
                 else -> {
                     sendClock()
@@ -139,11 +148,12 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         }
         val view = BloodView(this, BloodView.Blending.SRGB, BloodView.SurfaceMode.TRANSLUCENT)
         view.id = R.id.blood
-        view.setDarkStatusBarIcons(false)
         home = view
         // Even without the scene its surface stays, plain: the interface's hole in the window needs something behind it.
         val ground = SceneView(this, allowed = withScene)
         scene = ground
+        // Before the first frame, so that neither it nor the scene starts in another theme's colours.
+        dress(themes.worn.value)
         holds = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) = heldAt(e.x, e.y)
         })
@@ -157,10 +167,20 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
                 commands?.keys?.insets(insets)
                 parent.onApplyWindowInsets(insets)
             }
+            setWindowInsetsAnimationCallback(commands?.keys?.animation)
             addView(ground)
             addView(view)
         })
         drawsHere = true
+    }
+
+    /** Whether touch explores the screen, now and as it changes. */
+    private fun explored() = callbackFlow {
+        val manager = getSystemService(AccessibilityManager::class.java)
+        val listener = AccessibilityManager.TouchExplorationStateChangeListener { trySend(it) }
+        manager.addTouchExplorationStateChangeListener(listener)
+        trySend(manager.isTouchExplorationEnabled)
+        awaitClose { manager.removeTouchExplorationStateChangeListener(listener) }
     }
 
     /** Joins the interface to Opagent's services, both ways. */
@@ -168,12 +188,19 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     private fun connect(view: BloodView, ground: SceneView) {
         val model = Services.viewModel(this)
         val tokens = AskTokens(model::mintAskToken)
-        val look = combine(themes.theme, model.state, calm, hour) { theme, state, calm, hour ->
-            LookSlice(theme.wire, state.motionSpeed.scale, calm, hour)
-        }
         // Collected on the main thread, where [PetFeed] lives; the publisher reads the result from its own.
         val petSlice = MutableStateFlow(PetSlice(false, "", ""))
         val app = application as FolioApp
+        // The hour is in it so that the sun is put away soon after sunset with no new sync.
+        val weather = combine(app.weather.state, app.places.states, hour) { sky, place, _ ->
+            petWeather(sky, place, System.currentTimeMillis())
+        }
+        val look = combine(
+            combine(themes.worn, model.state, ::Pair), calm, hour, ground.alive, weather,
+        ) { (worn, state), calm, hour, alive, sky ->
+            LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, sky)
+        }.combine(explored()) { slice, explored -> slice.copy(explored = explored) }
+            .combine(ground.drawn) { slice, kind -> slice.copy(drawn = Theme.of(slice.theme).scene == kind) }
         // Read only while there is a pet to say it.
         val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
             if (on) combine(app.weather.state, app.places.states, ::Pair) else flowOf(null to PlaceState.Unknown)
@@ -222,7 +249,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
 
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
         })
-        scope.launch { themes.theme.collect(ground::show) }
+        scope.launch { themes.worn.collect(::dress) }
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
@@ -232,6 +259,23 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         scope.launch {
             model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }
         }
+    }
+
+    /**
+     * The scene, the window behind it, the bar icons and the next start's splash, all in [worn]'s colours. The window
+     * keeps them under sheets and the keyboard, and has them again when another activity leaves.
+     */
+    private fun dress(worn: Worn) {
+        val (theme, _, night) = worn
+        scene?.show(theme, night)
+        val light = theme.light(night)
+        home?.setDarkStatusBarIcons(light)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = light
+            isAppearanceLightNavigationBars = light
+        }
+        window.setBackgroundDrawable(theme.ground(night).toDrawable())
+        splashScreen.setSplashScreenTheme(theme.splash(worn.auto))
     }
 
     /**
@@ -456,7 +500,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         val view = home ?: return
         val run = numbersRun
         scene?.numbers {
-            main.post { if (run == numbersRun) view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness() + it.memory).toByteArray()) }
+            main.post { if (run == numbersRun) view.postEvent(Bridge.NUMBERS, (line(it) + " · " + themes.worn.value.theme.title + ": " + smoothness() + it.memory).toByteArray()) }
         }
     }
 
@@ -472,6 +516,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     private fun tellScene() {
         val still = getSystemService(PowerManager::class.java).isPowerSaveMode || !ValueAnimator.areAnimatorsEnabled()
         calm.value = still
+        // "Day and night" changes over here, on the minute's tick and on every return.
+        themes.look()
         val day = LocalTime.now().toSecondOfDay() / DAY_SECONDS
         // To the quarter hour: the colours move no faster, and the slice is not sent for less.
         hour.value = (day * 96).toInt() / 4f

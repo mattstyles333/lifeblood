@@ -72,6 +72,8 @@ static bool open_device(Gpu *g, bool offscreen) {
             if ((families[k].queueFlags & VK_QUEUE_GRAPHICS_BIT) == 0) continue;
             g->physical = found[i];
             g->family = k;
+            const uint32_t bits = families[k].timestampValidBits;
+            g->tick_mask = bits >= 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1;
             break;
         }
     }
@@ -107,6 +109,12 @@ static bool open_device(Gpu *g, bool offscreen) {
     if (!offscreen) { SWAPCHAIN_FNS(LOAD) }
 #undef LOAD
     if (ok) g->GetDeviceQueue(device, g->family, 0, &g->queue);
+    g->tick_ns = about.limits.timestampPeriod;
+    const VkQueryPoolCreateInfo timed = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+        .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * SLOTS };
+    VkQueryPool queries;
+    if (ok && g->tick_mask && g->tick_ns > 0.0f && g->CreateQueryPool(device, &timed, NULL, &queries) == VK_SUCCESS)
+        g->queries = queries;
     return ok;
 }
 
@@ -298,6 +306,7 @@ static bool open_slots(Gpu *g) {
 
 static void close_passes(Gpu *g) {
     pet_forget_passes(g);
+    stage_forget_passes(g);
     for (uint32_t kind = 0; kind <= FLAT; kind++) {
         Pass *p = &g->passes[kind];
         for (uint32_t i = 0; i < sizeof(p->draw) / sizeof(p->draw[0]); i++)
@@ -320,7 +329,7 @@ static bool open_render_pass(Gpu *g, uint32_t kind, bool kept, VkRenderPass *out
     bool many = samples != VK_SAMPLE_COUNT_1_BIT, solid = kind != FLAT;
     // Only the finished picture is stored; depth and samples never leave the GPU's tiles.
     const VkAttachmentDescription shown = { .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
-        .loadOp = kind == SCENE_SIGNAL ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        .loadOp = kind == SCENE_SIGNAL || (kind >= SCENE_STRAND && solid) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .finalLayout = kept ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
@@ -422,7 +431,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t 
 
 #define CODE(vertex, fragment) SPV_##vertex##_VERT, sizeof(SPV_##vertex##_VERT), SPV_##fragment##_FRAG, sizeof(SPV_##fragment##_FRAG)
 
-static const uint32_t PIPELINES[FLAT + 1] = { [SCENE_LAND] = 3, [SCENE_SIGNAL] = 2, [SCENE_GLASS] = 2, [FLAT] = 5 };
+static const uint32_t PIPELINES[FLAT + 1] = { [SCENE_LAND] = 2, [SCENE_SIGNAL] = 2, [SCENE_GLASS] = 2, [FLAT] = 5 };
 
 // Pipeline `at` of a kind.
 static bool open_nth(Gpu *g, uint32_t kind, uint32_t at) {
@@ -431,7 +440,6 @@ static bool open_nth(Gpu *g, uint32_t kind, uint32_t at) {
     switch (kind) {
     case SCENE_LAND:
         if (at == LAND_GROUND) return open_pipeline(g, kind, CODE(GROUND, GROUND), MESH, true, list, out);
-        if (at == LAND_WATER) return open_pipeline(g, kind, CODE(WATER, WATER), NOTHING, true, strip, out);
         return open_pipeline(g, kind, CODE(SKY, SKY), NOTHING, false, list, out);
     case SCENE_SIGNAL:
         if (at == SIGNAL_FIELD)
@@ -458,17 +466,29 @@ static bool has_mesh(const Gpu *g, uint32_t kind) {
 bool gpu_pass_step(Gpu *g, uint32_t kind) {
     Pass *p = &g->passes[kind];
     if (p->whole) return true;
-    if (!has_mesh(g, kind)) return open_mesh(g, kind);
+    const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+    if (!staged && !has_mesh(g, kind)) return open_mesh(g, kind);
     // Signal's points are soft already, and finished pictures have no edges to smooth.
     bool one = kind == SCENE_SIGNAL || kind == FLAT || (kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES);
+    if (staged) {
+        StagePlan *plan = &g->stages[kind - SCENE_STRAND].plan;
+        if (!scene_world_stage_plan(kind, plan)) return false;
+        one = plan->samples <= 1;
+    }
     p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
     // The render passes compile nothing, so they go with the first pipeline.
     if (!p->shown && !open_render_pass(g, kind, false, &p->shown)) return false;
     if (!p->kept && !open_render_pass(g, kind, true, &p->kept)) return false;
+    if (staged) {
+        if (!stage_step(g, kind)) return false;
+        if (p->whole) g->built = true;
+        return true;
+    }
     uint32_t at = 0;
     while (at < PIPELINES[kind] && p->draw[at]) at++;
     if (at < PIPELINES[kind] && !open_nth(g, kind, at)) return false;
     p->whole = at + 1u >= PIPELINES[kind];
+    if (p->whole) g->built = true;
     return true;
 }
 
@@ -568,11 +588,17 @@ static void *cache_write(void *given) {
     return NULL;
 }
 
-void gpu_cache_save(Gpu *g) {
-    if (!g->cache || !g->cache_path[0]) return;
+bool gpu_cache_save(Gpu *g) {
+    if (!g->cache || !g->cache_path[0]) return true;
     size_t size = 0;
-    if (g->GetPipelineCacheData(g->device, g->cache, &size, NULL) != VK_SUCCESS || size == 0 || size > CACHE_MOST
-        || size == g->cache_saved || atomic_exchange(&writing, true)) return;
+    if (g->GetPipelineCacheData(g->device, g->cache, &size, NULL) != VK_SUCCESS || size == 0
+        || size == g->cache_saved) return true;
+    // Grown past what is read back (stale pipelines of earlier versions pile up): the next start begins an empty one.
+    if (size > CACHE_MOST) {
+        remove(g->cache_path);
+        return true;
+    }
+    if (atomic_exchange(&writing, true)) return false;
     CacheWrite *w = calloc(1, sizeof(*w));
     pthread_t thread;
     if (w != NULL && (w->data = malloc(size)) != NULL && strlen(g->cache_path) < sizeof(w->path)
@@ -583,12 +609,13 @@ void gpu_cache_save(Gpu *g) {
         if (pthread_create(&thread, NULL, cache_write, w) == 0) {
             pthread_detach(thread);
             g->cache_saved = size; // a failed write is left to the next start
-            return;
+            return true;
         }
     }
     if (w != NULL) free(w->data);
     free(w);
     atomic_store(&writing, false);
+    return true;
 }
 
 bool gpu_open(Gpu *g, bool offscreen, uint32_t seed, const char *cache_path) {
@@ -609,7 +636,9 @@ void gpu_close(Gpu *g) {
         targets_close(g, false);
         pet_close(g);
         close_passes(g);
+        stage_close(g);
         if (g->cache) g->DestroyPipelineCache(g->device, g->cache, NULL);
+        if (g->queries) g->DestroyQueryPool(g->device, g->queries, NULL);
         for (uint32_t i = 0; i < SLOTS; i++) {
             Slot *s = &g->slots[i];
             gpu_buffer_close(g, &s->frame);

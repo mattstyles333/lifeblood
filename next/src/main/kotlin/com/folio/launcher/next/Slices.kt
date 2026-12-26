@@ -117,7 +117,22 @@ internal data class OpensSlice(val opens: Map<String, List<Long>>)
 internal data class GridSlice(val keys: List<String>)
 
 @Serializable
-internal data class LookSlice(val theme: String, val speed: Float, val calm: Boolean, val hour: Float)
+internal data class LookSlice(
+    val theme: String,
+    /** The stored choice, "auto" among them; [theme] is what it gives now. */
+    val chosen: String,
+    val speed: Float,
+    val calm: Boolean,
+    val hour: Float,
+    /** The 3D scene is there: false once it is turned off after crashes, can't open or is lost. */
+    val scene: Boolean,
+    /** As `PetInput.weather`, pet or no pet; 0 when unknown. */
+    val weather: Int,
+    /** TalkBack, or another service that lets a finger explore the screen. Not every accessibility service does. */
+    val explored: Boolean = false,
+    /** The scene's picture of [theme] is on screen. A stage look shows its own ground until it is. */
+    val drawn: Boolean = false,
+)
 
 @Serializable
 internal data class RouteEvent(val page: String, val reset: Boolean, val docket: Boolean = false, val away: Boolean = false, val group: String = "", val sent: Boolean = false)

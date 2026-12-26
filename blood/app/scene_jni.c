@@ -33,6 +33,7 @@ static __typeof__(&opagent_scene_set_cache) set_cache;
 static __typeof__(&opagent_scene_prepare) prepare;
 static __typeof__(&opagent_scene_set_pet) set_pet;
 static __typeof__(&opagent_scene_stir) stir;
+static __typeof__(&opagent_scene_set_stage) set_stage;
 
 // The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
@@ -53,6 +54,7 @@ static bool load_scene(void) {
         prepare = (__typeof__(prepare))dlsym(library, "opagent_scene_prepare");
         set_pet = (__typeof__(set_pet))dlsym(library, "opagent_scene_set_pet");
         stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
+        set_stage = (__typeof__(set_stage))dlsym(library, "opagent_scene_set_stage");
     }
     return whole;
 }
@@ -76,6 +78,14 @@ uint32_t next_theme(void) { return atomic_load(&kind); }
 enum { MOST_PANELS = 8, EACH = 6 };
 static float panels_now[MOST_PANELS * EACH];
 static uint32_t panel_count;
+
+// What the stages were last told, under `lock`.
+static OpagentStage stage_now;
+static bool staged;
+
+static void give_stage(void) {
+    if (showing && staged && set_stage) set_stage(showing, &stage_now);
+}
 
 static void give_panels(void) {
     if (showing && set_panels) set_panels(showing, panels_now, panel_count);
@@ -110,6 +120,19 @@ static JavaVM *machine;
 static jclass bridge;
 static jmethodID panels_to;
 
+static void wake_with(const float *values, uint64_t count) {
+    JNIEnv *env = NULL;
+    // The interface's thread is Java's, so it is attached already.
+    if (!panels_to || count > 48 || (*machine)->GetEnv(machine, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
+    jfloatArray array = (*env)->NewFloatArray(env, (jsize)count);
+    if (array) {
+        if (count) (*env)->SetFloatArrayRegion(env, array, 0, (jsize)count, values);
+        (*env)->CallStaticVoidMethod(env, bridge, panels_to, array);
+        (*env)->DeleteLocalRef(env, array);
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
 void next_set_panels(const float *values, uint64_t count) {
     static uint64_t last; // the interface's thread only
     if (count > MOST_PANELS * EACH) return;
@@ -121,18 +144,34 @@ void next_set_panels(const float *values, uint64_t count) {
     panel_count = (uint32_t)(count / EACH);
     if (count) memcpy(panels_now, values, count * sizeof(float));
     give_panels();
+    give_stage();
     pthread_mutex_unlock(&lock);
     // Java is told too: only the scene's thread can start its vsyncs again.
-    JNIEnv *env = NULL;
-    // The interface's thread is Java's, so it is attached already.
-    if (!panels_to || count > 48 || (*machine)->GetEnv(machine, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
-    jfloatArray array = (*env)->NewFloatArray(env, (jsize)count);
-    if (array) {
-        if (count) (*env)->SetFloatArrayRegion(env, array, 0, (jsize)count, values);
-        (*env)->CallStaticVoidMethod(env, bridge, panels_to, array);
-        (*env)->DeleteLocalRef(env, array);
+    wake_with(values, count);
+}
+
+// The stage as `find_stage` (stage.blood) lays it out: 14 numbers, then six for each mark.
+void next_set_stage(const float *v, uint64_t count) {
+    if (count != 14 + STAGE_MARKS * 6) return;
+    OpagentStage s = {
+        .clock_x = v[0], .clock_y = v[1], .clock_w = v[2], .clock_h = v[3], .digits = (uint32_t)v[4],
+        .home = v[5], .sessions = v[6], .sheet = v[7], .other = v[8], .text = v[9], .needs = (uint32_t)v[10],
+        .mark_count = (uint32_t)v[11], .weather = (uint32_t)v[12], .night = (uint32_t)v[13],
+    };
+    for (uint32_t i = 0; i < STAGE_MARKS; i++) {
+        const float *m = v + 14 + i * 6;
+        s.marks[i] = (OpagentMark){ m[0], m[1], m[2], m[3], (uint32_t)m[5], m[4] };
     }
-    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    float panels[MOST_PANELS * EACH];
+    pthread_mutex_lock(&lock);
+    stage_now = s;
+    staged = true;
+    give_stage();
+    const uint32_t many = panel_count * EACH;
+    memcpy(panels, panels_now, many * sizeof(float));
+    pthread_mutex_unlock(&lock);
+    // As for the panels: the scene's thread may be resting, and only it can start its vsyncs again.
+    wake_with(panels, many);
 }
 
 static _Thread_local Hint scene_hint; // the scene's thread only, as are the calls that use it
@@ -186,7 +225,7 @@ static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jflo
 static void scene_kind(JNIEnv *env, jclass type, jlong handle, jint next) {
     (void)env, (void)type;
     // An older scene knows two kinds.
-    if (next < 0 || next > (set_panels ? 2 : (jint)SCENE_SIGNAL)) return;
+    if (next < 0 || next > (set_panels ? (jint)SCENE_WORLD : (jint)SCENE_SIGNAL)) return;
     pthread_mutex_lock(&lock);
     const bool other = atomic_exchange(&kind, (uint32_t)next) != (uint32_t)next;
     if (showing == scene_of(handle) && told) {
@@ -213,6 +252,7 @@ static void scene_panels(JNIEnv *env, jclass type, jlong handle, jfloatArray val
     (void)env, (void)type, (void)handle, (void)values;
     pthread_mutex_lock(&lock);
     give_panels();
+    give_stage();
     pthread_mutex_unlock(&lock);
 }
 
@@ -261,18 +301,19 @@ static void scene_stir(JNIEnv *env, jclass type, jlong handle) {
 static void scene_pet(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
     (void)type;
     if (!set_pet) return;
-    jfloat v[16];
+    jfloat v[17];
     if (!values) {
         set_pet(scene_of(handle), NULL);
         return;
     }
-    if ((*env)->GetArrayLength(env, values) != 16) return;
-    (*env)->GetFloatArrayRegion(env, values, 0, 16, v);
+    if ((*env)->GetArrayLength(env, values) != 17) return;
+    (*env)->GetFloatArrayRegion(env, values, 0, 17, v);
     const OpagentPet pet = {
         .state = (uint32_t)v[0], .weather = (uint32_t)v[1], .hat = (uint32_t)v[2], .calm = (uint32_t)v[3],
         .touches = (uint32_t)v[4], .busy = v[5], .look_x = v[6], .look_y = v[7], .feet = v[8], .tall = v[9],
         .shown = (uint32_t)v[10], .cheap = (uint32_t)v[11], .kind = (uint32_t)v[12],
         .roams = (uint32_t)v[13], .head = v[14], .feel = (uint32_t)v[15],
+        .x = v[16],
     };
     set_pet(scene_of(handle), &pet);
 }

@@ -5,10 +5,11 @@ namespace next.apps
 
 /// A message names its app by `ui.key` of the app's key: a message has to be a plain value.
 @derive(Copy)
-pub enum Msg { Launch { app: ui.Id }, Undo, Keep }
+pub enum Msg { Launch { app: ui.Id, at: u64 }, Undo, Keep }
 
-/// An icon following a finger to the right, to be hidden.
-pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0 }
+/// An icon following a finger to the right, to be hidden. `at` is its place in the grid: an app can stand in it twice,
+/// and only the one touched moves.
+pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0, pub at: u64 = 0 }
 
 pub struct State {
     pub swipe: Option<Swipe> = .None
@@ -20,15 +21,12 @@ pub struct State {
     pub launched_ns: u64 = 0
 }
 
-/// Four across, three when the owner's text is large, so names stay whole.
-priv fn columns(c: next.Ctx) -> u64 { if c.look.font(.Meta).size_pt > 18.0 { 3u64 } else { 4u64 } }
+priv fn columns(c: next.Ctx) -> u64 { next.apps_stage.row(c).columns }
 
+/// The icon of the dock's size, and the sides of the sheet's own parts.
 const ICON: f32 = 48.0
 const SIDE: f32 = 16.0
-/// The height of one row of the grid.
-pub const ROW: f32 = 92.0
-/// Large text makes the rows taller rather than the pictures smaller.
-priv fn row_height(c: next.Ctx) -> f32 { std.num.max<f32>(ROW, ICON + c.look.font(.Meta).line_height + 22.0) }
+pub fn row_height(c: next.Ctx) -> f32 { next.apps_stage.row(c).high }
 
 /// Two taps closer than this are one.
 pub const AGAIN_NS: u64 = 600000000
@@ -47,34 +45,42 @@ priv fn cell_id(row: u64, key: str) -> ui.Id { grid_id().child("rows").index(row
 /// field nobody has does nothing else.
 pub fn redraw(mut out: next.Out) { out.go(.Write { field: "", text: "" }) }
 
-/// How far a finger has pushed a control in, 0 to 1, with the theme's own spring.
-priv fn pressed<Msg>(mut v: ui.View<Msg>, c: next.Ctx, id: ui.Id) -> f32 {
-    v.spring("press", if c.look.held == id { 1.0 } else { 0.0 }, c.look.press)
-}
+/// How an icon stands in a stage: at a set height in its cell, on the scene. Off: centred, as Signal, Land and Glass have it.
+@derive(Copy)
+pub struct Stand { pub on: bool = false, pub top: f32 = 0.0, pub gap: f32 = 6.0, pub shadow: bool = false }
 
 /// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack. A press takes
-/// the theme's character: the edge lights, the icon gives way, or both.
-pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg) {
-    let id = v.scope_id().child("go")
-    let down = pressed(mut v, c, id)
-    let held = std.num.clamp(down, 0.0, 1.0)
+/// the theme's character: the edge lights, the icon gives way, or both. None of it builds the tree again: the engine
+/// paints the light and `Frame.note_press` shrinks the picture.
+pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg, stand: Stand = Stand {}) {
+    let clear = ui.Color.clear()
     let go = v.style(ui.Style {
-        color: .Some(ui.Color.clear()), pressed_color: .Some(ui.Color.clear()), radius: c.look.corner_control,
-        bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0 * held)), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0 * held)),
-        border_w: c.look.press_edge, border: .Some(c.look.ink.with_alpha(0.8 * held * c.look.press_edge)),
+        color: .Some(clear), pressed_color: .Some(clear), radius: c.look.corner_control,
+        bg: .Some(clear), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)),
+        border_w: c.look.press_edge, border: .Some(clear), pressed_border: .Some(c.look.ink.with_alpha(0.8 * c.look.press_edge)),
     })
     let label = if app.paused { "${app.label}, paused" } else { app.label.clone() }
     v.button_box("go", label, .Fill, .Fill, go, move press)
-    let give = 1.0 - 2.5 * c.look.press_scale * down
-    v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+    if stand.shadow {
+        // What it rests on the page by: under the picture, and gone with it as it lifts.
+        v.col("contact", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: stand.top + size - 5.0 } }) { mut v =>
+            v.decorative()
+            let soft = v.style(ui.Style { bg: .Some(c.look.ink.with_alpha(0.10)), radius: 3.0, shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.22 })
+            v.rect("shadow", ui.Box { w: .Fixed { pt: size * 0.64 }, h: .Fixed { pt: 5.0 }, style: soft })
+        }
+    }
+    let place = if stand.on { ui.Box { w: .Fill, h: .Fill, align: .Center, gap: stand.gap, pad: ui.Insets { top: stand.top } } }
+        else { ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0 } }
+    v.col("face", place) { mut v =>
         let image = c.icons.image(app.icon)
         // Signal's squared corners, Land's and Glass's round ones: an app with no picture still belongs to its theme.
         let corner = std.num.min<f32>(c.look.corner_panel, size / 2.0)
         let fade: f32 = if app.paused { 0.45 } else { 1.0 }
         if image.is_none() {
+            // In a niche of His world it is a solid thing that stands there, not a grey film over it.
             let tile = v.style(ui.Style {
-                radius: corner, bg: .Some(c.look.ink.with_alpha(0.14)),
-                border_w: c.look.edge_w, border: .Some(c.look.edge), opacity: fade, scale: give,
+                radius: corner, bg: .Some(if stand.on && c.look.stage is .World { c.look.panel.with_alpha(1.0) } else { c.look.ink.with_alpha(0.14) }),
+                border_w: c.look.edge_w, border: .Some(c.look.edge), opacity: fade,
             })
             v.col("letter", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center, style: tile }) { mut v =>
                 // Sized by the tile, not by the owner's text size: it stands for a picture.
@@ -83,14 +89,17 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
             }
             v.decorative()
         } else {
-            v.image_styled("image", ui.Size { w: size, h: size }, image, v.style(ui.Style { radius: size / 2.0, opacity: fade, scale: give }))
+            v.image_styled("image", ui.Size { w: size, h: size }, image, v.style(ui.Style { radius: size / 2.0, opacity: fade }))
         }
         if named {
-            let ink = if app.paused { c.look.soft.with_alpha(0.6) } else { c.look.ink }
-            v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
+            // On the scene a paused name stays solid: it has no ground to be faint on.
+            let ink = if !app.paused { c.look.ink } else if stand.on { c.look.soft } else { c.look.soft.with_alpha(if c.look.light { 0.9 } else { 0.6 }) }
+            let font = next.apps_stage.name_font(c)
+            let tall = font.line_height * next.apps_stage.row(c).lines.to_f32()
+            v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0), align: .Center }) { mut v =>
                 v.decorative()
-                let name = v.style(ui.Style { color: .Some(ink), font: c.look.font(.Meta, .Center) })
-                v.text_box("name", app.label, .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, name)
+                let name = v.style(ui.Style { color: .Some(ink), font })
+                v.text_box("name", app.label, if tall > font.line_height { .Hug } else { .Fill }, .Fixed { pt: tall }, name)
             }
         }
     }
@@ -117,15 +126,15 @@ pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Ms
     }
 }
 
-priv fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide: f32) {
-    let dx: f32 = if s.swipe is .Some(w) { if w.key == app.key { w.dx } else { 0.0 } } else { 0.0 }
+pub fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64, app: next.AppRow, wide: f32, size: f32 = ICON, stand: Stand = Stand {}) {
+    let dx: f32 = if s.swipe is .Some(w) { if w.key == app.key && w.at == i { w.dx } else { 0.0 } } else { 0.0 }
     // Follows the finger at once, and springs home with the theme's motion when let go.
     let at = v.spring("x", dx, if dx > 0.0 { FOLLOW } else { c.look.r#move })
     let x = std.num.max<f32>(0.0, at)
     let shown = 1.0 - std.num.clamp(x / wide, 0.0, 0.85)
     v.stack("shift", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: x }, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
         v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
-            icon(mut v, c, app, ICON, true, .Launch { app: ui.key(app.key) })
+            icon(mut v, c, app, size, true, .Launch { app: ui.key(app.key), at: i }, stand)
         }
     }
 }
@@ -136,35 +145,243 @@ pub const FOLLOW: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
 }
 
-priv fn row_count(c: next.Ctx) -> u64 { (c.model.grid.len() + columns(c) - 1) / columns(c) }
+/// The rows of the most used part, which ends with its row: A to Z starts a new one.
+pub fn top_rows(c: next.Ctx) -> u64 { (c.model.top + columns(c) - 1) / columns(c) }
 
-/// The rows a grid scrolled by `offset` and no taller than `view` can show. A list that has just become shorter is
-/// still scrolled past its end until the next layout, so the last rows count as in view then.
-pub fn in_view(c: next.Ctx, offset: f32, view: f32) -> (u64, u64) {
-    let rows = row_count(c)
-    let high = row_height(c)
-    let fit = std.num.min<u64>((std.num.max<f32>(view, 0.0) / high).to_u64() + 2, rows)
-    let first = std.num.min<u64>((std.num.max<f32>(offset - 4.0, 0.0) / high).to_u64(), rows - fit)
-    (first, first + fit)
+pub fn row_count(c: next.Ctx) -> u64 { top_rows(c) + (c.model.grid.len() - c.model.top + columns(c) - 1) / columns(c) }
+
+/// The places in the grid that row `r` holds, from the first to past the last.
+pub fn row_apps(c: next.Ctx, r: u64) -> (u64, u64) {
+    let cols = columns(c)
+    let (from, end) = if r < top_rows(c) { (r * cols, c.model.top) } else { (c.model.top + (r - top_rows(c)) * cols, c.model.grid.len()) }
+    let from_at = std.num.min<u64>(from, end)
+    (from_at, std.num.min<u64>(from_at + cols, end))
 }
 
-/// The air over the first row at rest.
-const LEAD: f32 = 12.0
-/// A row has gone by the time its name is this near the grid's top edge, and is whole this much further down.
-const GONE: f32 = 6.0
-const FADE: f32 = 32.0
+/// The row that holds place `at` of the grid.
+pub fn row_of(c: next.Ctx, at: u64) -> u64 {
+    if at < c.model.top { at / columns(c) } else { top_rows(c) + (at - c.model.top) / columns(c) }
+}
 
-/// Fades each row out as its name nears the search field. Once a frame, and only what is painted changes.
-pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>) {
+/// The words over each of the two parts, and the room they take.
+pub const MOST_WORDS: str = "Most used"
+pub const REST_WORDS: str = "A to Z"
+pub fn head_high(c: next.Ctx) -> f32 { if c.model.top == 0 { 0.0 } else { std.num.min<f32>(c.look.pt(13.0), 22.0) * 1.4 + 10.0 } }
+
+/// Where row `r` starts in the list.
+pub fn row_top(c: next.Ctx, r: u64) -> f32 {
+    let between = if c.model.top > 0 && r >= top_rows(c) { head_high(c) } else { 0.0 }
+    lead(c) + between + r.to_f32() * row_height(c)
+}
+
+/// The air over the first row at rest, the first words in it. Strand's ribbon lies along the top, so there the list
+/// starts under it, and the room scrolls away with the list.
+pub fn lead(c: next.Ctx) -> f32 {
+    if c.look.stage is .Strand { std.num.max<f32>(12.0, c.height * RIBBON - c.top + std.num.max<f32>(12.0, head_high(c))) }
+    else { std.num.max<f32>(12.0, head_high(c)) }
+}
+
+/// The words over one part of the list, a heading to TalkBack.
+pub fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, key: str, words: str, high: f32) {
+    let size = std.num.min<f32>(c.look.pt(13.0), 22.0)
+    let font = ui.Font { size_pt: size, line_height: size * 1.4, letter_spacing: 0.0, ..c.look.font(.Meta) }
+    let side = next.apps_stage.row(c).side + 12.0
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: high }, justify: .End, pad: ui.Insets { left: side, right: side, bottom: 2.0 } }) { mut v =>
+        if c.model.top == 0 { return }
+        v.text_box("of", words, .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.ink), font }))
+        v.describe_heading()
+    }
+}
+
+/// With less than this share of a row inside the grid it is not seen.
+const GONE: f32 = 0.35
+
+/// How much further down than the one above it each row starts, and how many rows do so.
+const STAGGER: f32 = 26.0
+const STAGGERED: u64 = 7
+/// How far down the window Strand's ribbon reaches, as a share of its height, and how long a row takes to go before it.
+const RIBBON: f32 = 0.15
+const UNDER: f32 = 24.0
+/// The room over a heading's words, in its box.
+const HEAD_AIR: f32 = 8.0
+
+/// Fades each row out as it leaves the grid, at the top and over the letter line, and while the sheet is `p` of the way
+/// up, holds it back by its place, so that the grid gathers under the finger. Once a frame, and only what is painted
+/// changes.
+pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, pull: f32) {
     let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
-    let high = row_height(c)
+    let at = next.apps_stage.row(c)
+    let high = at.high
+    // The icon and its name: what of a row is seen.
+    let body = at.icon + at.gap + next.apps_stage.name_font(c).line_height * at.lines.to_f32()
+    // Up to the grid's foot, or while the sheet is on its way, to where the window over the dock cuts it.
+    let view: f32 = c.height
+    let under: f32 = 0.0
+    if w.rect_of(grid_id()) is .Some(r) {
+        view = r.h
+        if c.look.stage is .Strand { under = c.height * RIBBON - r.y }
+        if w.rect_of(next.within(.Apps).child("sheet")) is .Some(s) { view = std.num.min<f32>(view, pull - c.top - 8.0 - (r.y - s.y)) }
+    }
+    let first = (std.num.max<f32>(offset, 0.0) / std.num.max<f32>(high, 1.0)).to_u64()
     for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
-        let name = LEAD + (r.to_f32() + 1.0) * high - offset - 20.0
-        next.home.move_to(mut w, grid_id().child("rows").index(r), .Alpha, ui.clamp01((name - GONE) / FADE))
+        let i = std.num.min<u64>(if r > first { r - first } else { 0u64 }, STAGGERED).to_f32()
+        let held = (1.0 - ui.clamp01(p)) * i * STAGGER
+        let top = row_top(c, r) + at.top - offset + held
+        let inside = std.num.min<f32>(top + body, view) - std.num.max<f32>(top, 0.0)
+        let seen = ui.clamp01((inside / body - GONE) / (1.0 - GONE))
+        // Under Strand's ribbon a row is gone before it reaches it.
+        if c.look.stage is .Strand { seen = std.num.min<f32>(seen, ui.clamp01((top - under) / UNDER)) }
+        let come = ui.clamp01((p - i * 0.05) / 0.45)
+        let id = grid_id().child("rows").index(r)
+        next.home.move_to(mut w, id, .Alpha, seen * come)
+        next.home.move_to(mut w, id, .Y, held)
+    }
+    if c.model.top == 0 { return }
+    let tall = head_high(c)
+    for (key, r) in [("most", 0u64), ("rest", top_rows(c))] {
+        let i = std.num.min<u64>(if r > first { r - first } else { 0u64 }, STAGGERED).to_f32()
+        let held = (1.0 - ui.clamp01(p)) * i * STAGGER
+        let top = row_top(c, r) - tall - offset + held
+        let edge = if c.look.stage is .Strand { under } else { 0.0 }
+        // Under the ribbon it is the words that count: they stand at the foot of their box, `HEAD_AIR` down it.
+        let seen = if c.look.stage is .Strand { ui.clamp01((top + HEAD_AIR - edge) / HEAD_AIR) } else { ui.clamp01(top / (tall * 0.5) + 1.0) }
+        let id = grid_id().child("rows").child(key)
+        next.home.move_to(mut w, id, .Alpha, seen * ui.clamp01((p - i * 0.05) / 0.45) * if top + tall <= view { 1.0 } else { 0.0 })
+        next.home.move_to(mut w, id, .Y, held)
+    }
+}
+
+/// The height of the letter line at the foot of the open sheet. It is the dock's grip, which the line takes over.
+pub const LETTERS: f32 = 48.0
+const LETTER_SIDE: f32 = 12.0
+const MARK: f32 = 10.0
+/// The short fade over the grid's two cut edges.
+const VEIL: f32 = 28.0
+
+/// Whether the drawer has one flat ground to fade into. Cast and His world show the scene there: rows fade by alpha.
+priv fn flat(c: next.Ctx) -> bool { c.look.stage is .Plain || c.look.stage is .Strand }
+pub const NEXT_LETTER: str = "Next letter"
+pub const LAST_LETTER: str = "Previous letter"
+
+pub fn letters_id() -> ui.Id { next.within(.Apps).child("sheet").child("letters").child("jump") }
+
+/// Which letter a finger at `x` is on.
+pub fn letter_at(c: next.Ctx, x: f32) -> Option<u64> {
+    let n = c.model.letters.len()
+    if n == 0 { return .None }
+    let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
+    .Some(std.num.min<u64>(std.num.max<f32>((x - LETTER_SIDE) / each, 0.0).to_u64(), n - 1))
+}
+
+/// How far the grid is scrolled with letter `at` at its top.
+pub fn letter_offset(c: next.Ctx, at: u64) -> f32 {
+    if at >= c.model.letters.len() { return 0.0 }
+    let r = row_of(c, c.model.letters[at].at)
+    // Under Strand's ribbon a row stands where the first one rests. The first row of A to Z keeps its words over it.
+    let clear = if c.look.stage is .Strand { lead(c) } else { 8.0 }
+    let room = if r == top_rows(c) { std.num.max<f32>(clear, head_high(c) + 8.0) } else { clear }
+    std.num.max<f32>(0.0, row_top(c, r) - room)
+}
+
+/// One line of the letters there are, one TalkBack item, and over each the large one that shows above a finger.
+pub fn letter_line<Msg>(mut v: ui.View<Msg>, c: next.Ctx, move none: Msg) {
+    let n = c.model.letters.len()
+    v.stack("letters", ui.Box { w: .Fill, h: .Fixed { pt: LETTERS } }) { mut v =>
+        if n == 0 { return }
+        let clear = ui.Color.clear()
+        let quiet = v.style(ui.Style { bg: .Some(clear), color: .Some(clear), pressed_bg: .Some(clear), pressed_color: .Some(clear), hover_bg: .Some(clear) })
+        v.button_box("jump", "Jump to a letter", .Fill, .Fill, quiet, move none)
+        let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
+        let size: f32 = std.num.max<f32>(11.0, std.num.min<f32>(c.look.pt(13.0), std.num.min<f32>(each * 1.15, 22.0)))
+        let small = v.style(ui.Style { color: .Some(c.look.ink), font: ui.Font { size_pt: size, line_height: size * 1.3, letter_spacing: 0.0, ..c.look.font(.Meta, .Center) } })
+        let large = v.style(ui.Style { color: .Some(c.look.ink), font: ui.Font { size_pt: 34.0, line_height: 44.0, letter_spacing: 0.0, ..c.look.font(.Title, .Center) } })
+        let disc = v.style(ui.Style { bg: .Some(c.look.panel.with_alpha(1.0)), radius: 32.0, border_w: 1.0, border: .Some(c.look.soft) })
+        // Drawn by the line and moved up onto the grid's foot and head; a plain box takes no touch.
+        if flat(c) {
+            let solid = c.look.panel.with_alpha(1.0)
+            let none = solid.with_alpha(0.0)
+            let pad = ui.Insets.xy(1.0, 0.0)
+            v.col("low", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
+                v.decorative()
+                v.rect("veil", ui.Box { w: .Fill, h: .Fixed { pt: VEIL }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: solid, vertical: true }) }) })
+            }
+            // Not over Strand's ribbon, where the rows go by themselves.
+            if c.look.stage is .Plain { v.col("high", ui.Box { w: .Fill, h: .Hug, pad }) { mut v =>
+                v.decorative()
+                v.rect("veil", ui.Box { w: .Fill, h: .Fixed { pt: VEIL }, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: solid, to: none, vertical: true }) }) })
+            } }
+        }
+        // Under the letter the list is at.
+        let mark = v.style(ui.Style { bg: .Some(c.look.ink), radius: 1.5 })
+        v.col("at", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { bottom: 8.0 } }) { mut v =>
+            v.decorative()
+            v.rect("here", ui.Box { w: .Fixed { pt: MARK }, h: .Fixed { pt: 3.0 }, style: mark })
+        }
+        for i in 0..n {
+            let l = c.model.letters[i]
+            v.col_ix(i, ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: LETTER_SIDE + i.to_f32() * each } }) { mut v =>
+                v.decorative()
+                v.col("small", ui.Box { w: .Fixed { pt: each }, h: .Hug }) { mut v => v.text_box("of", l.of.clone(), .Fill, .Hug, small) }
+            }
+        }
+        v.stack("bigs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+            for i in 0..n {
+                v.stack_ix(i, ui.Box { w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 64.0 } }) { mut v =>
+                    v.col("disc", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: disc }) { mut v => v.text_box("of", c.model.letters[i].of.clone(), .Fill, .Hug, large) }
+                }
+            }
+        }
+    }
+}
+
+/// The letter of the grid's top row at scroll `offset`: none while the most used apps are there.
+pub fn letter_here(c: next.Ctx, offset: f32) -> Option<u64> {
+    let n = c.model.letters.len()
+    if n == 0 || offset + 8.0 < letter_offset(c, 0) { return .None }
+    let here: u64 = 0
+    for i in 1..n { if letter_offset(c, i) <= offset + 8.0 && letter_offset(c, i) > letter_offset(c, here) { here = i } }
+    .Some(here)
+}
+
+/// The line's motion: it comes with the sheet's last part; letters near a finger swell and the one it is on stands large
+/// above it.
+pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Option<f32>) {
+    let n = c.model.letters.len()
+    if n == 0 { return }
+    let line = next.within(.Apps).child("sheet").child("letters")
+    next.home.move_to(mut w, line, .Alpha, ui.clamp01((p - 0.6) / 0.4))
+    let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
+    let scrolled = w.eph.scroll_at(grid_id(), w.now_ns).x
+    next.home.move_to(mut w, line.child("low"), .Y, -VEIL)
+    if w.rect_of(grid_id()) is .Some(g) { next.home.move_to(mut w, line.child("high"), .Y, -g.h) }
+    next.home.move_to(mut w, line.child("high"), .Alpha, ui.clamp01(scrolled / VEIL))
+    let on: Option<u64> = if finger is .Some(x) { letter_at(c, x) } else { .None }
+    // The first letter of the last row that has reached the top.
+    let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
+    let here: u64 = if letter_here(c, offset) is .Some(i) { i } else { 0u64 }
+    // Over the first letter are the most used apps, which have none.
+    next.home.move_to(mut w, line.child("at").child("here"), .Alpha, if letter_here(c, offset) is .Some(_) { 1.0 } else { 0.0 })
+    next.home.move_to(mut w, line.child("at").child("here"), .X, LETTER_SIDE + (here.to_f32() + 0.5) * each - MARK * 0.5)
+    for i in 0..n {
+        let mid = LETTER_SIDE + (i.to_f32() + 0.5) * each
+        let near: f32 = if finger is .Some(x) { ui.clamp01(1.0 - std.f32.abs(x - mid) / 48.0) } else { 0.0 }
+        let small = line.index(i).child("small")
+        next.home.move_to(mut w, small, .Scale, 1.0 + 0.7 * near)
+        next.home.move_to(mut w, small, .Y, -12.0 * near)
+        let big = line.child("bigs").index(i)
+        next.home.move_to(mut w, big, .Alpha, if on == .Some(i) { 1.0 } else { 0.0 })
+        if finger is .Some(x) {
+            if on == .Some(i) {
+                next.home.move_to(mut w, big, .X, std.num.clamp(x - 32.0, 4.0, c.width - 68.0))
+                next.home.move_to(mut w, big, .Y, -112.0)
+            }
+        }
     }
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !(c.look.stage is .Plain) && next.apps_stage.draw(s, c, mut v) { return }
     let apps = c.model.apps
     let shown = c.model.grid
     let rows = row_count(c)
@@ -176,34 +393,34 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             // Search is in the dock, just above.
             if s.gone is .Some(g) { undo_bar(mut v, c, g.label, .Undo, .Keep) }
         }
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 0.0 } }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
                 // At rest the first row starts below the fade.
-                v.spacer("lead", .Fill, .Fixed { pt: LEAD })
-                v.spacer("above", .Fill, .Fixed { pt: from.to_f32() * row_height(c) })
+                head(mut v, c, "most", MOST_WORDS, lead(c))
+                v.spacer("above", .Fill, .Fixed { pt: row_top(c, from) - lead(c) })
                 for r in from..to {
+                    if r == top_rows(c) { head(mut v, c, "rest", REST_WORDS, head_high(c)) }
                     v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
-                        for k in 0..columns(c) {
-                            let at = r * columns(c) + k
-                            if at < shown.len() {
-                                let app = apps[shown[at]]
-                                v.stack(app.key, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v => cell(s, c, mut v, app, wide) }
-                            }
+                        let (first, end) = row_apps(c, r)
+                        for at in first..end {
+                            let app = apps[shown[at]]
+                            v.stack(app.key, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v => cell(s, c, mut v, at, app, wide, next.apps_stage.row(c).icon) }
                         }
                     }
                 }
-                v.spacer("below", .Fill, .Fixed { pt: (rows - to).to_f32() * row_height(c) })
+                v.spacer("below", .Fill, .Fixed { pt: row_top(c, rows) - row_top(c, to) })
             }
         }
+        letter_line(mut v, c, .Keep)
     }
 }
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
-        .Launch { app: asked } => {
+        .Launch { app: asked, at } => {
             if c.now_ns >= s.launched_ns && c.now_ns - s.launched_ns < AGAIN_NS && s.launched_ns != 0 { return }
-            if find(c, asked) is .Some((id, app)) {
+            if find(c, asked, at) is .Some((id, app)) {
                 s.launched_ns = c.now_ns
                 out.launch(app.key, picture_id(c, id, app))
             }
@@ -216,22 +433,34 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
     }
 }
 
-/// The box and the app of `key`, where the grid draws it now.
-priv fn find(c: next.Ctx, asked: ui.Id) -> Option<(ui.Id, next.AppRow)> {
-    for at in 0..c.model.grid.len() {
-        let app = c.model.apps[c.model.grid[at]]
-        if ui.key(app.key) == asked { return .Some((cell_id(at / columns(c), app.key).child("shift").child("cell"), app.clone())) }
+/// The button of the app at place `at`.
+priv fn button_id(c: next.Ctx, at: u64, key: str) -> ui.Id { cell_id(row_of(c, at), key).child("shift").child("cell").child("go") }
+
+/// The box and the app that was tapped at place `at`; where the list has changed since, wherever `asked` is now.
+priv fn find(c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)> {
+    let n = c.model.grid.len()
+    for i in 0..n + 1 {
+        let place = if i == 0 { at } else { i - 1 }
+        if place >= n { continue }
+        let app = c.model.apps[c.model.grid[place]]
+        if ui.key(app.key) == asked { return .Some((cell_id(row_of(c, place), app.key).child("shift").child("cell"), app.clone())) }
     }
     .None
 }
 
-/// The app whose button is `id`, or none if the list has changed since it was drawn.
-priv fn under(c: next.Ctx, id: ui.Id) -> Option<next.AppRow> {
+/// The place and the app whose button is `id`, or none if the list has changed since it was drawn.
+priv fn under(c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
     for at in 0..c.model.grid.len() {
         let app = c.model.apps[c.model.grid[at]]
-        if cell_id(at / columns(c), app.key).child("shift").child("cell").child("go") == id { return .Some(app.clone()) }
+        if button_id(c, at, app.key) == id { return .Some((at, app.clone())) }
     }
     .None
+}
+
+/// The picture inside the button `id`, if that is an app's in the grid.
+pub fn pressed_picture(c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
+    let .Some((at, app)) = under(c, id) else { return .None }
+    .Some(picture_id(c, cell_id(row_of(c, at), app.key).child("shift").child("cell"), app))
 }
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
@@ -246,13 +475,13 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     match t.phase {
         // The menu has its own layer; the finger that opened it does nothing more.
         .Hold => {
-            if under(c, t.id) is .Some(app) {
+            if under(c, t.id) is .Some((_, app)) {
                 s.held = true
                 menu(app.key, mut out)
             }
         }
         .Act => {
-            let .Some(app) = under(c, t.id) else { return }
+            let .Some((_, app)) = under(c, t.id) else { return }
             if c.action == SHORTCUTS { menu(app.key, mut out) }
             else if c.action == HIDE {
                 out.send(.Hide { key: app.key.clone() })
@@ -263,11 +492,11 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         .Move => {
             if s.held { return }
             if s.swipe is .Some(w) {
-                s.swipe = .Some(Swipe { key: w.key.clone(), label: w.label.clone(), dx: t.dx })
+                s.swipe = .Some(Swipe { key: w.key.clone(), label: w.label.clone(), dx: t.dx, at: w.at })
                 redraw(mut out)
             } else if t.dx > 0.0 && std.f32.abs(t.dx) > std.f32.abs(t.dy) {
-                if under(c, t.id) is .Some(app) {
-                    s.swipe = .Some(Swipe { key: app.key.clone(), label: app.label.clone(), dx: t.dx })
+                if under(c, t.id) is .Some((at, app)) {
+                    s.swipe = .Some(Swipe { key: app.key.clone(), label: app.label.clone(), dx: t.dx, at })
                     redraw(mut out)
                 }
             }
@@ -275,7 +504,8 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         .End | .Cancel => {
             s.held = false
             let .Some(w) = std.mem.replace(mut s.swipe, .None) else { return }
-            let wide = (c.width - 2.0 * SIDE) / columns(c).to_f32()
+            let side = next.apps_stage.row(c).side
+            let wide = (c.width - 2.0 * side) / columns(c).to_f32()
             if t.phase is .End && next.gesture.swiped(t.dx, t.vx, wide, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
                 out.send(.Hide { key: w.key.clone() })
                 s.gone = .Some(w)
@@ -294,11 +524,14 @@ priv fn menu(key: str, mut out: next.Out) {
 }
 
 pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
-    let end = std.num.min<u64>(c.rows_to * columns(c), c.model.grid.len())
-    for at in std.num.min<u64>(c.rows_from * columns(c), end)..end {
-        let app = c.model.apps[c.model.grid[at]]
-        let id = cell_id(at / columns(c), app.key).child("shift").child("cell").child("go")
-        list.push(ui.android.ReaderAction { id, label: SHORTCUTS })
-        list.push(ui.android.ReaderAction { id, label: HIDE })
+    list.push(ui.android.ReaderAction { id: letters_id(), label: NEXT_LETTER })
+    list.push(ui.android.ReaderAction { id: letters_id(), label: LAST_LETTER })
+    for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
+        let (first, end) = row_apps(c, r)
+        for at in first..end {
+            let id = button_id(c, at, c.model.apps[c.model.grid[at]].key)
+            list.push(ui.android.ReaderAction { id, label: SHORTCUTS })
+            list.push(ui.android.ReaderAction { id, label: HIDE })
+        }
     }
 }

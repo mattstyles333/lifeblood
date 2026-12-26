@@ -78,8 +78,9 @@ internal data class PetInput(
  * Where `PetPlace` puts him, as parts of the window's height: his feet, and how tall. [shown] is false with no room.
  * [roams]: he may move or be back before the pager rests, so the scene keeps what it draws him with.
  * [head]: how far above his feet what he holds may reach, so that it stays under the status bar; 0 is no limit.
+ * [x]: where his feet stand across, as a part of the window's width; 0 is the middle.
  */
-internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f)
+internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f, val x: Float = 0f)
 
 private const val IDLE = 0
 private const val ASLEEP = 1
@@ -210,6 +211,8 @@ private const val RAIN = 1
 private const val SUN = 2
 private const val COLD = 3
 private const val SNOW = 4
+private const val CLOUD = 5
+private const val FOG = 6
 private const val COLD_C = 5.0
 
 /**
@@ -228,6 +231,8 @@ internal fun petWeather(weather: Weather?, place: PlaceState, nowMs: Long): Int 
         weather.sky == Sky.Unknown -> DRY
         weather.tempC <= COLD_C -> COLD
         weather.sky == Sky.Clear && rise != null && set != null && nowMs in rise until set -> SUN
+        weather.sky == Sky.Cloudy -> CLOUD
+        weather.sky == Sky.Fog -> FOG
         else -> DRY
     }
 }

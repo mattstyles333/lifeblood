@@ -54,6 +54,9 @@ object Bridge {
     /** Every app icon in one binary batch, as Icons.kt writes it. An id it doesn't list is gone. */
     const val ICONS = 30
 
+    /** Pictures of the looks, in the form of [ICONS]. */
+    const val STILLS = 31
+
     /** Go to a page; with "reset", close everything first. */
     const val ROUTE = 40
 

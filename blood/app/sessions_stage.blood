@@ -1,0 +1,353 @@
+/// The Sessions page in Strand, Cast and His world: one large title, the oldest ask large, and each row beside the
+/// place where the scene draws its branch, capsule or machine. The rows, their presses, swipes and peek are
+/// `sessions.row`'s own, under the same ids as today's page; only the words and what stands round them differ.
+namespace next.sessions_stage
+
+/// Cast's mark: the capsule's box, and the long glass above the title.
+const CAPSULE_W: f32 = 112.0
+const CAPSULE_H: f32 = 56.0
+const GLASS_H: f32 = 66.0
+/// The room above and below the glass: a clear gap over the title.
+const GLASS_OVER: f32 = 40.0
+const GLASS_UNDER: f32 = 12.0
+/// His world: the room above a shelf's words where its machine stands.
+const MACHINE: f32 = 50.0
+/// Strand: the share of the window left to the strand, less at large text.
+const STRAND_SIDE: f32 = 0.38
+const STRAND_SIDE_LARGE: f32 = 0.28
+/// The state line's size, in sp.
+const STATE: f32 = 15.5
+/// The grey of the words on His world's shelves, by day and by night: the theme's measures under 4.5:1 there.
+const SHELF_SOFT: u32 = 0x2E2A27
+const SHELF_SOFT_NIGHT: u32 = 0xCFC8C0
+/// More rows than this and the groups are named to the eye too.
+const LONG: u64 = 8
+/// How far the list fades out above the page marks.
+const LIST_END: f32 = 28.0
+
+/// Text more than a third larger than usual.
+priv fn large(look: kit.Look) -> bool { look.pt(look.body.size) > look.body.size * 1.3 }
+
+/// The look with its title and body roles at this page's sizes, in sp.
+priv fn sized(look: kit.Look, title: f32, body: f32) -> kit.Look {
+    let l = look
+    l.title.size = title
+    // Under about 1.15 a wrapped line can be dropped.
+    l.title.line = if look.stage is .Cast { 1.4 } else { 1.3 }
+    l.title.tracking = -0.03
+    l.body.size = body
+    l
+}
+
+priv fn name_size(stage: kit.Stage, lead: bool) -> f32 {
+    match stage {
+        .Strand => if lead { 42.0 } else { 27.0 }
+        .Cast => if lead { 25.0 } else { 21.0 }
+        _ => if lead { 24.0 } else { 20.0 }
+    }
+}
+
+priv fn shelved(look: kit.Look) -> kit.Look {
+    let l = look
+    if l.stage is .World { l.soft = ui.Color.from_rgb(if l.light { SHELF_SOFT } else { SHELF_SOFT_NIGHT }, 1.0) }
+    l
+}
+
+/// Draws the page and says true. While it says false, today's page is drawn.
+pub fn draw(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>) -> bool {
+    let look = c.look
+    let b = s.board
+    let strand = look.stage is .Strand
+    let edge = look.page_pad - next.sessions.INSET
+    let side = if !strand { edge } else { c.width * if large(look) { STRAND_SIDE_LARGE } else { STRAND_SIDE } }
+    v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 8.0, right: 0.0, bottom: c.bottom + next.MARKS_CLEAR + 8.0 } }) { mut v =>
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: 6.0, pad: ui.Insets { left: edge, top: 8.0, right: side, bottom: 24.0 } }) { mut v =>
+                let asks = b.waiting.len()
+                next.sessions.set_in(mut v, look, "above") { mut v =>
+                    heading(mut v, c)
+                    if b.link == "not_set" {
+                        kit.empty(mut v, look, "unset", "Not connected", "Connect to OpenCode to see your agents here.")
+                        kit.button(mut v, look, "connect", "Connect", .Filled, .Connect)
+                    } else {
+                        if b.told != "" { kit.text(mut v, look, "told", .Body, b.told, .Accent) }
+                        if b.clear { kit.button(mut v, look, "clear", "Clear", .Quiet, .Clear, .Hug) }
+                        if next.sessions.note(b.link) != "" {
+                            let said = if b.seen == "" { next.sessions.note(b.link) } else { "${next.sessions.note(b.link)} ${b.seen}." }
+                            kit.text(mut v, look, "note", .Body, said, if b.link == "refused" { .Fail } else { .Soft })
+                        }
+                        if b.link == "refused" { kit.button(mut v, look, "connect", "Connect", .Filled, .Connect) }
+                        if b.held && asks > 0 {
+                            let many = if asks == 1 { "1 ask held. Release it" } else { "$asks asks held. Release them" }
+                            kit.button(mut v, look, "held", many, .Quiet, .Release)
+                        } else if asks > 0 {
+                            // Size, mark and button say it to the eye.
+                            group(mut v, look, "needs", "Needs you", false)
+                        }
+                    }
+                }
+                if b.link != "not_set" {
+                    let long = asks + b.running.len() + b.finished.len() > LONG
+                    if !b.held && asks > 0 {
+                        // The ids of today's ask panel, without the panel: `asked`, `lead`, `body`, then the row.
+                        v.col("asked", ui.Box { w: .Fill, h: .Hug }) { mut v => lead(s, c, mut v, c.width - edge - side - 2.0 * next.sessions.INSET) }
+                        for i in 1..asks { next.sessions.row(s, c, mut v, b.waiting[i], "needs you", .Accent, false, false) }
+                    }
+                    if !b.running.is_empty() {
+                        next.sessions.set_in(mut v, look, "working") { mut v => group(mut v, look, "label", "Working", long) }
+                        for i in 0..b.running.len() {
+                            next.sessions.row(s, c, mut v, b.running[i], "working", .Live, false, true)
+                        }
+                    }
+                    if !b.finished.is_empty() || b.earlier > 0 {
+                        next.sessions.set_in(mut v, look, "finished") { mut v => group(mut v, look, "label", "Finished", long) }
+                        for r in b.finished { next.sessions.row(s, c, mut v, r, if r.failed { "failed" } else { "finished" }, if r.failed { .Fail } else { .Soft }, false, false) }
+                        if b.earlier > 0 {
+                            next.sessions.set_in(mut v, look, "earlier") { mut v => kit.button(mut v, look, "show", "Show ${b.earlier} earlier", .Quiet, .Earlier) }
+                        }
+                    }
+                    next.sessions.set_in(mut v, look, "below") { mut v =>
+                        if asks == 0 && b.running.is_empty() && b.finished.is_empty() && b.earlier == 0 {
+                            kit.empty(mut v, look, "none", "All quiet", "Start a session in OpenCode and it shows here.")
+                        }
+                        if !b.held && asks > 0 { kit.button(mut v, look, "hold", "Hold asks for later", .Quiet, .Release) }
+                    }
+                }
+            }
+        }
+        // Never over the peek card, which is no overlay and would be painted on.
+        // In His world the picture behind is not the theme's ground, so a band of that would be paint on it.
+        if s.peek == "" && !(look.stage is .World && c.model.look.scene) {
+            v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { right: if strand { side } else { 0.0 }, bottom: c.bottom + next.MARKS_CLEAR + 8.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
+                v.decorative()
+                let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.92), vertical: true }) })
+                v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: LIST_END }, style: fade })
+            }
+        }
+        if s.peek != "" {
+            if next.sessions.find(b, s.peek) is .Some(r) { next.sessions.peek_card(s, c, mut v, r) }
+        }
+    }
+    true
+}
+
+/// "Sessions" as large as its share of the window, whatever the text size: it is already far over 200 %. It scrolls
+/// away with the list. Cast's long glass stands above it.
+priv fn heading(mut v: ui.View<next.sessions.Msg>, c: next.Ctx) {
+    let look = c.look
+    let share: f32 = match look.stage {
+        .Strand => 0.75
+        .Cast => 0.66
+        _ => 0.76
+    }
+    let at = ui.Font.sized(100.0, look.title.face)
+    let unit = v.measure_text("Sessions", at) / 100.0
+    let size = if unit > 0.0 { c.width * share / unit } else { look.title.size * 2.0 }
+    if look.stage is .Cast {
+        v.spacer("over_glass", .Fill, .Fixed { pt: GLASS_OVER })
+        v.spacer("mark_floor", .Fill, .Fixed { pt: GLASS_H })
+        v.spacer("under_glass", .Fill, .Fixed { pt: GLASS_UNDER })
+    }
+    let top: f32 = if look.stage is .World { 24.0 } else { 0.0 }
+    let align: ui.Align = if look.stage is .World { .Center } else { .Start }
+    v.col("head", ui.Box { w: .Fill, h: .Hug, align, pad: ui.Insets { top, bottom: 0.0 } }) { mut v =>
+        let style = v.style(ui.Style {
+            color: .Some(look.ink)
+            font: ui.Font { line_height: size * 1.16, letter_spacing: size * -0.03, ..ui.Font.sized(size, look.title.face) }
+        })
+        // Wider than Strand's column: the title alone runs on toward the strand.
+        v.text_box("title", "Sessions", .Fixed { pt: c.width * share + 12.0 }, .Hug, style)
+        v.describe_heading()
+    }
+}
+
+/// A group's name: always a heading to TalkBack, seen only in a long list.
+priv fn group(mut v: ui.View<next.sessions.Msg>, look: kit.Look, key: str, words: str, seen: bool) {
+    if seen { kit.text(mut v, look, key, .Meta, words, .Soft) }
+    else {
+        let gone = v.style(ui.Style { color: .Some(look.ink.with_alpha(0.0)), font: look.font(.Meta) })
+        v.text_box(key, words, .Fill, .Fixed { pt: 1.0 }, gone)
+    }
+    v.describe_heading()
+}
+
+/// The oldest ask, with today's ids (`lead`, `body`, then the row). Cast and His world put its answers at the right
+/// when the name and they fit on one line. In His world they stand on the shelf with it.
+priv fn lead(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>, avail: f32) {
+    let look = c.look
+    let b = s.board
+    let first = b.waiting[0]
+    let answered = first.quick != "" && b.undo == ""
+    let inline = answered && !(look.stage is .Strand) && !large(look) && {
+        let name = sized(look, name_size(look.stage, true), look.body.size)
+        let word = button_look(look).font(.Body)
+        let taken = v.measure_text(first.title, name.font(.Title)) + std.num.max<f32>(v.measure_text(first.quick, word) + 48.0, 96.0) + 16.0
+        let no = if first.decline == "" { 0.0 } else { v.measure_text(first.decline, word) + 56.0 }
+        taken + no <= avail
+    }
+    if look.stage is .World {
+        v.stack("lead", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            // The shelf's face, behind the row and its answers: its machine stands on the top edge.
+            v.col("under", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: MACHINE, bottom: 8.0 } }) { mut v =>
+                v.spacer("mark_ask", .Fill, .Fill)
+            }
+            // No box of its own round these: the row must stay at `lead/body`, where `row_id` looks for it.
+            body(s, c, mut v, first, answered, inline, avail, ui.Insets { top: MACHINE, bottom: 16.0 })
+        }
+    } else {
+        v.col("lead", ui.Box { w: .Fill, h: .Hug }) { mut v => body(s, c, mut v, first, answered, inline, avail, ui.Insets { bottom: 8.0 }) }
+    }
+}
+
+priv fn body(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>, first: next.sessions.Row, answered: bool, inline: bool, avail: f32, pad: ui.Insets) {
+    if inline {
+        v.row("body", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, pad }) { mut v =>
+            next.sessions.row(s, c, mut v, first, "needs you", .Accent, true, false)
+            v.col("quick", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { right: next.sessions.INSET } }) { mut v => quick(mut v, c, first, false, .Hug) }
+        }
+    } else {
+        v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 8.0, pad }) { mut v =>
+            next.sessions.row(s, c, mut v, first, "needs you", .Accent, true, false)
+            if answered {
+                next.sessions.set_in(mut v, c.look, "quick") { mut v =>
+                    let word = button_look(c.look).font(.Body)
+                    let taken = v.measure_text(first.quick, word) + v.measure_text(first.decline, word) + 104.0
+                    quick(mut v, c, first, large(c.look) || taken > avail, if large(c.look) || taken > avail { .Fill } else { .Hug })
+                }
+            }
+        }
+    }
+}
+
+/// The button's word is bold and as large as a row's name.
+priv fn button_look(look: kit.Look) -> kit.Look {
+    let base = name_size(look.stage, false)
+    let l = look
+    l.body.face = look.title.face
+    l.body.size = grown(look, base)
+    l
+}
+
+/// The oldest ask's answers, the ones today's page has, with their words and sending what they send there.
+priv fn quick(mut v: ui.View<next.sessions.Msg>, c: next.Ctx, first: next.sessions.Row, stacked: bool, w: ui.Sizing) {
+    // Keyed by the session and request: a press or focus can't pass to another's answer.
+    if stacked {
+        v.col("answers ${first.open} ${first.ask} ${first.print}", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, c, first, w) }
+    } else {
+        v.row("answers ${first.open} ${first.ask} ${first.print}", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v => answers(mut v, c, first, w) }
+    }
+}
+
+priv fn answers(mut v: ui.View<next.sessions.Msg>, c: next.Ctx, first: next.sessions.Row, w: ui.Sizing) {
+    let look = button_look(c.look)
+    // At least as wide as a comfortable thumb, its place told to the scene.
+    let least: f32 = if w is .Hug { 96.0 } else { 0.0 }
+    v.col("yes_at", ui.Box { w, h: .Hug, min_w: least }) { mut v =>
+        v.col("mark_button", ui.Box { w, h: .Hug, min_w: least }) { mut v =>
+            kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false }, .Fill)
+        }
+    }
+    if first.decline != "" { kit.button(mut v, look, "no", first.decline, .Quiet, .Quick { n: first.n, no: true }, w) }
+}
+
+/// The words of one row, and the mark that goes with them. `sessions.row` draws the press, swipe and Undo round this.
+pub fn words(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool) {
+    let look = shelved(look)
+    // A failed one has the empty mark of one that is done, and says so.
+    let mark = if live { "mark_working" } else if tone is .Accent { "mark_ask" } else { "mark_done" }
+    let inset = next.sessions.INSET
+    let pad = ui.Insets.xy(inset, next.sessions.ABOVE)
+    match look.stage {
+        .Cast => {
+            if lead {
+                // The long glass above the title stands for the oldest ask.
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad }) { mut v =>
+                    v.decorative()
+                    said(mut v, look, r, tone, lead, live, v.vp().w - 2.0 * look.page_pad)
+                }
+            } else {
+                let small = large(look)
+                let wide: f32 = if small { CAPSULE_W * 0.6 } else { CAPSULE_W }
+                v.row("words", ui.Box { w: .Fill, h: .Hug, gap: 16.0 - inset, align: .Center, pad: ui.Insets { left: inset, top: 6.0, bottom: 6.0 } }) { mut v =>
+                    v.decorative()
+                    v.spacer(mark, .Fixed { pt: wide }, .Fixed { pt: if small { CAPSULE_H * 0.7 } else { CAPSULE_H } })
+                    v.col("said", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(inset, 0.0) }) { mut v =>
+                        said(mut v, look, r, tone, lead, live, v.vp().w - 2.0 * look.page_pad - wide - 16.0)
+                    }
+                }
+            }
+        }
+        .World => {
+            if lead {
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(inset, 10.0) }) { mut v =>
+                    v.decorative()
+                    said(mut v, look, r, tone, lead, live, v.vp().w - 2.0 * look.page_pad)
+                }
+                return
+            }
+            v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: MACHINE } }) { mut v =>
+                v.decorative()
+                // The shelf's face: its machine stands on the top edge.
+                v.col(mark, ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(inset, 10.0) }) { mut v =>
+                    said(mut v, look, r, tone, lead, live, v.vp().w - 2.0 * look.page_pad)
+                }
+            }
+        }
+        _ => {
+            v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(0.0, if lead { 2.0 } else { 6.0 }) }) { mut v =>
+                v.decorative()
+                // The strand bends round this box and reaches a branch to its end.
+                v.col(mark, ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(inset, 2.0) }) { mut v =>
+                    let side = if large(look) { STRAND_SIDE_LARGE } else { STRAND_SIDE }
+                    said(mut v, look, r, tone, lead, live, v.vp().w * (1.0 - side) - look.page_pad - inset)
+                }
+            }
+        }
+    }
+}
+
+/// A size in sp, or less at large text: already large, it grows with the owner's text only up to 44 pt (never under
+/// the body text).
+priv fn grown(look: kit.Look, base: f32) -> f32 {
+    let now = look.pt(base)
+    let most = std.num.max<f32>(44.0, look.pt(look.body.size))
+    if now > most { base * most / now } else { base }
+}
+
+/// A bold name on two lines at most, its detail, and a quiet state line that breaks only at its dots.
+priv fn said(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool, wide: f32) {
+    let l = sized(look, grown(look, name_size(look.stage, lead)), look.body.size)
+    let title = if r.unread { "${r.title} · new" } else { r.title.clone() }
+    let cut = next.lines.fit(mut v, title, l.font(.Title), std.num.max<f32>(wide, 80.0), 2)
+    kit.text(mut v, l, "title", .Title, cut)
+    if r.line != "" { kit.text(mut v, look, "line", if lead { .Body } else { .Meta }, r.line, if tone is .Fail { .Fail } else { .Soft }) }
+    if r.note != "" { kit.text(mut v, look, "failed", .Meta, r.note, .Fail) }
+
+    // The oldest ask says it by its size and button.
+    let state = if live { "Working" } else if tone is .Fail { "Failed" } else if tone is .Accent { if lead { "" } else { "Needs\u{a0}you" } } else { "Done" }
+    let parts: Vec<str> = []
+    if r.rush {
+        parts.push("Rush")
+        if r.since != "" { parts.push("waiting\u{a0}${r.since.replace(" ", "\u{a0}")}") }
+    }
+    if state != "" { parts.push(state.clone()) }
+    if r.project != "" { parts.push(r.project.replace(" ", "\u{a0}")) }
+    if !r.rush && r.since != "" { parts.push(r.since.replace(" ", "\u{a0}")) }
+    if parts.is_empty() { return }
+
+    let q = look
+    q.body.size = STATE
+    if r.rush { q.body.face = look.title.face }
+    let font = q.font(.Body)
+    let meta = ""
+    let widest: f32 = 0.0
+    for p in parts {
+        widest = std.num.max<f32>(widest, v.measure_text(p, font))
+        if meta != "" { meta.push("\u{a0}· ") }
+        meta.push(p)
+    }
+    // A word wider than the column is drawn smaller rather than broken.
+    let room = wide * 0.92
+    if widest > room && widest > 0.0 { q.body.size = STATE * std.num.max<f32>(room / widest, 0.6) }
+    kit.text(mut v, q, "meta", .Body, meta, if tone is .Fail { .Fail } else { .Soft })
+}
