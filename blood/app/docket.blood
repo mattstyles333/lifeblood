@@ -545,11 +545,19 @@ struct Fit {
     no_room: bool
 }
 
+/// Too little height for the roomy layout: three buttons one under the other may take two fifths of the screen.
+priv fn short_of(c: next.Ctx) -> bool {
+    let button = std.num.max<f32>(kit.TOUCH, c.look.pt(c.look.body.size) * c.look.body.line + 22.0)
+    c.height - c.top - c.bottom - c.keyboard < (button * 3.0 + 52.0) * 2.5
+}
+
+/// The gap left over the card.
+priv fn above(c: next.Ctx) -> f32 { if short_of(c) { 8.0 } else { 40.0 } }
+
 priv fn fit(s: State, c: next.Ctx, mut v: ui.View<Msg>) -> Fit {
     let look = c.look
     let button = std.num.max<f32>(kit.TOUCH, look.pt(look.body.size) * look.body.line + 22.0)
-    // Three buttons one under the other may take two fifths of the screen.
-    let short = c.height - c.top - c.bottom - c.keyboard < (button * 3.0 + 52.0) * 2.5
+    let short = short_of(c)
     let answers = live(s) && s.at.asks[0].kind == "permission" && (s.at.asks[0].approvable || s.at.asks[0].answerable)
     let side = short && answers && c.width >= 520.0
     // The first button's words may wrap, in its own column or across the foot.
@@ -609,7 +617,7 @@ priv fn titled_head(p: Slice, c: next.Ctx, f: Fit) -> bool {
 priv fn titled(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let p = s.at
-    kit.text(mut v, look, "title", .Title, p.title)
+    kit.card_title(mut v, look, "title", p.title)
     let state = if p.state == "needsyou" { "Needs you" } else if p.state == "working" { "Working" }
         else if p.state == "failed" { "Failed" } else { "Finished" }
     let line = if p.project == "" { state.clone() } else { "$state · ${p.project}" }
@@ -644,8 +652,8 @@ pub fn follow_lift(s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>, released: b
     }
     if s.lifting == "" { return }
     let share = ui.clamp01(s.rise / next.gesture.PEEK_OPEN)
-    // Three quarters of the gap above the card at most.
-    let room: f32 = if w.rect_of(card) is .Some(r) { std.num.max<f32>(0.0, r.y - c.top) * 0.75 } else { 0.0 }
+    // Three quarters of the gap above the card at most. A constant: the card's own rect moves with it.
+    let room = above(c) * 0.75
     next.hold_at(mut w, card, .Y, -std.num.min<f32>(s.rise * 0.5, room))
     next.hold_at(mut w, card, .Scale, if c.look.calm { 1.0 } else { 1.0 + next.gesture.SHEET_GROW * share })
 }
@@ -657,8 +665,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // The colour every page stands on, made solid: the list must not show through.
     let ground = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
     let f = fit(s, c, mut v)
-    let above = if f.short { 8.0 } else { 40.0 }
-    v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + above, right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
+    v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + above(c), right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
         // Opaque: anything showing through would read as part of the request.
         solid.panel = look.panel.with_alpha(1.0)

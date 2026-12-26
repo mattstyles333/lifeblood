@@ -334,7 +334,7 @@ pub fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {
         let solid = v.style(ui.Style { bg: .Some(look.ground), radius: look.corner_panel })
         v.col("back", ui.Box { w: .Fill, h: .Hug, style: solid }) { mut v =>
             kit.ask_panel(mut v, look, "card") { mut v =>
-                kit.text(mut v, look, "title", .Title, r.title)
+                kit.card_title(mut v, look, "title", r.title)
                 if meta(r) != "" { kit.text(mut v, look, "meta", .Meta, meta(r), .Soft) }
                 let how = if !s.board.app { if s.armed { "Release to open" } else { "Release to close · slide up to open" } }
                     else if s.armed { "Release to open in OpenCode" } else { "Release to close · slide up for OpenCode" }
