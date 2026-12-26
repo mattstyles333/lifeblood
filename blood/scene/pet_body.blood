@@ -526,8 +526,8 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     let (yc, ys) = (std.f32.cos(yaw), std.f32.sin(yaw))
     let pitch = std.num.clamp(c[CH_PITCH], -0.3, 0.4)
     let (pc, ps) = (std.f32.cos(pitch), std.f32.sin(pitch))
-    // A lively one bounces lightly, less under an umbrella or at the keys.
-    let bounce = if c[CH_LIVELY] > 0.001 { 0.085 * c[CH_LIVELY] * pet_wave(p.time, 1.1).abs() * (1.0 - 0.7 * std.num.clamp(c[CH_DESK], 0.0, 1.0)) } else { 0.0 }
+    // A lively one bounces lightly, less under an umbrella or at the keys. A still picture keeps his feet down.
+    let bounce = if c[CH_LIVELY] > 0.001 && p.time != STILL_TIME { 0.085 * c[CH_LIVELY] * pet_wave(p.time, 1.1).abs() * (1.0 - 0.7 * std.num.clamp(c[CH_DESK], 0.0, 1.0)) } else { 0.0 }
     // His feet's middle goes to `place`; his height is 1.9 units.
     let up = std.num.clamp(c[CH_UMBRELLA], 0.0, 1.0)
     let (feet, tall) = pet_fit(place, p.pet, up)

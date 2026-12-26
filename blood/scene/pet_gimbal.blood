@@ -67,8 +67,8 @@ fn gimbal_parts(mut l: PetList, c: [f32; 35], kind: u32, spin: f32, arcs: [f32; 
     let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0) * desk
     let touched = std.num.clamp(c[CH_BLUSH], 0.0, 1.0)
     let glad = gimbal_glad(c)
-    // One arm raised alone is a call: the big arc leans out and beckons.
-    let call = std.num.clamp((c[CH_ARM_R] - c[CH_ARM_L] - 0.3) / 1.2, 0.0, 1.0) * (1.0 - desk)
+    // One arm raised alone is a call: the big arc leans out and beckons. A yawn or a dizzy sway is not one.
+    let call = std.num.clamp((c[CH_ARM_R] - c[CH_ARM_L] - 0.3) / 1.2, 0.0, 1.0) * (1.0 - desk) * (1.0 - std.num.clamp(std.num.max(c[CH_SLEEPY], c[CH_DIZZY]), 0.0, 1.0))
     let wave = if call > 0.05 { c[CH_ARM_R] - 2.1 } else { 0.0 }
     let droop = std.num.max(asleep, dim)
     // His day: arcs out of step when dizzy, sagging under a heavy lid when sleepy, quick and bright when lively, thrown
