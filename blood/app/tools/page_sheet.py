@@ -147,7 +147,7 @@ def slices(o):
     lines = []
     long = " with a much longer tail so that it has to wrap or be cut off somewhere sensible" if o.long else ""
     if o.lines:
-        made = [("session", "Release notes is waiting for you", "approve a push"),
+        made = [("session", "Release notes is waiting for you", "wants to push"),
                 ("event", "Dentist at 14:30", "Harbour Street"),
                 ("weather", "Rain from four, take the coat", "")]
         if o.calm_lines:
