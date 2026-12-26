@@ -1,4 +1,7 @@
 // The scene as the launcher sees it: one lock, the window, and what to do when drawing fails.
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE // localtime_r, tm_gmtoff
+#endif
 #include "gpu.h"
 
 #include <dlfcn.h>
@@ -7,6 +10,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define TRIES 5u                    // failures in a row before giving up on a surface
 #define RETRY_NS 250000000ull       // longer after each one
@@ -422,6 +426,22 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     return true;
 }
 
+// Days since 1970 and the second of the day, local time. A desk says its own with VOYAGE_AT=<local seconds>.
+static void voyage_moment(OpagentScene *s, uint64_t now_ns) {
+    const char *at = s->offscreen ? getenv("VOYAGE_AT") : NULL;
+    double local;
+    if (at) local = strtod(at, NULL) + (double)(now_ns - 1000000000ull) * 1e-9;
+    else {
+        struct timespec wall;
+        struct tm broken;
+        clock_gettime(CLOCK_REALTIME, &wall);
+        localtime_r(&wall.tv_sec, &broken);
+        local = (double)wall.tv_sec + (double)broken.tm_gmtoff + (double)wall.tv_nsec * 1e-9;
+    }
+    const uint32_t day = (uint32_t)(local / 86400.0);
+    scene_world_voyage_moment(&s->world, day, (float)(local - (double)day * 86400.0));
+}
+
 // A softening panel over all of the window, but for a status bar's height at the top.
 static bool covered(const OpagentScene *s) {
     for (uint32_t i = 0; i < s->panel_count; i++) {
@@ -569,10 +589,25 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) return NO_DEVICE;
     }
     fill_flat(s, &picture, size);
+    // Voyage carries the pet in its ship: it says where they sit, in place of the interface's place.
+    const OpagentPet told = s->pet;
+    if (shows(&picture, SCENE_VOYAGE)) {
+        voyage_moment(s, now_ns);
+        float seat[4];
+        if (kind == SCENE_VOYAGE && scene_world_voyage_seat(&s->world, size.width, size.height, seat)) {
+            s->pet.x = s->pet_x = seat[0];
+            s->pet.feet = s->pet_feet = seat[1];
+            s->pet.tall = s->pet_tall = seat[2];
+            s->pet.head = 0.0f;
+            s->pet.weather = 0; // no umbrella under a canopy
+            s->pet_vx = 0.0f;
+        }
+    }
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     make_room(s, now_ns);
+    // The sky's weather is the told one, umbrella or not.
     const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        s->pet.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
+        told.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];
@@ -581,6 +616,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             || f->draws > STAGE_DRAWS) return NO_DEVICE;
         if (at == kind) picture.pet.alpha *= 1.0f - fminf((float)f->hides, 1000.0f) / 1000.0f;
     }
+    s->pet = told;
     mix_paper(s, &picture);
     s->pet_drawn = false;
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
