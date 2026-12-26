@@ -141,9 +141,12 @@ priv fn App.say(mut app: App) {
     let page = app.frame.pages[app.frame.page]
     let (at, lines) = app.frame.screens.status(page, app.frame.top_layer(), app.frame.c.fields.text("ask"))
     if at == app.spoken_at {
-        for line in lines {
+        for i in 0..lines.len() {
+            let line = lines[i]
             let old = false
             for had in app.spoken { if had == line { old = true } }
+            // The same sentence can stand in two places at once.
+            for j in 0..i { if lines[j] == line { old = true } }
             if !old { app.frame.out.send(.Say { text: line.clone() }) }
         }
     }

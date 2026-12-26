@@ -20,25 +20,28 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
     /** The waiting sessions at the last read, each with the answer mark of when it was first seen. Null: no baseline. */
     private var waiting: Map<String, Pair<String, Long>>? = null
     private var readAt = 0L
+    /** The read in hand when the baseline was dropped: it may be from before the owner left, so it is no baseline. */
+    private var old = 0L
     private var hadLive = false
 
     fun see(s: HomeUiState, screen: String, away: Boolean) {
         val live = s.homeLink == HomeLink.Live && !s.boardPreRead
         if (away || !live || (screen != "sessions" && screen != "docket")) {
             waiting = null
+            old = s.openCodeReadAtMs
             hadLive = false
             return
         }
         departed(s)
-        cleared(s, screen)
+        cleared(s)
     }
 
     private fun departed(s: HomeUiState) {
-        if (s.openCodeReadAtMs == readAt && waiting != null) return
+        if (s.openCodeReadAtMs == old || (s.openCodeReadAtMs == readAt && waiting != null)) return
         val before = waiting?.takeIf { s.openCodeReadAtMs - readAt < PASS_STALE_MS }
         readAt = s.openCodeReadAtMs
         val now = if (s.passHeld) emptyMap() else s.sessionGroups.waiting.associate {
-            it.rootId to (before?.get(it.rootId) ?: (it.openId to answerMark()))
+            it.rootId to (before?.get(it.rootId)?.takeIf { had -> had.first == it.openId } ?: (it.openId to answerMark()))
         }
         waiting = now
         // Held asks are put away by the owner, not gone.
@@ -46,8 +49,7 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
         if (before.any { (id, had) -> id !in now && !answeredSince(had.first, had.second) }) FolioBuzz.tear(context)
     }
 
-    private fun cleared(s: HomeUiState, screen: String) {
-        if (screen != "sessions") return
+    private fun cleared(s: HomeUiState) {
         if (s.sessionGroups.waiting.isNotEmpty() || s.sessionGroups.running.isNotEmpty()) {
             hadLive = true
         } else if (hadLive) {

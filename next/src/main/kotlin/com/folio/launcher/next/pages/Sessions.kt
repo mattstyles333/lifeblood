@@ -199,20 +199,27 @@ private val replies = MutableStateFlow<Map<String, List<Outcome>>>(emptyMap())
 private val answers = MutableStateFlow<Map<String, Outcome>>(emptyMap())
 private var sends = 0L
 
+/** The last of [answers] for each session, kept after its row has left. Main thread only. */
+private val answered = HashMap<String, Outcome>()
+
 /** Where the count of answers stands now, for [answeredSince]. */
 internal fun answerMark() = sends
 
 /** Whether the owner answered [open] here after [mark], and it was not turned back. */
 internal fun answeredSince(open: String, mark: Long) =
-    answers.value[open]?.let { it.n > mark && (it.state == "sending" || it.state == "sent" || it.state == "unknown") } == true
+    answered[open]?.let { it.n > mark && (it.state == "sending" || it.state == "sent" || it.state == "unknown") } == true
 
 /** Whether the OpenCode app is there to open a session in, as the docket's button asks. */
 private val appThere = MutableStateFlow(false)
 
 /** "sending" never replaces its own result, and nothing replaces a later one. */
-private fun MutableStateFlow<Map<String, Outcome>>.note(open: String, outcome: Outcome) = update { all ->
-    val had = all[open]?.n ?: 0L
-    if (had < outcome.n || (had == outcome.n && outcome.state != "sending")) all + (open to outcome) else all
+private fun MutableStateFlow<Map<String, Outcome>>.note(open: String, outcome: Outcome) {
+    val had = answered[open]?.n ?: 0L
+    if (had < outcome.n || (had == outcome.n && outcome.state != "sending")) answered[open] = outcome
+    update { all ->
+        val last = all[open]?.n ?: 0L
+        if (last < outcome.n || (last == outcome.n && outcome.state != "sending")) all + (open to outcome) else all
+    }
 }
 
 /** As [note], but a later reply doesn't make an unknown one forgotten. */
