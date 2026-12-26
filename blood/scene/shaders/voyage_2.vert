@@ -30,8 +30,13 @@ void main() {
             vec4 box = f.boxes[i] * f.screen.xyxy;
             unit = clamp(box.w * 0.62, f.screen.x * 0.030, f.screen.x * 0.045);
             float before = box.x - unit * 2.0;
-            centre = vec2(before > unit * 2.2 ? before : box.x + box.z + unit * 2.6, box.y + box.w * 0.5)
-                + vec2(0.0, sin(t * 0.90059 + n * 1.3)) * unit * 0.1;
+            float across = before > unit * 2.2 ? before : box.x + box.z + unit * 2.6;
+            // A narrow box is a column of marks beside the words: the escort stays inside it.
+            if (box.z < f.screen.x * 0.20) {
+                unit = min(unit, box.z * 0.40);
+                across = box.x + box.z * 0.5;
+            }
+            centre = vec2(across, box.y + box.w * 0.5) + vec2(0.0, sin(t * 0.90059 + n * 1.3)) * unit * 0.1;
             unit *= smoothstep(0.0, 1.0, f.kinds[i].y);
         }
         if (id == 5) {

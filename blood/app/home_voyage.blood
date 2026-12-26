@@ -1,30 +1,27 @@
-/// Home's words, lines and quote in Voyage, after picture c: a small date, the time as two rows of moon rock across the
-/// page (the scene sets it in the "stage_clock" box), the pet's ship over its foot, the coming lines beside their
+/// Home's words, lines and quote in Voyage, after pictures a and c: a small date, the time on one line of moon rock
+/// across the page (the scene sets it in the "stage_clock" box), the pet's ship under it, the coming lines beside their
 /// worlds and the ask with one red button low on the left.
 ///
 /// The ship stands at one place whatever else there is, so everything is sums from the window, not from the layout:
 ///
-/// - date, then the clock box down to `CLOCK_FOOT` of the window (one row only for large text or landscape);
+/// - date, then the clock box, one line at every text size and in landscape;
 /// - ship: down to `SHIP_FOOT`, the pet's feet at `PET_FEET` (the node `him` holds its middle across).
-///   Nothing but "2 agents working", at its right, is ever laid there;
+///   Nothing but "2 agents working", low at its left, is ever laid there;
 /// - under the ship: coming lines, then the ask standing on the media strip, or with none the quote.
 ///
 /// What goes first when room runs out: the quote, then the coming lines from the last; the ask always stays.
-///
-/// 360x780, 32 above and 24 below, 100 %: the clock box has 69..312; the ship 281..382; under it 382..552 with no music
-/// and 382..516 with it: a short ask on one line and one coming line, or a longer ask alone.
 namespace next.home_voyage
 
-const SHIP_FOOT: f32 = 0.49
+const SHIP_FOOT: f32 = 0.43
 /// Where the pet's feet stand in the ship and its height, as parts of the window's height.
-const PET_FEET: f32 = 0.455
+const PET_FEET: f32 = 0.375
 const PET_TALL: f32 = 0.092
 /// The ship's middle across, as a part of the window's width.
 const SHIP_ACROSS: f32 = 0.5
-/// Where the two rows of figures end, as a part of the window's height.
-const CLOCK_FOOT: f32 = 0.40
-/// The height of one row of four figures and the colon for its width, as the scene sets them.
-const DIGITS: f32 = 0.3014
+/// The figures' height at most, as a part of the window's.
+const CLOCK_TALL: f32 = 0.155
+/// The height of four figures and the colon for their width, at the tallest the scene sets them.
+const DIGITS: f32 = 0.37
 /// Window edge to the clock box.
 const EDGE: f32 = 14.0
 const ABOVE: f32 = 8.0
@@ -61,16 +58,9 @@ priv fn date_words(c: next.Ctx) -> str {
 
 priv fn large(c: next.Ctx) -> bool { c.look.pt(15.0) > 17.25 }
 
-priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(19.0), 30.0) }
+priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(17.0), 30.0) }
 
-/// Two rows of figures, unless large text or a wide window leaves no height for them.
-priv fn clock_high(c: next.Ctx) -> f32 {
-    let wide = c.width - 2.0 * EDGE
-    let one = wide * DIGITS
-    if large(c) || c.width > c.height { return std.num.min<f32>(one, c.height * 0.24) }
-    let room = c.height * CLOCK_FOOT - c.top - ABOVE - date_size(c) * 1.3 - UNDER
-    std.num.clamp(room, one, wide * 0.8)
-}
+priv fn clock_high(c: next.Ctx) -> f32 { std.num.min<f32>((c.width - 2.0 * EDGE) * DIGITS, c.height * CLOCK_TALL) }
 
 /// Where the home stack ends, from the top of the window.
 priv fn head_foot(c: next.Ctx) -> f32 {
@@ -217,12 +207,12 @@ priv fn coming(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     }
 }
 
-/// The ship's room in the lines' layer, from the clock's foot down: "2 agents working" at its right, by the escorts.
+/// The ship's room in the lines' layer, from the clock's foot down: "2 agents working" low at its left, clear of the ship and the road.
 /// Not at large text.
 priv fn agents(c: next.Ctx, mut v: ui.View<next.lines.Msg>, high: f32) {
     let look = c.look
     let shows = c.working > 0 && !large(c) && high >= 40.0
-    v.col("agents", ui.Box { w: .Fill, h: .Fixed { pt: high }, align: .End, justify: .End, pad: ui.Insets { right: EDGE } }) { mut v =>
+    v.col("agents", ui.Box { w: .Fill, h: .Fixed { pt: high }, align: .Start, justify: .End, pad: ui.Insets { left: LEFT } }) { mut v =>
         if shows {
             let font = face(look.pt(14.0), look.number.face, 1.3)
             let across = std.num.max<f32>(c.width * 0.22, 80.0)

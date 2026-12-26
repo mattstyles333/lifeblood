@@ -196,6 +196,18 @@ digit atlas, and the window-sized colour and depth at four samples. `workshop_da
 build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
 phone with lazily allocated memory need not back. Not measured on a phone.
 
+## Voyage (kind 6)
+
+A ship on its way past worlds, the time on one line of moon rock (never two rows, at any size). `voyage.blood` lays the
+journey out from the date and the second; `voyage_bake.blood` makes the maps (2048 x 2048, one texture).
+
+- **First frame.** The maps are made on a thread and kept beside the pipeline cache (`<cache>.voyage`); until they land
+  the shaders draw flat tones. A desk makes them at once unless `VOYAGE_COLD=1`.
+- **Moment.** `VOYAGE_AT=<local seconds>` picks the desk's world, side and size; the stills use 64000.
+- **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
+  canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
+- **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
+
 ## Weather and music
 
 `opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
@@ -212,4 +224,5 @@ Cast uses all of them. The others don't yet. What each should do, in its own mat
 | Workshop | wet sheen on the metal, runs down the window light | snow on ledges; passing shade; haze only in the lamp's beam; a hard bar of sun | the lamp takes the colour; slow parts turn at the tempo |
 | Glass | drops that stand and run on the sheets | frosted edges; dimmed light; misted lower sheets; a sharp caustic | the light inside the sheets takes the colour and travels slowly |
 | Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
+| Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
 | Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |

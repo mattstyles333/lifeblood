@@ -74,6 +74,9 @@ void main() {
     vec3 l = back * SUN, sun = sunlight();
     float dim = quad >= 6 ? 1.0 - 0.6 * f.views.z : DIM;
     vec4 out_colour = vec4(0.0);
+    // Before the pilot only the canopy's patch: elsewhere the pass behind them has drawn the same.
+    vec3 dome = m * vec3(-0.1, 0.355, 0.0);
+    if (quad == 7 && any(greaterThan(abs(at - dome.xy), vec2(0.62, 0.74)))) discard;
 
     // The engine's flame behind it, in the screen's own plane.
     vec3 jet = m * vec3(-1.0, 0.0, 0.0), mouth = m * vec3(-1.20, -0.04, 0.0);
@@ -91,14 +94,20 @@ void main() {
     // March only what a ray can touch.
     float t = 1.2, nearest = 1e3;
     vec2 hit = vec2(-1.0);
-    if (length(at) < 1.55) {
+    // The hull, wings and fin lie inside this box: a ray that misses it is not marched, the others start at it.
+    vec3 inv = 1.0 / (rd + 1e-5);
+    vec3 one = (vec3(-1.27, -0.55, -1.02) - ro) * inv, two = (vec3(1.38, 0.73, 1.02) - ro) * inv;
+    vec3 enter = min(one, two), leave = max(one, two);
+    float from = max(max(enter.x, enter.y), enter.z), to = min(min(leave.x, leave.y), leave.z);
+    if (from < to) {
+        t = max(t, from);
         for (int i = 0; i < 56; i++) {
             vec3 p = ro + rd * t;
             vec2 h = map(p);
             nearest = min(nearest, h.x);
             if (h.x < px * 0.35) { hit = vec2(t, h.y); break; }
             t += h.x * 0.85;
-            if (t > 4.8) break;
+            if (t > to) break;
         }
     }
     float cover = hit.x > 0.0 ? 1.0 : clamp(1.0 - nearest / px, 0.0, 1.0);
@@ -160,8 +169,7 @@ void main() {
     out_colour += vec4(hot * flame, flame * 0.7) * (1.0 - out_colour.a);
 
     // The canopy: a glass dome on the collar. Clear over its pilot; a bright edge and one window of light, high up.
-    vec3 c = m * vec3(-0.1, 0.355, 0.0);
-    vec2 q = (at - c.xy) / vec2(0.54, 0.66);
+    vec2 q = (at - dome.xy) / vec2(0.54, 0.66);
     float rr = length(q);
     if (rr < 1.0 + px * 2.0 && quad != 6) {
         vec3 n = vec3(q, sqrt(max(1.0 - rr * rr, 0.0)));
