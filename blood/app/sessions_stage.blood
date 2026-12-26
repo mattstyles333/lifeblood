@@ -17,9 +17,10 @@ const STRAND_SIDE: f32 = 0.38
 const STRAND_SIDE_LARGE: f32 = 0.28
 /// The state line's size, in sp.
 const STATE: f32 = 15.5
-/// The grey of the words on His world's shelves, by day and by night: the theme's measures under 4.5:1 there.
-const SHELF_SOFT: u32 = 0x2E2A27
-const SHELF_SOFT_NIGHT: u32 = 0xCFC8C0
+/// The grey of the words on His world's shelves and plaster, by day and by night: the theme's measures under 4.5:1
+/// there. Home's grey words are on the same plaster.
+const SHELF_SOFT: u32 = 0x272321
+const SHELF_SOFT_NIGHT: u32 = 0xE0DAD2
 /// More rows than this and the groups are named to the eye too.
 const LONG: u64 = 8
 /// How far the list fades out above the page marks.
@@ -47,7 +48,7 @@ priv fn name_size(stage: kit.Stage, lead: bool) -> f32 {
     }
 }
 
-priv fn shelved(look: kit.Look) -> kit.Look {
+pub fn shelved(look: kit.Look) -> kit.Look {
     let l = look
     if l.stage is .World { l.soft = ui.Color.from_rgb(if l.light { SHELF_SOFT } else { SHELF_SOFT_NIGHT }, 1.0) }
     l
@@ -55,7 +56,7 @@ priv fn shelved(look: kit.Look) -> kit.Look {
 
 /// Draws the page and says true. While it says false, today's page is drawn.
 pub fn draw(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Msg>) -> bool {
-    let look = c.look
+    let look = shelved(c.look)
     let b = s.board
     let strand = look.stage is .Strand
     let edge = look.page_pad - next.sessions.INSET

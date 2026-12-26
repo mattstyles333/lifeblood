@@ -84,16 +84,16 @@ An APK (not the fast check) needs Blood 0.0.23 and the NDK: `app/` carries the B
 
 ## Ship
 
-Bump `versionCode` / `versionName` in `app/build.gradle.kts`, push `main`, then tag `vX.Y.Z` with the same numbers and push the
-tag. The workflow builds `lifeblood-X.Y.Z.apk`, signs it with the Lifeblood key (secrets `LIFEBLOOD_KEYSTORE_BASE64` and `LIFEBLOOD_KEY_PASSWORD`), stops unless the certificate and package are Lifeblood's, and publishes a GitHub Release with its SHA-256 and R8 map. Pull a bad
+Lifeblood is `app/` of branch `feat/opagent-3` (package `com.lifeblood.launcher`). Bump `versionCode` / `versionName` in
+`app/build.gradle.kts`, merge into that branch, then tag `vX.Y.Z` on it with the same numbers and push the tag. The workflow builds `lifeblood-X.Y.Z.apk`, signs it with the Lifeblood key (secrets `LIFEBLOOD_KEYSTORE_BASE64` and `LIFEBLOOD_KEY_PASSWORD`), stops unless the certificate and package are Lifeblood's, and publishes a GitHub Release with its SHA-256 and R8 map. Pull a bad
 release by marking it prerelease (or deleting it); a phone drops it at its next check. Detail: `docs/build-and-release.md`.
 
-`.github/release-channel` says `stable` or `prerelease` (a test build no phone takes by itself; anything else fails the run).
-Making a prerelease latest is the owner's step: `gh release edit`, no rebuild. 3.0 starts at `versionCode` 200 (the hub reads
+`.github/release-channel` says `stable`: each release becomes latest and phones take it. `prerelease` is a test build no phone
+takes by itself; anything else fails the run. 3.0 starts at `versionCode` 200 (the hub reads
 it; never lower it). Lifeblood does not install over Opagent.
 
-Opagent 2.24.x is built from `main`; once 3.0 is on `main`, its upkeep lives on branch `opagent-2`. Once Lifeblood has a
-latest release, every Opagent release in this repo gets `--latest=false`.
+Opagent 2.24.x is built from `main`; once 3.0 is on `main`, its upkeep lives on branch `opagent-2`. Every Opagent
+release in this repo gets `--latest=false`.
 
 Opagent Next ships alone: bump both numbers in `next/build.gradle.kts`, push `main`, then push the tag `next-vX.Y.Z`. It becomes
 a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Lifeblood's updater reads `releases/latest` in `mattstyles333/lifeblood`.
