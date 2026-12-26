@@ -446,6 +446,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         Outcome o = targets_open(&s->gpu, s->window, s->width, s->height, s->scale);
         if (o != DREW) return o;
         s->fits = true;
+        s->news = true; // nothing has been shown on these yet
     }
     // The picture a hand-over was leaving from can go with the window's size.
     if (s->world.hand.from == SCENE_STILL && !s->gpu.targets.kept && !scene_world_arrive(&s->world)) return NO_DEVICE;
@@ -827,7 +828,10 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 s->world.stale = s->owed; // PET_TRIES ends it
                 s->owed = false;
                 answer = SCENE_DREW;
-            } else if (o != COVERED) answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
+            } else if (o != COVERED) {
+                if (o != BUILDING) s->news = true; // no picture came of it
+                answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
+            }
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
     } else if (s->paused && s->gpu.device) { // only when hidden: it waits for the GPU
         // The shell stops ticking when it hides, and ticks once more when it has been away for long.

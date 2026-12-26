@@ -317,7 +317,7 @@ class SceneLoop(
     fun touch(x: Float, y: Float) {
         handler.post {
             told()
-            if (canDraw() && !calm) Scene.touch(scene, x, y)
+            if (canDraw() && !calm && !covered) Scene.touch(scene, x, y)
         }
     }
 
