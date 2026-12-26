@@ -49,6 +49,7 @@ struct OpagentScene {
     bool has_pet, rig_open;
     float pet_alpha;      // he fades in once what draws him is built
     uint64_t pet_ns;      // when he last moved
+    float pet_feet, pet_tall; // where he last stood: he fades out there
     _Alignas(16) uint8_t rig[PET_RIG];
 };
 
@@ -133,6 +134,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 }
 
 #define PET_FADE_S 0.4f
+#define PET_LEAVE_S 0.2f
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
 #define PET_LEFT 2.1f
 #define PET_UP 3.4f
@@ -153,7 +155,11 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
 static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, uint64_t now_ns) {
     const OpagentPet *pet = &s->pet;
-    if (!s->has_pet || !pet->shown || !(pet->tall > 0.01f && pet->tall < 0.5f && pet->feet > 0.0f && pet->feet < 1.0f)) {
+    const bool here = s->has_pet && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f && pet->feet > 0.0f
+        && pet->feet < 1.0f;
+    // No room any more: he fades out where he stood, but not from a still picture.
+    const bool leaving = !here && s->has_pet && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm;
+    if (!here && !leaving) {
         s->pet_alpha = 0.0f;
         s->pet_ns = 0;
         return true;
@@ -180,19 +186,31 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         p->pet.on[kind] = any = true;
     }
     if (!any) return true;
-    s->pet_alpha = s->world.state.calm ? 1.0f : s->pet_alpha + (dt < 0.05f ? dt : 0.05f) / PET_FADE_S;
-    if (s->pet_alpha > 1.0f) s->pet_alpha = 1.0f;
+    const float passed = dt < 0.05f ? dt : 0.05f;
+    if (leaving) {
+        s->pet_alpha -= passed / PET_LEAVE_S;
+        if (s->pet_alpha <= 0.0f) {
+            s->pet_alpha = 0.0f;
+            p->pet = (PetShot){ 0 };
+            return true;
+        }
+    } else {
+        s->pet_alpha = s->world.state.calm ? 1.0f : s->pet_alpha + passed / PET_FADE_S;
+        if (s->pet_alpha > 1.0f) s->pet_alpha = 1.0f;
+        s->pet_feet = pet->feet;
+        s->pet_tall = pet->tall;
+    }
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
 
     const float w = (float)size.width, h = (float)size.height;
-    const float tall = pet->tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = pet->feet * h;
+    const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!p->pet.on[kind]) continue;
         const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - PET_UP * unit) },
             { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((PET_UP + PET_DOWN) * unit) + 1u } };
         // In Signal the wave under him carries him.
-        const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, pet->feet) * h : 0.0f;
+        const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return false;
     }
