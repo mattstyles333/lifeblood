@@ -2,6 +2,7 @@ package com.folio.launcher.phone
 
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.AppIndex
 import com.folio.launcher.data.Ranking
@@ -203,7 +204,7 @@ internal class AppsTool(private val app: Context) : PhoneTool {
             .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 
     private companion object {
-        const val UNAVAILABLE = "Opagent's apps can't be read right now."
+        val UNAVAILABLE = "${BuildConfig.APP_NAME}'s apps can't be read right now."
         const val MAX_MOST_USED = 20
         const val MAX_TODAY = 15
     }

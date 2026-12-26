@@ -1,6 +1,10 @@
-# Opagent — notes for coding agents
+# Lifeblood — notes for coding agents
 
-Sideloadable Android 12+ (API 31) home-screen launcher. Package `com.folio.launcher`, label Opagent. Two homes: Blood (scenes drawn over 3D, the default) and Classic (idle is a print). No ads,
+Lifeblood (`com.lifeblood.launcher`, from 3.0.0) is this repo's daily app. **Opagent** is the older app (`com.folio.launcher`,
+2.24.x from `main`, its own signing key), installed beside it. The Kotlin namespace and class names stay `com.folio.launcher`;
+the trial is still Opagent Next. The owner's hub is still the "Opagent hub", and stored and wire names are unchanged.
+
+Sideloadable Android 12+ (API 31) home-screen launcher. Package `com.lifeblood.launcher`, label Lifeblood. Two homes: Blood (scenes drawn over 3D, the default) and Classic (idle is a print). No ads,
 no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 120 Hz AMOLED, centre punch-hole.
 
 ## Hard rules
@@ -10,12 +14,12 @@ no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 1
 - **No emulator.** Do not start, install to or drive an Android emulator or any virtual device (`adb` included) as proof. A
   change is seen on the owner's phone after release; say "not seen on a device" in reports until then.
 - **Do not add** (full list and reasons: `docs/do-not-add.md`): car surfaces, widget host, icon packs,
-  accounts, ads, microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Opagent is in front, and Search (one spoken phrase through Hex, after a press), only while Search is on screen and Opagent is in front, network outside `docs/do-not-add.md`.
+  accounts, ads, microphone use outside Notebook voice notes (held, or tapped on and off with ✓ / ✕), only while Notebook is on screen and Lifeblood is in front, and Search (one spoken phrase through Hex, after a press), only while Search is on screen and Lifeblood is in front, network outside `docs/do-not-add.md`.
   No news or outside feeds (the Feed page shows only cards from the owner's own hub, `GET /v1/cards`).
-- **OpenCode is the only server Opagent writes to, apart from the owner's hub and Google Firebase Cloud Messaging for push wake only** (owner ask 2026-12-21: "give opagent full access … expose em all to hub"). FCM is via Play services: the hub's sync reply may carry its public FCM client values at runtime, the phone gets an FCM registration token and sends it only to the hub (`device.push_token`), and a push carries only `{"t":"sync"}` — no content and no notification. No Firebase values or keys in the APK, repo or CI. Every OpenCode write is on a press — plain-https GETs (plus `/api/event` SSE while on screen) plus exactly four POSTs
+- **OpenCode is the only server Lifeblood writes to, apart from the owner's hub and Google Firebase Cloud Messaging for push wake only** (owner ask 2026-12-21: "give opagent full access … expose em all to hub"). FCM is via Play services: the hub's sync reply may carry its public FCM client values at runtime, the phone gets an FCM registration token and sends it only to the hub (`device.push_token`), and a push carries only `{"t":"sync"}` — no content and no notification. No Firebase values or keys in the APK, repo or CI. Every OpenCode write is on a press — plain-https GETs (plus `/api/event` SSE while on screen) plus exactly four POSTs
   (`form/<id>/reply`, `permission/<id>/reply`, `/api/session`, `/api/session/<id>/prompt`), each sent once, never retried.
-  Home lines come from the hub. The client-MCP WebSocket (`/api/experimental/client-mcp`) for phone tools is on by default, only while on screen, answering only the tools the owner left on; two tools change Opagent's own settings and layout, allowlisted; never the server pair, keys, updates, diagnostics or tool switches.
-- **The hub (Settings › Hub) is the owner's own always-on mirror** (`docs/hub.md`, contract `opagent-hub-contract`): with its https address and device token saved, Opagent calls `GET /health`, `GET /v1/cards`, `POST /v1/sync`, the `/v1/notes` routes and `POST /v1/config` (Home lines edits to `lines` and `notes` only, v2.1). Plain https, token only in the Authorization header to that address. Opagent syncs in the background with WorkManager (no foreground service), and draws the lines it sends; a hub push (FCM data `{"t":"sync"}`) wakes one expedited sync without cancelling a running one; location is read in the background only with `ACCESS_BACKGROUND_LOCATION`; nothing of a session or notification text goes to the hub; no tool returns the hub address or token, and telemetry carries only status codes and counts. The hub's `do` outbox kind may run registered `phone/actions/` on this phone only with the phone-local Settings › Hub control switch on (owner ask 2026-12-21: "full access … expose em all to hub"): no money, messages/calls/Shizuku `shell` need the owner's tap on the phone for that exact text or command, the hub cannot turn on its own switches, no recipient/text/command in logs, and `capabilities` goes on every non-`ack` sync. Optional Accessibility (`power/a11y/`) and Shizuku (`power/shizuku/`) modules also need their own phone-local switches (off by default); Accessibility guards refuse input in messaging apps (incl. `CALL_PHONE`/`SEND_SMS` holders and telephony), protected apps, Opagent itself and SystemUI (`tap`, `type`, `scroll`), check coordinate gestures against the top window (refused while any approval shows or within 500 ms of a window change), and refuse `screen_read` in protected apps (browser-tab messaging is an accepted residual). Settings › Permissions declares and asks for every runtime group with Grant all plus each special access; the phone events `bt`, `power`, `call_missed`, `sms`, `activity` and `wifi` queue only while that master switch and the permission are on, carry names and types only (call_missed and sms never the number, sms never the text) and are never logged.
+  Home lines come from the hub. The client-MCP WebSocket (`/api/experimental/client-mcp`) for phone tools is on by default, only while on screen, answering only the tools the owner left on; two tools change Lifeblood's own settings and layout, allowlisted; never the server pair, keys, updates, diagnostics or tool switches.
+- **The hub (Settings › Hub) is the owner's own always-on mirror** (`docs/hub.md`, contract `opagent-hub-contract`): with its https address and device token saved, Lifeblood calls `GET /health`, `GET /v1/cards`, `POST /v1/sync`, the `/v1/notes` routes and `POST /v1/config` (Home lines edits to `lines` and `notes` only, v2.1). Plain https, token only in the Authorization header to that address. Lifeblood syncs in the background with WorkManager (no foreground service), and draws the lines it sends; a hub push (FCM data `{"t":"sync"}`) wakes one expedited sync without cancelling a running one; location is read in the background only with `ACCESS_BACKGROUND_LOCATION`; nothing of a session or notification text goes to the hub; no tool returns the hub address or token, and telemetry carries only status codes and counts. The hub's `do` outbox kind may run registered `phone/actions/` on this phone only with the phone-local Settings › Hub control switch on (owner ask 2026-12-21: "full access … expose em all to hub"): no money, messages/calls/Shizuku `shell` need the owner's tap on the phone for that exact text or command, the hub cannot turn on its own switches, no recipient/text/command in logs, and `capabilities` goes on every non-`ack` sync. Optional Accessibility (`power/a11y/`) and Shizuku (`power/shizuku/`) modules also need their own phone-local switches (off by default); Accessibility guards refuse input in messaging apps (incl. `CALL_PHONE`/`SEND_SMS` holders and telephony), protected apps, the owner's own apps (`data/OwnApps.kt`, which `screen_read` also refuses for the ones that are not Lifeblood) and SystemUI (`tap`, `type`, `scroll`), check coordinate gestures against the top window (refused while any approval shows or within 500 ms of a window change), and refuse `screen_read` in protected apps (browser-tab messaging is an accepted residual). Settings › Permissions declares and asks for every runtime group with Grant all plus each special access; the phone events `bt`, `power`, `call_missed`, `sms`, `activity` and `wifi` queue only while that master switch and the permission are on, carry names and types only (call_missed and sms never the number, sms never the text) and are never logged.
 - **Never "always".** A permission sent to OpenCode is approved once (hold) or denied; "always" is never sent. Android grants for hub actions are given on the phone itself (Settings › Hub control and system dialogs); a send action still needs a tap for that exact text or command.
 - **Nothing of a session's content is logged.** No titles, text, prompts or URLs; telemetry carries names, codes and statuses only.
 - **Health Connect:** Gym Finish can write a strength session with its own grant. With the owner's grants in Settings › Health, the phone can show sleep, steps, heart, workouts, distance, calories, weight, body fat, blood oxygen, respiratory rate and VO2 max. Never log readings or send them to telemetry. Only existing snapshot fields go to the owner's hub; allowed agents get only existing readings, times and exercise titles and types (never notes or routes). Dashboard history stays on the phone.
@@ -29,7 +33,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 
 - `home/` — print, Notebook and Sessions home, pass layout/motion, Pulse Rail, the peek docket (`SessionPeek.kt`, `SessionPeekParts.kt`), sheet, rail, long-press menus.
 - `notebook/` — Hex or hub voice notes, typed notes, private queue and the owner's `/v1/notes` routes. No note content in logs or telemetry.
-- `data/` — state and edges: prefs, ranking, Bing, quotes, OpenCode client/board, search brain, ringer and DND.
+- `data/` — state and edges: prefs, the owner's own apps (`OwnApps.kt`: Opagent, the trial and Lifeblood, never acted on or read by an agent through another), ranking, Bing, quotes, OpenCode client/board, search brain, ringer and DND.
 - `places/` — Play Services geofences, local fixes and transition-only profiles (Settings › Places, `docs/hub.md`).
 - `hub/` — the owner's hub link: `HubClient`, `HubProtocol`, `HubSnapshot`, `HubStores` (events and state), `HubSync` (serial sync), `HubSyncPart` (config and allowlisted settings/layout outbox with Undo; registered in `FolioApp`), `PhoneEvents` (contract v2.3 phone events) and `HubScheduler` (WorkManager; push/ack wakes never cancel a sync in flight).
 - `push/` — push wake only: `PushSetup` (runtime Firebase options from the hub, token and last-sent token in `folio_push`) and `WakeService` (FCM data `{"t":"sync"}` asks for an expedited sync; never posts a notification or logs contents).
@@ -40,7 +44,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `feed/` — cached hub cards and pending seen/dismissed changes. Never log card text.
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and reminders; `home/DayPage.kt` shows the checklist and health.
-- `notify/` — Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
+- `notify/` — Lifeblood posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
 - `face/` — which home `MainActivity` draws (Classic or Blood): the ledger that counts Blood's failures, its watch on silent ones
   (including a blank frame) and the "Classic home" icon shortcut. Decided at process start (`docs/system.md`).
 - `update/` — self-updater; `safemode/` — crash-loop ledger, decision, bare home.
@@ -52,7 +56,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `data/OpenCodeClient.kt` holds every request and all four POSTs; `OpenCodeBoardTick.kt` is the board read, `OpenCodeProbe.kt`
   the ask and to-do helpers, `OpenCodeParse.kt` the pure parsers.
 
-Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, ships as a prerelease, reads nothing of Opagent's):
+Opagent Next, the trial home drawn by Blood (`com.folio.launcher.next`, ships as a prerelease, reads nothing of Lifeblood's):
 
 - `next/` — its Android shell: `HomeActivity` (on `BloodActivity`, which `app`'s `MainActivity` is built on too), `Bridge.kt`, `StartLedger.kt` (no 3D scene after two quick deaths, the plain page after a third) and
   Blood's own Java view under `org/bloodlang/ui/` (vendored, don't edit). `:next:assembleDebug` needs Blood 0.0.23 and the NDK.
@@ -77,15 +81,15 @@ An APK (not the fast check) needs Blood 0.0.23 and the NDK: `app/` carries the B
 ## Ship
 
 Bump `versionCode` / `versionName` in `app/build.gradle.kts`, push `main`, then tag `vX.Y.Z` with the same numbers and push the
-tag. The workflow builds and signs `folio-X.Y.Z.apk` and publishes a GitHub Release with its SHA-256 and R8 map. Pull a bad
+tag. The workflow builds `lifeblood-X.Y.Z.apk`, signs it with the Lifeblood key (secrets `LIFEBLOOD_KEYSTORE_BASE64` and `LIFEBLOOD_KEY_PASSWORD`), stops unless the certificate and package are Lifeblood's, and publishes a GitHub Release with its SHA-256 and R8 map. Pull a bad
 release by marking it prerelease (or deleting it); a phone drops it at its next check. Detail: `docs/build-and-release.md`.
 
 `.github/release-channel` says `stable` or `prerelease` (a test build no phone takes by itself; anything else fails the run).
-Making a prerelease latest is the owner's step: `gh release edit`, no rebuild. 3.0 starts at `versionCode` 200 and 2.24.x stays
-below it.
+Making a prerelease latest is the owner's step: `gh release edit`, no rebuild. 3.0 starts at `versionCode` 200 (the hub reads
+it; never lower it). Lifeblood does not install over Opagent.
 
 Opagent Next ships alone: bump both numbers in `next/build.gradle.kts`, push `main`, then push the tag `next-vX.Y.Z`. It becomes
-a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Opagent's updater reads `releases/latest`.
+a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Lifeblood's updater reads `releases/latest` in `mattstyles333/lifeblood`.
 
 ## Gotchas
 
@@ -95,7 +99,7 @@ a GitHub prerelease with `opagent-next-X.Y.Z.apk`. Never make one "latest": Opag
 - Safe mode touches no ViewModel and no prefs, and composes `SafeModeHome` from the ledger alone.
 - A tap is a tap and a hold is a hold, never both. Sessions holds peek; slide up 72 dp and release to open. The docket ignores presses begun in its first 350 ms.
 - Silent stashes the owner's DND policy in `folio_dnd` and restores it on every ringer/DND broadcast and resume.
-- The OpenCode poll runs only while Opagent is on screen; without both address and password nothing is read.
+- The OpenCode poll runs only while Lifeblood is on screen; without both address and password nothing is read.
 
 ## Pointers
 

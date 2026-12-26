@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.RingerController
 import com.folio.launcher.hub.PhoneEventMonitors
 import com.folio.launcher.phone.actions.Needs
@@ -122,7 +123,7 @@ internal fun runtimeGroups(): List<RuntimeGroup> {
     if (Build.VERSION.SDK_INT >= 33) {
         groups += RuntimeGroup(
             "Notifications",
-            "Post Opagent's reminders, hub notices and send approvals.",
+            "Post ${BuildConfig.APP_NAME}'s reminders, hub notices and send approvals.",
             listOf(Manifest.permission.POST_NOTIFICATIONS),
         )
     }
@@ -227,12 +228,12 @@ internal fun SettingsPermissionsPage(
                 .verticalScroll(scroll),
         ) {
             Text(
-                "Every permission Opagent can ask Android for. With Settings › Hub control on, your hub can read " +
+                "Every permission ${BuildConfig.APP_NAME} can ask Android for. With Settings › Hub control on, your hub can read " +
                     "and act on this phone. Even with it off, a connected hub gets this phone's status (battery, " +
                     "charging, screen, sound, Do Not Disturb, which permissions and switches are on), place, " +
                     "location, calendar, health, what's playing and who has notified you, as allowed, when " +
-                    "Opagent syncs. With Routine nudges on and a routine, it is also told when you woke: from your sleep if " +
-                    "Health Connect has it, or else from when you opened Opagent that morning.",
+                    "${BuildConfig.APP_NAME} syncs. With Routine nudges on and a routine, it is also told when you woke: from your sleep if " +
+                    "Health Connect has it, or else from when you opened ${BuildConfig.APP_NAME} that morning.",
                 color = PrintInk.copy(alpha = 0.45f),
                 fontSize = 13.sp,
             )
@@ -352,7 +353,7 @@ internal fun SettingsPermissionsPage(
             PermissionStatusRow(
                 "Battery optimisation",
                 batteryExempt,
-                "Exempt Opagent so hub pushes can wake it for a sync.",
+                "Exempt ${BuildConfig.APP_NAME} so hub pushes can wake it for a sync.",
             ) {
                 val intent = if (!batteryExempt) {
                     Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri())
@@ -369,7 +370,7 @@ internal fun SettingsPermissionsPage(
             PermissionStatusRow(
                 "Default Home",
                 defaultHome,
-                "Make Opagent the home app so background starts are allowed.",
+                "Make ${BuildConfig.APP_NAME} the home app so background starts are allowed.",
             ) {
                 open(RingerController.roleIntent(context))
             }

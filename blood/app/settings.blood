@@ -112,7 +112,7 @@ priv fn theme_name(c: next.Ctx) -> str {
 /// A group's state in words for its row.
 /// Why a group has nothing to count.
 priv fn unset(all: Slice, why: str) -> str {
-    if all.trial { "Comes with Opagent 3.0" } else if why != "" { why.clone() } else { "Not set up" }
+    if all.trial { "Comes with Lifeblood 3.0" } else if why != "" { why.clone() } else { "Not set up" }
 }
 
 priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
@@ -123,7 +123,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
         .Top | .Look => ""
         .Home => {
             let n = all.home.hidden.len()
-            if !all.home.is_default { "Opagent isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
+            if !all.home.is_default { "${next.app_name(all.trial)} isn't your home app yet" } else if n == 0 { "No hidden apps" } else if n == 1 { "1 hidden app" } else { "$n hidden apps" }
         }
         .Day => {
             if all.day.sources.is_empty() { return unset(all, all.day.why) }
@@ -385,20 +385,20 @@ priv fn classic(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.value_row(mut v, c.look, "previous", kit.Setting { label: "Previous picture", state: "The one before this", disabled: photo.busy }, .Photo { act: "previous" })
     }
     kit.section(mut v, c.look, "classic_head", "Classic home")
-    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Instead of this one. Opagent restarts." }, look.classic, |on| .ClassicHome { on })
+    kit.switch_row(mut v, c.look, "classic", kit.Setting { label: "Use the classic home", help: "Instead of this one. ${next.app_name(s.slice.trial)} restarts." }, look.classic, |on| .ClassicHome { on })
 }
 
 priv fn home_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if !s.have { return }
     let home = s.slice.home
     if home.is_default {
-        kit.headline(mut v, c.look, "headline", "Opagent is your home app.")
+        kit.headline(mut v, c.look, "headline", "${next.app_name(s.slice.trial)} is your home app.")
     } else {
-        kit.headline(mut v, c.look, "headline", "Opagent isn't your home app yet.")
+        kit.headline(mut v, c.look, "headline", "${next.app_name(s.slice.trial)} isn't your home app yet.")
         // What it gives is read before the button can be pressed.
         let gives = next.settings_access.gives(s.slice, "default_home")
         if gives != "" { kit.text(mut v, c.look, "default_gives", .Body, gives) }
-        kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set Opagent as your home app")
+        kit.wide_button(mut v, c.look, "default", "Set as home app", .Filled, .SetDefault, "Set ${next.app_name(s.slice.trial)} as your home app")
     }
     kit.section(mut v, c.look, "pages_head", "Pages")
     let pages = if home.open_code_set { "Your OpenCode sessions on their own page. A page order from your hub can leave it out." } else { "Connect OpenCode first" }

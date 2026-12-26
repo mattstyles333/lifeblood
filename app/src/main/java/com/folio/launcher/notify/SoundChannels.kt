@@ -7,6 +7,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.media.AudioAttributes
 import android.net.Uri
+import com.folio.launcher.BuildConfig
 
 object SoundChannels {
     private const val GROUP = "sounds"
@@ -29,7 +30,7 @@ object SoundChannels {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val channels = SoundRole.entries.map { role ->
-            NotificationChannel(id(role), "Opagent · ${role.label}", role.importance).apply {
+            NotificationChannel(id(role), "${BuildConfig.APP_NAME} · ${role.label}", role.importance).apply {
                 group = GROUP
                 setSound(Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/${role.raw}"), audio)
                 enableVibration(true)

@@ -26,6 +26,8 @@ android {
         ndk { abiFilters += "arm64-v8a" }
         // Opagent keeps the hub, the phone tools, the alarms and the updates. This app never starts them.
         buildConfigField("boolean", "TRIAL", "true")
+        // The shared sources' texts stay Opagent's here.
+        buildConfigField("String", "APP_NAME", "\"Opagent\"")
         buildConfigField("String", "DIAGNOSTICS_URL", "\"\"")
     }
 

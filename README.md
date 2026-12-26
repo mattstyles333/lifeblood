@@ -6,15 +6,15 @@ Primary device: Galaxy S23 on Android 14+ (6.1", 1080×2340, 120 Hz AMOLED, cent
 
 ## Install
 
-Sideload from [GitHub Releases](https://github.com/mattstyles333/lifeblood/releases). The APK is `folio-X.Y.Z.apk`, signed with the Opagent release key.
+Sideload from [GitHub Releases](https://github.com/mattstyles333/lifeblood/releases). The APK is `lifeblood-X.Y.Z.apk` (the app Lifeblood, from 3.0.0), signed with the Lifeblood release key.
 
 Certificate SHA-256:
 
 ```
-C3:BD:A2:A1:0C:A2:66:0B:D2:36:42:06:39:94:3A:A7:7F:02:16:C4:71:84:EE:E7:A5:67:44:13:95:31:74:B4
+61:F0:4A:42:90:59:84:2C:72:37:6D:C5:DA:22:1A:A1:0D:6C:A3:21:8C:D6:8F:05:33:20:EF:C5:57:2E:15:AD
 ```
 
-[Obtainium](https://github.com/ImranR98/Obtainium) can watch that same repo and apply later updates; have it filter APKs by the regular expression `^folio-.*\.apk$`. Builds **v1.2.7 and earlier** used the debug key — uninstall those before installing 1.2.8+, then press Home and pick **Opagent**.
+[Obtainium](https://github.com/ImranR98/Obtainium) can watch that same repo and apply later updates; have it filter APKs by the regular expression `^lifeblood-.*\.apk$`. Builds **v1.2.7 and earlier** used the debug key — uninstall those before installing 1.2.8+, then press Home and pick **Lifeblood**.
 
 From source:
 

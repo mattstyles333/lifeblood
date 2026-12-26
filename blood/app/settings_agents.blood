@@ -140,7 +140,7 @@ priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v:
     if tools_line == "" && control_line == "" {
         if slice.trial {
             kit.headline(mut v, look, "headline", "Agents can't act from here.",
-                "This trial app has no phone tools and no hub control. Opagent itself answers for this phone, with its own settings.")
+                "This trial app has no phone tools and no hub control. Lifeblood or Opagent answers for this phone, with its own settings.")
         } else {
             kit.headline(mut v, look, "headline", "Not read yet.")
         }
@@ -157,7 +157,7 @@ priv fn draw_agents(s: State, look: kit.Look, slice: next.settings.Slice, mut v:
 
 priv fn draw_tools(s: State, look: kit.Look, slice: next.settings.Slice, t: next.settings.Tools, mut v: ui.View<Msg>) {
     kit.section(mut v, look, "tools", "Phone tools",
-        "Lets your agents ask this phone things while Opagent is showing. Through these tools an agent gets only what it asks for and you leave on. Agents can also change Opagent's settings and layout. Hub syncs are separate.")
+        "Lets your agents ask this phone things while ${next.app_name(slice.trial)} is showing. Through these tools an agent gets only what it asks for and you leave on. Agents can also change ${next.app_name(slice.trial)}'s settings and layout. Hub syncs are separate.")
     let master: kit.Setting = kit.Setting { label: "Phone tools", help: t.status.clone() }
     kit.switch_row(mut v, look, "tools:${onoff(t.on)}", master, t.on, |on: bool| -> Msg { .Tools { on } })
 
@@ -248,7 +248,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
         state: "${if k.a11y.on { "On" } else { "Off" }}$off"
     }
     kit.switch_row(mut v, look, "a11y:${onoff(k.a11y.on)}", a11y, k.a11y.on, |on: bool| -> Msg { .A11y { on } })
-    let screen: kit.Setting = kit.Setting { label: "Android's Accessibility settings", state: "Turn Opagent on there ›" }
+    let screen: kit.Setting = kit.Setting { label: "Android's Accessibility settings", state: "Turn ${next.app_name(slice.trial)} on there ›" }
     kit.value_row(mut v, look, "a11y_settings", screen, .Grant { id: "a11y_settings" })
     let info: kit.Setting = kit.Setting {
         label: "App info", help: "On Android 13 and later, first use ⋮ › Allow restricted settings.", state: "Open ›"
@@ -269,7 +269,7 @@ priv fn draw_control(s: State, look: kit.Look, slice: next.settings.Slice, k: ne
     kit.value_row(mut v, look, "shizuku_get", get, .Grant { id: "shizuku_get" })
 
     kit.section(mut v, look, "actions", "What the hub can do",
-        if k.on { "" } else { next.settings_access.CONTROL_OFF })
+        if k.on { "" } else { next.settings_access.control_off(slice.trial) })
     for i in 0..k.actions.len() {
         let id = k.actions[i].id.clone()
         let missing = k.actions[i].missing.clone()
@@ -368,7 +368,7 @@ priv fn draw_perms(look: kit.Look, slice: next.settings.Slice, mut v: ui.View<Ms
         else if missing == 1 { "1 permission needs you." } else { "$missing permissions need you." }
     // The trial has neither switch.
     let switches = if slice.trial { "" } else { " Hub control and phone tools also have their own switches, in Agents on this phone." }
-    kit.headline(mut v, look, "headline", head, "What Opagent can ask Android for.$switches")
+    kit.headline(mut v, look, "headline", head, "What ${next.app_name(slice.trial)} can ask Android for.$switches")
     if slice.agents.control is .Some(_) {
         kit.text(mut v, look, "every-sync", .Meta, next.settings_access.EVERY_SYNC, .Soft)
     }

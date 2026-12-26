@@ -1,6 +1,7 @@
 package com.folio.launcher.phone
 
 import android.content.Context
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.AiApps
 import com.folio.launcher.data.HomeStyle
@@ -31,7 +32,7 @@ internal class SettingsSetTool(
     override val name: String = NAME
     override val title: String = "Settings: change"
     override val description: String =
-        "Changes the owner's launcher. Use only when he asked for the change or it clearly helps him; every change is shown to him and can be undone. Sets one Opagent setting: home_style (print or sessions), motion_speed (calm, normal or lively), show_clock (boolean), ask_provider (an installed Ask provider's name) or pass_held (boolean)."
+        "Changes the owner's launcher. Use only when he asked for the change or it clearly helps him; every change is shown to him and can be undone. Sets one ${BuildConfig.APP_NAME} setting: home_style (print or sessions), motion_speed (calm, normal or lively), show_clock (boolean), ask_provider (an installed Ask provider's name) or pass_held (boolean)."
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {
@@ -206,7 +207,7 @@ internal class SettingsSetTool(
     companion object {
         const val NAME = "settings_set"
         private val ALLOWED_KEYS = listOf("home_style", "motion_speed", "show_clock", "ask_provider", "pass_held")
-        private const val UNAVAILABLE = "Opagent's settings can't be changed right now."
-        private const val NOT_READY = "Opagent's settings aren't available right now."
+        private val UNAVAILABLE = "${BuildConfig.APP_NAME}'s settings can't be changed right now."
+        private val NOT_READY = "${BuildConfig.APP_NAME}'s settings aren't available right now."
     }
 }

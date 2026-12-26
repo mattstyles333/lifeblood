@@ -1,6 +1,7 @@
 package com.folio.launcher.phone
 
 import android.content.Context
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.AppIndex
 import com.folio.launcher.data.Ranking
@@ -205,7 +206,7 @@ internal class LayoutSetTool(
 
     companion object {
         const val NAME = "layout_set"
-        private const val UNAVAILABLE = "Opagent's layout can't be changed right now."
-        private const val NOT_READY = "Opagent's layout isn't available right now."
+        private val UNAVAILABLE = "${BuildConfig.APP_NAME}'s layout can't be changed right now."
+        private val NOT_READY = "${BuildConfig.APP_NAME}'s layout isn't available right now."
     }
 }
