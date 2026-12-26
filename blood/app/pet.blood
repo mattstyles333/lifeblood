@@ -28,6 +28,8 @@ pub struct PetRoom {
     faced: str = ""
     /// These words have been measured and have fitted; until then they are laid out unseen.
     pub fitted: bool = false
+    /// The words are to be measured in another frame, which nothing else may ask for.
+    pub measuring: bool = false
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
@@ -39,6 +41,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let tall = f.c.pet.tall
     let quote = f.c.pet.quote
     let fitted = f.c.pet.fitted
+    f.c.pet.measuring = false
+    let reset = false
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
         f.pet_say(PET_HIDDEN)
@@ -85,7 +89,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         // that are shown are measured every time.
         let refaced = face != f.c.pet.faced && !quote
         f.c.pet.faced = face
-        if words != f.c.pet.said_of || refaced {
+        reset = words != f.c.pet.said_of || refaced
+        if reset {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
             f.c.pet.fitted = false
@@ -102,6 +107,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.c.pet.tall = tall
     f.c.pet.quote = quote
     f.c.pet.read = read
+    // Only after something changed, so this ends: words that aren't built are asked for once and no more.
+    f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
     let shown = top > 0.0 && f.c.height > 0.0
     let now = if shown {
