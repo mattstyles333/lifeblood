@@ -1,6 +1,7 @@
 package com.folio.launcher.phone.actions
 
 import android.content.Context
+import com.folio.launcher.handover.Handover
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import androidx.core.content.edit
@@ -65,7 +66,13 @@ internal class HubControl(context: Context) {
     }
 
     fun setProtectedApps(packages: Set<String>) {
-        prefs.edit { putStringSet(KEY_PROTECTED, packages) }
+        val saved = Handover.ifWorking {
+            prefs.edit {
+                putStringSet(KEY_PROTECTED, packages)
+                putBoolean(KEY_LISTS_EDITED, true)
+            }
+        }
+        if (!saved) Handover.say()
     }
 
     fun messagingApps(): Set<String> = synchronized(HubControl::class.java) {
@@ -77,7 +84,13 @@ internal class HubControl(context: Context) {
     }
 
     fun setMessagingApps(packages: Set<String>) {
-        prefs.edit { putStringSet(KEY_MESSAGING, packages) }
+        val saved = Handover.ifWorking {
+            prefs.edit {
+                putStringSet(KEY_MESSAGING, packages)
+                putBoolean(KEY_LISTS_EDITED, true)
+            }
+        }
+        if (!saved) Handover.say()
     }
 
     fun recent(): List<RecentAction> = synchronized(HubControl::class.java) { readRecent().toList() }
@@ -139,6 +152,8 @@ internal class HubControl(context: Context) {
         private const val KEY_ENABLED = "enabled"
         private const val KEY_ACCESSIBILITY_ENABLED = "accessibility_enabled"
         private const val KEY_SHIZUKU_ENABLED = "shizuku_enabled"
+        /** The owner changed a protected or messaging list: the defaults are written without it. */
+        const val KEY_LISTS_EDITED = "lists_edited"
         private const val KEY_PROTECTED = "protected_apps"
         private const val KEY_PROTECTED_VERSION = "protected_apps_version"
         private const val PROTECTED_VERSION = 2

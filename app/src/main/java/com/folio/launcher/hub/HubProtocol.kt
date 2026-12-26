@@ -140,7 +140,8 @@ internal object HubProtocol {
             put("id", deviceId)
             put("app_version", appVersion)
             if (!model.isNullOrBlank()) put("model", model)
-            if (!pushToken.isNullOrBlank()) put("push_token", pushToken)
+            // Empty says "none": see PushSetup.tokenToSend.
+            if (pushToken != null) put("push_token", pushToken)
         }
         put("sent_at", iso(sentAtMs))
         if (linesVersion.isNullOrEmpty()) put("lines_version", JsonNull) else put("lines_version", linesVersion)

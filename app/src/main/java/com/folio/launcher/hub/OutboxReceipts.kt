@@ -1,10 +1,16 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
+import com.folio.launcher.phone.actions.PhoneActions
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -32,18 +38,28 @@ internal data class Receipt(
     val action: String? = null,
 )
 
+/** Whether a `running` receipt's action can still be at work at [now] (phone time). */
+internal fun Receipt.withinTimeLimit(now: Instant): Boolean {
+    val startedAt = runCatching { Instant.parse(at) }.getOrNull() ?: return false
+    val timeoutMs = action?.let { PhoneActions.find(it)?.timeoutMs } ?: DEFAULT_ACTION_TIMEOUT_MS
+    return now < startedAt.plusMillis(timeoutMs + RUNNING_GRACE_MS)
+}
+
+private const val RUNNING_GRACE_MS = 30_000L
+private const val DEFAULT_ACTION_TIMEOUT_MS = 10_000L
+
 /** Thread-safe `hub_receipts.json` shared by hub sync and the approval activity. */
 internal class OutboxReceipts(context: Context) {
     private val file = File(context.applicationContext.filesDir, "hub_receipts.json")
     private val json = Json { ignoreUnknownKeys = true }
-    private val lock = Any()
+    private val lock = ReentrantLock()
 
-    fun all(): Map<String, Receipt> = synchronized(lock) { readLocked().toMap() }
+    fun all(): Map<String, Receipt> = lock.withLock { readLocked().toMap() }
 
-    fun get(id: String): Receipt? = synchronized(lock) { readLocked()[id] }
+    fun get(id: String): Receipt? = lock.withLock { readLocked()[id] }
 
     fun mutate(transform: (MutableMap<String, Receipt>) -> Unit) {
-        synchronized(lock) {
+        lock.withLock {
             val receipts = readLocked()
             transform(receipts)
             saveLocked(receipts)
@@ -51,13 +67,30 @@ internal class OutboxReceipts(context: Context) {
     }
 
     /** Atomically moves an `awaiting` receipt; false when it is missing or already resolved. */
-    fun resolveAwaiting(id: String, transform: (Receipt) -> Receipt): Boolean = synchronized(lock) {
+    fun resolveAwaiting(id: String, transform: (Receipt) -> Receipt): Boolean = lock.withLock {
+        // Inside the lock: a claim either finishes before a freeze looks again, or sees it closed.
+        if (!Handover.mayWork()) return false
         val receipts = readLocked()
         val current = receipts[id] ?: return false
         if (current.result != "awaiting") return false
         receipts[id] = transform(current)
         saveLocked(receipts)
         true
+    }
+
+    /**
+     * True while some action may still be running: a `running` receipt inside its time limit and
+     * grace. An older one was left by a process that died.
+     */
+    fun anyRunning(now: Instant = Instant.now()): Boolean = runCatching {
+        all().values.any { it.result == "running" && it.withinTimeLimit(now) }
+    }.getOrDefault(false)
+
+    /** True once the lock was free within [ms]: nothing that started earlier is still writing. */
+    fun barrier(ms: Long): Boolean {
+        if (!lock.tryLock(ms, TimeUnit.MILLISECONDS)) return false
+        lock.unlock()
+        return true
     }
 
     private fun readLocked(): MutableMap<String, Receipt> =

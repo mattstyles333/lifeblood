@@ -16,7 +16,7 @@ guard, and the diagnostics that carry names and codes only.
 - `update/` — Settings › Updates (one "Automatic updates" switch, one status line and three icon
   buttons: check, download, install): `UpdateRules` (pure: the panel's status line and which button
   can run, tag/version rules, the Automatic decision, candidate and verify decisions),
-  `ReleasesClient` (GitHub `releases/latest` and the release's `lifeblood-X.Y.Z.apk`, https only, 60 MB
+  `ReleasesClient` (GitHub `releases/latest` of `mattstyles333/lifeblood` and the release's `lifeblood-X.Y.Z.apk`, https only, 60 MB
   cap), `ApkVerifier` (sha256, archive versions, signer), `ApkInstaller` (a PackageInstaller session
   for Lifeblood itself), `UpdateStore` (its own `folio_update` SharedPreferences, `commit()`), and one
   `UpdateController` (the panel's `StateFlow`) created in normal **and** bare mode.
@@ -115,6 +115,13 @@ disturb and calls are checked by hand. Nothing is logged or sent.
   whatever the mode — checks, downloads, verifies and installs a fixed release), so a crash loop can
   never leave the phone silenced and a fixed release can be ready. CI's "Version bump" step fails a PR whose versionName moved
   without a higher versionCode.
+
+## Lifeblood's import at start
+
+In Lifeblood `FolioApp.onCreate` puts a staged import in place (or removes a refused one) right after the hand-over
+record is read and before any store, push or `hub.start()`, safe mode too. An unfinished commit or return is retried
+with growing waits and a 15-minute wake alarm, under one notification. Leaving the Blood home is refused while
+Lifeblood is not in charge (`docs/hub.md`).
 
 ## Home face: classic or Blood
 

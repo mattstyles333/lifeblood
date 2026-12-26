@@ -57,6 +57,11 @@ android {
         buildConfigField("boolean", "TRIAL", "false")
         // The name the owner reads. next/ compiles the same sources and keeps its own.
         buildConfigField("String", "APP_NAME", "\"Lifeblood\"")
+        // The hand-over's provider is Opagent's alone: two installed apps can't declare one authority.
+        val giver = applicationId == "com.folio.launcher"
+        manifestPlaceholders["handoverAuthority"] =
+            if (giver) "com.folio.launcher.handover" else "$applicationId.handover_off"
+        manifestPlaceholders["handoverOn"] = giver.toString()
     }
 
     signingConfigs {

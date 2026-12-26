@@ -74,6 +74,7 @@ import com.folio.launcher.data.OpenCodeLink
 import com.folio.launcher.data.OpenCodeSaved
 import com.folio.launcher.data.PrintController
 import com.folio.launcher.data.Ranking
+import com.folio.launcher.handover.HandoverBanner
 import com.folio.launcher.hub.HubConnectResult
 import com.folio.launcher.hub.HubSaved
 import com.folio.launcher.hub.HubStatus
@@ -228,6 +229,7 @@ fun SettingsScreen(
     ) {
         when (page) {
             SettingsPage.Main -> {
+                HandoverBanner(Modifier.padding(bottom = 20.dp))
                 Text(
                     "Settings",
                     color = PrintInk,

@@ -38,6 +38,7 @@ priv fn refusal(why: str) -> str {
     match why {
         "gone" => "Not possible now: Opagent isn't on this phone. Lifeblood stays in charge."
         "not_handed" => "Not possible now: Opagent isn't waiting for Lifeblood. Lifeblood stays in charge."
+        "disabled" => "Not possible now: Opagent is turned off. Turn it on in its app info. Lifeblood stays in charge."
         _ => "Not possible now. Lifeblood stays in charge."
     }
 }

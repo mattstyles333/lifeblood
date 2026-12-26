@@ -280,3 +280,103 @@ asks (`sms_recent`), never in events, logs or telemetry; phone events carry name
 Telemetry (`hub.sync`) carries only the trigger, the result name, HTTP status codes and counts.
 
 Not seen on a device until a release; no tests or emulator by repo rule.
+
+## Hand-over to Lifeblood (`handover/`)
+
+Only one of Opagent and Lifeblood does work at a time. `HandoverState.kt` is the pure transition table for both roles
+(the role follows from the application id); `Handover.kt` owns the `handover` prefs file (`commit()`), one lock and the
+gate `Handover.mayWork()`, true only in `ACTIVE`. A missing file is `ACTIVE` in Opagent and `NEW` in Lifeblood; a file
+without a valid state is unreadable and does no work. Without Lifeblood an Opagent never writes the file.
+
+- **Gate:** sync, connect, disconnect, config edits, event queueing, scheduling, push wake, outbox items (no receipt while
+  closed), approval claims, routine alarms and ticks, places and ring limits, phone events and tools, gym and notebook
+  writes. Updater and telemetry are exempt. A refused press says why.
+- **Freeze:** an alarm ends it 10 minutes after the last call; a reboot always does. `stopWork` (repeatable) cancels jobs,
+  reminders, approvals, geofences, transitions and a place's ring limit. Reminders taken off screen come back.
+  `Unfreeze` names its epoch.
+- **Restart:** every later change to `ACTIVE` restarts the process. From just before the save the gate stays shut and a
+  press says so. The process ends about 2 s later, once the sync lock and both notes mutexes are free and no receipt is `running`; after
+  60 s of waiting it ends anyway, and a receipt still running is later reported `failed:interrupted`, never re-run. An alarm
+  that reaches the old process is set again and holds its broadcast, so a suspended phone still finishes the restart.
+- **Return** (`HANDED` -> `ACTIVE` only): the first successful sync saves the hub's `server_time` before applying anything,
+  omits the cached versions and sends the push token again. Until that sync, with a hub pair saved, `freeze` answers
+  `busy` (and asks for a sync), so a `do` can't run twice. If the hub stays unreachable, Settings › Hub › Disconnect
+  lifts it, at the cost of the unsent events; the screen says so. `do`, `settings_set` and `layout_set` items created at or
+  before that time (and due by then) are recorded failed `moved`.
+- Handed over with Lifeblood uninstalled, or the record unreadable: each process start posts one notification. A death
+  inside the very first save is told apart by a marker file and leaves the app in its first state.
+
+### Opagent's giving side (the exported provider)
+
+`HandoverProvider`, authority `com.folio.launcher.handover`, is exported. Every entry first checks the caller: same user,
+the uid's one package is `com.lifeblood.launcher`, and the pinned signing certificate; anything else gets a bare
+`SecurityException`. `query`, `insert`, `update`, `delete` and `getType` do nothing more. `call` takes `state`, `freeze`,
+`commit`, `release` and `unfreeze`; until `FolioApp.onCreate` has finished it says `busy`, and in safe mode only `state`
+and `release` work. In any other application id the build gives the provider another authority and turns it off
+(`app/build.gradle.kts`), so both apps can be installed.
+
+- **Freeze** (`HandoverSnapshot`): reasons, `FROZEN`, the work locks, reasons again, every pending save to disk, a
+  hashed copy in `noBackupFilesDir/handover_out/<epoch>/`, then `stopWork`. It checks that it is still `FROZEN` with its
+  epoch after the locks, before `stopWork` and before answering. 10 s for each wait, 30 s in all; running
+  out ends the freeze. Free space is checked first.
+- **Commit:** from `FROZEN` only once that epoch's manifest has been returned (saved as `manifest_epoch`, so it holds
+  if the process dies in between); a repeat from `HANDED` is always ok.
+- **Late writes:** notes, events, gym sets, routine ticks, places, the Hub control app lists and tidbits set on the
+  phone are checked and written or queued inside `Handover.ifWorking`. Sync, its cached files and Disconnect hold the sync
+  lock. A half-typed note stays in Opagent. Settings (`prefs_json`), usage, search picks and pictures aren't gated: a change after the copy stays in Opagent.
+- **Copy:** `openFile` gives a read-only pipe of a manifest item, only while frozen with that epoch. Prefs files move as
+  typed JSON with named keys only; `was.json` says which permissions and switches were on.
+- The copy holds keys and notes: it is deleted at commit, unfreeze, timeout and any process start without that freeze.
+  Nothing of it is logged.
+- **Screens** (`HandoverBanner`, Home, Settings and the safe-mode home): "Lifeblood is copying", or "Lifeblood is in
+  charge" with "Open Lifeblood" and how to go back; with Lifeblood uninstalled, a hold of 800 ms takes over again.
+
+### Lifeblood takes over (`handover/take/`)
+
+Never in the trial. Every call to Opagent checks its package, pinned certificate and version first, on an unstable
+provider client with a time limit. Only the package manager says "not installed"; no answer and an unreadable record
+are neither, and a disabled Opagent is its own answer. Each import has a new epoch and sends `freeze` once. "Start fresh" asks `state()` first: refused while
+Opagent is `HANDED` (any epoch), and not decided while it doesn't answer. The classic home of a Lifeblood that hasn't
+taken over says so and offers the new home, which draws these screens. An item with an unknown name, `..` or an absolute path refuses the whole import; size
+and SHA-256 are checked and each file is synced. Staging (`noBackupFilesDir/handover_in/`, it holds keys) is deleted at
+every end. A journal beside it makes each step repeatable.
+
+| Step | If it dies here: Lifeblood | Opagent |
+| --- | --- | --- |
+| 1 `BeginCopy` saved | `COPYING`, no journal: at next start unfreeze, staging deleted, `Abandon`, "failed" | still working |
+| 2 `freeze` | the same | `FROZEN` until the unfreeze, 10 minutes or a reboot |
+| 3 copy into staging (Stop possible) | the same | the same |
+| 4 journal `staged`, own restart | next start puts it in place, before any store opens | the same |
+| 5 put in place (hub pair last), journal `placed` | `COPYING`: repeated from the journal | the same |
+| 6 `CopyDone` | `COPIED`: commit again, at every start and by wake alarm | `FROZEN`, or working once that ends |
+| 7 `commit` | answer lost: `state()`; unsure, stays `COPIED` and asks again | `HANDED` |
+| 8 `GiverSeen`, `ACTIVE`, restart | `ACTIVE`: leftover staging deleted | `HANDED` |
+
+After `commit`, `state` and `epoch` decide, never `result`:
+
+| Answer | Lifeblood |
+| --- | --- |
+| `HANDED`, our epoch | `ACTIVE` |
+| refusal `busy`, `safe_mode`, `version` | keeps the copy, asks again |
+| `ACTIVE`; `HANDED` or `FROZEN` with another epoch | copy removed |
+| `FROZEN` with our epoch, `UNREADABLE`, unknown, timeout, no answer | keeps the copy, asks again |
+| Opagent not installed | `ACTIVE` |
+
+While `COPIED`, the wake alarm (15 minutes) runs one try even in a process that is still alive, holding its broadcast up
+to 8 s. After two quiet tries the screen says what it waits for, with a way to Opagent or its App info. A `CopyDone`
+that couldn't be saved is tried again the same way. A `COPIED` whose journal can't be read and whose commit is refused
+removes every name an import can have put there.
+
+A removal writes journal `remove` and restarts; the next process deletes the prefs blob (the hub pair) first, then
+exactly the other listed items (the files and notes copied, the typed prefs files named, `folio_prefs`, `was.json`), then
+`Abandon`. A death during removal repeats it. A file that can't be put in place is removed the same way.
+
+Going back: one sync, `state()` must be `HANDED` with our epoch, `BeginReturn`, take the work locks, wait until no action is running (60 s, else later), stop work, `release`,
+`Released`. A death
+in `RETURNING` takes it up again at every start; if Opagent is already `ACTIVE` or gone, that ends it.
+
+**Empty** (needed for an import and for "Start fresh") counts what the owner made: connections and keys, own
+pictures, pins, hidden apps, notes, the hub's files (`tidbits.json` too), gym workout, routine switch, wake and ticks,
+places, the hub notebook choice, the hub-control switches and edited protected or messaging lists. It doesn't count
+what a start writes by itself, the accent (taken from the print), or theme and pet (never imported). Anything
+unreadable counts. Typed files are filtered key by key on arrival, as the giver picks them.

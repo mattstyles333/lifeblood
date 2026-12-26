@@ -1,6 +1,15 @@
 package com.folio.launcher
 
+import com.folio.launcher.handover.Handover
+import com.folio.launcher.handover.HandoverSnapshot
+import com.folio.launcher.handover.HandoverState
+import com.folio.launcher.handover.stopWork
+import com.folio.launcher.handover.HandoverRole
+import com.folio.launcher.handover.take.TakeEngine
+import com.folio.launcher.handover.take.TakeSource
+import com.folio.launcher.next.pages.Import
 import android.app.Application
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.folio.launcher.telemetry.DiagnosticsEndpoint
@@ -73,6 +82,11 @@ class FolioApp : Application() {
     internal var face: FaceLedger? = null
         private set
 
+    /** True once [onCreate] has finished; until then the hand-over answers `busy`. */
+    @Volatile
+    internal var ready = false
+        private set
+
     lateinit var prefsStore: PrefsStore
         private set
     lateinit var usageStore: UsageStore
@@ -111,6 +125,8 @@ class FolioApp : Application() {
     /** Outbox receipts shared by hub sync and the no-UI approval activity (`hub_receipts.json`). */
     internal lateinit var receipts: OutboxReceipts
         private set
+    internal lateinit var hubEvents: HubEventsStore
+        private set
     internal lateinit var places: PlaceTracker
         private set
     internal lateinit var hubConfig: HubConfigStore
@@ -133,6 +149,24 @@ class FolioApp : Application() {
 
     internal val pushOrNull: PushSetup?
         get() = if (::push.isInitialized) push else null
+
+    internal val routineOrNull: com.folio.launcher.routine.RoutineAlarms?
+        get() = if (::routine.isInitialized) routine else null
+
+    internal val placesOrNull: PlaceTracker?
+        get() = if (::places.isInitialized) places else null
+
+    /** A restart we ask for ourselves is not a crash. */
+    internal fun beforeRestart() {
+        face?.leaving()
+        if (!safeMode) runCatching { ledger?.markHealthy() }
+    }
+
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Before any provider and onCreate, so the gate is right whoever asks first.
+        Handover.attach(this)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -157,6 +191,16 @@ class FolioApp : Application() {
         // Still first, so a crash anywhere below is caught. The endpoint is asked on the telemetry
         // thread: none in debug/local builds; in release, off when Settings › Diagnostics is off.
         runCatching { Telemetry.install(this, "folio", BuildConfig.VERSION_NAME) { diagnosticsEndpoint() } }
+        // Read before anything starts, safe mode too: a run-out freeze ends here.
+        runCatching { Handover.onProcessStart() }
+        // Opagent's hand-over copy that outlived its freeze holds keys.
+        healthyScope.launch { runCatching { HandoverSnapshot.sweep(this@FolioApp) } }
+        // Lifeblood only: a staged import goes in (or a refused one out) before any store below opens.
+        val take = if (!BuildConfig.TRIAL && Handover.role == HandoverRole.TAKER) {
+            runCatching { TakeEngine(this) }.getOrNull()?.also { runCatching { it.prepare() } }
+        } else {
+            null
+        }
         // The updater runs in both modes (contract 10), so a crashing build can still check and
         // download its fixed release. Installing it from the bare home is the next brief; rules 9
         // and 11 run here, before anything can draw the row.
@@ -175,6 +219,9 @@ class FolioApp : Application() {
                 runCatching { Telemetry.event("safe_mode.enter", mapOf("failures" to start.count)) }
             }
             runCatching { RingerController(this).start() }
+            // A half-done move still finishes: it only talks to Opagent and the hand-over record.
+            runCatching { take?.start() }
+            ready = true
             return
         }
         prefsStore = PrefsStore(this)
@@ -204,7 +251,7 @@ class FolioApp : Application() {
         connectivity = Connectivity(this)
         hubConfig = HubConfigStore(this)
         places = PlaceTracker(this)
-        val events = HubEventsStore(this)
+        val events = HubEventsStore(this).also { hubEvents = it }
         gym = GymStore(this, events)
         feed = FeedStore(this, events)
         weather = WeatherStore(this)
@@ -221,6 +268,8 @@ class FolioApp : Application() {
             push = push,
         )
         // The trial app lives beside Opagent: one of them may act on the hub and the phone, and it isn't the trial.
+        // From here on a change back to ACTIVE needs a new process.
+        Handover.started()
         if (!BuildConfig.TRIAL) {
             hub.start()
             phoneEventMonitors = com.folio.launcher.hub.PhoneEventMonitors(this)
@@ -236,6 +285,13 @@ class FolioApp : Application() {
         ringer.start()
         if (!BuildConfig.TRIAL) places.start()
         signals.start()
+        // Handed over, frozen or going back: repeat the stop, in case a process died half way.
+        if (Handover.record()?.state in STOPPED) healthyScope.launch { stopWork(this@FolioApp) }
+        take?.let {
+            Import.source = TakeSource(this, it)
+            it.start()
+        }
+        ready = true
     }
 
     /** The healthy tick: an activity create has been alive for the start window, in normal mode (rule C'). */
@@ -262,6 +318,8 @@ class FolioApp : Application() {
     }
 
     companion object {
+        private val STOPPED = setOf(HandoverState.FROZEN, HandoverState.HANDED, HandoverState.RETURNING)
+
         /**
          * Opagent's diagnostics endpoint: the build's default ([builtIn], from release CI; "" in
          * local and debug builds, so off) unless Settings › Diagnostics is off. No override in

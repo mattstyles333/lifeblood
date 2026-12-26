@@ -1,5 +1,6 @@
 package com.folio.launcher.places
 
+import com.folio.launcher.handover.Handover
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -74,16 +76,30 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     private suspend fun register() = fences.reconcile {
-        if (app.hub.status.value.configured) store.places.value else emptyList()
+        if (Handover.mayWork() && app.hub.status.value.configured) store.places.value else emptyList()
     }
 
     fun enable(on: Boolean) {
-        store.enable(on)
+        if (!Handover.ifWorking { store.enable(on) }) return Handover.say()
         if (!on) profiles.change(null, false)
     }
 
+    /** The hand-over's stop: fences off, the place forgotten and its ring limit released. */
+    suspend fun stop() {
+        val job = scope.launch {
+            if (current.value != null) {
+                store.move(null)
+                profiles.change(null, false)
+            }
+            store.check(false)
+            register()
+        }
+        // Waited for, not cancelled: a slow Play services call still finishes after the limit.
+        withTimeoutOrNull(STOP_WAIT_MS) { job.join() }
+    }
+
     fun resume() = scope.launch {
-        if (!app.hub.status.value.configured) return@launch
+        if (!Handover.mayWork() || !app.hub.status.value.configured) return@launch
         if (!app.precise()) {
             store.check(false)
             transition(null)
@@ -105,28 +121,32 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     private suspend fun checkLast() {
-        if (!app.hub.status.value.configured) return
+        if (!Handover.mayWork() || !app.hub.status.value.configured) return
         val fix = fix(false) ?: return
         if (fix.hasAccuracy() && fix.accuracy <= 100) locate(fix, margin = fix.accuracy)
     }
 
     fun set(place: Place, fix: Location) {
+        if (!Handover.mayWork()) return Handover.say()
         if (!app.hub.status.value.configured || !app.precise()) return
         val radius = place.radiusM ?: 150
-        store.set(place.copy(lat = fix.latitude, lon = fix.longitude, radiusM = radius))
-        app.hub.placeEvent("place_set", buildJsonObject {
-            put("place_id", place.id)
-            put("name", place.name)
-            put("lat", fix.latitude)
-            put("lon", fix.longitude)
-            put("radius_m", radius)
-        })
+        val saved = Handover.ifWorking {
+            store.set(place.copy(lat = fix.latitude, lon = fix.longitude, radiusM = radius))
+            app.hub.placeEvent("place_set", buildJsonObject {
+                put("place_id", place.id)
+                put("name", place.name)
+                put("lat", fix.latitude)
+                put("lon", fix.longitude)
+                put("radius_m", radius)
+            })
+        }
+        if (!saved) return Handover.say()
         locate(fix)
         scope.launch { register() }
     }
 
     private fun locate(fix: Location, margin: Float = 0f, dwelled: List<String>? = null) {
-        if (fix.elapsedRealtimeNanos < (newest?.elapsedRealtimeNanos ?: 0L) ||
+        if (!Handover.mayWork() || fix.elapsedRealtimeNanos < (newest?.elapsedRealtimeNanos ?: 0L) ||
             !app.hub.status.value.configured || !app.precise()) return
         newest = fix
         // A fallback fix must clear the boundary by its own uncertainty in either direction.
@@ -183,7 +203,7 @@ internal class PlaceTracker(private val app: FolioApp) {
 
     private fun transition(next: String?) {
         val previous = current.value
-        if (previous == next) return
+        if (previous == next || !Handover.mayWork()) return
         val returning = store.move(next)
         val profile = app.hubConfig.state.value?.profiles?.find { it.place == next }
         profiles.change(profile.takeIf { store.enabled.value }, returning)
@@ -196,7 +216,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     suspend fun receive(intent: Intent) {
-        if (!app.background() || app.hubConfig.state.value == null) return
+        if (!Handover.mayWork() || !app.background() || app.hubConfig.state.value == null) return
         app.hub.status.first { it.configured }
         if (intent.action == Intent.ACTION_USER_PRESENT) return checkLast()
         val event = GeofencingEvent.fromIntent(intent) ?: return
@@ -224,6 +244,7 @@ internal class PlaceTracker(private val app: FolioApp) {
     }
 
     companion object {
+        private const val STOP_WAIT_MS = 10_000L
         private const val WATCHED_MS = 12L * 60 * 60 * 1000
         private const val UNWATCHED_MS = 30L * 60 * 1000
 

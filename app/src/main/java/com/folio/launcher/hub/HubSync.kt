@@ -1,5 +1,7 @@
 package com.folio.launcher.hub
 
+import com.folio.launcher.handover.Handover
+import com.folio.launcher.handover.HandoverRole
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -86,14 +88,23 @@ internal class HubSync(
         healthSource(needsBackground)?.takeIf { needsBackground || foreground }
     }, placeSource)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val syncLock = Mutex()
+    /** Held by one sync, connect or disconnect at a time; the hand-over takes it to stop work. */
+    internal val syncLock = Mutex()
+
+    /** For the hand-over, under [syncLock]: the sync state is on disk. */
+    internal fun flushState(timeoutMs: Long): Boolean = stateStore.flush(timeoutMs)
 
     /** Keep a cards read and its pending-event overlay together across ack and hub changes. */
-    suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { read() }
+    suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { if (Handover.mayWork()) read() }
 
     /** Keep config edits and their cache writes serial with sync, reconnect and disconnect. */
     suspend fun editConfig(edit: suspend () -> ConfigResult): ConfigResult =
-        syncLock.withLock { if (configured) edit() else ConfigResult.Failed }
+        syncLock.withLock {
+            if (!Handover.mayWork()) {
+                Handover.say()
+                ConfigResult.Failed
+            } else if (configured) edit() else ConfigResult.Failed
+        }
 
     /** Only read by parts under syncLock. Scope receipts without storing the hub address. */
     var destinationKey: String = ""
@@ -273,6 +284,7 @@ internal class HubSync(
 
     /** Settings › Hub: Sync now (foreground only while Opagent is actually in front). */
     fun syncNow() {
+        if (!Handover.mayWork()) return Handover.say()
         scope.launch { sync("manual", background = false) }
     }
 
@@ -289,9 +301,20 @@ internal class HubSync(
      */
     suspend fun connect(address: String, token: String): HubConnectResult {
         if (BuildConfig.TRIAL) return HubConnectResult.Cancelled
+        if (!Handover.mayWork()) return HubConnectResult.Refused(Handover.refusal())
         val attempt = HubAttempt.begin()
         val url = HubProtocol.parseAddress(address) ?: return HubConnectResult.BadAddress
         val saved = prefsStore.data.first()
+        // Never both: without a pair of its own, Opagent leaves the hub to Lifeblood.
+        if (Handover.role == HandoverRole.GIVER && Handover.takerInstalled() &&
+            (saved.hubAddress.isEmpty() || saved.hubToken.isEmpty())
+        ) {
+            return HubConnectResult.Refused("Lifeblood is installed · connect the hub there, or uninstall it first.")
+        }
+        // The same rule from Lifeblood's side: the hub is free only once Opagent has handed over.
+        if (Handover.role == HandoverRole.TAKER && Handover.giverInstalled() && Handover.giverHanded?.invoke() != true) {
+            return HubConnectResult.Refused("Opagent is still in charge · bring it over first, or uninstall it.")
+        }
         val typed = token.trim()
         val secret = when {
             typed.isNotEmpty() -> typed
@@ -321,6 +344,7 @@ internal class HubSync(
         var ackNeeded = false
         val result = syncLock.withLock {
             if (!HubAttempt.isCurrent(attempt)) return@withLock HubConnectResult.Cancelled
+            if (!Handover.mayWork()) return@withLock HubConnectResult.Refused(Handover.refusal())
             val outcome = performSync(
                 address = url,
                 token = secret,
@@ -363,6 +387,7 @@ internal class HubSync(
      * hub's state afterwards.
      */
     fun disconnect() {
+        if (!Handover.mayWork()) return Handover.say()
         HubAttempt.abort()
         // Before the generation: a sync that reads the new one also sees this.
         val mine = scope.async { forgetPair() }
@@ -374,7 +399,9 @@ internal class HubSync(
         HubScheduler.cancel(app)
         updateStatus { HubStatus(configured = false) }
         // Not once a Connect has saved a pair again, or a later Disconnect has taken over.
-        scope.launch { syncLock.withLock { if (forgetting === mine) forget() } }
+        // Nor behind a freeze that got the lock first: that keeps what it copied, and the next start in
+        // charge finishes this.
+        scope.launch { syncLock.withLock { if (forgetting === mine && Handover.mayWork()) forget() } }
     }
 
     /** False: a Disconnect still isn't on disk, so a restart now could bring the hub back. */
@@ -412,6 +439,8 @@ internal class HubSync(
     private fun finishDisconnect() {
         scope.launch {
             syncLock.withLock {
+                // Not while another app is in charge, or an import is still arriving.
+                if (!Handover.mayWork()) return@withLock
                 val prefs = runCatching { prefsStore.data.first() }.getOrNull() ?: return@withLock
                 val paired = prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()
                 if (!paired && stateStore.read().lastSyncAtMs != null) forget()
@@ -424,6 +453,7 @@ internal class HubSync(
      * the routine day when a `check:` line was tapped), and ask for a sync 10 seconds from now.
      */
     fun onLineState(lineId: String, state: TidbitState, line: Tidbit?, atMs: Long) {
+        if (!Handover.mayWork()) return Handover.say()
         val action = line?.action
         if (state == TidbitState.Tapped && action != null && action.startsWith("check:")) {
             val itemId = action.removePrefix("check:")
@@ -534,6 +564,8 @@ internal class HubSync(
         expectedGeneration: Long,
         connectAttempt: Long? = null,
     ): HubSyncOutcome {
+        // Handed over or being copied: nothing is sent and nothing applied.
+        if (!Handover.mayWork()) return HubSyncOutcome.NotConfigured
         if (noNetwork()) {
             recordFailure(HubResult.NoNetwork, null, trigger)
             return HubSyncOutcome.NoNetwork
@@ -558,6 +590,9 @@ internal class HubSync(
             }
             // Push token only when it changed since the hub last accepted it; a new hub's first
             // sync sends none (the old hub's token belongs to the old project).
+            // After a return the hub holds the other app's token and our cached versions are stale.
+            val returning = Handover.returnPending()
+            if (returning) push.forgetSent()
             val pushToken = if (fresh) null else push.tokenToSend()
             fun buildRequest(snapshotToSend: JsonObject?, eventsToSend: List<JsonObject>): JsonObject =
                 HubProtocol.syncRequest(
@@ -565,7 +600,7 @@ internal class HubSync(
                     appVersion = version,
                     model = model,
                     sentAtMs = now,
-                    linesVersion = state.linesVersion.takeIf { it.isNotEmpty() },
+                    linesVersion = state.linesVersion.takeIf { it.isNotEmpty() && !returning },
                     fields = fields,
                     snapshot = snapshotToSend,
                     events = eventsToSend,
@@ -600,6 +635,15 @@ internal class HubSync(
                         return HubSyncOutcome.Failed
                     }
                     recordServerTime(parsed.raw)
+                    // The `moved` rule: the return's hub time is on disk before anything is applied.
+                    if (Handover.returnPending()) {
+                        val time = (parsed.raw["server_time"] as? JsonPrimitive)?.content
+                            ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                        if (time == null || !Handover.saveReturnTime(time)) {
+                            recordFailure(HubResult.Http, 200, trigger)
+                            return HubSyncOutcome.Failed
+                        }
+                    }
                     val outcome = applyResponse(parsed, sentEvents, now, trigger, fresh, pushToken)
                     if (connectAttempt != null) {
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured

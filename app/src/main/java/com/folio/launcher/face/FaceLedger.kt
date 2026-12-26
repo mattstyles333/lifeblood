@@ -115,6 +115,13 @@ internal class FaceLedger(context: Context) {
         runCatching { write(read().left(System.currentTimeMillis())) }
     }
 
+    /** The process is about to end on purpose: the open home is no failed opening. */
+    @Synchronized
+    fun leaving() {
+        holder = null
+        runCatching { write(read().copy(open = null)) }
+    }
+
     /**
      * Nothing drawn after [DRAW_DEADLINE_MS], or Home pressed and no sign of life within
      * [HOME_DEADLINE_MS]: classic, in a new process. Any `Throwable` from loading or building the

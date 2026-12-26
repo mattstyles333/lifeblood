@@ -1,5 +1,6 @@
 package com.folio.launcher.feed
 
+import com.folio.launcher.handover.Handover
 import android.util.AtomicFile
 import androidx.core.util.writeBytes
 import com.folio.launcher.FolioApp
@@ -60,6 +61,11 @@ internal class FeedStore(private val app: FolioApp, private val queue: HubEvents
         val old = current.value
         val card = old.items.firstOrNull { it.id == id } ?: return
         if (card.state == next) return
+        if (!Handover.mayWork()) {
+            // `seen` happens by itself; only a dismiss is a press.
+            if (next == "dismissed") Handover.say()
+            return
+        }
         app.hub.recordCard(id, next)
         publish(old.copy(items = old.items.mapNotNull {
             if (it.id != id) it else if (next == "dismissed") null else it.copy(state = next)

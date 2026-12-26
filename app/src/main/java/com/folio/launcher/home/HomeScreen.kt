@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import com.folio.launcher.handover.take.NotInChargeLine
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.PeekNotice
 import com.folio.launcher.data.AiApps
@@ -1315,6 +1316,7 @@ fun HomeScreen(
                 )
             }
         }
+        NotInChargeLine(Modifier.align(Alignment.TopCenter))
     }
 }
 

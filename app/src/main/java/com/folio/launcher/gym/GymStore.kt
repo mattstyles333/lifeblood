@@ -1,5 +1,6 @@
 package com.folio.launcher.gym
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import android.util.AtomicFile
 import androidx.core.util.writeBytes
@@ -25,6 +26,9 @@ internal class GymStore(private val app: Context, private val queue: HubEventsSt
     init {
         runCatching { overlay(json.decodeFromString(file.readFully().decodeToString())) }
     }
+
+    /** For the hand-over: returns once a change under way is saved. */
+    @Synchronized fun settle() = Unit
 
     @Synchronized fun clear() {
         current.value = null
@@ -82,6 +86,11 @@ internal class GymStore(private val app: Context, private val queue: HubEventsSt
     }
 
     private fun record(block: GymBlock, type: String, id: String, set: GymSet? = null): Boolean {
+        if (!Handover.mayWork()) {
+            failed.value = true
+            Handover.say()
+            return false
+        }
         val event = buildJsonObject {
             put("id", UUID.randomUUID().toString())
             put("at", Instant.ofEpochMilli(System.currentTimeMillis()).toString())
@@ -101,7 +110,10 @@ internal class GymStore(private val app: Context, private val queue: HubEventsSt
             }
         }
         failed.value = !queue.saveWorkout(event)
-        if (failed.value) return false
+        if (failed.value) {
+            if (!Handover.mayWork()) Handover.say()
+            return false
+        }
         if (type == "gym_set") waiting.value = true
         current.value = GymLog.merge(block, listOf(event))
         HubScheduler.enqueueNow(app, if (type == "gym_finish") 0L else 10_000L, "unlock")

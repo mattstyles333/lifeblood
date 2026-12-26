@@ -1,5 +1,6 @@
 package com.folio.launcher.push
 
+import com.folio.launcher.handover.Handover
 import com.folio.launcher.FolioApp
 import com.folio.launcher.hub.HubScheduler
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -12,7 +13,7 @@ import com.google.firebase.messaging.RemoteMessage
  */
 class WakeService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
-        if (message.data["t"] == "sync") {
+        if (message.data["t"] == "sync" && Handover.mayWork()) {
             runCatching { HubScheduler.enqueueWake(applicationContext, "push") }
         }
     }

@@ -70,7 +70,11 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
     val scope = rememberCoroutineScope()
     val revision by NotesOutbox.changes.collectAsState()
     var search by remember { mutableStateOf("") }
-    var draft by remember { mutableStateOf("") }
+    // Kept on disk: a restart after a hand-over must not lose a note being typed.
+    val context = LocalContext.current
+    val drafts = remember { context.getSharedPreferences("notebook_draft", 0) }
+    var draft by remember { mutableStateOf(drafts.getString("text", "").orEmpty()) }
+    LaunchedEffect(draft) { drafts.edit { putString("text", draft) } }
     var saving by remember { mutableStateOf(false) }
     var before by remember(search) { mutableStateOf<String?>(null) }
     var next by remember { mutableStateOf<String?>(null) }
@@ -116,7 +120,8 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
                 saving = true
                 saveFailed = false
                 scope.launch {
-                    if (queue.write(draft)) draft = "" else saveFailed = true
+                    // Forgotten with the save itself: leaving the page can't bring the saved text back.
+                    if (queue.write(draft) { drafts.edit { remove("text") } }) draft = "" else saveFailed = true
                     saving = false
                 }
             }, enabled = !saving && draft.isNotBlank())

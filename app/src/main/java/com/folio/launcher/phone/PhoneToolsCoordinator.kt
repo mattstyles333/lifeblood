@@ -1,5 +1,6 @@
 package com.folio.launcher.phone
 
+import com.folio.launcher.handover.Handover
 import android.content.pm.PackageManager
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
@@ -53,6 +54,8 @@ internal class PhoneToolsCoordinator(
         scope.launch {
             prefsStore.data.collect { prefs -> applyPrefs(prefs, fromStore = true) }
         }
+        // A freeze or a return closes the links while the poll is still live.
+        scope.launch { Handover.records.collect { reconcile(notifyListChanged = false) } }
     }
 
     /**
@@ -172,6 +175,7 @@ internal class PhoneToolsCoordinator(
     }
 
     private fun usableTools(): List<PhoneTool> {
+        if (!Handover.mayWork()) return emptyList()
         val prefs = currentPrefs ?: return emptyList()
         val names = usableNames(prefs)
         if (names.isEmpty()) return emptyList()
@@ -193,7 +197,7 @@ internal class PhoneToolsCoordinator(
         val usable = usableNames(prefs)
         val client = liveClient
         val dirs = if (client == null) emptyList() else liveDirectories.distinct().take(SessionRules.MAX_PROJECTS)
-        val wanted = prefs.phoneToolsEnabled && usable.isNotEmpty() && dirs.isNotEmpty()
+        val wanted = Handover.mayWork() && prefs.phoneToolsEnabled && usable.isNotEmpty() && dirs.isNotEmpty()
         if (!wanted) {
             closeAllLinks()
             publish()

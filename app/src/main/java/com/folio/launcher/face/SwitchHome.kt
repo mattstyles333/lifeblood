@@ -2,6 +2,8 @@ package com.folio.launcher.face
 
 import android.content.Context
 import com.folio.launcher.FolioApp
+import com.folio.launcher.handover.Handover
+import com.folio.launcher.handover.HandoverRole
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -23,6 +25,11 @@ private const val SAVE_LIMIT_MS = 5_000L
  * unchanged and nothing restarts.
  */
 internal suspend fun FolioApp.switchHome(to: Face): Boolean {
+    // Lifeblood's hand-over screens are drawn by the Blood home only: no leaving it while they are needed.
+    if (to != Face.BLOOD && Handover.role == HandoverRole.TAKER && !Handover.mayWork()) {
+        Handover.say()
+        return false
+    }
     val ledger = face ?: return false
     val saved = try {
         withTimeoutOrNull(SAVE_LIMIT_MS) {

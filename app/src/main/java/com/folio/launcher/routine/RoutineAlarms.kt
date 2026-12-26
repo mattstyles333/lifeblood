@@ -1,7 +1,10 @@
 package com.folio.launcher.routine
 
+import com.folio.launcher.handover.Handover
 import android.Manifest
+import android.app.Activity
 import android.app.AlarmManager
+import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -9,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import com.folio.launcher.FolioApp
 import com.folio.launcher.MainActivity
 import com.folio.launcher.health.HealthReader
@@ -34,6 +38,20 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     )
 
     fun start() {
+        // Reminders that couldn't be posted again are tried whenever a screen returns, as it does
+        // from the permission dialog and from Android's settings.
+        app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: Activity) {
+                if (notices.areNotificationsEnabled() && store.withdrawn.isNotEmpty()) replan()
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         scope.launch { app.hubConfig.state.collect { replan() } }
     }
 
@@ -43,7 +61,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     fun sleepGranted() = app.checkSelfPermission(HealthReader.PERMISSION_SLEEP) == PackageManager.PERMISSION_GRANTED
 
     @Synchronized fun enable(value: Boolean) {
-        store.enabled = value
+        if (!Handover.ifWorking { store.enabled = value }) return Handover.say()
         replan()
     }
 
@@ -52,7 +70,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         val previous = store.lastSeen
         store.lastSeen = now.toEpochMilli()
         val current = config ?: return
-        if (!visible || !store.enabled || current.routine == null) return
+        if (!Handover.mayWork() || !visible || !store.enabled || current.routine == null) return
         replan()
         val local = now.atZone(current.zone)
         val day = local.toLocalDate()
@@ -65,9 +83,11 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
                 ?: now.takeIf { rested && it in morning } ?: return@launch
             synchronized(this@RoutineAlarms) {
                 if (!store.enabled || config != current || store.wake(day) != null) return@synchronized
-                store.recordWake(day, wake)
-                replan(newWake = day)
-                app.hub.recordWake(wake.toEpochMilli())
+                val saved = Handover.ifWorking {
+                    store.recordWake(day, wake)
+                    app.hub.recordWake(wake.toEpochMilli())
+                }
+                if (saved) replan(newWake = day) else Handover.say()
             }
         }
     }
@@ -77,11 +97,16 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     ) {
         val day = RoutineDay.current(Instant.ofEpochMilli(atMs), config).date
         if (expected != null && day != expected) return
-        val ticks = store.ticks(day)
-        if ((id in ticks) == done) return
-        store.recordTicks(day, if (done) ticks + id else ticks - id)
-        app.hub.recordCheck(id, day.toString(), done, atMs)
-        replan()
+        var changed = false
+        val open = Handover.ifWorking {
+            val ticks = store.ticks(day)
+            if ((id in ticks) == done) return@ifWorking
+            store.recordTicks(day, if (done) ticks + id else ticks - id)
+            app.hub.recordCheck(id, day.toString(), done, atMs)
+            changed = true
+        }
+        if (!open) return Handover.say()
+        if (changed) replan()
     }
 
     @Synchronized fun receive(intent: Intent) {
@@ -104,11 +129,22 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     }
 
     private fun updatePlan(delivery: Set<String>?, newWake: LocalDate?) {
+        // Closed: no alarm and no reminders. The stored plan stays for the next start, and what was
+        // on screen is noted so it comes back.
+        if (!Handover.mayWork()) {
+            alarms.cancel(timer(emptySet()))
+            val shown = notices.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true }
+            store.withdraw(shown.mapNotNull { it.tag?.removePrefix(TAG_PREFIX) })
+            shown.forEach { notices.cancel(it.tag, it.id) }
+            chainStarted = false
+            return
+        }
         val current = config?.takeIf { store.enabled && it.routine != null }
         val now = Instant.now()
         val routineDay = current?.let { RoutineDay.current(now, it) }
         val day = routineDay?.date
         val previous = store.pending + delivery.orEmpty()
+        val withdrawn = store.withdrawn
         val plan = if (current == null || day == null) emptyList() else {
             store.prune(day)
             listOf(day, day.plusDays(1)).flatMap {
@@ -118,12 +154,17 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         val active = plan.filter { it.time <= now }.map { "$TAG_PREFIX${it.key}" }.toSet()
         notices.activeNotifications.filter { it.tag?.startsWith(TAG_PREFIX) == true && it.tag !in active }
             .forEach { notices.cancel(it.tag, it.id) }
+        val unposted = HashSet<String>()
         val next = plan.filter { nudge ->
             val date = nudge.date
             val id = nudge.item.id
             when {
                 id in store.posted(date) -> false
                 nudge.time > now -> true
+                nudge.key in withdrawn -> {
+                    if (!post(nudge, date, routineDay!!.end)) unposted += nudge.key
+                    false
+                }
                 // A live chain can be delayed by Doze. Only trim stale persisted work on recovery.
                 delivery == null && !chainStarted && nudge.time < now.minusSeconds(15 * 60L) -> false
                 nudge.key !in previous && !(date == newWake && nudge.item.afterWakeMin != null) -> false
@@ -135,6 +176,9 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             }
         }
         store.pending = next.map { it.key }.toSet()
+        // Kept until there is a plan to put them back from (the config may not be read yet), and while
+        // they can't be posted.
+        if (current != null && withdrawn != unposted) store.withdrawn = unposted
         val timer = timer(store.pending)
         if (routineDay == null) alarms.cancel(timer)
         else {
@@ -157,10 +201,11 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, checkAt, timer)
     }
 
-    private fun post(nudge: Nudge, date: LocalDate, end: Instant) {
+    /** False: notifications are off, nothing went up. */
+    private fun post(nudge: Nudge, date: LocalDate, end: Instant): Boolean {
         SoundChannels.ensure(app)
         if (!allowed() || (Build.VERSION.SDK_INT >= 33 &&
-            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return false
         val done = Intent(app, RoutineReceiver::class.java).setIdentifier(nudge.key)
             .putExtra("date", date.toString()).putExtra("item", nudge.item.id)
         // One PendingIntent for each reminder, as for Done: a shared one would give every reminder in the shade one id.
@@ -168,7 +213,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         val notification = Notification.Builder(app, SoundChannels.id(SoundRole.Nudge))
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(nudge.item.label)
-            .setContentText(RoutinePlanner.body(nudge.item.id, config?.routine ?: return))
+            .setContentText(RoutinePlanner.body(nudge.item.id, config?.routine ?: return false))
             .setContentIntent(
                 // Updated, so that a reminder posted again carries its new id.
                 PendingIntent.getActivity(app, 2, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT),
@@ -181,8 +226,10 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
         try {
             notices.notify("$TAG_PREFIX${nudge.key}", 1, notification)
             store.markPosted(date, nudge.item.id)
+            return true
         } catch (_: SecurityException) {
             // Notifications were switched off.
+            return false
         }
     }
 

@@ -23,14 +23,16 @@ no account. Primary device: Galaxy S23, Android 14+ (One UI), 6.1" 1080×2340, 1
 - **Never "always".** A permission sent to OpenCode is approved once (hold) or denied; "always" is never sent. Android grants for hub actions are given on the phone itself (Settings › Hub control and system dialogs); a send action still needs a tap for that exact text or command.
 - **Nothing of a session's content is logged.** No titles, text, prompts or URLs; telemetry carries names, codes and statuses only.
 - **Health Connect:** Gym Finish can write a strength session with its own grant. With the owner's grants in Settings › Health, the phone can show sleep, steps, heart, workouts, distance, calories, weight, body fat, blood oxygen, respiratory rate and VO2 max. Never log readings or send them to telemetry. Only existing snapshot fields go to the owner's hub; allowed agents get only existing readings, times and exercise titles and types (never notes or routes). Dashboard history stays on the phone.
+- **One exported provider of Opagent's own**, `handover/HandoverProvider` (`docs/hub.md`, Hand-over): it gives all of the owner's data and keys to Lifeblood and to nothing else. Every entry checks the caller's user, package and pinned certificate first; never loosen that, add a method without it, or declare its authority in another app.
 - **No secrets in the build, the repo or prose.** Never build an API key or server credential, or any Firebase client value, into the APK, repo or CI (the hub sends its public FCM client config at runtime); never write
   the diagnostics URL in code, tests, docs or commits; the OpenRouter key and the OpenCode pair live only in `Prefs`. No cleartext.
-- **Release only through a tag.** Never `gh release create` by hand. One exception: the old `folio-launcher` repo holds one hand-made copy of v2.24.4, only so that older phones find their way; nothing else is ever released there.
+- **Release only through a tag.** Never `gh release create` by hand. One exception: the old-name `folio-launcher` repo holds one hand-made copy of the current Opagent 2.24.x, only so that phones find their way; nothing else is ever released there.
 
 ## Layout
 
 One package per decision under `app/src/main/java/com/folio/launcher/`:
 
+- `handover/` — the Opagent ↔ Lifeblood states and the `Handover.mayWork()` gate every work path asks; `handover/take/` is Lifeblood's import and way back (`docs/hub.md`).
 - `home/` — print, Notebook and Sessions home, pass layout/motion, Pulse Rail, the peek docket (`SessionPeek.kt`, `SessionPeekParts.kt`), sheet, rail, long-press menus.
 - `notebook/` — Hex or hub voice notes, typed notes, private queue and the owner's `/v1/notes` routes. No note content in logs or telemetry.
 - `data/` — state and edges: prefs, the owner's own apps (`OwnApps.kt`: Opagent, the trial and Lifeblood, never acted on or read by an agent through another), ranking, Bing, quotes, OpenCode client/board, search brain, ringer and DND.
@@ -45,7 +47,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and reminders; `home/DayPage.kt` shows the checklist and health.
 - `limit/` — the scroll limit (owner ask 2026-12-26, off by default, vibration only): pure rules, one store, the Accessibility or Usage access edge (`docs/system.md`).
-- `notify/` — Lifeblood posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
+- `notify/` — Lifeblood posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications (plus `handover/`'s one notice), on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
 - `face/` — which home `MainActivity` draws (Classic or Blood): the ledger that counts Blood's failures, its watch on silent ones
   (including a blank frame) and the "Classic home" icon shortcut. Decided at process start (`docs/system.md`).
 - `update/` — self-updater; `safemode/` — crash-loop ledger, decision, bare home.

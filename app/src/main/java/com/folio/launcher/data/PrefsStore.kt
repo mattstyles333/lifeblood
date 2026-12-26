@@ -170,6 +170,11 @@ class PrefsStore private constructor(private val ds: DataStore<Preferences>) {
 
         private val KEY = stringPreferencesKey("prefs_json")
 
+        /** The hand-over's import only: Opagent's stored blob, as it was, written and synced. */
+        internal suspend fun putStored(context: Context, raw: String) {
+            context.applicationContext.folioPrefs.edit { it[KEY] = raw }
+        }
+
         /** A blob this build couldn't read, kept as it was for a build that can. */
         private val BAD_KEY = stringPreferencesKey("prefs_json_bad")
 
