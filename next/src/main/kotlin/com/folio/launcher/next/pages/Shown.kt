@@ -32,9 +32,10 @@ internal object Shown {
     /** [values] only while [name] or the page beside it is on screen. */
     @OptIn(ExperimentalCoroutinesApi::class)
     fun <T> near(model: HomeViewModel, name: String, values: () -> Flow<T>): Flow<T> =
-        combine(page, model.state.map { s -> s.pageLayout.pages.map { it.wire } }.distinctUntilChanged()) { shown, order ->
+        combine(page, model.state.map { s -> s.pageLayout.pages.map { it.wire } }.distinctUntilChanged()) { shown, pages ->
+            // As the pager lays them out: Settings follows an order that leaves it out, and the pet's page is last.
+            val order = if ("settings" in pages) pages else pages + "settings"
             val at = order.indexOf(name)
-            // The pet's page is not in the hub's order: it is one past the last.
             val here = if (shown == "pet") order.size else order.indexOf(shown)
             shown == name || (at >= 0 && here >= 0 && abs(at - here) <= 1)
         }.distinctUntilChanged().flatMapLatest { if (it) values() else emptyFlow() }

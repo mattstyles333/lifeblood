@@ -47,7 +47,9 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let reset = false
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
-        f.pet_say(w, if f.travelling(w) { PET_HELD.clone() } else { PET_HIDDEN.clone() }, false)
+        // With motion off each new word redraws the still, so he isn't held if he was last told hidden.
+        let unseen = f.c.look.calm && (f.c.pet.told.is_empty() || f.c.pet.told == PET_HIDDEN)
+        f.pet_say(w, if f.travelling(w) && !unseen { PET_HELD.clone() } else { PET_HIDDEN.clone() }, false)
         let read = f.c.pet.read
         f.c.pet.read = false
         // A quote that arrives meanwhile is measured afresh before it is shown.

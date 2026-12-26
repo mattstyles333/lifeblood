@@ -385,6 +385,14 @@ void pet_lay(Gpu *g, VkCommandBuffer c, uint32_t kind, const PetShot *shot) {
     lay(g, c, kind, shot->box[kind], shot->alpha);
 }
 
+void pet_trim(Gpu *g) {
+    PetImage *image = &g->pet.images[PET_GROUND_AT];
+    if (g->pet.roams || !image->colour.image || image->idle == 0) return; // idle: the last frame didn't use it
+    g->DeviceWaitIdle(g->device);
+    close_image(g, image);
+    g->pet.has_ground = false;
+}
+
 void pet_drop_images(Gpu *g) {
     for (uint32_t at = 0; at < PET_PICTURES; at++) close_image(g, &g->pet.images[at]);
     g->pet.has_ground = false;

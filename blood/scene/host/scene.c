@@ -333,7 +333,10 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (o != DREW) return o;
     s->stats.frames++;
     // Nothing follows a still, so what it can do without goes at once.
-    if (s->world.state.calm) targets_trim(&s->gpu, false);
+    if (s->world.state.calm) {
+        targets_trim(&s->gpu, false);
+        pet_trim(&s->gpu);
+    }
     s->stats.triangles = kind == SCENE_SIGNAL
         ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u
         : kind == SCENE_GLASS ? picture.glass.vertices / 3u * picture.glass.instances + 1u : (uint32_t)WORLD_INDICES / 3u + 3u;

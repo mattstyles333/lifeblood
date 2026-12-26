@@ -269,6 +269,7 @@ bool pet_over(Gpu *gpu, uint32_t kind);          // the one small pipeline, if h
 bool pet_targets(Gpu *gpu, const PetShot *shot);
 void pet_record(Gpu *gpu, VkCommandBuffer commands, const PetShot *shot);
 void pet_lay(Gpu *gpu, VkCommandBuffer commands, uint32_t kind, const PetShot *shot);
+void pet_trim(Gpu *gpu);                         // lets go of a ground the last frame didn't use, once he no longer roams
 void pet_drop_images(Gpu *gpu);                  // the GPU must be done with them
 void pet_forget_passes(Gpu *gpu);
 void pet_close(Gpu *gpu);
