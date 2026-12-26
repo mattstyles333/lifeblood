@@ -125,9 +125,9 @@ fn Voyage.ship(k: Voyage, b: Boards, w: f32, h: f32) -> V4 {
     // It never rides quite still: a slow swell, and a hop under a finger.
     let t = k.time
     let pace = 1.0 - 0.6 * b.needs.x
-    cx += std.f32.sin(t * 0.31) * size * w * 0.09 * pace
-    cy += std.f32.sin(t * 0.47) * size * w * 0.11 * pace - std.f32.sin(k.nudge * 3.14159) * size * w * 0.12
-    V4 { x: cx, y: cy, z: size * w, w: k.roll + 0.04 * std.f32.sin(t * 0.23) - 0.06 }
+    cx += std.f32.sin(t * 0.31067) * size * w * 0.09 * pace
+    cy += std.f32.sin(t * 0.46949) * size * w * 0.11 * pace - std.f32.sin(k.nudge * 3.14159) * size * w * 0.12
+    V4 { x: cx, y: cy, z: size * w, w: k.roll + 0.04 * std.f32.sin(t * 0.23038) - 0.06 }
 }
 
 /// A number in 0..1 that is always the same for the same `n`.
@@ -152,16 +152,17 @@ priv fn passing(k: Voyage, period: f64, lag: f64, lane: u32) -> (u32, f32) {
 /// One lane's world now. It comes from far ahead near the middle and goes by to one side; sizes are in window widths.
 priv fn flown(k: Voyage, pick: u32, u: f32, far: f32, near: f32, size: f32, side_at: f32, down_at: f32, rightward: f32, w: f32, h: f32) -> Orb {
     let z = far * std.f32.exp(u * (near / far).ln())
-    let side: f32 = if chance(pick + 1) < rightward { 1.0 } else { -1.0 }
+    let side: f32 = if chance(pick.wrapping_add(1u32)) < rightward { 1.0 } else { -1.0 }
     // It swings wide as it comes by, so the nearest leaves the picture whole.
-    let x = side * side_at * (0.82 + 0.36 * chance(pick + 2)) * (0.45 + 1.35 * u * u * u)
-    let y = down_at * (0.75 + 0.5 * chance(pick + 3))
+    // At the end of its pass it slides off sideways, gone before the next one starts from far.
+    let x = side * side_at * (0.82 + 0.36 * chance(pick.wrapping_add(2u32))) * (0.45 + 1.35 * u * u * u) * (1.0 + 8.0 * smoothstep(0.85, 1.0, u))
+    let y = down_at * (0.75 + 0.5 * chance(pick.wrapping_add(3u32)))
     Orb {
         x: (0.5 + x / z) * w
         y: 0.44 * h + y / z * w
-        r: size * (0.85 + 0.3 * chance(pick + 4)) / z * w
-        seed: chance(pick + 5) * 7.0
-        tilt: (chance(pick + 6) - 0.5) * 0.9
+        r: size * (0.85 + 0.3 * chance(pick.wrapping_add(4u32))) / z * w
+        seed: chance(pick.wrapping_add(5u32)) * 7.0
+        tilt: (chance(pick.wrapping_add(6u32)) - 0.5) * 0.9
         here: smoothstep(0.0, 0.05, u)
         depth: z
     }
@@ -173,9 +174,9 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, w: f32, h: f32, mut orbs: [Orb; 6]) 
     // The giant: slow, huge, often ringed, always somewhere about.
     let (g, gu) = passing(k, 1500.0, 0.37, 1u32)
     let giant = flown(k, g, gu, 2.4, 0.56, 0.72, 0.36, 0.60, 0.78, w, h)
-    giant.kind = if chance(g + 7) < 0.6 { BANDS } else { PALE_BANDS }
-    giant.ring = if chance(g + 8) < 0.8 { 1.0 } else { 0.0 }
-    giant.tilt = (if chance(g + 9) < 0.5 { -1.0 } else { 1.0 }) * (0.16 + 0.34 * chance(g + 10))
+    giant.kind = if chance(g.wrapping_add(7u32)) < 0.6 { BANDS } else { PALE_BANDS }
+    giant.ring = if chance(g.wrapping_add(8u32)) < 0.8 { 1.0 } else { 0.0 }
+    giant.tilt = (if chance(g.wrapping_add(9u32)) < 0.5 { -1.0 } else { 1.0 }) * (0.16 + 0.34 * chance(g.wrapping_add(10u32)))
     giant.depth = 50.0
     orbs[n] = giant
     n += 1
@@ -183,7 +184,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, w: f32, h: f32, mut orbs: [Orb; 6]) 
     for lane in 0..2u64 {
         let (p, u) = passing(k, 470.0, 0.5 * lane.to_f64(), 2u32 + lane.to_u32())
         let o = flown(k, p, u, 4.6, 0.30, 0.30, 0.60, 0.70, 0.45, w, h)
-        let c = chance(p + 7)
+        let c = chance(p.wrapping_add(7u32))
         o.kind = if c < 0.30 { OCEAN } else if c < 0.55 { RUST } else if c < 0.78 { ICE } else { MOON }
         orbs[n] = o
         n += 1
@@ -266,7 +267,7 @@ priv fn layered(seed: u32, x: f32, y: f32, first: u32) -> f32 {
     let part: f32 = 0.5
     let period = first
     for o in 0..5u32 {
-        sum += part * noise(seed + o * 101, x, y, period)
+        sum += part * noise(seed.wrapping_add(o * 101), x, y, period)
         part *= 0.5
         period *= 2
     }
@@ -288,9 +289,9 @@ priv fn crater(seed: u32, x: f32, y: f32, cells: u32, deep: f32) -> f32 {
             let cy = iy + cells + dy - 1
             let at = seed.wrapping_add(cx % cells).wrapping_add((cy % cells) * 4099u32)
             if chance(at) > 0.55 { continue }
-            let r = 0.16 + 0.32 * chance(at + 1) * chance(at + 1)
-            let ox = (ix + dx).to_f32() - 1.0 + 0.2 + 0.6 * chance(at + 2) - px
-            let oy = (iy + dy).to_f32() - 1.0 + 0.2 + 0.6 * chance(at + 3) - py
+            let r = 0.16 + 0.32 * chance(at.wrapping_add(1u32)) * chance(at.wrapping_add(1u32))
+            let ox = (ix + dx).to_f32() - 1.0 + 0.2 + 0.6 * chance(at.wrapping_add(2u32)) - px
+            let oy = (iy + dy).to_f32() - 1.0 + 0.2 + 0.6 * chance(at.wrapping_add(3u32)) - py
             let d = (ox * ox + oy * oy).sqrt() / r
             if d > 1.5 { continue }
             // A bowl with a raised lip.
@@ -309,17 +310,17 @@ fn voyage_bake(seed: u32, mut rgba: [u8]) {
         for x in 0..512u64 {
             let u = x.to_f32() / 512.0
             let a = layered(seed, u, v, 8u32)
-            let qx = layered(seed + 977, u, v, 4u32) - 0.5
-            let qy = layered(seed + 1931, u, v, 4u32) - 0.5
+            let qx = layered(seed.wrapping_add(977u32), u, v, 4u32) - 0.5
+            let qy = layered(seed.wrapping_add(1931u32), u, v, 4u32) - 0.5
             let wx = u + qx * 0.35 + 1.0
             let wy = v + qy * 0.35 + 1.0
-            let warped = layered(seed + 2953, wx, wy, 6u32)
-            let pits = 0.5 + crater(seed + 11, u, v, 7u32, 0.42) + crater(seed + 23, u, v, 19u32, 0.28) + crater(seed + 37, u, v, 53u32, 0.16) + (a - 0.5) * 0.25
+            let warped = layered(seed.wrapping_add(2953u32), wx, wy, 6u32)
+            let pits = 0.5 + crater(seed.wrapping_add(11u32), u, v, 7u32, 0.42) + crater(seed.wrapping_add(23u32), u, v, 19u32, 0.28) + crater(seed.wrapping_add(37u32), u, v, 53u32, 0.16) + (a - 0.5) * 0.25
             let at = (y * 512 + x) * 4
             rgba[at] = byte((a - 0.5) * 1.35 + 0.5)
             rgba[at + 1] = byte(pits)
             rgba[at + 2] = byte((warped - 0.5) * 1.5 + 0.5)
-            rgba[at + 3] = byte((noise(seed + 41, u, v, 256u32) + noise(seed + 43, u, v, 128u32)) * 0.5)
+            rgba[at + 3] = byte((noise(seed.wrapping_add(41u32), u, v, 256u32) + noise(seed.wrapping_add(43u32), u, v, 128u32)) * 0.5)
         }
     }
 }

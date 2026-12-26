@@ -123,7 +123,7 @@ vec4 world(int i) {
         }
         vec3 lin = s.albedo * (sun * lit * 2.1 + 0.006);
         // The thin air: brightest at the lit limb, reddened at the terminator.
-        float limb = pow(1.0 - n.z, 2.6);
+        float limb = pow(max(1.0 - n.z, 0.0), 2.6);
         float day = smoothstep(-0.25, 0.45, dot(n, l));
         lin = mix(lin, s.air * sun * day * 0.9, clamp(limb * 0.85, 0.0, 1.0) * step(0.001, dot(s.air, s.air)));
         lin += s.air * vec3(0.20, 0.05, 0.01) * smoothstep(0.25, 0.0, abs(dot(n, l))) * limb;
@@ -168,7 +168,7 @@ void main() {
         float d = length(at) * 0.46 / 0.155; // in the disc's radii
         if (d > 2.9 || there <= 0.0) discard;
         vec2 on = at * 0.46 / 0.155;
-        vec4 g = land(on * 0.55 + vec2(f.screen.z / 900.0, 0.0)), h = land(on * 1.7 - vec2(0.0, f.screen.z / 700.0));
+        vec4 g = land(on * 0.55 + vec2(f.screen.z / 900.0, 0.0)), h = land(on * 1.7 - vec2(0.0, f.screen.z / 720.0));
         float disc = smoothstep(1.025, 0.975, d);
         float cells = smoothstep(0.30, 0.75, h.x * 0.6 + g.b * 0.4);
         vec3 face = mix(vec3(0.95, 0.24, 0.01), vec3(1.0, 0.74, 0.22), cells) * (0.85 + 0.4 * h.a);

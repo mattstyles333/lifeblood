@@ -602,8 +602,9 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     }
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     make_room(s, now_ns);
+    // The sky's weather is the told one, umbrella or not.
     const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        s->pet.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
+        told.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];

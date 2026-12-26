@@ -115,7 +115,7 @@ void main() {
         float diffuse = max(dot(n, l), 0.0);
         vec3 v = -rd, r = reflect(-v, n);
         float spec = pow(max(dot(r, l), 0.0), what == 2 ? 24.0 : 60.0) * gloss;
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+        float rim = pow(max(1.0 - max(dot(n, v), 0.0), 0.0), 3.0);
         vec3 up = back * vec3(0.0, 1.0, 0.0), front = back * vec3(0.3, -0.4, 0.85);
         // A soft fill from before it, and the warmth of what it passes coming up from below.
         vec3 lin = albedo * (sun * diffuse * 1.35 + vec3(0.10, 0.095, 0.10) + vec3(0.20, 0.17, 0.14) * max(dot(n, front), 0.0)
@@ -139,7 +139,7 @@ void main() {
         vec3 n = vec3(q, sqrt(max(1.0 - rr * rr, 0.0)));
         float above = smoothstep(-0.02, 0.03, dot(back * n, vec3(0.0, 1.0, 0.0)));
         float inside = clamp((1.0 - rr) * 0.52 / px + 0.5, 0.0, 1.0);
-        float fres = pow(1.0 - n.z, 3.0);
+        float fres = pow(max(1.0 - n.z, 0.0), 3.0);
         vec3 ls = SUN;
         float glint = pow(max(dot(n, normalize(vec3(ls.x, abs(ls.y) + 0.5, 0.7))), 0.0), 60.0);
         float band = smoothstep(0.05, 0.0, abs(rr - 0.80)) * smoothstep(0.2, 0.8, dot(normalize(q + 1e-4), vec2(-0.6, 0.8))) * 0.45;

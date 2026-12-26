@@ -19,8 +19,8 @@ void main() {
         unit = SHIP.z * 0.22;
         yaw = -0.30;
         float t = f.screen.z, n = float(id);
-        centre = SHIP.xy + FORM[id % 5] * SHIP.z + vec2(sin(t * 0.7 + n * 2.1), sin(t * 0.9 + n * 1.3)) * SHIP.z * 0.06;
-        roll = SHIP.w * 0.7 + 0.04 * sin(t * 0.6 + n);
+        centre = SHIP.xy + FORM[id % 5] * SHIP.z + vec2(sin(t * 0.69988 + n * 2.1), sin(t * 0.90059 + n * 1.3)) * SHIP.z * 0.06;
+        roll = SHIP.w * 0.7 + 0.04 * sin(t * 0.60039 + n);
         centre.x = max(centre.x, unit * 1.8); // the formation never leaves the picture
         // A working mark's box, if the interface gives one: the escort flies at its left end.
         int found = 0;
@@ -29,7 +29,7 @@ void main() {
             if (found++ != id) continue;
             vec4 box = f.boxes[i] * f.screen.xyxy;
             unit = clamp(box.w * 0.55, f.screen.x * 0.022, f.screen.x * 0.05);
-            centre = box.xy + vec2(unit * 1.4, box.w * 0.5) + vec2(0.0, sin(t * 0.9 + n * 1.3)) * unit * 0.1;
+            centre = box.xy + vec2(unit * 1.4, box.w * 0.5) + vec2(0.0, sin(t * 0.90059 + n * 1.3)) * unit * 0.1;
             unit *= smoothstep(0.0, 1.0, f.kinds[i].y);
         }
         if (id == 5) {
