@@ -62,7 +62,7 @@ internal data class Extras(
          * The finished features, of "bedside", "mech", "away", "feel", "seasons", "lock" and "voyage": one acts, and its
          * section in Settings shows, only when its word is here. A slice adds its own word in the change that finishes it.
          */
-        val READY: Set<String> = setOf("bedside", "feel")
+        val READY: Set<String> = setOf("bedside", "feel", "lock")
     }
 }
 

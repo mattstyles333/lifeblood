@@ -191,6 +191,7 @@ internal class SettingsCommands(
                 QuietStore(activity).on = on
                 SettingsDesk.touch()
             }
+            "dream_settings" -> start(Intent(Settings.ACTION_DREAM_SETTINGS))
             "quiet_time" -> if (!trial) pickQuietTime(activity, c.text("end") == "until") { SettingsDesk.touch() }
             "updates_auto" -> if (!trial && on != null) app.updates.setAutomatic(on)
             "update" -> if (!trial) update(c.text("act"))
@@ -624,7 +625,7 @@ internal class SettingsCommands(
             "routine", "places", "place_here", "voice", "tools", "tool", "tools_allow", "change_undo", "control", "a11y",
             "shizuku", "shizuku_grant", "app_guard", "fix", "fix_dismiss", "grant", "grant_all", "sound_play",
             "sound_open", "sounds_add", "quiet", "quiet_time", "updates_auto", "update", "diagnostics", "limit", "limit_minutes", "limit_app",
-            "limit_add",
+            "limit_add", "dream_settings",
         )
     }
 }
