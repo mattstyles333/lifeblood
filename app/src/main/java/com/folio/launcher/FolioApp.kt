@@ -150,6 +150,7 @@ class FolioApp : Application() {
 
     /** A restart we ask for ourselves is not a crash. */
     internal fun beforeRestart() {
+        face?.leaving()
         if (!safeMode) runCatching { ledger?.markHealthy() }
     }
 

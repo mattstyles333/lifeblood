@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
 import com.folio.launcher.FolioApp
+import java.util.concurrent.atomic.AtomicBoolean
 import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.delay
@@ -68,6 +69,10 @@ object Handover {
      */
     @Volatile
     var giverHanded: (suspend () -> Boolean)? = null
+
+    /** Lifeblood's engine: one try to finish a move, for the wake alarm; `done` ends the hold. */
+    @Volatile
+    var onWake: ((done: () -> Unit) -> Unit)? = null
 
     @Volatile
     private var context: Context? = null
@@ -373,6 +378,14 @@ object Handover {
         wakeIn(app, WAKE_AGAIN_MS)
         Handler(Looper.getMainLooper()).postDelayed({ pending.finish() }, HOLD_MS)
     }
+
+    /** The broadcast is held until [work] is done, at most as long as Android lets it be. */
+    internal fun holdFor(pending: BroadcastReceiver.PendingResult, work: (done: () -> Unit) -> Unit) {
+        val ended = AtomicBoolean()
+        val end = { if (ended.compareAndSet(false, true)) pending.finish() }
+        Handler(Looper.getMainLooper()).postDelayed(end, HOLD_MS)
+        work(end)
+    }
 }
 
 /** The unfreeze alarm and the wake after a restart (the process start itself does that work). */
@@ -386,7 +399,11 @@ class HandoverReceiver : BroadcastReceiver() {
             if (record?.state == HandoverState.FROZEN) Handover.setUnfreezeAlarm(app, record)
         }
         // Also when the timeout just applied is what started the restart.
-        if (Handover.restarting) Handover.holdForRestart(app, goAsync())
+        if (Handover.restarting) {
+            Handover.holdForRestart(app, goAsync())
+        } else if (intent.action == ACTION_WAKE) {
+            Handover.onWake?.let { Handover.holdFor(goAsync(), it) }
+        }
     }
 
     companion object {

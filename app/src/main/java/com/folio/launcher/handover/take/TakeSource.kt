@@ -78,7 +78,7 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
                     ImportPart(it, if (arrived) "done" else ui.parts[it] ?: "waiting")
                 }
                 ImportSlice(
-                    "copying", share = if (arrived) 1f else ui.share,
+                    "copying", why = ui.waiting, share = if (arrived) 1f else ui.share,
                     stoppable = !arrived && ui.stoppable, parts = parts,
                 )
             }
@@ -92,7 +92,7 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
                 }
             }
             // Unreadable: nothing moves it on but clearing the storage.
-            else -> ImportSlice("blocked", "has_data")
+            else -> ImportSlice("blocked", "unreadable")
         }
     }
 
@@ -132,7 +132,9 @@ internal class TakeSource(private val app: FolioApp, private val engine: TakeEng
             ImportAct.Finish -> show("")
             ImportAct.Return -> engine.returnToOpagent()
             ImportAct.ChooseHome -> open(Intent(Settings.ACTION_HOME_SETTINGS))
+            // Turned off, it has nothing to open: its App info is where it is turned on.
             ImportAct.OpenOpagent -> app.packageManager.getLaunchIntentForPackage(OPAGENT_PACKAGE)?.let(::open)
+                ?: act(ImportAct.OpagentInfo)
             ImportAct.GetOpagent -> open(Intent(Intent.ACTION_VIEW, Uri.parse(OPAGENT_RELEASES)))
             ImportAct.AppInfo -> appInfo()
             ImportAct.AndroidSettings -> open(Intent(Settings.ACTION_SETTINGS))

@@ -24,8 +24,17 @@ private val FILES = setOf(
 )
 private val TYPED = setOf("gym", "routine", "folio_places", "notebook", "folio_hub_control")
 
-/** The switches never move; only these keys of hub control do. */
-private val CONTROL_KEYS = setOf("protected_apps", "protected_apps_version", "messaging_apps")
+private val ROUTINE_DAY = Regex("""\d{4}-\d{2}-\d{2}:(wake|ticks|posted)""")
+
+/** The keys of each typed file that may arrive, as the giver picks them. The hub-control switches never move. */
+private fun typedKey(file: String, key: String): Boolean = when (file) {
+    "gym" -> key == "lastId"
+    "routine" -> key in setOf("enabled", "seen", "pending", "withdrawn") || ROUTINE_DAY.matches(key)
+    "folio_places" -> key in setOf("enabled", "home", "work", "gym")
+    "notebook" -> key == "hub"
+    "folio_hub_control" -> key in setOf("protected_apps", "protected_apps_version", "messaging_apps")
+    else -> false
+}
 private val SEGMENT = Regex("[A-Za-z0-9._ -]{1,160}")
 
 internal const val WAS_ITEM = "was.json"
@@ -134,6 +143,19 @@ internal class Staging(context: Context) {
         }
     }
 
+    /**
+     * Every name an import can have put here, for a journal that can't be read. Lifeblood was empty before the
+     * import and Opagent keeps its own copy, so taking all of them away loses nothing.
+     */
+    fun everything(): List<String> {
+        val roll = File(app.filesDir, "roll").listFiles().orEmpty().map { "files/roll/${it.name}" }
+        val notes = File(app.noBackupFilesDir, "notes").listFiles().orEmpty().flatMap { dir ->
+            dir.listFiles().orEmpty().map { "notes/${dir.name}/${it.name}" }
+        }
+        return (listOf(PREFS_ITEM, WAS_ITEM) + DATASTORES + FILES + TYPED.map { "typed/$it.json" } + roll + notes)
+            .filter(::knownItem)
+    }
+
     /** Takes away exactly what [place] puts, in the same kind of process: the prefs blob, with the hub pair, first. */
     fun remove(items: List<String>) {
         for (name in items.sortedByDescending { it == PREFS_ITEM }) {
@@ -172,10 +194,10 @@ internal class Staging(context: Context) {
     private fun putTyped(name: String) {
         val json = JSONObject(file(name).readText())
         val prefs = typed(name)
-        val control = name == "typed/folio_hub_control.json"
+        val file = name.removePrefix("typed/").removeSuffix(".json")
         prefs.edit(commit = false) {
             for (key in json.keys()) {
-                if (control && key !in CONTROL_KEYS) continue
+                if (!typedKey(file, key)) continue
                 val value = json.getJSONObject(key)
                 when (value.getString("t")) {
                     "string" -> putString(key, value.getString("v"))

@@ -35,6 +35,9 @@ import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.VoidBlack
 import kotlinx.coroutines.launch
 
+private val NOT_IN_CHARGE =
+    setOf(HandoverState.NEW, HandoverState.COPYING, HandoverState.COPIED, HandoverState.RETURNING)
+
 /**
  * The classic home's one word on a Lifeblood that hasn't taken over: the hand-over screens are drawn by the new home
  * only, so this is the way to them. Nothing is drawn otherwise.
@@ -45,7 +48,7 @@ internal fun NotInChargeLine(modifier: Modifier = Modifier) {
     remember { Handover.record() }
     val record by Handover.records.collectAsState()
     val state = record?.state
-    if (state != HandoverState.NEW && state != HandoverState.COPYING && state != HandoverState.COPIED) return
+    if (state == null || state !in NOT_IN_CHARGE) return
     val app = LocalContext.current.applicationContext as FolioApp
     val face = app.face ?: return
     val why = remember(face) { face.noBlood() }
@@ -61,7 +64,8 @@ internal fun NotInChargeLine(modifier: Modifier = Modifier) {
             .background(VoidBlack.copy(alpha = 0.94f))
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Text("Lifeblood isn't in charge yet", color = PrintInk, fontSize = 15.sp)
+        val words = if (state == HandoverState.RETURNING) "Going back to Opagent" else "Lifeblood isn't in charge yet"
+        Text(words, color = PrintInk, fontSize = 15.sp)
         val note = why ?: if (failed) "Couldn't save; home unchanged. Try again." else null
         if (note != null) Text(note, color = PrintInk.copy(alpha = 0.7f), fontSize = 13.sp)
         if (why == null) {

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import com.folio.launcher.handover.OPAGENT_PACKAGE
+import java.io.Closeable
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.CompletableFuture
 
@@ -42,7 +43,10 @@ internal sealed interface GiverReply {
     /** Not signed by the pinned certificate, or the authority belongs to someone else. */
     data object Wrong : GiverReply
 
-    /** Installed and the right one, but no answer: dead, disabled or too slow. */
+    /** Turned off on this phone. */
+    data object Disabled : GiverReply
+
+    /** Installed and the right one, but no answer: dead or too slow. */
     data object Dead : GiverReply
 }
 
@@ -56,11 +60,13 @@ internal class GiverClient(context: Context) {
     /** Null when the right Opagent is there to be asked. */
     fun refusedBy(): GiverReply? = try {
         val packages = app.packageManager
-        val version = packages.getPackageInfo(OPAGENT_PACKAGE, 0).longVersionCode
+        val info = packages.getPackageInfo(OPAGENT_PACKAGE, 0)
+        val version = info.longVersionCode
         val cert = GIVER_CERT.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         when {
             !packages.hasSigningCertificate(OPAGENT_PACKAGE, cert, PackageManager.CERT_INPUT_SHA256) -> GiverReply.Wrong
             version < GIVER_MIN_VERSION -> GiverReply.Old
+            info.applicationInfo?.enabled == false -> GiverReply.Disabled
             else -> when (packages.resolveContentProvider(AUTHORITY, 0)?.packageName) {
                 OPAGENT_PACKAGE -> null
                 null -> GiverReply.Dead
@@ -120,7 +126,13 @@ internal class GiverClient(context: Context) {
     /** A binder call can't be interrupted: it is left behind on its own thread when it takes too long. */
     private fun <T> limited(seconds: Long, block: () -> T?): T? {
         val result = CompletableFuture<T?>()
-        Thread({ result.complete(runCatching(block).getOrNull()) }, "handover-call").apply { isDaemon = true }.start()
-        return runCatching { result.get(seconds, TimeUnit.SECONDS) }.getOrNull()
+        Thread({
+            val value = runCatching(block).getOrNull()
+            // Too late for the caller: a descriptor nobody will read is closed here.
+            if (!result.complete(value)) runCatching { (value as? Closeable)?.close() }
+        }, "handover-call").apply { isDaemon = true }.start()
+        return runCatching { result.get(seconds, TimeUnit.SECONDS) }
+            // Either this ends the wait for good, or the value got in first and is taken.
+            .getOrElse { if (result.complete(null)) null else result.getNow(null) }
     }
 }

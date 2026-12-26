@@ -13,11 +13,13 @@ import kotlinx.serialization.json.contentOrNull
 /**
  * [stage]: "none" (no screen), "welcome", "blocked", "copying", "done", "failed", "access", "returning", "returned".
  * [why]: with "blocked": "missing", "old" (2.24.4 or older), "wrong", "recording", "approval_waiting", "action_running",
- * "silent_on", "safe_mode", "busy", "handed", "has_data". With "failed": "space", "files", "timeout", "opagent" or "".
+ * "silent_on", "safe_mode", "busy", "handed", "disabled", "has_data", "unreadable". With "failed": "space", "files",
+ * "timeout", "opagent" or "". With "copying", once everything has arrived, what it still waits for: "disabled",
+ * "safe_mode", "old", "wrong", "space", "busy" or "".
  * [share]: with "copying", the bytes copied of all bytes, 0 to 1. [stoppable]: false from the last step on.
  * [since], in every stage: the day Lifeblood took over, in words ("26 December"), "" when it never did. Settings shows
  * "Go back to Opagent" only with it. [notes], [changes], [events]: still unsent. [refused]: why going back isn't
- * possible now: "gone", "not_handed", "other" or "".
+ * possible now: "gone", "not_handed", "disabled", "other" or "".
  */
 @Serializable
 internal data class ImportSlice(

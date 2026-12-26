@@ -76,7 +76,8 @@ pub fn headline(s: State) -> str {
     let why = s.slice.why
     match s.slice.stage {
         "welcome" => if s.sure { "Start fresh?" } else { "Welcome to Lifeblood" }
-        "blocked" => if why == "has_data" { "Lifeblood already has data" } else { "Not yet" }
+        "blocked" => if why == "has_data" { "Lifeblood already has data" }
+            else if why == "unreadable" { "Lifeblood can't read its record" } else { "Not yet" }
         "copying" => "Bringing everything over"
         "done" => "Everything is here"
         "failed" => "That didn't work"
@@ -100,8 +101,22 @@ priv fn reason(why: str) -> Reason {
         "silent_on" => Reason { line: "Silent is on. Turn it off in Opagent first, so your phone isn't left silent.", button: "Open Opagent", act: "open_opagent" }
         "safe_mode" => Reason { line: "Opagent is in safe mode. Open it and leave safe mode first.", button: "Open Opagent", act: "open_opagent" }
         "handed" => Reason { line: "Opagent already handed over. Uninstall Lifeblood, hold Take over again in Opagent, then install Lifeblood again.", button: "Open app info", act: "app_info" }
-        "has_data" => Reason { line: "The two are never mixed. Clear Lifeblood's storage, then open it again.", button: "Open app info", act: "app_info" }
+        "disabled" => Reason { line: "Opagent is turned off on this phone. Turn it on first.", button: "Open its app info", act: "opagent_info" }
+        "has_data" => Reason { line: "The two are never mixed. Clearing Lifeblood's storage removes what you set up here. Then open it again.", button: "Open app info", act: "app_info" }
+        "unreadable" => Reason { line: "So it does nothing. Clearing its storage starts it again, and removes everything kept here, including what Opagent may not have.", button: "Open app info", act: "app_info" }
         _ => Reason { line: "Opagent is busy. Try again in a moment.", button: "Try again", act: "retry" }
+    }
+}
+
+/// What a move that has arrived still waits for.
+priv fn waiting(why: str) -> Reason {
+    match why {
+        "disabled" => Reason { line: "Opagent is turned off. Turn it on to finish.", button: "Open its app info", act: "opagent_info" }
+        "safe_mode" => Reason { line: "Opagent is in safe mode. Open it and leave safe mode to finish.", button: "Open Opagent", act: "open_opagent" }
+        "old" => Reason { line: "Update Opagent to 2.24.5 to finish.", button: "Get the update", act: "get_opagent" }
+        "wrong" => Reason { line: "This Opagent is signed by someone else, so this can't finish.", button: "Open its app info", act: "opagent_info" }
+        "space" => Reason { line: "Your phone is full. Free some storage to go on.", button: "Android settings", act: "android_settings" }
+        _ => Reason { line: "Waiting for Opagent to answer. Open it to finish.", button: "Open Opagent", act: "open_opagent" }
     }
 }
 
@@ -165,7 +180,7 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             let r = reason(why)
             line(mut v, c, "why", r.line)
             button(mut v, c, "go", r.button, r.act)
-            button(mut v, c, "back", "Back", "back", .Quiet)
+            if why != "unreadable" { button(mut v, c, "back", "Back", "back", .Quiet) }
             aside(mut v, c)
         }
         "copying" => {
@@ -178,7 +193,11 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => line(mut v, c, "part", "${part_name(p.id)}$mark", tone) }
                 }
             }
-            if s.slice.stoppable { button(mut v, c, "stop", "Stop", "stop", .Quiet) }
+            if why != "" {
+                let r = waiting(why)
+                line(mut v, c, "wait", r.line)
+                button(mut v, c, "go", r.button, r.act)
+            } else if s.slice.stoppable { button(mut v, c, "stop", "Stop", "stop", .Quiet) }
             else { line(mut v, c, "last", "Nearly there. It can't be stopped now.", .Soft) }
         }
         "done" => {
@@ -198,7 +217,7 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         "returned" => {
             line(mut v, c, "why", "Lifeblood is doing nothing now. What it has stays here, unused.")
             button(mut v, c, "go", "Choose your home app", "choose_home")
-            line(mut v, c, "again", "To bring everything over again, first clear Lifeblood's storage.", .Soft)
+            line(mut v, c, "again", "To bring everything over again, first clear Lifeblood's storage. That removes what is kept here, unsent notes too.", .Soft)
             button(mut v, c, "info", "Open app info", "app_info", .Quiet)
         }
         _ => ()

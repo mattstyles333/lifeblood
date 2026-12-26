@@ -308,7 +308,7 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
 
 Never in the trial. Every call to Opagent checks its package, pinned certificate and version first, on an unstable
 provider client with a time limit. Only the package manager says "not installed"; no answer and an unreadable record
-are neither. Each import has a new epoch and sends `freeze` once. "Start fresh" asks `state()` first: refused while
+are neither, and a disabled Opagent is its own answer. Each import has a new epoch and sends `freeze` once. "Start fresh" asks `state()` first: refused while
 Opagent is `HANDED` (any epoch), and not decided while it doesn't answer. The classic home of a Lifeblood that hasn't
 taken over says so and offers the new home, which draws these screens. An item with an unknown name, `..` or an absolute path refuses the whole import; size
 and SHA-256 are checked and each file is synced. Staging (`noBackupFilesDir/handover_in/`, it holds keys) is deleted at
@@ -334,6 +334,16 @@ After `commit`, `state` and `epoch` decide, never `result`:
 | `ACTIVE`; `HANDED` or `FROZEN` with another epoch | copy removed |
 | `FROZEN` with our epoch, `UNREADABLE`, unknown, timeout, no answer | keeps the copy, asks again |
 | Opagent not installed | `ACTIVE` |
+
+While `COPIED`, the wake alarm (15 minutes) runs one try even in a process that is still alive, holding its broadcast up
+to 8 s. After two quiet tries the screen says what it waits for, with a way to Opagent or its App info. A `CopyDone`
+that couldn't be saved is tried again the same way. A `COPIED` whose journal can't be read and whose commit is refused
+removes every name an import can have put there.
+
+"Empty" (import and "Start fresh") counts what the owner made: connections and keys, own pictures, pins, hidden apps,
+notes, the hub's files, gym, routine and place choices, the notebook switch, the hub-control switches and edited
+protected or messaging lists. It doesn't count what a start writes by itself, the accent (taken from the print), or
+theme and pet (never imported). Typed files are filtered key by key on arrival, as the giver picks them.
 
 A removal writes journal `remove` and restarts; the next process deletes the prefs blob (the hub pair) first, then
 exactly the other listed items (the files and notes copied, the typed prefs files named, `folio_prefs`, `was.json`), then

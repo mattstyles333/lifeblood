@@ -11,7 +11,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
-import android.provider.Settings
 import com.folio.launcher.FolioApp
 import com.folio.launcher.handover.Handover
 import com.folio.launcher.handover.HandoverEvent
@@ -55,6 +54,8 @@ internal data class TakeUi(
     /** Part ids being copied or done. */
     val parts: Map<String, String> = emptyMap(),
     val refused: String = "",
+    /** What a move that has arrived still waits for; "" while it isn't worth saying. */
+    val waiting: String = "",
     /** Bumped when something saved for the screens changed. */
     val revision: Int = 0,
 )
@@ -70,6 +71,9 @@ private const val MANIFEST_MAX = 4L * 1024 * 1024
 private const val SYNC_LIMIT_MS = 60_000L
 private const val RUNNING_LIMIT_MS = 60_000L
 private const val RUNNING_POLL_MS = 200L
+
+/** Tries to finish before the screen says what it waits for. */
+private const val QUIET_TRIES = 2
 
 /** Refusals that say nothing about the outcome of a `commit`. */
 private val UNSURE = setOf("busy", "safe_mode", "version")
@@ -105,6 +109,10 @@ internal class TakeEngine(private val app: FolioApp) {
     private val finishing = Mutex()
     private var import: Job? = null
     private var finisher: Job? = null
+
+    /** A refused placing whose removal couldn't be written down (a full phone). */
+    @Volatile
+    private var stuck: Journal? = null
 
     /** The last press was "Start fresh": "Try again" repeats that, never an import. */
     @Volatile
@@ -162,9 +170,17 @@ internal class TakeEngine(private val app: FolioApp) {
             staging.clear()
         } catch (e: Exception) {
             Telemetry.warn("handover.place", attrs = mapOf("error" to e.javaClass.simpleName))
-            val gone = Journal(journal.epoch, REMOVE, journal.items, "files")
-            runCatching { staging.write(gone) }
-            remove(gone)
+            // A store may be open by now: the removal is for a fresh process.
+            refuse(Journal(journal.epoch, REMOVE, journal.items, "files"))
+        }
+    }
+
+    private fun refuse(gone: Journal) {
+        if (runCatching { staging.write(gone) }.isSuccess) {
+            stuck = null
+            restartProcess()
+        } else {
+            stuck = gone
         }
     }
 
@@ -205,12 +221,29 @@ internal class TakeEngine(private val app: FolioApp) {
         Handover.giverHanded = {
             (client.call("state") as? GiverReply.Answer)?.answer?.state == HandoverState.HANDED.name
         }
+        Handover.onWake = ::woken
         finish()
     }
 
-    private fun pending(): Boolean {
-        val state = Handover.record()?.state
-        return state == HandoverState.COPIED || state == HandoverState.RETURNING
+    private fun pending(): Boolean = when (Handover.record()?.state) {
+        HandoverState.COPIED, HandoverState.RETURNING -> true
+        // Put in place, or refused, but that couldn't be saved.
+        HandoverState.COPYING -> import?.isActive != true && (stuck != null || staging.journal()?.stage == PLACED)
+        else -> false
+    }
+
+    /** The wake alarm, in a process that may have slept through its own waits: one try, now. */
+    private fun woken(done: () -> Unit) {
+        if (!pending()) return done()
+        wake(true)
+        scope.launch {
+            try {
+                finishing.withLock { runCatching { step() } }
+            } finally {
+                done()
+            }
+        }
+        finish()
     }
 
     /** Takes up whatever is half done, with a notification and a wake alarm until it is. */
@@ -224,11 +257,13 @@ internal class TakeEngine(private val app: FolioApp) {
                 TakeNotice.show(app, "Lifeblood is finishing a move")
                 // Set before the try: a process ended during it is woken again.
                 wake(true)
-                finishing.withLock { runCatching { step() } }
+                val waiting = finishing.withLock { runCatching { step() }.getOrDefault("") }
                 if (!pending()) break
+                if (tries >= QUIET_TRIES) ui.update { it.copy(waiting = waiting) }
                 delay(BACKOFF_MS[tries.coerceAtMost(BACKOFF_MS.lastIndex)])
                 tries++
             }
+            ui.update { it.copy(waiting = "") }
             wake(false)
             TakeNotice.clear(app)
         }
@@ -237,23 +272,33 @@ internal class TakeEngine(private val app: FolioApp) {
     private fun unfreezeOwed() {
         val epoch = store.unfreeze
         if (epoch <= 0L) return
-        // Any answer, or no Opagent at all, ends it; a freeze also ends by itself after ten minutes.
-        // No answer stays owed.
-        if (client.call("unfreeze", epoch) != GiverReply.Dead) store.oweUnfreeze(0L)
+        // Only its "ok" ends it, or no Opagent at all; a freeze also ends by itself after ten minutes.
+        val reply = client.call("unfreeze", epoch)
+        if (reply == GiverReply.Gone || reply is GiverReply.Answer && reply.answer.ok) store.oweUnfreeze(0L)
     }
 
-    private suspend fun step() {
-        val record = Handover.record() ?: return
+    /** One try. What it still waits for, or "". */
+    private suspend fun step(): String {
+        val record = Handover.record() ?: return ""
         when (record.state) {
+            HandoverState.COPYING -> {
+                val refused = stuck
+                if (refused != null) {
+                    refuse(refused)
+                    return "space"
+                }
+                if (staging.journal()?.stage == PLACED) Handover.apply(HandoverEvent.CopyDone(record.epoch))
+            }
             // A removal that couldn't finish is for the next start: never commit after deciding to remove.
-            HandoverState.COPIED -> if (staging.journal()?.stage != REMOVE) commit(record.epoch)
+            HandoverState.COPIED -> if (staging.journal()?.stage != REMOVE) return commit(record.epoch)
             HandoverState.RETURNING -> goBack(record.epoch)
             else -> Unit
         }
+        return ""
     }
 
     /** The single point on the way in. Unsure is settled by `state()`; else it stays `COPIED`. */
-    private fun commit(epoch: Long) {
+    private fun commit(epoch: Long): String {
         var reply = client.call("commit", epoch)
         if (reply !is GiverReply.Answer && reply != GiverReply.Gone) reply = client.call("state")
         when (reply) {
@@ -262,10 +307,11 @@ internal class TakeEngine(private val app: FolioApp) {
                 Commit.YES -> activate(HandoverState.HANDED, epoch)
                 Commit.NO -> takeAway(epoch, if (reply.answer.state == HandoverState.ACTIVE.name) "timeout" else "opagent")
                 // Nothing removed.
-                Commit.ASK_AGAIN -> Unit
+                Commit.ASK_AGAIN -> return if (reply.answer.refusal == "safe_mode") "safe_mode" else "busy"
             }
-            else -> Unit
+            else -> return blockedBy(reply)
         }
+        return ""
     }
 
     private fun activate(giver: HandoverState?, epoch: Long) {
@@ -273,16 +319,18 @@ internal class TakeEngine(private val app: FolioApp) {
         store.tookOver(SimpleDateFormat("d MMMM", Locale.UK).format(Date()))
         store.show("done")
         app.pushOrNull?.oweEmptyToken()
-        TakeNotice.clear(app)
-        wake(false)
-        if (Handover.apply(HandoverEvent.GiverSeen(giver, epoch)) is HandoverOutcome.Done) drop()
+        if (Handover.apply(HandoverEvent.GiverSeen(giver, epoch)) is HandoverOutcome.Done) {
+            TakeNotice.clear(app)
+            wake(false)
+            drop()
+        }
         changed()
     }
 
     /** Refused: what was copied is removed by the next process, before its stores open. */
     private fun takeAway(epoch: Long, why: String) {
-        val journal = staging.journal() ?: return
-        staging.write(Journal(epoch, REMOVE, journal.items, why))
+        val items = staging.journal()?.items ?: staging.everything()
+        staging.write(Journal(epoch, REMOVE, items, why))
         restartProcess()
     }
 
@@ -317,9 +365,10 @@ internal class TakeEngine(private val app: FolioApp) {
         val gone = event is HandoverEvent.GiverSeen && event.state == null
         store.tookOver(if (gone) store.since else "")
         store.show(if (gone) "" else "returned")
-        TakeNotice.clear(app)
-        wake(false)
-        Handover.apply(event)
+        if (Handover.apply(event) is HandoverOutcome.Done) {
+            TakeNotice.clear(app)
+            wake(false)
+        }
         changed()
     }
 
@@ -341,6 +390,7 @@ internal class TakeEngine(private val app: FolioApp) {
                 val answer = (reply as? GiverReply.Answer)?.answer
                 val refused = when {
                     reply == GiverReply.Gone -> "gone"
+                    reply == GiverReply.Disabled -> "disabled"
                     answer == null || answer.state == "UNREADABLE" -> "other"
                     answer.state != HandoverState.HANDED.name || answer.epoch != record.epoch -> "not_handed"
                     Handover.apply(HandoverEvent.BeginReturn(HandoverState.HANDED, answer.epoch))
@@ -386,6 +436,7 @@ internal class TakeEngine(private val app: FolioApp) {
                     HandoverState.entries.firstOrNull { it.name == a.answer.state }
                 }
                 // Installed but no answer, or an unreadable record: it may have handed over.
+                if (reply == GiverReply.Disabled) return@withLock blocked("disabled")
                 if (reply == GiverReply.Dead || reply is GiverReply.Answer && giver == null) return@withLock blocked("busy")
                 val done = Handover.apply(HandoverEvent.StartFresh(lifebloodEmpty(app), giver))
                 when {
@@ -411,6 +462,7 @@ internal class TakeEngine(private val app: FolioApp) {
         GiverReply.Gone -> "missing"
         GiverReply.Old -> "old"
         GiverReply.Wrong -> "wrong"
+        GiverReply.Disabled -> "disabled"
         GiverReply.Dead -> "busy"
         is GiverReply.Answer -> when {
             reply.answer.state == HandoverState.HANDED.name -> "handed"
@@ -421,30 +473,18 @@ internal class TakeEngine(private val app: FolioApp) {
     }
 
     /**
-     * Notifications first: an unfinished move says so with one. False: asked for, or its settings opened,
-     * and not allowed yet.
+     * Android's own dialog for notifications, so that an unfinished move can say so. Nothing depends on it:
+     * refused, the import goes on.
      */
-    private suspend fun notificationsAllowed(): Boolean {
-        val manager = app.getSystemService(NotificationManager::class.java) ?: return true
-        if (manager.areNotificationsEnabled()) return true
-        val on = activity ?: return false
-        if (Build.VERSION.SDK_INT >= 33) {
-            val before = pauses
-            on.runOnUiThread { on.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_DIALOG) }
-            delay(700)
-            if (pauses != before) {
-                withTimeoutOrNull(120_000) { while (activity == null) delay(200) }
-                return manager.areNotificationsEnabled()
-            }
-        }
-        // Android no longer asks: only its own page can.
-        runCatching {
-            on.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName),
-            )
-        }
-        return false
+    private suspend fun askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return
+        val manager = app.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.areNotificationsEnabled()) return
+        val on = activity ?: return
+        val before = pauses
+        on.runOnUiThread { on.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_DIALOG) }
+        delay(700)
+        if (pauses != before) withTimeoutOrNull(120_000) { while (activity == null) delay(200) }
     }
 
     private suspend fun runImport() {
@@ -457,7 +497,7 @@ internal class TakeEngine(private val app: FolioApp) {
         if (!lifebloodEmpty(app)) return blocked("has_data")
         val why = blockedBy(client.call("state"))
         if (why.isNotEmpty()) return blocked(why)
-        if (!notificationsAllowed()) return
+        askNotifications()
         val epoch = SecureRandom().nextLong().ushr(1).coerceAtLeast(1L)
         drop()
         // Saved before the freeze, so a death after it knows which one to end.
