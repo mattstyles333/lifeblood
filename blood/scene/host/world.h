@@ -16,7 +16,7 @@ enum { SIGNAL_POINTS = 36000, SIGNAL_PULSES = 8 };
 typedef struct SignalPoint { float x, z, seed; } SignalPoint;
 
 // Mirrors `Handover` in ../handover.blood.
-enum { SCENE_KINDS = 3 };
+enum { SCENE_KINDS = 6 };
 #define SCENE_NONE 0xffffffffu
 #define SCENE_STILL 0xfffffffeu
 typedef struct SceneHandover {
@@ -31,7 +31,7 @@ typedef struct SceneWorld {
     OpagentSceneState state;
     uint32_t started, stale;
     SceneHandover hand;
-    uint8_t own[4096 - 112]; // Blood's own; it checks that it fits
+    uint8_t own[16384 - 112]; // Blood's own; it checks that it fits
 } SceneWorld;
 
 typedef struct SceneFrame {
@@ -51,8 +51,41 @@ typedef struct GlassFrame {
     uint8_t own[1024 - 8]; // the rest is between Blood and the shaders
 } GlassFrame;
 
+// The three stages. Mirrors `Plan`, `Draws` and `StageFrame` in ../stage.blood.
+enum { STAGE_KINDS = SCENE_KINDS - SCENE_STRAND, STAGE_PIPES = 4, STAGE_HALF = 4, STAGE_DRAWS = 12, STAGE_BLOCK = 1280 };
+enum { BLEND_NONE, BLEND_OVER, BLEND_ADD, BLEND_MULTIPLY };
+enum { DEPTH_NONE, DEPTH_TEST, DEPTH_WRITE };
+typedef struct StagePipe { uint32_t blend, mesh, depth, cull, strip; } StagePipe;
+typedef struct StagePlan {
+    uint32_t samples;       // 1 or 4
+    uint32_t vertex_floats; // 4, 8, 12 or 16 a vertex; vec4 attributes from location 0
+    uint32_t vertex_count, index_count;
+    uint32_t tex_w, tex_h;  // the baked texture, RGBA8; 0 for none
+    uint32_t half_pipe, spare; // 1 + the pipe that draws the earlier pass at half size, or 0
+    StagePipe pipe[STAGE_PIPES];
+} StagePlan;
+typedef struct StageDraw { uint32_t pipe, first, count, instances; } StageDraw;
+typedef struct StageFrame {
+    _Alignas(16) float block[STAGE_BLOCK / 4]; // the block of the shaders: the shared part, then the kind's own 256 bytes
+    float clear[4];
+    uint32_t draws, spare[3];
+    StageDraw draw[STAGE_DRAWS];
+    StageDraw half;               // the earlier pass at half size; a count of 0 is none
+} StageFrame;
+// Who is on stage, from `OpagentPet`.
+typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy; uint32_t spare; } StagePet;
+
+uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
+uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
+uint32_t scene_world_stage_mesh(uint32_t kind, uint32_t seed, float *vertices, size_t floats, uint32_t *indices, size_t count);
+uint32_t scene_world_stage_bake(uint32_t kind, uint32_t seed, uint8_t *rgba, size_t len);
+uint32_t scene_world_stage_frame(const SceneWorld *world, uint32_t kind, uint32_t width, uint32_t height,
+    const StagePet *pet, StageFrame *out);
+
+_Static_assert(sizeof(OpagentStage) == 344 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1520 && sizeof(StagePet) == 32,
+    "layout shared with Blood");
 _Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 48, "layout shared with Blood");
-_Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 4096 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");
+_Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 16384 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");
 
 uint32_t scene_world_open(SceneWorld *world, float start);
 uint32_t scene_world_state(SceneWorld *world, const OpagentSceneState *wish);
@@ -92,6 +125,7 @@ void scene_host_touch(OpagentScene *scene, float x, float y);
 void scene_host_stir(OpagentScene *scene);
 void scene_host_set_pet(OpagentScene *scene, const OpagentPet *pet);
 void scene_host_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);
+void scene_host_set_stage(OpagentScene *scene, const OpagentStage *stage);
 void scene_host_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 uint32_t scene_host_tick(OpagentScene *scene, uint64_t frame_time_ns);
 void scene_host_pause(OpagentScene *scene);

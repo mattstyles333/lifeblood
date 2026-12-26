@@ -11,9 +11,12 @@ pub const DRAW: u32 = 3
 pub const LAND: u32 = 0
 pub const SIGNAL: u32 = 1
 pub const GLASS: u32 = 2
+pub const STRAND: u32 = 3
+pub const CAST: u32 = 4
+pub const WORKSHOP: u32 = 5
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
-priv const WORLD_ROOM: u64 = 4096
+priv const WORLD_ROOM: u64 = 16384
 priv const FRAME_ROOM: u64 = 1024
 /// Speed of the flight, world units a second.
 priv const SPEED: f32 = 2.4
@@ -40,7 +43,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene: `LAND`, `SIGNAL` or `GLASS`.
+    /// Which scene, `LAND` to `WORKSHOP`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -75,6 +78,11 @@ pub struct World {
     wind: Wind
     signal: Signal
     glass: Glass
+    /// The interface as the stages are told it, and what each of them remembers.
+    boards: Boards
+    strand: Strand
+    cast: Cast
+    workshop: Workshop
 }
 
 /// One frame for the shaders. Mirrors the `Frame` block in `shaders/common.glsl`.
@@ -130,6 +138,10 @@ fn advance(mut w: World, dt: f32) {
     w.hand.advance(dt)
     if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
     if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
+    if w.hand.shows(STRAND) || w.hand.shows(CAST) || w.hand.shows(WORKSHOP) { w.boards.advance(s, dt) }
+    if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
+    if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
+    if w.hand.shows(WORKSHOP) { w.workshop.advance(s, w.boards, dt) }
     if !w.hand.shows(LAND) { return }
     w.wind.advance(dt)
     w.wind.light_lamps(s.agents, dt)
@@ -149,6 +161,18 @@ fn settle(mut w: World) {
     match s.kind {
         SIGNAL => w.signal.settle(s)
         GLASS => w.glass.settle(s)
+        STRAND => {
+            w.boards.settle(s)
+            w.strand.settle(s, w.boards)
+        }
+        CAST => {
+            w.boards.settle(s)
+            w.cast.settle(s, w.boards)
+        }
+        WORKSHOP => {
+            w.boards.settle(s)
+            w.workshop.settle(s, w.boards)
+        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = s.agents.to_f32()
@@ -162,6 +186,18 @@ fn enter(mut w: World, kind: u32) {
     match kind {
         SIGNAL => w.signal.enter(w.state)
         GLASS => w.glass.enter(w.state)
+        STRAND => {
+            w.boards.settle(w.state)
+            w.strand.settle(w.state, w.boards)
+        }
+        CAST => {
+            w.boards.settle(w.state)
+            w.cast.settle(w.state, w.boards)
+        }
+        WORKSHOP => {
+            w.boards.settle(w.state)
+            w.workshop.settle(w.state, w.boards)
+        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = w.state.agents.to_f32()
@@ -243,7 +279,9 @@ fn view(w: World, aspect: f32) -> Frame {
 /// Starts a world at rest. Refuses to outgrow what the host keeps for it. Returns 1, as every export does when it worked: 0 means it trapped.
 @export("scene_world_open")
 pub fn world_open(mut w: World, start: f32) -> u32 {
-    if std.mem.size_of<World>() > WORLD_ROOM || std.mem.size_of<GlassFrame>() > FRAME_ROOM { return 0 }
+    if std.mem.size_of<World>() > WORLD_ROOM || std.mem.size_of<GlassFrame>() > FRAME_ROOM || std.mem.size_of<StageFrame>() != 1520 {
+        return 0
+    }
     w = World {
         last_ns: 0
         due_ns: 0
@@ -262,6 +300,10 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         wind: Wind.new()
         signal: Signal.new()
         glass: Glass.new()
+        boards: Boards.new()
+        strand: Strand.new()
+        cast: Cast.new()
+        workshop: Workshop.new()
     }
     1
 }
@@ -275,7 +317,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > GLASS { s.kind = LAND }
+    if s.kind > WORKSHOP { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
@@ -378,6 +420,13 @@ pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
         w.signal.touch(look, across, down)
     } else if w.state.kind == GLASS {
         w.glass.touch(wide, across, down)
+    } else if w.state.kind >= STRAND {
+        w.boards.touch(across, down)
+        match w.state.kind {
+            STRAND => w.strand.touch(wide, across, down)
+            CAST => w.cast.touch(wide, across, down)
+            _ => w.workshop.touch(wide, across, down)
+        }
     } else {
         let at = land_look(w)
         let tall = std.f32.tan(LAND_VIEW * 0.5)

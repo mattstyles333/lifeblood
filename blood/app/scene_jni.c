@@ -186,7 +186,7 @@ static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jflo
 static void scene_kind(JNIEnv *env, jclass type, jlong handle, jint next) {
     (void)env, (void)type;
     // An older scene knows two kinds.
-    if (next < 0 || next > (set_panels ? 2 : (jint)SCENE_SIGNAL)) return;
+    if (next < 0 || next > (set_panels ? (jint)SCENE_WORLD : (jint)SCENE_SIGNAL)) return;
     pthread_mutex_lock(&lock);
     const bool other = atomic_exchange(&kind, (uint32_t)next) != (uint32_t)next;
     if (showing == scene_of(handle) && told) {

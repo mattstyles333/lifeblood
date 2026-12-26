@@ -35,6 +35,34 @@ half a second later. Calm, a new surface and a return from pause skip it.
 sixteenth, blurred there, and drawn back through each panel's rounded shape, softer and darker with its strength: up to half
 as bright. Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
 
+## The stages: Strand, Cast and Workshop
+
+Kinds 3 to 5 share one host path (`host/stage.c`) and one contract (`stage.blood`, `shaders/stage.glsl`). A stage is built
+**only** in its own files, `<kind>.blood` and `shaders/<kind>_*` (`kind` is `strand`, `cast` or `workshop`). Each has a
+working placeholder. The hooks, all in `<kind>.blood`:
+
+| hook (Strand; the same for `Cast`/`cast_`, `Workshop`/`workshop_`) | what it does |
+| --- | --- |
+| `struct Strand`, `Strand.new()` | what the kind remembers (the whole `World` has 16 KB) |
+| `Strand.advance(mut k, state, b, dt)` | motion; `b: Boards` is what the interface said, already sprung |
+| `Strand.settle(mut k, state, b)` | the calm still, and the state to be shown again from |
+| `Strand.touch(mut k, aspect, x, y)` | a finger |
+| `strand_plan(mut p)` | once: 1 or 4 samples, mesh sizes, baked texture size, up to 4 pipelines (blend, mesh, depth, cull, strip), `half_pipe` |
+| `strand_mesh(seed, vertices, indices)` | once: `vec4` attributes, 4 to 16 floats a vertex, `u32` indices (none for unindexed) |
+| `strand_bake(seed, rgba)` | once: one RGBA8 texture |
+| `Strand.frame(k, state, b, pet, mut out)` | each frame: `out.own` (256 bytes), `out.clear`, `out.add(pipe, first, count, instances)`, `out.half` |
+
+Pipeline `n` is `shaders/<kind>_<n>.vert` and `.frag`; add or remove files and `tools/shaders.sh <kind>` picks them up.
+Shaders include `stage.glsl`: the shared block (camera, time of day, touch, views, clock box, digits, needs, pet, weather,
+night, theme colours, marks), your `own[16]`, and the textures `atlas` (digits), `baked` and `earlier`. The earlier pass is
+the one pipeline named by `half_pipe` (1 + its number), drawn with `out.half` at half size and one sample; the others can
+then sample `earlier`. Depth is cleared each frame; draws run in the order added. `digit`, `time_distance` (with the
+minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
+`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast Rethink Sans, Workshop Gabarito (OFL).
+
+The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
+field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
+
 ## Build
 
 ```sh

@@ -1,12 +1,12 @@
 // Opagent's living wallpaper: a 3D scene on its own surface, under the interface.
 //
 // Any thread may call any function but opagent_scene_destroy, which must be the last call: stop ticking first.
-// set_state, touch, set_panels, set_quality, pause and resume never wait for the GPU; the next tick takes them up. When
+// set_state, touch, set_panels, set_stage, set_quality, pause and resume never wait for the GPU; the next tick takes them up. When
 // opagent_scene_set_surface(scene, NULL, 0, 0) returns, the old window is no longer in use, so
 // surfaceDestroyed can return too.
 //
 // Call opagent_scene_tick once a vsync while it answers SCENE_WAIT or SCENE_DREW. On SCENE_REST, stop asking for
-// vsyncs until the next set_surface, resize, set_state, set_panels, set_quality or resume.
+// vsyncs until the next set_surface, resize, set_state, set_panels, set_stage, set_quality or resume.
 #ifndef OPAGENT_SCENE_H
 #define OPAGENT_SCENE_H
 
@@ -27,7 +27,7 @@ enum {
     SCENE_LOST = 4  // The GPU failed too often. Show something else; the next new surface tries again.
 };
 
-enum { SCENE_LAND = 0, SCENE_SIGNAL = 1, SCENE_GLASS = 2 };
+enum { SCENE_LAND = 0, SCENE_SIGNAL = 1, SCENE_GLASS = 2, SCENE_STRAND = 3, SCENE_CAST = 4, SCENE_WORLD = 5 };
 
 // Mirrors `State` in ../world.blood. Colours are 0xRRGGBB.
 typedef struct OpagentSceneState {
@@ -37,7 +37,7 @@ typedef struct OpagentSceneState {
     uint32_t calm;              // not 0: one still frame, then rest
     uint32_t sky, horizon, ground, accent;
     float theme_strength;       // 0 natural colours, 1 all theme
-    uint32_t kind;              // SCENE_LAND, SCENE_SIGNAL or SCENE_GLASS. A change hands over in 900 ms from the last
+    uint32_t kind;              // one of SCENE_LAND to SCENE_WORLD. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
 } OpagentSceneState;
@@ -49,6 +49,29 @@ typedef struct OpagentPanel {
 } OpagentPanel;
 
 enum { SCENE_PANELS = 8 };
+
+// Something the interface has laid out that the scene draws under or beside: window fractions from the top left.
+typedef struct OpagentMark {
+    float x, y, w, h;
+    uint32_t kind;
+    float weight; // 0..1 fades it
+} OpagentMark;
+
+enum { MARK_ASK = 1, MARK_WORKING = 2, MARK_COMING = 3, MARK_DONE = 4, MARK_BUTTON = 5, MARK_FLOOR = 6 };
+enum { STAGE_MARKS = 12 };
+
+// What the stages (Strand, Cast, World) are told about the interface. Mirrors `Stage` in ../stage.blood.
+typedef struct OpagentStage {
+    float clock_x, clock_y, clock_w, clock_h; // where the time stands, window fractions; w 0 = no clock
+    uint32_t digits;                          // 0xHHMM as four 4-bit digits; 0xF in a place = empty (12-hour clock)
+    float home, sessions, sheet, other;       // how much each view is on screen, 0..1; the scene moves with them
+    float text;                               // Android's text size factor
+    uint32_t needs;                           // something waits for the owner
+    uint32_t mark_count;
+    OpagentMark marks[STAGE_MARKS];
+    uint32_t weather;                         // as `OpagentPet.weather`, for when no pet is shown
+    uint32_t night;                           // not 0 while the interface wears its night colours
+} OpagentStage;
 
 typedef struct OpagentSceneStats {
     uint64_t frames;       // shown since create
@@ -92,6 +115,9 @@ void opagent_scene_stir(OpagentScene *scene);
 // The panels over the scene now, all of them, the lowest first; more than SCENE_PANELS are left out. They stay until the
 // next call. NULL or 0 for none, which costs nothing.
 void opagent_scene_set_panels(OpagentScene *scene, const OpagentPanel *panels, uint32_t count);
+// What the interface has on screen, for the stages. Like set_panels: any thread, never waits; the next tick takes it up,
+// and the scene springs towards it. NULL is ignored.
+void opagent_scene_set_stage(OpagentScene *scene, const OpagentStage *stage);
 // `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 30, 60 or 120.
 void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.

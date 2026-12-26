@@ -1,0 +1,64 @@
+/// His world: Bloody's workshop, floor over floor. A placeholder for now: the wall, the time, the marks, the floor under
+/// the pet and a slab under each floor mark. Its shaders are `shaders/workshop_<n>`.
+namespace scene
+
+@repr(C)
+struct Workshop { run: f32 }
+
+fn Workshop.new() -> Workshop { Workshop { run: 0.0 } }
+
+/// Moves it on by `dt` seconds. `b` has already moved.
+fn Workshop.advance(mut k: Workshop, state: State, b: Boards, dt: f32) {
+    k.run += dt
+    if k.run >= 60.0 { k.run -= 60.0 }
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Workshop.settle(mut k: Workshop, state: State, b: Boards) { k.run = 0.0 }
+
+/// A finger came down, 0..1 from the top left.
+fn Workshop.touch(mut k: Workshop, aspect: f32, x: f32, y: f32) {}
+
+fn workshop_plan(mut p: Plan) {
+    p.samples = 4
+    p.vertex_floats = 8
+    p.vertex_count = 24
+    p.index_count = 36
+    p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE, cull: 1 }
+}
+
+/// A box from -0.5 to 0.5: place, then the normal.
+fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
+    for face in 0..6u32 {
+        let axis = face / 2
+        let side: f32 = if face % 2 == 0 { 1.0 } else { -1.0 }
+        for corner in 0..4u32 {
+            // Anticlockwise seen from outside.
+            let u: f32 = if corner == 1 || corner == 2 { 0.5 } else { -0.5 }
+            let v: f32 = if corner >= 2 { 0.5 } else { -0.5 }
+            let place = [0.0f32, 0.0, 0.0]
+            let normal = [0.0f32, 0.0, 0.0]
+            place[axis.to_u64()] = 0.5 * side
+            place[((axis + 1) % 3).to_u64()] = u * side
+            place[((axis + 2) % 3).to_u64()] = v
+            normal[axis.to_u64()] = side
+            let values = [place[0], place[1], place[2], 1.0, normal[0], normal[1], normal[2], 0.0]
+            let at = (face * 4 + corner).to_u64() * 8
+            for n in 0..8u64 { vertices[at + n] = values[n] }
+        }
+        let first = face * 4
+        let six = [first, first + 1, first + 2, first, first + 2, first + 3]
+        for n in 0..6u64 { indices[face.to_u64() * 6 + n] = six[n] }
+    }
+}
+
+/// No texture.
+fn workshop_bake(seed: u32, mut rgba: [u8]) {}
+
+/// Fills the kind's part of the frame: `own`, `clear` and the draws.
+fn Workshop.frame(k: Workshop, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    out.own[0] = V4 { x: k.run }
+    out.clear = rgb(0xE9E6E0, 1.0)
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, 36, 1 + b.told.mark_count)
+}

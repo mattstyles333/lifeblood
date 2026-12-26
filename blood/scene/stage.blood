@@ -1,0 +1,387 @@
+/// What Strand, Cast and Workshop share: what the interface tells them, how it moves, what they ask the host to build and
+/// draw, and the first 1024 bytes of their shaders' block (`shaders/stage.glsl`). Each kind then has 256 bytes of its own.
+namespace scene
+
+/// `Pipe.blend`. `OVER` wants colour already multiplied by its alpha.
+pub const BLEND_NONE: u32 = 0
+pub const BLEND_OVER: u32 = 1
+pub const BLEND_ADD: u32 = 2
+pub const BLEND_MULTIPLY: u32 = 3
+/// `Pipe.depth`: not looked at, tested only, tested and written.
+pub const DEPTH_NONE: u32 = 0
+pub const DEPTH_TEST: u32 = 1
+pub const DEPTH_WRITE: u32 = 2
+
+pub const STAGE_PIPES: u32 = 4
+const STAGE_MARKS: u64 = 12
+/// Seconds one minute takes to become the next.
+priv const MINUTE: f32 = 0.7
+/// How far the shared camera stands from the window plane, in window heights.
+priv const STAGE_AWAY: f32 = 2.4
+
+/// Mirrors `OpagentMark` in `host/scene.h`.
+@repr(C)
+@derive(Copy)
+struct Mark { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0, kind: u32 = 0, weight: f32 = 0.0 }
+
+/// Mirrors `OpagentStage` in `host/scene.h`.
+@repr(C)
+@derive(Copy)
+struct Told {
+    clock_x: f32 = 0.0
+    clock_y: f32 = 0.0
+    clock_w: f32 = 0.0
+    clock_h: f32 = 0.0
+    digits: u32 = 0xffff
+    home: f32 = 1.0
+    sessions: f32 = 0.0
+    sheet: f32 = 0.0
+    other: f32 = 0.0
+    text: f32 = 1.0
+    needs: u32 = 0
+    mark_count: u32 = 0
+    marks: [Mark; 12] = [Mark {}; 12]
+    weather: u32 = 0
+    night: u32 = 0
+}
+
+/// The interface, sprung: what the stages read. Positions and weights move towards what was last told.
+@repr(C)
+@derive(Copy)
+struct Boards {
+    told: Told
+    clock: [Follow; 4]
+    /// Home, Sessions, app sheet, anything else.
+    views: [Follow; 4]
+    needs: Follow
+    marks: [Mark; 12]
+    /// The time shown, the one it is leaving, and how far between, 0..1.
+    digits: u32
+    before: u32
+    blend: f32
+    /// Seconds since the scene began, wrapping.
+    time: f32
+    touch_x: f32
+    touch_y: f32
+    /// Seconds since that touch.
+    age: f32
+    /// 0 until the interface has said something.
+    heard: u32
+}
+
+fn Boards.new() -> Boards {
+    Boards {
+        told: Told {}
+        clock: [Follow {}; 4]
+        views: [Follow { x: 1.0 }, Follow {}, Follow {}, Follow {}]
+        needs: Follow {}
+        marks: [Mark {}; 12]
+        digits: 0xffffu32
+        before: 0xffffu32
+        blend: 1.0
+        time: 0.0
+        touch_x: 0.5
+        touch_y: 0.5
+        age: 100.0
+        heard: 0
+    }
+}
+
+/// Everything where it is going, at once.
+fn Boards.snap(mut b: Boards) {
+    let t = b.told
+    b.clock = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }]
+    b.views = [Follow { x: t.home }, Follow { x: t.sessions }, Follow { x: t.sheet }, Follow { x: t.other }]
+    b.needs = Follow { x: if t.needs != 0 { 1.0 } else { 0.0 } }
+    b.marks = t.marks
+    for i in t.mark_count.to_u64()..STAGE_MARKS { b.marks[i].weight = 0.0 }
+    b.digits = t.digits
+    b.before = t.digits
+    b.blend = 1.0
+}
+
+/// The still picture for calm, and a stage about to be shown again.
+fn Boards.settle(mut b: Boards, state: State) {
+    b.snap()
+    b.age = 100.0
+}
+
+fn Boards.touch(mut b: Boards, x: f32, y: f32) {
+    b.touch_x = x
+    b.touch_y = y
+    b.age = 0.0
+}
+
+fn Boards.advance(mut b: Boards, state: State, dt: f32) {
+    let t = b.told
+    b.time += dt
+    if b.time >= 3600.0 { b.time -= 3600.0 }
+    b.age = std.num.min(b.age + dt, 100.0)
+    let to = [t.clock_x, t.clock_y, t.clock_w, t.clock_h]
+    for i in 0..4u64 { b.clock[i] = b.clock[i].toward(FOLLOW, to[i], dt) }
+    let views = [t.home, t.sessions, t.sheet, t.other]
+    for i in 0..4u64 { b.views[i] = b.views[i].toward(FOLLOW, views[i], dt) }
+    b.needs = b.needs.toward(FOLLOW, if t.needs != 0 { 1.0 } else { 0.0 }, dt)
+    let near = 1.0 - (-(dt * 12.0)).exp()
+    for i in 0..STAGE_MARKS {
+        let aim = t.marks[i]
+        let on = i < t.mark_count.to_u64()
+        let now = b.marks[i]
+        if on && (now.kind != aim.kind || now.weight < 0.01) {
+            // A new mark fades in where it is; it doesn't fly over from another's place.
+            now = aim
+            now.weight = 0.0
+        }
+        if on {
+            now.x += (aim.x - now.x) * near
+            now.y += (aim.y - now.y) * near
+            now.w += (aim.w - now.w) * near
+            now.h += (aim.h - now.h) * near
+        }
+        now.weight += ((if on { aim.weight } else { 0.0 }) - now.weight) * near
+        b.marks[i] = now
+    }
+    if t.digits != b.digits {
+        b.before = b.digits
+        b.digits = t.digits
+        b.blend = 0.0
+    }
+    b.blend = std.num.min(b.blend + dt / MINUTE, 1.0)
+}
+
+/// One pipeline. Its shaders are `shaders/<kind>_<n>.vert` and `.frag`, `n` its place in `Plan.pipe`.
+@repr(C)
+@derive(Copy)
+struct Pipe {
+    blend: u32 = 0
+    /// Not 0: reads the mesh, `Plan.vertex_floats` a vertex as `vec4`s from location 0, indexed if there are indices.
+    mesh: u32 = 0
+    depth: u32 = 0
+    /// Not 0 drops the back faces; fronts run anticlockwise with y up.
+    cull: u32 = 0
+    /// Not 0 for a triangle strip.
+    strip: u32 = 0
+}
+
+/// What the host builds for a kind, once. Mirrors `StagePlan` in `host/world.h`.
+@repr(C)
+struct Plan {
+    /// 1 or 4.
+    samples: u32 = 1
+    /// 4, 8, 12 or 16.
+    vertex_floats: u32 = 8
+    vertex_count: u32 = 0
+    index_count: u32 = 0
+    /// The texture `bake` fills, RGBA8. 0 for none.
+    tex_w: u32 = 0
+    tex_h: u32 = 0
+    /// 1 + the pipeline that draws the earlier pass, at half the picture's size and one sample, or 0 for no such pass.
+    half_pipe: u32 = 0
+    spare: u32 = 0
+    pipe: [Pipe; 4] = [Pipe {}; 4]
+}
+
+/// `count` indices, or vertices without indices, from `first`, `instances` times, with pipeline `pipe`.
+@repr(C)
+@derive(Copy)
+struct Draw { pipe: u32 = 0, first: u32 = 0, count: u32 = 0, instances: u32 = 1 }
+
+@repr(C)
+@derive(Copy)
+struct V4 { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0, w: f32 = 0.0 }
+
+/// The shared part of the block. Mirrors `shaders/stage.glsl`; everything in it is four floats wide.
+@repr(C)
+struct Shared {
+    /// The plane z = 0 is the window: x from -aspect/2 to aspect/2, y from -0.5 to 0.5, seen by a camera that leans a
+    /// little with the finger or the phone.
+    clip: math.Mat4
+    eye: V4
+    /// Width and height of the picture in pixels, seconds, time of day 0..1.
+    screen: V4
+    /// Place of the last touch in the window from the top left, its age in seconds, spare.
+    touch: V4
+    /// Home, Sessions, app sheet, other: how much each is on screen.
+    views: V4
+    /// Where the time stands, window fractions; width 0 is no clock.
+    clock: V4
+    /// The time now and before as 0xHHMM, how far from before to now, Android's text size factor.
+    digits: V4
+    /// Needs you 0..1, page, lean x, lean y.
+    mood: V4
+    /// Feet, height, busy, shown.
+    pet: V4
+    /// Pet kind, pet state, weather, night.
+    who: V4
+    /// Marks in use, working agents, calm, spare.
+    counts: V4
+    /// The theme's sky, horizon, ground and accent as the shell sends them, display colour, with its strength.
+    colours: [V4; 4]
+    /// x, y, w, h in window fractions.
+    boxes: [V4; 12]
+    /// Kind, weight.
+    kinds: [V4; 12]
+}
+
+/// Mirrors `StageFrame` in `host/world.h`.
+@repr(C)
+struct StageFrame {
+    shared: Shared
+    room: [V4; 22]
+    own: [V4; 16]
+    clear: V4
+    draws: u32
+    spare_a: u32
+    spare_b: u32
+    spare_c: u32
+    draw: [Draw; 12]
+    /// The earlier pass, if `Plan.half_pipe` asks for one.
+    half: Draw
+}
+
+/// Adds a draw to the frame.
+fn StageFrame.add(mut f: StageFrame, pipe: u32, first: u32, count: u32, instances: u32) {
+    if f.draws >= 12 || count == 0 || instances == 0 { return }
+    f.draw[f.draws.to_u64()] = Draw { pipe, first, count, instances }
+    f.draws += 1
+}
+
+/// Who is on stage. Mirrors `StagePet` in `host/world.h`.
+@repr(C)
+@derive(Copy)
+struct Actor {
+    feet: f32
+    tall: f32
+    shown: u32
+    kind: u32
+    state: u32
+    weather: u32
+    busy: f32
+    spare: u32
+}
+
+fn rgb(c: u32, a: f32) -> V4 {
+    V4 {
+        x: ((c >> 16) & 0xffu32).to_f32() / 255.0
+        y: ((c >> 8) & 0xffu32).to_f32() / 255.0
+        z: (c & 0xffu32).to_f32() / 255.0
+        w: a
+    }
+}
+
+fn share(w: World, width: f32, height: f32, pet: Actor, mut s: Shared) {
+    let b = w.boards
+    let state = w.state
+    let aspect = width / height
+    let eye = math.Vec3.new(w.pointer_x.x * 0.05, w.pointer_y.x * 0.05, STAGE_AWAY)
+    let fov = 2.0 * std.f32.atan(0.5 / STAGE_AWAY)
+    let ahead = math.Vec3.new(-eye.x, -eye.y, -eye.z).normalize_or_zero()
+    s.clip = math.Mat4.perspective_rh_zo(fov, aspect, 0.2, 12.0).mul(math.Mat4.look_to_rh(eye, ahead, math.Vec3.Y))
+    s.eye = V4 { x: eye.x, y: eye.y, z: eye.z, w: 1.0 }
+    s.screen = V4 { x: width, y: height, z: b.time, w: state.time_of_day }
+    s.touch = V4 { x: b.touch_x, y: b.touch_y, z: b.age, w: 0.0 }
+    s.views = V4 { x: b.views[0].x, y: b.views[1].x, z: b.views[2].x, w: b.views[3].x }
+    s.clock = V4 { x: b.clock[0].x, y: b.clock[1].x, z: b.clock[2].x, w: b.clock[3].x }
+    // Sixteen bits are whole in a float.
+    s.digits = V4 { x: b.digits.to_f32(), y: b.before.to_f32(), z: b.blend, w: b.told.text }
+    s.mood = V4 { x: b.needs.x, y: w.page.x, z: w.pointer_x.x, w: w.pointer_y.x }
+    s.pet = V4 { x: pet.feet, y: pet.tall, z: pet.busy, w: if pet.shown != 0 { 1.0 } else { 0.0 } }
+    let weather = if pet.shown != 0 { pet.weather } else { b.told.weather }
+    s.who = V4 { x: pet.kind.to_f32(), y: pet.state.to_f32(), z: weather.to_f32(), w: b.told.night.to_f32() }
+    s.counts = V4 {
+        x: b.told.mark_count.to_f32()
+        y: state.agents.to_f32()
+        z: if state.calm != 0 { 1.0 } else { 0.0 }
+        w: 0.0
+    }
+    let t = state.theme
+    s.colours = [rgb(t.sky, t.strength), rgb(t.horizon, t.strength), rgb(t.ground, t.strength), rgb(t.accent, t.strength)]
+    for i in 0..STAGE_MARKS {
+        let m = b.marks[i]
+        s.boxes[i] = V4 { x: m.x, y: m.y, z: m.w, w: m.h }
+        s.kinds[i] = V4 { x: m.kind.to_f32(), y: m.weight, z: 0.0, w: 0.0 }
+    }
+}
+
+/// Takes what the interface has on screen. Numbers out of range are brought into range.
+@export("scene_world_stage_set")
+pub fn world_stage_set(mut w: World, told: Told) -> u32 {
+    let t = told
+    t.clock_x = sane(t.clock_x, -1.0, 2.0)
+    t.clock_y = sane(t.clock_y, -1.0, 2.0)
+    t.clock_w = sane(t.clock_w, 0.0, 2.0)
+    t.clock_h = sane(t.clock_h, 0.0, 2.0)
+    t.home = sane(t.home, 0.0, 1.0)
+    t.sessions = sane(t.sessions, 0.0, 1.0)
+    t.sheet = sane(t.sheet, 0.0, 1.0)
+    t.other = sane(t.other, 0.0, 1.0)
+    t.text = sane(t.text, 0.5, 3.0)
+    t.mark_count = std.num.min(t.mark_count, STAGE_MARKS.to_u32())
+    for i in 0..STAGE_MARKS {
+        let m = t.marks[i]
+        m.x = sane(m.x, -2.0, 3.0)
+        m.y = sane(m.y, -2.0, 3.0)
+        m.w = sane(m.w, 0.0, 2.0)
+        m.h = sane(m.h, 0.0, 2.0)
+        m.weight = sane(m.weight, 0.0, 1.0)
+        t.marks[i] = m
+    }
+    let first = w.boards.heard == 0
+    w.boards.told = t
+    w.boards.heard = 1
+    // Nothing moves in a still picture or before the first one: straight there.
+    if first || w.state.calm != 0 || w.started == 0 { w.boards.snap() }
+    w.stale = 1
+    1
+}
+
+/// What kind `kind` needs built.
+@export("scene_world_stage_plan")
+pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {
+    out = Plan {}
+    match kind {
+        STRAND => strand_plan(mut out)
+        CAST => cast_plan(mut out)
+        _ => workshop_plan(mut out)
+    }
+    1
+}
+
+/// Fills the mesh: `vertex_count * vertex_floats` floats and `index_count` indices, as the plan says.
+@export("scene_world_stage_mesh")
+pub fn world_stage_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) -> u32 {
+    match kind {
+        STRAND => strand_mesh(seed, mut vertices, mut indices)
+        CAST => cast_mesh(seed, mut vertices, mut indices)
+        _ => workshop_mesh(seed, mut vertices, mut indices)
+    }
+    1
+}
+
+/// Fills the baked texture: `tex_w * tex_h * 4` bytes, the top row first.
+@export("scene_world_stage_bake")
+pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
+    match kind {
+        STRAND => strand_bake(seed, mut rgba)
+        CAST => cast_bake(seed, mut rgba)
+        _ => workshop_bake(seed, mut rgba)
+    }
+    1
+}
+
+/// One frame of kind `kind`, for a picture of `width` by `height` pixels.
+@export("scene_world_stage_frame")
+pub fn world_stage_frame(w: World, kind: u32, width: u32, height: u32, pet: Actor, mut out: StageFrame) -> u32 {
+    if width == 0 || height == 0 { return 0 }
+    share(w, width.to_f32(), height.to_f32(), pet, mut out.shared)
+    out.own = [V4 {}; 16]
+    out.clear = V4 { w: 1.0 }
+    out.draws = 0
+    out.half = Draw {}
+    match kind {
+        STRAND => w.strand.frame(w.state, w.boards, pet, mut out)
+        CAST => w.cast.frame(w.state, w.boards, pet, mut out)
+        _ => w.workshop.frame(w.state, w.boards, pet, mut out)
+    }
+    1
+}

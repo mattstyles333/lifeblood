@@ -1,0 +1,81 @@
+/// Strand: one red strand hanging through the day, which becomes Bloody where he stands. A placeholder for now: paper,
+/// the time, the marks and a tube down the right side. Its shaders are `shaders/strand_<n>`.
+namespace scene
+
+priv const STRAND_LONG: u32 = 64
+priv const STRAND_ROUND: u32 = 16
+priv const STRAND_TEX: u32 = 128
+
+@repr(C)
+struct Strand { sway: f32 }
+
+fn Strand.new() -> Strand { Strand { sway: 0.0 } }
+
+/// Moves it on by `dt` seconds. `b` has already moved.
+fn Strand.advance(mut k: Strand, state: State, b: Boards, dt: f32) {
+    k.sway += dt * (0.5 + 0.25 * state.agents.to_f32())
+    if k.sway >= std.f32.TAU { k.sway -= std.f32.TAU }
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Strand.settle(mut k: Strand, state: State, b: Boards) { k.sway = 1.0 }
+
+/// A finger came down, 0..1 from the top left. `Boards` keeps the place and the age too.
+fn Strand.touch(mut k: Strand, aspect: f32, x: f32, y: f32) { k.sway += 0.6 }
+
+fn strand_plan(mut p: Plan) {
+    p.samples = 4
+    p.vertex_floats = 8
+    p.vertex_count = (STRAND_LONG + 1) * STRAND_ROUND
+    p.index_count = STRAND_LONG * STRAND_ROUND * 6
+    p.tex_w = STRAND_TEX
+    p.tex_h = STRAND_TEX
+    p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE }
+}
+
+/// A tube from the top of the window to below the middle, x 0 in the middle: place and how far down, then the normal.
+fn strand_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
+    let at: u64 = 0
+    for i in 0..(STRAND_LONG + 1) {
+        let t = i.to_f32() / STRAND_LONG.to_f32()
+        let thick = 0.016 + 0.05 * std.f32.exp(-60.0 * (t - 0.82) * (t - 0.82))
+        for j in 0..STRAND_ROUND {
+            let a = std.f32.TAU * j.to_f32() / STRAND_ROUND.to_f32()
+            let c = std.f32.cos(a)
+            let s = std.f32.sin(a)
+            let values = [c * thick, 0.52 - t * 0.9, s * thick, t, c, 0.0, s, 0.0]
+            for n in 0..8u64 { vertices[at + n] = values[n] }
+            at += 8
+        }
+    }
+    let n: u64 = 0
+    for i in 0..STRAND_LONG {
+        for j in 0..STRAND_ROUND {
+            let a = i * STRAND_ROUND + j
+            let b = i * STRAND_ROUND + (j + 1) % STRAND_ROUND
+            let six = [a, a + STRAND_ROUND, b, b, a + STRAND_ROUND, b + STRAND_ROUND]
+            for k in 0..6u64 { indices[n + k] = six[k] }
+            n += 6
+        }
+    }
+}
+
+/// The paper's grain.
+fn strand_bake(seed: u32, mut rgba: [u8]) {
+    for i in 0..(STRAND_TEX * STRAND_TEX) {
+        let v = (scramble(i + seed) & 0xffu32).to_u8()
+        let at = i.to_u64() * 4
+        rgba[at] = v
+        rgba[at + 1] = v
+        rgba[at + 2] = v
+        rgba[at + 3] = 255
+    }
+}
+
+/// Fills the kind's part of the frame: `own`, `clear` and the draws.
+fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    out.own[0] = V4 { x: k.sway }
+    out.clear = rgb(0xF3F1EC, 1.0)
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, STRAND_LONG * STRAND_ROUND * 6, 1)
+}

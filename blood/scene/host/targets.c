@@ -145,6 +145,7 @@ static bool ready_stage(Gpu *g, uint32_t kind) {
     Stage *s = &g->targets.stages[kind];
     s->idle = 0;
     if (!gpu_pass(g, kind)) return false;
+    if (kind >= SCENE_STRAND && !stage_targets(g, kind)) return false;
     if (s->depth.view) return true;
     const VkSampleCountFlagBits samples = g->passes[kind].samples;
     const VkImageUsageFlags passing = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
@@ -178,9 +179,20 @@ static void close_texture(Gpu *g, Texture *t) {
     *t = (Texture){ 0 };
 }
 
+bool stage_texture(Gpu *g, Texture *t, VkRenderPass pass) {
+    t->idle = 0;
+    if (t->framebuffer) return true;
+    const VkExtent2D whole = g->targets.extent;
+    t->extent = (VkExtent2D){ (whole.width + 1) / 2, (whole.height + 1) / 2 };
+    return gpu_image(g, t->extent, g->format, VK_SAMPLE_COUNT_1_BIT,
+            VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &t->image)
+        && open_framebuffer(g, pass, &t->image.view, 1, t->extent, &t->framebuffer);
+}
+
 static void close_stage(Gpu *g, uint32_t kind) {
     Stage *s = &g->targets.stages[kind];
     close_texture(g, &g->targets.scenes[kind]); // its framebuffer holds the depth too
+    if (kind >= SCENE_STRAND) close_texture(g, &g->targets.halves[kind - SCENE_STRAND]);
     for (uint32_t i = 0; i < MAX_IMAGES; i++)
         if (s->framebuffers[i]) g->DestroyFramebuffer(g->device, s->framebuffers[i], NULL);
     gpu_image_close(g, &s->multisample);
@@ -300,20 +312,28 @@ static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, 
     const Picture *p) {
     const VkExtent2D extent = g->targets.extent;
     VkClearValue clear[3] = { [1] = { .depthStencil = { 1.0f, 0 } } };
+    const StageFrame *staged = kind >= SCENE_STRAND ? &p->stage[kind - SCENE_STRAND] : NULL;
+    if (staged) {
+        for (int i = 0; i < 4; i++) clear[0].color.float32[i] = staged->clear[i];
+        clear[2] = clear[0]; // the samples are what is drawn to
+    }
     if (kind == SCENE_SIGNAL) {
         const float *night = p->signal.night;
         clear[0].color = (VkClearColorValue){ .float32 = { night[0], night[1], night[2], 1.0f } };
     }
     const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass,
         .framebuffer = to, .renderArea = { { 0, 0 }, extent }, .clearValueCount = 3, .pClearValues = clear };
+    if (staged) stage_half(g, c, s->blocks[kind], kind, staged);
     g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
     float w = (float)extent.width, h = (float)extent.height;
     const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f }; // y up, as the world has it
     const VkRect2D all = { { 0, 0 }, extent };
     g->CmdSetViewport(c, 0, 1, &viewport);
     g->CmdSetScissor(c, 0, 1, &all);
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->blocks[kind], 0, NULL);
-    if (kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, staged ? g->stage_pipeline_layout : g->layout, 0, 1,
+        &s->blocks[kind], 0, NULL);
+    if (staged) stage_record(g, c, kind, staged);
+    else if (kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
     else if (kind == SCENE_GLASS) draw_glass(g, c, &p->glass);
     else draw_land(g, c, p->land.first_row);
     if (p->pet.on[kind]) pet_lay(g, c, kind, &p->pet);
@@ -321,7 +341,7 @@ static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, 
 }
 
 // A texture that was just drawn may now be read.
-static void readable(Gpu *g, VkCommandBuffer c, const Texture *t) {
+void stage_readable(Gpu *g, VkCommandBuffer c, const Texture *t) {
     const VkImageMemoryBarrier drawn = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
         .oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -371,7 +391,7 @@ static void begin_flat(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t pipeli
 static void flat_to(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t pipeline, Read read, const Texture *to, VkRect2D area) {
     begin_flat(g, c, s, pipeline, read, g->passes[FLAT].kept, to->framebuffer, to->extent, area);
     g->CmdEndRenderPass(c);
-    readable(g, c, to);
+    stage_readable(g, c, to);
 }
 
 static void reads(Gpu *g, const Slot *s, Read read, const Texture *first, const Texture *second) {
@@ -417,7 +437,7 @@ static bool record_flat(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t image
         if (shown[i] >= SCENE_KINDS) continue;
         const Texture *to = &t->scenes[shown[i]];
         draw_scene(g, c, s, shown[i], g->passes[shown[i]].kept, to->framebuffer, p);
-        readable(g, c, to);
+        stage_readable(g, c, to);
     }
     const VkRect2D all = { { 0, 0 }, t->extent };
     const Texture *whole = &t->scenes[p->hand.to];
@@ -492,6 +512,8 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         if (shown_kinds[i] == SCENE_LAND) memcpy(to, &picture->land, sizeof(picture->land));
         if (shown_kinds[i] == SCENE_SIGNAL) memcpy(to, &picture->signal, sizeof(picture->signal));
         if (shown_kinds[i] == SCENE_GLASS) memcpy(to, &picture->glass, sizeof(picture->glass));
+        if (shown_kinds[i] >= SCENE_STRAND && shown_kinds[i] < SCENE_KINDS)
+            memcpy(to, picture->stage[shown_kinds[i] - SCENE_STRAND].block, STAGE_BLOCK);
     }
     if (!straight(picture)) memcpy(blocks + FLAT * FRAME_ROOM, &picture->flat, sizeof(picture->flat));
     const VkCommandBufferBeginInfo once = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,

@@ -1,0 +1,71 @@
+/// Cast time: a red sculpture cast anew each minute, in a dark room. A placeholder for now: the dark, a soft light from
+/// the earlier half size pass, the time, the marks and a turning form. Its shaders are `shaders/cast_<n>`.
+namespace scene
+
+priv const CAST_UP: u32 = 48
+priv const CAST_ROUND: u32 = 48
+
+@repr(C)
+struct Cast { turn: f32 }
+
+fn Cast.new() -> Cast { Cast { turn: 0.0 } }
+
+/// Moves it on by `dt` seconds. `b` has already moved.
+fn Cast.advance(mut k: Cast, state: State, b: Boards, dt: f32) {
+    k.turn += dt * (0.2 + 0.1 * state.agents.to_f32())
+    if k.turn >= std.f32.TAU { k.turn -= std.f32.TAU }
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Cast.settle(mut k: Cast, state: State, b: Boards) { k.turn = 0.6 }
+
+/// A finger came down, 0..1 from the top left.
+fn Cast.touch(mut k: Cast, aspect: f32, x: f32, y: f32) { k.turn += 0.5 }
+
+fn cast_plan(mut p: Plan) {
+    p.samples = 4
+    p.vertex_floats = 8
+    p.vertex_count = (CAST_UP + 1) * CAST_ROUND
+    p.index_count = CAST_UP * CAST_ROUND * 6
+    p.half_pipe = 3 // pipe 2
+    p.pipe[1] = Pipe { mesh: 1, depth: DEPTH_WRITE }
+}
+
+/// A standing, twisted, four sided form, its foot at 0: place, then the normal.
+fn cast_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
+    let at: u64 = 0
+    for i in 0..(CAST_UP + 1) {
+        let t = i.to_f32() / CAST_UP.to_f32()
+        for j in 0..CAST_ROUND {
+            let a = std.f32.TAU * j.to_f32() / CAST_ROUND.to_f32()
+            let r = (0.03 + 0.05 * std.f32.sin(3.1 * t + 0.02)) * (1.0 + 0.16 * std.f32.cos(4.0 * a + 5.0 * t))
+            let c = std.f32.cos(a)
+            let s = std.f32.sin(a)
+            let values = [c * r, t * 0.26, s * r, t, c, 0.25, s, 0.0]
+            for n in 0..8u64 { vertices[at + n] = values[n] }
+            at += 8
+        }
+    }
+    let n: u64 = 0
+    for i in 0..CAST_UP {
+        for j in 0..CAST_ROUND {
+            let a = i * CAST_ROUND + j
+            let b = i * CAST_ROUND + (j + 1) % CAST_ROUND
+            let six = [a, a + CAST_ROUND, b, b, a + CAST_ROUND, b + CAST_ROUND]
+            for k in 0..6u64 { indices[n + k] = six[k] }
+            n += 6
+        }
+    }
+}
+
+/// No texture.
+fn cast_bake(seed: u32, mut rgba: [u8]) {}
+
+/// Fills the kind's part of the frame: `own`, `clear` and the draws.
+fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    out.own[0] = V4 { x: k.turn }
+    out.clear = rgb(0x0B0A0A, 1.0)
+    out.half = Draw { pipe: 2, count: 3 }
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, CAST_UP * CAST_ROUND * 6, 1)
+}

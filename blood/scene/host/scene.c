@@ -18,6 +18,8 @@ typedef struct Wishes {
     OpagentSceneState state;
     OpagentPanel panels[SCENE_PANELS];
     uint32_t panel_count;
+    OpagentStage stage;
+    bool has_stage;
     bool has_state, has_touch, has_aim, rest, paused;
     float touch_x, touch_y;
     OpagentPet pet;
@@ -348,9 +350,19 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (shows(&picture, SCENE_LAND)) {
         if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) return NO_DEVICE;
     }
+    const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
+        s->pet.weather, s->pet.busy, 0 };
+    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
+        if (!shows(&picture, at)) continue;
+        StageFrame *f = &picture.stage[at - SCENE_STRAND];
+        const StagePet none = { 0 };
+        if (!scene_world_stage_frame(&s->world, at, size.width, size.height, s->has_pet ? &on_stage : &none, f)
+            || f->draws > STAGE_DRAWS) return NO_DEVICE;
+    }
     fill_flat(s, &picture, size);
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
-    s->pet_drawn = picture.pet.on[SCENE_LAND] || picture.pet.on[SCENE_SIGNAL] || picture.pet.on[SCENE_GLASS];
+    s->pet_drawn = false;
+    for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
@@ -362,6 +374,11 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     s->stats.triangles = kind == SCENE_SIGNAL
         ? SIGNAL_POINTS + picture.signal.pulse_count * PULSE_SPRITES * 2u
         : kind == SCENE_GLASS ? picture.glass.vertices / 3u * picture.glass.instances + 1u : (uint32_t)WORLD_INDICES / 3u + 3u;
+    if (kind >= SCENE_STRAND) {
+        const StageFrame *f = &picture.stage[kind - SCENE_STRAND];
+        s->stats.triangles = 0;
+        for (uint32_t i = 0; i < f->draws; i++) s->stats.triangles += f->draw[i].count / 3u * f->draw[i].instances;
+    }
     s->stats.triangles += s->gpu.pet.triangles;
     s->stats.width = size.width;
     s->stats.height = size.height;
@@ -473,6 +490,14 @@ void scene_host_set_panels(OpagentScene *s, const OpagentPanel *panels, uint32_t
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_set_stage(OpagentScene *s, const OpagentStage *stage) {
+    if (s == NULL || stage == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.stage = *stage;
+    s->wishes.has_stage = true;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
 void scene_host_set_pet(OpagentScene *s, const OpagentPet *pet) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
@@ -513,7 +538,9 @@ uint32_t scene_host_prepare(OpagentScene *s) {
         const uint32_t on = s->world.hand.to;
         // He was asked for, so he comes first.
         const int him = s->has_pet && s->pet_failures < PET_TRIES ? pet_prepare(&s->gpu, on) : 0;
-        const uint32_t likely[] = { FLAT, (on + 1u) % SCENE_KINDS, (on + 2u) % SCENE_KINDS }; // panels, the next theme
+        // Panels, then what a double tap goes to next, and from the evening's theme back to the day's.
+        static const uint32_t NEXT[SCENE_KINDS] = { SCENE_STRAND, SCENE_LAND, SCENE_SIGNAL, SCENE_CAST, SCENE_WORLD, SCENE_GLASS };
+        const uint32_t likely[] = { FLAT, NEXT[on], on == SCENE_CAST ? SCENE_STRAND : NEXT[on] };
         uint32_t i = 0;
         while (i < 3 && s->gpu.passes[likely[i]].whole) i++;
         if (him > 0) more = 1;
@@ -554,6 +581,11 @@ static void take_wishes(OpagentScene *s) {
     if (w->has_aim || (w->has_state && (w->state.pointer_x != s->world.state.pointer_x
             || w->state.pointer_y != s->world.state.pointer_y || w->state.page != s->world.state.page))) s->stirred = true;
     if (w->has_state) scene_world_state(&s->world, &w->state);
+    if (w->has_stage) { // after the state: a still is out of date when either changes
+        scene_world_stage_set(&s->world, &w->stage);
+        s->stirred = true;
+        w->has_stage = false;
+    }
     if (w->has_stir) s->stirred = true;
     w->has_stir = false;
     bool rest = w->rest;

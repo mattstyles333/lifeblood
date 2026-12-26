@@ -59,7 +59,7 @@
     X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CreateSemaphore) X(DestroySemaphore) \
     X(CreateFence) X(DestroyFence) X(WaitForFences) X(ResetFences) X(CmdBeginRenderPass) X(CmdEndRenderPass) \
     X(CmdSetViewport) X(CmdSetScissor) X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdBindVertexBuffers) \
-    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdPipelineBarrier)
+    X(CmdBindIndexBuffer) X(CmdPushConstants) X(CmdDraw) X(CmdDrawIndexed) X(CmdCopyImageToBuffer) X(CmdCopyBufferToImage) X(CmdPipelineBarrier)
 
 // The sprites of one pulse: its trail's beads and its head. Mirrors `BEADS` in shaders/pulse.vert.
 #define PULSE_SPRITES 65u
@@ -92,6 +92,7 @@ typedef struct Picture {
     FlatFrame flat;
     uint32_t panels; // how many of `flat.panels`
     PetShot pet;
+    StageFrame stage[STAGE_KINDS];
 } Picture;
 
 typedef struct Buffer {
@@ -115,7 +116,7 @@ enum { FLAT_COPY, FLAT_JOIN, FLAT_SHRINK, FLAT_SOFTEN, FLAT_PANEL };      // its
 enum { LAND_GROUND, LAND_WATER, LAND_SKY };                              // and those of the scenes
 enum { SIGNAL_FIELD, SIGNAL_PULSE };
 enum { GLASS_BACK, GLASS_FORM };
-#define FRAME_ROOM 1024u // the biggest block, and a multiple of every GPU's alignment
+#define FRAME_ROOM 1280u // the biggest block (a stage's), and a multiple of every GPU's alignment
 
 typedef struct Slot {
     VkCommandPool pool;
@@ -156,6 +157,7 @@ typedef struct Targets {
     Buffer copy;    // the last offscreen picture, readable by the CPU
     Stage stages[SCENE_KINDS];
     Texture scenes[SCENE_KINDS];     // each scene as a picture
+    Texture halves[STAGE_KINDS];     // each stage's earlier pass
     Texture joined[2];               // a hand-over as a picture; one of the two may be the still that the next leaves from
     Texture quarter, small, soft;    // for the panels
     uint32_t still;                  // which of `joined`,
@@ -199,6 +201,16 @@ typedef struct PetGpu {
     uint32_t triangles;                     // drawn for him in the last frame
 } PetGpu;
 
+// What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.
+typedef struct StageGpu {
+    StagePlan plan;
+    Buffer vertices, indices;
+    Image digits, baked;
+    VkRenderPass half_pass;
+    VkDescriptorSet sets[2]; // for the half pass and for the picture: they differ in the third texture
+    bool ready;              // mesh and textures are made
+} StageGpu;
+
 typedef struct Gpu {
     void *library;
     PFN_vkGetInstanceProcAddr GetInstanceProcAddr;
@@ -217,6 +229,10 @@ typedef struct Gpu {
     Buffer vertices, indices, points;    // empty until their kind is first shown
     VkDescriptorSetLayout set_layout;
     VkDescriptorSetLayout pictures_layout;
+    VkDescriptorSetLayout stage_layout; // the three textures of a stage
+    VkPipelineLayout stage_pipeline_layout;
+    VkDescriptorPool stage_descriptors;
+    StageGpu stages[STAGE_KINDS];
     VkSampler sampler;
     VkDescriptorPool descriptors;
     VkPipelineLayout layout, flat_layout;
@@ -260,6 +276,16 @@ void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
     VkImageAspectFlags aspect, Image *out);
 void gpu_image_close(Gpu *gpu, Image *image);
+
+// stage.c: what only Strand, Cast and World need.
+bool stage_step(Gpu *gpu, uint32_t kind);        // the next piece: mesh and textures, or one pipeline
+void stage_forget_passes(Gpu *gpu);
+void stage_close(Gpu *gpu);
+bool stage_targets(Gpu *gpu, uint32_t kind);     // the half size picture, and the textures bound to it
+void stage_half(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame);
+void stage_record(Gpu *gpu, VkCommandBuffer commands, uint32_t kind, const StageFrame *frame);
+bool stage_texture(Gpu *gpu, Texture *texture, VkRenderPass pass); // half the window's size, to be read later
+void stage_readable(Gpu *gpu, VkCommandBuffer commands, const Texture *texture);
 
 // pet.c. A failure ends the device, as a half made pass does.
 int pet_prepare(Gpu *gpu, uint32_t shown);       // one piece: 1 built one, 0 nothing left, -1 failed

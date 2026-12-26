@@ -298,6 +298,7 @@ static bool open_slots(Gpu *g) {
 
 static void close_passes(Gpu *g) {
     pet_forget_passes(g);
+    stage_forget_passes(g);
     for (uint32_t kind = 0; kind <= FLAT; kind++) {
         Pass *p = &g->passes[kind];
         for (uint32_t i = 0; i < sizeof(p->draw) / sizeof(p->draw[0]); i++)
@@ -320,7 +321,7 @@ static bool open_render_pass(Gpu *g, uint32_t kind, bool kept, VkRenderPass *out
     bool many = samples != VK_SAMPLE_COUNT_1_BIT, solid = kind != FLAT;
     // Only the finished picture is stored; depth and samples never leave the GPU's tiles.
     const VkAttachmentDescription shown = { .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
-        .loadOp = kind == SCENE_SIGNAL ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        .loadOp = kind == SCENE_SIGNAL || (kind >= SCENE_STRAND && solid) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .finalLayout = kept ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
@@ -458,13 +459,20 @@ static bool has_mesh(const Gpu *g, uint32_t kind) {
 bool gpu_pass_step(Gpu *g, uint32_t kind) {
     Pass *p = &g->passes[kind];
     if (p->whole) return true;
-    if (!has_mesh(g, kind)) return open_mesh(g, kind);
+    const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+    if (!staged && !has_mesh(g, kind)) return open_mesh(g, kind);
     // Signal's points are soft already, and finished pictures have no edges to smooth.
     bool one = kind == SCENE_SIGNAL || kind == FLAT || (kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES);
+    if (staged) {
+        StagePlan *plan = &g->stages[kind - SCENE_STRAND].plan;
+        if (!scene_world_stage_plan(kind, plan)) return false;
+        one = plan->samples <= 1;
+    }
     p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
     // The render passes compile nothing, so they go with the first pipeline.
     if (!p->shown && !open_render_pass(g, kind, false, &p->shown)) return false;
     if (!p->kept && !open_render_pass(g, kind, true, &p->kept)) return false;
+    if (staged) return stage_step(g, kind);
     uint32_t at = 0;
     while (at < PIPELINES[kind] && p->draw[at]) at++;
     if (at < PIPELINES[kind] && !open_nth(g, kind, at)) return false;
@@ -609,6 +617,7 @@ void gpu_close(Gpu *g) {
         targets_close(g, false);
         pet_close(g);
         close_passes(g);
+        stage_close(g);
         if (g->cache) g->DestroyPipelineCache(g->device, g->cache, NULL);
         for (uint32_t i = 0; i < SLOTS; i++) {
             Slot *s = &g->slots[i];
