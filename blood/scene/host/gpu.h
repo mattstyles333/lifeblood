@@ -238,7 +238,8 @@ typedef enum Outcome {
     BUSY,      // no display buffer this vsync
     OUTDATED,  // the targets no longer fit the window
     NO_SURFACE,// the surface is gone or could not be made
-    NO_DEVICE  // start again from nothing
+    NO_DEVICE, // start again from nothing
+    BUILDING   // a still waits for one more piece of the pet: ask again
 } Outcome;
 
 // device.c

@@ -200,7 +200,8 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     for (uint32_t i = 0; i < 2; i++) {
         const uint32_t kind = shown[i];
         if (kind >= SCENE_KINDS) continue;
-        // A still picture or a desk has no later frame for him to turn up in: all at once. Otherwise one piece a frame, which also brings him back after a lost device.
+        // A still picture or a desk has no later frame for him to turn up in: all at once (a phone's still has had it
+        // built a tick at a time, in `draw`). Otherwise one piece a frame, which also brings him back after a lost device.
         int built = 0;
         if (s->world.state.calm || s->offscreen) {
             while ((built = pet_piece(&s->gpu, kind)) > 0) {}
@@ -260,6 +261,13 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     }
     // The picture a hand-over was leaving from can go with the window's size.
     if (s->world.hand.from == SCENE_STILL && !s->gpu.targets.kept && !scene_world_arrive(&s->world)) return NO_DEVICE;
+    // A phone's still waits for him, one piece a tick, so that leaving Home never waits for all of him.
+    if (s->world.state.calm && !s->offscreen && pet_wanted(s)) {
+        const int built = pet_piece(&s->gpu, s->world.hand.to);
+        if (built > 0) return BUILDING;
+        if (built == PET_NO_PASS) return NO_DEVICE;
+        if (built < 0) pet_failed(s);
+    }
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
     const uint32_t kind = picture.hand.to;
@@ -533,7 +541,7 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 s->busy = 0;
                 s->world.stale = 0;
                 answer = SCENE_DREW;
-            } else answer = recover(s, o, now_ns);
+            } else answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
     } else if (s->paused) targets_trim(&s->gpu, true); // only when hidden: it waits for the GPU
     pthread_mutex_unlock(&s->lock);
