@@ -50,8 +50,8 @@ android {
         applicationId = "com.lifeblood.launcher"
         minSdk = 31
         targetSdk = 35
-        versionCode = 203
-        versionName = "3.1.0"
+        versionCode = 204
+        versionName = "3.1.1"
         ndk { abiFilters += "arm64-v8a" }
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")
