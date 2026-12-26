@@ -367,13 +367,13 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                     let face = if FILM[i] is .Some(t) { own_look(c, t, c.model.look.hour).display.face } else { c.look.display.face }
                     let size = c.look.pt(34.0)
                     // Large words lose the tracking: measured and drawn differently, a wrapped line is lost.
-                    let tight = if c.look.pt(10.0) <= 11.5 { size * -0.02 } else { 0.0 }
+                    let tight = if c.look.pt(10.0) <= 10.5 { size * -0.02 } else { 0.0 }
                     let big = ui.Font { line_height: size * 1.3, letter_spacing: tight, ..ui.Font.sized(size, face) }
                     let name = v.style(ui.Style { color: .Some(c.look.ink), font: big })
                     let state = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) })
                     // At the end of the name's line, or under it where large words leave no room there. The name takes
                     // what the line has: large words measured to fit can come out cut short.
-                    if i == used && c.look.pt(10.0) <= 11.5 {
+                    if i == used && c.look.pt(10.0) <= 10.5 {
                         v.row("title", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
                             v.text_box("name", film_name(i), .Fill, .Hug, name)
                             v.text_box("state", "In use", .Hug, .Hug, state)

@@ -56,7 +56,7 @@ load = lambda name: Image.open(f"{sys.argv[1]}/{name}.png").convert("RGB")
 day, night = load("strand-scene"), load("cast-scene")
 day.paste(load("strand-bare").crop((0, 0, 800, 440)), (0, 0))  # Strand's clock is the interface's
 # Cast's two columns part at 0.473 of the width; Strand grows until its clock parts there too, after "12:".
-day = day.resize((1271, 2754), Image.LANCZOS).crop((0, 0, 1080, 2340))
+day = day.resize((1296, 2808), Image.LANCZOS).crop((0, 0, 1080, 2340))
 day.paste(night.crop((511, 0, 1080, 2340)), (511, 0))
 day.resize((360, 780), Image.LANCZOS).save(sys.argv[2], "WEBP", quality=90, method=6)
 PY
