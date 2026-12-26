@@ -255,6 +255,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: 
     let room = if p.beside { wide(c) - button - APART } else { wide(c) }
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        // The row's own control, where lines.blood looks for it.
+        let held = look.held == v.scope_id().child("row").child("hit")
         v.stack("row", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             press(c, mut v, "Needs you: ${line.text}${detail}", line)
             v.col("body", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: edge, top: 4.0, right: look.page_pad } }) { mut v =>
@@ -262,7 +264,6 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: 
                 let font = ask_font(look)
                 let text = next.lines.fit(mut v, line.text, font, room, p.ask)
                 let ink = v.style(ui.Style { color: .Some(look.ink), font })
-                let held = look.held == v.scope_id().child("page").child("top").child("rows").child(line.id).child("margin").child("row").child("hit")
                 if p.beside {
                     v.row("head", ui.Box { w: .Fill, h: .Hug, gap: APART, align: .Center }) { mut v =>
                         v.text_box("text", text, .Fill, .Hug, ink)
