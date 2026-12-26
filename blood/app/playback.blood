@@ -26,7 +26,10 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let shown = home.music || home.media || s.kept
     let open = ui.clamp01(v.spring("in", if shown { 1.0 } else { 0.0 }, look.enter))
     let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
-    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+    // In Cast the time takes what the controls don't: their room closes up with them, and so does the empty foot.
+    let closes = look.stage is .Cast
+    let spent = closes && !home.charging && !(home.charge > 0.0 && home.charge <= LOW)
+    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: if spent { 0.0 } else { 8.0 } }) { mut v =>
         if home.hint == "silent" {
             // A row and not a button: its words have to wrap at large text.
             v.col("hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
@@ -39,8 +42,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        // In Cast the time takes what the controls don't: their room closes up with them.
-        let closes = look.stage is .Cast
         let room = if closes { 8.0 + (ROOM - 8.0) * open } else { ROOM }
         v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: room }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
@@ -48,7 +49,6 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
             if open > 0.01 { middle(mut v, "across") { mut v => transport(mut v, look, open, playing, shown, home.music) } }
         }
-        let spent = closes && !home.charging && !(home.charge > 0.0 && home.charge <= LOW)
         v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if spent { 0.0 } else { CHARGE } }, align: .Center }) { mut v =>
             // No charge at all is a slice that has not come yet.
             let low = !home.charging && home.charge > 0.0 && home.charge <= LOW

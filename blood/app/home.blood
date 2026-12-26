@@ -139,7 +139,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 }
 
 /// How far the quote's veil takes to fade out under it.
-const SOFT: f32 = 28.0
+pub const SOFT: f32 = 28.0
 
 /// The kit's veil with a lower edge that fades too: the scene runs on under the quote.
 priv fn soft<Msg>(mut v: ui.View<Msg>, look: kit.Look) {
