@@ -20,6 +20,9 @@ import com.folio.launcher.data.FolioBuzz
 /** The few things the phone is felt to do. */
 internal enum class Moment { STEP, PRESS, PAGE, SHEET, SHUT, HOLD, YES, NO, ASK, DONE, PET, LOOK, ATTENTION, LEFT, CLEAR }
 
+/** These tell the owner something, rather than answer a finger. */
+private val MESSAGES = setOf(Moment.ASK, Moment.ATTENTION, Moment.LEFT, Moment.CLEAR)
+
 /** One primitive: [scale] of the full strength, [after] milliseconds behind the one before. */
 private class Hit(val id: Int, val scale: Float, val after: Int = 0)
 
@@ -70,9 +73,10 @@ private fun Material.hits(moment: Moment): List<Hit> {
 }
 
 /**
- * Each look's feel. Every effect is built once, so a press looks one up and allocates nothing. Android drops touch
- * vibrations itself where the owner turned touch feedback off; battery saver is asked here too. Main thread, but
- * [FolioBuzz] may call from another.
+ * Each look's feel. Every effect is built once, so a press looks one up and allocates nothing. A touch is silent with
+ * the feel off, touch feedback off or in battery saver. A message is never gated here: it goes as touch usage, as
+ * [FolioBuzz]'s own do, and with the feel off it is the caller's buzz of before. Main thread, but [FolioBuzz] may call
+ * from another.
  */
 internal class Feel private constructor(private val app: Context) {
     private val vibrator: Vibrator? =
@@ -122,13 +126,17 @@ internal class Feel private constructor(private val app: Context) {
         return VibrationEffect.createPredefined(plain)
     }
 
-    /** False only while the feature isn't finished: the caller then does as before. */
-    fun play(moment: Moment): Boolean {
+    /** False when the caller is to do as before: an unfinished feature, or a [message] that isn't felt the look's way. */
+    fun play(moment: Moment, message: Boolean = moment in MESSAGES): Boolean {
         if ("feel" !in Extras.READY) return false
         val choice = extras.state.value.feel
-        if (choice == "off" || power.isPowerSaveMode || !touchFeedback()) return true
+        if (message) {
+            if (choice == "off") return false
+        } else if (choice == "off" || power.isPowerSaveMode || !touchFeedback()) {
+            return true
+        }
         val set = if (choice == "full") full else soft
-        val effect = (set[look] ?: set.getValue("signal"))[moment.ordinal] ?: return true
+        val effect = (set[look] ?: set.getValue("signal"))[moment.ordinal] ?: return !message
         runCatching {
             if (Build.VERSION.SDK_INT >= 33 && touch != null) {
                 vibrator?.vibrate(effect, touch)

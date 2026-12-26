@@ -36,7 +36,6 @@ import com.folio.launcher.FolioApp
 import com.folio.launcher.R
 import com.folio.launcher.next.pages.Gym
 import com.folio.launcher.places.PlaceState
-import com.folio.launcher.quiet.quiet
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalDate
 import java.time.LocalTime
@@ -255,8 +254,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         pet.toScene = ground::pet
         scope.launch {
             Gym.restOver.collect {
-                // Nobody's finger is on it: not while he sleeps.
-                if (resumed && !quiet(this@BloodActivity) && !Feel.of(this@BloodActivity).play(Moment.HOLD)) {
+                if (resumed && !Feel.of(this@BloodActivity).play(Moment.HOLD, message = true)) {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 }
             }
