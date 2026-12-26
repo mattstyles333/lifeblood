@@ -1,6 +1,6 @@
 // The stage's block, and what Strand makes of it. Places are in window widths from the top left, y down.
 // `f.own`: 0..9 the strand's control points (x, y, radius); 10 the time, the pet's x, how much he swells out of it, and
-// who is there (1 Bloody, 2 another, 0 nobody); 11..16 where each mark's arm leaves the strand, two marks a row.
+// who is there (1 Bloody, 2 another, 0 nobody).
 #ifndef STRAND_GLSL
 #define STRAND_GLSL
 #include "stage.glsl"
@@ -15,8 +15,8 @@
 #define HIS_ROOM (f.own[6].w)
 
 const int ASK = 1, WORKING = 2, COMING = 3, DONE = 4;
-// Pieces of the strand; then twelve arms, one a mark; then the swell round the pet.
-const int PIECES = 8, SWELL = 20, BULB = 21, BEADS = 6;
+// Pieces of the strand; then the swell round the pet.
+const int PIECES = 8, SWELL = 8, BEADS = 6;
 // The field keeps distances from `-INSIDE` to `OUTSIDE` widths; its thickness up to `THICK`.
 const float OUTSIDE = 0.14, INSIDE = 0.46, THICK = 0.30;
 const ivec2 TILES = ivec2(12, 26);

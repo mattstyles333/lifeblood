@@ -72,15 +72,15 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 
 One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
 pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
-one bend), then blended between views and breathed. On Home it runs from under the pet to the left and back right, where
-it thins into a hanging drop with its lower edge at 0.80 of the height (higher if words are there); the other views run
-off the page. A coming line, and a question where the pet doesn't ask, has no arm: one loose drop of 28 pt lies 28 pt
-before its words (`drop_of`). When the pet is told to hide, the host keeps his last place and eases his room away over
-0.6 s (`StagePet.room`, `at_*`), so the loop closes where it was. The shaders draw it in two passes:
+one bend), then blended between views and breathed. On Home it runs from under the pet in one wide curve to the left and
+out through the left edge between 0.60 and 0.80 of the height; that lower half is not moved for words, which have the right side. It
+never ends in view, and nothing grows from it. A coming line, and a question where the pet doesn't ask, has one loose drop
+of 28 pt, 28 pt before its words (`drop_of`). Gimbal and Oxide stand on it as Bloody does, without the swell. On Sessions
+it has one width. When the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s
+(`StagePet.room`, `at_*`). The shaders draw it in two passes:
 
 - `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
-  bytes), its thickness and how pale it is. The strand, the arms, the swell round the pet and the soft bulges toward
-  coming lines are joined by a smooth minimum, so there are no seams.
+  bytes) and its thickness. The strand and the swell round the pet are joined by a smooth minimum, so there are no seams.
 - `strand_0`, full size: outline, round cross-section, coat, beads, shadow, red bounce, and the time (dimmed and bent where
   it passes behind). The field is filtered by hand with `textureGather`: hardware filtering rounds each byte and makes the
   highlights ripple.
