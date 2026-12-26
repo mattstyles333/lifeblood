@@ -180,6 +180,8 @@ pub struct Action {
     pub label: str = ""
     pub missing: str = ""
     pub grantable: bool = false
+    /// The `settings_access` ids of what the action lacks.
+    pub access: Vec<str> = []
 }
 
 @derive(std.Json)
@@ -213,6 +215,8 @@ pub struct Perm {
     pub detail: str = ""
     pub granted: bool = false
     pub blocked: bool = false
+    /// Some of the group is allowed and some isn't.
+    pub partial: bool = false
 }
 
 @derive(std.Json)
