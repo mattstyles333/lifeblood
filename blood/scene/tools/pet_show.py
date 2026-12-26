@@ -104,7 +104,7 @@ states = [
     close("touched: 0.15 s", touches=1, after=8, lx=0.8, ly=0.3),
     close("touched: 0.45 s", touches=1, after=26, lx=0.8, ly=0.3), close("rain, Land", kind="Land", weather=RAIN),
     close("sun", kind="Land", weather=SUN), close("cold, Glass", kind="Glass", weather=COLD),
-    close("snow", kind="Land", weather=SNOW), close("December hat", kind="Glass", hat=1),
+    close("snow", kind="Land", weather=SNOW),
     close("waving in rain", kind="Glass", state=NEEDS, weather=RAIN, steps=78),
     close("working, Land", kind="Land", state=WORKING, busy=0.1),
     close("busy, Land", kind="Land", state=WORKING, busy=1.0, steps=97),
@@ -176,7 +176,7 @@ print("calm step: " + ", ".join(f"{n}={l.split()[1]}" for (n, _), l in zip(asked
 # Cost: how much of the window each part covers, and what is drawn.
 for kind in KINDS:
     for scale, w, h in (("full", 1080, 2340), ("0.75", 810, 1755)):
-        for what, wish in (("idle", {}), ("most", {"state": WORKING, "busy": 1.0, "weather": SNOW, "hat": 1})):
+        for what, wish in (("idle", {}), ("most", {"state": WORKING, "busy": 1.0, "weather": SNOW})):
             x, y, tall = PLACE[KINDS[kind]]
             frames, log = run([line(x=x, y=y, tall=tall, kind=KINDS[kind], **wish)], w, h, 1)
             hist = frames[0].getchannel("a").histogram()
@@ -192,7 +192,7 @@ film = [
     (1.0, {}), (0.9, {"touches": 1, "lx": 0.8}), (0.35, {"touches": 2, "lx": -0.8}), (0.3, {"touches": 3, "lx": 0.6}),
     (1.2, {"touches": 4}), (2.0, {"state": WORKING, "busy": 0.1}), (2.6, {"state": WORKING, "busy": 1.0}),
     (2.2, {"state": NEEDS}), (1.6, {"state": DONE}), (1.6, {"weather": RAIN}), (1.2, {"weather": SUN}),
-    (1.4, {"weather": SNOW}), (1.0, {"hat": 1}), (1.7, {"state": ASLEEP}), (1.0, {}),
+    (1.4, {"weather": SNOW}), (1.7, {"state": ASLEEP}), (1.0, {}),
 ]
 names = ["idle", "asleep", "working", "needs you", "done", "offline"]
 weathers = ["", "rain", "sun", "cold", "snow"]

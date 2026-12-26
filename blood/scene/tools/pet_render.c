@@ -211,7 +211,6 @@ int main(int argc, char **argv) {
                 &theme.strength, &theme.sky, &theme.horizon, &theme.ground, &theme.accent, &dt, &draw, &in.feel) < 20) return 2;
         const char *head = getenv("PET_HEAD");
         if (head) place.head = strtof(head, NULL);
-        if (who) in.kind = (uint32_t)atoi(who);
         if (!opened) opened = scene_world_pet_open(rig, &in) != 0;
         else {
             uint32_t due = scene_world_pet_step(rig, &in, dt);

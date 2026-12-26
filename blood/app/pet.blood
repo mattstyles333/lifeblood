@@ -223,12 +223,15 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     // Home shows the owner's day in how he carries himself; TalkBack is told it.
     for i in 0..c.model.pet.day.len() { label = "$label. ${c.model.pet.day[i].words}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
-        v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
-        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>
-            let left = pet_middle(c) - c.pet.tall * PET_WIDE * 0.5
+        // Never under a finger's size, round the same middle.
+        let high = std.num.max<f32>(c.pet.tall, PET_TOUCH)
+        let wide = std.num.max<f32>(c.pet.tall * PET_WIDE, PET_TOUCH)
+        v.spacer("above", .Fill, .Fixed { pt: std.num.max<f32>(c.pet.top + (c.pet.tall - high) * 0.5, 0.0) })
+        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            let left = pet_middle(c) - wide * 0.5
             v.spacer("left", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-            v.text_box("him", label, .Fixed { pt: c.pet.tall * PET_WIDE }, .Fill, unseen)
+            v.text_box("him", label, .Fixed { pt: wide }, .Fill, unseen)
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })
         }
     }

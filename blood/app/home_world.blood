@@ -22,7 +22,7 @@ const DATE_SIZE: f32 = 22.0
 const DATE_TALL: f32 = 30.0
 /// The one left edge of the words, and the same room at the right.
 const LEFT: f32 = 32.0
-/// His height and where his feet go, as parts of the window's height (pet.blood's PET_TALL is the same).
+/// His height and where his feet go, as parts of the window's height (the floor was laid out for this; he is drawn `PET_HOME_SIZE` of it).
 const TALL: f32 = 0.14
 const FEET: f32 = 0.49
 /// The unseen ringer node's room while no controls show, and the controls' and charge's rooms (playback.blood).
