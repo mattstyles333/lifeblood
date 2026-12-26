@@ -12,7 +12,7 @@ layout(set = 0, binding = 0, std140) uniform PetBlock {
 
 // The kinds of part, and the egg: pet_body.blood has the same.
 const int EGG = 0, BEAN = 1, DOME = 2, LINE = 3, RING = 4, GROUND = 5, CAP = 6, KNOLL = 7, ARM = 8, TUFT = 9;
-const int ARC = 10, SHELL = 11, DISC = 12, CONE = 13, STAR = 14;
+const int STAR = 14;
 const int LAND = 0, SIGNAL = 1, GLASS = 2;
 const float MID = 1.13, HALF_W = 1.0, HALF_H = 0.95, HALF_D = 0.92, TAPER = 0.14;
 const float TAU = 6.28318530718;

@@ -11,7 +11,7 @@ KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
 KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5}
 PAGES = ["home", "sessions", "apps", "settings", "search", "day", "feed", "health"]
-PETS = {"none": -1, "bloody": 0, "gimbal": 1, "oxide": 2}
+PETS = ["none", "bloody"]
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
 FACES = [("signal", 300), ("signal", 400), ("signal", 500), ("land", 250), ("land", 400), ("land", 600),
          ("glass", 400), ("glass", 500), ("strand", 400), ("strand", 500), ("strand", 700), ("cast", 400),
@@ -217,8 +217,8 @@ def render(o, viewer, scene_render, conf, out, tag):
     if p:
         env["PANELS"] = " ".join(",".join(map(str, p[i:i + 6])) for i in range(0, len(p), 6))
     top, tall, high, across, wide = told["pet"]
-    if PETS[o.pet] >= 0 and top > 0:
-        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{(across or wide / 2) / wide}", PET_WHO=str(PETS[o.pet]))
+    if o.pet != "none" and top > 0:
+        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{(across or wide / 2) / wide}")
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])
@@ -307,7 +307,7 @@ def main():
     p.add_argument("--no-clock", action="store_true")
     p.add_argument("--ringer", default="sound", choices=["sound", "vibrate", "silent"])
     p.add_argument("--charging", action="store_true")
-    p.add_argument("--pet", default="bloody", choices=list(PETS))
+    p.add_argument("--pet", default="bloody", choices=PETS)
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")

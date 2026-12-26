@@ -239,11 +239,10 @@ static void mix_paper(const OpagentScene *s, Picture *p) {
 #define PET_SPRING 7.0f  // the pull to a new place across, radians a second; damped so he does not overshoot
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
-#define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
-#define PET_OXIDE 2u
+#define PET_KINDS 1u     // only Bloody: any other number draws nothing
 // Half of each in `PET_HIGH`'s units, dry and in rain (the umbrella is held out to one side): the nearest the middle
-// comes to an edge. Oxide's raised claw is wider than its umbrella.
-static const float PET_HALF[2][PET_KINDS] = { { 1.25f, 1.25f, 2.15f }, { 1.55f, 1.55f, 2.15f } };
+// comes to an edge.
+static const float PET_HALF[2][PET_KINDS] = { { 1.25f }, { 1.55f } };
 #define SIGNAL_RIDE 0.015f // the most Signal's wave lifts him (../pet_light.blood)
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
@@ -392,7 +391,6 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const float up = s->pet_rained && s->pet_head <= 0.0f ? PET_UP_RAIN : PET_UP;
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
-    p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = s->pet_x * w, feet_y = s->pet_feet * h;

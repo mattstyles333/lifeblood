@@ -4,7 +4,7 @@
 // A line: state weather hat calm touches busy look_x look_y  x y tall  kind day strength sky horizon ground accent
 //         dt draw [feel]
 // DETAIL 0 is the full mesh, 1 the cheap one for heat and battery.
-// `feel` is `PetInput.feel`, 0 if left out. PET_WHO=1 or 2 is Gimbal or Oxide; PET_HEAD limits how far above his feet the umbrella may reach (`PetPlace.head`).
+// `feel` is `PetInput.feel`, 0 if left out. PET_HEAD limits how far above his feet the umbrella may reach (`PetPlace.head`).
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -211,7 +211,6 @@ int main(int argc, char **argv) {
                 &theme.strength, &theme.sky, &theme.horizon, &theme.ground, &theme.accent, &dt, &draw, &in.feel) < 20) return 2;
         const char *head = getenv("PET_HEAD");
         if (head) place.head = strtof(head, NULL);
-        const char *who = getenv("PET_WHO");
         if (who) in.kind = (uint32_t)atoi(who);
         if (!opened) opened = scene_world_pet_open(rig, &in) != 0;
         else {
