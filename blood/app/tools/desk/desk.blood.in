@@ -61,7 +61,10 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
             .Draw => {
                 if draws == 0 {
                     feed(mut f, CLOCK, said("DESK_CLOCK"))
+                    let was = f.c.model.look.hour
                     feed(mut f, LOOK, said("DESK_S_LOOK"))
+                    // As `app.blood` does: without it no scene counts as on screen, and the stages draw their plain ground.
+                    f.heard_look(was, 0u64)
                     feed(mut f, HOME, said("DESK_S_HOME"))
                     feed(mut f, APPS, said("DESK_S_APPS"))
                     feed(mut f, GRID, said("DESK_S_GRID"))
