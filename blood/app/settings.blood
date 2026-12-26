@@ -258,7 +258,9 @@ priv fn film_key(i: u64) -> str {
 
 priv fn in_use(c: next.Ctx) -> u64 {
     if c.model.look.chosen == "auto" && kit.auto_ready() { return 0 }
+    // The owner's choice, which an older shell doesn't send: then what is worn.
     let now = next.theme_of(c.model.look.theme)
+    for i in 1..FILM.len() { if FILM[i] is .Some(t) && next.theme_wire(t) == c.model.look.chosen { return i } }
     for i in 1..FILM.len() { if FILM[i] is .Some(t) && t == now { return i } }
     0
 }
@@ -947,8 +949,11 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
     }
     if asks { s.stale = [] }
     match m {
-        // Under "Day and night" a press on what it shows now keeps that one.
-        .Pick { to } => if to != next.theme_of(c.model.look.theme) || c.model.look.chosen == "auto" { out.go(.Theme { to }) }
+        // Against the owner's choice, so that under "Day and night" a press on what it shows now keeps that one.
+        .Pick { to } => {
+            let new = if c.model.look.chosen == "" { to != next.theme_of(c.model.look.theme) } else { next.theme_wire(to) != c.model.look.chosen }
+            if new { out.go(.Theme { to }) }
+        }
         .PickAuto => if c.model.look.chosen != "auto" { out.go(.Auto) }
         .Between => ()
         .Open { group } => enter(mut s, group)
