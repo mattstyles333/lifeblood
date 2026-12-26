@@ -257,12 +257,12 @@ static void build_arm(Mesh *m, float side, uint32_t bone) {
 #define X(v) (side * (v))
     const V3 shoulder = v3(X(1.34f), 1.80f, 0.42f), elbow = v3(X(1.66f), 1.46f, 0.50f), wrist = v3(X(1.64f), 1.13f, 0.62f);
     const V3 root = unit(v3(X(1.0f), -0.22f, 0.55f));
-    band(m, shoulder, root, 0.33f, 0.14f, 0.06f, 48, IRON, bone);
-    ring(m, add(shoulder, mul(root, 0.12f)), root, 0.22f, 0.335f, 0.045f, 48, BRASS, bone);
+    band(m, shoulder, root, 0.33f, 0.14f, 0.06f, 48, IRON, B_BODY); // the collar stays on the body
+    ring(m, add(shoulder, mul(root, 0.12f)), root, 0.22f, 0.335f, 0.045f, 48, BRASS, B_BODY);
     for (uint32_t i = 0; i < 5; i++) {
         const float a = 6.2831853f * (float)i / 5.0f + 1.9f;
         const V3 u = unit(cross(v3(0, 1, 0), root)), w = cross(root, u);
-        bolt(m, add(add(shoulder, mul(root, 0.165f)), add(mul(u, 0.275f * cosf(a)), mul(w, 0.275f * sinf(a)))), root, 0.033f, bone);
+        bolt(m, add(add(shoulder, mul(root, 0.165f)), add(mul(u, 0.275f * cosf(a)), mul(w, 0.275f * sinf(a)))), root, 0.033f, B_BODY);
     }
     limb(m, shoulder, elbow, 0.265f, 0.245f, 28, IRON, bone);
     limb(m, elbow, wrist, 0.245f, 0.23f, 24, IRON, bone);
@@ -292,6 +292,7 @@ static void build_leg(Mesh *m, float side, uint32_t bone) {
         { 0.465f, 0.175f, 0.5f }, { 0.445f, 0.215f, 1.0f }, { 0.40f, 0.245f, 0.3f }, { 0.30f, 0.29f, 0.1f }, { 0.0f, 0.31f, 0.0f } };
     turned(m, v3(x * 1.03f, 0.0f, 0.18f), v3(0, 1, 0), boot, 9, 48, IRON, bone, false, 1.0f, 1.0f);
     ring(m, v3(x * 1.03f, 0.10f, 0.18f), v3(0, 1, 0), 0.40f, 0.478f, 0.012f, 48, BRASS, bone);
+    ring(m, v3(x * 1.03f, -0.004f, 0.18f), v3(0, 1, 0), 0.27f, 0.36f, 0.012f, 48, BRASS, bone); // on the sole, seen when he sits
 }
 
 // The dome over the porthole, its own bone so that it can swing open. `worn` is 0 in its middle and 1 at its rim.
@@ -379,7 +380,9 @@ void mech_pose(const MechWish *w, MechPose *out) {
     float arm_l = 0.0f, arm_r = 0.0f;
     if (w->pose == MECH_WALK) {
         arm_l = -0.55f - 0.18f * sinf(step);
-        arm_r = 1.55f + 0.06f * sinf(step * 2.0f); // holding on to the ribbon
+        arm_r = 2.45f + 0.06f * sinf(step * 2.0f); // holding on to the ribbon
+    } else if (w->pose == MECH_HOLD) {
+        arm_l = -1.45f - (still ? 0.0f : 0.03f * sinf(t * 2.1f)); // toward the time, at his left
     } else if (!still) {
         arm_l = -0.02f * sinf(t * 2.1f);
         arm_r = -arm_l;
@@ -389,8 +392,8 @@ void mech_pose(const MechWish *w, MechPose *out) {
     b[B_ARM_R] = bone_of(&b[B_BODY], v3(1.34f, 1.80f, 0.42f), ahead, 0.0f, arm_r, v3(0, 0, 0));
     if (w->pose == MECH_SIT) {
         // Legs out in front, a little apart, the soles towards us.
-        b[B_LEG_L] = bone_of(NULL, v3(-0.64f, 0.90f, 0.05f), -1.35f, -0.55f, 0.0f, v3(-0.42f, -0.42f, 0.80f));
-        b[B_LEG_R] = bone_of(NULL, v3(0.64f, 0.90f, 0.05f), -1.35f, 0.55f, 0.0f, v3(0.42f, -0.42f, 0.80f));
+        b[B_LEG_L] = bone_of(NULL, v3(-0.64f, 0.90f, 0.05f), -1.35f, -0.25f, 0.0f, v3(-0.02f, -0.42f, 0.95f));
+        b[B_LEG_R] = bone_of(NULL, v3(0.64f, 0.90f, 0.05f), -1.35f, 0.25f, 0.0f, v3(0.02f, -0.42f, 0.95f));
     } else {
         b[B_LEG_L] = bone_of(NULL, v3(-0.64f, 0.90f, 0.05f), -0.45f * left, 0.0f, -0.60f * left - (w->pose == MECH_WALK ? 0.12f : 0.0f),
             v3(-0.26f * left, 0.46f * left + drop, 0.0f));

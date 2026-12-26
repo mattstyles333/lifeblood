@@ -6,7 +6,7 @@
 
 #define PET_ROOM 5120u // PET_BLOCK up to a multiple of every GPU's alignment
 
-enum { MECH_STAND, MECH_WALK, MECH_SIT };
+enum { MECH_STAND, MECH_WALK, MECH_SIT, MECH_HOLD }; // HOLD: a hand on the figure beside him
 
 typedef struct MechWish {
     float seconds, in; // `in`: 0 the porthole open and above the ground, 1 shut and standing

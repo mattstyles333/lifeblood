@@ -14,8 +14,10 @@ const SUIT_LEAST: f32 = 1.3
 /// On Strand it is held under the date, and beside an ask no wider than the pet.
 const SUIT_STRAND: f32 = 1.6
 const SUIT_STRAND_ASKED: f32 = 1.05
-/// Cast's time has little room beside it.
-pub const SUIT_CAST: f32 = 1.1
+/// In the Workshop he sits, and fits the niche under the machines.
+const SUIT_WORLD: f32 = 1.75
+/// Cast's time gives up a strip at its right for him.
+pub const SUIT_CAST: f32 = 1.55
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
 /// His feet stay this far above the middle of the page marks.
@@ -177,7 +179,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             let ceiling = if quote && f.c.pet.said > 0.0 { std.num.max<f32>(end, start + f.c.pet.said) } else { end }
             suit = match f.c.look.stage {
                 .Cast => SUIT_CAST
-                .World => SUIT_MOST
+                .World => SUIT_WORLD
                 _ => suit_in(top + tall, ceiling, tall, SUIT_MOST, SUIT_LEAST)
             }
         }

@@ -315,7 +315,8 @@ static bool dress_suit(OpagentScene *s, uint32_t kind, PetShot *shot, float tall
     VkExtent2D size) {
     const float w = (float)size.width, h = (float)size.height;
     const bool page = s->pet_head > 0.0f;
-    const uint32_t pose_of = !page && kind == SCENE_STRAND ? MECH_WALK : !page && kind == SCENE_WORLD ? MECH_SIT : MECH_STAND;
+    const uint32_t pose_of = page ? MECH_STAND : kind == SCENE_STRAND ? MECH_WALK : kind == SCENE_WORLD ? MECH_SIT
+        : kind == SCENE_CAST ? MECH_HOLD : MECH_STAND;
     const float left = pose_of == MECH_WALK ? 2.05f : 1.95f, right = pose_of == MECH_WALK ? 2.55f : 1.95f;
     // As large as the window and the room over his feet allow.
     float su = tall * s->suit_k / SUIT_TALL;

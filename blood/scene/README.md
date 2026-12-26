@@ -162,7 +162,7 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 
 ## The suit (`host/mech.c`, `shaders/mech.*`)
 
-With `OpagentPet.suit` above 0 the pet is drawn inside his metal suit. It adds 28,200 triangles (at most 94,600 in all,
+With `OpagentPet.suit` above 0 the pet is drawn inside his metal suit. It adds 29,200 triangles (at most 95,600 in all,
 in the Workshop), about 3.6 MB of GPU memory, and on the desk renderer at 1080x2340 a frame of 1.1 to 1.9 times the
 plain pet's (Strand, the most: 33 ms to 63 ms). Desk figures, not a phone's. Without the suit nothing of it is made.
 
