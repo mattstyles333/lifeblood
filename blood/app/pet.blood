@@ -2,10 +2,15 @@
 /// does to the quote, a tap on him and what TalkBack reads. With no pet, or no room, Home is as it is without him.
 namespace next
 
+/// How large he is, the one place to tune it: on Home in every look, and on his own page, as parts of the sizes below.
+pub const PET_HOME_SIZE: f32 = 0.65
+pub const PET_PAGE_SIZE: f32 = 0.75
 /// His height and where his feet go at the lowest, as parts of the window's height.
-const PET_TALL: f32 = 0.14
+const PET_TALL: f32 = 0.14 * PET_HOME_SIZE
 /// Smaller in Cast, where he stands against the time.
-pub const CAST_TALL: f32 = 0.095
+pub const CAST_TALL: f32 = 0.095 * PET_HOME_SIZE
+/// The least a finger has to hit, however small he is.
+const PET_TOUCH: f32 = 48.0
 const PET_FEET: f32 = 0.775
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
@@ -46,8 +51,8 @@ pub fn pet_holder() -> ui.Id { within(.Home).child("home").child("him") }
 
 /// `at`, kept far enough in for him, `tall` high, to stay in the window.
 pub fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
-    // Half of each pet for its height, more with its umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
-    let half: f32 = if c.model.pet.name == "Oxide" { 2.15 } else if c.model.look.weather == 1 { 1.55 } else { 1.25 }
+    // His half width for his height, more with his umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
+    let half: f32 = if c.model.look.weather == 1 { 1.55 } else { 1.25 }
     let edge = std.num.min<f32>(c.width * 0.5, tall * half / 1.9)
     std.num.max<f32>(edge, std.num.min<f32>(at, c.width - edge))
 }
@@ -81,7 +86,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         quote = true
     } else if f.c.look.stage is .Strand {
         // His place there is one for every mix of lines, music and text.
-        tall = next.home_strand.pet_tall(f.c) * f.c.height
+        tall = next.home_strand.pet_tall() * f.c.height
         top = next.home_strand.pet_top(f.c)
         quote = true
     } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
@@ -192,11 +197,12 @@ pub fn Frame.pet_say(mut f: Frame, w: ui.Scene<Msg>, now: str, shown: bool) {
 pub fn Frame.on_pet(f: Frame, x: f32, y: f32) -> Option<(f32, f32)> {
     let room = f.c.pet
     if room.top <= 0.0 { return .None }
-    let half_wide = room.tall * PET_WIDE * 0.5
+    let half_wide = std.num.max<f32>(room.tall * PET_WIDE, PET_TOUCH) * 0.5
+    let half_tall = std.num.max<f32>(room.tall, PET_TOUCH) * 0.5
     let dx = x - pet_middle(f.c)
     let dy = room.top + room.tall * 0.5 - y
-    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return .None }
-    .Some((dx / half_wide, dy / (room.tall * 0.5)))
+    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > half_tall { return .None }
+    .Some((dx / half_wide, dy / half_tall))
 }
 
 /// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle.
@@ -217,12 +223,15 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     // Home shows the owner's day in how he carries himself; TalkBack is told it.
     for i in 0..c.model.pet.day.len() { label = "$label. ${c.model.pet.day[i].words}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
-        v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
-        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>
-            let left = pet_middle(c) - c.pet.tall * PET_WIDE * 0.5
+        // Never under a finger's size, round the same middle.
+        let high = std.num.max<f32>(c.pet.tall, PET_TOUCH)
+        let wide = std.num.max<f32>(c.pet.tall * PET_WIDE, PET_TOUCH)
+        v.spacer("above", .Fill, .Fixed { pt: std.num.max<f32>(c.pet.top + (c.pet.tall - high) * 0.5, 0.0) })
+        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
+            let left = pet_middle(c) - wide * 0.5
             v.spacer("left", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-            v.text_box("him", label, .Fixed { pt: c.pet.tall * PET_WIDE }, .Fill, unseen)
+            v.text_box("him", label, .Fixed { pt: wide }, .Fill, unseen)
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })
         }
     }

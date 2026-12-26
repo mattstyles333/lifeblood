@@ -190,7 +190,6 @@ pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut ou
             }
             .About { to } => out.send(.Raw { json: "{\"do\":\"pet_open\",\"to\":\"$to\"}" })
             .Poke => out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":0,\"y\":0}" })
-            .Pick { to } => out.send(.Raw { json: "{\"do\":\"pet\",\"to\":\"${next.pet_page.wire(to)}\"}" })
         }
         .Home(it) => {
             let k = ui.Cmds.new<next.home.Msg>()
