@@ -66,8 +66,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         }
         let floor = std.num.min<f32>(PET_FEET * f.c.height, f.c.height - f.c.bottom - MARK_DOCKED - PET_OVER_MARKS)
         // A hint or the media controls begin at the top of playback's room, the charge in its foot.
-        if w.rect_of(playback.child("room").child("across")).is_some() || w.rect_of(playback.child("hint")).is_some()
-            || w.rect_of(playback.child("media_hint")).is_some() {
+        if w.rect_of(playback.child("room").child("across")).is_some() || w.rect_of(playback.child("hint")).is_some() {
             floor = std.num.min<f32>(floor, foot.y)
         } else if w.rect_of(playback.child("foot").child("across")) is .Some(charge) {
             floor = std.num.min<f32>(floor, charge.y)

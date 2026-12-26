@@ -165,6 +165,8 @@ pub enum Command {
     /// "check", "download" or "install".
     Update { act: str }
     Diagnostics { on: bool }
+    /// The numbers line was turned on or off.
+    Numbers { on: bool }
 }
 
 priv fn quoted(text: str) -> str { std.json.encode(text) }
@@ -267,6 +269,7 @@ pub fn Command.json(c: Command) -> str {
         .UpdatesAuto { on } => "{\"do\":\"updates_auto\",\"on\":${on}}"
         .Update { act } => "{\"do\":\"update\",\"act\":${quoted(act)}}"
         .Diagnostics { on } => "{\"do\":\"diagnostics\",\"on\":${on}}"
+        .Numbers { on } => "{\"do\":\"numbers\",\"on\":${on}}"
     }
 }
 

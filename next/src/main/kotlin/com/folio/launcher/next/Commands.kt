@@ -76,6 +76,7 @@ internal class Commands(
     private val pet: PetFeed,
     private val ears: Ears,
     private val tokens: AskTokens,
+    private val numbers: () -> Unit,
     private val post: (Int, ByteArray) -> Unit,
 ) {
     private val state: HomeUiState get() = model.state.value
@@ -226,10 +227,6 @@ internal class Commands(
                 "silent" -> model.setRinger(RingerVisual.Silent)
             }
             "ringer_access" -> askAccess(AccessScreen.Dnd, Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
-            "media_access" -> {
-                model.dismissMediaHint()
-                askAccess(AccessScreen.Media, Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-            }
             // A pull past the first or the last page, let go.
             "end_google" -> model.openGoogleSearch(activity)
             "end_ai" -> model.openAi(activity, "")
@@ -274,6 +271,7 @@ internal class Commands(
             "s_approve", "s_send", "s_seen", "s_forget", "s_reread",
             -> sessions.run(c)
             "skip_role" -> model.skipRole()
+            "numbers" -> numbers()
             else -> if (!settings.run(c)) pages.run(c)
         }
     }

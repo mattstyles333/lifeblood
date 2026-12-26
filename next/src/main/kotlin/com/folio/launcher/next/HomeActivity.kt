@@ -82,7 +82,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    // Once a second, and only while the numbers line shows.
+    // Once a second, and only while the numbers line shows. [countNow] starts it, so that there is only one.
     private val count = object : Runnable {
         override fun run() {
             if (home == null || !Bridge.counting()) return
@@ -161,7 +161,9 @@ class HomeActivity : Activity() {
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
         publisher = sender
-        commands = Commands(this, view, model, scope, themes, pets, pet, ears, tokens) { code, data -> view.postEvent(code, data) }
+        commands = Commands(this, view, model, scope, themes, pets, pet, ears, tokens, ::countNow) { code, data ->
+            view.postEvent(code, data)
+        }
         Bridge.home = this
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             // The view starts its own thread as it is attached, with nothing in it. Posted, so that the thread is there.
@@ -263,7 +265,7 @@ class HomeActivity : Activity() {
         registerReceiver(changes, filter)
         tellScene()
         scene?.onScreen = getSystemService(PowerManager::class.java).isInteractive
-        main.post(count)
+        countNow()
     }
 
     override fun onResume() {
@@ -302,6 +304,7 @@ class HomeActivity : Activity() {
         if (home != null) Services.stopped(this)
         scene?.onScreen = false
         main.removeCallbacks(count)
+        numbersRun++
         ledger.close()
         runCatching { unregisterReceiver(changes) }
     }
@@ -367,17 +370,27 @@ class HomeActivity : Activity() {
         return super.dispatchTouchEvent(event)
     }
 
-    /** Blood knows where the clock is, so it decides whether this turns the numbers line on or off. */
+    /** Blood knows what was held: if that turns the numbers line on or off, it says so with a command. */
     private fun heldAt(x: Float, y: Float) {
-        sendNumbers()
         home?.postEvent(Bridge.HOLD, Bridge.hold(x, y, resources.displayMetrics.density))
+    }
+
+    /** Which run of the numbers line a number was asked in: one that comes after it has ended is dropped. */
+    private var numbersRun = 0
+
+    /** A line at once and then each second while the numbers line shows; nothing while it doesn't. */
+    private fun countNow() {
         main.removeCallbacks(count)
-        main.postDelayed(count, SECOND_MS)
+        numbersRun++
+        if (visible) main.post(count)
     }
 
     private fun sendNumbers() {
         val view = home ?: return
-        scene?.numbers { view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
+        val run = numbersRun
+        scene?.numbers {
+            main.post { if (run == numbersRun) view.postEvent(Bridge.NUMBERS, (line(it) + " · " + smoothness()).toByteArray()) }
+        }
     }
 
     private fun line(now: SceneNumbers): String = when (now.state) {
