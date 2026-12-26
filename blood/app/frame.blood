@@ -649,6 +649,7 @@ priv fn Frame.moves(mut f: Frame, mut w: ui.Scene<Msg>) {
             .Theme { to } => f.choose_theme(to, f.finger.x, f.finger.y, w.now_ns)
             .Auto => f.choose_auto()
             .Listen => next.search.listen(mut f.screens.search)
+            .Leaving => { f.had_keys = false }
         }
         w.invalidate()
     }
