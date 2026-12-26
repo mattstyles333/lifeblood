@@ -58,14 +58,16 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if slim && !home.charging { 4.0 } else { CHARGE } }, align: .Center }) { mut v =>
-            // No charge at all is a slice that has not come yet.
-            let low = !home.charging && home.charge > 0.0 && home.charge <= LOW
+        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if slim && !home.charging && !low(home) { 4.0 } else { CHARGE } }, align: .Center }) { mut v =>
+            let low = low(home)
             let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
             if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }
         }
     }
 }
+
+/// Whether the battery's gauge shows without a charger. No charge at all is a slice that has not come yet.
+pub fn low(home: next.HomeSlice) -> bool { !home.charging && home.charge > 0.0 && home.charge <= LOW }
 
 /// `body` in the middle of the page's width.
 priv fn middle(mut v: ui.View<Msg>, key: str, body: |mut ui.View<Msg>| -> ()) {

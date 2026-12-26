@@ -9,7 +9,7 @@
 ///   window, `BLOODY_TALL` of it high. Gimbal and Oxide are held in a loop of it, so they stand higher and smaller;
 /// - ask: left of him, from the date to just under his feet; its words may be `ABOVE_HIM` wide where they end above
 ///   his head, else they and the button stop `CLEAR` short of his side (`ALONE` with no pet);
-/// - "2 agents working": under the date; at the right the strand takes the words' contrast;
+/// - "2 agents working": tight under the date, and not at large text; at the right the strand takes the words' contrast;
 /// - coming lines: from the ask's foot to the media strip, right of the strand, each with room at its left for its
 ///   drop; the quote goes first, then the third line, then the second.
 ///
@@ -61,9 +61,12 @@ priv fn date_words(c: next.Ctx) -> str {
 
 priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(22.0), 32.0) }
 
+/// Whether the agents' line shows. At large text the ask has no height to give it.
+priv fn counted(c: next.Ctx) -> bool { c.working > 0 && c.look.pt(15.0) <= 17.25 }
+
 /// Where the home stack ends, from the top of the window.
 priv fn head_foot(c: next.Ctx) -> f32 {
-    let count = if c.working > 0 { c.look.pt(c.look.meta.size) * c.look.meta.line + c.look.gap } else { 0.0 }
+    let count = if counted(c) { c.look.pt(c.look.meta.size) * c.look.meta.line } else { 0.0 }
     let numbers = if c.counting { c.look.pt(c.look.meta.size) * c.look.meta.line + c.look.gap } else { 0.0 }
     c.top + ABOVE + clock_wide(c) * DIGITS + UNDER + date_size(c) * 1.25 + count + numbers
 }
@@ -133,8 +136,8 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
                     else { look.ink }
                 words(mut v, look, "words", said, font, ink)
             }
-            if c.working > 0 {
-                v.col("count", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 10.0, top: look.gap } }) { mut v =>
+            if counted(c) {
+                v.col("count", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 10.0 } }) { mut v =>
                     let said = if c.working == 1 { "1 agent working" } else { "${c.working} agents working" }
                     kit.text(mut v, look, "words", .Meta, said)
                 }
@@ -214,7 +217,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     // A word wider than the room takes the size down until it goes in, so that none is broken.
     let longest: f32 = 0.0
     for word in line.text.split(" ") { longest = std.num.max<f32>(longest, v.measure_text(word, font)) }
-    if longest > wide { font = face(size * wide / longest * 0.98, look.title.face, 1.25) }
+    // Not past reading: a very long address breaks instead.
+    if longest > wide { font = face(std.num.max<f32>(size * wide / longest * 0.98, std.num.min<f32>(size, 20.0)), look.title.face, 1.25) }
     // The smallest still does not fit: cut until the cut words wrap into their lines.
     let said = line.text.clone()
     if wrapped(mut v, said, font, wide) > lines {
@@ -228,7 +232,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     let taken = std.num.min<f32>(wide, v.measure_text(said, font) + 2.0)
     let used = font.line_height * std.num.min<u64>(wrapped(mut v, said, font, wide), lines).to_f32()
     let small = look.font(.Meta)
-    v.col("margin", ui.Box { w: .Fill, h: .Fixed { pt: high_up }, pad: ui.Insets { left: LEFT, top: 4.0 } }) { mut v =>
+    // As wide as its words: the row takes taps and holds, and the pet is beside it.
+    v.col("margin", ui.Box { w: .Fixed { pt: LEFT + wide + 8.0 }, h: .Fixed { pt: high_up }, pad: ui.Insets { left: LEFT, top: 4.0 } }) { mut v =>
         kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { key: line.id.clone() }) { mut v =>
             v.col("wide", ui.Box { w: .Fixed { pt: wide }, h: .Hug }) { mut v =>
                 v.col("mark_ask", ui.Box { w: .Fixed { pt: taken }, h: .Hug }) { mut v =>
@@ -286,7 +291,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     // The loop reaches under a held pet's feet.
     let feet = c.height * feet_part(c) + (if c.model.pet.on && !beside_beads(c) { c.height * HELD_TALL * 0.55 + 14.0 } else { UNDER_FEET })
     // The media strip's height, as `playback.blood` sets it in Strand.
-    let strip = (if home.music || home.media { 76.0 } else { 40.0 }) + (if home.charging { 24.0 } else { 0.0 })
+    let strip = (if home.music || home.media { 76.0 } else { 40.0 }) + (if home.charging || next.playback.low(home) { 24.0 } else { 0.0 })
         + (if home.hint == "silent" { kit.TOUCH + 16.0 } else { 0.0 })
     let floor = c.height - c.bottom - next.dock.HEIGHT - strip
     let below = floor - feet
@@ -307,11 +312,11 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
             let smaller = std.num.max<f32>(font.size_pt * wide / v.measure_text(line.text, font), look.pt(18.0))
             font = face(smaller, look.title.face, 1.32)
         }
-        let two = large && v.measure_text(line.text, font) > wide
+        let two = large && v.measure_text(line.text, font) > wide && font.line_height * 2.0 + 4.0 <= below
         let high = std.num.max<f32>(kit.TOUCH, font.line_height * (if two { 2.0 } else { 1.0 }) + 4.0)
         let gaps = highs.len().to_f32() * (APART - kit.TOUCH)
         if !highs.is_empty() && used + high + gaps > below + 0.5 { break }
-        texts.push(next.lines.fit(mut v, line.text, font, wide, if large { 2 } else { 1 }))
+        texts.push(next.lines.fit(mut v, line.text, font, wide, if two { 2 } else { 1 }))
         fonts.push(font)
         highs.push(high)
         used += high
