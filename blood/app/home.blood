@@ -151,7 +151,9 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
     let open = v.spring("quote", if shown { 1.0 } else { 0.0 }, if shown { look.enter } else { look.exit })
     if open <= 0.01 || words.is_empty() { return }
     let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
-    kit.enter(mut v, look, "arrival", 0, open) { mut v =>
+    // Above a pet, words that haven't fitted yet are only measured, so ones with no room never flash.
+    let seen = if c.pet.top > 0.0 && !c.pet.fitted { 0.0 } else { open }
+    kit.enter(mut v, look, "arrival", 0, seen) { mut v =>
         v.stack("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             soft(mut v, look)
             let room = ui.Insets { left: edge(look), top: kit.VEIL_TOP * 0.6, right: look.page_pad, bottom: SOFT }
