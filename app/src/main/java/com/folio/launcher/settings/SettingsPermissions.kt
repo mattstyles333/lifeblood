@@ -68,7 +68,8 @@ internal fun runtimeGroups(): List<RuntimeGroup> {
     )
     groups += RuntimeGroup(
         "SMS",
-        "Read, receive and send texts; sending always waits for your Send tap.",
+        "Read, receive and send texts. What your hub sends itself (texts, calls, replies) always waits for your " +
+            "Send tap, but with Accessibility on it can press Send in a browser or an app that isn't guarded.",
         listOf(
             Manifest.permission.READ_SMS,
             Manifest.permission.RECEIVE_SMS,
@@ -220,22 +221,22 @@ internal fun SettingsPermissionsPage(
             fontSize = 28.sp,
         )
         Spacer(Modifier.height(6.dp))
-        Text(
-            "Every permission Opagent can ask Android for. With Settings › Hub control on, your hub can read " +
-                "and act on this phone. Even with it off, a connected hub gets this phone's status (battery, " +
-                "charging, screen, sound, Do Not Disturb, which permissions and switches are on), place, " +
-                "location, calendar, health, what's playing and who has notified you, as allowed, when " +
-                "Opagent syncs. With Routine nudges on, it is also told when you woke: from your sleep once sleep is " +
-                "allowed, or else from when you opened Opagent that morning.",
-            color = PrintInk.copy(alpha = 0.45f),
-            fontSize = 13.sp,
-        )
-        Spacer(Modifier.height(18.dp))
         Column(
             Modifier
                 .weight(1f)
                 .verticalScroll(scroll),
         ) {
+            Text(
+                "Every permission Opagent can ask Android for. With Settings › Hub control on, your hub can read " +
+                    "and act on this phone. Even with it off, a connected hub gets this phone's status (battery, " +
+                    "charging, screen, sound, Do Not Disturb, which permissions and switches are on), place, " +
+                    "location, calendar, health, what's playing and who has notified you, as allowed, when " +
+                    "Opagent syncs. With Routine nudges on and a routine, it is also told when you woke: from your sleep if " +
+                    "Health Connect has it, or else from when you opened Opagent that morning.",
+                color = PrintInk.copy(alpha = 0.45f),
+                fontSize = 13.sp,
+            )
+            Spacer(Modifier.height(18.dp))
             SettingsRow(
                 "Grant all",
                 if (allMissing.isEmpty()) {
