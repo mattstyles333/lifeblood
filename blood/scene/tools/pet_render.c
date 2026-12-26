@@ -2,9 +2,9 @@
 // (premultiplied) to stdout for each line that asks for it, so a script can put him over any scene.
 //   pet_render WIDTH HEIGHT SAMPLES DETAIL
 // A line: state weather hat calm touches busy look_x look_y  x y tall  kind day strength sky horizon ground accent
-//         dt draw
+//         dt draw [feel]
 // DETAIL 0 is the full mesh, 1 the cheap one for heat and battery.
-// PET_WHO=1 or 2 is Gimbal or Oxide; PET_HEAD limits how far above his feet the umbrella may reach (`PetPlace.head`).
+// `feel` is `PetInput.feel`, 0 if left out. PET_WHO=1 or 2 is Gimbal or Oxide; PET_HEAD limits how far above his feet the umbrella may reach (`PetPlace.head`).
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -16,7 +16,7 @@
 #include "../host/pet_spv.h"
 
 // Mirrors `PetInput`, `PetPlace` and `Theme` in Blood.
-typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; uint32_t kind; } PetInput;
+typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; uint32_t kind, feel; } PetInput;
 typedef struct PetPlace { float x, y, tall, aspect, head; } PetPlace;
 typedef struct Theme { uint32_t sky, horizon, ground, accent; float strength; } Theme;
 
@@ -206,9 +206,9 @@ int main(int argc, char **argv) {
         uint32_t kind;
         float day, dt;
         int draw;
-        if (sscanf(line, "%u %u %u %u %u %f %f %f %f %f %f %u %f %f %x %x %x %x %f %d", &in.state, &in.weather, &in.hat,
+        if (sscanf(line, "%u %u %u %u %u %f %f %f %f %f %f %u %f %f %x %x %x %x %f %d %u", &in.state, &in.weather, &in.hat,
                 &in.calm, &in.touches, &in.busy, &in.look_x, &in.look_y, &place.x, &place.y, &place.tall, &kind, &day,
-                &theme.strength, &theme.sky, &theme.horizon, &theme.ground, &theme.accent, &dt, &draw) != 20) return 2;
+                &theme.strength, &theme.sky, &theme.horizon, &theme.ground, &theme.accent, &dt, &draw, &in.feel) < 20) return 2;
         const char *head = getenv("PET_HEAD");
         if (head) place.head = strtof(head, NULL);
         const char *who = getenv("PET_WHO");

@@ -22,6 +22,12 @@ pub const PET_BLOODY: u32 = 0
 pub const PET_GIMBAL: u32 = 1
 pub const PET_OXIDE: u32 = 2
 
+/// How his day has been (`PetInput.feel`). Any other number is nothing.
+pub const FEEL_DIZZY: u32 = 1
+pub const FEEL_SLEEPY: u32 = 2
+pub const FEEL_LIVELY: u32 = 3
+pub const FEEL_TRAINED: u32 = 4
+
 /// The channels of a pose, by place.
 const CH_SQUASH: u64 = 0
 const CH_LEAN: u64 = 1
@@ -54,7 +60,13 @@ const CH_PITCH: u64 = 27
 const CH_BLUSH: u64 = 28
 /// How hard the work is, for what his props show.
 const CH_BUSY: u64 = 29
-const CHANNELS: u64 = 30
+/// How much each feel shows, and the stretch now and then after training. All 0 with no feel.
+const CH_DIZZY: u64 = 30
+const CH_SLEEPY: u64 = 31
+const CH_LIVELY: u64 = 32
+const CH_BAND: u64 = 33
+const CH_STRETCH: u64 = 34
+const CHANNELS: u64 = 35
 
 /// How hard a hop pulls him down, and how fast it sends him up, in body half widths.
 priv const GRAVITY: f32 = 9.0
@@ -84,12 +96,14 @@ pub struct PetInput {
     pub look_y: f32 = 0.0
     /// Which pet.
     pub kind: u32 = 0
+    /// How his day has been.
+    pub feel: u32 = 0
 }
 
 /// What he remembers between frames.
 @repr(C)
 pub struct PetRig {
-    at: [Follow; 30]
+    at: [Follow; 35]
     time: f32
     /// Seconds in the state he is in, and since the last touch.
     age: f32
@@ -117,8 +131,8 @@ fn pet_dice(n: u32) -> f32 {
 fn pet_wave(t: f32, per_second: f32) -> f32 { std.f32.sin(std.f32.TAU * per_second * t) }
 
 /// Where each channel wants to be.
-fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 30] {
-    let c: [f32; 30] = [0.0; 30]
+fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 35] {
+    let c: [f32; 35] = [0.0; 35]
     c[CH_SQUASH] = 1.0
     c[CH_EYES] = 1.0
     c[CH_MOUTH_W] = 0.17
@@ -217,6 +231,8 @@ fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 30] {
             c[CH_LEAN] = 0.022 * pet_wave(t, 0.085)
         }
     }
+    // His day, over idle, work and done. Needing you, offline and asleep say more.
+    if input.state != PET_ASLEEP && input.state != PET_NEEDS_YOU && input.state != PET_OFFLINE { pet_feel(mut c, input.feel, t) }
     // A touch: wide eyes on the finger for a moment, then a happy face with pink cheeks and his arms up.
     if touched < TOUCH_END {
         let first = touched < TOUCH_LOOK
@@ -250,6 +266,76 @@ fn pet_wants(input: PetInput, t: f32, age: f32, touched: f32) -> [f32; 30] {
     }
     if input.hat != 0 { c[CH_HAT] = 1.0 }
     c
+}
+
+/// Adds `feel` to the pose. A still picture (calm) is taken between the yawns and stretches, so each reads without them.
+fn pet_feel(mut c: [f32; 35], feel: u32, t: f32) {
+    let desk = c[CH_DESK] > 0.5
+    match feel {
+        FEEL_DIZZY => {
+            // A slow sway with his head going round, and a wobbly grin: funny, not ill.
+            c[CH_DIZZY] = 1.0
+            c[CH_LEAN] += 0.07 + 0.11 * pet_wave(t, 0.3)
+            c[CH_YAW] += 0.14 * pet_wave(t, 0.23)
+            c[CH_PITCH] += 0.035 * pet_wave(t, 0.41)
+            c[CH_MOUTH_BEND] = 0.55 * pet_wave(t, 0.55) + 0.25
+            c[CH_MOUTH_W] = 0.15
+            c[CH_MOUTH_OPEN] = std.num.max(c[CH_MOUTH_OPEN], 0.066)
+            if !desk {
+                c[CH_ARM_L] += 0.30 + 0.22 * pet_wave(t, 0.3)
+                c[CH_ARM_R] += 0.30 - 0.22 * pet_wave(t, 0.3)
+            }
+        }
+        FEEL_SLEEPY => {
+            // Heavy lids; every nine seconds a slow nod, and a yawn.
+            c[CH_SLEEPY] = 1.0
+            let beat = t - std.f32.floor(t / 9.0) * 9.0
+            let nod = smoothstep(2.4, 3.8, beat) * (1.0 - smoothstep(4.0, 4.4, beat))
+            let yawning = beat > 6.0 && beat < 7.8
+            c[CH_EYES] = std.num.min(c[CH_EYES], if yawning { 0.0 } else { 0.56 - 0.34 * nod })
+            c[CH_PITCH] += 0.05 + 0.13 * nod
+            c[CH_LEAN] += 0.06
+            c[CH_LOOK_Y] -= 0.25 + 0.3 * nod
+            c[CH_SQUASH] -= 0.03
+            c[CH_BREATH_RATE] *= 0.75
+            c[CH_MOUTH_W] = 0.1
+            if yawning {
+                c[CH_MOUTH_OPEN] = 0.13
+                c[CH_PITCH] -= 0.16
+                c[CH_SQUASH] += 0.07
+                if !desk { c[CH_ARM_R] = 1.5 }
+            }
+        }
+        FEEL_LIVELY => {
+            // Upright, bright eyed and on his toes; the bounce itself is in `pet_view`.
+            c[CH_LIVELY] = 1.0
+            c[CH_LEAN] *= 0.3
+            c[CH_EYES] *= 1.12
+            c[CH_SQUASH] += 0.035 + 0.025 * pet_wave(t, 2.2)
+            c[CH_PITCH] -= 0.03
+            c[CH_MOUTH_BEND] = std.num.max(c[CH_MOUTH_BEND], 0.8)
+            c[CH_MOUTH_W] = std.num.max(c[CH_MOUTH_W], 0.17)
+            if !desk {
+                c[CH_ARM_L] = std.num.max(c[CH_ARM_L], 1.0 + 0.15 * pet_wave(t, 1.1))
+                c[CH_ARM_R] = std.num.max(c[CH_ARM_R], 1.0 - 0.15 * pet_wave(t, 1.1))
+            }
+        }
+        FEEL_TRAINED => {
+            // A sweatband, and every twelve seconds a stretch.
+            c[CH_BAND] = 1.0
+            c[CH_MOUTH_BEND] = std.num.max(c[CH_MOUTH_BEND], 0.45)
+            let beat = t - std.f32.floor(t / 12.0) * 12.0
+            if beat > 7.0 && beat < 9.2 && !desk {
+                c[CH_STRETCH] = 1.0
+                c[CH_ARM_L] = 2.5
+                c[CH_ARM_R] = 2.5
+                c[CH_SQUASH] = 1.09
+                c[CH_PITCH] -= 0.09
+                c[CH_EYES] = 0.0
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The spring each channel moves on.
@@ -338,7 +424,7 @@ fn PetRig.advance(mut p: PetRig, input: PetInput, dt: f32) -> bool {
     p.breath += p.at[CH_BREATH_RATE].x * step
     p.breath -= std.f32.floor(p.breath)
     let spun = (0.3 + p.at[CH_DESK].x * (0.45 + 1.9 * p.at[CH_BUSY].x)) * step
-    let c: [f32; 30] = [0.0; 30]
+    let c: [f32; 35] = [0.0; 35]
     for i in 0..CHANNELS { c[i] = p.at[i].x }
     gimbal_turn(mut p.arcs, c, spun, step)
     p.spin += spun
