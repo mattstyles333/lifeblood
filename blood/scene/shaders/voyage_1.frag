@@ -41,9 +41,9 @@ float rock(vec2 px) {
 
 float height(vec2 px, float d, float unit) {
     vec2 uv = px / f.screen.x;
-    float bevel = sqrt(clamp(d / (unit * 0.11), 0.0, 1.0));
-    float pits = land(uv * 1.35).g - 0.5, small = land(uv * 3.9 + 0.37).g - 0.5;
-    return bevel * unit * 0.10 + pits * unit * 0.085 + small * unit * 0.040 + (land(uv * 2.1).x - 0.5) * unit * 0.06;
+    float bevel = sqrt(clamp(d / (unit * 0.075), 0.0, 1.0));
+    float pits = land(uv * 0.80 + 0.13).g - 0.5, small = land(uv * 2.3 + 0.37).g - 0.5;
+    return bevel * unit * 0.075 + pits * unit * 0.13 + small * unit * 0.045;
 }
 
 void main() {
@@ -60,28 +60,29 @@ void main() {
     // The face always keeps enough of the light to be read, whatever the hour.
     vec3 lf = normalize(vec3(l.x, l.y, max(l.z, 0.35) + 0.25));
     float grain_n = land(px / f.screen.x * 5.0).a;
-    float edge = (land(px / f.screen.x * 3.1 + 0.6).x - 0.5) * unit * 0.055 + (grain_n - 0.5) * unit * 0.015;
+    float edge = (land(px / f.screen.x * 1.3 + 0.6).x - 0.5) * unit * 0.05 + (land(px / f.screen.x * 2.6).g - 0.5) * unit * 0.022;
     float d = rock(px) + edge;
     vec2 away = normalize(vec2(-lf.x, lf.y) + vec2(0.001, 0.25)); // down the screen is +y
-    float deep = unit * 0.13;
+    float deep = unit * 0.21;
     vec4 out_colour = vec4(0.0);
     float face = clamp(d + 0.5, 0.0, 1.0);
     if (face < 1.0) {
         // The slab's side, then its long shadow over whatever is behind.
         float side = 0.0, depth = 1.0;
-        for (int k = 1; k <= 4; k++) {
-            float s = clamp(rock(px - away * deep * float(k) * 0.25) + edge + 0.5, 0.0, 1.0);
-            if (s > side) { side = s; depth = float(k) * 0.25; }
+        for (int k = 1; k <= 7; k++) {
+            float s = clamp(rock(px - away * deep * float(k) / 7.0) + edge + 0.5, 0.0, 1.0);
+            if (s > side) { side = s; depth = float(k) / 7.0; }
+            if (side >= 1.0) break;
         }
         float cast_on = 0.0;
         if (side < 1.0) {
             for (int k = 1; k <= 4; k++)
                 cast_on = max(cast_on, clamp((rock(px - away * (deep + unit * 0.09 * float(k))) + unit * 0.04) / (unit * 0.08), 0.0, 1.0)
                     * (1.0 - 0.18 * float(k)));
-            float near = clamp(1.0 + d / (unit * 0.14), 0.0, 1.0);
+            float near = clamp(1.0 + d / (unit * 0.075), 0.0, 1.0); // gone before a cell's edge
             out_colour = vec4(0.0, 0.0, 0.0, max(cast_on * 0.8, near * near * 0.55));
         }
-        vec3 wall = vec3(0.34, 0.29, 0.24) * sun * (0.55 - 0.40 * depth) * (0.6 + 0.8 * land(px / f.screen.x * 2.6).g);
+        vec3 wall = vec3(0.34, 0.27, 0.20) * sun * (0.62 - 0.50 * depth) * (0.3 + 1.4 * land(px / f.screen.x * 2.6).g) * (0.6 + 0.8 * grain_n);
         out_colour = vec4(shown(wall), 1.0) * side + out_colour * (1.0 - side);
     }
     if (face > 0.0) {
@@ -91,11 +92,11 @@ void main() {
         float hy = height(px + vec2(0.0, e), rock(px + vec2(0.0, e)) + edge, unit);
         vec3 n = normalize(vec3((h - hx) / e, (hy - h) / e, 0.85));
         vec4 m = land(px / f.screen.x * 1.1 + 0.21);
-        vec3 albedo = mix(vec3(0.42, 0.38, 0.33), vec3(0.70, 0.66, 0.58), smoothstep(0.30, 0.70, m.x))
-            * (0.82 + 0.36 * grain_n);
+        vec3 albedo = mix(vec3(0.34, 0.27, 0.19), vec3(0.74, 0.65, 0.51), smoothstep(0.32, 0.68, m.x))
+            * (0.84 + 0.32 * grain_n) * (0.40 + 1.2 * land(px / f.screen.x * 0.80 + 0.13).g);
         float diffuse = max(dot(n, lf), 0.0);
-        vec3 lin = albedo * (sun * diffuse * 1.15 + vec3(0.20, 0.19, 0.19));
-        lin = max(lin, vec3(0.24, 0.225, 0.20)); // never under 4.5:1 against the dark
+        vec3 lin = albedo * (sun * diffuse * diffuse * 1.9 + vec3(0.16, 0.15, 0.16));
+        lin = max(lin, vec3(0.20, 0.175, 0.145)); // never under 4.5:1 against the dark
         out_colour = vec4(shown(lin), 1.0) * face + out_colour * (1.0 - face);
     }
     if (rows == 1) { // the colon: two small moons

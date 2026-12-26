@@ -26,14 +26,19 @@ Skin skin(int kind, vec3 q, vec2 uv, float seed, float r) {
     Skin s = Skin(vec3(0.2), vec3(0.0), 0.0);
     if (kind == 2 || kind == 6) { // bands
         float storm = RAINY ? 2.0 : 1.0;
-        float lat = q.y + (a.b - 0.5) * 0.075 * storm + (d.x - 0.5) * 0.010 * storm;
+        vec4 turb = land(uv * vec2(5.0, 6.0) + seed + d.b * 0.25);
+        float lat = q.y + (a.b - 0.5) * 0.075 * storm + (d.x - 0.5) * 0.010 * storm + (turb.b - 0.5) * 0.055 * storm;
         vec4 n = land(vec2(seed, lat * 0.9 + seed * 2.3)), m = land(vec2(seed + 0.4, lat * 3.7));
         bool cold = kind == 6;
+        lat += (land(uv * vec2(6.0, 3.0) + seed).b - 0.5) * 0.045 * storm;
         vec3 pale = cold ? vec3(0.62, 0.55, 0.42) : vec3(0.60, 0.46, 0.30);
         vec3 deep = cold ? vec3(0.22, 0.20, 0.19) : vec3(0.23, 0.075, 0.028);
         s.albedo = mix(deep, pale, smoothstep(0.30, 0.68, n.x * 0.65 + m.x * 0.35));
         s.albedo = mix(s.albedo, vec3(0.72, 0.64, 0.50), smoothstep(0.62, 0.8, m.b) * 0.7);
         s.albedo *= 0.82 + 0.36 * d.b;
+        // Fine streaks drawn along the bands, and a darker belt or two.
+        s.albedo *= 0.70 + 0.62 * land(vec2(uv.x * 2.0 + seed, lat * 11.0)).x;
+        s.albedo *= 1.0 - 0.45 * smoothstep(0.60, 0.72, land(vec2(seed + 0.7, lat * 2.1)).b);
         // One great storm.
         vec2 e = vec2(fract(uv.x - hash1(seed * 7.0) + 0.5) - 0.5, uv.y - 0.36) * vec2(5.5, 11.0);
         float eye = length(e);
@@ -81,7 +86,7 @@ float ship_shadow(vec2 px) {
     vec2 c = SHIP.xy + vec2(-l.x, l.y) * SHIP.z * 2.1 + vec2(0.0, SHIP.z * 0.5);
     vec2 e = (px - c) / SHIP.z;
     float hull = length(e / vec2(1.15, 0.42)), dome = length((e - vec2(-0.1, -0.42)) / vec2(0.48));
-    return smoothstep(1.25, 0.8, min(hull, dome)) * 0.62 * smoothstep(0.0, 0.3, l.z);
+    return smoothstep(1.12, 0.92, min(hull, dome)) * 0.55 * smoothstep(0.0, 0.3, l.z);
 }
 
 vec4 world(int i) {
@@ -131,8 +136,8 @@ vec4 world(int i) {
             : kind == 4 ? vec3(0.85, 0.42, 0.22) : vec3(0.45, 0.70, 1.0);
         vec3 rim = vec3(p / max(d, 1e-4), 0.0);
         float day = smoothstep(-0.35, 0.6, dot(rim, l)) + 0.8 * smoothstep(0.0, -0.7, l.z);
-        float glow = exp(-(max(d, 1.0) - 1.0) / 0.022) * clamp(day, 0.0, 1.0) * smoothstep(1.13, 1.08, d) * (1.0 - disc);
-        out_colour += vec4(shown(air * sun * glow * 0.75), glow * 0.6);
+        float glow = exp(-(max(d, 1.0) - 1.0) / 0.015) * clamp(day, 0.0, 1.0) * smoothstep(1.13, 1.08, d) * (1.0 - disc);
+        out_colour += vec4(shown(air * sun * glow * 0.55), glow * 0.45);
     }
     if (m.z > 0.5) {
         float t = -dot(axis.xy, p) / axis.z;
@@ -160,19 +165,31 @@ void main() {
     } else if (quad == 80) {
         vec3 l = SUN, sun = sunlight();
         float there = smoothstep(-0.45, 0.05, l.z) * DIM;
-        float d = length(at) * 0.34 / 0.085; // in the disc's radii
-        if (d > 4.0 || there <= 0.0) discard;
-        vec4 g = land(at * 1.9 + vec2(f.screen.z / 900.0, 0.0)), h = land(at * 4.7 - vec2(0.0, f.screen.z / 700.0));
-        float disc = smoothstep(1.02, 0.97, d);
-        vec3 face = mix(vec3(1.0, 0.28, 0.02), vec3(1.0, 0.78, 0.30), clamp(g.x * 0.9 + h.a * 0.9 - 0.35, 0.0, 1.0));
-        face = mix(face, vec3(1.0, 0.93, 0.70), pow(max(1.0 - d * d, 0.0), 2.0) * 0.5) * mix(vec3(1.0), sun, 0.5);
-        float corona = exp(-max(d - 1.0, 0.0) * 2.6) * 0.5 * smoothstep(4.0, 2.0, d) * (1.0 - disc);
-        colour = vec4(face * disc + vec3(1.0, 0.50, 0.14) * corona, disc + corona * 0.5) * there;
+        float d = length(at) * 0.46 / 0.155; // in the disc's radii
+        if (d > 2.9 || there <= 0.0) discard;
+        vec2 on = at * 0.46 / 0.155;
+        vec4 g = land(on * 0.55 + vec2(f.screen.z / 900.0, 0.0)), h = land(on * 1.7 - vec2(0.0, f.screen.z / 700.0));
+        float disc = smoothstep(1.025, 0.975, d);
+        float cells = smoothstep(0.30, 0.75, h.x * 0.6 + g.b * 0.4);
+        vec3 face = mix(vec3(0.95, 0.24, 0.01), vec3(1.0, 0.74, 0.22), cells) * (0.85 + 0.4 * h.a);
+        face += vec3(0.9, 0.65, 0.30) * smoothstep(0.62, 0.82, h.b) * 0.7;
+        face = mix(face, vec3(1.0, 0.95, 0.74), pow(max(1.0 - d * d, 0.0), 1.5) * 0.55);
+        face += vec3(0.5, 0.25, 0.03) * smoothstep(0.75, 1.0, d);
+        face *= mix(vec3(1.0), sun, 0.4);
+        // The corona: a tight bright ring and a ragged reach, gone well before the quad's edge.
+        float out_by = max(d - 1.0, 0.0);
+        float tongue = land(vec2(atan(on.y, on.x) * 0.48, d * 0.22 - f.screen.z / 240.0)).x;
+        float corona = (exp(-out_by * 9.0) * 0.65 + exp(-out_by * 2.4) * 0.45 * smoothstep(0.25, 0.8, tongue)) * smoothstep(2.9, 1.5, d) * (1.0 - disc);
+        colour = vec4(face * disc + vec3(1.0, 0.52, 0.13) * corona, disc + corona * 0.45) * there;
     } else {
         int i = quad - 81;
         colour = world(i);
         // A coming world keeps its light; the rest stand back behind lists and apps.
-        colour.rgb *= (f.own[i * 2 + 1].w > 1.5 ? 1.0 : DIM) * low;
+        // Behind the time the sky stands back, so the figures always read.
+        vec2 from = f.clock.xy * f.screen.xy, to = from + f.clock.zw * f.screen.xy;
+        float out_by = length(max(max(from - gl_FragCoord.xy, gl_FragCoord.xy - to), 0.0));
+        float hush = f.clock.z > 0.0 ? 1.0 - 0.55 * smoothstep(f.screen.x * 0.12, 0.0, out_by) * f.views.x : 1.0;
+        colour.rgb *= (f.own[i * 2 + 1].w > 1.5 ? 1.0 : DIM) * low * hush;
         colour.a = min(colour.a, 1.0);
     }
 }

@@ -22,8 +22,9 @@ void main() {
     } else if (id == 80) {
         vec3 l = SUN;
         // Left at dawn, right at dusk, high over the day; at night it has gone behind.
-        centre = vec2(0.5 + 0.47 * clamp(l.x * 1.2, -1.0, 1.0), 0.04 + 0.07 * (1.0 - clamp(l.y, 0.0, 1.0))) * f.screen.xy;
-        r = f.screen.x * 0.34;
+        // In a corner, mostly over the edge, where it stands by the hour.
+        centre = vec2(0.5 + 0.53 * clamp(l.x * 4.0, -1.0, 1.0), 0.004 + 0.016 * (1.0 - clamp(l.y, 0.0, 1.0))) * f.screen.xy;
+        r = f.screen.x * 0.46;
     } else {
         vec4 b = f.own[(id - 81) * 2], m = f.own[(id - 81) * 2 + 1];
         centre = b.xy;

@@ -8,7 +8,7 @@ layout(location = 0) out vec2 at;          // model units from the ship's middle
 layout(location = 1) flat out vec4 pose;   // yaw, pitch, roll, pixels a unit
 layout(location = 2) flat out int quad;
 
-const vec2 FORM[5] = vec2[](vec2(-1.75, -0.55), vec2(-2.05, 0.25), vec2(-1.35, -1.25), vec2(-2.35, -1.05), vec2(-1.55, 0.95));
+const vec2 FORM[5] = vec2[](vec2(-1.60, -0.80), vec2(-2.15, -0.45), vec2(-1.20, -1.30), vec2(-2.30, -1.15), vec2(-1.85, 0.55));
 
 void main() {
     int id = gl_VertexIndex / 6;
@@ -16,7 +16,7 @@ void main() {
     vec2 centre = SHIP.xy;
     float unit = SHIP.z, yaw = -0.45 - 0.75 * f.mood.x, roll = SHIP.w;
     if (which < 6) {
-        unit = SHIP.z * 0.27;
+        unit = SHIP.z * 0.22;
         yaw = -0.30;
         float t = f.screen.z, n = float(id);
         centre = SHIP.xy + FORM[id % 5] * SHIP.z + vec2(sin(t * 0.7 + n * 2.1), sin(t * 0.9 + n * 1.3)) * SHIP.z * 0.06;

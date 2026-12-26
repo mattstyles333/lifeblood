@@ -150,10 +150,11 @@ priv fn passing(k: Voyage, period: f64, lag: f64, lane: u32) -> (u32, f32) {
 }
 
 /// One lane's world now. It comes from far ahead near the middle and goes by to one side; sizes are in window widths.
-priv fn flown(k: Voyage, pick: u32, u: f32, far: f32, near: f32, size: f32, side_at: f32, down_at: f32, w: f32, h: f32) -> Orb {
+priv fn flown(k: Voyage, pick: u32, u: f32, far: f32, near: f32, size: f32, side_at: f32, down_at: f32, rightward: f32, w: f32, h: f32) -> Orb {
     let z = far * std.f32.exp(u * (near / far).ln())
-    let side: f32 = if chance(pick + 1) < 0.5 { -1.0 } else { 1.0 }
-    let x = side * side_at * (0.82 + 0.36 * chance(pick + 2))
+    let side: f32 = if chance(pick + 1) < rightward { 1.0 } else { -1.0 }
+    // It swings wide as it comes by, so the nearest leaves the picture whole.
+    let x = side * side_at * (0.82 + 0.36 * chance(pick + 2)) * (0.45 + 1.35 * u * u * u)
     let y = down_at * (0.75 + 0.5 * chance(pick + 3))
     Orb {
         x: (0.5 + x / z) * w
@@ -171,9 +172,9 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, w: f32, h: f32, mut orbs: [Orb; 6]) 
     let n = 0u64
     // The giant: slow, huge, often ringed, always somewhere about.
     let (g, gu) = passing(k, 1500.0, 0.37, 1u32)
-    let giant = flown(k, g, gu, 1.9, 0.62, 0.55, 0.50, 0.85, w, h)
+    let giant = flown(k, g, gu, 2.4, 0.56, 0.72, 0.36, 0.60, 0.78, w, h)
     giant.kind = if chance(g + 7) < 0.6 { BANDS } else { PALE_BANDS }
-    giant.ring = if chance(g + 8) < 0.7 { 1.0 } else { 0.0 }
+    giant.ring = if chance(g + 8) < 0.8 { 1.0 } else { 0.0 }
     giant.tilt = (if chance(g + 9) < 0.5 { -1.0 } else { 1.0 }) * (0.16 + 0.34 * chance(g + 10))
     giant.depth = 50.0
     orbs[n] = giant
@@ -181,7 +182,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, w: f32, h: f32, mut orbs: [Orb; 6]) 
     // Two lanes of worlds, half a turn apart.
     for lane in 0..2u64 {
         let (p, u) = passing(k, 470.0, 0.5 * lane.to_f64(), 2u32 + lane.to_u32())
-        let o = flown(k, p, u, 4.6, 0.34, 0.34, 0.62, 0.72, w, h)
+        let o = flown(k, p, u, 4.6, 0.30, 0.30, 0.60, 0.70, 0.45, w, h)
         let c = chance(p + 7)
         o.kind = if c < 0.30 { OCEAN } else if c < 0.55 { RUST } else if c < 0.78 { ICE } else { MOON }
         orbs[n] = o
@@ -189,7 +190,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, w: f32, h: f32, mut orbs: [Orb; 6]) 
     }
     // A moon that goes by above.
     let (m, mu) = passing(k, 310.0, 0.61, 5u32)
-    let moon = flown(k, m, mu, 2.6, 0.30, 0.15, 0.40, -0.55, w, h)
+    let moon = flown(k, m, mu, 2.0, 0.34, 0.29, 0.58, -0.50, 0.7, w, h)
     moon.kind = MOON
     orbs[n] = moon
     n += 1
