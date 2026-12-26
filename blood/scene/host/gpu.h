@@ -74,6 +74,7 @@ typedef struct FlatFrame {
 typedef struct PetShot {
     float alpha;
     bool cheap;
+    bool crab; // Oxide has many parts, so they and his shell are drawn on coarser grids
     bool on[SCENE_KINDS];
     VkRect2D box[SCENE_KINDS];
     VkRect2D ground_box;          // only with `on[SCENE_LAND]`
@@ -185,7 +186,7 @@ typedef struct PetGpu {
     VkDescriptorPool descriptors;
     VkPipeline pipeline;
     VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
-    Buffer indices[2][4];                   // the grids, full and cheap
+    Buffer indices[4][4];                   // the grids, full and cheap; then Oxide's
     Buffer blocks[SLOTS];
     VkDescriptorSet sets[SLOTS][PET_PICTURES];
     VkDescriptorSet pictures[PET_PICTURES];

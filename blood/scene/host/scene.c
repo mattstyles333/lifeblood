@@ -48,6 +48,7 @@ struct OpagentScene {
     OpagentPet pet;
     bool has_pet, rig_open;
     float pet_alpha;      // he fades in once what draws him is built
+    uint32_t pet_on;      // the kind in the rig: the one wished for takes over once this one has faded out
     uint64_t pet_ns;      // when he last moved
     float pet_feet, pet_tall; // where he last stood: he fades out there
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
@@ -160,6 +161,8 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
+#define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
+#define PET_OXIDE 2u
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
 static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_x, float feet_y, float tall, PetFrame *out) {
@@ -173,7 +176,7 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
 // He is asked for, there is room for him, and he has not failed too often.
 static bool pet_wanted(const OpagentScene *s) {
     const OpagentPet *pet = &s->pet;
-    return s->has_pet && s->pet_failures < PET_TRIES && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f
+    return s->has_pet && pet->kind < PET_KINDS && s->pet_failures < PET_TRIES && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f
         && pet->feet > 0.0f && pet->feet < 1.0f;
 }
 
@@ -195,9 +198,20 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         return true;
     }
     PetInput input = { pet->state, pet->weather, pet->hat, pet->calm || s->world.state.calm, pet->touches, pet->busy,
-        pet->look_x, pet->look_y };
+        pet->look_x, pet->look_y, 0 };
     const float dt = s->pet_ns && now_ns > s->pet_ns ? (float)(now_ns - s->pet_ns) * 1e-9f : 0.0f;
     s->pet_ns = now_ns;
+    // Another pet: the one on show fades out in the same pose, then the new one is posed and fades in. A still picture
+    // changes at once, as does one that isn't showing yet. All pets are drawn by the same pipeline and buffers, so
+    // nothing is built or let go for this.
+    const bool changing = here && s->rig_open && s->pet_on != pet->kind && s->pet_alpha > 0.0f && !pet->calm
+        && !s->world.state.calm && !s->offscreen;
+    if (!changing && s->pet_on != pet->kind && pet->kind < PET_KINDS) {
+        s->pet_on = pet->kind;
+        s->rig_open = false;
+        s->pet_alpha = 0.0f;
+    }
+    input.kind = s->pet_on;
     if (!s->rig_open) {
         if (!scene_world_pet_open(s->rig, &input)) return false;
         s->rig_open = true;
@@ -229,7 +243,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         return true;
     }
     const float passed = dt < 0.05f ? dt : 0.05f;
-    if (leaving) {
+    if (leaving || changing) {
         s->pet_alpha -= passed / PET_LEAVE_S;
         if (s->pet_alpha <= 0.0f) {
             s->pet_alpha = 0.0f;
@@ -244,6 +258,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     }
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
+    p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
