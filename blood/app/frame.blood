@@ -900,15 +900,14 @@ pub fn Frame.hint_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     if f.c.model.home.hint == "media" && next.lines.shows(f.c) {
         let page = next.within(.Lines).child("page")
         let playback = next.within(.Playback).child("playback")
+        // The top of the controls' room is the same with the hint or without, so the answer can't flip back and forth.
         // Not the lines' own boxes: they give way to what is under them, and the rows run on past.
-        let .Some(under) = w.rect_of(playback) else { return false }
+        let .Some(under) = w.rect_of(playback.child("room")) else { return false }
         let .Some(end) = next.lines.bottom(f.screens.lines, f.c, w) else { return false }
         let free = under.y - end
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { free -= said.h }
-        if w.rect_of(playback.child("media_hint")) is .Some(hint) {
-            f.c.hint_tall = hint.h
-            free += hint.h
-        }
+        // What the hint takes, with the gap under it.
+        if w.rect_of(playback.child("media_hint")) is .Some(hint) { f.c.hint_tall = under.y - hint.y }
         hidden = free < f.c.hint_tall
     }
     if hidden == f.c.hint_hidden { return false }
