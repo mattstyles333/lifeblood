@@ -16,6 +16,9 @@ pub const PET_RAIN: u32 = 1
 pub const PET_SUN: u32 = 2
 pub const PET_COLD: u32 = 3
 pub const PET_SNOW: u32 = 4
+/// Cloud and fog, for the stages: the pets have nothing for them and look as in clear weather.
+pub const PET_CLOUD: u32 = 5
+pub const PET_FOG: u32 = 6
 
 /// Which of them it is. The host draws nothing for any other number.
 pub const PET_BLOODY: u32 = 0
