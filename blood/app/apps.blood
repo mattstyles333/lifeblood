@@ -5,7 +5,7 @@ namespace next.apps
 
 /// A message names its app by `ui.key` of the app's key: a message has to be a plain value.
 @derive(Copy)
-pub enum Msg { Launch { app: ui.Id }, Undo, Keep }
+pub enum Msg { Launch { app: ui.Id }, Undo, Keep, Search }
 
 /// An icon following a finger to the right, to be hidden.
 pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0 }
@@ -21,14 +21,20 @@ pub struct State {
 }
 
 /// Four across, three when the owner's text is large, so names stay whole.
-priv fn columns(c: next.Ctx) -> u64 { if c.look.font(.Meta).size_pt > 18.0 { 3u64 } else { 4u64 } }
+priv fn columns(c: next.Ctx) -> u64 {
+    if !(c.look.stage is .Plain) { return next.apps_stage.row(c).columns }
+    if c.look.font(.Meta).size_pt > 18.0 { 3u64 } else { 4u64 }
+}
 
 const ICON: f32 = 48.0
 const SIDE: f32 = 16.0
 /// The height of one row of the grid.
 pub const ROW: f32 = 92.0
 /// Large text makes the rows taller rather than the pictures smaller.
-priv fn row_height(c: next.Ctx) -> f32 { std.num.max<f32>(ROW, ICON + c.look.font(.Meta).line_height + 22.0) }
+pub fn row_height(c: next.Ctx) -> f32 {
+    if !(c.look.stage is .Plain) { return next.apps_stage.row(c).high }
+    std.num.max<f32>(ROW, ICON + c.look.font(.Meta).line_height + 22.0)
+}
 
 /// Two taps closer than this are one.
 pub const AGAIN_NS: u64 = 600000000
@@ -52,9 +58,13 @@ priv fn pressed<Msg>(mut v: ui.View<Msg>, c: next.Ctx, id: ui.Id) -> f32 {
     v.spring("press", if c.look.held == id { 1.0 } else { 0.0 }, c.look.press)
 }
 
+/// How an icon stands in a stage: at a set height in its cell, on the scene. Off: centred, as Signal, Land and Glass have it.
+@derive(Copy)
+pub struct Stand { pub on: bool = false, pub top: f32 = 0.0, pub gap: f32 = 6.0, pub shadow: bool = false }
+
 /// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack. A press takes
 /// the theme's character: the edge lights, the icon gives way, or both.
-pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg) {
+pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg, stand: Stand = Stand {}) {
     let id = v.scope_id().child("go")
     let down = pressed(mut v, c, id)
     let held = std.num.clamp(down, 0.0, 1.0)
@@ -66,7 +76,17 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
     let label = if app.paused { "${app.label}, paused" } else { app.label.clone() }
     v.button_box("go", label, .Fill, .Fill, go, move press)
     let give = 1.0 - 2.5 * c.look.press_scale * down
-    v.col("face", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0 }) { mut v =>
+    if stand.shadow {
+        // What it rests on the page by: under the picture, and gone with it as it lifts.
+        v.col("contact", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets { top: stand.top + size - 5.0 } }) { mut v =>
+            v.decorative()
+            let soft = v.style(ui.Style { bg: .Some(c.look.ink.with_alpha(0.10)), radius: 3.0, shadow_blur: 9.0, shadow_dy: 2.0, shadow_alpha: 0.22 })
+            v.rect("shadow", ui.Box { w: .Fixed { pt: size * 0.64 }, h: .Fixed { pt: 5.0 }, style: soft })
+        }
+    }
+    let place = if stand.on { ui.Box { w: .Fill, h: .Fill, align: .Center, gap: stand.gap, pad: ui.Insets { top: stand.top } } }
+        else { ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0 } }
+    v.col("face", place) { mut v =>
         let image = c.icons.image(app.icon)
         // Signal's squared corners, Land's and Glass's round ones: an app with no picture still belongs to its theme.
         let corner = std.num.min<f32>(c.look.corner_panel, size / 2.0)
@@ -86,11 +106,13 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
             v.image_styled("image", ui.Size { w: size, h: size }, image, v.style(ui.Style { radius: size / 2.0, opacity: fade, scale: give }))
         }
         if named {
-            let ink = if app.paused { c.look.soft.with_alpha(if c.look.light { 0.9 } else { 0.6 }) } else { c.look.ink }
+            // On the scene a paused name stays solid: it has no ground to be faint on.
+            let ink = if !app.paused { c.look.ink } else if stand.on { c.look.soft } else { c.look.soft.with_alpha(if c.look.light { 0.9 } else { 0.6 }) }
+            let font = if stand.on { next.apps_stage.name_font(c) } else { c.look.font(.Meta, .Center) }
             v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0) }) { mut v =>
                 v.decorative()
-                let name = v.style(ui.Style { color: .Some(ink), font: c.look.font(.Meta, .Center) })
-                v.text_box("name", app.label, .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, name)
+                let name = v.style(ui.Style { color: .Some(ink), font })
+                v.text_box("name", app.label, .Fill, .Fixed { pt: font.line_height }, name)
             }
         }
     }
@@ -117,7 +139,7 @@ pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Ms
     }
 }
 
-priv fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide: f32) {
+pub fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide: f32, size: f32 = ICON, stand: Stand = Stand {}) {
     let dx: f32 = if s.swipe is .Some(w) { if w.key == app.key { w.dx } else { 0.0 } } else { 0.0 }
     // Follows the finger at once, and springs home with the theme's motion when let go.
     let at = v.spring("x", dx, if dx > 0.0 { FOLLOW } else { c.look.r#move })
@@ -125,7 +147,7 @@ priv fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, app: next.AppRow, wide:
     let shown = 1.0 - std.num.clamp(x / wide, 0.0, 0.85)
     v.stack("shift", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: x }, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
         v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
-            icon(mut v, c, app, ICON, true, .Launch { app: ui.key(app.key) })
+            icon(mut v, c, app, size, true, .Launch { app: ui.key(app.key) }, stand)
         }
     }
 }
@@ -136,7 +158,7 @@ pub const FOLLOW: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
 }
 
-priv fn row_count(c: next.Ctx) -> u64 { (c.model.grid.len() + columns(c) - 1) / columns(c) }
+pub fn row_count(c: next.Ctx) -> u64 { (c.model.grid.len() + columns(c) - 1) / columns(c) }
 
 /// The rows a grid scrolled by `offset` and no taller than `view` can show. A list that has just become shorter is
 /// still scrolled past its end until the next layout, so the last rows count as in view then.
@@ -149,7 +171,7 @@ pub fn in_view(c: next.Ctx, offset: f32, view: f32) -> (u64, u64) {
 }
 
 /// The air over the first row at rest.
-const LEAD: f32 = 12.0
+pub const LEAD: f32 = 12.0
 /// A row has gone by the time its name is this near the grid's top edge, and is whole this much further down.
 const GONE: f32 = 6.0
 const FADE: f32 = 32.0
@@ -158,8 +180,9 @@ const FADE: f32 = 32.0
 pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>) {
     let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
     let high = row_height(c)
+    let under = if c.look.stage is .Plain { high - 20.0 } else { next.apps_stage.named(c) }
     for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
-        let name = LEAD + (r.to_f32() + 1.0) * high - offset - 20.0
+        let name = LEAD + r.to_f32() * high + under - offset
         next.home.move_to(mut w, grid_id().child("rows").index(r), .Alpha, ui.clamp01((name - GONE) / FADE))
     }
 }
@@ -214,6 +237,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
             s.gone = .None
         }
         .Keep => { s.gone = .None }
+        .Search => out.go(.Open { layer: .Search })
     }
 }
 
@@ -241,9 +265,13 @@ pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool
 }
 
 /// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
-pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { under(c, id).is_some() }
+pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { next.apps_stage.is_search(id) || under(c, id).is_some() }
 
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if next.apps_stage.is_search(t.id) {
+        if t.phase is .Hold || (t.phase is .Act && c.action == "Ask") { out.go(.Open { layer: .Ask }) }
+        return
+    }
     match t.phase {
         // The menu has its own layer; the finger that opened it does nothing more.
         .Hold => {
@@ -276,7 +304,8 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         .End | .Cancel => {
             s.held = false
             let .Some(w) = std.mem.replace(mut s.swipe, .None) else { return }
-            let wide = (c.width - 2.0 * SIDE) / columns(c).to_f32()
+            let side = if c.look.stage is .Plain { SIDE } else { next.apps_stage.row(c).side }
+            let wide = (c.width - 2.0 * side) / columns(c).to_f32()
             if t.phase is .End && next.gesture.swiped(t.dx, t.vx, wide, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
                 out.send(.Hide { key: w.key.clone() })
                 s.gone = .Some(w)
@@ -295,6 +324,7 @@ priv fn menu(key: str, mut out: next.Out) {
 }
 
 pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    next.apps_stage.actions(c, mut list)
     let end = std.num.min<u64>(c.rows_to * columns(c), c.model.grid.len())
     for at in std.num.min<u64>(c.rows_from * columns(c), end)..end {
         let app = c.model.apps[c.model.grid[at]]
