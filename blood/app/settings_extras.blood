@@ -1,0 +1,225 @@
+/// Settings › Extras: a section a feature, each drawn only once the slice's `ready` has its word. A section is its
+/// picture if it has one (`assets/extras/<key>.webp`), its name, one sentence of what it does and its choices; a choice
+/// that only matters while the feature is on goes with it. Every press sends one `extra` command (`Extras.kt`).
+namespace next.settings_extras
+
+/// The features in the page's order. A feature's place here is its picture's id less `FIRST_STILL`.
+pub const KEYS: [str; 7] = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage"]
+/// Under these ids the shell sends the pictures, after the looks' own.
+pub const FIRST_STILL: u32 = 9
+/// Every picture's height; its width is the page's (`Stills.kt` cuts to that shape on a 360 pt phone).
+priv const PICTURE_H: f32 = 120.0
+
+priv const LOOKS: [str; 4] = ["theme", "cast", "strand", "world"]
+priv const LOOK_NAMES: [str; 4] = ["Your look", "Cast", "Strand", "Workshop"]
+priv const AGENTS: [str; 3] = ["3", "4", "6"]
+priv const AGENT_NAMES: [str; 3] = ["3 agents", "4 agents", "6 agents"]
+priv const AWAYS: [str; 3] = ["30", "60", "180"]
+priv const AWAY_NAMES: [str; 3] = ["30 min", "An hour", "3 hours"]
+priv const FEELS: [str; 3] = ["off", "soft", "full"]
+priv const FEEL_NAMES: [str; 3] = ["Off", "Soft", "Full"]
+priv const VIEWS: [str; 2] = ["ship", "seat"]
+priv const VIEW_NAMES: [str; 2] = ["Small ship", "Pilot's seat"]
+
+pub enum Msg {
+    Set { key: str, value: str }
+    /// Android's screen saver screen.
+    Dream
+    /// To Health and sounds, where the sleep window is.
+    Quiet
+    /// The feel as it is set, once.
+    Try
+    AskLock
+    NoLock
+}
+
+pub struct State {
+    /// The lock screen was asked for and waits to be told it may replace the photo.
+    pub asking: bool = false
+}
+
+pub fn ready(e: next.settings.Extras, key: str) -> bool {
+    for i in 0..e.ready.len() { if e.ready[i] == key { return true } }
+    false
+}
+
+/// Whether there is anything to show: without it neither the page nor its row is drawn.
+pub fn any(e: next.settings.Extras) -> bool {
+    for key in KEYS { if ready(e, key) { return true } }
+    false
+}
+
+/// How many of the finished features that can be switched off are on, for the row and the page's first sentence.
+pub fn state(e: next.settings.Extras) -> str {
+    let can: u64 = 0
+    let on: u64 = 0
+    for it in [
+        ("mech", e.mech)
+        ("away", e.away)
+        ("feel", e.feel != "off")
+        ("seasons", e.seasons || e.special_days || e.birthdays)
+        ("lock", e.lock_screen)
+    ] {
+        let (key, is) = it
+        if !ready(e, key) { continue }
+        can += 1
+        if is { on += 1 }
+    }
+    if ready(e, "bedside") {
+        can += 1
+        if e.chosen { on += 1 }
+    }
+    if can == 0 { return "New things to choose" }
+    if on == can { if can == 1 { "On" } else if can == 2 { "Both on" } else { "All $can on" } } else if on == 0 { "All off" } else { "$on of $can on" }
+}
+
+pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    let e = slice.extras
+    if ready(e, "bedside") { bedside(c, slice, mut v) }
+    if ready(e, "mech") { mech(c, e, mut v) }
+    if ready(e, "away") { away(c, e, mut v) }
+    if ready(e, "feel") { feel(c, e, mut v) }
+    if ready(e, "seasons") { seasons(c, e, mut v) }
+    if ready(e, "lock") { lock(s, c, e, mut v) }
+    if ready(e, "voyage") { voyage(c, e, mut v) }
+}
+
+/// A line, the picture if there is one, then what `head` draws.
+priv fn section(mut v: ui.View<Msg>, c: next.Ctx, key: str, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, pad: ui.Insets { top: c.look.gap } }) { mut v =>
+        kit.divider(mut v, c.look, "line")
+        picture(mut v, c, key)
+        body(mut v)
+    }
+}
+
+priv fn picture(mut v: ui.View<Msg>, c: next.Ctx, key: str) {
+    for i in 0..KEYS.len() {
+        if KEYS[i] != key { continue }
+        let id = c.stills.image(FIRST_STILL + i.to_u32())
+        if id.is_none() { return }
+        let w = c.width - 2.0 * c.look.page_pad
+        let round = v.style(ui.Style { radius: c.look.corner_panel })
+        v.image_styled("picture", ui.Size { w, h: PICTURE_H }, id, round)
+        v.decorative()
+    }
+}
+
+/// A switch under a section's head. `set` is the word of the command.
+priv fn toggle(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, help: str, on: bool) {
+    let set = key.clone()
+    kit.switch_row(mut v, c.look, key, kit.Setting { label: label.clone(), help: help.clone(), bare: true }, on, |want| .Set { key: set.clone(), value: "$want" })
+}
+
+/// One of a few, under its own words: side by side while they fit, else one under another. `tried` puts "Try it" at
+/// the right of the words.
+priv fn choice(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, names: [str], values: [str], now: str, tried: bool = false) {
+    let n = names.len()
+    let at: u64 = 0
+    for i in 0..n { if values[i] == now { at = i } }
+    let scale = c.look.pt(10.0)
+    // Four side by side are full at the ordinary size; three hold one size more.
+    let across = scale <= 10.5 || (n <= 3 && scale <= 13.5)
+    v.col(key, ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+        if tried {
+            v.row("line", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap, align: .Center }) { mut v =>
+                v.col("words", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "label", .Body, label) }
+                kit.wide_button(mut v, c.look, "try", "Try it", .Quiet, .Try, "Try the feel", .Hug)
+            }
+        } else {
+            kit.text(mut v, c.look, "label", .Body, label)
+        }
+        if across {
+            kit.tabs(mut v, c.look, "of", names, at, |i| .Set { key: key.clone(), value: values[i].clone() })
+        } else {
+            v.col("of", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                for i in 0..n {
+                    v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        let said = "$label: ${names[i]}${if i == at { ", chosen" } else { "" }}"
+                        kit.wide_button(mut v, c.look, "one", names[i], .Quiet, .Set { key: key.clone(), value: values[i].clone() }, said, .Fill, i == at)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn bedside(c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
+    let e = slice.extras
+    section(mut v, c, "bedside") { mut v =>
+        kit.title_row(mut v, c.look, "Bedside", "A quiet clock by the bed while the phone charges.")
+        if e.chosen {
+            kit.text(mut v, c.look, "saver", .Body, "It is your phone's screen saver.")
+            kit.wide_button(mut v, c.look, "open", "Screen saver settings", .Quiet, .Dream)
+        } else {
+            kit.text(mut v, c.look, "saver", .Body, "Your phone doesn't use it yet. Choose Lifeblood as its screen saver.")
+            kit.wide_button(mut v, c.look, "open", "Screen saver settings", .Filled, .Dream)
+        }
+        choice(mut v, c, "bedsideLook", "Its look", LOOK_NAMES, LOOKS, e.bedside_look)
+        v.col("shows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            toggle(mut v, c, "bedsideNext", "Your next event", "", e.bedside_next)
+            toggle(mut v, c, "bedsideAlarm", "Your next alarm", "", e.bedside_alarm)
+            toggle(mut v, c, "bedsideCharge", "Battery charge", "", e.bedside_charge)
+            if slice.sounds is .Some(sounds) {
+                let now = if sounds.quiet { "${sounds.from} to ${sounds.until}" } else { "Off" }
+                kit.value_row(mut v, c.look, "quiet", kit.Setting { label: "Quiet while you sleep", state: now }, .Quiet)
+            }
+        }
+    }
+}
+
+priv fn mech(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    let pet = c.model.pet
+    let has = pet.on && pet.name != ""
+    let name = if has { "${pet.name}'s mech" } else { "The mech" }
+    let who = if has { pet.name.clone() } else { "your pet" }
+    section(mut v, c, "mech") { mut v =>
+        kit.title_switch(mut v, c.look, name, "When many agents work at once, $who climbs into a suit.", e.mech, .Set { key: "mech", value: "${!e.mech}" })
+        if !has { kit.text(mut v, c.look, "none", .Meta, "You have no pet now. Choose one under Motion, clock and photo.", .Soft) }
+        if e.mech { choice(mut v, c, "mechAt", "Suit up at", AGENT_NAMES, AGENTS, "${e.mech_at}") }
+    }
+}
+
+priv fn away(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    section(mut v, c, "away") { mut v =>
+        kit.title_switch(mut v, c.look, "While you were away", "Back after a break, Home shows what happened meanwhile.", e.away, .Set { key: "away", value: "${!e.away}" })
+        if e.away { choice(mut v, c, "awayAfter", "After you've been away for", AWAY_NAMES, AWAYS, "${e.away_after}") }
+    }
+}
+
+priv fn feel(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    section(mut v, c, "feel") { mut v =>
+        kit.title_row(mut v, c.look, "Feel", "Each look answers your finger with its own touch.")
+        choice(mut v, c, "feel", "How much you feel it", FEEL_NAMES, FEELS, e.feel, e.feel != "off")
+        if e.feel == "off" { kit.text(mut v, c.look, "still", .Meta, "No feel under your finger. A session that needs you still buzzes.", .Soft) }
+    }
+}
+
+priv fn seasons(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    section(mut v, c, "seasons") { mut v =>
+        kit.title_row(mut v, c.look, "Seasons and special days", "The looks change with the year and mark the days that matter.")
+        v.col("shows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            toggle(mut v, c, "seasons", "Seasons", "Spring, summer, autumn and winter.", e.seasons)
+            toggle(mut v, c, "specialDays", "Special days", "Holidays and the turn of the year.", e.special_days)
+            toggle(mut v, c, "birthdays", "Birthdays", "", e.birthdays)
+        }
+    }
+}
+
+priv fn lock(s: State, c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    section(mut v, c, "lock") { mut v =>
+        let turn: Msg = if e.lock_screen { .Set { key: "lockScreen", value: "false" } } else if s.asking { .NoLock } else { .AskLock }
+        kit.title_switch(mut v, c.look, "Lock screen", "A still picture of your look. It replaces your own lock screen photo.", e.lock_screen, move turn)
+        if s.asking && !e.lock_screen {
+            kit.confirm_block(mut v, c.look, "sure", "Replace your lock screen photo? Keep a copy of it if you want it back.", "Replace it", .Set { key: "lockScreen", value: "true" }, .NoLock)
+        }
+        kit.notice_line(mut v, c.look, "why", e.why, .Accent)
+    }
+}
+
+priv fn voyage(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    section(mut v, c, "voyage") { mut v =>
+        kit.title_row(mut v, c.look, "Voyage", "A look set in space: the time in rock, your events as worlds.")
+        choice(mut v, c, "voyageView", "Where you watch from", VIEW_NAMES, VIEWS, e.voyage_view)
+    }
+}

@@ -82,6 +82,10 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     let to = if page == "apps" || page == "search" { "home" } else { page }
                     f.go(mut scene, to)
                     f.settle(mut scene)
+                    if !said("DESK_GROUP").is_empty() {
+                        next.settings.show(mut f.screens.settings, said("DESK_GROUP"))
+                        f.settle(mut scene)
+                    }
                     if !at.is_empty() { f.slide(mut scene, number("DESK_AT"), 0.0, number("DESK_AT")) }
                     if page == "search" {
                         f.open_layer(mut scene, .Search)
@@ -99,6 +103,17 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     f.c.fields.write("search", said("DESK_WORDS"))
                     next.search.touch(mut f.screens.search, f.c, next.Touch { phase: .Edit, id: ui.Id.none() }, mut f.out)
                     f.settle(mut scene)
+                }
+                // Once the group has been laid out and has arrived.
+                if draws == 40 && !said("DESK_SCROLL").is_empty() {
+                    let page = next.settings.group_id(f.screens.settings)
+                    for range in scene.routing.displayed.scrolls {
+                        if range.key != page.bits { continue }
+                        let _ = scene.eph.scroll_by(page, number("DESK_SCROLL"), range.most, scene.now_ns)
+                        scene.scroll_moved = true
+                        scene.invalidate()
+                        break
+                    }
                 }
                 draws += 1
                 f.draw(mut scene.draft)
