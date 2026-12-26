@@ -658,6 +658,7 @@ priv const MOTIONS: [str; 3] = ["calm", "normal", "lively"]
 priv fn motion_at(wire: str) -> u64 { if wire == "calm" { 0u64 } else if wire == "lively" { 2u64 } else { 1u64 } }
 
 priv const SKIES: [str; 3] = ["sun", "dark", "light"]
+priv const SKY_NAMES: [str; 3] = ["With the sun", "Always dark", "Always light"]
 
 priv fn sky_at(wire: str) -> u64 { if wire == "dark" { 1u64 } else if wire == "light" { 2u64 } else { 0u64 } }
 
@@ -665,7 +666,12 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     looks(s, mut v, c, true)
     if c.model.look.sky != "" {
         kit.section(mut v, c.look, "sky_head", "Light and dark")
-        kit.tabs(mut v, c.look, "sky", ["With the sun", "Dark", "Light"], sky_at(c.model.look.sky), |i| .Sky { to: i })
+        // A row each, not tabs: "With the sun" doesn't fit a third of the width at large text.
+        let at = sky_at(c.model.look.sky)
+        for i in 0..SKY_NAMES.len() {
+            let chosen: str = if i == at { "In use" } else { "" }
+            kit.value_row(mut v, c.look, "sky_${SKIES[i]}", kit.Setting { label: SKY_NAMES[i], state: chosen }, .Sky { to: i })
+        }
     }
     if !s.have { return }
     let look = s.slice.look
