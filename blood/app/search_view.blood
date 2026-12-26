@@ -437,7 +437,8 @@ priv fn draw_apps(s: State, c: next.Ctx, open: f32, mut v: ui.View<Msg>) {
             let later = s.slice.answer
             let beyond = late_height(s, c)
             if beyond > 0.0 {
-                v.col("later", at_y(under - p.rows - beyond)) { mut v =>
+                // It ends where the rows end, so that a guess short of its height runs off the far end, not over them.
+                v.col("later", ui.Box { w: .Fill, h: .Fixed { pt: std.num.max<f32>(0.0, under - p.rows) }, justify: .End }) { mut v =>
                     if s.ranked.rows.get_cloned(later.app) is .Some(row) && !listed(shown, row) {
                         app_entry(mut v, c, "jev", s.ranked.apps[row], "Suggested", false, .Jev)
                     }

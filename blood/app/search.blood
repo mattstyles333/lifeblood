@@ -41,6 +41,8 @@ pub struct State {
     copied: bool = false
     /// The field is up, or on its way back to the bar.
     up: bool = false
+    /// Where that way ends, as it was when it set out: the keyboard leaving can change the places' height on the way.
+    down: f32 = 0.0
     /// What the list was last hung for: the words, its height and the room it is seen in.
     hung: str = ""
     hung_high: f32 = 0.0
@@ -198,6 +200,9 @@ fn field_box() -> ui.Id { lift_id().child("line").child("field") }
 /// What fades in around the field as it rises.
 priv fn around() -> [ui.Id; 3] { [root_id().child("ground"), body_id().child("results"), body_id().child("tabs")] }
 
+/// The ground that shuts the home out, for the scene to fade with it.
+pub fn ground_id() -> ui.Id { root_id().child("ground") }
+
 /// The frame's keyboard hook asks this of a search on its way out: what rides the keyboard.
 pub fn docked_id() -> ui.Id { body_id() }
 
@@ -277,16 +282,19 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             s.typed = ""
             s.step = 0
             if !c.look.calm {
-                for id in riders() { next.send_to(mut w, id, .Y, dock_height(c), next.gesture.SHEET) }
+                s.down = dock_height(c)
+                for id in riders() { next.send_to(mut w, id, .Y, s.down, next.gesture.SHEET) }
                 for id in around() { next.send_to(mut w, id, .Alpha, 0.0, next.gesture.FALL) }
             }
         }
     }
     if !open && s.up {
         let now = w.motion.at(lift_id(), .Y, w.now_ns)
-        if c.look.calm || (std.f32.abs(now.x - dock_height(c)) < 1.0 && std.f32.abs(now.v) < 40.0) {
+        if c.look.calm || (std.f32.abs(now.x - s.down) < 1.0 && std.f32.abs(now.v) < 40.0) {
             s.up = false
             next.hold_at(mut w, layer_id(), .Alpha, 0.0)
+            // It may be done before the keyboard is, whose ride would otherwise stay on it.
+            next.hold_at(mut w, body_id(), .Y, 0.0)
             w.invalidate()
         } else { w.pending = w.pending.join(.Paint) }
     }
@@ -483,7 +491,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
         }
         .Jev => {
             if s.ranked.rows.get_cloned(s.slice.answer.app) is .Some(row) {
-                s.launch(row, rows_id().child("rows").child("jev").child("go"), mut out)
+                s.launch(row, rows_id().child("rows").child("later").child("jev").child("go"), mut out)
             }
         }
         .Music => s.send("music", s.slice.answer.music.clone(), mut out)
@@ -511,7 +519,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
 /// The app whose row is `id`.
 fn State.row_of(s: State, id: ui.Id) -> Option<u64> {
     if id == top_id() { return s.shown.top }
-    if id == rows_id().child("rows").child("jev").child("go") { return s.ranked.rows.get_cloned(s.slice.answer.app) }
+    if id == rows_id().child("rows").child("later").child("jev").child("go") { return s.ranked.rows.get_cloned(s.slice.answer.app) }
     for i in 0..s.shown.rest.len() { if row_id(i) == id { return .Some(s.shown.rest[i]) } }
     .None
 }

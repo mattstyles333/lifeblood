@@ -87,7 +87,9 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let layer: f32 = 0.0
     for rank in 0..LAYERS {
         if !f.drawn[rank] || rank == Layer.Ringer.rank() { continue }
-        layer = std.num.max<f32>(layer, ui.clamp01(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x))
+        // Search's layer is all there at once; what fades is its ground.
+        let id = if rank == Layer.Search.rank() { next.search.ground_id() } else { layer_id(rank) }
+        layer = std.num.max<f32>(layer, ui.clamp01(w.motion.at(id, .Alpha, w.now_ns).x))
     }
     let at = f.at(w)
     let home: f32 = 0.0
