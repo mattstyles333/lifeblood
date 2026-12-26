@@ -19,11 +19,11 @@ internal class HealthHistoryRepo(context: Context, private val reader: HealthHis
         current.value = runCatching { Json.decodeFromString<HealthHistory>(cache.readText()) }.getOrNull()
     }
 
-    suspend fun refresh(force: Boolean = false): Unit = withContext(Dispatchers.IO) {
+    suspend fun refresh(force: Boolean = false, maxAgeMs: Long = 900_000L): Unit = withContext(Dispatchers.IO) {
         loaded.join()
         mutex.withLock {
             val previous = current.value
-            if (!force && previous != null && System.currentTimeMillis() - previous.readAt in 0 until 900_000L) {
+            if (!force && previous != null && System.currentTimeMillis() - previous.readAt in 0 until maxAgeMs) {
                 return@withLock
             }
             val result = reader.read(zone = ZoneId.systemDefault())

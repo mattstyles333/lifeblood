@@ -289,6 +289,11 @@ internal class Commands(
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
             "theme" -> themes.choose(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
+            // A line of the pet's page: where its fact comes from.
+            "pet_open" -> when (c.text("to")) {
+                "health" -> openPage("health")
+                "limit" -> route("settings", reset = true, group = "home_limit")
+            }
             "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
             "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head")))
             "buzz" -> buzz(c.text("kind"))

@@ -7,6 +7,8 @@ pub enum Msg {
     /// A session's own number on the board.
     Open { n: u64 }
     Poke
+    /// A line of the owner's day, to where it comes from: "health" or "limit".
+    About { to: str }
     Pick { to: u64 }
 }
 
@@ -42,6 +44,8 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
                     kit.text(mut v, look, "title", .Title, pet.name)
                 }
                 work(board, c, mut v)
+                day(c, mut v, "health", "Opens Health")
+                day(c, mut v, "limit", "Opens the scroll limit")
                 if !pet.around.is_empty() { kit.text(mut v, look, "around", .Body, pet.around) }
                 let on = 0u64
                 for i in 0..3u64 { if NAMES[i] == pet.name { on = i } }
@@ -50,6 +54,25 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
                 if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
             }
         }
+    }
+}
+
+/// The owner's day, the lines that open `to` as one press.
+priv fn day(c: next.Ctx, mut v: ui.View<Msg>, to: str, opens: str) {
+    let words: Vec<str> = []
+    for i in 0..c.model.pet.day.len() {
+        if c.model.pet.day[i].to == to { words.push(c.model.pet.day[i].words.clone()) }
+    }
+    if words.is_empty() { return }
+    let said = "${std.text.join(words, ". ")}. $opens"
+    kit.row(mut v, c.look, to, said, .About { to: to.clone() }) { mut v =>
+        v.col("lines", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.decorative()
+            for i in 0..words.len() {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "line", .Body, words[i]) }
+            }
+        }
+        kit.text_end(mut v, c.look, "go", .Body, "›", .Soft)
     }
 }
 

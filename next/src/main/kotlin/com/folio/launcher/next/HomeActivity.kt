@@ -36,8 +36,10 @@ import com.folio.launcher.R
 import com.folio.launcher.safemode.StartLedger as SafeStartLedger
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -50,6 +52,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.bloodlang.ui.BloodView
 
@@ -71,6 +74,9 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     private val pets by lazy { PetStore(this) }
     private val pet = PetFeed()
     private val hour = MutableStateFlow(12f)
+    /** Counts each return to the front, and each look at the clock. */
+    private val fronts = MutableStateFlow(0)
+    private val looks = MutableStateFlow(0)
     private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
     }
@@ -167,12 +173,31 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
             if (on) combine(app.weather.state, app.places.states, ::Pair) else flowOf(null to PlaceState.Unknown)
         }
+        // Health is read for him only as Home comes to the front, and only when the last read is old.
+        val healthKnown = MutableStateFlow(false)
+        scope.launch {
+            combine(pets.pet.map { it != Pet.OFF }.distinctUntilChanged(), fronts) { on, _ -> on }.collect { on ->
+                if (!on || !resumed || !withContext(Dispatchers.IO) { app.healthReader.available() }) return@collect
+                val zone = ZoneId.systemDefault()
+                val sinceMidnight = System.currentTimeMillis() - LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+                app.healthHistory.refresh(maxAgeMs = minOf(HEALTH_OLD_MS, sinceMidnight))
+                healthKnown.value = true
+            }
+        }
+        val day = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
+            if (!on) return@flatMapLatest flowOf(PetDay() to "")
+            combine(app.healthHistory.history, healthKnown, looks) { history, known, _ ->
+                val gives = history?.granted.orEmpty().any { it == "steps" || it == "sleep" || it == "exercise" }
+                val health = if (gives) "ok" else if (known) "connect" else ""
+                petDay(history, app.limit?.standing(), System.currentTimeMillis(), ZoneId.systemDefault()) to health
+            }
+        }
         scope.launch {
             val mood = combine(model.state, calm, hour) { state, still, at -> Triple(state, still, at) }
-            combine(pets.pet, mood, around) { chosen, (state, still, at), (weather, place) ->
+            combine(pets.pet, mood, around, day) { chosen, (state, still, at), (weather, place), (his, health) ->
                 // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
                 val dress = petWeather(weather, place, System.currentTimeMillis())
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress)
+                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress, his, health)
             }.collect { petSlice.value = it }
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
@@ -293,6 +318,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     override fun onResume() {
         super.onResume()
         resumed = true
+        fronts.value++
         commands?.let {
             it.resumed()
             ears.look()
@@ -448,6 +474,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     }
 
     private fun sendClock() {
+        looks.value++
         val now = Date()
         val time = DateFormat.format(if (DateFormat.is24HourFormat(this)) "HH:mm" else "h:mm", now)
         val day = DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM"), now)
