@@ -54,6 +54,7 @@ struct OpagentScene {
     uint32_t pet_on;      // the kind in the rig: the one wished for takes over once this one has faded out
     uint64_t pet_ns;      // when he last moved
     float pet_feet, pet_tall, pet_head; // where he last stood, and his room there: he fades out with those
+    float pet_x, pet_vx;   // where he is across, on its way to where he is wished
     bool pet_rained; // it has rained on him where he stands
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
@@ -168,6 +169,8 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_RAIN 1u        // `OpagentPet.weather` (../pet.blood)
 #define PET_DOWN 0.6f
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
+#define PET_WIDE 1.25f   // half of him with his arms, in the same units: the nearest his middle comes to an edge
+#define PET_SPRING 7.0f  // the pull to a new place across, radians a second; damped so he does not overshoot
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
 #define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
@@ -192,6 +195,13 @@ static bool pet_wanted(const OpagentScene *s) {
         && pet->feet > 0.0f && pet->feet < 1.0f;
 }
 
+// Where he is wished across the window: the middle unless said, and never so far out that part of him leaves it.
+static float pet_across(const OpagentPet *pet, VkExtent2D size) {
+    const float x = pet->x > 0.0f && pet->x <= 1.0f ? pet->x : 0.5f;
+    const float edge = fminf(0.5f, PET_WIDE / PET_HIGH * pet->tall * (float)size.height / (float)size.width);
+    return fminf(fmaxf(x, edge), 1.0f - edge);
+}
+
 // His own code trapped: that counts against him, and the themes go on without him.
 static bool undress(OpagentScene *s, Picture *p) {
     pet_failed(s);
@@ -210,6 +220,12 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const bool still = now_ns - s->moved_ns >= PET_STILL_NS;
     const bool here = pet_wanted(s);
     s->gpu.pet.roams = s->has_pet && pet->roams;
+    // Out of sight, or in a still, he is simply where he is wished.
+    const float across = pet_across(pet, size);
+    if (s->pet_alpha <= 0.0f || pet->calm || s->world.state.calm || s->offscreen) {
+        s->pet_x = across;
+        s->pet_vx = 0.0f;
+    }
     p->pet.roams = here && pet->roams;
     // No room any more: he fades out where he stood, but not from a still picture.
     const bool leaving = !here && s->has_pet && s->pet_failures < PET_TRIES && s->pet_alpha > 0.0f && !pet->calm
@@ -278,6 +294,10 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         s->pet_feet = pet->feet;
         s->pet_tall = pet->tall;
         s->pet_head = pet->head;
+        if (here) { // one who is leaving fades where he stands
+            s->pet_vx += (PET_SPRING * PET_SPRING * (across - s->pet_x) - 2.0f * PET_SPRING * s->pet_vx) * passed;
+            s->pet_x += s->pet_vx * passed;
+        }
     }
     // The taller box for the umbrella, on Home only: on his page (`pet_head`) he is fitted under `PET_UP`. It is taken
     // only as he comes in, at rest or for a still, and kept until he has been gone: nothing is made again under a finger
@@ -291,7 +311,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
-    const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
+    const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = s->pet_x * w, feet_y = s->pet_feet * h;
     // However much room his page has, the fitted umbrella stays inside `PET_UP`.
     const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
@@ -299,7 +319,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
             { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((up + PET_DOWN) * unit) + 1u } };
         // In Signal the wave under him carries him.
-        const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
+        const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, s->pet_x, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
         // The wave that carries him comes out of the room above him.
         float head = room;
@@ -350,8 +370,10 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (shows(&picture, SCENE_LAND)) {
         if (!scene_world_frame(&s->world, aspect, &picture.land) || picture.land.first_row >= WORLD_ROWS - 1u) return NO_DEVICE;
     }
+    fill_flat(s, &picture, size);
+    if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        s->pet.weather, s->pet.busy, 0 };
+        s->pet.weather, s->pet.busy, s->pet_x };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];
@@ -359,8 +381,6 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         if (!scene_world_stage_frame(&s->world, at, size.width, size.height, s->has_pet ? &on_stage : &none, f)
             || f->draws > STAGE_DRAWS) return NO_DEVICE;
     }
-    fill_flat(s, &picture, size);
-    if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     s->pet_drawn = false;
     for (uint32_t at = 0; at < SCENE_KINDS; at++) s->pet_drawn = s->pet_drawn || picture.pet.on[at];
     Outcome o = targets_draw(&s->gpu, &picture);
