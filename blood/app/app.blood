@@ -118,7 +118,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 

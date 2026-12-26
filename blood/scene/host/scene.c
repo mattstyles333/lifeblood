@@ -53,6 +53,7 @@ struct OpagentScene {
     float pet_feet, pet_tall; // where he last stood: he fades out there
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
+    bool owed;             // a still went without him after a trap: it is to be made once more
     bool stirred;          // a finger, a page or a panel has moved since the last picture
     uint64_t moved_ns;     // when it last had
     _Alignas(16) uint8_t rig[PET_RIG];
@@ -185,6 +186,7 @@ static bool pet_wanted(const OpagentScene *s) {
 static bool undress(OpagentScene *s, Picture *p) {
     pet_failed(s);
     p->pet = (PetShot){ 0 };
+    s->owed = s->world.state.calm; // a moving picture tries again by itself
     return true;
 }
 
@@ -214,7 +216,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     // nothing is built or let go for this.
     const bool changing = here && s->rig_open && s->pet_on != pet->kind && s->pet_alpha > 0.0f && !pet->calm
         && !s->world.state.calm && !s->offscreen;
-    if (!changing && s->pet_on != pet->kind && pet->kind < PET_KINDS) {
+    if (!changing && !leaving && s->pet_on != pet->kind && pet->kind < PET_KINDS) {
         s->pet_on = pet->kind;
         s->rig_open = false;
         s->pet_alpha = 0.0f;
@@ -585,7 +587,8 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
             if (o == DREW) {
                 s->failures = 0;
                 s->busy = 0;
-                s->world.stale = 0;
+                s->world.stale = s->owed; // PET_TRIES ends it
+                s->owed = false;
                 answer = SCENE_DREW;
             } else answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
