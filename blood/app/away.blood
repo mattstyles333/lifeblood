@@ -169,7 +169,9 @@ struct Him { across: f32, top: f32, tall: f32 }
 priv fn him(c: next.Ctx) -> Him {
     if c.pet.top > 0.0 {
         let across = if c.pet.across > 0.0 { c.pet.across } else { c.width * 0.5 }
-        return Him { across, top: c.pet.top, tall: c.pet.tall }
+        // In the suit he is that much taller, on the same feet.
+        let tall = c.pet.tall * std.num.max<f32>(c.pet.suit, 1.0)
+        return Him { across, top: c.pet.top + c.pet.tall - tall, tall }
     }
     let (across, feet, tall) = match c.look.stage {
         .Strand => (0.67f32, 0.52f32, 0.19f32)
@@ -224,10 +226,7 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
 /// His raised hand in the still wave, which the shell holds him in while an ask is open.
 priv fn hand(c: next.Ctx) -> (f32, f32) {
     let h = him(c)
-    let (out, down) = if c.model.pet.name == "Oxide" { (0.74f32, 0.16f32) }
-        else if c.model.pet.name == "Gimbal" { (0.46f32, 0.16f32) }
-        else { (0.60f32, 0.26f32) }
-    (std.num.min<f32>(h.across + h.tall * out, c.width - HELD), h.top + h.tall * down)
+    (std.num.min<f32>(h.across + h.tall * 0.60, c.width - HELD), h.top + h.tall * 0.26)
 }
 
 priv fn label_font(look: kit.Look) -> ui.Font {
@@ -247,7 +246,8 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let gone = v.spring("go", if a.on { 0.0 } else { 1.0 }, ui.motion.Token { enter: leave, exit: leave })
         if !a.on && gone >= 0.98 { return }
         let held = a.asks > 0
-        let him_on = c.pet.top > 0.0 && c.model.pet.on
+        // In the suit he holds nothing: the red bead lies with the others.
+        let him_on = c.pet.top > 0.0 && c.model.pet.on && c.pet.suit <= 0.0
         // With no pet to hold it, the red bead lies first among the others.
         let red_down: u64 = if held && !him_on { 1 } else { 0 }
         let dark = std.num.min<u64>(a.finished.to_u64(), MOST)

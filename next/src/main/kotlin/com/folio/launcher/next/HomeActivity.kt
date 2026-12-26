@@ -247,7 +247,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             combine(pets.pet, mood, around, day, suit) { chosen, (state, still, at), (weather, place), (his, health), worn ->
                 // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
                 val dress = petWeather(weather, place, System.currentTimeMillis())
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress, his, health, worn)
+                pet.update(chosen, petMood(state, at), still, petAround(weather, place), dress, his, health, worn)
             }.collect { petSlice.value = it }
         }
         val beads = Slice(Bridge.AWAY, away.slice) { wireJson.encodeToString(it).toByteArray() }

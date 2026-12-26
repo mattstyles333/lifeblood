@@ -106,8 +106,7 @@ const SPARE: f32 = 200.0
 /// The pet on his own page: how near the pager is before he comes in, and his height, most and least, as parts of the
 /// window's.
 const PET_PAGE_NEAR: f32 = 0.25
-const PET_PAGE_TALL: f32 = 0.2
-const PET_PAGE_NARROW_TALL: f32 = 0.25
+const PET_PAGE_TALL: f32 = 0.25
 /// How far his feet are above the foot of his room, as part of the window's height.
 const PET_PAGE_FOOT: f32 = 0.03
 const PET_PAGE_LEAST: f32 = 0.08
@@ -875,6 +874,9 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     // A closed sheet keeps its place until it is out of sight.
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet {
         let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns)
+        if f.c.model.release() { w.invalidate() }
+    } else {
+        f.c.model.held = true
     }
     f.glide_on(mut w)
     next.apps.follow(f.c, mut w, p, pull)
@@ -1262,13 +1264,11 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let shown = false
     let h = f.c.height
     if h > 0.0 && f.sheet == 0.0 && w.rect_of(within(.Pet).child("page").child("him")) is .Some(r) {
-        // Oxide is the widest of them, so it stands lower than the other two; all three have their feet on one line.
-        let wide = f.c.model.pet.name == "Oxide"
-        let most = if wide { PET_PAGE_TALL * h } else { PET_PAGE_NARROW_TALL * h }
-        let held = if wide { r.h * 0.6 } else { r.h * 0.75 }
-        let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
+        // As large as the box and the window allow, then `PET_PAGE_SIZE` of that on the same feet.
+        let room = std.num.min<f32>(std.num.min<f32>(PET_PAGE_TALL * h, r.h * 0.75), f.c.width / 1.8)
+        let tall = room * next.PET_PAGE_SIZE
         let top = r.y + r.h - PET_PAGE_FOOT * h - tall
-        if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
+        if room >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
             // In the suit he is as large as his page has room for.
             let suit = if f.c.model.pet.suit { std.num.min<f32>(r.h * 0.95, f.c.width * 0.74) / tall } else { 0.0 }
             now = "{\"do\":\"pet_place\",\"shown\":true,\"suit\":$suit,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"

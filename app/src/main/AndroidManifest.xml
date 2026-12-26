@@ -157,7 +157,10 @@
         <package android:name="com.google.android.apps.healthdata" />
     </queries>
 
+    <!-- StartFactory puts the bare home in MainActivity's place when that one must not or cannot be built. -->
     <application
+        android:appComponentFactory="com.folio.launcher.safemode.StartFactory"
+        tools:replace="android:appComponentFactory"
         android:name=".FolioApp"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

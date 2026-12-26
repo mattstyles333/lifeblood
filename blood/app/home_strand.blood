@@ -6,7 +6,7 @@
 /// - numerals: top + `ABOVE`, as wide as 0.76 of the window, `DIGITS` as high as wide;
 /// - date: one line, its size times 1.25;
 /// - pet: his middle at `PET_ACROSS` of the width (the node `him`). Bloody is one with the strand: feet at `FEET` of the
-///   window, `BLOODY_TALL` of it high. Gimbal and Oxide stand on it, higher and smaller;
+///   window, `BLOODY_TALL` of it high;
 /// - ask: left of him, from the date to just under his feet; its words may be `ABOVE_HIM` wide where they end above
 ///   his head, else they and the button stop `CLEAR` short of his side (`ALONE` with no pet);
 /// - "2 agents working": tight under the date, and not at large text; at the right the strand takes the words' contrast;
@@ -20,12 +20,7 @@ namespace next.home_strand
 
 /// Where Bloody's feet stand and his height, as parts of the window's height: larger than on the other Homes.
 const FEET: f32 = 0.52
-const BLOODY_TALL: f32 = 0.19
-/// The same for a pet the strand loops round.
-const HELD_FEET: f32 = 0.495
-const HELD_TALL: f32 = 0.12
-/// Where the ask ends beside such a pet, as a part of the window's height.
-const HELD_ASK: f32 = 0.43
+const BLOODY_TALL: f32 = 0.19 * next.PET_HOME_SIZE
 /// His middle across, as a part of the window's width.
 const PET_ACROSS: f32 = 0.67
 /// The height of four figures and the colon for their width, as the scene sets them.
@@ -78,27 +73,20 @@ pub fn head_foot(c: next.Ctx) -> f32 {
     c.top + ABOVE + clock_wide(c) * DIGITS + UNDER + date_size(c) * 1.25 + count + numbers
 }
 
-/// Bloody, or one of the pets the strand only carries.
-priv fn beside_beads(c: next.Ctx) -> bool { c.model.pet.on && c.model.pet.name != "Gimbal" && c.model.pet.name != "Oxide" }
-
-priv fn feet_part(c: next.Ctx) -> f32 { if c.model.pet.on && !beside_beads(c) { HELD_FEET } else { FEET } }
-
 /// His height, as a part of the window's.
-pub fn pet_tall(c: next.Ctx) -> f32 { if c.model.pet.on && !beside_beads(c) { HELD_TALL } else { BLOODY_TALL } }
+pub fn pet_tall() -> f32 { BLOODY_TALL }
 
-/// Where the ask must end: short of his side, whichever pet he is and wherever the window let him stand.
+/// Where the ask must end: short of his side, wherever the window let him stand.
 priv fn ask_right(c: next.Ctx) -> f32 {
     if !c.model.pet.on { return c.width * ALONE }
-    let tall = c.height * pet_tall(c)
-    // His half width for his height, as drawn (Gimbal's with its rings): Oxide is by far the widest.
-    let half: f32 = if c.model.pet.name == "Oxide" { 1.05 } else if c.model.pet.name == "Gimbal" { 0.95 } else { 0.66 }
-    next.pet_inside(c, c.width * PET_ACROSS, tall) - tall * half - CLEAR
+    let tall = c.height * pet_tall()
+    next.pet_inside(c, c.width * PET_ACROSS, tall) - tall * 0.66 - CLEAR
 }
 
 /// The right edge words may have down to `y`, beside Bloody and the ribbon that bends round him. Read off the scene:
 /// down the page as parts of his height from his head, across as parts of it from his middle.
 priv fn free_edge(c: next.Ctx, y: f32) -> f32 {
-    let tall = c.height * pet_tall(c)
+    let tall = c.height * pet_tall()
     let down: [f32; 7] = [-0.39, -0.25, -0.11, 0.0, 0.155, 0.29, 0.56]
     let out: [f32; 7] = [0.08, 0.02, -0.14, -0.34, -0.51, -0.59, -0.68]
     let u = (y - pet_top(c)) / tall
@@ -130,7 +118,7 @@ pub fn asked(c: next.Ctx) -> bool {
 }
 
 /// The top of the pet's room.
-pub fn pet_top(c: next.Ctx) -> f32 { c.height * (feet_part(c) - pet_tall(c)) }
+pub fn pet_top(c: next.Ctx) -> f32 { c.height * (FEET - pet_tall()) }
 
 priv fn face(size: f32, face: u8, line: f32) -> ui.Font {
     ui.Font { line_height: size * line, letter_spacing: 0.0, ..ui.Font.aligned(size, face, .Left) }
@@ -322,7 +310,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     for word in line.text.split(" ") {
         if word.len() <= 3 && v.measure_text(word, font) <= wide && wrapped(mut v, line.text, font, wide) > 2 { alone = true }
     }
-    if beside_beads(c) && (alone || wrapped(mut v, line.text, font, wide) > lines) {
+    if c.model.pet.on && (alone || wrapped(mut v, line.text, font, wide) > lines) {
         let from = head_foot(c) + 12.0
         let small = size
         loop {
@@ -369,7 +357,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
                 // "+1" stands beside the button only where all of it is clear of him and the ribbon; else under it.
                 let taller = used + if told { small.line_height } else { 0.0 }
                 let middle = head_foot(c) + 12.0 + taller + 10.0 + high * 0.5 + small.line_height * 0.5
-                let under = left > 0 && beside_beads(c) && button + 12.0 + v.measure_text("+$left", small) > free_edge(c, middle) - LEFT
+                let under = left > 0 && c.model.pet.on && button + 12.0 + v.measure_text("+$left", small) > free_edge(c, middle) - LEFT
                     && taller + small.line_height <= text_room
                 v.row("press", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
                     v.col("mark_button", ui.Box { w: .Fixed { pt: button }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
@@ -417,7 +405,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
     let start = head_foot(c)
     // A held pet stands higher and smaller; the strand passes under its feet.
-    let feet = c.height * feet_part(c) + (if c.model.pet.on && !beside_beads(c) { c.height * HELD_TALL * 0.55 + 14.0 } else { UNDER_FEET })
+    let feet = c.height * FEET + UNDER_FEET
         // With no pet the strand runs lower here.
         + (if c.model.pet.on { 0.0 } else { LOWER })
     // The media strip's height, as `playback.blood` sets it in Strand.
@@ -435,9 +423,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let first: u64 = if needs { 1 } else { 0 }
     let full = face(std.num.min<f32>(look.pt(22.0), 34.0), look.title.face, 1.32)
     let two_high = std.num.max<f32>(kit.TOUCH, full.line_height * 2.0 + 4.0)
-    // Under a held pet the strand climbs towards the words: the button ends over it.
-    let foot = if c.model.pet.on && !beside_beads(c) { c.height * HELD_ASK } else { feet }
-    let ask_high = std.num.max<f32>(foot - start, 0.0)
+    let ask_high = std.num.max<f32>(feet - start, 0.0)
     // Too short even for one row of the ask over its button: the coming lines are left out.
     let small_ask = face(std.num.min<f32>(look.pt(21.0), 30.0), look.title.face, 1.25)
     let coming_to = if needs && ask_high - button_high(c) - 32.0 < small_ask.line_height { first } else { shown.len() }
@@ -554,8 +540,6 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                     } else {
                         v.spacer("ask", .Fill, .Fixed { pt: ask_high })
                     }
-                    // The coming lines still start under its feet.
-                    v.spacer("under", .Fill, .Fixed { pt: std.num.max<f32>(feet - std.num.max<f32>(foot, start), 0.0) })
                     for i in 0..highs.len() {
                         let line = home.lines[shown[i + first]]
                         kit.enter(mut v, look, line.id, i + first, open) { mut v =>
