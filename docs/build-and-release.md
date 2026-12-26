@@ -27,7 +27,7 @@ compiles `app/src/main`: folder lists, not a module dependency. Both APKs get `l
 the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.23 (at
 `~/.local/opt/blood-0.0.23/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
 neither. Opagent is arm64-v8a only. The manifest declares one of Next's activities, `ClassicActivity`; `MainActivity` is
-the Blood host and loads the libraries only on a Blood start, which `FORCE_CLASSIC` rules out for now.
+the Blood host and loads the libraries only on a Blood start, the default when the owner never chose a home.
 
 R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` keeps `org.bloodlang.ui.**` whole and, of
 `com.folio.launcher.next`, only the `Bridge` and `Scene` members the libraries name. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
@@ -93,15 +93,21 @@ branch) always publishes a normal release, so never tag a 3.x version there.
    gh release edit v3.0.0 --repo mattstyles333/lifeblood --prerelease --latest=false
    ```
 
-   Then check `releases/latest` as in step 1.
+   Then set `.github/release-channel` back to `prerelease` in the next commit, or a later 3.0.1 goes straight to latest.
+   Check `releases/latest` as in step 1.
 
 | Phone | Before promoting | After promoting | After pulling back |
 |---|---|---|---|
 | 2.24.x | Sees the 2.24 release; 3.0.0 is never offered | Offered 3.0.0; with Automatic on, installs at a screen-off 6 hours after first seeing it | Not offered 3.0.0; a downloaded copy is deleted at the next check or just before installing |
 | 3.0.0 | Nothing to take: latest is lower | Nothing to take: it has that version | Stays on 3.0.0; nothing to take |
 
-Pulling back does not undo an install. Android will not install a lower `versionCode` without an uninstall, which loses
-Opagent's data: the way back is Classic home, or a fixed release with a higher number.
+Pulling back does not undo an install. **Android refuses a downgrade.** Going back to 2.24.x means uninstalling first,
+which loses all Opagent data. The ways back that lose nothing are Classic home or a release with a higher version.
+
+- Classic home from Blood: Settings › Look › Use the classic home.
+- When the Blood home is broken: Android Settings › Apps › Default apps › Home app › One UI Home, then hold Opagent's
+  icon and choose **Classic home**. Then set Opagent as the Home app again.
+- Known gap: a home that draws but ignores touch is not caught, so it does not fall back by itself. Use the shortcut.
 
 A 2.24.x fix published after the promotion comes from a branch without the channel file and may take latest from 3.0.0.
 Run `gh release edit v3.0.0 --repo mattstyles333/lifeblood --latest` after it.

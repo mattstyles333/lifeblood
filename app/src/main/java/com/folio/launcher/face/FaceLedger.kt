@@ -49,7 +49,8 @@ internal class FaceLedger(context: Context) {
     @Synchronized
     fun begin(versionCode: Int, crashMarked: Boolean): Judgement = try {
         val exits = exits()
-        val saved = read()
+        // Not [read]: values that can't be read are Classic, not a first install's Blood.
+        val saved = stored()
         // A marker nothing cleared: the last start died with Blood up, and a pipeline cache can be why.
         if (saved.open != null) dropPipelines()
         val judged = judgeStart(saved, versionCode, System.currentTimeMillis(), exits.orEmpty(), crashMarked)
@@ -132,11 +133,7 @@ internal class FaceLedger(context: Context) {
     }
 
     /** Why the Blood home can't be chosen here, or null. */
-    fun noBlood(): String? = when {
-        FORCE_CLASSIC -> "Not switched on in this version"
-        !vulkan() -> "This phone can't run it: it needs Vulkan 1.1"
-        else -> null
-    }
+    fun noBlood(): String? = if (vulkan()) null else "This phone can't run it: it needs Vulkan 1.1"
 
     /** The owner picks a home; the process restarts into it. False, and no restart, if it couldn't be saved. */
     @Synchronized
@@ -152,11 +149,10 @@ internal class FaceLedger(context: Context) {
     /**
      * The "Classic home" shortcut: the owner's way back when the Blood home shows nothing. This process is Classic from
      * here; with Blood already [loaded] in it, it ends too. Ends it even when the write fails, as [silentFailure] does.
-     * While every start is forced to classic nothing is saved: a try of the shortcut must not outlast that.
      */
     @Synchronized
     fun chooseClassic(loaded: Boolean) {
-        if (!FORCE_CLASSIC) runCatching { write(read().chosen(Face.CLASSIC)) }
+        runCatching { write(read().chosen(Face.CLASSIC)) }
         face = Face.CLASSIC
         holder = null
         if (loaded) restart()
@@ -166,8 +162,8 @@ internal class FaceLedger(context: Context) {
     @Synchronized
     fun takeNote(): String? = try {
         val state = read()
-        if (!FORCE_CLASSIC && face == Face.CLASSIC && state.note && write(state.copy(note = false))) {
-            "The new home kept failing, so this is Classic home until the next update."
+        if (face == Face.CLASSIC && state.note && write(state.copy(note = false))) {
+            "The new home failed. Classic home until an update, or switch in Settings."
         } else {
             null
         }
@@ -198,7 +194,7 @@ internal class FaceLedger(context: Context) {
         null
     }
 
-    /** Values that can't be read are a first install's, and the next write replaces them. */
+    /** Values that can't be read count as a first install's after [begin], and the next write replaces them. */
     private fun read(): FaceState = try {
         stored()
     } catch (_: Exception) {

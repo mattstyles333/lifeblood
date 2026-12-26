@@ -6,9 +6,6 @@ import com.folio.launcher.safemode.COUNTED_EXIT_REASONS
 import com.folio.launcher.safemode.ExitObserved
 import kotlin.math.abs
 
-/** True until the Blood home ships: every start is classic, and no note about a fallback is shown. */
-internal const val FORCE_CLASSIC = true
-
 /** A death this soon after Blood opened is a quick one. */
 private const val QUICK_MS = 60_000L
 private const val HOUR_MS = 3_600_000L
@@ -45,7 +42,7 @@ private val EXCUSED_REASONS = setOf(
 )
 
 /** Which home a choice that was never made gets. */
-private val DEFAULT_CHOICE = Face.CLASSIC
+private val DEFAULT_CHOICE = Face.BLOOD
 
 /** Which home `MainActivity` draws outside safe mode. */
 internal enum class Face { CLASSIC, BLOOD }
@@ -174,8 +171,8 @@ private fun failing(state: FaceState): Boolean =
 
 private fun FaceState.fallen(): FaceState = if (fallback) this else copy(fallback = true, note = true)
 
-internal fun chooseFace(state: FaceState, vulkan: Boolean, forced: Boolean = FORCE_CLASSIC): Face =
-    if (forced || !vulkan || state.fallback) Face.CLASSIC else state.choice ?: DEFAULT_CHOICE
+internal fun chooseFace(state: FaceState, vulkan: Boolean): Face =
+    if (!vulkan || state.fallback) Face.CLASSIC else state.choice ?: DEFAULT_CHOICE
 
 /** Blood has been visible for [LASTED_MS]. */
 internal fun FaceState.lasted(): FaceState = copy(open = open?.copy(lasted = true), unsettled = 0)

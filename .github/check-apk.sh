@@ -84,6 +84,7 @@ com/folio/launcher/next/Scene shown (JZ)V native
 com/folio/launcher/next/Scene size (J)J native
 com/folio/launcher/next/Scene kind (JI)V native
 com/folio/launcher/next/Scene panels (J[F)V native
+com/folio/launcher/next/Scene pet (J[F)V native
 com/folio/launcher/next/Scene agents (JI)V native
 com/folio/launcher/next/Scene moved (J)J native
 com/folio/launcher/next/Scene counted (ZI)V native
@@ -120,7 +121,15 @@ org/bloodlang/ui/BloodView save (J)[B native
   # A class a library names but the list above does not is a lookup nobody added here.
   for file in "$work"/lib/arm64-v8a/lib{next,opagent_scene}.so; do
     [ -f "$file" ] || continue
-    for class in $(grep -aoE '(com/folio/launcher|org/bloodlang)/[A-Za-z0-9_/$]+' "$file" | sort -u); do
+    # grep says 1 for no match, which only the scene's library may: it looks no class up. libnext.so does, so none read
+    # there, or a search that fails in either, must not pass with nothing checked.
+    status=0
+    named=$(grep -aoE '(com/folio/launcher|org/bloodlang)/[A-Za-z0-9_/$]+' "$file") || status=$?
+    if (( status > 1 )) || { (( status == 1 )) && [[ $file == */libnext.so ]]; }; then
+      fail "no class names could be read from $(basename "$file")"
+      continue
+    fi
+    for class in $(sort -u <<< "$named"); do
       grep -q "^$class " <<< "$lookups" || fail "$(basename "$file") names $class, which check-apk.sh does not list"
     done
   done
@@ -130,6 +139,8 @@ org/bloodlang/ui/BloodView save (J)[B native
   # Opagent carries next/'s assets too: its build file names that folder.
   dirs=("$root/app/src/main/assets" "$root/next/src/main/assets")
   for dir in "${dirs[@]}"; do
+    # A folder that is gone would be read as one with nothing to check.
+    [ -n "$(ls -A "$dir" 2>/dev/null)" ] || { fail "no files in ${dir#"$root"/}"; continue; }
     while IFS= read -r file; do
       files=$((files + 1))
       cmp -s "$dir/$file" "$work/assets/$file" || fail "the APK has no assets/$file, or another one"
