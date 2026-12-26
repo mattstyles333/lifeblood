@@ -537,7 +537,7 @@ priv fn fixes(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 priv fn room(c: next.Ctx) -> ui.Insets {
     let pad = c.look.page_pad
-    ui.Insets { left: pad, top: c.top + 24.0, right: pad, bottom: c.bottom + 24.0 }
+    ui.Insets { left: pad, top: 24.0, right: pad, bottom: c.bottom + 24.0 }
 }
 
 /// Whether `line` is still news.
@@ -577,7 +577,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // The page's own ground, so that every word reads over any sky at any hour.
     v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, c.look, "ground") }
     v.col("frame", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // Begun under the status bar, so a scrolled page's words never run behind its clock.
+        v.stack("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v =>
             let pad = room(c)
             v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
             if !(s.at is .Top) { draw_group(s, c, pad, mut v) }
