@@ -24,8 +24,12 @@ pub struct PetRoom {
     /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
     said: f32 = 0.0
     said_of: str = ""
+    /// The theme they were last looked at in, and whether it was still changing.
+    faced: str = ""
     /// These words have been measured and have fitted; until then they are laid out unseen.
     pub fitted: bool = false
+    /// The words are to be measured in another frame, which nothing else may ask for.
+    pub measuring: bool = false
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
@@ -37,6 +41,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let tall = f.c.pet.tall
     let quote = f.c.pet.quote
     let fitted = f.c.pet.fitted
+    f.c.pet.measuring = false
+    let reset = false
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
         f.pet_say(PET_HIDDEN)
@@ -78,7 +84,13 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
 
         let words = pet_words(f.c)
-        if words != f.c.pet.said_of {
+        let face = "${f.c.model.look.theme} ${f.turning}"
+        // Words with no room are not built, so another theme's face has to ask for them to be measured again. Ones
+        // that are shown are measured every time.
+        let refaced = face != f.c.pet.faced && !quote
+        f.c.pet.faced = face
+        reset = words != f.c.pet.said_of || refaced
+        if reset {
             f.c.pet.said_of = words.clone()
             f.c.pet.said = 0.0
             f.c.pet.fitted = false
@@ -95,6 +107,8 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.c.pet.tall = tall
     f.c.pet.quote = quote
     f.c.pet.read = read
+    // Only after something changed, so this ends: words that aren't built are asked for once and no more.
+    f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
     let shown = top > 0.0 && f.c.height > 0.0
     let now = if shown {
