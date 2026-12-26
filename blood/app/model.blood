@@ -121,6 +121,8 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         let .Some((clock, line)) = read_clock(data) else { return false }
         m.clock = clock
         m.line = line
+        // Always true, the same time or one that isn't shown included: the shell takes the frame this draws as
+        // the sign that Home is alive (BloodActivity.onResume).
         return true
     }
     if code == NUMBERS {

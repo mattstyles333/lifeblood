@@ -281,7 +281,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             Services.viewModel(this).refreshSystemState()
         }
         openAskedSettings()
-        // The clock always draws a frame, so this return to the screen can be checked.
+        // The time's event presents a frame even when nothing changed or "Show clock" is off (Model.read), so this
+        // return to the screen can be checked.
         watchDrawn()
         sayTime()
     }

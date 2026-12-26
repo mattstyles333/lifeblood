@@ -125,6 +125,8 @@ internal class FaceLedger(context: Context) {
     fun silentFailure(host: Any) {
         if (holder !== host) return
         holder = null
+        // The marker goes, so the next start won't drop the cache for it, and an update tries Blood again.
+        dropPipelines()
         runCatching { write(read().silentFailure(System.currentTimeMillis())) }
         restart()
     }
