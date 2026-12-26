@@ -162,6 +162,7 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_FADE_S 0.4f
 #define PET_LEAVE_S 0.2f
 #define PET_ROOM_S 0.6f
+#define PET_PLACE_S 0.12f
 #define PET_TRIES 3u // fewer than TRIES: he gives up before the scene would
 #define PET_STILL_NS 1000000000ull // nothing has moved for this long: a shader may be compiled
 // His box around his feet, in half widths of him: wide enough for the umbrella, the snow and his likeness in the floor.
@@ -221,11 +222,13 @@ static void make_room(OpagentScene *s, uint64_t now_ns) {
     const float dt = s->room_ns && now_ns > s->room_ns ? (float)(now_ns - s->room_ns) * 1e-9f : 0.0f;
     const float step = still ? 1.0f : fminf(dt, 0.05f) / PET_ROOM_S;
     s->room_ns = now_ns;
+    // While some room is still open his place eases to the new one, also when he is shown again as he fades.
+    const float near = still || s->stage_room <= 0.0f ? 1.0f : 1.0f - expf(-fminf(dt, 0.05f) / PET_PLACE_S);
     s->stage_room = here ? fminf(s->stage_room + step, 1.0f) : fmaxf(s->stage_room - step, 0.0f);
     if (!here) return;
-    s->stage_x = s->pet_x;
-    s->stage_feet = s->pet.feet;
-    s->stage_tall = s->pet.tall;
+    s->stage_x += (s->pet_x - s->stage_x) * near;
+    s->stage_feet += (s->pet.feet - s->stage_feet) * near;
+    s->stage_tall += (s->pet.tall - s->stage_tall) * near;
 }
 
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.

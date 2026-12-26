@@ -72,11 +72,11 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 
 One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
 pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
-one bend), then blended between views, breathed, and both ends pushed off the page. On Home it runs from under the pet
-to the left, back right, and slim between the dock's icons off the bottom; the dock's places are taken from the design
-(an icon row 76 to 128 dp above the bottom of 360 x 780), not told by the interface. A coming line gets one drop. When
-the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s (`StagePet.room`, `at_*`), so
-the loop closes where it was. The shaders draw it in two passes:
+one bend), then blended between views and breathed. On Home it runs from under the pet to the left and back right, where
+it thins into a hanging drop with its lower edge at 0.80 of the height (higher if words are there); the other views run
+off the page. A coming line, and a question where the pet doesn't ask, has no arm: one loose drop of 28 pt lies 28 pt
+before its words (`drop_of`). When the pet is told to hide, the host keeps his last place and eases his room away over
+0.6 s (`StagePet.room`, `at_*`), so the loop closes where it was. The shaders draw it in two passes:
 
 - `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
   bytes), its thickness and how pale it is. The strand, the arms, the swell round the pet and the soft bulges toward

@@ -19,8 +19,8 @@ Arm arm_of(int i) {
     float w = f.kinds[i].y * clamp(1.0 - 1.6 * (f.views.z + f.views.w), 0.0, 1.0);
     if (kind < ASK || kind > DONE || box.z <= 0.0) return g;
     if (kind == WORKING || kind == DONE) w *= smoothstep(0.0, 1.0, f.views.y);
-    // On Home the pet asks: there is no arm beside him.
-    if (kind == ASK && f.own[10].w > 0.5) w *= mix(1.0, smoothstep(0.0, 1.0, f.views.y), HIS_ROOM);
+    // A question and a coming line have no arm: each has a loose drop (`drop_of`).
+    if (kind == ASK || kind == COMING) return g;
     if (w <= 0.02) return g;
     float grow = smoothstep(0.0, 1.0, w);
     vec2 from = root_of(i);
@@ -34,36 +34,43 @@ Arm arm_of(int i) {
     float reach = max(far_, kind == DONE ? 0.19 : 0.15);
     // A strand with no room left beside the words has no arm for them.
     if (aim.x * side <= 0.0) return g;
-    // A thing that is coming: one fat drop reaches out and ends a little before its words. A single smooth teardrop,
-    // thick where it leaves and round at its end, never a string of small knobs.
-    if (kind == COMING) {
-        float head = 0.050, tip = box.x - 0.044 - head;
-        if (side < 0.0) tip = box.x + box.z + 0.044 + head;
-        float room = smoothstep(0.020, 0.070, (tip - from.x) * side);
-        if (room <= 0.0) return g;
-        g.from = from;
-        g.to = mix(from, vec2(tip, y), grow);
-        g.bend = mix(from, g.to, 0.5);
-        g.root = 0.062 * grow * room;
-        g.neck = 0.046 * grow * room;
-        g.head = head * grow * room;
-        g.there = 1.0;
-        return g;
-    }
     g.from = from;
     g.to = from + aim / far_ * reach * grow;
     g.bend = mix(from, g.to, 0.45) + vec2(0.0, 0.060 * grow);
     g.root = (kind == DONE ? 0.045 : 0.095) * grow;
     g.neck = (kind == DONE ? 0.0050 : 0.0200) * grow;
-    g.head = (kind == WORKING ? 0.030 : kind == ASK ? 0.036 : 0.0) * smoothstep(0.55, 1.0, grow);
-    if (kind == ASK) { // a slow heartbeat: two beats and a rest
-        float beat = fract(TIME / 1.9);
-        g.head *= 1.0 + 0.14 * (exp(-pow((beat - 0.08) * 16.0, 2.0)) + 0.6 * exp(-pow((beat - 0.30) * 16.0, 2.0)));
-    }
+    g.head = (kind == WORKING ? 0.030 : 0.0) * smoothstep(0.55, 1.0, grow);
     g.pale = kind == DONE ? 0.70 : 0.0;
     g.there = 1.0;
     return g;
 }
+
+// The loose drop of mark `i`, lying on the page just before its words: centre, half width (it is a little flatter than it
+// is wide) and how strong. 28 pt before the words' left edge, at the middle of their first line, 28 pt across; where the
+// words start too near the edge for that, after them instead. Sizes are pt of a 360 pt wide window.
+vec4 drop_of(int i) {
+    int kind = int(f.kinds[i].x + 0.5);
+    vec4 box = f.boxes[i];
+    if ((kind != ASK && kind != COMING) || box.z <= 0.0) return vec4(0);
+    float w = f.kinds[i].y * clamp(1.0 - 1.6 * (f.views.z + f.views.w), 0.0, 1.0);
+    // On Home the pet asks: there is no drop beside him.
+    if (kind == ASK && f.own[10].w > 0.5) w *= mix(1.0, smoothstep(0.0, 1.0, f.views.y), HIS_ROOM);
+    float x = box.x - 28.0 / 360.0;
+    float size = 14.0 / 360.0;
+    if (x < 18.0 / 360.0) x = box.x + box.z + 28.0 / 360.0;
+    if (x > 1.0 - 18.0 / 360.0) { // words as wide as the page: a smaller drop in the margin before them
+        x = 12.0 / 360.0;
+        size = clamp(box.x - x - 3.0 / 360.0, 7.0 / 360.0, size);
+    }
+    if (kind == ASK) { // a slow heartbeat: two beats and a rest
+        float beat = fract(TIME / 1.9);
+        size *= 1.0 + 0.10 * (exp(-pow((beat - 0.08) * 16.0, 2.0)) + 0.6 * exp(-pow((beat - 0.30) * 16.0, 2.0)));
+    }
+    return vec4(x, box.y * HIGH + min(0.5 * box.w * HIGH, 15.0 / 360.0), size, clamp(w, 0.0, 1.0));
+}
+
+// The hanging drop the strand ends in on Home: centre and radius.
+vec3 bulb() { return vec3(f.own[7].w, f.own[8].w, f.own[9].w); }
 
 // The pet's outline and a margin: centre and half sizes, shrunk away when he is not on the strand.
 void swell_of(out vec2 centre, out vec2 half_) {

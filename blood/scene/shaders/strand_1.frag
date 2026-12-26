@@ -64,6 +64,12 @@ void main() {
         float d = k0 * (k0 - 1.0) / max(k1, 1e-5) + (1.0 - f.own[10].z) * 0.12;
         all_ = join(all_, vec2(d, half_.x), 0.11);
     }
+    if ((near & (1u << BULB)) != 0u) {
+        vec3 end_ = bulb();
+        // A hanging drop: a little longer than wide, drawn up into the neck.
+        vec2 p = (place - end_.xy) * vec2(1.0 + 0.16 * clamp((end_.y - place.y) / end_.z, 0.0, 1.0), 0.94);
+        all_ = join(all_, vec2(length(p) - end_.z, end_.z), 0.055);
+    }
     float pale = 0.0;
     for (int i = 0; i < MARKS; i++) {
         if ((near & (1u << (PIECES + i))) == 0u) continue;
@@ -73,7 +79,7 @@ void main() {
         float r = mix(g.neck, g.root, left);
         vec2 one = vec2(n.x - r, r);
         if (g.head > 0.0) one = join(one, vec2(length(place - g.to) - g.head, g.head), 0.045);
-        float k = g.pale > 0.0 ? 0.035 : (g.neck > 0.5 * g.root ? 0.060 : 0.085);
+        float k = g.pale > 0.0 ? 0.035 : 0.085;
         if (one.x < all_.x + k * 0.5) pale = mix(pale, g.pale * smoothstep(0.25, 0.95, n.y), clamp(0.5 + (all_.x - one.x) / k, 0.0, 1.0));
         all_ = join(all_, one, k);
     }

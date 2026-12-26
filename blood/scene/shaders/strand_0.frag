@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#include "strand.glsl"
+#include "strand_shape.glsl"
 #include "strand_light.glsl"
 #include "strand_digits.glsl"
 // The page, the time on it, the soft shadow, and the lacquer: deep red with its colour in its depth, under a hard clear
@@ -38,6 +38,31 @@ float window_at(vec3 r, vec3 toward, vec3 up, vec2 half_, float soft) {
     return 1.0 - smoothstep(-soft, soft, out_);
 }
 
+// The loose drops of lacquer on the page, over `c`: a small shadow, the round, one soft highlight.
+vec3 drops(vec3 c) {
+    for (int i = 0; i < MARKS; i++) {
+        vec4 d = drop_of(i);
+        if (d.w <= 0.0) continue;
+        vec2 half_ = d.z * vec2(1.0, 0.87), q = (place - d.xy) / half_;
+        if (dot(q, q) > 7.0) continue;
+        vec2 cast_ = (place - d.xy - d.z * vec2(0.18, 0.30)) / half_;
+        float shade = 0.34 * exp(-max(dot(cast_, cast_) - 0.55, 0.0) * 1.9);
+        c = mix(c, vec3(0.30, 0.10, 0.09), shade * d.w);
+        float far_ = dot(q, q);
+        float in_ = clamp((1.0 - sqrt(far_)) * half_.y / (PIXEL * 1.4) + 0.5, 0.0, 1.0);
+        if (in_ <= 0.0) continue;
+        vec3 n = vec3(q, sqrt(max(1.0 - far_, 0.0)));
+        float lit = clamp(dot(n, vec3(-0.56, -0.62, 0.55)) * 0.6 + 0.45, 0.0, 1.0);
+        vec3 ball = mix(vec3(0.300, 0.0015, 0.008), vec3(0.720, 0.0090, 0.022), lit);
+        ball += vec3(0.30, 0.02, 0.02) * pow(clamp(dot(n.xy, vec2(0.45, 0.65)), 0.0, 1.0), 2.0) * (1.0 - n.z);
+        vec2 g = (q - vec2(-0.30, -0.40)) * vec2(1.0, 1.35);
+        ball = mix(ball, vec3(1.0, 0.86, 0.84), 0.80 * exp(-dot(g, g) * 11.0));
+        ball *= mix(1.0, 0.88, f.who.w);
+        c = mix(c, encode(ball), in_ * d.w);
+    }
+    return c;
+}
+
 void main() {
     vec2 uv = gl_FragCoord.xy / f.screen.xy;
     vec3 here = field_at(uv);
@@ -65,7 +90,7 @@ void main() {
         page = mix(page, vec3(17.0, 16.0, 16.0) / 255.0, ink);
     }
     if (cover <= 0.0) {
-        colour = vec4(page + grain / 255.0, 1.0);
+        colour = vec4(drops(page) + grain / 255.0, 1.0);
         return;
     }
 
@@ -160,5 +185,5 @@ void main() {
     c *= mix(1.0, 0.88, f.who.w);
     vec3 done = encode(c);
     done = mix(done, page_colour(), here.z * 0.95);
-    colour = vec4(mix(page, done, cover) + grain / 255.0, 1.0);
+    colour = vec4(drops(mix(page, done, cover)) + grain / 255.0, 1.0);
 }

@@ -30,6 +30,8 @@ void main() {
         swell_of(centre, half_);
         if (touches(lo, hi, centre - half_ - OUTSIDE, centre + half_ + OUTSIDE)) mask |= 1u << SWELL;
     }
+    vec3 end_ = bulb();
+    if (end_.z > 0.0 && touches(lo, hi, end_.xy - end_.z - OUTSIDE, end_.xy + end_.z + OUTSIDE)) mask |= 1u << BULB;
     near = mask;
     place = lo + corner * size;
     gl_Position = mask == 0u ? vec4(2.0, 2.0, 2.0, 1.0) : ndc_at(place);
