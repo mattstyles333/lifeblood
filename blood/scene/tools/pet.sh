@@ -20,6 +20,18 @@ shaders() {
         done
     } > "$out"
     mv "$out" host/pet_spv.h
+    out=build/mech_spv.h
+    {
+        echo "// Made by tools/pet.sh shaders from shaders/. Do not edit."
+        echo "#include <stdint.h>"
+        for name in mech.vert mech.frag; do
+            "$NDK/shader-tools/linux-x86_64/glslc" --target-env=vulkan1.1 -O -mfmt=c -o build/pet.inc "shaders/$name"
+            printf 'static const uint32_t SPV_%s[] =\n' "$(echo "$name" | tr '.a-z' '_A-Z')"
+            cat build/pet.inc
+            echo ";"
+        done
+    } > "$out"
+    mv "$out" host/mech_spv.h
 }
 
 build() {

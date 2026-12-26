@@ -44,7 +44,7 @@ priv fn date_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(22.0), 32.0) 
 priv fn counted(c: next.Ctx) -> bool { c.working > 0 && c.look.pt(15.0) <= 17.25 }
 
 /// Where the home stack ends, from the top of the window.
-priv fn head_foot(c: next.Ctx) -> f32 {
+pub fn head_foot(c: next.Ctx) -> f32 {
     let count = if counted(c) { c.look.pt(c.look.meta.size) * c.look.meta.line } else { 0.0 }
     let numbers = if c.counting { c.look.pt(c.look.meta.size) * c.look.meta.line + c.look.gap } else { 0.0 }
     c.top + ABOVE + clock_wide(c) * DIGITS + UNDER + date_size(c) * 1.25 + count + numbers
@@ -52,6 +52,13 @@ priv fn head_foot(c: next.Ctx) -> f32 {
 
 /// His height, as a part of the window's.
 pub fn pet_tall(c: next.Ctx) -> f32 { if c.model.pet.name == "Gimbal" || c.model.pet.name == "Oxide" { HELD_TALL } else { BLOODY_TALL } }
+
+/// An ask is up, which the words beside him must keep.
+pub fn asked(c: next.Ctx) -> bool {
+    let found = false
+    for i in 0..c.model.home.lines.len() { if c.model.home.lines[i].kind == "session" { found = true } }
+    found
+}
 
 /// The top of the pet's room.
 pub fn pet_top(c: next.Ctx) -> f32 { c.height * (FEET - pet_tall(c)) }

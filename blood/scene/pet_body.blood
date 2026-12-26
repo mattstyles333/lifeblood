@@ -389,7 +389,7 @@ fn pet_band(c: [f32; 35]) -> f32 {
 
 /// Calm colours, one for each scene: orange and amber are kept for "needs you".
 fn pet_quiet(kind: u32) -> math.Vec3 {
-    if kind == LAND { v3(0.010, 0.090, 0.085) } else if kind == SIGNAL { v3(0.022, 0.070, 0.190) } else { v3(0.115, 0.045, 0.300) }
+    if kind == LAND { v3(0.010, 0.090, 0.085) } else if kind == SIGNAL { v3(0.022, 0.070, 0.190) } else if kind == CAST { v3(0.150, 0.022, 0.040) } else { v3(0.115, 0.045, 0.300) }
 }
 
 /// A small keyboard held low in front, narrow enough to leave the feet in sight at its ends.

@@ -58,6 +58,8 @@ internal data class PetSlice(
     val day: List<PetLine> = emptyList(),
     /** "connect" when Health Connect is here and gives him nothing, "ok" when it does, "" when unknown or absent. */
     val health: String = "",
+    /** Enough agents are at work: he is in the suit, where Home or his page has room. */
+    val suit: Boolean = false,
 )
 
 /** `PetInput` of `blood/scene/pet.blood`, field for field and with its numbers. */
@@ -79,8 +81,16 @@ internal data class PetInput(
  * [roams]: he may move or be back before the pager rests, so the scene keeps what it draws him with.
  * [head]: how far above his feet what he holds may reach, so that it stays under the status bar; 0 is no limit.
  * [x]: where his feet stand across, as a part of the window's width; 0 is the middle.
+ * [suit]: the suit's height in [tall]s while he is in it; 0 is the plain pet.
  */
-internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f, val x: Float = 0f)
+internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f, val x: Float = 0f, val suit: Float = 0f)
+
+/** Agents at work at once, by the board the app reads; 0 where it has no live one. */
+internal fun agentsAtWork(s: HomeUiState): Int =
+    if (s.homeLink != HomeLink.Live || s.boardPreRead || s.openCodeReadAtMs == 0L) 0 else s.sessionGroups.running.size
+
+/** How long he keeps the suit on after the agents thin out, so that a count going up and down doesn't dress him twice. */
+internal const val SUIT_HOLD_MS = 90_000L
 
 private const val IDLE = 0
 private const val ASLEEP = 1
@@ -149,7 +159,7 @@ internal class PetFeed {
 
     fun update(
         chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String, dress: Int,
-        day: PetDay, health: String,
+        day: PetDay, health: String, suit: Boolean,
     ): PetSlice {
         pet = chosen
         mood = now
@@ -158,7 +168,7 @@ internal class PetFeed {
         weather = dress
         feel = day.feel
         offer()
-        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around, day.lines, health)
+        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around, day.lines, health, suit && chosen != Pet.OFF)
     }
 
     /** A tap on his space, the finger's place from his middle: right and up, -1..1. */

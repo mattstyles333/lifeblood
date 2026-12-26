@@ -2,7 +2,7 @@
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE // localtime_r, tm_gmtoff
 #endif
-#include "gpu.h"
+#include "mech.h"
 
 #include <dlfcn.h>
 #include <math.h>
@@ -91,7 +91,9 @@ struct OpagentScene {
     float pet_feet, pet_tall, pet_head; // where he last stood, and his room there: he fades out with those
     float stage_room, stage_x, stage_feet, stage_tall; // for a stage: eased 0..1 while he has a place, and the last one
     uint64_t room_ns;
+    float suit_in;        // 0 out of the suit .. 1 shut in it
     float pet_x, pet_vx;   // where he is across, on its way to where he is wished
+    float suit_k; // the suit\'s height as last wished, in his `tall`s
     bool pet_rained; // it has rained on him where he stands
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
@@ -243,6 +245,7 @@ static void mix_paper(const OpagentScene *s, Picture *p) {
 #define PET_SPRING 7.0f  // the pull to a new place across, radians a second; damped so he does not overshoot
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
+#define SUIT_S 1.3f        // getting in or out of the suit
 #define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
 #define PET_OXIDE 2u
 // Half of each in `PET_HIGH`'s units, dry and in rain (the umbrella is held out to one side): the nearest the middle
@@ -300,6 +303,73 @@ static void make_room(OpagentScene *s, uint64_t now_ns) {
     s->stage_tall += (s->pet.tall - s->stage_tall) * near;
 }
 
+#define SUIT_TALL 3.75f  // the suit's height, feet to chimneys, in its units
+#define SUIT_MOST 3.0f   // the most pet heights it may be asked to stand
+#define SUIT_HALF 2.7f  // the suit's box about its feet, in its units
+#define SUIT_UP 4.45f
+#define SUIT_DOWN 0.6f
+#define SUIT_PET 0.575f   // the pet's size in the porthole, in the suit's units for one of his own
+
+static float ease(float t) {
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// The suit about him: its own box, its pose and light, and the pet's frame in the porthole. `tall`, `feet_x` and
+// `feet_y` are where the pet alone would stand, in pixels.
+static bool dress_suit(OpagentScene *s, uint32_t kind, PetShot *shot, float tall, float feet_x, float feet_y, float head,
+    VkExtent2D size) {
+    const float w = (float)size.width, h = (float)size.height;
+    const bool page = s->pet_head > 0.0f;
+    const uint32_t pose_of = page ? MECH_STAND : kind == SCENE_STRAND ? MECH_WALK : kind == SCENE_WORLD ? MECH_SIT
+        : kind == SCENE_CAST ? MECH_HOLD : MECH_STAND;
+    const float left = pose_of == MECH_WALK ? 2.05f : 1.95f, right = pose_of == MECH_WALK ? 2.55f : 1.95f;
+    // As large as the window and the room over his feet allow.
+    float su = tall * s->suit_k / SUIT_TALL;
+    su = fminf(su, 0.97f * w / (left + right));
+    su = fminf(su, (feet_y - 0.03f * h) / 3.95f);
+    feet_x = fminf(fmaxf(feet_x, left * su), w - right * su);
+    const VkRect2D box = { { (int32_t)(feet_x - SUIT_HALF * su), (int32_t)(feet_y - SUIT_UP * su) },
+        { (uint32_t)(2.0f * SUIT_HALF * su) + 1u, (uint32_t)((SUIT_UP + SUIT_DOWN) * su) + 1u } };
+    shot->box[kind] = box;
+    MechShot *m = &shot->mech[kind];
+    MechBlock *b = &m->block;
+    const float bw = (float)box.extent.width, bh = (float)box.extent.height;
+    b->view[0] = 2.0f * (feet_x - (float)box.offset.x) / bw - 1.0f;
+    b->view[1] = 1.0f - 2.0f * (feet_y - (float)box.offset.y) / bh;
+    b->view[2] = 2.0f * su / bw;
+    b->view[3] = 2.0f * su / bh;
+    // Where he stands and his light are read from his own frame (`PetFrame`): the yaw at 80, the light at 96.
+    const uint8_t *his = shot->him[kind].block;
+    memcpy(b->pose, his + 80, sizeof(b->pose));
+    memcpy(b->light, his + 96, sizeof(b->light));
+    const float yaw = 0.55f * atan2f(b->pose[1], b->pose[0]);
+    b->pose[0] = cosf(yaw);
+    b->pose[1] = sinf(yaw);
+    const MechWish wish = { b->pose[3], s->suit_in, pose_of, s->pet.calm || s->world.state.calm,
+        s->pet.state == 1u, s->pet_on != 1u };
+    MechPose posed;
+    mech_pose(&wish, &posed);
+    memcpy(b->bones, posed.bones, sizeof(b->bones));
+    // Each one's colour, linear, for his arms: Bloody, Gimbal (none), Oxide.
+    static const float SKINS[PET_KINDS][3] = { { 0.50f, 0.012f, 0.010f }, { 0.0f, 0.0f, 0.0f }, { 0.34f, 0.085f, 0.025f } };
+    b->misc[0] = posed.lamp;
+    memcpy(&b->misc[1], SKINS[s->pet_on < PET_KINDS ? s->pet_on : 0u], sizeof(SKINS[0]));
+    m->outside = s->suit_in < 0.45f;
+    // The pet's feet in the porthole, seen through the suit's lens (../shaders/mech.vert).
+    const float c = cosf(posed.lean), n = sinf(posed.lean);
+    const float py = 1.73f - 0.9f, z = 1.12f;
+    const float qx = -n * py, qy = 0.9f + c * py + posed.lift;
+    const float rx = b->pose[0] * qx + b->pose[1] * z, rz = b->pose[0] * z - b->pose[1] * qx;
+    const float up = qy * 0.9928f - rz * 0.1197f, scale = 30.0f / (30.0f - (qy * 0.1197f + rz * 0.9928f));
+    const float in = ease(s->suit_in / 0.55f);
+    const float x = feet_x + rx * su * scale, y = feet_y - up * su * scale;
+    const float hop = sinf(3.1415927f * in) * 0.9f * su;
+    const float at_x = feet_x + (x - feet_x) * in, at_y = feet_y + (y - feet_y) * in - hop;
+    const float his_tall = tall + (PET_HIGH * SUIT_PET * su * scale - tall) * in;
+    return pose(s, kind, box, at_x, at_y, his_tall, head, &m->inner);
+}
+
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
 static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, uint64_t now_ns) {
     const OpagentPet *pet = &s->pet;
@@ -340,6 +410,19 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         s->pet_alpha = 0.0f;
     }
     input.kind = s->pet_on;
+    // Into the suit or out of it; a still picture just changes.
+    const float wanted = s->pet.suit > 0.0f ? 1.0f : 0.0f;
+    if (s->pet.suit > 0.0f) s->suit_k = fminf(s->pet.suit, SUIT_MOST); // kept while he climbs out
+    if (s->pet_alpha <= 0.0f || pet->calm || s->world.state.calm || (s->offscreen && !s->rig_open)) s->suit_in = wanted;
+    else if (s->suit_in < wanted) s->suit_in = fminf(s->suit_in + fminf(dt, 0.05f) / SUIT_S, 1.0f);
+    else if (s->suit_in > wanted) s->suit_in = fmaxf(s->suit_in - fminf(dt, 0.05f) / SUIT_S, 0.0f);
+    if (s->suit_in > 0.45f) { // in the porthole he wears nothing and works no desk: only sleep and an ask show
+        input.weather = 0;
+        input.hat = 0;
+        input.busy = 0.0f;
+        input.feel = 0;
+        if (input.state != 1u && input.state != 3u) input.state = 0;
+    }
     if (!s->rig_open) {
         if (!scene_world_pet_open(s->rig, &input)) return undress(s, p);
         s->rig_open = true;
@@ -399,6 +482,8 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
     p->pet.crab = s->pet_on == PET_OXIDE;
+    p->pet.suit = s->suit_in > 0.0f;
+    if (p->pet.suit && !mech_open(&s->gpu)) return undress(s, p);
 
     const float w = (float)size.width, h = (float)size.height;
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = s->pet_x * w, feet_y = s->pet_feet * h;
@@ -415,6 +500,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         float head = room;
         if (kind == SCENE_SIGNAL && head > 0.0f) head -= SIGNAL_RIDE * h;
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, head, &p->pet.him[kind])) return undress(s, p);
+        if (p->pet.suit && !dress_suit(s, kind, &p->pet, tall, feet_x, feet_y - ride, head, size)) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
         int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
@@ -600,6 +686,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             s->pet.tall = s->pet_tall = seat[2];
             s->pet.head = 0.0f;
             s->pet.weather = 0; // no umbrella under a canopy
+            s->pet.suit = s->suit_in = 0.0f; // nor the metal suit
             s->pet_vx = 0.0f;
         }
     }

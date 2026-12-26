@@ -311,7 +311,7 @@ internal class Commands(
                 pet.touch(c.float("x"), c.float("y"))
                 if (front && pets.pet.value != Pet.OFF) feel.play(Moment.PET)
             }
-            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x")))
+            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x"), c.float("suit")))
             "buzz" -> buzz(c.text("kind"))
             "feel_try" -> if (front) feel.play(Moment.YES)
             "field" -> keys.opened(c.text("name"))

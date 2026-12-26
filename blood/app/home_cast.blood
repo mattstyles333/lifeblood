@@ -283,8 +283,14 @@ pub fn digits(c: next.Ctx, box: ui.Rect) -> ui.Rect {
     ui.Rect { x: box.x + 0.5 * (box.w - t.wide), y: box.y + box.h - t.high, w: t.wide, h: t.high }
 }
 
+/// Room the time leaves at its right for the suit to stand in, so that it covers no figure.
+priv fn strip(c: next.Ctx) -> f32 {
+    if c.model.pet.on && c.model.pet.suit { 1.04 * next.SUIT_CAST * next.CAST_TALL * c.height - SIDE } else { 0.0 }
+}
+
 /// Where he stands across: at the foot of the last digit, over its edge a little, and never over the middle of the time.
 priv fn stands(c: next.Ctx, high: f32) -> f32 {
+    if strip(c) > 0.0 { return c.width - 0.56 * (strip(c) + SIDE) }
     let t = set(c, std.num.max<f32>(c.width - 2.0 * SIDE, 1.0), high)
     let edge = c.width * 0.5 + 0.5 * t.last * t.each
     std.num.clamp(edge - 0.2 * next.CAST_TALL * c.height, 0.66 * c.width, c.width)
@@ -319,7 +325,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
 priv fn time(mut v: ui.View<next.home.Msg>, c: next.Ctx, high: f32) {
     let look = c.look
     let none = ui.Color.clear()
-    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets { left: SIDE, right: SIDE + strip(c) } }) { mut v =>
         v.stack("stage_clock", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
         let unseen = v.style(ui.Style { color: .Some(none), font: look.font(.Display) })
         v.text_box("time", c.model.clock, .Fill, .Fill, unseen)
