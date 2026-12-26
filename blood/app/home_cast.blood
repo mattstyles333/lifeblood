@@ -1,5 +1,416 @@
-/// Home's words, lines, playback strip and quote in Cast.
+/// Home's words, lines, playback strip and quote in Cast. The scene casts the time in the box this gives it, over the
+/// upper part; under it on the dark floor, on one edge: the date, the ask with its button, the quiet lines. The pet
+/// stands at the foot of the time, so nothing under it can take his place.
+///
+/// The box's height, in points (`plan`):
+///   room  = window - status bar - navigation bar - dock
+///   box   = room - TOP - date - ask - quiet lines - playback - quote, at least 38 % of the window, at most 60 %
+/// Only a window too short for the shortest ask takes it under that, down to 20 %.
+/// What doesn't fit goes in this order: the quote, the third line, the second, the ask's second and third lines.
+/// A fourth line of the ask is only ever given room that nothing else wants.
 namespace next.home_cast
 
-/// Draws Home and says true. While it says false, today's Home is drawn.
-pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool { false }
+/// Between the status bar and the time, and the time and the window's sides.
+const TOP: f32 = 4.0
+const SIDE: f32 = 12.0
+/// The least and most of the window the time takes.
+const LEAST: f32 = 0.38
+const MOST: f32 = 0.60
+/// The box gives the quote room only while it stays this tall.
+const QUOTED: f32 = 0.40
+/// His feet come this far under the digits' box.
+const FEET: f32 = 4.0
+const QUIET: f32 = 30.0
+/// The box's least when even the shortest ask needs more than `LEAST` leaves.
+const SHORTEST: f32 = 0.2
+/// A long ask is set this much smaller than a short one.
+const LONG: f32 = 0.86
+/// The digits' ink, as `blood/scene/cast.blood` lays them out: widths and height in atlas texels, and the gaps.
+const DIGIT_WIDE: [f32; 10] = [102.0, 71.0, 90.0, 89.0, 104.0, 89.0, 100.0, 92.0, 102.0, 100.0]
+const DIGIT_HIGH: f32 = 124.0
+const APART: f32 = 16.0
+const OPEN: str = "Open"
+
+/// What fits.
+@derive(Copy)
+struct Plan {
+    clock: f32
+    /// Lines drawn, of those in `next.lines.order`.
+    lines: u64
+    /// The ask's lines of words, whether it is set smaller, and whether its button stands beside them.
+    ask: u64
+    long: bool
+    beside: bool
+    detail: bool
+    /// The detail has a line of its own under the words, as it is too long to stand beside the button.
+    under: bool
+    quote: bool
+}
+
+priv fn large(c: next.Ctx) -> bool { c.look.pt(15.0) > 15.0 * 1.3 }
+
+priv fn wide(c: next.Ctx) -> f32 { std.num.max<f32>(c.width - 2.0 * next.home.edge(c.look), 120.0) }
+
+priv fn scaled(font: ui.Font, size: f32) -> ui.Font {
+    let by = size / font.size_pt
+    ui.Font { size_pt: size, line_height: font.line_height * by, letter_spacing: font.letter_spacing * by, ..font }
+}
+
+priv fn date_font(look: kit.Look) -> ui.Font {
+    let title = look.font(.Title)
+    scaled(title, std.num.min<f32>(look.pt(19.0), 30.0))
+}
+
+priv fn ask_font(look: kit.Look) -> ui.Font {
+    let title = look.font(.Title)
+    // The host's own line box: a long ask wraps, and every line of it is drawn.
+    ui.Font { line_height: 0.0, ..scaled(title, std.num.min<f32>(look.pt(29.0), 40.0)) }
+}
+
+/// That line box, for the sums.
+priv fn ask_high(font: ui.Font) -> f32 { font.size_pt * 1.35 }
+
+/// The lines `words` of `length` points wrap to in `wide`, wrapping at spaces wasting a little of each.
+priv fn wraps(length: f32, wide: f32) -> u64 {
+    if length <= wide { 1 } else { std.num.clamp(std.f32.ceil((length / wide - 0.15) / 0.85), 2.0, 9.0).to_u64() }
+}
+
+priv fn button_font(look: kit.Look) -> ui.Font {
+    ui.Font { face: look.title.face, ..kit.hugged(look, .Body, .Center) }
+}
+
+priv fn button_wide<Msg>(mut v: ui.View<Msg>, look: kit.Look) -> f32 { v.measure_text(OPEN, button_font(look)) + 44.0 }
+
+priv fn button_high(look: kit.Look) -> f32 { std.num.max<f32>(kit.TOUCH, button_font(look).line_height + 20.0) }
+
+priv fn quiet_high(c: next.Ctx) -> f32 {
+    let body = c.look.font(.Body)
+    std.num.max<f32>(QUIET, body.line_height * (if large(c) { 2.0 } else { 1.0 }) + 6.0)
+}
+
+/// The date on one line: smaller when its words are long.
+priv fn date_fit<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str) -> ui.Font {
+    let font = date_font(c.look)
+    let long = v.measure_text(words, font)
+    if long <= wide(c) { font } else { scaled(font, std.num.max<f32>(font.size_pt * wide(c) / long, 15.0)) }
+}
+
+/// The date and the ringer's word.
+priv fn date(c: next.Ctx) -> str {
+    match c.model.home.ringer {
+        "vibrate" => "${c.model.line} · Vibrate"
+        "silent" => "${c.model.line} · Silent"
+        _ => c.model.line.clone()
+    }
+}
+
+/// The room playback.blood takes here: it closes up when it has nothing to show.
+priv fn playback(c: next.Ctx) -> f32 {
+    let home = c.model.home
+    let body = c.look.font(.Body)
+    let meta = c.look.font(.Meta)
+    let hint = if home.hint == "silent" { std.num.max<f32>(56.0, body.line_height * (if large(c) { 2.0 } else { 1.0 }) + 16.0) + 8.0 } else { 0.0 }
+    let room: f32 = if home.music || home.media || c.transport { 64.0 } else { 8.0 }
+    let low = !home.charging && home.charge > 0.0 && home.charge <= 0.15
+    let foot = if home.charging || low { std.num.max<f32>(28.0, meta.line_height + 4.0) } else { 0.0 }
+    hint + room + 8.0 + foot
+}
+
+priv fn needs(c: next.Ctx, shown: Vec<u64>) -> bool { shown.len() > 0 && c.model.home.lines[shown[0]].kind == "session" }
+
+priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>) -> Plan {
+    let look = c.look
+    let room = c.height - c.top - c.bottom - next.dock.HEIGHT
+    let date = date_font(look)
+    let meta = look.font(.Meta)
+    let above = TOP + FEET + 8.0 + date.line_height + (if c.counting { look.gap + meta.line_height } else { 0.0 })
+    let under = playback(c)
+    // On a short window at large text the box gives up what the shortest ask lacks.
+    let short = if needs(c, shown) { 4.0 + std.num.max<f32>(ask_high(ask_font(look)), button_high(look)) } else { 0.0 }
+    let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, LEAST * c.height)
+    let free = room - above - under - least
+    let p = Plan { clock: least, lines: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false }
+    let used: f32 = 0.0
+    let most: u64 = 1
+    if needs(c, shown) {
+        let line = c.model.home.lines[shown[0]]
+        let font = ask_font(look)
+        let button = button_wide(mut v, look)
+        let high = button_high(look)
+        let length = v.measure_text(line.text, font)
+        p.lines = 1
+        if length <= wide(c) - button - APART {
+            p.beside = true
+            used = 4.0 + std.num.max<f32>(ask_high(font), high)
+        } else {
+            if length > wide(c) {
+                p.long = true
+                font = scaled_line(font, LONG)
+                length = v.measure_text(line.text, font)
+            }
+            // The button's row holds the detail too, so that costs no line of its own.
+            let row = std.num.max<f32>(high, meta.line_height)
+            most = wraps(length, wide(c))
+            p.ask = std.num.min<u64>(most, 3)
+            loop {
+                if p.ask == 1 || 4.0 + p.ask.to_f32() * ask_high(font) + 4.0 + row <= free { break }
+                p.ask -= 1
+            }
+            used = 4.0 + p.ask.to_f32() * ask_high(font) + 4.0 + row
+            let whole = v.measure_text(line.detail, look.font(.Meta)) <= wide(c) - button - APART
+            p.detail = !line.detail.is_empty() && whole
+            if !line.detail.is_empty() && !whole && used + meta.line_height <= free {
+                p.detail = true
+                p.under = true
+                used += meta.line_height
+            }
+            if used > free {
+                p.beside = true
+                p.detail = false
+                p.under = false
+                p.ask = if 2.0 * ask_high(font) <= std.num.max<f32>(free - 4.0, high) { 2 } else { 1 }
+                used = 4.0 + std.num.max<f32>(p.ask.to_f32() * ask_high(font), high)
+            }
+        }
+        if p.beside && !line.detail.is_empty() && used + meta.line_height <= free {
+            p.detail = true
+            used += meta.line_height
+        }
+    }
+    let quiet = quiet_high(c)
+    for _ in p.lines..shown.len() {
+        if used + quiet > free { break }
+        used += quiet
+        p.lines += 1
+    }
+    // A fourth line of the ask, from what nothing else wants.
+    if !p.beside && p.ask == 3 && most > 3 {
+        let more = ask_high(scaled_line(ask_font(look), LONG))
+        if used + more <= free {
+            used += more
+            p.ask = 4
+        }
+    }
+    let spare = free - used
+    if !needs(c, shown) && !c.model.home.quote.is_empty() && (shown.is_empty() || !large(c)) {
+        let high = quote_high(mut v, c)
+        if spare >= high + (QUOTED - LEAST) * c.height {
+            spare -= high
+            p.quote = true
+        }
+    }
+    p.clock = std.num.clamp(least + spare, least, MOST * c.height)
+    p
+}
+
+/// The ask's font made smaller; its line box stays the host's own.
+priv fn scaled_line(font: ui.Font, by: f32) -> ui.Font {
+    ui.Font { size_pt: font.size_pt * by, letter_spacing: font.letter_spacing * by, ..font }
+}
+
+/// How far down the quote's words reach, as home.blood builds them. The veil's soft edge under them may lie on what
+/// follows.
+priv fn quote_high<Msg>(mut v: ui.View<Msg>, c: next.Ctx) -> f32 {
+    let body = c.look.font(.Body)
+    let long = v.measure_text("“${c.model.home.quote}”", body)
+    let author = if c.model.home.author.is_empty() { 0.0 } else { c.look.font(.Meta).line_height + c.look.gap }
+    kit.VEIL_TOP * 0.6 + std.num.min<u64>(wraps(long, wide(c)), 4).to_f32() * body.line_height + author
+}
+
+/// Where he stands across: at the foot of the last digit, over its edge a little, and never over the middle of the time.
+/// The digits' places are worked out as the scene does, from the time and the box.
+priv fn stands(c: next.Ctx, high: f32) -> f32 {
+    let box = std.num.max<f32>(c.width - 2.0 * SIDE, 1.0)
+    let rows: u64 = if box > 1.6 * high { 1 } else { 2 }
+    let digits: Vec<u64> = []
+    for b in std.bytes.of_str(c.model.clock) { if b >= 48u8 && b <= 57u8 { digits.push((b - 48u8).to_u64()) } }
+    let need: f32 = 1.0
+    let last: f32 = 0.0
+    // Minutes are the last two; in one row the hours stand before them, a step away.
+    let minutes: f32 = -3.0
+    let hours: f32 = -3.0
+    for i in 0..digits.len() {
+        let wide = DIGIT_WIDE[digits[i]] + 3.0
+        if i + 2 >= digits.len() { minutes += wide } else { hours += wide }
+    }
+    if rows == 1 {
+        need = hours + minutes + 3.0 + 36.0
+        last = need
+    } else {
+        need = std.num.max<f32>(std.num.max<f32>(hours, minutes), 1.0)
+        last = minutes
+    }
+    let tall = high / (rows.to_f32() * (DIGIT_HIGH - 2.0) + 2.0)
+    let each = std.num.min<f32>(box / need, tall * 1.45)
+    let edge = c.width * 0.5 + 0.5 * std.num.max<f32>(last, 0.0) * each
+    std.num.clamp(edge - 0.2 * next.CAST_TALL * c.height, 0.66 * c.width, c.width)
+}
+
+/// Draws the time's box and the date and says true. While it says false, today's Home is drawn.
+pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
+    let look = c.look
+    let p = plan(mut v, c, next.lines.order(next.lines.State {}, c))
+    v.col("home", ui.Box { w: .Fill, h: .Hug, align: .End }) { mut v =>
+        // Nothing to see: its middle is where he stands (`pet_holder`).
+        let him = 2.0 * (c.width - stands(c, p.clock))
+        v.stack("him", ui.Box { w: .Fixed { pt: him }, h: .Fixed { pt: 0.0 } }) { mut v => v.decorative() }
+        v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.top + TOP } }) { mut v =>
+            time(mut v, c, p.clock)
+            let silent = c.model.home.ringer == "silent"
+            let date = date(c)
+            let font = date_fit(mut v, c, date)
+            let pad = ui.Insets { left: next.home.edge(look), top: FEET + 8.0, right: look.page_pad }
+            v.col("date", ui.Box { w: .Fill, h: .Hug, pad, gap: look.gap }) { mut v =>
+                let ink = if silent { look.soft } else { look.ink }
+                v.text_box("words", date, .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font }))
+                if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
+            }
+        }
+    }
+    true
+}
+
+/// The box where the scene draws the time, with the unseen words TalkBack reads and a hold counts on. With the clock
+/// off the box stays, as his room, and a hold on it opens Settings.
+priv fn time(mut v: ui.View<next.home.Msg>, c: next.Ctx, high: f32) {
+    let look = c.look
+    let none = ui.Color.clear()
+    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+        v.stack("stage_clock", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
+        let unseen = v.style(ui.Style { color: .Some(none), font: look.font(.Display) })
+        v.text_box("time", c.model.clock, .Fill, .Fill, unseen)
+        if !c.model.home.clock {
+            v.decorative()
+            let st = v.style(ui.Style {
+                bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none)
+                color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                font: ui.Font.sized(1.0, look.body.face)
+            })
+            v.button_box("hidden", "Settings", .Fill, .Fill, st, .Nothing)
+        }
+    }
+}
+
+/// Where his feet go, from what was laid out: the foot of the time.
+pub fn feet<Msg>(w: ui.Scene<Msg>) -> Option<f32> {
+    let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
+    if w.rect_of(box) is .Some(r) { .Some(r.y + r.h + FEET) } else { .None }
+}
+
+/// The lines under the date and the quote, in lines.blood's own nodes, so that its taps, swipes and dismissals hold.
+pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
+    let look = c.look
+    let all = c.model.home.lines
+    let shown = next.lines.order(s, c)
+    let p = plan(mut v, c, shown)
+    let lead = needs(c, shown)
+    let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
+    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        if next.lines.shows(c) {
+            v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    for k in 0..std.num.min<u64>(p.lines, shown.len()) {
+                        let line = all[shown[k]]
+                        kit.enter(mut v, look, line.id, k, open) { mut v =>
+                            if k == 0 && lead { asking(c, mut v, line, p) }
+                            else { quiet(c, mut v, line) }
+                        }
+                    }
+                }
+            }
+        }
+        let wanted = p.quote && next.lines.quote_wanted(s, c) && (c.pet.top == 0.0 || c.pet.quote)
+        next.home.quote(c, mut v, wanted)
+        v.spacer("room", .Fill, .Fill)
+    }
+}
+
+/// The whole row is the one control: a press opens what a tap on the line opens, and approves nothing.
+priv fn press(c: next.Ctx, mut v: ui.View<next.lines.Msg>, label: str, line: next.Line) {
+    let look = c.look
+    let wash = look.ink.with_alpha(look.wash * 1.5 + 0.06 * look.press_edge)
+    let none = ui.Color.clear()
+    let st = v.style(ui.Style {
+        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(wash)
+        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+        radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+    })
+    v.button_box("hit", label, .Fill, .Fill, st, .Tap { key: line.id.clone() })
+}
+
+priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: Plan) {
+    let look = c.look
+    let edge = next.home.edge(look)
+    let button = button_wide(mut v, look)
+    let room = if p.beside { wide(c) - button - APART } else { wide(c) }
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        // The row's own control, where lines.blood looks for it.
+        let held = look.held == v.scope_id().child("row").child("hit")
+        v.stack("row", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            press(c, mut v, "Needs you: ${line.text}${detail}", line)
+            v.col("body", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: edge, top: 4.0, right: look.page_pad } }) { mut v =>
+                v.decorative()
+                let font = if p.long { scaled_line(ask_font(look), LONG) } else { ask_font(look) }
+                let text = next.lines.fit(mut v, line.text, font, room, p.ask)
+                let ink = v.style(ui.Style { color: .Some(look.ink), font })
+                if p.beside {
+                    v.row("head", ui.Box { w: .Fill, h: .Hug, gap: APART, align: .Center }) { mut v =>
+                        v.text_box("text", text, .Fill, .Hug, ink)
+                        filled(mut v, look, button, held)
+                    }
+                    if p.detail { more(c, mut v, line.detail, wide(c)) }
+                } else {
+                    v.text_box("text", text, .Fill, .Hug, ink)
+                    if p.under { more(c, mut v, line.detail, wide(c)) }
+                    v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: APART, align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
+                        v.col("beside", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            if p.detail && !p.under { more(c, mut v, line.detail, wide(c) - button - APART) }
+                        }
+                        filled(mut v, look, button, held)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn more<Msg>(c: next.Ctx, mut v: ui.View<Msg>, words: str, room: f32) {
+    let said = next.lines.fit(mut v, words, c.look.font(.Meta), room, 1)
+    kit.text(mut v, c.look, "detail", .Meta, said, .Soft)
+}
+
+/// What is seen of the button. The row under it takes the finger.
+priv fn filled<Msg>(mut v: ui.View<Msg>, look: kit.Look, w: f32, held: bool) {
+    let bg = if held { ui.Color.mix_srgb(look.fill, look.ground, 0.25) } else { look.fill }
+    let pill = v.style(ui.Style { bg: .Some(bg), radius: look.corner_control + 6.0 })
+    v.stack("mark_button", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: button_high(look) }, style: pill }) { mut v =>
+        v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text_box("label", OPEN, .Hug, .Hug, v.style(ui.Style { color: .Some(look.on_fill), font: button_font(look) }))
+        }
+    }
+}
+
+/// A quiet line: only its words, on the date's edge. Its mark stands in the margin, where no word is.
+priv fn quiet(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line) {
+    let look = c.look
+    let edge = next.home.edge(look)
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    let high = quiet_high(c)
+    v.col("margin", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.stack("row", ui.Box { w: .Fill, h: .Hug, min_h: high }) { mut v =>
+            press(c, mut v, "${line.text}${detail}", line)
+            v.col("gutter", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: 6.0 } }) { mut v =>
+                v.decorative()
+                let mark = if line.live { "mark_working" } else { "mark_coming" }
+                v.stack(mark, ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 } }) { mut v => v.decorative() }
+            }
+            v.col("body", ui.Box { w: .Fill, h: .Hug, min_h: high, justify: .Center, pad: ui.Insets { left: edge, top: 3.0, right: look.page_pad, bottom: 3.0 } }) { mut v =>
+                v.decorative()
+                let text = next.lines.fit(mut v, line.text, look.font(.Body), wide(c), if large(c) { 2 } else { 1 })
+                let tone: kit.Tone = if line.kind == "session" { .Accent } else if line.live { .Ink } else { .Soft }
+                kit.text(mut v, look, "text", .Body, text, tone)
+            }
+        }
+    }
+}

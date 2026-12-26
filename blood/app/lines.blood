@@ -57,7 +57,7 @@ priv fn lead(c: next.Ctx) -> Option<u64> {
 
 /// Which lines are drawn, in order: the one that needs the owner first, then the rest as they came; three of them, or
 /// fewer at large text.
-priv fn order(s: State, c: next.Ctx) -> Vec<u64> {
+pub fn order(s: State, c: next.Ctx) -> Vec<u64> {
     let list: Vec<u64> = []
     if !shows(c) { return list }
     let lines = c.model.home.lines
@@ -161,7 +161,7 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line) {
 }
 
 /// The quote steps back for a line that needs the owner, and for any line once text is large.
-priv fn quote_wanted(s: State, c: next.Ctx) -> bool {
+pub fn quote_wanted(s: State, c: next.Ctx) -> bool {
     let shown = order(s, c)
     let needs = shown.len() > 0 && c.model.home.lines[shown[0]].kind == NEEDS_OWNER
     !needs && (shown.is_empty() || scale(c) <= 1.3)
@@ -183,6 +183,7 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if c.look.stage is .Cast { next.home_cast.lines(s, c, mut v); return }
     let look = c.look
     let lines = c.model.home.lines
     let shown = order(s, c)
