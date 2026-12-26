@@ -1,0 +1,238 @@
+/// While you were away: on the first look at Home after a long time, the pet holds up a red bead for what waits for an
+/// answer, and a dark bead lies at his feet for each session that finished, with the number beside them. The shell
+/// (`Away.kt`) decides when, counts, and ends it; this only draws the beads where each look has room, says them once to
+/// a screen reader and rolls them away. Nothing moves to make room for them.
+namespace next.away
+
+/// What the shell says: `id` 0 is nothing yet; `on` false rolls the beads of `id` away.
+@derive(std.Json, std.Eq)
+pub struct Slice {
+    pub id: u64 = 0
+    pub finished: u32 = 0
+    pub failed: u32 = 0
+    pub asks: u32 = 0
+    /// There may be more finished than the board holds.
+    pub more: bool = false
+    pub on: bool = false
+}
+
+const BEAD: f32 = 18.0
+const HELD: f32 = 24.0
+const GAP: f32 = 4.0
+/// The most beads at his feet; the number says the rest.
+const MOST: u64 = 5
+/// Between the beads and their words.
+const WORDS_GAP: f32 = 8.0
+
+/// The group's node, which goes with Home's page.
+pub fn node() -> ui.Id { next.root().child("frame").child("away").child("away") }
+
+/// The words beside the beads; "" when only an ask is open.
+priv fn words(a: Slice) -> str {
+    if a.finished == 0 { return "" }
+    let n = if a.more { "${a.finished}+" } else { "${a.finished}" }
+    if a.failed == 0 { "$n finished" } else { "$n finished, ${a.failed} failed" }
+}
+
+/// The one sentence for a screen reader.
+pub fn sentence(a: Slice) -> str {
+    let said = "While you were away: "
+    if a.finished > 0 {
+        let many = if a.more { "at least ${a.finished} sessions" } else if a.finished == 1 { "1 session" } else { "${a.finished} sessions" }
+        said = "$said$many finished"
+        if a.failed > 0 { said = "$said, ${a.failed} of them failed" }
+        if a.asks > 0 { said = "$said, and " }
+    }
+    if a.asks > 0 {
+        said = if a.asks == 1 { "${said}1 waits for your answer" } else { "$said${a.asks} wait for your answer" }
+    }
+    "$said."
+}
+
+/// A bead's colours in this look's material.
+struct Made { rim: ui.Color, top: ui.Color, foot: ui.Color, shine: ui.Color }
+
+priv fn rgb(x: u32, a: f32) -> ui.Color { ui.Color.from_rgb(x, a) }
+
+priv fn made(look: kit.Look, red: bool) -> Made {
+    let white = rgb(0xFFFFFF, 0.85)
+    match look.stage {
+        // Lacquer, as the strand is.
+        .Strand => if red { Made { rim: rgb(0x8E000E, 1.0), top: rgb(0xF23B45, 1.0), foot: rgb(0xB00416, 1.0), shine: white } }
+            else { Made { rim: rgb(0x050404, 1.0), top: rgb(0x46403F, 1.0), foot: rgb(0x090707, 1.0), shine: white } }
+        // Glass on the dark floor: the light goes through, and the edge catches it.
+        .Cast => if red { Made { rim: rgb(0xFF8A90, 0.9), top: rgb(0xD10F22, 0.92), foot: rgb(0xFF4350, 0.92), shine: white } }
+            else { Made { rim: rgb(0xD8DEE8, 0.75), top: rgb(0x3A3F4A, 0.7), foot: rgb(0x9AA4B6, 0.6), shine: white } }
+        // Turned wood, oiled: a soft shine.
+        .World => if red { Made { rim: rgb(0x7E0A0E, 1.0), top: rgb(0xE24538, 1.0), foot: rgb(0xA8141A, 1.0), shine: rgb(0xFFE9DC, 0.6) } }
+            else { Made { rim: rgb(0x2A160C, 1.0), top: rgb(0x8A5A3A, 1.0), foot: rgb(0x3E2314, 1.0), shine: rgb(0xFFE9DC, 0.55) } }
+        .Plain => if red { Made { rim: look.fill, top: look.fill, foot: look.fill, shine: rgb(0xFFFFFF, 0.45) } }
+            else { Made { rim: look.soft, top: look.ink, foot: look.soft, shine: rgb(0xFFFFFF, 0.35) } }
+    }
+}
+
+priv fn disc<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32, style: ui.Style) {
+    v.col(key, ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x, top: y } }) { mut v =>
+        v.rect("disc", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(style) })
+    }
+}
+
+/// A bead `size` across, with its contact shadow under it.
+priv fn bead<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, size: f32, red: bool) {
+    let m = made(look, red)
+    let plain = look.stage is .Plain
+    let d = if plain { size * 0.78 } else { size }
+    let off = (size - d) * 0.5
+    v.stack(key, ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size + 3.0 } }) { mut v =>
+        if !plain {
+            disc(mut v, "shadow", size * 0.14, size * 0.82, size * 0.86, size * 0.28, ui.Style { bg: .Some(rgb(0x000000, 0.22)), radius: size * 0.14 })
+        }
+        disc(mut v, "rim", off, off, d, d, ui.Style { bg: .Some(m.rim), radius: d * 0.5 })
+        disc(mut v, "body", off + 1.0, off + 1.0, d - 2.0, d - 2.0, ui.Style {
+            gradient: .Some(ui.Gradient { from: m.top, to: m.foot, vertical: true }), radius: d * 0.5 - 1.0
+        })
+        disc(mut v, "shine", off + d * 0.22, off + d * 0.15, d * 0.3, d * 0.22, ui.Style { bg: .Some(m.shine), radius: d * 0.11 })
+        v.decorative()
+    }
+}
+
+/// Where the group goes: its left edge and the middle of the dark beads, and whether the words go under them.
+struct At { x: f32, y: f32, under: bool }
+
+/// The pet's room on Home, or where he would stand with no pet.
+struct Him { across: f32, top: f32, tall: f32 }
+
+priv fn him(c: next.Ctx) -> Him {
+    if c.pet.top > 0.0 {
+        let across = if c.pet.across > 0.0 { c.pet.across } else { c.width * 0.5 }
+        return Him { across, top: c.pet.top, tall: c.pet.tall }
+    }
+    let (across, feet, tall) = match c.look.stage {
+        .Strand => (0.67f32, 0.52f32, 0.19f32)
+        .Cast => (0.79f32, 0.44f32, 0.095f32)
+        .World => (0.50f32, 0.42f32, 0.14f32)
+        .Plain => (0.50f32, 0.71f32, 0.14f32)
+    }
+    Him { across: c.width * across, top: c.height * (feet - tall), tall: c.height * tall }
+}
+
+priv fn look_is_plain(c: next.Ctx) -> bool { c.look.stage is .Plain }
+
+priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
+    let h = him(c)
+    let feet = h.top + h.tall
+    let side = beads + (if label > 0.0 && beads > 0.0 { WORDS_GAP } else { 0.0 }) + label
+    let (x, y) = match c.look.stage {
+        // At his feet on the strand, their words beside them.
+        .Strand => (h.across - beads * 0.5, feet + 10.0)
+        // On the floor he stands on, left of him.
+        .Cast => (h.across - h.tall * 0.72 - side, feet - 18.0)
+        // On the shelf under him.
+        .World => (h.across - side * 0.5, feet - 6.0)
+        // Beside his feet.
+        .Plain => (h.across + h.tall * 0.62, feet - 24.0)
+    }
+    let right = c.width - 8.0
+    // Over the page marks, which nothing covers.
+    let low = c.height - c.bottom - next.dock.HEIGHT - 46.0
+    // Large text takes his room on the plain looks: one row then, under the lines.
+    if look_is_plain(c) && c.model.pet.on && c.pet.top <= 0.0 {
+        return At { x: std.num.max<f32>((c.width - side) * 0.5, 10.0), y: low, under: false }
+    }
+    match c.look.stage {
+        .Strand => {
+            let x = std.num.clamp(x, 10.0, std.num.max<f32>(right - side, 10.0))
+            At { x, y, under: false }
+        }
+        .Cast => {
+            if x >= 10.0 { At { x, y, under: false } }
+            else { At { x: 10.0, y: y - BEAD - 6.0, under: true } }
+        }
+        .World => At { x: std.num.clamp(x, 10.0, std.num.max<f32>(right - side, 10.0)), y, under: false }
+        .Plain => {
+            if x + side <= right { At { x, y, under: false } }
+            else { let below = std.num.min<f32>(y - 8.0, low - 24.0)
+                At { x: std.num.max<f32>(std.num.min<f32>(x, right - std.num.max<f32>(beads, label)), 10.0), y: below, under: true } }
+        }
+    }
+}
+
+/// His raised hand in the still wave, which the shell holds him in while an ask is open.
+priv fn hand(c: next.Ctx) -> (f32, f32) {
+    let h = him(c)
+    let (out, down) = if c.model.pet.name == "Oxide" { (0.74f32, 0.16f32) }
+        else if c.model.pet.name == "Gimbal" { (0.46f32, 0.16f32) }
+        else { (0.60f32, 0.26f32) }
+    (std.num.min<f32>(h.across + h.tall * out, c.width - HELD), h.top + h.tall * down)
+}
+
+priv fn label_font(look: kit.Look) -> ui.Font {
+    let body = look.font(.Body)
+    let size = std.num.min<f32>(look.pt(17.0), 23.0)
+    ui.Font { size_pt: size, line_height: size * 1.3, letter_spacing: 0.0, face: look.title.face, ..body }
+}
+
+/// Over Home's page, in the window's own points.
+pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
+    let a = c.model.away
+    // A slice that ended before it was ever seen is not rolled in to be rolled out.
+    if a.id == 0 || (!a.on && (c.model.away_told != a.id || c.look.calm)) { return }
+    let look = c.look
+    let leave = ui.motion.Spring { duration: 0.9, bounce: 0.0 }
+    v.stack("away", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let gone = v.spring("go", if a.on { 0.0 } else { 1.0 }, ui.motion.Token { enter: leave, exit: leave })
+        if !a.on && gone >= 0.98 { return }
+        let held = a.asks > 0
+        let him_on = c.pet.top > 0.0 && c.model.pet.on
+        // With no pet to hold it, the red bead lies first among the others.
+        let red_down: u64 = if held && !him_on { 1 } else { 0 }
+        let dark = std.num.min<u64>(a.finished.to_u64(), MOST)
+        let n = dark + red_down
+        let beads = if n == 0 { 0.0 } else { n.to_f32() * (BEAD + GAP) - GAP }
+        let said = words(a)
+        let font = label_font(look)
+        let label = if said.is_empty() { 0.0 } else { v.measure_text(said, font) + 4.0 }
+        let at = place(c, beads, label)
+        let roll = gone * c.width
+        if held && him_on {
+            let (x, y) = hand(c)
+            v.col("held", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - HELD * 0.5 + roll, top: y - HELD * 0.5 } }) { mut v =>
+                bead(mut v, look, "bead", HELD, true)
+            }
+        }
+        if n == 0 { return }
+        let wide = if at.under { std.num.max<f32>(beads, label) } else { beads + (if label > 0.0 { WORDS_GAP + label } else { 0.0 }) }
+        let top = std.num.max<f32>(at.y - BEAD * 0.5, 0.0)
+        // Words first where the beads are next to him on the right.
+        let before = !at.under && look.stage is .Cast
+        v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(at.x, 0.0) + roll, top: std.num.max<f32>(top - 8.0, 0.0) } }) { mut v =>
+            v.stack("hold", ui.Box { w: .Fixed { pt: wide }, h: .Hug, min_h: kit.TOUCH }) { mut v =>
+                if !said.is_empty() {
+                    let none = ui.Color.clear()
+                    let st = v.style(ui.Style {
+                        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
+                        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                        radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+                    })
+                    v.button_box("go", "$said. Opens Sessions", .Fill, .Fill, st, .Away)
+                }
+                v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: 8.0, bottom: 8.0 }, gap: 4.0 }) { mut v =>
+                    v.row("line", ui.Box { w: .Fill, h: .Hug, gap: WORDS_GAP, align: .Center }) { mut v =>
+                        if before && !said.is_empty() { word(mut v, look, said, font, label) }
+                        v.row("beads", ui.Box { w: .Fixed { pt: beads }, h: .Hug, gap: GAP }) { mut v =>
+                            for i in 0..n { bead(mut v, look, "bead$i", BEAD, i < red_down) }
+                        }
+                        if !before && !at.under && !said.is_empty() { word(mut v, look, said, font, label) }
+                    }
+                    if at.under && !said.is_empty() { word(mut v, look, said, font, label) }
+                    v.decorative()
+                }
+            }
+        }
+    }
+}
+
+priv fn word<Msg>(mut v: ui.View<Msg>, look: kit.Look, said: str, font: ui.Font, wide: f32) {
+    let st = v.style(ui.Style { color: .Some(look.ink), font })
+    v.text_box("words", said, .Fixed { pt: wide }, .Hug, st)
+}

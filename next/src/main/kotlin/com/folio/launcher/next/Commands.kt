@@ -82,6 +82,7 @@ internal class Commands(
     private val ears: Ears,
     private val tokens: AskTokens,
     private val numbers: () -> Unit,
+    private val awaySeen: () -> Unit,
     private val post: (Int, ByteArray) -> Unit,
 ) {
     private val state: HomeUiState get() = model.state.value
@@ -306,6 +307,7 @@ internal class Commands(
             "buzz" -> buzz(c.text("kind"))
             "field" -> keys.opened(c.text("name"))
             "say" -> say(c.text("text"))
+            "away" -> awaySeen()
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
             // Settings is Blood's own page, whoever asks for it.

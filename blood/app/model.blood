@@ -136,6 +136,9 @@ pub struct Model {
     pub pages: PagesSlice = PagesSlice {}
     pub look: LookSlice = LookSlice {}
     pub pet: PetSlice = PetSlice {}
+    pub away: next.away.Slice = next.away.Slice {}
+    /// The `away.id` whose beads have been seen and said.
+    pub away_told: u64 = 0
     /// The app sheet's order, by key: most used first, then A to Z; the dock's and hidden apps left out.
     pub sheet_order: Vec<str> = []
     ordered: bool = false
@@ -198,6 +201,11 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
     if code == PET {
         let .Some(got) = decode<PetSlice>(data) else { return false }
         m.pet = move got
+        return true
+    }
+    if code == AWAY {
+        let .Some(got) = decode<next.away.Slice>(data) else { return false }
+        m.away = move got
         return true
     }
     if code == LOOK {

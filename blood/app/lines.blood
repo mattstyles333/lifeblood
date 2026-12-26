@@ -3,7 +3,11 @@
 namespace next.lines
 
 /// A tap carries its line's id, not its place: the lines can change under a finger.
-pub enum Msg { Tap { key: str } }
+pub enum Msg {
+    Tap { key: str }
+    /// A press on "2 finished" (away.blood).
+    Away
+}
 
 /// A dismissed line and the first frame after it was sent; 0 until then.
 struct Sent { id: str, ns: u64 }
@@ -258,6 +262,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
+        .Away => out.go(.Page { name: "sessions" })
         .Tap { key } => {
             if at(c.model.home.lines, key) is .Some(_) && !s.gone.contains(key) && !pending(s, key) { out.send(.LineTap { id: key.clone() }) }
         }

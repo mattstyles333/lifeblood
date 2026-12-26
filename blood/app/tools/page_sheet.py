@@ -198,7 +198,11 @@ def render(o, viewer, scene_render, conf, out, tag):
     for light in ["0", "1"]:
         shot = work / f"ui{light}.png"
         shot.unlink(missing_ok=True)
-        got = run([viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames], env=dict(env, DESK_LIGHT=light))
+        args = [viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames]
+        got = run(args, env=dict(env, DESK_LIGHT=light))
+        room = next((l.split()[2:] for l in got.splitlines() if l.startswith("DESK_TOLD pet ")), None)
+        if "DESK_S_AWAY" in env and room and float(room[0]) > 0:
+            got = run(args, env=dict(env, DESK_LIGHT=light, DESK_TOP=room[0], DESK_TALL=room[1], DESK_ACROSS=room[3]))
         if not shot.exists():
             sys.exit("no picture from the interface:\n" + got)
         for line in got.splitlines():
