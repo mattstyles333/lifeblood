@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
 import com.folio.launcher.BuildConfig
@@ -161,20 +162,26 @@ internal class LockLook private constructor(private val app: FolioApp) {
 
     /**
      * The lock screen's own picture, kept for [putBack]. Android 13 and later hand it only to apps with access to all
-     * files, which this one has no wish for: then it is told before and nothing is kept.
+     * files, which this one has no wish for, and may give the system's default in its place without an error: from 13
+     * it is never read, the owner is told before and nothing is kept.
      */
     private fun save(): String {
         if (paper.getWallpaperId(WallpaperManager.FLAG_LOCK) < 0) return NONE
         return if (copy(prior)) SAVED else UNREADABLE
     }
 
+    /** Worked out once for each picture: it takes a copy of the whole photo. */
     private fun readable(): Boolean {
+        val id = paper.getWallpaperId(WallpaperManager.FLAG_LOCK)
+        if (prefs.getInt(LOOKED, -1) == id) return prefs.getBoolean(COULD, false)
         val probe = File(app.cacheDir, "lock_probe")
-        return copy(probe).also { probe.delete() }
+        val could = copy(probe).also { probe.delete() }
+        prefs.edit { putInt(LOOKED, id).putBoolean(COULD, could) }
+        return could
     }
 
     @SuppressLint("MissingPermission") // refused is an answer here, and nothing is asked for
-    private fun copy(to: File): Boolean = runCatching {
+    private fun copy(to: File): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && runCatching {
         paper.getWallpaperFile(WallpaperManager.FLAG_LOCK)?.use { file ->
             java.io.FileInputStream(file.fileDescriptor).use { from -> to.outputStream().use(from::copyTo) }
         }
@@ -188,6 +195,8 @@ internal class LockLook private constructor(private val app: FolioApp) {
         private const val TAKEN = "taken"
         private const val DAY = "day"
         private const val SETS = "sets"
+        private const val LOOKED = "looked"
+        private const val COULD = "could"
 
         private var one: LockLook? = null
 

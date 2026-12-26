@@ -94,12 +94,17 @@ if not rest:
     save(bare, out, 150_000)
 else:
     with_pet, pet = framed(name, rest[0]), rest[1]
+    if name == "strand":
+        # The ribbon bends round the pet, so a layer would cover much of the page and its edges would show as lines
+        # on the paper: these are whole pictures, which the phone lays over the bare one all the same.
+        save(with_pet, out, 90_000)
+        sys.exit()
     r, g, b = ImageChops.difference(bare, with_pet).split()
     mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: min(255, max(0, v - 1) * 60))
     mask = mask.filter(ImageFilter.MaxFilter(5))
     if name == "cast-night":
         unsnored(mask)
-    if name.startswith("cast") and pet in ("bloody", "oxide"):
+    if name.startswith("cast") and pet == "bloody":
         red_by_the_glass(with_pet, mask)
     layer = Image.new("RGB", with_pet.size)
     layer.paste(with_pet, mask=mask.point(lambda v: 255 if v else 0))
