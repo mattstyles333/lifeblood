@@ -195,6 +195,13 @@ void main() {
     }
     // The arcs carry a little light of their own, most along their outer edge.
     if (kind == ARC) c += base * (0.14 + 0.9 * pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0)); // the arcs carry a little light of their own
+    // Never orange or amber on him or a prop. The dusk sun is both, so only his reds (his skin, the hat, his cheeks) take
+    // it as it is: elsewhere blue keeps up with it, which leaves a rose, and on white so does green, which leaves cream.
+    if (ink.r <= 4.0 * ink.g) {
+        float white = smoothstep(0.5, 0.7, min(ink.r, min(ink.g, ink.b)));
+        c.g = mix(c.g, max(c.g, 0.86 * c.r), white);
+        c.b = max(c.b, 0.95 * min(c.r, c.g));
+    }
     vec3 done = encode(c);
     if (rust) {
         // Orange means "needs you". Whatever the light, his green stays near his blue, which holds the hue under 12

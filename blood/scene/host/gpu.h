@@ -238,7 +238,8 @@ typedef enum Outcome {
     BUSY,      // no display buffer this vsync
     OUTDATED,  // the targets no longer fit the window
     NO_SURFACE,// the surface is gone or could not be made
-    NO_DEVICE  // start again from nothing
+    NO_DEVICE, // start again from nothing
+    BUILDING   // a still waits for one more piece of the pet: ask again
 } Outcome;
 
 // device.c
@@ -257,7 +258,9 @@ void gpu_image_close(Gpu *gpu, Image *image);
 // pet.c. A failure ends the device, as a half made pass does.
 int pet_prepare(Gpu *gpu, uint32_t shown);       // one piece: 1 built one, 0 nothing left, -1 failed
 bool pet_ready(const Gpu *gpu, uint32_t kind);
-bool pet_build(Gpu *gpu, uint32_t kind);         // all a scene's pet needs, now
+#define PET_NO_PASS (-2)
+// The next one thing `kind` lacks of his: 1 built it, 0 nothing left, -1 his own failed, PET_NO_PASS the scene's pass did.
+int pet_piece(Gpu *gpu, uint32_t kind);
 bool pet_over(Gpu *gpu, uint32_t kind);          // the one small pipeline, if he himself is built
 bool pet_targets(Gpu *gpu, const PetShot *shot);
 void pet_record(Gpu *gpu, VkCommandBuffer commands, const PetShot *shot);

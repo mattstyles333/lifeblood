@@ -89,7 +89,9 @@ void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t
 // Without it, or with a file that doesn't fit this GPU and driver, they are built from nothing.
 void opagent_scene_set_cache(OpagentScene *scene, const char *path);
 // The pet over the scene, or NULL for none. With none there is nothing of his on the GPU. What he needs is built by
-// `opagent_scene_prepare`, and he fades in once it is there; a calm still or a desk picture builds it at once.
+// `opagent_scene_prepare`, and he fades in once it is there. A calm still waits for it, one piece a tick; a desk picture
+// builds it at once. If it can't be built, or drawing him keeps losing the device, the scene goes on without him until
+// the next surface or choice.
 void opagent_scene_set_pet(OpagentScene *scene, const OpagentPet *pet);
 // Builds one piece of what will likely be needed next, for panels or for another theme: a mesh or one pipeline. At the
 // end it has the cache saved, on a thread of its own. Call it from the ticking thread while nothing moves: it can take as
