@@ -795,9 +795,10 @@ pub fn theme_wire(theme: kit.Theme) -> str {
     match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world" }
 }
 
-/// The empty home page, with nothing over it.
+/// The empty home page, with nothing over it. The unseen button over a clock that is off is empty ground too.
 pub fn Frame.bare_home(f: Frame) -> bool {
-    f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && f.finger.who != .Dock && f.finger.id.is_none()
+    f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && f.finger.who != .Dock
+        && (f.finger.id.is_none() || f.finger.id == next.home.unseen_id())
 }
 
 /// Changes to `theme`, the change starting at `x`, `y`. One press sends `theme` once, and nothing if it is on already.

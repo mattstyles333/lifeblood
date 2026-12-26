@@ -5,6 +5,7 @@
 /// The box's height, in points (`plan`):
 ///   room  = window - status bar - navigation bar - dock
 ///   box   = room - TOP - date - ask - quiet lines - playback - quote, at least 38 % of the window, at most 60 %
+/// Only a window too short for the shortest ask takes it under that, down to 20 %.
 /// What doesn't fit goes in this order: the quote, the third line, the second, the ask's second and third lines.
 /// A fourth line of the ask is only ever given room that nothing else wants.
 namespace next.home_cast
