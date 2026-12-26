@@ -49,6 +49,8 @@ pub struct App {
     /// The next warming step, and the time before which none is taken.
     warmed: u64 = 0
     warm_after: u64 = 0
+    /// `Frame.warm_set` as those steps were counted.
+    warm_for: u32 = 0
     /// The home has been stopped or something has come in front of it.
     hidden: bool = false
     /// What `say` saw last: the surface on top and its status lines.
@@ -193,6 +195,11 @@ priv fn App.warming(app: App) -> bool {
 /// One small step of warming, in a frame where nothing moves. The page is laid out, which measures its words, and
 /// never shown.
 priv fn App.warm(mut app: App, handle: u64, now_ns: u64) needs { ui.WindowHost } {
+    let set = app.frame.warm_set()
+    if set != app.warm_for {
+        app.warm_for = set
+        app.warmed = 0
+    }
     if !app.warming() { return }
     // The first one waits for the first slices to have been drawn.
     if app.warm_after == 0 { app.warm_after = now_ns + WARM_AFTER_TOUCH }

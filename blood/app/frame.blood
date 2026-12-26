@@ -1048,15 +1048,39 @@ pub fn Frame.waits(f: Frame, code: i32) -> bool {
     false
 }
 
-/// How many warming steps there are: each page in each theme.
-pub fn Frame.warm_steps(f: Frame) -> u64 { f.pages.len() * 3 }
+/// The themes whose text is warmed: the one in use, and both of "Day and night" while that is chosen. All six would
+/// not fit the text atlas together.
+priv fn Frame.warm_themes(f: Frame) -> ([kit.Theme; 3], u64) {
+    let now = f.shift.theme
+    let out: [kit.Theme; 3] = [now, .Strand, .Cast]
+    if f.c.model.look.chosen != "auto" { return (out, 1u64) }
+    if now is .Strand { out[1] = .Cast; return (out, 2u64) }
+    if now is .Cast { return (out, 2u64) }
+    (out, 3u64)
+}
+
+/// Which themes those are, a bit each: when it changes, warming starts again.
+pub fn Frame.warm_set(f: Frame) -> u32 {
+    let (themes, count) = f.warm_themes()
+    let set: u32 = 0
+    for i in 0..count {
+        set = set | match themes[i] { .Signal => 1u32, .Land => 2u32, .Glass => 4u32, .Strand => 8u32, .Cast => 16u32, .World => 32u32 }
+    }
+    set
+}
+
+/// How many warming steps there are: each page in each of those themes.
+pub fn Frame.warm_steps(f: Frame) -> u64 {
+    let (_, count) = f.warm_themes()
+    f.pages.len() * count
+}
 
 /// Sets up warming step `n`: the next tree built is that page alone in that theme, at this text size. Gives back the
 /// look that is on, for `warm_end`.
 pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
     let pages = f.pages.len()
-    let turn = n / pages
-    let theme: kit.Theme = if turn == 0 { .Signal } else if turn == 1 { .Land } else { .Glass }
+    let (themes, count) = f.warm_themes()
+    let theme = themes[std.num.min<u64>(n / pages, count - 1)]
     let other = kit.Look.of(theme, f.c.model.look.hour)
     other.curve = f.c.look.curve
     f.unstage(mut other)
