@@ -60,13 +60,46 @@ then sample `earlier`. Depth is cleared each frame; draws run in the order added
 `n` draws over the pet (things that stand before him), in the same pass with the same depth and samples; 0, the default,
 has him over everything. His picture is laid without depth, so it neither hides nor is hidden by depth there. `digit`, `time_distance` (with the
 minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
-`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast Rethink Sans, Workshop Gabarito (OFL).
+`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
+`shaders/cast-OFL.txt`), Workshop Gabarito (OFL).
 
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
 field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
 
 `OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
 `shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
+
+## Cast time
+
+The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
+`cast.blood` moves and lays it out; `shaders/cast.glsl` (places, the bake), `cast_1.frag` (the room) and `cast_0.frag`
+(glass and liquid) draw it. No mesh, no ray march at run time: each digit, and a capsule, is rendered once as a hollow
+round-section glass solid, and the shader reads back what a ray through it did (mirrored window and rim light at two
+angles, where it leaves on the wall, how much air it crossed). Liquid is Beer's law on that depth below the level.
+
+- **Liquid**: low at 06:00, full by midnight, draining through the night. It tips with the phone, is pushed by the pager and
+  a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
+- **Views**: Sessions wears the digits down as one low vessel fills out, its top at the pet's feet; the app sheet sinks
+  them to the bottom edge, out of focus, with a glass bar on each floor mark; other pages keep window and floor.
+- **The clock box**: off Home the interface tells none, so the digits are laid out from the last one that had a width.
+- **Textures**: the bake and the atlas are made in two ticks (unpack, then upload), when Cast is first on screen; building
+  ahead for a double tap compiles its pipelines only. They are freed once Cast is left, and after five minutes hidden
+  (the shell ticks once while paused). The way back costs the unpack and upload again, about 60 to 90 ms and 25 to 35 ms
+  on a loaded desk: a pause in the 3D ground, not measured on a phone.
+- **Weather**: rain runs down the window, snow, cold and rain soften its light; night is moonlight and a low lamp.
+- **Remake the glass**: `python3 -P tools/cast_bake.py MPLUSRounded1c-Black.ttf` (C tracer `tools/cast_bake.c`, about
+  8 min on 96 cores) writes `cast_data.blood`: 1.1 MB deflated, unpacked into one 2688x1470 texture when the stage
+  starts. `--repack` packs the last trace again. Then `tools/digits.py MPLUSRounded1c-Black.ttf cast` for the atlas the
+  floor and shadows use; `CAST_LEFT`, `CAST_WIDE`, `CAST_INK` in `cast.blood` are the grown ink's measures.
+
+### What a frame costs
+
+Two passes, no depth test, no multisampling, nothing allocated per frame: one triangle at half size (room, floor,
+shadows, reflections) and one at full size (glass, over that picture). On the glass a pixel reads the bake twice, the
+wall once and, under the surface, the bake once more; a changing digit doubles the bake's reads. On the desk build
+(llvmpipe, 1080x2340, loaded host, so rough) a frame took 123 to 144 ms against 76 to 105 ms for the bevel version
+before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
+gzipped. **Not measured on a phone.**
 
 ## Build
 
