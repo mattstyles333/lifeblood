@@ -11,7 +11,7 @@ layout(set = 0, binding = 0, std140) uniform StageBlock {
     vec4 mood;      // needs you, page, lean x, lean y
     vec4 pet;       // feet, height, busy, shown
     vec4 who;       // pet kind, pet state, weather, night
-    vec4 counts;    // marks, agents, calm
+    vec4 counts;    // marks, agents, calm, the pet's feet across (0.5 with none; `pet.x` is their height)
     vec4 colours[4];
     vec4 boxes[12]; // the marks: x, y, w, h
     vec4 kinds[12]; // their kind (1 ask, 2 working, 3 coming, 4 done, 5 button, 6 floor) and weight
