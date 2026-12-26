@@ -361,6 +361,63 @@ static void scene_memory(JNIEnv *env, jclass type, jlong handle, jlongArray out)
     (*env)->SetLongArrayRegion(env, out, 0, 3, values);
 }
 
+// The screen saver's one still picture (`Scene.still`): a scene of its own, offscreen, gone when this returns. It never
+// goes through `scene_open`, so `showing`, `kind` and all else that is Home's stay as they are, under it and after it.
+// `values`: kind, the clock's x, y, w, h, the digits, the pet (below 0 none), his feet's y, his height and his x.
+// `pixels` is a direct buffer of width * height RGBA.
+static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint width, jint height, jobject pixels) {
+    (void)type;
+    jfloat v[10];
+    if (width <= 0 || height <= 0 || (*env)->GetArrayLength(env, values) != 10) return JNI_FALSE;
+    (*env)->GetFloatArrayRegion(env, values, 0, 10, v);
+    uint8_t *out = (*env)->GetDirectBufferAddress(env, pixels);
+    const size_t length = (size_t)width * (size_t)height * 4;
+    if (!out || (*env)->GetDirectBufferCapacity(env, pixels) < (jlong)length) return JNI_FALSE;
+    void *library = dlopen("libopagent_scene.so", RTLD_NOW | RTLD_LOCAL);
+    if (!library) return JNI_FALSE;
+#define FIND(name) __typeof__(&opagent_scene_##name) name = (__typeof__(name))dlsym(library, "opagent_scene_" #name)
+    FIND(create);
+    FIND(destroy);
+    FIND(set_state);
+    FIND(set_offscreen);
+    FIND(set_quality);
+    FIND(set_stage);
+    FIND(set_pet);
+    FIND(tick);
+    FIND(read);
+#undef FIND
+    if (!create || !destroy || !set_state || !set_offscreen || !set_quality || !set_stage || !set_pet || !tick || !read)
+        return JNI_FALSE;
+    OpagentScene *scene = create(7, 0.0f);
+    if (!scene) return JNI_FALSE;
+    const OpagentSceneState now = { .time_of_day = 0.98f, .calm = 1, .accent = 0xFF8A3B, .kind = (uint32_t)v[0] };
+    OpagentStage stage = {
+        .clock_x = v[1], .clock_y = v[2], .clock_w = v[3], .clock_h = v[4], .digits = (uint32_t)v[5], .home = 1.0f,
+        .text = 1.0f, .night = STAGE_BEDSIDE, .mark_count = 1,
+    };
+    stage.marks[0] = (OpagentMark){ .x = v[9], .y = v[7], .h = v[8], .kind = MARK_FLOOR, .weight = 1.0f };
+    set_state(scene, &now);
+    set_offscreen(scene, (uint32_t)width, (uint32_t)height);
+    set_quality(scene, 1.0f, 30);
+    set_stage(scene, &stage);
+    if (v[6] >= 0.0f) {
+        const OpagentPet pet = { .state = 1, .calm = 1, .feet = v[7], .tall = v[8], .shown = 1, .kind = (uint32_t)v[6],
+            .x = v[9] };
+        set_pet(scene, &pet);
+    }
+    uint64_t at = clock_ns();
+    uint32_t answer = SCENE_WAIT;
+    bool drew = false;
+    // A calm picture rests once it is whole; the bound is for one that never does.
+    for (int i = 0; i < 400 && answer != SCENE_REST && answer != SCENE_LOST; i++, at += 33333333ull) {
+        answer = tick(scene, at);
+        drew = drew || answer == SCENE_DREW;
+    }
+    const bool ok = drew && answer != SCENE_LOST && read(scene, out, length);
+    destroy(scene);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 // A library built by Blood exports only what Blood exports, so these are registered by hand. If that fails, Scene.open
 // throws a LinkageError, which the shell takes as "no scene".
 void next_scene_register(uint64_t vm_bits) {
@@ -403,6 +460,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "prepare", "(J)Z", (void *)scene_prepare },
         { "pet", "(J[F)V", (void *)scene_pet },
         { "stir", "(J)V", (void *)scene_stir },
+        { "still", "([FIILjava/nio/ByteBuffer;)Z", (void *)scene_still },
         { "memory", "(J[J)V", (void *)scene_memory },
     };
     for (size_t i = 0; type && i < sizeof(newer) / sizeof(newer[0]); i++) {

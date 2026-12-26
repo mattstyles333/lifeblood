@@ -295,9 +295,14 @@ bool stage_step(Gpu *g, uint32_t kind) {
     if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
     const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
     uint32_t left = 0;
-    for (uint32_t at = 0; at < STAGE_PIPES; at++) left += shaders[at].vertex && !p->draw[at];
+    // A bedside scene builds only the pipe `spare` names, every other scene all but that one.
+    bool wanted[STAGE_PIPES];
     for (uint32_t at = 0; at < STAGE_PIPES; at++) {
-        if (!shaders[at].vertex || p->draw[at]) continue;
+        wanted[at] = shaders[at].vertex && (s->plan.spare == at + 1) == g->bedside;
+        left += wanted[at] && !p->draw[at];
+    }
+    for (uint32_t at = 0; at < STAGE_PIPES; at++) {
+        if (!wanted[at] || p->draw[at]) continue;
         if (!open_pipeline(g, kind, at, &p->draw[at])) return false;
         break;
     }

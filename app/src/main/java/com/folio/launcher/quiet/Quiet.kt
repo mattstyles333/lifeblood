@@ -12,11 +12,15 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 
+/** True while Lifeblood's screen saver shows: set by it alone. */
+@Volatile
+var bedsideShowing = false
+
 /**
  * The one gate for "never make a sound while I sleep": while [quiet], Lifeblood by itself makes no sound, no vibration
  * and lights no screen. Every new source of one asks it. An alarm the owner set in the Clock app is not Lifeblood's.
  */
-fun quiet(context: Context, bedside: Boolean = false): Boolean {
+fun quiet(context: Context, bedside: Boolean = bedsideShowing): Boolean {
     val app = context.applicationContext
     val filter = app.getSystemService(NotificationManager::class.java).currentInterruptionFilter
     val store = QuietStore(app)
