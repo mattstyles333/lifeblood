@@ -252,6 +252,19 @@ internal data class DiagnosticsBlock(val on: Boolean, val builtIn: Boolean, val 
 internal data class AboutBlock(val updates: UpdatesBlock?, val diagnostics: DiagnosticsBlock)
 
 @Serializable
+internal data class CountRow(val pkg: String, val label: String, val on: Boolean)
+
+/** [watch] is "exact" (Accessibility), "usage" or "none"; [why] says why there is no switch. */
+@Serializable
+internal data class LimitBlock(
+    val why: String,
+    val on: Boolean = false,
+    val minutes: Int = 9,
+    val apps: List<CountRow> = emptyList(),
+    val watch: String = "none",
+)
+
+@Serializable
 internal data class SettingsSlice(
     val trial: Boolean,
     val version: String,
@@ -267,6 +280,7 @@ internal data class SettingsSlice(
     val health: HealthBlock,
     val sounds: SoundsBlock?,
     val about: AboutBlock,
+    val limit: LimitBlock,
 )
 
 /** What Settings remembers between presses. It outlives the activity, so a dialog's answer finds it. */
@@ -404,6 +418,27 @@ internal object SettingsDesk {
             health = health(app, declared, now),
             sounds = if (trial) null else sounds(app, now),
             about = about(app, s),
+            limit = limit(app, s),
+        )
+    }
+
+    private fun limit(app: FolioApp, s: HomeUiState): LimitBlock {
+        val store = app.limit?.store ?: return LimitBlock(if (trial) "Comes with Opagent 3.0." else "Not available now.")
+        val counted = store.counted()
+        val listed = store.listed()
+        return LimitBlock(
+            why = "",
+            on = store.on,
+            minutes = store.minutes,
+            apps = s.apps.filter { it.packageName in listed }
+                .distinctBy { it.packageName }
+                .sortedWith(compareBy(Ranking.labelOrder()) { it.label })
+                .map { CountRow(it.packageName, it.label, it.packageName in counted) },
+            watch = when {
+                OpagentAccessibilityService.isBound() -> "exact"
+                Needs.hasUsageAccess(app) -> "usage"
+                else -> "none"
+            },
         )
     }
 

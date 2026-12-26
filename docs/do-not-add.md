@@ -25,6 +25,9 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   text is never logged: the now-playing metadata comes from the system's notification listener, and
   session data goes nowhere beyond the OpenCode calls described below.
 - No news or outside feeds (the Feed page shows only cards from the owner's own hub, `GET /v1/cards`).
+- Scroll limit (owner ask 2026-12-26: "is there an anti doom scroll feature we could build … send a vibrate and
+  progressively more/longer vibrate?"): off by default, only vibrates; no blocking, overlay, notification, foreground
+  service or polling, and no app name, time or count leaves the phone or reaches a log.
 - Icon packs, accounts, ads, network beyond Bing wallpaper, GitHub's releases API and Opagent's own
   release APK (self-update only, Settings › Updates and its `update/` package), OpenRouter (Jev +
   DeepSeek, only with the user's own key), the user's own OpenCode server — only the https address

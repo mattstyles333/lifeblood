@@ -40,6 +40,7 @@ One package per decision under `app/src/main/java/com/folio/launcher/`:
 - `feed/` — cached hub cards and pending seen/dismissed changes. Never log card text.
 - `gym/` — cached plan and optimistic workout log over the hub event queue; `home/GymPage.kt`, `health/GymHealth.kt`.
 - `routine/` — offline hub plan, wake and ticks, alarms and reminders; `home/DayPage.kt` shows the checklist and health.
+- `limit/` — the scroll limit (owner ask 2026-12-26, off by default, vibration only): pure rules, one store, the Accessibility or Usage access edge (`docs/system.md`).
 - `notify/` — Opagent posts notifications only for its routine reminders, the owner's hub `notify` items and send-approval notifications, on its own sound channels (one per role, `notify/SoundChannels.kt`); `notify/Approvals.kt` + the non-exported no-UI `ApprovalActivity` handle Send/Cancel through nonce-checked `PendingIntent.getActivity`. No other notifications, no foreground service.
 - `face/` — which home `MainActivity` draws (Classic or Blood): the ledger that counts Blood's failures, its watch on silent ones
   (including a blank frame) and the "Classic home" icon shortcut. Decided at process start (`docs/system.md`).
