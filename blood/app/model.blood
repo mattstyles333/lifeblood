@@ -81,7 +81,7 @@ pub struct PetSlice {
 }
 
 @derive(std.Json, std.Eq)
-pub struct Route { pub page: str = "", pub reset: bool = false, pub docket: bool = false }
+pub struct Route { pub page: str = "", pub reset: bool = false, pub docket: bool = false, pub away: bool = false }
 
 /// One slice, or none if the bytes aren't one. Nothing about them is logged.
 pub fn decode<T: std.Json>(data: [u8]) -> Option<T> {

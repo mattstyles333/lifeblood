@@ -99,8 +99,9 @@ internal data class HomeBlock(
     val mediaAccess: Boolean,
 )
 
+/** [state] is "not_set", "checking", "ok", "refused" or "unreachable". */
 @Serializable
-internal data class OpenCodeRow(val set: Boolean, val status: String, val ok: Boolean)
+internal data class OpenCodeRow(val set: Boolean, val status: String, val ok: Boolean, val state: String)
 
 @Serializable
 internal data class HubRow(val set: Boolean, val status: String, val syncing: Boolean, val notice: String)
@@ -457,13 +458,20 @@ internal object SettingsDesk {
             openCode = OpenCodeRow(
                 set = link != OpenCodeLink.NotSet,
                 status = when (link) {
-                    OpenCodeLink.NotSet -> "Not set up. Tap to connect."
-                    OpenCodeLink.Checking -> "Checking..."
+                    OpenCodeLink.NotSet -> ""
+                    OpenCodeLink.Checking -> "Checking…"
                     OpenCodeLink.Ok -> s.openCodeSummary
-                    OpenCodeLink.Unauthorized -> "Password refused. Tap to fix."
-                    OpenCodeLink.Unreachable -> "Not answering. Tap to check."
+                    OpenCodeLink.Unauthorized -> "It refused the password."
+                    OpenCodeLink.Unreachable -> "It isn't answering."
                 },
                 ok = link == OpenCodeLink.Ok,
+                state = when (link) {
+                    OpenCodeLink.NotSet -> "not_set"
+                    OpenCodeLink.Checking -> "checking"
+                    OpenCodeLink.Ok -> "ok"
+                    OpenCodeLink.Unauthorized -> "refused"
+                    OpenCodeLink.Unreachable -> "unreachable"
+                },
             ),
             hub = status?.let {
                 var line = HubText.statusLine(it, System.currentTimeMillis())
