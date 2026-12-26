@@ -58,12 +58,23 @@ vec3 as_land(vec3 c) {
 }
 
 // Light on the near ground, as ground.frag lights the hills: the sun's glow, the air, and the ground's own return.
-vec3 ground_light(vec3 n) {
+vec3 ground_light(vec3 n, float lit) {
     float facing = dot(n, f.key.xyz);
     vec3 fill = mix(f.ground.rgb * 0.5, f.sky.rgb, 0.5 + 0.5 * n.y);
     // A little less gold than the sun gives: a bright orange patch under him would read as a warning.
     vec3 sun = mix(f.left.rgb, vec3(dot(f.left.rgb, vec3(0.25, 0.60, 0.15))), 0.35);
-    return sun * max((facing + 0.12) / 1.12, 0.0) * 1.5 + fill * max(1.30 + 0.80 * facing, 0.6);
+    return sun * lit * max((facing + 0.12) / 1.12, 0.0) * 1.5 + fill * max(1.30 + 0.80 * facing, 0.6) * (1.0 - 0.45 * f.scene.z);
+}
+
+// How much of the sun reaches the near ground `below` its crest, and the hill's colour there: greyer in the shade, as
+// the hills are through the air, with no more colour at noon than they have.
+float ground_sun(float below) { return 1.0 - f.scene.z * (0.22 + 0.74 * smoothstep(0.02, 0.20, below)); }
+
+vec3 ground_tone(vec3 c, float lit) {
+    float grey = dot(c, vec3(0.25, 0.60, 0.15));
+    // Deeper under a high sun and by night, when the hill beside it is darker than its own light makes this.
+    float deep = 1.0 - 0.26 * (1.0 - f.scene.z) - 0.20 * f.scene.y;
+    return deep * mix(c, grey * mix(vec3(0.82, 1.02, 1.30), vec3(0.93, 1.04, 0.98), lit), mix(0.62, 0.24, lit));
 }
 
 void main() {
@@ -111,7 +122,7 @@ void main() {
         float broad = noise(swirl * q * 1.7), fine = noise(swirl * q * 6.0), grit = noise(swirl * q * 19.0);
         // Grass as on the hill beside it: clumps, and blades that stand up as short sharp strokes with dark between.
         vec2 up = vec2(at.x + 0.35 * at.z, at.y - 0.8 * at.z);
-        float blade = noise(vec2(up.x * 34.0 + 1.2 * fine + 3.0 * up.y, up.y * 19.0));
+        float blade = noise(vec2(up.x * 42.0 + 1.2 * fine + 3.0 * up.y, up.y * 24.0));
         float tuft = noise(swirl * up * vec2(17.0, 11.0) + 4.0);
         float sharp = smoothstep(0.36, 0.66, blade);
         // Grey-brown stone with dark seams breaks through in a few places.
@@ -121,10 +132,12 @@ void main() {
         float bare = smoothstep(0.64, 0.70, noise(swirl * q * 2.3 + 11.0) + 0.14 * (grit - 0.5) + 0.08 * (blade - 0.5));
         bare *= smoothstep(-0.9, -0.3, at.y);
         vec3 grass = f.right.rgb * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), broad * 0.6 + fine * 0.4);
-        grass *= (0.34 + 0.45 * tuft + 0.42 * sharp + 0.36 * fine) * 0.88;
+        // Broad patches of darker growth carry it, as on the hills, more than the single blades.
+        grass *= (0.40 + 0.26 * tuft + 0.20 * sharp + 0.34 * fine + 0.60 * smoothstep(0.25, 0.75, broad)) * 0.78;
         vec3 base = mix(grass, stone, bare);
         n = normalize(n + 0.50 * vec3(fine - 0.5, tuft - 0.5, grit - 0.5));
-        vec3 c = base * ground_light(n) * (0.70 + 0.30 * smoothstep(-1.4, -0.15, at.y));
+        float lit = ground_sun(0.08 - at.y + 0.22 * (broad - 0.5) + 0.35 * max(at.x - 0.35, 0.0) * -1.0);
+        vec3 c = ground_tone(base * ground_light(n, lit), lit) * (0.70 + 0.30 * smoothstep(-1.4, -0.15, at.y));
         c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8), ink.w) * smoothstep(-0.55, -0.15, at.y);
         // Opaque to its foot, which is below the window.
         colour = vec4(as_land(c) + (grit - 0.5) / 255.0, 1.0);
@@ -134,7 +147,8 @@ void main() {
         if (any(greaterThan(abs(strip - round(strip)), vec2(0.001)))) discard; // between two blades
         float shade = hash(strip + 3.0);
         vec3 base = f.right.rgb * mix(vec3(0.55, 0.70, 0.8), vec3(0.95, 0.94, 0.78), shade) * (0.40 + 0.50 * open_sky);
-        vec3 c = base * ground_light(normalize(normal));
+        float lit = ground_sun(0.08 - at.y);
+        vec3 c = ground_tone(base * ground_light(normalize(normal), lit), lit);
         colour = vec4(as_land(c), 1.0);
         return;
     }
