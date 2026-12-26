@@ -141,8 +141,7 @@ internal class PetFeed {
         null
     } else {
         // The weather is [petWeather]'s, 0 when unknown. The hat is December's.
-        // TODO(pet-feel): `feel` is the last argument here once `PetInput` has the field (branch feat/pet-feel).
-        PetInput(mood.state, weather, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
+        PetInput(mood.state, weather, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind, feel)
     }
 
     fun update(
