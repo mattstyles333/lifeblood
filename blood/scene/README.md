@@ -58,10 +58,43 @@ night, theme colours, marks), your `own[16]`, and the textures `atlas` (digits),
 the one pipeline named by `half_pipe` (1 + its number), drawn with `out.half` at half size and one sample; the others can
 then sample `earlier`. Depth is cleared each frame; draws run in the order added. `digit`, `time_distance` (with the
 minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
-`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast Rethink Sans, Workshop Gabarito (OFL).
+`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
+`shaders/cast-OFL.txt`), Workshop Gabarito (OFL).
 
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
 field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
+
+## Cast time
+
+The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
+`cast.blood` moves and lays it out; `shaders/cast.glsl` (shapes), `cast_1.frag` (the room) and `cast_0.frag` (the glass)
+draw it. No mesh, no ray march: the digits' distance field gives an outline, an outward way and so a rounded profile.
+
+- **Liquid**: low at 06:00, full by midnight, draining through the night. It tips with the phone, is pushed by the pager and
+  a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
+- **Views**: Sessions wears the digits down as one low vessel fills out, its top at the pet's feet; the app sheet sinks
+  them to the bottom edge, out of focus, with a glass bar on each floor mark; other pages keep window and floor.
+- **Weather**: rain runs down the window, snow, cold and rain soften its light; night is moonlight and a low lamp.
+- **Remake the digits**: `tools/digits.py MPLUSRounded1c-Black.ttf cast`. The shader grows the outline by 3.5 texels, and
+  `CAST_LEFT`, `CAST_WIDE`, `CAST_INK` in `cast.blood` are the grown ink's measures: update them with the face.
+
+### What a frame costs
+
+Two passes, no depth test, no multisampling, nothing allocated per frame: one triangle at half size (room, floor,
+shadows, the red thrown on the floor) and one at full size (glass, over that picture).
+
+| per pixel | atlas and picture reads | on 1080x2340 |
+| --- | --- | --- |
+| full size, outside the clock's box | 1 | about a third of the picture |
+| full size, in the box, beside the glass | 1 + 4 a digit cell it lies in (1 or 2) | |
+| full size, on the glass | 1 + the same twice (front and back face) | at most about 17 |
+| half size, wall | the digits' shadow: 4 to 8 | 632,000 pixels in all |
+| half size, floor near the digits | reflection, thrown light, contact: 12 to 24 | |
+
+Roughly 25 million reads a frame at full size and 8 million at half. A blend of two minutes doubles a changing digit's
+reads for 0.7 s; the half way into Sessions draws both shapes. The dearer part on the glass is arithmetic (value noise,
+three looks at the mirrored room). On the desk build (llvmpipe) a frame takes about what Glass takes (42 ms to 41 ms)
+and the GPU holds 33 MB at 1080x2340. **Not measured on a phone.**
 
 ## Build
 
