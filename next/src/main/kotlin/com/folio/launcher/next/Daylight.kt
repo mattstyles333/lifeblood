@@ -30,7 +30,10 @@ internal fun daylight(app: FolioApp, nowMs: Long = System.currentTimeMillis()): 
     val weather = app.weather.now()?.takeIf { it.place.equals("here", true) || it.place.equals(at?.name, true) }
     val rise = weather?.sunriseMs?.let(::time)
     val set = weather?.sunsetMs?.let(::time)
-    if (rise != null && set != null && rise < set) return now >= rise && now < set
+    // Far north in summer the sun sets after midnight. Equal times are a day or night with no end: worked out below.
+    if (rise != null && set != null && rise != set) {
+        return if (rise < set) now >= rise && now < set else now >= rise || now < set
+    }
 
     val place = (listOfNotNull(at) + places).firstOrNull { it.lat != null && it.lon != null }
     if (place != null) return sunUp(place.lat!!, place.lon!!, nowMs)

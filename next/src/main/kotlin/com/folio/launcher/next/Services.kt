@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.res.Resources
 import androidx.core.content.edit
 import androidx.lifecycle.SavedStateHandle
-import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.R
@@ -76,9 +75,13 @@ enum class Theme(val wire: String, val scene: Int, val title: String, private va
  */
 private val READY = setOf(Theme.SIGNAL, Theme.LAND, Theme.GLASS)
 
-/** "Day and night": Strand by day, Cast after. Not in the trial, and not until both of its looks are ready. */
+/** "Day and night": Strand by day, Cast after. Not until both of its looks are ready. */
 private const val AUTO = "auto"
-private val AUTO_READY = !BuildConfig.TRIAL && Theme.STRAND in READY && Theme.CAST in READY
+private val AUTO_READY = Theme.STRAND in READY && Theme.CAST in READY
+
+/** [wire] as a choice that can be worn: itself, or Signal where its look (or "Day and night") isn't finished. */
+private fun wearable(wire: String?): String =
+    if (wire == AUTO && AUTO_READY) AUTO else (Theme.of(wire).takeIf { it in READY } ?: Theme.SIGNAL).wire
 
 /** What is on: [theme] is [chosen] resolved for the moment; [night] is the Workshop's. */
 internal data class Worn(val theme: Theme, val chosen: String, val night: Boolean) {
@@ -97,8 +100,7 @@ internal class ThemeStore(context: Context, private val day: () -> Boolean) {
         if (AUTO_READY && !prefs.getBoolean(MOVED, false)) {
             prefs.edit { putString(KEY, AUTO).putBoolean(MOVED, true) }
         }
-        val saved = prefs.getString(KEY, null)
-        return if (saved == AUTO && AUTO_READY) AUTO else Theme.of(saved).wire
+        return wearable(prefs.getString(KEY, null))
     }
 
     private fun resolve(): Worn {
@@ -113,14 +115,11 @@ internal class ThemeStore(context: Context, private val day: () -> Boolean) {
         _worn.value = resolve()
     }
 
-    /** A name nobody knows changes nothing. The trial keeps to its three. */
+    /** A name nobody knows changes nothing; a look that isn't finished becomes one that is. */
     fun choose(wire: String) {
-        val known = if (wire == AUTO) AUTO_READY else {
-            Theme.entries.any { it.wire == wire && (!BuildConfig.TRIAL || it.scene <= Theme.GLASS.scene) }
-        }
-        if (!known) return
-        chosen = wire
-        prefs.edit { putString(KEY, wire) }
+        if (wire != AUTO && Theme.entries.none { it.wire == wire }) return
+        chosen = wearable(wire)
+        prefs.edit { putString(KEY, chosen) }
         look()
     }
 
