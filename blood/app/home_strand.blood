@@ -504,7 +504,12 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                     if size <= least { break }
                     size = std.num.max<f32>(size - 1.0, least)
                 }
-                if found || count == 3 { break }
+                if found { break }
+                // No room for the third: it stays on two, cut.
+                if count == 3 {
+                    count = 2
+                    break
+                }
                 count = 3
             }
         }
