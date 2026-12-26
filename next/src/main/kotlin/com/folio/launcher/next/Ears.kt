@@ -27,7 +27,8 @@ internal class Ears(
     val state: StateFlow<State> = _state
     private var hex: Hex? = null
 
-    private val audio = context.getSystemService(AudioManager::class.java)
+    // Lazy: the activity builds this class as a field, before it has a base context to ask for services.
+    private val audio by lazy { context.getSystemService(AudioManager::class.java) }
     // A call ends the phrase. No audio focus is asked for: Hex is another app, and may ask for it or stop on losing it.
     private val calls = AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) off() }
     private var holding = false
