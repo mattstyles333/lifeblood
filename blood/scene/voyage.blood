@@ -1,27 +1,350 @@
-/// Voyage: a small ship on its way through space. A placeholder yet: black, the time, and a bead for each mark.
+/// Voyage: a small ship on its way through space, past worlds that never come round twice. This lays the journey out
+/// from the date and the second, so the same moment looks the same after a restart, and flies the ship by the
+/// interface. The look is `shaders/voyage_<n>`: 0 stars, sun and worlds, 1 the time in moon rock, 2 the ships.
+///
+/// The marks, as this scene reads them: a coming mark (3) is a world, centred in its box and as wide as the box's
+/// shorter side, so the interface makes it larger as its time nears (two at most); a working mark (2) with a box is an
+/// escort at its left end, and with none the working agents fly in formation behind the ship (five at most); an ask (1)
+/// is where the ship comes to wait, just above its box; a new done mark (4) sends one escort peeling off.
 namespace scene
+
+priv const VOYAGE_BODIES: u64 = 6
+priv const VOYAGE_STARS: u32 = 81
+priv const VOYAGE_PEEL: f32 = 3.5
+/// Seconds a great world stays, and how long one takes to come in while the last leaves.
+priv const GREAT_PASS: f64 = 1500.0
+priv const GREAT_TURN: f32 = 240.0
+/// The same for the moon that keeps a corner.
+priv const MOON_PASS: f64 = 620.0
+priv const MOON_TURN: f32 = 100.0
+/// The little moons of the road to a coming world.
+priv const ROAD: u32 = 5
+/// Where the pilot's feet are in the model, and their height in model units: they sit up, arms over the collar.
+priv const SEAT: f32 = 0.29
+priv const SITS: f32 = 0.56
+/// Kinds of world, as `shaders/voyage_0.frag` paints them.
+priv const ICE: u32 = 1
+priv const BANDS: u32 = 2
+priv const OCEAN: u32 = 3
+priv const RUST: u32 = 4
+priv const MOON: u32 = 5
+priv const PALE_BANDS: u32 = 6
+
+/// One world in the picture: its place and radius in pixels.
+@repr(C)
+@derive(Copy)
+struct Orb { x: f32 = 0.0, y: f32 = 0.0, r: f32 = 0.0, kind: u32 = 0, seed: f32 = 0.0, tilt: f32 = 0.0, ring: f32 = 0.0, here: f32 = 0.0, depth: f32 = 0.0 }
 
 /// What Voyage remembers between frames.
 @repr(C)
-struct Voyage { time: f32 }
+struct Voyage {
+    /// The day and the second of it, as the host last said them; 0 and 0 until it has.
+    day: u32
+    second: f32
+    /// Where the pager was, and the ship's roll, sprung after it and the lean.
+    page: f32
+    roll: f32
+    /// Done marks last seen, and how far the escort that is leaving has got.
+    done: u32
+    peel: f32
+    time: f32
+    /// A finger's nudge.
+    nudge: f32
+}
 
-fn Voyage.new() -> Voyage { Voyage { time: 0.0 } }
+fn Voyage.new() -> Voyage { Voyage { day: 0, second: 0.0, page: 0.0, roll: 0.0, done: 0, peel: 1.0, time: 0.0, nudge: 0.0 } }
 
-fn Voyage.advance(mut k: Voyage, state: State, b: Boards, dt: f32) { k.time = b.time }
+fn Voyage.advance(mut k: Voyage, state: State, b: Boards, dt: f32) {
+    k.time = b.time
+    let moved = if dt > 0.0 { (state.page - k.page) / dt } else { 0.0 }
+    k.page = state.page
+    let to = std.num.clamp(-moved * 0.20 - state.pointer_x * 0.16, -0.45, 0.45)
+    k.roll += (to - k.roll) * (1.0 - (-(dt * 3.0)).exp())
+    k.nudge = std.num.max(k.nudge - dt * 0.7, 0.0)
+    let done = counted(b, KIND_DONE)
+    if done > k.done { k.peel = 0.0 }
+    k.done = done
+    k.peel = std.num.min(k.peel + dt / VOYAGE_PEEL, 1.0)
+}
 
-fn Voyage.settle(mut k: Voyage, state: State, b: Boards) { k.time = 0.0 }
+fn Voyage.settle(mut k: Voyage, state: State, b: Boards) {
+    k.time = 0.0
+    k.page = state.page
+    k.roll = 0.0
+    k.done = counted(b, KIND_DONE)
+    k.peel = 1.0
+    k.nudge = 0.0
+}
 
-fn Voyage.touch(mut k: Voyage, aspect: f32, x: f32, y: f32) {}
+fn Voyage.touch(mut k: Voyage, aspect: f32, x: f32, y: f32) { k.nudge = 1.0 }
+
+/// The wall clock: days since 1970 and seconds into the day, local.
+@export("scene_world_voyage_moment")
+pub fn world_voyage_moment(mut w: World, day: u32, second: f32) -> u32 {
+    w.voyage.day = day
+    w.voyage.second = sane(second, 0.0, 90000.0)
+    1
+}
+
+/// Where the ship puts its pilot, for a window of `width` by `height`: their feet across and down and their height,
+/// as fractions of the window.
+@export("scene_world_voyage_seat")
+pub fn world_voyage_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 {
+    if width == 0 || height == 0 { return 0 }
+    let wide = width.to_f32()
+    let tall = height.to_f32()
+    let ship = voyage_view(w.voyage, w.boards, w.pointer_x.x, w.pointer_y.x, wide, tall).ship
+    // The seat of the model, turned as `shaders/voyage_2.frag` turns it.
+    let yaw = -0.45 - 0.75 * w.boards.needs.x
+    let (cy, sy) = (std.f32.cos(yaw), std.f32.sin(yaw))
+    let (cp, sp) = (std.f32.cos(0.22), std.f32.sin(0.22))
+    let (cr, sr) = (std.f32.cos(ship.w), std.f32.sin(ship.w))
+    let x = -0.1 * cy
+    let z = 0.1 * sy
+    let y = SEAT * cp - z * sp
+    out = V4 {
+        x: (ship.x + (x * cr - y * sr) * ship.z) / wide
+        y: (ship.y - (x * sr + y * cr) * ship.z) / tall
+        z: SITS * ship.z / tall
+        w: 1.0
+    }
+    1
+}
+
+/// What the camera sees and where the ship flies in it: the one place that knows the point of view. A seat in the
+/// cockpit would be another answer from here; the worlds and the figures would not know.
+@repr(C)
+@derive(Copy)
+struct View {
+    /// Centre and pixels a unit, then its roll.
+    ship: V4
+    /// How far the far things stand off their places for the way the camera leans, in pixels.
+    lean_x: f32
+    lean_y: f32
+}
+
+fn voyage_view(k: Voyage, b: Boards, lean_x: f32, lean_y: f32, w: f32, h: f32) -> View {
+    let home = b.views[0].x
+    let sessions = b.views[1].x
+    let away = std.num.clamp(b.views[2].x + b.views[3].x, 0.0, 1.0)
+    let all = std.num.max(home + sessions + away, 0.001)
+    // Home: over the figures' foot. Sessions: small and far, high up. Apps and the rest: out of the way.
+    let x = (0.52 * home + 0.80 * sessions + 0.86 * away) / all
+    let y = (0.462 * home + 0.085 * sessions + 0.055 * away) / all
+    let size = (0.168 * home + 0.072 * sessions + 0.055 * away) / all
+    let cx = x * w
+    let cy = y * h
+    // Asked: it comes down to wait just above the question.
+    let needs = b.needs.x * home
+    for i in 0..b.told.mark_count.to_u64() {
+        let m = b.marks[i]
+        if m.kind != 1u32 || !(m.w > 0.0) { continue }
+        let wait = std.num.max(m.y * h - size * w * 0.85, 0.2 * h)
+        cx += ((m.x + 0.5 * m.w) * w - cx) * needs
+        cy += (wait - cy) * needs
+        break
+    }
+    // It never rides quite still: a slow swell, and a hop under a finger.
+    let t = k.time
+    let pace = 1.0 - 0.6 * b.needs.x
+    cx += std.f32.sin(t * 0.31067) * size * w * 0.09 * pace
+    cy += std.f32.sin(t * 0.46949) * size * w * 0.11 * pace - std.f32.sin(k.nudge * 3.14159) * size * w * 0.12
+    View {
+        ship: V4 { x: cx, y: cy, z: size * w, w: k.roll + 0.04 * std.f32.sin(t * 0.23038) - 0.06 }
+        lean_x: -lean_x * w * 0.014, lean_y: lean_y * w * 0.014
+    }
+}
+
+/// A number in 0..1 that is always the same for the same `n`.
+priv fn chance(n: u32) -> f32 {
+    let x = (n ^ (n >> 16)).wrapping_mul(0x7feb352du32)
+    let y = (x ^ (x >> 15)).wrapping_mul(0x846ca68bu32)
+    ((y ^ (y >> 16)) >> 8).to_f32() / 16777216.0
+}
+
+/// Which pass of a lane this is and how many seconds into it, counted from one start for ever: no day ends it, so
+/// midnight is like any other moment.
+priv fn pass_of(k: Voyage, period: f64, lag: f64) -> (u64, f32) {
+    let turns = (k.day.to_f64() * 86400.0 + k.second.to_f64()) / period + lag
+    let whole = turns.to_u64()
+    (whole, ((turns - whole.to_f64()) * period).to_f32())
+}
+
+priv fn picked(whole: u64, lane: u32) -> u32 { (whole & 0xffffffu64).to_u32().wrapping_mul(2654435761u32) ^ lane.wrapping_mul(668265263u32) }
+
+/// The great world of pass `whole`: mostly out of the picture, low on the right, its top below the figures. `through`
+/// is how far it is through its stay.
+priv fn great(whole: u64, through: f32, w: f32, h: f32) -> Orb {
+    let p = picked(whole, 1u32)
+    // Turn and turn about, so that two in a row are never alike.
+    let c = chance(p.wrapping_add(7u32))
+    let kind = if (whole & 1u64) == 0 { if c < 0.72 { BANDS } else { PALE_BANDS } } else if c < 0.45 { OCEAN } else if c < 0.75 { RUST } else { ICE }
+    let ringed = kind == BANDS || kind == PALE_BANDS || kind == ICE && chance(p.wrapping_add(8u32)) < 0.7
+    let r = w * (0.96 + 0.20 * chance(p.wrapping_add(2u32))) * (0.96 + 0.08 * through)
+    let top = h * (0.445 + 0.055 * chance(p.wrapping_add(3u32)))
+    Orb {
+        x: w * (1.06 + 0.16 * chance(p.wrapping_add(4u32)) - 0.05 * through)
+        y: top + r, r, kind
+        seed: chance(p.wrapping_add(5u32)) * 7.0
+        tilt: -0.44 + 0.14 * chance(p.wrapping_add(6u32))
+        ring: if ringed { 1.0 } else { 0.0 }
+        here: 1.0, depth: 40.0
+    }
+}
+
+/// The worlds of this moment, farthest first: a great one, at times a moon in a corner, and one for each of the next
+/// two coming events. `road` comes back with where the first of those stands and how much of it there is.
+priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs: [Orb; 6], mut road: V4) -> u64 {
+    let home = b.views[0].x
+    // The coming events' own, beside their words.
+    let spot = [Orb {}; 2]
+    let coming: u64 = 0
+    for i in 0..b.told.mark_count.to_u64() {
+        let mark = b.marks[i]
+        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 2 { continue }
+        let right = (mark.x + mark.w) * w
+        let room = std.num.max(w * 0.99 - right - w * 0.04, w * 0.05)
+        let r = std.num.min(if coming == 0 { w * 0.175 } else { w * 0.11 }, room * 0.5)
+        spot[coming] = Orb {
+            x: std.num.min(right + w * 0.04 + r + (if coming == 0 { w * 0.04 } else { 0.0 }), w - r * 0.8)
+            y: mark.y * h + 0.5 * mark.h * h, r
+            kind: if coming == 0 { OCEAN } else { RUST }, seed: 1.7 + coming.to_f32() * 2.2, tilt: 0.2
+            // A ring below nothing marks it for the shader: it is lit from the front, so that it reads small.
+            ring: -1.0, here: 2.0 * mark.weight, depth: 0.0
+        }
+        coming += 1
+    }
+    if coming == 2 {
+        let apart = (spot[0].y - spot[1].y).abs()
+        if spot[0].r + spot[1].r > apart * 0.96 {
+            let less = apart * 0.96 / (spot[0].r + spot[1].r)
+            spot[0].r *= less
+            spot[1].r *= less
+        }
+    }
+
+    let n: u64 = 0
+    let (whole, into) = pass_of(k, GREAT_PASS, 0.37)
+    let turn = smoothstep(0.0, GREAT_TURN, into)
+    let now = great(whole, into / GREAT_PASS.to_f32(), w, h)
+    if turn < 1.0 {
+        // It comes from far off behind the one that is leaving.
+        let near = turn * turn
+        now.x = w * 0.90 + (now.x - w * 0.90) * near
+        now.y = h * 0.60 + (now.y - h * 0.60) * near
+        now.r *= 0.10 + 0.90 * near
+        now.here = smoothstep(0.0, 0.12, turn)
+    }
+    // Room for the road of coming worlds: the great one sinks until there is clear sky round each.
+    for i in 0..coming {
+        let s = spot[i]
+        let reach = now.r * (if now.ring > 0.5 { 1.12 } else { 1.0 }) + s.r + w * 0.05
+        let across = s.x - now.x
+        let least = s.y + std.num.max(reach * reach - across * across, 0.0).sqrt()
+        now.y += std.num.max(least - now.y, 0.0) * std.num.min(s.here * 0.5, 1.0) * home
+    }
+    orbs[n] = now
+    n += 1
+    if turn < 1.0 {
+        let old = great(whole - 1, 1.0, w, h)
+        old.y += turn * turn * h * 0.75
+        old.x += turn * turn * w * 0.35
+        old.depth = 30.0
+        orbs[n] = old
+        n += 1
+    }
+
+    // A moon that keeps a corner for a while: across from where the sun stood when it came.
+    let (m, gone) = pass_of(k, MOON_PASS, 0.61)
+    let p = picked(m, 5u32)
+    let began = ((m.to_f64() - 0.61) * MOON_PASS / 86400.0)
+    let sun_right = voyage_sun((began - began.floor()).to_f32()).x >= 0.0
+    let there = smoothstep(0.0, MOON_TURN, gone) * (1.0 - smoothstep(MOON_PASS.to_f32() - MOON_TURN, MOON_PASS.to_f32(), gone))
+    // Not while two great worlds are about.
+    let alone = smoothstep(0.0, GREAT_TURN * 0.5, into - GREAT_TURN) * (1.0 - smoothstep(GREAT_PASS.to_f32() - 60.0, GREAT_PASS.to_f32(), into))
+    if chance(p.wrapping_add(9u32)) < 0.75 && there * alone > 0.001 {
+        let r = w * (if sun_right { 0.070 + 0.015 * chance(p.wrapping_add(1u32)) } else { 0.20 + 0.06 * chance(p.wrapping_add(1u32)) })
+        let off = 1.0 - there * alone
+        let x = if sun_right { -w * 0.01 - off * (r * 2.6) } else { w * 0.90 + off * (r * 2.6) }
+        let y = h * (if sun_right { 0.447 } else { 0.092 } + 0.02 * chance(p.wrapping_add(3u32)))
+        orbs[n] = Orb { x: x + (gone / MOON_PASS.to_f32() - 0.5) * w * 0.05, y, r, kind: MOON, seed: chance(p.wrapping_add(5u32)) * 7.0, here: 1.0, depth: 20.0 }
+        // Lists and words that reach over there have the room.
+        orbs[n].here = if sun_right && coming > 0 && spot[0].y - spot[0].r < y + r * 1.6 { 0.0 } else { 1.0 }
+        n += 1
+    }
+
+    for i in 0..n {
+        orbs[i].x += view.lean_x * (if orbs[i].depth > 25.0 { 0.5 } else { 1.0 })
+        orbs[i].y += view.lean_y * (if orbs[i].depth > 25.0 { 0.5 } else { 1.0 })
+    }
+    road = V4 {}
+    for i in 0..coming {
+        if n >= VOYAGE_BODIES { break }
+        orbs[n] = spot[i]
+        // It gives way where the ship comes down to it.
+        let dx = spot[i].x - view.ship.x
+        let dy = spot[i].y - view.ship.y
+        let clear = (dx * dx + dy * dy).sqrt() - spot[i].r - 1.2 * view.ship.z
+        orbs[n].here *= smoothstep(-0.6 * view.ship.z, 0.2 * view.ship.z, clear)
+        n += 1
+    }
+    if coming > 0 { road = V4 { x: spot[0].x - spot[0].r * 0.75, y: spot[0].y - spot[0].r * 0.75, z: std.num.min(spot[0].here * 0.5, 1.0) * home, w: 0.0 } }
+    n
+}
+
+/// Towards the sun, by the hour: left and low at dawn, high and behind us by day, right and low at dusk, and behind the
+/// worlds at night.
+fn voyage_sun(day: f32) -> math.Vec3 {
+    let turn = std.f32.TAU * (day - 0.25)
+    let up = std.f32.sin(turn)
+    let east = std.f32.cos(turn)
+    let noon = std.num.max(up, 0.0)
+    let night = std.num.max(-up, 0.0)
+    math.Vec3.new(-east * 0.95 + 0.45 * noon - 0.45 * night, 0.20 + 0.40 * noon + 0.35 * night, 0.36 + 0.34 * noon - 0.85 * night).normalize_or_zero()
+}
 
 fn voyage_plan(mut p: Plan) {
-    p.pipe[0] = Pipe {}
+    p.samples = 1
+    p.tex_w = VTEX_W.to_u32()
+    p.tex_h = VTEX_H.to_u32()
+    p.pipe[0] = Pipe { blend: BLEND_OVER }
+    p.pipe[1] = Pipe { blend: BLEND_OVER }
+    p.pipe[2] = Pipe { blend: BLEND_OVER }
 }
 
 fn voyage_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
 
-fn voyage_bake(seed: u32, mut rgba: [u8]) {}
-
 fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let w = out.shared.screen.x
+    let h = out.shared.screen.y
     out.clear = rgb(0x000000, 1.0)
-    out.add(0, 0, 3, 1)
+    let view = voyage_view(k, b, out.shared.mood.z, out.shared.mood.w, w, h)
+    let orbs = [Orb {}; 6]
+    let road = V4 {}
+    let n = k.worlds(b, view, w, h, mut orbs, mut road)
+    for i in 0..n {
+        let o = orbs[i]
+        out.own[i * 2] = V4 { x: o.x, y: o.y, z: std.num.max(o.r, 1.0), w: o.kind.to_f32() }
+        out.own[i * 2 + 1] = V4 { x: o.seed, y: o.tilt, z: o.ring, w: o.here }
+    }
+    let working = std.num.min(std.num.max(state.agents, counted(b, KIND_WORKING)), 5u32)
+    out.own[12] = V4 { x: k.peel, y: working.to_f32(), z: road.x, w: road.y }
+    let sun = voyage_sun(state.time_of_day)
+    // The worlds are lit from well to the side whatever the hour, so a good part of each is in its own night.
+    let light = math.Vec3.new(sun.x * 0.45 - 0.34, 0.50, std.num.clamp(sun.z - 0.5, -0.62, -0.22)).normalize_or_zero()
+    out.own[13] = V4 { x: light.x, y: light.y, z: light.z, w: road.z }
+    // Black behind the apps and lists; the journey goes on, quietly.
+    let dim = 1.0 - 0.45 * b.views[1].x - 0.72 * b.views[2].x - 0.6 * b.views[3].x
+    out.own[14] = V4 { x: sun.x, y: sun.y, z: sun.z, w: std.num.clamp(dim, 0.2, 1.0) }
+    out.own[15] = view.ship
+
+    out.add(0, 0, VOYAGE_STARS * 6, 1)
+    out.add(0, VOYAGE_STARS * 6, n.to_u32() * 6, 1)
+    if road.z > 0.001 { out.add(0, (VOYAGE_STARS + 6u32) * 6, ROAD * 6, 1) }
+    if b.stood[2].x > 0.0 || b.clock[2].x > 0.0 { out.add(1, 0, 36, 1) }
+    out.add(2, 0, working * 6, 1)
+    if k.peel < 1.0 { out.add(2, 30, 6, 1) }
+    out.add(2, 36, 6, 1)
+    out.add(2, 42, 6, 1)
+    out.after = 1
 }
