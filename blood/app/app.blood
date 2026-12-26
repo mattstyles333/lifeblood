@@ -105,9 +105,9 @@ needs { Host, Wall, ui.WindowHost } {
         app.ready = true
         let _ = kit.fonts(handle)
     }
-    let more = app.take(handle, ev, text)
-    // Search may rebuild its list here, under a finger that has just come down on a row.
+    // Either of these may rebuild Search's list under a finger that has just come down on a row.
     let rows = app.frame.screens.search.rows()
+    let more = app.take(handle, ev, text)
     app.frame.obey(mut app.surface.inner.window)
     if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     // A hold in Settings and the row in About both change it; the meter starts again when it is turned on.
@@ -263,6 +263,10 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         app.reader.clear()
         return 0
     }
+    // What these press, no finger came down on.
+    if ev.kind == ui.android.EV_ACCESS_ACTION || ev.kind == ui.engine.EV_A11Y_ACTION || ev.kind == ui.engine.EV_KEY {
+        app.frame.screens.search.no_finger()
+    }
     if ev.kind == ui.android.EV_ACCESS_ACTION {
         app.read_action(ev, data)
         return 0
@@ -308,7 +312,9 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         if !unseen { ui.android.route(mut app.surface.inner.window, mut app.frame, ev) }
         let stopped = app.stopped
         app.stopped = false
-        return if app.frame.finger_down(mut app.surface.inner.window, x, y, ev.t_ns, stopped) { ui.android.REQ_CAPTURE } else { 0 }
+        let capture = app.frame.finger_down(mut app.surface.inner.window, x, y, ev.t_ns, stopped)
+        app.frame.screens.search.came_down(app.frame.finger.id)
+        return if capture { ui.android.REQ_CAPTURE } else { 0 }
     }
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     if ev.kind == ui.engine.EV_RESIZE {
@@ -317,6 +323,10 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         app.frame.c.height = size.h
         app.frame.drop_finger(mut app.surface.inner.window)
         app.frame.settle(mut app.surface.inner.window)
+    }
+    // TalkBack's click on the field: it has the cursor already or has just got it, and its keyboard is asked for again.
+    if ev.kind == ui.engine.EV_A11Y_ACTION && app.field() is .Some((i, id)) && ui.engine.a11y_event_id(ev) == id {
+        app.frame.out.send(.Field { name: app.frame.c.fields.name(i) })
     }
     0
 }
@@ -595,6 +605,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)
+    app.frame.screens.search.drew()
     app.warm(handle, ev.t_ns)
 
     let at = app.frame.at(app.surface.inner.window)

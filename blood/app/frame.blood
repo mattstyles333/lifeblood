@@ -30,6 +30,8 @@ pub struct Frame {
     keys: f32 = 0.0
     /// A field to put the cursor in once it is there.
     wants: str = ""
+    /// A menu took the cursor from Search while its keyboard was up.
+    had_keys: bool = false
     /// The look, and any change from one theme to another. `c.look` is what it gives for this frame.
     shift: kit.Shift
     /// `c.look` still has to follow `shift`.
@@ -530,7 +532,10 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
         hold_at(mut w, layer_id(rank), .Scale, 1.0 - SHRINK / 2.0)
     }
     // The menu covers the field it was opened from, so the keyboard goes.
-    if layer is .Menu { f.blur(mut w) }
+    if layer is .Menu {
+        f.had_keys = f.open[Layer.Search.rank()] && f.c.keyboard > 0.0
+        f.blur(mut w)
+    }
     f.open[rank] = true
     f.drawn[rank] = true
     // Search is the bar lifted: it is all there at once and moves itself (search.follow), both ways.
@@ -555,6 +560,11 @@ pub fn Frame.close_layer(mut f: Frame, mut w: ui.Scene<Msg>, rank: u64) {
     // Nor one on it, which is on its way out.
     f.drop_drag(mut w)
     f.blur(mut w)
+    // The menu is gone and Search is still there: its field takes the cursor back.
+    if rank == Layer.Menu.rank() && f.had_keys {
+        f.had_keys = false
+        if f.open[Layer.Search.rank()] { f.wants = "search" }
+    }
     w.invalidate()
 }
 
@@ -639,6 +649,7 @@ priv fn Frame.moves(mut f: Frame, mut w: ui.Scene<Msg>) {
             .Theme { to } => f.choose_theme(to, f.finger.x, f.finger.y, w.now_ns)
             .Auto => f.choose_auto()
             .Listen => next.search.listen(mut f.screens.search)
+            .Leaving => { f.had_keys = false }
         }
         w.invalidate()
     }
