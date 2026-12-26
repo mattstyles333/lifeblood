@@ -7,6 +7,8 @@ pub enum Msg {
     /// A session's own number on the board.
     Open { n: u64 }
     Poke
+    /// A line of the owner's day, to where it comes from: "health" or "limit".
+    About { to: str }
     Pick { to: u64 }
 }
 
@@ -17,8 +19,8 @@ const NAMES: [str; 3] = ["Bloody", "Gimbal", "Oxide"]
 /// The box kept for him, as part of the window's height. With large words he has less.
 const ROOM: f32 = 0.37
 const ROOM_LARGE: f32 = 0.24
-/// Kept under the last row, so that the page marks never lie over it.
-const MARKS: f32 = 72.0
+/// Kept under the last row, inside the scroll.
+const END: f32 = 16.0
 /// The most sessions named under him.
 const MOST_WAITING: u64 = 1
 const MOST_RUNNING: u64 = 2
@@ -27,21 +29,25 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pet = c.model.pet
     let pad = ui.Insets { top: c.top }
-    v.scroll("page", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
+    // The scroll ends above the page marks. Under it lies the same ground the words stand on, down to the bottom.
+    let under = c.bottom + next.MARKS_CLEAR
+    v.scroll("page", ui.Box { w: .Fill, h: .Fixed { pt: c.height - under }, pad }) { mut v =>
         let room = (if look.pt(15.0) > 20.0 { ROOM_LARGE } else { ROOM }) * c.height
         let label = if pet.state.is_empty() { pet.name.clone() } else { "${pet.name}, ${pet.state}" }
         // Never seen: he is behind it. A press is a touch for him, and TalkBack reads it as him.
         kit.row(mut v, look, "him", label, .Poke) { mut v => v.spacer("room", .Fill, .Fixed { pt: room }) }
-        // The words have the pages' quiet ground, from under him to the bottom of the window.
+        // The words have the pages' quiet ground, from under him down.
         v.stack("low", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            v.spacer("least", .Fill, .Fixed { pt: std.num.max<f32>(c.height - c.top - room, 0.0) })
+            v.spacer("least", .Fill, .Fixed { pt: std.num.max<f32>(c.height - c.top - room - under, 0.0) })
             kit.veil(mut v, look, "veil")
-            let inset = ui.Insets { left: look.page_pad, top: kit.VEIL_TOP, right: look.page_pad, bottom: c.bottom + MARKS }
+            let inset = ui.Insets { left: look.page_pad, top: kit.VEIL_TOP, right: look.page_pad, bottom: END }
             v.col("words", ui.Box { w: .Fill, h: .Hug, gap: look.gap, pad: inset }) { mut v =>
                 v.col("head", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     kit.text(mut v, look, "title", .Title, pet.name)
                 }
                 work(board, c, mut v)
+                day(c, mut v, "health", "Opens Health")
+                day(c, mut v, "limit", "Opens the scroll limit")
                 if !pet.around.is_empty() { kit.text(mut v, look, "around", .Body, pet.around) }
                 let on = 0u64
                 for i in 0..3u64 { if NAMES[i] == pet.name { on = i } }
@@ -50,6 +56,29 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
                 if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
             }
         }
+    }
+    v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        v.decorative()
+        v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: under }, style: v.style(ui.Style { bg: .Some(look.panel) }) })
+    }
+}
+
+/// The owner's day, the lines that open `to` as one press.
+priv fn day(c: next.Ctx, mut v: ui.View<Msg>, to: str, opens: str) {
+    let words: Vec<str> = []
+    for i in 0..c.model.pet.day.len() {
+        if c.model.pet.day[i].to == to { words.push(c.model.pet.day[i].words.clone()) }
+    }
+    if words.is_empty() { return }
+    let said = "${std.text.join(words, ". ")}. $opens"
+    kit.row(mut v, c.look, to, said, .About { to: to.clone() }) { mut v =>
+        v.col("lines", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.decorative()
+            for i in 0..words.len() {
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "line", .Body, words[i]) }
+            }
+        }
+        kit.text_end(mut v, c.look, "go", .Body, "›", .Soft)
     }
 }
 

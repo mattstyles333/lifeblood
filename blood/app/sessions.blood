@@ -245,8 +245,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("top", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: look.page_pad, top: c.top + 24.0, right: look.page_pad, bottom: c.bottom } }) { mut v =>
             v.spacer("room", .Fill, .Fixed { pt: 0.0 })
         }
-        v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 16.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad - INSET, top: 8.0, right: look.page_pad - INSET, bottom: c.bottom + 24.0 } }) { mut v =>
+        v.col("over", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top + 16.0, right: 0.0, bottom: c.bottom + next.MARKS_CLEAR } }) { mut v =>
+            v.scroll("list", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: look.page_pad - INSET, top: 8.0, right: look.page_pad - INSET, bottom: 24.0 } }) { mut v =>
                 let asks = b.waiting.len()
                 set_in(mut v, look, "above") { mut v =>
                     kit.heading(mut v, look, "head", .Title, "Sessions")

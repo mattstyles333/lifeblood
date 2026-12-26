@@ -63,3 +63,14 @@ internal fun step(was: Stretch, counting: Boolean, at: Long, limitMs: Long, ring
     }
     return Step(next, buzz, at + (due - spent).coerceAtLeast(0))
 }
+
+/** What a stretch has come to, for looking only. */
+internal data class Standing(val spentMs: Long, val over: Boolean)
+
+/** Null when there is none: nothing counted, away long enough to start over, or counting with no word for too long. */
+internal fun Stretch.standing(at: Long, limitMs: Long): Standing? {
+    if (awayAt != null && at - awayAt >= AWAY_RESET_MS) return null
+    if (since != null && at - since > limitMs + AWAY_RESET_MS) return null
+    val spent = spentMs + (since?.let { (at - it).coerceAtLeast(0) } ?: 0)
+    return Standing(spent, spent >= limitMs).takeIf { spent > 0 }
+}

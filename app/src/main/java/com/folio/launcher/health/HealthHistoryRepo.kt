@@ -19,21 +19,22 @@ internal class HealthHistoryRepo(context: Context, private val reader: HealthHis
         current.value = runCatching { Json.decodeFromString<HealthHistory>(cache.readText()) }.getOrNull()
     }
 
-    suspend fun refresh(force: Boolean = false): Unit = withContext(Dispatchers.IO) {
+    /** False when Health Connect didn't answer, so what it gives is still unknown. */
+    suspend fun refresh(force: Boolean = false, maxAgeMs: Long = 900_000L): Boolean = withContext(Dispatchers.IO) {
         loaded.join()
         mutex.withLock {
             val previous = current.value
-            if (!force && previous != null && System.currentTimeMillis() - previous.readAt in 0 until 900_000L) {
-                return@withLock
+            if (!force && previous != null && System.currentTimeMillis() - previous.readAt in 0 until maxAgeMs) {
+                return@withLock true
             }
             val result = reader.read(zone = ZoneId.systemDefault())
-            if (result.readAt == 0L) return@withLock
+            if (result.readAt == 0L) return@withLock false
             val temp = File(cache.parentFile, "${cache.name}.tmp")
             if (result.granted.none { it != "health_data_history" && it != "health_data_in_background" }) {
                 current.value = null
                 cache.delete()
                 temp.delete()
-                return@withLock
+                return@withLock true
             }
             current.value = result
             try {
@@ -44,6 +45,7 @@ internal class HealthHistoryRepo(context: Context, private val reader: HealthHis
             } finally {
                 temp.delete()
             }
+            true
         }
     }
 }
