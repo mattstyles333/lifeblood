@@ -12,7 +12,7 @@
 /// What goes first when room runs out: the quote, then the coming lines from the last; the ask always stays.
 ///
 /// 360x780, 32 above and 24 below, 100 %: the clock box has 69..312; the ship 281..382; under it 382..552 with no music
-/// and 382..516 with it: an ask on one line and one coming line, or an ask on two.
+/// and 382..516 with it: a short ask on one line and one coming line, or a longer ask alone.
 namespace next.home_voyage
 
 const SHIP_FOOT: f32 = 0.49
@@ -33,8 +33,6 @@ const UNDER: f32 = 4.0
 const LEFT: f32 = 24.0
 /// The words of a coming line, as a part of the window's width at most: its world stands to the right of them.
 const COMING: f32 = 0.66
-/// What an ask needs for one line and its button, before a coming line may stand over it.
-const ASK_LEAST: f32 = 118.0
 /// What the ask takes besides its words and button: the row's padding 16, the gap 10, the margin 8.
 const OVER_ASK: f32 = 34.0
 
@@ -130,10 +128,12 @@ priv fn button_size(c: next.Ctx) -> f32 { std.num.min<f32>(c.look.pt(19.0), 28.0
 
 priv fn button_high(c: next.Ctx) -> f32 { std.num.max<f32>(50.0, button_size(c) * 1.3 + 16.0) }
 
-/// The room kept for the ask under any coming line: at large text, two lines and the button.
-priv fn ask_least(c: next.Ctx) -> f32 {
-    if !large(c) { return ASK_LEAST }
-    std.num.max<f32>(ASK_LEAST, std.num.min<f32>(c.look.pt(21.0), 30.0) * 2.44 + button_high(c) + OVER_ASK)
+/// The room kept for the ask under any coming line: its words whole on one line or two, and the button.
+priv fn ask_least(c: next.Ctx, mut v: ui.View<next.lines.Msg>, said: str) -> f32 {
+    let size = std.num.min<f32>(c.look.pt(26.0), 34.0)
+    let font = face(size, c.look.title.face, 1.22)
+    let count: f32 = if v.measure_text(said, font) > c.width - 2.0 * LEFT { 2.0 } else { 1.0 }
+    font.line_height * count + button_high(c) + OVER_ASK
 }
 
 /// The line that needs the owner: large words and one filled button, all of it one press.
@@ -249,7 +249,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
 
     // The coming lines that fit under the ship, over the ask where there is one.
     let under = std.num.max<f32>(floor - ship_foot, 0.0)
-    let room = if needs { std.num.max<f32>(under - ask_least(c), 0.0) } else { under }
+    let room = if needs { std.num.max<f32>(under - ask_least(c, mut v, home.lines[shown[0]].text), 0.0) } else { under }
     let font = coming_font(c)
     let wide = c.width * COMING - LEFT
     let big = large(c)
