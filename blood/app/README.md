@@ -75,6 +75,7 @@ By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):
 1080x2340. The stage the interface collects, its panels and the pet's place go to the scene, as on the phone. Nothing of
 it is in `libnext.so`: `tools/desk/` holds its `main`, built from a copy of the sources in this worktree's own folder, `/tmp/opencode/desk/<hash>/`; the picture goes there too
 unless `-o` says otherwise, and its full path is printed.
+Runs in one worktree take turns: a second one waits for the first.
 
 ```sh
 export BLOOD_CC=$HOME/.local/opt/llvm-20/bin/clang                  # for the scene

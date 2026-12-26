@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The real interface over the real scene, as one PNG at 1080x2340. See page_sheet.sh --help."""
-import argparse, concurrent.futures, hashlib, json, os, pathlib, shutil, subprocess, sys
+import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 BLOOD_DIR = HERE.parents[1]
@@ -321,6 +321,14 @@ def main():
         p.error("unknown look or page")
     scene = pathlib.Path(o.scene).resolve() if o.scene else BLOOD_DIR / "scene"
     WORK.mkdir(parents=True, exist_ok=True)
+    # One run at a time in a worktree: they share the case pictures, fonts and viewer. Python opens it close-on-exec,
+    # so no child keeps the lock; it goes when this run ends.
+    lock = open(WORK / "lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print("waiting for another run in this worktree…", file=sys.stderr, flush=True)
+        fcntl.flock(lock, fcntl.LOCK_EX)
     out = pathlib.Path(o.out or WORK / f"{o.look}-{'sheet' if whole else o.page}.png").resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.unlink(missing_ok=True)  # a failed run must leave no old picture behind
