@@ -4,101 +4,201 @@ import android.content.res.Configuration
 import android.os.SystemClock
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
+import android.view.inputmethod.InputMethodManager
 import com.folio.launcher.telemetry.Telemetry
 
 /**
- * The safety net under Blood's editor, which asks Android for the keyboard only once. When the cursor is put in a field by
- * opening it, and the keyboard is still not there [WAIT_MS] later, it is asked for once more: never a second time for one
- * opening, never once it has been seen and closed, and never beside a hardware keyboard. An opening made while the window
- * had no focus is looked at when the focus comes. A field left with its keyboard up gets it back the same one time.
+ * The safety net under Blood's editor, which asks Android for the keyboard only once. A field's keyboard is wanted while
+ * the field has the cursor, the window has the focus and the owner has not sent it away. A round asks as soon as the
+ * editor can be asked for and looks again at [LOOKS] until the keyboard is up; then nothing more happens.
  *
- * `search.keys` says how each opening went (shown, second_ask, none, gone): names and milliseconds, nothing typed.
+ * - [opened] (the field was opened, or clicked again by TalkBack) starts a round.
+ * - A keyboard that came up and then left while the window kept the focus was sent away by the owner (Back, a swipe):
+ *   nothing asks again until [opened], or until Android brings it up itself after a tap on the field.
+ * - The focus coming back starts a round if the keyboard was up when it went, or never came.
+ * - The cursor leaving the field (Search closed) ends everything.
+ *
+ * `search.keys` says how each round went (shown, second_ask: asked again after [SETTLE_MS], none, gone): names, flags,
+ * counts and milliseconds, nothing typed.
  */
 internal class Keys(private val view: View) {
+    private val input = view.context.getSystemService(InputMethodManager::class.java)
+
     private var field = ""
-    private var openedAt = 0L
-    private var seen = false
-    private var asked = false
+    private var startedAt = 0L
+    private var next = 0
+    private var asks = 0
+    private var late = false
+    private var answered = false
     private var told = true
+
+    private var visible = false
+    /** It came up for this field: from here on, its leaving is the owner's doing. */
+    private var rose = false
+    private var away = false
     private var upAtLoss = false
+    private var moving = false
 
     private val look = Runnable { look() }
-    private val giveUp = Runnable { tell("none") }
+
+    // Waits a moment: a screen going off can take the keyboard before it takes the focus.
+    private val left = Runnable {
+        if (!view.hasWindowFocus() || visibleNow()) return@Runnable
+        away = true
+        view.removeCallbacks(look)
+        tell("shown")
+    }
+    private var leaving = false
+
+    /** Set on a parent of the interface's view, which keeps its own. */
+    val animation = object : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+        override fun onPrepare(animation: WindowInsetsAnimation) {
+            if (animation.typeMask and WindowInsets.Type.ime() != 0) moving = true
+        }
+
+        override fun onProgress(insets: WindowInsets, running: MutableList<WindowInsetsAnimation>) = insets
+
+        override fun onEnd(animation: WindowInsetsAnimation) {
+            if (animation.typeMask and WindowInsets.Type.ime() == 0) return
+            moving = false
+            if (field.isNotEmpty() && !away && view.hasWindowFocus() && visibleNow()) came()
+        }
+    }
+
+    init {
+        // The observer of an unattached view is merged into the window's when it attaches.
+        view.viewTreeObserver.addOnGlobalFocusChangeListener { old, new ->
+            if (old?.onCheckIsTextEditor() == true && new?.onCheckIsTextEditor() != true) close()
+        }
+    }
 
     fun opened(name: String) {
-        stop()
         field = name
-        openedAt = SystemClock.uptimeMillis()
-        seen = false
-        asked = false
-        told = false
+        away = false
+        rose = false
         upAtLoss = false
-        if (view.rootWindowInsets?.let(::up) == true) came() else view.postDelayed(look, WAIT_MS)
+        leaving = false
+        visible = visibleNow()
+        view.removeCallbacks(left)
+        start()
     }
 
     fun insets(insets: WindowInsets) {
-        if (field.isNotEmpty() && up(insets)) came()
+        val now = insets.isVisible(WindowInsets.Type.ime())
+        val was = visible
+        visible = now
+        if (field.isEmpty() || !view.hasWindowFocus() || now == was) return
+        if (now) {
+            // Also after it was sent away: Android brought it back, for a tap on the field.
+            rose = true
+            away = false
+            leaving = false
+            view.removeCallbacks(left)
+        } else if (rose) {
+            leaving = true
+            view.postDelayed(left, LEFT_MS)
+        }
     }
 
     fun windowFocus(focused: Boolean) {
         if (field.isEmpty()) return
         if (!focused) {
-            upAtLoss = view.rootWindowInsets?.let(::up) == true
+            upAtLoss = !away && (leaving || visibleNow())
+            leaving = false
+            view.removeCallbacks(left)
             view.removeCallbacks(look)
-        } else if (view.rootWindowInsets?.let(::up) == true) {
-            // Still there: closed from here on, it is the owner who closed it.
-            upAtLoss = false
-            came()
-        } else if (!asked && (!seen || upAtLoss)) {
-            view.removeCallbacks(look)
-            view.postDelayed(look, WAIT_MS)
+            return
         }
+        visible = visibleNow()
+        if (away || (rose && !upAtLoss)) return
+        // Still up: from here on, its leaving is the owner's doing.
+        rose = visible
+        upAtLoss = false
+        start()
     }
 
-    private fun up(insets: WindowInsets) = insets.isVisible(WindowInsets.Type.ime())
+    private fun close() {
+        if (field.isEmpty()) return
+        view.removeCallbacks(look)
+        view.removeCallbacks(left)
+        if (!told) tell("gone")
+        field = ""
+    }
+
+    private fun start() {
+        view.removeCallbacks(look)
+        startedAt = SystemClock.uptimeMillis()
+        next = 0
+        asks = 0
+        late = false
+        answered = false
+        told = false
+        view.post(look)
+    }
+
+    private fun visibleNow() = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
+    private fun editor() = view.rootView.findFocus()?.takeIf { it.onCheckIsTextEditor() }
 
     private fun came() {
-        seen = true
+        rose = true
         view.removeCallbacks(look)
-        tell(if (asked) "second_ask" else "shown")
+        tell(if (late) "second_ask" else "shown")
     }
 
     private fun look() {
         // Looked at again when the focus comes.
-        if (asked || !view.hasWindowFocus()) return
-        if (view.rootWindowInsets?.let(::up) == true) return came()
-        val editor = view.rootView.findFocus()?.takeIf { it.onCheckIsTextEditor() }
-        val keys = view.resources.configuration
-        val hard = keys.keyboard != Configuration.KEYBOARD_NOKEYS &&
-            keys.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
-        if (editor == null || hard) {
-            // "gone": the field was closed first, which is no fault of the keyboard's.
-            tell(if (editor == null) "gone" else "none")
-            field = ""
-            return
+        if (field.isEmpty() || away || !view.hasWindowFocus()) return
+        val age = SystemClock.uptimeMillis() - startedAt
+        val last = next == LOOKS.lastIndex
+        val up = visibleNow()
+        // Too early to believe: a keyboard that is just leaving still counts as visible.
+        if (up && age >= SETTLE_MS && (!moving || last)) return came()
+        val editor = editor()
+        val config = view.resources.configuration
+        val hard = config.keyboard != Configuration.KEYBOARD_NOKEYS &&
+            config.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+        if (!up && !leaving && !hard && editor != null && editor.isAttachedToWindow) {
+            if (!input.isActive(editor)) input.restartInput(editor)
+            asks++
+            if (age >= SETTLE_MS) late = true
+            if (input.showSoftInput(editor, 0)) answered = true
+            editor.windowInsetsController?.show(WindowInsets.Type.ime())
         }
-        asked = true
-        editor.windowInsetsController?.show(WindowInsets.Type.ime())
-        view.postDelayed(giveUp, GIVE_UP_MS)
+        if (!last) {
+            next++
+            view.postDelayed(look, (startedAt + LOOKS[next] - SystemClock.uptimeMillis()).coerceAtLeast(0L))
+        } else if (editor == null) {
+            // "gone": there is no field to type in, which is no fault of the keyboard's.
+            tell("gone")
+            field = ""
+        } else {
+            tell("none")
+        }
     }
 
     private fun tell(result: String) {
-        view.removeCallbacks(giveUp)
         if (told) return
         told = true
         Telemetry.event(
             "search.keys",
-            mapOf("result" to result, "field" to field, "ms" to SystemClock.uptimeMillis() - openedAt),
+            mapOf(
+                "result" to result,
+                "field" to field,
+                "focus" to view.hasWindowFocus(),
+                "served" to (editor()?.let(input::isActive) == true),
+                "answered" to answered,
+                "asks" to asks,
+                "ms" to SystemClock.uptimeMillis() - startedAt,
+            ),
         )
     }
 
-    private fun stop() {
-        view.removeCallbacks(look)
-        view.removeCallbacks(giveUp)
-    }
-
     private companion object {
-        const val WAIT_MS = 250L
-        const val GIVE_UP_MS = 750L
+        /** When a round looks, in ms after its start. */
+        val LOOKS = longArrayOf(0, 50, 120, 250, 450, 700, 1000, 1500)
+        const val SETTLE_MS = 250L
+        const val LEFT_MS = 200L
     }
 }

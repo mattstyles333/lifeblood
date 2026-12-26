@@ -69,6 +69,10 @@ pub struct State {
     caught: Option<f32> = .None
     speed: f32 = 0.0
     settle: bool = false
+    /// The rows that open something, by node, with what each stood for in the last picture.
+    seen: Vec<(u64, str)> = []
+    /// What the finger came down on; `.None` when no finger is behind what comes next.
+    pressed_on: Option<str> = .None
 }
 
 /// A pick can change its app without changing how many there are.
@@ -119,6 +123,38 @@ pub fn State.rows(s: State) -> str {
         if row < s.ranked.apps.len() { all.push(s.ranked.apps[row].key) }
     }
     all
+}
+
+/// What the row at `id` would open now, "" for nothing.
+priv fn State.stands_for(s: State, id: ui.Id) -> str {
+    if id == music_id() { return if s.slice.answer.music.is_empty() { "" } else { "music:${s.slice.answer.music}" } }
+    if s.row_of(id) is .Some(row) && row < s.ranked.apps.len() { return "app:${s.ranked.apps[row].key}" }
+    ""
+}
+
+/// Called once a picture is drawn, so that a press means what was on screen, not what has arrived since.
+pub fn State.drew(mut s: State) {
+    let ids: Vec<ui.Id> = [top_id(), jev_id(), music_id()]
+    for i in 0..s.shown.rest.len() { ids.push(row_id(i)) }
+    let seen: Vec<(u64, str)> = []
+    for id in ids {
+        let what = s.stands_for(id)
+        if !what.is_empty() { seen.push((id.bits, move what)) }
+    }
+    s.seen = move seen
+}
+
+pub fn State.came_down(mut s: State, id: ui.Id) {
+    let what = ""
+    for i in 0..s.seen.len() { if s.seen[i].0 == id.bits { what = s.seen[i].1.clone() } }
+    s.pressed_on = .Some(move what)
+}
+
+pub fn State.no_finger(mut s: State) { s.pressed_on = .None }
+
+/// Whether `id` still opens what the finger came down on.
+priv fn State.meant(s: State, id: ui.Id) -> bool {
+    if s.pressed_on is .Some(what) { !what.is_empty() && what == s.stands_for(id) } else { true }
 }
 
 /// The letters of the longest tab name.
@@ -197,6 +233,8 @@ fn end_id(end: u64) -> ui.Id { line_id().index(end) }
 fn rows_id() -> ui.Id { pager_id().index(0).child("list") }
 fn top_id() -> ui.Id { rows_id().child("rows").child("first").child("in").child("top").child("go") }
 fn row_id(at: u64) -> ui.Id { rows_id().child("rows").child("rest").index(at).child("in").child("go").child("go") }
+fn jev_id() -> ui.Id { rows_id().child("rows").child("later").child("jev").child("go") }
+fn music_id() -> ui.Id { rows_id().child("rows").child("later").child("music").child("go") }
 fn field_box() -> ui.Id { lift_id().child("line").child("field") }
 
 /// What fades in around the field as it rises.
@@ -491,8 +529,8 @@ fn State.answers_to(s: State) -> (str, str) {
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: next.Out) {
     match m {
         .Tab { at } => s.choose(at, mut out)
-        .Top => { if s.shown.top is .Some(row) { s.launch(row, top_id(), mut out) } }
-        .Row { at } => { if at < s.shown.rest.len() { s.launch(s.shown.rest[at], row_id(at), mut out) } }
+        .Top => { if s.meant(top_id()) && s.shown.top is .Some(row) { s.launch(row, top_id(), mut out) } }
+        .Row { at } => { if s.meant(row_id(at)) && at < s.shown.rest.len() { s.launch(s.shown.rest[at], row_id(at), mut out) } }
         .Google => s.send("web", c.fields.text("search"), mut out)
         .Send => s.press(c, mut out)
         .Answer => {
@@ -500,11 +538,9 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
             s.send(to, c.fields.text("search"), mut out)
         }
         .Jev => {
-            if s.ranked.rows.get_cloned(s.slice.answer.app) is .Some(row) {
-                s.launch(row, rows_id().child("rows").child("later").child("jev").child("go"), mut out)
-            }
+            if s.meant(jev_id()) && s.ranked.rows.get_cloned(s.slice.answer.app) is .Some(row) { s.launch(row, jev_id(), mut out) }
         }
-        .Music => s.send("music", s.slice.answer.music.clone(), mut out)
+        .Music => { if s.meant(music_id()) { s.send("music", s.slice.answer.music.clone(), mut out) } }
         .Copy => {
             if !s.shown.answer.is_empty() {
                 s.copied = true
@@ -529,7 +565,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
 /// The app whose row is `id`.
 fn State.row_of(s: State, id: ui.Id) -> Option<u64> {
     if id == top_id() { return s.shown.top }
-    if id == rows_id().child("rows").child("later").child("jev").child("go") { return s.ranked.rows.get_cloned(s.slice.answer.app) }
+    if id == jev_id() { return s.ranked.rows.get_cloned(s.slice.answer.app) }
     for i in 0..s.shown.rest.len() { if row_id(i) == id { return .Some(s.shown.rest[i]) } }
     .None
 }
@@ -595,7 +631,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             s.settle = true
         }
         .Hold => {
-            if s.row_of(t.id) is .Some(row) {
+            if s.meant(t.id) && s.row_of(t.id) is .Some(row) {
                 s.hush(mut out)
                 out.send(.Buzz { kind: "hold" })
                 // The menu learns which app from the answer to this.
