@@ -845,6 +845,9 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     // A closed sheet keeps its place until it is out of sight.
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet {
         let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns)
+        if f.c.model.release() { w.invalidate() }
+    } else {
+        f.c.model.held = true
     }
     f.glide_on(mut w)
     next.apps.follow(f.c, mut w, p, pull)
