@@ -25,10 +25,12 @@ float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
 vec4 to_clip(vec2 px) { return vec4(px.x / f.screen.x * 2.0 - 1.0, 1.0 - px.y / f.screen.y * 2.0, 0.0, 1.0); }
 
 // The maps of the one texture, as `../voyage_bake.blood` lays them: a place in pixels and a size.
-const vec2 VTEX = vec2(2048.0, 3200.0);
-const vec4 GIANT = vec4(0.0, 0.0, 2048.0, 1024.0), MOONS = vec4(0.0, 1024.0, 1024.0, 512.0), OCEANS = vec4(1024.0, 1024.0, 1024.0, 512.0);
-const vec4 NOISES = vec4(0.0, 2688.0, 512.0, 512.0), SUNS = vec4(512.0, 2688.0, 512.0, 512.0), RINGS = vec4(1536.0, 2688.0, 512.0, 16.0);
-const vec4 MOON_SMALL = vec4(1024.0, 2688.0, 512.0, 256.0), OCEAN_SMALL = vec4(1024.0, 2944.0, 512.0, 256.0);
+const vec2 VTEX = vec2(2048.0, 2048.0);
+const vec4 GIANT = vec4(0.0, 0.0, 1536.0, 768.0), MOONS = vec4(0.0, 1536.0, 1024.0, 512.0), OCEANS = vec4(1024.0, 1536.0, 1024.0, 512.0);
+const vec4 NOISES = vec4(1536.0, 0.0, 512.0, 512.0), SUNS = vec4(1536.0, 512.0, 256.0, 256.0), RINGS = vec4(0.0, 1520.0, 1024.0, 16.0);
+const vec4 MOON_SMALL = vec4(1792.0, 640.0, 256.0, 128.0), OCEAN_SMALL = vec4(1792.0, 512.0, 256.0, 128.0);
+// The host shows the first frames before the maps are made; until then this texel is black.
+#define MAPS (texelFetch(baked, ivec2(1100, 1528), 0).a > 0.5)
 
 // Map `m` at `uv`, which goes round.
 vec4 chart(vec4 m, vec2 uv) {
@@ -50,7 +52,7 @@ vec3 sunlight() {
 float ship_shadow(vec2 px) {
     vec3 l = SUN;
     float side = l.x >= 0.0 ? 1.0 : -1.0;
-    vec2 c = SHIP.xy + vec2(-side * 1.75, 0.55) * SHIP.z;
+    vec2 c = SHIP.xy + vec2(-side * 1.35, -0.70) * SHIP.z; // up and away from the sun, on the rock behind
     vec2 e = (px - c) / SHIP.z;
     float hull = length(e / vec2(1.10, 0.44)), dome = length((e - vec2(-0.1, -0.46)) / vec2(0.50));
     return smoothstep(1.14, 0.88, min(hull, dome)) * f.views.x;

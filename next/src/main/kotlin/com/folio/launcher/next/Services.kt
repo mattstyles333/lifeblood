@@ -82,7 +82,7 @@ private const val STRAND_DAY = 0xFF17070A.toInt()
  * The looks that are finished. A theme joins in the merge that finishes it, here and in `READY` in
  * `blood/kit/look.blood`: change both together.
  */
-private val READY = setOf(Theme.STRAND, Theme.CAST, Theme.WORLD, Theme.GLASS, Theme.SIGNAL, Theme.LAND)
+private val READY = setOf(Theme.STRAND, Theme.CAST, Theme.WORLD, Theme.VOYAGE, Theme.GLASS, Theme.SIGNAL, Theme.LAND)
 
 /** "Day and night": Strand by day, Cast after. Not until both of its looks are ready. */
 private const val AUTO = "auto"
