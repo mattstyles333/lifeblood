@@ -8,7 +8,7 @@ namespace next.home_strand
 
 /// Where the pet's feet stand and his height, as parts of the window's height: small, on the strand.
 const FEET: f32 = 0.68
-const BLOODY_TALL: f32 = 0.10
+const BLOODY_TALL: f32 = 0.122
 /// The same for Gimbal and Oxide, who are wider.
 const HELD_TALL: f32 = 0.075
 /// His middle across, as a part of the window's width.

@@ -128,6 +128,9 @@ internal data class LookSlice(
     val scene: Boolean,
     /** As `PetInput.weather`, pet or no pet; 0 when unknown. */
     val weather: Int,
+    /** "Light and dark" as stored, and what it gives now. */
+    val sky: String,
+    val day: Boolean,
     /** TalkBack, or another service that lets a finger explore the screen. Not every accessibility service does. */
     val explored: Boolean = false,
     /** The scene's picture of [theme] is on screen. A stage look shows its own ground until it is. */

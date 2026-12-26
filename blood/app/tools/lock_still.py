@@ -18,17 +18,6 @@ def framed(name, path):
         moved = Image.new("RGB", picture.size)
         moved.paste(picture, (0, 300))
         return moved
-    if name == "strand":
-        # The ribbon would cross the clock's last figure: the upper part moves aside, easing back to nothing by the pet.
-        moved = picture.copy()
-        for y in range(int(tall * 0.66)):
-            t = min(max((0.66 - y / tall) / 0.3, 0.0), 1.0)
-            dx = round(100 * t * t * (3 - 2 * t))
-            if dx:
-                row = picture.crop((0, y, wide, y + 1))
-                moved.paste(row.crop((0, 0, 1, 1)).resize((dx, 1)), (0, y))
-                moved.paste(row, (dx, y))
-        return moved
     if name == "world":
         return picture.crop((0, tall - 2340, 1080, tall))
     return picture

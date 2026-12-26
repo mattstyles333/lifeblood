@@ -279,7 +279,7 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     let bloody = has && pet.kind == STRAND_BLOODY
     let px: f32 = if has && pet.at_x > 0.0 { pet.at_x } else { STRAND_PET_X }
     let feet = (if has { pet.at_feet } else { 0.68 }) * high
-    let tall = (if has { pet.at_tall } else { 0.10 }) * high
+    let tall = (if has { pet.at_tall } else { 0.122 }) * high
     let mid = feet - 0.52 * tall
     let v = math.Vec4.new(b.views[0].x, b.views[1].x, b.views[2].x, b.views[3].x)
     // The same path with him and without: he stands on it, and it does not change for him. On Home it is not solved

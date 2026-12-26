@@ -58,7 +58,7 @@ if [ "${1:-}" = --lock ]; then
     shot land 0 0.74 0 0.865 ""
     shot signal 1 0.90 0 0.865 ""
     shot glass 2 0.74 0 0.737 ""
-    shot strand 3 0.50 0 0.865 "$floor"
+    shot strand 3 0.50 0 0.68 "$floor night=1" 0.27 0.10
     shot cast 4 0.85 0 0.865 "$floor"
     shot cast-night 4 0.02 1 0.865 "$floor"
     # Drawn 15 % larger and cut from the bottom left, which takes the red cable clear of the clock's last figure.
@@ -77,7 +77,7 @@ done
 mkdir -p "$out"
 for look in ${looks:-signal land glass strand cast world}; do
     # The hour each look is at its most itself.
-    case $look in strand) hour=12 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
+    case $look in strand) hour=22 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
     scene=$here/../../scene
     for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
     "$here/page_sheet.sh" "$look" home --hour "$hour" --slice "dock=$work/dock.json" --scene "$scene" -o "$work/$look.png" >/dev/null

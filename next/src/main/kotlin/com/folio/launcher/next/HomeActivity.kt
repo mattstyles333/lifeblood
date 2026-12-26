@@ -197,8 +197,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         }
         val look = combine(
             combine(themes.worn, model.state, ::Pair), calm, hour, ground.alive, weather,
-        ) { (worn, state), calm, hour, alive, sky ->
-            LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, sky)
+        ) { (worn, state), calm, hour, alive, outside ->
+            LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, outside, worn.sky, worn.day)
         }.combine(explored()) { slice, explored -> slice.copy(explored = explored) }
             .combine(ground.drawn) { slice, kind -> slice.copy(drawn = Theme.of(slice.theme).scene == kind) }
         // Read only while there is a pet to say it.
