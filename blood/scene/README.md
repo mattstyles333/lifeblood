@@ -169,6 +169,26 @@ lifted black):
 
 `build/render` takes `YEAR=spring,autumn,winter[,day]`.
 
+### Who owns which `own[]` slot
+
+Each stage's 256 bytes (`own[0..15]`) are its own. Only the year writes over another file's kind (`year_stage`,
+`year.blood`), after the kind's `frame`; weather and music reach the shaders in the shared block, and the suit
+(`mech.c`) has its own block. A kind that wants a slot takes a free one and adds it here.
+
+| slot | Strand (3) | Cast (4) | Workshop (5) | Voyage (6) |
+|---|---|---|---|---|
+| 0..3 | spine points | the time's figures | anchors (0..2), machines shown (3) | planets, in pairs |
+| 4..6 | spine points; `.w` his feet, height, room | 4 liquid levels, 5 liquid and floor, 6 finger, night, cloud | 4 run, 5 turned, 6 button and him | planets, in pairs |
+| 7 | spine point | sky (`.x`), pulse, wet, bead rise | his feet and height | planets, in pairs |
+| 8..9 | spine points | 8 the time's box, 9 Sessions' mark | free | planets, in pairs |
+| 10 | time, width, swell, who | views, there, unit | free | planets, in pairs |
+| 11 | free | free | free | planets, in pairs |
+| 12 | free | free | free | peel, working, road |
+| 13 | **year** (low colour; none set) | free | **year** (window's low colour) | light, road |
+| 14 | **year** (paper's light, gold edge) | **year** (window's light) | **year** (window's light, snow) | sun, dim |
+| 15 | **year** (lacquer) | the colon | **year** (leaves) | the ship |
+
+
 ## Build
 
 ```sh
