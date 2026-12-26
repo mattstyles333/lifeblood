@@ -25,7 +25,7 @@ pub fn on_clock<Msg>(c: next.Ctx, w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
         match c.look.stage {
             .Cast => return if w.rect_of(clock.child("stage_clock")) is .Some(r) { next.home_cast.digits(c, r).contains(x, y) } else { false }
             .World => return if w.rect_of(clock.child("pane").child("stage_clock")) is .Some(r) { r.contains(x, y) } else { false }
-            .Strand | .Plain => {}
+            .Strand | .Voyage | .Plain => {}
         }
     }
     if w.rect_of(clock_id()) is .Some(r) { r.contains(x, y) } else { false }
@@ -120,6 +120,8 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => next.home_strand.draw(c, mut v)
         .Cast => next.home_cast.draw(c, mut v)
         .World => next.home_world.draw(c, mut v)
+        // Today's Home until Voyage's own.
+        .Voyage => false
     }
     if staged { return }
     let followed = next.lines.shows(c)

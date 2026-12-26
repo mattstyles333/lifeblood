@@ -1,12 +1,12 @@
 #!/bin/sh
-# tools/look_sheet.sh strand|cast|workshop [OUT.png]
+# tools/look_sheet.sh strand|cast|workshop|voyage [OUT.png]
 # One sheet of a stage in its states, left to right and top to bottom: Home noon, Home night, needs you, 0 agents,
 # 2 agents, 5 agents, Sessions, app sheet, calm, 130 % text. Build the desk first (tools/build.sh desk). Needs Pillow.
 set -eu
 cd "$(dirname "$0")/.."
 case "${1:-}" in
-strand) kind=3 ;; cast) kind=4 ;; workshop) kind=5 ;;
-*) echo "usage: tools/look_sheet.sh strand|cast|workshop [OUT.png]" >&2; exit 2 ;;
+strand) kind=3 ;; cast) kind=4 ;; workshop) kind=5 ;; voyage) kind=6 ;;
+*) echo "usage: tools/look_sheet.sh strand|cast|workshop|voyage [OUT.png]" >&2; exit 2 ;;
 esac
 out=${2:-build/sheet_$1.png}
 dir=$(mktemp -d)

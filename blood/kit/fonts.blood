@@ -19,6 +19,9 @@ const CAST_STRONG: u8 = 29u8
 const WORLD_PLAIN: u8 = 30u8
 const WORLD_MEDIUM: u8 = 31u8
 const WORLD_STRONG: u8 = 32u8
+const VOYAGE_PLAIN: u8 = 33u8
+const VOYAGE_MEDIUM: u8 = 34u8
+const VOYAGE_STRONG: u8 = 35u8
 
 priv const SIGNAL_FILE: str = "fonts/signal.ttf"
 priv const LAND_FILE: str = "fonts/land.ttf"
@@ -26,6 +29,8 @@ priv const GLASS_FILE: str = "fonts/glass.ttf"
 priv const STRAND_FILE: str = "fonts/strand.ttf"
 priv const CAST_FILE: str = "fonts/cast.ttf"
 priv const WORLD_FILE: str = "fonts/workshop.ttf"
+// Voyage borrows Land's family until its interface picks one.
+priv const VOYAGE_FILE: str = "fonts/land.ttf"
 
 /// Binds every face for `handle`. Call it once, before the first frame. False if one didn't bind; that text then shows
 /// in Android's own face.
@@ -47,5 +52,8 @@ pub fn fonts(handle: u64) -> bool needs { ui.WindowHost } {
     let o = ui.android.font(handle, WORLD_PLAIN, WORLD_FILE, 400u16, false)
     let p = ui.android.font(handle, WORLD_MEDIUM, WORLD_FILE, 500u16, false)
     let q = ui.android.font(handle, WORLD_STRONG, WORLD_FILE, 850u16, false)
-    a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q
+    let r = ui.android.font(handle, VOYAGE_PLAIN, VOYAGE_FILE, 400u16, false)
+    let s = ui.android.font(handle, VOYAGE_MEDIUM, VOYAGE_FILE, 500u16, false)
+    let t = ui.android.font(handle, VOYAGE_STRONG, VOYAGE_FILE, 700u16, false)
+    a && b && c && d && e && f && g && h && i && j && k && l && m && n && o && p && q && r && s && t
 }

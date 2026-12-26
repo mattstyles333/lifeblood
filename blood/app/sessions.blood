@@ -356,7 +356,7 @@ pub fn on(mut s: State, _c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: 
         .Quick { n, no } => {
             if numbered(s.board, n) is .Some(r) {
                 send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
-                out.send(.Buzz { kind: "confirm" })
+                out.send(.Buzz { kind: if no { "swipe_no" } else { "confirm" } })
             }
         }
         .Connect => out.send(.Classic { screen: "connect" })
@@ -423,7 +423,7 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
                         let no = r.decline != "" && next.gesture.swiped(-s.dx, -t.vx, c.width, next.gesture.ANSWER_SHARE, next.gesture.PRINT_FAST)
                         if (yes || no) && r.ask == s.swipe_ask && r.print == s.swipe_print {
                             send(mut out, Ask { act: "s_quick", open: r.open.clone(), root: r.root.clone(), ask: r.ask.clone(), print: r.print.clone(), by: if no { "decline" } else { "" } })
-                            out.send(.Buzz { kind: "confirm" })
+                            out.send(.Buzz { kind: if no { "swipe_no" } else { "confirm" } })
                         }
                     }
                 }

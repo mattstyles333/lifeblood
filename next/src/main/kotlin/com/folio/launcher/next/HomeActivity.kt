@@ -48,8 +48,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -223,12 +225,22 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
                 petDay(history, app.limit?.standing(), System.currentTimeMillis(), ZoneId.systemDefault()) to health
             }
         }
+        // The suit: on as soon as enough agents work at once, off only once they have been fewer for a while.
+        val suit = MutableStateFlow(false)
+        scope.launch {
+            combine(model.state, ExtrasStore(app).state) { state, extras ->
+                "mech" in Extras.READY && extras.mech && agentsAtWork(state) >= extras.mechAt
+            }.distinctUntilChanged().collectLatest { on ->
+                if (!on) delay(SUIT_HOLD_MS)
+                suit.value = on
+            }
+        }
         scope.launch {
             val mood = combine(model.state, calm, hour) { state, still, at -> Triple(state, still, at) }
-            combine(pets.pet, mood, around, day) { chosen, (state, still, at), (weather, place), (his, health) ->
+            combine(pets.pet, mood, around, day, suit) { chosen, (state, still, at), (weather, place), (his, health), worn ->
                 // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
                 val dress = petWeather(weather, place, System.currentTimeMillis())
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress, his, health)
+                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress, his, health, worn)
             }.collect { petSlice.value = it }
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
@@ -253,7 +265,11 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
-            Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+            Gym.restOver.collect {
+                if (resumed && !Feel.of(this@BloodActivity).play(Moment.HOLD, message = true)) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
         scope.launch {
@@ -267,6 +283,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
      */
     private fun dress(worn: Worn) {
         val (theme, _, night) = worn
+        Feel.of(this).look = theme.wire
         scene?.show(theme, night)
         val light = theme.light(night)
         home?.setDarkStatusBarIcons(light)
