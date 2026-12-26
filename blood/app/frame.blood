@@ -724,6 +724,7 @@ pub fn Frame.place_cursor(mut f: Frame, mut w: ui.Scene<Msg>) -> bool {
 const NEXT: str = "Next page"
 const PREVIOUS: str = "Previous page"
 const OPEN_SETTINGS: str = "Open Settings"
+const OPEN_PET: str = "Open pet page"
 
 /// The heading of a page, where TalkBack finds the way to the pages beside it.
 fn Frame.heading(f: Frame) -> ui.Id {
@@ -749,6 +750,8 @@ pub fn Frame.page_actions(f: Frame, mut list: Vec<ui.android.ReaderAction>) {
     if f.page > 0 { list.push(ui.android.ReaderAction { id, label: PREVIOUS }) }
     // What a hold on the clock does, for TalkBack's long press.
     if f.page == f.home { list.push(ui.android.ReaderAction { id: next.home.heading(f.c), label: OPEN_SETTINGS, long_click: true }) }
+    // What a hold on him does.
+    if f.c.pet.read { list.push(ui.android.ReaderAction { id: pet_id(), label: OPEN_PET, long_click: true }) }
 }
 
 /// True if the action was one of `page_actions`.

@@ -454,5 +454,11 @@ pub fn Screens.status(s: Screens, page: Screen, layer: Option<u64>, c: Ctx) -> (
         return ("notebook", lines, hidden)
     }
     if page is .Sessions { return ("sessions", next.sessions.status(s.sessions), []) }
+    // Named also while nothing is up, so that the line is news when it comes.
+    if page is .Settings {
+        let lines: Vec<str> = []
+        if s.handover.slice.asking { lines.push(next.handover.ASKING.clone()) }
+        return ("settings", move lines, [])
+    }
     ("", [], [])
 }

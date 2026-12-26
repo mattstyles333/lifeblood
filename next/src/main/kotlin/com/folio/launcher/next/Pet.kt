@@ -2,6 +2,7 @@ package com.folio.launcher.next
 
 import android.content.Context
 import androidx.core.content.edit
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.SessionState
@@ -28,10 +29,10 @@ internal enum class Pet(val wire: String, val called: String, val kind: Int) {
     }
 }
 
-/** The chosen pet, off until chosen. Main thread only. */
+/** The chosen pet. Until one is chosen it is Bloody, and none in the trial. A stored "off" stays off. Main thread only. */
 internal class PetStore(context: Context) {
     private val prefs = context.getSharedPreferences("next_look", Context.MODE_PRIVATE)
-    private val _pet = MutableStateFlow(Pet.of(prefs.getString(KEY, null)))
+    private val _pet = MutableStateFlow(Pet.of(prefs.getString(KEY, null) ?: UNCHOSEN.wire))
     val pet: StateFlow<Pet> = _pet
 
     /** A name nobody knows changes nothing. */
@@ -43,6 +44,7 @@ internal class PetStore(context: Context) {
 
     private companion object {
         const val KEY = "pet"
+        val UNCHOSEN = if (BuildConfig.TRIAL) Pet.OFF else Pet.BLOODY
     }
 }
 

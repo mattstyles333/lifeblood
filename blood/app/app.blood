@@ -425,6 +425,13 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     }
     // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
     let empty = bare && app.frame.page == app.frame.home && app.frame.finger.id.is_none() && app.frame.finger.who != .Dock
+    // But on the pet it opens his page. A hold that only stopped something that moved is not one.
+    if empty && !on_clock && !app.frame.finger.caught && app.frame.on_pet(x, y).is_some() {
+        app.frame.out.send(.Buzz { kind: "hold" })
+        app.frame.spend(mut app.surface.inner.window)
+        app.frame.go(mut app.surface.inner.window, "pet")
+        return
+    }
     // Nor behind the navigation bar. The empty ground of Sessions is the ringer's too.
     if (empty && !on_clock && y <= app.frame.c.height - app.frame.c.bottom) || app.frame.sessions_ground(app.surface.inner.window, x, y) { app.frame.finger.who = .Ringer }
     app.frame.finger_held(mut app.surface.inner.window)
@@ -494,6 +501,11 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
         return
     }
     let id = ui.engine.a11y_event_id(ev)
+    // The pet belongs to no screen, so he comes before the look for one.
+    if ev.mods == ui.android.LONG_CLICK && id == next.pet_id() {
+        app.frame.go(mut app.surface.inner.window, "pet")
+        return
+    }
     let .Some(who) = owner(app.surface.inner.window, id) else { return }
     if app.frame.is_leaving(.Some(who)) { return }
     app.surface.inner.window.invalidate()
