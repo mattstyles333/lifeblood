@@ -31,6 +31,8 @@ pub struct State {
     pub typed: str = ""
     pub tab: u64 = 0
     open: bool = false
+    /// The bar's microphone was pressed: listen once the field is up.
+    ask_ears: bool = false
     /// This opening's name for a send, so that it can't be sent twice and shows only its own result.
     token: str = ""
     pick: str = ""
@@ -185,6 +187,8 @@ fn top_id() -> ui.Id { rows_id().child("rows").child("first").child("in").child(
 fn row_id(at: u64) -> ui.Id { rows_id().child("rows").child("rest").index(at).child("in").child("go").child("go") }
 fn field_box() -> ui.Id { body_id().child("typed").child("line").child("field") }
 
+pub fn listen(mut s: State) { s.ask_ears = true }
+
 /// Once after every event: what opening, closing and the microphone ask of the field and the shell, and where the pages
 /// and the tab's mark lie. The only place that moves them, so a finger or a spring never rebuilds the tree.
 pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Msg>, mut out: next.Out) {
@@ -230,7 +234,24 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             if !c.look.calm { next.send_to(mut w, body_id(), .Y, s.from, next.gesture.SHEET) }
         }
     }
+    if c.ears != s.slice.ears {
+        c.ears = s.slice.ears
+        w.invalidate()
+    }
+    if c.searching != s.open {
+        c.searching = s.open
+        w.invalidate()
+    }
     if !open { return }
+    // After the empty words were sent, which would stop a microphone already listening.
+    if s.ask_ears {
+        s.ask_ears = false
+        if s.slice.ears && s.slice.mic == "off" {
+            s.hearing = true
+            s.heard = ""
+            out.send(.Mic { on: true })
+        }
+    }
     if s.write {
         s.write = false
         s.copied = false

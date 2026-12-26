@@ -4,7 +4,7 @@
 namespace next.dock
 
 @derive(Copy)
-pub enum Msg { Launch { app: ui.Id }, All, Search, Undo, Keep }
+pub enum Msg { Launch { app: ui.Id }, All, Search, Speak, Undo, Keep }
 
 /// The icon a finger has: which app, the place it came from and how far it has gone.
 pub struct Drag { pub key: str = "", pub label: str = "", pub from: u64 = 0, pub dx: f32 = 0.0, pub held: bool = false }
@@ -217,6 +217,10 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
         }
         .All => out.go(.Sheet { open: true })
         .Search => out.go(.Open { layer: .Search })
+        .Speak => {
+            out.go(.Open { layer: .Search })
+            out.go(.Listen)
+        }
         .Undo => {
             if s.gone is .Some(g) { out.send(.Unhide { key: g.key.clone() }) }
             s.gone = .None
