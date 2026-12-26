@@ -77,6 +77,11 @@ vec3 ground_tone(vec3 c, float lit) {
     return deep * mix(c, grey * mix(vec3(0.82, 1.02, 1.30), vec3(0.93, 1.04, 0.98), lit), mix(0.62, 0.24, lit));
 }
 
+// The blue the air lays on the hills: the shoulder stands among them, so it takes the same.
+vec3 ground_air(vec3 c) {
+    return c * mix(mix(vec3(0.90, 1.06, 1.20), vec3(0.76, 0.89, 1.08), f.scene.z), vec3(0.64, 0.80, 0.98), f.scene.y) + vec3(0.0, 0.006, 0.020) * (1.0 - f.scene.y) * (1.0 - f.scene.z);
+}
+
 void main() {
     float dim = f.pose.z;
     int scene = int(f.scene.x);
@@ -119,7 +124,7 @@ void main() {
         vec3 n = normalize(normal);
         vec2 q = vec2(at.x + 0.3 * at.z, at.y * 1.3 - 0.6 * at.z);
         mat2 swirl = mat2(0.80, 0.60, -0.60, 0.80);
-        float broad = noise(swirl * q * 1.7), fine = noise(swirl * q * 6.0), grit = noise(swirl * q * 19.0);
+        float broad = noise(swirl * q * 2.6), fine = noise(swirl * q * 11.0), grit = noise(swirl * q * 31.0);
         // Grass as on the hill beside it: clumps, and blades that stand up as short sharp strokes with dark between.
         vec2 up = vec2(at.x + 0.35 * at.z, at.y - 0.8 * at.z);
         float blade = noise(vec2(up.x * 42.0 + 1.2 * fine + 3.0 * up.y, up.y * 24.0));
@@ -129,18 +134,18 @@ void main() {
         vec3 high = vec3(f.left.w, f.right.w, f.sky.w);
         float seam = 1.0 - smoothstep(0.0, 0.07, abs(noise(q * vec2(2.2, 3.4) + 3.0) - 0.5));
         vec3 stone = high * (0.25 + 0.55 * broad + 0.45 * fine) * (0.8 + 0.4 * grit) * (1.0 - 0.25 * seam);
-        float bare = smoothstep(0.64, 0.70, noise(swirl * q * 2.3 + 11.0) + 0.14 * (grit - 0.5) + 0.08 * (blade - 0.5));
+        float bare = smoothstep(0.69, 0.75, noise(swirl * q * 2.3 + 11.0) + 0.14 * (grit - 0.5) + 0.08 * (blade - 0.5));
         bare *= smoothstep(-0.9, -0.3, at.y);
-        vec3 grass = f.right.rgb * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), broad * 0.6 + fine * 0.4);
-        // Broad patches of darker growth carry it, as on the hills, more than the single blades.
-        grass *= (0.40 + 0.26 * tuft + 0.20 * sharp + 0.34 * fine + 0.60 * smoothstep(0.25, 0.75, broad)) * 0.78;
+        vec3 grass = f.right.rgb * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), broad * 0.3 + fine * 0.5);
+        // Fine clumps and grain, as on the hill beside it, with only a little of any broad patch.
+        grass *= (0.22 + 0.30 * tuft + 0.26 * sharp + 0.46 * fine + 0.50 * grit + 0.16 * smoothstep(0.25, 0.75, broad)) * 0.78;
         vec3 base = mix(grass, stone, bare);
         n = normalize(n + 0.50 * vec3(fine - 0.5, tuft - 0.5, grit - 0.5));
         float lit = ground_sun(0.08 - at.y + 0.22 * (broad - 0.5) + 0.35 * max(at.x - 0.35, 0.0) * -1.0);
         vec3 c = ground_tone(base * ground_light(n, lit), lit) * (0.70 + 0.30 * smoothstep(-1.4, -0.15, at.y));
         c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8), ink.w) * smoothstep(-0.55, -0.15, at.y);
         // Opaque to its foot, which is below the window.
-        colour = vec4(as_land(c) + (grit - 0.5) / 255.0, 1.0);
+        colour = vec4(ground_air(as_land(c)) + (grit - 0.5) / 255.0, 1.0);
         return;
     }
     if (kind == TUFT) {
@@ -149,7 +154,8 @@ void main() {
         vec3 base = f.right.rgb * mix(vec3(0.55, 0.70, 0.8), vec3(0.95, 0.94, 0.78), shade) * (0.40 + 0.50 * open_sky);
         float lit = ground_sun(0.08 - at.y);
         vec3 c = ground_tone(base * ground_light(normalize(normal), lit), lit);
-        colour = vec4(as_land(c), 1.0);
+        if (strip.y < -0.5) c *= vec3(0.34, 0.40, 0.42); // a tree on the rim, dark as those on the hills
+        colour = vec4(ground_air(as_land(c)), 1.0);
         return;
     }
     vec3 n = normalize(normal);
@@ -193,6 +199,7 @@ void main() {
     if (ink.w < 0.55) c += vec3(0.001, 0.024, 0.015) * f.ground.w * max(n.z - n.y, 0.0) * (1.0 - smoothstep(0.45, 1.2, at.y));
     float edge = 1.0 - clamp(n.z, 0.0, 1.0);
     float behind = clamp(dot(n, f.rim.xyz) * 0.9 + 0.35, 0.0, 1.0);
+    if (rust && scene == SIGNAL) c += vec3(0.012, 0.052, 0.095) * edge * edge * edge * f.scene.y;
     c += f.rim_colour.rgb * (base * 1.6 + 0.045) * edge * edge * behind * 1.15;
     // Coloured streaks on his sides, stronger low on the green side.
     float l = max(-n.x, 0.0), r = max(n.x, 0.0);

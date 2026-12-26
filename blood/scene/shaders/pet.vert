@@ -46,7 +46,9 @@ vec3 rock_point(float across, float down, float broad) {
     // Slow bumps only, so no face folds, and none under his feet.
     float free = smoothstep(0.35, 1.1, abs(x) - broad);
     float crest = 0.075 - 0.20 * left - 0.04 * left * left - 0.95 * pow(right, 1.35)
-        + free * (0.055 * sin(2.3 * x + 0.6) + 0.028 * sin(5.1 * x + 2.0) + 0.012 * sin(11.0 * x));
+        + free * (0.055 * sin(2.3 * x + 0.6) + 0.028 * sin(5.1 * x + 2.0) + 0.012 * sin(11.0 * x))
+        // The far side rolls and breaks on its way down rather than running straight.
+        + smoothstep(0.0, 0.35, right) * (0.17 * sin(2.7 * right) + 0.05 * sin(8.5 * right + 1.0));
     float m = clamp((BACK - down) / BACK, 0.0, 1.0), k = clamp((down - BACK) / (1.0 - BACK), 0.0, 1.0);
     float z = -0.45 - 0.45 * m + (1.05 + 0.20 * smoothstep(0.0, 2.0, left)) * sin(min(k * 2.2, 1.0) * TAU * 0.25);
     float fall = 0.30 * k + 5.2 * pow(max(k - 0.10, 0.0), 1.6) + 1.1 * m * m;
@@ -102,6 +104,16 @@ void main() {
         strip = vec2(blade, row);
         open_sky = tip;
         n = normalize(vec3(lean.x * 0.3, 0.8, 0.45));
+        // The last row of blades makes three small firs on the rim, three boughs to each, one over another.
+        if (j / 2u == (grid.cells.y + 1u) / 2u - 1u) {
+            uint k = i / 2u;
+            float tree = float(k / 3u), bough = float(k % 3u);
+            float high = k < 9u ? (tree == 1.0 ? 0.46 : 0.33) : 0.0;
+            float x = (tree == 0.0 ? 1.08 : tree == 1.0 ? 1.30 : 1.92) + (part.ink.w > 1.5 ? 0.90 : 0.0);
+            vec3 foot = rock_point((x + 4.4) / 7.9, BACK, part.ink.w > 1.5 ? 1.05 : 0.0);
+            p = foot + vec3(side * high * (0.52 - 0.11 * bough) * (1.0 - tip), high * (0.24 * bough + 0.50 * tip) - 0.04, 0.02 + 0.004 * bough);
+            strip = vec2(blade, -1.0);
+        }
         at = p;
         normal = n;
     } else if (kind == GROUND) {
