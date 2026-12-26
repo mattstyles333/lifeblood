@@ -11,6 +11,8 @@ pub enum Mode {
     Sheet
     /// Pulled down on the home page, for the notification shade.
     Shade
+    /// On the open sheet's letter line.
+    Letters
     /// The screen it began on has it: a long press, or a drag it asked for.
     Given
     /// Blood's own lists have it.
@@ -105,8 +107,21 @@ pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_n
     let who = if owner(w, id) is .Some(s) { s } else { f.under(w, x, y) }
     f.finger = Finger { mode: .Watch, x, y, id, who, taps }
     f.finger.track.add(x, y, t_ns)
-    f.finger.caught = stopped
-    if stopped { f.take_press(mut w) }
+    // A finger stops the grid that runs on, and then taps nothing.
+    f.finger.caught = stopped || f.glide is .Some(_)
+    f.glide = .None
+    // The foot of the open sheet, at rest, is the letter line's.
+    let line = f.most() - next.apps.LETTERS
+    if f.top_layer() is .None && f.sheet > 0.0 && std.f32.abs(f.pull(w) - f.sheet) <= 1.0 && y >= line && y < f.most() && !f.c.model.letters.is_empty() {
+        f.take_press(mut w)
+        f.finger.mode = .Letters
+        f.finger.taps.forget()
+        f.on_line = .Some(x)
+        if next.apps.letter_at(f.c, x) is .Some(at) { f.to_letter(mut w, at) }
+        f.finger.all = true
+        return true
+    }
+    if f.finger.caught { f.take_press(mut w) }
     if f.top_layer() is .Some(_) { return false }
     let at = f.at(w)
     if std.f32.abs(at - f.page.to_f32()) * f.c.width > 1.0 {
@@ -202,7 +217,8 @@ priv fn Frame.take_sheet(mut f: Frame, mut w: ui.Scene<Msg>) {
     let pull = f.pull(w)
     f.finger.mode = .Sheet
     f.finger.held = gesture.unband(pull, f.most())
-    hold_at(mut w, sheet_id(), .Y, -pull)
+    f.finger.from = f.sheet
+    set_sheet(mut w, pull)
 }
 
 priv fn Frame.tell(mut f: Frame, phase: Phase, vx: f32, vy: f32) {
@@ -264,6 +280,12 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
             f.pull_end(mut w)
         }
         .Sheet => f.pull_by(mut w, step_y)
+        .Letters => {
+            let x = f.finger.x + f.finger.dx
+            f.on_line = .Some(x)
+            if next.apps.letter_at(f.c, x) is .Some(at) { if at != f.letter { f.to_letter(mut w, at) } }
+            w.pending = w.pending.join(.Paint)
+        }
         .Shade => {
             if f.finger.dy >= gesture.SHADE {
                 f.finger.mode = .Spent
@@ -305,7 +327,7 @@ priv fn Frame.pull_by(mut f: Frame, mut w: ui.Scene<Msg>, dy: f32) {
     }
     if left == 0.0 && f.finger.held == most { f.finger.grid = true }
     f.finger.held = std.num.max<f32>(0.0, f.finger.held - left)
-    hold_at(mut w, sheet_id(), .Y, -gesture.band(f.finger.held, most))
+    set_sheet(mut w, gesture.band(f.finger.held, most))
 }
 
 /// Scrolls the grid by `dy` (positive shows what is further down) and answers how much of it there was room for.
@@ -352,6 +374,10 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
             }
         }
         .Sheet => f.let_go(mut w, g, fast_y, cancelled)
+        .Letters => {
+            f.on_line = .None
+            w.pending = w.pending.join(.Paint)
+        }
         .Given => f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
         .Watch => {
             if cancelled || g.caught || !g.id.is_none() || f.top_layer() is .Some(_) { f.finger.taps.forget() }
@@ -371,16 +397,17 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
 
 priv fn Frame.let_go(mut f: Frame, mut w: ui.Scene<Msg>, g: Finger, v: f32, cancelled: bool) {
     let most = f.most()
-    let peek = f.peek()
     if g.grid && !cancelled {
-        // The sheet stayed full and the grid moved: it coasts, and the sheet has nothing to do.
-        f.finger.coasts = true
+        // The sheet stayed full and the grid moved: it runs on. Where the shell tells every move, it flings nothing.
         f.sheet_to(mut w, most, 0.0)
+        if g.all { f.glide = .Some(Glide { left: -v * gesture.RUN, secs: gesture.RUN }) } else { f.finger.coasts = true }
         return
     }
-    let to = if g.handed && v > gesture.LIST_HANDOFF && v < gesture.SHEET_SKIP { if g.held > peek { peek } else { 0.0 } }
-        else { gesture.sheet_rest(g.held, peek, most, v) }
+    let to = if g.handed && v > gesture.LIST_HANDOFF { 0.0 } else { gesture.sheet_rest(g.held, g.from, most, v) }
+    let over = -v * gesture.RUN - (most - f.pull(w))
     f.raise(mut w, to, v)
+    // Speed that the sheet did not use up runs on into the list.
+    if to > 0.0 && !cancelled && over > 0.0 { f.glide = .Some(Glide { left: over, secs: gesture.RUN }) }
 }
 
 /// Takes the finger away from whatever it had, as the system does.

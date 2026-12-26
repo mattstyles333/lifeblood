@@ -108,6 +108,12 @@ pub fn decode<T: std.Json>(data: [u8]) -> Option<T> {
     try { .Some(std.json.decode_bytes<T>(data)?) } catch { _ => .None }
 }
 
+/// How many of the most used apps lead the sheet.
+pub const MOST_USED: u64 = 8
+
+/// A letter of the sheet's A to Z part, and where its first app is in `grid`.
+pub struct Letter { pub of: str = "", pub at: u64 = 0 }
+
 /// The shared slices. A screen reads them through `Ctx.model`.
 pub struct Model {
     pub clock: str = ""
@@ -115,9 +121,11 @@ pub struct Model {
     pub numbers: str = ""
     pub home: HomeSlice = HomeSlice {}
     pub apps: Vec<AppRow> = []
-    /// Which of `apps` the app sheet shows, in its order: as `sheet_order` has them, or all but the hidden ones in
-    /// label order until the shell has said.
+    /// Which of `apps` the app sheet shows, in its order: the `MOST_USED` first of `sheet_order`, then the others A to
+    /// Z, or all but the hidden ones as they came until the shell has said.
     pub grid: Vec<u64> = []
+    /// The first letters of the A to Z part, each with the place in `grid` of its first app.
+    pub letters: Vec<Letter> = []
     pub dock: Vec<DockSlot> = []
     pub pages: PagesSlice = PagesSlice {}
     pub look: LookSlice = LookSlice {}
@@ -201,11 +209,31 @@ priv fn Model.arrange_grid(mut m: Model) {
     m.grid.clear()
     if !m.ordered {
         for i in 0..m.apps.len() { if !m.apps[i].hidden { m.grid.push(i) } }
-        return
+    } else {
+        for k in 0..m.sheet_order.len() {
+            if m.by_key.get_cloned(m.sheet_order[k]) is .Some(i) { if !m.apps[i].hidden { m.grid.push(i) } }
+        }
     }
-    for k in 0..m.sheet_order.len() {
-        if m.by_key.get_cloned(m.sheet_order[k]) is .Some(i) { if !m.apps[i].hidden { m.grid.push(i) } }
+    let lead = std.num.min<u64>(MOST_USED, m.grid.len())
+    let rest: Vec<(str, u64)> = []
+    for k in lead..m.grid.len() { rest.push((m.apps[m.grid[k]].label.lower(), m.grid[k])) }
+    rest.sort_by { a, b => a.0.cmp(b.0) }
+    m.letters.clear()
+    for k in 0..rest.len() {
+        m.grid[lead + k] = rest[k].1
+        let of = letter_of(m.apps[rest[k].1].label)
+        let had = false
+        for l in m.letters { if l.of == of { had = true } }
+        if !had { m.letters.push(Letter { of, at: lead + k }) }
     }
+}
+
+/// The letter an app is filed under: its first, as a capital, or "#" for what is not one.
+priv fn letter_of(label: str) -> str {
+    if label.len() == 0 { return "#" }
+    let (code, step) = ui.utf8_scalar(std.bytes.of_str(label).view_of(), 0, label.len())
+    if code < 128u32 && !((code >= 65u32 && code <= 90u32) || (code >= 97u32 && code <= 122u32)) { return "#" }
+    label[0..step].upper()
 }
 
 /// `x` kept between `low` and `high`, or `other` when it isn't a number.

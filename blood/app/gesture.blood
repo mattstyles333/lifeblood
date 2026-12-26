@@ -1,5 +1,5 @@
 /// The numbers behind the gestures, each named once, and the small machines that need no window: which way a finger goes,
-/// how fast it goes, taps in a row, a hold to approve, and where the app sheet comes to rest.
+/// how fast it goes, taps in a row, a hold to approve, and whether the app sheet ends closed or full.
 /// Distances are points, speeds points a second.
 namespace next.gesture
 
@@ -12,13 +12,14 @@ pub const HOLD_SLOP: f32 = 4.0 * SLOP
 /// A pull down on the home page this long opens the notification shade.
 pub const SHADE: f32 = 56.0
 
-/// Faster than this moves the sheet one rest on, and `SHEET_SKIP` all the way closed.
+/// Faster than this sends the sheet the way the finger went, however far it is.
 pub const SHEET_STEP: f32 = 800.0 / 3.0
-pub const SHEET_SKIP: f32 = 2200.0 / 3.0
+/// Slower, it goes on once this share of the way is behind it.
+const SHEET_SHARE: f32 = 0.3
+/// A list let go at `v` points a second runs on by `v * RUN` in all, its speed falling by `e` every `RUN` seconds.
+pub const RUN: f32 = 0.325
 /// From the top of the full list, a pull faster than this takes the sheet along.
 pub const LIST_HANDOFF: f32 = 350.0 / 3.0
-/// How far a rest is left before a fling counts as leaving it.
-const NEAR: f32 = 8.0 / 3.0
 
 /// Compose's pager: half a page, or a flick this fast, turns it.
 pub const PAGE_TURN: f32 = 0.5
@@ -56,7 +57,7 @@ pub const RINGER_REVEAL_MS: u64 = 580
 
 /// Damping 0.88 and stiffness 400, as Blood writes it: a duration of 2π/√400 and 1 - 0.88 of bounce.
 pub const SHEET: ui.motion.Spring = ui.motion.Spring { duration: 0.314, bounce: 0.12 }
-/// The same stiffness without bounce: Compose's pager snap.
+/// Stiffness 400 without bounce, as Blood writes it (a duration of 2π/√400): Compose's pager snap.
 pub const PAGER: ui.motion.Spring = ui.motion.Spring { duration: 0.314, bounce: 0.0 }
 /// Overlays: in over about 220 ms, out sooner.
 pub const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.24, bounce: 0.0 }
@@ -209,28 +210,22 @@ pub fn unband(y: f32, most: f32) -> f32 {
 
 const GIVE: f32 = 520.0 / 3.0
 
-/// The sheet's first rest: two rows of apps and a sliver of the next.
-pub fn sheet_peek(row: f32, most: f32) -> f32 {
-    if !(row > 0.0) || !(most > 0.0) { return 0.0 }
-    let high = most * 0.45
-    let low = row * 1.7
-    if low >= high { high } else { std.num.clamp(row * 2.28, low, high) }
+/// Whether the sheet, let go at `pull` with `v` (down is positive), ends full or closed. `from` is where it was going
+/// when the finger took it.
+pub fn sheet_rest(pull: f32, from: f32, most: f32, v: f32) -> f32 {
+    if !(most > 0.0) { return 0.0 }
+    if v <= -SHEET_STEP { return most }
+    if v >= SHEET_STEP { return 0.0 }
+    let share = pull / most
+    let full = if from > 0.0 { share > 1.0 - SHEET_SHARE } else { share >= SHEET_SHARE }
+    if full { most } else { 0.0 }
 }
 
-/// Where the sheet goes when it is let go at `pull` with `v` (down is positive): closed, its first rest or full. Opening
-/// never skips the first rest; a hard fling down from above it closes.
-pub fn sheet_rest(pull: f32, peek: f32, most: f32, v: f32) -> f32 {
-    let speed = std.f32.abs(v)
-    let opening = v < 0.0
-    if !opening && speed >= SHEET_SKIP && pull > peek + NEAR { return 0.0 }
-    if speed >= SHEET_STEP {
-        if opening { return if pull + NEAR < peek { peek } else { most } }
-        return if pull - NEAR > peek { peek } else { 0.0 }
-    }
-    let low = std.f32.abs(pull)
-    let mid = std.f32.abs(pull - peek)
-    let high = std.f32.abs(pull - most)
-    if mid <= low && mid <= high { peek } else if high <= low { most } else { 0.0 }
+/// The sheet's spring over `share` of its way, let go at `v`: critically damped, settled in 220 to 380 ms.
+pub fn sheet_spring(share: f32, v: f32) -> ui.motion.Spring {
+    let secs = 0.22 + 0.16 * std.num.clamp(share, 0.0, 1.0) - std.num.min<f32>(std.f32.abs(v) / 12000.0, 0.1)
+    // Such a spring is within a point of its rest after about 1.4 of what Blood calls its duration.
+    ui.motion.Spring { duration: std.num.clamp(secs, 0.22, 0.38) / 1.4, bounce: 0.0 }
 }
 
 /// The page to settle on from `at` with `v` pages a second: the one a flick points at, else the nearest. Never more than

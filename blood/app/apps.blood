@@ -5,7 +5,7 @@ namespace next.apps
 
 /// A message names its app by `ui.key` of the app's key: a message has to be a plain value.
 @derive(Copy)
-pub enum Msg { Launch { app: ui.Id }, Undo, Keep, Search }
+pub enum Msg { Launch { app: ui.Id }, Undo, Keep }
 
 /// An icon following a finger to the right, to be hidden.
 pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0 }
@@ -176,14 +176,103 @@ pub const LEAD: f32 = 12.0
 const GONE: f32 = 6.0
 const FADE: f32 = 32.0
 
-/// Fades each row out as its name nears the search field. Once a frame, and only what is painted changes.
-pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>) {
+/// How much further down than the one above it each row starts, and how many rows do so.
+const STAGGER: f32 = 26.0
+const STAGGERED: u64 = 7
+
+/// Fades each row out as it nears the grid's top edge, and while the sheet is `p` of the way up, holds it back by its
+/// place, so that the grid gathers under the finger. Once a frame, and only what is painted changes.
+pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32) {
     let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
     let high = row_height(c)
     let under = if c.look.stage is .Plain { high - 20.0 } else { next.apps_stage.named(c) }
+    let first = (std.num.max<f32>(offset, 0.0) / std.num.max<f32>(high, 1.0)).to_u64()
     for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
         let name = LEAD + r.to_f32() * high + under - offset
-        next.home.move_to(mut w, grid_id().child("rows").index(r), .Alpha, ui.clamp01((name - GONE) / FADE))
+        let i = std.num.min<u64>(if r > first { r - first } else { 0u64 }, STAGGERED).to_f32()
+        let come = ui.clamp01((p - i * 0.05) / 0.45)
+        let id = grid_id().child("rows").index(r)
+        next.home.move_to(mut w, id, .Alpha, ui.clamp01((name - GONE) / FADE) * come)
+        next.home.move_to(mut w, id, .Y, (1.0 - ui.clamp01(p)) * i * STAGGER)
+    }
+}
+
+/// The height of the letter line at the foot of the open sheet. It is the dock's grip, which the line takes over.
+pub const LETTERS: f32 = 48.0
+const LETTER_SIDE: f32 = 12.0
+pub const NEXT_LETTER: str = "Next letter"
+pub const LAST_LETTER: str = "Previous letter"
+
+pub fn letters_id() -> ui.Id { next.within(.Apps).child("sheet").child("letters").child("jump") }
+
+/// Which letter a finger at `x` is on.
+pub fn letter_at(c: next.Ctx, x: f32) -> Option<u64> {
+    let n = c.model.letters.len()
+    if n == 0 { return .None }
+    let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
+    .Some(std.num.min<u64>(std.num.max<f32>((x - LETTER_SIDE) / each, 0.0).to_u64(), n - 1))
+}
+
+/// How far the grid is scrolled with letter `at` at its top.
+pub fn letter_offset(c: next.Ctx, at: u64) -> f32 {
+    if at >= c.model.letters.len() { return 0.0 }
+    LEAD + (c.model.letters[at].at / columns(c)).to_f32() * row_height(c) - 8.0
+}
+
+/// One line of the letters there are, one TalkBack item, and over each the large one that shows above a finger.
+pub fn letter_line<Msg>(mut v: ui.View<Msg>, c: next.Ctx, move none: Msg) {
+    let n = c.model.letters.len()
+    v.stack("letters", ui.Box { w: .Fill, h: .Fixed { pt: LETTERS } }) { mut v =>
+        if n == 0 { return }
+        let clear = ui.Color.clear()
+        let quiet = v.style(ui.Style { bg: .Some(clear), color: .Some(clear), pressed_bg: .Some(clear), pressed_color: .Some(clear), hover_bg: .Some(clear) })
+        v.button_box("jump", "Jump to a letter", .Fill, .Fill, quiet, move none)
+        let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
+        let size: f32 = std.num.min<f32>(c.look.pt(13.0), std.num.min<f32>(each * 1.15, 22.0))
+        let small = v.style(ui.Style { color: .Some(c.look.ink), font: ui.Font { size_pt: size, line_height: size * 1.3, letter_spacing: 0.0, ..c.look.font(.Meta, .Center) } })
+        let large = v.style(ui.Style { color: .Some(c.look.ink), font: ui.Font { size_pt: 34.0, line_height: 44.0, letter_spacing: 0.0, ..c.look.font(.Title, .Center) } })
+        let disc = v.style(ui.Style { bg: .Some(c.look.panel.with_alpha(1.0)), radius: 32.0, border_w: 1.0, border: .Some(c.look.soft) })
+        for i in 0..n {
+            let l = c.model.letters[i]
+            v.col_ix(i, ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets { left: LETTER_SIDE + i.to_f32() * each } }) { mut v =>
+                v.decorative()
+                v.col("small", ui.Box { w: .Fixed { pt: each }, h: .Hug }) { mut v => v.text_box("of", l.of.clone(), .Fill, .Hug, small) }
+            }
+        }
+        v.stack("bigs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.decorative()
+            for i in 0..n {
+                v.stack_ix(i, ui.Box { w: .Fixed { pt: 64.0 }, h: .Fixed { pt: 64.0 } }) { mut v =>
+                    v.col("disc", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: disc }) { mut v => v.text_box("of", c.model.letters[i].of.clone(), .Fill, .Hug, large) }
+                }
+            }
+        }
+    }
+}
+
+/// The line's motion: it comes with the sheet's last part; letters near a finger swell and the one it is on stands large
+/// above it.
+pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Option<f32>) {
+    let n = c.model.letters.len()
+    if n == 0 { return }
+    let line = next.within(.Apps).child("sheet").child("letters")
+    next.home.move_to(mut w, line, .Alpha, ui.clamp01((p - 0.6) / 0.4))
+    let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
+    let on: Option<u64> = if finger is .Some(x) { letter_at(c, x) } else { .None }
+    for i in 0..n {
+        let mid = LETTER_SIDE + (i.to_f32() + 0.5) * each
+        let near: f32 = if finger is .Some(x) { ui.clamp01(1.0 - std.f32.abs(x - mid) / 48.0) } else { 0.0 }
+        let small = line.index(i).child("small")
+        next.home.move_to(mut w, small, .Scale, 1.0 + 0.7 * near)
+        next.home.move_to(mut w, small, .Y, -12.0 * near)
+        let big = line.child("bigs").index(i)
+        next.home.move_to(mut w, big, .Alpha, if on == .Some(i) { 1.0 } else { 0.0 })
+        if finger is .Some(x) {
+            if on == .Some(i) {
+                next.home.move_to(mut w, big, .X, std.num.clamp(x - 32.0, 4.0, c.width - 68.0))
+                next.home.move_to(mut w, big, .Y, -112.0)
+            }
+        }
     }
 }
 
@@ -200,7 +289,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             // Search is in the dock, just above.
             if s.gone is .Some(g) { undo_bar(mut v, c, g.label, .Undo, .Keep) }
         }
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: c.bottom + 4.0 } }) { mut v =>
+        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 0.0 } }) { mut v =>
             v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
                 // At rest the first row starts below the fade.
@@ -220,6 +309,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 v.spacer("below", .Fill, .Fixed { pt: (rows - to).to_f32() * row_height(c) })
             }
         }
+        letter_line(mut v, c, .Keep)
     }
 }
 
@@ -237,7 +327,6 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
             s.gone = .None
         }
         .Keep => { s.gone = .None }
-        .Search => out.go(.Open { layer: .Search })
     }
 }
 
@@ -265,13 +354,9 @@ pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool
 }
 
 /// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
-pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { next.apps_stage.is_search(id) || under(c, id).is_some() }
+pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { under(c, id).is_some() }
 
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
-    if next.apps_stage.is_search(t.id) {
-        if t.phase is .Hold || (t.phase is .Act && c.action == "Ask") { out.go(.Open { layer: .Ask }) }
-        return
-    }
     match t.phase {
         // The menu has its own layer; the finger that opened it does nothing more.
         .Hold => {
@@ -324,7 +409,8 @@ priv fn menu(key: str, mut out: next.Out) {
 }
 
 pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
-    next.apps_stage.actions(c, mut list)
+    list.push(ui.android.ReaderAction { id: letters_id(), label: NEXT_LETTER })
+    list.push(ui.android.ReaderAction { id: letters_id(), label: LAST_LETTER })
     let end = std.num.min<u64>(c.rows_to * columns(c), c.model.grid.len())
     for at in std.num.min<u64>(c.rows_from * columns(c), end)..end {
         let app = c.model.apps[c.model.grid[at]]
