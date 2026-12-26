@@ -3,7 +3,7 @@
 namespace next
 
 /// His height and where his feet go at the lowest, as parts of the window's height.
-pub const PET_TALL: f32 = 0.14
+const PET_TALL: f32 = 0.14
 const PET_FEET: f32 = 0.775
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
@@ -62,7 +62,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         quote = true
     } else if f.c.look.stage is .Strand {
         // His place there is one for every mix of lines, music and text.
-        tall = PET_TALL * f.c.height
+        tall = next.home_strand.PET_TALL * f.c.height
         top = next.home_strand.pet_top(f.c)
         quote = true
     } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
@@ -121,7 +121,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 
     let shown = top > 0.0 && f.c.height > 0.0
     let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${PET_TALL}}"
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${if f.c.look.stage is .Strand { next.home_strand.PET_TALL } else { PET_TALL }}}"
     } else {
         PET_HIDDEN
     }
