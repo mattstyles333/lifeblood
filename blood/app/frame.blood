@@ -809,6 +809,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     // Search's hint stands where Home's last lines do: it comes only once the pages' words are gone, late in the rise,
     // and has left before they return.
     if f.drawn[Layer.Search.rank()] {
+        next.search.word(mut f.screens.search, mut f.c, mut w)
         let left = w.motion.at(pages_id(), .Alpha, w.now_ns).x
         let late = ui.clamp01((under - HINT_FROM) / (1.0 - HINT_FROM))
         hold_at(mut w, next.search.hint_id(), .Alpha, if f.c.look.calm { under } else { late * ui.clamp01(1.0 - left * 50.0) })

@@ -117,7 +117,8 @@ priv fn flow<Msg>(mut v: ui.View<Msg>, said: str, font: ui.Font, widths: Vec<f32
         if rows.len() > 1 && rows[i].len() <= 3 && !rows[i].contains(" ") { return [] }
         held += rows[i].len() + 1
     }
-    if held != said.len() + 1 { return [] }
+    // "…" is as long as a space and two letters, so the length alone can't tell that a word went.
+    if held != said.len() + 1 || (rows.len() > 0 && rows[rows.len() - 1].ends_with("…") && !said.ends_with("…")) { return [] }
     move rows
 }
 
@@ -341,6 +342,8 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     for i in 0..parts.len() { taken = std.num.max<f32>(taken, std.num.min<f32>(wide, v.measure_text(parts[i], font) + 2.0)) }
     let used = font.line_height * rows.to_f32()
     let small = look.font(.Meta)
+    // The detail shows only whole, and only with room.
+    let told = !line.detail.is_empty() && used + small.line_height <= text_room && v.measure_text(line.detail, small) <= beside
     // As wide as its words: the row takes taps and holds, and the pet is beside it.
     v.col("margin", ui.Box { w: .Fixed { pt: LEFT + wide + 16.0 }, h: .Fixed { pt: high_up }, pad: ui.Insets { left: LEFT, top: 4.0 } }) { mut v =>
         kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}${next.lines.and_more(left)}", .Tap { key: line.id.clone() }) { mut v =>
@@ -348,8 +351,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
                 v.col("mark_ask", ui.Box { w: .Fixed { pt: taken }, h: .Hug }) { mut v =>
                     for i in 0..parts.len() { words(mut v, look, "text$i", parts[i], font, look.ink) }
                 }
-                // Only whole, and only with room.
-                if !line.detail.is_empty() && used + small.line_height <= text_room && v.measure_text(line.detail, small) <= beside {
+                if told {
                     kit.text(mut v, look, "detail", .Meta, line.detail, .Soft)
                 }
                 v.spacer("gap", .Fill, .Fixed { pt: 10.0 })
@@ -358,9 +360,10 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
                 let filled = v.style(ui.Style { bg: .Some(look.fill), radius: look.corner_control })
                 let button = std.num.min<f32>(across, beside - BUTTON_IN)
                 // "+1" stands beside the button only where all of it is clear of him and the ribbon; else under it.
-                let middle = head_foot(c) + 12.0 + used + 10.0 + high * 0.5 + small.line_height * 0.5
+                let taller = used + if told { small.line_height } else { 0.0 }
+                let middle = head_foot(c) + 12.0 + taller + 10.0 + high * 0.5 + small.line_height * 0.5
                 let under = left > 0 && beside_beads(c) && button + 12.0 + v.measure_text("+$left", small) > free_edge(c, middle) - LEFT
-                    && used + small.line_height <= text_room
+                    && taller + small.line_height <= text_room
                 v.row("press", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
                     v.col("mark_button", ui.Box { w: .Fixed { pt: button }, h: .Fixed { pt: high }, align: .Center, justify: .Center, style: filled }) { mut v =>
                         let st = v.style(ui.Style { color: .Some(look.on_fill.scale_alpha(look.words)), font: ui.Font { letter_spacing: 0.0, ..label } })
@@ -451,10 +454,14 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     }
     // Then a second row for each line still too long for one, in order, while the page has it.
     let gaps = std.num.max<f32>(highs.len().to_f32() - 1.0, 0.0) * (APART - kit.TOUCH)
+    // An ask still cut takes the column the lines under the first share.
+    let wider: Vec<bool> = []
     for i in 0..highs.len() {
         let line = home.lines[shown[i + first]]
         let wide = coming_wide(c, i)
         let two = large && highs[i] == two_high
+        let count: u64 = 2
+        wider.push(false)
         if !two && v.measure_text(line.text, fonts[i]) > wide && used - highs[i] + two_high + gaps + LOWER <= below {
             used += two_high - highs[i]
             highs[i] = two_high
@@ -474,7 +481,34 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                 }
             }
         }
-        texts.push(if two { cut(mut v, line.text, fonts[i], wide, 2) } else { next.lines.fit(mut v, line.text, fonts[i], wide, 1) })
+        // The other ask is read whole: wider, then smaller, then on a third row.
+        if two && line.kind == "session" && wrapped(mut v, line.text, fonts[i], wide) > count {
+            wide = coming_wide(c, 1)
+            wider[i] = true
+            let least = std.num.max<f32>(19.0, look.pt(16.0))
+            loop {
+                let size = full.size_pt
+                let found = false
+                loop {
+                    let tried = face(size, look.title.face, 1.32)
+                    if wrapped(mut v, line.text, tried, wide) <= count {
+                        let high = std.num.max<f32>(two_high, tried.line_height * count.to_f32() + 4.0)
+                        if used - highs[i] + high + gaps <= below + 0.5 {
+                            used += high - highs[i]
+                            highs[i] = high
+                            fonts[i] = tried
+                            found = true
+                        }
+                        break
+                    }
+                    if size <= least { break }
+                    size = std.num.max<f32>(size - 1.0, least)
+                }
+                if found || count == 3 { break }
+                count = 3
+            }
+        }
+        texts.push(if two { cut(mut v, line.text, fonts[i], wide, count) } else { next.lines.fit(mut v, line.text, fonts[i], wide, 1) })
     }
     let left = c.width * COLUMN
     let wide = c.width - left - SIDE
@@ -514,7 +548,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                         let line = home.lines[shown[i + first]]
                         kit.enter(mut v, look, line.id, i + first, open) { mut v =>
                             // The strand swings, so the lines do not share one edge.
-                            let at = c.width * (if i == 0 { FIRST_COLUMN } else { COLUMN })
+                            let at = c.width * (if i == 0 && !wider[i] { FIRST_COLUMN } else { COLUMN })
                             coming(c, mut v, line, texts[i], fonts[i], at, highs[i], if i == 0 { lead } else { apart })
                         }
                     }
