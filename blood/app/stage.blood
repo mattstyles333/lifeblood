@@ -10,12 +10,15 @@
 ///   4. the lower wall, down to the playback's room: the ask and its "mark_button", or the quote.
 namespace next
 
-/// A node of the tree that is a mark: its kind as `OpagentMark.kind`, and whether it lies on the app sheet.
+/// A node of the tree that is a mark: its kind as `OpagentMark.kind`, whether it lies on the app sheet, and the scroll
+/// it is in, if any.
 @derive(Copy)
-pub struct Mark { id: ui.Id, kind: u32, on_sheet: bool }
+pub struct Mark { id: ui.Id, kind: u32, on_sheet: bool, scroll: ui.Id }
 
 priv const MARKS: u64 = 12
 priv const HEAD: u64 = 14
+/// Over this much of its way to a scroll's top edge a mark goes, with the words that are cut there.
+priv const MARK_END: f32 = 24.0
 
 priv fn kind_of(parent: ui.Id, id: ui.Id) -> u32 {
     if parent.child("mark_ask") == id { 1u32 }
@@ -45,12 +48,14 @@ priv fn Frame.scan_stage(mut f: Frame, w: ui.Scene<Msg>) {
         let kind = kind_of(parent, d.id[i])
         if kind == 0 { continue }
         let on_sheet = false
+        let scroll = ui.NO_KEY
         let at = up
         while at != ui.NO_NODE {
             if d.id[at.to_u64()] == sheet { on_sheet = true }
+            if scroll == ui.NO_KEY && d.kind[at.to_u64()] is ui.engine.Kind.Scroll { scroll = d.id[at.to_u64()] }
             at = d.parent[at.to_u64()]
         }
-        f.marked.push(Mark { id: d.id[i], kind, on_sheet })
+        f.marked.push(Mark { id: d.id[i], kind, on_sheet, scroll })
     }
 }
 
@@ -139,11 +144,13 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if !(r.w > 0.0) || !(r.h > 0.0) || r.y >= high || r.y + r.h <= 0.0 { continue }
         let seen = ui.clamp01((std.num.min<f32>(r.x + r.w, wide) - std.num.max<f32>(r.x, 0.0)) / r.w)
         let inside: f32 = 1.0
+        // The scene draws over the whole window: what slides up out of a scroll goes before it reaches the status bar.
+        if !m.on_sheet && m.scroll != ui.NO_KEY && w.rect_of(m.scroll) is .Some(s) { inside = ui.clamp01((r.y - s.y) / MARK_END) }
         if m.on_sheet && m.kind == 6 {
             // Nor under the window over the dock, which cuts the grid while the sheet is on its way.
             if grid is .Some(g) { inside = ui.clamp01((r.y - rise - g.y) / 12.0 + 1.0) * ui.clamp01((std.num.min<f32>(g.y + g.h, f.most()) - r.y - r.h) / 12.0 + 1.0) }
         }
-        let weight = fine(seen * if m.on_sheet { inside * covered * (1.0 - layer) * (1.0 - search) } else { clear })
+        let weight = fine(seen * inside * if m.on_sheet { covered * (1.0 - layer) * (1.0 - search) } else { clear })
         if !(weight > 0.0) { continue }
         let to = HEAD + n * 6
         out[to] = fine(r.x / wide)

@@ -28,10 +28,9 @@ const MOST_RUNNING: u64 = 2
 pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pet = c.model.pet
-    let pad = ui.Insets { top: c.top }
     // The scroll ends above the page marks. Under it lies the same ground the words stand on, down to the bottom.
     let under = c.bottom + next.MARKS_CLEAR
-    v.scroll("page", ui.Box { w: .Fill, h: .Fixed { pt: c.height - under }, pad }) { mut v =>
+    v.scroll("page", ui.Box { w: .Fill, h: .Fixed { pt: c.height - c.top - under } }) { mut v =>
         let room = (if look.pt(15.0) > 20.0 { ROOM_LARGE } else { ROOM }) * c.height
         let label = if pet.state.is_empty() { pet.name.clone() } else { "${pet.name}, ${pet.state}" }
         // Never seen: he is behind it. A press is a touch for him, and TalkBack reads it as him.

@@ -12,6 +12,9 @@ priv fn number(name: str) -> f32 needs { std.sys.Env } {
     try { std.json.decode<f32>(v)? } catch { _ => 0.0 }
 }
 
+/// The draw the page is scrolled at: once it has been laid out.
+const SCROLL_AT: u64 = 40
+
 /// The draw the sheet is pulled at: after Home has found the pet's place, which takes a little over 60.
 const PULL_AT: u64 = 70
 
@@ -58,6 +61,8 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
     let draws = 0u64
     let pull = number("DESK_PULL")
     let at = said("DESK_AT")
+    let scroll = number("DESK_SCROLL")
+    let numbers = said("DESK_NUMBERS")
     loop {
         match move pump {
             .Done => break
@@ -93,6 +98,17 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                         f.settle(mut scene)
                     }
                 }
+                if draws == SCROLL_AT && scroll > 0.0 {
+                    for range in scene.routing.displayed.scrolls {
+                        if scene.eph.scroll_by(ui.Id { bits: range.key }, scroll, range.most, scene.now_ns) { scene.scroll_moved = true }
+                    }
+                    scene.invalidate()
+                }
+                if draws == 2 && !numbers.is_empty() {
+                    f.c.counting = true
+                    f.c.model.numbers = numbers.clone()
+                    scene.invalidate()
+                }
                 // The sheet is pulled once Home has rested a few draws, as on a phone: only then has the pet a place there
                 // for the scene to keep.
                 if draws == PULL_AT {
@@ -104,17 +120,6 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     f.c.fields.write("search", said("DESK_WORDS"))
                     next.search.touch(mut f.screens.search, f.c, next.Touch { phase: .Edit, id: ui.Id.none() }, mut f.out)
                     f.settle(mut scene)
-                }
-                // Once the group has been laid out and has arrived.
-                if draws == 40 && !said("DESK_SCROLL").is_empty() {
-                    let page = next.settings.group_id(f.screens.settings)
-                    for range in scene.routing.displayed.scrolls {
-                        if range.key != page.bits { continue }
-                        let _ = scene.eph.scroll_by(page, number("DESK_SCROLL"), range.most, scene.now_ns)
-                        scene.scroll_moved = true
-                        scene.invalidate()
-                        break
-                    }
                 }
                 draws += 1
                 // The beads go by the pet, whose room a phone draws again when it is found; this loop ends first. So
