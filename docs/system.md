@@ -112,7 +112,8 @@ Outside safe mode `MainActivity` draws classic or Blood. Blood is the home when 
 
 - `folio_face` holds the owner's choice, the fallback flag, the "Blood open" marker (pid and time),
   death times, the openings count and the versionCode. It is judged in `FolioApp.onCreate` before any native library
-  loads. No Vulkan 1.1, a fallback, values that can't be read or a write the disk refused gives classic.
+  loads. No Vulkan 1.1, a fallback, a read that fails or a write the disk refused gives classic. A damaged file that
+  Android loads as empty counts as never chosen.
 - A death is a marker still set at the next start plus a crash, native crash, ANR, initialisation
   failure or self-exit recorded for that pid (or safe mode's crash mark), or a native crash of that pid
   within 10 s of Blood leaving the screen (its teardown). A marker or teardown with no record waits up
@@ -141,7 +142,7 @@ Outside safe mode `MainActivity` draws classic or Blood. Blood is the home when 
   the file at a start that finds the marker still set (before any scene opens) and in `choose`; an ordinary start keeps it.
 - The "Classic home" shortcut on Opagent's icon is the way back that needs nothing drawn. It always saves Classic as
   the owner's choice, and ends the process if Blood is loaded in it.
-- Known gap: a home that draws frames but ignores touch passes every watch. The shortcut or a force stop gets out.
+- Known gap: a home that draws frames but ignores touch passes every watch. Only the shortcut gets out for good: a force stop starts the same home again.
 - A tapped notice (`notify/NoticeOnce`) acts once, also when Android relaunches the activity with its old intent, and
   is dropped if Opagent leaves the screen or Home is pressed while it still waits for Blood's pages.
 - Screens Blood doesn't draw open in `ClassicActivity`, which closes itself in a process that has not shown Blood. Settings is
