@@ -41,6 +41,7 @@ import com.folio.launcher.power.shizuku.NEED_MODULE_SHIZUKU
 import com.folio.launcher.power.shizuku.NEED_SHIZUKU
 import com.folio.launcher.power.shizuku.NEED_SHIZUKU_PERMISSION
 import com.folio.launcher.power.shizuku.ShizukuState
+import com.folio.launcher.routine.todayRows
 import com.folio.launcher.settings.DIAGNOSTICS_PRIVACY
 import com.folio.launcher.settings.PERMISSION_ROWS
 import com.folio.launcher.settings.actionTimeLabel
@@ -124,7 +125,16 @@ internal data class LinksBlock(val openCode: OpenCodeRow, val hub: HubRow?, val 
 internal data class SourceRow(val id: String, val label: String, val on: Boolean)
 
 @Serializable
-internal data class RoutineRow(val on: Boolean, val summary: String)
+internal data class TodayRow(val label: String, val detail: String)
+
+@Serializable
+internal data class RoutineRow(
+    val on: Boolean,
+    val summary: String,
+    val today: List<TodayRow>,
+    val exact: String,
+    val notices: String,
+)
 
 @Serializable
 internal data class PlaceRow(val id: String, val label: String, val detail: String)
@@ -144,6 +154,7 @@ internal data class DayBlock(
     val autoFile: Boolean = false,
     val routine: RoutineRow? = null,
     val places: PlacesBlock? = null,
+    val noHub: Boolean = false,
     val voice: String = "",
     val voiceWhy: String = "",
 )
@@ -255,6 +266,9 @@ internal data class SettingsSlice(
 
 /** What Settings remembers between presses. It outlives the activity, so a dialog's answer finds it. */
 internal object SettingsDesk {
+    private const val ROUTINE_ITEMS = 50
+    private const val ROUTINE_TITLE = 200
+
     data class Local(
         val tick: Int = 0,
         val notice: String = "",
@@ -341,6 +355,7 @@ internal object SettingsDesk {
                 add(app.places.store.enabled)
                 add(app.places.store.current)
                 add(app.places.store.places)
+                add(app.routine.store.revision)
                 add(ShizukuState.statusFlow)
             }
         }
@@ -505,6 +520,8 @@ internal object SettingsDesk {
                     BrainStatus.Unverified -> "unverified"
                     BrainStatus.Rejected -> "rejected"
                     BrainStatus.NoCredit -> "no_credit"
+                    BrainStatus.Refused -> "refused"
+                    BrainStatus.Kept -> "kept"
                 },
                 status = jevWords(s.brain, now.keyMissing),
             ),
@@ -526,12 +543,26 @@ internal object SettingsDesk {
             gymDays = (1..7).map { it in lines.gymDays },
             rainPct = lines.rainPct,
             autoFile = shown?.notes?.autoFile == true,
-            routine = RoutineRow(app.routine.store.enabled, routineSummary(hub, base?.routine)),
+            routine = routine(app, hub, base),
+            noHub = !hub,
             places = places(app, hub && base != null, now.fix),
             voice = if (voice.hex == null) "hub" else "hex",
             voiceWhy = if (voice.component == null) hexWhy(voice.installed) else "",
         )
     }
+
+    private fun routine(app: FolioApp, hub: Boolean, config: HubConfig?) = RoutineRow(
+        on = app.routine.store.enabled,
+        summary = routineSummary(hub, config?.routine),
+        today = config?.let { app.routine.todayRows(it) }.orEmpty().take(ROUTINE_ITEMS)
+            .map { (label, detail) -> TodayRow(label.whole(ROUTINE_TITLE), detail) },
+        exact = if (app.routine.exact()) "Allowed" else "Nudges can be up to ~10 min late — tap to allow exact times",
+        notices = if (app.routine.allowed()) "Allowed" else "Tap to allow",
+    )
+
+    /** At most [n] units, never half a character. */
+    private fun String.whole(n: Int) =
+        if (length <= n) this else substring(0, if (this[n - 1].isHighSurrogate()) n - 1 else n)
 
     private fun places(app: FolioApp, connected: Boolean, fix: Location?): PlacesBlock? {
         if (!connected) return null

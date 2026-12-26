@@ -18,6 +18,8 @@ pub enum Msg {
     AutoFile { on: bool }
     Routine { on: bool }
     Places { on: bool }
+    ExactTimes
+    Notices
     Here { i: u64 }
     Voice { hub: bool }
     HealthConnect
@@ -152,6 +154,29 @@ priv fn draw_day(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.Vi
         if slice.agents.control is .Some(_) {
             kit.text(mut v, c.look, "woke", .Meta, "With Nudges on, your hub is told when you woke.", .Soft)
         }
+        if !r.today.is_empty() {
+            kit.section(mut v, c.look, "today", "Today")
+            v.col("items", ui.Box { gap: 4.0 }) { mut v =>
+                for i in 0..r.today.len() {
+                    let item = r.today[i]
+                    v.col_ix(i, ui.Box {}) { mut v =>
+                        let done = kit.Setting { label: item.label.clone(), state: item.detail.clone(), disabled: true }
+                        kit.value_row(mut v, c.look, "item", done, .Nothing)
+                    }
+                }
+            }
+        }
+        if r.exact != "" {
+            kit.section(mut v, c.look, "perms", "Permissions")
+            kit.value_row(mut v, c.look, "notices", kit.Setting { label: "Notifications", state: r.notices.clone() }, .Notices)
+            kit.value_row(mut v, c.look, "exact", kit.Setting { label: "Exact times", state: r.exact.clone() }, .ExactTimes)
+        }
+    }
+
+    if day.no_hub {
+        kit.section(mut v, c.look, "places", "Places")
+        kit.text(mut v, c.look, "no-hub", .Body, "Places come from your hub. Connect it in Connections.")
+        kit.wide_button(mut v, c.look, "hub-connect", "Connect hub", .Quiet, .ConnectHub)
     }
 
     if day.places is .Some(p) {
@@ -273,7 +298,7 @@ priv fn draw_links(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.
     let jev = links.jev
     kit.text(mut v, c.look, "jev-status", .Body, jev.status)
     if jev.state == "checking" { kit.progress(mut v, c.look, "checking", "Checking the key") }
-    else if jev.state != "ready" { pick(mut v, c, "paste", "Paste key for Jev from the clipboard", "Paste key", false, false, .Paste) }
+    else { pick(mut v, c, "paste", "Paste key for Jev from the clipboard", "Paste key", false, false, .Paste) }
     if jev.state != "off" { held(mut v, s, c, "jev-off", "Hold to remove key", "Hold to remove the Jev key", JEV) }
 }
 
@@ -359,6 +384,8 @@ pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmd
         .Forget { turn } => if turn == s.turn { s.asked = 0 }
         .ConnectOpenCode => out.send(.Connect { which: "opencode" })
         .ConnectHub => out.send(.Connect { which: "hub" })
+        .ExactTimes => out.send(.Grant { id: "exact_alarms" })
+        .Notices => out.send(.Grant { id: "routine_notifications" })
         .Sync => out.send(.SyncNow)
         .Paste => out.send(.JevPaste)
         .Source { i, on } => {

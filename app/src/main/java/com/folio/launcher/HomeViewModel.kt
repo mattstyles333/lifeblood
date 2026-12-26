@@ -944,7 +944,7 @@ class HomeViewModel(
         val musicPresent: Boolean = false,
         /** What OpenRouter said this session about the saved key (its check when pasted, or a call); null means trust it. */
         val brain: BrainStatus? = null,
-        /** A pasted key being checked, or refused and so never saved; null once one is saved. Jev keeps the saved key meanwhile. */
+        /** A pasted key being checked, or not saved (refused, or unanswered beside a saved key); null once one is saved. Jev keeps the saved key meanwhile. */
         val pasted: BrainStatus? = null,
         /** What the last OpenCode read found this session; null = not checked yet (or being checked). */
         val openCodeLink: OpenCodeLink? = null,
@@ -991,8 +991,8 @@ class HomeViewModel(
             justGranted || queriedAt == null || now - queriedAt >= USAGE_RECHECK_MS
 
         /**
-         * Jev's row in Settings. A pasted key being checked, or refused ([pasted]; a refused key is
-         * never saved), says so whatever is saved; otherwise a saved key is trusted until a call says
+         * Jev's row in Settings. A pasted key being checked, or not saved ([pasted]),
+         * says so whatever is saved; otherwise a saved key is trusted until a call says
          * not ([checked]).
          */
         internal fun brainShown(savedKey: String, checked: BrainStatus?, pasted: BrainStatus?): BrainStatus = when {

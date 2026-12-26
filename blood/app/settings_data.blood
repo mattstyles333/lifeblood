@@ -73,7 +73,7 @@ pub struct Hub {
 
 @derive(std.Json)
 pub struct Jev {
-    /// "off", "checking", "ready", "unverified", "rejected", "no_credit" or "no_clip".
+    /// "off", "checking", "ready", "unverified", "rejected", "no_credit", "refused", "kept" or "no_clip".
     pub state: str = ""
     pub status: str = ""
 }
@@ -93,9 +93,19 @@ pub struct Source {
 }
 
 @derive(std.Json)
+pub struct Today {
+    pub label: str = ""
+    pub detail: str = ""
+}
+
+@derive(std.Json)
 pub struct Routine {
     pub on: bool = false
     pub summary: str = ""
+    pub today: Vec<Today> = []
+    /// What the exact-times and notification rows say.
+    pub exact: str = ""
+    pub notices: str = ""
 }
 
 @derive(std.Json)
@@ -125,6 +135,8 @@ pub struct Day {
     @std.Json(rename: "autoFile") pub auto_file: bool = false
     pub routine: Option<Routine> = .None
     pub places: Option<Places> = .None
+    /// There is no hub, which places come from.
+    @std.Json(rename: "noHub") pub no_hub: bool = false
     /// "hex" or "hub".
     pub voice: str = ""
     @std.Json(rename: "voiceWhy") pub voice_why: str = ""

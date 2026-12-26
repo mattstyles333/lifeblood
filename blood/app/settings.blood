@@ -48,6 +48,8 @@ pub struct State {
     arriving: bool = false
     /// Where TalkBack should go, once.
     read_at: Option<ui.Id> = .None
+    /// Agents was asked for at its Hub control section, which is not on screen yet.
+    to_control: bool = false
     /// What had been said at the bottom when the page was last left: it isn't said again on the next one.
     stale: Vec<str> = []
 }
@@ -462,8 +464,14 @@ pub fn heading(s: State) -> ui.Id {
 /// The group's node, for Back's preview.
 pub fn group_id(s: State) -> ui.Id { root().child("frame").child("body").child(s.at.key()) }
 
-/// Opens the group with this wire name; any other name leaves things as they are.
+/// Opens the group with this wire name, or Agents at its Hub control section ("agents_control"); any other name leaves
+/// things as they are.
 pub fn show(mut s: State, name: str) {
+    if name == "agents_control" {
+        enter(mut s, .Agents)
+        s.to_control = true
+        return
+    }
     for g in GROUPS { if g.key() == name { enter(mut s, g) } }
 }
 
@@ -494,6 +502,7 @@ pub fn end_questions(mut s: State) {
 /// What was begun or said on the page being left stays there: on Back and on a swipe to another page.
 pub fn put_away(mut s: State) {
     end_questions(mut s)
+    s.to_control = false
     let stale: Vec<str> = []
     stale.push(s.slice.notice.clone())
     if s.slice.sounds is .Some(x) {
@@ -520,6 +529,7 @@ pub fn take_read(mut s: State) -> Option<ui.Id> {
 pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     let top = top_id()
     next.home.move_to(mut w, top, .Y, if s.at is .Top { 0.0 } else { c.height * 2.0 })
+    if s.to_control { show_control(mut s, c, mut w) }
     if !s.arriving { return }
     s.arriving = false
     let id = if s.at is .Top { top } else { group_id(s) }
@@ -528,6 +538,27 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
         w.motion.animate(id, .Y, ui.motion.Pose { x: 24.0, v: 0.0 }, 0.0, w.now_ns, .Curve(c.look.enter.enter))
     }
     w.pending = w.pending.join(.Paint)
+}
+
+/// Scrolls Agents to Hub control once that section has been laid out: the slice may come after the page.
+priv fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
+    let page = group_id(s)
+    let section = page.child("sub").child("control")
+    let .Some(at) = w.slab.shown.find(page) else { return }
+    let .Some(mark) = w.slab.shown.find(section) else { return }
+    let window = w.slab.shown.presented[at]
+    let start = w.slab.shown.presented[mark]
+    if window.h <= 0.0 || start.h <= 0.0 { return }
+    for range in w.routing.displayed.scrolls {
+        if range.key != page.bits { continue }
+        if w.eph.scroll_by(page, start.y - window.y - room(c).top, range.most, w.now_ns) {
+            w.scroll_moved = true
+            w.pending = w.pending.join(.Paint)
+        }
+        s.to_control = false
+        s.read_at = .Some(section.child("name"))
+        return
+    }
 }
 
 pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: next.Out) {
