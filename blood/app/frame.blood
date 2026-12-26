@@ -77,6 +77,14 @@ const SPARE: f32 = 200.0
 /// Rows built beyond each end of what shows, so that a scroll rebuilds once in a few rows.
 const SPARE_ROWS: u64 = 2
 /// How far a finished Back preview goes: a layer shrinks, the sheet sinks, a page moves over.
+/// The pet on his own page: how near the pager is before he comes in, and his height, most and least, as parts of the
+/// window's.
+const PET_PAGE_NEAR: f32 = 0.25
+const PET_PAGE_TALL: f32 = 0.2
+const PET_PAGE_NARROW_TALL: f32 = 0.25
+/// How far his feet are above the foot of his room, as part of the window's height.
+const PET_PAGE_FOOT: f32 = 0.03
+const PET_PAGE_LEAST: f32 = 0.08
 const SHRINK: f32 = 0.08
 const SINK: f32 = 0.18
 const LEAN: f32 = 0.14
@@ -247,7 +255,7 @@ priv fn Frame.follow_marks(f: Frame, mut w: ui.Scene<Msg>) {
     for i in 0..f.pages.len() {
         let near = ui.clamp01(1.0 - std.f32.abs(at - i.to_f32()))
         let page = f.pages[i]
-        if page is .Home | .Sessions { shown += near }
+        if page is .Home | .Sessions | .Pet { shown += near }
         if page is .Home { docked += near }
         let id = mark_row_id().child(page.name())
         next.home.move_to(mut w, id.child("on"), .Alpha, near)
@@ -527,6 +535,8 @@ pub fn Frame.arrange(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
     // The Look page is there even when the owner's order leaves Settings out.
     if !list.contains(.Settings) { list.push(.Settings) }
+    // The pet's page comes last, and only while there is a pet.
+    if f.c.model.pet.on { list.push(.Pet) }
     if list == f.pages { return }
     f.drop_finger(mut w)
     f.pages = move list
@@ -691,7 +701,8 @@ fn Frame.heading(f: Frame) -> ui.Id {
         .Health => in.child("page").child("sheet").child("all").child("head").child("name").child("title")
         .Gym => in.child("root").child("page").child("head").child("title")
         .Settings => next.settings.heading(f.screens.settings)
-        .Sessions => in.child("page").child("over").child("list").child("head").child("title")
+        .Sessions => in.child("page").child("over").child("list").child("above").child("head").child("title")
+        .Pet => in.child("page").child("low").child("words").child("head").child("title")
         _ => in.child("page").child("head").child("title")
     }
 }
@@ -838,6 +849,50 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     true
 }
 
+/// A finger has the pages, or they have not come to rest.
+pub fn Frame.travelling(f: Frame, w: ui.Scene<Msg>) -> bool {
+    f.finger.mode is .Pages || std.f32.abs(f.at(w) - f.page.to_f32()) >= 0.002
+}
+
+/// Once a frame, after the layout: where he stands. His own page takes him once the pager is nearly on it, and Home's
+/// room has him otherwise, so he is never in two places.
+pub fn Frame.pet_step(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let at = f.at(w)
+    for i in 0..f.pages.len() {
+        if f.pages[i] is .Pet && std.f32.abs(at - i.to_f32()) <= PET_PAGE_NEAR { return f.pet_page_fit(w) }
+    }
+    f.pet_fit(w)
+}
+
+/// He stands at the foot of the page's box, as large as it and the window's width allow. Scrolled off the top, or with
+/// no room for him, he isn't drawn.
+priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let now = next.PET_HELD.clone()
+    let shown = false
+    let h = f.c.height
+    if h > 0.0 && f.sheet == 0.0 && w.rect_of(within(.Pet).child("page").child("him")) is .Some(r) {
+        // Oxide is the widest of them, so it stands lower than the other two; all three have their feet on one line.
+        let wide = f.c.model.pet.name == "Oxide"
+        let most = if wide { PET_PAGE_TALL * h } else { PET_PAGE_NARROW_TALL * h }
+        let held = if wide { r.h * 0.6 } else { r.h * 0.75 }
+        let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
+        let top = r.y + r.h - PET_PAGE_FOOT * h - tall
+        if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
+            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"roams\":true}"
+            shown = true
+        }
+    }
+    // Home's own element for TalkBack is not over this page.
+    let read = f.c.pet.read
+    f.c.pet.read = false
+    // Nothing here is measured, so no frame is asked for. A quote that arrives meanwhile is measured before it shows.
+    f.c.pet.measuring = false
+    let fitted = f.c.pet.fitted
+    if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
+    f.pet_say(w, now, shown)
+    read || fitted != f.c.pet.fitted
+}
+
 /// Tells the pages which of them the pager shows. True if one has just come or gone.
 pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let at = f.at(w)
@@ -853,9 +908,9 @@ pub fn Frame.arrive(mut f: Frame, w: ui.Scene<Msg>) -> bool {
 /// With the app sheet or a layer open nothing waits.
 pub fn Frame.holds(f: Frame, w: ui.Scene<Msg>, code: i32) -> bool {
     if f.sheet != 0.0 || f.top_layer() is .Some(_) { return false }
-    if !(f.finger.mode is .Pages) && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { return false }
+    if !f.travelling(w) { return false }
     let page = f.pages[f.page]
-    if code == SESSIONS { return !(page is .Sessions) }
+    if code == SESSIONS { return !(page is .Sessions) && !(page is .Pet) }
     if code == NOTES { return !(page is .Notebook) }
     if code == FEED { return !(page is .Feed) }
     if code == DAY { return !(page is .Day) }
@@ -864,7 +919,8 @@ pub fn Frame.holds(f: Frame, w: ui.Scene<Msg>, code: i32) -> bool {
     if code == SETTINGS { return !(page is .Settings) }
     // Sessions reads the home slice too.
     if code == HOME { return !(page is .Home) && !(page is .Sessions) }
-    if code == CLOCK || code == PET { return !(page is .Home) }
+    if code == CLOCK { return !(page is .Home) }
+    if code == PET { return !(page is .Home) && !(page is .Pet) }
     false
 }
 

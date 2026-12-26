@@ -2,6 +2,7 @@
 #include "gpu.h"
 
 #include <dlfcn.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
@@ -20,7 +21,7 @@ typedef struct Wishes {
     bool has_state, has_touch, has_aim, rest, paused;
     float touch_x, touch_y;
     OpagentPet pet;
-    bool has_pet;
+    bool has_pet, has_stir;
     float scale;
     uint32_t fps;
 } Wishes;
@@ -48,10 +49,12 @@ struct OpagentScene {
     OpagentPet pet;
     bool has_pet, rig_open;
     float pet_alpha;      // he fades in once what draws him is built
+    uint32_t pet_on;      // the kind in the rig: the one wished for takes over once this one has faded out
     uint64_t pet_ns;      // when he last moved
     float pet_feet, pet_tall; // where he last stood: he fades out there
     uint32_t pet_failures; // his own, not the scene's: at PET_TRIES he is left out until a new surface or choice
     bool pet_drawn;        // the last picture made had him in it
+    bool owed;             // a still went without him after a trap: it is to be made once more
     bool stirred;          // a finger, a page or a panel has moved since the last picture
     uint64_t moved_ns;     // when it last had
     _Alignas(16) uint8_t rig[PET_RIG];
@@ -88,6 +91,7 @@ static bool visible(const OpagentScene *s) {
 static void pet_failed(OpagentScene *s) {
     s->pet_failures++;
     s->pet_alpha = 0.0f;
+    s->rig_open = false;
     if (s->gpu.device) pet_close(&s->gpu);
 }
 
@@ -160,6 +164,8 @@ static void fill_flat(const OpagentScene *s, Picture *p, VkExtent2D size) {
 #define PET_HIGH 1.9f    // his body's height in the same units (`pet_view`)
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
+#define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
+#define PET_OXIDE 2u
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
 static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_x, float feet_y, float tall, PetFrame *out) {
@@ -173,8 +179,16 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
 // He is asked for, there is room for him, and he has not failed too often.
 static bool pet_wanted(const OpagentScene *s) {
     const OpagentPet *pet = &s->pet;
-    return s->has_pet && s->pet_failures < PET_TRIES && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f
+    return s->has_pet && pet->kind < PET_KINDS && s->pet_failures < PET_TRIES && pet->shown && pet->tall > 0.01f && pet->tall < 0.5f
         && pet->feet > 0.0f && pet->feet < 1.0f;
+}
+
+// His own code trapped: that counts against him, and the themes go on without him.
+static bool undress(OpagentScene *s, Picture *p) {
+    pet_failed(s);
+    p->pet = (PetShot){ 0 };
+    s->owed = s->world.state.calm; // a moving picture tries again by itself
+    return true;
 }
 
 // Moves him on and puts him into the scenes on show. A scene whose pet isn't built yet goes without him for now.
@@ -186,6 +200,8 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     }
     const bool still = now_ns - s->moved_ns >= PET_STILL_NS;
     const bool here = pet_wanted(s);
+    s->gpu.pet.roams = s->has_pet && pet->roams;
+    p->pet.roams = here && pet->roams;
     // No room any more: he fades out where he stood, but not from a still picture.
     const bool leaving = !here && s->has_pet && s->pet_failures < PET_TRIES && s->pet_alpha > 0.0f && !pet->calm
         && !s->world.state.calm;
@@ -195,11 +211,22 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         return true;
     }
     PetInput input = { pet->state, pet->weather, pet->hat, pet->calm || s->world.state.calm, pet->touches, pet->busy,
-        pet->look_x, pet->look_y };
+        pet->look_x, pet->look_y, 0 };
     const float dt = s->pet_ns && now_ns > s->pet_ns ? (float)(now_ns - s->pet_ns) * 1e-9f : 0.0f;
     s->pet_ns = now_ns;
+    // Another pet: the one on show fades out in the same pose, then the new one is posed and fades in. A still picture
+    // changes at once, as does one that isn't showing yet. All pets are drawn by the same pipeline and buffers, so
+    // nothing is built or let go for this.
+    const bool changing = here && s->rig_open && s->pet_on != pet->kind && s->pet_alpha > 0.0f && !pet->calm
+        && !s->world.state.calm && !s->offscreen;
+    if (!changing && !leaving && s->pet_on != pet->kind && pet->kind < PET_KINDS) {
+        s->pet_on = pet->kind;
+        s->rig_open = false;
+        s->pet_alpha = 0.0f;
+    }
+    input.kind = s->pet_on;
     if (!s->rig_open) {
-        if (!scene_world_pet_open(s->rig, &input)) return false;
+        if (!scene_world_pet_open(s->rig, &input)) return undress(s, p);
         s->rig_open = true;
     } else scene_world_pet_step(s->rig, &input, dt);
 
@@ -216,11 +243,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
             while ((built = pet_piece(&s->gpu, kind)) > 0) {}
         } else if (still && !pet_ready(&s->gpu, kind)) built = pet_piece(&s->gpu, kind);
         if (built == PET_NO_PASS) return false;
-        if (built < 0) {
-            pet_failed(s);
-            p->pet = (PetShot){ 0 };
-            return true;
-        }
+        if (built < 0) return undress(s, p);
         if (!pet_ready(&s->gpu, kind)) continue;
         p->pet.on[kind] = any = true;
     }
@@ -229,7 +252,10 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         return true;
     }
     const float passed = dt < 0.05f ? dt : 0.05f;
-    if (leaving) {
+    // Pet page: given another place while showing (Home's and his page's), he fades out where he was and in at the new one.
+    const bool moving = here && s->pet_alpha > 0.0f && !pet->calm && !s->world.state.calm && !s->offscreen
+        && (fabsf(pet->feet - s->pet_feet) > 0.15f || fabsf(pet->tall - s->pet_tall) > 0.02f);
+    if (leaving || changing || moving) {
         s->pet_alpha -= passed / PET_LEAVE_S;
         if (s->pet_alpha <= 0.0f) {
             s->pet_alpha = 0.0f;
@@ -244,6 +270,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     }
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
+    p->pet.crab = s->pet_on == PET_OXIDE;
 
     const float w = (float)size.width, h = (float)size.height;
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = 0.5f * w, feet_y = s->pet_feet * h;
@@ -254,12 +281,13 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         // In Signal the wave under him carries him.
         const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, 0.5f, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
-        if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return false;
+        if (!pose(s, kind, box, feet_x, feet_y - ride, tall, &p->pet.him[kind])) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
-        const int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
+        int32_t top = (int32_t)(feet_y - GROUND_UP * unit);
+        if (top < 0) top = 0; // never more of the window than there is
         p->pet.ground_box = (VkRect2D){ { 0, top }, { size.width, (uint32_t)((int32_t)size.height - top) } };
-        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, &p->pet.ground)) return false;
+        if (!pose(s, SCENE_LAND, p->pet.ground_box, feet_x, feet_y, tall, &p->pet.ground)) return undress(s, p);
     }
     return true;
 }
@@ -278,7 +306,10 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         const int built = pet_piece(&s->gpu, s->world.hand.to);
         if (built > 0) return BUILDING;
         if (built == PET_NO_PASS) return NO_DEVICE;
-        if (built < 0) pet_failed(s);
+        if (built < 0) { // the retry waits for the next tick too
+            pet_failed(s);
+            return BUILDING;
+        }
     }
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
@@ -425,6 +456,13 @@ void scene_host_set_pet(OpagentScene *s, const OpagentPet *pet) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_stir(OpagentScene *s) {
+    if (s == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.has_stir = true;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
 void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
@@ -491,6 +529,8 @@ static void take_wishes(OpagentScene *s) {
     if (w->has_aim || (w->has_state && (w->state.pointer_x != s->world.state.pointer_x
             || w->state.pointer_y != s->world.state.pointer_y || w->state.page != s->world.state.page))) s->stirred = true;
     if (w->has_state) scene_world_state(&s->world, &w->state);
+    if (w->has_stir) s->stirred = true;
+    w->has_stir = false;
     bool rest = w->rest;
     if (rest) { // shown again: a display that was stalled gets a fresh start, a failing GPU does not
         s->busy = 0;
@@ -524,7 +564,7 @@ static void take_wishes(OpagentScene *s) {
             s->pet_alpha = 0.0f;
             s->pet_ns = 0;
         }
-        if (w->has_pet != s->has_pet) s->pet_failures = 0; // chosen anew
+        if (w->has_pet != s->has_pet || (w->has_pet && w->pet.kind != s->pet.kind)) s->pet_failures = 0; // chosen anew
         s->has_pet = w->has_pet;
         s->pet = w->pet;
         if (s->world.state.calm) s->world.stale = 1; // a still picture with another pet in it is another one
@@ -554,7 +594,8 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
             if (o == DREW) {
                 s->failures = 0;
                 s->busy = 0;
-                s->world.stale = 0;
+                s->world.stale = s->owed; // PET_TRIES ends it
+                s->owed = false;
                 answer = SCENE_DREW;
             } else answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped

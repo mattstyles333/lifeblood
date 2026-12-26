@@ -9,7 +9,7 @@ Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in 
 | `finger.blood` | one finger, from down to up, and what it moves |
 | `gesture.blood` | every threshold and spring, each named once; velocity, taps, hold to approve, rests |
 | `screen.blood` | what a screen gets (`Ctx`) and may ask for (`Out`), touches, text fields |
-| `screens.blood` | all 18 screens wired up, and where each lies |
+| `screens.blood` | all 19 screens wired up, and where each lies |
 | `model.blood` | the shared slices: home, apps, dock, pages, look |
 | `icons.blood` | app icons, from bytes to images |
 | `../kit` | the three themes and their parts; a dependency, through `../workspace.blood` |

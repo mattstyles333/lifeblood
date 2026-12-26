@@ -74,6 +74,8 @@ typedef struct FlatFrame {
 typedef struct PetShot {
     float alpha;
     bool cheap;
+    bool roams; // shown at a place where his feet move: his ground is made for the whole window
+    bool crab; // Oxide has many parts, so they and his shell are drawn on coarser grids
     bool on[SCENE_KINDS];
     VkRect2D box[SCENE_KINDS];
     VkRect2D ground_box;          // only with `on[SCENE_LAND]`
@@ -173,7 +175,8 @@ enum { PET_GROUND_AT = SCENE_KINDS, PET_PICTURES };  // a picture of him for eac
 typedef struct PetImage {
     Image colour, depth, multisample;
     VkFramebuffer framebuffer;
-    VkExtent2D extent;
+    VkExtent2D extent; // as allocated
+    VkExtent2D part;   // of it, from the top left, that is drawn and laid down: less only for his ground when he roams
     uint32_t idle;
 } PetImage;
 
@@ -185,13 +188,14 @@ typedef struct PetGpu {
     VkDescriptorPool descriptors;
     VkPipeline pipeline;
     VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
-    Buffer indices[2][4];                   // the grids, full and cheap
+    Buffer indices[4][4];                   // the grids, full and cheap; then Oxide's
     Buffer blocks[SLOTS];
     VkDescriptorSet sets[SLOTS][PET_PICTURES];
     VkDescriptorSet pictures[PET_PICTURES];
     PetImage images[PET_PICTURES];
     uint8_t baked[PET_BLOCK];               // what the ground picture was drawn from
     bool has_ground;                        // it holds that
+    bool roams;                             // `OpagentPet.roams`: nothing of his is let go or made smaller
     uint32_t triangles;                     // drawn for him in the last frame
 } PetGpu;
 

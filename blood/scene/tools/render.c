@@ -6,7 +6,7 @@
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
 // PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall places him, PET_CHEAP=1
-// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end.
+// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end, PET_WHO=1 or 2 is Gimbal or Oxide.
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
 #include <stdlib.h>
@@ -126,6 +126,7 @@ int main(int argc, char **argv) {
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f", &pet.feet, &pet.tall) != 2) return 2;
+    if (getenv("PET_WHO")) pet.kind = (uint32_t)strtoul(getenv("PET_WHO"), NULL, 10);
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     size_t size = (size_t)w * h * 4;
     uint8_t *rgba = malloc(size);

@@ -17,6 +17,11 @@ pub const PET_SUN: u32 = 2
 pub const PET_COLD: u32 = 3
 pub const PET_SNOW: u32 = 4
 
+/// Which of them it is. The host draws nothing for any other number.
+pub const PET_BLOODY: u32 = 0
+pub const PET_GIMBAL: u32 = 1
+pub const PET_OXIDE: u32 = 2
+
 /// The channels of a pose, by place.
 const CH_SQUASH: u64 = 0
 const CH_LEAN: u64 = 1
@@ -77,6 +82,8 @@ pub struct PetInput {
     /// Where he looks, -1..1 from his middle: right and up.
     pub look_x: f32 = 0.0
     pub look_y: f32 = 0.0
+    /// Which pet.
+    pub kind: u32 = 0
 }
 
 /// What he remembers between frames.
@@ -94,6 +101,11 @@ pub struct PetRig {
     state: u32
     touches: u32
     hops: u32
+    pet: u32
+    /// How far Gimbal's arcs have gone round: it gathers, so a change of pace never jumps.
+    spin: f32
+    /// How far round each of them is from where it rests (`gimbal_turn`).
+    arcs: [f32; 4]
 }
 
 /// A number in 0..1 that looks random and is always the same for the same `n`.
@@ -266,6 +278,10 @@ fn PetRig.settle(mut p: PetRig, input: PetInput) {
     p.state = input.state
     p.touches = input.touches
     p.hops = 0
+    p.pet = input.kind
+    p.spin = 0.7
+    let glad = gimbal_glad(wants)
+    for i in 0..4u64 { p.arcs[i] = gimbal_pace(wants, i) * p.spin * (1.0 - glad) }
 }
 
 /// Moves him on by `dt` seconds. Answers false when nothing is left to draw: calm, and already in that pose.
@@ -321,6 +337,13 @@ fn PetRig.advance(mut p: PetRig, input: PetInput, dt: f32) -> bool {
     for i in 0..CHANNELS { p.at[i] = p.at[i].toward(pet_spring(i), wants[i], step) }
     p.breath += p.at[CH_BREATH_RATE].x * step
     p.breath -= std.f32.floor(p.breath)
+    let spun = (0.3 + p.at[CH_DESK].x * (0.45 + 1.9 * p.at[CH_BUSY].x)) * step
+    let c: [f32; 30] = [0.0; 30]
+    for i in 0..CHANNELS { c[i] = p.at[i].x }
+    gimbal_turn(mut p.arcs, c, spun, step)
+    p.spin += spun
+    // An hour is a whole number of turns of both waves that read it.
+    if p.spin >= 3600.0 { p.spin -= 3600.0 }
     true
 }
 

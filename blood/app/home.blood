@@ -148,14 +148,25 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
     let look = c.look
     let words = c.model.home.quote
     let shown = wanted && !words.is_empty()
-    let open = v.spring("quote", if shown { 1.0 } else { 0.0 }, if shown { look.enter } else { look.exit })
-    if open <= 0.01 || words.is_empty() { return }
-    let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
     // Above a pet, words that haven't fitted yet are only measured, so ones with no room never flash, and ones that
-    // lose their room go at once. There they only fade in: moving or growing would take them over him, and would tell
-    // `pet_fit` a smaller height than theirs, so that they fit, grow, don't fit and leave, over and over.
+    // lose their room go at once. Their spring goes down at once too, so that they fade in once they have fitted, also
+    // when they arrived while another page was showing.
     let above = c.pet.top > 0.0
-    let seen = if above && !(c.pet.fitted && c.pet.quote) { 0.0 } else { open }
+    let unfitted = above && !(c.pet.fitted && c.pet.quote)
+    let token = if unfitted {
+        ui.motion.Token { enter: look.enter.enter, exit: ui.motion.Spring { duration: 0.0, bounce: 0.0 } }
+    } else if shown {
+        look.enter
+    } else {
+        look.exit
+    }
+    let open = v.spring("quote", if shown && !unfitted { 1.0 } else { 0.0 }, token)
+    // Above a pet they are built from the start: that is where they are measured.
+    if words.is_empty() || (open <= 0.01 && !(above && shown)) { return }
+    let wide = std.num.max<f32>(c.width - 2.0 * edge(look), 120.0)
+    // Above a pet they only fade in: moving or growing would take them over him, and would tell `pet_fit` a smaller
+    // height than theirs, so that they fit, grow, don't fit and leave, over and over.
+    let seen = if unfitted { 0.0 } else { open }
     let way = look
     if above { way.calm = true }
     kit.enter(mut v, way, "arrival", 0, seen) { mut v =>

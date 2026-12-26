@@ -32,6 +32,7 @@ static void (*set_panels)(OpagentScene *, const float *, uint32_t);
 static __typeof__(&opagent_scene_set_cache) set_cache;
 static __typeof__(&opagent_scene_prepare) prepare;
 static __typeof__(&opagent_scene_set_pet) set_pet;
+static __typeof__(&opagent_scene_stir) stir;
 
 // The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
@@ -51,6 +52,7 @@ static bool load_scene(void) {
         set_cache = (__typeof__(set_cache))dlsym(library, "opagent_scene_set_cache");
         prepare = (__typeof__(prepare))dlsym(library, "opagent_scene_prepare");
         set_pet = (__typeof__(set_pet))dlsym(library, "opagent_scene_set_pet");
+        stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
     }
     return whole;
 }
@@ -250,21 +252,27 @@ static jboolean scene_prepare(JNIEnv *env, jclass type, jlong handle) {
     return prepare && prepare(scene_of(handle)) != 0;
 }
 
+static void scene_stir(JNIEnv *env, jclass type, jlong handle) {
+    (void)env, (void)type;
+    if (stir) stir(scene_of(handle));
+}
+
 // The fields of `OpagentPet` in its order, or null for no pet.
 static void scene_pet(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
     (void)type;
     if (!set_pet) return;
-    jfloat v[12];
+    jfloat v[14];
     if (!values) {
         set_pet(scene_of(handle), NULL);
         return;
     }
-    if ((*env)->GetArrayLength(env, values) != 12) return;
-    (*env)->GetFloatArrayRegion(env, values, 0, 12, v);
+    if ((*env)->GetArrayLength(env, values) != 14) return;
+    (*env)->GetFloatArrayRegion(env, values, 0, 14, v);
     const OpagentPet pet = {
         .state = (uint32_t)v[0], .weather = (uint32_t)v[1], .hat = (uint32_t)v[2], .calm = (uint32_t)v[3],
         .touches = (uint32_t)v[4], .busy = v[5], .look_x = v[6], .look_y = v[7], .feet = v[8], .tall = v[9],
-        .shown = (uint32_t)v[10], .cheap = (uint32_t)v[11],
+        .shown = (uint32_t)v[10], .cheap = (uint32_t)v[11], .kind = (uint32_t)v[12],
+        .roams = (uint32_t)v[13],
     };
     set_pet(scene_of(handle), &pet);
 }
@@ -343,6 +351,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "cache", "(JLjava/lang/String;)V", (void *)scene_cache },
         { "prepare", "(J)Z", (void *)scene_prepare },
         { "pet", "(J[F)V", (void *)scene_pet },
+        { "stir", "(J)V", (void *)scene_stir },
     };
     for (size_t i = 0; type && i < sizeof(newer) / sizeof(newer[0]); i++) {
         (*env)->RegisterNatives(env, type, &newer[i], 1);
