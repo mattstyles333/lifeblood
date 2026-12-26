@@ -284,7 +284,7 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     out.own[5] = V4 { x: k.slope, y: k.wave * unit, z: k.phase, w: floor }
     let weather = out.shared.who.z.to_u32()
     let rain: f32 = if weather == PET_RAIN { 1.0 } else { 0.0 }
-    let cloud: f32 = if weather == PET_RAIN || weather == PET_SNOW || weather == PET_COLD { 1.0 } else { 0.0 }
+    let cloud: f32 = if weather == PET_RAIN || weather == PET_SNOW || weather == PET_CLOUD || weather == PET_FOG { 1.0 } else { 0.0 }
     out.own[6] = V4 { x: state.pointer_x, y: state.pointer_y, z: out.shared.who.w, w: cloud }
     let pulse = b.needs.x * (0.5 - 0.5 * std.f32.cos(k.beat / 2.4 * std.f32.TAU))
     out.own[7] = V4 { x: rain, y: pulse, z: k.wet, w: k.rise }

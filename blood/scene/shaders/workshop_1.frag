@@ -154,7 +154,7 @@ void main() {
 
     // The one red cable and button: when something waits for the owner a soft light runs down to the button.
     if (material == 4 || material == 5) {
-        float run = material == 4 ? pow(0.5 + 0.5 * sin(more.z * 14.0 + f.screen.z * 3.2), 6.0)
+        float run = material == 4 ? pow(max(0.5 + 0.5 * sin(more.z * 14.0 + f.screen.z * 3.2), 0.0), 6.0)
             : 0.5 + 0.5 * sin(f.screen.z * 3.2);
         c += vec3(0.75, 0.05, 0.06) * f.mood.x * run * (0.35 + 0.5 * night) * (1.0 - f.counts.z);
         c += albedo * 0.10 * night;
