@@ -229,7 +229,11 @@ internal data class HealthBlock(
 internal data class RoleRow(val id: String, val label: String, val off: Boolean)
 
 @Serializable
-internal data class SoundsBlock(val notice: String, val roles: List<RoleRow>, val adding: Boolean, val added: String)
+internal data class SoundsBlock(
+    val notice: String, val roles: List<RoleRow>, val adding: Boolean, val added: String,
+    /** Why notifications can't show, "" when they can: command `fix` with `notifications`. */
+    val blocked: String,
+)
 
 @Serializable
 internal data class UpdatesBlock(
@@ -883,7 +887,15 @@ internal object SettingsDesk {
 
     private fun sounds(app: FolioApp, now: Local): SoundsBlock {
         val manager = app.getSystemService(NotificationManager::class.java)
+        // Classic's words and test (`settings/SettingsSounds.kt`).
+        val permitted = Build.VERSION.SDK_INT < 33 ||
+            app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         return SoundsBlock(
+            blocked = when {
+                !permitted -> "Tap to allow"
+                manager?.areNotificationsEnabled() != true -> "Notifications are off in Android settings"
+                else -> ""
+            },
             notice = now.soundNotice,
             roles = SoundRole.entries.map {
                 val off = manager?.getNotificationChannel(SoundChannels.id(it))?.importance ==

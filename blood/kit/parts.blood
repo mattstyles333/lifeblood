@@ -103,7 +103,10 @@ priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32,
     if k < 0.01 { return }
     let p = ui.clamp01(press)
     let r = std.num.min<f32>(corner, h * 0.5)
-    let tall = lerp(r * 2.0, h, p)
+    // At least `h` of light when fully held, and all of a button whose words have wrapped it taller: the last term is
+    // next to nothing until the press is nearly home.
+    let p3 = p * p * p
+    let tall = lerp(r * 2.0, h, p) + h * 3.0 * p3 * p3
     v.col("inner", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         // Nothing here may fill sideways: in a control sized by its words, that costs the words their room.
         let st = v.style(ui.Style {
@@ -112,7 +115,7 @@ priv fn pane<Msg>(mut v: ui.View<Msg>, l: Look, corner: f32, h: f32, press: f32,
             })
             radii: .Some(ui.CornerRadii { tl: r * p, tr: r * p, br: r, bl: r })
         })
-        v.rect("light", ui.Box { w: .Fill, h: .Fixed { pt: tall }, style: st })
+        v.rect("light", ui.Box { w: .Fill, h: .Fill, max_h: std.num.max<f32>(tall, 0.01), style: st })
     }
     v.decorative()
     arc(mut v, r, l.ink.with_alpha(k * (1.0 - 0.6 * p) * 0.9))

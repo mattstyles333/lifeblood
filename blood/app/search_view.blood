@@ -159,7 +159,8 @@ priv fn draw_line(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             }
             if s.slice.ears {
                 if listening {
-                    v.stack("mic", ui.Box { w: .Fixed { pt: MIC + 20.0 * scale(c) }, h: .Fixed { pt: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) } }) { mut v =>
+                    // As wide and tall as the word needs at any text size; the field beside it gives way.
+                    v.stack("mic", ui.Box { w: .Hug, h: .Hug, min_w: MIC + 20.0 * scale(c), min_h: std.num.max<f32>(48.0, line_of(c, .Meta) + 20.0) }) { mut v =>
                         kit.chip(mut v, look, "press", "Stop", true, .Mic)
                     }
                 } else {
