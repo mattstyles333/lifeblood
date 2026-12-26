@@ -53,7 +53,7 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
         const val EXTRA_WIDTH = 660
         const val EXTRA_HEIGHT = 240
 
-        /** Seven of these fit in what the icons leave of the host's 16 MiB. */
+        /** Eight of these fit in what the icons leave of the host's 16 MiB. */
         const val WIDTH = 250
         const val HEIGHT = 542
     }
