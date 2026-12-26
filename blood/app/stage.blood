@@ -2,6 +2,12 @@
 /// the words are. A screen marks a node by its key: "stage_clock" is where the time stands (the home clock otherwise),
 /// and "mark_ask", "mark_working", "mark_coming", "mark_done", "mark_button" and "mark_floor" are places the scene
 /// draws to. A mark has one key for one parent, so give each row its own parent. Twelve are told, in tree order.
+///
+/// His world's Home tells four "mark_floor", each the box of a floor's front, from the top down (by `y`):
+///   1. under the window: the date;
+///   2. the working agents' front;
+///   3. the desk's front, with the coming lines (he stands just above its top);
+///   4. the lower wall, down to the playback's room: the ask and its "mark_button", or the quote.
 namespace next
 
 /// A node of the tree that is a mark: its kind as `OpagentMark.kind`, and whether it lies on the app sheet.

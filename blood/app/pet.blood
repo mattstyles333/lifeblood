@@ -86,6 +86,9 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         }
         tall = PET_TALL * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
+        // His world has a floor of its own for him, which nothing takes.
+        let world = f.c.look.stage is .World
+        if world { top = next.home_world.pet_top(f.c, tall) }
 
         let words = pet_words(f.c)
         let face = "${f.c.model.look.theme} ${f.turning}"
@@ -101,7 +104,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             quote = true
         }
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
-        quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
+        quote = world || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
     let read = at_home && top > 0.0
