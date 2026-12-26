@@ -112,8 +112,11 @@ disturb and calls are checked by hand. Nothing is logged or sent.
 - The bare home does not depend on `MainActivity`. `StartFactory` is asked for every activity before it exists: for
   `MainActivity`'s component it builds `BareActivity` in safe mode, and also when building `MainActivity` throws
   anything (`LinkageError` included). That second case needs no earlier crash: the failure is reported
-  (`home.construct_failed`, with the exception's type and frames), marked in the ledger for the next start to count,
-  and that process is never counted healthy. Later starts try `MainActivity` again until two in a row make safe mode.
+  (`home.construct_failed`, with the exception's type and frames) and marked in the ledger for the next start to count,
+  and the healthy timer stops. If `MainActivity` is built later in the same process (an activity recreate), its
+  `onCreate` takes that mark back and the timer runs as on any start. A restart Lifeblood asks for itself (the
+  hand-over's) sets the count of earlier failures to 0, as it does on any start outside safe mode, but keeps the mark,
+  so this failure still counts. Later starts try `MainActivity` again until two in a row make safe mode.
   A throw in `onCreate` or later still ends the process and is counted as above. A home Blood crashed is judged by the
   face ledger first: it gives Classic, and only Classic's crashes then count here.
 - Bare mode composes `SafeModeHome` (in `BareActivity`) instead of the normal tree and touches no ViewModel or prefs;

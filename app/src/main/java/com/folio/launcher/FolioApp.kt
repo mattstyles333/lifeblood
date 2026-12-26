@@ -314,14 +314,16 @@ class FolioApp : Application() {
     /** Every MainActivity.onCreate re-arms the crash window and restarts the healthy timer (rules B', C'). */
     fun armStart() {
         runCatching { ledger?.arm() }
+        // Outside safe mode only MainActivity arms, so it was built: an earlier failure in this process is over.
+        runCatching { ledger?.clearFailed() }
         healthyHandler.removeCallbacks(markHealthy)
         healthyHandler.postDelayed(markHealthy, START_WINDOW_MS)
     }
 
     /**
      * The home could not be built and the bare one stands in ([com.folio.launcher.safemode.StartFactory]). Counted as a
-     * failed start, so the second one in a row is safe mode; this process is never counted healthy. No Blood home is
-     * open, so the death is safe mode's and not Blood's alone.
+     * failed start, so the second one in a row is safe mode, and the healthy timer stops until a MainActivity is built
+     * ([armStart]). No Blood home is open, so the failure is safe mode's and not Blood's alone.
      */
     internal fun homeFailed() {
         healthyHandler.removeCallbacks(markHealthy)

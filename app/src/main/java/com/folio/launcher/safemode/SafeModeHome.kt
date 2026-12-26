@@ -97,7 +97,7 @@ fun SafeModeHome() {
         // The notification that nothing is running leads here too.
         HandoverBanner(Modifier.padding(bottom = 16.dp))
         Text(
-            text = "Safe mode",
+            text = if (safe) "Safe mode" else "Bare home",
             color = PrintInk,
             fontSize = 24.sp,
             fontFamily = FontFamily.Serif,
@@ -108,7 +108,7 @@ fun SafeModeHome() {
             text = if (safe) {
                 "${BuildConfig.APP_NAME} stopped twice while starting, so it is running bare."
             } else {
-                "${BuildConfig.APP_NAME}'s home couldn't open, so this bare one stands in."
+                "${BuildConfig.APP_NAME}'s home couldn't open. \"Try normal mode\" tries again."
             },
             color = PrintMute,
             fontSize = 14.sp,

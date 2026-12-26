@@ -35,6 +35,10 @@ class StartLedger(context: Context) {
     @Volatile
     private var handlerInstalled = false
 
+    /** The mark on disk came from [markFailed], here: kept apart so that taking it back never takes a crash's. */
+    @Volatile
+    private var failedMarked = false
+
     /**
      * Read the previous process's ledger, judge its exits, write this process's ledger and hook the
      * crash mark in front of Telemetry's handler. Never throws: any failure is normal mode.
@@ -103,10 +107,22 @@ class StartLedger(context: Context) {
     @SuppressLint("ApplySharedPref", "UseKtx")
     fun markFailed() {
         try {
-            crashMarked = true
+            failedMarked = true
             prefs.edit().putBoolean(KEY_CRASH, true).commit()
         } catch (_: Exception) {
             // Uncounted: the bare home is still up in this process.
+        }
+    }
+
+    /** The home was built after all, in this process: [markFailed]'s mark goes. A crash's own mark stays. */
+    @SuppressLint("ApplySharedPref", "UseKtx")
+    fun clearFailed() {
+        try {
+            if (!failedMarked) return
+            failedMarked = false
+            if (!crashMarked) prefs.edit().putBoolean(KEY_CRASH, false).commit()
+        } catch (_: Exception) {
+            // The next start then counts it, which is the safe direction.
         }
     }
 
