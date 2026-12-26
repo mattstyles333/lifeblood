@@ -66,6 +66,9 @@ minute's blend) and `time_line` are ready. The digits come from `tools/digits.py
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
 field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
 
+`OpagentPet.x` says where the pet stands across (0, the default, is the middle). A stage reads it as `f.counts.w` in
+`shaders/stage.glsl` (0.5 with no pet); `f.pet.x` is the height of his feet.
+
 ## Cast time
 
 The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
