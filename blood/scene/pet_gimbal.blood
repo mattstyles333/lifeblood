@@ -1,0 +1,135 @@
+/// Gimbal: open arcs round a warm white core, floating. It has no face and no limbs, so every state is in what the arcs
+/// and the core do. It takes the same pose channels as the others (`pet.blood`) and reads them as movement.
+namespace scene
+
+priv const GIMBAL_CORE: math.Vec3 = math.Vec3 { x: 1.35, y: 1.22, z: 1.02 }
+priv const GIMBAL_MID: f32 = 1.22
+
+/// The arcs' light in each scene: cool, and never orange or amber, which mean "needs you".
+fn gimbal_light(kind: u32) -> math.Vec3 {
+    if kind == LAND { v3(0.070, 0.27, 0.36) } else if kind == SIGNAL { v3(0.035, 0.32, 0.23) } else { v3(0.19, 0.13, 0.60) }
+}
+
+/// An arc of radius `radius` about `at` in the plane facing us, from `from` to `to` turns of angle, tipped towards us
+/// by `tip` and then turned about the upright by `turn`. `deep` is its depth against its thickness, `oval` its height
+/// against its width. `shaders/pet.vert` bends it.
+fn pet_arc(at: math.Vec3, radius: f32, from: f32, to: f32, tip: f32, turn: f32, thick: f32, deep: f32, oval: f32, colour: math.Vec3, gloss: f32) -> PetPart {
+    PetPart {
+        ax: at.x, ay: at.y, az: at.z, ar: radius
+        bx: from, by: to, bz: tip, br: thick
+        sx: turn, sy: deep, sz: oval, kind: PET_ARC + 10.0
+        r: colour.x, g: colour.y, b: colour.z, gloss
+    }
+}
+
+/// Where the angle `th` of such an arc is.
+fn gimbal_on(at: math.Vec3, radius: f32, th: f32, tip: f32, turn: f32) -> math.Vec3 {
+    let x = radius * std.f32.cos(th)
+    let y = radius * std.f32.sin(th)
+    let (cp, sp) = (std.f32.cos(tip), std.f32.sin(tip))
+    let (ct, st) = (std.f32.cos(turn), std.f32.sin(turn))
+    let z = y * sp
+    at.add(v3(x * ct + z * st, y * cp, z * ct - x * st))
+}
+
+fn gimbal_parts(mut l: PetList, c: [f32; 30], kind: u32, spin: f32, t: f32) {
+    let cool = gimbal_light(kind)
+    let asleep = std.num.clamp(c[CH_ZZZ], 0.0, 1.0)
+    let dim = std.num.clamp(c[CH_DIM] / 0.75, 0.0, 1.0)
+    let desk = std.num.clamp(c[CH_DESK], 0.0, 1.0)
+    let busy = std.num.clamp(c[CH_BUSY], 0.0, 1.0) * desk
+    let touched = std.num.clamp(c[CH_BLUSH], 0.0, 1.0)
+    let glad = std.num.clamp(c[CH_HAPPY], 0.0, 1.0) * (1.0 - touched) * std.num.clamp((c[CH_ARM_L] - 0.7) / 1.2, 0.0, 1.0)
+    // One arm raised alone is a call: the big arc leans out and beckons.
+    let call = std.num.clamp((c[CH_ARM_R] - c[CH_ARM_L] - 0.3) / 1.2, 0.0, 1.0) * (1.0 - desk)
+    let wave = if call > 0.05 { c[CH_ARM_R] - 2.1 } else { 0.0 }
+    let droop = std.num.max(asleep, dim)
+    let hover = 0.035 * pet_wave(t, 0.22) * (1.0 - droop)
+    let mid = v3(0.0, GIMBAL_MID + hover - 0.30 * droop, 0.0)
+    let core = mid.add(v3(0.10 * c[CH_LOOK_X], 0.07 * c[CH_LOOK_Y] + 0.10 * droop, 0.30 * droop))
+    let grow = 1.0 + 0.10 * touched + 0.06 * call
+    let tau = std.f32.TAU
+
+    // Radius, thickness, where it starts and how far it runs, its own speed, and how it is tipped and turned at rest.
+    let radius: [f32; 4] = [0.96, 0.70, 0.49, 0.37]
+    let thick: [f32; 4] = [0.078, 0.060, 0.050, 0.046]
+    let start: [f32; 4] = [1.05, 0.50, 1.80, 4.55]
+    let run: [f32; 4] = [4.70, 3.55, 2.05, 2.15]
+    let speed: [f32; 4] = [0.30, -0.55, 0.85, -1.20]
+    let tip: [f32; 4] = [0.20, -0.30, 0.34, -0.22]
+    let turn: [f32; 4] = [-0.34, 0.22, -0.16, 0.28]
+    let gyre: [f32; 4] = [0.75, -1.05, 1.20, -0.95]
+    for i in 0..4u64 {
+        let first: f32 = if i == 0 { 1.0 } else { 0.0 }
+        // Turning is slow at rest, so they drift about where they were drawn; at work they go round and round.
+        let drift = (1.0 - desk) * 0.16 * pet_wave(t + i.to_f32() * 1.7, 0.09) + desk * spin * speed[i] * 2.2
+        let a0 = start[i] + drift * (1.0 - glad) + first * wave * 0.9 * call
+        // Glad: every arc closes into a ring.
+        let a1 = a0 + run[i] + (tau - run[i] + 0.12) * glad + 0.45 * touched
+        // Asleep or offline they lie down flat and stack.
+        let lie = tip[i] * (1.0 - glad) * (1.0 - call)
+        let tipped = lie + busy * gyre[i] * pet_wave(spin * 0.19 + i.to_f32() * 0.23, 1.0) + droop * (1.33 - lie)
+        let turned = turn[i] * (1.0 - glad) * (1.0 - call) * (1.0 - droop) + busy * gyre[3 - i] * pet_wave(spin * 0.13 + i.to_f32() * 0.4, 1.0)
+        let at = mid.add(v3(-0.16 * call * first, -0.34 * droop * (1.0 - 0.22 * i.to_f32()) + 0.12 * call * first, 0.0))
+        let r = radius[i] * grow * (1.0 + 0.05 * pet_wave(t + i.to_f32() * 0.6, 0.3) * (1.0 - droop))
+        l.add_tube(pet_arc(at, r, a0, a1, tipped, turned, thick[i], 1.9, 1.0, cool, 1.0))
+        // A small light on the ends of the middle arc, and on the big one while it calls.
+        if i == 1 || (i == 0 && call > 0.05) {
+            for k in 0..2u64 {
+                if i == 0 && k == 1 { continue }
+                let end = gimbal_on(at, r, if k == 0 { a0 } else { a1 }, tipped, turned)
+                let size = if i == 0 { 0.135 * call } else { 0.092 * (1.0 - 0.45 * droop) }
+                l.add(pet_ball(end, size, math.Vec3.ONE, PET_BEAN + 10.0, cool.scale(2.3 * (1.0 - 0.6 * droop)), 2.0))
+            }
+        }
+    }
+
+    // The core: it flickers where others blink, swells to call and to be glad of a touch, and sinks to an ember asleep.
+    let beat = if call > 0.05 { 0.16 * std.num.max(pet_wave(t, 1.9), 0.0) } else { 0.0 }
+    let size = 0.215 * (1.0 + 0.25 * call + beat + 0.28 * touched + 0.15 * glad + 0.06 * busy * pet_wave(t, 2.6)) * (1.0 - 0.34 * droop)
+    let shine = 1.0 - 0.62 * droop
+    l.add(pet_ball(core, size, math.Vec3.ONE, PET_BEAN + 10.0, GIMBAL_CORE.scale(shine), 2.0))
+
+    // Weather, on a thing with no body: shades over the core, a band of cloth under it, snow lying on the big arc.
+    let glasses = c[CH_GLASSES]
+    if glasses > 0.02 {
+        let y = 0.02 + (1.0 - glasses) * 0.45
+        for i in 0..2u64 {
+            let side: f32 = if i == 0 { -1.0 } else { 1.0 }
+            l.add(pet_ball(core.add(v3(side * 0.155, y, 0.235)), 0.135 * glasses, v3(1.1, 0.85, 0.25), PET_BEAN + 10.0, v3(0.003, 0.006, 0.012), 1.0))
+        }
+        l.add(pet_bean(core.add(v3(-0.05, y + 0.04, 0.26)), 0.022 * glasses, core.add(v3(0.05, y + 0.04, 0.26)), 0.022 * glasses, math.Vec3.ONE, PET_BEAN + 10.0, PET_SLATE, 1.0))
+    }
+    let scarf = c[CH_SCARF]
+    if scarf > 0.02 {
+        let neck = core.add(v3(0.0, -0.27 - (1.0 - scarf) * 0.3, 0.0))
+        l.add_tube(pet_arc(neck, 0.21, 0.0, tau, 1.45, 0.0, 0.085 * scarf, 1.0, 1.0, PET_CLOTH, 0.0))
+        let knot = neck.add(v3(0.10, -0.02, 0.21))
+        l.add(pet_bean(knot, 0.07 * scarf, knot.add(v3(0.09 + 0.03 * pet_wave(t, 0.4), -0.32 * scarf, 0.02)), 0.10 * scarf, v3(1.0, 1.0, 0.45), PET_BEAN + 10.0, PET_CLOTH.scale(1.25), 0.0))
+    }
+    let snow = c[CH_SNOW]
+    if snow > 0.02 {
+        for i in 0..5u32 {
+            let th = 1.25 + 0.22 * i.to_f32()
+            let at = gimbal_on(mid, radius[0] * grow + 0.075, th, tip[0], turn[0])
+            l.add(pet_ball(at, (0.06 + 0.05 * pet_dice(i + 3)) * snow, v3(1.5, 0.7, 1.2), PET_BEAN + 10.0, v3(0.55, 0.65, 0.85), 0.1))
+        }
+        pet_flakes(mut l, snow, t)
+    }
+    let umbrella = c[CH_UMBRELLA]
+    if umbrella > 0.02 {
+        let cap = core.lerp(v3(-0.05, 2.62, 0.0), umbrella)
+        l.add(pet_bean(core, 0.024 * umbrella, cap, 0.024 * umbrella, math.Vec3.ONE, PET_BEAN + 10.0, PET_SLATE, 0.8))
+        pet_canopy(mut l, kind, umbrella, cap)
+    }
+    let hat = c[CH_HAT]
+    if hat > 0.02 { pet_hat(mut l, hat, t, -0.30, mid.y + 0.86, 0.72) }
+
+    // Bits of work thrown off the arcs, a few at any work and many when it is hard.
+    pet_bits(mut l, std.num.clamp(0.45 + busy, 0.0, 1.0) * desk, t, cool.scale(2.0))
+    pet_zzz(mut l, c[CH_ZZZ], t)
+
+    // A soft light round the core, drawn last: it only adds light and hides nothing.
+    let halo = cool.scale(0.22).add(GIMBAL_CORE.scale(0.16)).scale(shine * (1.0 + 0.5 * call + beat * 2.0 + 0.4 * touched + 0.5 * glad))
+    l.add_tube(PetPart { ax: core.x, ay: core.y, az: core.z - 0.05, ar: size * 3.1, kind: PET_DISC + 10.0, r: halo.x, g: halo.y, b: halo.z, gloss: 2.0 })
+}

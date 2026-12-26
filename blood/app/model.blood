@@ -76,6 +76,8 @@ pub struct LookSlice {
 @derive(std.Json, std.Eq)
 pub struct PetSlice {
     pub on: bool = false
+    /// The chosen pet's name.
+    pub name: str = ""
     /// What he says he is doing; "" when nothing is known.
     pub state: str = ""
 }

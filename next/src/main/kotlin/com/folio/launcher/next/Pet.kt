@@ -9,10 +9,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
 
-/** The pets there are. [wire] is what is stored and said; a name nobody knows is [OFF]. */
-internal enum class Pet(val wire: String) {
-    OFF("off"),
-    BLOODY("bloody");
+/**
+ * The pets there are. [wire] is what is stored and said; a name nobody knows is [OFF]. [called] is what TalkBack reads
+ * and [kind] is the number `blood/scene/pet.blood` knows it by.
+ */
+internal enum class Pet(val wire: String, val called: String, val kind: Int) {
+    OFF("off", "", 0),
+    BLOODY("bloody", "Bloody", 0),
+    GIMBAL("gimbal", "Gimbal", 1),
+    OXIDE("oxide", "Oxide", 2);
 
     companion object {
         fun of(wire: String?): Pet = entries.firstOrNull { it.wire == wire } ?: OFF
@@ -37,9 +42,9 @@ internal class PetStore(context: Context) {
     }
 }
 
-/** What Home is told: whether there is a pet, and what he may say of himself. "" is unknown. */
+/** What Home is told: whether there is a pet, what it is called, and what it may say of itself. "" is unknown. */
 @Serializable
-internal data class PetSlice(val on: Boolean, val state: String)
+internal data class PetSlice(val on: Boolean, val state: String, val name: String)
 
 /** `PetInput` of `blood/scene/pet.blood`, field for field and with its numbers. */
 internal data class PetInput(
@@ -51,6 +56,7 @@ internal data class PetInput(
     val busy: Float,
     val lookX: Float,
     val lookY: Float,
+    val kind: Int,
 )
 
 /** Where `PetPlace` puts him, as parts of the window's height: his feet, and how tall. [shown] is false with no room. */
@@ -116,7 +122,7 @@ internal class PetFeed {
         null
     } else {
         // Weather is unknown in the trial, never guessed. The hat is December's.
-        PetInput(mood.state, 0, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY)
+        PetInput(mood.state, 0, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
     }
 
     fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean): PetSlice {
@@ -125,7 +131,7 @@ internal class PetFeed {
         month = monthNow
         calm = still
         offer()
-        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "")
+        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called)
     }
 
     /** A tap on his space, the finger's place from his middle: right and up, -1..1. */

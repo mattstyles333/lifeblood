@@ -13,7 +13,7 @@ Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under 
 - Blood owns the world: mesh, points, camera, light, motion, the hand-over (`handover.blood`), and whether a frame is due.
   `world.blood` calls the file of each scene. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
-- `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws Bloody.
+- `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws the pet: Bloody, Gimbal (`pet_gimbal.blood`) or Oxide (`pet_oxide.blood`), by `PetInput.kind`; a number with no shape draws nothing.
 - `shaders/` is GLSL. `host/<kind>_spv.h` is made from it and committed, so a build needs no shader compiler.
 
 To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For
@@ -40,7 +40,7 @@ tools/build.sh android   # build/libopagent_scene.so, arm64
 tools/build.sh desk      # the same code for this machine, and build/render
 tools/shaders.sh         # after editing shaders/
 tools/pet.sh shaders     # after editing shaders/pet* or over*
-PET=2,0,0,0,1,0,0 build/render out.png   # with Bloody, busy; see the top of tools/render.c
+PET=2,0,0,0,1,0,0 build/render out.png   # with Bloody, busy (PET_WHO=1 Gimbal, 2 Oxide); see the top of tools/render.c
 build/render out.png 0.75 0.55   # time of day, where along the valley
 AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS, KIND, TO, PANELS, TOUCH, TILT, FRAMES and SWITCH
 LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley

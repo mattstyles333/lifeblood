@@ -66,6 +66,7 @@ typedef struct OpagentPet {
     float feet, tall;           // his feet's y and his body's height, as parts of the window's height
     uint32_t shown;             // 0 while the interface has no room for him
     uint32_t cheap;             // not 0 while the phone is warm: a coarser mesh and fewer pixels
+    uint32_t kind;              // which pet (`PetInput.kind`); one this build has no shape for draws nothing
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.

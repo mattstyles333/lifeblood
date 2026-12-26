@@ -39,11 +39,11 @@ vec3 face_point(float x, float y) {
 // on the right, where the road and the river show past it. `across` goes from left to right, `down` from behind the
 // crest (0) over the crest (BACK) and down the face to below the window (1).
 const float BACK = 0.22;
-vec3 rock_point(float across, float down) {
+vec3 rock_point(float across, float down, float broad) {
     float x = mix(-4.4, 3.5, across);
-    float left = max(-x - 0.45, 0.0), right = max(x - 0.35, 0.0);
+    float left = max(-x - 0.45, 0.0), right = max(x - 0.35 - broad, 0.0);
     // Slow bumps only, so no face folds, and none under his feet.
-    float free = smoothstep(0.35, 1.1, abs(x));
+    float free = smoothstep(0.35, 1.1, abs(x) - broad);
     float crest = 0.075 - 0.20 * left - 0.04 * left * left - 0.95 * pow(right, 1.35)
         + free * (0.055 * sin(2.3 * x + 0.6) + 0.028 * sin(5.1 * x + 2.0) + 0.012 * sin(11.0 * x));
     float m = clamp((BACK - down) / BACK, 0.0, 1.0), k = clamp((down - BACK) / (1.0 - BACK), 0.0, 1.0);
@@ -51,7 +51,7 @@ vec3 rock_point(float across, float down) {
     float fall = 0.30 * k + 5.2 * pow(max(k - 0.10, 0.0), 1.6) + 1.1 * m * m;
     float rib = free * 0.10 * sin(3.1 * x + 7.0 * k + 1.0) * smoothstep(0.1, 0.45, k);
     // The right side draws in as it comes down, so the valley shows past it.
-    float in_from_right = max(x - 0.15, 0.0) * 0.68 * smoothstep(0.0, 0.45, k);
+    float in_from_right = max(x - 0.15 - broad, 0.0) * 0.68 * smoothstep(0.0, 0.45, k);
     return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib, z + rib);
 }
 
@@ -61,8 +61,8 @@ void main() {
     mirrored = float(grid.mirrored);
     Part part = f.parts[gl_InstanceIndex];
     int code = int(part.s.w);
-    bool body = code >= 10;
-    kind = code % 10;
+    bool body = (code / 10) % 2 == 1;
+    kind = code % 10 + 10 * (code / 20);
     ink = part.ink;
     uint across = grid.cells.x + 1u;
     uint i = uint(gl_VertexIndex) % across, j = uint(gl_VertexIndex) / across;
@@ -72,10 +72,13 @@ void main() {
     strip = vec2(0.0);
 
     if (kind == KNOLL) {
-        p = rock_point(uv.x, uv.y);
+        // Oxide (ink.w 2) stands wider, so the shoulder stays level further under him.
+        float broad = part.ink.w > 1.5 ? 1.05 : 0.0;
+        p = rock_point(uv.x, uv.y, broad);
         const float E = 0.015;
         vec2 o = clamp(uv, vec2(E), vec2(1.0 - E));
-        n = normalize(cross(rock_point(o.x, o.y + E) - rock_point(o.x, o.y - E), rock_point(o.x + E, o.y) - rock_point(o.x - E, o.y)));
+        n = normalize(cross(rock_point(o.x, o.y + E, broad) - rock_point(o.x, o.y - E, broad),
+            rock_point(o.x + E, o.y, broad) - rock_point(o.x - E, o.y, broad)));
         at = p;
         normal = n;
     } else if (kind == TUFT) {
@@ -88,7 +91,7 @@ void main() {
         bool crest = ring < 7.0;
         float across = crest ? 0.30 + 0.062 * ring + 0.03 * clump : 0.22 + 0.052 * (ring - 7.0) + 0.04 * clump;
         float down = crest ? BACK + 0.02 + 0.06 * clump : BACK + 0.14 + 0.26 * hash1(ring * 5.0 + 2.0);
-        vec3 root = rock_point(across + (hash1(seed) - 0.5) * 0.065, down + (hash1(seed + 3.0) - 0.5) * 0.05);
+        vec3 root = rock_point(across + (hash1(seed) - 0.5) * 0.065, down + (hash1(seed + 3.0) - 0.5) * 0.05, part.ink.w > 1.5 ? 1.05 : 0.0);
         float tall = (crest ? 0.045 + 0.08 * clump : 0.08 + 0.10 * clump) * (0.55 + 0.75 * hash1(seed + 9.0));
         if (abs(root.x) < 0.75 && crest) tall *= 0.6; // short where his feet are
         vec2 lean = vec2(hash1(seed + 11.0) - 0.5, hash1(seed + 13.0) - 0.5) * 0.9;
@@ -143,6 +146,36 @@ void main() {
         float rib = 1.0 - smoothstep(0.0, 0.3, min(panel, 1.0 - panel));
         open_sky = under ? 0.30 + 0.25 * rib : 0.86 + 0.5 * rib * step(row, 7.5);
         if (under) n = -n;
+    } else if (kind == ARC) {
+        // A band bent round part of a circle (an oval if asked): flat faced, its ends rounded off.
+        float u = uv.x * 2.0 - 1.0, th = mix(part.b.x, part.b.y, uv.x), turn = uv.y * TAU;
+        vec3 out_way = normalize(vec3(cos(th) * part.s.z, sin(th), 0.0));
+        float u2 = u * u, end = part.b.y - part.b.x > 6.2 ? 1.0 : sqrt(max(1.0 - u2 * u2 * u2 * u2 * u2 * u2, 0.0));
+        vec2 ring = vec2(cos(turn), sin(turn));
+        vec2 flat_ring = sign(ring) * pow(abs(ring), vec2(0.7));
+        p = vec3(cos(th), sin(th) * part.s.z, 0.0) * part.a.w
+            + (out_way * flat_ring.x + vec3(0.0, 0.0, flat_ring.y * part.s.y)) * part.b.w * end;
+        n = normalize(out_way * sign(ring.x) * pow(abs(ring.x), 1.4) * part.s.y + vec3(0.0, 0.0, sign(ring.y) * pow(abs(ring.y), 1.4)));
+        float cp = cos(part.b.z), sp = sin(part.b.z), ct = cos(part.s.x), st = sin(part.s.x);
+        mat3 pitch = mat3(1.0, 0.0, 0.0, 0.0, cp, sp, 0.0, -sp, cp), yaw = mat3(ct, 0.0, -st, 0.0, 1.0, 0.0, st, 0.0, ct);
+        p = part.a.xyz + yaw * pitch * p;
+        n = yaw * pitch * n;
+    } else if (kind == SHELL) {
+        // A shell: an ellipsoid, flatter underneath. `strip` carries the place on it, for its speckles.
+        float lat = (uv.y - 0.5) * TAU * 0.5, turn = uv.x * TAU;
+        vec3 unit = vec3(sin(turn) * cos(lat), sin(lat), cos(turn) * cos(lat));
+        float under = unit.y < 0.0 ? part.b.w : 1.0;
+        vec3 size = part.a.w * part.s.xyz * vec3(1.0, under, 1.0);
+        p = part.a.xyz + unit * size;
+        n = normalize(unit / size);
+        strip = vec2(unit.x + 0.37 * unit.z, unit.y - 0.21 * unit.z);
+        open_sky = 1.0 - 0.3 * smoothstep(0.0, 1.0, -unit.y);
+    } else if (kind == DISC) {
+        // A round patch of light facing us: `strip.x` is how far from its middle.
+        float turn = uv.y * TAU;
+        p = part.a.xyz + vec3(cos(turn), sin(turn), 0.0) * uv.x * part.a.w;
+        n = vec3(0.0, 0.0, 1.0);
+        strip = vec2(uv.x, 0.0);
     } else if (kind == ARM) {
         // A limb along a curve through the elbow: broad and soft at the shoulder, narrow at the wrist, round at the
         // hand. The rows at both ends close it.
@@ -162,6 +195,25 @@ void main() {
         float near = 1.0 - smoothstep(-0.02, 0.30, egg_far(p));
         n = normalize(mix(n, egg_normal(p), near * (1.0 - t)));
         open_sky = 1.0 - 0.16 * near * (1.0 - near) * 4.0;
+    } else if (kind == CONE) {
+        // A capsule whose two ends differ, with its side touching both rounds, so there is no crease where one meets the
+        // next.
+        vec3 axis = part.b.xyz - part.a.xyz;
+        float far = length(axis);
+        vec3 w = far > 1e-4 ? axis / far : vec3(0.0, 1.0, 0.0);
+        vec3 u = normalize(cross(w, abs(w.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
+        vec3 v = cross(w, u);
+        float lean = asin(clamp((part.a.w - part.b.w) / max(far, 1e-4), -0.95, 0.95));
+        uint half_rows = (grid.cells.y - 1u) / 2u;
+        bool top = j > half_rows;
+        float lat = top ? mix(lean, TAU * 0.25, float(j - half_rows - 1u) / float(half_rows))
+            : mix(-TAU * 0.25, lean, float(j) / float(half_rows));
+        float turn = uv.x * TAU;
+        n = (u * cos(turn) + v * sin(turn)) * cos(lat) + w * sin(lat);
+        p = (top ? part.b.xyz : part.a.xyz) + n * (top ? part.b.w : part.a.w);
+        vec3 middle = 0.5 * (part.a.xyz + part.b.xyz);
+        p = middle + (p - middle) * part.s.xyz;
+        n = normalize(n / part.s.xyz);
     } else if (kind == BEAN) {
         vec3 axis = part.b.xyz - part.a.xyz;
         vec3 w = dot(axis, axis) > 1e-8 ? normalize(axis) : vec3(0.0, 1.0, 0.0);

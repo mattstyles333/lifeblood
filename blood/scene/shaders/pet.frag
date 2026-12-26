@@ -34,9 +34,16 @@ float noise(vec2 p) {
 }
 vec3 srgb(vec3 c) { return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
 
-// How dark the floor is at `p` under him: a soft pool, and the hard touch of each foot.
-float contact_shadow(vec2 p) {
+// How dark the floor is at `p` under him: a soft pool, and the hard touch of each foot. `who` is the pet: Gimbal (1)
+// floats, so has the pool alone and fainter; Oxide (2) stands wider on more feet.
+float contact_shadow(vec2 p, float who) {
     float lift = f.size.w;
+    if (who > 1.5) {
+        float wide = exp(-dot(p * vec2(0.58, 1.20), p * vec2(0.58, 1.20)));
+        vec2 foot = vec2(abs(p.x) - 1.12, (p.y - 0.2) * 0.8);
+        return clamp((0.70 * wide + 0.25 * exp(-dot(foot, foot) * 7.0)) / (1.0 + 2.5 * lift), 0.0, 0.92);
+    }
+    if (who > 0.5) return 0.50 * exp(-dot(p * vec2(1.05, 1.5), p * vec2(1.05, 1.5))) / (1.0 + 2.0 * lift);
     float soft = exp(-dot(p * vec2(0.80, 1.25), p * vec2(0.80, 1.25))) / (1.0 + 2.5 * lift);
     vec2 foot = vec2(abs(p.x) - 0.40, (p.y - 0.14) * 0.8);
     return clamp(0.62 * soft + 0.60 * exp(-dot(foot, foot) * 22.0) * clamp(1.0 - 8.0 * lift, 0.0, 1.0), 0.0, 0.92);
@@ -65,7 +72,7 @@ void main() {
     if (kind == GROUND) {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
-        float dark = contact_shadow(p) * inside;
+        float dark = contact_shadow(p, ink.w) * inside;
         vec3 back = vec3(0.0);
         if (scene == SIGNAL) {
             // No disc and no ring: here and there a speck of the field's own light near him, each its own size and
@@ -83,6 +90,12 @@ void main() {
             back = vec3(0.07, 0.60, 0.36) * speck * near * (0.15 + 0.85 * a * a) * 0.7 * (1.0 - 0.6 * dim);
             vec2 foot = vec2(abs(p.x) - 0.40, (p.y - 0.14) * 0.8);
             dark = 0.5 * exp(-dot(foot, foot) * 14.0) * clamp(1.0 - 8.0 * f.size.w, 0.0, 1.0);
+            if (ink.w > 0.5) dark = 0.5 * contact_shadow(p, ink.w);
+            if (ink.w > 0.5 && ink.w < 1.5) back += ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
+        } else if (ink.w > 0.5) {
+            // Gimbal's pool of light; Oxide gives none.
+            back = ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
+            if (ink.w < 1.5) dark *= 0.6;
         } else {
             back = vec3(0.07, 0.003, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
@@ -112,7 +125,7 @@ void main() {
         vec3 base = mix(grass, stone, bare);
         n = normalize(n + 0.50 * vec3(fine - 0.5, tuft - 0.5, grit - 0.5));
         vec3 c = base * ground_light(n) * (0.70 + 0.30 * smoothstep(-1.4, -0.15, at.y));
-        c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8)) * smoothstep(-0.55, -0.15, at.y);
+        c *= 1.0 - 0.80 * contact_shadow(at.xz * vec2(0.85, 0.8), ink.w) * smoothstep(-0.55, -0.15, at.y);
         // Opaque to its foot, which is below the window.
         colour = vec4(as_land(c) + (grit - 0.5) / 255.0, 1.0);
         return;
@@ -126,12 +139,23 @@ void main() {
         return;
     }
     vec3 n = normalize(normal);
+    if (kind == DISC) { // light only: nothing is covered
+        if (mirrored > 0.5) discard;
+        float fall = 1.0 - strip.x;
+        colour = vec4(srgb(ink.rgb * fall * fall * fall) * (1.0 - 0.5 * dim), 0.0);
+        return;
+    }
     if (ink.w > 1.5) { // gives its own light
         float a = mirrored > 0.5 ? 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y) : 1.0; // no brighter in the floor than the rest of him
         colour = vec4(encode(ink.rgb * (0.75 + 0.25 * n.z)) * (1.0 - 0.3 * dim) * a, a);
         return;
     }
     vec3 base = ink.rgb;
+    if (kind == SHELL) {
+        // Dark freckles of rust on the top of the shell, and a mottle over all of it.
+        float spot = smoothstep(0.66, 0.74, noise(strip * 9.0 + 3.0)) * smoothstep(0.15, 0.55, strip.y);
+        base *= (0.86 + 0.28 * noise(strip * 17.0)) * (1.0 - 0.55 * spot);
+    }
     float sky_open = kind == CAP ? 1.0 : open_sky;
     float wrap = clamp((dot(n, f.key.xyz) + 0.30) / 1.30, 0.0, 1.0);
     wrap *= wrap;
@@ -166,6 +190,8 @@ void main() {
         float s2 = shine * shine, s8 = s2 * s2 * s2 * s2;
         c += f.key_colour.rgb * s8 * s8 * s2 * s2 * 0.22 * ink.w; // broad and faint
     }
+    // The arcs carry a little light of their own, most along their outer edge.
+    if (kind == ARC) c += base * (0.14 + 0.9 * pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0)); // the arcs carry a little light of their own
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
