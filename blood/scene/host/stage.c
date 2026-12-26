@@ -97,6 +97,8 @@ static bool upload(Gpu *g, const Buffer *staging, const Image *const images[2], 
         ok = g->EndCommandBuffer(c) == VK_SUCCESS && g->QueueSubmit(g->queue, 1, &submit, done) == VK_SUCCESS
             && g->WaitForFences(g->device, 1, &done, VK_TRUE, GPU_WAIT_NS) == VK_SUCCESS;
     }
+    // A wait that timed out left the copy running: none of what it uses may go before it is over.
+    if (!ok) g->DeviceWaitIdle(g->device);
     if (done) g->DestroyFence(g->device, done, NULL);
     g->DestroyCommandPool(g->device, pool, NULL); // its buffer goes with it
     return ok;
@@ -182,7 +184,6 @@ bool stage_things(Gpu *g, uint32_t kind) {
 void stage_drop(Gpu *g, uint32_t kind) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!s->ready && !s->staging.buffer) return;
-    g->DeviceWaitIdle(g->device);
     gpu_buffer_close(g, &s->staging);
     gpu_image_close(g, &s->digits);
     gpu_image_close(g, &s->baked);

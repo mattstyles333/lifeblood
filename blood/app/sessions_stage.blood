@@ -6,7 +6,10 @@ namespace next.sessions_stage
 /// Cast's mark: the capsule's box, and the long glass above the title.
 const CAPSULE_W: f32 = 112.0
 const CAPSULE_H: f32 = 56.0
-const GLASS_H: f32 = 124.0
+const GLASS_H: f32 = 66.0
+/// The room above and below the glass: a clear gap over the title.
+const GLASS_OVER: f32 = 40.0
+const GLASS_UNDER: f32 = 12.0
 /// His world: the room above a shelf's words where its machine stands.
 const MACHINE: f32 = 50.0
 /// Strand: the share of the window left to the strand, less at large text.
@@ -14,6 +17,9 @@ const STRAND_SIDE: f32 = 0.38
 const STRAND_SIDE_LARGE: f32 = 0.28
 /// The state line's size, in sp.
 const STATE: f32 = 15.5
+/// The grey of the words on His world's shelves, by day and by night: the theme's measures under 4.5:1 there.
+const SHELF_SOFT: u32 = 0x2E2A27
+const SHELF_SOFT_NIGHT: u32 = 0xCFC8C0
 /// More rows than this and the groups are named to the eye too.
 const LONG: u64 = 8
 /// How far the list fades out above the page marks.
@@ -39,6 +45,12 @@ priv fn name_size(stage: kit.Stage, lead: bool) -> f32 {
         .Cast => if lead { 25.0 } else { 21.0 }
         _ => if lead { 24.0 } else { 20.0 }
     }
+}
+
+priv fn shelved(look: kit.Look) -> kit.Look {
+    let l = look
+    if l.stage is .World { l.soft = ui.Color.from_rgb(if l.light { SHELF_SOFT } else { SHELF_SOFT_NIGHT }, 1.0) }
+    l
 }
 
 /// Draws the page and says true. While it says false, today's page is drawn.
@@ -104,7 +116,8 @@ pub fn draw(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Ms
             }
         }
         // Never over the peek card, which is no overlay and would be painted on.
-        if s.peek == "" {
+        // In His world the picture behind is not the theme's ground, so a band of that would be paint on it.
+        if s.peek == "" && !(look.stage is .World && c.model.look.scene) {
             v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { right: if strand { side } else { 0.0 }, bottom: c.bottom + next.MARKS_CLEAR + 8.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { mut v =>
                 v.decorative()
                 let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.ground.with_alpha(0.0), to: look.ground.with_alpha(0.92), vertical: true }) })
@@ -130,7 +143,11 @@ priv fn heading(mut v: ui.View<next.sessions.Msg>, c: next.Ctx) {
     let at = ui.Font.sized(100.0, look.title.face)
     let unit = v.measure_text("Sessions", at) / 100.0
     let size = if unit > 0.0 { c.width * share / unit } else { look.title.size * 2.0 }
-    if look.stage is .Cast { v.spacer("mark_floor", .Fill, .Fixed { pt: GLASS_H }) }
+    if look.stage is .Cast {
+        v.spacer("over_glass", .Fill, .Fixed { pt: GLASS_OVER })
+        v.spacer("mark_floor", .Fill, .Fixed { pt: GLASS_H })
+        v.spacer("under_glass", .Fill, .Fixed { pt: GLASS_UNDER })
+    }
     let top: f32 = if look.stage is .World { 24.0 } else { 0.0 }
     let align: ui.Align = if look.stage is .World { .Center } else { .Start }
     v.col("head", ui.Box { w: .Fill, h: .Hug, align, pad: ui.Insets { top, bottom: 0.0 } }) { mut v =>
@@ -235,6 +252,7 @@ priv fn answers(mut v: ui.View<next.sessions.Msg>, c: next.Ctx, first: next.sess
 
 /// The words of one row, and the mark that goes with them. `sessions.row` draws the press, swipe and Undo round this.
 pub fn words(mut v: ui.View<next.sessions.Msg>, look: kit.Look, r: next.sessions.Row, tone: kit.Tone, lead: bool, live: bool) {
+    let look = shelved(look)
     // A failed one has the empty mark of one that is done, and says so.
     let mark = if live { "mark_working" } else if tone is .Accent { "mark_ask" } else { "mark_done" }
     let inset = next.sessions.INSET

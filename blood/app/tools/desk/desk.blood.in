@@ -12,6 +12,9 @@ priv fn number(name: str) -> f32 needs { std.sys.Env } {
     try { std.json.decode<f32>(v)? } catch { _ => 0.0 }
 }
 
+/// The draw the sheet is pulled at: after Home has found the pet's place, which takes a little over 60.
+const PULL_AT: u64 = 70
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     provide { ui.WindowHost } { desk_run() }
 }
@@ -61,7 +64,10 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
             .Draw => {
                 if draws == 0 {
                     feed(mut f, CLOCK, said("DESK_CLOCK"))
+                    let was = f.c.model.look.hour
                     feed(mut f, LOOK, said("DESK_S_LOOK"))
+                    // As `app.blood` does: without it no scene counts as on screen, and the stages draw their plain ground.
+                    f.heard_look(was, 0u64)
                     feed(mut f, HOME, said("DESK_S_HOME"))
                     feed(mut f, APPS, said("DESK_S_APPS"))
                     feed(mut f, GRID, said("DESK_S_GRID"))
@@ -77,14 +83,22 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     f.go(mut scene, to)
                     f.settle(mut scene)
                     if !at.is_empty() { f.slide(mut scene, number("DESK_AT"), 0.0, number("DESK_AT")) }
-                    if page == "apps" { f.sheet_to(mut scene, if pull > 0.0 { f.most() * pull } else { f.most() }, 0.0) }
-                    else if pull > 0.0 { f.sheet_to(mut scene, f.most() * pull, 0.0) }
                     if page == "search" {
                         f.open_layer(mut scene, .Search)
                         f.settle(mut scene)
-                        let words = said("DESK_WORDS")
-                        if !words.is_empty() { f.c.fields.write("search", words) }
                     }
+                }
+                // The sheet is pulled once Home has rested a few draws, as on a phone: only then has the pet a place there
+                // for the scene to keep.
+                if draws == PULL_AT {
+                    if page == "apps" { f.sheet_to(mut scene, if pull > 0.0 { f.most() * pull } else { f.most() }, 0.0) }
+                    else if pull > 0.0 { f.sheet_to(mut scene, f.most() * pull, 0.0) }
+                }
+                // Typed once the field has been drawn, or there is none to type into.
+                if draws == 4 && page == "search" && !said("DESK_WORDS").is_empty() {
+                    f.c.fields.write("search", said("DESK_WORDS"))
+                    next.search.touch(mut f.screens.search, f.c, next.Touch { phase: .Edit, id: ui.Id.none() }, mut f.out)
+                    f.settle(mut scene)
                 }
                 draws += 1
                 f.draw(mut scene.draft)
@@ -94,13 +108,21 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                 // The host's own script presses Tab: no ring of it stays.
                 if !scene.focused().is_none() { scene.input(mut f, .Focus { id: ui.Id.none() }) }
                 f.obey(mut scene)
+                // Search part way up, as its springs would have it: the field on its way from the bar, the rest coming in.
+                if page == "search" && !said("DESK_RISE").is_empty() {
+                    let r = number("DESK_RISE")
+                    let root = next.within(.Search)
+                    let body = root.child("docked")
+                    for id in [body.child("lift"), body.child("tabs")] { hold_at(mut scene, id, .Y, (1.0 - r) * next.search.dock_height(f.c)) }
+                    for id in [root.child("ground"), body.child("results"), body.child("tabs")] { hold_at(mut scene, id, .Alpha, r) }
+                }
                 f.follow(mut scene)
                 let _ = f.arrive(scene)
                 let _ = f.pet_step(scene)
                 let _ = f.find_panels(scene)
                 let _ = f.find_stage(scene)
                 // A settled page needs no more than this.
-                if draws < 60 { scene.invalidate() }
+                if draws < 60 || ((pull > 0.0 || page == "apps") && draws < PULL_AT + 60) { scene.invalidate() }
             }
             .On { msg } => { pump = .Draw }
         }
@@ -112,7 +134,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
     out.push("\nDESK_TOLD panels")
     let told = if f.told_panels > 48 { 0u64 } else { f.told_panels }
     for i in 0u64..told { out.push(" ${f.panels[i]}") }
-    out.push("\nDESK_TOLD pet ${f.c.pet.top} ${f.c.pet.tall} ${f.c.height} ${f.c.pet.across} ${f.c.width}")
+    out.push("\nDESK_TOLD pet ${if f.pet_away() { 0.0 } else { f.c.pet.top }} ${f.c.pet.tall} ${f.c.height} ${f.c.pet.across} ${f.c.width}")
     out.push("\n")
     try { std.sys.Stdio.write_out(out)? } catch { _ => return 9u8 }
     0u8

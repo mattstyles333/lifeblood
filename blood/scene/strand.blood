@@ -194,6 +194,28 @@ fn off_page(end_: math.Vec4, by: math.Vec4, high: f32) -> math.Vec4 {
     last
 }
 
+/// `off_page` moving the point no further than it must, so that the end follows a swipe without steps.
+fn just_off_page(end_: math.Vec4, by: math.Vec4, high: f32) -> math.Vec4 {
+    let last = end_
+    let dx = last.x - by.x
+    let dy = last.y - by.y
+    let x = 0.5 * (last.x + by.x)
+    let y = 0.5 * (last.y + by.y)
+    let r = last.z + 0.02
+    if x < -r || x > 1.0 + r || y < -r || y > high + r { return last }
+    // How far along its own way the end has to go to leave by each side it is heading for; the nearest wins.
+    let go: f32 = 4.2
+    if dx < 0.0 { go = std.num.min(go, 2.0 * (-r - x) / dx) }
+    if dx > 0.0 { go = std.num.min(go, 2.0 * (1.0 + r - x) / dx) }
+    if dy < 0.0 { go = std.num.min(go, 2.0 * (-r - y) / dy) }
+    if dy > 0.0 { go = std.num.min(go, 2.0 * (high + r - y) / dy) }
+    // A hair past the edge, so the next look finds it off.
+    go += 0.001
+    last.x += go * dx
+    last.y += go * dy
+    last
+}
+
 /// The point of piece `k` at `t`, the same curve the shaders draw.
 fn strand_at(s: [math.Vec4; 10], k: u64, t: f32) -> (f32, f32) {
     let u = 1.0 - t
@@ -279,6 +301,16 @@ priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 
 /// Fills the kind's part of the frame: `own`, `clear` and the draws.
 fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    // Paper by day and by lamplight.
+    out.paper = 1000
+    // `page_colour` in shaders/strand_light.glsl: by day or by lamplight, colder in snow.
+    let day = out.shared.who.w
+    let snow = out.shared.who.z == 4.0
+    out.ground = V4 {
+        x: (243.0 - 29.0 * day) / 255.0 * (if snow { 0.975 } else { 1.0 })
+        y: (241.0 - 37.0 * day) / 255.0 * (if snow { 0.99 } else { 1.0 })
+        z: (236.0 - 48.0 * day) / 255.0 * (if snow { 1.012 } else { 1.0 })
+    }
     let size = out.shared.screen
     let high = size.y / size.x
     // His room opens and closes gently, and his last place is kept while it does.
@@ -354,17 +386,16 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     }
     // The top end stays off the page, also half way between two views.
     spine[0] = off_page(spine[0], spine[1], high)
-    // And the bottom one as Home leaves: half way between two other views it could end on the page.
-    let gone = off_page(spine[9], spine[8], high)
-    let away = 1.0 - v.x / sum
-    let tip = spine[9]
-    tip.x = mix_f(tip.x, gone.x, away)
-    tip.y = mix_f(tip.y, gone.y, away)
-    spine[9] = tip
+    // And the bottom one: between two views it could end on the page.
+    spine[9] = just_off_page(spine[9], spine[8], high)
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
     // He swells out of it where it passes through him; where it does not, there is nothing behind him.
     let (lx, _) = strand_level(spine, mid)
-    let swell = if bloody { room * (1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs())) } else { 0.0 }
+    // With the app sheet up he would stand over the icons: gone within the first third of its way, and his swell with him.
+    let third = std.num.clamp(v.z * 3.0, 0.0, 1.0)
+    let gone = third * third * (3.0 - 2.0 * third)
+    out.hides = (gone * 1000.0).to_u32()
+    let swell = if bloody { room * (1.0 - gone) * (1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs())) } else { 0.0 }
     out.own[10] = V4 { x: t, y: px, z: swell, w: if bloody { 1.0 } else if has { 2.0 } else { 0.0 } }
     // His feet and height, which the shaders need also while he leaves.
     let at_feet = out.own[4]

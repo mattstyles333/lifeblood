@@ -20,11 +20,11 @@ float far_at(vec2 uv) {
     return OUTSIDE - among(v, fract(p)) / 65535.0 * (OUTSIDE + INSIDE);
 }
 
-// Distance, thickness and paleness at `uv`.
-vec3 field_at(vec2 uv) {
+// Distance and thickness at `uv`.
+vec2 field_at(vec2 uv) {
     vec2 size = vec2(textureSize(earlier, 0)), p = uv * size - 0.5;
     vec2 q = (floor(p) + 1.0) / size;
-    return vec3(far_at(uv), among(textureGather(earlier, q, 2), fract(p)) * THICK, among(textureGather(earlier, q, 3), fract(p)));
+    return vec2(far_at(uv), among(textureGather(earlier, q, 2), fract(p)) * THICK);
 }
 
 // A soft window far away, seen in the coat: an oblong toward `toward`, long along `up`.
@@ -44,7 +44,7 @@ vec3 drops(vec3 c) {
         vec4 d = drop_of(i);
         if (d.w <= 0.0) continue;
         vec2 half_ = d.z * vec2(1.0, 0.87), q = (place - d.xy) / half_;
-        if (dot(q, q) > 7.0) continue;
+        if (!(dot(q, q) <= 7.0)) continue; // so that a NaN skips too
         vec2 cast_ = (place - d.xy - d.z * vec2(0.18, 0.30)) / half_;
         float shade = 0.34 * exp(-max(dot(cast_, cast_) - 0.55, 0.0) * 1.9);
         c = mix(c, vec3(0.30, 0.10, 0.09), shade * d.w);
@@ -65,9 +65,9 @@ vec3 drops(vec3 c) {
 
 void main() {
     vec2 uv = gl_FragCoord.xy / f.screen.xy;
-    vec3 here = field_at(uv);
+    vec2 here = field_at(uv);
     float d = here.x;
-    vec3 white = f.who.z == 4.0 ? vec3(0.87, 0.93, 1.0) : mix(vec3(1.0, 0.985, 0.975), vec3(1.0, 0.91, 0.77), f.who.w);
+    vec3 white = int(f.who.z) == PET_SNOW ? vec3(0.87, 0.93, 1.0) : mix(vec3(1.0, 0.985, 0.975), vec3(1.0, 0.91, 0.77), f.who.w);
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
     float ink = ink_at(place, PIXEL * 0.75) * f.views.x;
     float cover = clamp(0.5 - d / (PIXEL * 1.4), 0.0, 1.0);
@@ -81,10 +81,9 @@ void main() {
             float far_ = far_at(uv - vec2(0.030, 0.046 / HIGH)), by = far_at(uv - vec2(0.010, 0.016 / HIGH));
             float soft = 1.0 - smoothstep(-0.055, 0.075, far_);
             float tight = 1.0 - smoothstep(-0.020, 0.030, by);
-            float solid = 1.0 - 0.75 * here.z;
-            float shade = (0.17 * soft + 0.17 * tight) * solid * smoothstep(OUTSIDE - 0.004, OUTSIDE - 0.05, d);
+            float shade = (0.17 * soft + 0.17 * tight) * smoothstep(OUTSIDE - 0.004, OUTSIDE - 0.05, d);
             page = mix(page, vec3(0.30, 0.10, 0.09), shade * (1.0 - 0.2 * f.who.w));
-            float bounce = exp(-max(d, 0.0) / 0.022) * (0.35 + 0.65 * soft) * solid;
+            float bounce = exp(-max(d, 0.0) / 0.022) * (0.35 + 0.65 * soft);
             page = mix(page, vec3(0.86, 0.10, 0.11), bounce * 0.085);
         }
         page = mix(page, vec3(17.0, 16.0, 16.0) / 255.0, ink);
@@ -111,7 +110,7 @@ void main() {
     float t = TIME;
     vec2 ripple = vec2(sin(place.y * 9.0 + place.x * 4.0 - t * 0.35), sin(place.x * 11.0 - place.y * 5.0 + t * 0.27));
     n = normalize(n + vec3(ripple * 0.022 * smoothstep(0.02, 0.07, thick), 0.0));
-    float nz = n.z, edge = 1.0 - nz;
+    float nz = n.z, edge = max(1.0 - nz, 0.0); // a unit vector's z can round to over 1
     vec3 r = normalize(vec3(2.0 * nz * n.xy, 2.0 * nz * nz - 1.0) + vec3(f.mood.zw * 0.30, 0.0));
 
     // The body is deep colour under a clear coat: nearly wine where it is seen straight into, glowing where light
@@ -146,7 +145,7 @@ void main() {
         if (b.z <= 0.0) continue;
         vec2 q = (place - b.xy) / b.z;
         float far_ = dot(q, q);
-        if (far_ > 6.0) continue;
+        if (!(far_ <= 6.0)) continue; // so that a NaN skips too
         vec2 cast_ = q - vec2(0.30, 0.45);
         body *= 1.0 - 0.50 * b.w * exp(-dot(cast_, cast_) * 1.4);
         float in_ = clamp((1.0 - sqrt(far_)) * b.z / (PIXEL * 1.4) + 0.5, 0.0, 1.0) * b.w;
@@ -184,6 +183,5 @@ void main() {
     c = mix(c, white * 0.96, bead_shine);
     c *= mix(1.0, 0.88, f.who.w);
     vec3 done = encode(c);
-    done = mix(done, page_colour(), here.z * 0.95);
     colour = vec4(drops(mix(page, done, cover)) + grain / 255.0, 1.0);
 }

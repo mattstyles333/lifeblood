@@ -28,7 +28,7 @@ vec2 curve_near(vec2 p, vec2 a, vec2 b, vec2 c) {
         return vec2(length(D + (C + B * t) * t), t);
     }
     float z = sqrt(-pp);
-    float v = acos(q / (pp * z * 2.0)) / 3.0;
+    float v = acos(clamp(q / (pp * z * 2.0), -1.0, 1.0)) / 3.0;
     float m = cos(v), n = sin(v) * 1.732050808;
     vec2 t = clamp(vec2(m + m, -n - m) * z - kx, 0.0, 1.0);
     vec2 u = D + (C + B * t.x) * t.x, w = D + (C + B * t.y) * t.y;

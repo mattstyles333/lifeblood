@@ -147,7 +147,7 @@ def slices(o):
     lines = []
     long = " with a much longer tail so that it has to wrap or be cut off somewhere sensible" if o.long else ""
     if o.lines:
-        made = [("session", "Release notes is waiting for you", "approve a push"),
+        made = [("session", "Release notes is waiting for you", "wants to push"),
                 ("event", "Dentist at 14:30", "Harbour Street"),
                 ("weather", "Rain from four, take the coat", "")]
         if o.calm_lines:
@@ -192,13 +192,13 @@ def render(o, viewer, scene_render, conf, out, tag):
     work.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
-               DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words,
+               DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_WORDS=o.words, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
                FONTCONFIG_FILE=str(conf), VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json")
     told = {}
     for light in ["0", "1"]:
         shot = work / f"ui{light}.png"
         shot.unlink(missing_ok=True)
-        got = run([viewer, "--headless-render", shot, "--frames", o.frames], env=dict(env, DESK_LIGHT=light))
+        got = run([viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames], env=dict(env, DESK_LIGHT=light))
         if not shot.exists():
             sys.exit("no picture from the interface:\n" + got)
         for line in got.splitlines():
@@ -222,6 +222,8 @@ def render(o, viewer, scene_render, conf, out, tag):
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])
     compose(work / "ui0.png", work / "ui1.png", under, out)
+    if o.scene_only:
+        shutil.copy(under, o.scene_only)
     (work / "told.txt").write_text(stage + "\n" + env.get("PANELS", "") + "\n")
 
 
@@ -308,9 +310,11 @@ def main():
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")
+    p.add_argument("--rise", type=float, help="how far Search has come up, 0..1; risen without")
     p.add_argument("--words", default="", help="what Search has typed")
     p.add_argument("--slice", action="append", help="CODE=file.json replaces a made-up slice (home, sessions, settings, search, …)")
     p.add_argument("--scene", help="another blood/scene directory to draw the scene from")
+    p.add_argument("--scene-only", help="also save the scene without the interface here")
     p.add_argument("--frames", type=int, default=90)
     p.add_argument("--seconds", type=float, default=2.0, help="how long the scene runs before the picture")
     o = p.parse_args()

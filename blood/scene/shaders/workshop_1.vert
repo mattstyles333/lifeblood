@@ -18,6 +18,9 @@ const vec3 HAND = vec3(0.168, 0.084, 0.020);
 
 float anchor(int i) { return (1.0 - f.own[i / 4][i % 4]) * tall(); }
 
+// A row of the app sheet's wall: its floor is a thin bar. Home's floors are kind 6 too, and tall: no niches for them.
+bool row_at(int m) { return f.kinds[m].x == 6.0 && f.kinds[m].y >= 0.02 && f.boxes[m].w * tall() < 0.02; }
+
 vec2 spin(vec2 v, float angle) {
     float c = cos(angle), s = sin(angle);
     return mat2(c, s, -s, c) * v;
@@ -46,7 +49,7 @@ void main() {
     vec3 p = vec3(a.x, 0.0, a.y);
     tex = c.xy;
     kind_of = 0;
-    bool gone = false;
+    bool gone = false, wall = false;
     if (piece <= 1) {
         p.y = mix(anchor(low), anchor(high), along) + a.z;
         more.z = p.y;
@@ -126,11 +129,29 @@ void main() {
             else p.y = (low == 12 ? head : base) + a.z;
             p.x += 1.35 * (1.0 - f.views.y);
         } else {
-            gone = k != 6.0 || f.kinds[m].y < 0.02;
+            // With no row marked, the first draws the bare wall: it comes up from the foot with the building's.
+            bool bare = m == 0;
+            for (int i = 0; i < 12; i++) bare = bare && !row_at(i);
+            gone = !row_at(m) && !bare;
+            wall = true;
             float local = mix(low == 12 ? 0.25 : 0.0, high == 12 ? 0.25 : 0.0, along) + a.z;
             // The wall between two rows belongs to the lower one.
             p.y = head - 0.082 + local + (local > 0.2499 ? 0.056 : 0.0);
-            p.y -= 1.15 * H * (1.0 - smoothstep(0.0, 1.0, f.views.z));
+            // One wall to the foot of the page: the first row's reaches up, the last one's down, and a row under a
+            // heading reaches the foot of the row above it. The boxes ride up with the sheet, so the wall does too: its
+            // top is over the first row's heading, never under the building as that leaves, and at the end of the pull
+            // it is off the page.
+            if (local > 0.2499) {
+                bool under = m > 0 && row_at(m - 1);
+                float top = mix(max(head + 0.26, home_off().y), H + 0.2, smoothstep(0.85, 1.0, f.views.z));
+                p.y = under ? max(p.y, (1.0 - f.boxes[m - 1].y) * H - 0.072) : top;
+            }
+            bool over = m < 11 && row_at(m + 1);
+            if (local < 0.0001 && !over) p.y = -0.2;
+            if (bare) {
+                // Its own alcoves fold away to nothing.
+                p.y = local > 0.2499 ? mix(home_off().y, H + 0.2, smoothstep(0.85, 1.0, f.views.z)) : -0.2;
+            }
         }
     }
 
@@ -143,5 +164,9 @@ void main() {
 
     normal = n;
     place = p;
-    gl_Position = gone ? vec4(0.0) : project(p);
+    gl_Position = gone ? vec4(2.0, 2.0, 2.0, 1.0) : project(p);
+    // The rows' wall comes up over the building, its alcoves too, which lie behind the window.
+    // The building's forward floors reach depth 0, so on the way out they are held just behind it.
+    if (wall) gl_Position.z *= 0.001;
+    else if (f.views.z > 0.0) gl_Position.z = max(gl_Position.z, 0.002 * gl_Position.w);
 }

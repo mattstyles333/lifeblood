@@ -33,7 +33,9 @@ half a second later. Calm, a new surface and a return from pause skip it.
 
 `opagent_scene_set_panels` says where the interface's panels are. The scene under them is made a quarter of the size, then a
 sixteenth, blurred there, and drawn back through each panel's rounded shape, softer and darker with its strength: up to half
-as bright. Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
+as bright. Over a light picture (`StageFrame.paper`: Strand, and Workshop by day, mixed along a hand-over)
+it does not darken, which would give grey: the picture is softened and drawn in towards its ground, a colour the scene gives (`StageFrame.ground`).
+Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
 
 ## The stages: Strand, Cast and Workshop
 
@@ -104,14 +106,15 @@ angles, where it leaves on the wall, how much air it crossed). Liquid is Beer's 
 
 - **Liquid**: low at 06:00, full by midnight, draining through the night. It tips with the phone, is pushed by the pager and
   a finger (a slow spring), and waves after a new minute. A working agent is a stream of bubbles; "needs you" a slow pulse.
-- **Views**: Sessions wears the digits down as one low vessel fills out, its top at the pet's feet; the app sheet sinks
-  them to the bottom edge, out of focus, with a glass bar on each floor mark; other pages keep window and floor.
+- **Views**: Sessions wears the digits down; its one low vessel is the heading's mark, which scrolls with the title. The
+  app sheet sinks them to the bottom edge, out of focus, with a glass bar on each floor mark, and the pet is gone within
+  the first third of its way; other pages keep window and floor.
 - **The clock box**: off Home the interface tells none, so the digits are laid out from the last one that had a width.
 - **Textures**: the bake and the atlas are made in two ticks (unpack, then upload), when Cast is first on screen; building
   ahead for a double tap compiles its pipelines only. They are freed once Cast is left, and after five minutes hidden
   (the shell ticks once while paused). The way back costs the unpack and upload again, about 60 to 90 ms and 25 to 35 ms
   on a loaded desk: a pause in the 3D ground, not measured on a phone.
-- **Weather**: rain runs down the window, snow, cold and rain soften its light; night is moonlight and a low lamp.
+- **Weather**: rain runs down the window, cloud, fog, snow and rain soften its light; night is moonlight and a low lamp.
 - **Remake the glass**: `python3 -P tools/cast_bake.py MPLUSRounded1c-Black.ttf` (C tracer `tools/cast_bake.c`, about
   8 min on 96 cores) writes `cast_data.blood`: 1.1 MB deflated, unpacked into one 2688x1470 texture when the stage
   starts. `--repack` packs the last trace again. Then `tools/digits.py MPLUSRounded1c-Black.ttf cast` for the atlas the
@@ -163,6 +166,8 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 - Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
   five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
+  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed, and goes
+  back up where two steps don't shorten them.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
 
@@ -182,6 +187,7 @@ hour. Every height is held between two anchors, so the floors stand where the in
 window stands on the top floor alone, so it keeps its shape; `WINDOW` in the bake and `WINDOW_HALF` in
 `shaders/workshop.glsl` say the same opening. The wall and sky are drawn after what is built, at the far plane. With the
 app sheet up the pet fades out (`StageFrame.hides`): its niches take the whole page.
+The niches are behind the marked rows, which ride the sheet; with no row marked, the sheet raises a bare wall.
 
 Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
 half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view

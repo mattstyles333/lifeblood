@@ -100,11 +100,15 @@ fn Boards.rests(b: Boards) -> bool {
     t.clock_w > 0.0 && (!(b.stood[2].x > 0.0) || t.sessions < 0.004 && t.sheet < 0.004 && t.other < 0.004)
 }
 
+/// The clock is switched off: no box is sent though Home is there to hold one. No time stands anywhere then.
+fn Boards.unclocked(b: Boards) -> bool { !(b.told.clock_w > 0.0) && !b.keeps_clock() }
+
 /// Everything where it is going, at once.
 fn Boards.snap(mut b: Boards) {
     let t = b.told
     if !b.keeps_clock() { b.clock = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }] }
     if b.rests() { b.stood = [Follow { x: t.clock_x }, Follow { x: t.clock_y }, Follow { x: t.clock_w }, Follow { x: t.clock_h }] }
+    else if b.unclocked() { b.stood = [Follow {}; 4] }
     b.views = [Follow { x: t.home }, Follow { x: t.sessions }, Follow { x: t.sheet }, Follow { x: t.other }]
     b.needs = Follow { x: if t.needs != 0 { 1.0 } else { 0.0 } }
     b.marks = t.marks
@@ -140,7 +144,7 @@ fn Boards.advance(mut b: Boards, state: State, dt: f32) {
     if b.rests() {
         let first = !(b.stood[2].x > 0.0)
         for i in 0..4u64 { b.stood[i] = if first { Follow { x: to[i] } } else { b.stood[i].toward(FOLLOW, to[i], dt) } }
-    }
+    } else if b.unclocked() { b.stood = [Follow {}; 4] }
     let views = [t.home, t.sessions, t.sheet, t.other]
     for i in 0..4u64 { b.views[i] = b.views[i].toward(FOLLOW, views[i], dt) }
     b.needs = b.needs.toward(FOLLOW, if t.needs != 0 { 1.0 } else { 0.0 }, dt)
@@ -257,10 +261,13 @@ struct StageFrame {
     pub after: u32
     /// How much of him this scene hides, in thousandths: a page of its own stands where he would.
     hides: u32
-    spare_c: u32
+    /// How light the picture is, in thousandths: a panel over a light one softens it without darkening it.
+    paper: u32
     draw: [Draw; 12]
     /// The earlier pass, if `Plan.half_pipe` asks for one.
     half: Draw
+    /// With `paper`: the colour the picture stands on, as the picture holds it. A light panel is drawn in towards it.
+    ground: V4
 }
 
 /// Adds a draw to the frame.

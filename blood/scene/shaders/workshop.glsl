@@ -37,6 +37,12 @@ float low_sun() {
     return (1.0 - smoothstep(6.5, 10.0, h)) + smoothstep(15.0, 18.5, h);
 }
 
+// The sky is covered: less sun comes through. `PET_*` is pet.blood's (tools/shaders.sh). Clear, sun and cold are not.
+bool overcast() {
+    int w = int(f.who.z);
+    return w == PET_RAIN || w == PET_SNOW || w == PET_CLOUD || w == PET_FOG;
+}
+
 // Cool from the sky, one soft low sun, warm lamps; at night the moon is where the sun was.
 vec3 sky_light() {
     vec3 c = mix(vec3(0.815, 0.795, 0.825), vec3(0.74, 0.67, 0.73), low_sun());
@@ -45,7 +51,7 @@ vec3 sky_light() {
 
 vec3 sun_light() {
     vec3 c = mix(vec3(1.0, 0.845, 0.715), vec3(1.10, 0.61, 0.43), low_sun()) * 1.08;
-    float cloud = f.who.z >= 1.0 && f.who.z <= 4.0 ? 0.42 : 1.0;
+    float cloud = overcast() ? 0.42 : 1.0;
     return mix(c * cloud, vec3(0.085, 0.140, 0.290) * cloud, night_amount());
 }
 
@@ -55,7 +61,7 @@ vec3 lamp_light() { return vec3(1.0, 0.655, 0.37) * mix(0.42, 2.6, max(night_amo
 vec3 shown(vec3 c) {
     vec3 over = max(c - 0.56, 0.0);
     c = min(c, vec3(0.56)) + 0.38 * (1.0 - exp(-over / 0.38));
-    return pow(c, vec3(1.0 / 2.2));
+    return pow(max(c, 0.0), vec3(1.0 / 2.2));
 }
 
 float hash(vec2 p) {

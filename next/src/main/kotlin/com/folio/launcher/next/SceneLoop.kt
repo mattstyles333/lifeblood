@@ -4,9 +4,11 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
+import com.folio.launcher.telemetry.Telemetry
 import java.util.concurrent.CountDownLatch
 import kotlin.math.roundToInt
 
@@ -61,6 +63,10 @@ class SceneLoop(
     private val cache: String,
     /** Told on the scene thread whether there is a scene. */
     private val alive: (Boolean) -> Unit,
+    /** Asked on the main thread for a new surface: a lost scene has painted this one, and no GPU can have it after. */
+    private val renew: () -> Unit,
+    /** Told the kind whose picture is on screen, [NO_PICTURE] while there is none, on the scene thread or the main one. */
+    private val drew: (Int) -> Unit,
 ) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -75,6 +81,17 @@ class SceneLoop(
     @Volatile private var going = false
     @Volatile private var hiding = false
 
+    // Both threads, under [saying]: the scene thread may be busy building when the main one needs them.
+    private val saying = Any()
+    // The kind whose picture has been told of; a change of kind over a picture still has to cross over to it.
+    private var pictured = NO_PICTURE
+    // The surface has had no picture yet: it is black.
+    private var blank = true
+
+    // The main thread only: the surfaces given up, and when the interface has had time to lay its plain ground.
+    private var gone = 0
+    private var groundedAt = 0L
+
     // From here down, the scene thread only.
     private var scene = 0L
     private var opened = false
@@ -86,6 +103,11 @@ class SceneLoop(
     private var stateStale = true
     private var kind = 1
     private var kindStale = true
+    // A picture has come out since the scene was last hidden. Unlike [drewNs] it outlives a rest under a layer.
+    private var onShow = false
+    private var crossing = false
+    private var crossedNs = 0L
+    private var crossedAtNs = 0L
     private var ground = 0xFF050607.toInt()
     private val main = Handler(Looper.getMainLooper())
     private val awaiting = ArrayList<Runnable>()
@@ -100,6 +122,8 @@ class SceneLoop(
     private var petPlace = PetPlace()
     private var petStale = false
     private var stirredNs = Long.MIN_VALUE / 2
+    // When something was last told or touched: at rest the scene runs at 60 for a while after it, then slower.
+    private var toldNs = System.nanoTime()
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -150,12 +174,16 @@ class SceneLoop(
      */
     fun surfaceGone() {
         going = true
+        gone++
         val done = CountDownLatch(1)
         handler.post {
             stop()
             if (scene != 0L) Scene.surface(scene, null, 0, 0)
             surface = null
+            synchronized(saying) { blank = true }
             lost = false
+            onShow = false
+            crossing = false
             done.countDown()
         }
         var interrupted = false
@@ -178,6 +206,11 @@ class SceneLoop(
         handler.post {
             if (now == shown) return@post
             shown = now
+            if (!now) {
+                // Back on screen the scene has finished any change of kind at once.
+                onShow = false
+                crossing = false
+            }
             if (scene != 0L) Scene.shown(scene, now)
             handler.removeCallbacks(away)
             if (now) {
@@ -185,6 +218,7 @@ class SceneLoop(
                 prepareSoon()
             } else {
                 stop()
+                measured().forEach { Telemetry.event("scene.smoothness", it) }
                 handler.postDelayed(away, AWAY_MS)
             }
         }
@@ -202,6 +236,7 @@ class SceneLoop(
             this.day = day
             this.calm = calm
             stateStale = true
+            told()
             ask()
         }
     }
@@ -214,24 +249,43 @@ class SceneLoop(
                 if (scene == 0L || lost) paintPlain()
             }
             if (next == kind && !kindStale) return@post
+            // Another theme is another try: a new surface resets the scene's count of failures.
+            if (lost && next != kind) main.post(renew)
+            if (next != kind) {
+                // Over a picture on screen the old one leaves slowly. Out of sight, or calm, the new one is just there.
+                crossing = !calm && canDraw() && onShow
+                crossedNs = 0
+                crossedAtNs = 0
+                picture(NO_PICTURE)
+            }
             kind = next
             kindStale = true
+            told()
             ask()
             prepareSoon()
         }
     }
 
     /**
-     * Runs [done] on the main thread once the next picture is out, or at once where none is coming, and never later
-     * than [DRAWN_LIMIT_MS]: the window is waiting on it. Main thread; the limit is kept there too, so that a scene
-     * thread busy opening can't hold it up.
+     * Runs [done] on the main thread once the next picture is out, or where none is coming, and waits no longer than
+     * [DRAWN_LIMIT_MS] for one: the window is waiting on it. A surface still black by then is first said to have no
+     * picture, and [done] runs [GROUND_MS] later, over the plain ground. Main thread; the limit is kept there too, so
+     * that a scene thread busy building can't hold it up.
      */
     fun onceDrawn(done: Runnable) {
+        val surfaces = gone
         var ran = false
-        val once = Runnable {
-            if (!ran) {
-                ran = true
-                done.run()
+        val once = object : Runnable {
+            override fun run() {
+                if (ran) return
+                // Not for a surface given up since: nobody sees it, and the next return would start on the ground.
+                val wait = if (surfaces == gone) groundWait() else 0L
+                if (wait > 0) {
+                    main.postDelayed(this, wait)
+                } else {
+                    ran = true
+                    done.run()
+                }
             }
         }
         main.postDelayed(once, DRAWN_LIMIT_MS)
@@ -239,6 +293,14 @@ class SceneLoop(
             awaiting += once
             if (canDraw()) ask() else drawn.run()
         }
+    }
+
+    /** How long a black surface still needs before the window may show it; 0 or less when it may. Main thread. */
+    private fun groundWait(): Long = synchronized(saying) {
+        if (!blank) return 0
+        val now = SystemClock.uptimeMillis()
+        if (picture(NO_PICTURE)) groundedAt = now + GROUND_MS
+        groundedAt - now
     }
 
     private val drawn = Runnable {
@@ -252,6 +314,7 @@ class SceneLoop(
             if (count == agents) return@post
             agents = count
             agentsStale = true
+            told()
             ask()
         }
     }
@@ -263,6 +326,7 @@ class SceneLoop(
             panels = values
             covered = coversWindow(values)
             panelsStale = true
+            told()
             ask()
         }
     }
@@ -294,6 +358,7 @@ class SceneLoop(
             petInput = input
             petPlace = place
             petStale = true
+            told()
             ask()
             // What draws him is built a piece at a time, as the themes are.
             prepareSoon()
@@ -302,7 +367,10 @@ class SceneLoop(
 
     /** One ring from a place in the window, 0..1 from the top left. */
     fun touch(x: Float, y: Float) {
-        handler.post { if (canDraw() && !calm) Scene.touch(scene, x, y) }
+        handler.post {
+            told()
+            if (canDraw() && !calm && !covered) Scene.touch(scene, x, y)
+        }
     }
 
     /** Answers on the scene thread. */
@@ -317,7 +385,7 @@ class SceneLoop(
                 fps == 0 -> SceneNumbers.State.MEASURING
                 else -> SceneNumbers.State.RUNNING
             }
-            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory()))
+            answer(SceneNumbers(state, fps, (size ushr 32).toInt(), size.toInt(), memory() + figures()))
         }
     }
 
@@ -332,6 +400,33 @@ class SceneLoop(
         }
         fun mb(at: Int) = (n[at] + 500_000) / 1_000_000
         return " · gpu ${mb(0)} MB, lazy ${mb(1)} of ${mb(2)}"
+    }
+
+    /** What each kind seen so far has cost, by its number: numbers only. */
+    private fun measured(): List<Map<String, Long>> {
+        if (scene == 0L) return emptyList()
+        return try {
+            (0 until SceneFigures.KINDS).mapNotNull { at ->
+                val n = LongArray(5) { SceneFigures.read(scene, at, it) }
+                if (n[2] == 0L) {
+                    null
+                } else {
+                    mapOf(
+                        "kind" to at.toLong(), "rest_us" to n[0], "move_us" to n[1], "scale" to n[2],
+                        "first_ms" to n[3], "steps" to n[4],
+                    )
+                }
+            }
+        } catch (_: UnsatisfiedLinkError) {
+            emptyList()
+        }
+    }
+
+    /** The same for the numbers line: GPU ms at rest and moving, render scale, first picture, steps of the scale. */
+    private fun figures(): String = measured().joinToString("") {
+        fun ms(name: String) = (it.getValue(name) + 50) / 100 / 10.0
+        " · k${it["kind"]} gpu ${ms("rest_us")}/${ms("move_us")} ms ×${it.getValue("scale") / 1000.0}" +
+            " first ${it["first_ms"]} ms steps ${it["steps"]}"
     }
 
     /** The last call. Ticking has stopped before the scene is destroyed because both happen on this thread. */
@@ -361,6 +456,7 @@ class SceneLoop(
         when (Scene.tick(scene, ns)) {
             Scene.DREW -> {
                 resting = calm
+                arrive(ns)
                 drewNs = ns
                 count(ns)
                 drawn.run()
@@ -370,6 +466,7 @@ class SceneLoop(
             Scene.LOST -> {
                 stop()
                 lost = true
+                picture(NO_PICTURE)
                 alive(false)
                 Log.w("OpagentNext", "scene lost")
                 paintPlain()
@@ -377,8 +474,37 @@ class SceneLoop(
             else -> {
                 stop()
                 resting = true
+                // At rest nothing more of a change of kind is coming.
+                if (crossing) {
+                    crossing = false
+                    picture(kind)
+                }
             }
         }
+    }
+
+    /**
+     * A picture of [kind] came out. After a change of kind it counts only once the old one has left: the scene crosses
+     * over in [CROSSING_NS] of moving time, and moves at most [LONGEST_STEP_NS] a frame (`blood/scene/handover.blood`).
+     */
+    private fun arrive(ns: Long) {
+        onShow = true
+        synchronized(saying) { blank = false }
+        if (crossing) {
+            if (crossedAtNs != 0L) crossedNs += minOf(ns - crossedAtNs, LONGEST_STEP_NS)
+            crossedAtNs = ns
+            if (crossedNs < CROSSING_NS && !calm) return
+            crossing = false
+        }
+        picture(kind)
+    }
+
+    /** Tells [drew] of a change, and says whether there was one. Either thread. */
+    private fun picture(of: Int): Boolean = synchronized(saying) {
+        if (of == pictured) return false
+        pictured = of
+        drew(of)
+        true
     }
 
     /** Builds what will likely be needed next, a piece at a time while nothing moves, then stops asking. */
@@ -411,6 +537,10 @@ class SceneLoop(
         val at = it * 6
         values[at] <= EDGE && values[at + 1] <= STATUS_BAR && values[at] + values[at + 2] >= 1 - EDGE &&
             values[at + 1] + values[at + 3] >= 1 - EDGE && values[at + 5] >= COVERS
+    }
+
+    private fun told() {
+        toldNs = System.nanoTime()
     }
 
     private fun canDraw() = scene != 0L && surface != null && shown && !lost
@@ -466,6 +596,7 @@ class SceneLoop(
         }
         val x = pointerX
         val y = pointerY
+        if (x != sentX || y != sentY) told()
         if (stateStale || x != sentX || y != sentY) {
             Scene.state(scene, day, x, y, calm)
             stateStale = false
@@ -476,7 +607,8 @@ class SceneLoop(
         val wanted = when {
             moving -> if (hot) FPS else FAST_FPS
             covered && !calm -> COVERED_FPS
-            else -> FPS
+            calm || System.nanoTime() - toldNs < AWAKE_NS -> FPS
+            else -> IDLE_FPS
         }
         if (wanted != sentFps || scale != sentScale) {
             Scene.quality(scene, scale, wanted)
@@ -553,16 +685,26 @@ class SceneLoop(
         }
     }
 
-    private companion object {
+    internal companion object {
+        /** [drew] before the first picture, during a change of kind and once the scene is lost. */
+        const val NO_PICTURE = -1
+        private const val CROSSING_NS = 950_000_000L
+        private const val LONGEST_STEP_NS = 34_000_000L
+
         const val SEED = 7
         const val START = 0.55f
         const val DRAWN_LIMIT_MS = 500L
+        /** For the interface to hear there is no picture and draw its ground: a few frames. */
+        const val GROUND_MS = 100L
         const val AWAY_MS = 5 * 60 * 1000L
 
         const val FPS = 60
         const val FAST_FPS = 120
         const val SECOND_NS = 1_000_000_000L
         const val COVERED_FPS = 30
+        const val IDLE_FPS = 30
+        /** At rest, 60 lasts this long after the last thing told or touched. */
+        const val AWAKE_NS = 8 * SECOND_NS
         /** 120 lasts this long after the last movement, so a finger that pauses mid-drag doesn't switch the display. */
         const val HOLD_NS = 400_000_000L
         const val PREPARE_AFTER_MS = 2_000L
