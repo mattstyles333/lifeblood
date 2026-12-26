@@ -529,6 +529,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             return BUILDING;
         }
     }
+    s->gpu.bedside = s->stage.night == STAGE_BEDSIDE;
     // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;
@@ -976,6 +977,10 @@ uint32_t scene_host_read(OpagentScene *s, uint8_t *rgba, size_t len) {
     const Targets *t = &s->gpu.targets;
     bool ok = t->readable && len == (size_t)t->extent.width * t->extent.height * 4;
     if (ok) memcpy(rgba, t->copy.mapped, len);
+    // The screen saver's still: the faint ends of its glows would light every pixel of an AMOLED. True black instead.
+    if (ok && s->stage.night == STAGE_BEDSIDE)
+        for (size_t i = 0; i + 3 < len; i += 4)
+            if (rgba[i] <= 6 && rgba[i + 1] <= 6 && rgba[i + 2] <= 6) rgba[i] = rgba[i + 1] = rgba[i + 2] = 0;
     pthread_mutex_unlock(&s->lock);
     return ok;
 }

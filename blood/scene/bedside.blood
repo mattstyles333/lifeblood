@@ -1,0 +1,28 @@
+/// The stages as the bedside screen saver sees them: told with `Stage.night` = `BEDSIDE`, a stage draws its own still
+/// picture on true black (`shaders/<kind>_<n>` of the pipe named here) instead of its day frame. Mark 0 is then where
+/// the pet stands: x, y of the feet and h his height, window fractions, pet or no pet. Day frames never come here.
+namespace scene
+
+/// `Told.night` of the screen saver; 0 and 1 are the interface's day and night.
+pub const BEDSIDE: u32 = 2
+
+fn bedside_pipe(kind: u32) -> u32 { if kind == CAST { 2u32 } else { 3u32 } }
+
+/// The pipe that only a bedside scene builds: `Plan.spare` is one more than its place.
+fn bedside_plan(kind: u32, mut p: Plan) {
+    let at = bedside_pipe(kind)
+    p.pipe[at.to_u64()] = Pipe { blend: BLEND_OVER }
+    p.spare = at + 1u32
+}
+
+/// One triangle under the pet (the picture) and one over him (what stands in front, and his dimming).
+fn bedside_frame(kind: u32, mut out: StageFrame) {
+    out.draws = 0
+    out.half = Draw {}
+    out.clear = V4 { w: 1.0 }
+    out.hides = 0
+    out.paper = 0
+    out.add(bedside_pipe(kind), 0, 3, 1)
+    out.add(bedside_pipe(kind), 3, 3, 1)
+    out.after = 1
+}

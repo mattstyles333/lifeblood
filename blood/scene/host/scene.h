@@ -59,6 +59,7 @@ typedef struct OpagentMark {
 
 enum { MARK_ASK = 1, MARK_WORKING = 2, MARK_COMING = 3, MARK_DONE = 4, MARK_BUTTON = 5, MARK_FLOOR = 6 };
 enum { STAGE_MARKS = 12 };
+enum { STAGE_BEDSIDE = 2 }; // `OpagentStage.night` of the screen saver: see ../bedside.blood
 
 // What the stages (Strand, Cast, World) are told about the interface. Mirrors `Stage` in ../stage.blood.
 typedef struct OpagentStage {

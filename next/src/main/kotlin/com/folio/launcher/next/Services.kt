@@ -24,6 +24,9 @@ internal object Services {
     fun viewModel(context: Context): HomeViewModel =
         model ?: HomeViewModel(context.applicationContext as FolioApp, SavedStateHandle()).also { model = it }
 
+    /** Sessions waiting for the owner, as last read; 0 when nothing has read them. Never builds the model. */
+    fun waiting(): Int = model?.state?.value?.sessionGroups?.waiting?.size ?: 0
+
     /** The next activity starts before the last one stops, so going between them never stops the poll. */
     fun started(activity: Activity) {
         if (started.add(activity) && started.size == 1) viewModel(activity).onStarted(true)

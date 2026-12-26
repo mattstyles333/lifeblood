@@ -73,6 +73,12 @@ object Scene {
     /** A finger is dragging somewhere the scene is told nothing else of. Registered on its own, as [kind] is. */
     @JvmStatic external fun stir(scene: Long)
 
+    /**
+     * The screen saver's still, drawn by a scene of its own into [pixels] (direct, width * height RGBA). Takes a moment:
+     * not on the main thread. False when it could not be drawn. Registered on its own, as [kind] is.
+     */
+    @JvmStatic external fun still(values: FloatArray, width: Int, height: Int, pixels: java.nio.ByteBuffer): Boolean
+
     /** The last picture's width in the high half and height in the low half. */
     @JvmStatic external fun size(scene: Long): Long
 }

@@ -12,6 +12,8 @@
         tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The screen saver's "next event" line. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -118,6 +120,26 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
             </intent-filter>
         </activity-alias>
+
+        <!-- Bedside mode, as Android's screen saver. Only the system binds it; it makes no sound. -->
+        <service
+            android:name="com.folio.launcher.next.BedsideDream"
+            android:exported="true"
+            android:label="@string/next_name"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.dream"
+                android:resource="@xml/bedside_dream" />
+        </service>
+        <!-- The gear beside it in Android's settings. -->
+        <activity
+            android:name="com.folio.launcher.next.BedsideSettings"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- Lets the home see what is playing. -->
         <service
