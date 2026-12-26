@@ -93,6 +93,8 @@ class SceneLoop(
     private var kindStale = true
     // The kind whose picture has been told of; a change of kind over a picture still has to cross over to it.
     private var pictured = NO_PICTURE
+    // A picture has come out since the scene was last hidden. Unlike [drewNs] it outlives a rest under a layer.
+    private var onShow = false
     private var crossing = false
     private var crossedNs = 0L
     private var crossedAtNs = 0L
@@ -168,6 +170,8 @@ class SceneLoop(
             if (scene != 0L) Scene.surface(scene, null, 0, 0)
             surface = null
             lost = false
+            onShow = false
+            crossing = false
             done.countDown()
         }
         var interrupted = false
@@ -190,6 +194,11 @@ class SceneLoop(
         handler.post {
             if (now == shown) return@post
             shown = now
+            if (!now) {
+                // Back on screen the scene has finished any change of kind at once.
+                onShow = false
+                crossing = false
+            }
             if (scene != 0L) Scene.shown(scene, now)
             handler.removeCallbacks(away)
             if (now) {
@@ -232,7 +241,7 @@ class SceneLoop(
             if (lost && next != kind) main.post(renew)
             if (next != kind) {
                 // Over a picture on screen the old one leaves slowly. Out of sight, or calm, the new one is just there.
-                crossing = !calm && canDraw() && drewNs != 0L
+                crossing = !calm && canDraw() && onShow
                 crossedNs = 0
                 crossedAtNs = 0
                 picture(NO_PICTURE)
@@ -450,6 +459,7 @@ class SceneLoop(
      * over in [CROSSING_NS] of moving time, and moves at most [LONGEST_STEP_NS] a frame (`blood/scene/handover.blood`).
      */
     private fun arrive(ns: Long) {
+        onShow = true
         if (crossing) {
             if (crossedAtNs != 0L) crossedNs += minOf(ns - crossedAtNs, LONGEST_STEP_NS)
             crossedAtNs = ns
