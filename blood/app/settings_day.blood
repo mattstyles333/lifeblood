@@ -63,7 +63,7 @@ pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, group: next.setti
         .Day => draw_day(s, c, slice, mut v)
         .Links => draw_links(s, c, slice, mut v)
         .Health => draw_health(s, c, slice, mut v)
-        .Top | .Look | .Home | .Agents | .Perms | .About | .Opagent => ()
+        .Top | .Look | .Extras | .Home | .Agents | .Perms | .About | .Opagent => ()
     }
 }
 

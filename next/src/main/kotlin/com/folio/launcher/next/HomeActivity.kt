@@ -256,6 +256,12 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
         })
         scope.launch { themes.worn.collect(::dress) }
+        // The lock screen's picture follows the look, set only with Home in front (and as the screen goes off).
+        val lock = LockLook.of(app)
+        scope.launch {
+            combine(themes.worn, pets.pet, ExtrasStore(app).state, fronts, looks) { worn, pet, _, _, _ -> worn to pet }
+                .collect { (worn, pet) -> if (resumed) lock.look(worn, pet) }
+        }
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
