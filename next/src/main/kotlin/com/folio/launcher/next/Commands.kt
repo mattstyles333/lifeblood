@@ -244,7 +244,7 @@ internal class Commands(
             "theme" -> themes.choose(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
             "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
-            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall")))
+            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams")))
             "buzz" -> buzz(c.text("kind"))
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))

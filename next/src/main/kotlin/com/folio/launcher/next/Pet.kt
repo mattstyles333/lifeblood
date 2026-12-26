@@ -5,6 +5,10 @@ import androidx.core.content.edit
 import com.folio.launcher.data.HomeLink
 import com.folio.launcher.data.HomeUiState
 import com.folio.launcher.data.SessionState
+import com.folio.launcher.hub.Sky
+import com.folio.launcher.hub.Weather
+import com.folio.launcher.places.PlaceState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
@@ -44,7 +48,7 @@ internal class PetStore(context: Context) {
 
 /** What Home is told: whether there is a pet, what it is called, and what it may say of itself. "" is unknown. */
 @Serializable
-internal data class PetSlice(val on: Boolean, val state: String, val name: String)
+internal data class PetSlice(val on: Boolean, val state: String, val name: String, val around: String = "")
 
 /** `PetInput` of `blood/scene/pet.blood`, field for field and with its numbers. */
 internal data class PetInput(
@@ -59,8 +63,11 @@ internal data class PetInput(
     val kind: Int,
 )
 
-/** Where `PetPlace` puts him, as parts of the window's height: his feet, and how tall. [shown] is false with no room. */
-internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f)
+/**
+ * Where `PetPlace` puts him, as parts of the window's height: his feet, and how tall. [shown] is false with no room.
+ * [roams]: he may move or be back before the pager rests, so the scene keeps what it draws him with.
+ */
+internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false)
 
 private const val IDLE = 0
 private const val ASLEEP = 1
@@ -103,6 +110,7 @@ internal class PetFeed {
     private var mood = PetMood(IDLE, "")
     private var month = 0
     private var calm = false
+    private var weather = 0
     private var touches = 0
     private var lookX = 0f
     private var lookY = 0f
@@ -121,17 +129,18 @@ internal class PetFeed {
     fun input(): PetInput? = if (pet == Pet.OFF) {
         null
     } else {
-        // Weather is unknown in the trial, never guessed. The hat is December's.
-        PetInput(mood.state, 0, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
+        // The weather is [petWeather]'s, 0 when unknown. The hat is December's.
+        PetInput(mood.state, weather, if (month == 12) 1 else 0, if (calm) 1 else 0, touches, mood.busy, lookX, lookY, pet.kind)
     }
 
-    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean): PetSlice {
+    fun update(chosen: Pet, now: PetMood, monthNow: Int, still: Boolean, around: String, dress: Int): PetSlice {
         pet = chosen
         mood = now
         month = monthNow
         calm = still
+        weather = dress
         offer()
-        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called)
+        return PetSlice(chosen != Pet.OFF, if (chosen != Pet.OFF) now.word else "", chosen.called, around)
     }
 
     /** A tap on his space, the finger's place from his middle: right and up, -1..1. */
@@ -151,5 +160,57 @@ internal class PetFeed {
 
     private fun offer() {
         toScene?.invoke(input(), place)
+    }
+}
+
+/**
+ * The weather and the place as the pet's page says them, a line each. Only what is known: no weather older than the
+ * store allows, no place the phone hasn't settled. Never logged.
+ */
+internal fun petAround(weather: Weather?, place: PlaceState): String {
+    val at = (place as? PlaceState.At)?.name
+    val sky = when (weather?.sky) {
+        Sky.Clear -> "Clear"
+        Sky.Cloudy -> "Cloudy"
+        Sky.Fog -> "Foggy"
+        Sky.Rain -> "Raining"
+        Sky.Snow -> "Snowing"
+        Sky.Storm -> "Stormy"
+        Sky.Unknown, null -> null
+    }
+    // Weather for where the phone is, or for the saved place it is at, goes on one line with the place.
+    val there = weather?.place?.takeUnless { it.equals("here", true) || it.equals(at, true) }
+    val outside = sky?.let { "$it, ${weather!!.tempC.roundToInt()}°" }
+    return listOfNotNull(
+        outside?.let { words -> words + ((there ?: at)?.let { " at $it" } ?: "") },
+        at?.takeIf { outside == null || there != null }?.let { "At $it" },
+        "Out".takeIf { place == PlaceState.Out },
+    ).joinToString("\n")
+}
+
+private const val DRY = 0
+private const val RAIN = 1
+private const val SUN = 2
+private const val COLD = 3
+private const val SNOW = 4
+private const val COLD_C = 5.0
+
+/**
+ * What he dresses for, by the numbers of `blood/scene/pet.blood`. Only the weather where the phone is: the hub's `here`,
+ * or that of the saved place the phone is at. Anything else, unknown or expired is nothing.
+ */
+internal fun petWeather(weather: Weather?, place: PlaceState, nowMs: Long): Int {
+    if (weather == null) return DRY
+    val at = (place as? PlaceState.At)?.name
+    if (!weather.place.equals("here", true) && !weather.place.equals(at, true)) return DRY
+    val rise = weather.sunriseMs
+    val set = weather.sunsetMs
+    return when {
+        weather.sky == Sky.Snow -> SNOW
+        weather.sky == Sky.Rain || weather.sky == Sky.Storm -> RAIN
+        weather.sky == Sky.Unknown -> DRY
+        weather.tempC <= COLD_C -> COLD
+        weather.sky == Sky.Clear && rise != null && set != null && nowMs in rise until set -> SUN
+        else -> DRY
     }
 }

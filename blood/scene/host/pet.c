@@ -11,6 +11,11 @@
 #define PET_FORMAT VK_FORMAT_R8G8B8A8_UNORM
 #define BLOCK_ROOM 5120u // PET_BLOCK up to a multiple of every GPU's alignment
 #define CHEAP_PIXELS 0.75f
+#define OVER_STAGES (VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT)
+
+// Mirrors the block in ../shaders/over.*: how much of the picture is laid down, the last place in it that may be
+// sampled (half a pixel in, so nothing bleeds from beyond), and his fade.
+typedef struct Over { float part[2], last[2], alpha; } Over;
 
 // The grids: the shadow, the egg (and the knoll), beans and domes, tubes; full, then for a warm phone. A bean's rows are
 // odd: see pet.vert.
@@ -145,7 +150,7 @@ static bool open_base(Gpu *g) {
     if (!open_pass(g) || !open_set_layout(g, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, both, &p->block_layout)
         || !open_set_layout(g, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_SHADER_STAGE_FRAGMENT_BIT, &p->picture_layout)
         || !open_layout(g, &p->block_layout, VK_SHADER_STAGE_VERTEX_BIT, 3 * sizeof(uint32_t), &p->layout)
-        || !open_layout(g, &p->picture_layout, VK_SHADER_STAGE_FRAGMENT_BIT, sizeof(float), &p->over_layout)
+        || !open_layout(g, &p->picture_layout, OVER_STAGES, sizeof(Over), &p->over_layout)
         || g->CreateDescriptorPool(g->device, &pool, NULL, &p->descriptors) != VK_SUCCESS) return false;
     for (uint32_t detail = 0; detail < 4; detail++) {
         for (uint32_t i = 0; i < 4; i++) {
@@ -253,13 +258,33 @@ static VkExtent2D pixels(VkRect2D box, bool cheap) {
 }
 
 bool pet_targets(Gpu *g, const PetShot *shot) {
+    bool anywhere = false;
+    for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) anywhere = anywhere || shot->on[kind];
     for (uint32_t at = 0; at < PET_PICTURES; at++) {
         const bool land = at == PET_GROUND_AT;
+        PetImage *image = &g->pet.images[at];
         if (shot->on[land ? SCENE_LAND : at]) {
-            if (!ready_image(g, at, pixels(land ? shot->ground_box : shot->box[at], shot->cheap))) return false;
-        } else if (g->pet.images[at].colour.image && ++g->pet.images[at].idle > KEEP_FRAMES) {
-            close_image(g, &g->pet.images[at]); // no frame on the GPU has used it for long
-            if (land) g->pet.has_ground = false;
+            const VkExtent2D was = image->part;
+            VkExtent2D part = pixels(land ? shot->ground_box : shot->box[at], shot->cheap), whole = part;
+            // His ground's height follows his feet: when they roam it is made once, as large as it can get.
+            // While he is held (also as he fades out mid-swipe) one that is large enough stays as it is.
+            if (land && g->pet.roams) {
+                if (shot->roams) whole = pixels((VkRect2D){ { 0, 0 }, g->targets.extent }, shot->cheap);
+                else if (image->colour.image && image->extent.width >= part.width && image->extent.height >= part.height)
+                    whole = image->extent;
+                part.width = part.width < whole.width ? part.width : whole.width;
+                part.height = part.height < whole.height ? part.height : whole.height;
+            }
+            if (!ready_image(g, at, whole)) return false;
+            image->part = part;
+            if (land && (part.width != was.width || part.height != was.height)) g->pet.has_ground = false;
+        } else if (image->colour.image) {
+            // Out of sight altogether while he roams, he is kept: he may be back under the same finger.
+            if (g->pet.roams && !anywhere) image->idle = 0;
+            else if (++image->idle > KEEP_FRAMES) {
+                close_image(g, image); // no frame on the GPU has used it for long
+                if (land) g->pet.has_ground = false;
+            }
         }
     }
     return true;
@@ -277,11 +302,11 @@ static void still_ground(uint8_t block[PET_BLOCK]) {
 
 static void begin(Gpu *g, VkCommandBuffer c, const PetImage *image, VkDescriptorSet block) {
     const VkClearValue clear[3] = { [1] = { .depthStencil = { 1.0f, 0 } } };
-    const VkRect2D all = { { 0, 0 }, image->extent };
+    const VkRect2D all = { { 0, 0 }, image->part }; // only this is cleared, drawn and resolved
     const VkRenderPassBeginInfo info = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = g->pet.pass,
         .framebuffer = image->framebuffer, .renderArea = all, .clearValueCount = 3, .pClearValues = clear };
     g->CmdBeginRenderPass(c, &info, VK_SUBPASS_CONTENTS_INLINE);
-    const float w = (float)image->extent.width, h = (float)image->extent.height;
+    const float w = (float)image->part.width, h = (float)image->part.height;
     const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f }; // y up, as the scenes have it
     g->CmdSetViewport(c, 0, 1, &viewport);
     g->CmdSetScissor(c, 0, 1, &all);
@@ -346,7 +371,11 @@ static void lay(Gpu *g, VkCommandBuffer c, uint32_t at, VkRect2D box, float alph
     g->CmdSetViewport(c, 0, 1, &viewport);
     g->CmdSetScissor(c, 0, 1, &seen);
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.over_layout, 0, 1, &g->pet.pictures[at], 0, NULL);
-    g->CmdPushConstants(c, g->pet.over_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(alpha), &alpha);
+    const PetImage *image = &g->pet.images[at];
+    const float wide = (float)image->extent.width, high = (float)image->extent.height;
+    const Over over = { { (float)image->part.width / wide, (float)image->part.height / high },
+        { ((float)image->part.width - 0.5f) / wide, ((float)image->part.height - 0.5f) / high }, alpha };
+    g->CmdPushConstants(c, g->pet.over_layout, OVER_STAGES, 0, sizeof(over), &over);
     g->CmdDraw(c, 3, 1, 0, 0);
 }
 

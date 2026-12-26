@@ -12,6 +12,8 @@ const PET_OVER_MARKS: f32 = 8.0
 /// How far into a swipe off Home he starts to leave, in pages.
 const PET_AWAY: f32 = 0.25
 const PET_HIDDEN: str = "{\"do\":\"pet_place\",\"shown\":false}"
+/// Hidden, and the scene keeps what it draws him with: he roams, or the pages are on the move.
+pub const PET_HELD: str = "{\"do\":\"pet_place\",\"shown\":false,\"roams\":true}"
 
 pub struct PetRoom {
     /// The top of his space, in points; 0 while he isn't shown.
@@ -45,7 +47,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let reset = false
     // Another page, or well on the way there: he leaves. Home's own layout keeps his room.
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
-        f.pet_say(PET_HIDDEN)
+        f.pet_say(w, if f.travelling(w) { PET_HELD.clone() } else { PET_HIDDEN.clone() }, false)
         let read = f.c.pet.read
         f.c.pet.read = false
         // A quote that arrives meanwhile is measured afresh before it is shown.
@@ -117,7 +119,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         PET_HIDDEN
     }
     // A new view says he has no room too: the shell may hold an older view's place.
-    if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(now) }
+    if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(w, now, shown) }
     changed
 }
 
@@ -126,9 +128,10 @@ priv fn pet_words(c: next.Ctx) -> str {
     "${c.model.home.quote}\n${c.model.home.author}\n${c.width}\n${c.look.pt(15.0)}"
 }
 
-/// Tells the shell where he stands, once for each change.
-priv fn Frame.pet_say(mut f: Frame, now: str) {
-    if now == f.c.pet.told { return }
+/// Tells the shell where he stands, once for each change. A new place that shows him may need new pictures, so it
+/// waits for the pages to rest: nothing is allocated under a finger or a coasting page.
+pub fn Frame.pet_say(mut f: Frame, w: ui.Scene<Msg>, now: str, shown: bool) {
+    if now == f.c.pet.told || (shown && f.travelling(w)) { return }
     f.c.pet.told = now.clone()
     f.out.send(.Raw { json: now.clone() })
 }

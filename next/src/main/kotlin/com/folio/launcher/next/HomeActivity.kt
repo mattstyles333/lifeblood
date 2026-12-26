@@ -20,6 +20,7 @@ import android.view.KeyEvent
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import com.folio.launcher.places.PlaceState
 import com.folio.launcher.next.pages.Gym
 import android.view.MotionEvent
 import android.view.View
@@ -34,11 +35,14 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.bloodlang.ui.BloodView
@@ -146,6 +150,7 @@ class HomeActivity : Activity() {
     }
 
     /** Joins the interface to Opagent's services, both ways. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun connect(view: BloodView, ground: SceneView) {
         val model = Services.viewModel(this)
         val tokens = AskTokens(model::mintAskToken)
@@ -154,9 +159,17 @@ class HomeActivity : Activity() {
         }
         // Collected on the main thread, where [PetFeed] lives; the publisher reads the result from its own.
         val petSlice = MutableStateFlow(PetSlice(false, "", ""))
+        val app = application as FolioApp
+        // Read only while there is a pet to say it.
+        val around = pets.pet.map { it != Pet.OFF }.distinctUntilChanged().flatMapLatest { on ->
+            if (on) combine(app.weather.state, app.places.states, ::Pair) else flowOf(null to PlaceState.Unknown)
+        }
         scope.launch {
-            combine(pets.pet, model.state, calm, hour) { chosen, state, still, at ->
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still)
+            val mood = combine(model.state, calm, hour) { state, still, at -> Triple(state, still, at) }
+            combine(pets.pet, mood, around) { chosen, (state, still, at), (weather, place) ->
+                // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
+                val dress = petWeather(weather, place, System.currentTimeMillis())
+                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress)
             }.collect { petSlice.value = it }
         }
         val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
