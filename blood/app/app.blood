@@ -121,7 +121,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -368,7 +368,7 @@ priv fn App.apply(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64)
     if (shared && (code == APPS || code == DOCK || code == GRID)) || rows != app.frame.screens.search.rows() {
         app.frame.forget_press(mut app.surface.inner.window)
     }
-    if code == PAGES && shared { app.frame.arrange(mut app.surface.inner.window) }
+    if (code == PAGES || code == PET) && shared { app.frame.arrange(mut app.surface.inner.window) }
     if shared && code == HOME {
         // The first one moves home to its start page before anything is seen there.
         if !app.frame.heard_home && app.frame.c.model.home.refused { app.frame.left(mut app.surface.inner.window) }
@@ -522,7 +522,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     // After the layout: the pet's room, which moves the quote.
-    if app.frame.pet_fit(app.surface.inner.window) {
+    if app.frame.pet_step(app.surface.inner.window) {
         app.surface.inner.window.invalidate()
         app.surface.step(app.frame, handle)
     }

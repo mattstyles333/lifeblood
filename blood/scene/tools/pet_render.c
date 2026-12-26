@@ -15,7 +15,7 @@
 #include "../host/pet_spv.h"
 
 // Mirrors `PetInput`, `PetPlace` and `Theme` in Blood.
-typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; } PetInput;
+typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float busy, look_x, look_y; uint32_t kind; } PetInput;
 typedef struct PetPlace { float x, y, tall, aspect; } PetPlace;
 typedef struct Theme { uint32_t sky, horizon, ground, accent; float strength; } Theme;
 
@@ -199,7 +199,7 @@ int main(int argc, char **argv) {
     uint32_t drawn = 0;
     char line[512];
     while (fgets(line, sizeof(line), stdin)) {
-        PetInput in;
+        PetInput in = { 0 };
         PetPlace place = { .aspect = (float)w / (float)h };
         Theme theme;
         uint32_t kind;
@@ -208,6 +208,8 @@ int main(int argc, char **argv) {
         if (sscanf(line, "%u %u %u %u %u %f %f %f %f %f %f %u %f %f %x %x %x %x %f %d", &in.state, &in.weather, &in.hat,
                 &in.calm, &in.touches, &in.busy, &in.look_x, &in.look_y, &place.x, &place.y, &place.tall, &kind, &day,
                 &theme.strength, &theme.sky, &theme.horizon, &theme.ground, &theme.accent, &dt, &draw) != 20) return 2;
+        const char *who = getenv("PET_WHO");
+        if (who) in.kind = (uint32_t)atoi(who);
         if (!opened) opened = scene_world_pet_open(rig, &in) != 0;
         else {
             uint32_t due = scene_world_pet_step(rig, &in, dt);

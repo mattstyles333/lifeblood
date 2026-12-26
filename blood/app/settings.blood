@@ -7,6 +7,9 @@ namespace next.settings
 @derive(Copy, Eq)
 pub enum Group { Top, Look, Home, Day, Links, Agents, Perms, Health, About }
 
+/// The pets by the name a `pet` command takes and by the name shown.
+const PETS: [str; 4] = ["off", "bloody", "gimbal", "oxide"]
+const PET_NAMES: [str; 4] = ["Off", "Bloody", "Gimbal", "Oxide"]
 const GROUPS: [Group; 8] = [.Look, .Home, .Day, .Links, .Agents, .Perms, .Health, .About]
 
 pub enum Msg {
@@ -20,6 +23,7 @@ pub enum Msg {
     FixAbout { id: str }
     Motion { to: u64 }
     Clock { on: bool }
+    Pet { to: u64 }
     Photo { act: str }
     ClassicHome { on: bool }
     Sessions { on: bool }
@@ -358,6 +362,10 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.tabs(mut v, c.look, "motion", ["Calm", "Normal", "Lively"], motion_at(look.motion), |i| .Motion { to: i })
     }
     kit.switch_row(mut v, c.look, "clock", kit.Setting { label: "Show the clock", help: "Time and date on Home" }, look.clock, |on| .Clock { on })
+    kit.section(mut v, c.look, "pet_head", "Pet")
+    let pet = 0u64
+    for i in 1..PETS.len() { if PET_NAMES[i] == c.model.pet.name { pet = i } }
+    kit.tabs(mut v, c.look, "pet", PET_NAMES, pet, |i| .Pet { to: i })
 
     // The trial has no classic home, so nothing about it is shown there.
     if !s.slice.trial { classic(s, c, mut v) }
@@ -586,6 +594,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
         // The tab already chosen asks for nothing.
         .Motion { to } => if to < 3u64 && to != motion_at(s.slice.look.motion) { out.send(.SetMotion { to: MOTIONS[to].clone() }) }
         .Clock { on } => out.send(.SetClock { on })
+        .Pet { to } => if to < PETS.len() { out.send(.Raw { json: "{\"do\":\"pet\",\"to\":\"${PETS[to]}\"}" }) }
         .Photo { act } => out.send(.Photo { act: act.clone() })
         .ClassicHome { on } => out.send(.ClassicHome { on })
         .Smoothness { on } => out.go(.Numbers { on })

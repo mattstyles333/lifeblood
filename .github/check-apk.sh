@@ -42,7 +42,8 @@ exports libnext.so JNI_OnLoad Java_com_folio_launcher_next_Bridge_drawn Java_com
 exports libopagent_scene.so opagent_scene_create opagent_scene_destroy opagent_scene_set_surface \
   opagent_scene_set_state opagent_scene_set_quality opagent_scene_tick opagent_scene_pause \
   opagent_scene_resume opagent_scene_stats opagent_scene_touch opagent_scene_set_panels \
-  opagent_scene_set_cache opagent_scene_prepare opagent_scene_set_pet
+  opagent_scene_set_cache opagent_scene_prepare opagent_scene_set_pet \
+  opagent_scene_stir
 
 # --- Every library: arm64 only, 16 KB pages in the ELF and in the zip, stored so it loads from the APK.
 for abi in "$work"/lib/*; do
@@ -91,6 +92,7 @@ com/folio/launcher/next/Scene counted (ZI)V native
 com/folio/launcher/next/Scene meter ([J)V native
 com/folio/launcher/next/Scene cache (JLjava/lang/String;)V native
 com/folio/launcher/next/Scene prepare (J)Z native
+com/folio/launcher/next/Scene stir (J)V native
 org/bloodlang/ui/BloodView open (Landroid/content/Context;[BZZ)J native
 org/bloodlang/ui/BloodView typeface (JI)Landroid/graphics/Typeface; native
 org/bloodlang/ui/BloodView close (J)V native
