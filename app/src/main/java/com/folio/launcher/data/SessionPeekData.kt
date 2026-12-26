@@ -81,7 +81,13 @@ data class PeekAsk(
         // render as more lines than it has; an action or message with a format or stray control
         // could read deceptively. Shown as received, never approvable (briefs folio-8d/8h).
         val textSafe = resources.none { deceptiveResource(it) } &&
-            !deceptiveLine(title) && !deceptiveLine(message)
+            !deceptiveLine(title) && !deceptiveLine(message) &&
+            // A question's own words, and what a press would send for it (key and option values).
+            fields.all { field ->
+                !deceptiveField(field.key) && !deceptiveField(field.title) &&
+                    !deceptiveField(field.description) &&
+                    field.options.none { deceptiveField(it.label) || deceptiveField(it.value) }
+            }
         // Nothing lost by parsing and nothing capped on screen: only then is a press faithful.
         val whole = intact && views.none { it.description.more } &&
             !resourcesChunk.more && !messageChunk.more && textSafe
@@ -136,9 +142,9 @@ data class PeekDisplay(
  * SURROGATE. That covers `\n`, `\r`, tab, U+2028, U+2029, the bidi overrides/isolates and the tag
  * characters, and everything in [INVISIBLE]; the card still shows it as received, but never offers
  * the approve hold. Read by code point, since format characters above U+FFFF are two UTF-16 units
- * that each look harmless.
+ * that each look harmless. A misplaced emoji selector ([straySelector]) counts too.
  */
-private fun deceptiveResource(text: String): Boolean = text.codePoints().anyMatch { point ->
+private fun deceptiveResource(text: String): Boolean = straySelector(text) || text.codePoints().anyMatch { point ->
     invisible(point) || when (Character.getType(point)) {
         Character.CONTROL.toInt(),
         Character.LINE_SEPARATOR.toInt(),
@@ -155,7 +161,7 @@ private fun deceptiveResource(text: String): Boolean = text.codePoints().anyMatc
  * SURROGATE or a CONTROL other than `\n` and `\t` (brief folio-8h): a plain newline or tab in the
  * message is harmless, a bidi override is not. Read by code point, as [deceptiveResource] is.
  */
-private fun deceptiveLine(text: String): Boolean = text.codePoints().anyMatch { point ->
+private fun deceptiveLine(text: String): Boolean = straySelector(text) || text.codePoints().anyMatch { point ->
     invisible(point) || when (Character.getType(point)) {
         Character.FORMAT.toInt(), Character.SURROGATE.toInt() -> true
         Character.CONTROL.toInt() -> point != '\n'.code && point != '\t'.code
@@ -164,8 +170,96 @@ private fun deceptiveLine(text: String): Boolean = text.codePoints().anyMatch { 
 }
 
 /**
+ * [deceptiveLine] for a question field's texts, which may be prose in any language: a CRLF line
+ * end, and an invisible character where ordinary writing needs one ([ordinaryAt]), are set aside
+ * first. The form's title and every part of a permission get no such allowance.
+ */
+private fun deceptiveField(text: String): Boolean {
+    val points = text.replace("\r\n", "\n").replace(FLAGS, "").codePoints().toArray()
+    val rest = StringBuilder()
+    points.forEachIndexed { index, point -> if (!ordinaryAt(points, index)) rest.appendCodePoint(point) }
+    return deceptiveLine(rest.toString())
+}
+
+/**
+ * True for a joiner inside an emoji sequence or a word of a script that writes with joiners, a
+ * Mongolian variation selector after a Mongolian letter, and a variation selector after a Han
+ * character.
+ */
+private fun ordinaryAt(points: IntArray, index: Int): Boolean {
+    val point = points[index]
+    val before = points.getOrNull(index - 1) ?: return false
+    val after = points.getOrNull(index + 1)
+    // The script of the letter before, looking past accents that belong to no script of their own.
+    var at = index - 1
+    while (at > 0 && !invisible(points[at]) && script(points[at]) == Character.UnicodeScript.INHERITED) at--
+    val script = script(points[at])
+    return when (point) {
+        0x200C, 0x200D -> {
+            val emoji = point == 0x200D && after != null && symbol(after) &&
+                (symbol(before) || before == 0xFE0F || before in 0x1F3FB..0x1F3FF)
+            // At a word's end only after a mark, as a vowel killer is.
+            val word = script in JOINING_SCRIPTS && if (after != null && Character.isLetter(after)) {
+                script(after) == script
+            } else {
+                Character.getType(before) == Character.NON_SPACING_MARK.toInt()
+            }
+            emoji || word
+        }
+        in 0x180B..0x180F -> script == Character.UnicodeScript.MONGOLIAN
+        in 0xE0100..0xE01EF -> script(before) == Character.UnicodeScript.HAN
+        else -> false
+    }
+}
+
+private fun script(point: Int): Character.UnicodeScript = Character.UnicodeScript.of(point)
+
+private val JOINING_SCRIPTS = with(Character.UnicodeScript::class.java) {
+    setOf(
+        "ARABIC", "SYRIAC", "NKO", "DEVANAGARI", "BENGALI", "GURMUKHI", "GUJARATI", "ORIYA",
+        "TAMIL", "TELUGU", "KANNADA", "MALAYALAM", "SINHALA", "MYANMAR", "KHMER",
+    ).map(Character.UnicodeScript::valueOf).toSet()
+}
+
+/** The flags of England, Scotland and Wales: a black flag spelled out in tag characters. */
+private val FLAGS = Regex(
+    listOf("gbeng", "gbsct", "gbwls").joinToString("|") { code ->
+        val tags = code.map { String(Character.toChars(0xE0000 + it.code)) }.joinToString("")
+        String(Character.toChars(0x1F3F4)) + tags + String(Character.toChars(0xE007F))
+    },
+)
+
+/**
+ * True when U+FE0E or U+FE0F follows nothing that takes one: the start of the text, another
+ * selector, a letter, or ASCII other than a digit, `#` or `*` (keycaps). There it draws as
+ * nothing, and `ls` with one behind it names another file.
+ */
+private fun straySelector(text: String): Boolean {
+    var before = -1
+    for (point in text.codePoints().toArray()) {
+        if ((point == 0xFE0E || point == 0xFE0F) && !takesSelector(before)) return true
+        before = point
+    }
+    return false
+}
+
+private fun takesSelector(point: Int): Boolean = when {
+    point < 0 -> false
+    point < 0x80 -> point in '0'.code..'9'.code || point == '#'.code || point == '*'.code
+    // ‼ ⁉ 〰 〽 are punctuation and ℹ is a letter; every other emoji base is a symbol.
+    else -> symbol(point) || point == 0x203C || point == 0x2049 || point == 0x2139 ||
+        point == 0x3030 || point == 0x303D
+}
+
+private fun symbol(point: Int): Boolean = point >= 0x80 && when (Character.getType(point)) {
+    Character.OTHER_SYMBOL.toInt(), Character.MATH_SYMBOL.toInt() -> true
+    else -> false
+}
+
+/**
  * Code points that draw as nothing, or break a line unseen, whatever their type says: Unicode's
- * default ignorables and a few blanks. U+FE0E and U+FE0F are left out, as ordinary emoji use them.
+ * default ignorables and a few blanks. U+FE0E and U+FE0F are left out, as ordinary emoji use them:
+ * [straySelector] judges those by what they follow.
  */
 private val INVISIBLE = listOf(
     0x00AD..0x00AD, // soft hyphen
