@@ -181,6 +181,15 @@
         <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
 
         <receiver android:name=".places.GeofenceReceiver" android:exported="false" />
+        <!-- Opagent's giving side of the hand-over to Lifeblood. Exported, and every entry checks that
+             the caller is Lifeblood by package and certificate. In any other application id the build
+             gives it another authority and turns it off, so both apps can be installed. -->
+        <provider
+            android:name=".handover.HandoverProvider"
+            android:authorities="${handoverAuthority}"
+            android:enabled="${handoverOn}"
+            android:exported="${handoverOn}"
+            tools:ignore="ExportedContentProvider" />
         <!-- The hand-over's unfreeze alarm and the wake after its restart. -->
         <receiver android:name=".handover.HandoverReceiver" android:exported="false" />
 

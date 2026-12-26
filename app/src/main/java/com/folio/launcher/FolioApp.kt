@@ -1,6 +1,7 @@
 package com.folio.launcher
 
 import com.folio.launcher.handover.Handover
+import com.folio.launcher.handover.HandoverSnapshot
 import com.folio.launcher.handover.HandoverState
 import com.folio.launcher.handover.stopWork
 import com.folio.launcher.handover.HandoverRole
@@ -81,6 +82,11 @@ class FolioApp : Application() {
     internal var face: FaceLedger? = null
         private set
 
+    /** True once [onCreate] has finished; until then the hand-over answers `busy`. */
+    @Volatile
+    internal var ready = false
+        private set
+
     lateinit var prefsStore: PrefsStore
         private set
     lateinit var usageStore: UsageStore
@@ -118,6 +124,8 @@ class FolioApp : Application() {
         private set
     /** Outbox receipts shared by hub sync and the no-UI approval activity (`hub_receipts.json`). */
     internal lateinit var receipts: OutboxReceipts
+        private set
+    internal lateinit var hubEvents: HubEventsStore
         private set
     internal lateinit var places: PlaceTracker
         private set
@@ -185,6 +193,8 @@ class FolioApp : Application() {
         runCatching { Telemetry.install(this, "folio", BuildConfig.VERSION_NAME) { diagnosticsEndpoint() } }
         // Read before anything starts, safe mode too: a run-out freeze ends here.
         runCatching { Handover.onProcessStart() }
+        // Opagent's hand-over copy that outlived its freeze holds keys.
+        healthyScope.launch { runCatching { HandoverSnapshot.sweep(this@FolioApp) } }
         // Lifeblood only: a staged import goes in (or a refused one out) before any store below opens.
         val take = if (!BuildConfig.TRIAL && Handover.role == HandoverRole.TAKER) {
             runCatching { TakeEngine(this) }.getOrNull()?.also { runCatching { it.prepare() } }
@@ -211,6 +221,7 @@ class FolioApp : Application() {
             runCatching { RingerController(this).start() }
             // A half-done move still finishes: it only talks to Opagent and the hand-over record.
             runCatching { take?.start() }
+            ready = true
             return
         }
         prefsStore = PrefsStore(this)
@@ -240,7 +251,7 @@ class FolioApp : Application() {
         connectivity = Connectivity(this)
         hubConfig = HubConfigStore(this)
         places = PlaceTracker(this)
-        val events = HubEventsStore(this)
+        val events = HubEventsStore(this).also { hubEvents = it }
         gym = GymStore(this, events)
         feed = FeedStore(this, events)
         weather = WeatherStore(this)
@@ -280,6 +291,7 @@ class FolioApp : Application() {
             Import.source = TakeSource(this, it)
             it.start()
         }
+        ready = true
     }
 
     /** The healthy tick: an activity create has been alive for the start window, in normal mode (rule C'). */

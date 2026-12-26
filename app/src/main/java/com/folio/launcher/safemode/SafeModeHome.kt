@@ -52,6 +52,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
+import com.folio.launcher.handover.HandoverBanner
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.PrintMute
 import com.folio.launcher.ui.VoidBlack
@@ -92,6 +93,8 @@ fun SafeModeHome() {
             .imePadding()
             .padding(horizontal = 20.dp, vertical = 16.dp),
     ) {
+        // The notification that nothing is running leads here too.
+        HandoverBanner(Modifier.padding(bottom = 16.dp))
         Text(
             text = "Safe mode",
             color = PrintInk,

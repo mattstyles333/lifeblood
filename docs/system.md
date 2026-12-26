@@ -16,7 +16,7 @@ guard, and the diagnostics that carry names and codes only.
 - `update/` — Settings › Updates (one "Automatic updates" switch, one status line and three icon
   buttons: check, download, install): `UpdateRules` (pure: the panel's status line and which button
   can run, tag/version rules, the Automatic decision, candidate and verify decisions),
-  `ReleasesClient` (GitHub `releases/latest` and the release's `lifeblood-X.Y.Z.apk`, https only, 60 MB
+  `ReleasesClient` (GitHub `releases/latest` of `mattstyles333/lifeblood` and the release's `lifeblood-X.Y.Z.apk`, https only, 60 MB
   cap), `ApkVerifier` (sha256, archive versions, signer), `ApkInstaller` (a PackageInstaller session
   for Lifeblood itself), `UpdateStore` (its own `folio_update` SharedPreferences, `commit()`), and one
   `UpdateController` (the panel's `StateFlow`) created in normal **and** bare mode.

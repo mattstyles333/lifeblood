@@ -1,11 +1,13 @@
 package com.folio.launcher.phone
 
 import android.content.Context
+import com.folio.launcher.handover.Handover
 import java.io.File
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,6 +38,9 @@ internal class TidbitsStore(context: Context) {
     }
 
     private val lock = Any()
+
+    @Volatile
+    private var unsaved = false
 
     /** Bumped by every invalidation; a queued write from before it is dropped, not applied. */
     @Volatile
@@ -92,7 +97,7 @@ internal class TidbitsStore(context: Context) {
     }
 
     /** Marks one current line tapped or dismissed (or shown again) and records history. */
-    fun mark(id: String, state: TidbitState, nowMs: Long) {
+    fun mark(id: String, state: TidbitState, nowMs: Long) = whileWorking {
         update { old ->
             val index = old.current.indexOfFirst { it.id == id }
             if (index < 0) return@update old
@@ -110,12 +115,20 @@ internal class TidbitsStore(context: Context) {
     }
 
     /** Drops expired current lines and history older than 48 hours (or beyond twenty). */
-    fun prune(nowMs: Long) {
+    fun prune(nowMs: Long) = whileWorking {
         update { old ->
             val current = old.current.filter { it.expiresAtMs > nowMs }
             val history = pruneHistory(old.history, nowMs)
             TidbitsSnapshot(current = current, history = history)
         }
+    }
+
+    /**
+     * For the writers outside the sync lock: nothing lands behind a hand-over's copy. A sync's own
+     * [replace] is not gated, as its reply counts as applied and the freeze waits for it.
+     */
+    private fun whileWorking(block: () -> Unit) {
+        Handover.ifWorking(block)
     }
 
     /** Forgets everything and removes the file, off main, ahead of any later write. */
@@ -125,6 +138,14 @@ internal class TidbitsStore(context: Context) {
             _state.value = TidbitsSnapshot()
         }
         writer.execute { deleteFiles() }
+    }
+
+    /** For the hand-over: waits for the queued writes, and tries a failed one again. */
+    fun flush(timeoutMs: Long): Boolean {
+        val done = writer.submit<Boolean> {
+            !unsaved || write(toJson(_state.value).toString()).also { unsaved = !it }
+        }
+        return runCatching { done.get(timeoutMs, TimeUnit.MILLISECONDS) }.getOrDefault(false)
     }
 
     private fun update(transform: (TidbitsSnapshot) -> TidbitsSnapshot) {
@@ -150,7 +171,7 @@ internal class TidbitsStore(context: Context) {
         writer.execute {
             if (gen != epoch) return@execute
             val raw = runCatching { toJson(snapshot).toString() }.getOrNull() ?: return@execute
-            write(raw)
+            unsaved = !write(raw)
         }
     }
 

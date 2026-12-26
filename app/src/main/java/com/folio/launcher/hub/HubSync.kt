@@ -91,6 +91,9 @@ internal class HubSync(
     /** Held by one sync, connect or disconnect at a time; the hand-over takes it to stop work. */
     internal val syncLock = Mutex()
 
+    /** For the hand-over, under [syncLock]: the sync state is on disk. */
+    internal fun flushState(timeoutMs: Long): Boolean = stateStore.flush(timeoutMs)
+
     /** Keep a cards read and its pending-event overlay together across ack and hub changes. */
     suspend fun readFeed(read: suspend () -> Unit) = syncLock.withLock { if (Handover.mayWork()) read() }
 
@@ -341,6 +344,7 @@ internal class HubSync(
         var ackNeeded = false
         val result = syncLock.withLock {
             if (!HubAttempt.isCurrent(attempt)) return@withLock HubConnectResult.Cancelled
+            if (!Handover.mayWork()) return@withLock HubConnectResult.Refused(Handover.refusal())
             val outcome = performSync(
                 address = url,
                 token = secret,
@@ -395,7 +399,9 @@ internal class HubSync(
         HubScheduler.cancel(app)
         updateStatus { HubStatus(configured = false) }
         // Not once a Connect has saved a pair again, or a later Disconnect has taken over.
-        scope.launch { syncLock.withLock { if (forgetting === mine) forget() } }
+        // Nor behind a freeze that got the lock first: that keeps what it copied, and the next start in
+        // charge finishes this.
+        scope.launch { syncLock.withLock { if (forgetting === mine && Handover.mayWork()) forget() } }
     }
 
     /** False: a Disconnect still isn't on disk, so a restart now could bring the hub back. */
@@ -433,6 +439,8 @@ internal class HubSync(
     private fun finishDisconnect() {
         scope.launch {
             syncLock.withLock {
+                // Not while another app is in charge, or an import is still arriving.
+                if (!Handover.mayWork()) return@withLock
                 val prefs = runCatching { prefsStore.data.first() }.getOrNull() ?: return@withLock
                 val paired = prefs.hubAddress.isNotEmpty() && prefs.hubToken.isNotEmpty()
                 if (!paired && stateStore.read().lastSyncAtMs != null) forget()

@@ -114,6 +114,10 @@ internal class TakeEngine(private val app: FolioApp) {
     @Volatile
     private var stuck: Journal? = null
 
+    /** A removal failed twice in this process; the next start takes it up again. */
+    @Volatile
+    private var unremoved = false
+
     /** The last press was "Start fresh": "Try again" repeats that, never an import. */
     @Volatile
     private var freshAsked = false
@@ -140,6 +144,9 @@ internal class TakeEngine(private val app: FolioApp) {
                 when {
                     journal?.stage == REMOVE -> remove(journal)
                     record.state == HandoverState.NEW -> drop()
+                    // It may have been half way into place: take every name an import can have put.
+                    record.state == HandoverState.COPYING && staging.journalUnreadable() ->
+                        remove(Journal(record.epoch, REMOVE, staging.everything(), "files"))
                     journal == null -> if (record.state == HandoverState.COPYING) {
                         // Abandoned half way through the copy: nothing is in place yet.
                         store.oweUnfreeze(record.epoch)
@@ -186,10 +193,11 @@ internal class TakeEngine(private val app: FolioApp) {
 
     /** Never once [HandoverState.ACTIVE]: [prepare] and the finisher ask only before it. */
     private fun remove(journal: Journal) {
-        try {
-            staging.remove(journal.items)
-        } catch (e: Exception) {
+        // Once more at once: after this start the stores are open.
+        val removed = runCatching { staging.remove(journal.items) }.recoverCatching { staging.remove(journal.items) }
+        removed.exceptionOrNull()?.let { e ->
             // The journal stays: the next start tries again, and the state stays where it is.
+            unremoved = true
             Telemetry.warn("handover.remove", attrs = mapOf("error" to e.javaClass.simpleName))
             return
         }
@@ -228,7 +236,8 @@ internal class TakeEngine(private val app: FolioApp) {
     private fun pending(): Boolean = when (Handover.record()?.state) {
         HandoverState.COPIED, HandoverState.RETURNING -> true
         // Put in place, or refused, but that couldn't be saved.
-        HandoverState.COPYING -> import?.isActive != true && (stuck != null || staging.journal()?.stage == PLACED)
+        HandoverState.COPYING ->
+            import?.isActive != true && (unremoved || stuck != null || staging.journal()?.stage == PLACED)
         else -> false
     }
 
@@ -259,7 +268,7 @@ internal class TakeEngine(private val app: FolioApp) {
                 wake(true)
                 val waiting = finishing.withLock { runCatching { step() }.getOrDefault("") }
                 if (!pending()) break
-                if (tries >= QUIET_TRIES) ui.update { it.copy(waiting = waiting) }
+                if (tries >= QUIET_TRIES || unremoved) ui.update { it.copy(waiting = waiting) }
                 delay(BACKOFF_MS[tries.coerceAtMost(BACKOFF_MS.lastIndex)])
                 tries++
             }
@@ -280,6 +289,8 @@ internal class TakeEngine(private val app: FolioApp) {
     /** One try. What it still waits for, or "". */
     private suspend fun step(): String {
         val record = Handover.record() ?: return ""
+        // Nothing more is done with a copy that is on its way out.
+        if (unremoved && record.state != HandoverState.RETURNING) return "files"
         when (record.state) {
             HandoverState.COPYING -> {
                 val refused = stuck
@@ -305,7 +316,8 @@ internal class TakeEngine(private val app: FolioApp) {
             GiverReply.Gone -> activate(null, epoch)
             is GiverReply.Answer -> when (commitOutcome(reply.answer, epoch)) {
                 Commit.YES -> activate(HandoverState.HANDED, epoch)
-                Commit.NO -> takeAway(epoch, if (reply.answer.state == HandoverState.ACTIVE.name) "timeout" else "opagent")
+                Commit.NO ->
+                    return takeAway(epoch, if (reply.answer.state == HandoverState.ACTIVE.name) "timeout" else "opagent")
                 // Nothing removed.
                 Commit.ASK_AGAIN -> return if (reply.answer.refusal == "safe_mode") "safe_mode" else "busy"
             }
@@ -327,11 +339,15 @@ internal class TakeEngine(private val app: FolioApp) {
         changed()
     }
 
-    /** Refused: what was copied is removed by the next process, before its stores open. */
-    private fun takeAway(epoch: Long, why: String) {
+    /**
+     * Refused: what was copied is removed by the next process, before its stores open. "space" when that
+     * couldn't be written down: the next try asks and writes again.
+     */
+    private fun takeAway(epoch: Long, why: String): String {
         val items = staging.journal()?.items ?: staging.everything()
-        staging.write(Journal(epoch, REMOVE, items, why))
+        if (runCatching { staging.write(Journal(epoch, REMOVE, items, why)) }.isFailure) return "space"
         restartProcess()
+        return ""
     }
 
     private suspend fun goBack(epoch: Long) {

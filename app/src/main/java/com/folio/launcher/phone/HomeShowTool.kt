@@ -1,5 +1,6 @@
 package com.folio.launcher.phone
 
+import com.folio.launcher.handover.Handover
 import android.content.Context
 import com.folio.launcher.FolioApp
 import kotlinx.serialization.json.JsonArray
@@ -135,7 +136,7 @@ internal class HomeShowTool(private val app: Context) : PhoneTool {
         }
         dropped.sortBy { it.first }
 
-        store.replace(kept, now)
+        if (!Handover.ifWorking { store.replace(kept, now) }) return PhoneToolResult(Handover.refusal(), isError = true)
         val live = TidbitRules.live(store.state.value.current, now)
         val shownNow = (TidbitRules.lines(live) + listOfNotNull(TidbitRules.quote(live))).map { it.id }
 

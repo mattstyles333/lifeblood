@@ -3,6 +3,7 @@ package com.folio.launcher.places
 import android.content.Context
 import android.location.Location
 import androidx.core.content.edit
+import com.folio.launcher.handover.Handover
 import com.folio.launcher.hub.HubConfig
 import com.folio.launcher.hub.HubConfig.Place
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,7 +61,7 @@ internal class PlacesStore(context: Context) {
 
     fun load(config: HubConfig?) {
         if (config == null) {
-            prefs.edit { remove("home").remove("work").remove("gym") }
+            Handover.ifWorking { prefs.edit { remove("home").remove("work").remove("gym") } }
             places.value = emptyList()
             return
         }
@@ -70,7 +71,7 @@ internal class PlacesStore(context: Context) {
             val local = prefs.getString(id, null)?.let { runCatching { Json.decodeFromString<Place>(it) }.getOrNull() }
             if (local == null || local.lat != remote.lat || local.lon != remote.lon) local ?: remote
             else {
-                prefs.edit { remove(id) }
+                Handover.ifWorking { prefs.edit { remove(id) } }
                 remote
             }
         }

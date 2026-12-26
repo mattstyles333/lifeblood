@@ -295,14 +295,41 @@ without a valid state is unreadable and does no work. Without Lifeblood an Opage
   reminders, approvals, geofences, transitions and a place's ring limit. Reminders taken off screen come back.
   `Unfreeze` names its epoch.
 - **Restart:** every later change to `ACTIVE` restarts the process. From just before the save the gate stays shut and a
-  press says so. The process ends about 2 s later, once the sync and notes locks are free and no receipt is `running`; after
+  press says so. The process ends about 2 s later, once the sync lock and both notes mutexes are free and no receipt is `running`; after
   60 s of waiting it ends anyway, and a receipt still running is later reported `failed:interrupted`, never re-run. An alarm
   that reaches the old process is set again and holds its broadcast, so a suspended phone still finishes the restart.
 - **Return** (`HANDED` -> `ACTIVE` only): the first successful sync saves the hub's `server_time` before applying anything,
-  omits the cached versions and sends the push token again. `do`, `settings_set` and `layout_set` items created at or
+  omits the cached versions and sends the push token again. Until that sync, with a hub pair saved, `freeze` answers
+  `busy` (and asks for a sync), so a `do` can't run twice. If the hub stays unreachable, Settings › Hub › Disconnect
+  lifts it, at the cost of the unsent events; the screen says so. `do`, `settings_set` and `layout_set` items created at or
   before that time (and due by then) are recorded failed `moved`.
 - Handed over with Lifeblood uninstalled, or the record unreadable: each process start posts one notification. A death
   inside the very first save is told apart by a marker file and leaves the app in its first state.
+
+### Opagent's giving side (the exported provider)
+
+`HandoverProvider`, authority `com.folio.launcher.handover`, is exported. Every entry first checks the caller: same user,
+the uid's one package is `com.lifeblood.launcher`, and the pinned signing certificate; anything else gets a bare
+`SecurityException`. `query`, `insert`, `update`, `delete` and `getType` do nothing more. `call` takes `state`, `freeze`,
+`commit`, `release` and `unfreeze`; until `FolioApp.onCreate` has finished it says `busy`, and in safe mode only `state`
+and `release` work. In any other application id the build gives the provider another authority and turns it off
+(`app/build.gradle.kts`), so both apps can be installed.
+
+- **Freeze** (`HandoverSnapshot`): reasons, `FROZEN`, the work locks, reasons again, every pending save to disk, a
+  hashed copy in `noBackupFilesDir/handover_out/<epoch>/`, then `stopWork`. It checks that it is still `FROZEN` with its
+  epoch after the locks, before `stopWork` and before answering. 10 s for each wait, 30 s in all; running
+  out ends the freeze. Free space is checked first.
+- **Commit:** from `FROZEN` only once that epoch's manifest has been returned (saved as `manifest_epoch`, so it holds
+  if the process dies in between); a repeat from `HANDED` is always ok.
+- **Late writes:** notes, events, gym sets, routine ticks, places, the Hub control app lists and tidbits set on the
+  phone are checked and written or queued inside `Handover.ifWorking`. Sync, its cached files and Disconnect hold the sync
+  lock. A half-typed note stays in Opagent. Settings (`prefs_json`), usage, search picks and pictures aren't gated: a change after the copy stays in Opagent.
+- **Copy:** `openFile` gives a read-only pipe of a manifest item, only while frozen with that epoch. Prefs files move as
+  typed JSON with named keys only; `was.json` says which permissions and switches were on.
+- The copy holds keys and notes: it is deleted at commit, unfreeze, timeout and any process start without that freeze.
+  Nothing of it is logged.
+- **Screens** (`HandoverBanner`, Home, Settings and the safe-mode home): "Lifeblood is copying", or "Lifeblood is in
+  charge" with "Open Lifeblood" and how to go back; with Lifeblood uninstalled, a hold of 800 ms takes over again.
 
 ### Lifeblood takes over (`handover/take/`)
 
@@ -340,11 +367,6 @@ to 8 s. After two quiet tries the screen says what it waits for, with a way to O
 that couldn't be saved is tried again the same way. A `COPIED` whose journal can't be read and whose commit is refused
 removes every name an import can have put there.
 
-"Empty" (import and "Start fresh") counts what the owner made: connections and keys, own pictures, pins, hidden apps,
-notes, the hub's files, gym, routine and place choices, the notebook switch, the hub-control switches and edited
-protected or messaging lists. It doesn't count what a start writes by itself, the accent (taken from the print), or
-theme and pet (never imported). Typed files are filtered key by key on arrival, as the giver picks them.
-
 A removal writes journal `remove` and restarts; the next process deletes the prefs blob (the hub pair) first, then
 exactly the other listed items (the files and notes copied, the typed prefs files named, `folio_prefs`, `was.json`), then
 `Abandon`. A death during removal repeats it. A file that can't be put in place is removed the same way.
@@ -353,6 +375,8 @@ Going back: one sync, `state()` must be `HANDED` with our epoch, `BeginReturn`, 
 `Released`. A death
 in `RETURNING` takes it up again at every start; if Opagent is already `ACTIVE` or gone, that ends it.
 
-**Empty** (needed for an import and for Start fresh): no hub or OpenCode pair or OpenRouter key, own pictures, pins,
-notes, hub files, `tidbits.json`, gym workout, routine switch, wake or ticks, place, hub notebook choice or hub-control
-switch. What a first start writes by itself doesn't count; anything unreadable does.
+**Empty** (needed for an import and for "Start fresh") counts what the owner made: connections and keys, own
+pictures, pins, hidden apps, notes, the hub's files (`tidbits.json` too), gym workout, routine switch, wake and ticks,
+places, the hub notebook choice, the hub-control switches and edited protected or messaging lists. It doesn't count
+what a start writes by itself, the accent (taken from the print), or theme and pet (never imported). Anything
+unreadable counts. Typed files are filtered key by key on arrival, as the giver picks them.

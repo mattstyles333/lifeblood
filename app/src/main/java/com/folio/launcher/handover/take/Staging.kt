@@ -86,6 +86,9 @@ internal class Staging(context: Context) {
         root.deleteRecursively()
     }
 
+    /** A journal is there but can't be read: what it listed may be half in place. */
+    fun journalUnreadable(): Boolean = journalFile.exists() && journal() == null
+
     fun journal(): Journal? = runCatching {
         val json = JSONObject(journalFile.readText())
         val items = json.getJSONArray("items")

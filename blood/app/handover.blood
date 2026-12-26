@@ -116,6 +116,7 @@ priv fn waiting(why: str) -> Reason {
         "old" => Reason { line: "Update Opagent to 2.24.5 to finish.", button: "Get the update", act: "get_opagent" }
         "wrong" => Reason { line: "This Opagent is signed by someone else, so this can't finish.", button: "Open its app info", act: "opagent_info" }
         "space" => Reason { line: "Your phone is full. Free some storage to go on.", button: "Android settings", act: "android_settings" }
+        "files" => Reason { line: "A half-done copy couldn't be removed. Clearing Lifeblood's storage removes it; Opagent keeps everything.", button: "Open app info", act: "app_info" }
         _ => Reason { line: "Waiting for Opagent to answer. Open it to finish.", button: "Open Opagent", act: "open_opagent" }
     }
 }

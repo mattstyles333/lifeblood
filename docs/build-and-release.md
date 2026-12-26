@@ -38,7 +38,7 @@ a key made for the run) and `release.yml` before publishing. A new native lookup
 ## Ship
 
 The S23 is installed from **GitHub Releases**, not from a local `adb` on this machine. Do not `gh
-release create` by hand (one exception, in `AGENTS.md`: the old `folio-launcher` repo's copy of v2.24.4). Settings › Updates can also take a release once on the phone: with
+release create` by hand (one exception, in `AGENTS.md`: the old-name `folio-launcher` repo's copy of the current Opagent 2.24.x). Settings › Updates can also take a release once on the phone: with
 "Automatic updates" on, Lifeblood checks GitHub once a day, downloads and verifies the release APK,
 and installs it by itself at the first screen-off after the release has been known 6 hours; with the
 switch off, the check, download and install buttons do each step by hand (the bare home's Update

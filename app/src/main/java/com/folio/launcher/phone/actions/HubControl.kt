@@ -1,6 +1,7 @@
 package com.folio.launcher.phone.actions
 
 import android.content.Context
+import com.folio.launcher.handover.Handover
 import android.provider.Telephony
 import android.telecom.TelecomManager
 import androidx.core.content.edit
@@ -65,10 +66,13 @@ internal class HubControl(context: Context) {
     }
 
     fun setProtectedApps(packages: Set<String>) {
-        prefs.edit {
-            putStringSet(KEY_PROTECTED, packages)
-            putBoolean(KEY_LISTS_EDITED, true)
+        val saved = Handover.ifWorking {
+            prefs.edit {
+                putStringSet(KEY_PROTECTED, packages)
+                putBoolean(KEY_LISTS_EDITED, true)
+            }
         }
+        if (!saved) Handover.say()
     }
 
     fun messagingApps(): Set<String> = synchronized(HubControl::class.java) {
@@ -80,10 +84,13 @@ internal class HubControl(context: Context) {
     }
 
     fun setMessagingApps(packages: Set<String>) {
-        prefs.edit {
-            putStringSet(KEY_MESSAGING, packages)
-            putBoolean(KEY_LISTS_EDITED, true)
+        val saved = Handover.ifWorking {
+            prefs.edit {
+                putStringSet(KEY_MESSAGING, packages)
+                putBoolean(KEY_LISTS_EDITED, true)
+            }
         }
+        if (!saved) Handover.say()
     }
 
     fun recent(): List<RecentAction> = synchronized(HubControl::class.java) { readRecent().toList() }
