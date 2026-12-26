@@ -21,6 +21,8 @@ pub struct PetRoom {
     /// The top of his space, in points; 0 while he isn't shown.
     pub top: f32 = 0.0
     pub tall: f32 = 0.0
+    /// His middle across, in points; 0 before Home has been looked at, which is the window's middle.
+    pub across: f32 = 0.0
     /// The quote has room between the lines and him.
     pub quote: bool = true
     /// TalkBack has him: he is shown and home is what is on screen.
@@ -37,6 +39,21 @@ pub struct PetRoom {
     /// The last `pet_place` the shell was sent.
     told: str = ""
 }
+
+/// The node that holds him across: a Home that wants him elsewhere than the middle lays out a child `him` of its root
+/// with its centre there. Its height and what it draws don't matter.
+pub fn pet_holder() -> ui.Id { within(.Home).child("home").child("him") }
+
+/// `at`, kept far enough in for him, `tall` high, to stay in the window.
+fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
+    // Half of each pet for its height, more with its umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
+    let half: f32 = if c.model.pet.name == "Oxide" { 2.15 } else if c.model.look.weather == 1 { 1.55 } else { 1.25 }
+    let edge = std.num.min<f32>(c.width * 0.5, tall * half / 1.9)
+    std.num.max<f32>(edge, std.num.min<f32>(at, c.width - edge))
+}
+
+/// His middle across, as Home has him.
+fn pet_middle(c: next.Ctx) -> f32 { if c.pet.across > 0.0 { c.pet.across } else { c.width * 0.5 } }
 
 /// Once a frame, after the layout: finds his room from what was laid out. True if anything it says has changed.
 pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
@@ -114,9 +131,17 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= limit
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
+    // While Home is not built, as when the sheet is up, the last place stands.
+    let across = f.c.pet.across
+    if f.c.model.pet.on && f.sheet == 0.0 && w.rect_of(within(.Home).child("home")) is .Some(_) {
+        let at = f.c.width * 0.5
+        if w.rect_of(pet_holder()) is .Some(r) { at = r.x + r.w * 0.5 }
+        across = pet_inside(f.c, at, tall)
+    }
     let read = at_home && top > 0.0
     let changed = top != f.c.pet.top || tall != f.c.pet.tall || quote != f.c.pet.quote || read != f.c.pet.read
-        || fitted != f.c.pet.fitted
+        || fitted != f.c.pet.fitted || across != f.c.pet.across
+    f.c.pet.across = across
     f.c.pet.top = top
     f.c.pet.tall = tall
     f.c.pet.quote = quote
@@ -124,9 +149,9 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     // Only after something changed, so this ends: words that aren't built are asked for once and no more.
     f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
-    let shown = top > 0.0 && f.c.height > 0.0
+    let shown = top > 0.0 && f.c.height > 0.0 && f.c.width > 0.0
     let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height}}"
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height},\"x\":${pet_middle(f.c) / f.c.width}}"
     } else {
         PET_HIDDEN
     }
@@ -153,7 +178,7 @@ pub fn Frame.on_pet(f: Frame, x: f32, y: f32) -> Option<(f32, f32)> {
     let room = f.c.pet
     if room.top <= 0.0 { return .None }
     let half_wide = room.tall * PET_WIDE * 0.5
-    let dx = x - f.c.width * 0.5
+    let dx = x - pet_middle(f.c)
     let dy = room.top + room.tall * 0.5 - y
     if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return .None }
     .Some((dx / half_wide, dy / (room.tall * 0.5)))
@@ -179,7 +204,8 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
         v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
         v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>
-            v.spacer("left", .Fill, .Fixed { pt: 1.0 })
+            let left = pet_middle(c) - c.pet.tall * PET_WIDE * 0.5
+            v.spacer("left", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
             v.text_box("him", label, .Fixed { pt: c.pet.tall * PET_WIDE }, .Fill, unseen)
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })

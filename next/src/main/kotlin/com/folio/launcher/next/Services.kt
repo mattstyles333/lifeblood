@@ -2,10 +2,14 @@ package com.folio.launcher.next
 
 import android.app.Activity
 import android.content.Context
+import android.content.res.Resources
 import androidx.core.content.edit
 import androidx.lifecycle.SavedStateHandle
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.HomeViewModel
+import com.folio.launcher.R
+import java.time.LocalTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -31,31 +35,98 @@ internal object Services {
     }
 }
 
-/** The three looks. [scene] is the scene's own number for its kind, from `scene.h`. */
-enum class Theme(val wire: String, val scene: Int) {
-    LAND("land", 0),
-    SIGNAL("signal", 1),
-    GLASS("glass", 2);
+/**
+ * The looks. [scene] is the scene's own number for its kind, from `scene.h`; [title] the name the owner reads. [ground]
+ * is what shows behind everything: splash, window and a home with no scene (`themes.xml` has the splash's own copies).
+ */
+enum class Theme(val wire: String, val scene: Int, val title: String, private val ground: Int) {
+    LAND("land", 0, "Land", 0xFF050607.toInt()),
+    SIGNAL("signal", 1, "Signal", 0xFF050607.toInt()),
+    GLASS("glass", 2, "Glass", 0xFF050607.toInt()),
+    STRAND("strand", 3, "Strand", 0xFFF3F1EC.toInt()),
+    CAST("cast", 4, "Cast", 0xFF0B0A0A.toInt()),
+    WORLD("world", 5, "Workshop", 0xFFE9E6E0.toInt());
+
+    /** The Workshop has a night of its own. */
+    fun ground(night: Boolean): Int = if (this == WORLD && night) 0xFF1A1715.toInt() else ground
+
+    /** A light ground: the status and navigation bars take dark icons. */
+    fun light(night: Boolean): Boolean = this == STRAND || this == WORLD && !night
+
+    /**
+     * The splash for the next start; none for the dark three, which keep the manifest's. It is stored and can't follow
+     * the clock, and a light one at night glares where a dark one by day does no harm: so it is dark wherever the next
+     * start may be. That is all of "Day and night" ([auto]) and the Workshop. Strand's night paper is still light.
+     */
+    fun splash(auto: Boolean): Int = when {
+        auto || this == CAST -> R.style.Splash_Cast
+        this == WORLD -> R.style.Splash_World
+        this == STRAND -> R.style.Splash_Strand
+        else -> Resources.ID_NULL
+    }
 
     companion object {
         fun of(wire: String?): Theme = entries.firstOrNull { it.wire == wire } ?: SIGNAL
     }
 }
 
-/** The chosen look, in this app's own preference. Main thread only. */
-internal class ThemeStore(context: Context) {
-    private val prefs = context.getSharedPreferences("next_look", Context.MODE_PRIVATE)
-    private val _theme = MutableStateFlow(Theme.of(prefs.getString(KEY, null)))
-    val theme: StateFlow<Theme> = _theme
+/**
+ * The looks that are finished. A theme joins in the merge that finishes it, here and in `READY` in
+ * `blood/kit/look.blood`: change both together.
+ */
+private val READY = setOf(Theme.SIGNAL, Theme.LAND, Theme.GLASS)
 
-    /** A name nobody knows changes nothing. */
+/** "Day and night": Strand by day, Cast after. Not in the trial, and not until both of its looks are ready. */
+private const val AUTO = "auto"
+private val AUTO_READY = !BuildConfig.TRIAL && Theme.STRAND in READY && Theme.CAST in READY
+
+/** What is on: [theme] is [chosen] resolved for the moment; [night] is the Workshop's. */
+internal data class Worn(val theme: Theme, val chosen: String, val night: Boolean) {
+    val auto: Boolean get() = chosen == AUTO
+}
+
+/** The chosen look, in this app's own preference. [day] says whether the sun is up. Main thread only. */
+internal class ThemeStore(context: Context, private val day: () -> Boolean) {
+    private val prefs = context.getSharedPreferences("next_look", Context.MODE_PRIVATE)
+    private var chosen = stored()
+    private val _worn = MutableStateFlow(resolve())
+    val worn: StateFlow<Worn> = _worn
+
+    /** The first time "auto" is ready, the install moves to it, whatever was stored. A later choice stays. */
+    private fun stored(): String {
+        if (AUTO_READY && !prefs.getBoolean(MOVED, false)) {
+            prefs.edit { putString(KEY, AUTO).putBoolean(MOVED, true) }
+        }
+        val saved = prefs.getString(KEY, null)
+        return if (saved == AUTO && AUTO_READY) AUTO else Theme.of(saved).wire
+    }
+
+    private fun resolve(): Worn {
+        val theme = if (chosen != AUTO) Theme.of(chosen) else if (day()) Theme.STRAND else Theme.CAST
+        // By the clock, as the interface does it (`night` in `kit/look.blood`): change both together.
+        val night = theme == Theme.WORLD && LocalTime.now().hour !in WORLD_DAY
+        return Worn(theme, chosen, night)
+    }
+
+    /** The time has moved on: the sun may have. */
+    fun look() {
+        _worn.value = resolve()
+    }
+
+    /** A name nobody knows changes nothing. The trial keeps to its three. */
     fun choose(wire: String) {
-        val next = Theme.entries.firstOrNull { it.wire == wire } ?: return
-        _theme.value = next
-        prefs.edit { putString(KEY, next.wire) }
+        val known = if (wire == AUTO) AUTO_READY else {
+            Theme.entries.any { it.wire == wire && (!BuildConfig.TRIAL || it.scene <= Theme.GLASS.scene) }
+        }
+        if (!known) return
+        chosen = wire
+        prefs.edit { putString(KEY, wire) }
+        look()
     }
 
     private companion object {
         const val KEY = "theme"
+        const val MOVED = "auto_moved"
+        val WORLD_DAY = 7 until 19
     }
 }

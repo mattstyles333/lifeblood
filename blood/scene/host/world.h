@@ -68,12 +68,12 @@ typedef struct StageDraw { uint32_t pipe, first, count, instances; } StageDraw;
 typedef struct StageFrame {
     _Alignas(16) float block[STAGE_BLOCK / 4]; // the block of the shaders: the shared part, then the kind's own 256 bytes
     float clear[4];
-    uint32_t draws, spare[3];
+    uint32_t draws, after, spare[2]; // the last `after` draws go over the pet
     StageDraw draw[STAGE_DRAWS];
     StageDraw half;               // the earlier pass at half size; a count of 0 is none
 } StageFrame;
 // Who is on stage, from `OpagentPet`.
-typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy; uint32_t spare; } StagePet;
+typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy, x; } StagePet;
 
 uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
