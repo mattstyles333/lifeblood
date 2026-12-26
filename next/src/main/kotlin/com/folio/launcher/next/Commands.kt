@@ -111,6 +111,7 @@ internal class Commands(
         model.reportsDrawnLines()
     }
 
+    private val feel = Feel.of(activity).also { it.look = themes.worn.value.theme.wire }
     private val sessions = com.folio.launcher.next.pages.SessionCommands(activity, view, model, scope, post)
     private val felt = Felt(activity, model)
 
@@ -293,7 +294,11 @@ internal class Commands(
             "ask_opencode" -> ask(c)
             "mic" -> if (c.flag("on")) ears.on() else ears.off()
             "stills" -> stills.want(c.text("want"))
-            "theme" -> themes.choose(c.text("to"))
+            "theme" -> {
+                themes.choose(c.text("to"))
+                // Before the buzz that follows it, so that the change is felt in the new look.
+                feel.look = themes.worn.value.theme.wire
+            }
             "pet" -> pets.choose(c.text("to"))
             "extra" -> ExtrasStore(activity).set(c.text("key"), c.text("value"))
             // A line of the pet's page: where its fact comes from.
@@ -302,9 +307,13 @@ internal class Commands(
                 "look" -> route("settings", reset = true, group = "look")
                 "limit" -> route("settings", reset = true, group = "home_limit")
             }
-            "pet_touch" -> pet.touch(c.float("x"), c.float("y"))
+            "pet_touch" -> {
+                pet.touch(c.float("x"), c.float("y"))
+                if (front && pets.pet.value != Pet.OFF) feel.play(Moment.PET)
+            }
             "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x")))
             "buzz" -> buzz(c.text("kind"))
+            "feel_try" -> if (front) feel.play(Moment.YES)
             "field" -> keys.opened(c.text("name"))
             "say" -> say(c.text("text"))
             "away" -> awaySeen()
@@ -406,15 +415,15 @@ internal class Commands(
     }
 
     private fun buzz(kind: String) {
-        if (!front) return
+        if (!front || feel.buzz(kind)) return
         // The classic home's own waveform, on the vibrator.
         if (kind == "play") return FolioBuzz.play(activity)
         view.performHapticFeedback(
             when (kind) {
-                "tick" -> HapticFeedbackConstants.CLOCK_TICK
-                "press" -> HapticFeedbackConstants.KEYBOARD_TAP
+                "tick", "look" -> HapticFeedbackConstants.CLOCK_TICK
+                "press", "no" -> HapticFeedbackConstants.KEYBOARD_TAP
                 "hold" -> HapticFeedbackConstants.LONG_PRESS
-                "confirm" -> HapticFeedbackConstants.CONFIRM
+                "confirm", "swipe_no" -> HapticFeedbackConstants.CONFIRM
                 // The app sheet come to rest open.
                 "sheet" -> if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.KEYBOARD_TAP
                 "reject" -> HapticFeedbackConstants.REJECT

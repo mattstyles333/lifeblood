@@ -55,7 +55,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             room = next.home_world.room(open)
             foot = next.home_world.foot(c)
         }
-        .Plain => {}
+        .Voyage | .Plain => {}
     }
     v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap }) { mut v =>
         if next.lines.hinted(c) {

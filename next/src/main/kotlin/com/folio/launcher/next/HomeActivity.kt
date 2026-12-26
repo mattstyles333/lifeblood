@@ -259,7 +259,11 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
-            Gym.restOver.collect { if (resumed) view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+            Gym.restOver.collect {
+                if (resumed && !Feel.of(this@BloodActivity).play(Moment.HOLD, message = true)) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
         scope.launch {
@@ -273,6 +277,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
      */
     private fun dress(worn: Worn) {
         val (theme, _, night) = worn
+        Feel.of(this).look = theme.wire
         scene?.show(theme, night)
         val light = theme.light(night)
         home?.setDarkStatusBarIcons(light)
