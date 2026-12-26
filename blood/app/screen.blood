@@ -25,8 +25,6 @@ pub struct Ctx {
     pub wall_ms: u64 = 0
     /// The name of the TalkBack action that an `Act` stands for.
     pub action: str = ""
-    /// TalkBack or another screen reader is on.
-    pub reading: bool = false
     /// The frame numbers are shown: asked for by a hold on the empty ground of Settings, or by Smoothness in About.
     pub counting: bool = false
     /// The app sheet's rows that are built: those in view and a few beside them, the first screenful while it is closed.

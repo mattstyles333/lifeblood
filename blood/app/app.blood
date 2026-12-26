@@ -261,8 +261,6 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
     if ev.kind == ui.android.EV_ACCESS {
         app.reading = app.surface.reader_enabled(ev)
         app.reader.clear()
-        app.frame.c.reading = app.reading
-        app.surface.inner.window.invalidate()
         return 0
     }
     if ev.kind == ui.android.EV_ACCESS_ACTION {

@@ -59,6 +59,8 @@ pub struct State {
     front: u64 = 0
     /// Which window was in use when the film last went to it, as its place plus one.
     used: u64 = 0
+    /// How far apart the windows were then: it changes with the width and the text size.
+    laid: f32 = 0.0
     /// How far a finger has drawn the film, in points, and whether one is on it.
     drag: f32 = 0.0
     /// The stills asked for.
@@ -218,11 +220,16 @@ priv fn film_about(i: u64) -> str {
     }
 }
 
-/// What a screen reader hears of window `i`: its name, whether it is in use, and where it is among those offered.
-priv fn film_said(i: u64, used: bool) -> str {
+/// Where window `i` is among those offered: "2 of 6".
+priv fn film_place(i: u64) -> str {
     let of: u64 = 0
     for j in 0..FILM.len() { if offered(j) { of += 1 } }
-    let place = "${slot(i).to_u64() + 1u64} of $of"
+    "${slot(i).to_u64() + 1u64} of $of"
+}
+
+/// What a screen reader hears of window `i`: its name, whether it is in use, and where it is among those offered.
+priv fn film_said(i: u64, used: bool) -> str {
+    let place = film_place(i)
     if used { "${film_name(i)}, in use, $place. ${film_about(i)}" } else { "${film_name(i)}, $place. ${film_about(i)}" }
 }
 
@@ -303,7 +310,7 @@ priv fn slot(i: u64) -> f32 {
 }
 
 /// A film of windows is too much to read at large text, and a screen reader can't reach what is off the screen.
-priv fn listed(c: next.Ctx) -> bool { c.reading || c.look.pt(10.0) >= 15.9 }
+priv fn listed(c: next.Ctx) -> bool { c.model.look.explored || c.look.pt(10.0) >= 15.9 }
 
 /// How wide and tall a window is: larger on Look's own page than on the first one.
 priv fn window_size(c: next.Ctx, large: bool) -> (f32, f32) {
@@ -326,8 +333,8 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
             for i in 0..FILM.len() {
                 if !offered(i) { continue }
                 let about = if i == used { "In use. ${film_about(i)}" } else { film_about(i) }
-                // Read aloud, each says where it is among them.
-                let state = if c.reading { "$about. ${film_said(i, i == used)}" } else { about }
+                // Read aloud, each also says where it is among them.
+                let state = if c.model.look.explored { "$about. ${film_place(i)}" } else { about }
                 v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     kit.value_row(mut v, c.look, "look", kit.Setting { label: film_name(i), state }, pick(i))
                 }
@@ -891,8 +898,10 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     next.home.move_to(mut w, top, .Y, if s.at is .Top { 0.0 } else { c.height * 2.0 })
     // A look changed, here or by a double tap: the film goes to it.
     let used = in_use(c) + 1u64
-    // Just come to the page: the windows are where they were left, which may not be where they belong.
-    let snap = s.used == 0
+    // Just come to the page, or the windows have a new size: they may not be where they belong.
+    let (wide, _) = window_size(c, false)
+    let snap = s.used == 0 || s.laid != step(wide)
+    s.laid = step(wide)
     if used != s.used {
         s.gliding = s.used != 0
         s.fling = 0.0
