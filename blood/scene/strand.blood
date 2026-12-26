@@ -409,6 +409,13 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     }
     // The top end stays off the page, also half way between two views.
     spine[0] = off_page(spine[0], spine[1], high)
+    // And the bottom one as Home leaves: half way between two other views it could end on the page.
+    let gone = off_page(spine[9], spine[8], high)
+    let away = 1.0 - v.x / sum
+    let tip = spine[9]
+    tip.x = mix_f(tip.x, gone.x, away)
+    tip.y = mix_f(tip.y, gone.y, away)
+    spine[9] = tip
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
     // He swells out of it where it passes through him; where it does not, there is nothing behind him.
     let (lx, _) = strand_level(spine, mid)
