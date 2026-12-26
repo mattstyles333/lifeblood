@@ -93,7 +93,7 @@ priv fn reason(why: str) -> Reason {
     match why {
         "missing" => Reason { line: "Opagent isn't on this phone, so there is nothing to bring over.", button: "Get Opagent", act: "get_opagent" }
         "old" => Reason { line: "This Opagent is too old to hand over. Update it to 2.24.5 first.", button: "Get the update", act: "get_opagent" }
-        "wrong" => Reason { line: "The Opagent on this phone isn't the real one, so nothing is taken from it.", button: "Get the real Opagent", act: "get_opagent" }
+        "wrong" => Reason { line: "This Opagent is signed by someone else, so nothing is taken from it. Android can't update it to the real one: uninstall it first.", button: "Open its app info", act: "opagent_info" }
         "recording" => Reason { line: "Opagent is recording a voice note. Finish it first.", button: "Open Opagent", act: "open_opagent" }
         "approval_waiting" => Reason { line: "A message is waiting for your tap in Opagent. Send or cancel it first.", button: "Open Opagent", act: "open_opagent" }
         "action_running" => Reason { line: "Opagent is in the middle of an action. Give it a moment.", button: "Try again", act: "retry" }
@@ -156,8 +156,8 @@ priv fn body(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             button(mut v, c, "go", "Start empty", "fresh")
             kit.button(mut v, c.look, "keep", "Back", .Quiet, .Keep)
         } else {
-            line(mut v, c, "why", "Your apps and settings, pictures, notes, gym, routine and connections come over. Opagent keeps its copy.")
-            button(mut v, c, "go", "Bring everything over from Opagent", "bring")
+            line(mut v, c, "why", "Your apps and settings, pictures, notes, gym, routine and connections come over from Opagent, which keeps its copy.")
+            button(mut v, c, "go", "Bring everything over", "bring")
             kit.button(mut v, c.look, "fresh", "Start fresh", .Quiet, .Fresh)
             aside(mut v, c)
         }
@@ -269,31 +269,57 @@ priv fn wanted(s: State) -> Option<str> {
 priv fn access(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let pad = look.page_pad
+    // With large words, or little height, the two buttons would take much of the screen: they end the list instead.
+    let size = look.pt(look.body.size)
+    let buttons = 2.0 * std.num.max<f32>(kit.TOUCH, size * look.body.line + 22.0) + look.gap
+    let docked = size <= look.body.size * 1.3 && buttons * 3.0 < c.height - c.top - c.bottom
     v.stack("ground", ui.Box { w: .Fill, h: .Fill }) { mut v => kit.page_ground(mut v, look, "ground") }
-    v.col("frame", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad, top: c.top, right: pad, bottom: c.bottom + pad }, gap: look.gap }) { mut v =>
-        v.scroll("access", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { top: kit.HEAD_TOP, bottom: look.gap } }) { mut v =>
-            kit.heading(mut v, look, "head", .Title, headline(s))
-            line(mut v, c, "why", "Android asks for each one itself. Tap a row to open it.", .Soft)
-            let had = false
-            let rest = false
-            for i in 0..s.slice.access.len() { if s.slice.access[i].was { had = true } else { rest = true } }
-            if had { rows(s, c, "had", "You had these on", true, mut v) }
-            if rest { rows(s, c, "later", "Later, if you want them", false, mut v) }
-            kit.section(mut v, look, "restricted_head", "If Android says “Restricted setting”")
-            line(mut v, c, "restricted", "Android does this to apps from outside a store. Open app info, tap ⋮, then Allow restricted settings.", .Soft)
-            button(mut v, c, "info", "Open app info", "app_info", .Quiet)
+    v.col("frame", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 0.0, top: c.top, right: 0.0, bottom: if docked { 0.0 } else { c.bottom + pad } } }) { mut v =>
+        v.stack("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.scroll("access", ui.Box { w: .Fill, h: .Fill, gap: look.gap, pad: ui.Insets { left: pad, top: kit.HEAD_TOP, right: pad, bottom: if docked { LIST_END } else { 0.0 } } }) { mut v =>
+                kit.heading(mut v, look, "head", .Title, headline(s))
+                line(mut v, c, "why", "Android asks for each one itself. Tap a row to open it.", .Soft)
+                let had = false
+                let rest = false
+                for i in 0..s.slice.access.len() { if s.slice.access[i].was { had = true } else { rest = true } }
+                if had { rows(s, c, "had", "You had these on", true, mut v) }
+                if rest { rows(s, c, "later", "Later, if you want them", false, mut v) }
+                kit.section(mut v, look, "restricted_head", "If Android says “Restricted setting”")
+                line(mut v, c, "restricted", "Android does this to apps from outside a store. Open app info, tap ⋮, then Allow restricted settings.", .Soft)
+                button(mut v, c, "info", "Open app info", "app_info", .Quiet)
+                if !docked { choices(s, c, mut v) }
+            }
+            // The list dissolves into the solid ground of the buttons, so that no row is seen cut through.
+            if docked {
+                v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+                    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.panel.with_alpha(0.0), to: look.panel.with_alpha(1.0), vertical: true }) })
+                    v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: LIST_END }, style: fade })
+                    v.decorative()
+                }
+            }
         }
-        // Always in reach, under the list.
-        if wanted(s) is .Some(id) {
-            kit.button(mut v, look, "go", "Allow ${words(id).name}", .Filled, .Allow { id: id.clone() })
-            button(mut v, c, "later", "Later", "finish", .Quiet)
-        } else {
-            button(mut v, c, "go", "Done", "finish")
+        if docked {
+            let solid = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
+            v.col("dock", ui.Box { w: .Fill, h: .Hug, gap: look.gap, style: solid, pad: ui.Insets { left: pad, top: look.gap, right: pad, bottom: c.bottom + pad } }) { mut v => choices(s, c, mut v) }
         }
     }
 }
 
+/// The room a docked list keeps under its last row, which is also how far the fade reaches.
+const LIST_END: f32 = 56.0
+
+priv fn choices(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if wanted(s) is .Some(id) {
+        kit.button(mut v, c.look, "go", "Allow ${words(id).name}", .Filled, .Allow { id: id.clone() })
+        button(mut v, c, "later", "Later", "finish", .Quiet)
+    } else {
+        button(mut v, c, "go", "Done", "finish")
+    }
+}
+
 priv fn rows(s: State, c: next.Ctx, key: str, title: str, was: bool, mut v: ui.View<Msg>) {
+    // The accent means "needs you": only the row the filled button is about has it.
+    let next_id = wanted(s) ?? ""
     v.col(key, ui.Box { w: .Fill, h: .Hug }) { mut v =>
         kit.section(mut v, c.look, "head", title)
         for i in 0..s.slice.access.len() {
@@ -302,7 +328,7 @@ priv fn rows(s: State, c: next.Ctx, key: str, title: str, was: bool, mut v: ui.V
             let w = words(a.id)
             v.col_ix(i, ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 let state = if a.granted { "Allowed" } else { "Not allowed" }
-                kit.value_row(mut v, c.look, "row", kit.Setting { label: w.name.clone(), help: w.about.clone(), state, waiting: was && !a.granted }, .Allow { id: a.id.clone() })
+                kit.value_row(mut v, c.look, "row", kit.Setting { label: w.name.clone(), help: w.about.clone(), state, waiting: a.id == next_id }, .Allow { id: a.id.clone() })
             }
         }
     }
