@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.OpenCodeAttempt
 import com.folio.launcher.data.OpenCodeConnectResult
 import com.folio.launcher.data.OpenCodeSaved
@@ -189,7 +190,7 @@ fun OpenCodeConnectForm(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "Your own OpenCode server. Opagent reads your sessions from it.",
+                "Your own OpenCode server. ${BuildConfig.APP_NAME} reads your sessions from it.",
                 color = PrintInk.copy(alpha = 0.45f),
                 fontSize = 13.sp,
             )

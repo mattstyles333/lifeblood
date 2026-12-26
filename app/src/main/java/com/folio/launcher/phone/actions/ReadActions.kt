@@ -6,6 +6,7 @@ import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.media.AudioManager
 import com.folio.launcher.FolioApp
+import com.folio.launcher.data.OwnApps
 import com.folio.launcher.data.RingerVisual
 import com.folio.launcher.phone.AppsTool
 import com.folio.launcher.phone.CalendarTool
@@ -101,7 +102,7 @@ internal object StateAction : PhoneAction {
         var newestPackage: String? = null
         for (stat in stats) {
             val pkg = stat.packageName ?: continue
-            if (pkg == context.packageName) continue
+            if (OwnApps.has(pkg)) continue
             if (stat.lastTimeUsed > newestAt) {
                 newestAt = stat.lastTimeUsed
                 newestPackage = pkg

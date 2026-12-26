@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.data.OnboardingStep
 import com.folio.launcher.ui.PrintInk
 import com.folio.launcher.ui.VoidBlack
@@ -68,7 +69,7 @@ fun Onboarding(
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Column {
                 Text(
-                    "Opagent",
+                    "${BuildConfig.APP_NAME}",
                     color = PrintInk,
                     fontFamily = FontFamily.Serif,
                     fontWeight = FontWeight.Light,
@@ -91,7 +92,7 @@ fun Onboarding(
                                 else -> "Choose a print."
                             }
                             OnboardingStep.Access ->
-                                "Find Opagent in the next list, switch it on, press Back. Silent, ranking, then Spotify."
+                                "Find ${BuildConfig.APP_NAME} in the next list, switch it on, press Back. Silent, ranking, then Spotify."
                         },
                         color = PrintInk.copy(alpha = 0.58f),
                         fontSize = 16.sp,
@@ -191,7 +192,7 @@ fun Onboarding(
 
 private fun accessStatus(dnd: Boolean, usage: Boolean, media: Boolean): String {
     val mute = if (dnd) "Silent mutes the ringer" else "Silent needs Do Not Disturb"
-    val rank = if (usage) "Ranking uses your recent opens" else "Ranking starts from Opagent until usage access"
+    val rank = if (usage) "Ranking uses your recent opens" else "Ranking starts from ${BuildConfig.APP_NAME} until usage access"
     val spotify = if (media) "Spotify can sit on the print" else "Spotify needs notification access"
     return "$mute. $rank. $spotify."
 }

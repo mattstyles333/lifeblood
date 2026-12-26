@@ -34,6 +34,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.health.HealthReader
 import com.folio.launcher.health.HealthStatus
@@ -137,7 +138,7 @@ internal fun ColumnScope.SettingsHealthPage(
                 "Google Health app writes. Health numbers, times and an exercise session's own " +
                 "title and type go only to your own hub and the agents you allow; nothing is " +
                 "logged or sent to telemetry. With Routine nudges on and a routine, your hub is also told when you " +
-                "woke: from your sleep if Health Connect has it, or else from when you opened Opagent that morning.",
+                "woke: from your sleep if Health Connect has it, or else from when you opened ${BuildConfig.APP_NAME} that morning.",
             color = PrintInk.copy(alpha = 0.4f),
             fontSize = 12.sp,
         )
@@ -163,7 +164,7 @@ internal fun ColumnScope.SettingsHealthPage(
             if (status == null) {
                 statusLine
             } else if (available) {
-                "Choose what Opagent can read in Health Connect"
+                "Choose what ${BuildConfig.APP_NAME} can read in Health Connect"
             } else {
                 statusLine
             },

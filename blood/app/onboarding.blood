@@ -29,7 +29,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.spacer("sky", .Fill, .Fill)
         v.scroll("card", ui.Box { w: .Fill, h: .Hug, max_h: room }) { mut v =>
             kit.ask_panel(mut v, c.look, "ask_panel") { mut v =>
-                kit.text(mut v, c.look, "title", .Title, "Make Opagent your home")
+                kit.text(mut v, c.look, "title", .Title, "Make ${next.app_name(c.model.pages.trial)} your home")
                 kit.text(mut v, c.look, "why", .Body, "It will open whenever you go to your home screen.")
                 kit.button(mut v, c.look, "set", "Set as home", .Filled, .SetDefault)
                 kit.button(mut v, c.look, "later", "Not now", .Quiet, .NotNow)

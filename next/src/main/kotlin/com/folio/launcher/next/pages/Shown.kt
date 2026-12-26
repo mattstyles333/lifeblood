@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 
 /** What a hub page says in the trial app, whose hub stores stay empty. */
-internal const val TRIAL_WHY = "This page needs your hub and comes with Opagent 3.0."
+internal const val TRIAL_WHY = "This page needs your hub and comes with Lifeblood 3.0."
 
 /** True in the app that must never act on the hub: nothing of the hub pages is read or written there. */
 internal val trial: Boolean get() = BuildConfig.TRIAL

@@ -7,6 +7,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import androidx.core.app.NotificationManagerCompat
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.FolioApp
 import com.folio.launcher.data.FolioSessionListener
 import kotlinx.coroutines.CancellationException
@@ -26,7 +27,7 @@ internal class MediaTool(private val app: Context) : PhoneTool {
     override val name: String = "media"
     override val title: String = "Media"
     override val description: String =
-        "Reads what is playing in the phone's active media session: whether it is playing, the app, title and artist when known. Only available when the owner has given Opagent notification access."
+        "Reads what is playing in the phone's active media session: whether it is playing, the app, title and artist when known. Only available when the owner has given ${BuildConfig.APP_NAME} notification access."
     override val inputSchema: JsonObject = buildJsonObject {
         put("type", "object")
         putJsonObject("properties") {}
@@ -98,6 +99,6 @@ internal class MediaTool(private val app: Context) : PhoneTool {
     }
 
     private companion object {
-        const val OFF = "Notification access is off for Opagent."
+        val OFF = "Notification access is off for ${BuildConfig.APP_NAME}."
     }
 }

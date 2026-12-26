@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityManager
+import com.folio.launcher.BuildConfig
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.BoardSession
 import com.folio.launcher.data.Delivery
@@ -893,7 +894,7 @@ internal class SessionCommands(
                 }
             } finally {
                 // Every other end has taken the row away already: this one died with its screen.
-                if (bar.value.undo === row) show(told = "Not sent: “$label”. Opagent closed before it went.")
+                if (bar.value.undo === row) show(told = "Not sent: “$label”. ${BuildConfig.APP_NAME} closed before it went.")
             }
         }
     }
