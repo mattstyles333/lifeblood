@@ -8,7 +8,7 @@ vec3 page_colour() {
     // #F3F1EC by day; a warm lamp-lit paper by night; colder in snow.
     vec3 day = vec3(243.0, 241.0, 236.0) / 255.0, night = vec3(214.0, 204.0, 188.0) / 255.0;
     vec3 c = mix(day, night, f.who.w);
-    if (f.who.z == 4.0) c *= vec3(0.975, 0.99, 1.012);
+    if (int(f.who.z) == PET_SNOW) c *= vec3(0.975, 0.99, 1.012);
     return c;
 }
 

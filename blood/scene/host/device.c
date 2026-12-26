@@ -591,8 +591,13 @@ static void *cache_write(void *given) {
 bool gpu_cache_save(Gpu *g) {
     if (!g->cache || !g->cache_path[0]) return true;
     size_t size = 0;
-    if (g->GetPipelineCacheData(g->device, g->cache, &size, NULL) != VK_SUCCESS || size == 0 || size > CACHE_MOST
+    if (g->GetPipelineCacheData(g->device, g->cache, &size, NULL) != VK_SUCCESS || size == 0
         || size == g->cache_saved) return true;
+    // Grown past what is read back (stale pipelines of earlier versions pile up): the next start begins an empty one.
+    if (size > CACHE_MOST) {
+        remove(g->cache_path);
+        return true;
+    }
     if (atomic_exchange(&writing, true)) return false;
     CacheWrite *w = calloc(1, sizeof(*w));
     pthread_t thread;

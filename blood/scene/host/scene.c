@@ -834,6 +834,7 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
     else if (visible(s)) {
         // A clock that went back must not hold a retry up for ever.
         bool wait = now_ns < s->retry_ns && s->retry_ns - now_ns <= RETRY_NS * TRIES;
+        const SceneHandover held = s->world.hand;
         uint32_t step = wait ? WORLD_WAIT : scene_world_step(&s->world, now_ns, s->fps);
         if (step == WORLD_WAIT) answer = SCENE_WAIT;
         else if (step == WORLD_DRAW) {
@@ -845,6 +846,8 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 s->owed = false;
                 answer = SCENE_DREW;
             } else if (o != COVERED) {
+                // A tick that only built a piece showed nothing, so the crossing has not moved: it would start with a jump.
+                if (o == BUILDING) s->world.hand = held;
                 if (o != BUILDING) s->news = true; // no picture came of it
                 answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
             }

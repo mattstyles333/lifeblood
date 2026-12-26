@@ -27,7 +27,7 @@ void main() {
         vec4 b = f.boxes[m] * vec4(1.0, HIGH, 1.0, HIGH);
         if (q.x > b.x - 0.02 && q.x < b.x + b.z + 0.02 && q.y > b.y - 0.02 && q.y < b.y + b.w + 0.02) size = 0.0;
     }
-    float here = f.who.z == 1.0 ? smoothstep(0.0, 0.04, fract(age)) * smoothstep(1.0, 0.8, fract(age)) : 0.0;
+    float here = int(f.who.z) == PET_RAIN ? smoothstep(0.0, 0.04, fract(age)) * smoothstep(1.0, 0.8, fract(age)) : 0.0;
     at = vec3(corner * 1.6, here);
     gl_Position = vec4(ndc_at(q + corner * size * 1.6).xy, 0.9, 1.0);
 }

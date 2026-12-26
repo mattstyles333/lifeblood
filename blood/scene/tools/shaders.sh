@@ -7,6 +7,9 @@ cd "$(dirname "$0")/.."
 . tools/env.sh
 mkdir -p build
 [ $# -gt 0 ] || set -- land signal glass flat strand cast workshop
+# The weather's numbers are said once, in pet.blood: every shader gets them from there as PET_RAIN and so on.
+weathers=$(sed -n 's/^pub const \(PET_\(RAIN\|SUN\|COLD\|SNOW\|CLOUD\|FOG\)\): u32 = \([0-9]*\)$/-D\1=\3/p' pet.blood)
+[ "$(echo "$weathers" | wc -l)" -eq 6 ] || { echo "pet.blood: expected six PET_ weather constants" >&2; exit 1; }
 for kind; do
     case "$kind" in
     land) names="ground.vert ground.frag sky.vert sky.frag" ;;
@@ -26,7 +29,7 @@ for kind; do
         echo "// Made by tools/shaders.sh from shaders/. Do not edit."
         echo "#include <stdint.h>"
         for name in $names; do
-            "$NDK/shader-tools/linux-x86_64/glslc" --target-env=vulkan1.1 -O -mfmt=c -o "build/$kind.inc" "shaders/$name"
+            "$NDK/shader-tools/linux-x86_64/glslc" --target-env=vulkan1.1 -O $weathers -mfmt=c -o "build/$kind.inc" "shaders/$name"
             printf 'static const uint32_t SPV_%s[] =\n' "$(echo "$name" | tr '.a-z' '_A-Z')"
             cat "build/$kind.inc"
             echo ";"
