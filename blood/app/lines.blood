@@ -172,9 +172,10 @@ priv fn quote_wanted(s: State, c: next.Ctx) -> bool {
 priv fn quote_id() -> ui.Id { next.within(.Lines).child("page").child("arrival").child("said").child("margin").child("words") }
 
 /// Where the last row ends in the last layout, whether or not it fits.
-pub fn bottom<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>) -> Option<f32> {
+pub fn bottom<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<f32> {
     let end: Option<f32> = .None
-    for i in order(s, c) {
+    // Every line, not `order`: that builds a list, and this runs after each layout. Only drawn rows have a place.
+    for i in 0..c.model.home.lines.len() {
         if w.rect_of(row_id(c.model.home.lines[i].id)) is .Some(r) { end = .Some(std.num.max<f32>(r.y + r.h, end ?? 0.0)) }
     }
     end
