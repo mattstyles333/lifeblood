@@ -1,135 +1,232 @@
-/// Strand: one thick lacquer strand on an almost white page; it is the day. This file says where it runs; the shaders
-/// (`shaders/strand*`) make its surface, its shadow and the time behind it from that.
+/// Strand: one calm ribbon of red lacquer on an almost white page; it is the day. This file says where it runs and where
+/// what grows from it starts; the shaders (`shaders/strand*`) make one liquid of that, first as a field of distances at
+/// half size and then, at full size, its surface, shadow and the time behind it.
 ///
 /// Places are in window widths from the top left, y down, so the page is 1 wide and `high` high.
 namespace scene
 
-/// The pet's box is centred in the window (`host/scene.c`).
+/// Where the pet stands across when the host does not say.
 priv const STRAND_PET_X: f32 = 0.5
 /// `Actor.kind` of Bloody, whom the strand becomes. It holds the others in a loop.
 priv const STRAND_BLOODY: u32 = 0
+/// The crab, who is wider than he is high.
+priv const STRAND_OXIDE: u32 = 2
 /// Thick liquid: it goes heavily, swings past and comes slowly to rest.
 priv const STRAND_GIVE: motion.Spring = motion.Spring { duration: 1.3, bounce: 0.38 }
-priv const STRAND_POINTS: u64 = 12
+/// Control points of the strand (a quadratic B-spline, so eight round pieces): `shaders/strand_shape.glsl` has the same.
+priv const STRAND_POINTS: u64 = 10
+/// The tiles the field is drawn in.
+priv const STRAND_TILES: u32 = 12 * 26
+/// How much the path gives up its own shape to stay calm, and how often that is worked through.
+priv const STRAND_BEND: f32 = 1.1
+priv const STRAND_PASSES: u64 = 90
+
 fn mix_f(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 
-/// Points of the home curve, hung on the pet's place. `px` in widths, `top`, `mid` and `feet` in widths down. Round him it
-/// is as wide as he is, so it grows and shrinks with him; with nobody there it has one plain swell.
-fn home_spine(px: f32, top: f32, mid: f32, feet: f32, high: f32, pet: bool) -> [math.Vec4; 12] {
-    let k = if pet { std.num.clamp((feet - top) / 0.39, 0.7, 1.3) } else { 1.0 }
-    let low = high - feet
-    let s: [math.Vec4; 12] = [
-        math.Vec4.new(0.770, -0.12, 0.092, 0.0)
-        math.Vec4.new(0.965, 0.110, 0.104, 0.0)
-        math.Vec4.new(0.785, 0.410, 0.074, 0.0)
-        math.Vec4.new(px + 0.175 * k, top - 0.140 * k, 0.086, 0.0)
-        math.Vec4.new(px + 0.005 * k, top + 0.030 * k, 0.168 * k, -0.14)
-        math.Vec4.new(px + 0.015 * k, mid + 0.035 * k, 0.245 * k, -0.26)
-        math.Vec4.new(px - 0.035 * k, feet + 0.030 * k, 0.165 * k, -0.13)
-        math.Vec4.new(px - 0.210 * k, feet + 0.110 * k, 0.078, 0.0)
-        math.Vec4.new(0.130, feet + low * 0.25, 0.122, 0.0)
-        math.Vec4.new(0.080, feet + low * 0.47, 0.082, 0.0)
-        math.Vec4.new(0.300, feet + low * 0.73, 0.128, 0.0)
-        math.Vec4.new(0.580, high + 0.130, 0.150, 0.0)
+priv fn p3(x: f32, y: f32, r: f32) -> math.Vec4 { math.Vec4.new(x, y, r, 0.0) }
+
+/// The path on Home, hung on the pet's place: in at the top right, one broad sweep past the time, through him, a long
+/// sweep to the lower left under him and off the page before the dock. `px` in widths, `top`, `mid` and `feet` down.
+fn home_spine(px: f32, top: f32, mid: f32, feet: f32, high: f32, pet: bool) -> [math.Vec4; 10] {
+    let s: [math.Vec4; 10] = [
+        p3(0.700, -0.260, 0.092)
+        p3(0.905, 0.100, 0.102)
+        p3(0.815, top - 0.290, 0.080)
+        p3(px + 0.080, top - 0.040, 0.078)
+        p3(px + 0.045, mid + 0.050, 0.130)
+        p3(px - 0.150, feet + 0.035, 0.098)
+        p3(0.200, feet + 0.000, 0.090)
+        p3(0.030, feet + 0.190, 0.094)
+        p3(0.000, feet + 0.420, 0.092)
+        p3(-0.170, feet + 0.640, 0.084)
     ]
-    // With him low on the screen there is little room under him: it swings less, so it never doubles back on itself.
-    let sway = std.num.clamp((low - 0.25) / 1.05, 0.0, 1.0)
-    for i in 7..12 {
-        let p = s[i]
-        p.x = mix_f(0.44 + 0.035 * (i.to_f32() - 6.0), p.x, sway)
-        p.y = mix_f(feet + (low + 0.130) * (i.to_f32() - 6.0) / 5.0, p.y, sway)
-        p.z = mix_f(0.088, p.z, sway)
-        s[i] = p
-    }
-    if !pet {
-        s[3] = math.Vec4.new(0.760, top - 0.150, 0.064, 0.0)
-        s[4] = math.Vec4.new(0.610, top + 0.030, 0.098, -0.05)
-        s[5] = math.Vec4.new(0.670, mid + 0.050, 0.124, -0.10)
-        s[6] = math.Vec4.new(0.590, feet + 0.050, 0.098, -0.05)
-        s[7] = math.Vec4.new(0.330, feet + 0.150, 0.074, 0.0)
-    }
-    s
-}
-
-/// Gimbal and Oxide are not of the liquid, so it goes once round them and on down: in at the top right, under itself where
-/// it closes. Points 3 to 9 are the ring, sixty degrees apart; the spline draws it in to about five sixths of `r`.
-fn hold_in_loop(mut s: [math.Vec4; 12], px: f32, mid: f32, feet: f32, high: f32, tall: f32) {
-    let r = 0.90 * tall
-    for i in 0..7 {
-        let a = (i.to_f32() - 1.0) * 1.0471976
-        let grow = 1.0 + 0.035 * (i.to_f32() - 3.0)
-        s[i + 3] = math.Vec4.new(px + r * grow * std.f32.cos(a), mid + r * grow * std.f32.sin(a), 0.060, -0.09 + 0.022 * i.to_f32())
-    }
-    s[2] = math.Vec4.new(0.900, mid - r - 0.150, 0.074, -0.09)
-    s[10] = math.Vec4.new(0.640, feet + (high - feet) * 0.48, 0.100, 0.02)
-}
-
-/// Down the right third, winding, and round behind him.
-fn sessions_spine(px: f32, mid: f32, high: f32) -> [math.Vec4; 12] {
-    let s: [math.Vec4; 12] = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 12]
-    for i in 0..STRAND_POINTS {
-        let y = -0.10 + (high + 0.20) * i.to_f32() / 11.0
-        let near = std.f32.exp(-(y - mid) * (y - mid) * 14.0)
-        let wave = 0.075 * std.f32.sin(i.to_f32() * 1.9 + 0.4)
-        s[i] = math.Vec4.new(mix_f(0.895 + wave, 0.87, near), y, 0.078 + 0.020 * near + 0.016 * std.f32.sin(i.to_f32() * 2.7), -0.05 * near)
-    }
-    s
-}
-
-/// One low curve across the very top; it cradles him at the right.
-fn sheet_spine(high: f32) -> [math.Vec4; 12] {
-    let top = high * 0.052
+    if pet { return s }
+    // Nobody there: one long calm sweep, down the right and off to the lower left.
     [
-        math.Vec4.new(1.100, top - 0.050, 0.060, 0.0)
-        math.Vec4.new(0.990, top - 0.015, 0.075, 0.0)
-        math.Vec4.new(0.900, top + 0.085, 0.072, 0.0)
-        math.Vec4.new(0.790, top + 0.110, 0.066, 0.0)
-        math.Vec4.new(0.690, top + 0.095, 0.055, 0.0)
-        math.Vec4.new(0.580, top + 0.070, 0.047, 0.0)
-        math.Vec4.new(0.470, top + 0.065, 0.045, 0.0)
-        math.Vec4.new(0.360, top + 0.040, 0.047, 0.0)
-        math.Vec4.new(0.250, top - 0.005, 0.052, 0.0)
-        math.Vec4.new(0.140, top - 0.030, 0.056, 0.0)
-        math.Vec4.new(0.030, top - 0.025, 0.060, 0.0)
-        math.Vec4.new(-0.110, top + 0.010, 0.064, 0.0)
+        p3(0.700, -0.260, 0.092)
+        p3(0.905, 0.100, 0.102)
+        p3(0.840, top - 0.180, 0.090)
+        p3(0.790, mid - 0.080, 0.086)
+        p3(0.690, mid + 0.220, 0.096)
+        p3(0.450, feet + 0.000, 0.098)
+        p3(0.190, feet + 0.050, 0.090)
+        p3(0.040, feet + 0.230, 0.092)
+        p3(0.000, feet + 0.440, 0.092)
+        p3(-0.170, feet + 0.640, 0.084)
     ]
+}
+
+/// Gimbal and Oxide are not of the liquid, so it goes once round them and leaves to the left: in from the top right, down
+/// past their right, under their feet, up their left and over their head, then out across the way it came.
+fn loop_spine(px: f32, mid: f32, feet: f32, tall: f32) -> [math.Vec4; 10] {
+    let r = 0.86 * tall
+    [
+        p3(0.860, -0.800, 0.070)
+        p3(0.940, mid - r - 0.200, 0.066)
+        p3(px + r * 1.08, mid - r * 0.40, 0.052)
+        p3(px + r * 0.98, mid + r * 0.95, 0.052)
+        p3(px - r * 0.20, mid + r * 1.20, 0.056)
+        p3(px - r * 1.22, mid + r * 0.20, 0.052)
+        p3(px - r * 0.55, mid - r * 1.02, 0.050)
+        p3(px + r * 0.60, mid - r * 0.98, 0.052)
+        p3(0.940, mid - r * 0.05, 0.060)
+        p3(1.200, feet + 0.350, 0.070)
+    ]
+}
+
+/// Down the right, three slow bends; it leans in to him where he stands.
+fn sessions_spine(px: f32, mid: f32, high: f32, pet: bool) -> [math.Vec4; 10] {
+    let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
+    for i in 0..STRAND_POINTS {
+        let y = -0.20 + (high + 0.40) * i.to_f32() / 9.0
+        let wave = 0.095 * std.f32.cos(y * 4.4 - 0.3)
+        let near = if pet { std.f32.exp(-(y - mid) * (y - mid) * 9.0) } else { 0.0 }
+        let at = std.num.clamp(px + 0.02, 0.52, 0.87)
+        s[i] = p3(mix_f(0.860 + wave, at, near), y, 0.090 + 0.012 * std.f32.cos(y * 3.1) + 0.012 * near)
+    }
+    s
+}
+
+/// One low, nearly straight curve across the very top.
+fn sheet_spine(high: f32) -> [math.Vec4; 10] {
+    let top = high * 0.052
+    let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
+    for i in 0..STRAND_POINTS {
+        let t = i.to_f32() / 9.0
+        s[i] = p3(1.300 - 1.600 * t, top + 0.012 + 0.030 * std.f32.sin(t * 6.0 - 1.0), 0.052 + 0.008 * std.f32.cos(t * 5.0))
+    }
+    s
 }
 
 /// A slim ribbon at the right edge.
-fn other_spine(high: f32) -> [math.Vec4; 12] {
-    let s: [math.Vec4; 12] = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 12]
+fn other_spine(high: f32) -> [math.Vec4; 10] {
+    let s: [math.Vec4; 10] = [p3(0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
-        let y = -0.10 + (high + 0.20) * i.to_f32() / 11.0
-        s[i] = math.Vec4.new(0.988 + 0.009 * std.f32.sin(i.to_f32() * 1.7), y, 0.020, 0.0)
+        let y = -0.20 + (high + 0.40) * i.to_f32() / 9.0
+        s[i] = p3(0.992 + 0.006 * std.f32.sin(y * 4.0), y, 0.020)
     }
     s
 }
 
-/// Keeps the curve off the words: each mark's box pushes the points level with it to the side they are already on. A thing
-/// that is coming also draws it a little nearer, so its knot stays short and thick. The reach is wide, so it bends softly.
-fn clear_of(mut spine: [math.Vec4; 12], b: Boards, high: f32, sessions: bool, pet: i32) {
+/// The same path kept off the words, and as calm as it can be: the x of its points that bends least, stays nearest the
+/// design and leaves each mark's box on its own side. Solved as a whole, so no single point is ever pushed into a kink.
+/// `free` points from `first` are the pet's: no word is laid there.
+fn clear_of(mut spine: [math.Vec4; 10], b: Boards, high: f32, sessions: bool, first: u64, free: u64) {
+    let low: [f32; 10] = [-9.0; 10]
+    let top: [f32; 10] = [9.0; 10]
     for m in 0..STAGE_MARKS {
         let box = b.marks[m]
         let w = box.weight
-        if w <= 0.001 || box.w <= 0.0 || box.kind == 6 || (box.kind == 2 && !sessions) { continue }
+        if w <= 0.001 || box.w <= 0.0 || box.kind == 5 || box.kind == 6 { continue }
+        if box.kind == 2 && !sessions { continue }
         let mid = (box.y + 0.5 * box.h) * high
         let half = 0.5 * box.h * high
-        let left = box.x + 0.5 * box.w > 0.45
+        let left = box.x + 0.5 * box.w < 0.5
         for i in 0..STRAND_POINTS {
-            // What is under him is his: no word is laid there.
-            if (pet == 1 && i >= 4 && i <= 6) || (pet == 2 && i >= 3 && i <= 9) { continue }
+            if i >= first && i < first + free { continue }
             let p = spine[i]
-            let near = 1.0 - smoothstep(0.02, 0.30, std.num.max((p.y - mid).abs() - half, 0.0))
-            let edge = if left { std.num.min(p.x, box.x - p.z - 0.025) } else { std.num.max(p.x, box.x + box.w + p.z + 0.025) }
-            p.x = mix_f(p.x, edge, near * w)
-            // Only the liquid right beside it is drawn over, so the strand's own sweep stays.
-            if left && box.kind == 3 {
-                let drawn = std.num.min(box.x - p.z - 0.07, p.x + 0.14)
-                p.x = mix_f(p.x, std.num.max(p.x, drawn), near * near * near * near * w)
+            let near = (1.0 - smoothstep(0.04, 0.34, std.num.max((p.y - mid).abs() - half, 0.0))) * w
+            if near <= 0.0 { continue }
+            if left {
+                let want = std.num.min(box.x + box.w + p.z + 0.035, 0.93)
+                low[i] = std.num.max(low[i], p.x + std.num.max(want - p.x, 0.0) * near)
+            } else {
+                let want = std.num.max(box.x - p.z - 0.035, 0.07)
+                top[i] = std.num.min(top[i], p.x - std.num.max(p.x - want, 0.0) * near)
             }
-            spine[i] = p
         }
     }
+    let design: [f32; 10] = [0.0; 10]
+    for i in 0..STRAND_POINTS { design[i] = spine[i].x }
+    // The design's own bends are wanted: only what the boxes add is smoothed.
+    let off: [f32; 10] = [0.0; 10]
+    let step: f32 = 1.0 / (1.0 + 16.0 * STRAND_BEND)
+    for pass_ in 0..STRAND_PASSES {
+        for i in 0..STRAND_POINTS {
+            let pull = off[i]
+            for c in 1..9u64 {
+                if c + 1 < i || c > i + 1 { continue }
+                let bend = off[c - 1] - 2.0 * off[c] + off[c + 1]
+                pull += STRAND_BEND * bend * (if c == i { -2.0 } else { 1.0 })
+            }
+            let at = off[i] - step * pull
+            let lo = std.num.min(low[i], top[i])
+            let hi = std.num.max(top[i], low[i])
+            off[i] = if low[i] > top[i] { 0.5 * (lo + hi) - design[i] }
+                else { std.num.clamp(design[i] + at, low[i], top[i]) - design[i] }
+        }
+    }
+    for i in 0..STRAND_POINTS {
+        let p = spine[i]
+        p.x = design[i] + off[i]
+        spine[i] = p
+    }
+}
+
+/// The ribbon ends half way from its last point but one to its last: that point moved on until the end is off the page.
+fn off_page(end_: math.Vec4, by: math.Vec4, high: f32) -> math.Vec4 {
+    let last = end_
+    let dx = last.x - by.x
+    let dy = last.y - by.y
+    for i in 0..12u64 {
+        let x = 0.5 * (last.x + by.x)
+        let y = 0.5 * (last.y + by.y)
+        let r = last.z + 0.02
+        if x < -r || x > 1.0 + r || y < -r || y > high + r { break }
+        last.x += 0.35 * dx
+        last.y += 0.35 * dy
+    }
+    last
+}
+
+/// The point of piece `k` at `t`, the same curve the shaders draw.
+fn strand_at(s: [math.Vec4; 10], k: u64, t: f32) -> (f32, f32) {
+    let u = 1.0 - t
+    let a = s[k]
+    let b = s[k + 1]
+    let c = s[k + 2]
+    let x = u * u * 0.5 * (a.x + b.x) + 2.0 * u * t * b.x + t * t * 0.5 * (b.x + c.x)
+    let y = u * u * 0.5 * (a.y + b.y) + 2.0 * u * t * b.y + t * t * 0.5 * (b.y + c.y)
+    (x, y)
+}
+
+/// Where an arm leaves the strand for words whose near end is `tx`, `ty`: the nearest point of it on the strand's side of
+/// that end (`side` 1 when the words are to its right), a little above them so the arm droops.
+fn strand_root(s: [math.Vec4; 10], tx: f32, ty: f32, side: f32) -> (f32, f32) {
+    let found: f32 = 99.0
+    let bx: f32 = tx
+    let by: f32 = ty
+    for k in 0..8u64 {
+        for j in 0..12u64 {
+            let (x, y) = strand_at(s, k, j.to_f32() / 12.0)
+            if (tx - x) * side < 0.11 { continue }
+            let dy = y - ty + 0.050
+            let far = (tx - x) * (tx - x) + 3.0 * dy * dy
+            if far < found {
+                found = far
+                bx = x
+                by = y
+            }
+        }
+    }
+    (bx, by)
+}
+
+/// Where the strand passes height `y`, the first time from the top.
+fn strand_level(s: [math.Vec4; 10], y: f32) -> (f32, f32) {
+    let (px, py) = strand_at(s, 0, 0.0)
+    for k in 0..8u64 {
+        for j in 1..13u64 {
+            let (x, ny) = strand_at(s, k, j.to_f32() / 12.0)
+            if ny >= y && py <= y {
+                let t = if ny > py { (y - py) / (ny - py) } else { 0.0 }
+                return (mix_f(px, x, t), y)
+            }
+            px = x
+            py = ny
+        }
+    }
+    (px, py)
 }
 
 /// What Strand remembers between frames.
@@ -153,7 +250,7 @@ fn Strand.advance(mut k: Strand, state: State, b: Boards, dt: f32) {
     if k.time >= 3600.0 { k.time -= 3600.0 }
     k.age = std.num.min(k.age + dt, 9.0)
     // A short press holds it aside, then lets go.
-    let held: f32 = if k.age < 0.16 { 0.075 } else { 0.0 }
+    let held: f32 = if k.age < 0.16 { 0.060 } else { 0.0 }
     k.push_x = k.push_x.toward(STRAND_GIVE, held, dt)
     k.push_y = k.push_y.toward(STRAND_GIVE, held * 0.35, dt)
 }
@@ -174,10 +271,10 @@ fn Strand.touch(mut k: Strand, aspect: f32, x: f32, y: f32) {
 }
 
 fn strand_plan(mut p: Plan) {
-    p.samples = 4
-    p.pipe[1] = Pipe { depth: DEPTH_WRITE }
-    p.pipe[2] = Pipe { depth: DEPTH_WRITE }
-    p.pipe[3] = Pipe { blend: BLEND_OVER }
+    // Every edge is worked out from the field, so one sample is enough.
+    p.samples = 1
+    p.half_pipe = 2
+    p.pipe[2] = Pipe { blend: BLEND_OVER }
 }
 
 /// Every vertex is worked out in the shaders, so there is neither mesh nor texture of its own.
@@ -187,66 +284,80 @@ fn strand_bake(seed: u32, mut rgba: [u8]) {}
 
 priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 
-/// Vertices a branch takes, and where their draws start: `shaders/strand_shape.glsl` has the same.
-priv const BRANCHES_FROM: u32 = 65536
-
 /// Fills the kind's part of the frame: `own`, `clear` and the draws.
 fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let size = out.shared.screen
     let high = size.y / size.x
     let has = pet.shown != 0
     let bloody = has && pet.kind == STRAND_BLOODY
-    let px: f32 = STRAND_PET_X
+    let px: f32 = if has && pet.x > 0.0 { pet.x } else { STRAND_PET_X }
     let feet = (if has { pet.feet } else { 0.52 }) * high
-    let tall = (if has { pet.tall } else { 0.15 }) * high
+    let tall = (if has { pet.tall } else { 0.19 }) * high
     let top = feet - tall
     let mid = feet - 0.52 * tall
-    let loop_ = has && !bloody
-    let home = home_spine(px, top, mid, feet, high, has)
-    if loop_ { hold_in_loop(mut home, px, mid, feet, high, tall) }
+    let looped = has && !bloody
+    let home = if looped { loop_spine(px, mid, feet, if pet.kind == STRAND_OXIDE { 1.18 * tall } else { tall }) } else { home_spine(px, top, mid, feet, high, has) }
     // Bigger figures (text size) push its upper run aside, so it never hides more than a sliver of the last one.
-    let over = std.num.clamp((b.clock[0].x + b.clock[2].x - 0.77) * 1.5, 0.0, 0.24)
+    let over = std.num.clamp((b.clock[0].x + b.clock[2].x - 0.80) * 1.2, 0.0, 0.14)
     let lean: [f32; 3] = [1.0, 1.0, 0.6]
     for i in 0..3 { home[i] = home[i].add(math.Vec4.new(over * lean[i], 0.0, 0.0, 0.0)) }
-    let list = sessions_spine(px, mid, high)
-    let sheet = sheet_spine(high)
-    let other = other_spine(high)
+    let list = sessions_spine(px, mid, high, has)
     let v = math.Vec4.new(b.views[0].x, b.views[1].x, b.views[2].x, b.views[3].x)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
-    let spine: [math.Vec4; 12] = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 12]
+    if v.x > 0.001 && !looped { clear_of(mut home, b, high, false, 3, if has { 3 } else { 0 }) }
+    if v.y > 0.001 { clear_of(mut list, b, high, true, 0, 0) }
+    let sheet = sheet_spine(high)
+    let other = other_spine(high)
+    let spine: [math.Vec4; 10] = [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 10]
     for i in 0..STRAND_POINTS {
         spine[i] = home[i].scale(v.x / sum).add(list[i].scale(v.y / sum)).add(sheet[i].scale(v.z / sum)).add(other[i].scale(v.w / sum))
     }
-    if (v.x + v.y) / sum > 0.0 { clear_of(mut spine, b, high, v.y > 0.5, if loop_ { 2 } else if has { 1 } else { 0 }) }
     let t = k.time
-    let finger = math.Vec4.new(k.x, k.y * high, 0.0, 0.0)
+    let fx = k.x
+    let fy = k.y * high
     // Away from the side the finger is on.
     let way: f32 = if k.x > 0.55 { -1.0 } else { 1.0 }
-    let push = math.Vec4.new(way * k.push_x.x, k.push_y.x, 0.0, 0.0)
-    // It is alive: it breathes, slow swells travel down it, and it gives way to a finger, most where the finger is.
+    // It is alive: it breathes, a slow swell travels down it, and it gives way to a finger, most where the finger is.
     for i in 0..STRAND_POINTS {
         let p = spine[i]
         let n = i.to_f32()
-        p.x += 0.006 * std.f32.sin(t * 0.55 + n * 1.3)
-        p.z *= 1.0 + 0.022 * std.f32.sin(t * 1.25) + 0.018 * std.f32.sin(n * 2.3 - t * 0.9)
-        let dx = p.x - finger.x
-        let dy = p.y - finger.y
-        let reach = std.f32.exp(-(dx * dx + dy * dy) * 18.0)
-        p.x += push.x * reach
-        p.y += push.y * reach * 0.5
+        p.x += 0.004 * std.f32.sin(t * 0.55 + n * 1.3)
+        p.z *= 1.0 + 0.025 * std.f32.sin(t * 1.1 - n * 1.6)
+        let dx = p.x - fx
+        let dy = p.y - fy
+        let reach = std.f32.exp(-(dx * dx + dy * dy) * 14.0)
+        p.x += way * k.push_x.x * reach
+        p.y += k.push_y.x * reach * 0.5
         spine[i] = p
     }
+    // Both ends stay off the page, also half way between two views.
+    spine[0] = off_page(spine[0], spine[1], high)
+    spine[9] = off_page(spine[9], spine[8], high)
     for i in 0..STRAND_POINTS { out.own[i] = strand_v4(spine[i]) }
-    out.own[12] = V4 { x: t, y: finger.x, z: finger.y, w: if bloody { 1.0 } else if has { 2.0 } else { 0.0 } }
-    out.own[13] = strand_v4(push)
+    // He swells out of it where it passes through him; where it does not, there is nothing behind him.
+    let (lx, _) = strand_level(spine, mid)
+    let swell = if bloody { 1.0 - smoothstep(0.45 * tall, 0.95 * tall, (lx - px).abs()) } else { 0.0 }
+    out.own[10] = V4 { x: t, y: px, z: swell, w: if bloody { 1.0 } else if has { 2.0 } else { 0.0 } }
+    // Where each mark's arm leaves the strand: a little above its box, so it droops to it.
+    let marks = std.num.min(out.shared.counts.x.to_u32().to_u64(), STAGE_MARKS)
+    for m in 0..marks {
+        let box = b.marks[m]
+        // Words in the right column are reached from their left, those in the left from their right.
+        let side: f32 = if box.x + 0.5 * box.w > 0.5 { 1.0 } else { -1.0 }
+        let near = if side > 0.0 { box.x - 0.035 } else { std.num.min(box.x + box.w + 0.035, 0.48) }
+        let (x, y) = strand_root(spine, near, (box.y + 0.5 * box.h) * high, side)
+        let at = out.own[11 + m / 2]
+        if m % 2 == 0 {
+            at.x = x
+            at.y = y
+        } else {
+            at.z = x
+            at.w = y
+        }
+        out.own[11 + m / 2] = at
+    }
     out.clear = rgb(0xF3F1EC, 1.0)
-
+    out.half = Draw { pipe: 1, first: 0, count: 6, instances: STRAND_TILES }
     out.add(0, 0, 3, 1)
-    let marks = out.shared.counts.x.to_u32()
-    // Shadows of the strand, then of the branches.
-    out.add(1, 0, 120 * 12, 1)
-    out.add(1, BRANCHES_FROM, 16 * 12, marks)
-    out.add(2, 0, 220 * 24 * 6, 1)
-    out.add(2, BRANCHES_FROM, 28 * 20 * 6, marks)
-    if out.shared.who.z == PET_RAIN.to_f32() { out.add(3, 0, 6, 36) }
+    if out.shared.who.z == PET_RAIN.to_f32() { out.add(2, 0, 6, 36) }
 }

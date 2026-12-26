@@ -65,6 +65,27 @@ minute's blend) and `time_line` are ready. The digits come from `tools/digits.py
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
 field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one sheet of the ten states.
 
+### Strand
+
+One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
+pieces), kept off the marks' boxes by solving for the path that bends least, then blended between views, breathed, and
+both ends pushed off the page. The shaders draw it in two passes:
+
+- `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
+  bytes), its thickness and how pale it is. The strand, the arms, the swell round the pet and the soft bulges toward
+  coming lines are joined by a smooth minimum, so there are no seams.
+- `strand_0`, full size: outline, round cross-section, coat, beads, shadow, red bounce, and the time (dimmed and bent where
+  it passes behind). The field is filtered by hand with `textureGather`: hardware filtering rounds each byte and makes the
+  highlights ripple.
+- `strand_2`: rain drops, only when it rains.
+
+Cost at 1080 × 2340: the half pass shades at most 540 × 1170 pixels, each against the pieces its tile names. The full
+pass reads 4 gathers for bare page, 8 where the shadow can fall, and 12 on the lacquer (4 more atlas samples over the
+time). No multisampling, no mesh, no baked texture. Not measured on a phone.
+
+The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
+the same measure.
+
 ## Build
 
 ```sh

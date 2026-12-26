@@ -77,6 +77,19 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
     }
     let dim = 1.0 - 0.8 * night
     let above = math.Vec3.new(0.34, 0.42, 0.56).lerp(if east > 0.0 { math.Vec3.new(0.22, 0.10, 0.20) } else { math.Vec3.new(0.22, 0.07, 0.05) }, low)
+    if kind == 3 {
+        // Strand: a white room. Broad warm light from up and left, white from above, the page and the lacquer's red from
+        // below, and a plain warm edge. By night a lamp, strong enough that he stays red.
+        let lamp = math.Vec3.new(1.0, 0.95, 0.90).lerp(math.Vec3.new(1.0, 0.74, 0.50), night)
+        return PetLight {
+            key: pet_toward(-0.56, 0.62, 0.55), rim: pet_toward(0.75, 0.45, -0.5)
+            key_colour: pet_vec(lamp.scale(1.75 - 0.45 * night))
+            rim_colour: pet_vec(lamp.scale(0.75 - 0.35 * night))
+            sky: pet_vec(math.Vec3.new(0.52, 0.50, 0.48).scale(1.0 - 0.55 * night))
+            ground: pet_vec(math.Vec3.new(0.50, 0.20, 0.16).scale(1.0 - 0.45 * night))
+            left: none, right: none, scene: tag
+        }
+    }
     if kind == SIGNAL {
         // Its field gives a mint light from below at every hour, and more of the eye's share at night.
         PetLight {

@@ -1,4 +1,4 @@
-// The room the lacquer stands in: long softboxes, the white page below, and the colours.
+// The room the lacquer stands in: the white page and the colours.
 vec3 encode(vec3 c) {
     c = clamp(c, 0.0, 1.0);
     return mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -19,5 +19,3 @@ vec3 page_at(vec2 place) {
     vec2 from = (place - vec2(0.15, 0.25)) / vec2(1.4, HIGH);
     return c * (1.0 + f.who.w * (0.05 - 0.13 * clamp(dot(from, from), 0.0, 1.0)));
 }
-
-float grain_at(vec2 pixel) { return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))) - 0.5; }
