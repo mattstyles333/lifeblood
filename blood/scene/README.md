@@ -165,6 +165,8 @@ worst pixel about 39 times. Measured on the desk build, not on a phone.
 - Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
   five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
+  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed, and goes
+  back up where two steps don't shorten them.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
 

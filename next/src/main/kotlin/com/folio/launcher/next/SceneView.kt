@@ -22,6 +22,10 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
 
     /** There is a 3D scene, or one is still to be opened. */
     val alive: StateFlow<Boolean> = _alive
+    private val _drawn = MutableStateFlow(SceneLoop.NO_PICTURE)
+
+    /** The scene's kind whose picture is on screen; [SceneLoop.NO_PICTURE] while there is none. Kept while hidden. */
+    val drawn: StateFlow<Int> = _drawn
     private var aggregated = false
     private var day = 0.5f
     private var calm = true
@@ -54,7 +58,8 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     }
 
     override fun onAttachedToWindow() {
-        loop = SceneLoop(allowed, pipelineCache(context).path, { _alive.value = it }, ::renewSurface).also {
+        _drawn.value = SceneLoop.NO_PICTURE
+        loop = SceneLoop(allowed, pipelineCache(context).path, { _alive.value = it }, ::renewSurface, { _drawn.value = it }).also {
             it.hot(hot)
             it.kind(kind, ground)
             it.panels(panels)

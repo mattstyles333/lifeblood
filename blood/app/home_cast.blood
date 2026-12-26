@@ -37,6 +37,8 @@ struct Plan {
     clock: f32
     /// Lines drawn, of those in `next.lines.order`.
     lines: u64
+    /// The quiet lines that take a second row, a bit for each place in `next.lines.order`.
+    tall: u64
     /// The ask's lines of words, whether it is set smaller, and whether its button stands beside them.
     ask: u64
     long: bool
@@ -81,6 +83,13 @@ priv fn button_font(look: kit.Look) -> ui.Font {
 
 priv fn button_wide<Msg>(mut v: ui.View<Msg>, look: kit.Look) -> f32 { v.measure_text(OPEN, button_font(look)) + 44.0 }
 
+/// The room "+1" takes before the button, while more than one line needs the owner.
+priv fn tail<Msg>(mut v: ui.View<Msg>, c: next.Ctx) -> f32 {
+    let n: u64 = 0
+    for i in 0..c.model.home.lines.len() { if c.model.home.lines[i].kind == "session" { n += 1 } }
+    if n < 2 { 0.0 } else { v.measure_text("+9", c.look.font(.Meta)) + APART }
+}
+
 priv fn button_high(look: kit.Look) -> f32 { std.num.max<f32>(kit.TOUCH, button_font(look).line_height + 20.0) }
 
 priv fn quiet_high(c: next.Ctx) -> f32 {
@@ -109,7 +118,7 @@ priv fn playback(c: next.Ctx) -> f32 {
     let home = c.model.home
     let body = c.look.font(.Body)
     let meta = c.look.font(.Meta)
-    let hint = if home.hint == "silent" { std.num.max<f32>(56.0, body.line_height * (if large(c) { 2.0 } else { 1.0 }) + 16.0) + 8.0 } else { 0.0 }
+    let hint = if next.lines.hinted(c) { std.num.max<f32>(56.0, body.line_height * (if large(c) { 2.0 } else { 1.0 }) + 16.0) + 8.0 } else { 0.0 }
     let room: f32 = if home.music || home.media || c.transport { 64.0 } else { 8.0 }
     let low = !home.charging && home.charge > 0.0 && home.charge <= 0.15
     let foot = if home.charging || low { std.num.max<f32>(28.0, meta.line_height + 4.0) } else { 0.0 }
@@ -129,13 +138,13 @@ priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>) -> Plan {
     let short = if needs(c, shown) { 4.0 + std.num.max<f32>(ask_high(ask_font(look)), button_high(look)) } else { 0.0 }
     let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, LEAST * c.height)
     let free = room - above - under - least
-    let p = Plan { clock: least, lines: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false }
+    let p = Plan { clock: least, lines: 0, tall: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false }
     let used: f32 = 0.0
     let most: u64 = 1
     if needs(c, shown) {
         let line = c.model.home.lines[shown[0]]
         let font = ask_font(look)
-        let button = button_wide(mut v, look)
+        let button = button_wide(mut v, look) + tail(mut v, c)
         let high = button_high(look)
         let length = v.measure_text(line.text, font)
         p.lines = 1
@@ -191,6 +200,17 @@ priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>) -> Plan {
             p.ask = 4
         }
     }
+    // A second row for each quiet line that one row would cut, from what would only have made the time taller.
+    if !large(c) {
+        let body = look.font(.Body)
+        let extra = std.num.max<f32>(body.line_height * 2.0 + 6.0, quiet) - quiet
+        for k in (if needs(c, shown) { 1u64 } else { 0u64 })..p.lines {
+            if v.measure_text(c.model.home.lines[shown[k]].text, body) > wide(c) && used + extra <= free {
+                used += extra
+                p.tall = p.tall | (1u64 << k)
+            }
+        }
+    }
     let spare = free - used
     if !needs(c, shown) && !c.model.home.quote.is_empty() && (shown.is_empty() || !large(c)) {
         let high = quote_high(mut v, c)
@@ -217,10 +237,10 @@ priv fn quote_high<Msg>(mut v: ui.View<Msg>, c: next.Ctx) -> f32 {
     kit.VEIL_TOP * 0.6 + std.num.min<u64>(wraps(long, wide(c)), 4).to_f32() * body.line_height + author
 }
 
-/// Where he stands across: at the foot of the last digit, over its edge a little, and never over the middle of the time.
-/// The digits' places are worked out as the scene does, from the time and the box.
-priv fn stands(c: next.Ctx, high: f32) -> f32 {
-    let box = std.num.max<f32>(c.width - 2.0 * SIDE, 1.0)
+/// The time in a box `box` wide and `high` tall, as `blood/scene/cast.blood` lays it out.
+struct Set { rows: u64, wide: f32, high: f32, last: f32, each: f32 }
+
+priv fn set(c: next.Ctx, box: f32, high: f32) -> Set {
     let rows: u64 = if box > 1.6 * high { 1 } else { 2 }
     let digits: Vec<u64> = []
     for b in std.bytes.of_str(c.model.clock) { if b >= 48u8 && b <= 57u8 { digits.push((b - 48u8).to_u64()) } }
@@ -242,7 +262,20 @@ priv fn stands(c: next.Ctx, high: f32) -> f32 {
     }
     let tall = high / (rows.to_f32() * (DIGIT_HIGH - 2.0) + 2.0)
     let each = std.num.min<f32>(box / need, tall * 1.45)
-    let edge = c.width * 0.5 + 0.5 * std.num.max<f32>(last, 0.0) * each
+    let up = std.num.min<f32>(tall, each * 1.4)
+    Set { rows, wide: need * each, high: (rows.to_f32() * (DIGIT_HIGH - 2.0) + 2.0) * up, last: std.num.max<f32>(last, 0.0), each }
+}
+
+/// What the digits themselves cover in the time's box, for a hold on them.
+pub fn digits(c: next.Ctx, box: ui.Rect) -> ui.Rect {
+    let t = set(c, std.num.max<f32>(box.w, 1.0), box.h)
+    ui.Rect { x: box.x + 0.5 * (box.w - t.wide), y: box.y + box.h - t.high, w: t.wide, h: t.high }
+}
+
+/// Where he stands across: at the foot of the last digit, over its edge a little, and never over the middle of the time.
+priv fn stands(c: next.Ctx, high: f32) -> f32 {
+    let t = set(c, std.num.max<f32>(c.width - 2.0 * SIDE, 1.0), high)
+    let edge = c.width * 0.5 + 0.5 * t.last * t.each
     std.num.clamp(edge - 0.2 * next.CAST_TALL * c.height, 0.66 * c.width, c.width)
 }
 
@@ -312,8 +345,8 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                     for k in 0..std.num.min<u64>(p.lines, shown.len()) {
                         let line = all[shown[k]]
                         kit.enter(mut v, look, line.id, k, open) { mut v =>
-                            if k == 0 && lead { asking(c, mut v, line, p) }
-                            else { quiet(c, mut v, line) }
+                            if k == 0 && lead { asking(c, mut v, line, p, next.lines.more(s, c, shown.slice(0, std.num.min<u64>(p.lines, shown.len())))) }
+                            else { quiet(c, mut v, line, if large(c) || p.tall & (1u64 << k) != 0 { 2 } else { 1 }) }
                         }
                     }
                 }
@@ -338,17 +371,18 @@ priv fn press(c: next.Ctx, mut v: ui.View<next.lines.Msg>, label: str, line: nex
     v.button_box("hit", label, .Fill, .Fill, st, .Tap { key: line.id.clone() })
 }
 
-priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: Plan) {
+priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: Plan, left: u64) {
     let look = c.look
     let edge = next.home.edge(look)
     let button = button_wide(mut v, look)
-    let room = if p.beside { wide(c) - button - APART } else { wide(c) }
+    let taken = button + tail(mut v, c)
+    let room = if p.beside { wide(c) - taken - APART } else { wide(c) }
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // The row's own control, where lines.blood looks for it.
         let held = look.held == v.scope_id().child("row").child("hit")
         v.stack("row", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            press(c, mut v, "Needs you: ${line.text}${detail}", line)
+            press(c, mut v, "Needs you: ${line.text}${detail}${next.lines.and_more(left)}", line)
             v.col("body", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: edge, top: 4.0, right: look.page_pad } }) { mut v =>
                 v.decorative()
                 let font = if p.long { scaled_line(ask_font(look), LONG) } else { ask_font(look) }
@@ -357,6 +391,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: 
                 if p.beside {
                     v.row("head", ui.Box { w: .Fill, h: .Hug, gap: APART, align: .Center }) { mut v =>
                         v.text_box("text", text, .Fill, .Hug, ink)
+                        next.lines.tally(mut v, look, left)
                         filled(mut v, look, button, held)
                     }
                     if p.detail { more(c, mut v, line.detail, wide(c)) }
@@ -365,8 +400,9 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, p: 
                     if p.under { more(c, mut v, line.detail, wide(c)) }
                     v.row("foot", ui.Box { w: .Fill, h: .Hug, gap: APART, align: .Center, pad: ui.Insets { top: 4.0 } }) { mut v =>
                         v.col("beside", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                            if p.detail && !p.under { more(c, mut v, line.detail, wide(c) - button - APART) }
+                            if p.detail && !p.under { more(c, mut v, line.detail, wide(c) - taken - APART) }
                         }
+                        next.lines.tally(mut v, look, left)
                         filled(mut v, look, button, held)
                     }
                 }
@@ -392,7 +428,7 @@ priv fn filled<Msg>(mut v: ui.View<Msg>, look: kit.Look, w: f32, held: bool) {
 }
 
 /// A quiet line: only its words, on the date's edge. Its mark stands in the margin, where no word is.
-priv fn quiet(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line) {
+priv fn quiet(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, rows: u64) {
     let look = c.look
     let edge = next.home.edge(look)
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
@@ -407,7 +443,7 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line) {
             }
             v.col("body", ui.Box { w: .Fill, h: .Hug, min_h: high, justify: .Center, pad: ui.Insets { left: edge, top: 3.0, right: look.page_pad, bottom: 3.0 } }) { mut v =>
                 v.decorative()
-                let text = next.lines.fit(mut v, line.text, look.font(.Body), wide(c), if large(c) { 2 } else { 1 })
+                let text = next.lines.fit(mut v, line.text, look.font(.Body), wide(c), rows)
                 let tone: kit.Tone = if line.kind == "session" { .Accent } else if line.live { .Ink } else { .Soft }
                 kit.text(mut v, look, "text", .Body, text, tone)
             }

@@ -14,6 +14,9 @@ pub struct Ctx {
     /// The keyboard's height above the navigation bar once it has stopped. Give a box at the bottom this much room and
     /// key it "docked", and it rides on the keyboard while that moves.
     pub keyboard: f32 = 0.0
+    /// Search's: whether there is a microphone to press, and whether the bar at rest has been taken up.
+    pub ears: bool = false
+    pub searching: bool = false
     pub width: f32 = 0.0
     pub height: f32 = 0.0
     pub fields: Fields = Fields {}
@@ -37,6 +40,8 @@ pub struct Ctx {
     pub at_y: f32 = 0.0
     /// Home's room for the pet, as `pet.blood` found it in the last layout.
     pub pet: PetRoom = PetRoom {}
+    /// Agents working now, for a Home that says so.
+    pub working: u64 = 0
 }
 
 /// What can lie over the pages.
@@ -58,6 +63,8 @@ pub enum Move {
     Home
     /// Puts the cursor in a text field, by its name.
     Focus { field: str }
+    /// Search, just opened, starts to listen.
+    Listen
     /// Puts text in a field, with the cursor after it.
     Write { field: str, text: str }
     /// Changes the theme, from the last place a finger came down.
@@ -139,7 +146,8 @@ pub fn Fields.enlarge(mut f: Fields, name: str, font: ui.Font, lines: f32) {
     if f.at(name) is .Some(i) {
         f.all[i].editor.size = font.size_pt
         f.all[i].editor.line_height = font.line_height
-        f.all[i].editor.height = std.num.max<f32>(56.0, font.line_height * lines + 24.0)
+        f.all[i].editor.face = font.face
+        f.all[i].editor.height = font.line_height * lines + std.num.max<f32>(24.0, 56.0 - font.line_height)
     }
 }
 

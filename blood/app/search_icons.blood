@@ -53,6 +53,16 @@ pub fn glyph<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, kind: str, ink:
     v.decorative()
 }
 
+/// Search's glass, 22 points square.
+pub fn magnifier<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, ink: ui.Color) {
+    let st = pen(look, ink)
+    v.canvas(key, ui.Size { w: 22.0, h: 22.0 }) { mut k, _t =>
+        k.arc(p(9.5, 9.5), 7.0, 0.0, 6.2832, st)
+        seg(mut k, st, 14.8, 14.8, 20.0, 20.0)
+    }
+    v.decorative()
+}
+
 /// The microphone, 32 points square.
 pub fn microphone<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, ink: ui.Color) {
     let st = pen(look, ink)

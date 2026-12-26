@@ -38,8 +38,11 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     true
 }
 
+/// The way to let Silent mute the ringer shows while no line needs the owner: an ask comes first.
+pub fn hinted(c: next.Ctx) -> bool { c.model.home.hint == "silent" && lead(c) is .None }
+
 /// A hint takes the lines' place, as on the classic home.
-pub fn shows(c: next.Ctx) -> bool { c.model.home.hint.is_empty() && !c.model.home.lines.is_empty() }
+pub fn shows(c: next.Ctx) -> bool { !hinted(c) && !c.model.home.lines.is_empty() }
 
 priv fn at(lines: [next.Line], id: str) -> Option<u64> {
     for i in 0..lines.len() { if lines[i].id == id { return .Some(i) } }
@@ -66,18 +69,42 @@ pub fn order(s: State, c: next.Ctx) -> Vec<u64> {
     if first is .Some(i) { if !s.gone.contains(lines[i].id) { list.push(i) } }
     // In His world the working line has a floor of its own, so it takes no other line's place.
     let own_floor = c.look.stage is .World
-    for i in 0..lines.len() {
-        if first == .Some(i) || s.gone.contains(lines[i].id) { continue }
-        if own_floor && lines[i].live {
-            own_floor = false
-            most += 1
-            list.push(i)
-        } else if list.len() < most {
-            list.push(i)
+    // Every other line that needs the owner comes straight after the first, and stays while a hint is due.
+    for asks in [true, false] {
+        // Where the hint would have stood, the quiet lines leave it the room.
+        if !asks && !c.model.home.hint.is_empty() { break }
+        for i in 0..lines.len() {
+            if (lines[i].kind == NEEDS_OWNER) != asks || first == .Some(i) || s.gone.contains(lines[i].id) { continue }
+            if own_floor && lines[i].live {
+                own_floor = false
+                most += 1
+                list.push(i)
+            } else if list.len() < most {
+                list.push(i)
+            }
         }
     }
     list
 }
+
+/// How many lines that need the owner are not among `drawn`, places in the slice's lines.
+pub fn more(s: State, c: next.Ctx, drawn: Vec<u64>) -> u64 {
+    let lines = c.model.home.lines
+    let left: u64 = 0
+    for i in 0..lines.len() {
+        if lines[i].kind == NEEDS_OWNER && !s.gone.contains(lines[i].id) && !drawn.contains(i) { left += 1 }
+    }
+    left
+}
+
+/// "+2" for them, only as wide as itself.
+pub fn tally<Msg>(mut v: ui.View<Msg>, look: kit.Look, n: u64) {
+    if n == 0 { return }
+    v.text_box("more", "+$n", .Hug, .Hug, v.style(ui.Style { color: .Some(look.soft), font: look.font(.Meta) }))
+}
+
+/// What TalkBack hears of them, after the first one's words.
+pub fn and_more(n: u64) -> str { if n == 0 { "" } else { ", and $n more" } }
 
 priv fn row_id(id: str) -> ui.Id { next.within(.Lines).child("page").child("top").child("rows").child(id) }
 
@@ -111,17 +138,18 @@ priv fn dot<Msg>(mut v: ui.View<Msg>, colour: ui.Color) {
     v.rect("dot", ui.Box { w: .Fixed { pt: DOT }, h: .Fixed { pt: DOT }, style: v.style(ui.Style { bg: .Some(colour), radius: DOT / 2.0 }) })
 }
 
-priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, margin: f32) {
+priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, margin: f32, left: u64) {
     let look = c.look
     let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(margin, 0.0) }) { mut v =>
-        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { key: line.id.clone() }) { mut v =>
+        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}${and_more(left)}", .Tap { key: line.id.clone() }) { mut v =>
             v.col("wide", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 kit.ask_panel(mut v, look, "ask_panel") { mut v =>
                     v.row("head", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                         dot(mut v, look.accent)
                         kit.text(mut v, look, "label", .Meta, "Needs you", .Accent)
+                        tally(mut v, look, left)
                     }
                     let text = fit(mut v, line.text, look.font(.Body), wide, 3)
                     kit.text(mut v, look, "text", .Body, text)
@@ -192,9 +220,10 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     match c.look.stage {
+        .Strand => { next.home_strand.lines(s, c, mut v); return }
         .Cast => { next.home_cast.lines(s, c, mut v); return }
         .World => { next.home_world.lines(s, c, mut v); return }
-        _ => {}
+        .Plain => {}
     }
     let look = c.look
     let lines = c.model.home.lines
@@ -209,7 +238,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     for k in 0..shown.len() {
                         let line = lines[shown[k]]
                         kit.enter(mut v, look, line.id, k, open) { mut v =>
-                            if k == 0 && needs { asking(c, mut v, line, next.home.panel_margin(look)) }
+                            if k == 0 && needs { asking(c, mut v, line, next.home.panel_margin(look), more(s, c, shown.clone())) }
                             else { quiet(c, mut v, line) }
                         }
                     }

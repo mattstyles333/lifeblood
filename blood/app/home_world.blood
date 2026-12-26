@@ -66,7 +66,7 @@ pub fn foot(c: next.Ctx) -> f32 {
     // The ask is the first session line wherever the hub ranks it (lines.order).
     let asked = false
     for i in 0..home.lines.len() { if home.lines[i].kind == "session" { asked = true } }
-    if asked && controls_up(c) && home.hint.is_empty() { return 0.0 }
+    if asked && controls_up(c) { return 0.0 }
     if home.charging || (home.charge > 0.0 && home.charge <= 0.15) { CHARGE } else { 0.0 }
 }
 
@@ -83,7 +83,7 @@ priv fn controls_up(c: next.Ctx) -> bool { c.model.home.music || c.model.home.me
 /// Where the lower wall ends, in the window.
 priv fn wall_end(c: next.Ctx) -> f32 {
     let home = c.model.home
-    let hint = if home.hint == "silent" { std.num.max<f32>(64.0, 2.0 * line_h(c.look, c.look.body) + 24.0) + 8.0 } else { 0.0f32 }
+    let hint = if next.lines.hinted(c) { std.num.max<f32>(64.0, 2.0 * line_h(c.look, c.look.body) + 24.0) + 8.0 } else { 0.0f32 }
     // The 8 is the playback column's gap between its room and its foot.
     c.height - c.bottom - next.dock.HEIGHT - hint - room(if controls_up(c) { 1.0 } else { 0.0 }) - 8.0 - foot(c)
 }
@@ -233,7 +233,8 @@ priv fn wall(c: next.Ctx, rows: u64) -> f32 { wall_end(c) - feet(c) - 0.015 * c.
 /// The ask's room: the words' width, less what the cable takes on the right.
 priv fn ask_wide(c: next.Ctx) -> f32 { std.num.max<f32>(c.width - 2.0 * LEFT - CABLE, 120.0) }
 
-priv fn ask_line(size: f32) -> f32 { (size * 1.16).ceil() + 1.0 }
+/// Under 1.25 of the size the wrapped rows after the first are not drawn at all.
+priv fn ask_line(size: f32) -> f32 { (size * 1.26).ceil() + 1.0 }
 
 /// The row's own padding, the gap over the button and the air under it.
 priv fn needed(size: f32, lines: u64, button: f32, gap: f32) -> f32 { 16.0 + ask_line(size) * lines.to_f32() + gap + button }
@@ -321,12 +322,12 @@ priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str, detail: str, row
 
 /// The line that needs the owner: very large on the lower wall, with one wide button. The whole of it is lines.blood's
 /// one row, so the button does what a tap on the line does, and approves nothing.
-priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: Ask, top: f32) {
+priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: Ask, top: f32, left: u64) {
     let look = c.look
     let wide = ask_wide(c)
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top, right: LEFT + CABLE } }) { mut v =>
-        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { key: line.id.clone() }) { mut v =>
+        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}${next.lines.and_more(left)}", .Tap { key: line.id.clone() }) { mut v =>
             v.col("wide", ui.Box { w: .Fill, h: .Hug, gap: how.gap }) { mut v =>
                 v.stack("ask", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     let font = ask_font(look, how.size)
@@ -341,7 +342,16 @@ priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: A
                 }
                 // Narrower than the wall and centred under the words; the cable comes to its right end.
                 let side = std.num.max<f32>((wide - std.num.max<f32>(c.width * 0.62, 200.0)) * 0.5, 0.0)
-                v.col("press", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+                // "+1" stands left of the button: the cable has the right.
+                let tally = if left == 0 { "" } else { "+$left" }
+                let before = if left == 0 { side } else { std.num.max<f32>(side, v.measure_text(tally, look.font(.Meta)) + 8.0) }
+                v.stack("press", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                  if left > 0 {
+                      v.col("tally", ui.Box { w: .Fill, h: .Fixed { pt: how.button }, justify: .Center }) { mut v =>
+                          kit.text(mut v, look, "more", .Meta, tally, .Soft)
+                      }
+                  }
+                  v.col("pill", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: before, right: side } }) { mut v =>
                     v.stack("button", ui.Box { w: .Fill, h: .Fixed { pt: how.button } }) { mut v =>
                       let filled = v.style(ui.Style { bg: .Some(look.fill), radius: how.button * 0.5 })
                       v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: filled })
@@ -353,6 +363,7 @@ priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: A
                           v.text_box("open", "Open", .Fill, .Hug, st)
                       }
                     }
+                  }
                 }
             }
         }
@@ -415,6 +426,17 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
             .None
         }
         let kept = if how is .Some(a) { a.coming } else { rows }
+        // The lines the floors below have room for, placed as they are there.
+        let seen: Vec<u64> = []
+        let coming_n: u64 = 0
+        for k in 0..shown.len() {
+            if (k == 0 && needs) || at_work == .Some(k) { seen.push(shown[k]) }
+            else if coming_n < kept {
+                coming_n += 1
+                seen.push(shown[k])
+            }
+        }
+        let left = next.lines.more(s, c, seen)
         let under = coming + front_h(c, kept)
 
         v.col("floors", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -434,7 +456,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                         let line = all[shown[k]]
                         if k == 0 && needs {
                             if how is .Some(a) {
-                                kit.enter(mut v, look, line.id, k, open) { mut v => ask(c, mut v, line, a, under + a.drop - from) }
+                                kit.enter(mut v, look, line.id, k, open) { mut v => ask(c, mut v, line, a, under + a.drop - from, left) }
                             }
                         } else if at_work == .Some(k) {
                             kit.enter(mut v, look, line.id, k, open) { mut v => printed(c, mut v, line, working - from, true) }
