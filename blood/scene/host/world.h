@@ -81,6 +81,7 @@ typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather
 // Voyage: the wall clock it lays its journey out from, and where its ship seats the pet (feet across, down, height).
 uint32_t scene_world_voyage_moment(SceneWorld *world, uint32_t day, float second);
 uint32_t scene_world_voyage_seat(const SceneWorld *world, uint32_t width, uint32_t height, float out[4]);
+uint32_t scene_world_ambience_set(SceneWorld *world, const OpagentAmbience *ambience);
 uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
 uint32_t scene_world_stage_mesh(uint32_t kind, uint32_t seed, float *vertices, size_t floats, uint32_t *indices, size_t count);

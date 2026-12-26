@@ -121,6 +121,10 @@ class SceneLoop(
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
+
+    /** The weather and the music, and whether the scene has yet to be told. */
+    private var ambience: FloatArray? = null
+    private var ambienceStale = false
     private var stirredNs = Long.MIN_VALUE / 2
     // When something was last told or touched: at rest the scene runs at 60 for a while after it, then slower.
     private var toldNs = System.nanoTime()
@@ -365,6 +369,17 @@ class SceneLoop(
         }
     }
 
+    /** `OpagentAmbience`: the weather and the music. */
+    fun ambience(values: FloatArray) {
+        handler.post {
+            if (values.contentEquals(ambience)) return@post
+            ambience = values
+            ambienceStale = true
+            told()
+            ask()
+        }
+    }
+
     /** One ring from a place in the window, 0..1 from the top left. */
     fun touch(x: Float, y: Float) {
         handler.post {
@@ -583,6 +598,10 @@ class SceneLoop(
             panelsStale = false
             // The one place that calls opagent_scene_set_panels.
             ifThere { Scene.panels(scene, panels) }
+        }
+        if (ambienceStale) {
+            ambienceStale = false
+            ambience?.let { values -> ifThere { Scene.ambience(scene, values) } }
         }
         if (petStale) {
             petStale = false

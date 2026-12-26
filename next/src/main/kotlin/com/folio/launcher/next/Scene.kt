@@ -37,6 +37,9 @@ object Scene {
     @JvmStatic external fun agents(scene: Long, count: Int)
 
     /** One ring out from [x], [y]: 0..1 of the window from the top left. */
+    /** `OpagentAmbience`, field for field. */
+    @JvmStatic external fun ambience(scene: Long, values: FloatArray)
+
     @JvmStatic external fun touch(scene: Long, x: Float, y: Float)
 
     @JvmStatic external fun quality(scene: Long, scale: Float, fps: Int)

@@ -1,0 +1,118 @@
+/// Weather and music as every look reads them: eased amounts, the music's colour and a slow phase. The shell says what is
+/// so (`OpagentAmbience`), this moves there. All nothing, with no weather known and no music, and then no look changes.
+/// Apart from the seasons, and from the pet: it works with none.
+namespace scene
+
+/// Mirrors `OpagentAmbience` in `host/scene.h`.
+@repr(C)
+@derive(Copy)
+pub struct AirTold {
+    rain: f32 = 0.0
+    snow: f32 = 0.0
+    cloud: f32 = 0.0
+    fog: f32 = 0.0
+    sun: f32 = 0.0
+    wind: f32 = 0.0
+    /// Not 0 while music plays.
+    playing: u32 = 0
+    /// The artwork's colour as 0xRRGGBB, 0 for none.
+    colour: u32 = 0
+    /// Not 0: the owner wants no weather in the scene, so `who.z` says none either.
+    indoors: u32 = 0
+}
+
+@repr(C)
+@derive(Copy)
+struct Air {
+    told: AirTold
+    rain: f32
+    snow: f32
+    cloud: f32
+    fog: f32
+    sun: f32
+    wind: f32
+    /// 0..1: how much the music is playing.
+    play: f32
+    /// The music's colour, linear, its luminance bounded, and how much of it there is.
+    red: f32
+    green: f32
+    blue: f32
+    tint: f32
+    /// Turns slowly while music plays; wraps at ten turns. No beat is followed.
+    phase: f32
+}
+
+fn Air.new() -> Air {
+    Air { told: AirTold {}, rain: 0.0, snow: 0.0, cloud: 0.0, fog: 0.0, sun: 0.0, wind: 0.0, play: 0.0, red: 0.0, green: 0.0, blue: 0.0, tint: 0.0, phase: 0.0 }
+}
+
+/// Radians a second: one swell takes about seven seconds.
+priv const AIR_TEMPO: f32 = 0.9
+/// The most light a music colour may have, as a share of white: amber stays amber, green and yellow don't glare.
+priv const AIR_BRIGHT: f32 = 0.36
+
+/// Towards `to` with a time constant of `tau` seconds, arriving exactly: what ends is wholly gone.
+fn air_ease(x: f32, to: f32, tau: f32, dt: f32) -> f32 {
+    let next = x + (to - x) * (1.0 - (-(dt / tau)).exp())
+    if std.f32.abs(to - next) < 0.004 { to } else { next }
+}
+
+fn air_linear(byte: u32) -> f32 {
+    let v = (byte & 0xffu32).to_f32() / 255.0
+    v * (v * (v * 0.3053 + 0.6822) + 0.0125)
+}
+
+fn air_move(mut a: Air, t: f32, dt: f32) {
+    let told = a.told
+    a.rain = air_ease(a.rain, told.rain, t, dt)
+    a.snow = air_ease(a.snow, told.snow, t, dt)
+    a.cloud = air_ease(a.cloud, told.cloud, t, dt)
+    a.fog = air_ease(a.fog, told.fog, t, dt)
+    a.sun = air_ease(a.sun, told.sun, t, dt)
+    a.wind = air_ease(a.wind, told.wind, t, dt)
+    let playing = told.playing != 0
+    a.play = air_ease(a.play, if playing { 1.0 } else { 0.0 }, t * 0.5, dt)
+    let coloured = playing && told.colour != 0
+    if coloured {
+        let r = air_linear(told.colour >> 16)
+        let g = air_linear(told.colour >> 8)
+        let b = air_linear(told.colour)
+        let top = std.num.max(std.num.max(r, g), std.num.max(b, 0.001))
+        let bright = (0.2126 * r + 0.7152 * g + 0.0722 * b) / top
+        let k = std.num.min(1.0, AIR_BRIGHT / std.num.max(bright, 0.001)) / top
+        // From nothing the colour is simply there, and only its amount grows.
+        let slow = if a.tint > 0.0 { t * 0.7 } else { 0.0001 }
+        a.red = air_ease(a.red, r * k, slow, dt)
+        a.green = air_ease(a.green, g * k, slow, dt)
+        a.blue = air_ease(a.blue, b * k, slow, dt)
+    }
+    a.tint = air_ease(a.tint, if coloured { 1.0 } else { 0.0 }, t * 0.7, dt)
+}
+
+fn Air.advance(mut a: Air, dt: f32) {
+    air_move(mut a, 1.6, dt)
+    a.phase += dt * AIR_TEMPO * a.play
+    if a.phase >= std.f32.TAU * 10.0 { a.phase -= std.f32.TAU * 10.0 }
+}
+
+/// Everything where it is going, at once: the calm still, and before the first picture.
+fn Air.settle(mut a: Air) {
+    air_move(mut a, 0.000001, 1.0)
+    a.phase = 1.0
+}
+
+/// What the shell knows of the weather and the music.
+@export("scene_world_ambience_set")
+pub fn world_ambience_set(mut w: World, told: AirTold) -> u32 {
+    let t = told
+    t.rain = sane(t.rain, 0.0, 1.0)
+    t.snow = sane(t.snow, 0.0, 1.0)
+    t.cloud = sane(t.cloud, 0.0, 1.0)
+    t.fog = sane(t.fog, 0.0, 1.0)
+    t.sun = sane(t.sun, 0.0, 1.0)
+    t.wind = sane(t.wind, 0.0, 1.0)
+    w.air.told = t
+    if w.state.calm != 0 || w.started == 0 { w.air.settle() }
+    w.stale = 1
+    1
+}

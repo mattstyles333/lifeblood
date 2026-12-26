@@ -54,6 +54,8 @@ typedef struct Wishes {
     uint32_t panel_count;
     OpagentStage stage;
     bool has_stage;
+    OpagentAmbience ambience;
+    bool has_ambience;
     bool has_state, has_touch, has_aim, rest, paused;
     float touch_x, touch_y;
     OpagentPet pet;
@@ -776,6 +778,14 @@ void scene_host_set_stage(OpagentScene *s, const OpagentStage *stage) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_set_ambience(OpagentScene *s, const OpagentAmbience *ambience) {
+    if (s == NULL || ambience == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.ambience = *ambience;
+    s->wishes.has_ambience = true;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
 void scene_host_set_pet(OpagentScene *s, const OpagentPet *pet) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
@@ -873,6 +883,11 @@ static void take_wishes(OpagentScene *s) {
         scene_world_stage_set(&s->world, &w->stage);
         s->stirred = true;
         w->has_stage = false;
+    }
+    if (w->has_ambience) {
+        scene_world_ambience_set(&s->world, &w->ambience);
+        s->news = true;
+        w->has_ambience = false;
     }
     if (w->has_stir) s->stirred = true;
     w->has_stir = false;

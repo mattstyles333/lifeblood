@@ -85,6 +85,7 @@ pub struct World {
     cast: Cast
     workshop: Workshop
     voyage: Voyage
+    air: Air
 }
 
 /// One frame for the shaders. Mirrors the `Frame` block in `shaders/common.glsl`.
@@ -138,6 +139,7 @@ fn advance(mut w: World, dt: f32) {
     w.pointer_x = w.pointer_x.toward(TILT, s.pointer_x, dt)
     w.pointer_y = w.pointer_y.toward(TILT, s.pointer_y, dt)
     w.hand.advance(dt)
+    w.air.advance(dt)
     if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
     if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
     if w.hand.shows(STRAND) || w.hand.shows(CAST) || w.hand.shows(WORKSHOP) || w.hand.shows(VOYAGE) { w.boards.advance(s, dt) }
@@ -161,6 +163,7 @@ fn settle(mut w: World) {
     w.page = Follow {}
     w.pointer_x = Follow {}
     w.pointer_y = Follow {}
+    w.air.settle()
     match s.kind {
         SIGNAL => w.signal.settle(s)
         GLASS => w.glass.settle(s)
@@ -316,6 +319,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         cast: Cast.new()
         workshop: Workshop.new()
         voyage: Voyage.new()
+        air: Air.new()
     }
     1
 }

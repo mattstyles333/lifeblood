@@ -195,3 +195,21 @@ under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices
 digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
 build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
 phone with lazily allocated memory need not back. Not measured on a phone.
+
+## Weather and music
+
+`opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
+or without. A shader reads them from the shared block (`shaders/stage.glsl`): `sky` = rain, snow, cloud, fog; `air` = sun,
+wind, music playing, its slow phase; `tune` = the artwork's colour (linear, luminance bounded) and how much of it. All are
+eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
+what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
+
+Cast uses all of them. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
+
+| Look | Rain | Snow, cloud, fog, sun | Music |
+| --- | --- | --- | --- |
+| Strand | beads strung on the strands, a drip at each sag | rime on top edges; light dimming in passes; far strands lost in mist; one hard rim light | the strands take the colour and carry a slow standing wave |
+| Workshop | wet sheen on the metal, runs down the window light | snow on ledges; passing shade; haze only in the lamp's beam; a hard bar of sun | the lamp takes the colour; slow parts turn at the tempo |
+| Glass | drops that stand and run on the sheets | frosted edges; dimmed light; misted lower sheets; a sharp caustic | the light inside the sheets takes the colour and travels slowly |
+| Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
+| Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |
