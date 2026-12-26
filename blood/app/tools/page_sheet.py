@@ -215,9 +215,9 @@ def render(o, viewer, scene_render, conf, out, tag):
     env = dict(os.environ, STAGE=stage, KIND=str(KINDS[o.look]), LAMPS=str(o.agents))
     if p:
         env["PANELS"] = " ".join(",".join(map(str, p[i:i + 6])) for i in range(0, len(p), 6))
-    top, tall, high, across = told["pet"]
+    top, tall, high, across, wide = told["pet"]
     if PETS[o.pet] >= 0 and top > 0:
-        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{across}", PET_WHO=str(PETS[o.pet]))
+        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{(across or wide / 2) / wide}", PET_WHO=str(PETS[o.pet]))
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])

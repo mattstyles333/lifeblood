@@ -7,7 +7,7 @@ pub enum Msg { Previous, Toggle, Next, Grant }
 
 pub struct State {
     /// Music was paused or skipped from here: the controls stay, so that it can be started again.
-    kept: bool = false
+    pub kept: bool = false
 }
 
 const BUTTON: f32 = 56.0
@@ -26,7 +26,10 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let shown = home.music || home.media || s.kept
     let open = ui.clamp01(v.spring("in", if shown { 1.0 } else { 0.0 }, look.enter))
     let playing = ui.clamp01(v.spring("playing", if home.music { 1.0 } else { 0.0 }, look.r#move))
-    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 8.0 }) { mut v =>
+    // In Cast the time takes what the controls don't: their room closes up with them, and so does the empty foot.
+    let closes = look.stage is .Cast
+    let spent = closes && !home.charging && !low(home)
+    v.col("playback", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: if spent { 0.0 } else { 8.0 } }) { mut v =>
         if home.hint == "silent" {
             // A row and not a button: its words have to wrap at large text.
             v.col("hint", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(look.page_pad, 0.0) }) { mut v =>
@@ -41,7 +44,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
         // Strand has no room to spare: what is not there takes less.
         let slim = look.stage is .Strand
-        v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: if slim && !shown && open <= 0.01 { 28.0 } else { ROOM } }, align: .Center }) { mut v =>
+        let room = if slim && !shown && open <= 0.01 { 28.0 } else if closes { 8.0 + (ROOM - 8.0) * open } else { ROOM }
+        v.stack("room", ui.Box { w: .Fill, h: .Fixed { pt: room }, align: .Center }) { mut v =>
             // Seen by TalkBack only: what the ringer is, with the two others as its actions.
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
             v.text_box("ringer", spoken(home.ringer, home.hint), .Fill, .Fill, unseen)
@@ -58,7 +62,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                 }
             }
         }
-        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if slim && !home.charging && !low(home) { 4.0 } else { CHARGE } }, align: .Center }) { mut v =>
+        v.stack("foot", ui.Box { w: .Fill, h: .Fixed { pt: if spent { 0.0 } else if slim && !home.charging && !low(home) { 4.0 } else { CHARGE } }, align: .Center }) { mut v =>
             let low = low(home)
             let lit = ui.clamp01(v.spring("charging", if home.charging || low { 1.0 } else { 0.0 }, look.enter))
             if lit > 0.01 { middle(mut v, "across") { mut v => charge(mut v, look, home.charge, low, lit) } }

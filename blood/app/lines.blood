@@ -161,7 +161,7 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line) {
 }
 
 /// The quote steps back for a line that needs the owner, and for any line once text is large.
-priv fn quote_wanted(s: State, c: next.Ctx) -> bool {
+pub fn quote_wanted(s: State, c: next.Ctx) -> bool {
     let shown = order(s, c)
     let needs = shown.len() > 0 && c.model.home.lines[shown[0]].kind == NEEDS_OWNER
     !needs && (shown.is_empty() || scale(c) <= 1.3)
@@ -184,6 +184,7 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if c.look.stage is .Strand { next.home_strand.lines(s, c, mut v); return }
+    if c.look.stage is .Cast { next.home_cast.lines(s, c, mut v); return }
     let look = c.look
     let lines = c.model.home.lines
     let shown = order(s, c)
