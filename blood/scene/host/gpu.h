@@ -113,7 +113,7 @@ typedef struct Image {
 typedef enum Read { READ_JOIN, READ_WHOLE, READ_QUARTER, READ_SMALL, READ_PANELS, READS } Read;
 enum { FLAT = SCENE_KINDS };                                             // the pass for finished pictures,
 enum { FLAT_COPY, FLAT_JOIN, FLAT_SHRINK, FLAT_SOFTEN, FLAT_PANEL };      // its pipelines,
-enum { LAND_GROUND, LAND_WATER, LAND_SKY };                              // and those of the scenes
+enum { LAND_GROUND, LAND_SKY };                                          // and those of the scenes
 enum { SIGNAL_FIELD, SIGNAL_PULSE };
 enum { GLASS_BACK, GLASS_FORM };
 #define FRAME_ROOM 1280u // the biggest block (a stage's), and a multiple of every GPU's alignment
@@ -210,6 +210,7 @@ typedef struct StageGpu {
     VkDescriptorSet sets[2]; // for the half pass and for the picture: they differ in the third texture
     Buffer staging;          // the textures, baked and not yet uploaded
     bool ready;              // mesh and textures are made
+    uint32_t idle;           // frames since it was last drawn
 } StageGpu;
 
 typedef struct Gpu {
@@ -247,6 +248,7 @@ typedef struct Gpu {
     VkPipelineCache cache;
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
+    bool built;              // a kind has become whole and the file has not been written since
 
     Targets targets;
     PetGpu pet;
@@ -258,6 +260,7 @@ typedef struct Gpu {
 
 typedef enum Outcome {
     DREW,
+    COVERED,   // nothing to draw: what is on show stays
     BUSY,      // no display buffer this vsync
     OUTDATED,  // the targets no longer fit the window
     NO_SURFACE,// the surface is gone or could not be made
@@ -267,7 +270,7 @@ typedef enum Outcome {
 
 // device.c
 bool gpu_open(Gpu *gpu, bool offscreen, uint32_t seed, const char *cache_path);
-void gpu_cache_save(Gpu *gpu);
+bool gpu_cache_save(Gpu *gpu); // false while another write is on its way: ask again
 void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
@@ -281,7 +284,7 @@ void gpu_image_close(Gpu *gpu, Image *image);
 // stage.c: what only Strand, Cast and World need.
 bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
 bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
-void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; it waits for the GPU
+void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; the GPU must be done with them
 void stage_forget_passes(Gpu *gpu);
 void stage_close(Gpu *gpu);
 bool stage_targets(Gpu *gpu, uint32_t kind);     // the half size picture, and the textures bound to it

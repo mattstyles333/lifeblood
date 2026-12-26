@@ -10,6 +10,7 @@
 
 #define TRIES 5u                    // failures in a row before giving up on a surface
 #define RETRY_NS 250000000ull       // longer after each one
+#define COVER_NS 700000000ull       // under a full panel with nothing new for this long, the picture on show is kept
 
 // What the launcher asked for since the last tick. It has its own lock, never held while drawing, so moving a finger
 // never waits for the GPU.
@@ -48,6 +49,7 @@ struct OpagentScene {
     uint64_t retry_ns;
     OpagentSceneStats stats;
     char cache_path[512]; // for pipelines; empty for none
+    OpagentStage stage;    // as last told
     OpagentPet pet;
     bool has_pet, rig_open;
     float pet_alpha;      // he fades in once what draws him is built
@@ -63,6 +65,8 @@ struct OpagentScene {
     bool owed;             // a still went without him after a trap: it is to be made once more
     bool stirred;          // a finger, a page or a panel has moved since the last picture
     uint64_t moved_ns;     // when it last had
+    bool news;             // something other than the hand has changed since the last picture
+    uint64_t news_ns;      // when something last did
     _Alignas(16) uint8_t rig[PET_RIG];
 };
 
@@ -357,6 +361,16 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     return true;
 }
 
+// A softening panel over all of the window, but for a status bar's height at the top.
+static bool covered(const OpagentScene *s) {
+    for (uint32_t i = 0; i < s->panel_count; i++) {
+        const OpagentPanel *p = &s->panels[i];
+        if (p->x <= 0.01f && p->y <= 0.06f && p->x + p->w >= 0.99f && p->y + p->h >= 0.99f && p->strength >= 0.6f)
+            return true;
+    }
+    return false;
+}
+
 static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (!s->gpu.device && !gpu_open(&s->gpu, s->offscreen, s->seed, s->cache_path)) return NO_DEVICE;
     if (!s->fits) {
@@ -389,6 +403,14 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         if (need[i] > SCENE_KINDS || s->gpu.passes[need[i]].whole) continue;
         return gpu_pass_step(&s->gpu, need[i]) ? BUILDING : NO_DEVICE;
     }
+    // Under a full panel nothing of the scene is seen: once the picture under it is finished and nothing but the hand
+    // has changed for a while, it stays as it is. World time stands meanwhile and goes on from there.
+    if (s->news) {
+        s->news = false;
+        s->news_ns = now_ns;
+    }
+    if (!s->offscreen && !s->world.state.calm && s->world.hand.from == SCENE_NONE && now_ns - s->news_ns >= COVER_NS
+            && covered(s)) return COVERED;
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
     const uint32_t kind = picture.hand.to;
@@ -422,8 +444,8 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
-    // Cast's textures are big: they go once it is left, and are made again in some tenths of a second on the way back.
-    if (!shows(&picture, SCENE_CAST)) stage_drop(&s->gpu, SCENE_CAST);
+    // A kind that has just become whole is written out now: the app may be gone before anything is built ahead.
+    if (s->gpu.built && !s->offscreen && gpu_cache_save(&s->gpu)) s->gpu.built = false;
     // Nothing follows a still, so what it can do without goes at once.
     if (s->world.state.calm) {
         targets_trim(&s->gpu, false);
@@ -496,6 +518,7 @@ void scene_host_set_surface(OpagentScene *s, void *window, uint32_t width, uint3
         s->window = window;
     }
     size_to(s, width, height);
+    s->news = true;
     s->lost = false;
     s->failures = 0;
     s->pet_failures = 0;
@@ -643,8 +666,17 @@ static void take_wishes(OpagentScene *s) {
     if (w->has_aim) scene_world_aim(&s->world, w->touch_x, w->touch_y); // first: a new kind starts from there
     if (w->has_aim || (w->has_state && (w->state.pointer_x != s->world.state.pointer_x
             || w->state.pointer_y != s->world.state.pointer_y || w->state.page != s->world.state.page))) s->stirred = true;
-    if (w->has_state) scene_world_state(&s->world, &w->state);
+    if (w->has_state) {
+        const OpagentSceneState *a = &w->state, *b = &s->world.state;
+        // All but the finger: a covered scene does not follow the hand.
+        if (a->time_of_day != b->time_of_day || a->calm != b->calm || a->kind != b->kind || a->agents != b->agents
+            || a->page != b->page || a->accent != b->accent || a->theme_strength != b->theme_strength
+            || a->sky != b->sky || a->horizon != b->horizon || a->ground != b->ground) s->news = true;
+        scene_world_state(&s->world, &w->state);
+    }
     if (w->has_stage) { // after the state: a still is out of date when either changes
+        if (memcmp(&s->stage, &w->stage, sizeof(s->stage)) != 0) s->news = true;
+        s->stage = w->stage;
         scene_world_stage_set(&s->world, &w->stage);
         s->stirred = true;
         w->has_stage = false;
@@ -671,6 +703,7 @@ static void take_wishes(OpagentScene *s) {
     if (s->busy == 0 || stalled) w->has_touch = false;
     bool other = s->panel_count != w->panel_count || memcmp(s->panels, w->panels, w->panel_count * sizeof(*w->panels)) != 0;
     if (other) {
+        s->news = true;
         s->stirred = true;
         memcpy(s->panels, w->panels, sizeof(s->panels));
         s->panel_count = w->panel_count;
@@ -685,11 +718,13 @@ static void take_wishes(OpagentScene *s) {
             s->pet_ns = 0;
         }
         if (w->has_pet != s->has_pet || (w->has_pet && w->pet.kind != s->pet.kind)) s->pet_failures = 0; // chosen anew
+        s->news = true;
         s->has_pet = w->has_pet;
         s->pet = w->pet;
         if (s->world.state.calm) s->world.stale = 1; // a still picture with another pet in it is another one
     }
     bool back = w->rest;
+    if (rest) s->news = true; // shown again, or another scale: the picture has to be made anew
     w->has_state = w->has_aim = w->rest = false;
     pthread_mutex_unlock(&w->lock);
     if (gone && s->gpu.device) pet_close(&s->gpu); // it waits for the GPU, so never under the wishes' lock
@@ -717,11 +752,12 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 s->world.stale = s->owed; // PET_TRIES ends it
                 s->owed = false;
                 answer = SCENE_DREW;
-            } else answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
+            } else if (o != COVERED) answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
     } else if (s->paused && s->gpu.device) { // only when hidden: it waits for the GPU
         // The shell stops ticking when it hides, and ticks once more when it has been away for long.
         targets_trim(&s->gpu, true);
+        s->gpu.DeviceWaitIdle(s->gpu.device);
         for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) stage_drop(&s->gpu, at);
     }
     pthread_mutex_unlock(&s->lock);
@@ -753,6 +789,7 @@ void scene_host_set_offscreen(OpagentScene *s, uint32_t width, uint32_t height) 
         s->offscreen = true;
     }
     size_to(s, width, height);
+    s->news = true;
     s->lost = false;
     s->failures = 0;
     s->busy = 0;

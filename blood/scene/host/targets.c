@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#define GPU_BUDGET 60000000u // the README's, for one stage
+
 static uint32_t clamp(uint32_t v, uint32_t lo, uint32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static Outcome failed(VkResult result) {
@@ -148,6 +150,7 @@ static bool ready_stage(Gpu *g, uint32_t kind) {
     while (kind >= SCENE_STRAND && !g->stages[kind - SCENE_STRAND].ready)
         if (!stage_things(g, kind)) return false;
     if (kind >= SCENE_STRAND && !stage_targets(g, kind)) return false;
+    if (kind >= SCENE_STRAND) g->stages[kind - SCENE_STRAND].idle = 0;
     if (s->depth.view) return true;
     const VkSampleCountFlagBits samples = g->passes[kind].samples;
     const VkImageUsageFlags passing = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
@@ -228,6 +231,7 @@ static void count_idle(Gpu *g) {
     t->quarter.idle++;
     t->small.idle++;
     t->soft.idle++;
+    for (uint32_t i = 0; i < STAGE_KINDS; i++) g->stages[i].idle++;
 }
 
 void targets_trim(Gpu *g, bool all) {
@@ -239,7 +243,7 @@ void targets_trim(Gpu *g, bool all) {
     const Targets *t = &g->targets;
     // 1 is what the last frame used.
     const uint32_t frames = all ? 0 : 2;
-    bool any = false;
+    bool any = g->stages[SCENE_CAST - SCENE_STRAND].ready && g->stages[SCENE_CAST - SCENE_STRAND].idle >= 2;
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         any = any || (t->stages[kind].depth.image && t->stages[kind].idle >= 2)
             || (t->scenes[kind].image.image && t->scenes[kind].idle >= frames);
@@ -249,6 +253,7 @@ void targets_trim(Gpu *g, bool all) {
     if (!any) return;
     g->DeviceWaitIdle(g->device);
     drop_idle(g, frames, 2);
+    if (g->stages[SCENE_CAST - SCENE_STRAND].idle >= 2) stage_drop(g, SCENE_CAST);
 }
 
 // Keeping the surface also keeps the swapchain, for open_swapchain to hand over from.
@@ -286,8 +291,6 @@ static void draw_land(Gpu *g, VkCommandBuffer c, uint32_t first_row) {
     uint32_t before = first_row * WORLD_ROW_INDICES;
     g->CmdDrawIndexed(c, (uint32_t)WORLD_INDICES - before, 1, before, 0, 0);
     if (before != 0) g->CmdDrawIndexed(c, before, 1, 0, 0, 1);
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_WATER]);
-    g->CmdDraw(c, 4, 1, 0, 0);
     g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_SKY]);
     g->CmdDraw(c, 3, 1, 0, 0);
 }
@@ -501,6 +504,12 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
     if (g->WaitForFences(g->device, 1, &s->done, VK_TRUE, GPU_WAIT_NS) != VK_SUCCESS) return NO_DEVICE;
     // That was the last frame that could have used what KEEP_FRAMES frames have not.
     drop_idle(g, KEEP_FRAMES, KEEP_FRAMES);
+    // Cast's textures are big. They are kept a while after it is left, and go sooner, though never in the frame that
+    // switches, when what is held is over the budget.
+    const StageGpu *cast = &g->stages[SCENE_CAST - SCENE_STRAND];
+    // Never while it is on show: its pieces are made ahead of its first frame.
+    if (picture->hand.to != SCENE_CAST && picture->hand.from != SCENE_CAST
+            && cast->idle >= (g->bytes > GPU_BUDGET ? SLOTS : KEEP_FRAMES)) stage_drop(g, SCENE_CAST);
     if (!ready(g, picture)) return NO_DEVICE;
 
     uint32_t image = 0;
