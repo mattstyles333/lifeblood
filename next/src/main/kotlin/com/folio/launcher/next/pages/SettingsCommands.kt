@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.net.toUri
@@ -485,6 +486,18 @@ internal class SettingsCommands(
             id == "default_home" -> setDefault()
             trial -> return
             id == "app_info" -> start(appInfo())
+            id == "routine_notifications" -> {
+                val permission = Manifest.permission.POST_NOTIFICATIONS
+                if (Build.VERSION.SDK_INT >= 33 && !has(permission)) {
+                    notifications()
+                } else {
+                    start(
+                        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                            .putExtra(Settings.EXTRA_CHANNEL_ID, SoundChannels.id(SoundRole.Nudge)),
+                    )
+                }
+            }
             id == "a11y_settings" -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             id == "shizuku_get" -> start(Intent(Intent.ACTION_VIEW, "https://shizuku.rikka.app/".toUri()))
             id.startsWith("action:") -> {

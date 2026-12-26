@@ -31,13 +31,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.folio.launcher.FolioApp
 import com.folio.launcher.notify.SoundChannels
 import com.folio.launcher.notify.SoundRole
-import com.folio.launcher.routine.Nudge
-import com.folio.launcher.routine.RoutineDay
-import com.folio.launcher.routine.RoutinePlanner
-import com.folio.launcher.routine.zone
+import com.folio.launcher.routine.todayRows
 import com.folio.launcher.ui.PrintInk
-import java.time.Instant
-import java.time.temporal.ChronoUnit
 
 @Composable
 internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back: () -> Unit) {
@@ -70,24 +65,9 @@ internal fun ColumnScope.RoutineSettings(accent: Color, connected: Boolean, back
         val summary = routineSummary(connected, routine)
         SwitchRow("Routine nudges", summary, store.enabled, accent, true, "routine", engine::enable)
         config?.let { current ->
-            val now = Instant.now()
-            val day = RoutineDay.current(now, current).date
-            val wake = store.wake(day)
-            fun clock(at: Instant) = at.atZone(current.zone).toLocalTime().truncatedTo(ChronoUnit.MINUTES)
             SectionLabel("Today")
-            for ((item, time) in RoutinePlanner.today(current, day, wake)) {
-                val detail = when {
-                    item.id in store.ticks(day) -> "Done ✓"
-                    time == null && wake == null && item.afterWakeMin != null -> "Waiting for morning wake"
-                    item.id in store.posted(day) -> "Nudge sent"
-                    !store.enabled || !allowed || !item.notify -> "No nudge"
-                    time != null && Nudge(item, time, day).key in store.pending -> "Will nudge"
-                    time == null || time <= now -> "Missed"
-                    else -> "Will nudge"
-                }
-                val timing = if (item.afterWakeMin != null && wake != null && time != null)
-                    "Woke ${clock(wake)} → ${clock(time)} · " else ""
-                SettingsRow("${item.at ?: "After waking"}  ${item.label}", timing + detail, enabled = false) {}
+            for ((label, detail) in engine.todayRows(current)) {
+                SettingsRow(label, detail, enabled = false) {}
             }
         }
         SectionLabel("Permissions")
