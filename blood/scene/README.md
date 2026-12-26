@@ -98,7 +98,7 @@ the same measure.
 
 ## Cast time
 
-The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
+The time on one line, four hollow digits of thick glass with two drops of it for the colon, part filled with red liquid, on a dark floor under one window.
 `cast.blood` moves and lays it out; `shaders/cast.glsl` (places, the bake), `cast_1.frag` (the room) and `cast_0.frag`
 (glass and liquid) draw it. No mesh, no ray march at run time: each digit, and a capsule, is rendered once as a hollow
 round-section glass solid, and the shader reads back what a ray through it did (mirrored window and rim light at two
