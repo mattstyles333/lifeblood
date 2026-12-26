@@ -110,12 +110,22 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         }
         tall = (if f.c.look.stage is .Cast { CAST_TALL } else { PET_TALL }) * f.c.height
         top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
-        // In Cast his place is the foot of the time, whatever is under it, and the quote has down to playback.
+        // A stage's own place for him. The quote has down to `limit`: where he starts, unless the stage says otherwise.
         let limit = top
-        if f.c.look.stage is .Cast {
-            let .Some(feet) = next.home_cast.feet(w) else { return false }
-            top = feet - tall
-            limit = foot.y
+        let always = false
+        match f.c.look.stage {
+            // In Cast it is the foot of the time, whatever is under it, and the quote has down to playback.
+            .Cast => {
+                let .Some(feet) = next.home_cast.feet(w) else { return false }
+                top = feet - tall
+                limit = foot.y
+            }
+            // His world has a floor of its own for him, which nothing takes.
+            .World => {
+                top = next.home_world.pet_top(f.c, tall)
+                always = true
+            }
+            _ => {}
         }
 
         let words = pet_words(f.c)
@@ -132,12 +142,11 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             quote = true
         }
         if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
-        if !(f.c.look.stage is .Cast) { limit = top }
-        quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= limit
+        quote = always || top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= limit
         if quote && f.c.pet.said > 0.0 { f.c.pet.fitted = true }
     }
     // While Home is not built, as when the sheet is up, the last place stands. Nor is it looked at while the pages
-    // move: what is presented then is on its way, and he doesn't ride with the page.
+    // move: the node slides with Home, and the scene, the touch and TalkBack's box stay where the pages rested.
     let across = f.c.pet.across
     if f.c.model.pet.on && f.sheet == 0.0 && !f.travelling(w) && w.rect_of(within(.Home).child("home")) is .Some(_) {
         let at = f.c.width * 0.5

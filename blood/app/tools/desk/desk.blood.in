@@ -64,6 +64,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     feed(mut f, LOOK, said("DESK_S_LOOK"))
                     feed(mut f, HOME, said("DESK_S_HOME"))
                     feed(mut f, APPS, said("DESK_S_APPS"))
+                    feed(mut f, GRID, said("DESK_S_GRID"))
                     feed(mut f, DOCK, said("DESK_S_DOCK"))
                     feed(mut f, SESSIONS, said("DESK_S_SESSIONS"))
                     feed(mut f, PET, said("DESK_S_PET"))

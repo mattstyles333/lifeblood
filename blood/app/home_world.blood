@@ -1,5 +1,452 @@
-/// Home's words, lines, playback strip and quote in His world.
+/// Home in His world: floor under floor, the words printed on the fronts on one left edge, no boxes. `draw` has the
+/// window and the date (in the Home screen), `lines` the floors under them (in the Lines screen, with lines.blood's own
+/// ids, press, swipe and TalkBack). stage.blood says which `mark_floor` is which.
+///
+/// The sums, in points; `line` is a line of Body at the owner's text size, H the window's height:
+///   date front ends  F0 = status bar + 16 + 0.105 H + 8 + (line + 8)        (+ the count line while it shows)
+///   one row          R  = max(30, line + 6)
+///   his feet         max(0.49 H, F0 + R + 4 + 0.14 H), never under the page marks
+///   working front    at F0 + 64, or higher to stay over his head (R + 2 above it)
+///   coming front     his feet + 0.015 H, then its rows; the lower wall from there down to the playback's room
+/// His place hangs on the window and the text size only, never on the lines, the music or the quote. On the lower wall
+/// the quote gives way first, then the last coming line, then the ask's second line, and its letters last.
 namespace next.home_world
 
-/// Draws Home and says true. While it says false, today's Home is drawn.
-pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool { false }
+/// The room a long date keeps short of the cable.
+const AIR: f32 = 24.0
+const CABLE: f32 = 16.0
+/// The date stops growing here: a taller front would cover the machines under it.
+const DATE_SIZE: f32 = 22.0
+const DATE_TALL: f32 = 30.0
+/// The one left edge of the words, and the same room at the right.
+const LEFT: f32 = 32.0
+/// His height and where his feet go, as parts of the window's height (pet.blood's PET_TALL is the same).
+const TALL: f32 = 0.14
+const FEET: f32 = 0.49
+/// The unseen ringer node's room while no controls show, and the controls' and charge's rooms (playback.blood).
+const IDLE: f32 = 12.0
+const CONTROLS: f32 = 64.0
+const CHARGE: f32 = 28.0
+
+priv fn line_h(look: kit.Look, t: kit.Type) -> f32 { look.pt(t.size) * t.line }
+
+priv fn clock_top(c: next.Ctx) -> f32 { c.top + 16.0 }
+
+priv fn clock_h(c: next.Ctx) -> f32 { std.num.clamp(c.height * 0.105, 56.0, 110.0) }
+
+priv fn date_h(c: next.Ctx) -> f32 {
+    let count = if c.counting { line_h(c.look, c.look.meta) } else { 0.0f32 }
+    let line = line_h(c.look, c.look.body)
+    std.num.min<f32>(line, DATE_TALL) + (if line > DATE_TALL { 2.0f32 } else { 8.0f32 }) + count
+}
+
+/// Where the Home screen ends and the Lines screen begins, in the window.
+priv fn head_h(c: next.Ctx) -> f32 { clock_top(c) + clock_h(c) + 8.0 + date_h(c) }
+
+priv fn row_h(c: next.Ctx) -> f32 { std.num.max<f32>(30.0, line_h(c.look, c.look.body) + 6.0) }
+
+/// The coming lines stand close, as a list on one front.
+priv fn coming_h(c: next.Ctx) -> f32 { std.num.max<f32>(26.0, line_h(c.look, c.look.body) + 2.0) }
+
+priv fn feet(c: next.Ctx) -> f32 {
+    let want = std.num.max<f32>(FEET * c.height, head_h(c) + row_h(c) + 4.0 + TALL * c.height)
+    std.num.min<f32>(want, c.height - c.bottom - next.dock.HEIGHT + 4.0)
+}
+
+/// The top of his space, for pet.blood.
+pub fn pet_top(c: next.Ctx, tall: f32) -> f32 { std.num.max<f32>(feet(c) - tall, 0.0) }
+
+/// The playback's rooms here: nothing of them is held while nothing plays or charges, so the lower wall has it.
+pub fn room(open: f32) -> f32 { IDLE + (CONTROLS - IDLE) * open }
+
+/// The charge gauge waits while an ask and the controls are both up: the ask needs that room for its words and its
+/// button, and the status bar shows the battery.
+pub fn foot(c: next.Ctx) -> f32 {
+    let home = c.model.home
+    // The ask is the first session line wherever the hub ranks it (lines.order).
+    let asked = false
+    for i in 0..home.lines.len() { if home.lines[i].kind == "session" { asked = true } }
+    if asked && controls_up(c) && home.hint.is_empty() { return 0.0 }
+    if home.charging || (home.charge > 0.0 && home.charge <= 0.15) { CHARGE } else { 0.0 }
+}
+
+/// The room playback.blood gives the Silent hint, so that it stands on the lower wall where the quote does.
+pub fn hint_room(c: next.Ctx) -> f32 {
+    let home = c.model.home
+    let below = next.dock.HEIGHT + foot(c) + room(if controls_up(c) { 1.0 } else { 0.0 }) + 8.0
+    std.num.max<f32>(c.height - c.bottom - below - feet(c) - 0.015 * c.height - front_h(c, 0) - 12.0, 0.0)
+}
+
+/// As playback.blood shows them.
+priv fn controls_up(c: next.Ctx) -> bool { c.model.home.music || c.model.home.media || c.transport }
+
+/// Where the lower wall ends, in the window.
+priv fn wall_end(c: next.Ctx) -> f32 {
+    let home = c.model.home
+    let hint = if home.hint == "silent" { std.num.max<f32>(64.0, 2.0 * line_h(c.look, c.look.body) + 24.0) + 8.0 } else { 0.0f32 }
+    // The 8 is the playback column's gap between its room and its foot.
+    c.height - c.bottom - next.dock.HEIGHT - hint - room(if controls_up(c) { 1.0 } else { 0.0 }) - 8.0 - foot(c)
+}
+
+priv fn clear_style<Msg>(mut v: ui.View<Msg>, font: ui.Font) -> ui.StyleId {
+    v.style(ui.Style { color: .Some(ui.Color.clear()), font })
+}
+
+/// The window with the time in it and the date on the top floor's front.
+pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
+    let look = c.look
+    let home = c.model.home
+    let wide = std.num.max<f32>(c.width - 2.0 * LEFT, 120.0)
+    let date = match home.ringer {
+        "vibrate" => "${c.model.line} · Vibrate"
+        "silent" => "${c.model.line} · Silent"
+        _ => c.model.line.clone()
+    }
+    v.stack("home", ui.Box { w: .Fill, h: .Fixed { pt: head_h(c) } }) { mut v =>
+        // Where he stands across (pet.blood): the middle, behind the scene's desk.
+        v.rect("him", ui.Box { w: .Fill, h: .Fill })
+        v.col("front", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+            v.rect("mark_floor", ui.Box { w: .Fill, h: .Fixed { pt: date_h(c) } })
+            v.decorative()
+        }
+        v.col("words", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: clock_top(c) } }) { mut v =>
+            let face = look.font(.Display)
+            v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: clock_h(c) } }) { mut v =>
+                if home.clock {
+                    // Where the scene stands the time: in the window, short of the lamp.
+                    v.col("pane", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: c.width * 0.17, right: c.width * 0.2 } }) { mut v =>
+                        v.rect("stage_clock", ui.Box { w: .Fill, h: .Fill })
+                        v.decorative()
+                    }
+                    let unseen = clear_style(mut v, face)
+                    v.text_box("time", c.model.clock, .Fill, .Fill, unseen)
+                } else {
+                    v.stack("room", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        let unseen = clear_style(mut v, face)
+                        v.text_box("time", c.model.clock, .Hug, .Hug, unseen)
+                        v.decorative()
+                    }
+                    let none = ui.Color.clear()
+                    let st = v.style(ui.Style {
+                        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(none)
+                        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                        font: ui.Font.sized(1.0, look.body.face)
+                    })
+                    v.button_box("hidden", "Settings", .Fill, .Fill, st, .Nothing)
+                }
+            }
+            v.spacer("gap", .Fill, .Fixed { pt: 8.0 })
+            v.col("margin", ui.Box { w: .Fill, h: .Fixed { pt: date_h(c) }, justify: .Center, pad: ui.Insets.xy(LEFT, 0.0) }) { mut v =>
+                if home.clock {
+                    // Short where the whole date would reach the cable.
+                    let said = if v.measure_text(date, date_font(look)) > wide - AIR { short(date) } else { date.clone() }
+                    front(mut v, look, "date", said, date_font(look), wide, if home.ringer == "silent" { look.soft } else { look.ink })
+                    v.describe(0, date)
+                } else {
+                    let unseen = clear_style(mut v, look.font(.Body))
+                    v.text_box("date", date, .Fill, .Hug, unseen)
+                    v.decorative()
+                }
+                if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
+            }
+        }
+    }
+    true
+}
+
+/// "Saturday 26 December · Silent" as "Sat 26 Dec · Silent": the weekday and month to three letters, the rest whole.
+priv fn short(date: str) -> str {
+    let out = ""
+    let mode = false
+    for word in date.split(" ") {
+        if word == "·" { mode = true }
+        if !out.is_empty() { out.push(" ") }
+        if mode || word.len() <= 3 || word.byte(0) < 65u8 { out.push(word) }
+        else { out.push(word[0..word.floor_char_boundary(3)]) }
+    }
+    out
+}
+
+/// Words printed on a front, heavier than a page's, at Body's size.
+priv fn front_font(look: kit.Look) -> ui.Font { ui.Font { face: look.title.face, ..look.font(.Body) } }
+
+priv fn date_font(look: kit.Look) -> ui.Font {
+    let font = front_font(look)
+    if font.size_pt <= DATE_SIZE { return font }
+    ui.Font { face: font.face, line_height: DATE_TALL, ..ui.Font.sized(DATE_SIZE, font.face) }
+}
+
+/// Large text that doesn't fit its front is set smaller, never under its own size, before anything is cut off it.
+priv fn front<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, words: str, full: ui.Font, wide: f32, ink: ui.Color) {
+    let font = full
+    let run = v.measure_text(words, font)
+    if run > wide {
+        let size = std.num.max<f32>(std.num.min<f32>(look.body.size, font.size_pt), font.size_pt * wide / run)
+        font = ui.Font { face: font.face, line_height: size * look.body.line, ..ui.Font.sized(size, font.face) }
+    }
+    let said = next.lines.fit(mut v, words, font, wide, 1)
+    let st = v.style(ui.Style { color: .Some(ink.scale_alpha(look.words)), font })
+    v.text_box(key, said, .Fill, .Hug, st)
+}
+
+/// A mark laid under a part's whole box. `key` names the mark and `under` its parent, one for each.
+priv fn mark<Msg>(mut v: ui.View<Msg>, under: str, key: str) {
+    v.col(under, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.rect(key, ui.Box { w: .Fill, h: .Fill })
+        v.decorative()
+    }
+}
+
+/// A line printed on a front: lines.blood's quiet row, at its place.
+priv fn printed(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, top: f32, working: bool) {
+    let tall = if working { row_h(c) } else { coming_h(c) }
+    let look = c.look
+    let wide = std.num.max<f32>(c.width - 2.0 * LEFT, 120.0)
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top, right: LEFT } }) { mut v =>
+        v.stack("row", ui.Box { w: .Fill, h: .Fixed { pt: tall } }) { mut v =>
+            let wash = look.ink.with_alpha(look.wash * 1.5 + 0.06 * look.press_edge)
+            let none = ui.Color.clear()
+            let st = v.style(ui.Style {
+                bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(wash)
+                color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+            })
+            v.button_box("hit", "${line.text}${detail}", .Fill, .Fill, st, .Tap { key: line.id.clone() })
+            mark(mut v, "at", if working { "mark_working" } else { "mark_coming" })
+            v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                v.decorative()
+                front(mut v, look, "text", line.text, front_font(look), wide, if line.kind == "session" { look.accent } else { look.ink })
+            }
+        }
+    }
+}
+
+/// How the ask is set, how many coming rows leave room for it, and the button's height and the gap over it.
+struct Ask { size: f32, lines: u64, coming: u64, button: f32, gap: f32, detail: bool, drop: f32 }
+
+priv fn front_h(c: next.Ctx, rows: u64) -> f32 { std.num.max<f32>(10.0, rows.to_f32() * coming_h(c) + 4.0) }
+
+/// The wall's height under `rows` coming lines.
+priv fn wall(c: next.Ctx, rows: u64) -> f32 { wall_end(c) - feet(c) - 0.015 * c.height - front_h(c, rows) }
+
+/// The ask's room: the words' width, less what the cable takes on the right.
+priv fn ask_wide(c: next.Ctx) -> f32 { std.num.max<f32>(c.width - 2.0 * LEFT - CABLE, 120.0) }
+
+priv fn ask_line(size: f32) -> f32 { (size * 1.16).ceil() + 1.0 }
+
+/// The row's own padding, the gap over the button and the air under it.
+priv fn needed(size: f32, lines: u64, button: f32, gap: f32) -> f32 { 16.0 + ask_line(size) * lines.to_f32() + gap + button }
+
+priv fn ask_font(look: kit.Look, size: f32) -> ui.Font {
+    ui.Font { line_height: ask_line(size), letter_spacing: size * -0.025, ..ui.Font.aligned(size, look.title.face, .Center) }
+}
+
+/// The words' width without the tracking: drawing may not tighten them as measuring does.
+priv fn run_of<Msg>(mut v: ui.View<Msg>, look: kit.Look, words: str, size: f32) -> f32 {
+    v.measure_text(words, ui.Font { letter_spacing: 0.0, ..ask_font(look, size) })
+}
+
+/// How many lines `words` take at `size`, with lines.fit's own allowance for wrapping.
+priv fn takes<Msg>(mut v: ui.View<Msg>, look: kit.Look, words: str, size: f32, wide: f32) -> u64 {
+    let run = run_of(mut v, look, words, size)
+    let n: u64 = 1
+    while n < 4 && run > wide * (n.to_f32() - 0.12 * (n - 1).to_f32()) { n += 1 }
+    n
+}
+
+/// Every word of the ask comes first. The room for it is taken from the coming lines, then the size steps down, then
+/// the button and the gap over it give; only when nothing else is left are its last letters cut.
+priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str, detail: str, rows: u64) -> Ask {
+    let look = c.look
+    let wide = ask_wide(c)
+    let body = look.pt(look.body.size)
+    let button: f32 = if wall(c, 0) < needed(body, 2, 56.0, 10.0) { 48.0 } else { 56.0 }
+    let how = Ask { size: 0.0, lines: 0, coming: rows, button, gap: 10.0, detail: false, drop: 0.0 }
+
+    // A short ask: one line, nearly the whole width.
+    let run = run_of(mut v, look, words, 40.0)
+    let one = std.num.min<f32>(40.0 * wide * 0.98 / std.num.max<f32>(run, 1.0), 52.0).floor()
+    while one > 20.0 && run_of(mut v, look, words, one) > wide * 0.98 { one -= 1.0 }
+    if one >= std.num.max<f32>(std.num.min<f32>(body, 40.0), 34.0) {
+        let size = one
+        while needed(size, 1, button, 10.0) > wall(c, how.coming) {
+            if size > 40.0 { size -= 1.0 } else if how.coming > 0 { how.coming -= 1 } else if size > 34.0 { size -= 1.0 } else { break }
+        }
+        if needed(size, 1, button, 10.0) <= wall(c, how.coming) {
+            how.size = size
+            how.lines = 1
+        }
+    }
+    // A long one: two lines where they can be had at a good size, a third only for large text.
+    if how.lines == 0 {
+        let top = std.num.clamp(body, 30.0, 34.0)
+        let good = std.num.clamp(body, 20.0, 24.0)
+        how.coming = rows
+        loop {
+            let size = top
+            while size >= good {
+                let n = takes(mut v, look, words, size, wide)
+                if n <= 3 && needed(size, n, how.button, how.gap) <= wall(c, how.coming) {
+                    how.size = size
+                    how.lines = n
+                    break
+                }
+                size -= 1.0
+            }
+            if how.lines > 0 || how.coming == 0 { break }
+            how.coming -= 1
+        }
+    }
+    if how.lines == 0 {
+        how.button = 44.0
+        how.gap = 4.0
+        let size = std.num.clamp(body, 20.0, 24.0)
+        loop {
+            let n = takes(mut v, look, words, size, wide)
+            how.size = size
+            how.lines = n
+            if needed(size, n, how.button, how.gap) <= wall(c, 0) || size <= 18.0 { break }
+            size -= 1.0
+        }
+        let fits = std.num.max<f32>((wall(c, 0) - needed(how.size, 0, how.button, how.gap)) / ask_line(how.size), 1.0)
+        how.lines = std.num.min<u64>(how.lines, fits.to_u64())
+    }
+    let slack = wall(c, how.coming) - needed(how.size, how.lines, how.button, how.gap)
+    how.detail = !detail.is_empty() && slack >= line_h(look, look.meta) + how.gap
+    if how.detail { slack -= line_h(look, look.meta) + how.gap }
+    how.drop = std.num.clamp(slack * 0.5, 0.0, 18.0)
+    how
+}
+
+/// The line that needs the owner: very large on the lower wall, with one wide button. The whole of it is lines.blood's
+/// one row, so the button does what a tap on the line does, and approves nothing.
+priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: Ask, top: f32) {
+    let look = c.look
+    let wide = ask_wide(c)
+    let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
+    v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top, right: LEFT + CABLE } }) { mut v =>
+        kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}", .Tap { key: line.id.clone() }) { mut v =>
+            v.col("wide", ui.Box { w: .Fill, h: .Hug, gap: how.gap }) { mut v =>
+                v.stack("ask", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    let font = ask_font(look, how.size)
+                    let said = next.lines.fit(mut v, line.text, font, wide, how.lines)
+                    let st = v.style(ui.Style { color: .Some(look.ink.scale_alpha(look.words)), font })
+                    v.text_box("text", said, .Fill, .Hug, st)
+                    mark(mut v, "at", "mark_ask")
+                }
+                if how.detail {
+                    let more = next.lines.fit(mut v, line.detail, look.font(.Meta), wide, 1)
+                    kit.text(mut v, look, "detail", .Meta, more, .Soft)
+                }
+                // Narrower than the wall and centred under the words; the cable comes to its right end.
+                let side = std.num.max<f32>((wide - std.num.max<f32>(c.width * 0.62, 200.0)) * 0.5, 0.0)
+                v.col("press", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(side, 0.0) }) { mut v =>
+                    v.stack("button", ui.Box { w: .Fill, h: .Fixed { pt: how.button } }) { mut v =>
+                      let filled = v.style(ui.Style { bg: .Some(look.fill), radius: how.button * 0.5 })
+                      v.rect("fill", ui.Box { w: .Fill, h: .Fill, style: filled })
+                      mark(mut v, "at", "mark_button")
+                      v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
+                          let size = std.num.min<f32>(look.pt(22.0), 28.0)
+                          let font = ui.Font { line_height: size * 1.3, ..ui.Font.aligned(size, look.title.face, .Center) }
+                          let st = v.style(ui.Style { color: .Some(look.on_fill.scale_alpha(look.words)), font })
+                          v.text_box("open", "Open", .Fill, .Hug, st)
+                      }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The quote on the lower wall while nothing is asked, under the ids lines.blood reports it by.
+priv fn quote(c: next.Ctx, mut v: ui.View<next.lines.Msg>, wanted: bool, top: f32, rows: u64) {
+    let look = c.look
+    let words = c.model.home.quote
+    let wide = std.num.max<f32>(c.width - 2.0 * LEFT, 120.0)
+    let each = line_h(look, look.body)
+    let author = c.model.home.author
+    let by = if author.is_empty() { 0.0f32 } else { line_h(look, look.meta) }
+    let fits = (wall(c, rows) - 14.0 - by) / each
+    // The way to let Silent mute the ringer takes the quote's place while it shows.
+    let shown = wanted && c.model.home.hint != "silent" && !words.is_empty() && fits >= 1.0
+    let open = v.spring("quote", if shown { 1.0 } else { 0.0 }, if shown { look.enter } else { look.exit })
+    if !shown && (open <= 0.01 || words.is_empty() || fits < 1.0) { return }
+    kit.enter(mut v, look, "arrival", 0, open) { mut v =>
+        v.stack("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, top, right: LEFT } }) { mut v =>
+                v.decorative()
+                let said = next.lines.fit(mut v, "“${words}”", look.font(.Body), wide, std.num.min<f32>(fits, 4.0).to_u64())
+                kit.text(mut v, look, "words", .Body, said)
+                if !author.is_empty() {
+                    let who = next.lines.fit(mut v, author, look.font(.Meta), wide, 1)
+                    kit.text(mut v, look, "author", .Meta, who, .Soft)
+                }
+            }
+        }
+    }
+}
+
+/// The floors under the date: working, him at his desk, coming, and the lower wall.
+pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
+    let look = c.look
+    let all = c.model.home.lines
+    let shown = next.lines.order(s, c)
+    let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
+
+    // Places in the window; the screen itself begins at `from`.
+    let from = head_h(c)
+    let row = row_h(c)
+    let working = std.num.max<f32>(from, std.num.min<f32>(from + 64.0, feet(c) - TALL * c.height - row - 2.0))
+    let coming = feet(c) + 0.015 * c.height
+
+    let needs = shown.len() > 0 && all[shown[0]].kind == "session"
+    let at_work: Option<u64> = .None
+    let rows: u64 = 0
+    for k in (if needs { 1u64 } else { 0u64 })..shown.len() {
+        if at_work is .None && all[shown[k]].live { at_work = .Some(k) } else { rows += 1 }
+    }
+
+    v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let how: Option<Ask> = if needs {
+            let line = all[shown[0]]
+            .Some(plan(mut v, c, line.text, line.detail, rows))
+        } else {
+            .None
+        }
+        let kept = if how is .Some(a) { a.coming } else { rows }
+        let under = coming + front_h(c, kept)
+
+        v.col("floors", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.spacer("above", .Fill, .Fixed { pt: working - from })
+            v.rect("mark_floor", ui.Box { w: .Fill, h: .Fixed { pt: row } })
+            v.stack("desk", ui.Box { w: .Fill, h: .Fixed { pt: std.num.max<f32>(coming - working - row, 0.0) } }) { mut v => v.decorative() }
+            v.stack("front", ui.Box { w: .Fill, h: .Fixed { pt: under - coming } }) { mut v => mark(mut v, "at", "mark_floor") }
+            v.stack("wall", ui.Box { w: .Fill, h: .Fill }) { mut v => mark(mut v, "at", "mark_floor") }
+            v.decorative()
+        }
+        if next.lines.shows(c) {
+            v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                // In lines.blood's order, so TalkBack reads them as today; each is put on its own floor.
+                v.stack("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                    let placed: u64 = 0
+                    for k in 0..shown.len() {
+                        let line = all[shown[k]]
+                        if k == 0 && needs {
+                            if how is .Some(a) {
+                                kit.enter(mut v, look, line.id, k, open) { mut v => ask(c, mut v, line, a, under + a.drop - from) }
+                            }
+                        } else if at_work == .Some(k) {
+                            kit.enter(mut v, look, line.id, k, open) { mut v => printed(c, mut v, line, working - from, true) }
+                        } else if placed < kept {
+                            let top = coming + 2.0 + placed.to_f32() * coming_h(c) - from
+                            placed += 1
+                            kit.enter(mut v, look, line.id, k, open) { mut v => printed(c, mut v, line, top, false) }
+                        }
+                    }
+                }
+            }
+        }
+        quote(c, mut v, !needs && next.lines.quote_wanted(s, c), under + 12.0 - from, kept)
+    }
+}
