@@ -286,7 +286,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     // The loop reaches under a held pet's feet.
     let feet = c.height * feet_part(c) + (if c.model.pet.on && !beside_beads(c) { c.height * HELD_TALL * 0.55 + 14.0 } else { UNDER_FEET })
     // The media strip's height, as `playback.blood` sets it in Strand.
-    let strip = (if home.music || home.media { 68.0 } else { 40.0 }) + (if home.charging { 24.0 } else { 0.0 })
+    let strip = (if home.music || home.media { 76.0 } else { 40.0 }) + (if home.charging { 24.0 } else { 0.0 })
         + (if home.hint == "silent" { kit.TOUCH + 16.0 } else { 0.0 })
     let floor = c.height - c.bottom - next.dock.HEIGHT - strip
     let below = floor - feet
@@ -310,7 +310,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let two = large && v.measure_text(line.text, font) > wide
         let high = std.num.max<f32>(kit.TOUCH, font.line_height * (if two { 2.0 } else { 1.0 }) + 4.0)
         let gaps = highs.len().to_f32() * (APART - kit.TOUCH)
-        if !highs.is_empty() && used + high + gaps > below { break }
+        if !highs.is_empty() && used + high + gaps > below + 0.5 { break }
         texts.push(next.lines.fit(mut v, line.text, font, wide, if large { 2 } else { 1 }))
         fonts.push(font)
         highs.push(high)
@@ -329,7 +329,9 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let spare = std.num.max<f32>(below - used - (if quoting { quote_high + 8.0 } else { 0.0 }), 0.0)
     // Low first: the strand is still crossing just under him.
     let between = std.num.max<f32>(highs.len().to_f32() - 1.0, 0.0)
-    let lead = std.num.clamp(spare - between * 48.0, std.num.min<f32>(spare, 8.0), 40.0)
+    // The lines keep their least room between them before the first keeps any over it.
+    let least = std.num.clamp(spare - between * (APART - kit.TOUCH), 0.0, 8.0)
+    let lead = std.num.clamp(spare - between * 48.0, least, 40.0)
     let apart = std.num.clamp((spare - lead) / std.num.max<f32>(between, 1.0), APART - kit.TOUCH, 56.0)
 
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
