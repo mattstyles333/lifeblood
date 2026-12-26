@@ -168,7 +168,7 @@ def slices(o):
               "Rename old photos", "Plan the allotment", "Compare tariffs", "Index the recipes"]
     working = [row(i + 2, titles[i % 8]) for i in range(o.agents)]
     waiting = [row(1, "Release notes", ask="permission", print="git push origin notes", line="Wants to run git push")] if needs else []
-    board = {"link": "live", "waiting": waiting, "running": working,
+    board = {"link": "live", "app": True, "waiting": waiting, "running": working,
              "finished": [row(20, "Book the train", line="Done: two seats held")]}
     pet = {"on": o.pet != "none", "name": o.pet.title(), "state": "Resting"}
     order = ["sessions", "home", "settings"] + ([o.page] if o.page in ("day", "feed", "health") else [])
@@ -193,7 +193,7 @@ def render(o, viewer, scene_render, conf, out, tag):
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
                DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_SCROLL=str(float(o.scroll)) if o.scroll else "",
-               DESK_NUMBERS=o.numbers, DESK_WORDS=o.words, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
+               DESK_NUMBERS=o.numbers, DESK_HELD=str(float(o.held)) if o.held is not None else "", DESK_WORDS=o.words, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
                FONTCONFIG_FILE=str(conf), VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json")
     told = {}
     for light in ["0", "1"]:
@@ -312,6 +312,7 @@ def main():
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")
     p.add_argument("--rise", type=float, help="how far Search has come up, 0..1; risen without")
+    p.add_argument("--held", type=float, help="a finger this many points up: on sessions the peek card, with --slice peek= the docket")
     p.add_argument("--scroll", type=float, default=0.0, help="points every scroll is moved up by")
     p.add_argument("--numbers", default="", help="the smoothness numbers' line, shown when set")
     p.add_argument("--words", default="", help="what Search has typed")

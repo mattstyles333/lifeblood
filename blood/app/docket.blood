@@ -163,6 +163,13 @@ pub struct State {
     pub onward: bool = false
     /// The question Send waits for, for `follow` to bring into view.
     pub seek: Option<u64> = .None
+    /// When the docket last rose: a drag that began right after is the tail of the press that opened it.
+    pub risen: u64 = 0
+    /// The session whose head a finger has, "" for none, and how far up it has taken it.
+    pub lifting: str = ""
+    pub rise: f32 = 0.0
+    /// Far enough up that letting go opens the OpenCode app.
+    pub armed: bool = false
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
@@ -588,6 +595,61 @@ priv fn box(c: next.Ctx, mut v: ui.View<Msg>, label: str) {
     }
 }
 
+priv fn card_id() -> ui.Id { next.within(.Docket).child("sheet").child("docked").child("card") }
+
+/// The top of the card, which never scrolls and is dragged up into the OpenCode app. Only with the app there, and not
+/// while the keyboard is up.
+priv fn headed(p: Slice, c: next.Ctx) -> bool { p.installed && p.open != "" && c.keyboard <= 0.0 }
+
+/// The title stands in the head while there is room for it to stay; else it scrolls with the rest.
+priv fn titled_head(p: Slice, c: next.Ctx, f: Fit) -> bool {
+    headed(p, c) && !f.short && c.look.pt(c.look.body.size) <= c.look.body.size * 1.3
+}
+
+priv fn titled(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    let look = c.look
+    let p = s.at
+    kit.text(mut v, look, "title", .Title, p.title)
+    let state = if p.state == "needsyou" { "Needs you" } else if p.state == "working" { "Working" }
+        else if p.state == "failed" { "Failed" } else { "Finished" }
+    let line = if p.project == "" { state.clone() } else { "$state · ${p.project}" }
+    kit.text(mut v, look, "state", .Meta, line, if p.state == "needsyou" { .Accent } else if p.state == "working" { .Live } else if p.state == "failed" { .Fail } else { .Soft })
+}
+
+/// Whether the drag that has just shown its direction is the head's: it began there, after the docket had settled.
+pub fn claims(mut s: State, c: next.Ctx, w: ui.Scene<next.Msg>, x: f32, y: f32, began: u64) -> bool {
+    if !headed(s.at, c) || began < s.risen + next.gesture.EARLY_TAP_MS * next.gesture.MS { return false }
+    let .Some(r) = w.rect_of(card_id().child("head")) else { return false }
+    if !r.contains(x, y) { return false }
+    s.lifting = s.at.open.clone()
+    s.rise = 0.0
+    s.armed = false
+    true
+}
+
+/// Holds the card where the finger has it, or lets it spring back once the finger has gone. Only tracks move. Calm
+/// mode keeps its size.
+pub fn follow_lift(s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>, released: bool) {
+    let card = card_id()
+    if released {
+        if !w.motion.is_pinned(card, .Y) { return }
+        if c.look.calm {
+            next.hold_at(mut w, card, .Y, 0.0)
+            next.hold_at(mut w, card, .Scale, 1.0)
+        } else {
+            next.send_to(mut w, card, .Y, 0.0, next.gesture.SHEET)
+            next.send_to(mut w, card, .Scale, 1.0, next.gesture.SHEET)
+        }
+        return
+    }
+    if s.lifting == "" { return }
+    let share = ui.clamp01(s.rise / next.gesture.PEEK_OPEN)
+    // Three quarters of the gap above the card at most.
+    let room: f32 = if w.rect_of(card) is .Some(r) { std.num.max<f32>(0.0, r.y - c.top) * 0.75 } else { 0.0 }
+    next.hold_at(mut w, card, .Y, -std.num.min<f32>(s.rise * 0.5, room))
+    next.hold_at(mut w, card, .Scale, if c.look.calm { 1.0 } else { 1.0 + next.gesture.SHEET_GROW * share })
+}
+
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let p = s.at
@@ -604,18 +666,27 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("docked", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: c.keyboard } }) { mut v =>
             let card = v.style(ui.Style { bg: .Some(solid.panel), radius: solid.corner_panel, border: .Some(look.edge), border_w: look.edge_w, clip_children: true })
             v.col("card", ui.Box { w: .Fill, h: .Fill, style: card }) { mut v =>
+                let high = titled_head(p, c, f)
+                if headed(p, c) {
+                    let pad = ui.Insets { left: look.page_pad, top: if high { look.page_pad } else { 8.0 }, right: look.page_pad, bottom: 4.0 }
+                    v.col("head", ui.Box { w: .Fill, h: .Hug, min_h: kit.TOUCH, gap: look.gap, justify: .Center, pad }) { mut v =>
+                        if high { titled(s, c, mut v) }
+                        // The button at the foot says it to a screen reader.
+                        v.col("how", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            v.decorative()
+                            kit.text(mut v, look, "words", .Meta, if s.armed { "Release to open in OpenCode" } else { "Slide up for OpenCode" }, if s.armed { .Accent } else { .Soft })
+                        }
+                    }
+                }
                 // A new request starts at its top, whatever was scrolled before it.
-                v.scroll("body${s.page}", ui.Box { w: .Fill, h: .Fill, min_h: kit.TOUCH, gap: look.gap, pad: ui.Insets.all(look.page_pad) }) { mut v =>
+                let inner = ui.Insets { left: look.page_pad, top: if headed(p, c) { 8.0 } else { look.page_pad }, right: look.page_pad, bottom: look.page_pad }
+                v.scroll("body${s.page}", ui.Box { w: .Fill, h: .Fill, min_h: kit.TOUCH, gap: look.gap, pad: inner }) { mut v =>
                     if p.open == "" {
                         let why = if p.refused { "OpenCode refused the password. Check the connection in Settings." }
                             else { "It may have finished or been closed. Go back to the list." }
                         kit.empty(mut v, look, "gone", "No session here", why)
                     } else {
-                        kit.text(mut v, look, "title", .Title, p.title)
-                        let state = if p.state == "needsyou" { "Needs you" } else if p.state == "working" { "Working" }
-                            else if p.state == "failed" { "Failed" } else { "Finished" }
-                        let line = if p.project == "" { state.clone() } else { "$state · ${p.project}" }
-                        kit.text(mut v, look, "state", .Meta, line, if p.state == "needsyou" { .Accent } else if p.state == "working" { .Live } else if p.state == "failed" { .Fail } else { .Soft })
+                        if !high { titled(s, c, mut v) }
                         if p.state == "working" { kit.progress(mut v, look, "live", "Working") }
                         if words.refused != "" { kit.text(mut v, look, "refused", .Body, words.refused, .Fail) }
                         if words.read != "" { kit.text(mut v, look, "read", .Body, words.read, if p.read == "loading" || p.read == "waiting" { .Soft } else { .Fail }) }
@@ -765,6 +836,36 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
 
-pub fn touch(mut _s: State, _c: next.Ctx, _t: next.Touch, mut _out: next.Out) {}
+/// The head's drag: up and let go opens this session in the OpenCode app, down closes the docket.
+pub fn touch(mut s: State, _c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if s.lifting == "" { return }
+    // Another session came under the finger: this drag is no longer about what shows.
+    let same = s.lifting == s.at.open && s.at.installed
+    match t.phase {
+        .Move => {
+            s.rise = if same { std.num.max<f32>(0.0, -t.dy) } else { 0.0 }
+            let armed = s.rise >= next.gesture.PEEK_OPEN
+            if armed != s.armed {
+                s.armed = armed
+                out.send(.Buzz { kind: "tick" })
+                out.go(.Write { field: "", text: "" })
+            }
+        }
+        .End | .Cancel => {
+            if t.phase is .End && same {
+                // Far enough, or flicked: and the flick must be going the way the finger went.
+                let flick = t.vy <= -next.gesture.PAGE_FLICK && -t.dy >= next.gesture.HOLD_SLOP * 0.5
+                let back = t.vy >= next.gesture.PAGE_FLICK
+                if (s.armed && !back) || flick { send(mut out, Command { act: "s_opencode", open: s.at.open.clone() }) }
+                else if t.dy >= next.gesture.SHADE || back && t.dy >= next.gesture.HOLD_SLOP * 0.5 { out.go(.Close) }
+            }
+            s.lifting = ""
+            s.rise = 0.0
+            s.armed = false
+            out.go(.Write { field: "", text: "" })
+        }
+        _ => ()
+    }
+}
 
 pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>) {}

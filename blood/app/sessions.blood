@@ -81,6 +81,8 @@ pub struct State {
     pub peeked: Peeked = Peeked {}
     /// The held finger has gone far enough up to open on release.
     pub armed: bool = false
+    /// How far up the held finger is, for the card that follows it. Only with the OpenCode app there.
+    pub rise: f32 = 0.0
     /// A row being swiped, and how far.
     pub swipe: str = ""
     /// The request that row showed when the swipe began, and its wording.
@@ -334,7 +336,9 @@ pub fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {
             kit.ask_panel(mut v, look, "card") { mut v =>
                 kit.text(mut v, look, "title", .Title, r.title)
                 if meta(r) != "" { kit.text(mut v, look, "meta", .Meta, meta(r), .Soft) }
-                kit.text(mut v, look, "how", .Meta, if s.armed { "Release to open" } else { "Release to close · slide up to open" }, if s.armed { .Accent } else { .Soft })
+                let how = if !s.board.app { if s.armed { "Release to open" } else { "Release to close · slide up to open" } }
+                    else if s.armed { "Release to open in OpenCode" } else { "Release to close · slide up for OpenCode" }
+                kit.text(mut v, look, "how", .Meta, how, if s.armed { .Accent } else { .Soft })
                 let got = s.peeked.open == r.open
                 if got && s.peeked.ask != "" { kit.text(mut v, look, "ask", .Body, s.peeked.ask, .Accent) }
                 let said = if !got { "Reading…" } else if s.peeked.said != "" { s.peeked.said.clone() }
@@ -343,6 +347,16 @@ pub fn peek_card(s: State, c: next.Ctx, mut v: ui.View<Msg>, r: Row) {
             }
         }
     }
+}
+
+/// Holds the peek card where the finger has it: it rises with it and grows a little towards the whole screen. Only
+/// tracks move. Calm mode keeps its size.
+pub fn follow(s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
+    if s.peek == "" { return }
+    let card = page_id().child("peek").child("back")
+    let share = ui.clamp01(s.rise / next.gesture.PEEK_OPEN)
+    next.hold_at(mut w, card, .Y, -std.num.min<f32>(s.rise / 3.0, next.gesture.PEEK_RISE))
+    next.hold_at(mut w, card, .Scale, if c.look.calm { 1.0 } else { 1.0 + next.gesture.PEEK_GROW * share })
 }
 
 priv fn open_docket(r: Row, mut out: next.Out) {
@@ -385,12 +399,14 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             let .Some(r) = under(s.board, t.id) else { return }
             s.peek = r.open.clone()
             s.armed = false
+            s.rise = 0.0
             send(mut out, Ask { act: "s_peek", open: r.open.clone(), root: r.root.clone() })
             out.send(.Buzz { kind: "hold" })
             redraw(mut out)
         }
         .Move => {
             if s.peek != "" {
+                s.rise = if s.board.app { std.num.max<f32>(0.0, -t.dy) } else { 0.0 }
                 let armed = -t.dy >= next.gesture.PEEK_OPEN
                 if armed != s.armed {
                     s.armed = armed
@@ -410,10 +426,17 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
         }
         .End | .Cancel => {
             if s.peek != "" {
-                if t.phase is .End && s.armed { if find(s.board, s.peek) is .Some(r) { open_docket(r, mut out) } }
+                // Only the session that was held, and only while it is still listed.
+                if t.phase is .End && s.armed {
+                    if find(s.board, s.peek) is .Some(r) {
+                        if s.board.app { send(mut out, Ask { act: "s_app", open: r.open.clone(), root: r.root.clone() }) }
+                        else { open_docket(r, mut out) }
+                    }
+                }
                 send(mut out, Ask { act: "s_peek_end" })
                 s.peek = ""
                 s.armed = false
+                s.rise = 0.0
                 redraw(mut out)
             }
             if s.swipe != "" {

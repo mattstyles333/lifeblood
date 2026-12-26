@@ -41,6 +41,12 @@ pub const UNDO_MS: u64 = 3000
 
 /// Hold to peek, then slide up this far to open.
 pub const PEEK_OPEN: f32 = 72.0
+/// What is held up grows by up to this share on its way into the OpenCode app: the peek card, and the docket, which
+/// has less room at its sides.
+pub const PEEK_GROW: f32 = 0.05
+pub const SHEET_GROW: f32 = 0.04
+/// The most the peek card rises with the finger: the room above it.
+pub const PEEK_RISE: f32 = 24.0
 pub const PEEK_IN_MS: u64 = 150
 pub const PEEK_OUT_MS: u64 = 100
 
