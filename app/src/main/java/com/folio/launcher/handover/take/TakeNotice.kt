@@ -1,5 +1,6 @@
 package com.folio.launcher.handover.take
 
+import com.folio.launcher.notify.SoundChannels
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -25,7 +26,7 @@ internal object TakeNotice {
             )
             manager.notify(
                 TAG, ID,
-                Notification.Builder(context, CHANNEL)
+                Notification.Builder(context, SoundChannels.now(context, CHANNEL))
                     .setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle(title)
                     .setContentText("Open Lifeblood to see it. It carries on by itself.")

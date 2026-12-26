@@ -16,7 +16,7 @@ The full "do not add" list. The short form and its pointer are in `AGENTS.md`; t
   permission is granted; they queue the event shapes in `docs/hub.md` (names and types only, never
   message text, and `call_missed`/`sms` carry the contact name or null, never the number) and never
   log them. Only Settings › Routine holds reminder alarms.
-  Lifeblood posts notifications only for its routine reminders, the owner's hub `notify` items and send approvals, on its own sound channels (one per role, `notify/SoundChannels.kt`). No other notifications, no foreground service.
+  Lifeblood posts notifications only for its routine reminders, the owner's hub `notify` items and send approvals, on its own sound channels (one per role, `notify/SoundChannels.kt`, and one silent one used while quiet). Quiet while you sleep (`quiet/Quiet.kt`) is phone-local: the hub and agents can neither switch it off nor change its times. No other notifications, no foreground service.
   Nudges default on; without
   exact alarm access the next check is armed at most ten minutes ahead. Settings says
   “Nudges can be up to ~10 min late — tap to allow exact times”. Android can defer a check

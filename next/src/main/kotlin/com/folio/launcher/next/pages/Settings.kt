@@ -1,5 +1,6 @@
 package com.folio.launcher.next.pages
 
+import com.folio.launcher.quiet.QuietStore
 import android.Manifest
 import android.app.Activity
 import android.app.AlarmManager
@@ -233,6 +234,8 @@ internal data class SoundsBlock(
     val notice: String, val roles: List<RoleRow>, val adding: Boolean, val added: String,
     /** Why notifications can't show, "" when they can: command `fix` with `notifications`. */
     val blocked: String,
+    /** The sleep window (`quiet/Quiet.kt`). */
+    val quiet: Boolean, val from: String, val until: String,
 )
 
 @Serializable
@@ -925,6 +928,7 @@ internal object SettingsDesk {
         // Classic's words and test (`settings/SettingsSounds.kt`).
         val permitted = Build.VERSION.SDK_INT < 33 ||
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        val sleep = QuietStore(app)
         return SoundsBlock(
             blocked = when {
                 !permitted -> "Tap to allow"
@@ -939,6 +943,9 @@ internal object SettingsDesk {
             },
             adding = now.adding,
             added = now.added,
+            quiet = sleep.on,
+            from = sleep.from.toString(),
+            until = sleep.untilWords(app),
         )
     }
 

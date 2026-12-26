@@ -149,6 +149,8 @@ pub enum Command {
     Rain { pct: u64 }
     AutoFile { on: bool }
     Routine { on: bool }
+    Quiet { on: bool }
+    QuietTime { until: bool }
     Places { on: bool }
     PlaceHere { id: str }
     /// "hex" or "hub".
@@ -285,6 +287,8 @@ pub fn Command.json(c: Command) -> str {
         .SoundPlay { id } => "{\"do\":\"sound_play\",\"id\":${quoted(id)}}"
         .SoundOpen { id } => "{\"do\":\"sound_open\",\"id\":${quoted(id)}}"
         .SoundsAdd => "{\"do\":\"sounds_add\"}"
+        .Quiet { on } => "{\"do\":\"quiet\",\"on\":${on}}"
+        .QuietTime { until } => "{\"do\":\"quiet_time\",\"end\":\"${if until { "until" } else { "from" }}\"}"
         .Limit { on } => "{\"do\":\"limit\",\"on\":${on}}"
         .LimitMinutes { minutes } => "{\"do\":\"limit_minutes\",\"minutes\":${minutes}}"
         .LimitApp { pkg, on } => "{\"do\":\"limit_app\",\"pkg\":${quoted(pkg)},\"on\":${on}}"

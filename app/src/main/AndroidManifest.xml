@@ -347,6 +347,7 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <receiver android:name=".data.HeldCapReceiver" android:exported="false" />
         <receiver android:name=".routine.BootReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

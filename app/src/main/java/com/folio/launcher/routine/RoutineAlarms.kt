@@ -165,7 +165,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
                 id in store.posted(date) -> false
                 nudge.time > now -> true
                 nudge.key in withdrawn -> {
-                    if (!post(nudge, date, routineDay!!.end)) unposted += nudge.key
+                    if (!post(nudge, date, routineDay!!.end, replay = true)) unposted += nudge.key
                     false
                 }
                 // A live chain can be delayed by Doze. Only trim stale persisted work on recovery.
@@ -205,7 +205,7 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
     }
 
     /** False: notifications are off, nothing went up. */
-    private fun post(nudge: Nudge, date: LocalDate, end: Instant): Boolean {
+    private fun post(nudge: Nudge, date: LocalDate, end: Instant, replay: Boolean = false): Boolean {
         SoundChannels.ensure(app)
         if (!allowed() || (Build.VERSION.SDK_INT >= 33 &&
             app.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) return false
@@ -213,7 +213,8 @@ internal class RoutineAlarms(private val app: FolioApp, private val scope: Corou
             .putExtra("date", date.toString()).putExtra("item", nudge.item.id)
         // One PendingIntent for each reminder, as for Done: a shared one would give every reminder in the shade one id.
         val open = NoticeOnce.mark(Intent(app, MainActivity::class.java).setIdentifier(nudge.key).putExtra("open_page", "day"))
-        val notification = Notification.Builder(app, SoundChannels.id(SoundRole.Nudge))
+        val channel = SoundChannels.now(app, SoundChannels.id(SoundRole.Nudge), replay)
+        val notification = Notification.Builder(app, channel)
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle(nudge.item.label)
             .setContentText(RoutinePlanner.body(nudge.item.id, config?.routine ?: return false))

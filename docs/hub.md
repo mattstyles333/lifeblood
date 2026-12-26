@@ -52,6 +52,10 @@ That switch defaults on. Geofence arrivals require a two-minute dwell. A transit
 ringer once, except on a return within 30 minutes or during external DND. Silent falls back
 to vibrate without policy access. Manual mode changes hold; a ring cap lasts throughout
 the stay, including manual Sound. Leaving restores a capped level unless lowered by hand.
+What would make calls louder (letting a cap go, or a looser one) waits while the phone is quiet, and
+a cap met during external DND waits for its end. Both then happen on a ringer or DND broadcast, a
+resume, a start, a sync or an inexact quarter-hour alarm; the level put back is the one from before
+the first cap.
 An available first-right page follows the active profile.
 
 ## Settings › Hub
@@ -198,7 +202,17 @@ Every non-`ack` sync also sends the contract v2.3 `capabilities` part: `at`, `sw
 - **`do` (contract v2.3)**: payload `{"action":"<[a-z0-9_]{1,40}>","args":{…}}`. Checks in order:
   master switch off → `failed` `off:hub_control`; unknown action → `unknown_action`; missing
   grant/role → `needs:<x>`; bad args → `bad_args`; then the action runs under
-  `withContext(NonCancellable) { withTimeout(10_000) }` (timeout → `timeout`). Registered actions
+  `withContext(NonCancellable) { withTimeout(10_000) }` (timeout → `timeout`). While the phone is
+  quiet (Do not disturb, the app's own Silent included, or the owner's sleep window: Settings ›
+  Sounds, 23:00 until the wake time by default, phone-local) nothing sounds, buzzes or lights.
+  What carries words still arrives, at once, as a notice on the silent channel with the screen dark,
+  and its result has `quiet: true`: `notify`; `speak` (the text, `spoken: false`); `open_url` with
+  the screen off (the link, opened by a tap). An action that would only sound, buzz, light or unmute
+  fails `refused:quiet`: `vibrate`, `timer_start`, `torch` on, `media` play (and next/prev with
+  nothing playing), `volume_set` up, any `alarm` stream change and any `ring` or `notification`
+  level on a silent ringer, `ringer_set` and `dnd_set` towards louder, `open_app` with the screen
+  off. Volume down, pause and torch off still run; `alarm_set` is allowed and returns `rings_at`.
+  An outbox `notify` arrives silently, and a place profile never makes the ringer louder. Registered actions
   live in `phone/actions/` (one line each in `PhoneActions`): read `state`, `location` (8 s cap),
   `notifications_read {app?, limit?=20}`, `apps_list`, `usage_today`, `calendar_read {days?=1}`,
   `contacts_find {q, limit?=10}` (name, numbers, emails), `calls_recent {limit?=20}` (who, type, at,

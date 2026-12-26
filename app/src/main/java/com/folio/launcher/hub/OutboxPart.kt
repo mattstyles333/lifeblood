@@ -422,7 +422,7 @@ internal class OutboxPart(private val app: FolioApp) : HubSyncPart {
             else -> return false
         }
         val prepared = action.prepareApproval(app, args) as? ApprovalPrep.Ready ?: return false
-        return Approvals.post(app, id, action, prepared.args, prepared.content, expires.toEpochMilli())
+        return Approvals.post(app, id, action, prepared.args, prepared.content, expires.toEpochMilli(), replay = true)
     }
 
     /** `data` over 16 KB is cut by UTF-8 bytes of compact JSON and marked `truncated`. */

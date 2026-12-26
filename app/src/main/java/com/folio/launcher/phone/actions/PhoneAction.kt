@@ -83,6 +83,9 @@ internal interface PhoneAction {
         return ApprovalPrep.Ready(args, approval(context, args) ?: ApprovalContent(id, ""))
     }
 
+    /** True when these args would sound, buzz, light or unmute: refused `refused:quiet` while [quiet]. */
+    fun loud(context: Context, args: JsonObject): Boolean = false
+
     suspend fun run(context: Context, args: JsonObject): ActionResult
 }
 
