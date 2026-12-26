@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -84,6 +85,8 @@ internal data class HealthSlice(
     val source: String = "",
     /** Offer "Connect more": command `health_connect`. */
     val connectMore: Boolean = false,
+    /** Background reading for the hub is all that is missing. */
+    val backgroundOnly: Boolean = false,
     /** The ISO date of each day in the range, oldest first. */
     val dates: List<String> = emptyList(),
 )
@@ -187,8 +190,10 @@ internal object HealthDesk {
             }
         }
         val config = if (trial) flowOf(null) else app.hubConfig.state
-        combine(repo.history, config, range, read) { history, c, days, now ->
-            slice(history, c?.zone ?: ZoneId.systemDefault(), c?.routine?.bedBy, days, now, historySupported, background)
+        // Background reading only matters to a connected hub.
+        val hub = if (trial) flowOf(false) else app.hub.status.map { it.configured }
+        combine(repo.history, config, range, read, hub) { history, c, days, now, connected ->
+            slice(history, c?.zone ?: ZoneId.systemDefault(), c?.routine?.bedBy, days, now, historySupported, background && connected)
         }.collect { send(it) }
     }.distinctUntilChanged()
 
@@ -218,6 +223,9 @@ internal object HealthDesk {
         val names = if (sources.size < 2) sources.firstOrNull()
         else sources.toList().dropLast(1).joinToString() + " and " + sources.last()
         val (bars, summary) = sleep(days, bedBy, zone)
+        val dataMissing = !data.granted.containsAll(optional) ||
+            (historySupported && "health_data_history" !in data.granted)
+        val backgroundMissing = background && "health_data_in_background" !in data.granted
         return HealthSlice(
             state = "ready",
             dates = days.map { it.date },
@@ -243,9 +251,8 @@ internal object HealthDesk {
             more = workouts.size > WORKOUTS,
             body = body(data.days, days.last().spo2Pct),
             source = (names?.let { "From $it · read " } ?: "Read ") + time(data.readAt, zone),
-            connectMore = !data.granted.containsAll(optional) ||
-                (historySupported && "health_data_history" !in data.granted) ||
-                (background && "health_data_in_background" !in data.granted),
+            connectMore = dataMissing || backgroundMissing,
+            backgroundOnly = backgroundMissing && !dataMissing,
         )
     }
 

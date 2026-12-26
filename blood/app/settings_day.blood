@@ -333,12 +333,12 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
         pick(mut v, c, "connect", "Choose readings from Health Connect", "Choose readings", false, false, .HealthConnect)
     }
     if !health.reading { pick(mut v, c, "read", "Read now from Health Connect", "Read now", false, false, .HealthRead) }
-    // The trial has no hub and no agents to send to.
-    if slice.agents.control is .Some(_) {
-        kit.text(mut v, c.look, "where", .Body, "Exercise titles and types go too. Health numbers, times, titles and types go only to your own hub and the agents you allow. They are never logged or put in diagnostics.")
-    }
     let gives = next.settings_access.gives(slice, "health")
     if gives != "" { kit.text(mut v, c.look, "agents", .Body, gives) }
+    // The trial has no hub and no agents to send to.
+    if slice.agents.control is .Some(_) {
+        kit.text(mut v, c.look, "where", .Body, "Exercise titles and types go too. All of it goes only to your own hub and the agents you allow, and is never logged or put in diagnostics.")
+    }
     v.col("readings", ui.Box { gap: 8.0 }) { mut v =>
         for i in 0..health.rows.len() {
             let row = health.rows[i]
