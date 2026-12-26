@@ -9,7 +9,7 @@ const LINE: f32 = 56.0
 /// How much of a light look's own ground lies over its scene: as little as every word keeps 4.5:1 over the darkest of
 /// what shows. In Strand that is the ribbon; in Workshop the plain wall just before the lamps come on.
 const PAPER: f32 = 0.42
-const PAPER_STRAND: f32 = 0.15
+const PAPER_STRAND: f32 = 0.32
 /// Under this much room for the results, the places lose their words.
 const LOW: f32 = 150.0
 
