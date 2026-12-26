@@ -19,6 +19,8 @@ pub struct Ctx {
     pub searching: bool = false
     pub width: f32 = 0.0
     pub height: f32 = 0.0
+    /// What "while you were away" keeps off, as last laid out.
+    pub away_room: next.away.Room = next.away.Room {}
     pub fields: Fields = Fields {}
     /// The frame's time, for `kit.Hold`.
     pub now_ns: u64 = 0

@@ -799,6 +799,15 @@ pub fn Frame.searched(f: Frame, w: ui.Scene<Msg>) -> f32 {
 priv fn Frame.follow_away(mut f: Frame, mut w: ui.Scene<Msg>, pull: f32) {
     let a = f.c.model.away
     if a.id == 0 { return }
+    // Where the lines are now; the beads are placed again when that has moved. Only on Home at rest.
+    if f.page == f.home && pull < 0.5 && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 {
+        let room = next.away.Room { known: true, mark_half: MARK_APART * f.pages.len().to_f32() * 0.5, mark_up: MARK_DOCKED }
+        next.lines.taken(f.screens.lines, f.c, w, mut room)
+        if !next.away.same(room, f.c.away_room) {
+            f.c.away_room = room
+            w.invalidate()
+        }
+    }
     let id = next.away.node()
     if w.rect_of(id).is_none() { return }
     next.home.move_to(mut w, id, .X, (f.home.to_f32() - f.at(w)) * f.c.width)

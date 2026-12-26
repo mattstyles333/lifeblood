@@ -16,6 +16,70 @@ pub struct Slice {
     pub on: bool = false
 }
 
+/// What the last layout says is taken: the lines and the quote, which keep their words and their taps, and the page
+/// marks, `mark_half` either side of the middle and `mark_up` above the navigation bar.
+@derive(Copy)
+pub struct Room {
+    /// Home has been measured. Until then nothing is placed, or it would show over a line and then leave.
+    pub known: bool = false
+    pub rects: [ui.Rect; 8] = [ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }; 8]
+    pub n: u64 = 0
+    pub mark_half: f32 = 0.0
+    pub mark_up: f32 = 0.0
+}
+
+/// Whether `a` and `b` are the same, to half a point.
+pub fn same(a: Room, b: Room) -> bool {
+    if a.known != b.known || a.n != b.n || a.mark_half != b.mark_half { return false }
+    for i in 0..a.n {
+        let (p, q) = (a.rects[i], b.rects[i])
+        if std.f32.abs(p.x - q.x) > 0.5 || std.f32.abs(p.y - q.y) > 0.5 || std.f32.abs(p.w - q.w) > 0.5 || std.f32.abs(p.h - q.h) > 0.5 { return false }
+    }
+    true
+}
+
+/// The free height round something `tall` whose top is `top`, between the lines above and below it.
+priv fn between(room: Room, x: f32, wide: f32, top: f32, tall: f32) -> (f32, f32) {
+    let (lo, hi): (f32, f32) = (0.0, 1000000.0)
+    for i in 0..room.n {
+        let r = room.rects[i]
+        if r.x >= x + wide || r.x + r.w <= x { continue }
+        if r.y + r.h * 0.5 < top + tall * 0.5 { lo = std.num.max<f32>(lo, r.y + r.h) }
+        else { hi = std.num.min<f32>(hi, r.y) }
+    }
+    (lo, hi)
+}
+
+/// Where the content and its touch box go: the content's top, and the box's top and height.
+struct Fit { top: f32, hit: f32, tall: f32 }
+
+/// The content where it was meant to go, or up to `NUDGE` from there, clear of every line, the page marks and the dock.
+/// The box is a finger's height where the lines leave one.
+priv fn fit(c: next.Ctx, x: f32, wide: f32, meant: f32, tall: f32, in_marks_row: bool) -> Option<Fit> {
+    let room = c.away_room
+    let foot = c.height - c.bottom
+    // Beside the page marks the words may stand as low as their row reaches; anything else stays above the dock.
+    let low = if in_marks_row { foot - room.mark_up + MARKS_ROW } else { foot - next.dock.HEIGHT }
+    let middle = c.width * 0.5
+    let over_marks = x < middle + room.mark_half && x + wide > middle - room.mark_half
+    let limit = if over_marks && room.mark_half > 0.0 { std.num.min<f32>(low, foot - room.mark_up - 6.0) } else { low }
+    let (lo, hi) = between(room, x, wide, meant, tall)
+    let end = std.num.min<f32>(hi, limit)
+    if end - lo < tall { return .None }
+    let top = std.num.clamp(meant, lo, end - tall)
+    if std.f32.abs(top - meant) > NUDGE { return .None }
+    // The box may reach over the marks, which take no touches.
+    let most = std.num.min<f32>(hi, if in_marks_row { low } else { low + kit.TOUCH })
+    let high = std.num.max<f32>(std.num.min<f32>(kit.TOUCH, most - lo), tall)
+    let hit = std.num.clamp(top - (high - tall) * 0.5, lo, std.num.max<f32>(most - high, lo))
+    .Some(Fit { top, hit, tall: high })
+}
+
+const NUDGE: f32 = 24.0
+/// How far under the middle of the page marks the words beside them may reach: clear of the dock's first row.
+const MARKS_ROW: f32 = 24.0
+/// The smallest the words get beside the page marks.
+const LEAST_WORDS: f32 = 13.0
 const BEAD: f32 = 18.0
 const HELD: f32 = 24.0
 const GAP: f32 = 4.0
@@ -192,41 +256,72 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let said = words(a)
         let font = label_font(look)
         let label = if said.is_empty() { 0.0 } else { v.measure_text(said, font) + 4.0 }
+        if !c.away_room.known { return }
         let at = place(c, beads, label)
         let roll = gone * c.width
         if held && him_on {
             let (x, y) = hand(c)
-            v.col("held", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - HELD * 0.5 + roll, top: y - HELD * 0.5 } }) { mut v =>
-                bead(mut v, look, "bead", HELD, true)
+            // Not over a line's words.
+            let (lo, hi) = between(c.away_room, x - HELD * 0.5, HELD, y - HELD * 0.5, HELD)
+            if lo <= y - HELD * 0.5 && hi >= y + HELD * 0.5 {
+                v.col("held", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - HELD * 0.5 + roll, top: y - HELD * 0.5 } }) { mut v =>
+                    bead(mut v, look, "bead", HELD, true)
+                }
             }
         }
         if n == 0 { return }
-        let wide = if at.under { std.num.max<f32>(beads, label) } else { beads + (if label > 0.0 { WORDS_GAP + label } else { 0.0 }) }
-        let top = std.num.max<f32>(at.y - BEAD * 0.5, 0.0)
+        let wide = if at.under { std.num.max<f32>(beads, label) } else { beads + (if label > 0.0 && beads > 0.0 { WORDS_GAP } else { 0.0 }) + label }
+        let line = if said.is_empty() { 0.0 } else { font.line_height }
+        let row = std.num.max<f32>(BEAD + 3.0, line)
+        let tall = if at.under && !said.is_empty() { BEAD + 3.0 + 4.0 + line } else { row }
+        let meant = std.num.max<f32>(at.y - BEAD * 0.5, 0.0)
         // Words first where the beads are next to him on the right.
         let before = !at.under && look.stage is .Cast
-        v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(at.x, 0.0) + roll, top: std.num.max<f32>(top - 8.0, 0.0) } }) { mut v =>
-            v.stack("hold", ui.Box { w: .Fixed { pt: wide }, h: .Hug, min_h: kit.TOUCH }) { mut v =>
-                if !said.is_empty() {
-                    let none = ui.Color.clear()
-                    let st = v.style(ui.Style {
-                        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
-                        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
-                        radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
-                    })
-                    v.button_box("go", "$said. Opens Sessions", .Fill, .Fill, st, .Away)
-                }
-                v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: 8.0, bottom: 8.0 }, gap: 4.0 }) { mut v =>
-                    v.row("line", ui.Box { w: .Fill, h: .Hug, gap: WORDS_GAP, align: .Center }) { mut v =>
-                        if before && !said.is_empty() { word(mut v, look, said, font, label) }
-                        v.row("beads", ui.Box { w: .Fixed { pt: beads }, h: .Hug, gap: GAP }) { mut v =>
-                            for i in 0..n { bead(mut v, look, "bead$i", BEAD, i < red_down) }
+        if fit(c, std.num.max<f32>(at.x, 0.0), wide, meant, tall, false) is .Some(f) {
+            group(mut v, look, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
+            return
+        }
+        // No room: the beads leave and only the words stay, left of the page marks, as small as that takes.
+        if said.is_empty() { return }
+        let free = c.width * 0.5 - c.away_room.mark_half - 14.0
+        let size = std.num.min<f32>(font.size_pt, font.size_pt * (free - 4.0) / std.num.max<f32>(label - 4.0, 1.0))
+        if size < LEAST_WORDS { return }
+        let small = ui.Font { size_pt: size, line_height: size * 1.3, ..font }
+        let short = v.measure_text(said, small) + 4.0
+        let mid = c.height - c.bottom - c.away_room.mark_up
+        if fit(c, 10.0, short, mid - small.line_height * 0.5, small.line_height, true) is .Some(f) {
+            group(mut v, look, said, f, 10.0, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
+        }
+    }
+}
+
+struct Shown { n: u64, red_down: u64, beads: f32, label: f32, font: ui.Font, before: bool, under: bool }
+
+/// The beads and their words in their touch box.
+priv fn group(mut v: ui.View<next.lines.Msg>, look: kit.Look, said: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
+    v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x + roll, top: f.hit } }) { mut v =>
+        v.stack("hold", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: f.tall } }) { mut v =>
+            if !said.is_empty() {
+                let none = ui.Color.clear()
+                let st = v.style(ui.Style {
+                    bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
+                    color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+                    radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+                })
+                v.button_box("go", "$said. Opens Sessions", .Fill, .Fill, st, .Away)
+            }
+            v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: std.num.max<f32>(f.top - f.hit, 0.0) }, gap: 4.0 }) { mut v =>
+                v.row("line", ui.Box { w: .Fill, h: .Hug, gap: WORDS_GAP, align: .Center }) { mut v =>
+                    if s.before && !said.is_empty() { word(mut v, look, said, s.font, s.label) }
+                    if s.n > 0 {
+                        v.row("beads", ui.Box { w: .Fixed { pt: s.beads }, h: .Hug, gap: GAP }) { mut v =>
+                            for i in 0..s.n { bead(mut v, look, "bead$i", BEAD, i < s.red_down) }
                         }
-                        if !before && !at.under && !said.is_empty() { word(mut v, look, said, font, label) }
                     }
-                    if at.under && !said.is_empty() { word(mut v, look, said, font, label) }
-                    v.decorative()
+                    if !s.before && !s.under && !said.is_empty() { word(mut v, look, said, s.font, s.label) }
                 }
+                if s.under && !said.is_empty() { word(mut v, look, said, s.font, s.label) }
+                v.decorative()
             }
         }
     }

@@ -208,8 +208,16 @@ def render(o, viewer, scene_render, conf, out, tag):
         args = [viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames]
         got = run(args, env=dict(env, DESK_LIGHT=light))
         room = next((l.split()[2:] for l in got.splitlines() if l.startswith("DESK_TOLD pet ")), None)
-        if "DESK_S_AWAY" in env and room and float(room[0]) > 0:
-            got = run(args, env=dict(env, DESK_LIGHT=light, DESK_TOP=room[0], DESK_TALL=room[1], DESK_ACROSS=room[3]))
+        if "DESK_S_AWAY" in env and room:
+            again = {}
+            if float(room[0]) > 0:
+                again.update(DESK_TOP=room[0], DESK_TALL=room[1], DESK_ACROSS=room[3])
+            taken = next((l.split()[2:] for l in got.splitlines() if l.startswith("DESK_TOLD room ")), None)
+            if taken:
+                again.update(DESK_ROOM=taken[0], DESK_ROOM_HALF=taken[1], DESK_ROOM_UP=taken[2])
+                for i, rect in enumerate(taken[3:]):
+                    again[f"DESK_ROOM{i // 4}{'XYWH'[i % 4]}"] = rect
+            got = run(args, env=dict(env, DESK_LIGHT=light, **again))
         if not shot.exists():
             sys.exit("no picture from the interface:\n" + got)
         for line in got.splitlines():
