@@ -1,8 +1,8 @@
 package com.folio.launcher.next
 
-import com.folio.launcher.data.PlaceState
 import com.folio.launcher.hub.Sky
 import com.folio.launcher.hub.Weather
+import com.folio.launcher.places.PlaceState
 
 /**
  * What the scene is told of the weather and the music, as `OpagentAmbience`'s fields in order: rain, snow, cloud, fog,
