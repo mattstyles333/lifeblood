@@ -17,6 +17,8 @@ pub struct Ctx {
     pub fields: Fields = Fields {}
     /// The frame's time, for `kit.Hold`.
     pub now_ns: u64 = 0
+    /// The control under the finger as a tick begins, for `kit.Hold`. `look.held` is the one last drawn.
+    pub pressed: ui.Id = ui.NO_KEY
     /// The wall clock at the last event, in milliseconds since 1970.
     pub wall_ms: u64 = 0
     /// The name of the TalkBack action that an `Act` stands for.

@@ -387,7 +387,7 @@ pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmd
                 cmds.after(std.time.millis(5000), .Forget { turn: s.turn })
             }
             if step is .Down { item } { s.asked = 0 }
-            if s.hold.on(step, c.now_ns, mut cmds, |item| removable(slice, item), |x| .Hold(x)) is .Some(item) {
+            if s.hold.on(step, c.now_ns, mut cmds, |item| removable(slice, item), |x| .Hold(x), .Some(c.pressed)) is .Some(item) {
                 s.asked = 0
                 s.sent = true
                 if item == OPENCODE { out.send(.Disconnect { which: "opencode" }) }

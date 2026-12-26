@@ -412,7 +412,7 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     if bare && on_clock && app.frame.page == app.frame.home {
         app.frame.out.send(.Buzz { kind: "hold" })
         // A drag after the hold turns no page and pulls past no end.
-        app.frame.finger.mode = .Spent
+        app.frame.spend(mut app.surface.inner.window)
         app.frame.go(mut app.surface.inner.window, "settings")
         return
     }
@@ -420,6 +420,7 @@ priv fn App.held(mut app: App, x: f32, y: f32) needs { Host } {
     if bare && app.frame.pages[app.frame.page] is .Settings && app.frame.finger.id.is_none() && !app.frame.finger.caught {
         app.frame.c.counting = !app.frame.c.counting
         app.frame.out.send(.Buzz { kind: "hold" })
+        app.frame.spend(mut app.surface.inner.window)
         app.surface.inner.window.invalidate()
     }
     // A hold on empty home is the ringer's: under no control, not on the dock or the clock, with nothing over the page.
@@ -517,6 +518,8 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
 }
 
 priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Host, ui.WindowHost } {
+    // Timers run in here. A hold fires only while its button is still the one pressed.
+    app.frame.c.pressed = app.surface.inner.window.pressed()
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, app.surface.inner.window.now_ns)
     app.frame.finger_tick(ev.t_ns)

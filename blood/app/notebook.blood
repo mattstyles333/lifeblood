@@ -577,6 +577,9 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
 pub fn grabs(_s: State, _c: next.Ctx, _id: ui.Id, _axis: next.gesture.Axis) -> bool { false }
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(s: State, _c: next.Ctx, id: ui.Id) -> bool { id == talk_id() && idle(s.slice.mic) }
+
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     if t.phase is .Edit {
         if c.fields.text("note") != s.sent { s.unsaved = false }

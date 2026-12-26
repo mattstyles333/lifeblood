@@ -196,6 +196,9 @@ const TO_SOUND: str = "Ringer to sound"
 const TO_VIBRATE: str = "Ringer to vibrate"
 const TO_SILENT: str = "Ringer to silent"
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(_s: State, _c: next.Ctx, id: ui.Id) -> bool { id == play_id() }
+
 /// A hold on play opens the player, as TalkBack's action on it does.
 pub fn touch(mut _s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     if t.id == play_id() && (t.phase is .Hold || (t.phase is .Act && c.action == OPEN)) {

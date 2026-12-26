@@ -752,7 +752,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             let ready = live(s) && a.approvable && s.read
             let by = match step { .Tap { .. } => "reader", _ => "" }
             // Only the request that was under the finger from press to release, and still is.
-            let fired = s.hold.on(step, c.now_ns, mut cmds, |item| ready && item == serial, |x| .Hold(x))
+            let fired = s.hold.on(step, c.now_ns, mut cmds, |item| ready && item == serial, |x| .Hold(x), .Some(c.pressed))
             if fired is .None { return }
             s.sent = a.id.clone()
             s.refused = false

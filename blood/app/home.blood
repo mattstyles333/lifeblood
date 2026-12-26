@@ -210,6 +210,9 @@ const SEARCH: str = "Search"
 const ASK: str = "Ask"
 const SETTINGS: str = "Open Settings"
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { !c.model.home.clock && id == heading(c) }
+
 pub fn touch(mut _s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     if t.phase is .Hold && !c.model.home.clock && t.id == heading(c) {
         out.send(.Buzz { kind: "hold" })

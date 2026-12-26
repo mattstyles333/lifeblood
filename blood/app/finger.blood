@@ -100,13 +100,13 @@ pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_n
     // A second press must not swallow the first one's end: a held recording waits for it.
     if f.finger.mode is .Given { f.tell(.Cancel, 0.0, 0.0) }
     let taps = f.finger.taps
-    if w.pressed() != ui.Id.none() && f.is_leaving(owner(w, w.pressed())) { ui.android.cancel(mut w) }
+    if w.pressed() != ui.Id.none() && f.is_leaving(owner(w, w.pressed())) { f.take_press(mut w) }
     let id = w.pressed()
     let who = if owner(w, id) is .Some(s) { s } else { f.under(w, x, y) }
     f.finger = Finger { mode: .Watch, x, y, id, who, taps }
     f.finger.track.add(x, y, t_ns)
     f.finger.caught = stopped
-    if stopped { ui.android.cancel(mut w) }
+    if stopped { f.take_press(mut w) }
     if f.top_layer() is .Some(_) { return false }
     let at = f.at(w)
     if std.f32.abs(at - f.page.to_f32()) * f.c.width > 1.0 {
@@ -116,7 +116,7 @@ pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_n
         f.finger.caught = true
         f.take_sheet(mut w)
     }
-    if f.finger.caught { ui.android.cancel(mut w) }
+    if f.finger.caught { f.take_press(mut w) }
     // Lists elsewhere need the shell's own scrolling and its coasting. On the closed home page nothing scrolls, so the
     // sheet can start before the shell's slop is used up.
     f.finger.all = f.page == f.home && f.sheet == 0.0 && !w.has_pointer_capture()
@@ -168,7 +168,8 @@ pub fn Frame.end_sign(f: Frame, mut v: ui.View<Msg>) {
     let armed = std.f32.abs(past) >= END_PULL
     let name = if past < 0.0 { "Google" } else { f.c.model.home.ai.clone() }
     let words = if armed { "Release for $name" } else { "Pull for $name" }
-    let over = v.style(ui.Style { overlay: true, transition: .Snap })
+    // Only a sign: an overlay blocks everything under it unless told not to.
+    let over = v.style(ui.Style { overlay: true, blocks_input: false, transition: .Snap })
     v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .Center, style: over }) { mut v =>
         v.row("side", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             if past > 0.0 { v.spacer("left", .Fill, .Fixed { pt: 1.0 }) }
@@ -211,7 +212,7 @@ priv fn Frame.tell(mut f: Frame, phase: Phase, vx: f32, vy: f32) {
 
 /// Decides what the finger moves, now that its direction is clear.
 priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
-    ui.android.cancel(mut w)
+    f.take_press(mut w)
     f.finger.taps.forget()
     // A drag to the left off an app icon or a line turns the page: only to the right hides.
     let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
@@ -387,7 +388,7 @@ pub fn Frame.drop_finger(mut f: Frame, mut w: ui.Scene<Msg>) {
     let mode = f.finger.mode
     if mode is .Idle | .Spent { return }
     f.finger_up(mut w, 0.0, 0.0, true, w.now_ns)
-    ui.android.cancel(mut w)
+    f.take_press(mut w)
     // The real finger may still be down.
     f.finger.mode = .Spent
 }
@@ -395,14 +396,35 @@ pub fn Frame.drop_finger(mut f: Frame, mut w: ui.Scene<Msg>) {
 /// What lies under the finger is another thing now, as when an app was installed: neither a tap nor a hold is meant for it.
 pub fn Frame.forget_press(mut f: Frame, mut w: ui.Scene<Msg>) {
     if !(f.finger.mode is .Watch) { return }
-    ui.android.cancel(mut w)
+    f.take_press(mut w)
     f.finger.mode = .Spent
 }
 
-/// The shell saw a long press. Whoever is under the finger has it from now on.
+/// A control that follows its own press, as a hold to approve does, is told that it lost the finger. The engine's
+/// `cancel` alone calls no one, and a hold's clock would run on.
+pub fn Frame.drop_drag(mut f: Frame, mut w: ui.Scene<Msg>) {
+    if w.is_dragging() { w.input(mut f, .Cancel) }
+}
+
+/// Nothing under the finger may tap or go on holding.
+priv fn Frame.take_press(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.drop_drag(mut w)
+    ui.android.cancel(mut w)
+}
+
+/// A hold has done something: the same press does nothing more, tap or drag.
+pub fn Frame.spend(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.take_press(mut w)
+    f.finger.taps.forget()
+    f.finger.mode = .Spent
+}
+
+/// The shell saw a long press. Where a hold does something, whoever is under the finger has it from now on. Everywhere
+/// else the press goes on, and the lift taps.
 pub fn Frame.finger_held(mut f: Frame, mut w: ui.Scene<Msg>) {
     // A control that follows its own press, like a hold to approve, keeps it.
     if !(f.finger.mode is .Watch) || w.has_pointer_capture() { return }
+    if !f.screens.holds(f.finger.who, f.c, f.finger.id) { return }
     ui.android.cancel(mut w)
     f.finger.taps.forget()
     f.finger.mode = .Given

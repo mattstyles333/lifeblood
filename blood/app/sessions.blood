@@ -374,6 +374,9 @@ pub fn grabs(s: State, _c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool
 /// The frame redraws after a move it is asked for; writing to no field is the one that changes nothing else.
 priv fn redraw(mut out: next.Out) { out.go(.Write { field: "", text: "" }) }
 
+/// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
+pub fn holds(s: State, _c: next.Ctx, id: ui.Id) -> bool { under(s.board, id).is_some() }
+
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     match t.phase {
         .Hold => {

@@ -21,6 +21,8 @@ pub enum Msg {
     Down { key: Stepped, up: bool }
     Lift
     Repeat { turn: u32 }
+    /// The finger lifted off a stepper it had not slid from.
+    Release { key: Stepped, up: bool }
 }
 
 @derive(Copy, Eq)
@@ -278,15 +280,19 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
             s.quiet_until = c.now_ns + QUIET_NS
             command(mut out, "{\"do\":\"gym_rest_skip\"}")
         }
-        .Step { key, up } => {
-            if s.repeated { s.repeated = false }
-            else { s.step(key, up) }
-        }
+        // TalkBack's press. A finger's is `Down`, then `Release`: the engine clicks nothing that follows a drag.
+        .Step { key, up } => s.step(key, up)
         .Down { key, up } => {
             s.holding = .Some((key, up))
             s.repeated = false
             s.turn = s.turn.wrapping_add(1u32)
             cmds.after(std.time.millis(REPEAT_AFTER_MS), .Repeat { turn: s.turn })
+        }
+        .Release { key, up } => {
+            // One step for a short press. None after a repeat, or once it has slid off.
+            if s.holding is .Some((held, way)) && held == key && way == up && !s.repeated { s.step(key, up) }
+            s.holding = .None
+            s.turn = s.turn.wrapping_add(1u32)
         }
         .Lift => {
             s.holding = .None

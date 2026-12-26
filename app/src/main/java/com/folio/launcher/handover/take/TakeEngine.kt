@@ -54,6 +54,8 @@ internal data class TakeUi(
     /** Part ids being copied or done. */
     val parts: Map<String, String> = emptyMap(),
     val refused: String = "",
+    /** A press is waiting on an answer; the screen says so and takes no second one. */
+    val asking: Boolean = false,
     /** What a move that has arrived still waits for; "" while it isn't worth saying. */
     val waiting: String = "",
     /** Bumped when something saved for the screens changed. */
@@ -108,6 +110,7 @@ internal class TakeEngine(private val app: FolioApp) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val finishing = Mutex()
     private var import: Job? = null
+    private var back: Job? = null
     private var finisher: Job? = null
 
     /** A refused placing whose removal couldn't be written down (a full phone). */
@@ -410,42 +413,68 @@ internal class TakeEngine(private val app: FolioApp) {
 
     /** The held press in Settings. */
     fun returnToOpagent() {
-        scope.launch {
+        if (back?.isActive == true) return
+        ui.update { it.copy(asking = true) }
+        back = scope.launch {
             finishing.withLock {
-                if (Handover.restarting) return@withLock Handover.say()
-                val record = Handover.record() ?: return@withLock
-                if (record.state != HandoverState.ACTIVE || store.since.isEmpty()) return@withLock
-                ui.update { it.copy(refused = "") }
-                // One last sync; what still isn't sent stays here.
-                withTimeoutOrNull(SYNC_LIMIT_MS) {
-                    runCatching { app.hubOrNull?.sync("manual", background = false) }
-                }
-                val reply = client.call("state")
-                val answer = (reply as? GiverReply.Answer)?.answer
-                val refused = when {
-                    reply == GiverReply.Gone -> "gone"
-                    reply == GiverReply.Disabled -> "disabled"
-                    answer == null || answer.state == "UNREADABLE" -> "other"
-                    answer.state != HandoverState.HANDED.name || answer.epoch != record.epoch -> "not_handed"
-                    Handover.apply(HandoverEvent.BeginReturn(HandoverState.HANDED, answer.epoch))
-                        !is HandoverOutcome.Done -> {
-                        if (Handover.restarting) Handover.say()
-                        "other"
+                try {
+                    if (Handover.restarting) return@withLock Handover.say()
+                    val record = Handover.record()
+                    if (record?.state != HandoverState.ACTIVE) return@withLock dropped("state")
+                    if (store.since.isEmpty()) return@withLock dropped("since")
+                    ui.update { it.copy(refused = "") }
+                    // One last sync; what still isn't sent stays here.
+                    withTimeoutOrNull(SYNC_LIMIT_MS) {
+                        runCatching { app.hubOrNull?.sync("manual", background = false) }
                     }
-                    else -> ""
+                    val reply = client.call("state")
+                    val answer = (reply as? GiverReply.Answer)?.answer
+                    val refused = when {
+                        reply == GiverReply.Gone -> "gone"
+                        reply == GiverReply.Disabled -> "disabled"
+                        answer == null || answer.state == "UNREADABLE" -> "other"
+                        answer.state != HandoverState.HANDED.name || answer.epoch != record.epoch -> "not_handed"
+                        Handover.apply(HandoverEvent.BeginReturn(HandoverState.HANDED, answer.epoch))
+                            !is HandoverOutcome.Done -> {
+                            if (Handover.restarting) Handover.say()
+                            "other"
+                        }
+                        else -> ""
+                    }
+                    if (refused.isNotEmpty()) ui.update { it.copy(refused = refused) } else stopWork(app)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Telemetry.warn("handover.press", attrs = mapOf("error" to e.javaClass.simpleName))
+                    ui.update { it.copy(refused = "other") }
                 }
-                if (refused.isNotEmpty()) ui.update { it.copy(refused = refused) } else stopWork(app)
             }
             finish()
-        }
+        }.also(::answered)
+    }
+
+    /** However a press ends, its wait ends with it. */
+    private fun answered(job: Job) {
+        job.invokeOnCompletion { ui.update { it.copy(asking = false) } }
+    }
+
+    private fun dropped(code: String) {
+        Telemetry.warn("handover.press.dropped", attrs = mapOf("code" to code))
+    }
+
+    private fun unexpected(e: Exception) {
+        Telemetry.warn("handover.press", attrs = mapOf("error" to e.javaClass.simpleName))
+        blocked("busy")
     }
 
     /** "Bring everything over", and "Try again". */
     fun bring() {
         if (import?.isActive == true) return
         freshAsked = false
+        ui.update { it.copy(asking = true) }
         // Stopped or ended: a freeze that is still owed an end gets it.
         import = scope.launch { finishing.withLock { runImport() } }.also { job ->
+            answered(job)
             job.invokeOnCompletion { finish() }
         }
     }
@@ -460,28 +489,42 @@ internal class TakeEngine(private val app: FolioApp) {
     }
 
     fun startFresh() {
+        if (import?.isActive == true) return
         freshAsked = true
-        scope.launch {
+        ui.update { it.copy(asking = true) }
+        import = scope.launch {
             finishing.withLock {
-                if (Handover.record()?.state != HandoverState.NEW) return@withLock
-                ui.update { it.copy(blocked = "") }
-                val reply = client.call("state")
-                val giver = (reply as? GiverReply.Answer)?.let { a ->
-                    HandoverState.entries.firstOrNull { it.name == a.answer.state }
+                try {
+                    runFresh()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    unexpected(e)
                 }
-                // Installed but no answer, or an unreadable record: it may have handed over.
-                if (reply == GiverReply.Disabled) return@withLock blocked("disabled")
-                if (reply == GiverReply.Dead || reply is GiverReply.Answer && giver == null) return@withLock blocked("busy")
-                val done = Handover.apply(HandoverEvent.StartFresh(lifebloodEmpty(app), giver))
-                when {
-                    done is HandoverOutcome.Done -> store.show("")
-                    done == HandoverOutcome.Refused(HandoverRefusal.HANDED) -> blocked("handed")
-                    done == HandoverOutcome.Refused(HandoverRefusal.NOT_EMPTY) -> blocked("has_data")
-                    else -> blocked("busy")
-                }
-                changed()
             }
+        }.also(::answered)
+    }
+
+    private suspend fun runFresh() {
+        if (Handover.record()?.state != HandoverState.NEW) return dropped("state")
+        val reply = client.call("state")
+        val giver = (reply as? GiverReply.Answer)?.let { a ->
+            HandoverState.entries.firstOrNull { it.name == a.answer.state }
         }
+        // Installed but no answer, or an unreadable record: it may have handed over.
+        if (reply == GiverReply.Disabled) return blocked("disabled")
+        if (reply == GiverReply.Dead || reply is GiverReply.Answer && giver == null) return blocked("busy")
+        val done = Handover.apply(HandoverEvent.StartFresh(lifebloodEmpty(app), giver))
+        when {
+            done is HandoverOutcome.Done -> {
+                store.show("")
+                ui.update { it.copy(blocked = "") }
+            }
+            done == HandoverOutcome.Refused(HandoverRefusal.HANDED) -> blocked("handed")
+            done == HandoverOutcome.Refused(HandoverRefusal.NOT_EMPTY) -> blocked("has_data")
+            else -> blocked("busy")
+        }
+        changed()
     }
 
     /** From "blocked" or "failed" to "welcome". */
@@ -522,24 +565,34 @@ internal class TakeEngine(private val app: FolioApp) {
     }
 
     private suspend fun runImport() {
-        if (Handover.role != HandoverRole.TAKER || Handover.record()?.state != HandoverState.NEW) return
-        store.show("")
-        ui.update { it.copy(blocked = "", share = 0f, parts = emptyMap(), stoppable = false) }
-        changed()
-        // An earlier import's freeze may still stand.
-        unfreezeOwed()
-        if (!lifebloodEmpty(app)) return blocked("has_data")
-        val why = blockedBy(client.call("state"))
-        if (why.isNotEmpty()) return blocked(why)
-        askNotifications()
+        if (Handover.role != HandoverRole.TAKER) return dropped("role")
+        if (Handover.record()?.state != HandoverState.NEW) return dropped("state")
         val epoch = SecureRandom().nextLong().ushr(1).coerceAtLeast(1L)
-        drop()
-        // Saved before the freeze, so a death after it knows which one to end.
-        if (Handover.apply(HandoverEvent.BeginCopy(epoch, empty = true)) !is HandoverOutcome.Done) return blocked("busy")
-        ui.update { it.copy(stoppable = true) }
-        TakeNotice.show(app, "Lifeblood is bringing everything over")
+        try {
+            // The pressed screen stays, saying it is asking, until there is an answer.
+            ui.update { it.copy(share = 0f, parts = emptyMap(), stoppable = false) }
+            // An earlier import's freeze may still stand.
+            unfreezeOwed()
+            if (!lifebloodEmpty(app)) return blocked("has_data")
+            val why = blockedBy(client.call("state"))
+            if (why.isNotEmpty()) return blocked(why)
+            askNotifications()
+            drop()
+            // Saved before the freeze, so a death after it knows which one to end.
+            if (Handover.apply(HandoverEvent.BeginCopy(epoch, empty = true)) !is HandoverOutcome.Done) {
+                return blocked("busy")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return unexpected(e)
+        }
         var staged = false
         try {
+            store.show("")
+            ui.update { it.copy(blocked = "", stoppable = true, asking = false) }
+            changed()
+            TakeNotice.show(app, "Lifeblood is bringing everything over")
             val items = copy(epoch)
             // Still frozen for us, or what was copied may already be stale.
             val now = (client.call("state", epoch) as? GiverReply.Answer)?.answer ?: throw Failed("opagent")

@@ -52,7 +52,8 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         kit.text(mut v, look, "unsent", .Body, unsent(x))
         kit.text(mut v, look, "stays", .Body, "What you changed or added here doesn't go back. Things you ticked today may be reminded again.", .Soft)
         if x.refused != "" { kit.text(mut v, look, "refused", .Body, refusal(x.refused), .Accent) }
-        kit.hold_button(mut v, look, "back", "Hold to go back to Opagent", 1, s.hold, |step| .Hold(step))
+        if x.asking { kit.text(mut v, look, "asking", .Body, next.handover.ASKING, .Soft) }
+        else { kit.hold_button(mut v, look, "back", "Hold to go back to Opagent", 1, s.hold, |step| .Hold(step)) }
     }
 }
 
@@ -60,7 +61,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: ne
     match m {
         .Hold(step) => {
             let there = s.slice.since != ""
-            if s.hold.on(step, c.now_ns, mut cmds, |_item| there, |x| .Hold(x)) is .Some(_) { out.send(next.handover.command("return")) }
+            if s.hold.on(step, c.now_ns, mut cmds, |_item| there, |x| .Hold(x), .Some(c.pressed)) is .Some(_) { out.send(next.handover.command("return")) }
         }
     }
 }

@@ -8,6 +8,8 @@ pub enum Screen { Home, Lines, Playback, Dock, Apps, Sessions, Notebook, Feed, D
 pub enum Msg {
     /// A tap beside the open app sheet.
     Away
+    /// A tap on the sheet's blank ground.
+    Rest
     Home(next.home.Msg)
     Lines(next.lines.Msg)
     Playback(next.playback.Msg)
@@ -177,6 +179,7 @@ pub fn pass<Child, Parent>(move from: ui.Cmds<Child>, mut to: ui.Cmds<Parent>, w
 pub fn Screens.on(mut s: Screens, c: Ctx, m: Msg, mut cmds: ui.Cmds<Msg>, mut out: Out) {
     match m {
         .Away => out.go(.Sheet { open: false })
+        .Rest => ()
         .Pet(it) => match it {
             // Opened as from the Sessions page.
             .Open { n } => {
@@ -333,6 +336,21 @@ pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture
         .Onboarding => next.onboarding.grabs(s.onboarding, c, id, axis)
         .Handover => next.handover.grabs(s.handover, c, id, axis)
         .Pet => false
+    }
+}
+
+/// Whether a hold on `id` does something on this screen. Every screen with a `.Hold` in its `touch` is named here.
+pub fn Screens.holds(s: Screens, which: Screen, c: Ctx, id: ui.Id) -> bool {
+    match which {
+        .Home => next.home.holds(s.home, c, id)
+        .Playback => next.playback.holds(s.playback, c, id)
+        .Dock => next.dock.holds(s.dock, c, id)
+        .Apps => next.apps.holds(s.apps, c, id)
+        .Sessions => next.sessions.holds(s.sessions, c, id)
+        .Notebook => next.notebook.holds(s.notebook, c, id)
+        .Search => next.search.holds(s.search, c, id)
+        .Ringer => next.ringer.holds(s.ringer, c, id)
+        _ => false
     }
 }
 
