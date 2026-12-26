@@ -386,18 +386,24 @@ pub fn Screens.actions(s: Screens, c: Ctx) -> Vec<ui.android.ReaderAction> {
     list
 }
 
-/// A microphone is open, on whatever page.
-pub fn Screens.listening(s: Screens) -> bool { next.search.mic_open(s.search) || next.notebook.mic_open(s.notebook) }
+/// A microphone is open. `told` is the page the shell was last told: it ends Notebook's recording as soon as it hears
+/// of another, and Notebook's word of that may never come.
+pub fn Screens.listening(s: Screens, told: str) -> bool {
+    next.search.mic_open(s.search) || (told == Screen.Notebook.name() && next.notebook.mic_open(s.notebook))
+}
 
-/// The status lines of what is on top, and a name for it: `layer` over `page`. `asked` is what Ask's field holds.
-pub fn Screens.status(s: Screens, page: Screen, layer: Option<u64>, asked: str) -> (str, Vec<str>) {
+/// The status lines of what is on top, and a name for it: `layer` over `page`. The last are those up but not drawn.
+pub fn Screens.status(s: Screens, page: Screen, layer: Option<u64>, c: Ctx) -> (str, Vec<str>, Vec<str>) {
     if layer is .Some(rank) {
-        if rank == Layer.Search.rank() { return ("search ${next.search.tab_of(s.search)}", next.search.status(s.search)) }
-        if rank == Layer.Ask.rank() { return ("ask", next.ask.status(s.ask, asked)) }
-        if rank == Layer.Docket.rank() { return ("docket ${s.docket.at.open}", next.docket.status(s.docket)) }
-        return ("", [])
+        if rank == Layer.Search.rank() { return ("search ${next.search.tab_of(s.search)}", next.search.status(s.search), []) }
+        if rank == Layer.Ask.rank() { return ("ask", next.ask.status(s.ask, c.fields.text("ask")), []) }
+        if rank == Layer.Docket.rank() { return ("docket ${s.docket.at.open}", next.docket.status(s.docket), []) }
+        return ("", [], [])
     }
-    if page is .Notebook { return ("notebook", next.notebook.status(s.notebook)) }
-    if page is .Sessions { return ("sessions", next.sessions.status(s.sessions)) }
-    ("", [])
+    if page is .Notebook {
+        let (lines, hidden) = next.notebook.status(s.notebook, c)
+        return ("notebook", lines, hidden)
+    }
+    if page is .Sessions { return ("sessions", next.sessions.status(s.sessions), []) }
+    ("", [], [])
 }

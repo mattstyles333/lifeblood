@@ -130,8 +130,7 @@ internal class Commands(
             sessions.open(found)
             route(page, reset = false, docket = true)
         } else {
-            val why = if (state.homeLink == HomeLink.Live && !state.boardPreRead) "That session is no longer listed."
-                else "Couldn't find that session. The list hasn't been read just now."
+            val why = com.folio.launcher.next.pages.notFound(state)
             if (page.isEmpty()) {
                 Toast.makeText(activity, why, Toast.LENGTH_LONG).show()
             } else {

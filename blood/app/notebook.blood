@@ -221,7 +221,6 @@ priv fn idle(m: Mic) -> bool { !m.active && !m.writing && !m.discarded && !m.ret
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     kit.page_ground(mut v, c.look, "veil")
     let pad = c.look.page_pad
-    let typing = c.keyboard > 0.0
     let listen = s.slice.why == "" && s.slice.open is .None && s.slice.mic.active
     let box = ui.Box {
         w: .Fill, h: .Fill, gap: c.look.gap
@@ -238,8 +237,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             head(s, c, mut v)
             writer(s, c, mut v, listen)
             list(s, c, mut v)
-            // The keyboard takes the thumb's room.
-            if !listen && (!typing || !idle(s.slice.mic)) { dock(s, c, mut v) }
+            if !listen && docked(s, c) { dock(s, c, mut v) }
         }
     }
     if listen {
@@ -612,18 +610,25 @@ pub fn actions(_s: State, _c: next.Ctx, mut _list: Vec<ui.android.ReaderAction>)
 
 pub fn mic_open(s: State) -> bool { s.slice.mic.active }
 
-/// The lines a screen reader is told as they change, none of a note's: those the list draws.
-pub fn status(s: State) -> Vec<str> {
+/// The lines a screen reader is told as they change, none of a note's: those the list draws, and then those of the dock
+/// while the keyboard has its room.
+pub fn status(s: State, c: next.Ctx) -> (Vec<str>, Vec<str>) {
     let lines: Vec<str> = []
     let mic = s.slice.mic
     // Without notes to show, only why; an open note has the page to itself.
     if !s.slice.why.is_empty() {
         lines.push(s.slice.why.clone())
-        return lines
+        return (lines, [])
     }
-    if s.slice.open is .Some(_) { return lines }
+    if s.slice.open is .Some(_) { return (lines, []) }
+    let hidden: Vec<str> = []
     if mic.writing { lines.push("Writing…") }
-    if !mic.message.is_empty() { lines.push(mic.message.clone()) }
+    if !mic.message.is_empty() {
+        if docked(s, c) { lines.push(mic.message.clone()) } else { hidden.push(mic.message.clone()) }
+    }
     if s.slice.state == "failed" { lines.push("Couldn’t load notes.") }
-    lines
+    (lines, hidden)
 }
+
+/// The keyboard takes the thumb's room, unless the dock has something in hand.
+priv fn docked(s: State, c: next.Ctx) -> bool { c.keyboard <= 0.0 || !idle(s.slice.mic) }
