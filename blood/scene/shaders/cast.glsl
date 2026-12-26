@@ -22,7 +22,15 @@ precision highp int;
 #define TILT f.own[6].xy
 #define NIGHT f.own[6].z
 #define CLOUD f.own[6].w
-#define RAIN f.own[7].x
+#define RAIN f.sky.x
+// ambience.blood: the other weathers and the music. All nothing draws what was always drawn: keep each use behind an `if`.
+#define SNOW f.sky.y
+#define OVERCAST f.sky.z
+#define FOG f.sky.w
+#define SUN f.air.x
+#define WIND f.air.y
+#define PLAY f.air.z
+#define SWELL f.air.w
 #define PULSE f.own[7].y
 #define WET_CLOCK f.own[7].z
 // How far the glyph's outline is grown, in atlas texels: as the bake grew it.
@@ -32,9 +40,15 @@ const float FAT = 3.5;
 mediump vec3 pack_light(mediump vec3 c) { return sqrt(max(c, 0.0) * 0.8); }
 mediump vec3 unpack_light(mediump vec3 c) { return c * c * 1.25; }
 
-const mediump vec3 RED_DEEP = vec3(0.024, 0.0, 0.0006);
-const mediump vec3 RED = vec3(0.38, 0.0008, 0.003);
-const mediump vec3 RED_HOT = vec3(1.0, 0.010, 0.006);
+// The wine, which the music colours. `tuned` is 0 where red has to stay: what is asked of the owner.
+const mediump vec3 RED_DEEP_ = vec3(0.024, 0.0, 0.0006);
+const mediump vec3 RED_ = vec3(0.38, 0.0008, 0.003);
+const mediump vec3 RED_HOT_ = vec3(1.0, 0.010, 0.006);
+float tuned = 1.0;
+mediump vec3 wine_of(mediump vec3 own, float share) { float k = f.tune.a * tuned; return k > 0.0 ? mix(own, f.tune.rgb * share, k) : own; }
+#define RED_DEEP wine_of(RED_DEEP_, 0.030)
+#define RED wine_of(RED_, 0.42)
+#define RED_HOT wine_of(RED_HOT_, 1.0)
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 43758.5453); }
 float noise(vec2 p) {
@@ -48,8 +62,13 @@ float bump(float x, float at, float wide) { float a = (x - at) / wide; return ex
 // Warm white with a trace of rose.
 mediump vec3 window_tone() {
     mediump vec3 day = mix(vec3(1.0, 0.76, 0.62), vec3(0.74, 0.76, 0.80), CLOUD);
-    mediump vec3 tone = mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
-    return tone + tone * f.own[14].rgb; // the season's light
+    if (RAIN > 0.0) day = mix(day, vec3(0.42, 0.58, 0.86), RAIN);
+    if (SNOW > 0.0) day = mix(day, vec3(0.70, 0.84, 1.0), SNOW);
+    if (FOG > 0.0) day = mix(day, vec3(0.70, 0.74, 0.76), FOG);
+    if (SUN > 0.0) day = mix(day, vec3(1.0, 0.70, 0.38), SUN);
+    day = mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
+    if (f.tune.a > 0.0) day = mix(day, f.tune.rgb * 0.92 + 0.05, f.tune.a * 0.85);
+    return day + day * f.own[14].rgb; // the season's light
 }
 
 // ---------------------------------------------------------------- the bake

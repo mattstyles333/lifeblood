@@ -253,3 +253,22 @@ journey out from the date and the second; `voyage_bake.blood` makes the maps (20
 - **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
+
+## Weather and music
+
+`opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
+or without. A shader reads them from the shared block (`shaders/stage.glsl`): `sky` = rain, snow, cloud, fog; `air` = sun,
+wind, music playing, its slow phase; `tune` = the artwork's colour (linear, luminance bounded) and how much of it. All are
+eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
+what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
+
+Cast uses all of them. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
+
+| Look | Rain | Snow, cloud, fog, sun | Music |
+| --- | --- | --- | --- |
+| Strand | beads strung on the strands, a drip at each sag | rime on top edges; light dimming in passes; far strands lost in mist; one hard rim light | the strands take the colour and carry a slow standing wave |
+| Workshop | wet sheen on the metal, runs down the window light | snow on ledges; passing shade; haze only in the lamp's beam; a hard bar of sun | the lamp takes the colour; slow parts turn at the tempo |
+| Glass | drops that stand and run on the sheets | frosted edges; dimmed light; misted lower sheets; a sharp caustic | the light inside the sheets takes the colour and travels slowly |
+| Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
+| Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
+| Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |

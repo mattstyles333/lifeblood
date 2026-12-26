@@ -36,6 +36,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var year = 0
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
+    private var ambience: FloatArray? = null
 
     /** Between the activity's onStart and onStop, with the screen on. */
     var onScreen = false
@@ -67,6 +68,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
             it.agents(agents)
             it.year(year)
             it.pet(petInput, petPlace)
+            ambience?.let(it::ambience)
             it.state(day, calm)
         }
         context.getSystemService(PowerManager::class.java)?.addThermalStatusListener(context.mainExecutor, thermal)
@@ -146,6 +148,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         petInput = input
         petPlace = place
         loop?.pet(input, place)
+    }
+
+    fun ambience(values: FloatArray) {
+        ambience = values
+        loop?.ambience(values)
     }
 
     fun panels(values: FloatArray) {

@@ -276,6 +276,15 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             combine(themes.worn, pets.pet, ExtrasStore(app).state, fronts, looks) { worn, pet, _, _, _ -> worn to pet }
                 .collect { (worn, pet) -> if (resumed) lock.look(worn, pet) }
         }
+        // Weather and music change the whole scene, with a pet or without.
+        scope.launch {
+            combine(
+                combine(app.weather.state, app.places.states, hour) { sky, place, _ -> sky to place },
+                app.signals.musicPlaying, app.signals.musicColour, ExtrasStore(app).state,
+            ) { (sky, place), playing, colour, extras ->
+                ambienceOf(sky, place, System.currentTimeMillis(), playing, colour, extras)
+            }.distinctUntilChanged { a, b -> a.contentEquals(b) }.collect(ground::ambience)
+        }
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {

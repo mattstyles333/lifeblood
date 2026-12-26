@@ -11,6 +11,7 @@
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop, 6 Voyage), as words apart:
 //   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
+// AMBIENCE=rain,snow,cloud,fog,sun,wind[,playing,rrggbb,indoors] is the weather and the music (`OpagentAmbience`).
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
 #include <stdlib.h>
@@ -185,6 +186,13 @@ int main(int argc, char **argv) {
     opagent_scene_set_quality(scene, 1.0f, 60);
     opagent_scene_set_panels(scene, panels, panel_count);
     opagent_scene_set_stage(scene, &stage);
+    const char *air = getenv("AMBIENCE");
+    if (air && *air) {
+        OpagentAmbience a = { 0 };
+        if (sscanf(air, "%f,%f,%f,%f,%f,%f,%u,%x,%u", &a.rain, &a.snow, &a.cloud, &a.fog, &a.sun, &a.wind, &a.playing,
+                &a.colour, &a.indoors) < 6) return 2;
+        opagent_scene_set_ambience(scene, &a);
+    }
     if (him) opagent_scene_set_pet(scene, &pet);
 
     uint64_t now = 1000000000ull;

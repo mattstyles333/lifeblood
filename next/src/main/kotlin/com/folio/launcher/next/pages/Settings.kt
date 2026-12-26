@@ -288,6 +288,8 @@ internal data class ExtrasBlock(
     val birthdays: Boolean,
     val lockScreen: Boolean,
     val voyageView: String,
+    val weatherInScene: Boolean,
+    val musicInScene: Boolean,
     /** Android's screen saver is on and is ours. */
     val chosen: Boolean,
     /** Why the lock screen's picture could not be set. */
@@ -475,6 +477,8 @@ internal object SettingsDesk {
             birthdays = e.birthdays,
             lockScreen = e.lockScreen,
             voyageView = e.voyageView,
+            weatherInScene = e.weatherInScene,
+            musicInScene = e.musicInScene,
             chosen = ExtrasStore.screenSaver(app),
             why = ExtrasStore.lockWhy.value,
         )

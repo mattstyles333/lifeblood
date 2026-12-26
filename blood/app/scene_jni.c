@@ -34,6 +34,7 @@ static __typeof__(&opagent_scene_prepare) prepare;
 static __typeof__(&opagent_scene_set_pet) set_pet;
 static __typeof__(&opagent_scene_stir) stir;
 static __typeof__(&opagent_scene_set_stage) set_stage;
+static __typeof__(&opagent_scene_set_ambience) set_ambience;
 
 // The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
@@ -55,6 +56,7 @@ static bool load_scene(void) {
         set_pet = (__typeof__(set_pet))dlsym(library, "opagent_scene_set_pet");
         stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
         set_stage = (__typeof__(set_stage))dlsym(library, "opagent_scene_set_stage");
+        set_ambience = (__typeof__(set_ambience))dlsym(library, "opagent_scene_set_ambience");
     }
     return whole;
 }
@@ -330,6 +332,19 @@ static void scene_pet(JNIEnv *env, jclass type, jlong handle, jfloatArray values
     set_pet(scene_of(handle), &pet);
 }
 
+// The fields of `OpagentAmbience` in its order.
+static void scene_ambience(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
+    (void)type;
+    jfloat v[9];
+    if (!set_ambience || !values || (*env)->GetArrayLength(env, values) != 9) return;
+    (*env)->GetFloatArrayRegion(env, values, 0, 9, v);
+    const OpagentAmbience now = {
+        .rain = v[0], .snow = v[1], .cloud = v[2], .fog = v[3], .sun = v[4], .wind = v[5],
+        .playing = (uint32_t)v[6], .colour = (uint32_t)v[7], .indoors = (uint32_t)v[8],
+    };
+    set_ambience(scene_of(handle), &now);
+}
+
 static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y) {
     (void)env, (void)type;
     api.touch(scene_of(handle), x, y);
@@ -472,6 +487,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "cache", "(JLjava/lang/String;)V", (void *)scene_cache },
         { "prepare", "(J)Z", (void *)scene_prepare },
         { "pet", "(J[F)V", (void *)scene_pet },
+        { "ambience", "(J[F)V", (void *)scene_ambience },
         { "stir", "(J)V", (void *)scene_stir },
         { "still", "([FIILjava/nio/ByteBuffer;)Z", (void *)scene_still },
         { "memory", "(J[J)V", (void *)scene_memory },

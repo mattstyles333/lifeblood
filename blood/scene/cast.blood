@@ -282,12 +282,11 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     out.own[4] = V4 { x: levels[0], y: levels[1], z: levels[2], w: levels[3] }
     let unit = sy * 1.4
     out.own[5] = V4 { x: k.slope, y: k.wave * unit, z: k.phase, w: floor }
-    let weather = out.shared.who.z.to_u32()
-    let rain: f32 = if weather == PET_RAIN { 1.0 } else { 0.0 }
-    let cloud: f32 = if weather == PET_RAIN || weather == PET_SNOW || weather == PET_CLOUD || weather == PET_FOG { 1.0 } else { 0.0 }
+    // Any weather with a covered sky takes the sharpness off the window.
+    let cloud = std.num.max(std.num.max(out.sky.x, out.sky.y), std.num.max(out.sky.z, out.sky.w))
     out.own[6] = V4 { x: state.pointer_x, y: state.pointer_y, z: out.shared.who.w, w: cloud }
     let pulse = b.needs.x * (0.5 - 0.5 * std.f32.cos(k.beat / 2.4 * std.f32.TAU))
-    out.own[7] = V4 { x: rain, y: pulse, z: k.wet, w: k.rise }
+    out.own[7] = V4 { x: out.sky.x, y: pulse, z: k.wet, w: k.rise }
     out.own[8] = V4 { x: bx + 0.5 * bw, y: by + 0.5 * bh, z: 0.5 * bw, w: 0.5 * bh }
     // Where Sessions' glass stands (the heading's "mark_floor", which scrolls with the title): the floor lies under it.
     let high = 0.042 * h

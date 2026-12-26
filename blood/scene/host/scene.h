@@ -75,6 +75,15 @@ typedef struct OpagentStage {
     uint32_t night;                           // not 0 while the interface wears its night colours
 } OpagentStage;
 
+// The weather and the music, for every look, with a pet or without (../ambience.blood mirrors it). Amounts 0..1, eased by
+// the scene; all nothing changes no picture.
+typedef struct OpagentAmbience {
+    float rain, snow, cloud, fog, sun, wind;
+    uint32_t playing;  // not 0 while music plays
+    uint32_t colour;   // the artwork's, 0xRRGGBB; 0 for none
+    uint32_t indoors;  // not 0: the owner wants no weather in the scene
+} OpagentAmbience;
+
 typedef struct OpagentSceneStats {
     uint64_t frames;       // shown since create
     uint64_t gpu_bytes;    // allocated now, without the display's own buffers
@@ -124,6 +133,8 @@ void opagent_scene_set_panels(OpagentScene *scene, const OpagentPanel *panels, u
 // What the interface has on screen, for the stages. Like set_panels: any thread, never waits; the next tick takes it up,
 // and the scene springs towards it. NULL is ignored.
 void opagent_scene_set_stage(OpagentScene *scene, const OpagentStage *stage);
+// As set_stage: any thread, never waits; the next tick takes it up. NULL is ignored.
+void opagent_scene_set_ambience(OpagentScene *scene, const OpagentAmbience *ambience);
 // `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 30, 60 or 120.
 void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.

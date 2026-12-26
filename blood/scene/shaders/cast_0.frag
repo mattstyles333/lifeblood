@@ -12,6 +12,7 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     // Seen from a little above, the surface is a thin ellipse as wide as the air is deep; it climbs the wall a little.
     float ys = level - 2.2 * u * exp(-deep * 0.45);
     float half_e = 0.15 * deep * u;
+    if (RAIN > 0.0) half_e *= 1.0 + 0.55 * RAIN;
     float below = px.y - ys;
     float inside = smoothstep(0.25, 1.4, deep);
     float wet = smoothstep(-half_e - 0.7, -half_e + 0.7, below) * inside;
@@ -26,6 +27,17 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     c += RED * 0.75 * sq(smoothstep(0.45, 1.0, height)) * (0.35 + 0.65 * sqrt(thin));
     c += RED_HOT * exp(-deep * 0.55) * (0.30 + 0.45 * height);
     c += RED_HOT * bump(deep, 3.2, 1.1) * (0.06 + 0.30 * sq(height));
+    if (PLAY > 0.0) {
+        // Folds of brighter liquid turning over slowly in it.
+        float x = px.x / (u * 21.0), turn = SWELL;
+        float fold = height * 8.0 + 2.1 * sin(x + turn) + 1.1 * sin(x * 2.3 - turn * 2.0 + height * 5.0);
+        float wave = 0.5 + 0.5 * sin(fold), some = 0.35 + 0.65 * sin(x * 0.7 - turn) * sin(x * 0.7 - turn);
+        float silk = pow(wave, 6.0) * some, thread = pow(wave, 40.0) * some;
+        // The body goes deep between the folds, so they shine.
+        c *= 1.0 - 0.55 * PLAY * (1.0 - silk);
+        mediump vec3 hot = mix(RED_HOT, vec3(1.0, 0.85, 0.65) * max(RED_HOT.r, max(RED_HOT.g, RED_HOT.b)), 0.45);
+        c += (RED_HOT * silk * 0.65 + hot * thread * 0.8) * PLAY * (1.0 - 0.3 * height);
+    }
     c *= breath;
     c += vec3(0.6, 0.02, 0.02) * wall * 0.35 * thin;
     // The top face.
@@ -34,6 +46,15 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     mediump vec3 skin = mix(RED * 0.34, RED * 0.95, sq(across)) * breath
         + window_tone() * 0.05 * smoothstep(0.5, 1.0, noise(vec2(px.x / (u * 16.0) + sin(f.own[5].z * 0.1) * 1.5, across * 1.5)));
     c = mix(c, skin, face);
+    if (RAIN > 0.0) {
+        // Drops striking the surface: rings that open on it.
+        float wide = u * 15.0, n = floor(px.x / wide), h = hash(vec2(n, floor(level / (u * 40.0))));
+        float age = fract(WET_CLOCK * (0.7 + 0.5 * h) + h * 5.0);
+        float r = length(vec2((px.x - (n + 0.5 + (fract(h * 13.0) - 0.5) * 0.25) * wide) / (u * 7.0), below / max(half_e, 1.0)));
+        float thin_ = max(u * 0.5, 1.2) / (u * 7.0);
+        float ring = (bump(r, 0.12 + 0.85 * age, thin_ * 1.6) + 0.6 * bump(r, 0.5 * age, thin_ * 1.4)) * (1.0 - age);
+        c += (window_tone() * 0.55 + RED_HOT * 0.35) * ring * face * RAIN;
+    }
     // Its front lip, a thin bright line, and the far one, fainter.
     float fine = max(u * 0.34, 0.8);
     c += (RED_HOT * 0.90 + window_tone() * 0.14) * bump(below, half_e, fine) * (0.75 + 0.45 * exp(-deep * 0.2));
@@ -43,6 +64,10 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
 
 // The time's surface: tipped about `centre` and waving.
 float surface(float level, float centre, float x, float u) {
+    // Music: two standing waves, their nodes still, swelling and sinking. Wind: a quick ripple.
+    float a = (x - centre) / u;
+    if (PLAY > 0.0) level += PLAY * u * (9.5 * sin(a / 15.0 + 0.5) * cos(SWELL) + 4.5 * sin(a / 6.5 - 1.0) * cos(2.0 * SWELL + 1.3));
+    if (WIND > 0.0) level += WIND * u * 0.9 * sin(a / 4.0 - f.screen.z * 3.0);
     return level + f.own[5].x * (x - centre)
         + f.own[5].y * (sin(x / (u * 22.0) + f.own[5].z) * 0.7 + 0.3 * sin(x / (u * 9.0) - f.own[5].z * 1.7));
 }
@@ -67,6 +92,42 @@ float bubbles(vec2 px, float x, float ys, float u, float seed) {
 // How far from a cell's middle any digit's glass goes, atlas texels.
 const vec2 INK_REACH = vec2(57.0, 66.0);
 
+// Beads standing on the glass, one to a cell at most: x the light each gathers, y how much it darkens behind it.
+vec2 beads(vec2 px, float u, float size, float share) {
+    vec2 q = px / (u * size);
+    vec2 cell = floor(q);
+    float h = hash(cell + size);
+    if (h > share) return vec2(0.0);
+    vec2 d = q - cell - 0.5 - (vec2(fract(h * 37.0), fract(h * 91.0)) - 0.5) * 0.45;
+    d.y *= 0.85;
+    float r = 0.10 + 0.17 * fract(h * 53.0);
+    float l = length(d) / r;
+    if (l > 1.15) return vec2(0.0);
+    vec2 n = d / r;
+    // A drop turns the picture over: dark at its upper edge, bright low down, with one sharp glint.
+    float low = smoothstep(-0.15, 0.85, n.y) * smoothstep(1.05, 0.6, l);
+    float glint = smoothstep(0.34, 0.06, length(n - vec2(-0.32, -0.42)));
+    float rim = smoothstep(0.55, 0.95, l) * smoothstep(1.15, 0.95, l);
+    return vec2(low * 0.65 + glint * 1.4 + rim * 0.20 * step(n.y, 0.0), rim * step(n.y, 0.3) + 0.25 * smoothstep(1.0, 0.4, l) * (1.0 - low));
+}
+
+// Water on the glass itself.
+mediump vec3 wet_glass(mediump vec3 col, vec2 px, float u, float ink) {
+    vec2 b = beads(px, u, 6.5, 0.55 * RAIN) + beads(px + 17.0, u, 3.4, 0.45 * RAIN);
+    // A few run: a head sliding down, its trail drying behind it.
+    float x = px.x / (u * 9.0) + noise(vec2(px.x / (u * 9.0), px.y / (u * 11.0))) * 0.5;
+    float n = floor(x), h = hash(vec2(n, 31.0));
+    float head = fract(WET_CLOCK * (0.035 + 0.07 * fract(h * 7.0)) + h) * 1.5 * f.screen.y - 0.2 * f.screen.y;
+    float across = (fract(x) - 0.5) * 9.0 + sin(px.y / (u * 7.0) + h * 40.0) * 0.45;
+    float up = (head - px.y) / u;
+    float trail = step(0.0, up) * exp(-up / 26.0) * bump(across, 0.0, 0.55) * step(0.35, h);
+    float drop = smoothstep(1.25, 0.6, length(vec2(across, up * 0.7))) * step(0.35, h);
+    mediump vec3 tone = window_tone();
+    col *= 1.0 - 0.45 * min(b.y, 1.0) * ink * RAIN;
+    col += tone * (b.x * 0.30 + trail * 0.13 + drop * 0.34) * ink * RAIN;
+    return col;
+}
+
 // What the glass `g` does to the picture `c`, holding `wine`.
 mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back) {
     mediump vec3 tone = window_tone();
@@ -82,8 +143,21 @@ mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back
     col += tone * (1.0 - g.through) * g.ink * mix(0.022, 0.006, wet);
     // Soft at their brightest, and rosy.
     float shone = g.window / (1.0 + 0.45 * g.window) * 1.12, lined = g.rim / (1.0 + 0.45 * g.rim) * 1.12;
-    col += mix(tone, vec3(1.0), 0.20) * shone * mix(1.0, 0.55, CLOUD) * mix(vec3(1.08, 0.86, 0.81), vec3(0.62, 0.16, 0.12), wet * 0.85) * side;
-    col += tone * vec3(1.02, 0.83, 0.79) * side * lined * mix(vec3(0.82), vec3(0.75, 0.07, 0.05), wet * 0.85);
+    mediump vec3 shine_wet = vec3(0.62, 0.16, 0.12), line_wet = vec3(0.75, 0.07, 0.05);
+    if (f.tune.a * tuned > 0.0) {
+        shine_wet = mix(shine_wet, f.tune.rgb * 0.75 + 0.08, f.tune.a * tuned);
+        line_wet = mix(line_wet, f.tune.rgb * 0.85, f.tune.a * tuned);
+    }
+    col += mix(tone, vec3(1.0), 0.20) * shone * mix(1.0, 0.55, CLOUD) * mix(vec3(1.08, 0.86, 0.81), shine_wet, wet * 0.85) * side;
+    col += tone * vec3(1.02, 0.83, 0.79) * side * lined * mix(vec3(0.82), line_wet, wet * 0.85);
+    // Weather lifts the glass's own lines again, which a flat sky would otherwise lose.
+    if (RAIN + SNOW > 0.0) col += tone * lined * (0.35 * RAIN + 0.30 * SNOW) * (1.0 - 0.6 * wet);
+    if (f.tune.a * tuned > 0.0) col += f.tune.rgb * (shone + lined) * 0.30 * f.tune.a * tuned;
+    if (FOG > 0.0) {
+        // Misted, most towards the foot, where a finger could write on it.
+        float mist = FOG * g.ink * (0.35 + 0.65 * noise(px / (f.screen.x * 0.07))) * (0.30 + 0.70 * smoothstep(0.1, 0.6, px.y / f.screen.y));
+        col = mix(col, tone * mix(0.16, 0.06, NIGHT), mist * 0.80);
+    }
     return col;
 }
 
@@ -109,8 +183,22 @@ mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
             deep = o.depth;
         }
     }
-    if (g.ink <= 0.0) return c;
     float u = at.w;
+    if (SNOW > 0.0) {
+        // Snow lying on every upward edge, deeper as it goes on.
+        float deep_ = (3.0 + 6.0 * noise(vec2(px.x / (u * 9.0), float(i) * 7.0)) + 1.5 * noise(vec2(px.x / (u * 2.5), 1.0))) * SNOW;
+        vec2 cq = q / CELL;
+        float here_d = digit_distance(glyph, cq) + FAT;
+        float over = digit_distance(glyph, cq - vec2(0.0, deep_ / CELL.y)) + FAT;
+        float cap = smoothstep(-0.6, 0.6, here_d) * smoothstep(0.6, -0.6, over);
+        if (cap > 0.0) {
+            float lit = 0.55 + 0.45 * smoothstep(-0.6, 0.8, digit_distance(glyph, cq + vec2(0.0, deep_ * 0.6 / CELL.y)) + FAT - here_d);
+            mediump vec3 white = vec3(0.34, 0.42, 0.55) * lit * (0.85 + 0.3 * noise(px / (u * 1.3))) * (1.0 - 0.55 * NIGHT);
+            mediump vec3 col = g.ink > 0.0 ? pane(c, px, g, vec4(0.0), behind(px + g.off)) : c;
+            return mix(c, mix(col, white, cap), here);
+        }
+    }
+    if (g.ink <= 0.0) return c;
     mediump vec3 back = behind(px + g.off);
     float level = surface(level_of(i), at.x, px.x, u);
     vec4 wine = vec4(0.0);
@@ -130,6 +218,7 @@ mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
         }
     }
     mediump vec3 col = pane(c, px, g, wine, back);
+    if (RAIN > 0.0) col = wet_glass(col, px, u, g.ink * smoothstep(1.0, 0.25, g.through * g.through * 0.6));
     inside = max(inside, g.ink * here);
     return mix(c, col, here);
 }
@@ -211,14 +300,16 @@ void main() {
     for (int m = 0; m < 12; m++) {
         if (!drawn_mark(m)) continue;
         float kind = f.kinds[m].x;
+        tuned = kind < 1.5 ? 0.0 : 1.0;
         c = capsule_glass(px, mark_box(m), c, mark_fill(m), kind < 1.5 ? PULSE : kind > 5.5 ? PULSE * k : 0.0,
             kind > 1.5 && kind < 2.5 ? 1.0 : 0.0, f.kinds[m].y);
     }
+    tuned = 1.0;
     // A hint of the pet in the glass beside them.
     if (f.pet.w > 0.0 && sh < 1.0 && inside > 0.0) {
         float tall = f.pet.y * f.screen.y;
         vec2 p = (px - vec2(f.screen.x * f.counts.w, f.pet.x * f.screen.y - tall * 0.55)) / tall;
-        c += RED_HOT * f.pet.w * 0.10 * inside * exp(-dot(p, p) * 3.2);
+        c += RED_HOT_ * f.pet.w * 0.10 * inside * exp(-dot(p, p) * 3.2);
     }
     colour = vec4(tone(c, px), 1.0);
 }

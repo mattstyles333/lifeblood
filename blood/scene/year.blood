@@ -126,7 +126,7 @@ fn year_hues(mut h: Hues, word: u32) {
 
 priv fn w4(a: math.Vec3, w: f32) -> V4 { V4 { x: a.x, y: a.y, z: a.z, w } }
 
-/// What a stage's shaders are told, in `own[13..15]`, all zero on a plain day. Cast reads them; Strand's and Workshop's
+/// What a stage's shaders are told, in `own[13..15]` (Cast only in `own[14]`), all zero on a plain day. Cast reads them; Strand's and Workshop's
 /// are wired for their dark looks, which don't read them yet (README.md, The year). Each kind reads them as its own:
 /// 13 a colour low in Workshop's window and how much of it; 14 a change of the light (or of Strand's paper) and, in w,
 /// snow (Workshop) or a gold edge (Strand); 15 a change of the material: Strand's lacquer, Workshop's
@@ -207,7 +207,9 @@ fn year_stage(kind: u32, word: u32, mut out: StageFrame) {
     } else {
         return
     }
-    out.own[13] = w4(low, much)
     out.own[14] = w4(light, extra)
+    // Cast's other slots are its own: the time's colon is in 15.
+    if kind == CAST { return }
+    out.own[13] = w4(low, much)
     out.own[15] = w4(stuff, 0.0)
 }
