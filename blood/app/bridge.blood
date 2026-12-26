@@ -40,6 +40,8 @@ pub const OPENS: i32 = 25
 pub const GRID: i32 = 26
 /// Whether to offer to become the home app.
 pub const ONBOARDING: i32 = 27
+/// Whether there is a pet, and what he says of himself.
+pub const PET: i32 = 28
 /// App icons, as icons.blood reads them.
 pub const ICONS: i32 = 30
 /// Go to a page. With `reset`, everything closes first.

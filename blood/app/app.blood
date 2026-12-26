@@ -414,6 +414,11 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
+    // After the layout: the pet's room, which moves the quote.
+    if app.frame.pet_fit(app.surface.inner.window) {
+        app.surface.inner.window.invalidate()
+        app.surface.step(app.frame, handle)
+    }
     // After the layout: how far the docket's request has been read, and "Read it first".
     if app.frame.screens.docket.at.open != "" && next.docket.follow(mut app.frame.screens.docket, mut app.surface.inner.window) {
         app.surface.inner.window.invalidate()

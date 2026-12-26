@@ -62,6 +62,11 @@ object Scene {
     /** Builds one thing likely to be needed next. True if there is more. */
     @JvmStatic external fun prepare(scene: Long): Boolean
 
+    /**
+     * Bloody: the fields of `OpagentPet` in its order, or null for none. Registered on its own, as [kind] is.
+     */
+    @JvmStatic external fun pet(scene: Long, values: FloatArray?)
+
     /** The last picture's width in the high half and height in the low half. */
     @JvmStatic external fun size(scene: Long): Long
 }

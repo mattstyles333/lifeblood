@@ -1,0 +1,119 @@
+/// Home's room for the pet. He is drawn by the scene behind the interface; here is only where he stands, what that
+/// does to the quote, a tap on him and what TalkBack reads. With no pet, or no room, Home is as it is without him.
+namespace next
+
+/// His height and where his feet go at the lowest, as parts of the window's height.
+const PET_TALL: f32 = 0.14
+const PET_FEET: f32 = 0.775
+/// How wide his touch and reader box is, for his height.
+const PET_WIDE: f32 = 1.2
+/// His feet stay this far above the middle of the page marks.
+const PET_OVER_MARKS: f32 = 8.0
+
+pub struct PetRoom {
+    /// The top of his space, in points; 0 while he isn't shown.
+    pub top: f32 = 0.0
+    pub tall: f32 = 0.0
+    /// The quote has room between the lines and him.
+    pub quote: bool = true
+    /// TalkBack has him: he is shown and home is what is on screen.
+    pub read: bool = false
+    /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
+    said: f32 = 0.0
+    said_of: str = ""
+    /// The last `pet_place` the shell was sent.
+    told: str = ""
+}
+
+/// Once a frame, after the layout: finds his room from what was laid out. True if anything it says has changed.
+pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let at_home = f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None
+    let top = f.c.pet.top
+    let tall = f.c.pet.tall
+    let quote = f.c.pet.quote
+    if !f.c.model.pet.on {
+        top = 0.0
+        quote = true
+    } else if f.sheet == 0.0 && f.pull(w) < 1.0 {
+        // While the page is not built or the sheet is up, the last answer stands.
+        let home = within(.Home).child("home")
+        let playback = within(.Playback).child("playback")
+        let page = within(.Lines).child("page")
+        let followed = next.lines.shows(f.c)
+        let .Some(clock) = w.rect_of(home) else { return false }
+        let .Some(foot) = w.rect_of(playback) else { return false }
+        let .Some(under) = w.rect_of(page) else { return false }
+        // Where the last thing he must not cover ends, and where the quote would start.
+        let end = clock.y + clock.h - (if followed { f.c.look.gap } else { next.home.FADE })
+        let start = under.y
+        if followed {
+            let .Some(rows) = w.rect_of(page.child("top")) else { return false }
+            end = rows.y + rows.h - next.home.FADE
+            start = rows.y + rows.h
+        }
+        let floor = std.num.min<f32>(PET_FEET * f.c.height, f.c.height - f.c.bottom - MARK_DOCKED - PET_OVER_MARKS)
+        // A hint or the media controls begin at the top of playback's room, the charge in its foot.
+        if w.rect_of(playback.child("room").child("across")).is_some() || w.rect_of(playback.child("hint")).is_some()
+            || w.rect_of(playback.child("media_hint")).is_some() {
+            floor = std.num.min<f32>(floor, foot.y)
+        } else if w.rect_of(playback.child("foot").child("across")) is .Some(charge) {
+            floor = std.num.min<f32>(floor, charge.y)
+        }
+        tall = PET_TALL * f.c.height
+        top = if tall > 0.0 && floor - tall >= end { floor - tall } else { 0.0 }
+
+        let words = "${f.c.model.home.quote}\n${f.c.model.home.author}\n${f.c.width}\n${f.c.look.pt(15.0)}"
+        if words != f.c.pet.said_of {
+            f.c.pet.said_of = words.clone()
+            f.c.pet.said = 0.0
+            quote = true
+        }
+        if w.rect_of(page.child("arrival").child("said")) is .Some(said) { f.c.pet.said = said.h - next.home.SOFT }
+        quote = top == 0.0 || f.c.pet.said <= 0.0 || start + f.c.pet.said <= top
+    }
+    let read = at_home && top > 0.0
+    let changed = top != f.c.pet.top || tall != f.c.pet.tall || quote != f.c.pet.quote || read != f.c.pet.read
+    f.c.pet.top = top
+    f.c.pet.tall = tall
+    f.c.pet.quote = quote
+    f.c.pet.read = read
+
+    let shown = top > 0.0 && f.c.height > 0.0
+    let now = if shown {
+        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${PET_TALL}}"
+    } else {
+        "{\"do\":\"pet_place\",\"shown\":false}"
+    }
+    // A new view says he has no room too: the shell may hold an older view's place.
+    if now != f.c.pet.told && (shown || !f.c.pet.told.is_empty() || f.c.model.pet.on) {
+        f.c.pet.told = now.clone()
+        f.out.send(.Raw { json: now.clone() })
+    }
+    changed
+}
+
+/// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle: right and up.
+pub fn Frame.pet_tap(mut f: Frame, x: f32, y: f32) {
+    let room = f.c.pet
+    if room.top <= 0.0 { return }
+    let half_wide = room.tall * PET_WIDE * 0.5
+    let dx = x - f.c.width * 0.5
+    let dy = room.top + room.tall * 0.5 - y
+    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > room.tall * 0.5 { return }
+    f.out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":${dx / half_wide},\"y\":${dy / (room.tall * 0.5)}}" })
+}
+
+/// Him for TalkBack: one element, never seen, and it takes no touches.
+priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
+    let c = f.c
+    let label = if c.model.pet.state.is_empty() { "Bloody" } else { "Bloody, ${c.model.pet.state}" }
+    v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
+        v.spacer("above", .Fill, .Fixed { pt: c.pet.top })
+        v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: c.pet.tall } }) { mut v =>
+            v.spacer("left", .Fill, .Fixed { pt: 1.0 })
+            let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
+            v.text_box("him", label, .Fixed { pt: c.pet.tall * PET_WIDE }, .Fill, unseen)
+            v.spacer("right", .Fill, .Fixed { pt: 1.0 })
+        }
+    }
+}
