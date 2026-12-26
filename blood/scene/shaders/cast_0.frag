@@ -208,12 +208,10 @@ void main() {
         }
         c = mix(c, d, standing);
     }
-    float vessel = there * smoothstep(0.20, 0.75, k);
-    if (vessel > 0.0) c = capsule_glass(px, vessel_box(), c, 0.42, PULSE, 1.0, vessel);
     for (int m = 0; m < 12; m++) {
         if (!drawn_mark(m)) continue;
         float kind = f.kinds[m].x;
-        c = capsule_glass(px, mark_box(m), c, mark_fill(m), kind < 1.5 ? PULSE : 0.0,
+        c = capsule_glass(px, mark_box(m), c, mark_fill(m), kind < 1.5 ? PULSE : kind > 5.5 ? PULSE * k : 0.0,
             kind > 1.5 && kind < 2.5 ? 1.0 : 0.0, f.kinds[m].y);
     }
     // A hint of the pet in the glass beside them.

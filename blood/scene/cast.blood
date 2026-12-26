@@ -289,13 +289,16 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let pulse = b.needs.x * (0.5 - 0.5 * std.f32.cos(k.beat / 2.4 * std.f32.TAU))
     out.own[7] = V4 { x: rain, y: pulse, z: k.wet, w: k.rise }
     out.own[8] = V4 { x: bx + 0.5 * bw, y: by + 0.5 * bh, z: 0.5 * bw, w: 0.5 * bh }
-    // The low vessel: its top is where the pet's feet are while Sessions has them up there.
-    let high = 0.050 * h
-    let top = 0.165 * h
-    if pet.shown != 0 && pet.feet > 0.06 && pet.feet < 0.4 { top = pet.feet * h }
+    // Where Sessions' glass stands (the heading's "mark_floor", which scrolls with the title): the floor lies under it.
+    let high = 0.042 * h
+    let top = 0.115 * h
     out.own[9] = V4 { x: 0.5 * w, y: top + high, z: 0.46 * w, w: high }
     // Gone within the first third of the app sheet's way up, and back the same way: nothing sinks through its rows.
-    let there = (1.0 - cast_ease(b.views[3].x)) * (1.0 - cast_ease(std.num.clamp(b.views[2].x * 3.0, 0.0, 1.0)))
+    let gone = cast_ease(std.num.clamp(b.views[2].x * 3.0, 0.0, 1.0))
+    let there = (1.0 - cast_ease(b.views[3].x)) * (1.0 - gone)
+    // The pet too, with his shadow and his light on floor and glass.
+    out.hides = (gone * 1000.0).to_u32()
+    out.shared.pet.w *= 1.0 - gone
     out.own[10] = V4 { x: cast_ease(b.views[1].x), y: cast_ease(b.views[2].x), z: there, w: unit }
     out.clear = rgb(0x0B0807, 1.0)
     out.half = Draw { pipe: 1, count: 3 }

@@ -12,6 +12,9 @@ priv fn number(name: str) -> f32 needs { std.sys.Env } {
     try { std.json.decode<f32>(v)? } catch { _ => 0.0 }
 }
 
+/// The draw the sheet is pulled at: after Home has found the pet's place, which takes a little over 60.
+const PULL_AT: u64 = 70
+
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     provide { ui.WindowHost } { desk_run() }
 }
@@ -80,12 +83,16 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     f.go(mut scene, to)
                     f.settle(mut scene)
                     if !at.is_empty() { f.slide(mut scene, number("DESK_AT"), 0.0, number("DESK_AT")) }
-                    if page == "apps" { f.sheet_to(mut scene, if pull > 0.0 { f.most() * pull } else { f.most() }, 0.0) }
-                    else if pull > 0.0 { f.sheet_to(mut scene, f.most() * pull, 0.0) }
                     if page == "search" {
                         f.open_layer(mut scene, .Search)
                         f.settle(mut scene)
                     }
+                }
+                // The sheet is pulled once Home has rested a few draws, as on a phone: only then has the pet a place there
+                // for the scene to keep.
+                if draws == PULL_AT {
+                    if page == "apps" { f.sheet_to(mut scene, if pull > 0.0 { f.most() * pull } else { f.most() }, 0.0) }
+                    else if pull > 0.0 { f.sheet_to(mut scene, f.most() * pull, 0.0) }
                 }
                 // Typed once the field has been drawn, or there is none to type into.
                 if draws == 4 && page == "search" && !said("DESK_WORDS").is_empty() {
@@ -115,7 +122,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                 let _ = f.find_panels(scene)
                 let _ = f.find_stage(scene)
                 // A settled page needs no more than this.
-                if draws < 60 { scene.invalidate() }
+                if draws < 60 || ((pull > 0.0 || page == "apps") && draws < PULL_AT + 60) { scene.invalidate() }
             }
             .On { msg } => { pump = .Draw }
         }

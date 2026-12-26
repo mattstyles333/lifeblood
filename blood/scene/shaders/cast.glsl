@@ -9,7 +9,7 @@
 //   6     tilt x and y, night, cloud
 //   7     rain, the pulse, the rain's clock, the bubbles' clock
 //   8     the box the digits stand in: centre, half size
-//   9     the low vessel of Sessions: centre, half size
+//   9     where the glass of Sessions stands: centre, half size
 //   10    lying (Sessions), sunk (app sheet), there (0 on other pages), a digit's unit (ink height / 100)
 #include "stage.glsl"
 
@@ -120,11 +120,8 @@ vec4 box_now() {
     return mix(b, low, sunk());
 }
 
-// How far the change into the low vessel of Sessions has come.
+// How far the digits have gone for the glass of Sessions, which is the mark the interface puts over its title.
 float vessel_share() { return lying() * (1.0 - sunk()); }
-
-// The low vessel of Sessions, where it will stand: it fades in there and never takes the digits' shape on the way.
-vec4 vessel_box() { return f.own[9] + vec4(0.0, (1.0 - lying()) * f.own[9].w * 0.6, 0.0, 0.0); }
 
 float floor_now() { return mix(FLOOR_Y, f.own[9].y + f.own[9].w, lying()) + sunk() * f.screen.y; }
 
