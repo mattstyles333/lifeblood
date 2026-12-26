@@ -23,6 +23,10 @@ extern service Host {
     fn set_panels(values: [f32]) = "next_set_panels"
 }
 
+/// Between warming steps, and after a touch before the next one.
+const WARM_APART: u64 = 32_000_000
+const WARM_AFTER_TOUCH: u64 = 600_000_000
+
 pub struct App {
     surface: ui.android.Surface<Msg>
     frame: Frame
@@ -38,6 +42,13 @@ pub struct App {
     stopped: bool = false
     reading: bool = false
     reader: Vec<u8> = []
+    /// Where pages are laid out out of sight to warm their text; only while that is being done.
+    scratch: Option<ui.android.Surface<Msg>> = .None
+    /// The next warming step, and the time before which none is taken.
+    warmed: u64 = 0
+    warm_after: u64 = 0
+    /// The home has been stopped or something has come in front of it.
+    hidden: bool = false
 }
 
 @export("JNI_OnLoad")
@@ -99,7 +110,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -122,6 +133,33 @@ priv fn App.field(app: App) -> Option<(u64, ui.Id)> {
     let up = d.parent[at.to_u64()]
     if up == ui.NO_NODE { return .None }
     if app.frame.c.fields.find(d.id[up.to_u64()], id) is .Some(i) { .Some((i, id)) } else { .None }
+}
+
+/// Whether text is still to be warmed and may be now: never with a finger down or out of sight.
+priv fn App.warming(app: App) -> bool {
+    app.frame.heard_home && !app.hidden && app.warmed < app.frame.warm_steps() && app.frame.finger.id.is_none()
+}
+
+/// One small step of warming, in a frame where nothing moves. The page is laid out, which measures its words, and
+/// never shown.
+priv fn App.warm(mut app: App, handle: u64, now_ns: u64) needs { ui.WindowHost } {
+    if !app.warming() { return }
+    // The first one waits for the first slices to have been drawn.
+    if app.warm_after == 0 { app.warm_after = now_ns + WARM_AFTER_TOUCH }
+    let still = app.frame.finger.mode is .Idle && std.f32.abs(app.frame.at(app.surface.inner.window) - app.frame.page.to_f32()) < 0.002
+    if now_ns < app.warm_after || !still || app.frame.turning || app.frame.busy || app.ringing { return }
+    let scratch = if std.mem.replace(mut app.scratch, .None) is .Some(s) { s } else {
+        let s = ui.android.Surface.new<Msg>(2048, .Dark)
+        s.inner.window.input(mut app.frame, .Resize { width: app.frame.c.width, height: app.frame.c.height })
+        s
+    }
+    let real = app.frame.warm_begin(app.warmed)
+    scratch.inner.window.invalidate()
+    scratch.step(app.frame, handle)
+    app.frame.warm_end(move real)
+    app.warmed += 1
+    app.warm_after = now_ns + WARM_APART
+    if app.warmed < app.frame.warm_steps() { app.scratch = .Some(move scratch) }
 }
 
 /// Handles one event. Answers the bits only it needs.
@@ -154,6 +192,7 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
     }
     if ev.kind == ui.android.EV_TEXT_SCALE {
         app.frame.c.look.text_sizes(data)
+        app.warmed = 0
         app.frame.c.fields.dress(app.frame.c.look)
         app.surface.inner.window.invalidate()
         return 0
@@ -201,6 +240,8 @@ priv fn App.take(mut app: App, handle: u64, ev: ui.engine.HostEvent, data: [u8])
         return if app.frame.finger.mode is .Given { ui.android.REQ_CAPTURE } else { 0 }
     }
     if ev.kind == ui.engine.EV_DOWN {
+        app.hidden = false
+        app.warm_after = ev.t_ns + WARM_AFTER_TOUCH
         let x = ev.a.to_f32() / 16.0
         let y = ev.b.to_f32() / 16.0
         // The closed sheet's first apps lie unseen behind the navigation bar, where nothing may be tapped.
@@ -228,6 +269,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         return
     }
     if code == STOPPED {
+        app.hidden = true
         app.frame.left(mut app.surface.inner.window)
         // No frames come while hidden, so nothing may be left waiting for one.
         app.flush(handle, now_ns)
@@ -236,6 +278,7 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
     if code == ROUTE {
         if decode<Route>(data) is .Some(to) {
             // The screen went off or something else came in front.
+            app.hidden = to.away
             if to.away {
                 next.settings.end_questions(mut app.frame.screens.settings)
                 app.surface.inner.window.invalidate()
@@ -457,6 +500,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)
+    app.warm(handle, ev.t_ns)
 
     let at = app.frame.at(app.surface.inner.window)
     if at != app.told {

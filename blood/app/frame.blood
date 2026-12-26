@@ -52,6 +52,8 @@ pub struct Frame {
     heard_home: bool = false
     /// Slices for pages out of sight that came while the pager was moving, in the order they came.
     held: Vec<Held> = []
+    /// Set only while one page is built out of sight, to warm its text: its place among the pages.
+    warm: Option<u64> = .None
 }
 
 /// A slice that waits for the pager to rest.
@@ -127,6 +129,10 @@ fn Frame.leaving(f: Frame) -> Option<Leaving> {
 impl ui.App<Msg> for Frame {
     fn draw(f: Self, mut v: ui.View<Msg>) {
         let c = f.c
+        if f.warm is .Some(i) {
+            draw_warm(f, i, mut v)
+            return
+        }
         let clip = v.style(ui.Style { clip_children: true })
         // Only the tracks move these: a new layout, as when the phone turns, must not slide them there.
         let still = v.style(ui.Style { transition: .Snap })
@@ -169,6 +175,21 @@ impl ui.App<Msg> for Frame {
     }
 
     fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) { f.screens.on(f.c, msg, mut cmds, mut f.out) }
+}
+
+/// One page alone, at its own width: what a warming step lays out, and nothing shows.
+priv fn draw_warm(f: Frame, i: u64, mut v: ui.View<Msg>) {
+    let c = f.c
+    let page = f.pages[i]
+    v.col("warm", ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
+        if page is .Home {
+            v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v => f.screens.draw(.Home, c, mut v) }
+            v.stack("lines", ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(.Lines, c, mut v) }
+            v.stack("playback", ui.Box { w: .Fill, h: .Hug }) { mut v => f.screens.draw(.Playback, c, mut v) }
+        } else {
+            v.stack(page.name(), ui.Box { w: .Fill, h: .Fill }) { mut v => f.screens.draw(page, c, mut v) }
+        }
+    }
 }
 
 /// One mark for each page, in the theme's own shape: a short line under points in Signal, lit drops in Glass, soft
@@ -846,6 +867,26 @@ pub fn Frame.hold(mut f: Frame, code: i32, data: [u8]) {
 pub fn Frame.waits(f: Frame, code: i32) -> bool {
     for i in 0..f.held.len() { if f.held[i].code == code { return true } }
     false
+}
+
+/// How many warming steps there are: each page in each theme.
+pub fn Frame.warm_steps(f: Frame) -> u64 { f.pages.len() * 3 }
+
+/// Sets up warming step `n`: the next tree built is that page alone in that theme, at this text size. Gives back the
+/// look that is on, for `warm_end`.
+pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
+    let pages = f.pages.len()
+    let turn = n / pages
+    let theme: kit.Theme = if turn == 0 { .Signal } else if turn == 1 { .Land } else { .Glass }
+    let other = kit.Look.of(theme, f.c.model.look.hour)
+    other.curve = f.c.look.curve
+    f.warm = .Some(n % pages)
+    std.mem.replace(mut f.c.look, move other)
+}
+
+pub fn Frame.warm_end(mut f: Frame, move real: kit.Look) {
+    f.c.look = move real
+    f.warm = .None
 }
 
 /// Lets Feed see which of its new cards are in view, while it is the page at rest with nothing over it.
