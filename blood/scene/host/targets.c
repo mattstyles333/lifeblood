@@ -260,6 +260,7 @@ void targets_trim(Gpu *g, bool all) {
 void targets_close(Gpu *g, bool keep_surface) {
     Targets *t = &g->targets;
     g->DeviceWaitIdle(g->device);
+    memset(g->stamped, 0, sizeof(g->stamped)); // times of the old size are not the new one's
     pet_drop_images(g);
     drop_idle(g, 0, 0);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) close_stage(g, kind); // also one that was only half made
@@ -545,17 +546,20 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         || g->BeginCommandBuffer(s->commands, &once) != VK_SUCCESS) return NO_DEVICE;
     if (g->queries) {
         g->CmdResetQueryPool(s->commands, g->queries, 2 * g->slot, 2);
-        g->CmdWriteTimestamp(s->commands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, g->queries, 2 * g->slot);
+        // Once the batch has its image (the wait below) and the frame before has put out its colour.
+        g->CmdWriteTimestamp(s->commands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, g->queries, 2 * g->slot);
     }
     if (!record(g, s->commands, s, image, picture)) return NO_DEVICE;
     if (g->queries) g->CmdWriteTimestamp(s->commands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, g->queries, 2 * g->slot + 1);
     if (g->EndCommandBuffer(s->commands) != VK_SUCCESS
         || g->ResetFences(g->device, 1, &s->done) != VK_SUCCESS) return NO_DEVICE;
 
-    const VkPipelineStageFlags at_output = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    // Nothing of the batch before the display lets go of the image, or the first stamp would be ahead of that wait and
+    // the frame's time would hold it. Colour output waited anyway, in the passes before the window's too.
+    const VkPipelineStageFlags at_start = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
     uint32_t shown = g->offscreen ? 0 : 1;
     const VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .waitSemaphoreCount = shown,
-        .pWaitSemaphores = &s->acquired, .pWaitDstStageMask = &at_output, .commandBufferCount = 1,
+        .pWaitSemaphores = &s->acquired, .pWaitDstStageMask = &at_start, .commandBufferCount = 1,
         .pCommandBuffers = &s->commands, .signalSemaphoreCount = shown, .pSignalSemaphores = &t->drawn[image] };
     if (g->QueueSubmit(g->queue, 1, &submit, s->done) != VK_SUCCESS) return NO_DEVICE;
     if (g->queries && picture->hand.from == SCENE_NONE) g->stamped[g->slot] = picture->hand.to + 1;
