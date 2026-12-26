@@ -177,7 +177,8 @@ def slices(o):
     hh = int(o.hour)
     env = {
         "DESK_CLOCK": f"{hh:02d}:{int((o.hour - hh) * 60) or 41:02d}\nSaturday 26 December",
-        "DESK_S_LOOK": {"theme": o.look, "chosen": o.look, "hour": o.hour},
+        "DESK_S_LOOK": {"theme": o.look, "chosen": o.look, "hour": o.hour, "sky": o.sky,
+                        "day": o.sky == "light" or (o.sky == "sun" and 7 <= o.hour < 17)},
         "DESK_S_HOME": home, "DESK_S_APPS": {"apps": apps},
         "DESK_S_DOCK": {"slots": [{"key": k, "pinned": True} for k in ["almanac", "beacon", "lantern", "meadow", "quill"]]},
         "DESK_S_SESSIONS": board, "DESK_S_PET": pet,
@@ -335,6 +336,7 @@ def main():
     p.add_argument("--ringer", default="sound", choices=["sound", "vibrate", "silent"])
     p.add_argument("--charging", action="store_true")
     p.add_argument("--pet", default="bloody", choices=PETS)
+    p.add_argument("--sky", choices=["sun", "dark", "light"], default="sun", help="Light and dark")
     p.add_argument("--suit", action="store_true", help="enough agents are at work: the pet in its suit")
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")

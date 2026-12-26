@@ -21,6 +21,8 @@ pub struct Shift {
     priv from: Look
     priv to: Look
     pub theme: Theme
+    /// Whether `to` wears its day colours.
+    pub day: bool = false
     priv last: Theme
     priv x: f32 = 0.0
     priv y: f32 = 0.0
@@ -31,9 +33,9 @@ pub struct Shift {
     priv calm: bool = false
 }
 
-pub fn Shift.new(theme: Theme, hour: f32) -> Shift {
-    let l = Look.of(theme, hour)
-    Shift { under: l, from: l, to: l, theme, last: theme }
+pub fn Shift.new(theme: Theme, hour: f32, day: bool = false) -> Shift {
+    let l = Look.of(theme, hour, day)
+    Shift { under: l, from: l, to: l, theme, last: theme, day }
 }
 
 /// Starts the change to `theme` from the finger at `x`, `y`. Going back to the theme it came from turns it round where
@@ -63,7 +65,7 @@ pub fn Shift.go(mut s: Shift, theme: Theme, hour: f32, x: f32, y: f32, now_ns: u
     s.under_back = s.back
     s.back = false
     s.from = if running && s.calm { Look.recolour(s.under, s.to, done / total) } else { s.to }
-    s.to = Look.of(theme, hour)
+    s.to = Look.of(theme, hour, s.day)
     s.last = s.theme
     s.theme = theme
     s.x = x
@@ -74,9 +76,10 @@ pub fn Shift.go(mut s: Shift, theme: Theme, hour: f32, x: f32, y: f32, now_ns: u
 }
 
 /// Follows the hour at rest. Call it when the minute changes.
-pub fn Shift.hour(mut s: Shift, hour: f32, now_ns: u64) {
+pub fn Shift.hour(mut s: Shift, hour: f32, day: bool, now_ns: u64) {
     if s.moving(now_ns) { return }
-    let l = Look.of(s.theme, hour)
+    s.day = day
+    let l = Look.of(s.theme, hour, day)
     s.under = l
     s.from = l
     s.to = l

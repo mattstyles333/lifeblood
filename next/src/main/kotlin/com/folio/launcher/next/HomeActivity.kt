@@ -204,8 +204,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         }
         val look = combine(
             combine(themes.worn, model.state, ::Pair), calm, hour, ground.alive, weather,
-        ) { (worn, state), calm, hour, alive, sky ->
-            LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, sky)
+        ) { (worn, state), calm, hour, alive, outside ->
+            LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, outside, worn.sky, worn.day)
         }.combine(explored()) { slice, explored -> slice.copy(explored = explored) }
             .combine(ground.drawn) { slice, kind -> slice.copy(drawn = Theme.of(slice.theme).scene == kind) }
         // Read only while there is a pet to say it.
@@ -313,16 +313,16 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
      * keeps them under sheets and the keyboard, and has them again when another activity leaves.
      */
     private fun dress(worn: Worn) {
-        val (theme, _, night) = worn
+        val (theme, _, day) = worn
         Feel.of(this).look = theme.wire
-        scene?.show(theme, night)
-        val light = theme.light(night)
-        home?.setDarkStatusBarIcons(light)
+        scene?.show(theme, day)
+        // Every ground is dark, so the bars' icons are light by day too.
+        home?.setDarkStatusBarIcons(false)
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = light
-            isAppearanceLightNavigationBars = light
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
-        window.setBackgroundDrawable(theme.ground(night).toDrawable())
+        window.setBackgroundDrawable(theme.ground(day).toDrawable())
         splashScreen.setSplashScreenTheme(theme.splash(worn.auto))
     }
 

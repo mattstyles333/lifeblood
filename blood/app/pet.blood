@@ -111,7 +111,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         quote = true
     } else if f.c.look.stage is .Strand {
         // His place there is one for every mix of lines, music and text.
-        tall = next.home_strand.pet_tall() * f.c.height
+        tall = next.home_strand.pet_tall(f.c) * f.c.height
         top = next.home_strand.pet_top(f.c)
         quote = true
         if worn {

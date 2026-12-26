@@ -97,7 +97,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
         }
         if named {
             // On the scene a paused name stays solid: it has no ground to be faint on.
-            let ink = if !app.paused { c.look.ink } else if stand.on { c.look.soft } else { c.look.soft.with_alpha(if c.look.light { 0.9 } else { 0.6 }) }
+            let ink = if !app.paused { c.look.ink } else if stand.on { c.look.soft } else { c.look.soft.with_alpha(0.6) }
             let font = if stand.near { near_font(c) } else { next.apps_stage.name_font(c) }
             let tall = font.line_height * next.apps_stage.row(c).lines.to_f32()
             v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0), align: .Center }) { mut v =>

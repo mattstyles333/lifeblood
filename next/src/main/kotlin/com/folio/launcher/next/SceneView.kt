@@ -30,7 +30,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var day = 0.5f
     private var calm = true
     private var kind = 1
-    private var ground = Theme.SIGNAL.ground(night = false)
+    private var ground = Theme.SIGNAL.ground(day = false)
     private var panels = FloatArray(0)
     private var agents = 0
     private var year = 0
@@ -128,9 +128,9 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         loop?.state(day, calm)
     }
 
-    fun show(theme: Theme, night: Boolean) {
+    fun show(theme: Theme, day: Boolean) {
         kind = theme.scene
-        ground = theme.ground(night)
+        ground = theme.ground(day)
         loop?.kind(kind, ground)
     }
 
