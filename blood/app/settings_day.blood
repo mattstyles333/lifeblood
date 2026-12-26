@@ -28,6 +28,8 @@ pub enum Msg {
     Play { i: u64 }
     Channel { i: u64 }
     AddSounds
+    Quiet { on: bool }
+    QuietTime { until: bool }
     /// A tap on the rain track, which only a drag changes.
     Nothing
 }
@@ -357,6 +359,12 @@ priv fn draw_health(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui
             let allow = kit.Setting { label: "Allow notifications", state: sounds.blocked.clone(), waiting: true }
             kit.value_row(mut v, c.look, "allow", allow, .AllowNotifications)
         }
+        let sleep = kit.Setting { label: "Quiet while you sleep", help: "No sound, buzz or light from ${next.app_name(c.model.pages.trial)}. Your alarms still ring." }
+        kit.switch_row(mut v, c.look, "quiet", sleep, sounds.quiet) { want => .Quiet { on: want } }
+        if sounds.quiet {
+            kit.value_row(mut v, c.look, "quiet-from", kit.Setting { label: "From", state: sounds.from.clone() }, .QuietTime { until: false })
+            kit.value_row(mut v, c.look, "quiet-until", kit.Setting { label: "Until", state: sounds.until.clone() }, .QuietTime { until: true })
+        }
         v.col("roles", ui.Box { gap: c.look.gap }) { mut v =>
             for i in 0..sounds.roles.len() {
                 let role = sounds.roles[i]
@@ -437,6 +445,8 @@ pub fn on(mut s: State, c: next.Ctx, slice: next.settings.Slice, m: Msg, mut cmd
         .Play { i } => if slice.sounds is .Some(x) && i < x.roles.len() { out.send(.SoundPlay { id: x.roles[i].id.clone() }) }
         .Channel { i } => if slice.sounds is .Some(x) && i < x.roles.len() { out.send(.SoundOpen { id: x.roles[i].id.clone() }) }
         .AddSounds => out.send(.SoundsAdd)
+        .Quiet { on } => out.send(.Quiet { on })
+        .QuietTime { until } => out.send(.QuietTime { until })
         .Nothing => ()
     }
 }

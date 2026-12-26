@@ -1,5 +1,6 @@
 package com.folio.launcher.handover
 
+import com.folio.launcher.notify.SoundChannels
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -26,7 +27,7 @@ internal object HandoverNotice {
             )
             manager.notify(
                 TAG, ID,
-                Notification.Builder(context, CHANNEL)
+                Notification.Builder(context, SoundChannels.now(context, CHANNEL))
                     .setSmallIcon(android.R.drawable.ic_popup_reminder)
                     .setContentTitle(
                         if (unreadable) "Hand-over record unreadable · nothing is running"

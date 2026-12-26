@@ -1,8 +1,11 @@
 package com.folio.launcher.data
 
+import com.folio.launcher.quiet.quiet
 import com.folio.launcher.handover.Handover
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -18,6 +21,13 @@ import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/** The alarm behind a ring cap held back by quiet. Never exported; safe mode's ringer does the same. */
+class HeldCapReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        runCatching { RingerController(context.applicationContext).refresh() }
+    }
+}
 
 class RingerController(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -75,7 +85,7 @@ class RingerController(private val context: Context) {
 
     fun refresh() {
         restoreUserPolicyIfIdle()
-        if (saved.getBoolean("release_pending", false) && !externalDnd()) releaseCap()
+        settleCap()
         clampRing()
         val sys = readSystem()
         forgetSpentRingVolume(sys)
@@ -128,33 +138,60 @@ class RingerController(private val context: Context) {
     internal fun changePlace(mode: RingerVisual?, capPct: Int?) {
         if ((mode != null || capPct != null) && !Handover.mayWork()) return
         restoreUserPolicyIfIdle()
-        val blocked = externalDnd()
-        saved.edit {
-            putBoolean("place_skipped_dnd", blocked)
-            if (blocked && ringCap != null) putBoolean("release_pending", true)
-        }
-        if (blocked) return
-        releaseCap()
-        capPct?.takeIf { it in 0..100 }?.let {
-            val cap = maxRingVolume() * it / 100
-            val before = ringVolume().takeIf { level -> level > 0 } ?: saved.getInt(KEY_RING_VOLUME, 0)
-            saved.edit(commit = true) { putInt("place_cap", cap).putInt("before_cap", before) }
-            clampRing()
-        }
+        // What this place wants of the ring, [NO_CAP] for none. On disk until it has happened.
+        val want = capPct?.takeIf { it in 0..100 }?.let { maxRingVolume() * it / 100 } ?: NO_CAP
+        saved.edit(commit = true) { putInt(KEY_NEXT_CAP, want) }
+        settleCap()
+        clampRing()
         if (mode != null && !externalDnd()) set(mode)
     }
 
-    private fun releaseCap() {
-        val cap = ringCap ?: return
+    /**
+     * Makes the ring cap what the current place wants, as far as quiet allows. Do not disturb holds everything
+     * back; quiet holds back only what would make calls louder. What is held is tried again on every [refresh]:
+     * a ringer or DND broadcast, a resume, a process start (the boot one too), a hub sync and, the process dead
+     * or not, [HeldCapReceiver]'s alarm.
+     */
+    private fun settleCap() {
+        // 3.1.0 and before noted a release held by external DND as `release_pending`.
+        if (saved.getBoolean("release_pending", false)) {
+            saved.edit(commit = true) { putInt(KEY_NEXT_CAP, NO_CAP).remove("release_pending") }
+        }
+        val want = saved.getInt(KEY_NEXT_CAP, NOTHING_HELD)
+        if (want == NOTHING_HELD) return
+        val cap = ringCap
+        // The owner's volume from before the first cap, kept from one capped place to the next.
         val original = saved.getInt("before_cap", 0)
-        saved.edit { remove("place_cap").remove("before_cap").remove("release_pending") }
-        if (original <= cap) return
-        val current = ringVolume()
-        // A lower setting belongs to the owner. Don't unmute Vibrate or Silent on exit.
-        if (current == cap && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
-            setRingVolume(original)
-        } else if (current == 0 && saved.getInt(KEY_RING_VOLUME, cap) >= cap) {
-            storeRingVolume(original)
+        if (externalDnd()) return tryLater()
+        if (cap == null) {
+            if (want == NO_CAP || !Handover.mayWork()) return saved.edit { remove(KEY_NEXT_CAP) }
+            val before = ringVolume().takeIf { it > 0 } ?: saved.getInt(KEY_RING_VOLUME, 0)
+            saved.edit(commit = true) { putInt("place_cap", want).putInt("before_cap", before).remove(KEY_NEXT_CAP) }
+            return
+        }
+        val level = if (want == NO_CAP) original else minOf(want, original)
+        if (level > cap && quiet(context)) return tryLater()
+        saved.edit(commit = true) {
+            if (want == NO_CAP) remove("place_cap").remove("before_cap") else putInt("place_cap", want)
+            remove(KEY_NEXT_CAP)
+        }
+        if (level <= cap) return
+        // A lower setting belongs to the owner. Don't unmute Vibrate or Silent.
+        if (ringVolume() == cap && audio.ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+            setRingVolume(level)
+        } else if (ringVolume() == 0 && saved.getInt(KEY_RING_VOLUME, cap) >= cap) {
+            storeRingVolume(level)
+        }
+    }
+
+    /** An inexact alarm on the next quarter hour: nobody says when the sleep window or a DND will end. */
+    private fun tryLater() {
+        val at = (System.currentTimeMillis() / RETRY_MS + 1) * RETRY_MS
+        val intent = PendingIntent.getBroadcast(
+            context, 0, Intent(context, HeldCapReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
+        )
+        runCatching {
+            context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
         }
     }
 
@@ -342,13 +379,10 @@ class RingerController(private val context: Context) {
     companion object {
         private const val KEY_SAVED_POLICY = "saved_policy"
         private const val KEY_RING_VOLUME = "ring_volume"
-
-        /** Whether a priority Do not disturb is Opagent's own Silent: the same test as `externalDnd`. */
-        internal fun isOwnSilent(context: Context): Boolean =
-            context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted &&
-                SavedDndPolicy.decode(
-                    context.getSharedPreferences("folio_dnd", Context.MODE_PRIVATE).getString(KEY_SAVED_POLICY, null),
-                ) != null
+        private const val KEY_NEXT_CAP = "next_cap"
+        private const val NOTHING_HELD = -2
+        private const val NO_CAP = -1
+        private const val RETRY_MS = 15L * 60 * 1000
 
         /**
          * The look: [override], a request the system ignored (null when none; only a Silent is held),

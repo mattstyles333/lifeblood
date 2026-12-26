@@ -1,5 +1,6 @@
 package com.folio.launcher.home
 
+import com.folio.launcher.quiet.quiet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -325,7 +326,7 @@ fun SessionsHome(
             val today = LocalDate.now(ZoneId.systemDefault()).toEpochDay().toInt()
             if (serviceDay != today) {
                 servicePlayedNow.value()
-                FolioBuzz.serviceClear(context)
+                if (!quiet(context)) FolioBuzz.serviceClear(context)
                 showService = true
             }
         }

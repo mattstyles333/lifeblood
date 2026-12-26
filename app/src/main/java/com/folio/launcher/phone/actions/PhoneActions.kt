@@ -1,5 +1,6 @@
 package com.folio.launcher.phone.actions
 
+import com.folio.launcher.quiet.quiet
 import android.content.Context
 import com.folio.launcher.power.a11y.GlobalAction
 import com.folio.launcher.power.a11y.ScreenReadAction
@@ -73,7 +74,9 @@ internal object PhoneActions {
  */
 internal suspend fun runAction(context: Context, action: PhoneAction, args: JsonObject): ActionResult = try {
     withContext(NonCancellable) {
-        withTimeout(action.timeoutMs) { action.run(context, args) }
+        withTimeout(action.timeoutMs) {
+            if (action.loud(context, args) && quiet(context)) ActionResult.error("refused:quiet") else action.run(context, args)
+        }
     }
 } catch (e: TimeoutCancellationException) {
     ActionResult.error("timeout")

@@ -1,5 +1,7 @@
 package com.folio.launcher.settings
 
+import com.folio.launcher.quiet.QuietStore
+import com.folio.launcher.quiet.pickQuietTime
 import android.content.Context
 import android.Manifest
 import android.app.NotificationManager
@@ -29,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -158,6 +161,18 @@ internal fun ColumnScope.SettingsSounds(
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),
                     )
                 }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        val sleep = remember { QuietStore(context) }
+        key(resumed) {
+            SwitchRow(QuietStore.LABEL, QuietStore.HELP, sleep.on, accent, true, "quiet", onChange = {
+                sleep.on = it
+                tick++
+            })
+            if (sleep.on) {
+                SettingsRow("From", sleep.from.toString()) { pickQuietTime(context, until = false) { tick++ } }
+                SettingsRow("Until", sleep.untilWords(context)) { pickQuietTime(context, until = true) { tick++ } }
             }
         }
         Spacer(Modifier.height(8.dp))

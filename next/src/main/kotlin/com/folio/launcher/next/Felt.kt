@@ -1,5 +1,6 @@
 package com.folio.launcher.next
 
+import com.folio.launcher.quiet.quiet
 import android.content.Context
 import com.folio.launcher.HomeViewModel
 import com.folio.launcher.data.FolioBuzz
@@ -41,8 +42,10 @@ internal class Felt(private val context: Context, private val model: HomeViewMod
         if (arrived == null) arrived = answerMark()
         val left = departed(s)
         // One buzz: the day's clear stands for a request that left, and the owner's last answer has had its own.
+        val cleared = cleared(s)
+        if (quiet(context)) return
         when {
-            cleared(s) -> FolioBuzz.serviceClear(context)
+            cleared -> FolioBuzz.serviceClear(context)
             left -> FolioBuzz.tear(context)
         }
     }

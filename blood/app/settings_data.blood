@@ -265,6 +265,10 @@ pub struct Sounds {
     pub added: str = ""
     /// Why notifications can't show, "" when they can.
     pub blocked: str = ""
+    /// The sleep window: nothing sounds, buzzes or lights by itself. `until` is a time or "your wake time".
+    pub quiet: bool = true
+    pub from: str = ""
+    pub until: str = ""
 }
 
 @derive(std.Json)

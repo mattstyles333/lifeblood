@@ -1,5 +1,6 @@
 package com.folio.launcher.data
 
+import com.folio.launcher.quiet.quiet
 import android.content.Context
 import android.os.SystemClock
 import com.folio.launcher.FolioApp
@@ -889,7 +890,7 @@ internal class DocketCoordinator(
         buzzed.entries.removeAll { (id, seenAt) -> id !in needing && now - seenAt > BUZZ_GRACE_MS }
         if (fresh == null) return
         buzzed[fresh] = now
-        FolioBuzz.play(app)
+        if (!quiet(app)) FolioBuzz.play(app)
     }
 
     /** Cancels the peek card's own read (the OpenCode coordinator's 401 and clear hooks). */
