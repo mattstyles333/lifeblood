@@ -933,6 +933,10 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
     uint32_t answer = SCENE_REST;
     if (s->lost) answer = SCENE_LOST;
     else if (visible(s)) {
+        if (s->gpu.device && stage_maps_land(&s->gpu)) {
+            s->world.stale = 1; // a still picture too
+            s->news = true;
+        }
         // A clock that went back must not hold a retry up for ever.
         bool wait = now_ns < s->retry_ns && s->retry_ns - now_ns <= RETRY_NS * TRIES;
         const SceneHandover held = s->world.hand;
@@ -953,6 +957,9 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
             }
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
+        // A still waits for its maps.
+        if (answer == SCENE_REST && s->gpu.device && s->world.hand.to == SCENE_VOYAGE && stage_maps_pending(&s->gpu))
+            answer = SCENE_WAIT;
     } else if (s->paused && s->gpu.device) { // only when hidden: it waits for the GPU
         // The shell stops ticking when it hides, and ticks once more when it has been away for long.
         targets_trim(&s->gpu, true);

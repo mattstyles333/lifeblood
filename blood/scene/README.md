@@ -195,3 +195,15 @@ under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices
 digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
 build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
 phone with lazily allocated memory need not back. Not measured on a phone.
+
+## Voyage (kind 6)
+
+A ship on its way past worlds, the time on one line of moon rock (never two rows, at any size). `voyage.blood` lays the
+journey out from the date and the second; `voyage_bake.blood` makes the maps (2048 x 2048, one texture).
+
+- **First frame.** The maps are made on a thread and kept beside the pipeline cache (`<cache>.voyage`); until they land
+  the shaders draw flat tones. A desk makes them at once unless `VOYAGE_COLD=1`.
+- **Moment.** `VOYAGE_AT=<local seconds>` picks the desk's world, side and size; the stills use 64000.
+- **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
+  canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
+- **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.

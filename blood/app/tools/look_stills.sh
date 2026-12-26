@@ -11,10 +11,12 @@
 # Files named (cast-gimbal, say) are the only ones written; none named remakes them all.
 # Build the desk first (blood/scene/tools/build.sh desk).
 #
-# look is signal, land, glass, strand, cast, world (Workshop) or voyage; none named means all but voyage. --scene draws that look's
+# look is signal, land, glass, strand, cast, world (Workshop) or voyage; none named means all of them. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
 # always this tree's. With none named it also makes auto.webp ("Day and night"): Strand's clock and scene, Cast's scene.
 set -eu
+# Voyage's sky goes by the date and the second: one moment, so that a remake comes out the same.
+export VOYAGE_AT=64000
 here=$(cd "$(dirname "$0")" && pwd)
 out=$here/../../../next/src/main/assets/looks
 work=$(mktemp -d)
@@ -63,6 +65,7 @@ if [ "${1:-}" = --lock ]; then
     shot cast-night 4 0.02 1 0.865 "$floor"
     # Drawn 15 % larger and cut from the bottom left, which takes the red cable clear of the clock's last figure.
     shot world 5 0.55 0 0.882 "$floors" 0.696 0.104 1242x2691
+    shot voyage 6 0.74 0 0.865 ""
     du -cb "$out"/*.webp | tail -1
     exit 0
 fi
@@ -75,7 +78,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 mkdir -p "$out"
-for look in ${looks:-signal land glass strand cast world}; do
+for look in ${looks:-signal land glass strand cast world voyage}; do
     # The hour each look is at its most itself.
     case $look in strand) hour=12 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
     scene=$here/../../scene

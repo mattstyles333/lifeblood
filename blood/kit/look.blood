@@ -11,7 +11,7 @@ pub enum Stage { Plain, Strand, Cast, World, Voyage }
 
 /// The themes Settings, double tap and `auto` may use, in the order double tap goes round. A theme joins in the merge
 /// that finishes it, here and in `READY` in the shell's `Services.kt`: change both together.
-pub const READY: [Theme; 6] = [.Strand, .Cast, .World, .Glass, .Signal, .Land]
+pub const READY: [Theme; 7] = [.Strand, .Cast, .World, .Voyage, .Glass, .Signal, .Land]
 
 pub fn is_ready(theme: Theme) -> bool {
     for t in READY { if t == theme { return true } }
