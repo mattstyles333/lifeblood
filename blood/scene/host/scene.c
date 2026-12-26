@@ -357,6 +357,12 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             return BUILDING;
         }
     }
+    // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
+    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
+        if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;
+        if (s->offscreen) break; // a desk picture is made in one tick
+        return stage_things(&s->gpu, at) ? BUILDING : NO_DEVICE;
+    }
     VkExtent2D size = s->gpu.targets.extent;
     Picture picture = { .hand = s->world.hand };
     const uint32_t kind = picture.hand.to;
@@ -388,6 +394,8 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     Outcome o = targets_draw(&s->gpu, &picture);
     if (o != DREW) return o;
     s->stats.frames++;
+    // Cast's textures are big: they go once it is left, and are made again in some tenths of a second on the way back.
+    if (!shows(&picture, SCENE_CAST)) stage_drop(&s->gpu, SCENE_CAST);
     // Nothing follows a still, so what it can do without goes at once.
     if (s->world.state.calm) {
         targets_trim(&s->gpu, false);
@@ -683,7 +691,11 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
                 answer = SCENE_DREW;
             } else answer = o == BUILDING ? SCENE_WAIT : recover(s, o, now_ns);
         } else if (step != WORLD_REST) answer = give_up(s); // Blood trapped
-    } else if (s->paused) targets_trim(&s->gpu, true); // only when hidden: it waits for the GPU
+    } else if (s->paused && s->gpu.device) { // only when hidden: it waits for the GPU
+        // The shell stops ticking when it hides, and ticks once more when it has been away for long.
+        targets_trim(&s->gpu, true);
+        for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) stage_drop(&s->gpu, at);
+    }
     pthread_mutex_unlock(&s->lock);
     return answer;
 }

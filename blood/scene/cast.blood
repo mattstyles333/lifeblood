@@ -24,10 +24,12 @@ struct Cast {
     /// Where the pager was last step, and the minute last seen.
     page: f32
     seen: u32
+    /// The last clock box that had a width, window fractions: off Home the interface tells none.
+    box: V4
 }
 
 fn Cast.new() -> Cast {
-    Cast { slope: 0.0, swing: 0.0, wave: 0.3, phase: 0.0, beat: 0.0, wet: 0.0, page: 0.0, seen: 0xffffu32, rise: 0.0 }
+    Cast { slope: 0.0, swing: 0.0, wave: 0.3, phase: 0.0, beat: 0.0, wet: 0.0, page: 0.0, seen: 0xffffu32, rise: 0.0, box: V4 { x: 0.1, y: 0.1, z: 0.8, w: 0.3 } }
 }
 
 /// The liquid is low at six in the morning, full by midnight, and drains through the night.
@@ -36,7 +38,12 @@ fn cast_level(time_of_day: f32) -> f32 {
     if hour >= 6.0 { 0.24 + 0.54 * (hour - 6.0) / 18.0 } else { 0.78 - 0.54 * hour / 6.0 }
 }
 
+fn Cast.remember(mut k: Cast, b: Boards) {
+    if b.clock[2].x > 0.0 && b.clock[3].x > 0.0 { k.box = V4 { x: b.clock[0].x, y: b.clock[1].x, z: b.clock[2].x, w: b.clock[3].x } }
+}
+
 fn Cast.advance(mut k: Cast, state: State, b: Boards, dt: f32) {
+    k.remember(b)
     let step = std.num.min(dt, 0.05)
     // Heavy: a slow spring, little damped. A swipe of the pager pushes it, the phone's lean tips it.
     let moved = state.page - k.page
@@ -64,6 +71,7 @@ fn Cast.advance(mut k: Cast, state: State, b: Boards, dt: f32) {
 
 /// The still picture for calm, and the state to be shown again from: level and quiet.
 fn Cast.settle(mut k: Cast, state: State, b: Boards) {
+    k.remember(b)
     k.slope = 0.0
     k.swing = 0.0
     k.wave = 0.3
@@ -109,53 +117,60 @@ fn cast_bake(seed: u32, mut rgba: [u8]) {
         _ => []
     }
     if raw.len() != CAST_RAW || rgba.len() < CAST_TEX_W * CAST_TEX_H * 4 { return }
-    let at = 0u64
-    // The lights, then the fields: four planes each, every byte told as the step from the one to its left.
+    // The lights, then the fields: four planes each, every byte told as the step from the one to its left. The steps are
+    // added up where they lie, and `rgba` is only ever written: on the phone it is memory that is slow to read.
     for part in 0..2u64 {
         let w: u64 = if part == 0 { 448 } else { 224 }
         let h: u64 = if part == 0 { 560 } else { 280 }
-        for c in 0..4u64 {
-            for s in 0..11u64 {
-                let x0 = if part == 0 { (s % 6) * w } else { s * w }
-                let y0: u64 = if part == 0 { (s / 6) * h } else { 1120 }
-                for y in 0..h {
-                    let row = ((y0 + y) * CAST_TEX_W + x0) * 4 + c
-                    let last = 0u8
-                    for x in 0..w {
-                        last = last.wrapping_add(raw[at])
-                        at += 1
-                        rgba[row + x * 4] = last
-                    }
+        let from: u64 = if part == 0 { 0 } else { CAST_FIELDS }
+        for i in 0..4 * 11 * h {
+            let last = 0u8
+            for x in 0..w {
+                last = last.wrapping_add(raw[from + i * w + x])
+                raw[from + i * w + x] = last
+            }
+        }
+        for s in 0..11u64 {
+            let x0 = if part == 0 { (s % 6) * w } else { s * w }
+            let y0: u64 = if part == 0 { (s / 6) * h } else { 1120 }
+            for y in 0..h {
+                let row = ((y0 + y) * CAST_TEX_W + x0) * 4
+                for x in 0..w {
+                    let at = from + (s * h + y) * w + x
+                    for c in 0..4u64 { rgba[row + x * 4 + c] = raw[at + c * 11 * h * w] }
                 }
             }
         }
     }
-    cast_soften(mut rgba)
+    cast_soften(raw.view_of(), mut rgba)
 }
 
+/// Where the fields' planes start in the unpacked bytes, after the four of the lights.
+priv const CAST_FIELDS: u64 = 4 * 11 * 448 * 560
+
 /// The soft copy the sunk digits are drawn from: red its light, green the air inside, blue the outline; blurred.
-fn cast_soften(mut rgba: [u8]) {
+/// `raw` is the unpacked planes.
+fn cast_soften(raw: [u8], mut rgba: [u8]) {
     let small = [0u32; 11760]
     let next = [0u32; 11760]
     for s in 0..10u64 {
-        let lx = (s % 6) * 448
-        let ly = (s / 6) * 560
         for y in 0..70u64 {
             for x in 0..56u64 {
                 let light = 0u32
                 for j in 0..8u64 {
                     for i in 0..8u64 {
-                        let p = ((ly + y * 8 + j) * CAST_TEX_W + lx + x * 8 + i) * 4
-                        light += rgba[p].to_u32() + rgba[p + 2].to_u32()
+                        let p = (s * 560 + y * 8 + j) * 448 + x * 8 + i
+                        light += raw[p].to_u32() + raw[p + 2 * 11 * 560 * 448].to_u32()
                     }
                 }
                 let air = 0u32
                 let ink = 0u32
                 for j in 0..4u64 {
                     for i in 0..4u64 {
-                        let p = ((1120 + y * 4 + j) * CAST_TEX_W + s * 224 + x * 4 + i) * 4
-                        if rgba[p + 2] > 8 { air += 255 }
-                        if rgba[p + 2] > 0 || rgba[p + 3] < 236 { ink += 255 }
+                        let p = CAST_FIELDS + (s * 280 + y * 4 + j) * 224 + x * 4 + i
+                        let deep = raw[p + 2 * 11 * 280 * 224]
+                        if deep > 8 { air += 255 }
+                        if deep > 0 || raw[p + 3 * 11 * 280 * 224] < 236 { ink += 255 }
                     }
                 }
                 let k = (y * 56 + x) * 3
@@ -226,10 +241,10 @@ fn cast_row(digits: u32, before: u32, turned: f32, first: u64, count: u64, gap: 
 fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let w = out.shared.screen.x
     let h = out.shared.screen.y
-    let bx = b.clock[0].x * w
-    let by = b.clock[1].x * h
-    let bw = b.clock[2].x * w
-    let bh = b.clock[3].x * h
+    let bx = k.box.x * w
+    let by = k.box.y * h
+    let bw = k.box.z * w
+    let bh = k.box.w * h
     let floor = by + bh
     // Two rows, the lower one standing on the floor, the upper on it; in a wide, low box one row, hours a step from
     // minutes. The box's width and height stretch the digits a little. A digit's room changes with the minute's melt, so

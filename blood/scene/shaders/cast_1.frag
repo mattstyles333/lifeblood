@@ -23,11 +23,11 @@ float panes(vec2 p) {
     return inside * (1.0 - 0.8 * bar);
 }
 
-vec3 wall(vec2 px) {
+mediump vec3 wall(vec2 px) {
     float w = f.screen.x;
     vec2 p = px / w;
-    vec3 tone = window_tone();
-    vec3 base = mix(vec3(0.0030, 0.0021, 0.0020), vec3(0.0021, 0.0017, 0.0017), smoothstep(0.1, 1.5, p.y));
+    mediump vec3 tone = window_tone();
+    mediump vec3 base = mix(vec3(0.0030, 0.0021, 0.0020), vec3(0.0021, 0.0017, 0.0017), smoothstep(0.1, 1.5, p.y));
     base = mix(base, vec3(0.0022, 0.0028, 0.0055), NIGHT * 0.7);
     // The beam, soft and narrow, from the upper left.
     float along = dot(p, normalize(vec2(0.62, 0.78)));
@@ -35,7 +35,7 @@ vec3 wall(vec2 px) {
     float beam = exp(-sq(across / 0.19)) * exp(-along * 1.7);
     float lit = panes(p);
     float strength = mix(1.0, 0.45, CLOUD) * mix(1.0, 0.45, NIGHT) * (1.0 - 0.25 * RAIN);
-    vec3 c = base + tone * (beam * 0.070 + lit * 0.90 * exp(-along * 1.9)) * strength;
+    mediump vec3 c = base + tone * (beam * 0.070 + lit * 0.90 * exp(-along * 1.9)) * strength;
     // The red the liquid gives back to the room around it.
     c += RED * 0.012 * exp(-sq((p.x - 0.5) / 0.55) - sq((px.y - FLOOR_Y + w * 0.12) / (w * 0.30))) * f.own[10].z * (1.0 - sunk());
     // At night a low lamp, warm, off to the right.
@@ -44,13 +44,13 @@ vec3 wall(vec2 px) {
 }
 
 // The floor under the sculpture: dark polished stone, what it mirrors and the light thrown through the liquid.
-vec3 floor_at(vec2 px) {
+mediump vec3 floor_at(vec2 px) {
     float u = UNIT, w = f.screen.x, h = f.screen.y;
     float floor_y = floor_now();
     float dy = px.y - floor_y;
     float there = f.own[10].z * (1.0 - sunk());
     float far = dy / (w * 0.22);
-    vec3 c = vec3(0.0030, 0.0021, 0.0020);
+    mediump vec3 c = vec3(0.0030, 0.0021, 0.0020);
     c *= 0.90 + 0.20 * noise(px * vec2(0.30, 0.8));
     // The window on the stone, to the left, in front of the glass.
     c += window_tone() * 0.022 * exp(-sq((px.x / w - 0.16) / 0.30) - sq((far - 0.25) / 0.35)) * (1.0 - 0.5 * NIGHT);
@@ -69,7 +69,7 @@ vec3 floor_at(vec2 px) {
         float ins = smoothstep(blur, -blur, d);
         float wet = smoothstep(-blur, blur, m.y - level_of(i));
         float edge = bump(d, -u * 1.5, blur + u);
-        vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.16, wet) * (1.0 + 0.9 * PULSE * wet);
+        mediump vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.16, wet) * (1.0 + 0.9 * PULSE * wet);
         c = mix(c, image, ins * sq(fade) * fade * 0.8);
         c += mix(window_tone() * 0.10, RED_HOT * 0.14, wet) * edge * sq(fade) * fade;
     }
@@ -97,10 +97,10 @@ vec3 floor_at(vec2 px) {
     return c;
 }
 
-vec3 pet_light_on_floor(vec3 c, vec2 px) {
+mediump vec3 pet_light_on_floor(mediump vec3 c, vec2 px) {
     if (f.pet.w <= 0.0) return c;
     float tall = f.pet.y * f.screen.y;
-    vec2 p = vec2(px.x - f.screen.x * 0.5, px.y - f.pet.x * f.screen.y) / tall;
+    vec2 p = vec2(px.x - f.screen.x * f.counts.w, px.y - f.pet.x * f.screen.y) / tall;
     // His shadow, away from the window, and his red given back by the stone.
     c *= 1.0 - 0.62 * f.pet.w * exp(-sq((p.x - 0.05) / 0.40) - sq(p.y / 0.06));
     c *= 1.0 - 0.28 * f.pet.w * exp(-sq((p.x - 0.55) / 0.55) - sq((p.y - 0.06) / 0.09));
@@ -112,7 +112,7 @@ void main() {
     vec2 px = gl_FragCoord.xy * f.screen.xy / ceil(f.screen.xy * 0.5);
     float u = UNIT, floor_y = floor_now();
     float there = f.own[10].z, sh = sunk();
-    vec3 c = wall(px);
+    mediump vec3 c = wall(px);
     if (px.y > floor_y - u * 2.0) c = mix(c, floor_at(vec2(px.x, max(px.y, floor_y))), smoothstep(floor_y - u * 2.0, floor_y + u * 0.5, px.y));
     // The shadow each digit leaves on the wall, away from the window.
     if (px.y < floor_y && there > 0.0 && sh < 1.0 && vessel_share() < 0.5) {

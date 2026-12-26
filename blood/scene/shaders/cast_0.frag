@@ -4,7 +4,7 @@
 // The full size pass: the glass and what is in it, over the half size pass.
 layout(location = 0) out vec4 colour;
 
-vec3 behind(vec2 px) { return unpack_light(textureLod(earlier, px / f.screen.xy, 0.0).rgb); }
+mediump vec3 behind(vec2 px) { return unpack_light(textureLod(earlier, px / f.screen.xy, 0.0).rgb); }
 
 // The liquid at `px`, in a vessel whose surface is at `level` there: `deep` half the air inside (texels), `lower` how
 // much the wall is under this place, `u` pixels a texel. Returns its colour and how much of the pixel it takes.
@@ -19,7 +19,7 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     float breath = 1.0 + pulse * 0.9;
     // Beer's law: thin near the round wall, where the light gets through; near black where it is thick.
     float thin = exp(-deep * 0.34);
-    vec3 c = mix(RED_DEEP, RED, sq(thin) * 0.9 + 0.10);
+    mediump vec3 c = mix(RED_DEEP, RED, sq(thin) * 0.9 + 0.10);
     c += RED * 0.10 * smoothstep(0.35, 1.0, height);
     // The light leaves through the lower rim.
     c += RED_HOT * lower * (0.30 + 0.70 * thin) * 1.15;
@@ -31,8 +31,8 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     // The top face.
     float face = 1.0 - smoothstep(half_e - 0.6, half_e + 0.6, below);
     float across = clamp(below / max(half_e, 0.5) * 0.5 + 0.5, 0.0, 1.0);
-    vec3 skin = mix(RED * 0.34, RED * 0.95, sq(across)) * breath
-        + window_tone() * 0.05 * smoothstep(0.5, 1.0, noise(vec2(px.x / (u * 16.0) + f.own[5].z * 0.15, across * 1.5)));
+    mediump vec3 skin = mix(RED * 0.34, RED * 0.95, sq(across)) * breath
+        + window_tone() * 0.05 * smoothstep(0.5, 1.0, noise(vec2(px.x / (u * 16.0) + sin(f.own[5].z * 0.1) * 1.5, across * 1.5)));
     c = mix(c, skin, face);
     // Its front lip, a thin bright line, and the far one, fainter.
     float fine = max(u * 0.34, 0.8);
@@ -64,12 +64,15 @@ float bubbles(vec2 px, float x, float ys, float u, float seed) {
         * smoothstep(0.0, u * 5.0, px.y - ys);
 }
 
+// How far from a cell's middle any digit's glass goes, atlas texels.
+const vec2 INK_REACH = vec2(57.0, 66.0);
+
 // What the glass `g` does to the picture `c`, holding `wine`.
-vec3 pane(vec3 c, vec2 px, Glass g, vec4 wine, vec3 back) {
-    vec3 tone = window_tone();
+mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back) {
+    mediump vec3 tone = window_tone();
     float side = 1.12 - 0.40 * smoothstep(0.05, 1.3, (px.x + px.y * 0.5) / f.screen.x);
     // Empty glass is all but unseen: the room through it, a little bent, and what it mirrors.
-    vec3 col = back * g.through;
+    mediump vec3 col = back * g.through;
     col = mix(col, wine.rgb * (0.35 + 0.65 * g.through), wine.a);
     float wet = wine.a;
     // The window also lights the glass itself a little on its side, and leaves the far side to the dark.
@@ -82,36 +85,36 @@ vec3 pane(vec3 c, vec2 px, Glass g, vec4 wine, vec3 back) {
     return col;
 }
 
-vec3 digit_glass(vec2 px, int i, vec3 c, inout float inside) {
+mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
     int now, before;
     float k, here;
     glyphs(i, now, before, k, here);
     if (here <= 0.0) return c;
     vec4 at = digit_place(i);
     vec2 q = (px - at.xy) / at.zw + CELL * 0.5;
-    if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, CELL))) return c;
+    // Only as far as the widest digit reaches: cells overlap their neighbours' by much more than the glass does.
+    if (any(greaterThan(abs(q - CELL * 0.5), INK_REACH))) return c;
     Glass g = shape(now, q, at.zw);
     int glyph = now;
+    float deep = g.depth; // of `glyph` alone, to set against the depth under it
     if (now != before && k < 1.0) {
         // One becomes the other: the fields and the lights of both.
         Glass o = shape(before, q, at.zw);
         g = Glass(mix(o.window, g.window, k), mix(o.rim, g.rim, k), mix(o.off, g.off, k), mix(o.depth, g.depth, k),
             mix(o.through, g.through, k), mix(o.ink, g.ink, k));
-        if (k < 0.5) glyph = before;
+        if (k < 0.5) {
+            glyph = before;
+            deep = o.depth;
+        }
     }
     if (g.ink <= 0.0) return c;
     float u = at.w;
-    vec3 back = behind(px + g.off);
+    mediump vec3 back = behind(px + g.off);
     float level = surface(level_of(i), at.x, px.x, u);
     vec4 wine = vec4(0.0);
     if (g.depth > 0.2 && px.y > level - 8.0 * u) {
         float under = textureLod(baked, fields_uv(glyph, q + vec2(0.0, 6.0)), 0.0).b * 255.0 / 16.0;
-        if (now != before && k < 1.0) {
-            int other = glyph == now ? before : now;
-            float beside = textureLod(baked, fields_uv(other, q + vec2(0.0, 6.0)), 0.0).b * 255.0 / 16.0;
-            under = mix(under, beside, glyph == now ? 1.0 - k : k);
-        }
-        float lower = clamp((g.depth - under) / max(g.depth, 1.0), 0.0, 1.0);
+        float lower = clamp((deep - under) / max(deep, 1.0), 0.0, 1.0);
         float height = clamp((px.y - level) / max(at.y + 62.0 * at.w - level, 1.0), 0.0, 1.0);
         wine = liquid(px, level, g.depth, lower, height, u, PULSE, back.r);
         if (wine.a > 0.0) {
@@ -124,13 +127,13 @@ vec3 digit_glass(vec2 px, int i, vec3 c, inout float inside) {
             }
         }
     }
-    vec3 col = pane(c, px, g, wine, back);
+    mediump vec3 col = pane(c, px, g, wine, back);
     inside = max(inside, g.ink * here);
     return mix(c, col, here);
 }
 
 // A capsule of glass with liquid to `fill` of its height (below 0 none).
-vec3 capsule_glass(vec2 px, vec4 m, vec3 c, float fill, float pulse, float waves, float share) {
+mediump vec3 capsule_glass(vec2 px, vec4 m, mediump vec3 c, float fill, float pulse, float waves, float share) {
     vec2 p = px - m.xy;
     if (any(greaterThan(abs(p), m.zw * vec2(1.04, 1.12)))) return c;
     vec2 scale;
@@ -138,7 +141,7 @@ vec3 capsule_glass(vec2 px, vec4 m, vec3 c, float fill, float pulse, float waves
     Glass g = shape(CAPSULE, q, scale);
     if (g.ink <= 0.0) return c;
     float u = scale.y * 1.5;
-    vec3 back = behind(px + g.off);
+    mediump vec3 back = behind(px + g.off);
     vec4 wine = vec4(0.0);
     if (fill >= 0.0 && g.depth > 0.2) {
         float level = m.y + m.w * (0.78 - 1.56 * fill);
@@ -153,7 +156,7 @@ vec3 capsule_glass(vec2 px, vec4 m, vec3 c, float fill, float pulse, float waves
 }
 
 // Sunk to the foot of the app sheet: out of focus and dim, from the bake's small soft copy.
-vec3 sunk_digit(vec2 px, int i, vec3 c) {
+mediump vec3 sunk_digit(vec2 px, int i, mediump vec3 c) {
     int now, before;
     float k, here;
     glyphs(i, now, before, k, here);
@@ -169,32 +172,35 @@ vec3 sunk_digit(vec2 px, int i, vec3 c) {
     }
     float light = sq(soft.r) * LIGHT_MAX;
     float wet = smoothstep(-6.0, 6.0, px.y - level_of(i)) * soft.g;
-    vec3 col = c * (1.0 - 0.3 * soft.b) + window_tone() * (light * 0.34 + soft.b * 0.008);
+    mediump vec3 col = c * (1.0 - 0.3 * soft.b) + window_tone() * (light * 0.34 + soft.b * 0.008);
     col = mix(col, RED * 0.14 + RED * 0.22 * (1.0 - soft.g), wet * 0.9);
     return mix(c, col, here);
 }
 
-vec3 tone(vec3 c, vec2 px) {
-    // Soft shoulder, sRGB, a grain of dither.
+mediump vec3 tone(mediump vec3 c, vec2 px) {
+    // Soft shoulder, sRGB, a grain of dither: square roots and a division in place of exp, pow and sin.
     c = max(c, 0.0);
-    c = mix(c, 1.0 - 0.4 * exp(-(c - 0.6) / 0.4), step(0.6, c));
-    c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-    return c + (hash(px) - 0.5) / 255.0;
+    vec3 over = (c - 0.6) / 0.4;
+    c = mix(c, 1.0 - 0.4 / (1.0 + over * (1.0 + over * (0.5 + over / 6.0))), step(0.6, c));
+    mediump vec3 r = sqrt(c), rr = sqrt(r);
+    c = mix(c * 12.92, 0.585122381 * r + 0.783140355 * rr - 0.368262736 * sqrt(rr), step(0.0031308, c));
+    highp float grain = fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+    return c + (grain - 0.5) / 255.0;
 }
 
 void main() {
     vec2 px = gl_FragCoord.xy;
     float there = f.own[10].z, sh = sunk(), k = vessel_share();
-    vec3 c = behind(px);
+    mediump vec3 c = behind(px);
     float inside = 0.0;
     float standing = there * (1.0 - smoothstep(0.30, 0.80, k));
     if (standing > 0.0) {
         float sharp = 1.0 - smoothstep(0.25, 0.75, sh);
-        vec3 d = c;
+        mediump vec3 d = c;
         if (sharp > 0.0)
             for (int i = 0; i < 4; i++) d = digit_glass(px, i, d, inside);
         if (sharp < 1.0) {
-            vec3 soft = c;
+            mediump vec3 soft = c;
             for (int i = 0; i < 4; i++) soft = sunk_digit(px, i, soft);
             d = mix(soft, d, sharp);
         }
@@ -211,7 +217,7 @@ void main() {
     // A hint of the pet in the glass beside them.
     if (f.pet.w > 0.0 && sh < 1.0 && inside > 0.0) {
         float tall = f.pet.y * f.screen.y;
-        vec2 p = (px - vec2(f.screen.x * 0.5, f.pet.x * f.screen.y - tall * 0.55)) / tall;
+        vec2 p = (px - vec2(f.screen.x * f.counts.w, f.pet.x * f.screen.y - tall * 0.55)) / tall;
         c += RED_HOT * f.pet.w * 0.10 * inside * exp(-dot(p, p) * 3.2);
     }
     colour = vec4(tone(c, px), 1.0);

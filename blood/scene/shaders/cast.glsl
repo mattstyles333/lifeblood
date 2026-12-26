@@ -13,7 +13,11 @@
 //   10    lying (Sessions), sunk (app sheet), there (0 on other pages), a digit's unit (ink height / 100)
 #include "stage.glsl"
 
-#define UNIT f.own[10].w
+// Places and UVs stay in full precision; colour sums say mediump.
+precision highp float;
+precision highp int;
+
+#define UNIT max(f.own[10].w, 0.25)
 #define FLOOR_Y f.own[5].w
 #define TILT f.own[6].xy
 #define NIGHT f.own[6].z
@@ -25,12 +29,12 @@
 const float FAT = 3.5;
 
 // What is stored in the half size pass: the square root, so the dark keeps its steps.
-vec3 pack_light(vec3 c) { return sqrt(max(c, 0.0) * 0.8); }
-vec3 unpack_light(vec3 c) { return c * c * 1.25; }
+mediump vec3 pack_light(mediump vec3 c) { return sqrt(max(c, 0.0) * 0.8); }
+mediump vec3 unpack_light(mediump vec3 c) { return c * c * 1.25; }
 
-const vec3 RED_DEEP = vec3(0.024, 0.0, 0.0006);
-const vec3 RED = vec3(0.38, 0.0008, 0.003);
-const vec3 RED_HOT = vec3(1.0, 0.010, 0.006);
+const mediump vec3 RED_DEEP = vec3(0.024, 0.0, 0.0006);
+const mediump vec3 RED = vec3(0.38, 0.0008, 0.003);
+const mediump vec3 RED_HOT = vec3(1.0, 0.010, 0.006);
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(41.31, 289.17))) * 43758.5453); }
 float noise(vec2 p) {
@@ -42,8 +46,8 @@ float sq(float x) { return x * x; }
 float bump(float x, float at, float wide) { float a = (x - at) / wide; return exp(-a * a); }
 
 // Warm white with a trace of rose.
-vec3 window_tone() {
-    vec3 day = mix(vec3(1.0, 0.76, 0.62), vec3(0.74, 0.76, 0.80), CLOUD);
+mediump vec3 window_tone() {
+    mediump vec3 day = mix(vec3(1.0, 0.76, 0.62), vec3(0.74, 0.76, 0.80), CLOUD);
     return mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
 }
 
@@ -198,7 +202,7 @@ vec4 mark_box(int i) {
 
 bool drawn_mark(int i) {
     float kind = f.kinds[i].x;
-    return float(i) < f.counts.x && f.kinds[i].y > 0.004
+    return float(i) < f.counts.x && f.kinds[i].y > 0.004 && f.boxes[i].z > 0.0 && (kind > 5.5 || f.boxes[i].w > 0.0)
         && (kind < 2.5 || (kind > 3.5 && kind < 4.5) || kind > 5.5);
 }
 
