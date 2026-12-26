@@ -101,6 +101,8 @@ pub enum Command {
     /// What a frame really showed: home's lines and quote, and the open card's line about an unsure send.
     Drawn { lines: Vec<str>, quote: bool, notice: bool }
     Buzz { kind: str }
+    /// A status for a screen reader to say: fixed words only, never a title, note or question.
+    Say { text: str }
     Copy { text: str }
     Classic { screen: str }
     LineTap { id: str }
@@ -215,6 +217,7 @@ pub fn Command.json(c: Command) -> str {
         .Page { name } => "{\"do\":\"page\",\"name\":${quoted(name)}}"
         .Screen { name } => "{\"do\":\"screen\",\"name\":${quoted(name)}}"
         .Drawn { lines, quote, notice } => "{\"do\":\"drawn\",\"lines\":[${strings(lines)}],\"quote\":${quote},\"notice\":${notice}}"
+        .Say { text } => "{\"do\":\"say\",\"text\":${quoted(text)}}"
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
         .Copy { text } => "{\"do\":\"copy\",\"text\":${quoted(text)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"

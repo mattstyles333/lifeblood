@@ -267,18 +267,10 @@ priv fn draw_choices(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
 priv fn draw_composer(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let typed = !c.fields.text("ask").trim().is_empty()
-    let doubt = next.search.doubt_of(s.slice.doubts, "${c.fields.text("ask").trim()}")
-    let doubted = !doubt.is_empty()
-    if s.answer() is .Some(a) && !a.0 {
-        kit.text(mut v, look, "failed", .Body, a.1, .Fail)
-        if doubted && a.1 != doubt { kit.text(mut v, look, "doubt", .Body, doubt, .Fail) }
-    }
-    else if s.slice.sending { kit.text(mut v, look, "busy", .Meta, "The last one is still being sent.", .Soft) }
-    else if doubted { kit.text(mut v, look, "unsure", .Body, doubt, .Fail) }
-    else if !s.away.is_empty() && c.fields.text("ask").trim() == s.away_words {
-        let line = if s.away_line != "" { s.away_line.clone() } else { "This may already have started in ${s.away_place}. Check in OpenCode before sending it again." }
-        kit.text(mut v, look, "unsure", .Body, line, .Fail)
-    }
+    let told = s.told(c.fields.text("ask"))
+    if told.kind == "busy" { kit.text(mut v, look, told.kind, .Meta, told.line, .Soft) }
+    else if !told.line.is_empty() { kit.text(mut v, look, told.kind, .Body, told.line, .Fail) }
+    if !told.doubt.is_empty() { kit.text(mut v, look, "doubt", .Body, told.doubt, .Fail) }
     kit.ask_panel(mut v, look, "ask_panel") { mut v =>
         let high = std.num.max<f32>(48.0, look.pt(look.body.size) * look.body.line + 24.0)
         v.stack("field", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
@@ -418,4 +410,40 @@ const CLOSE: str = "Close Ask"
 
 pub fn actions(s: State, _c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     if s.open { list.push(ui.android.ReaderAction { id: title_id(), label: CLOSE }) }
+}
+
+/// The line over the field: what is drawn and what is said. `said` is the line without the project's name.
+struct Told { kind: str = "", line: str = "", said: str = "", doubt: str = "" }
+
+/// `words` is what the field holds.
+fn State.told(s: State, words: str) -> Told {
+    let doubt = next.search.doubt_of(s.slice.doubts, "${words.trim()}")
+    if s.answer() is .Some(a) && !a.0 {
+        let more = if a.1 != doubt { doubt.clone() } else { "" }
+        return Told { kind: "failed", line: a.1.clone(), said: a.1.clone(), doubt: more }
+    }
+    if s.slice.sending {
+        let line = "The last one is still being sent."
+        return Told { kind: "busy", line: line.clone(), said: line.clone() }
+    }
+    if !doubt.is_empty() { return Told { kind: "unsure", line: doubt.clone(), said: doubt.clone() } }
+    if s.away.is_empty() || words.trim() != s.away_words { return Told {} }
+    if s.away_line != "" { return Told { kind: "unsure", line: s.away_line.clone(), said: s.away_line.clone() } }
+    let check = "Check in OpenCode before sending it again."
+    Told { kind: "unsure", line: "This may already have started in ${s.away_place}. $check", said: "This may already have started. $check" }
+}
+
+/// The lines a screen reader is told as they change. `words` is what the field holds.
+pub fn status(s: State, words: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    // Once the words are a row, neither is drawn.
+    if s.gone() { return lines }
+    if !s.slice.why.is_empty() {
+        lines.push(s.slice.why.clone())
+        return lines
+    }
+    let told = s.told(words)
+    if !told.said.is_empty() { lines.push(told.said.clone()) }
+    if !told.doubt.is_empty() { lines.push(told.doubt.clone()) }
+    lines
 }
