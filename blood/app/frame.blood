@@ -1028,6 +1028,8 @@ pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     if f.asked == "" && named != f.shift.theme {
         f.shift.go(named, f.c.model.look.hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
     }
+    // An hour that changed while the theme did is taken up once it rests.
+    f.shift.hour(f.c.model.look.hour, now_ns)
     let look = f.shift.look(now_ns)
     look.held = f.c.look.held
     look.calm = f.c.look.calm
