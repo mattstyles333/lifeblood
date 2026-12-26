@@ -161,10 +161,11 @@ static void *maps_make(void *arg) {
     }
     if (!have) {
         memset(m->rgba, 0, m->bytes);
-        scene_world_stage_bake(SCENE_VOYAGE, MAPS_SEED, m->rgba, m->bytes);
-        char half[640];
-        snprintf(half, sizeof(half), "%s.%d", m->path, (int)getpid());
-        f = m->path[0] ? fopen(half, "wb") : NULL;
+        const bool made = scene_world_stage_bake(SCENE_VOYAGE, MAPS_SEED, m->rgba, m->bytes) == 1;
+        // Each thread writes its own file: two may be at it when Voyage is left and come back to.
+        char half[680];
+        snprintf(half, sizeof(half), "%s.%d.%p", m->path, (int)getpid(), (void *)m);
+        f = made && m->path[0] ? fopen(half, "wb") : NULL;
         if (f) {
             bool ok = fwrite(&key, sizeof(key), 1, f) == 1 && fwrite(m->rgba, 1, m->bytes, f) == m->bytes;
             ok = fclose(f) == 0 && ok;
