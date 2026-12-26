@@ -222,6 +222,7 @@ void main() {
         // degrees: red-brown, never orange. At night the colour mostly leaves him, as it does the land.
         done.g = min(done.g, done.b + 0.18 * max(done.r - done.b, 0.0));
         done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.30 * f.scene.y);
+        done *= 1.0 + 0.65 * f.scene.y; // without the warm light from below he would be lost on a black field
     }
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
