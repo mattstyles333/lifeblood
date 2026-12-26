@@ -145,6 +145,8 @@ static bool ready_stage(Gpu *g, uint32_t kind) {
     Stage *s = &g->targets.stages[kind];
     s->idle = 0;
     if (!gpu_pass(g, kind)) return false;
+    while (kind >= SCENE_STRAND && !g->stages[kind - SCENE_STRAND].ready)
+        if (!stage_things(g, kind)) return false;
     if (kind >= SCENE_STRAND && !stage_targets(g, kind)) return false;
     if (s->depth.view) return true;
     const VkSampleCountFlagBits samples = g->passes[kind].samples;
