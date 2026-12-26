@@ -547,6 +547,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     }
     f.open[rank] = true
     f.drawn[rank] = true
+    if layer is .Docket { f.screens.docket.risen = w.now_ns }
     // Search is the bar lifted: it is all there at once and moves itself (search.follow), both ways.
     if layer is .Search {
         hold_at(mut w, layer_id(rank), .Alpha, 1.0)
