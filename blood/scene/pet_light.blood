@@ -100,6 +100,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             ground: pet_vec(math.Vec3.new(0.02, 0.42, 0.20).scale(1.0 - 0.45 * night))
             left: none, right: none, scene: tag
         }
+    } else if kind == VOYAGE {
+        // One sun in open space, the ship's ivory coming back from below.
+        let sun_at = voyage_sun(day)
+        PetLight {
+            key: pet_toward(sun_at.x, sun_at.y, std.num.max(sun_at.z, 0.35) + 0.25)
+            rim: pet_toward(-sun_at.x, 0.45, -0.5), key_colour: pet_vec(math.Vec3.new(1.45, 1.36, 1.24))
+            rim_colour: pet_vec(math.Vec3.new(0.50, 0.34, 0.20))
+            sky: pet_vec(math.Vec3.new(0.16, 0.17, 0.20))
+            ground: pet_vec(math.Vec3.new(0.24, 0.17, 0.10))
+            left: none, right: none, scene: tag
+        }
     } else if kind == WORKSHOP {
         // A lit room, not an open sky: soft white from above, the terrazzo's warmth from below and only a faint warm
         // edge, so that he is one even red. At night the lamps light him, from the side and near enough to see him by.
