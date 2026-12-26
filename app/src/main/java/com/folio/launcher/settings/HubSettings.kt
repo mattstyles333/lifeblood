@@ -18,6 +18,7 @@ import com.folio.launcher.notebook.voiceSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,6 +65,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.folio.launcher.FolioApp
 import com.folio.launcher.handover.Handover
+import com.folio.launcher.handover.HandoverRole
+import com.folio.launcher.handover.MOVED_WAITING
 import com.folio.launcher.hub.HubConnectResult
 import com.folio.launcher.hub.HubResult
 import com.folio.launcher.hub.HubSaved
@@ -94,6 +97,7 @@ internal fun HubSettingsPage(
     val context = LocalContext.current
     val app = context.applicationContext as FolioApp
     val pushState by app.push.state.collectAsState()
+    val record by Handover.records.collectAsState()
     var address by remember { mutableStateOf("") }
     var token by remember { mutableStateOf("") }
     var tokenSaved by remember { mutableStateOf(false) }
@@ -315,10 +319,11 @@ internal fun HubSettingsPage(
             }
             Spacer(Modifier.height(22.dp))
 
-            Row(
+            // Wraps at large text, so no button is squeezed away.
+            FlowRow(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(22.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
                     if (checking) "Checking..." else "Connect",
@@ -336,14 +341,6 @@ internal fun HubSettingsPage(
                     fontSize = 16.sp,
                     modifier = Modifier.clickable(enabled = status.configured && !status.syncing) { onSyncNow() },
                 )
-                if (savedAnything && Handover.returnPending()) {
-                    Text(
-                        "Moving to Lifeblood again waits for one sync since you came back. If the hub " +
-                            "can't be reached, Disconnect lifts that (unsent events are lost).",
-                        color = PrintMute,
-                        fontSize = 13.sp,
-                    )
-                }
                 if (savedAnything) {
                     Text(
                         "Disconnect",
@@ -359,6 +356,15 @@ internal fun HubSettingsPage(
                         },
                     )
                 }
+            }
+            if (savedAnything && Handover.role == HandoverRole.GIVER && record?.moved == MOVED_WAITING) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Moving to Lifeblood again waits for one sync since you came back. If the hub " +
+                        "can't be reached, Disconnect lifts that (unsent events are lost).",
+                    color = PrintMute,
+                    fontSize = 13.sp,
+                )
             }
             VoiceSettings(accent)
             notice?.let {

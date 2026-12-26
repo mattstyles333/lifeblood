@@ -33,6 +33,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 private const val TAKER_CERT = "61F04A429059842C72376DC5DA221AA10D6CA3218CD68F053320EFC5572E15AD"
 private const val VERSION = 1
 private const val FREEZE_LIMIT_MS = 30_000L
+private const val ASK_LIMIT_MS = 5_000L
 
 /**
  * Opagent's giving side of the hand-over (wire format version 1), and Opagent's only: the manifest
@@ -54,7 +55,7 @@ class HandoverProvider : ContentProvider() {
         }
         if (method == "state") {
             Handover.apply(HandoverEvent.Call(epoch))
-            return answer(app, null, runBlocking { reasonsNow(app) })
+            return answer(app, null, limited { reasonsNow(app) } ?: listOf("busy"))
         }
         if (method !in setOf("freeze", "commit", "release", "unfreeze")) return answer(app, "version")
         if (app.safeMode && method != "release") return answer(app, "safe_mode", listOf("safe_mode"))
@@ -108,11 +109,15 @@ class HandoverProvider : ContentProvider() {
         if (!freezing.compareAndSet(false, true)) return answer(app, "busy", listOf("busy"))
         try {
             // Asked before anything stops: a plain refusal costs Opagent no restart.
-            val early = runBlocking { reasonsNow(app) }
+            val early = limited { reasonsNow(app) } ?: listOf("busy")
             // So the next try can succeed: the return's first sync is what `busy` waits for.
-            if (runCatching { runBlocking { returnUnsynced(app) } }.getOrDefault(false)) runCatching { HubScheduler.enqueueNow(app, 0L, "unlock") }
+            if (limited { returnUnsynced(app) } == true) runCatching { HubScheduler.enqueueNow(app, 0L, "unlock") }
             if (Handover.record()?.state == HandoverState.HANDED) return answer(app, "handed", early)
             if (early.isNotEmpty()) return answer(app, early.first(), early)
+            // A full phone costs no restart either; the copy checks again.
+            if (Handover.record()?.state == HandoverState.ACTIVE && limited { HandoverSnapshot.hasRoom(app) } == false) {
+                return answer(app, "space", listOf("space"))
+            }
             // An earlier try of this epoch may have returned a manifest; this one hasn't yet.
             if (!Handover.saveManifestEpoch(0L)) return answer(app, HandoverRefusal.NOT_SAVED.name)
             val frozen = Handover.apply(HandoverEvent.Freeze(epoch))
@@ -143,6 +148,14 @@ class HandoverProvider : ContentProvider() {
         }
     }
 
+    /** [block] on a binder thread, given up on after [ASK_LIMIT_MS] even while it blocks; null then or on a failure. */
+    private fun <T> limited(block: suspend () -> T): T? {
+        val job = scope.async { runCatching { block() } }
+        val result = runBlocking { withTimeoutOrNull(ASK_LIMIT_MS) { job.await() } }
+        job.cancel()
+        return result?.getOrNull()
+    }
+
     private sealed interface Prepared {
         data class Yes(val manifest: HandoverSnapshot.Item) : Prepared
         data class No(val reason: String) : Prepared
@@ -156,7 +169,9 @@ class HandoverProvider : ContentProvider() {
         when {
             !frozen() -> Prepared.No("busy")
             late.isNotEmpty() -> Prepared.No(late.first())
-            !HandoverSnapshot.flush(app) -> Prepared.No("busy")
+            // Reminders on screen go back to unposted first, so the copy has them as still to show;
+            // the flush saves that. An unfreeze posts them here again.
+            !run { app.routineOrNull?.replan(); HandoverSnapshot.flush(app) } -> Prepared.No("busy")
             else -> {
                 val manifest = HandoverSnapshot.take(app, epoch)
                 if (manifest == null) {

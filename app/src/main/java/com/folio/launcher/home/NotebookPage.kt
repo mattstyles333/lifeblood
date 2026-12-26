@@ -120,7 +120,8 @@ private fun Notebook(queue: NotesOutbox, visible: Boolean) {
                 saving = true
                 saveFailed = false
                 scope.launch {
-                    if (queue.write(draft)) draft = "" else saveFailed = true
+                    // Forgotten with the save itself: leaving the page can't bring the saved text back.
+                    if (queue.write(draft) { drafts.edit { remove("text") } }) draft = "" else saveFailed = true
                     saving = false
                 }
             }, enabled = !saving && draft.isNotBlank())

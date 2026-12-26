@@ -323,7 +323,7 @@ and `release` work. In any other application id the build gives the provider ano
   if the process dies in between); a repeat from `HANDED` is always ok.
 - **Late writes:** notes, events, gym sets, routine ticks, places, the Hub control app lists and tidbits set on the
   phone are checked and written or queued inside `Handover.ifWorking`. Sync, its cached files and Disconnect hold the sync
-  lock. Settings (`prefs_json`), usage, search picks and pictures aren't gated: a change after the copy stays in Opagent.
+  lock. A half-typed note stays in Opagent. Settings (`prefs_json`), usage, search picks and pictures aren't gated: a change after the copy stays in Opagent.
 - **Copy:** `openFile` gives a read-only pipe of a manifest item, only while frozen with that epoch. Prefs files move as
   typed JSON with named keys only; `was.json` says which permissions and switches were on.
 - The copy holds keys and notes: it is deleted at commit, unfreeze, timeout and any process start without that freeze.

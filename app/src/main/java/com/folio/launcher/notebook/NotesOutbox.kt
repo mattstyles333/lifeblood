@@ -78,7 +78,8 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
         changed()
     }
 
-    suspend fun write(text: String) = withContext(Dispatchers.IO) {
+    /** [onSaved] runs with the save, even if the caller has gone. */
+    suspend fun write(text: String, onSaved: () -> Unit = {}) = withContext(Dispatchers.IO) {
         var saved = false
         // Not the drain's mutex (an upload holds it for long): the gate's own lock, so the note is
         // on disk before a freeze can be saved, or not at all.
@@ -91,7 +92,10 @@ internal class NotesOutbox(private val app: FolioApp, address: String) {
             }.isSuccess
         }
         if (!open) Handover.say()
-        if (saved) changed()
+        if (saved) {
+            onSaved()
+            changed()
+        }
         saved
     }
 

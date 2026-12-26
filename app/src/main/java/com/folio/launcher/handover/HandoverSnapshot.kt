@@ -18,6 +18,7 @@ import com.folio.launcher.power.a11y.OpagentAccessibilityService
 import com.folio.launcher.power.shizuku.ShizukuState
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.nio.file.Files
@@ -76,7 +77,8 @@ internal object HandoverSnapshot {
             it.result == "awaiting" && runCatching { Instant.parse(it.expires) > now }.getOrDefault(true)
         }
         if (waiting) reasons += "approval_waiting"
-        if (receipts.any { it.result == "running" }) reasons += "action_running"
+        // Not one left `running` by a process that died: that would block every import.
+        if (app.receipts.anyRunning()) reasons += "action_running"
         // Opagent's Silent holds the owner's own DND policy, which doesn't move.
         val stashed = app.getSharedPreferences("folio_dnd", Context.MODE_PRIVATE).contains("saved_policy")
         val filter = app.getSystemService(NotificationManager::class.java).currentInterruptionFilter
@@ -107,27 +109,17 @@ internal object HandoverSnapshot {
 
     /** The copy and its manifest; null when there isn't the room for it. */
     suspend fun take(app: FolioApp, epoch: Long): Item? {
-        val roll = File(app.filesDir, "roll").listFiles().orEmpty().map { "roll/${it.name}" }
-        val files = (FILES + roll).map { "files/$it" to File(app.filesDir, it) }
-        val stores = listOf("folio_usage", "folio_search_picks").map {
-            "datastore/$it.preferences_pb" to File(app.filesDir, "datastore/$it.preferences_pb")
-        }
-        val notesRoot = File(app.noBackupFilesDir, "notes")
-        val notes = notesRoot.listFiles().orEmpty().flatMap { folder ->
-            folder.listFiles().orEmpty().filterNot { it.name.endsWith(".tmp") }
-                .map { "notes/${folder.name}/${it.name}" to it }
-        }
-        val sources = (stores + files + notes).filter { (_, file) ->
-            file.isFile && !Files.isSymbolicLink(file.toPath())
-        }
+        // Before the roll is listed: a pick between the two adds a photo, it never loses one named here.
+        val prefs = prefsJson(app)
+        val sources = sources(app)
         val running = currentCoroutineContext()
         val dir = synchronized(this) {
             sweep(app, keep = null)
             File(app.noBackupFilesDir, "$OUT/$epoch").also { check(it.mkdirs()) }
         }
-        if (dir.usableSpace < sources.sumOf { it.second.length() } + SPARE_BYTES) return null
+        if (!fits(dir, sources)) return null
         val items = ArrayList<Item>()
-        prefsJson(app)?.let { items += write(running, dir, "prefs/folio_prefs.json", it) }
+        prefs?.let { items += write(running, dir, "prefs/folio_prefs.json", it) }
         // The print is swapped by rename, outside any store.
         synchronized(app.wallpaper.swapLock) {
             for ((name, file) in sources) {
@@ -136,7 +128,13 @@ internal object HandoverSnapshot {
         }
         for ((name, file) in sources) {
             running.ensureActive()
-            if (name != "files/wallpaper.jpg") items += copy(running, dir, name, file)
+            if (name == "files/wallpaper.jpg") continue
+            try {
+                items += copy(running, dir, name, file)
+            } catch (e: FileNotFoundException) {
+                // A roll photo pruned since it was listed is left out.
+                if (!name.startsWith("files/roll/") || file.exists()) throw e
+            }
         }
         for (name in PREFS) typed(app, name)?.let { items += write(running, dir, "typed/$name.json", it) }
         items += write(running, dir, "was.json", was(app))
@@ -155,6 +153,28 @@ internal object HandoverSnapshot {
             }
         }
         return write(running, dir, MANIFEST, manifest)
+    }
+
+    fun hasRoom(app: Context): Boolean = fits(app.noBackupFilesDir, sources(app))
+
+    private fun fits(dir: File, sources: List<Pair<String, File>>) =
+        dir.usableSpace >= sources.sumOf { it.second.length() } + SPARE_BYTES
+
+    /** The files that move as they are, by manifest name. */
+    private fun sources(app: Context): List<Pair<String, File>> {
+        val roll = File(app.filesDir, "roll").listFiles().orEmpty().map { "roll/${it.name}" }
+        val files = (FILES + roll).map { "files/$it" to File(app.filesDir, it) }
+        val stores = listOf("folio_usage", "folio_search_picks").map {
+            "datastore/$it.preferences_pb" to File(app.filesDir, "datastore/$it.preferences_pb")
+        }
+        val notesRoot = File(app.noBackupFilesDir, "notes")
+        val notes = notesRoot.listFiles().orEmpty().flatMap { folder ->
+            folder.listFiles().orEmpty().filterNot { it.name.endsWith(".tmp") }
+                .map { "notes/${folder.name}/${it.name}" to it }
+        }
+        return (stores + files + notes).filter { (_, file) ->
+            file.isFile && !Files.isSymbolicLink(file.toPath())
+        }
     }
 
     /** The file behind a manifest name (or the manifest), and nothing else. */

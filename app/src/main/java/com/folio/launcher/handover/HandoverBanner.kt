@@ -1,5 +1,8 @@
 package com.folio.launcher.handover
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,7 +81,7 @@ internal fun HandoverBanner(modifier: Modifier = Modifier) {
         else -> "Lifeblood is in charge"
     }
     val line = when {
-        state == HandoverState.FROZEN -> null
+        state == HandoverState.FROZEN -> "This ends by itself within 10 minutes if Lifeblood stops."
         state == null && installed -> "Nothing is running. Uninstall Lifeblood, then take over again here."
         state == null -> "Nothing is running."
         installed -> "To go back: in Lifeblood, open Settings and hold Go back to Opagent."
@@ -106,8 +109,14 @@ internal fun HandoverBanner(modifier: Modifier = Modifier) {
                 "Open Lifeblood",
                 Modifier.clickable(role = Role.Button) {
                     runCatching {
-                        context.packageManager.getLaunchIntentForPackage(LIFEBLOOD_PACKAGE)
-                            ?.let(context::startActivity)
+                        // Disabled, it has nothing to launch: its App info can enable it again.
+                        context.startActivity(
+                            context.packageManager.getLaunchIntentForPackage(LIFEBLOOD_PACKAGE)
+                                ?: Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", LIFEBLOOD_PACKAGE, null),
+                                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
                     }
                 },
             )
