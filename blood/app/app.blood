@@ -21,6 +21,8 @@ extern service Host {
     fn command(json: [u8]) -> u32 = "next_command"
     /// What lies over the scene, six numbers a panel, to `Bridge.panels`.
     fn set_panels(values: [f32]) = "next_set_panels"
+    /// What the stages draw, 86 numbers as `next_set_stage` in scene_jni.c reads them.
+    fn set_stage(values: [f32]) = "next_set_stage"
 }
 
 /// Between warming steps, and after a touch before the next one.
@@ -47,6 +49,8 @@ pub struct App {
     /// The next warming step, and the time before which none is taken.
     warmed: u64 = 0
     warm_after: u64 = 0
+    /// `Frame.warm_set` as those steps were counted.
+    warm_for: u32 = 0
     /// The home has been stopped or something has come in front of it.
     hidden: bool = false
     /// What `say` saw last: the surface on top and its status lines.
@@ -191,6 +195,11 @@ priv fn App.warming(app: App) -> bool {
 /// One small step of warming, in a frame where nothing moves. The page is laid out, which measures its words, and
 /// never shown.
 priv fn App.warm(mut app: App, handle: u64, now_ns: u64) needs { ui.WindowHost } {
+    let set = app.frame.warm_set()
+    if set != app.warm_for {
+        app.warm_for = set
+        app.warmed = 0
+    }
     if !app.warming() { return }
     // The first one waits for the first slices to have been drawn.
     if app.warm_after == 0 { app.warm_after = now_ns + WARM_AFTER_TOUCH }
@@ -581,6 +590,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.busy = watching || again || next.notebook.moving(app.frame.screens.notebook) || next.gym.counting(app.frame.screens.gym, app.frame.c)
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
+    if app.frame.find_stage(app.surface.inner.window) { Host.set_stage(app.frame.staged[0..86]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)

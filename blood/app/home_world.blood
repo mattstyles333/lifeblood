@@ -1,0 +1,5 @@
+/// Home's words, lines, playback strip and quote in His world.
+namespace next.home_world
+
+/// Draws Home and says true. While it says false, today's Home is drawn.
+pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool { false }

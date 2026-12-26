@@ -238,6 +238,7 @@ priv fn note(link: str) -> str {
 }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if !(c.look.stage is .Plain) && next.sessions_stage.draw(s, c, mut v) { return }
     let look = c.look
     let b = s.board
     v.stack("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>

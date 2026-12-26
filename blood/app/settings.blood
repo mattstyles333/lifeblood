@@ -122,7 +122,7 @@ priv fn shown(s: State, g: Group) -> bool {
 }
 
 priv fn theme_name(c: next.Ctx) -> str {
-    match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
+    match next.theme_of(c.model.look.theme) { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop" }
 }
 
 /// A group's state in words for its row.
@@ -209,7 +209,7 @@ priv fn window(mut v: ui.View<Msg>, c: next.Ctx, key: str, theme: kit.Theme, abo
     own.held = c.look.held
     own.calm = c.look.calm
     let on = next.theme_of(c.model.look.theme) == theme
-    let name = match theme { .Signal => "Signal", .Land => "Land", .Glass => "Glass" }
+    let name = match theme { .Signal => "Signal", .Land => "Land", .Glass => "Glass", .Strand => "Strand", .Cast => "Cast", .World => "Workshop" }
     let said = if on { "$name, in use. $about" } else { "$name. $about" }
     kit.look_window(mut v, own, key, name, on, said, w, art, .Pick { to: theme })
 }
@@ -354,7 +354,7 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         v.describe_heading()
         fixes(s, c, mut v)
         looks(mut v, c)
-        let in_use = match next.theme_of(c.model.look.theme) { .Signal => "Signal: points of light, quick and exact.", .Land => "Land: the valley at this hour, slow and soft.", .Glass => "Glass: light through a prism, with weight." }
+        let in_use = match next.theme_of(c.model.look.theme) { .Signal => "Signal: points of light, quick and exact.", .Land => "Land: the valley at this hour, slow and soft.", .Glass => "Glass: light through a prism, with weight.", .Strand => "Strand: one red line through the day.", .Cast => "Cast: a new red form each minute.", .World => "Workshop: his world, floor over floor." }
         // The looks' own line: what the one in use is like, and the way to the rest of them.
         kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" }, help: in_use }, .Open { group: .Look })
         v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>

@@ -28,7 +28,8 @@ pub fn panel_margin(look: kit.Look) -> f32 { edge(look) - look.gap - 4.0 }
 /// takes its material from the look, and is denser where the look's air is brighter (`mist`), so that small white
 /// text keeps 4.5:1 over cloud at midday.
 pub fn ground<Msg>(mut v: ui.View<Msg>, look: kit.Look, fade: bool) {
-    let dense = look.panel.with_alpha(0.45 + 0.36 * ui.clamp01(look.mist / 26.0))
+    // Dark words on a light ground need it nearly solid.
+    let dense = look.panel.with_alpha(if look.light { 0.92 } else { 0.45 + 0.36 * ui.clamp01(look.mist / 26.0) })
     v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.rect("solid", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(dense) }) })
         if fade {
@@ -48,23 +49,27 @@ priv fn face(look: kit.Look) -> ui.Font {
 }
 
 priv fn clock<Msg>(mut v: ui.View<Msg>, look: kit.Look, time: str, ink: ui.Color) {
+    // In a stage the scene draws the time; the unseen words stay for TalkBack and the hold.
+    let drawn = look.stage is .Plain
     v.stack("clock", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // Unseen and only as wide as the time: what TalkBack reads and where a hold counts.
         let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()), font: face(look) })
         v.text_box("time", time, .Hug, .Hug, unseen)
         // The time as one text in all the width there is. A box only as wide as its words gets "…" instead of them
         // as soon as the draw step measures a hair wider than the layout did. Keyed by the time, so a minute fades.
-        v.stack("seen", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            let moving = v.style(ui.Style {
-                color: .Some(ink)
-                font: face(look)
-                fade_enter: true
-                fade_exit: true
-                enter_dy: if look.calm { 0.0 } else { look.rise }
-                transition: .Curve(look.enter.enter)
-            })
-            v.text_box(time, time, .Fill, .Hug, moving)
-            v.decorative()
+        if drawn {
+            v.stack("seen", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                let moving = v.style(ui.Style {
+                    color: .Some(ink)
+                    font: face(look)
+                    fade_enter: true
+                    fade_exit: true
+                    enter_dy: if look.calm { 0.0 } else { look.rise }
+                    transition: .Curve(look.enter.enter)
+                })
+                v.text_box(time, time, .Fill, .Hug, moving)
+                v.decorative()
+            }
         }
     }
 }
@@ -94,6 +99,13 @@ priv fn no_clock(look: kit.Look, mut v: ui.View<Msg>, time: str) {
 
 pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
+    let staged = match look.stage {
+        .Plain => false
+        .Strand => next.home_strand.draw(c, mut v)
+        .Cast => next.home_cast.draw(c, mut v)
+        .World => next.home_world.draw(c, mut v)
+    }
+    if staged { return }
     let followed = next.lines.shows(c)
     v.stack("home", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         // With lines under it, the ground runs on into theirs, and fades there.

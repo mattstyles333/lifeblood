@@ -70,10 +70,16 @@ pub struct GridSlice { pub keys: Vec<str> = [] }
 @derive(std.Json, std.Eq)
 pub struct LookSlice {
     pub theme: str = "signal"
+    /// What the owner picked: a theme's wire name or "auto". "" from a shell that doesn't say.
+    pub chosen: str = ""
     pub speed: f32 = 1.0
     pub calm: bool = false
     /// The time of day in hours, 0 to 24, which Land takes its colours from.
     pub hour: f32 = 12.0
+    /// False while the shell has turned the 3D scene off. A stage look then draws as `.Plain` on its own ground.
+    pub scene: bool = true
+    /// As `OpagentPet.weather`, for the stages.
+    pub weather: u32 = 0
 }
 
 /// One fact of the owner's day; a tap on it opens `to`: "health" or "limit".

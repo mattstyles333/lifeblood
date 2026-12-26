@@ -438,6 +438,6 @@ pub fn Frame.finger_tick(mut f: Frame, now_ns: u64) {
         f.tell(.Double, 0.0, 0.0)
         return
     }
-    let next: kit.Theme = match f.shift.theme { .Signal => .Land, .Land => .Glass, .Glass => .Signal }
+    let next = kit.next_ready(f.shift.theme)
     f.choose_theme(next, f.finger.x, f.finger.y, now_ns, "confirm")
 }

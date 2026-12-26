@@ -39,6 +39,7 @@ Package {
             "next_command_register",
             "next_command",
             "next_set_panels",
+            "next_set_stage",
             "time",
         ]
         common: Link {

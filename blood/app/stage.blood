@@ -1,0 +1,145 @@
+/// What Strand, Cast and His world are told about the interface, so that the scene draws the time and its material where
+/// the words are. A screen marks a node by its key: "stage_clock" is where the time stands (the home clock otherwise),
+/// and "mark_ask", "mark_working", "mark_coming", "mark_done", "mark_button" and "mark_floor" are places the scene
+/// draws to. A mark has one key for one parent, so give each row its own parent. Twelve are told, in tree order.
+namespace next
+
+/// A node of the tree that is a mark: its kind as `OpagentMark.kind`, and whether it lies on the app sheet.
+@derive(Copy)
+pub struct Mark { id: ui.Id, kind: u32, on_sheet: bool }
+
+priv const MARKS: u64 = 12
+priv const HEAD: u64 = 14
+
+priv fn kind_of(parent: ui.Id, id: ui.Id) -> u32 {
+    if parent.child("mark_ask") == id { 1u32 }
+    else if parent.child("mark_working") == id { 2u32 }
+    else if parent.child("mark_coming") == id { 3u32 }
+    else if parent.child("mark_done") == id { 4u32 }
+    else if parent.child("mark_button") == id { 5u32 }
+    else if parent.child("mark_floor") == id { 6u32 }
+    else { 0u32 }
+}
+
+/// Finds the marks of a new tree.
+priv fn Frame.scan_stage(mut f: Frame, w: ui.Scene<Msg>) {
+    f.stage_scanned = f.draws.load(.Relaxed)
+    f.marked.clear()
+    f.timed = ui.NO_KEY
+    let d = w.slab.v.decl
+    let sheet = sheet_id()
+    for i in 0..d.len() {
+        let up = d.parent[i]
+        if up == ui.NO_NODE { continue }
+        let parent = d.id[up.to_u64()]
+        if parent.child("stage_clock") == d.id[i] {
+            f.timed = d.id[i]
+            continue
+        }
+        let kind = kind_of(parent, d.id[i])
+        if kind == 0 { continue }
+        let on_sheet = false
+        let at = up
+        while at != ui.NO_NODE {
+            if d.id[at.to_u64()] == sheet { on_sheet = true }
+            at = d.parent[at.to_u64()]
+        }
+        f.marked.push(Mark { id: d.id[i], kind, on_sheet })
+    }
+}
+
+/// The time's digits as 0xHHMM, 0xF for no first digit. "" gives all four empty.
+priv fn digits_of(clock: str) -> u32 {
+    let bytes = std.bytes.of_str(clock)
+    let hours: u32 = 0
+    let minutes: u32 = 0
+    let seen: u64 = 0
+    let after = false
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == 58u8 { after = true }
+        else if b >= 48u8 && b <= 57u8 {
+            let d = (b - 48u8).to_u32()
+            if !after { hours = hours * 16 + d; seen += 1 }
+            else if minutes < 256 { minutes = minutes * 16 + d }
+            if after && minutes >= 16 { break }
+        } else if after { break }
+    }
+    if !after || seen == 0 { return 0xffffu32 }
+    let first = if seen == 1 { 0xf0u32 } else { 0u32 }
+    (first + hours) * 256 + minutes
+}
+
+/// Whole thousandths and finer, so that a thing at rest is told once.
+priv fn fine(x: f32) -> f32 { std.f32.round(x * 4096.0) / 4096.0 }
+
+/// After the layout, in a stage: what the scene is to be told. True if it has changed; `staged` then holds it.
+pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
+    let wide = f.c.width
+    let high = f.c.height
+    if f.c.look.stage is .Plain || !(wide > 0.0) || !(high > 0.0) { return false }
+    if f.draws.load(.Relaxed) != f.stage_scanned { f.scan_stage(w) }
+    let out: [f32; 86] = [0.0; 86]
+
+    let pull = f.pull(w)
+    let sheet = ui.clamp01(pull / std.num.max<f32>(f.most(), 1.0))
+    let covered = ui.clamp01(pull / APPEAR)
+    let layer: f32 = 0.0
+    for rank in 0..LAYERS {
+        if !f.drawn[rank] || rank == Layer.Ringer.rank() { continue }
+        layer = std.num.max<f32>(layer, ui.clamp01(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x))
+    }
+    let at = f.at(w)
+    let home: f32 = 0.0
+    let sessions: f32 = 0.0
+    let other: f32 = 0.0
+    for i in 0..f.pages.len() {
+        let near = ui.clamp01(1.0 - std.f32.abs(at - i.to_f32()))
+        if f.pages[i] is .Home { home += near } else if f.pages[i] is .Sessions { sessions += near } else { other += near }
+    }
+    let clear = (1.0 - covered) * (1.0 - layer)
+
+    let timed = if f.timed == ui.NO_KEY { next.home.clock_id() } else { f.timed }
+    if f.c.model.home.clock && home > 0.0 && w.rect_of(timed) is .Some(r) {
+        out[0] = fine(r.x / wide)
+        out[1] = fine((r.y - pull * 0.5) / high)
+        out[2] = fine(r.w / wide)
+        out[3] = fine(r.h / high)
+    }
+    out[4] = digits_of(f.c.model.clock).to_f32()
+    out[5] = fine(home * clear)
+    out[6] = fine(sessions * clear)
+    out[7] = fine(sheet)
+    out[8] = fine(std.num.max<f32>(ui.clamp01(other) * (1.0 - covered), layer))
+    out[9] = fine(f.c.look.pt(15.0) / 15.0)
+    out[10] = if f.c.model.home.waiting { 1.0 } else { 0.0 }
+    out[12] = f.c.model.look.weather.to_f32()
+    out[13] = if f.c.look.light { 0.0 } else { 1.0 }
+
+    let n: u64 = 0
+    for i in 0..f.marked.len() {
+        if n >= MARKS { break }
+        let m = f.marked[i]
+        let .Some(r) = w.rect_of(m.id) else { continue }
+        if !(r.w > 0.0) || !(r.h > 0.0) || r.y >= high || r.y + r.h <= 0.0 { continue }
+        let seen = ui.clamp01((std.num.min<f32>(r.x + r.w, wide) - std.num.max<f32>(r.x, 0.0)) / r.w)
+        let weight = fine(seen * if m.on_sheet { covered * (1.0 - layer) } else { clear })
+        if !(weight > 0.0) { continue }
+        let to = HEAD + n * 6
+        out[to] = fine(r.x / wide)
+        out[to + 1] = fine(r.y / high)
+        out[to + 2] = fine(r.w / wide)
+        out[to + 3] = fine(r.h / high)
+        out[to + 4] = weight
+        out[to + 5] = m.kind.to_f32()
+        n += 1
+    }
+    out[11] = n.to_f32()
+
+    let same = f.told_stage
+    for i in 0u64..86u64 { if out[i] != f.staged[i] { same = false } }
+    if same { return false }
+    f.staged = out
+    f.told_stage = true
+    true
+}
