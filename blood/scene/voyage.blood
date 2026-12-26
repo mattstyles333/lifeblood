@@ -130,12 +130,16 @@ fn voyage_view(k: Voyage, b: Boards, lean_x: f32, lean_y: f32, w: f32, h: f32) -
     let all = std.num.max(home + sessions + away, 0.001)
     // Home: over the figures' foot. Sessions: small and far, high up. Apps and the rest: out of the way.
     let x = (0.52 * home + 0.80 * sessions + 0.86 * away) / all
-    let y = (0.462 * home + 0.085 * sessions + 0.055 * away) / all
+    let y = (0.368 * home + 0.085 * sessions + 0.055 * away) / all
     let size = (0.168 * home + 0.072 * sessions + 0.055 * away) / all
     let cx = x * w
     let cy = y * h
     // Asked: it comes down to wait just above the question.
     let needs = b.needs.x * home
+    // With words of coming things under it, it keeps its place: there is no room to come down.
+    for i in 0..b.told.mark_count.to_u64() {
+        if b.marks[i].kind == 3u32 && b.marks[i].w > 0.0 { needs = 0.0 }
+    }
     for i in 0..b.told.mark_count.to_u64() {
         let m = b.marks[i]
         if m.kind != 1u32 || !(m.w > 0.0) { continue }
@@ -180,13 +184,19 @@ priv fn great(whole: u64, through: f32, w: f32, h: f32) -> Orb {
     let c = chance(p.wrapping_add(7u32))
     let kind = if (whole & 1u64) == 0 { if c < 0.72 { BANDS } else { PALE_BANDS } } else if c < 0.45 { OCEAN } else if c < 0.75 { RUST } else { ICE }
     let ringed = kind == BANDS || kind == PALE_BANDS || kind == ICE && chance(p.wrapping_add(8u32)) < 0.7
-    let r = w * (0.96 + 0.20 * chance(p.wrapping_add(2u32))) * (0.96 + 0.08 * through)
-    let top = h * (0.445 + 0.055 * chance(p.wrapping_add(3u32)))
+    // The day its stay began picks the side it stands on, its size and how high it comes, so that no two days look
+    // alike and nothing jumps at midnight.
+    let began = std.num.max((whole.to_f64() - 0.37) * GREAT_PASS / 86400.0, 0.0).to_u64()
+    let d = picked(began, 11u32)
+    let left = chance(d) < 0.45
+    let r = w * (0.86 + 0.40 * chance(d.wrapping_add(1u32))) * (0.95 + 0.10 * chance(p.wrapping_add(2u32))) * (0.96 + 0.08 * through)
+    let top = h * (0.375 + 0.095 * chance(d.wrapping_add(2u32)) + 0.015 * chance(p.wrapping_add(3u32)))
+    let across = 0.12 * chance(p.wrapping_add(4u32))
     Orb {
-        x: w * (1.06 + 0.16 * chance(p.wrapping_add(4u32)) - 0.05 * through)
+        x: w * (if left { 0.10 + across + 0.05 * through } else { 1.06 + across - 0.05 * through })
         y: top + r, r, kind
         seed: chance(p.wrapping_add(5u32)) * 7.0
-        tilt: -0.44 + 0.14 * chance(p.wrapping_add(6u32))
+        tilt: (-0.44 + 0.14 * chance(p.wrapping_add(6u32))) * (if left { -1.0 } else { 1.0 })
         ring: if ringed { 1.0 } else { 0.0 }
         here: 1.0, depth: 40.0
     }
@@ -285,7 +295,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         let dx = spot[i].x - view.ship.x
         let dy = spot[i].y - view.ship.y
         let clear = (dx * dx + dy * dy).sqrt() - spot[i].r - 1.2 * view.ship.z
-        orbs[n].here *= smoothstep(-0.6 * view.ship.z, 0.2 * view.ship.z, clear)
+        orbs[n].here *= smoothstep(-0.2 * view.ship.z, 0.1 * view.ship.z, clear)
         n += 1
     }
     if coming > 0 { road = V4 { x: spot[0].x - spot[0].r * 0.75, y: spot[0].y - spot[0].r * 0.75, z: std.num.min(spot[0].here * 0.5, 1.0) * home, w: 0.0 } }
@@ -301,6 +311,16 @@ fn voyage_sun(day: f32) -> math.Vec3 {
     let noon = std.num.max(up, 0.0)
     let night = std.num.max(-up, 0.0)
     math.Vec3.new(-east * 0.95 + 0.45 * noon - 0.45 * night, 0.20 + 0.40 * noon + 0.35 * night, 0.36 + 0.34 * noon - 0.85 * night).normalize_or_zero()
+}
+
+/// The light the worlds stand in. At `daylight` 0 it comes from well to the side whatever the hour, so a good part of
+/// each is in its own black night; towards 1 it comes round behind us and we see their sunlit side. The light look of
+/// Voyage is this number: the sky stays black.
+priv fn worlds_light(sun: math.Vec3, daylight: f32) -> math.Vec3 {
+    let night = math.Vec3.new(sun.x * 0.45 - 0.34, 0.50, std.num.clamp(sun.z - 0.5, -0.62, -0.22)).normalize_or_zero()
+    let by_day = math.Vec3.new(-0.45, 0.45, 0.77)
+    math.Vec3.new(night.x + (by_day.x - night.x) * daylight, night.y + (by_day.y - night.y) * daylight,
+        night.z + (by_day.z - night.z) * daylight).normalize_or_zero()
 }
 
 fn voyage_plan(mut p: Plan) {
@@ -330,8 +350,7 @@ fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFr
     let working = std.num.min(std.num.max(state.agents, counted(b, KIND_WORKING)), 5u32)
     out.own[12] = V4 { x: k.peel, y: working.to_f32(), z: road.x, w: road.y }
     let sun = voyage_sun(state.time_of_day)
-    // The worlds are lit from well to the side whatever the hour, so a good part of each is in its own night.
-    let light = math.Vec3.new(sun.x * 0.45 - 0.34, 0.50, std.num.clamp(sun.z - 0.5, -0.62, -0.22)).normalize_or_zero()
+    let light = worlds_light(sun, 0.0)
     out.own[13] = V4 { x: light.x, y: light.y, z: light.z, w: road.z }
     // Black behind the apps and lists; the journey goes on, quietly.
     let dim = 1.0 - 0.45 * b.views[1].x - 0.72 * b.views[2].x - 0.6 * b.views[3].x

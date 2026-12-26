@@ -2,8 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "voyage.glsl"
 
-// The time: a quad for each of the four figures, the top row first so the lower one's block lies over its shadow, and
-// two for the little moons of the colon. In a wide, low box one row; in a squarer one hours over minutes.
+// The time on one line: a quad for each of the four figures and two for the little moons of the colon. It is never
+// broken over two lines, whatever the box.
 layout(location = 0) out vec2 at;          // in the figure's cell, its pixels; for a colon moon, in radii
 layout(location = 1) flat out int quad;
 layout(location = 2) flat out vec4 place;  // screen pixels a cell pixel, across and down; a colon moon's centre
@@ -16,20 +16,18 @@ void main() {
     int id = gl_VertexIndex / 6;
     vec2 c = corner() * 0.5 + 0.5;
     vec2 from = f.clock.xy * f.screen.xy, size = f.clock.zw * f.screen.xy;
-    bool stacked = size.x < 1.9 * size.y;
-    vec2 slot = stacked ? size * vec2(0.5, 0.5) : size * vec2(0.235, 1.0);
-    vec2 s = slot / (BLOCK * (stacked ? vec2(1.04, 1.01) : vec2(1.0, 1.02)));
-    // Figures may be a little wider or narrower than they were cut, never more.
+    vec2 slot = size * vec2(0.235, 1.0);
+    vec2 s = slot / (BLOCK * vec2(1.0, 1.02));
+    // Figures may be a little wider or narrower than they were cut, never more; taller ones read further off.
     float one = min(s.x, s.y);
-    s = vec2(min(s.x, one * 1.45), min(s.y, one * 1.12));
+    s = vec2(min(s.x, one * 1.2), min(s.y, one * 1.35));
     quad = id;
-    if (f.clock.z <= 0.0 || f.digits.x > 65534.0 || stacked && id > 3) {
+    if (f.clock.z <= 0.0 || f.digits.x > 65534.0) {
         gl_Position = vec4(0.0);
         return;
     }
     if (id < 4) {
-        vec2 middle = from + (stacked ? slot * (vec2(float(id % 2), float(id / 2)) + 0.5)
-            : vec2(slot.x * (float(id) + 0.5) + (id > 1 ? size.x - slot.x * 4.0 : 0.0), slot.y * 0.5));
+        vec2 middle = from + vec2(slot.x * (float(id) + 0.5) + (id > 1 ? size.x - slot.x * 4.0 : 0.0), slot.y * 0.5);
         at = c * CELLS;
         place = vec4(s, 0.0, 0.0);
         gl_Position = to_clip(middle + (at - MIDDLE) * s);

@@ -9,9 +9,9 @@
 /// | sun: granules, reach | 1536, 512 | 256 x 256 |
 /// | ocean and moon again, small, for small ones | 1792, 512 and 1792, 640 | 256 x 128 |
 /// | figures, five across: slopes, tone, distance to the block | 0, 768 | 384 x 376 each |
-/// | ring: how much, what tone | 0, 1520 | 512 x 16 |
-/// | a texel that says the maps are here | 1024, 1528 | |
-/// | moon rock: tone, gullies, slopes | 0, 1536 | 1024 x 512 |
+/// | ring: how much, what tone | 0, 1520 | 1024 x 16 |
+/// | a texel that says the maps are here | 1100, 1528 | |
+/// | moon rock: tone, canyons, slopes | 0, 1536 | 1024 x 512 |
 /// | ocean world, clouds on it; alpha: open water | 1024, 1536 | 1024 x 512 |
 namespace scene
 
@@ -208,18 +208,18 @@ priv fn moon_map(t: [u8], seed: u32, mut rgba: [u8]) {
         for x in 0..1024u64 {
             let u = x.to_f32() / 1024.0
             let big = tile(t, u * 2.0, v, 2)
-            let mid = tile(t, u * 6.0, v * 3.0, 0)
-            let fine = tile(t, u * 16.0, v * 8.0, 1)
+            let mid = tile(t, u * 2.0, v, 0)
+            let fine = tile(t, u * 4.0, v * 2.0, 1)
             let sea = smoothstep(0.52, 0.62, big + (mid - 0.5) * 0.22)
             let i = y * 1024 + x
             tone[i] = mix(0.56, 0.30, sea) * (0.78 + 0.44 * mid) * (0.86 + 0.28 * fine)
-            high[i] = (mid - 0.5) * 7.0 + (fine - 0.5) * 2.6 - sea * 2.0
+            high[i] = (mid - 0.5) * 5.0 + (fine - 0.5) * 1.2 - sea * 2.0
         }
     }
-    for n in 0..1700u32 {
+    for n in 0..900u32 {
         let at = seed.wrapping_add(n.wrapping_mul(7u32)).wrapping_add(5081u32)
         let few = chance(at)
-        let r = if n < 5 { 34.0 + 26.0 * few } else { 2.2 + 22.0 * few * few * few * few + 3.0 * chance(at.wrapping_add(1u32)) }
+        let r = if n < 14 { 24.0 + 38.0 * few } else { 2.2 + 22.0 * few * few * few * few + 3.0 * chance(at.wrapping_add(1u32)) }
         let cx = chance(at.wrapping_add(2u32)) * 1024.0
         let cy = chance(at.wrapping_add(3u32)) * 512.0
         let young = chance(at.wrapping_add(4u32)) < 0.035 && r > 5.0
@@ -239,7 +239,7 @@ priv fn moon_map(t: [u8], seed: u32, mut rgba: [u8]) {
                     tone[i] += smoothstep(0.52, 0.80, ray) * smoothstep(4.0, 1.0, d) * 0.22
                 }
                 if d > 1.6 { continue }
-                let deep = std.num.min(r * 0.30, 7.0)
+                let deep = std.num.min(r * 0.26, 9.0)
                 let bowl = if d < 1.0 { (d * d - 1.0) * deep } else { 0.0 }
                 let lip = std.f32.exp(-(d - 1.0) * (d - 1.0) / 0.045) * deep * 0.34
                 // A new crater takes the place of what it fell on.
@@ -257,7 +257,14 @@ priv fn moon_map(t: [u8], seed: u32, mut rgba: [u8]) {
             let i = y * 1024 + x
             let dx = (high[y * 1024 + ((x + 1) & 1023)] - high[y * 1024 + ((x + 1023) & 1023)]) * 0.5
             let dy = (high[up * 1024 + x] - high[down * 1024 + x]) * 0.5
-            put(mut rgba, x, 1536 + y, tone[i], 0.5 + high[i] / 24.0, 0.5 + dx * 0.34, 0.5 + dy * 0.34)
+            // Canyons: a few long branching cuts, only in some countries.
+            let u = x.to_f32() / 1024.0
+            let v = y.to_f32() / 512.0
+            let wx = tile(t, u * 4.0, v * 2.0, 0) - 0.5
+            let way = tile(t, u * 1.0 + wx * 0.22, v * 0.5 + wx * 0.12, 0)
+            let cut = smoothstep(0.030, 0.008, (way - 0.5).abs()) * smoothstep(0.40, 0.58, tile(t, u * 2.0 + 0.6, v, 2))
+            let side = smoothstep(0.012, 0.003, (tile(t, u * 3.0 + wx * 0.3, v * 1.5, 0) - 0.5).abs()) * smoothstep(0.09, 0.03, (way - 0.5).abs())
+            put(mut rgba, x, 1536 + y, tone[i], std.num.max(cut, side * 0.7), 0.5 + dx * 0.34, 0.5 + dy * 0.34)
         }
     }
     for y in 0..128u64 {
@@ -276,14 +283,14 @@ priv fn moon_map(t: [u8], seed: u32, mut rgba: [u8]) {
             let y0 = y * 4
             dx = (high[y0 * 1024 + ((x0 + 4) & 1023)] - high[y0 * 1024 + ((x0 + 1020) & 1023)]) * 0.125
             dy = (high[(if y == 0 { 0 } else { y0 - 4 }) * 1024 + x0] - high[std.num.min(y0 + 4, 511) * 1024 + x0]) * 0.125
-            put(mut rgba, 1792 + x, 640 + y, toned, 0.5, 0.5 + dx * 0.34, 0.5 + dy * 0.34)
+            put(mut rgba, 1792 + x, 640 + y, toned, 0.0, 0.5 + dx * 0.34, 0.5 + dy * 0.34)
         }
     }
 }
 
 /// A living world: coasts, deserts, ice at the ends, and weather wound into cyclones. Alpha says where the water shows.
 priv fn ocean_map(t: [u8], mut rgba: [u8]) {
-    let eyes: [f32; 20] = [0.28, 0.36, 0.13, 4.6, 0.70, 0.62, 0.11, -4.0, 0.52, 0.20, 0.08, 3.2, 0.90, 0.40, 0.09, 3.6, 0.10, 0.72, 0.10, -3.0]
+    let eyes: [f32; 20] = [0.28, 0.36, 0.22, 5.4, 0.70, 0.62, 0.11, -4.0, 0.52, 0.20, 0.08, 3.2, 0.90, 0.40, 0.09, 3.6, 0.10, 0.72, 0.10, -3.0]
     let small = zeros(256 * 128 * 4)
     for y in 0..512u64 {
         let v = y.to_f32() / 512.0
@@ -318,8 +325,8 @@ priv fn ocean_map(t: [u8], mut rgba: [u8]) {
             let c1 = tile(t, cu * 3.0 + wy * 0.3, cv * 3.5 + wx * 0.3, 2)
             let c2 = tile(t, cu * 9.0, cv * 9.0, 0)
             let c3 = tile(t, cu * 26.0, cv * 26.0, 1)
-            let body = c1 * 0.60 + c2 * 0.27 + c3 * 0.13 + eye * 0.16
-            let cloud = smoothstep(0.49, 0.74, body)
+            let body = c1 * 0.60 + c2 * 0.27 + c3 * 0.13 + eye * 0.24
+            let cloud = smoothstep(0.43, 0.68, body)
             let white = 0.80 + 0.30 * c3 - 0.10 * smoothstep(0.5, 0.9, c2)
             r = mix(r, white * 0.96, cloud)
             g = mix(g, white * 0.98, cloud)
@@ -390,12 +397,12 @@ priv fn sun_map(t: [u8], seed: u32, mut rgba: [u8]) {
 
 /// The ring from 1.25 to 2.35 radii out: ringlet on ringlet, a faint inner sheet and one wide gap.
 priv fn ring_strip(seed: u32, mut rgba: [u8]) {
-    for x in 0..512u64 {
-        let u = x.to_f32() / 512.0
+    for x in 0..1024u64 {
+        let u = x.to_f32() / 1024.0
         let rr = 1.25 + 1.10 * u
         let broad = noise(seed.wrapping_add(71u32), u, 0.5, 9u32)
         let fine = noise(seed.wrapping_add(73u32), u, 0.5, 61u32)
-        let hair = noise(seed.wrapping_add(79u32), u, 0.5, 210u32)
+        let hair = noise(seed.wrapping_add(79u32), u, 0.5, 330u32)
         let d = (0.22 + 0.95 * smoothstep(0.30, 0.75, broad)) * (0.30 + 1.40 * fine) * (0.55 + 0.9 * hair)
         d = std.num.min(d * 1.45, 0.97)
         d *= 1.0 - 0.75 * smoothstep(0.62, 0.72, noise(seed.wrapping_add(89u32), u, 0.5, 37u32))
@@ -480,8 +487,8 @@ priv fn carve_figure(t: [u8], seed: u32, n: u64, mut rgba: [u8]) {
             let u = x.to_f32() / 512.0 + shift
             let v = y.to_f32() / 512.0 + shift * 1.7
             // The edges are broken, not wavy: small chips, and a bigger bite here and there.
-            let chip = (tile(t, u * 1.3, v * 1.3, 0) - 0.5) * 6.0 + (tile(t, u * 4.0, v * 4.0, 1) - 0.5) * 1.6
-                + smoothstep(0.66, 0.74, tile(t, u * 2.0 + 0.3, v * 2.0, 2)) * 5.0
+            let chip = (tile(t, u * 1.3, v * 1.3, 0) - 0.5) * 6.0 + (tile(t, u * 4.0, v * 4.0, 1) - 0.5) * 2.2
+                + smoothstep(0.64, 0.74, tile(t, u * 2.0 + 0.3, v * 2.0, 2)) * 7.0
             let d = face_at(f.view_of(), x.to_f32() + 0.5, y.to_f32() + 0.5) + chip
             let i = y * CELL_W + x
             edge[i] = d
@@ -491,6 +498,34 @@ priv fn carve_figure(t: [u8], seed: u32, n: u64, mut rgba: [u8]) {
             let fine = tile(t, u * 13.0, v * 13.0, 1)
             high[i] = (1.0 - (1.0 - roll) * (1.0 - roll)) * 7.0 + big * 22.0 + mid * 3.2 + fine * 0.35
             shade[i] = (0.52 + 0.46 * smoothstep(0.30, 0.70, big) + 0.22 * (mid - 0.5)) * (0.94 + 0.12 * tile(t, u * 5.0, v * 5.0, 3))
+        }
+    }
+    // Loose rubble sitting on the edges.
+    let stones: u64 = 0
+    for k in 0..1600u32 {
+        if stones >= 16 { break }
+        let at = seed.wrapping_add((n.to_u32() * 1013u32 + k) * 17u32).wrapping_add(22003u32)
+        let cx = chance(at.wrapping_add(1u32)) * 384.0
+        let cy = chance(at.wrapping_add(2u32)) * 376.0
+        // None near the cell's edges, which would cut them straight.
+        if cy < 30.0 || cy > 350.0 || cx < 20.0 || cx > 364.0 || face_at(f.view_of(), cx, cy).abs() > 3.0 { continue }
+        stones += 1
+        let few = chance(at)
+        let r = 3.0 + 7.0 * few * few
+        for y in std.num.max(cy - r * 1.5, 1.0).to_u64()..std.num.min(cy + r * 1.5, 374.0).to_u64() {
+            let dy = y.to_f32() - cy
+            for x in std.num.max(cx - r * 1.5, 1.0).to_u64()..std.num.min(cx + r * 1.5, 382.0).to_u64() {
+                let dx = x.to_f32() - cx
+                let i = y * CELL_W + x
+                let far = (dx * dx + dy * dy).sqrt()
+                let d = far - r * (0.7 + 0.6 * tile(t, x.to_f32() / 40.0 + few, y.to_f32() / 40.0, 0))
+                if d > 1.0 { continue }
+                let up = std.num.max(r * r - far * far, 0.0).sqrt() * 0.9
+                if d < edge[i] {
+                    edge[i] = d
+                    if up > high[i] * 0.3 { high[i] = high[i] * 0.4 + up }
+                } else if edge[i] > -10.0 { high[i] += up * 0.5 }
+            }
         }
     }
     // Craters, only where the whole of one fits on the face.
@@ -624,5 +659,5 @@ fn voyage_bake(seed: u32, mut rgba: [u8]) {
     sun_map(t.view_of(), seed, mut rgba)
     ring_strip(seed, mut rgba)
     for n in 0..10u64 { carve_figure(t.view_of(), seed, n, mut rgba) }
-    put(mut rgba, 1024, 1528, 1.0, 1.0, 1.0, 1.0)
+    put(mut rgba, 1100, 1528, 1.0, 1.0, 1.0, 1.0)
 }

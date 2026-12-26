@@ -24,7 +24,9 @@ void main() {
     // The key stands on the sun's side, and always far enough round to the front for the faces to be read.
     float side = clamp(l.x * 3.0, -1.0, 1.0);
     vec3 key = normalize(vec3(side * 0.72, 0.52 + 0.25 * max(l.y, 0.0), 0.50));
-    float dim = mix(1.0, 0.62, f.views.z);
+    // Gone under the drawer: its names have the page.
+    float dim = 1.0 - smoothstep(0.05, 0.75, f.views.z);
+    if (dim <= 0.0) discard;
     if (quad > 3) {
         vec2 p = at;
         float d = length(p), cover = clamp((1.0 - d) * place.z + 0.5, 0.0, 1.0);
