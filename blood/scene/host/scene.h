@@ -27,7 +27,7 @@ enum {
     SCENE_LOST = 4  // The GPU failed too often. Show something else; the next new surface tries again.
 };
 
-enum { SCENE_LAND = 0, SCENE_SIGNAL = 1, SCENE_GLASS = 2, SCENE_STRAND = 3, SCENE_CAST = 4, SCENE_WORLD = 5, SCENE_VOYAGE = 6 };
+enum { SCENE_LAND = 0, SCENE_SIGNAL = 1, SCENE_GLASS = 2, SCENE_STRAND = 3, SCENE_CAST = 4, SCENE_WORLD = 5, SCENE_VOYAGE = 6, SCENE_CLOCKWORK = 7 };
 
 // Mirrors `State` in ../world.blood. Colours are 0xRRGGBB.
 typedef struct OpagentSceneState {
@@ -37,7 +37,7 @@ typedef struct OpagentSceneState {
     uint32_t calm;              // not 0: one still frame, then rest
     uint32_t sky, horizon, ground, accent;
     float theme_strength;       // 0 natural colours, 1 all theme
-    uint32_t kind;              // one of SCENE_LAND to SCENE_VOYAGE. A change hands over in 900 ms from the last
+    uint32_t kind;              // one of SCENE_LAND to SCENE_CLOCKWORK. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
 } OpagentSceneState;

@@ -381,6 +381,7 @@ pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {
         STRAND => strand_plan(mut out)
         CAST => cast_plan(mut out)
         VOYAGE => voyage_plan(mut out)
+        CLOCKWORK => clockwork_plan(mut out)
         _ => workshop_plan(mut out)
     }
     bedside_plan(kind, mut out)
@@ -394,6 +395,7 @@ pub fn world_stage_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: 
         STRAND => strand_mesh(seed, mut vertices, mut indices)
         CAST => cast_mesh(seed, mut vertices, mut indices)
         VOYAGE => voyage_mesh(seed, mut vertices, mut indices)
+        CLOCKWORK => {}
         _ => workshop_mesh(seed, mut vertices, mut indices)
     }
     1
@@ -406,6 +408,7 @@ pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
         STRAND => strand_bake(seed, mut rgba)
         CAST => cast_bake(seed, mut rgba)
         VOYAGE => voyage_bake(seed, mut rgba)
+        CLOCKWORK => {} // the host unpacks its art itself
         _ => workshop_bake(seed, mut rgba)
     }
     1
@@ -426,6 +429,7 @@ pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: 
         STRAND => w.strand.frame(w.state, w.boards, pet, mut out)
         CAST => w.cast.frame(w.state, w.boards, pet, mut out)
         VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
+        CLOCKWORK => w.clockwork.frame(w.state, w.boards, pet, mut out)
         _ => w.workshop.frame(w.state, w.boards, pet, mut out)
     }
     if w.boards.told.night == BEDSIDE { bedside_frame(kind, mut out) }

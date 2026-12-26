@@ -15,6 +15,7 @@ pub const STRAND: u32 = 3
 pub const CAST: u32 = 4
 pub const WORKSHOP: u32 = 5
 pub const VOYAGE: u32 = 6
+pub const CLOCKWORK: u32 = 7
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
 priv const WORLD_ROOM: u64 = 16384
@@ -44,7 +45,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene, `LAND` to `VOYAGE`.
+    /// Which scene, `LAND` to `CLOCKWORK`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -85,6 +86,7 @@ pub struct World {
     cast: Cast
     workshop: Workshop
     voyage: Voyage
+    clockwork: Clockwork
 }
 
 /// One frame for the shaders. Mirrors the `Frame` block in `shaders/common.glsl`.
@@ -140,11 +142,12 @@ fn advance(mut w: World, dt: f32) {
     w.hand.advance(dt)
     if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
     if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
-    if w.hand.shows(STRAND) || w.hand.shows(CAST) || w.hand.shows(WORKSHOP) || w.hand.shows(VOYAGE) { w.boards.advance(s, dt) }
+    if w.hand.shows(STRAND) || w.hand.shows(CAST) || w.hand.shows(WORKSHOP) || w.hand.shows(VOYAGE) || w.hand.shows(CLOCKWORK) { w.boards.advance(s, dt) }
     if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
     if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
     if w.hand.shows(WORKSHOP) { w.workshop.advance(s, w.boards, dt) }
     if w.hand.shows(VOYAGE) { w.voyage.advance(s, w.boards, dt) }
+    if w.hand.shows(CLOCKWORK) { w.clockwork.advance(s, w.boards, dt) }
     if !w.hand.shows(LAND) { return }
     w.wind.advance(dt)
     w.wind.light_lamps(s.agents, dt)
@@ -180,6 +183,10 @@ fn settle(mut w: World) {
             w.boards.settle(s)
             w.voyage.settle(s, w.boards)
         }
+        CLOCKWORK => {
+            w.boards.settle(s)
+            w.clockwork.settle(s, w.boards)
+        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = s.agents.to_f32()
@@ -208,6 +215,10 @@ fn enter(mut w: World, kind: u32) {
         VOYAGE => {
             w.boards.settle(w.state)
             w.voyage.settle(w.state, w.boards)
+        }
+        CLOCKWORK => {
+            w.boards.settle(w.state)
+            w.clockwork.settle(w.state, w.boards)
         }
         _ => {
             w.wind = Wind.new()
@@ -316,6 +327,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         cast: Cast.new()
         workshop: Workshop.new()
         voyage: Voyage.new()
+        clockwork: Clockwork.new()
     }
     1
 }
@@ -329,7 +341,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > VOYAGE { s.kind = LAND }
+    if s.kind > CLOCKWORK { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }

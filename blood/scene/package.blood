@@ -14,7 +14,7 @@ Package {
         common: Link {
             c_sources: ["host/scene.c", "host/device.c", "host/targets.c", "host/pet.c", "host/mech.c", "host/stage.c"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror"]
-            libs: ["dl", "m"]
+            libs: ["dl", "m", "z"]
         }
         linux: Link { include_dirs: ["build/include"] }
     }

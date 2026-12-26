@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <zlib.h>
 
 typedef struct StageShader {
     const uint32_t *vertex;
@@ -17,6 +18,8 @@ typedef struct StageShader {
 } StageShader;
 
 #include "cast_spv.h"
+#include "clockwork_spv.h"
+#include "digits_clockwork.h"
 #include "digits_cast.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
@@ -34,7 +37,33 @@ static const struct {
     { SHADERS_WORKSHOP, DIGITS_WORKSHOP, DIGITS_WORKSHOP_W, DIGITS_WORKSHOP_H },
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
     { SHADERS_VOYAGE, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
+    { SHADERS_CLOCKWORK, DIGITS_CLOCKWORK, DIGITS_CLOCKWORK_W, DIGITS_CLOCKWORK_H },
 };
+
+// Clockwork's texture, as tools/clockwork_pack.py wrote it: each byte less the one four before it in its row, deflated.
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const uint8_t CLOCKWORK_ART[] = {
+#embed "clockwork_art.bin"
+};
+
+static bool clockwork_art(uint8_t *to, const StagePlan *plan) {
+    const size_t row = (size_t)plan->tex_w * 4;
+    // Where `to` is may be slow to read, so a row is undone in memory of our own.
+    uint8_t *line = malloc(row);
+    z_stream z = { .next_in = (Bytef *)CLOCKWORK_ART, .avail_in = sizeof(CLOCKWORK_ART) };
+    bool ok = line && inflateInit(&z) == Z_OK;
+    for (uint32_t y = 0; ok && y < plan->tex_h; y++) {
+        z.next_out = line;
+        z.avail_out = (uInt)row;
+        const int got = inflate(&z, Z_SYNC_FLUSH);
+        ok = (got == Z_OK || got == Z_STREAM_END) && z.avail_out == 0;
+        for (size_t i = 4; ok && i < row; i++) line[i] = (uint8_t)(line[i] + line[i - 4]);
+        if (ok) memcpy(to + y * row, line, row);
+    }
+    inflateEnd(&z);
+    free(line);
+    return ok;
+}
 
 // What the three share: the layout of their textures, and the pool of their sets.
 static bool open_layouts(Gpu *g) {
@@ -245,6 +274,7 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
     memset(to + offsets[1], 0, baked);
+    if (kind == SCENE_CLOCKWORK) return clockwork_art(to + offsets[1], plan);
     return !plan->tex_w || maps_late(g, kind)
         || scene_world_stage_bake(kind, kind == SCENE_VOYAGE ? MAPS_SEED : g->seed, to + offsets[1], baked);
 }
