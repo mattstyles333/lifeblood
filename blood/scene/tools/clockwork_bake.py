@@ -247,7 +247,7 @@ def materials(rng):
         'steel': metal('steel', (0.46, 0.43, 0.39), 0.30, grain=marks, vary=0.14, tarnish=0.5),
         'mirror': metal('mirror', (0.46, 0.43, 0.38), 0.08, grain=marks, strength=0.3, vary=0.1),
         # heat-blued steel: nearly black, blue only where a lamp is mirrored
-        'blued': metal('blued', (0.10, 0.155, 0.33), 0.27, grain=marks, strength=1.1, vary=0.18, tarnish=0.55, tone_scale=5.0),
+        'blued': metal('blued', (0.030, 0.042, 0.10), 0.27, grain=marks, strength=1.1, vary=0.18, tarnish=0.55, tone_scale=5.0),
         'bridge': metal('bridge', (0.52, 0.48, 0.40), 0.30, grain=fine, vary=0.12, tarnish=0.6),
         'dark': metal('dark', (0.030, 0.022, 0.015), 0.5),
         'ruby': ruby(),
@@ -488,6 +488,23 @@ def part_fourth(m):
     wheel_part(m, 'fourth', -0.12, -0.20, 4, 0.9)
 
 
+def winding(m, teeth):
+    """A wheel of the winding work: solid, with a sunk face and its screw. It turns while the watch is being wound."""
+    rp = teeth * 0.05 / 2
+    slab('wind', [wheel_outline(teeth, 0.05)], -0.55, 0.10, 0.014, m['brass'], m['gold'])
+    for k, (r, mat) in enumerate(((0.74, 'edge'), (0.68, 'brass'), (0.34, 'gold'))):
+        slab('face', [circle(0, 0, rp * r, 96)], -0.55 + 0.015 * (k + 1), 0.04, 0.008, m[mat])
+    screw((0, 0), rp * 0.2, -0.49, 0.6, m, 'steel')
+
+
+def part_wind36(m):
+    winding(m, 36)
+
+
+def part_wind24(m):
+    winding(m, 24)
+
+
 def part_escape(m):
     """Fifteen club teeth on a light, crossed-out steel wheel, turning clockwise from here."""
     r = ESCAPE_R / 100
@@ -498,7 +515,7 @@ def part_escape(m):
         for da, rr in ((0.30, 0.70), (0.12, 0.74), (0.02, 0.98), (-0.02, 1.02), (-0.10, 0.99), (-0.07, 0.93), (-0.04, 0.72)):
             outline.append((r * rr * math.cos(a + da), r * rr * math.sin(a + da)))
     slab('escape', [outline[::-1]] + crossings(r * 0.56, r * 0.2, 4, r * 0.11, 0.4), -0.05, 0.055, 0.008, m['steel'],
-         m['mirror'])
+         m['steel'])
     pinion_part(m, ESCAPE_PINION[0], ESCAPE_PINION[1], -0.13)
     lathe('arbor', [(0.12, -0.05), (0.11, 0.03), (0.04, 0.05), (0, 0.10)], (0, 0), m['mirror'])
 
@@ -549,21 +566,8 @@ def build_back(m, rng):
     # the winding wheels: a pair under the first figure, a pair under the last
     for (a, b) in (((112, 692), (152, 837)), ((968, 692), (928, 837))):
         way = toward(a, b)
-        winding(m, a, 36, -0.55, way)
-        winding(m, b, 24, -0.55, way + math.pi + math.pi / 24)
-
-
-def winding(m, centre, teeth, z, turn):
-    """A wheel of the winding work: solid, with a sunk face and its screw. It turns only while the watch is wound."""
-    mod_u = 0.05
-    rp = teeth * mod_u / 2
-    c, s = math.cos(turn), math.sin(turn)
-    x0, y0 = at(*centre)
-    slab('wind', [[(x0 + x * c - y * s, y0 + x * s + y * c) for x, y in wheel_outline(teeth, mod_u)]], z, 0.10, 0.014,
-         m['brass'], m['gold'])
-    for k, (r, mat) in enumerate(((0.74, 'edge'), (0.68, 'brass'), (0.34, 'gold'))):
-        slab('face', [circle(x0, y0, rp * r, 96)], z + 0.015 * (k + 1), 0.04, 0.008, m[mat])
-    screw((x0, y0), rp * 0.2, z + 0.06, turn * 3.1, m, 'steel')
+        for (px, py), r in ((a, 0.30), (b, 0.22)):  # their sinks; the wheels themselves are movers
+            lathe('lip', [(r + 0.07, -0.995), (r + 0.02, -0.965), (r - 0.04, -0.995)], at(px, py), m['edge'], 96)
 
 
 def build_front(m, rng):
@@ -635,7 +639,7 @@ def build_plate(m, rng):
 
 STILL = {'back': (build_back, 1.4), 'front': (build_front, 0.0), 'plate': (build_plate, 0.0)}
 PARTS = {'barrel': part_barrel, 'centre': part_centre, 'third': part_third, 'fourth': part_fourth, 'escape': part_escape,
-         'pallet': part_pallet}
+         'pallet': part_pallet, 'wind36': part_wind36, 'wind24': part_wind24}
 
 
 # ---- rendering
@@ -747,17 +751,30 @@ def layer(name, mode):
         for (px, py), sr, _ in PLATE_SCREWS:
             bare *= np.clip((np.hypot(xx - px, yy - py) - sr * 1.3) / 2.0, 0, 1)
         rgb += (glance * (lines * 0.8 + grit) * strength * bare)[..., None] * np.array([1.0, 0.80, 0.56], np.float32)
+    if mode == 'day' and name == 'plate':
+        # the window's own shape laid across the plate: two panes of low sun with the bar's shadow between them
+        q = (yy - 640) * 0.90 + (xx - 540) * 0.44
+        pane = lambda c, w: np.clip((w - np.abs(q - c)) / 90.0 + 0.5, 0, 1)
+        sun = pane(-190, 170) + pane(230, 170)
+        grain = np.clip(0.85 + 0.3 * brushed(np.random.default_rng(5), -0.58, 0.55), 0.3, 1.8)
+        bare = np.clip(1 - np.abs(rgb).max(axis=-1) * 3, 0, 1)
+        for (px, py), sr, _ in PLATE_SCREWS:
+            bare *= np.clip((np.hypot(xx - px, yy - py) - sr * 1.3) / 2.0, 0, 1)
+        rgb = rgb * (1.0 + 1.6 * sun[..., None] * np.array([1.0, 0.80, 0.55], np.float32))
+        rgb += ((0.010 + 0.040 * sun) * grain * bare)[..., None] * np.array([1.0, 0.74, 0.46], np.float32)
+    elif mode == 'day':
+        rgb = rgb * 1.35 + 0.004
     out = tone(rgb * (1.35 if name != 'back' else 1.0))
     if name == 'plate':  # the lamp's image in each screw's domed head, broken by its slot
         for (px, py), sr, slot in PLATE_SCREWS:
             u, v = (xx - px) / sr, (yy - py) / sr
             across = np.abs(u * math.sin(slot) + v * math.cos(slot))  # off the slot's middle, in radii
             solid = np.clip((across - 0.15) * sr / 1.5, 0, 1) * np.clip((0.93 - np.hypot(u, v)) * sr / 1.5, 0, 1)
-            glint = np.exp(-((u + 0.36) ** 2 + (v + 0.40) ** 2) / 0.055)
+            glint = np.exp(-((u + 0.36) ** 2 + (v + 0.40) ** 2) / 0.030)
             sheen = np.exp(-((np.hypot(u, v) - 0.74) / 0.13) ** 2) * np.clip(-(u * 0.66 + v * 0.75) * 1.6, 0, 1)
             fill = 0.5 * np.exp(-((u - 0.34) ** 2 + (v - 0.45) ** 2) / 0.10)
-            light = (glint[..., None] * np.array([0.75, 0.78, 0.85]) + sheen[..., None] * np.array([0.34, 0.42, 0.62])
-                     + fill[..., None] * np.array([0.20, 0.14, 0.09]))
+            light = (glint[..., None] * np.array([0.75, 0.78, 0.85]) + sheen[..., None] * np.array([0.12, 0.20, 0.44])
+                     + fill[..., None] * np.array([0.07, 0.05, 0.035]))
             out += light * (solid * np.minimum(pool + 0.25, 1.0))[..., None]
             out *= (1.0 - 0.75 * np.clip((0.15 - across) * sr / 1.5, 0, 1) * (np.hypot(u, v) < 0.93))[..., None]
     out = dust(np.random.default_rng(41 + len(name)), out, a, mode, {'back': 500, 'front': 260, 'plate': 1100}[name])

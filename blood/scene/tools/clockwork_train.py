@@ -35,13 +35,14 @@ PLATE = (590, 830, 800)
 PLATE_SCREWS = (((196, 262), 50, 0.55), ((500, 372), 34, -0.35), ((868, 1112), 44, 0.15), ((150, 1122), 26, 1.3))
 
 # Sprites of the movers: side in art pixels.
-SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224}
+SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224, 'wind36': 208, 'wind24': 144}
 # The baked texture: dark's three still layers side by side, day's under them, then the movers.
 TEX_W, TEX_H = 3240, 3704
 STILLS = {'back': (0, 0), 'front': (ART_W, 0), 'plate': (2 * ART_W, 0)}  # day's: ART_H lower
 # A mover's two maps stand side by side at (x, y).
 MOVERS = {'barrel': (0, 2880), 'centre': (1008, 2880), 'third': (1856, 2880), 'pallet': (2592, 2880),
-          'escape': (2592, 3104), 'fourth': (0, 3384)}
+          'escape': (2592, 3104), 'fourth': (0, 3384),
+          'wind36': (640, 3384), 'wind24': (1056, 3384)}
 
 
 def mesh_phase(angle, teeth, driven_leaves, direction):

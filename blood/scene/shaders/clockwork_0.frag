@@ -6,6 +6,7 @@
 // so they turn under highlights that stay where the lamps are. Over all of it the black plate, with the time cut out of
 // it. Places are art pixels, 1080 wide, y down (tools/clockwork_train.py).
 // own[0]: beat, how far through it 0..1, seconds since it, day. own[1]: the clock's box in window fractions.
+// own[2].x: how far the winding wheels have turned.
 layout(location = 0) out vec4 colour;
 
 const float PI = 3.14159265, TAU = 6.2831853;
@@ -18,7 +19,8 @@ const vec2 BARREL = vec2(690.0, 920.0), CENTRE = vec2(475.0, 757.0), THIRD = vec
 // sprites: top-left of the first map and the side; the second map stands beside it
 const vec3 S_BARREL = vec3(0.0, 2880.0, 504.0), S_CENTRE = vec3(1008.0, 2880.0, 424.0),
     S_THIRD = vec3(1856.0, 2880.0, 368.0), S_PALLET = vec3(2592.0, 2880.0, 224.0),
-    S_ESCAPE = vec3(2592.0, 3104.0, 152.0), S_FOURTH = vec3(0.0, 3384.0, 320.0);
+    S_ESCAPE = vec3(2592.0, 3104.0, 152.0), S_FOURTH = vec3(0.0, 3384.0, 320.0),
+    S_WIND36 = vec3(640.0, 3384.0, 208.0), S_WIND24 = vec3(1056.0, 3384.0, 144.0);
 
 int DAY;
 vec3 L[3], E[3];
@@ -200,14 +202,14 @@ void balance(inout vec3 c, vec2 p, float turn, float arc, float lit) {
 
     // the arms: steel bars through the staff
     if (r < 172.0 && r > 6.0) {
-        float half_width = mix(16.0, 9.0, smoothstep(20.0, 70.0, r)) + 8.0 * smoothstep(140.0, 172.0, r);
+        float half_width = mix(22.0, 14.0, smoothstep(20.0, 70.0, r)) + 10.0 * smoothstep(135.0, 172.0, r);
         float wide = 2.0 * asin(min(half_width / r, 0.99));
         float part_in = swept(from, soft, wide, PI);
         if (part_in > 0.0) {
             float across = clamp(sin(mod(a - turn + 0.5 * PI, PI) - 0.5 * PI) * r / half_width, -1.0, 1.0);
             float bevel = smoothstep(0.55, 1.0, abs(across)) * sign(across) * (1.0 - smoothstep(0.05, 0.3, abs(arc)));
             vec3 n = normalize(vec3(along.xy * bevel * 0.9, 1.0));
-            vec3 lin = metal(vec3(0.62, 0.48, 0.26), n, vec3(out_from, 0.0), 0.34, 0.8, 1.0, lit);
+            vec3 lin = metal(vec3(0.85, 0.78, 0.62), n, vec3(out_from, 0.0), 0.34, 0.8, 1.0, lit);
             c = mix(c, tone(lin * light), part_in);
         }
     }
@@ -239,8 +241,22 @@ float cut(vec2 p, vec4 box) {
     for (int i = 0; i < 4; i++) {
         float x = box.x + step_x * (float(i) - 1.5) + colon * (i < 2 ? -0.5 : 0.5);
         vec2 at = (p - vec2(x, CLOCK.y)) / vec2(cell_w, cell_h) + 0.5;
-        if (all(greaterThan(at, vec2(0.0))) && all(lessThan(at, vec2(1.0))))
-            far = max(far, time_distance(i, at) * cell_w / CELL.x);
+        if (at.x <= 0.0 || at.x >= 1.0 || at.y <= 0.0 || at.y >= 1.0) continue;
+        int shift = 12 - 4 * i;
+        int now = (int(f.digits.x) >> shift) & 15, before = (int(f.digits.y) >> shift) & 15;
+        float d;
+        if (now == before || f.digits.z >= 0.8) {
+            d = digit_distance(now, at) * cell_w / CELL.x;
+        } else {
+            // 560 ms: falls, overshoots a hair, and settles, as a sprung jumper does
+            float t = f.digits.z / 0.8 - 1.0;
+            float gone = 1.0 + 2.2 * t * t * t + 1.2 * t * t;
+            float slide = gone * 1.12;
+            d = max(digit_distance(now, at + vec2(0.0, 1.12 - slide)), digit_distance(before, at - vec2(0.0, slide)))
+                * cell_w / CELL.x;
+            d = min(d, high * 0.53 - abs(p.y - CLOCK.y)); // the window the figure slides in
+        }
+        far = max(far, d);
     }
     for (int i = 0; i < 2; i++) {
         vec2 dot_at = vec2(box.x, CLOCK.y + high * (i == 0 ? -0.19 : 0.19));
@@ -293,6 +309,14 @@ void main() {
     // what the bridges keep off the key lamp
     float lit = 1.0 - 0.85 * still(1, p + to_key * 40.0).a;
 
+    // the winding wheels, a pair under the first figure and one under the last
+    float wound = f.own[2].x;
+    for (int i = 0; i < 2; i++) {
+        vec2 a = i == 0 ? vec2(112.0, 692.0) : vec2(968.0, 692.0), b = i == 0 ? vec2(152.0, 837.0) : vec2(928.0, 837.0);
+        float way = atan(a.y - b.y, b.x - a.x);
+        part(c, S_WIND36, p, a, way + wound, lit);
+        part(c, S_WIND24, p, b, way + PI + PI / 24.0 - 1.5 * wound, lit);
+    }
     mainspring(c, p, lit);
     part(c, S_BARREL, p, BARREL, t_barrel, lit);
     c *= 1.0 - 0.6 * cover(S_CENTRE, p + to_key * 20.0, CENTRE, t_centre);
@@ -310,6 +334,13 @@ void main() {
 
     vec4 top = still(1, p);
     c = mix(c, top.rgb, top.a);
+    if (f.mood.x > 0.004) {
+        float r = length(p - BAL);
+        float breathe = f.counts.z > 0.5 ? 1.0 : 0.8 + 0.2 * sin(f.screen.z * 2.6);
+        float stone = 1.0 - smoothstep(10.0, 19.0, r);
+        vec3 glow = vec3(1.0, 0.05, 0.08) * stone + vec3(0.75, 0.02, 0.05) * exp(-r * r / 2600.0) * 0.8;
+        c += glow * f.mood.x * breathe * (1.0 - 0.6 * smoothstep(0.0, 6.0, r - 19.0) * (1.0 - exp(-r / 40.0)));
+    }
 
     // the plate, and the time cut through it
     float d = cut(p, box);
