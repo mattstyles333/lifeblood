@@ -128,6 +128,12 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio, std.
                     next.sessions.follow(f.screens.sessions, f.c, mut scene)
                     next.docket.follow_lift(f.screens.docket, f.c, mut scene, false)
                 }
+                // The wheel held part of the way round, for the gleam.
+                if draws > PULL_AT + 40 && !said("DESK_TURN").is_empty() {
+                    f.screens.apps.turn = number("DESK_TURN")
+                    f.screens.apps.flick = .None
+                    scene.invalidate()
+                }
                 if draws == SCROLL_AT && scroll > 0.0 {
                     for range in scene.routing.displayed.scrolls {
                         if scene.eph.scroll_by(ui.Id { bits: range.key }, scroll, range.most, scene.now_ns) { scene.scroll_moved = true }

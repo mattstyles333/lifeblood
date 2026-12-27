@@ -16,7 +16,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from drawer_plates_themes import THEMES, RADII, LEFT, TOP, RIGHT  # noqa: E402
+from drawer_plates_themes import THEMES, SPOTS, RADII, LEFT, TOP, RIGHT  # noqa: E402
 
 REPO = HERE.parents[2]
 ASSETS = REPO / "next/src/main/assets/arcs"
@@ -75,6 +75,32 @@ def annulus(size, inner):
     return out
 
 
+def finish(im, k, how):
+    """The plates' blacks and broken gleams: see `SPOTS` in the themes."""
+    import numpy as np
+    from PIL import Image
+    px = np.asarray(im, dtype=np.float32)
+    h, w, _ = px.shape
+    left, up = np.meshgrid(LEFT - (np.arange(w) + 0.5) / SCALE, TOP - (np.arange(h) + 0.5) / SCALE)
+    angle = np.degrees(np.arctan2(up, left))
+    inside = RADII[k] - np.hypot(left, up)
+    spot = np.full_like(inside, how["dim"])
+    for at, wide, power in SPOTS[k]:
+        spot += power * np.exp(-(((angle - at) / wide) ** 2))
+    # Red is the light's own colour and stays, wetter where a gleam crosses it.
+    red = np.clip((px[..., 0] - 1.8 * px[..., 1] - 30) / 60, 0, 1)
+    rim = spot * (1 - red) + (0.45 + 0.5 * spot) * red
+    face = np.full_like(inside, how["face"] if k else how["hub"])
+    if how["face"] < 1:
+        face += 0.30 * np.exp(-(((inside - how["band"] - 7) / 6.0) ** 2)) * np.minimum(spot, 1)
+    face += how["lamp"] * np.exp(-(((angle - 42) / 24) ** 2)) * np.exp(-((inside / 70) ** 2))
+    edge = np.clip((how["band"] + 3 - inside) / 5, 0, 1)
+    out = px * (edge * rim + (1 - edge) * face)[..., None]
+    if how["face"] < 1:
+        out -= 1.0
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")
+
+
 def layers_of(work):
     from PIL import Image, ImageChops
     first = Image.open(work / "layer0.png")
@@ -83,6 +109,8 @@ def layers_of(work):
     for k in range(4):
         im = Image.open(work / f"layer{k}.png").convert("RGBA")
         r, g, b, a = im.split()
+        how = THEMES[work.name]["finish"]
+        r, g, b = finish(Image.merge("RGB", (r, g, b)), k, how).split()
         a = ImageChops.multiply(ImageChops.multiply(a, solid), annulus(im.size, RADII[k - 1] - SKIRT if k else 0))
         r, g, b = (ImageChops.multiply(c, lit) for c in (r, g, b))
         out.append(Image.merge("RGBA", (r, g, b, a)))
@@ -98,7 +126,7 @@ def gleam(colour):
     for y in range(n):
         for x in range(n):
             d = math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) / (n / 2)
-            a = 0.75 * math.exp(-(d * 3.6) ** 2) + 0.25 * math.exp(-(d * 1.9) ** 2)
+            a = 0.45 * math.exp(-(d * 2.6) ** 2) + 0.20 * math.exp(-(d * 1.7) ** 2)
             px[x, y] = (*colour, round(255 * a * smooth((1 - d) * 3)))
     return im
 
@@ -144,7 +172,8 @@ def pack(theme, work):
     lines = []
     for i, (k, tx, ty, im) in enumerate(pieces):
         ax, ay = at[i]
-        atlas.paste(im, (ax, ay))
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (0, 0)):
+            atlas.paste(im, (ax + dx, ay + dy))
         lines.append(f"{k} {ax} {ay} {im.width} {im.height} {tx} {ty}")
     ASSETS.mkdir(parents=True, exist_ok=True)
     out = ASSETS / f"{theme}.webp"
@@ -184,7 +213,7 @@ def main():
     p.add_argument("--layers", type=int, nargs="*", default=[])
     o = p.parse_args()
     for theme in o.themes or list(THEMES):
-        work = pathlib.Path(o.keep) / theme if o.keep else pathlib.Path(tempfile.mkdtemp(prefix="plates-"))
+        work = pathlib.Path(o.keep) / theme if o.keep else pathlib.Path(tempfile.mkdtemp(prefix="plates-")) / theme
         work.mkdir(parents=True, exist_ok=True)
         try:
             if not o.only_pack:
@@ -194,7 +223,7 @@ def main():
                 preview(work, work.parent / f"{theme}-preview.png")
         finally:
             if not o.keep:
-                shutil.rmtree(work)
+                shutil.rmtree(work.parent)
 
 
 if __name__ == "__main__":

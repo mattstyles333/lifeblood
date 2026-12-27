@@ -8,6 +8,7 @@ shearing everything below the top face outward, up and to the left."""
 import math
 import sys
 
+sys.dont_write_bytecode = True
 import bpy
 from mathutils import Vector
 

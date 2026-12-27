@@ -64,70 +64,52 @@ def cast(m, layers):
     layers[0].append(m.revolve("ember", [(0, zt[0] - 22), (RADII[0] - 6, zt[0] - 22), (RADII[0] - 6, zt[0] - 23), (0, zt[0] - 23)],
                                zt[0] - 22, glow(m, "ember", (1.0, 0.004, 0.002), 0.55, RADII[0], soft=34.0, floor=0.05), a0=30.0))
     ring(m, layers[0], RADII[0] + 1.5, zt[0] - 11, 2.4, 3.0, m.principled("hot", base=(0.02, 0, 0), emit=RED, strength=1.3), round_=0.8, a0=40.0)
-    # The hub's light caught in the edges of the two plates nearest the thumb.
-    for k, strength in ((1, 0.55), (2, 0.14)):
-        ring(m, layers[k], RADII[k] - 4, zt[k] + 0.3, 1.6, 1.0, m.principled(f"caught{k}", base=(0.02, 0, 0), emit=RED, strength=strength), round_=0.4, a0=136.0, a1=178.0)
 
 
 def strand(m, layers):
     lacquer = m.principled("lacquer", base=(0.0008, 0.0007, 0.0007), rough=0.04, coat=0.3)
     plates(m, layers, [lacquer] * 4, thick=12.0, bevel=3.5, dome=0.5, dome_wide=20.0)
     zt = heights()
-    red = m.principled("ribbon", base=(0.55, 0.004, 0.006), rough=0.08, coat=1.0, emit=(0.5, 0.0, 0.004), strength=0.5)
+    red = m.principled("ribbon", base=(0.30, 0.002, 0.004), rough=0.04, coat=1.0, emit=(0.5, 0.0, 0.004), strength=0.16)
 
-    def liquid(a, _r):
-        return 3.2 * math.sin(a * 11.0) + 1.6 * math.sin(a * 27.0 + 1.3)
-
-    # The one ribbon, poured along the second plate's edge; a hair of red at the hub.
-    layers[1].append(m.revolve("ribbon", [(RADII[1] - 9, zt[1] + 0.2), (RADII[1] - 7, zt[1] + 3.6), (RADII[1] - 3, zt[1] + 4.2),
-                                          (RADII[1] + 1, zt[1] + 1.2), (RADII[1] - 3, zt[1] - 1.0)], zt[1], red, wave=liquid))
+    # The same thin wet line of red at the hub and along the second plate's edge.
+    ring(m, layers[1], RADII[1] + 1, zt[1] + 1, 3.0, 3.0, red, round_=1.4)
     ring(m, layers[0], RADII[0] + 1, zt[0] + 1, 3.0, 3.0, red, round_=1.4)
 
 
 def wood(m, name, dark, light):
-    """Turned on a lathe: rings of grain round the centre, and the fine grooves the tool left."""
-    mat = m.principled(name, rough=0.32, coat=0.35)
+    """One board, turned: its grain runs across the plates in uneven lines, oiled matt."""
+    mat = m.principled(name, rough=0.55)
     n, links = m.nodes_of(mat)
     tree = mat.node_tree
     geo = n.new("ShaderNodeNewGeometry")
-    flat = n.new("ShaderNodeVectorMath")
-    flat.operation = "MULTIPLY"
-    flat.inputs[1].default_value = (1, 1, 0)
-    links.new(geo.outputs["Position"], flat.inputs[0])
-    length = n.new("ShaderNodeVectorMath")
-    length.operation = "LENGTH"
-    links.new(flat.outputs[0], length.inputs[0])
+    stretch = n.new("ShaderNodeVectorMath")
+    stretch.operation = "MULTIPLY"
+    stretch.inputs[1].default_value = (0.22, 2.6, 1.0)
+    links.new(geo.outputs["Position"], stretch.inputs[0])
     noise = n.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 1.6
-    noise.inputs["Detail"].default_value = 6.0
-    noise.inputs["Roughness"].default_value = 0.65
-    links.new(geo.outputs["Position"], noise.inputs["Vector"])
-    warp = m.math_node(tree, "ADD", length.outputs["Value"], m.math_node(tree, "MULTIPLY", noise.outputs["Fac"], 0.55))
-    grain = m.math_node(tree, "SINE", m.math_node(tree, "MULTIPLY", warp, 52.0))
-    fine = m.math_node(tree, "SINE", m.math_node(tree, "MULTIPLY", warp, 173.0))
-    tone = m.math_node(tree, "ADD", m.math_node(tree, "ADD", m.math_node(tree, "MULTIPLY", grain, 0.28), 0.5), m.math_node(tree, "MULTIPLY", fine, 0.14))
+    noise.inputs["Scale"].default_value = 1.7
+    noise.inputs["Detail"].default_value = 7.0
+    noise.inputs["Roughness"].default_value = 0.66
+    noise.inputs["Distortion"].default_value = 0.8
+    links.new(stretch.outputs[0], noise.inputs["Vector"])
     ramp = n.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.40
     ramp.color_ramp.elements[0].color = (*dark, 1)
+    ramp.color_ramp.elements[1].position = 0.64
     ramp.color_ramp.elements[1].color = (*light, 1)
-    links.new(tone, ramp.inputs["Fac"])
-    p = n["Principled BSDF"]
-    links.new(ramp.outputs["Color"], p.inputs["Base Color"])
-    bump = n.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.10
-    bump.inputs["Distance"].default_value = 0.006
-    links.new(m.math_node(tree, "SINE", m.math_node(tree, "MULTIPLY", length.outputs["Value"], 70.0)), bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], p.inputs["Normal"])
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], n["Principled BSDF"].inputs["Base Color"])
     return mat
 
 
 def workshop(m, layers):
-    w = wood(m, "walnut", (0.0035, 0.0012, 0.0005), (0.024, 0.009, 0.003))
+    w = wood(m, "walnut", (0.004, 0.0014, 0.0005), (0.075, 0.030, 0.010))
     brass = m.principled("brass", base=(0.78, 0.52, 0.19), rough=0.22, metal=1.0)
     zt = heights()
     plates(m, layers, [w] * 4, thick=15.0, bevel=5.0, dome=2.0, dome_wide=30.0)
     for k in range(4):
-        ring(m, layers[k], RADII[k] - 9, zt[k] + 0.6, 2.6, 2.0, brass, round_=0.9)
-        ring(m, layers[k], RADII[k] - 17, zt[k] + 0.3, 1.0, 1.4, brass, round_=0.4)
+        ring(m, layers[k], RADII[k] - 10, zt[k] + 0.6, 2.4, 2.0, brass, round_=0.9)
 
 
 def voyage(m, layers):
@@ -228,3 +210,22 @@ THEMES = {
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
                                        (135, 80, 60, 10, (0.75, 0.82, 0.85), 0.5, False)], "gleam": (222, 232, 214)},
 }
+
+# What the packing does to every render, so that it sits on black: along each rim the light is broken into a few short hot
+# places (degrees up from the left, half-width, strength) with the lines all but gone between them, and the faces are
+# taken down to black but for a faint reflection just inside the rim.
+SPOTS = [
+    [(41, 7, 1.5), (73, 4, 0.8)],
+    [(33, 5, 1.6), (57, 3, 0.9), (81, 5, 0.6)],
+    [(47, 5, 1.6), (22, 3, 0.9), (72, 4, 0.7)],
+    [(37, 6, 1.5), (63, 3, 1.1), (17, 4, 0.7), (86, 4, 0.5)],
+]
+# `face` is what is left of a face (`hub` of the hub's), `lamp` what the wood has more under the lamp, `band` how far in
+# from the edge the rim's work reaches, `dim` what is left of a line between its hot places.
+FINISH = {"face": 0.09, "lamp": 0.0, "band": 9.0, "dim": 0.22, "hub": 0.8}
+for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {"face": 0.05, "lamp": 0.32, "band": 14.0, "dim": 0.22, "hub": 0.2},
+                  "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
+                  "land": {"face": 0.3, "dim": 0.3, "hub": 0.3}}.items():
+    THEMES[name]["finish"] = own
+for theme in THEMES.values():
+    theme["finish"] = {**FINISH, **theme.get("finish", {})}

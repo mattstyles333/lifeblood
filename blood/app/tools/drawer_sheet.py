@@ -101,6 +101,10 @@ def main():
         work = pathlib.Path(tmp)
         batch(work / "icons", [(i + 1, icon(c, g)) for i, (_, c, g) in enumerate(APPS)])
         apps = [{"key": n.lower(), "label": n, "icon": i + 1} for i, (n, _, _) in enumerate(APPS)]
+        # A second page, so that the wheel has somewhere to turn.
+        more = ["Notes", "Clock", "Files", "Radio", "Wallet", "Tasks", "Photos", "Recipes", "Trains", "Tides", "Stars", "Words"]
+        if os.environ.get("DESK_TURN"):
+            apps += [{"key": n.lower(), "label": n, "icon": i + 1} for i, n in enumerate(more)]
         (work / "apps.json").write_text(json.dumps({"apps": apps}))
         env = dict(os.environ, DESK_ICONS=str(work / "icons"))
         if (ASSETS / f"{theme}.webp").exists():
