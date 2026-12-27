@@ -68,10 +68,10 @@ def noise(shape, cell, seed):
 def surface(field, seed):
     """Height (art pixels, 0 the face) over the field's grid, and which samples are plate."""
     shape = field.shape
-    d = field + 0.22 * noise(shape, 16, seed) + 0.08 * noise(shape, 4, seed + 1)
+    d = field + 0.03 * noise(shape, 16, seed) + 0.02 * noise(shape, 4, seed + 1)  # a cutter runs true
     # nicks: small bites out of the outer corner and the lip
     rng = np.random.default_rng(seed + 2)
-    for at, count, size, bite in ((-WIDE, 26, 2.6, 3.0), (0.0, 16, 2.0, 2.2)):
+    for at, count, size, bite in ((-WIDE, 7, 1.7, 1.8), (0.0, 5, 1.5, 1.5)):
         ys, xs = np.nonzero(np.abs(field - at) < 0.8)
         for k in rng.choice(len(ys), min(count, len(ys)), replace=False):
             y0, x0 = ys[k], xs[k]
@@ -79,16 +79,20 @@ def surface(field, seed):
             y1, y2, x1, x2 = max(int(y0 - r), 0), int(y0 + r) + 1, max(int(x0 - r), 0), int(x0 + r) + 1
             gy, gx = np.mgrid[y1:min(y2, shape[0]), x1:min(x2, shape[1])]
             d[gy, gx] += bite * rng.uniform(0.4, 1.0) * np.clip(1 - np.hypot(gy - y0, gx - x0) / r, 0, 1)
-    wide = WIDE * (1 + 0.07 * noise(shape, 60, seed + 3))
-    deep = DEEP * (1 + 0.22 * noise(shape, 70, seed + 4) + 0.12 * noise(shape, 17, seed + 5))
+    wide = WIDE
+    deep = DEEP
     u = np.clip((d + wide) / wide, 0, 1)
     # a chamfer a little rounded across, its two corners broken by 1.5 px
-    soft = 3.4 / wide
+    soft = 1.3 / wide
     ramp = np.where(u < soft, u * u / (2 * soft), u - soft / 2) / (1 - soft / 2)
-    z = -deep * (ramp * 0.86 + 0.14 * np.sin(ramp * math.pi / 2))
+    z = -deep * ramp  # one flat facet
     lip = np.clip((d + 1.6) / 3.8, 0, 1)
     z -= lip * lip * (THICK - deep)
-    z += 0.035 * noise(shape, 7, seed + 6) * (u > 0)
+    # the tool's marks: fine grooves that run along the edge, at every distance from it their own depth
+    marks = np.random.default_rng(seed + 6).uniform(-1, 1, 256).astype(np.float32)
+    at = np.clip((d + wide) / 1.8, 0, 254)
+    low = at.astype(int)
+    z += 0.11 * (marks[low] + (marks[low + 1] - marks[low]) * (at - low)) * ((u > soft) & (u < 1 - soft))
     return z.astype(np.float32), (d > -wide - 1.5) & (d < 3.0)
 
 
@@ -143,26 +147,26 @@ def rim_metal():
         span.inputs['To Max'].default_value = hi
         nt.links.new(n.outputs['Fac'], span.inputs['Value'])
         return span.outputs['Result']
-    nt.links.new(field(3.0, 0.10, 0.27), p.inputs['Roughness'])
+    nt.links.new(field(2.0, 0.15, 0.22), p.inputs['Roughness'])
     mix = nt.nodes.new('ShaderNodeMix')
     mix.data_type = 'RGBA'
     mix.inputs['A'].default_value = (0.82, 0.68, 0.50, 1)
     mix.inputs['B'].default_value = (0.22, 0.13, 0.065, 1)
-    nt.links.new(field(3.4, -0.35, 1.0, 0.40, 0.66), mix.inputs['Factor'])
+    nt.links.new(field(2.2, -0.1, 0.35, 0.40, 0.66), mix.inputs['Factor'])
     spots = nt.nodes.new('ShaderNodeMix')
     spots.data_type = 'RGBA'
     spots.inputs['B'].default_value = (0.05, 0.035, 0.022, 1)
     nt.links.new(mix.outputs['Result'], spots.inputs['A'])
-    nt.links.new(field(19.0, 0.0, 0.7, 0.62, 0.72), spots.inputs['Factor'])
+    nt.links.new(field(19.0, 0.0, 0.3, 0.64, 0.72), spots.inputs['Factor'])
     nt.links.new(spots.outputs['Result'], p.inputs['Base Color'])
     # scored: hair lines one way, and the fine tooth of the cutter
     bump = nt.nodes.new('ShaderNodeBump')
     bump.inputs['Distance'].default_value = 0.004
-    bump.inputs['Strength'].default_value = 0.14
+    bump.inputs['Strength'].default_value = 0.025
     nt.links.new(field(1.0, 0.0, 1.0, 0.3, 0.7, (4.0, 130.0, 20.0)), bump.inputs['Height'])
     fine = nt.nodes.new('ShaderNodeBump')
     fine.inputs['Distance'].default_value = 0.006
-    fine.inputs['Strength'].default_value = 0.035
+    fine.inputs['Strength'].default_value = 0.008
     nt.links.new(field(30.0, 0.0, 1.0), fine.inputs['Height'])
     nt.links.new(bump.outputs[0], fine.inputs['Normal'])
     nt.links.new(fine.outputs[0], p.inputs['Normal'])
@@ -289,6 +293,17 @@ def cut(n):
     beauty = render(exr, SAMPLES)
     cover = beauty[..., 3]
     colour = tone(beauty[..., :3] / np.maximum(cover, 1e-4)[..., None] * 1.5) * cover[..., None]
+
+    art = field.reshape(CUT_H, 2, CUT_W, 2).mean(axis=(1, 3))
+    reach = noise(art.shape, 80, 300 + n) + 0.5 * noise(art.shape, 37, 400 + n)
+    colour *= np.clip(1.0 + 0.45 * reach, 0.45, 1.5)[..., None]
+    gy, gx = np.gradient(art)
+    faces = (gx * -0.75 - gy * 0.66) / np.maximum(np.hypot(gx, gy), 1e-3)  # +1 where the corner turns to the lamp
+    line = np.exp(-((art + WIDE - 0.8) / 0.9) ** 2) * (0.34 + 0.66 * np.abs(faces) ** 2)
+    line = np.maximum(line, 0.55 * np.exp(-((art - 0.1) / 0.7) ** 2) * np.clip(0.3 + faces, 0, 1))
+    line *= np.clip(0.8 + 0.7 * noise(art.shape, 55, 500 + n), 0.15, 1.0)
+    colour = colour + (np.array([1.0, 0.90, 0.70]) - colour) * line[..., None]
+    cover = np.maximum(cover, line)
 
     # the gleam: the same edge under a second lamp alone
     for ob in list(bpy.context.scene.collection.all_objects):
