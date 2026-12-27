@@ -15,6 +15,15 @@ pub const STRAND: u32 = 3
 pub const CAST: u32 = 4
 pub const WORKSHOP: u32 = 5
 pub const VOYAGE: u32 = 6
+pub const CLOCKWORK: u32 = 7
+pub const INSIDE: u32 = 8
+pub const WINDOW: u32 = 9
+pub const DEEP: u32 = 10
+pub const SHORE: u32 = 11
+pub const DESERT: u32 = 12
+pub const JUNGLE: u32 = 13
+pub const VOLCANO: u32 = 14
+pub const BLACK_ICE: u32 = 15
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
 priv const WORLD_ROOM: u64 = 16384
@@ -44,7 +53,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene, `LAND` to `VOYAGE`.
+    /// Which scene, `LAND` to `BLACK_ICE`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -154,11 +163,7 @@ fn advance(mut w: World, dt: f32) {
     w.air.advance(dt)
     if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
     if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
-    if w.hand.shows(STRAND) || w.hand.shows(CAST) || w.hand.shows(WORKSHOP) || w.hand.shows(VOYAGE) { w.boards.advance(s, dt) }
-    if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
-    if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
-    if w.hand.shows(WORKSHOP) { w.workshop.advance(s, w.boards, dt) }
-    if w.hand.shows(VOYAGE) { w.voyage.advance(s, w.boards, dt) }
+    theme_advance(mut w, dt)
     if !w.hand.shows(LAND) { return }
     w.wind.advance(dt)
     w.wind.light_lamps(s.agents, dt)
@@ -176,25 +181,10 @@ fn settle(mut w: World) {
     w.pointer_x = Follow {}
     w.pointer_y = Follow {}
     w.air.settle()
+    if s.kind >= STRAND { theme_settle(mut w, s.kind); return }
     match s.kind {
         SIGNAL => w.signal.settle(s)
         GLASS => w.glass.settle(s)
-        STRAND => {
-            w.boards.settle(s)
-            w.strand.settle(s, w.boards)
-        }
-        CAST => {
-            w.boards.settle(s)
-            w.cast.settle(s, w.boards)
-        }
-        WORKSHOP => {
-            w.boards.settle(s)
-            w.workshop.settle(s, w.boards)
-        }
-        VOYAGE => {
-            w.boards.settle(s)
-            w.voyage.settle(s, w.boards)
-        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = s.agents.to_f32()
@@ -205,25 +195,10 @@ fn settle(mut w: World) {
 
 /// Makes a scene that wasn't on show ready to be.
 fn enter(mut w: World, kind: u32) {
+    if kind >= STRAND { theme_settle(mut w, kind); return }
     match kind {
         SIGNAL => w.signal.enter(w.state)
         GLASS => w.glass.enter(w.state)
-        STRAND => {
-            w.boards.settle(w.state)
-            w.strand.settle(w.state, w.boards)
-        }
-        CAST => {
-            w.boards.settle(w.state)
-            w.cast.settle(w.state, w.boards)
-        }
-        WORKSHOP => {
-            w.boards.settle(w.state)
-            w.workshop.settle(w.state, w.boards)
-        }
-        VOYAGE => {
-            w.boards.settle(w.state)
-            w.voyage.settle(w.state, w.boards)
-        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = w.state.agents.to_f32()
@@ -345,7 +320,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > VOYAGE { s.kind = LAND }
+    if s.kind > BLACK_ICE { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
@@ -449,13 +424,7 @@ pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
     } else if w.state.kind == GLASS {
         w.glass.touch(wide, across, down)
     } else if w.state.kind >= STRAND {
-        w.boards.touch(across, down)
-        match w.state.kind {
-            STRAND => w.strand.touch(wide, across, down)
-            CAST => w.cast.touch(wide, across, down)
-            VOYAGE => w.voyage.touch(wide, across, down)
-            _ => w.workshop.touch(wide, across, down)
-        }
+        theme_touch(mut w, wide, across, down)
     } else {
         let at = land_look(w)
         let tall = std.f32.tan(LAND_VIEW * 0.5)

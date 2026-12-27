@@ -24,16 +24,20 @@ typedef struct StageShader {
 #include "voyage_spv.h"
 #include "workshop_spv.h"
 
+// The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
+// with. A kind without a row has no scene yet and is never built.
+#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H }
+
 static const struct {
     const StageShader *shaders;
     const uint8_t *digits;
     uint32_t digits_w, digits_h;
 } KINDS[STAGE_KINDS] = {
-    { SHADERS_STRAND, DIGITS_STRAND, DIGITS_STRAND_W, DIGITS_STRAND_H },
-    { SHADERS_CAST, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
-    { SHADERS_WORKSHOP, DIGITS_WORKSHOP, DIGITS_WORKSHOP_W, DIGITS_WORKSHOP_H },
+    ROW(SCENE_STRAND, SHADERS_STRAND, STRAND),
+    ROW(SCENE_CAST, SHADERS_CAST, CAST),
+    ROW(SCENE_WORLD, SHADERS_WORKSHOP, WORKSHOP),
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
-    { SHADERS_VOYAGE, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
+    ROW(SCENE_VOYAGE, SHADERS_VOYAGE, CAST),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -282,6 +286,7 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
 }
 
 bool stage_things(Gpu *g, uint32_t kind) {
+    if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (s->ready) return true;
     return s->staging.buffer ? stage_upload(g, kind) : stage_bake(g, kind);
@@ -395,6 +400,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, VkPipeline *out) {
 }
 
 bool stage_step(Gpu *g, uint32_t kind) {
+    if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     Pass *p = &g->passes[kind];
     if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;

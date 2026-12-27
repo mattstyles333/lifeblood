@@ -37,6 +37,25 @@ as bright. Over a light picture (`StageFrame.paper`: Strand, and Workshop by day
 it does not darken, which would give grey: the picture is softened and drawn in towards its ground, a colour the scene gives (`StageFrame.ground`).
 Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
 
+## What a theme is told
+
+All of it is in the shared block (`shaders/stage.glsl`, `Shared` in `stage.blood`) and in `Boards`, sprung, so no kind
+tracks anything itself. A calm still takes each value at once.
+
+| Word | Shader | Blood (`Boards`, `State`) |
+|---|---|---|
+| Battery level 0..1, 0 while not known | `f.power.x` | `b.power[0].x` |
+| Charging 0..1, eased | `f.power.y` | `b.power[1].x` |
+| Agents working, 0 to 8 | `f.counts.y` | `state.agents` (each working thing on screen is also a mark of kind 2) |
+| Something needs you 0..1 | `f.mood.x` | `b.needs.x` |
+| Light or dark: day 0 to night 1 | `f.who.w` (2 is the screen saver) | `b.dusk.x` |
+| Home page position | `f.mood.y` | `state.page` |
+| Tilt or finger, -1..1 | `f.mood.zw` | `state.pointer_x`, `pointer_y` |
+| The minute's change | `f.digits`: now, before, progress 0..1; `time_distance` blends | `b.digits`, `b.before`, `b.blend` |
+
+`f.who.w` follows "Light and dark" only for a look whose row has `days: true` (`../kit/themes.blood`); every other look is
+told night.
+
 ## The stages: Strand, Cast and Workshop
 
 Kinds 3 to 5 share one host path (`host/stage.c`) and one contract (`stage.blood`, `shaders/stage.glsl`). A stage is built

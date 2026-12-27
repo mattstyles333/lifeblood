@@ -85,8 +85,13 @@ androidComponents {
     beforeVariants(selector().withBuildType("release")) { it.enable = nextRelease }
 
     val libraries = bloodLibraries(sdkComponents.sdkDirectory)
+    val themes = tasks.register<ThemeList>("themeList") {
+        rows.set(rootProject.layout.projectDirectory.file("blood/kit/themes.blood"))
+        output.set(layout.buildDirectory.dir("generated/themes"))
+    }
     onVariants {
         for (library in libraries) it.sources.jniLibs?.addGeneratedSourceDirectory(library, BloodLibrary::output)
+        it.sources.kotlin?.addGeneratedSourceDirectory(themes, ThemeList::output)
     }
 }
 

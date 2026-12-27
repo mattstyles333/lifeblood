@@ -21,7 +21,7 @@ extern service Host {
     fn command(json: [u8]) -> u32 = "next_command"
     /// What lies over the scene, six numbers a panel, to `Bridge.panels`.
     fn set_panels(values: [f32]) = "next_set_panels"
-    /// What the stages draw, 86 numbers as `next_set_stage` in scene_jni.c reads them.
+    /// What the stages draw, 88 numbers as `next_set_stage` in scene_jni.c reads them.
     fn set_stage(values: [f32]) = "next_set_stage"
 }
 
@@ -603,7 +603,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.busy = watching || again || next.notebook.moving(app.frame.screens.notebook) || next.gym.counting(app.frame.screens.gym, app.frame.c)
     // After the layout, so that the panels are where this frame draws them.
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
-    if app.frame.find_stage(app.surface.inner.window) { Host.set_stage(app.frame.staged[0..86]) }
+    if app.frame.find_stage(app.surface.inner.window) { Host.set_stage(app.frame.staged[0..88]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)
