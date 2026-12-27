@@ -638,6 +638,8 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         }
     }
     s->gpu.bedside = s->stage.night == STAGE_BEDSIDE;
+    s->gpu.daylight = s->stage.night == 0;
+    stage_follow_light(&s->gpu);
     // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;

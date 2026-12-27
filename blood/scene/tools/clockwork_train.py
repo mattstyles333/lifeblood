@@ -33,19 +33,19 @@ WINDOW_R = 228
 # The plate that hides it all: a disc with the balance's window in it.
 PLATE = (590, 830, 800)
 # Screws on the plate: centre, radius, the slot's angle.
-PLATE_SCREWS = (((196, 262), 45, 0.55), ((500, 372), 29, -0.35), ((868, 1100), 44, 0.6), ((150, 1122), 21, 1.3))
+PLATE_SCREWS = (((196, 262), 45, 0.55), ((500, 372), 29, -0.35), ((905, 1150), 52, 0.6), ((150, 1122), 21, 1.3))
 
 # Sprites of the movers: side in art pixels.
 SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224, 'wind36': 208, 'wind24': 144, 'big': 336}
-# The baked texture: a band of still layers for each mode (dark, then day), then the movers. A still layer keeps only
+# The baked texture: one band of still layers, the dark set or the day set as the phone asks, then the movers. A still layer keeps only
 # the rows that can show: (x in the texture, first art row, rows).
 STILLS = {'plate': (0, 0, 1220), 'back': (ART_W, 40, 1040), 'front': (2 * ART_W, 40, 1040)}
 BAND = 1220
-TEX_W, TEX_H = 3240, 3280
+TEX_W, TEX_H = 3240, 2060
 # A mover's two maps stand side by side at (x, y).
-MOVERS = {'barrel': (0, 2440), 'centre': (1008, 2440), 'third': (1856, 2440), 'pallet': (2592, 2440),
-          'escape': (2592, 2664), 'fourth': (0, 2944), 'big': (640, 2944), 'wind36': (1312, 2944),
-          'wind24': (1728, 2944)}
+MOVERS = {'barrel': (0, 1220), 'centre': (1008, 1220), 'third': (1856, 1220), 'pallet': (2592, 1220),
+          'escape': (2592, 1444), 'fourth': (0, 1724), 'big': (640, 1724), 'wind36': (1312, 1724),
+          'wind24': (1728, 1724)}
 
 
 def mesh_phase(angle, teeth, driven_leaves, direction):

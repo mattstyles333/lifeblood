@@ -9,6 +9,8 @@ namespace scene
 priv const BEATS: f32 = 5.0
 /// Beats in 16 hours, after which every wheel stands where it began (the barrel turns once in 8).
 priv const CYCLE: u32 = 288000
+/// The movers the shader lays, told to it so that it lays them in a loop.
+priv const PARTS: f32 = 11.0
 
 @repr(C)
 struct Clockwork {
@@ -72,7 +74,7 @@ pub fn world_clockwork_seat(w: World, width: u32, height: u32, mut out: V4) -> u
 fn clockwork_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 3240
-    p.tex_h = 3280
+    p.tex_h = 2060
     p.pipe[0] = Pipe {}
 }
 
@@ -80,7 +82,7 @@ fn Clockwork.frame(k: Clockwork, state: State, b: Boards, pet: Actor, mut out: S
     let day: f32 = if out.shared.who.w > 0.5 { 0.0 } else { 1.0 }
     out.own[0] = V4 { x: k.beat.to_f32(), y: k.since * BEATS, z: k.since, w: day }
     out.own[1] = k.box
-    out.own[2] = V4 { x: k.wound }
+    out.own[2] = V4 { x: k.wound, y: PARTS }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
 }

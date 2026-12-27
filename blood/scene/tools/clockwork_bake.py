@@ -51,7 +51,7 @@ def reset():
     s.cycles.use_denoising = True
     s.cycles.sample_clamp_indirect = 4.0
     s.render.threads_mode = 'FIXED'
-    s.render.threads = 24
+    s.render.threads = 16
     s.render.film_transparent = True
     s.world = bpy.data.worlds.new('w')
     s.world.use_nodes = True
@@ -227,8 +227,8 @@ def ruby():
     p.inputs['Roughness'].default_value = 0.03
     p.inputs['IOR'].default_value = 1.77
     p.inputs['Transmission Weight'].default_value = 0.85
-    p.inputs['Emission Color'].default_value = (0.16, 0.0, 0.015, 1)
-    p.inputs['Emission Strength'].default_value = 0.05
+    p.inputs['Emission Color'].default_value = (0.36, 0.0, 0.035, 1)
+    p.inputs['Emission Strength'].default_value = 0.16
     return m
 
 
@@ -237,16 +237,16 @@ def materials(rng):
                                      + scratches(rng, 5, 160, (0.6, 1.0)), 0.8))
     # a bridge's finish: broad rounded stripes, finely brushed
     y, x = np.mgrid[0:ART_H, 0:ART_W].astype(np.float32)
-    band = ((x * 0.82 + y * 0.57) / 46.0) % 1.0
+    band = ((x * 0.82 + y * 0.57) / 30.0) % 1.0
     stripes = image_of('stripes', normals(np.sqrt(np.clip(band * (1 - band), 0, 1)) * 1.7 + brushed(rng, 0.96) * 0.16
-                                          + scratches(rng, 200, 90) * 0.4, 0.55))
+                                          + scratches(rng, 200, 90) * 0.4, 0.75))
     under = image_of('under', normals(brushed(rng, -0.3, 0.6) * 0.07 + scratches(rng, 300, 60) * 0.4, 0.8))
     marks = image_of('marks', normals(scratches(rng, 600, 45) * 0.35 + brushed(rng, 1.2) * 0.02, 0.7))
     # bead-blasted
     blast = image_of('blast', normals(noise_field(np.random.default_rng(8), 2) * 0.55, 0.8))
     return {
         # the plate: a neutral black coating
-        'black': metal('black', (0.012, 0.012, 0.013), 0.42, grain=blast, strength=1.0, vary=0.06),
+        'black': metal('black', (0.009, 0.010, 0.012), 0.42, grain=blast, strength=1.0, vary=0.06),
         'edge': metal('edge', (0.74, 0.52, 0.31), 0.13, grain=marks, strength=0.5, vary=0.16, tarnish=0.9),
         # the plate's own metal, where it is cut
         'rim': metal('rim', (0.36, 0.28, 0.20), 0.20, grain=marks, strength=0.8, vary=0.18, tarnish=1.0, tone_scale=5.0),
@@ -256,8 +256,9 @@ def materials(rng):
         'steel': metal('steel', (0.44, 0.40, 0.36), 0.28, grain=marks, vary=0.14, tarnish=0.5),
         'mirror': metal('mirror', (0.46, 0.43, 0.38), 0.08, grain=marks, strength=0.3, vary=0.1),
         # heat-blued steel: nearly black, blue only where a lamp is mirrored
-        'blued': metal('blued', (0.020, 0.028, 0.070), 0.24, grain=marks, strength=0.5, vary=0.06),
+        'blued': metal('blued', (0.012, 0.015, 0.032), 0.20, grain=marks, strength=0.5, vary=0.06),
         'bridge': metal('bridge', (0.40, 0.30, 0.19), 0.24, grain=stripes, vary=0.08, tarnish=0.35),
+        'angle': metal('angle', (0.90, 0.78, 0.58), 0.09, grain=marks, strength=0.25, vary=0.05),
         'dark': metal('dark', (0.030, 0.022, 0.015), 0.5),
         'ruby': ruby(),
     }
@@ -341,6 +342,7 @@ def jewel(centre, r, z, mats):
     lathe('stone', [(r * 1.02, z - 0.07), (r, z + 0.02), (r * 0.86, z + r * 0.36), (r * 0.62, z + r * 0.46),
                     (r * 0.40, z + r * 0.36), (r * 0.22, z + r * 0.14), (r * 0.17, z - 0.07)], centre, mats['ruby'])
     lathe('well', [(r * 1.0, z - 0.075), (0, z - 0.08)], centre, mats['dark'])
+    lathe('engraved', [(r * 2.42, z - 0.01), (r * 2.34, z + 0.018), (r * 2.24, z - 0.01)], centre, mats['mirror'])
     lathe('pivot', [(r * 0.15, z - 0.07), (r * 0.12, z + r * 0.10), (0, z + r * 0.14)], centre, mats['mirror'], 32)
 
 
@@ -448,7 +450,7 @@ def strip(spine, widths):
 
 
 def bridge(mats, name, spine, widths, z, thick=0.22, holes=()):
-    slab(name, [strip(spine, widths)] + list(holes), z, thick, 0.055, mats['bridge'], mats['edge'])
+    slab(name, [strip(spine, widths)] + list(holes), z, thick, min(0.095, min(widths) / 160), mats['bridge'], mats['angle'], 4)
 
 
 # ---- movers, built at the origin, z as in the movement
@@ -619,19 +621,14 @@ def build_front(m, rng):
     jewel(at(955, 795), 0.17, 0.11, m)
     # balance cock, with the regulator, its two pins and the hairspring's stud
     bx, by = BALANCE
-    bridge(m, 'cock', [(1140, 150), (980, 190), (880, 240), BALANCE], [44, 26, 15, 26], 0.62, 0.20)
+    bridge(m, 'cock', [(1140, 150), (980, 186), (884, 236), BALANCE], [64, 44, 33, 40], 0.66, 0.24)
     lathe('plate', [(0.36, 0.60), (0.35, 0.68), (0.32, 0.70), (0, 0.70)], at(bx, by), m['mirror'])
-    bridge(m, 'regulator', [(bx - 6, by - 2), (bx + 40, by - 62), (bx + 96, by - 104)], [9, 4, 3], 0.78, 0.07)
-    bridge(m, 'regulator_tail', [(bx + 8, by + 2), (bx - 30, by + 66)], [7, 4], 0.78, 0.07)
+    bridge(m, 'regulator', [(bx - 6, by - 2), (bx + 40, by - 62), (bx + 96, by - 104)], [13, 8, 6], 0.82, 0.07)
     jewel(at(bx, by), 0.17, 0.80, m)
     for dx, dy in ((-24, 22), (22, -26)):
         screw((at(bx, by)[0] + dx / 100, at(bx, by)[1] - dy / 100), 0.055, 0.77, dx * 0.2, m, 'mirror')
-    for dx, dy in ((-36, 62), (-18, 70)):  # the regulator's pins, either side of the last coil
-        lathe('pin', [(0.035, 0.40), (0.035, 0.86), (0, 0.87)], at(bx + dx, by + dy), m['gold'], 24)
-    bridge(m, 'stud', [(bx + 92, by + 22), (bx + 70, by + 46)], [15, 13], 0.66, 0.14)
-    screw(at(bx + 96, by + 18), 0.085, 0.67, 1.0, m, 'blued')
-    screw(at(1008, 182), 0.30, 0.62, -0.8, m)
-    screw(at(903, 228), 0.14, 0.62, 1.1, m, 'blued')
+    screw(at(1000, 184), 0.36, 0.67, -0.8, m, 'steel')
+    screw(at(897, 230), 0.19, 0.67, 1.1, m, 'blued')
 
 
 def build_plate(m, rng):
@@ -770,25 +767,33 @@ def black_plate(rgb, xx, yy):
     and the fall to black on the right and below."""
     rng = np.random.default_rng(5)
     bare = bare_of(rgb, xx, yy, 5)
-    near = np.hypot(xx - 40, (yy - 420) * 0.85)
-    lit = np.exp(-(near / 720.0) ** 2)
+    near = np.hypot(xx - 30, (yy - 370) * 0.9)
+    lit = np.exp(-(near / 500.0) ** 2)
+    # neutral: the coating is black, not brown; only the bloom is warm
+    grey = rgb @ np.array([0.3, 0.55, 0.15], np.float32)
+    rgb = rgb * (1 - 0.8 * bare[..., None]) + (0.8 * bare * grey)[..., None] * np.array([0.98, 0.99, 1.02], np.float32)
+    # the case rim where the lamp strikes it
+    hot = np.exp(-((xx - 40) ** 2 + (yy - 270) ** 2) / 300.0 ** 2)
+    rgb = rgb * (1 + 2.6 * hot * np.clip(1 - bare, 0, 1))[..., None]
     fall = np.clip(1.25 - ((xx - 60) * 0.72 + (yy - 330) * 0.55) / 1000.0, 0.06, 1.25)
     rgb = rgb * (0.35 + 0.65 * fall)[..., None]
     # bead grain lit from the side: each grain has a bright and a dark flank
     grain = noise_field(np.random.default_rng(3), 2) * 0.65 + noise_field(np.random.default_rng(4), 5) * 0.35
     flank = grain - np.roll(np.roll(grain, 2, 0), 2, 1)
-    face = bare * (lit ** 1.6 * 0.022 + 0.0008) * fall
+    face = bare * (lit ** 2.0 * 0.085 + 0.0005) * fall
     face *= np.clip(1.0 + 0.6 * flank, 0.6, 1.5) * (0.7 + 0.6 * noise_field(np.random.default_rng(6), 60))
-    face += bare * np.clip(noise_field(np.random.default_rng(7), 2) - 0.80, 0, 1) * (lit * 0.34 + 0.005) * fall
+    face += bare * np.clip(noise_field(np.random.default_rng(7), 2) - 0.80, 0, 1) * (lit ** 1.5 * 0.55 + 0.003) * fall
     glint = strokes(np.random.default_rng(14), 2600, 5, 2, (0.2, 1.0)) ** 2  # specks and pits that flash under the lamp
-    face += glint * bare * lit ** 1.3 * 0.55 * fall
+    face += glint * bare * lit ** 1.5 * 1.3 * fall
     lamp = math.atan2(0.66, 0.75)
     hairs = (strokes(rng, 1500, 70, 1, (0.2, 1.0), lamp) * 0.9 + strokes(rng, 110, 330, 2, (0.3, 1.0), lamp) * 0.8
              + strokes(rng, 14, 420, 3, (0.7, 1.2), lamp))
     grooves = strokes(rng, 40, 260, 3, (0.3, 0.8))
     face *= 1.0 - 0.6 * grooves
-    face += hairs * bare * (lit ** 1.4 * 0.30 + 0.0030) * fall
-    return rgb + face[..., None] * np.array([1.0, 0.72, 0.46], np.float32)
+    face += hairs * bare * (lit ** 1.8 * 0.75 + 0.0022) * fall
+    warm = np.clip(lit ** 1.5, 0, 1)[..., None]
+    tint = np.array([0.94, 0.95, 0.98], np.float32) * (1 - warm) + np.array([1.0, 0.74, 0.47], np.float32) * warm
+    return rgb + face[..., None] * tint
 
 
 def steel_plate(rgb, xx, yy):
@@ -855,13 +860,17 @@ def layer(name, mode):
             solid = np.clip((across - 0.15) * sr / 1.5, 0, 1) * np.clip((0.93 - np.hypot(u, v)) * sr / 1.5, 0, 1)
             rr = np.hypot(u, v)
             toward_lamp = np.clip(-(u * 0.66 + v * 0.75), 0, 1)
-            rim = np.exp(-((rr - 0.84) / 0.07) ** 2) * toward_lamp * 1.25  # one bright run on the chamfer
+            rim = np.exp(-((rr - 0.86) / 0.06) ** 2) * (toward_lamp * 2.0 + 0.22)  # one bright run on the chamfer
             sheen = np.exp(-((u * 0.66 + v * 0.75 + 0.38) / 0.16) ** 2) * (rr < 0.8) + 0.35 * np.exp(-((u * 0.66 + v * 0.75 - 0.45) / 0.22) ** 2) * (rr < 0.8)  # the lamp's blue across the face
-            light = (rim[..., None] * np.array([0.80, 0.78, 0.76]) + sheen[..., None] * np.array([0.11, 0.21, 0.52]))
-            out += light * solid[..., None] * float(np.clip(1.35 - math.hypot(px - 40, py - 420) / 1100, 0.45, 1.1))
+            light = (rim[..., None] * np.array([0.80, 0.78, 0.76]) + sheen[..., None] * np.array([0.09, 0.15, 0.34]))
+            spot = np.exp(-((u + 0.34) ** 2 + (v + 0.40) ** 2) / 0.012)
+            light = light + spot[..., None] * np.array([1.1, 1.0, 0.9])
+            sink = np.exp(-((rr - 1.17) / 0.06) ** 2) * (0.12 + 0.75 * np.clip(u * 0.66 + v * 0.75, 0, 1) + 0.4 * toward_lamp)
+            out += sink[..., None] * np.array([0.62, 0.52, 0.40])
+            out += light * solid[..., None] * float(np.clip(1.55 - math.hypot(px - 40, py - 420) / 1500, 0.8, 1.3))
             out *= (1.0 - 0.75 * np.clip((0.15 - across) * sr / 1.5, 0, 1) * (np.hypot(u, v) < 0.93))[..., None]
     out = dust(np.random.default_rng(41 + len(name)), out, a, mode, {'back': 250, 'front': 200, 'plate': 700}[name])
-    fade = 1 - np.clip((yy - 1050) / 170, 0, 1) ** 1.3  # into true black above the words
+    fade = 1 - np.clip((yy - (1105 if name == 'plate' else 1050)) / 170, 0, 1) ** 1.3  # into true black above the words
     fade *= np.clip((yy - 20) / 130, 0, 1)
     out = np.clip(out, 0, 1) * fade[..., None]
     out[a < 0.004] = 0

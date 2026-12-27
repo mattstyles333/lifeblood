@@ -10,30 +10,29 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from baked import pack  # noqa: E402
+from baked import BOTH, DARK, DAY, pack  # noqa: E402
 from clockwork_train import *  # noqa: E402,F403
 
 bake = Path(sys.argv[1])
-tex = np.zeros((TEX_H, TEX_W, 4), np.uint8)
 
 
-def put(name, x, y, w, h):
+def read(name, h, w):
     path = bake / f'{name}.rgba'
     if not path.exists():
-        print('missing', path.name)
-        return
-    tex[y:y + h, x:x + w] = np.fromfile(path, np.uint8).reshape(h, w, 4)
+        sys.exit(f'missing {path.name}')
+    return np.fromfile(path, np.uint8).reshape(h, w, 4)
 
 
-for i, mode in enumerate(('dark', 'day')):
+strips = []
+for which, mode in ((DARK, 'dark'), (DAY, 'day')):
+    band = np.zeros((BAND, TEX_W, 4), np.uint8)
     for name, (x, top, h) in STILLS.items():
-        path = bake / f'{name}_{mode}.rgba'
-        if not path.exists():
-            print('missing', path.name)
-            continue
-        tex[i * BAND:i * BAND + h, x:x + ART_W] = np.fromfile(path, np.uint8).reshape(ART_H, ART_W, 4)[top:top + h]
+        band[:h, x:x + ART_W] = read(f'{name}_{mode}', ART_H, ART_W)[top:top + h]
+    strips.append((which, 0, band))
+movers = np.zeros((TEX_H - BAND, TEX_W, 4), np.uint8)
 for name, (x, y) in MOVERS.items():
-    put(name, x, y, 2 * SPRITE[name], SPRITE[name])
+    movers[y - BAND:y - BAND + SPRITE[name], x:x + 2 * SPRITE[name]] = read(name, SPRITE[name], 2 * SPRITE[name])
+strips.append((BOTH, BAND, movers))
 
 out = Path(__file__).resolve().parent.parent / 'host' / 'clockwork_art.bin'
-print(out, pack(tex, out, step=3))
+print(out, pack(strips, out, step=3))
