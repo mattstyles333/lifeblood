@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The real interface over the real scene, as one PNG at 1080x2340. See page_sheet.sh --help."""
-import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, shutil, subprocess, sys
+import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, re, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 BLOOD_DIR = HERE.parents[1]
@@ -9,7 +9,8 @@ HOME = pathlib.Path.home()
 BLOOD = os.environ.get("OPAGENT_BLOOD", str(HOME / ".local/opt/blood-0.0.23/blood"))
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
-KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5, "voyage": 6}
+# Each look and its scene's number, from the theme table.
+KINDS = {w: int(k) for w, k in re.findall(r'wire: "([a-z]+)", kind: (\d+)', (BLOOD_DIR / "kit/themes.blood").read_text())}
 PAGES = ["home", "sessions", "apps", "settings", "search", "day", "feed", "health", "pet"]
 PETS = ["none", "bloody"]
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.

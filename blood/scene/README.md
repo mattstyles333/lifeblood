@@ -115,6 +115,34 @@ time). No multisampling, no mesh, no baked texture. Not measured on a phone.
 The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
 the same measure.
 
+## How to add a theme
+
+The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
+below is the wire name. Paths are under `blood/`.
+
+1. **Row**, `kit/themes.blood`: check `title`, `about`, `group`, `ground` and `day_ground`. `stage: .Place` wears the
+   shared Home (`app/home_place.blood`); move things with `at: Place { clock_foot: 0.4 }` in the row. A new row also needs
+   an arm in `enum Theme` (`kit/look.blood`), a longer `THEMES` and `TILES` (`app/settings.blood`), its `SCENE_` constant
+   (`scene/host/scene.h`) and its constant in `scene/world.blood` (with the top kind in `world.blood` and `themes.blood`).
+   Keep one row on one line: the Kotlin list is made from it, and a row it can't read fails the build.
+2. **Scene**, `scene/<kind>.blood`: a struct with `new()`, `advance`, `settle`, `touch`, `frame`, and `<kind>_plan`,
+   `_mesh`, `_bake` (table above).
+3. **Dispatch**: its state as a field of `World` (`scene/world.blood`), then one arm in each function of
+   `scene/themes.blood`. Nothing else in `world.blood` or `stage.blood`.
+4. **Shaders**: `scene/shaders/<kind>_0.vert` and `.frag` (up to `_3`), including `stage.glsl`; then
+   `scene/tools/shaders.sh <kind>`. Never edit `host/<kind>_spv.h`.
+5. **Digits**: `scene/tools/digits.py FONT <kind>` writes `scene/host/digits_<kind>.h`; keep the font's licence in
+   `shaders/<kind>-OFL.txt`.
+6. **Host row**, `scene/host/stage.c`: include both headers and add `ROW(SCENE_<KIND>, SHADERS_<KIND>, <KIND>),`. A kind
+   without a row is never built. Baked art: there is no shared loader yet (Clockwork's `host/baked.c` comes with it).
+7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
+   build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
+8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
+
+It is told everything in "What a theme is told" above; calm holds it still (`settle` must draw a whole still picture),
+and no frame may allocate. `days: true` means you draw a day version: the same place by day, ground still under 25 %
+luminance, ivory words. Splash: `next/.../Services.kt` keeps the manifest's dark one unless you add a case.
+
 ## Cast time
 
 The time on one line, four hollow digits of thick glass with two drops of it for the colon, part filled with red liquid, on a dark floor under one window.
