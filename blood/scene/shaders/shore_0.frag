@@ -8,7 +8,7 @@
 // figures are worked out here. All places are art pixels, 1080 x 2340, y down. The ground is metres: x right, y away.
 // own[0]: how far the art is shifted down, art px per screen px, lean x, lean y. own[1]: seconds, needs you, the age of
 // the minute's change 0..1 (1: done), calm. own[2]: the moon's place x, y, light look 0..1, the low sun's share by day.
-// own[3]: the row the words start at, how much shows behind a page, working agents, the sun's side. own[4]: the digits
+// own[3]: the row the words start at, how far a page is over the beach, working agents, the sun's side. own[4]: the digits
 // shown now, before.
 layout(location = 0) out vec4 colour;
 
@@ -419,6 +419,9 @@ void main() {
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].x;
     float fade = 1.0 - smoothstep(words - 150.0, words + 20.0, p.y);
+    fade *= 1.0 - smoothstep(ART_ROWS - 300.0, ART_ROWS - 10.0, p.y);
+    // behind a page only a hint of the sea stays, at the very top
+    float back = mix(1.0, 0.05 * (1.0 - smoothstep(90.0, 360.0, gl_FragCoord.y * f.own[0].y)), f.own[3].y);
     vec2 feet = vec2((f.counts.w - 0.5) * f.screen.x * f.own[0].y + 540.0, f.pet.x * f.screen.y * f.own[0].y - f.own[0].x);
     float tall = f.pet.y * f.screen.y * f.own[0].y * 0.68;
     // the sand under his feet stays in sight below the words' row, on his side only
@@ -640,7 +643,7 @@ void main() {
     if (f.own[1].y > 0.0) lamp(c, p, 700.0, vec3(1.0, 0.012, 0.008), f.own[1].y * (1.05 + 0.25 * sin(TIME * 2.2)));
 
     // ---- the words stand on black; behind a page the beach stands back
-    c *= fade * f.own[3].y;
+    c *= fade * back;
     // his red in the wet: feet first, right under his own, then the body, broken by the ripples
     if (f.pet.w > 0.5) {
         vec2 d = p - feet;
@@ -650,7 +653,7 @@ void main() {
             float toes = 1.0 - smoothstep(0.6, 1.1, length(vec2(abs(d.x) - 0.19 * tall, d.y - 0.06 * tall) / (tall * vec2(0.11, 0.09))));
             float broken = 0.68 + 0.32 * smoothstep(-0.8, 0.8, sin(d.y * 0.55 + 2.0 * noise(p / 11.0) - TIME));
             float red = max(body * broken * (1.0 - 0.55 * smoothstep(0.45 * tall, 1.1 * tall, d.y)), toes);
-            c = mix(c, vec3(0.17, 0.003, 0.002) * f.own[3].y, red * 0.92);
+            c = mix(c, vec3(0.17, 0.003, 0.002) * (1.0 - f.own[3].y), red * 0.92);
         }
     }
     c = srgb(c);

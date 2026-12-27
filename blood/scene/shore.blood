@@ -87,7 +87,7 @@ fn Shore.frame(s: Shore, state: State, b: Boards, pet: Actor, mut out: StageFram
     out.own[0] = V4 { x: shift, y: each, z: lean_x * 4.0, w: lean_y * 3.0 }
     out.own[1] = V4 { x: t, y: out.shared.mood.x, z: if calm { 1.0 } else { s.age / SHORE_MINUTE }, w: if calm { 1.0 } else { 0.0 } }
     out.own[2] = V4 { x: moon_x, y: moon_y, z: light, w: sun }
-    out.own[3] = V4 { x: words, y: 1.0 - 0.9 * away, z: std.num.min(state.agents, 5u32).to_f32() }
+    out.own[3] = V4 { x: words, y: away, z: std.num.min(state.agents, 5u32).to_f32() }
     out.own[4] = V4 { x: now, y: if calm || s.before < 0.0 { now } else { s.before } }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
