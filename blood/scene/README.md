@@ -383,6 +383,10 @@ lever, an ask as the one red lamp and the working agents as small warm instrumen
   top, so the drum panel clears the status bar, and the words keep the foot of the screen.
 - **Worlds.** The same NASA maps shown whole and small enough to be read near 1:1: one soft sun from the upper right, no
   sharpening, a thin haze at the limb. Jupiter has no rings from this seat.
+- **Measured** (desk, llvmpipe, 1080 x 2340, busy machine, five alternating runs): 86.0 MB on the GPU (limit 90), a frame
+  0.86 times Cast's (limit 1.6), first frame with `VOYAGE_COLD=1` 518 ms against Cast's 683, 3.4 MB of Voyage art in the
+  library (limit 5). Without `VOYAGE_COLD=1` the desk makes the textures first: 224 ms over Cast (the ship view, 317).
+  Not measured on a phone.
 
 ## Clockwork (kind 7)
 
