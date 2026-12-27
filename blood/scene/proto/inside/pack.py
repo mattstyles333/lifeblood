@@ -18,7 +18,8 @@ import glyphs  # noqa: E402
 
 W, H = 1080, 1440
 ATLAS_W, ATLAS_H = 2160, 3280
-GOLD_Y0, GOLD_Y1 = 520, 920
+GOLD_Y0, GOLD_Y1 = 580, 980
+ZOOM, WIN = 1.2, np.array((90, 70), np.float32)  # board.py's
 GROUPS = ['antenna', 'memory', 'power', 'feed0', 'feed1', 'feed2', 'feed3']
 bake, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
@@ -62,7 +63,7 @@ def signals():
         longest[group].append(pts)
         done = 0.0
         for a, b in zip(pts, pts[1:]):
-            a, b = np.array(a, np.float32), np.array(b, np.float32)
+            a, b = (np.array(a, np.float32) - WIN) * ZOOM, (np.array(b, np.float32) - WIN) * ZOOM
             d = b - a
             length = float(np.hypot(*d))
             if length < 0.01:
@@ -75,14 +76,14 @@ def signals():
             dist = np.hypot(xx - a[0] - t * d[0], yy - a[1] - t * d[1])
             near = dist < best[y0:y1, x0:x1]
             best[y0:y1, x0:x1][near] = dist[near]
-            s = (done + t * length).astype(np.int32)
+            s = ((done + t * length) / ZOOM).astype(np.int32)
             cell = tex[y0:y1, x0:x1]
             cell[near, 0] = g + 1
             cell[near, 1] = (s // 256)[near]
             cell[near, 2] = (s % 256)[near]
             done += length
     seen = lum(load('seen'))
-    cover = np.clip(2.9 - best, 0, 1)
+    cover = np.clip(3.5 - best, 0, 1)
     tex[..., 3] = byte(cover * np.clip(seen, 0, 1))
     return tex, longest
 

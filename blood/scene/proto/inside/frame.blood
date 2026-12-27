@@ -6,10 +6,10 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let t = out.shared.screen.z
     let day: f32 = if out.shared.who.w > 0.5 { 0.0 } else { 1.0 }
     let calm = out.shared.counts.z > 0.5
-    // The art stands so that the time is where the interface says the clock is.
+    // The art stands so that the time's middle is at the clock box's middle (in 1080-wide px).
     let scale = out.shared.screen.x / 1080.0
     let box = out.shared.clock
-    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * out.shared.screen.y / scale - 720.0, -60.0, 240.0) } else { 0.0 }
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * out.shared.screen.y / scale, 660.0, 900.0) } else { 765.0 }
     let drift = if calm { 0.0 } else { 1.0 }
     let lean_x = std.num.clamp(out.shared.mood.z + 0.25 * out.shared.mood.y + 0.10 * drift * std.f32.sin(t * 0.13), -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w + 0.07 * drift * std.f32.cos(t * 0.091), -1.0, 1.0)
@@ -32,21 +32,32 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
             out.own[slot] = V4 { x: 1.0, y: part * 190.0, z: 0.85, w: 26.0 }
             slot += 1
         }
-        // A message: one pulse from the antenna's clip to the processor, then quiet. Idle: a small one on the supply.
+        // A message: one pulse from the antenna's clip to the processor. It comes when something starts to need you
+        // (the eased value is its way along), and now and then while agents are talking.
         let since = t - std.f32.floor(t / 9.0) * 9.0
-        if since < 1.6 {
+        let need = out.shared.mood.x
+        if need > 0.002 && need < 0.985 && slot < 9 {
+            out.own[slot] = V4 { x: 0.0, y: need * 1300.0, z: 1.0, w: 90.0 }
+            slot += 1
+        } else if agents > 0 && since < 1.6 && slot < 9 {
             out.own[slot] = V4 { x: 0.0, y: since * 1250.0, z: 1.0, w: 90.0 }
             slot += 1
         }
+        // Idle: nearly still, a small one on the supply now and then.
         let rest = t + 4.0 - std.f32.floor((t + 4.0) / 11.0) * 11.0
         if rest < 0.8 && slot < 9 {
             out.own[slot] = V4 { x: 2.0, y: rest * 90.0, z: 0.45, w: 18.0 }
             slot += 1
         }
-        // The minute: its energy runs up the changing figure's feed.
-        if blend < 1.0 && slot < 9 {
-            out.own[slot] = V4 { x: 6.0, y: blend * 2.6 * 130.0, z: 1.0, w: 30.0 }
-            slot += 1
+        // The minute: energy runs up the feed of each figure that changes.
+        if blend < 1.0 {
+            for i in 0..4u32 {
+                let shift = 12 - 4 * i
+                if ((b.digits >> shift) & 15) != ((b.before >> shift) & 15) && slot < 9 {
+                    out.own[slot] = V4 { x: (3 + i).to_f32(), y: blend * 420.0, z: 1.0, w: 40.0 }
+                    slot += 1
+                }
+            }
         }
     }
     out.clear = rgb(0x000000, 1.0)

@@ -12,7 +12,10 @@ layout(location = 0) out vec4 colour;
 
 const vec2 ATLAS = vec2(2160.0, 3280.0);
 const vec2 ART = vec2(1080.0, 1440.0);
-const float GOLD_Y0 = 520.0, GOLD_Y1 = 920.0;
+const float GOLD_Y0 = 580.0;
+const float ZOOM = 1.2;
+const vec2 WIN = vec2(90.0, 70.0);
+const float FIGURE = 0.88; // the figures' size against their 200 x 290 cell
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec2 LED = vec2(800.0, 966.0);
 const vec3 LENS[2] = vec3[](vec3(150.0, 236.0, 72.0), vec3(322.0, 238.0, 42.0));
@@ -20,8 +23,12 @@ const vec2 GLYPH_CELL = vec2(108.0, 153.0);
 
 int DAY;
 
+vec2 texel(vec2 p) { // the baked window's texture px for an art place
+    return (p - WIN) * ZOOM;
+}
+
 vec4 layer(vec2 origin, vec2 p) {
-    return textureLod(baked, (origin + clamp(p, vec2(0.5), ART - 0.5)) / ATLAS, 0.0);
+    return textureLod(baked, (origin + clamp(texel(p), vec2(0.5), ART - 0.5)) / ATLAS, 0.0);
 }
 
 vec3 tone(vec3 c) {
@@ -39,10 +46,10 @@ vec3 lit(vec3 baked3, vec2 p) {
     vec3 l = baked3 * baked3 * 4.0;
     vec2 at = f.own[2].zw;
     if (DAY == 0) {
-        float room = 0.22 + 0.95 * pool(p, at + vec2(120.0, 260.0), vec2(560.0, 700.0));
+        float room = 0.16 + 0.80 * pool(p, at + vec2(60.0, 200.0), vec2(520.0, 660.0));
         return vec3(0.86, 0.90, 1.0) * l.r * room * 0.95
-             + vec3(1.0, 0.70, 0.42) * l.g * f.own[2].x * (0.06 + 2.7 * pool(p, at, vec2(400.0, 500.0)))
-             + vec3(0.66, 0.78, 1.0) * l.b * f.own[2].y * (0.04 + 1.35 * pool(p, vec2(1180.0, 1060.0) - (at - 400.0) * 0.6, vec2(520.0, 520.0)));
+             + vec3(1.0, 0.70, 0.42) * l.g * f.own[2].x * (0.10 + 2.6 * pool(p, at, vec2(520.0, 640.0)))
+             + vec3(0.66, 0.78, 1.0) * l.b * f.own[2].y * (0.02 + 0.55 * pool(p, vec2(1180.0, 1060.0) - (at - 400.0) * 0.6, vec2(520.0, 520.0)));
     }
     return vec3(0.90, 0.94, 1.0) * l.r * (0.45 + 0.55 * pool(p, at + vec2(100.0, 250.0), vec2(800.0, 950.0)))
          + vec3(1.0, 0.76, 0.48) * l.g * f.own[2].x * (0.15 + 1.1 * pool(p, at, vec2(520.0, 620.0)))
@@ -77,23 +84,22 @@ float glyph(int d, vec2 q) { // signed distance in art px, positive inside; q fr
     return (textureLod(baked, (from + in_cell) / ATLAS, 0.0).r * 255.0 - 128.0) / 127.0 * 20.0;
 }
 
-const float LEFT[4] = float[](66.0, 288.0, 592.0, 814.0);
-const float TOP = 575.0;
+const float LEFT[4] = float[](123.0, 319.0, 585.0, 781.0);
+const float TOP = 592.0;
 
 // The plating at p: distance inside it, and how much it is energised (0 dark, 1 lit, above 1 the front passing).
 vec2 plating(vec2 p) {
-    vec2 colon = vec2(min(length(p - vec2(540.0, 665.0)), length(p - vec2(540.0, 775.0))), 0.0);
-    vec2 best = vec2(27.0 - colon.x, 1.0);
+    vec2 best = vec2(24.0 - min(length(p - vec2(540.0, 672.0)), length(p - vec2(540.0, 768.0))), 1.0);
     float z = f.own[1].z;
     for (int i = 0; i < 4; i++) {
-        vec2 q = p - vec2(LEFT[i], TOP);
+        vec2 q = (p - vec2(LEFT[i], TOP)) / FIGURE;
         if (q.x < -8.0 || q.x > 208.0) continue;
         int shift = 12 - 4 * i;
         int now = (int(f.digits.x) >> shift) & 15, before = (int(f.digits.y) >> shift) & 15;
-        if (now == before || z >= 1.0) return vec2(glyph(now, q), 1.0);
+        if (now == before || z >= 1.0) return vec2(glyph(now, q) * FIGURE, 1.0);
         float up = clamp((290.0 - q.y) / 290.0, 0.0, 1.0); // 0 at the foot, where its feed comes in
         float off = z / 0.42, on = (z - 0.38) / 0.52;
-        float d_old = glyph(before, q), d_new = glyph(now, q);
+        float d_old = glyph(before, q) * FIGURE, d_new = glyph(now, q) * FIGURE;
         float old_left = smoothstep(off - 0.06, off + 0.02, up);
         float new_in = smoothstep(up - 0.02, up + 0.06, on);
         float front = exp(-abs(on - up) * 14.0) * step(0.0, on) * (1.0 - smoothstep(0.9, 1.0, z));
@@ -121,8 +127,8 @@ void main() {
     DAY = int(f.own[0].x);
     float scale = f.screen.x / ART.x;
     vec2 screen = gl_FragCoord.xy / scale;
-    vec2 p = screen - vec2(0.0, f.own[0].y);
-    if (p.y >= ART.y || p.y < 0.0) {
+    vec2 p = vec2(540.0, 720.0) + (screen - vec2(540.0, f.own[0].y)) / ZOOM;
+    if (p.y >= WIN.y + ART.y / ZOOM) {
         colour = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -142,7 +148,7 @@ void main() {
     vec3 c = chroma * lit(layer(vec2(0.0, 1440.0), q).rgb, p);
 
     // the time: plating flush in the board, its mask opening's edge catching the lamp
-    if (q.y > GOLD_Y0 + 8.0 && q.y < GOLD_Y1 - 8.0) {
+    if (q.y > 572.0 && q.y < 872.0) {
         vec2 ink = plating(q);
         float d = ink.x;
         if (d > -7.0) {
@@ -150,7 +156,7 @@ void main() {
                               plating(q + vec2(0.0, 1.5)).x - plating(q - vec2(0.0, 1.5)).x);
             vec2 outward = -slope / max(length(slope), 0.001);
             float facing = dot(outward, vec2(-0.70, -0.71));
-            vec3 l = lit(textureLod(baked, (vec2(0.0, 2880.0) + q - vec2(0.0, GOLD_Y0)) / ATLAS, 0.0).rgb, p);
+            vec3 l = lit(textureLod(baked, (vec2(0.0, 2880.0) + texel(q) - vec2(0.0, GOLD_Y0)) / ATLAS, 0.0).rgb, p);
             float energy = min(ink.y, 1.0);
             // fine tooling on the plating, so no two places shine alike
             float grain = fract(sin(dot(floor(q * 0.8), vec2(12.99, 78.23))) * 43758.5);
@@ -160,27 +166,27 @@ void main() {
             // handled plating: tarnish in clouds, hair scratches every way, a few deeper ones
             float cloud = noise2(q / 46.0) * 0.65 + noise2(q / 13.0) * 0.35;
             float hair = max(scratch(q, 0.45, 19.0), max(scratch(q, -1.05, 31.0), scratch(q, 1.7, 47.0)));
-            vec3 gold = vec3(1.0, 0.59, 0.185) * (l * (0.90 + 0.20 * grain) * (0.46 + 0.95 * sheen) * (0.62 + 0.70 * cloud));
+            vec3 gold = vec3(1.0, 0.555, 0.145) * (l * (0.95 + 0.10 * grain) * (0.80 + 0.55 * sheen) * (0.92 + 0.16 * cloud));
             // oxide gathers along the mask's edge
-            gold *= 0.72 + 0.28 * smoothstep(1.0, 11.0, d + 7.0 * noise2(q / 9.0));
-            gold += vec3(1.0, 0.78, 0.42) * l * hair * (0.25 + 0.9 * sheen);
-            gold += vec3(1.0, 0.66, 0.26) * (DAY == 0 ? 0.075 : 0.03) * (0.75 + 0.5 * pool(q, f.own[2].zw + vec2(100.0, 200.0), vec2(600.0, 500.0)));
+            gold *= 1.15;
+            gold += vec3(1.0, 0.78, 0.42) * l * hair * (0.10 + 0.35 * sheen);
+            gold += vec3(1.0, 0.66, 0.26) * (DAY == 0 ? 0.14 : 0.04) * (0.75 + 0.5 * pool(q, f.own[2].zw + vec2(100.0, 200.0), vec2(600.0, 500.0)));
             vec3 dead = vec3(1.0, 0.62, 0.36) * l * 0.075;
             vec3 face = mix(dead, gold, energy) + SIGNAL * max(ink.y - 1.0, 0.0) * 1.3;
             float cover = clamp(d + 0.5, 0.0, 1.0);
             // inside: the wall of the mask shades the side the lamp comes over, lights the other
-            face *= 1.0 - 0.6 * smoothstep(4.5, 0.0, d) * max(facing, 0.0);
-            face += gold * 0.7 * smoothstep(4.0, 0.5, d) * max(-facing, 0.0);
+            face *= 1.0 - 0.55 * smoothstep(5.0, 1.0, d) * max(-facing, 0.0);
+            face += (gold + 0.05) * 0.9 * smoothstep(5.0, 1.5, d) * max(facing, 0.0) * energy;
             // outside: the mask's own raised lip
             float lip = smoothstep(-7.0, -2.0, d) * (1.0 - cover);
-            c *= 1.0 + lip * (facing > 0.0 ? 1.4 : 0.35) * facing;
-            c += vec3(0.010, 0.009, 0.008) * lip * max(facing, 0.0);
+            c *= 1.0 - 0.8 * smoothstep(-9.0, -1.0, d) * (1.0 - cover) * max(-facing, 0.0);
+            c += vec3(0.012, 0.009, 0.006) * lip * max(facing, 0.0);
             c = mix(c, face, cover * step(height, 3.0));
         }
     }
 
     // signals: light under the mask where the pulse is, and the light it throws on what stands beside it
-    vec4 way = texelFetch(baked, ivec2(vec2(1080.0, 1440.0) + clamp(q, vec2(0.0), ART - 1.0)), 0);
+    vec4 way = texelFetch(baked, ivec2(vec2(1080.0, 1440.0) + clamp(texel(q), vec2(0.0), ART - 1.0)), 0);
     int group = int(way.r * 255.0 + 0.5) - 1;
     float along = floor(way.g * 255.0 + 0.5) * 256.0 + floor(way.b * 255.0 + 0.5);
     float cover = layer(vec2(1080.0, 1440.0), q).a;
@@ -209,7 +215,8 @@ void main() {
 
     if (f.pet.w > 0.0) {
         float tall = f.pet.y * f.screen.y / scale;
-        vec2 feet = vec2(f.counts.w * ART.x, f.pet.x * f.screen.y / scale - f.own[0].y);
+        vec2 feet = vec2(540.0, 720.0) + (vec2(f.counts.w * ART.x, f.pet.x * f.screen.y / scale) - vec2(540.0, f.own[0].y)) / ZOOM;
+        tall /= ZOOM;
         vec2 d = (p - feet - vec2(tall * 0.12, 0.0)) / vec2(tall * 0.40, tall * 0.11);
         c *= 1.0 - 0.8 * f.pet.w * exp(-dot(d, d));
     }
@@ -248,10 +255,17 @@ void main() {
 
     // out into true black: the board's foot and head, its sides; by day the bench runs on
     float board = geo.a;
-    float fade = smoothstep(14.0, 130.0, p.y) * (1.0 - smoothstep(1228.0, 1392.0, p.y));
-    if (DAY == 0) fade *= board * (0.35 + 0.65 * smoothstep(0.0, 110.0, min(p.x, ART.x - p.x)));
+    float fade = 1.0 - smoothstep(988.0, 1130.0, p.y);
+    if (DAY == 0) {
+        // one lamp: the light dies away toward the right and the foot (the plating, drawn above, keeps more)
+        vec2 far = (p - WIN) / (ART / ZOOM);
+        float die = smoothstep(0.80, 1.90, far.x + far.y);
+        float kept = q.y > 572.0 && q.y < 872.0 ? clamp(plating(q).x + 0.5, 0.0, 1.0) : 0.0;
+        fade *= board * (1.0 - die * (0.72 - 0.5 * kept));
+    }
     c *= fade;
     vec3 shown = tone(c * (DAY == 0 ? 1.45 : 1.35));
     shown += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0;
-    colour = vec4(shown * step(1.6 / 255.0, max(shown.r, max(shown.g, shown.b))), 1.0);
+    // what is next to black is black: the panel's pixels off
+    colour = vec4(shown * smoothstep(3.0 / 255.0, 7.0 / 255.0, max(shown.r, max(shown.g, shown.b))), 1.0);
 }

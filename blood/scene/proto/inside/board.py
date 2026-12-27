@@ -13,8 +13,11 @@ from mathutils import Vector
 ART_W, ART_H = 1080, 1440
 PX = 30.0
 # Where the time stands (art px): no part may enter it. The gold variant covers it.
-DIGITS = (50, 566, 1030, 874)
-GOLD_ROWS = (520, 920)
+DIGITS = (112, 582, 968, 862)
+# The camera's window on the board (art px): what is baked, at ZOOM texture px to an art px. Parts run off it.
+ZOOM = 1.2
+WIN = (90, 70)
+GOLD_ROWS = (580, 980)  # texture rows the plating's light is kept for
 # Live things, art px. The shader and the stage know the same numbers (pack.py writes them out).
 LENSES = [(150, 236, 72), (322, 238, 42)]  # x, y, radius of the glass
 LED = (800, 966)
@@ -60,7 +63,7 @@ def grime(rng):
     y, x = np.mgrid[0:h, 0:w].astype(np.float32)
     out = np.zeros((h, w), np.float32)
     warp = smooth_noise(rng, w, h, 45) * 26 + smooth_noise(rng, w, h, 13) * 9
-    for cx, cy, a, b, turn in ((590, 1010, 105, 140, 0.5), (900, 330, 90, 120, -0.7), (180, 720, 100, 130, 1.1)):
+    for cx, cy, a, b, turn in ((590, 1010, 105, 140, 0.5), (900, 330, 90, 120, -0.7), (330, 1200, 100, 130, 1.1)):
         u = (x - cx) * math.cos(turn) + (y - cy) * math.sin(turn)
         v = -(x - cx) * math.sin(turn) + (y - cy) * math.cos(turn)
         r = np.hypot(u / a, v / b)
@@ -78,7 +81,7 @@ def grime(rng):
 
 # ---- materials
 
-def material(name, colour, rough, metallic=0.0, bump=None, vary=0.0, mottle=0.0, smear=0.0, coat=0.0, alpha=1.0):
+def material(name, colour, rough, metallic=0.0, bump=None, vary=0.0, mottle=0.0, smear=0.0, coat=0.0, alpha=1.0, brush=0.0):
     """`bump`: (noise scale per mm, depth mm). `vary`: roughness patches. `mottle`: colour patches. `smear`: how much
     the frame's grime roughens it."""
     m = bpy.data.materials.new(name)
@@ -140,6 +143,19 @@ def material(name, colour, rough, metallic=0.0, bump=None, vary=0.0, mottle=0.0,
         mix.inputs[0].default_value = colour
         nt.links.new(span(noise(2.3, 7), 0.35, 0.68, 1 - mottle, 1 + mottle), mix.inputs['Scale'])
         nt.links.new(mix.outputs[0], p.inputs['Base Color'])
+    if brush:  # fine straight graining: noise drawn out along x
+        place = nt.nodes.new('ShaderNodeVectorMath')
+        place.operation = 'MULTIPLY'
+        nt.links.new(geo.outputs['Position'], place.inputs[0])
+        place.inputs[1].default_value = (0.6, 22.0, 22.0)
+        n = nt.nodes.new('ShaderNodeTexNoise')
+        n.inputs['Scale'].default_value = 1.0
+        nt.links.new(place.outputs[0], n.inputs['Vector'])
+        b = nt.nodes.new('ShaderNodeBump')
+        b.inputs['Distance'].default_value = brush
+        b.inputs['Strength'].default_value = 1.0
+        nt.links.new(n.outputs['Fac'], b.inputs['Height'])
+        nt.links.new(b.outputs[0], p.inputs['Normal'])
     if bump:
         b = nt.nodes.new('ShaderNodeBump')
         b.inputs['Distance'].default_value = bump[1]
@@ -157,8 +173,8 @@ def materials():
         'edge': material('edge', (0.10, 0.075, 0.032), 0.55, bump=(9, 0.03), mottle=0.4),
         'gold': material('gold', (0.66, 0.42, 0.15), 0.33, metallic=1, bump=(22, 0.006), vary=0.12, mottle=0.12,
                          smear=0.3),
-        'enig': material('enig', (0.78, 0.50, 0.16), 0.31, metallic=1, bump=(11, 0.012), vary=0.26, mottle=0.24,
-                         smear=0.5),
+        'enig': material('enig', (0.80, 0.52, 0.17), 0.33, metallic=1, bump=(34, 0.003), vary=0.07, mottle=0.04,
+                         smear=0.12),
         'tin': material('tin', (0.56, 0.55, 0.52), 0.24, metallic=1, bump=(5, 0.02), vary=0.2),
         'term': material('term', (0.50, 0.47, 0.42), 0.36, metallic=1, bump=(18, 0.008), vary=0.15),
         'mlcc': material('mlcc', (0.17, 0.095, 0.042), 0.42, bump=(20, 0.006), mottle=0.25),
@@ -166,14 +182,12 @@ def materials():
         'resist': material('resist', (0.008, 0.008, 0.009), 0.24, bump=(16, 0.004)),
         'ferrite': material('ferrite', (0.052, 0.052, 0.056), 0.55, bump=(12, 0.012), mottle=0.35),
         'mould': material('mould', (0.011, 0.011, 0.012), 0.52, bump=(16, 0.012), vary=0.1, mottle=0.18, smear=0.3),
-        'mark': material('mark', (0.085, 0.083, 0.078), 0.75, bump=(30, 0.008), mottle=0.5),
+        'mark': material('mark', (0.040, 0.039, 0.037), 0.75, bump=(30, 0.008), mottle=0.5),
         'substrate': material('substrate', (0.012, 0.030, 0.018), 0.30, bump=(14, 0.008), mottle=0.3),
         'underfill': material('underfill', (0.014, 0.009, 0.005), 0.12, bump=(1.6, 0.018)),
         'flux': material('flux', (0.055, 0.030, 0.009), 0.05, bump=(3.5, 0.03)),
-        'can': material('can', (0.44, 0.41, 0.36), 0.34, metallic=1, bump=(26, 0.006), vary=0.22, mottle=0.10,
-                        smear=0.45),
-        'can2': material('can2', (0.30, 0.285, 0.26), 0.34, metallic=1, bump=(30, 0.004), vary=0.07, mottle=0.09,
-                         smear=0.03),
+        'can': material('can', (0.43, 0.41, 0.37), 0.33, metallic=1, brush=0.004, smear=0.16),
+        'can2': material('can2', (0.31, 0.295, 0.27), 0.37, metallic=1, brush=0.003, smear=0.10),
         'steel': material('steel', (0.52, 0.50, 0.46), 0.22, metallic=1, vary=0.2),
         'anod': material('anod', (0.022, 0.022, 0.024), 0.33, metallic=0.8, bump=(18, 0.006), vary=0.1),
         'black': material('black', (0.004, 0.004, 0.004), 0.45),
@@ -694,8 +708,8 @@ def flex(board, m):
 
 def lumps(board, m, chips):
     """The few big ones: power inductors, tantalum capacitors, a crystal in its steel lid."""
-    for x, y, w, h in ((402, 1204, 0, 0), (232, 1122, 52, 52), (292, 1122, 52, 52), (862, 912, 58, 58),
-                       (930, 912, 58, 58), (866, 1210, 60, 52), (700, 132, 44, 34)):
+    for x, y, w, h in ((402, 1204, 0, 0), (232, 1122, 52, 52), (292, 1122, 52, 52), (862, 1090, 58, 58),
+                       (930, 1090, 58, 58), (866, 1210, 60, 52), (700, 132, 44, 34)):
         if not w or not board.free(x - w / 2, y - h / 2, x + w / 2, y + h / 2):
             continue
         prism([rounded(x - w / 2 - 3, y - h / 2 + 8, x - w / 2 + 9, y + h / 2 - 8, 2)], 0.05, 0.05, 0.01, m['tin'])
@@ -781,7 +795,7 @@ def build(m=None, gold_time=False):
     shield(b, m, [(26, 912), (150, 912), (170, 932), (170, 1058), (26, 1058)], 1.3, 'can',
            holes=((48, 934, 8), (48, 1036, 8), (146, 1036, 8)))
     flex(b, m)
-    package(b, m, 866, 1052, 1036, 1178, 1.0, pins=14, fill=False)  # he stands on this one
+    package(b, m, 842, 946, 974, 1022, 1.0, pins=12, fill=False)  # he stands on this one, beside the last figure
     b2b(b, m, 400, 1236, 630, 1300)
     led(b, m)
     lumps(b, m, chips)
@@ -789,12 +803,12 @@ def build(m=None, gold_time=False):
 
     # ---- traces: they go somewhere
     # antenna -> processor, down the right edge past the time
-    b.trace(chamfer([(930, 134), (930, 152), (914, 168), (914, 336), (934, 356), (934, 414), (1044, 524),
-                     (1044, 900), (1010, 934), (838, 934), (826, 946), (826, 1000), (806, 1020), (776, 1020)], 16),
+    b.trace(chamfer([(930, 134), (930, 152), (914, 168), (914, 336), (934, 356), (934, 414), (914, 434), (914, 514), (975, 575),
+                     (975, 900), (941, 934), (838, 934), (826, 946), (826, 1000), (806, 1020), (776, 1020)], 16),
             4.4, m, 'antenna', z=0.014)
     for d in (-12, 12):  # its ground guards, stitched with vias
-        guard = offset(chamfer([(914, 180), (914, 336), (934, 356), (934, 414), (1044, 524), (1044, 900),
-                                (1010, 934), (846, 934)], 16), d)
+        guard = offset(chamfer([(914, 180), (914, 336), (934, 356), (934, 414), (914, 434), (914, 514), (975, 575),
+                                (975, 900), (941, 934), (846, 934)], 16), d)
         b.trace(guard, 2.6, m)
         for a, c in zip(guard, guard[1:]):
             n = int(math.dist(a, c) // 24)
@@ -809,29 +823,32 @@ def build(m=None, gold_time=False):
     for k, x in enumerate((470, 512, 556)):
         b.trace(chamfer([(x, 1232), (x, 1214), (x + 40, 1196), (x + 40, 1186)], 10), 11 - k * 2, m, 'power', via=False)
     # processor -> the time: a feed to a via under each figure, and up to the connector above
-    for i, x in enumerate((160, 370, 700, 910)):
-        sx, y = 540 + (i - 1) * 44, (884, 902, 902, 884)[i]
-        way = [(sx, 912), (sx, y + 6), (sx + (-16 if x < sx else 16), y), (x + (14 if x < sx else -14), y),
-               (x, y - 14), (x, 850)]
-        b.trace(chamfer(way, 8), 4.0, m, 'feed%d' % i)
+    for i, x in enumerate((211, 407, 674, 869)):
+        sx, y = 540 + (i - 1.5) * 44, (900, 882, 882, 900)[i]
+        way = [(sx, 912), (sx, y), (x, y), (x, 866)]
+        b.trace(chamfer(way, 9), 4.2, m, 'feed%d' % i)
     # buses that cross the board
-    b.bus([(214, 330), (214, 354), (364, 354), (364, 560), (300, 624), (300, 700)], 7, 9, 3.0, m)
-    b.bus([(456, 436), (436, 436), (436, 512), (500, 576), (500, 640)], 6, 8, 2.8, m)
-    b.bus([(670, 500), (650, 500), (650, 600), (720, 670), (720, 700)], 8, 8, 2.8, m)
-    b.bus([(760, 444), (760, 456), (842, 456), (874, 488), (874, 600)], 5, 9, 3.0, m)
-    b.bus([(100, 912), (100, 890), (240, 884), (300, 824)], 6, 8, 2.8, m)
+    b.bus([(214, 330), (214, 354), (364, 354), (364, 520), (334, 550), (334, 564)], 7, 9, 3.0, m)
+    b.bus([(456, 436), (436, 436), (436, 512), (470, 546), (470, 562)], 6, 8, 2.8, m)
+    b.bus([(670, 500), (650, 500), (650, 600), (676, 566), (676, 576)], 8, 8, 2.8, m)
+    b.bus([(760, 444), (760, 456), (842, 456), (874, 488), (874, 562)], 5, 9, 3.0, m)
     b.bus([(560, 312), (560, 356), (610, 406), (610, 470)], 9, 7.5, 2.6, m)
     b.bus([(392, 1150), (430, 1150), (430, 1190), (384, 1236), (384, 1270)], 6, 8.5, 2.8, m)
     b.bus([(784, 1150), (846, 1150), (846, 1230), (690, 1230), (670, 1250)], 5, 9, 3.0, m)
     b.bus([(636, 130), (700, 130), (720, 150), (880, 150), (890, 160)], 4, 9, 3.0, m)
-    b.bus([(498, 1000), (470, 1000), (444, 974), (444, 930), (420, 906), (300, 906), (280, 886), (280, 700),
-            (330, 650), (330, 556)], 3, 11, 4.2, m)
-    b.bus([(772, 960), (800, 960), (826, 934), (826, 902), (806, 884), (660, 884), (640, 864), (640, 640), (690, 590),
-            (690, 532)], 3, 11, 4.2, m)
-    b.bus([(24, 480), (24, 880), (60, 916)], 3, 9, 3.4, m)
+    # through the gaps between the figures, and up the margin
+    # (they jog as they go, as a routed pair does round what is under it)
+    b.bus([(318, 908), (318, 790), (304, 776), (304, 668), (314, 658), (314, 566)], 2, 8, 3.2, m, c=8.0)
+    b.bus([(766, 908), (766, 700), (778, 688), (778, 626), (770, 618), (770, 566)], 2, 8, 3.2, m, c=8.0)
+    # and the little that fits beside the colon and inside the nought
+    for x, y in ((520, 610), (558, 610), (520, 828), (558, 828), (540, 630), (540, 812)):
+        chips.put(x, y, '0201', 'cap' if y < 720 else 'res', math.pi / 2)
+    for x, y in ((660, 700), (690, 700), (660, 716), (690, 716), (660, 742), (690, 742), (505, 720), (575, 720)):
+        disc(x, y, 4.6, m['gold'], 0.016, hole=1.8)
+    b.bus([(104, 480), (104, 880), (140, 916)], 3, 9, 3.4, m)
     for _ in range(90):  # short runs from pads to vias
         x, y = b.rng.uniform(40, 1040), b.rng.uniform(70, 1330)
-        if 560 < y < 880 or not on_board(x, y, 90):
+        if 575 < y < 868 or not on_board(x, y, 90):
             continue
         dx, dy = [(1, 0), (0, 1), (-1, 0), (0, -1)][b.rng.integers(4)]
         r1, r2 = b.rng.uniform(14, 60), b.rng.uniform(10, 24)
@@ -890,7 +907,7 @@ def build(m=None, gold_time=False):
         if not on_board(x, y, 3):
             continue
         size = 0.008 + 0.05 * b.rng.random() ** 4
-        heights = [(500, 918, 770, 1188, 1.33), (866, 1052, 1036, 1178, 1.01), (208, 926, 392, 1096, 0.96)]
+        heights = [(500, 918, 770, 1188, 1.33), (842, 946, 974, 1022, 1.01), (208, 926, 392, 1096, 0.96)]
         z = next((h for a, c, d, e, h in heights if a + 25 < x < d - 25 and c + 25 < y < e - 25), 0.01)
         ob = put(speck, *mm(x, y), z, b.rng.uniform(0, 3))
         ob.scale = (size, size * b.rng.uniform(0.5, 1.6), size * 0.6)
@@ -902,6 +919,6 @@ def build(m=None, gold_time=False):
         ribbon(way, 0.016, 0, m['lint'])
 
     if gold_time:
-        x0, y0, x1, y1 = 8, GOLD_ROWS[0] + 30, 1072, GOLD_ROWS[1] - 30
+        x0, y0, x1, y1 = 60, 556, 1030, 884
         prism([[mm(x0, y0), mm(x0, y1), mm(x1, y1), mm(x1, y0)]], 0.034, 0.02, 0.004, m['enig'])
     return b

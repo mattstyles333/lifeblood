@@ -38,10 +38,10 @@ DISTANCE = 220.0  # mm from the camera to the mask: a long macro lens, straight 
 # (toward the light: x right, y up, z to the eye; angular size in degrees; strength)
 LIGHTS = {
     'dark': {
-        'base': ([((-0.25, 0.45, 0.86), 50, 0.45)], 0.012,
-                 [((-0.22, 0.30, 0.93), 0.90, 0.85), ((0.45, -0.40, 0.80), 0.93, 0.30), ((0.1, 0.9, 0.42), 0.9, 0.5)]),
-        'a': ([((-0.66, 0.62, 0.42), 9, 3.4)], 0.0, []),
-        'b': ([((0.88, -0.22, 0.42), 4, 2.6)], 0.0, []),
+        'base': ([((-0.45, 0.50, 0.74), 40, 0.30)], 0.008,
+                 [((-0.30, 0.36, 0.88), 0.90, 0.80), ((0.45, -0.40, 0.80), 0.93, 0.18), ((0.1, 0.9, 0.42), 0.9, 0.45)]),
+        'a': ([((-0.72, 0.62, 0.31), 4, 4.8)], 0.0, []),
+        'b': ([((0.90, -0.12, 0.36), 4, 1.7)], 0.0, []),
     },
     'day': {
         'base': ([((-0.15, 0.55, 0.82), 70, 1.1)], 0.10,
@@ -67,7 +67,7 @@ def scene():
     s.world.use_nodes = True
     cam = bpy.data.cameras.new('c')
     cam.sensor_fit = 'VERTICAL'
-    cam.sensor_height = board.ART_H / board.PX
+    cam.sensor_height = board.ART_H / board.PX / board.ZOOM
     cam.lens = DISTANCE
     cam.clip_start, cam.clip_end = 10, 1000
     cam.dof.use_dof = True
@@ -75,7 +75,8 @@ def scene():
     cam.dof.aperture_fstop = DISTANCE / 1000 / (2 * 3.2)  # a 3.2 mm lens radius: tall parts just soft
     ob = bpy.data.objects.new('c', cam)
     s.collection.objects.link(ob)
-    ob.location = (0, 0, DISTANCE)
+    centre = board.mm(board.WIN[0] + board.ART_W / 2 / board.ZOOM, board.WIN[1] + board.ART_H / 2 / board.ZOOM)
+    ob.location = (*centre, DISTANCE)
     s.camera = ob
     return s
 
