@@ -30,7 +30,7 @@ void main() {
         seen = mix(seen, rock.rgb * 0.8, rock.a);
         // within the ice: near black, a little cloudy, darker the nearer one looks straight down
         float cloud = noise2(g * vec2(1.1, 0.7) + lean * 0.12) * noise2(g * 3.7 + lean * 0.3);
-        vec3 body = pick(vec3(9, 13, 17), vec3(5, 8, 14), vec3(16, 27, 34)) * (0.55 + 1.5 * cloud);
+        vec3 body = pick(vec3(10, 13, 15), vec3(6, 9, 12), vec3(17, 26, 32)) * (0.55 + 1.5 * cloud);
         // fine needles and specks frozen at two depths
         for (int k = 0; k < 2; k++) {
             float deep = k == 0 ? 0.25 : 0.7;
@@ -50,8 +50,9 @@ void main() {
         c += strip * pick(vec3(255, 182, 108), vec3(40, 56, 90), vec3(150, 156, 150));
 
         // snow: blown into low ridges far out, and a thin dust that drifts over now and then
-        float ridge = smoothstep(0.66, 0.86, noise2(g * vec2(1.6, 0.55)) * 0.65 + noise2(g * vec2(6.0, 2.4)) * 0.35)
-                      * smoothstep(2.6, 7.0, away);
+        float drift = smoothstep(0.60, 0.80, noise2(g * vec2(0.9, 0.28)) * 0.55 + noise2(g * vec2(5.0, 1.8)) * 0.45);
+        float ridge = drift * smoothstep(0.35, 0.75, noise2(g * vec2(17.0, 9.0)) * 0.6 + noise2(g * vec2(43.0, 23.0)) * 0.4)
+                      * smoothstep(3.2, 9.0, away);
         vec3 snow = pick(vec3(104, 116, 138), vec3(46, 60, 92), vec3(196, 208, 220))
                     + pick(vec3(120, 70, 36), vec3(0), vec3(20, 18, 12)) * exp(-abs(p.x - SUN_X) / 330.0);
         c = mix(c, snow, ridge * 0.8);
@@ -67,24 +68,23 @@ void main() {
              + step(0.996, crumb) * smoothstep(0.3, 0.1, length(fract(q) - 0.5)) * 0.25 * snow;
 
         // needs you: something red far down under Bloody's side
-        vec2 red = (p - vec2(mix(800.0, f.counts.w * 1080.0, 0.5), 1330.0) - lean * vec2(70.0, 45.0)) / vec2(230.0, 160.0);
+        vec2 red = (p - vec2(mix(800.0, f.counts.w * 1080.0, 0.6), 1270.0) - lean * vec2(70.0, 45.0)) / vec2(300.0, 190.0);
         float throb = 0.85 + 0.15 * sin(time * 1.7);
         float murk = 0.55 + 0.9 * noise2(p * 0.014 + lean) * noise2(p * 0.04);
-        c += f.own[1].y * throb * murk * exp(-dot(red, red) * 1.6) * vec3(0.33, 0.012, 0.008);
-
-        // Bloody in the ice: soft and dim, straight under the feet
-        if (f.pet.w > 0.5) {
-            float tall = f.pet.y * f.screen.y;
-            vec2 feet = vec2(f.counts.w * f.screen.x, f.pet.x * f.screen.y);
-            vec2 at = (px - feet) / tall + bend * 0.05;
-            vec2 body_at = (at - vec2(0.0, 0.46)) / vec2(0.36, 0.40);
-            float there = smoothstep(1.25, 0.6, length(body_at)) * smoothstep(-0.02, 0.06, at.y);
-            vec3 red_skin = vec3(0.34, 0.025, 0.012) * pick(vec3(255), vec3(120, 130, 170), vec3(255)) * (1.1 - at.y * 0.6);
-            c = mix(c, red_skin, there * 0.55);
-            c *= 1.0 - 0.6 * smoothstep(1.0, 0.2, length(at / vec2(0.42, 0.07)));
-        }
+        c += f.own[1].y * throb * murk * exp(-dot(red, red) * 1.6) * vec3(0.78, 0.035, 0.02);
     }
     c *= words_fade(p) * f.own[2].w;
+    // Bloody in the ice: soft and dim, straight under the feet
+    if (f.pet.w > 0.5) {
+        float tall = f.pet.y * f.screen.y;
+        vec2 feet = vec2(f.counts.w * f.screen.x, f.pet.x * f.screen.y);
+        vec2 at = (px - feet) / tall + vec2(noise2(p * 0.035) - 0.5, 0.0) * 0.05;
+        vec2 body_at = (at - vec2(0.0, 0.46)) / vec2(0.36, 0.40);
+        float there = smoothstep(1.25, 0.6, length(body_at)) * smoothstep(-0.02, 0.06, at.y);
+        vec3 red_skin = vec3(0.34, 0.025, 0.012) * pick(vec3(255), vec3(120, 130, 170), vec3(255)) * (1.1 - at.y * 0.6);
+        c = mix(c, red_skin * f.own[2].w, there * 0.7);
+        c *= 1.0 - 0.6 * smoothstep(1.0, 0.2, length(at / vec2(0.42, 0.07)));
+    }
     c += (hash2(px) - 0.5) / 255.0;
     colour = vec4(c, 1.0);
 }

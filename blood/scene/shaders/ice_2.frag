@@ -21,13 +21,13 @@ void main() {
         float grow = 0.45 + 0.09 * (step_at + smoothstep(0.0, 0.02, fract(f.own[1].x / 97.0)));
         if (along > grow) discard;
     }
-    float warm = exp(-max(p.x - SUN_X, 0.0) / 420.0);
+    float warm = max(exp(-max(p.x - SUN_X, 0.0) / 520.0), 0.55 * exp(-abs(p.x - 420.0 - lean.x * 260.0) / 130.0));
     vec3 cold = pick(vec3(140, 164, 184), vec3(92, 118, 170), vec3(196, 220, 232));
     vec3 sun = pick(vec3(255, 184, 108), vec3(170, 190, 232), vec3(255, 246, 228));
     float run = 0.5 + 0.5 * sin(q.x * 0.011 + q.y * 0.007 - lean.x * 7.0 - lean.y * 3.0);
     float glint = t.g * pow(run, 4.0);
-    vec3 c = t.r * mix(cold, sun, warm * 0.75) + glint * sun * (0.5 + 1.4 * warm);
-    float a = min(t.a * 1.25 + glint * t.a, 0.92);
+    vec3 c = (0.25 + 1.3 * t.r) * mix(cold, sun, warm * 0.75) + glint * sun * (0.5 + 1.4 * warm);
+    float a = min(t.a * 2.1 + glint * t.a, 0.88);
     float fade = words_fade(p) * f.own[2].w * smoothstep(HORIZON, HORIZON + 30.0, p.y);
     colour = vec4(c * a, a) * fade;
 }

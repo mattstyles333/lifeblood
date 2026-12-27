@@ -37,6 +37,9 @@ The sun, the stars and the ships are drawn by the code.
 Deep's oral arms are our own: `tools/deep_bake.py` models and renders them in Blender 5.3, `tools/deep_pack.py` packs
 them with the rock.
 
+Black ice is our own throughout, with no outside photo, texture or model: `tools/ice_bubbles.py` path traces the
+bubbles and `tools/ice_lake.py` the far shore and fracture sheets in Blender 5.3; `tools/ice_pack.py` packs them.
+
 ## Vendored code
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file

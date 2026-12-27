@@ -116,7 +116,7 @@ def mountains():
     snow = N('ShaderNodeMapRange')
     snow.clamp = True
     L(add.outputs[0], snow.inputs['Value'])
-    snow.inputs['From Min'].default_value = 0.70
+    snow.inputs['From Min'].default_value = 0.78
     snow.inputs['From Max'].default_value = 0.92
     colour = N('ShaderNodeMix')
     colour.data_type = 'RGBA'
@@ -138,8 +138,8 @@ def mountains():
         for i in range(nx + 1):
             x = x0 + (x1 - x0) * i / nx
             column = 540 + x * FOCAL / far
-            top = (HORIZON - skyline(column)) * far / FOCAL
-            r = ridged(Vector((x / 46.0, y / 120.0, 0.37)))
+            top = (HORIZON - skyline(column)) * far / FOCAL * 0.80
+            r = ridged(Vector((x / 62.0, y / 130.0, 0.37)))
             rise = max(0.0, 1.0 - abs(v - 0.55) / 0.5) ** 0.8
             z = max(0.0, top * rise * (0.34 + 0.50 * r)) - 0.3
             # the shore: a low dark band of trees and rock all along
@@ -181,14 +181,14 @@ def ground(px, py):
 
 # each: screen points of where it meets the surface, how deep it goes (screen px at its place), how strong, grows
 CRACKS = [
-    ([(-80, 1490), (130, 1390), (300, 1335), (430, 1250), (640, 1225), (800, 1175), (960, 1180), (1160, 1085)], 92, 1.0,
+    ([(-80, 1470), (130, 1360), (300, 1300), (430, 1215), (640, 1190), (800, 1140), (960, 1140), (1160, 1040)], 85, 1.0,
      False),
     ([(-60, 732), (190, 712), (380, 668), (600, 672), (790, 630), (1140, 622)], 22, 0.8, False),
     ([(640, 668), (760, 735), (905, 775), (965, 880), (1130, 945)], 46, 0.85, False),
     ([(-60, 910), (60, 842), (230, 800), (330, 735), (455, 672)], 30, 0.55, False),
-    ([(430, 1250), (380, 1370), (455, 1480), (420, 1640), (470, 1760)], 70, 0.6, False),
-    ([(800, 1175), (905, 1290), (890, 1390), (1010, 1500), (1140, 1530)], 55, 0.45, False),
-    ([(640, 1225), (668, 1300), (742, 1345), (765, 1425), (838, 1455)], 36, 0.8, True),
+    ([(430, 1215), (380, 1340), (455, 1480), (420, 1640), (470, 1760)], 70, 0.6, False),
+    ([(800, 1140), (905, 1260), (890, 1390), (1010, 1500), (1140, 1530)], 55, 0.45, False),
+    ([(640, 1190), (668, 1270), (742, 1320), (765, 1405), (838, 1445)], 36, 0.8, True),
     ([(150, 640), (330, 622), (520, 600), (760, 596), (1000, 585)], 7, 0.6, False),
 ]
 

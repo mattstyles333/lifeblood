@@ -93,21 +93,21 @@ def figure_bubbles(seed, sdf, box, scale=1.0):
     wob, wob2 = lumps(rng, 34.0), lumps(rng, 11.0)
 
     def ragged(x, y):
-        return sdf(x, y) + 9.0 * wob(x, y) + 6.0 * wob2(x, y)
+        return sdf(x, y) + 5.0 * wob(x, y) + 4.0 * wob2(x, y) + 1.0
 
     # the face: big discs first, then what fills between them, then pearls; `bright` is how much frost each shows
     face = []
     taken = []
     for x, y, r in scatter(rng, ragged, box, int(26 * scale), 15.0, 26.0, taken, 0.78, 0.62):
         face.append((x, y, r, rng.uniform(0.55, 1.0)))
-    for x, y, r in scatter(rng, ragged, box, int(110 * scale), 7.5, 14.0, taken, 0.70, 0.55):
+    for x, y, r in scatter(rng, ragged, box, int(130 * scale), 7.5, 14.5, taken, 0.62, 0.55):
         face.append((x, y, r, rng.uniform(0.45, 1.0)))
-    for x, y, r in scatter(rng, ragged, box, int(260 * scale), 3.8, 7.0, taken, 0.62, 0.3):
+    for x, y, r in scatter(rng, ragged, box, int(340 * scale), 4.0, 7.5, taken, 0.52, 0.3):
         face.append((x, y, r, rng.uniform(0.4, 0.95)))
     for x, y, r in scatter(rng, ragged, box, int(300 * scale), 1.3, 3.0, [], 0.7, -0.6):
         face.append((x, y, r, rng.uniform(0.35, 0.9)))
     # a few strays just off the edge, so that no line runs round a figure
-    for x, y, r in scatter(rng, lambda x, y: 99.0 if -22 < sdf(x, y) < -3 else -99.0, box, int(34 * scale), 1.2, 4.2,
+    for x, y, r in scatter(rng, lambda x, y: 99.0 if -14 < sdf(x, y) < -3 else -99.0, box, int(22 * scale), 1.2, 3.6,
                            [], 1.4, 0.0):
         face.append((x, y, r, rng.uniform(0.2, 0.6)))
     face.sort(key=lambda b: -b[2] + rng.uniform(-3.0, 3.0))
@@ -115,7 +115,7 @@ def figure_bubbles(seed, sdf, box, scale=1.0):
 
     # below it, columns: the same seep let go a bubble at a time
     deep = []
-    for x, y, r in scatter(rng, sdf, box, int(34 * scale), 8.0, 20.0, [], 1.2, 0.8):
+    for x, y, r in scatter(rng, sdf, (box[0], (box[1][1] * 0.45, box[1][1])), int(24 * scale), 8.0, 19.0, [], 1.15, 0.8):
         d = rng.uniform(0.18, 0.36)
         most = rng.uniform(0.45, 1.0)
         while d < most and len(deep) < DEEP:
@@ -143,7 +143,7 @@ def figure_bubbles(seed, sdf, box, scale=1.0):
 
 
 def colon(x, y):
-    return max(24.0 - np.hypot(x, (y - c) / 0.8) for c in (-62.0, 62.0))
+    return max(34.0 - np.hypot(x, (y - c) / 0.85) for c in (-66.0, 66.0))
 
 
 def open_field(seed):
@@ -168,7 +168,7 @@ def open_field(seed):
             if d > 1.0:
                 break
             r = max(big * rng.uniform(0.75, 1.15), 1.6)
-            got.append((x + rng.normal(0, 1.5), y + FALL * fall * d, r, rng.uniform(0.3, 0.9) * band(y), d))
+            got.append((x + rng.normal(0, 1.5), y + FALL * fall * d, r, rng.uniform(0.55, 1.0) * band(y), d))
             d += rng.uniform(0.06, 0.13)
     # seeds of all sizes, in drifts rather than evenly
     centres = [(rng.uniform(0, 1080), rng.uniform(700, 1600)) for _ in range(26)]
@@ -199,7 +199,7 @@ def texels(row, cells, with_depth=False):
 box = ((-130.0, 130.0), (-TALL / 2 - 12, TALL / 2 + 12))
 for n in range(10):
     texels(n, figure_bubbles(100 + n, lambda x, y, n=n: inside(n, x, y), box))
-texels(10, figure_bubbles(171, colon, ((-34.0, 34.0), (-96.0, 96.0)), 0.16))
+texels(10, figure_bubbles(171, colon, ((-44.0, 44.0), (-112.0, 112.0)), 0.26))
 texels(11, open_field(7), True)
 
 # ---- the bubbles' pictures

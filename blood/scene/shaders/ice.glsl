@@ -71,7 +71,7 @@ vec4 range_at(vec2 p) {
     vec3 c = t.r * pick(vec3(70, 84, 110), vec3(30, 42, 68), vec3(150, 168, 190))
            + t.g * pick(vec3(196, 118, 78), vec3(40, 52, 80), vec3(214, 208, 196));
     // the far end goes into the air
-    float haze = exp(-abs(p.x - SUN_X) / 420.0) * 0.6 + 0.08;
+    float haze = exp(-abs(p.x - SUN_X) / 480.0) * 0.6 + 0.2;
     c = mix(c, sky_at(vec2(p.x, HORIZON - 30.0)), haze);
     return vec4(c, t.a);
 }

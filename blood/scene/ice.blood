@@ -55,7 +55,7 @@ fn Ice.frame(d: Ice, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let box = out.shared.clock
     let tall = out.shared.screen.y * each
     let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 850.0, -220.0, 260.0) } else { 0.0 }
-    let words: f32 = if box.z > 0.0 { (box.y + box.w) * tall - shift + 200.0 } else { 1650.0 }
+    let words: f32 = if box.z > 0.0 { (box.y + box.w) * tall - shift + 380.0 } else { 1750.0 }
     let lean_x = std.num.clamp(d.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
     out.own[0] = V4 { x: shift, y: each, z: lean_x, w: lean_y }
