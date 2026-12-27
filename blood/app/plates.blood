@@ -14,8 +14,8 @@ const PLATES: u32 = 4
 const RIMS: [f32; 4] = [186.0, 318.0, 440.0, 552.0]
 
 /// How much of each spot shows along a gleam.
-const STREAK: [f32; 5] = [0.20, 0.50, 0.85, 0.50, 0.20]
-const SPOT: f32 = 24.0
+const STREAK: [f32; 11] = [0.06, 0.12, 0.22, 0.36, 0.55, 0.75, 0.55, 0.36, 0.22, 0.12, 0.06]
+const SPOT: f32 = 10.0
 
 /// A tile's id says its plate and where it lies (`Plates.kt`).
 priv fn plate_of(id: u32) -> u32 { (id - 1) >> 20 }
@@ -43,7 +43,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.apps.Msg>, tiles: Vec<next.Tile>) {
         if !c.look.calm {
             if spot_of(tiles) is .Some(spot) {
                 let wide = SPOT * next.arcs.scale(c)
-                for j: u64 in 0..4 * 5 {
+                for j: u64 in 0..4 * 11 {
                     v.col_ix(j, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: wide } }) { mut v =>
                         v.image_styled("image", ui.Size { w: wide, h: wide }, spot.image, plain)
                     }
@@ -92,9 +92,9 @@ pub fn follow<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
         let r = (RIMS[rim] - 3.0) * size
         // Angles from the left, as `arcs.blood` has them.
         let mid = 0.95 - 0.55 * (part - 0.5) + 0.05 * rim.to_f32()
-        for i: u64 in 0..5 {
-            let angle = mid + (i.to_f32() - 2.0) * 4.5 / RIMS[rim]
-            let id = list.index(rim * 5 + i)
+        for i: u64 in 0..11 {
+            let angle = mid + (i.to_f32() - 5.0) * 2.8 / RIMS[rim]
+            let id = list.index(rim * 11 + i)
             next.home.move_to(mut w, id, .X, o.x - r * std.f32.cos(angle) - wide * 0.5)
             next.home.move_to(mut w, id, .Y, o.y - r * std.f32.sin(angle) - wide * 0.5 - top + ride + lag(c, rim, p))
             next.home.move_to(mut w, id, .Alpha, strength * STREAK[i])
