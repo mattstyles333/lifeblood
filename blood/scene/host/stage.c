@@ -367,18 +367,11 @@ static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_
     return ok;
 }
 
-// Asked of Blood once: pipelines on other threads read it while the art is made.
-static bool planned(Gpu *g, uint32_t kind) {
-    StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    if (!s->planned) s->planned = scene_world_stage_plan(kind, &s->plan) != 0;
-    return s->planned;
-}
-
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
 // written: on a phone it is slow to read.
 static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    if (!open_layouts(g) || !planned(g, kind)) return false;
+    if (!open_layouts(g) || !scene_world_stage_plan(kind, &s->plan)) return false;
     const StagePlan *plan = &s->plan;
     if (plan->vertex_count && !s->vertices.buffer) {
         const size_t floats = (size_t)plan->vertex_count * plan->vertex_floats;
@@ -621,31 +614,25 @@ static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, VkPipeline *out) {
     return ok;
 }
 
-bool stage_open(Gpu *g, uint32_t kind) {
-    if (!KINDS[kind - SCENE_STRAND].shaders || !planned(g, kind) || !open_layouts(g)) return false;
-    StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    return !s->plan.half_pipe || open_half_pass(g, s);
-}
-
-uint32_t stage_missing(const Gpu *g, uint32_t kind, uint32_t at[STAGE_PIPES]) {
-    const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
-    uint32_t count = 0;
-    // A bedside scene builds only the pipe `spare` names, every other scene all but that one.
-    for (uint32_t i = 0; i < STAGE_PIPES; i++) {
-        if (shaders[i].vertex && (g->stages[kind - SCENE_STRAND].plan.spare == i + 1) == g->bedside && !g->passes[kind].draw[i])
-            at[count++] = i;
-    }
-    return count;
-}
-
-bool stage_pipeline(Gpu *g, uint32_t kind, uint32_t at) { return open_pipeline(g, kind, at, &g->passes[kind].draw[at]); }
-
 bool stage_step(Gpu *g, uint32_t kind) {
-    uint32_t at[STAGE_PIPES];
-    if (!stage_open(g, kind)) return false;
-    const uint32_t left = stage_missing(g, kind, at);
-    if (left && !stage_pipeline(g, kind, at[0])) return false;
-    g->passes[kind].whole = left <= 1;
+    if (!KINDS[kind - SCENE_STRAND].shaders) return false;
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    Pass *p = &g->passes[kind];
+    if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
+    const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
+    uint32_t left = 0;
+    // A bedside scene builds only the pipe `spare` names, every other scene all but that one.
+    bool wanted[STAGE_PIPES];
+    for (uint32_t at = 0; at < STAGE_PIPES; at++) {
+        wanted[at] = shaders[at].vertex && (s->plan.spare == at + 1) == g->bedside;
+        left += wanted[at] && !p->draw[at];
+    }
+    for (uint32_t at = 0; at < STAGE_PIPES; at++) {
+        if (!wanted[at] || p->draw[at]) continue;
+        if (!open_pipeline(g, kind, at, &p->draw[at])) return false;
+        break;
+    }
+    p->whole = left <= 1;
     return true;
 }
 

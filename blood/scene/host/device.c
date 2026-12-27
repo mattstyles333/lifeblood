@@ -505,91 +505,19 @@ bool gpu_pass(Gpu *g, uint32_t kind) {
     return true;
 }
 
-// Pipelines of up to three kinds (the one on show, the one leaving, FLAT), and a thread for each core that may help.
-enum { MOST_BUILDS = 16, MOST_BUILDERS = 8 };
-typedef struct Builds {
-    Gpu *g;
-    struct { uint32_t kind, at; } job[MOST_BUILDS];
-    uint32_t count;
-    atomic_uint next;
-    atomic_bool failed;
-} Builds;
-
-// Vulkan lets threads share the device and the pipeline cache; each job writes its own `draw`, and reads only what was
-// made before the threads were.
-static void build(Builds *b) {
-    for (;;) {
-        if (atomic_load(&scene_hurry)) return; // the next tick finds what is still lacking
-        const uint32_t i = atomic_fetch_add(&b->next, 1);
-        if (i >= b->count) return;
-        const uint32_t kind = b->job[i].kind, at = b->job[i].at;
-        const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
-        if (!(staged ? stage_pipeline(b->g, kind, at) : open_nth(b->g, kind, at))) atomic_store(&b->failed, true);
-    }
-}
-
-static void *builder(void *arg) {
-    pthread_setname_np(pthread_self(), "scene-pipes");
-    build(arg);
-    return NULL;
-}
-
+// One after another: threads for them cost system calls, and no gain in time was measured. A stop is heeded before each
+// piece, and a kind is whole only once nothing of it lacks.
 bool gpu_passes(Gpu *g, const uint32_t *kinds, uint32_t count) {
-    Builds b = { .g = g };
-    atomic_init(&b.next, 0);
-    atomic_init(&b.failed, false);
-    bool fresh[FLAT + 1] = { false };
-    uint32_t beside = 0; // pieces of this thread's own
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t kind = kinds[i];
-        if (kind > FLAT || fresh[kind]) continue;
-        const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
-        if (staged && !g->stages[kind - SCENE_STRAND].ready && !g->stages[kind - SCENE_STRAND].baked_whole) beside++;
-        if (g->passes[kind].whole) continue;
-        fresh[kind] = true;
-        if ((staged && !stage_open(g, kind)) || !open_passes(g, kind)) return false;
-        if (!staged) beside += !has_mesh(g, kind);
-        uint32_t at[FLAT_PANEL + 1], lacks = 0;
-        if (staged) lacks = stage_missing(g, kind, at);
-        else
-            for (uint32_t k = 0; k < PIPELINES[kind]; k++)
-                if (!g->passes[kind].draw[k]) at[lacks++] = k;
-        for (uint32_t k = 0; k < lacks && b.count < MOST_BUILDS; k++) {
-            b.job[b.count].kind = kind;
-            b.job[b.count++].at = at[k];
-        }
-    }
-    // This thread builds too, once its own pieces are done: with none it takes one thread fewer.
-    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
-    uint32_t wanted = b.count;
-    if (!beside && wanted) wanted--;
-    if (wanted > MOST_BUILDERS) wanted = MOST_BUILDERS;
-    if (g->warm) wanted = 0; // out of the cache a pipeline costs less than the thread that would ask for it
-    if (cores > 0 && wanted > (uint32_t)cores) wanted = (uint32_t)cores;
-    pthread_t others[MOST_BUILDERS];
-    uint32_t started = 0;
-    while (started < wanted && pthread_create(&others[started], NULL, builder, &b) == 0) started++;
-    bool ok = true;
-    for (uint32_t i = 0; ok && i < count && !atomic_load(&scene_hurry); i++) {
-        const uint32_t kind = kinds[i];
         if (kind > FLAT) continue;
-        if (kind >= SCENE_STRAND && kind < SCENE_KINDS) {
+        const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+        if (staged) { // its mesh and art; `ready_stage` uploads
             const StageGpu *s = &g->stages[kind - SCENE_STRAND];
-            if (!s->ready && !s->baked_whole) ok = stage_things(g, kind, true); // its mesh and art; `ready_stage` uploads
-        } else if (!has_mesh(g, kind)) ok = open_mesh(g, kind);
-    }
-    build(&b);
-    for (uint32_t i = 0; i < started; i++) pthread_join(others[i], NULL);
-    if (!ok || atomic_load(&b.failed)) return false;
-    for (uint32_t kind = 0; kind <= FLAT; kind++) {
-        if (!fresh[kind]) continue;
-        uint32_t at[STAGE_PIPES], lacks = 0;
-        if (kind >= SCENE_STRAND && kind < SCENE_KINDS) lacks = stage_missing(g, kind, at);
-        else {
-            lacks += !has_mesh(g, kind);
-            for (uint32_t k = 0; k < PIPELINES[kind]; k++) lacks += !g->passes[kind].draw[k];
+            if (!s->ready && !s->baked_whole && !atomic_load(&scene_hurry) && !stage_things(g, kind, true)) return false;
         }
-        if (!lacks) g->passes[kind].whole = g->built = true;
+        while (!g->passes[kind].whole && !atomic_load(&scene_hurry))
+            if (!gpu_pass_step(g, kind)) return false;
     }
     return true;
 }
@@ -650,7 +578,6 @@ static void open_cache(Gpu *g) {
     }
     if (r == VK_SUCCESS) {
         g->cache = made;
-        g->warm = size != 0;
         g->cache_saved = size;
     }
     free(data);

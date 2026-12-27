@@ -230,7 +230,6 @@ typedef struct PetGpu {
 // What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.
 typedef struct StageGpu {
     StagePlan plan;
-    bool planned;            // `plan` holds it
     bool baked_whole;        // `staging` is complete
     uint64_t strips;         // the art's strips already in `staging`, kept across a stop
     uint64_t used_ns;        // when it was last on show
@@ -282,7 +281,6 @@ typedef struct Gpu {
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
     uint64_t now_ns;         // of the tick being drawn
-    bool warm;               // the pipeline cache came with something in it
     bool bedside;              // the screen saver's still: see bedside.blood
     bool daylight; // past the middle of the ease to day: which set of baked art a stage wears
     bool built;              // a kind has become whole and the file has not been written since
@@ -320,8 +318,7 @@ void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
 bool gpu_pass_step(Gpu *gpu, uint32_t kind); // the next piece of that alone: its mesh, or one pipeline
-// All that `kinds` still lack, at once: the pipelines on threads of their own, meshes and art beside them on this one.
-// Entries past FLAT are skipped. False as `gpu_pass`.
+// All that `kinds` still lack, in this one call. Entries past FLAT are skipped. False as `gpu_pass`.
 bool gpu_passes(Gpu *gpu, const uint32_t *kinds, uint32_t count);
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);
 void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
@@ -331,9 +328,6 @@ void gpu_image_close(Gpu *gpu, Image *image);
 
 // stage.c: what only Strand, Cast and World need.
 bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
-bool stage_open(Gpu *gpu, uint32_t kind);        // what its pipelines are made with
-uint32_t stage_missing(const Gpu *gpu, uint32_t kind, uint32_t at[STAGE_PIPES]); // the pipelines it lacks
-bool stage_pipeline(Gpu *gpu, uint32_t kind, uint32_t at); // one of them; any thread, one for each `at`
 // The art of every kind but `kind` idle this long. With `keep_ns`, the one left last stays for KEEP_NS from when it was on
 // show, while all the GPU holds is within KEEP_BYTES. 0 keeps none.
 void stage_drop_unused(Gpu *gpu, uint32_t kind, uint32_t idle, uint64_t keep_ns);
