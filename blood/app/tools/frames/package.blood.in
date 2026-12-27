@@ -10,7 +10,7 @@ Package {
         Dep { name: "core", source: .Path { path: "../core" } },
     ]
     ffi: Ffi {
-        symbols: ["JNI_OnLoad", "Java_*", "blood_android_*", "next_*", "time", "desk_instructions"]
+        symbols: ["JNI_OnLoad", "Java_*", "blood_android_*", "next_*", "time", "desk_instructions", "desk_record"]
         common: Link { c_sources: ["stubs.c", "perf.c"] }
     }
 }

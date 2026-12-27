@@ -590,6 +590,11 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
     app.frame.note_press(mut app.surface.inner.window)
     app.surface.step(app.frame, handle)
+    // The sheet's contents were not there for `follow` to hold: they are now, and this frame shows them in place.
+    if std.mem.replace(mut app.frame.apps_new, false) {
+        app.frame.follow(mut app.surface.inner.window)
+        app.surface.step(app.frame, handle)
+    }
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     if app.frame.place_cursor(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }

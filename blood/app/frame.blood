@@ -82,6 +82,10 @@ pub struct Frame {
     /// The control under the finger as `note_press` last saw it, and the picture it shrank.
     pressed: ui.Id = ui.NO_KEY
     shrunk: ui.Id = ui.NO_KEY
+    /// The sheet's contents are in the tree: only while it can be seen, so that no frame pays for them while it is shut.
+    /// `apps_new` is true from the frame that puts them in until they have been laid out once.
+    apps_in: bool = false
+    apps_new: bool = false
     /// Set only while one page is built out of sight, to warm its text: its place among the pages.
     warm: Option<u64> = .None
     /// How many times the tree has been declared, and which of those `asks` is from.
@@ -431,7 +435,7 @@ priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
                 v.decorative()
             }
             v.col("above", ui.Box { w: .Fill, h: .Hug }) { mut v => v.button_box("away", "Close all apps", .Fill, .Fixed { pt: lid }, none, .Away) }
-            v.stack("apps", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: lid } }) { mut v => f.screens.draw(.Apps, c, mut v) }
+            v.stack("apps", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: lid } }) { mut v => if f.apps_in { f.screens.draw(.Apps, c, mut v) } }
         }
     }
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
@@ -893,6 +897,12 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         }
     }
     if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
+    let seen = f.sheet > 0.0 || pull >= 0.5 || f.finger.mode is .Sheet
+    if seen != f.apps_in {
+        f.apps_in = seen
+        f.apps_new = seen
+        w.invalidate()
+    }
     // A closed sheet keeps its place until it is out of sight.
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet {
         let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns)
