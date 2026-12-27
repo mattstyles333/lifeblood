@@ -61,14 +61,14 @@ float melt(vec2 p, float in_by) {
         t += 90.0 * pow(1.0 - abs(2.0 * noise(w / vec2(17.0, 30.0) + 23.0) - 1.0), 5.0);
         // Rafts of dark skin: small slabs, hot in the joints, grainy, carried along.
         vec2 skin = plates((s + 26.0 * (vec2(noise(s / 23.0), noise(s / 23.0 + 3.0)) - 0.5) + 7.0 * (vec2(noise(s / 6.0), noise(s / 6.0 + 9.0)) - 0.5)) / vec2(37.0, 25.0));
-        float patchy = noise(s / 58.0 + 7.0) + 0.24 * (1.0 - middle) + 0.34 * (skin.y - 0.5) - 0.09;
+        float patchy = noise(s / 58.0 + 7.0) - 0.20 * (1.0 - middle) + 0.34 * (skin.y - 0.5) - 0.06;
         float formed = smoothstep(0.52, 0.55, patchy) * smoothstep(0.05, 0.11, skin.x + 0.16 * (noise(s / 7.0) - 0.5));
         float crease = 1.0 - abs(2.0 * noise(vec2(s.x / 19.0, s.y / 5.0) + 2.5 * noise(s / 21.0)) - 1.0);
         float cold = 850.0 + 80.0 * skin.y + 120.0 * (noise(s / 3.5 + 11.0) - 0.5) + 210.0 * pow(crease, 4.0) + 260.0 * smoothstep(0.38, 0.05, skin.x);
         heat += weight * mix(t, cold, formed);
     }
     // Sheared against the wall the skin keeps tearing: a hot thread along the edge.
-    heat += 120.0 * exp(-in_by / 6.0) * smoothstep(0.30, 0.75, noise(p / 17.0 - vec2(0.0, clock * 0.8)));
+    heat += 150.0 * exp(-in_by / 8.0) * smoothstep(0.30, 0.75, noise(p / 17.0 - vec2(0.0, clock * 0.8)));
     return heat + 90.0 * (f.own[1].x - 0.5) + 12.0 * min(f.own[1].y, 5.0);
 }
 
@@ -79,6 +79,8 @@ vec2 opening(Line l, vec2 p, vec4 map) {
     int now = int(f.own[0].x), before = int(f.own[0].y);
     float turn = f.own[0].z;
     vec2 best = vec2(-40.0, 0.0);
+    // Above and below the time there is nothing to cut.
+    if (p.y < l.top - 50.0 || p.y > l.top + l.tall + 50.0) return best;
     for (int i = 0; i < 4; i++) {
         int a = (now >> (12 - 4 * i)) & 15, b = (before >> (12 - 4 * i)) & 15;
         float d = figure(l, i, now, p);
@@ -99,6 +101,12 @@ vec2 opening(Line l, vec2 p, vec4 map) {
     return best;
 }
 
+// Straight runs from one random turn to the next, -0.5..0.5.
+float jag(float y, float seed) {
+    float i = floor(y), u = fract(y);
+    return mix(hash(vec2(i, seed)), hash(vec2(i + 1.0, seed)), u) - 0.5;
+}
+
 // The thin crack that runs from the figures to just above a question.
 float crack_in(Line l, vec2 p) {
     if (f.mood.x < 0.01) return -40.0;
@@ -110,8 +118,7 @@ float crack_in(Line l, vec2 p) {
         float along = (p.y - top) / max(end - top, 1.0);
         if (along > f.mood.x) return -40.0;
         float from = cell_left(l, 1) + 0.60 * l.wide, to = box.x + 0.42 * box.z;
-        float x = mix(from, to, along) + (noise(vec2(p.y / 47.0, 1.0)) - 0.5) * 86.0 + (noise(vec2(p.y / 13.0, 2.0)) - 0.5) * 30.0
-            + (noise(vec2(p.y / 4.0, 3.0)) - 0.5) * 7.0;
+        float x = mix(from, to, along) + jag(p.y / 83.0, 1.0) * 70.0 + jag(p.y / 23.0, 2.0) * 22.0 + jag(p.y / 7.0, 3.0) * 6.0;
         float half_wide = mix(9.0, 1.4, pow(along, 0.7)) * (0.65 + 0.7 * noise(vec2(p.y / 29.0, 4.0)));
         return half_wide - abs(p.x - x);
     }
@@ -252,10 +259,10 @@ void main() {
         } else {
             // The wall: broken crust, glowing from below, dripped and ledged.
             float above = 0.0;
-            for (int k = 1; k <= 7; k++) {
-                vec2 q = p - vec2(0.0, deep * float(k) / 7.0);
+            for (int k = 1; k <= 5; k++) {
+                vec2 q = p - vec2(0.0, deep * float(k) / 5.0);
                 if (thin <= cut.x && opening(l, q, under(q)).x <= 0.0) break;
-                above = float(k) / 7.0;
+                above = float(k) / 5.0;
             }
             // `above` is near 1 at the wall's foot, near 0 at its brink. The wall is the broken ends of slabs.
             vec2 bent = p + 7.0 * (vec2(noise(p / 9.0), noise(p / 9.0 + 8.0)) - 0.5);
@@ -275,7 +282,7 @@ void main() {
         * smoothstep(0.25, 0.65, fbm(p / 14.0));
 
     // ---- rare sparks, thrown up from the figures
-    if (has_time && f.own[1].z < 0.5) {
+    if (has_time && f.own[1].z < 0.5 && p.y < l.top + l.tall && p.y > l.top - 330.0) {
         for (int k = 0; k < 7; k++) {
             float every = 7.0 + 1.7 * float(k);
             float turn = floor((clock + 3.1 * float(k)) / every), age = fract((clock + 3.1 * float(k)) / every) * every;
