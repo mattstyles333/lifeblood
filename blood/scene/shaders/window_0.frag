@@ -183,9 +183,9 @@ void main() {
 
     vec3 base = mix(sharp * 0.72, fogged, misted);
     // water standing along the finger's edge lights the mist just outside it, unevenly, more below
-    float uneven = smoothstep(0.2, 0.8, noise2(art / 29.0)) * 1.5 + 0.2 + 0.35 * smoothstep(0.55, 0.9, noise2(art / 6.0));
+    float uneven = smoothstep(0.2, 0.8, noise2(art / 29.0)) * 1.1 + 0.45 + 0.35 * smoothstep(0.55, 0.9, noise2(art / 6.0));
     float rim_fog = w.near * (1.0 - w.wiped) * uneven;
-    base += mix(vec3(0.084, 0.096, 0.116), vec3(0.05, 0.058, 0.070), DAY) * rim_fog * (0.8 + grain * 1.2);
+    base += mix(vec3(0.104, 0.118, 0.142), vec3(0.052, 0.060, 0.072), DAY) * rim_fog * (0.8 + grain * 1.2);
     vec3 col = mix(base, through, w.wiped);
     // the edge of a wipe stands proud of the glass: a shade just inside it, a thin broken light along it
     float rim = exp(-pow((w.sd - 0.4) / 1.6, 2.0));
