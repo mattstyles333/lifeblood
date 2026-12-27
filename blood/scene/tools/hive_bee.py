@@ -317,7 +317,7 @@ def stage(size, mm_across, heading, step, tilt):
     s.cycles.use_denoising = True
     s.cycles.transparent_max_bounces = 16
     s.render.threads_mode = 'FIXED'
-    s.render.threads = 24
+    s.render.threads = 16
     s.render.film_transparent = True
     s.render.resolution_x = s.render.resolution_y = size
     s.view_settings.view_transform = 'Standard'

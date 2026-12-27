@@ -126,9 +126,11 @@ def nearest(p):
     return seeds[((seeds - p) ** 2).sum(1).argmin()]
 
 
-battery = []
+battery, taken = [], []
 for k, p in enumerate(L.BATTERY):
-    part, corner = overlay('battery-%d' % k, nearest(p))
+    i = next(int(i) for i in np.argsort(((seeds - p) ** 2).sum(1)) if int(i) not in taken)
+    taken.append(i)
+    part, corner = overlay('battery-%d' % k, seeds[i])
     put(BATTERY_AT[0] + k * 120, BATTERY_AT[1], part)
     battery.append(corner)
 part, ask = overlay('ask', nearest(L.ASK))

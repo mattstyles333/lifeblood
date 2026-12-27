@@ -104,7 +104,10 @@ class Comb:
         self.seeds = np.array(seeds, float)
         self.honey = np.array(honey)
         self.slot_of = slot_of
-        self.battery = [int(np.argmin(((self.seeds - p) ** 2).sum(1))) for p in L.BATTERY]
+        self.battery = []
+        for p in L.BATTERY:  # each its own cell
+            order = np.argsort(((self.seeds - p) ** 2).sum(1))
+            self.battery.append(next(int(i) for i in order if int(i) not in self.battery))
         self.ask = int(np.argmin(((self.seeds - L.ASK) ** 2).sum(1)))
 
     def near(self, i):
@@ -512,7 +515,7 @@ def flake(material, x, y, z, wide, long, seed, lean):
     u, v = np.meshgrid(np.linspace(-1, 1, nu), np.linspace(0, 1, nv))
     u, v = u.ravel(), v.ravel()
     gx, gy = u * wide / 2 + seed * 131.0, v * long + seed * 71.0
-    taper = np.clip(1 - v, 0, 1) ** 0.85 + 0.035
+    taper = 0.80 * np.clip(1 - v, 0, 1) ** 0.6 + 0.20 * np.sqrt(np.clip(1 - v ** 6, 0, 1)) + 0.02
     edge = taper * (1 + 0.30 * fbm(gx, gy, 30, 63, 3))
     px = x + u * edge * wide / 2 + lean * v * v * long + 3 * noise(gx, gy, 23, 64)
     py = y - 8 + v * long * (1 + 0.12 * noise(gx, gy, 11, 65))
@@ -547,8 +550,8 @@ def torn_edge(mats):
                 continue
             n += 1
             tip = max(by, ay) > 1200 and abs(x - (ax if ay > by else bx)) < 30
-            flake(mats['wax'], x, y - 22, -6 - rng.random() * 18, rng.uniform(22, 56),
-                  rng.uniform(70, 100) if tip else rng.uniform(24, 62), n, rng.uniform(-0.25, 0.25))
+            flake(mats['wax'], x, y - 22, -6 - rng.random() * 18, rng.uniform(34, 76),
+                  rng.uniform(64, 92) if tip else rng.uniform(18, 46), n, rng.uniform(-0.25, 0.25))
         for k in range(int(length / 8) + 1):
             t = k / (int(length / 8) + 1)
             x, y = ax + (bx - ax) * t, ay + (by - ay) * t
@@ -560,7 +563,7 @@ def torn_edge(mats):
     shelf = []
     for k in range(22):
         x = fx - 140 + k * 12 + rng.uniform(-4, 4)
-        shelf.append((x, fy + 11 + rng.uniform(-1, 1) + 2 * math.sin(k * 0.55), 22, rng.uniform(18, 28),
+        shelf.append((x, fy + 11 + rng.uniform(-1, 1) + 5 * math.sin(k * 0.21) + rng.uniform(-2, 2), 22, rng.uniform(18, 28),
                       rng.uniform(13, 18), rng.uniform(22, 30)))
     molten('shelf', mats['wax'], shelf, 0.025, 1.6, 131, (0.065, 0.025, 0.005), (0.008, 0.003, 0.0))
     for k in range(7):
