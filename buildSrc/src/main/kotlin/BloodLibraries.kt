@@ -22,8 +22,14 @@ import org.gradle.api.tasks.TaskProvider
 import org.gradle.process.ExecOperations
 
 /** The Blood compiler and Android NDK both apps' libraries are built with. CI installs the same two. */
-const val BLOOD_VERSION = "0.0.23"
+const val BLOOD_VERSION = "0.0.24"
 const val BLOOD_NDK = "30.0.16248370"
+
+/** Where `blood toolchain install` puts the pinned compiler, else a release unpacked by hand. */
+private fun defaultBlood(home: String): String {
+    val installed = "$home/.blood/toolchains/v$BLOOD_VERSION/blood"
+    return if (File(installed).canExecute()) installed else "$home/.local/opt/blood-$BLOOD_VERSION/blood"
+}
 
 /** One Blood build at a time, across both modules: they fetch packages into the same place. */
 abstract class BloodLock : BuildService<BuildServiceParameters.None>
@@ -116,7 +122,7 @@ fun Project.bloodLibraries(sdk: Provider<Directory>): List<TaskProvider<BloodLib
             libraryName.set(name)
             compiler.set(
                 providers.environmentVariable("BLOOD_BIN")
-                    .orElse(providers.systemProperty("user.home").map { "$it/.local/opt/blood-$BLOOD_VERSION/blood" }),
+                    .orElse(providers.systemProperty("user.home").map { defaultBlood(it) }),
             )
             ndk.set(sdk.map { it.dir("ndk/$BLOOD_NDK").asFile.path })
         }
