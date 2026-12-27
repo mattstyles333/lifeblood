@@ -61,12 +61,12 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
   dropped on purpose, and never logged.
 - Nothing of a slice, a text or a command is ever logged.
 
-By hand, with Blood 0.0.24 and an Android NDK (`ANDROID_NDK_HOME`):
+By hand, with Blood 0.0.25 and an Android NDK (`ANDROID_NDK_HOME`):
 
 ```bash
-~/.blood/toolchains/v0.0.24/blood pkg fetch
-~/.blood/toolchains/v0.0.24/blood check .
-~/.blood/toolchains/v0.0.24/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
+~/.blood/toolchains/v0.0.25/blood pkg fetch
+~/.blood/toolchains/v0.0.25/blood check .
+~/.blood/toolchains/v0.0.25/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```
 
 ## A picture on a desk
@@ -102,7 +102,7 @@ remake only those; `auto.webp` is Cast's picture and is written only when none i
 
 ## Blood's own files
 
-Copied unchanged from github.com/anomalyco/blood at tag `v0.0.24` (commit `41b020de`), under the MIT licence in
+Copied unchanged from github.com/anomalyco/blood at tag `v0.0.25` (commit `427981f4`), under the MIT licence in
 `LICENSE-blood`. A Blood manifest can't compile C from outside its own package, so they have to be here:
 
 - `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` without its tests, shader sources and `bootstrap_android.c`)
