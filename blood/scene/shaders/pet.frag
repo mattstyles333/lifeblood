@@ -85,8 +85,7 @@ vec3 ground_air(vec3 c) {
 void main() {
     float dim = f.pose.z;
     int scene = int(f.scene.x);
-    const int WATCH = 7; // Clockwork: he stands on a screw, so no pool at his feet and no likeness below them
-    if (scene == WATCH && mirrored > 0.5) discard;
+    const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
     if (kind == GROUND) {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
@@ -111,7 +110,8 @@ void main() {
             if (ink.w > 0.5) dark = 0.5 * contact_shadow(p, ink.w);
             if (ink.w > 0.5 && ink.w < 1.5) back += ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
         } else if (scene == WATCH && ink.w <= 0.5) {
-            dark = min(dark * 1.5, 0.85); // the shadow he casts on the steel: red here means "needs you"
+            // the shadow he casts on the screw, away from the lamp: red here means "needs you"
+            dark = min(1.7 * dark + 0.8 * contact_shadow(p - vec2(0.35, 0.0), ink.w), 0.9);
         } else if (ink.w > 0.5) {
             // Gimbal's pool of light; Oxide gives none.
             back = ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
@@ -227,6 +227,12 @@ void main() {
         c.g = mix(c.g, max(c.g, 0.86 * c.r), white);
         c.b = max(c.b, 0.95 * min(c.r, c.g));
     }
+    if (scene == WATCH && ink.w <= 0.55) {
+        // Matt, with a fine grain, under the plate's one lamp.
+        float grain = noise(at.xy * 27.0 + at.z * 17.0) + noise(at.zy * 47.0 + at.x * 25.0) - 1.0;
+        c *= 1.0 + 0.55 * grain;
+        c *= 0.92;
+    }
     vec3 done = encode(c);
     if (rust) {
         // Orange means "needs you". Whatever the light, his green stays near his blue, which holds the hue under 12
@@ -240,6 +246,8 @@ void main() {
     float alpha = 1.0;
     if (mirrored > 0.5) { // the floor's soft, fading likeness of him, over before the page marks
         alpha = 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y);
+        // (on the watch: only what the screw under him is wide enough to hold)
+        if (scene == WATCH) alpha = 0.20 * smoothstep(-0.55, -0.02, at.y) * smoothstep(1.1, 0.5, abs(at.x));
         if (alpha < 0.004) discard;
     }
     else if (kind == CAP) alpha = smoothstep(0.0, 0.05, open_sky); // snow thins out onto him

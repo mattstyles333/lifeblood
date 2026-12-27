@@ -38,10 +38,10 @@ CUTS = 11
 # The plate that hides it all: a disc with the balance's window in it.
 PLATE = (590, 830, 800)
 # Screws on the plate: centre, radius, the slot's angle.
-PLATE_SCREWS = (((196, 262), 45, 0.55), ((500, 372), 29, -0.35), ((905, 1150), 52, 0.6), ((150, 1122), 21, 1.3))
+PLATE_SCREWS = (((196, 262), 45, 0.55), ((500, 372), 29, -0.35), ((905, 1150), 62, 0.6), ((150, 1122), 21, 1.3))
 
 # The screw Bloody stands on (clockwork.blood's SEAT).
-SEAT_SCREW, SEAT_R = (905, 1150), 52
+SEAT_SCREW, SEAT_R = (905, 1150), 62
 
 # Sprites of the movers: side in art pixels.
 SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224, 'wind36': 208, 'wind24': 144, 'big': 336}
