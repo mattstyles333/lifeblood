@@ -109,7 +109,7 @@ fn City.frame(n: City, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let box = out.shared.clock
     let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.6 * high }
     let scale = std.num.clamp(foot / 1154.0, 0.2, width / 1080.0)
-    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: std.num.clamp(foot - 1404.0 * scale, -250.0 * scale, 0.0), z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
+    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: std.num.clamp(foot - 1404.0 * scale, std.num.min(0.055 * high - 378.0 * scale, 0.0), 0.0), z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
     let lean_x = std.num.clamp(n.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
     out.own[1] = V4 { x: lean_x, y: lean_y, z: t, w: 0.0 }
@@ -132,8 +132,8 @@ fn City.frame(n: City, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let level = b.power[0].x
     let share: f32 = if level <= 0.0 { 1.0 } else { 0.18 + 0.82 * std.num.clamp(level, 0.0, 1.0) }
     out.own[5] = V4 { x: share, y: if calm { 0.0 } else { std.num.clamp(b.power[1].x, 0.0, 1.0) }, z: 0.0, w: 0.0 }
-    // Bloody dims with the window behind a page.
-    out.hides = ((1.0 - out.own[4].w) * 1000.0).to_u32()
+    // Bloody goes with the app sheet; on their own page they stay.
+    out.hides = (sheet * 1000.0).to_u32()
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
 }

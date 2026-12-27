@@ -76,6 +76,9 @@ vec3 lamps(vec2 g) {
             float wave = pow(0.5 + 0.5 * cos(out_ / 55.0 - f.own[1].z * 1.6), 6.0);
             lit = mix(lit, 1.35, wave * f.own[5].y);
         }
+        // with no time told there is no colon either: its two towns go down among the streets
+        if (min(min(f.own[2].x, f.own[2].y), min(f.own[2].z, f.own[2].w)) > 9.0)
+            lit *= mix(0.2, 1.0, smoothstep(38.0, 70.0, min(length(g - vec2(540.0, 514.0)), length(g - vec2(536.0, 633.0)))));
         sum = s.rgb * s.rgb * LIGHT_MOST * lit;
     }
     return sum + figures(g);

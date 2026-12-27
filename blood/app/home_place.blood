@@ -84,12 +84,12 @@ priv fn candles_seat(width: f32, r: ui.Rect) -> Seat {
 }
 
 /// City's place for them: on the window's sill at the right, placed as `scene/city.blood` places the window: art row
-/// 1404 on the box's foot, moved up over the sea above the figures where the box is low, and only then made smaller.
+/// 1404 on the box's foot, moved up over the sea above the figures where the box is low (never under the status bar), and only then made smaller.
 /// The sill there is row 1087; they are 87 high with their middle at 942.
-priv fn city_seat(width: f32, r: ui.Rect) -> Seat {
+priv fn city_seat(width: f32, height: f32, r: ui.Rect) -> Seat {
     let foot = r.y + r.h
     let scale = std.num.clamp(foot / 1154.0, 0.067, width / 1080.0)
-    Seat { feet: std.num.clamp(foot - 1404.0 * scale, -250.0 * scale, 0.0) + 1087.0 * scale, tall: 87.0 * scale, across: 0.5 * (width - 1080.0 * scale) + 942.0 * scale }
+    Seat { feet: std.num.clamp(foot - 1404.0 * scale, std.num.min(0.055 * height - 378.0 * scale, 0.0), 0.0) + 1087.0 * scale, tall: 87.0 * scale, across: 0.5 * (width - 1080.0 * scale) + 942.0 * scale }
 }
 
 /// Filings' magnet, from the middle of the time's box: the art is placed as `scene/filings.blood` places it, in art
@@ -111,7 +111,7 @@ pub fn seat<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<Seat> {
     let filings = c.model.look.theme == "filings"
     let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
     let .Some(r) = w.rect_of(box) else { return .None }
-    if city { return .Some(city_seat(c.width, r)) }
+    if city { return .Some(city_seat(c.width, c.height, r)) }
     if c.model.look.theme == "candles" { return .Some(candles_seat(c.width, r)) }
     if filings { return .Some(magnet(c, r.y + 0.5 * r.h)) }
     let foot = r.y + r.h
