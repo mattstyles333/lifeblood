@@ -5,13 +5,8 @@ layout(location = 1) in vec3 normal_lit;   // x and z of the normal, and how far
 // Noise too broad to change between two points of the mesh, worked out at them: the wind, the big patches and the woods.
 layout(location = 2) in vec2 air_wood;
 layout(location = 3) in vec3 broad;
+layout(location = 4) in float course;      // `stream`, straight between two rows of the mesh
 layout(location = 0) out vec4 colour;
-
-// Mirrors `stream` in terrain.blood.
-float stream(float z) {
-    float turn = TAU * z / LOOP;
-    return 8.0 * sin(turn) + 3.2 * sin(2.0 * turn + 1.3) - 17.0 + 15.0 * sin(5.0 * turn + 0.7) + 6.0 * sin(8.0 * turn + 2.0);
-}
 
 // How much of a pattern of this size is left when one pixel covers `pixel` of the ground: none before it could sparkle.
 float seen(float size, float pixel) { return 1.0 - smoothstep(0.12, 0.45, pixel / size); }
@@ -78,7 +73,7 @@ void main() {
         // What has faded out is not worked out.
         vec3 fine = vec3(0.5, 0.0, 0.0), crown = fine;
         if (fine_seen > 0.0) fine = mix(fine, askew(on * 0.75, LOOP * 0.75), fine_seen);
-        if (crown_seen > 0.0) crown = askew(on.yx * 1.75 + mid.x * 1.5, LOOP * 1.75);
+        float rough_mid = mid.x; // before it fades
         mid = mix(vec3(0.5, 0.0, 0.0), mid, mid_seen);
         float steep = 1.0 - n.y;
 
@@ -87,6 +82,8 @@ void main() {
         // Woods lie on the damp lower slopes, with ragged edges.
         float wood = smoothstep(0.46, 0.55, air_wood.y * 0.75 + mid.x * 0.22 + (0.72 - open) * 0.5 + steep * 0.15);
         wood *= (1.0 - rocky) * smoothstep(WATER + 1.0, WATER + 5.0, at.y);
+        // Crowns show only in woods: none is worked out on open ground or rock.
+        if (crown_seen > 0.0 && wood > 0.0) crown = askew(on.yx * 1.75 + rough_mid * 1.5, LOOP * 1.75);
 
         vec3 grass = f.low * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), big.x * 0.6 + mid.x * 0.4);
         float blades = blade_seen > 0.0 ? mix(0.5, noise(on * 4.0 + fine.yz * 0.5 + 3.0, LOOP * 4.0), blade_seen) : 0.5;
@@ -174,8 +171,10 @@ void main() {
             c = mix(c, snow, cover * f.snow);
         }
 
-        float bank = abs(p.x - stream(p.y));
+        // The course is worked out exactly only near the water: between two rows the mesh's own is off by less than 0.5.
         float edge = 0.35 + across.x;
+        float bank = abs(p.x - course);
+        if (bank < 6.3 + edge) bank = abs(p.x - stream(p.y));
         if (bank < 5.8 + edge) {
             float shore = 1.5 + 1.9 * big.x + 1.2 * (mid.x - 0.5);
             c *= mix(0.45, 1.0, smoothstep(shore, shore + 1.8, bank));

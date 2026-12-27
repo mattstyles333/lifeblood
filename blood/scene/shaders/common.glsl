@@ -30,15 +30,25 @@ vec4 place(vec3 at) {
     return p;
 }
 
+// Mirrors `stream` in terrain.blood.
+float stream(float z) {
+    float turn = TAU * z / LOOP;
+    return 8.0 * sin(turn) + 3.2 * sin(2.0 * turn + 1.3) - 17.0 + 15.0 * sin(5.0 * turn + 0.7) + 6.0 * sin(8.0 * turn + 2.0);
+}
+
 vec4 hash4(vec4 x, vec4 y) {
     vec4 a = fract(x * 0.1031), b = fract(y * 0.1030), c = fract(x * 0.0973);
     vec4 d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
     return fract((a + b + 2.0 * d) * (c + d));
 }
 
+// `hash4` of the four corners of a cell. They share two columns and two rows, so each is turned over once.
 vec4 corners(vec2 cell, float laps) {
-    vec4 c = mod(vec4(cell, cell + 1.0), laps);
-    return hash4(c.xzxz + 211.0, c.yyww + 17.0);
+    vec4 at = mod(vec4(cell, cell + 1.0), laps);
+    vec2 x = at.xz + 211.0, y = at.yw + 17.0;
+    vec4 a = fract(x * 0.1031).xyxy, b = fract(y * 0.1030).xxyy, c = fract(x * 0.0973).xyxy;
+    vec4 d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
+    return fract((a + b + 2.0 * d) * (c + d));
 }
 
 // Smooth noise in 0..1 and its slope along x and y. It repeats every `laps` cells, both ways.
