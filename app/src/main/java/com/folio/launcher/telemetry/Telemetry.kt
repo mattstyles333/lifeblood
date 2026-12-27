@@ -9,6 +9,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
 
 /**
@@ -20,8 +21,8 @@ import okhttp3.OkHttpClient
  * - Uncaught exceptions are written synchronously to `filesDir/telemetry/pending/`, then the
  *   previous handler runs (the app still crashes as before).
  * - With an endpoint, previous exits (native crashes, ANRs, low-memory kills…) are reported once.
- * - [event] / [warn] / [error] queue in memory (≤200); a background thread sends every 30 s
- *   and when the app leaves the screen.
+ * - [event] / [warn] / [error] queue in memory (≤200); a background thread sends 30 s after a
+ *   warning or error, else every 15 minutes, at the end of a hub sync and when the app leaves the screen.
  * - Off when [install]'s endpoint is null or blank: no request, no exit scan; only a crash file
  *   is written (capped at 50, dropped after 3 days).
  *
@@ -30,6 +31,7 @@ import okhttp3.OkHttpClient
 object Telemetry {
     @Volatile private var core: TelemetryCore? = null
     @Volatile private var executor: ScheduledExecutorService? = null
+    private val soon = AtomicBoolean(false)
 
     val isInstalled: Boolean get() = core != null
 
@@ -93,6 +95,9 @@ object Telemetry {
         FlushResult.Failed(-1, t.javaClass.simpleName)
     }
 
+    /** Send what is waiting and wait, honouring the backoff (call off the main thread). */
+    fun flushQueued() = safeFlush(false)
+
     /** Send soon on the telemetry thread. */
     fun flushAsync() {
         try {
@@ -108,12 +113,18 @@ object Telemetry {
         executor?.shutdownNow()
         executor = null
         core = null
+        soon.set(false)
     }
 
     private fun add(severity: Severity, name: String, attrs: Map<String, Any?>, throwable: Throwable?) {
         val c = core ?: return
         try {
             c.add(Records.record(System.currentTimeMillis(), severity, name, attrs, throwable))
+            // Info waits for the next upload; something wrong goes soon, one timer at a time.
+            if (severity != Severity.Info && soon.compareAndSet(false, true)) {
+                executor?.schedule({ soon.set(false); safeFlush(false) }, WARN_DELAY_S, TimeUnit.SECONDS)
+                    ?: soon.set(false)
+            }
         } catch (t: Throwable) {
             // never let reporting break the caller
         }
@@ -161,5 +172,6 @@ object Telemetry {
     private const val PREFS = "folio_telemetry"
     private const val KEY_INSTALL_ID = "install_id"
     private const val FIRST_FLUSH_DELAY_S = 5L
-    private const val FLUSH_PERIOD_S = 30L
+    private const val FLUSH_PERIOD_S = 15L * 60
+    private const val WARN_DELAY_S = 30L
 }

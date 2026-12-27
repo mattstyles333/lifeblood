@@ -32,6 +32,9 @@ object LinkPolicy {
     /** One tick while the link is Ok (as today). */
     const val LIVE_TICK_MS = 5_000L
 
+    /** The tick while the link is Ok, the event stream is open and nothing on the board is going on. */
+    const val QUIET_TICK_MS = 20_000L
+
     /** A loss shorter than this is a Wi-Fi/mobile handover, not being offline. */
     const val OFFLINE_DEBOUNCE_MS = 3_000L
 
@@ -49,6 +52,9 @@ object LinkPolicy {
         consecutiveFailures: Int,
         lastOkAtMs: Long?,
         now: Long,
+        quiet: Boolean = false,
+        /** How much longer than [LIVE_TICK_MS] was waited since the last good read, on purpose. */
+        waitedMs: Long = 0L,
     ): LinkDecision {
         // Nothing to read until both values are saved; a refused password stops the reads (as today).
         if (!configured || link == OpenCodeLink.NotSet) return LinkDecision(HomeLink.NotSet, null)
@@ -59,14 +65,14 @@ object LinkPolicy {
             return LinkDecision(if (offline) HomeLink.Offline(lastOkAtMs) else HomeLink.Live, null)
         }
         // A good read is Live whatever the network says (a LAN server on unvalidated Wi-Fi).
-        if (link == OpenCodeLink.Ok) return LinkDecision(HomeLink.Live, LIVE_TICK_MS)
+        if (link == OpenCodeLink.Ok) return LinkDecision(HomeLink.Live, if (quiet) QUIET_TICK_MS else LIVE_TICK_MS)
         val failures = consecutiveFailures.coerceAtLeast(0)
         val failing = failures > 0
         val delayMs = if (failures == 0) LIVE_TICK_MS else BACKOFF_MS[(failures - 1).coerceAtMost(BACKOFF_MS.lastIndex)]
         val label = when {
             // A validated network and the server failing: two failures, or one and 15 s since a good read.
             net == Net.Validated && failing &&
-                (failures >= 2 || (lastOkAtMs != null && now - lastOkAtMs >= STALE_MS)) ->
+                (failures >= 2 || (lastOkAtMs != null && now - lastOkAtMs >= STALE_MS + waitedMs)) ->
                 HomeLink.NotAnswering(lastOkAtMs)
             // A Wi-Fi with no internet: the server is on the LAN or it isn't; two failures say it isn't.
             net == Net.Unvalidated && failures >= 2 -> HomeLink.Offline(lastOkAtMs)

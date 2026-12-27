@@ -126,7 +126,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 /** How long a read may be old before the pass is drawn as yesterday's news. */
-internal const val PASS_STALE_MS = 15_000L
+// Longer than the quiet poll's 20 s tick, so an idle read is never taken for a resume.
+internal const val PASS_STALE_MS = 30_000L
 
 /** A known to-do's fill growing to its new share: 400 ms, eased out (brief ind-2). */
 private const val FILL_RISE_MS = 400

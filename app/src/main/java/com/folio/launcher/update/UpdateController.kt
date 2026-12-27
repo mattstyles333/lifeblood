@@ -153,7 +153,7 @@ class UpdateController(context: Context) {
         }
     }
 
-    /** Every resume, in the normal home, Settings or the bare home: today's check, if due (rule 3). */
+    /** Every resume, in the normal home, Settings or the bare home: a check, if due (rule 3). */
     fun onResume() {
         val snapshot = try {
             store.read()
@@ -177,7 +177,7 @@ class UpdateController(context: Context) {
         publish()
         // Off: nothing runs by itself, and the panel's buttons are the only way in.
         if (!snapshot.automatic) return
-        if (!UpdateRules.checkDue(snapshot.checkedDay, today())) return
+        if (!UpdateRules.checkDue(snapshot.checkedDay, today(), snapshot.checkedAtMs, System.currentTimeMillis())) return
         // An install in flight needs no check. A verified candidate is checked again (rule 6's
         // 6 h only helps if a pulled release is noticed): today's answer keeps, replaces or drops it.
         if (snapshot.attemptedCode != 0) return

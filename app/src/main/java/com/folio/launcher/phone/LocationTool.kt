@@ -44,17 +44,20 @@ internal class LocationTool(
         Manifest.permission.ACCESS_FINE_LOCATION,
     )
 
-    override suspend fun call(args: JsonObject): PhoneToolResult = withContext(Dispatchers.IO) {
+    override suspend fun call(args: JsonObject): PhoneToolResult = readWithin(null)
+
+    /** For a background sync: a last-known fix no older than [reuseAgeS] is used and nothing is asked. */
+    suspend fun readWithin(reuseAgeS: Long?): PhoneToolResult = withContext(Dispatchers.IO) {
         if (!hasPermission()) return@withContext PhoneToolResult(PERMISSION_MESSAGE, isError = true)
         try {
-            read()
+            read(reuseAgeS)
         } catch (e: SecurityException) {
             PhoneToolResult(PERMISSION_MESSAGE, isError = true)
         }
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun read(): PhoneToolResult {
+    private suspend fun read(reuseAgeS: Long?): PhoneToolResult {
         val manager = app.getSystemService(LocationManager::class.java)
             ?: return PhoneToolResult("Location is off on the phone.", isError = true)
         val enabled = try {
@@ -70,8 +73,9 @@ internal class LocationTool(
             return PhoneToolResult(PERMISSION_MESSAGE, isError = true)
         }
         val provider = pickProvider(providers)
-        val fresh = if (provider != null) currentLocation(manager, provider) else null
-        val fix = fresh ?: lastKnown(manager, providers)
+        val cached = reuseAgeS?.let { limit -> lastKnown(manager, providers)?.takeIf { ageSeconds(it) <= limit } }
+        val fresh = if (cached == null && provider != null) currentLocation(manager, provider) else null
+        val fix = cached ?: fresh ?: lastKnown(manager, providers)
             ?: return PhoneToolResult("No location fix is available on the phone.", isError = true)
 
         val body = buildJsonObject {
