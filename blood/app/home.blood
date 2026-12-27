@@ -185,7 +185,7 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
     let above = c.pet.top > 0.0
     let unfitted = above && !(c.pet.fitted && c.pet.quote)
     let token = if unfitted {
-        ui.motion.Token { enter: look.enter.enter, exit: ui.motion.Spring { duration: 0.0, bounce: 0.0 } }
+        motion.Token { enter: look.enter.enter, exit: motion.Spring { duration: 0.0, bounce: 0.0 } }
     } else if shown {
         look.enter
     } else {
@@ -220,7 +220,7 @@ pub fn quote<Msg>(c: next.Ctx, mut v: ui.View<Msg>, wanted: bool) {
 /// Holds a node at `x`, asking for a repaint only when it isn't there already.
 pub fn move_to<Msg>(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, x: f32) {
     if w.motion.is_pinned(id, prop) && w.motion.at(id, prop, w.now_ns).x == x { return }
-    w.motion.animate(id, prop, ui.motion.Pose { x, v: 0.0 }, x, w.now_ns, .Curve(next.gesture.RISE))
+    w.motion.animate(id, prop, motion.Pose { x, v: 0.0 }, x, w.now_ns, .Curve(next.gesture.RISE))
     w.pending = w.pending.join(.Paint)
 }
 

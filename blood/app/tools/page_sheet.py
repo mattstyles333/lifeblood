@@ -6,7 +6,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 BLOOD_DIR = HERE.parents[1]
 REPO = BLOOD_DIR.parent
 HOME = pathlib.Path.home()
-BLOOD = os.environ.get("OPAGENT_BLOOD", str(HOME / ".local/opt/blood-0.0.23/blood"))
+INSTALLED = HOME / ".blood/toolchains/v0.0.24/blood"
+BLOOD = os.environ.get("OPAGENT_BLOOD", str(INSTALLED if INSTALLED.exists() else HOME / ".local/opt/blood-0.0.24/blood"))
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
 # Each look and its scene's number, from the theme table.
