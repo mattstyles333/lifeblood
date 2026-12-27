@@ -233,9 +233,9 @@ def render(o, viewer, scene_render, conf, out, tag):
                 told[what] = [float(v) for v in values]
     s = told["stage"]
     stage = (f"clock={s[0]},{s[1]},{s[2]},{s[3]} digits={digits(int(s[4]))} views={s[5]},{s[6]},{s[7]},{s[8]} "
-             f"text={s[9]} needs={int(s[10])} weather={int(s[12])} night={int(s[13])}")
+             f"text={s[9]} needs={int(s[10])} weather={int(s[12])} night={int(s[13])} charge={s[14]} charging={int(s[15])}")
     for i in range(int(s[11])):
-        x, y, w, h, weight, kind = s[14 + i * 6:20 + i * 6]
+        x, y, w, h, weight, kind = s[16 + i * 6:22 + i * 6]
         stage += f" mark={int(kind)},{x},{y},{w},{h},{weight}"
     p = told.get("panels", [])
     env = dict(os.environ, STAGE=stage, KIND=str(KINDS[o.look]), LAMPS=str(o.agents))

@@ -114,7 +114,8 @@ static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint
         if (sscanf(word, "then=%f,%7s", then_left, digits) == 2) { *then_digits = digits_of(digits); continue; }
         if (sscanf(word, "views=%f,%f,%f,%f", &s->home, &s->sessions, &s->sheet, &s->other) == 4) continue;
         if (sscanf(word, "text=%f", &s->text) == 1 || sscanf(word, "needs=%u", &s->needs) == 1
-            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1) continue;
+            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1
+            || sscanf(word, "charge=%f", &s->charge) == 1 || sscanf(word, "charging=%u", &s->charging) == 1) continue;
         if (sscanf(word, "mark=%u,%f,%f,%f,%f,%f", &m.kind, &m.x, &m.y, &m.w, &m.h, &m.weight) >= 5
             && s->mark_count < STAGE_MARKS) { s->marks[s->mark_count++] = m; continue; }
         fprintf(stderr, "STAGE: what is %s?\n", word);
