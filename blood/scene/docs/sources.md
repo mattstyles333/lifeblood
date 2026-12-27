@@ -125,3 +125,6 @@ partner agency, no logo). The window, pane, sill and beacon are our own (`tools/
 `tools/city_land.py` fetches `https://images-assets.nasa.gov/image/<id>/<id>~orig.jpg` and pins each file's sha256. It
 smooths the colour noise, takes the sensor's floor to black, removes red lamps (red belongs to the ask), lays the
 pictures in perspective and cuts the figures' streets from them.
+
+The lock and picker pictures are renders of the scene, so they carry the same photographs. The drawer's plates
+(`app/tools/drawer_plates.py city`) are our own models. The credit also ships in `next/src/main/assets/licences/nasa.txt`.

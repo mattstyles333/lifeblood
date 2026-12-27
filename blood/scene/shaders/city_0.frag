@@ -227,6 +227,9 @@ void main() {
         c *= (1.0 - 0.70 * exp(-dot(d, d))) * (1.0 - 0.85 * exp(-dot(under, under)));
     }
 
+    // a window smaller than the screen is wide comes up out of black at its sides
+    float narrow = clamp((f.screen.x * each - 1080.0) / 80.0, 0.0, 1.0);
+    c *= mix(1.0, smoothstep(0.0, 150.0, min(p.x, 1080.0 - p.x)), narrow);
     c *= f.own[4].w;
     c += (hash(gl_FragCoord.xy) - 0.5) / 255.0 * step(0.012, max(c.r, max(c.g, c.b)));
     colour = vec4(clamp(c, 0.0, 1.0), 1.0);

@@ -173,7 +173,7 @@ fn theme_pace(w: World) -> u32 {
         FILINGS => if w.filings.busy() { 30 } else { 20 }
         // Flames waver slowly at rest; going out and catching needs the full rate.
         CANDLES => if w.candles.busy() { 30 } else { 20 }
-        CITY => if w.city.busy() { 30 } else { 20 }
+        CITY => if w.city.busy() { 30 } else if w.state.agents > 0 { 20 } else { 15 }
         _ => 30
     }
 }

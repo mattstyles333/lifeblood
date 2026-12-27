@@ -18,9 +18,9 @@ def framed(name, path):
         moved = Image.new("RGB", picture.size)
         moved.paste(picture, (0, 300))
         return moved
-    if name in ("inside", "deep"):
+    if name in ("inside", "deep", "city"):
         # The board and the jellyfish hang where the clock goes: move them down, coming up out of black at the top.
-        down, soft = (780, 480) if name == "inside" else (600, 260)
+        down, soft = {"inside": (780, 480), "deep": (600, 260), "city": (600, 300)}[name]
         shade = Image.new("L", picture.size, 255)
         shade.paste(Image.linear_gradient("L").resize((wide, soft)), (0, 0))
         moved = Image.new("RGB", picture.size)

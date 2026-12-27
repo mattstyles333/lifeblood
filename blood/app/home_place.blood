@@ -83,6 +83,15 @@ priv fn candles_seat(width: f32, r: ui.Rect) -> Seat {
     Seat { feet: std.num.max(foot - 1340.0 * scale, -150.0 * scale) + 1008.0 * scale, tall: 68.0 * scale, across: 0.5 * (width - 1080.0 * scale) + 950.0 * scale }
 }
 
+/// City's place for them: on the window's sill at the right, placed as `scene/city.blood` places the window: art row
+/// 1404 on the box's foot, moved up over the sea above the figures where the box is low, and only then made smaller.
+/// The sill there is row 1087; they are 87 high with their middle at 942.
+priv fn city_seat(width: f32, r: ui.Rect) -> Seat {
+    let foot = r.y + r.h
+    let scale = std.num.clamp(foot / 1154.0, 0.067, width / 1080.0)
+    Seat { feet: std.num.clamp(foot - 1404.0 * scale, -250.0 * scale, 0.0) + 1087.0 * scale, tall: 87.0 * scale, across: 0.5 * (width - 1080.0 * scale) + 942.0 * scale }
+}
+
 /// Filings' magnet, from the middle of the time's box: the art is placed as `scene/filings.blood` places it, in art
 /// pixels of a window 1080 wide. The disc's top face is at (988, 882); their feet stand a little in front of its middle,
 /// and they are 80 high, about a tenth of the window wide.
@@ -96,10 +105,13 @@ priv fn magnet(c: next.Ctx, middle: f32) -> Seat {
 /// placed as `scene/nixie.blood` places it from the time's box, in art pixels of a window 1080 wide: it stands on the
 /// box's foot (row 1414), the bar's top is row 918, and they are 92 high with their middle at 992.
 pub fn seat<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<Seat> {
-    if !seated(c.model.look.theme) { return .None }
+    // City's window is placed like an instrument, but with the clock off its land needs no time.
+    let city = c.model.look.theme == "city"
+    if !city && !seated(c.model.look.theme) { return .None }
     let filings = c.model.look.theme == "filings"
     let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
     let .Some(r) = w.rect_of(box) else { return .None }
+    if city { return .Some(city_seat(c.width, r)) }
     if c.model.look.theme == "candles" { return .Some(candles_seat(c.width, r)) }
     if filings { return .Some(magnet(c, r.y + 0.5 * r.h)) }
     let foot = r.y + r.h
