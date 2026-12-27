@@ -34,6 +34,8 @@ priv const NIXIE_KIND: u32 = 16
 priv const ICE_KIND: u32 = 15
 /// `SCENE_JUNGLE` of host/scene.h.
 priv const JUNGLE_KIND: u32 = 13
+/// `SCENE_CITY` of host/scene.h.
+priv const CITY_KIND: u32 = 20
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -175,6 +177,18 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             rim_colour: pet_vec(math.Vec3.new(1.0, 0.36, 0.04).scale(1.8))
             sky: pet_vec(math.Vec3.new(0.010, 0.008, 0.007).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
             ground: pet_vec(math.Vec3.new(0.060, 0.022, 0.006))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == CITY_KIND {
+        // On the sill of an aeroplane window: the city's warm light from their left, mostly from behind, and next to
+        // nothing from the cabin; by day the blue hour.
+        let day = 1.0 - night
+        PetLight {
+            key: pet_toward(-0.82, 0.18, 0.40), rim: pet_toward(-0.70, 0.40, -0.55)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.60, 0.30).scale(1.35).lerp(math.Vec3.new(0.62, 0.70, 0.95), 0.6 * day))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.58, 0.22).scale(1.5))
+            sky: pet_vec(math.Vec3.new(0.014, 0.012, 0.012).lerp(math.Vec3.new(0.05, 0.07, 0.12), day))
+            ground: pet_vec(math.Vec3.new(0.040, 0.024, 0.010))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == DESERT_KIND {

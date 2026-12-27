@@ -2,9 +2,10 @@
 
     python3 -P tools/city_land.py BAKE
 
-Places are art px of a 1080 x 2340 window, y down. The ground is a plane under a camera whose horizon stands 900 px
-above the window, so what is higher is further, smaller and closer together. Every lamp is a point of light; the lens
-spreads it (a small core, a halo, the glow of the haze over thick places). Writes into BAKE: `ground.npy` (linear
+Places are art px of a 1080 x 2340 window, y down. The ground is a plane under a camera whose horizon stands 260 px
+above the window: streets are laid out on the ground and seen in perspective, so what is higher is further, smaller,
+closer together and hazier. Every lamp is a point of light one px sharp, their brightness spread over more than two
+powers of ten; only the few very bright ones get a halo, and thick places a faint warm glow. Writes into BAKE: `ground.npy` (linear
 light, the canvas), `aux.npy` (how much of a place is outer suburb, the land's tone for the blue hour), `digits.npy`
 (each figure in each place, light and the order its blocks switch in), and `roads.json`."""
 import json
@@ -23,25 +24,27 @@ PLACES = [138.0, 350.0, 730.0, 942.0]
 MID_V, DIGIT_W, DIGIT_H = 568.0, 166.0, 290.0
 CELL_W, CELL_H = 250, 380
 COLON = [(540.0, 514.0), (536.0, 633.0)]
-HORIZON, FOCAL = -900.0, 1500.0
+HORIZON, FOCAL = -260.0, 1380.0
+HEIGHT = MID_V - HORIZON  # of the eye over the ground; one unit of ground is one px across at the figures
 BEACON = (668.0, 232.0)
 # The window's lower edge, art px: tools/city_scene.py sweeps the frame along it, tools/city_pack.py covers below it.
 RIM = [(-160, 850), (-40, 990), (110, 1072), (300, 1112), (520, 1110), (720, 1072), (880, 996), (1010, 890), (1130, 752), (1230, 600)]
 
 SODIUM = np.array((1.00, 0.47, 0.11))
 WARM = np.array((1.00, 0.70, 0.40))
-COOL = np.array((0.72, 0.84, 1.00))
+COOL = np.array((0.80, 0.89, 1.00))
 GREEN = np.array((0.25, 1.00, 0.55))
 BLUE = np.array((0.25, 0.45, 1.00))
 
 
 def world(u, v):
-    k = v - HORIZON
-    return (u - 540.0) / k, FOCAL / k
+    k = np.maximum(v - HORIZON, 60.0)
+    return (u - 540.0) * HEIGHT / k, FOCAL * HEIGHT / k
 
 
 def screen(x, z):
-    return 540.0 + x * FOCAL / z, FOCAL / z + HORIZON
+    v = FOCAL * HEIGHT / z + HORIZON
+    return 540.0 + x * (v - HORIZON) / HEIGHT, v
 
 
 def scale_at(v):
@@ -96,11 +99,11 @@ class Lamps:
 
 
 def splat(u, v, c, e, w, h, left, top):
-    """Lamps onto a linear buffer, each over the four pixels round it."""
+    """Lamps onto a linear buffer, each over the pixels round it, drawn to the nearest one so they stay sharp."""
     out = np.zeros((h, w, 3))
     x, y = u - left - 0.5, v - top - 0.5
     i, j = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
-    a, b = x - i, y - j
+    a, b = np.clip((x - i - 0.5) * 2.2 + 0.5, 0, 1), np.clip((y - j - 0.5) * 2.2 + 0.5, 0, 1)
     flat = out.reshape(-1, 3)
     for di, dj, k in ((0, 0, (1 - a) * (1 - b)), (1, 0, a * (1 - b)), (0, 1, (1 - a) * b), (1, 1, a * b)):
         ii, jj = i + di, j + dj
@@ -127,9 +130,12 @@ def blur(img, sigma):
     return out if img.ndim == 3 else out[..., 0]
 
 
-def lens(points, far=0.17):
-    """What the camera makes of the points: a soft core, a halo, and the glow of thick places in the haze."""
-    return blur(points, 0.50) * 1.0 + blur(points, 1.9) * 0.14 + blur(points, 8.0) * (0.02 + far) + blur(points, 30.0) * far * 0.7
+def lens(points, glow=0.035):
+    """What the camera makes of the points: nearly sharp, the bright ones bloom, thick places glow warm in the haze."""
+    hot = np.maximum(points - 1.3, 0.0)
+    haze = np.maximum(blur(points, 11.0).sum(-1) / 3.0 - 0.012, 0.0)
+    return (points + blur(points, 0.9) * 0.10 + blur(hot, 2.2) * 0.55 + blur(hot, 7.0) * 0.30
+            + haze[..., None] * glow * np.array((1.0, 0.66, 0.36)) * 3.0)
 
 
 # ---- lines on the ground ----
@@ -190,60 +196,209 @@ patch = Noise(23)
 def park(u, v):
     """True where nothing is built: woods, fields, lakes."""
     x, z = world(u, v)
-    return fbm(parks, x * 17.0, z * 17.0, 5) > 0.60
+    return fbm(parks, x / 130.0, z / 130.0, 5) > 0.64
+
+
+def smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
 
 
 def band(u, v):
-    """How much a place is the dim country behind the figures, 0..1, with a ragged edge."""
-    n = (fbm(patch, u / 60.0, v / 60.0) - 0.5) * 80.0
-    a = np.clip((v + n - 380.0) / 55.0, 0, 1) * np.clip((770.0 - v - n) / 70.0, 0, 1)
-    return a
+    """How much a place is the country right behind the figures, 0..1, with a ragged edge."""
+    n = (fbm(patch, u / 60.0, v / 60.0) - 0.5) * 90.0
+    return np.clip((v + n - 385.0) / 55.0, 0, 1) * np.clip((760.0 - v - n) / 65.0, 0, 1)
 
 
 def figure_clear(u, v):
     """The colon's ground: nothing else built close to its two round places."""
     out = np.ones(np.shape(u), bool)
     for cu, cv in COLON:
-        out &= np.hypot(u - cu, v - cv) > 40.0
+        out &= np.hypot(u - cu, v - cv) > 41.0
     return out
 
 
-def lay(lamps, u, v, colour, energy, rng, dim_band=0.84, allow_water=False, suburb=0.0):
-    """Lamps that stand on land and give way to the figures' country and the frame's distance."""
-    u, v = np.atleast_1d(u).astype(np.float64), np.atleast_1d(v).astype(np.float64)
-    if len(u) == 0:
-        return
-    n = len(u)
-    colour = np.broadcast_to(colour, (n, 3))
-    energy = np.broadcast_to(energy, n).copy()
-    keep = figure_clear(u, v)
-    if not allow_water:
-        keep &= ~water(u, v)
-    b = band(u, v)
-    keep &= rng.random(n) > b * 0.55
-    energy *= (1.0 - dim_band * b) * np.clip(scale_at(v), 0.55, 1.35) ** 0.8
-    lamps.add(u[keep], v[keep], colour[keep], energy[keep], suburb)
+def lookup(field, u, v):
+    i = np.clip((u - LEFT).astype(np.int64), 0, W - 1)
+    j = np.clip((v - TOP).astype(np.int64), 0, H - 1)
+    return field[j, i]
 
 
-def street(lamps, pts, gap, colour, energy, rng, jitter=0.5, drop=0.06, glow=0.16, **kw):
+def far_dim(v):
+    """A lamp further off is fainter, and the haze takes some more of it near the top."""
+    return np.clip(scale_at(v), 0.25, 1.5) ** 0.55 * (0.62 + 0.38 * smooth(20.0, 420.0, v))
+
+
+class Town:
+    """Where the land is built (`density`, a field of the canvas), and what colour its lamps are by area."""
+
+    def __init__(self):
+        yy, xx = np.mgrid[0:H, 0:W]
+        self.u, self.v = xx + LEFT + 0.5, yy + TOP + 0.5
+        self.wet = water(self.u, self.v)
+        self.density = np.zeros((H, W))
+
+    def build(self, road_raster, hubs):
+        u, v = self.u, self.v
+        x, z = world(u, v)
+        big = fbm(Noise(71), x / 430.0, z / 430.0, 5)
+        d = smooth(0.32, 0.58, big)
+        near = blur(road_raster, 13.0)
+        d = np.maximum(d, np.clip(near * 9.0, 0, 0.8) * smooth(0.28, 0.5, big + 0.1))
+        for hu, hv, r in hubs:
+            k = scale_at(hv)
+            d = np.maximum(d, np.exp(-(((u - hu) ** 2 + ((v - hv) * 1.6) ** 2) / (r * k) ** 2) ** 1.4))
+        # ragged, never an even field
+        d *= np.clip(0.25 + 1.5 * fbm(Noise(72), x / 75.0, z / 75.0, 4), 0.1, 1.15)
+        hills = fbm(Noise(73), x / 620.0, z / 620.0, 6)
+        d *= 1.0 - 0.93 * smooth(0.40, 0.33, hills)
+        d = np.where(park(u, v), d * 0.04, d)
+        # thinner the further from the figures
+        away = np.hypot((u - 540.0) / 1.5, v - MID_V)
+        d *= 0.60 + 0.55 * np.exp(-(away / 470.0) ** 2) + 0.25 * smooth(260.0, 0.0, v)
+        d *= 1.0 - 0.30 * band(u, v)
+        # the figures' own ground is nearly left to them
+        for pu in PLACES:
+            q = np.hypot(np.maximum(np.abs(u - pu) - 60.0, 0), np.maximum(np.abs(v - MID_V) - 130.0, 0))
+            d *= 0.22 + 0.78 * smooth(8.0, 62.0, q)
+        d[self.wet] = 0.0
+        for cu, cv in COLON:
+            d *= smooth(38.0, 50.0, np.hypot(u - cu, v - cv))
+        self.density = np.clip(d, 0, 1)
+
+
+def tints(rng, x, z):
+    """Lamp colour belongs to the area: old sodium here, warm white there, white LED elsewhere."""
+    a = fbm(Noise(81), x / 300.0, z / 300.0, 4)
+    b = fbm(Noise(82), x / 190.0, z / 190.0, 4)
+    out = np.where((a > 0.55)[:, None], COOL, np.where((b > 0.57)[:, None], WARM, SODIUM))
+    stray = rng.random(len(x)) < 0.07
+    out[stray] = np.array((SODIUM, WARM, COOL))[rng.choice(3, int(stray.sum()))]
+    return out
+
+
+def put_ground(lamps, town, rng, x, z, energy, colour=None, thin=1.0, suburb=0.0):
+    """Lamps given on the ground: kept where it is built."""
+    u, v = screen(x, z)
+    ok = (u > LEFT) & (u < LEFT + W) & (v > TOP) & (v < TOP + H)
+    u, v, x, z, energy = u[ok], v[ok], x[ok], z[ok], energy[ok]
+    d = lookup(town.density, u, v)
+    keep = rng.random(len(u)) < np.clip(d * thin, 0, 1)
+    u, v, x, z, d, energy = u[keep], v[keep], x[keep], z[keep], d[keep], energy[keep]
+    colour = tints(rng, x, z) if colour is None else np.broadcast_to(colour, (len(u), 3))
+    outer = np.where((v < 190) | (v > 880) | (np.abs(u - 540) > 440), 1.0, suburb)
+    lamps.add(u, v, colour, energy * (0.45 + 0.55 * d) * far_dim(v) * (1.0 - 0.4 * band(u, v)), outer)
+
+
+def blocks(lamps, town, rng):
+    """Street grids: the ground cut into quarters, each laid out at its own angle and block size."""
+    gap = 150.0
+    x0, x1, z0, z1 = -2500.0, 2500.0, 720.0, 5500.0
+    nx, nz = int((x1 - x0) / gap) + 1, int((z1 - z0) / gap) + 1
+    sx = x0 + (np.arange(nx)[None, :] + rng.uniform(0.05, 0.95, (nz, nx))) * gap
+    sz = z0 + (np.arange(nz)[:, None] + rng.uniform(0.05, 0.95, (nz, nx))) * gap
+    turns = fbm(Noise(83), sx / 700.0, sz / 700.0, 3) * 3.6 + rng.normal(0, 0.28, (nz, nx))
+
+    def mine(x, z, i, j):
+        ci = np.clip(((x - x0) / gap).astype(np.int64), 1, nx - 2)
+        cj = np.clip(((z - z0) / gap).astype(np.int64), 1, nz - 2)
+        best, bi, bj = np.full(len(x), 1e18), ci.copy(), cj.copy()
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                d = (x - sx[cj + dj, ci + di]) ** 2 + (z - sz[cj + dj, ci + di]) ** 2
+                near = d < best
+                best, bi, bj = np.where(near, d, best), np.where(near, ci + di, bi), np.where(near, cj + dj, bj)
+        return (bi == i) & (bj == j)
+
+    bend = Noise(84)
+    for j in range(1, nz - 1):
+        for i in range(1, nx - 1):
+            cx, cz = sx[j, i], sz[j, i]
+            u, v = screen(cx, cz)
+            if not (LEFT - 220 < u < LEFT + W + 220 and TOP - 60 < v < TOP + H + 160):
+                continue
+            if lookup(town.density, np.array(u), np.array(v)) < 0.02 and rng.random() < 0.6:
+                continue
+            ca, sa = math.cos(turns[j, i]), math.sin(turns[j, i])
+            far = min(max(900.0 / cz, 0.3), 1.0)
+            for axis, wide in ((0, rng.uniform(17.0, 25.0)), (1, rng.uniform(27.0, 46.0))):
+                line = -1.4 * gap + rng.uniform(0, wide)
+                while line < 1.4 * gap:
+                    main = rng.random() < 0.09
+                    # a long lamp-lit street, or a quiet one
+                    loud = (2.6 if main else 1.0) * rng.lognormal(-0.15, 0.6)
+                    # lamps a few px apart as the eye sees them
+                    near_ = max(1500.0 / max(cz, 700.0), 0.45)
+                    step = (3.0 if main else 4.0) / near_
+                    t = np.arange(-1.4 * gap, 1.4 * gap, step) + rng.uniform(0, step)
+                    a, b = (np.full(len(t), line), t) if axis == 0 else (t, np.full(len(t), line))
+                    x = cx + a * ca - b * sa + (fbm(bend, a / 120.0 + i, b / 120.0 + j, 3) - 0.5) * 12
+                    z = cz + a * sa + b * ca + (fbm(bend, a / 120.0 + 9, b / 120.0 + j, 3) - 0.5) * 20
+                    ok = mine(x, z, i, j)
+                    if not main:
+                        ok &= fbm(bend, t / 55.0, np.full(len(t), line / 7.0 + i), 2) > 0.36
+                    n = int(ok.sum())
+                    put_ground(lamps, town, rng, x[ok] + rng.normal(0, 0.3, n), z[ok] + rng.normal(0, 0.45, n),
+                               0.40 * loud * rng.lognormal(-0.2, 0.65, n), thin=3.0 if main else 2.5)
+                    if main or loud > 0.8:
+                        fine = np.arange(-1.4 * gap, 1.4 * gap, 0.9 / near_)
+                        a, b = (np.full(len(fine), line), fine) if axis == 0 else (fine, np.full(len(fine), line))
+                        x = cx + a * ca - b * sa + (fbm(bend, a / 120.0 + i, b / 120.0 + j, 3) - 0.5) * 20
+                        z = cz + a * sa + b * ca + (fbm(bend, a / 120.0 + 9, b / 120.0 + j, 3) - 0.5) * 20
+                        ok = mine(x, z, i, j)
+                        put_ground(lamps, town, rng, x[ok], z[ok],
+                                   (0.16 if main else 0.055) * loud * np.clip(2.4 * fbm(bend, fine[ok] / 30.0, fine[ok] * 0 + line, 3) - 0.5, 0.1, 1.6), thin=2.4)
+                    line += wide * rng.uniform(0.8, 1.3)
+
+
+def scatter(rng, n):
+    """Ground places spread evenly over what the window sees."""
+    u, v = rng.uniform(LEFT, LEFT + W, n), rng.uniform(TOP, TOP + H, n)
+    return u, v
+
+
+def roofs(lamps, town, rng):
+    """Very many tiny faint lights, and a scattering of brighter yards."""
+    for n, e, spread, thin in ((60000, 0.055, 1.0, 1.5), (7000, 0.24, 1.1, 1.3), (2200, 1.1, 1.2, 1.1)):
+        # more to the far side, where they crowd together
+        u = rng.uniform(LEFT, LEFT + W, n)
+        v = TOP + H * rng.random(n) ** 1.45
+        x, z = world(u, v)
+        put_ground(lamps, town, rng, x, z, e * rng.lognormal(-0.3, spread, n), thin=thin)
+    # lone farms and lanes' lamps in the dark country
+    n = 2600
+    u, v = scatter(rng, n)
+    ok = ~water(u, v) & ~park(u, v) & figure_clear(u, v) & (rng.random(n) > band(u, v) * 0.6)
+    x, z = world(u[ok], v[ok])
+    lamps.add(u[ok], v[ok], tints(rng, x, z), 0.05 * rng.lognormal(0, 1.0, int(ok.sum())) * far_dim(v[ok]), 1.0)
+
+
+def road(lamps, rng, pts, energy, colour=SODIUM, width=0.0, over_water=False, gap=7.0, unbroken=0.6, suburb=0.0):
+    """A road as an almost unbroken line of light, brighter and dimmer by the stretch, with its lamps standing out."""
     q, s = spline(pts)
-    if s[-1] < gap:
+    if s[-1] < 8:
         return q, s
-    v_mid = q[len(q) // 2, 1]
-    step = gap * scale_at(v_mid) * 0.66
-    at = np.cumsum(rng.gamma(5.0, step / 5.0, int(s[-1] / step * 1.4) + 2))
-    at = at[at < s[-1]]
-    x, y, _, _ = along(q, s, at)
-    stretch = np.clip(2.6 * fbm(patch, at / 55.0, np.full(len(at), rng.random() * 90)) - 0.45, 0.12, 1.7)
-    keep = rng.random(len(at)) > drop
-    n = int(keep.sum())
-    lay(lamps, x[keep] + rng.normal(0, jitter, n), y[keep] + rng.normal(0, jitter, n), colour,
-        energy * stretch[keep] * rng.lognormal(-0.1, 0.55, n), rng, **kw)
-    # the road itself, lit between its lamps
-    at = np.arange(0.0, s[-1], 1.3)
-    x, y, _, _ = along(q, s, at)
-    stretch = np.clip(2.6 * fbm(patch, at / 40.0, np.full(len(at), 7.0)) - 0.55, 0.0, 1.5)
-    lay(lamps, x, y, colour, energy * glow * stretch, rng, **kw)
+    wobble = Noise(int(rng.integers(1 << 30)))
+    sides = (-1.0, 1.0) if width else (0.0,)
+    for side in sides:
+        at = np.arange(0.0, s[-1], 0.8)
+        x, y, dx, dy = along(q, s, at)
+        k = np.clip(scale_at(y), 0.25, 1.5)
+        x, y = x - dy * side * width * k, y + dx * side * width * k
+        run = np.clip(3.6 * fbm(wobble, at / 38.0, at * 0 + side, 4) - 1.25, 0.04, 1.8)
+        flicker = 0.55 + 0.9 * wobble(at / 3.1, at * 0 + 40 + side)
+        e = energy * unbroken * 0.20 * run * flicker * far_dim(y)
+        stand = np.cumsum(rng.gamma(2.0, gap / 2.0, int(s[-1] / gap * 2.5) + 4))
+        stand = stand[stand < s[-1]]
+        px, py, ddx, ddy = along(q, s, stand)
+        k = np.clip(scale_at(py), 0.25, 1.5)
+        px, py = px - ddy * side * width * k, py + ddx * side * width * k
+        pe = energy * 0.40 * rng.lognormal(-0.4, 1.0, len(stand)) * far_dim(py)
+        for u, v, ee in ((x, y, e), (px, py, pe)):
+            keep = figure_clear(u, v)
+            if not over_water:
+                keep &= ~water(u, v)
+            lamps.add(u[keep], v[keep], colour, (ee * (1.0 - 0.55 * band(u, v)))[keep], suburb)
     return q, s
 
 
@@ -262,82 +417,6 @@ def wander(rng, a, b, bends=4, by=0.12):
     return out
 
 
-def kind_of(rng, p=(0.46, 0.34, 0.20)):
-    return (SODIUM, WARM, COOL)[rng.choice(3, p=p)]
-
-
-def town(lamps, rng, u, v, r, energy, colour=None, grid=None, houses=1.0, suburb=0.0):
-    """A district: a few through streets, side streets off them, a warped grid at its heart, roofs' own small lights."""
-    colour = kind_of(rng) if colour is None else colour
-    squash = 0.72
-    turn = rng.uniform(0, math.pi)
-    ca, sa = math.cos(turn), math.sin(turn)
-    wx, wy = Noise(int(rng.integers(1 << 30))), Noise(int(rng.integers(1 << 30)))
-
-    def place(a, b):
-        uu = u + a * ca - b * sa + (fbm(wx, a / 40.0, b / 40.0) - 0.5) * r * 0.55
-        vv = v + (a * sa + b * ca) * squash + (fbm(wy, a / 40.0, b / 40.0) - 0.5) * r * 0.45
-        return uu, vv
-
-    k = scale_at(v)
-    grid = rng.random() < 0.72 if grid is None else grid
-    if grid:
-        gap = rng.uniform(8.0, 13.0) * k
-        for axis in (0, 1):
-            for line in np.arange(-r, r, gap * (1.0 if axis == 0 else 1.45)):
-                half = math.sqrt(max(r * r - line * line, 0)) * rng.uniform(0.45, 1.15)
-                lo, hi = -half * rng.uniform(0.4, 1.0), half * rng.uniform(0.4, 1.0)
-                if hi - lo < 12 or rng.random() < 0.22:
-                    continue
-                t = np.arange(lo, hi, rng.uniform(2.9, 4.6) * k)
-                a, b = (np.full(len(t), line), t) if axis == 0 else (t, np.full(len(t), line))
-                uu, vv = place(a, b)
-                main = rng.random() < 0.14
-                n = len(uu)
-                lay(lamps, uu + rng.normal(0, 0.45, n), vv + rng.normal(0, 0.45, n),
-                    colour if rng.random() < 0.8 else kind_of(rng),
-                    energy * (2.3 if main else 0.62) * rng.lognormal(-0.1, 0.6, n), rng, suburb=suburb)
-                if main or rng.random() < 0.3:
-                    fine = np.arange(lo, hi, 1.3)
-                    a, b = (np.full(len(fine), line), fine) if axis == 0 else (fine, np.full(len(fine), line))
-                    uu, vv = place(a, b)
-                    lay(lamps, uu, vv, colour, energy * (0.30 if main else 0.10), rng, suburb=suburb)
-    else:
-        # streets that grow off one another and stop
-        spine = wander(rng, place(-r, 0), place(r, rng.normal(0, r * 0.3)), 3, 0.3)
-        q, s = street(lamps, spine, 6.0, colour, energy * 1.6, rng, suburb=suburb)
-        for _ in range(int(r * 0.45)):
-            x, y, dx, dy = along(q, s, rng.uniform(0, s[-1]))
-            side = rng.choice((-1.0, 1.0))
-            ang = math.atan2(dx * side, -dy * side) + rng.normal(0, 0.4)
-            pts = [(x, y)]
-            for _ in range(int(rng.integers(2, 5))):
-                ang += rng.normal(0, 0.55)
-                step = rng.uniform(7, 16) * k
-                pts.append((pts[-1][0] + math.cos(ang) * step, pts[-1][1] + math.sin(ang) * step * squash))
-            street(lamps, pts, 4.6, colour, energy * 0.6, rng, drop=0.12, glow=0.12, suburb=suburb)
-    # roofs, yards, shop fronts
-    n = int(r * r * 0.06 * houses)
-    a, b = rng.normal(0, r * 0.45, n), rng.normal(0, r * 0.45, n)
-    uu, vv = place(a, b)
-    ok = ~park(uu, vv)
-    n = int(ok.sum())
-    tint = np.array((SODIUM, WARM, COOL))[rng.choice(3, n, p=(0.35, 0.40, 0.25))]
-    lay(lamps, uu[ok], vv[ok], tint, energy * 0.20 * rng.lognormal(0, 0.8, n), rng, suburb=suburb)
-    # a centre: a few lit yards and signs
-    for _ in range(int(r / 22)):
-        cu, cv = place(rng.normal(0, r * 0.3), rng.normal(0, r * 0.3))
-        m = int(rng.integers(4, 14))
-        tint = (COOL, COOL, WARM, GREEN, BLUE)[rng.choice(5, p=(0.4, 0.2, 0.24, 0.08, 0.08))]
-        lay(lamps, cu + rng.normal(0, 3.0 * k, m), cv + rng.normal(0, 2.0 * k, m), tint, energy * rng.uniform(0.7, 2.2), rng, suburb=suburb)
-
-
-def roundabout(lamps, rng, u, v, r, colour, energy, **kw):
-    a = np.linspace(0, 2 * math.pi, int(r * 1.3), endpoint=False)
-    lay(lamps, u + np.cos(a) * r, v + np.sin(a) * r * 0.62, colour, energy * rng.lognormal(0, 0.2, len(a)), rng, **kw)
-    lay(lamps, u, v, COOL, energy * 2.0, rng, **kw)
-
-
 # Roads the agents' convoys run along, where they can be seen: under the figures, and along the coast.
 CONVOYS = [
     [(-70, 905), (150, 838), (330, 812), (520, 782), (700, 800), (860, 758), (1150, 650)],
@@ -349,95 +428,139 @@ CONVOYS = [
 BRIDGE = CONVOYS[3]
 
 
+def old_town(lamps, rng, cu, cv):
+    """One dot of the colon: a dense round old town, its ring road, tight crooked lanes, a lit square in the middle."""
+    a = np.linspace(0, 2 * math.pi, 240, endpoint=False)
+    rr = 31.0 + (fbm(wob, a * 2.1 + cu, a * 0 + cv) - 0.5) * 6.0
+    lit = fbm(wob, a * 1.3 + cv, a * 0 + 4) > 0.40
+    lamps.add((cu + np.cos(a) * rr)[lit], (cv + np.sin(a) * rr * 0.93)[lit], SODIUM, 0.55 * rng.lognormal(0, 0.8, int(lit.sum())))
+    for part in range(5):
+        turn = rng.uniform(0, math.pi)
+        ca, sa = math.cos(turn), math.sin(turn)
+        t = np.arange(-32.0, 32.0, 2.6)
+        for line in np.arange(-32.0, 32.0, 7.5) + rng.uniform(0, 5):
+            x = t * ca - line * sa + (fbm(wob, t / 14.0, t * 0 + line) - 0.5) * 7
+            y = t * sa + line * ca + (fbm(wob, t / 14.0 + 5, t * 0 + line) - 0.5) * 7
+            ang = (np.arctan2(y, x) + math.pi) / (2 * math.pi) * 5
+            ok = (np.hypot(x, y) < 29) & (ang.astype(int) % 5 == part) & ((np.abs(x) > 7) | (np.abs(y) > 6))
+            n = int(ok.sum())
+            lamps.add(cu + x[ok] + rng.normal(0, 0.5, n), cv + y[ok] * 0.93 + rng.normal(0, 0.5, n),
+                      SODIUM if part % 2 else WARM, 0.75 * rng.lognormal(-0.2, 0.8, n))
+    n = 500
+    r, t = 29 * np.sqrt(rng.random(n)), rng.uniform(0, 6.283, n)
+    lamps.add(cu + r * np.cos(t), cv + r * np.sin(t) * 0.93, WARM, 0.18 * rng.lognormal(0, 0.8, n))
+    for turn in rng.uniform(0, 6.283, 5):
+        t = np.arange(31.0, rng.uniform(42, 62), 2.4)
+        bend = turn + (t - 31) * rng.normal(0, 0.012)
+        lamps.add(cu + np.cos(bend) * t + rng.normal(0, 0.5, len(t)), cv + np.sin(bend) * t * 0.93, SODIUM,
+                  0.4 * np.exp(-(t - 31) / 20.0) * rng.lognormal(0, 0.6, len(t)))
+    for x0, y0, x1, y1 in ((-7, -5, 7, -5), (7, -5, 7, 5), (7, 5, -7, 5), (-7, 5, -7, -5)):
+        t = np.linspace(0, 1, 9)
+        lamps.add(cu + x0 + (x1 - x0) * t, cv + y0 + (y1 - y0) * t, WARM, 0.8 * rng.lognormal(0, 0.3, 9))
+    lamps.add(cu + 1.0, cv - 1.0, COOL, 5.0)
+
+
+def stadium(lamps, rng, u, v, r):
+    a = np.linspace(0, 2 * math.pi, 46, endpoint=False)
+    lamps.add(u + np.cos(a) * r + rng.normal(0, 0.8, 46), v + np.sin(a) * r * 0.55 + rng.normal(0, 0.8, 46), COOL, 0.35 * rng.lognormal(0, 0.8, 46))
+    yy, xx = np.mgrid[-4:5, -8:9]
+    lamps.add(u + xx.ravel(), v + yy.ravel(), GREEN * 0.4 + COOL * 0.6, 0.07)
+    for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+        lamps.add(u + dx * r * 0.8, v + dy * r * 0.45, COOL, 6.0)
+
+
+def heroes(lamps, town, rng, roads_):
+    """The few extremely bright ones: junctions, shopping streets, yards under floodlights."""
+    pts = np.vstack([q[::9] for q, _ in roads_])
+    ok = (~water(pts[:, 0], pts[:, 1])) & figure_clear(pts[:, 0], pts[:, 1]) & (band(pts[:, 0], pts[:, 1]) < 0.3)
+    pts = pts[ok]
+    for u, v in pts[rng.choice(len(pts), 130, replace=False)]:
+        e = min(2.2 * (1.0 + rng.pareto(1.1)), 30.0) * float(far_dim(v))
+        m = int(rng.integers(2, 9))
+        tint = (COOL, WARM, SODIUM)[rng.choice(3, p=(0.55, 0.3, 0.15))]
+        k = float(scale_at(v))
+        lamps.add(u, v, tint, e)
+        lamps.add(u + rng.normal(0, 5 * k, m), v + rng.normal(0, 3 * k, m), tint, 0.5 * rng.lognormal(0, 0.6, m))
+    made = 0
+    while made < 26:
+        u, v = rng.uniform(0, 1080), rng.uniform(40, 1050)
+        if lookup(town.density, np.array(u), np.array(v)) < 0.35 or 390 < v < 750:
+            continue
+        made += 1
+        k = float(scale_at(v))
+        ang = rng.uniform(-0.6, 0.6) + (math.pi / 2 if rng.random() < 0.35 else 0)
+        t = np.arange(0, rng.uniform(30, 85) * k, 2.0)
+        tint = COOL if rng.random() < 0.6 else WARM
+        lamps.add(u + np.cos(ang) * t + rng.normal(0, 0.6, len(t)), v + np.sin(ang) * t * 0.6 + rng.normal(0, 0.6, len(t)),
+                  tint, 0.9 * rng.lognormal(-0.2, 0.7, len(t)) * float(far_dim(v)))
+    for u, v in ((806, 806), (236, 388)):
+        stadium(lamps, rng, u, v, 11 * float(scale_at(v)))
+
+
+HUBS = [(70, 205, 90), (235, 300, 110), (430, 345, 100), (575, 362, 80), (800, 425, 90), (985, 470, 90), (40, 430, 90),
+        (170, 790, 130), (420, 880, 80), (705, 850, 110), (945, 800, 100), (330, 1030, 90), (640, 985, 120),
+        (860, 1050, 80), (50, 945, 90), (1040, 625, 90), (240, 40, 130), (640, 45, 170), (890, 75, 140), (1060, 120, 110)]
+
+
 def land():
     rng = np.random.default_rng(20261227)
     lamps = Lamps()
+    # where the roads run, first: the suburbs grow along them
+    hubs = [(u, v) for u, v, _ in HUBS]
+    lanes = []
+    for i, (u, v) in enumerate(hubs):
+        near = sorted(range(len(hubs)), key=lambda j: math.dist(hubs[i], hubs[j]))[1:4]
+        for j in near:
+            if j > i or rng.random() < 0.4:
+                lanes.append(wander(rng, hubs[i], hubs[j], 4, 0.3))
+    for _ in range(42):
+        i = int(rng.integers(len(hubs)))
+        u, v = hubs[i]
+        k = float(scale_at(v))
+        lanes.append(wander(rng, hubs[i], (u + rng.normal(0, 230) * k, v + rng.normal(0, 120) * k), 4, 0.4))
+    raster = np.zeros((H, W))
+    for line in lanes + CONVOYS[:3] + CONVOYS[4:]:
+        q, _ = spline(line, 2.0)
+        i, j = (q[:, 0] - LEFT).astype(int), (q[:, 1] - TOP).astype(int)
+        ok = (i >= 0) & (i < W) & (j >= 0) & (j < H)
+        raster[j[ok], i[ok]] = 1.0
+    town = Town()
+    town.build(raster, HUBS)
 
-    # the great roads first: motorways in pairs of carriageways, then the country roads
-    for i, road in enumerate(CONVOYS):
+    blocks(lamps, town, rng)
+    roofs(lamps, town, rng)
+
+    drawn = []
+    # motorways in pairs of carriageways
+    for i, line in enumerate(CONVOYS):
         if i == 3:
             continue
-        e = (2.3, 1.5, 1.7, 0, 1.3)[i]
-        street(lamps, road, 7.5, SODIUM if i != 2 else WARM, e, rng, jitter=0.35, drop=0.04, dim_band=0.55)
-        if i == 0:
-            street(lamps, [(x + 1, y + 6) for x, y in road], 9.0, SODIUM, e * 0.55, rng, jitter=0.35, dim_band=0.55)
+        e = (1.7, 0.95, 1.05, 0, 1.0)[i]
+        drawn.append(road(lamps, rng, line, e, SODIUM if i != 2 else WARM, width=2.0 if i in (0, 2) else 0.0,
+                          gap=8.0, unbroken=1.0))
+    for n, line in enumerate(lanes):
+        tint = (SODIUM, SODIUM, WARM, COOL)[rng.integers(4)]
+        drawn.append(road(lamps, rng, line, rng.uniform(0.3, 1.0), tint, gap=rng.uniform(5, 11), unbroken=rng.uniform(0.35, 1.0),
+                          suburb=1.0 if n % 3 == 0 else 0.0))
+    # the far shore's promenade and the quays
+    road(lamps, rng, [(u, float(shore(FAR_SHORE, u)) - 3) for u in range(200, 1141, 36)], 1.3, SODIUM, over_water=True, gap=5.0)
+    road(lamps, rng, [(u, float(shore(NEAR_SHORE, u)) + 4) for u in range(-60, 1141, 30)], 1.3, SODIUM, over_water=True, gap=6.0)
+    heroes(lamps, town, rng, drawn)
 
-    hubs = [(70, 210), (230, 300), (420, 335), (560, 345), (760, 410), (980, 470), (40, 420), (180, 780), (430, 868), (700, 845),
-            (930, 800), (330, 1010), (620, 990), (840, 1040), (60, 930), (1040, 620), (250, 60), (120, 40)]
-    for _ in range(30):
-        i = int(rng.integers(len(hubs)))
-        near = sorted(range(len(hubs)), key=lambda j: math.dist(hubs[i], hubs[j]))[1:5]
-        j = near[int(rng.integers(len(near)))]
-        street(lamps, wander(rng, hubs[i], hubs[j], 5, 0.22), rng.uniform(8, 14), kind_of(rng, (0.6, 0.25, 0.15)),
-               rng.uniform(0.55, 1.3), rng, drop=0.14)
-
-    for _ in range(26):
-        a = (rng.uniform(-60, 1140), rng.uniform(385, 760))
-        b = (a[0] + rng.normal(0, 190), a[1] + rng.normal(0, 90))
-        street(lamps, wander(rng, a, b, 5, 0.45), rng.uniform(7, 12), kind_of(rng), rng.uniform(0.5, 1.1), rng, drop=0.2,
-               glow=0.10, dim_band=0.62)
-
-    # towns: round the hubs, and scattered where the land lets them
-    for u, v in hubs:
-        town(lamps, rng, u + rng.normal(0, 12), v + rng.normal(0, 10), rng.uniform(38, 74) * scale_at(v),
-             rng.uniform(0.7, 1.35) * (0.8 if v > 850 else 1.0))
-    made = 0
-    while made < 150:
-        u, v = rng.uniform(-60, 1140), rng.uniform(-30, 1140)
-        if water(u, v) or park(u, v):
-            continue
-        made += 1
-        outer = 1.0 if (v < 190 or v > 880 or abs(u - 540) > 440) else 0.5
-        town(lamps, rng, u, v, rng.uniform(13, 38) * scale_at(v), rng.uniform(0.3, 0.9), suburb=outer, houses=0.8)
-    # farms, lone lamps, lanes
-    n = 5200
-    u, v = rng.uniform(-60, 1140, n), rng.uniform(-40, 1160, n)
-    ok = fbm(patch, u / 90.0, v / 70.0) > 0.47
-    n = int(ok.sum())
-    tint = np.array((SODIUM, WARM, COOL))[rng.choice(3, n, p=(0.45, 0.3, 0.25))]
-    lay(lamps, u[ok], v[ok], tint, rng.lognormal(-1.3, 0.85, n), rng, dim_band=0.5, suburb=1.0)
-    for _ in range(90):
-        a = (rng.uniform(-60, 1140), rng.uniform(-30, 1140))
-        b = (a[0] + rng.normal(0, 90), a[1] + rng.normal(0, 55))
-        street(lamps, wander(rng, a, b, 3, 0.35), rng.uniform(7, 16), kind_of(rng), rng.uniform(0.16, 0.45), rng, drop=0.3,
-               suburb=1.0)
-
-    for u, v, r, c in ((318, 884, 11, WARM), (722, 934, 9, SODIUM), (884, 432, 8, SODIUM), (196, 342, 8, WARM)):
-        roundabout(lamps, rng, u, v, r * scale_at(v), c, 1.6)
-
-    # the far shore's city, small and thick, and the island
-    for _ in range(46):
-        u = rng.uniform(150, 1100)
-        v = float(shore(FAR_SHORE, u)) - rng.uniform(4, 55)
-        if v > -20:
-            town(lamps, rng, u, v, rng.uniform(9, 30), rng.uniform(0.4, 1.1), suburb=0.6)
-    street(lamps, [(u, float(shore(FAR_SHORE, u)) - 3) for u in range(200, 1141, 60)], 6.0, SODIUM, 1.2, rng, allow_water=True)
-    town(lamps, rng, ISLAND[0], ISLAND[1], 36, 0.9, WARM)
-    # quays along the near shore
-    street(lamps, [(u, float(shore(NEAR_SHORE, u)) + 5) for u in range(-60, 1141, 34)], 6.5, SODIUM, 1.25, rng, drop=0.16)
-
+    # the island
+    n = 420
+    a, b = rng.normal(0, 0.42, n), rng.normal(0, 0.42, n)
+    ok = a * a + b * b < 0.8
+    lamps.add(ISLAND[0] + a[ok] * ISLAND[2], ISLAND[1] + b[ok] * ISLAND[3], WARM, 0.14 * rng.lognormal(0, 1.0, int(ok.sum())))
     harbour(lamps, rng)
     bridge(lamps, rng)
     # ships lying off
     for u, v, n in ((250, 118, 9), (786, 205, 14), (1012, 290, 7), (505, 205, 5), (130, 62, 6)):
         t = np.linspace(-n, n, n)
-        lamps.add(u + t, v + t * 0.16 + rng.normal(0, 0.5, n), WARM, rng.lognormal(-0.5, 0.5, n))
-        lamps.add(u - n * 0.7, v - 3.0, COOL, 3.0)
-
-    # the colon: two round quarters, each a ring road with spokes
+        lamps.add(u + t, v + t * 0.16 + rng.normal(0, 0.5, n), WARM, rng.lognormal(-1.4, 0.7, n))
+        lamps.add(u - n * 0.7, v - 3.0, COOL, 2.5)
     for cu, cv in COLON:
-        for rr, e in ((28.0, 1.7), (17.0, 1.15), (7.0, 1.0)):
-            a = np.arange(0, 2 * math.pi, 4.6 / rr) + rng.random()
-            lamps.add(cu + np.cos(a) * rr + rng.normal(0, 0.6, len(a)), cv + np.sin(a) * rr * 0.92 + rng.normal(0, 0.6, len(a)),
-                      SODIUM, e * rng.lognormal(0.2, 0.3, len(a)))
-        for a in np.arange(0, 6.28, 0.82) + rng.random():
-            t = np.arange(3, 37, 4.5)
-            lamps.add(cu + math.cos(a) * t + rng.normal(0, 0.6, len(t)), cv + math.sin(a) * t * 0.92, WARM,
-                      0.95 * rng.lognormal(0, 0.3, len(t)))
-        n = 170
-        rad, ang = np.abs(rng.normal(0, 17, n)), rng.uniform(0, 6.283, n)
-        lamps.add(cu + rad * np.cos(ang), cv + rad * np.sin(ang), WARM, rng.lognormal(-1.1, 0.7, n))
-        lamps.add(cu, cv, COOL, 7.0)
+        old_town(lamps, rng, cu, cv)
     return lamps
 
 
@@ -469,6 +592,9 @@ def harbour(lamps, rng):
 
 def bridge(lamps, rng):
     q, s = spline(BRIDGE[:4])
+    at = np.arange(0, s[-1], 0.9)
+    x, y, dx, dy = along(q, s, at)
+    lamps.add(x, y, WARM, 0.22 * np.clip(3.0 * fbm(patch, at / 30.0, at * 0) - 0.7, 0.2, 1.6))
     at = np.arange(0, s[-1], 6.4)
     x, y, dx, dy = along(q, s, at)
     lamps.add(x, y, WARM, 1.9 * rng.lognormal(0, 0.18, len(at)))
@@ -490,6 +616,10 @@ def ground_light(lamps):
     u, v, c, e, tag = lamps.all()
     pts = splat(u, v, c, e, W, H, LEFT, TOP)
     light = lens(pts)
+    # the far side lies in thicker air: softer
+    yy_ = np.arange(H) + TOP + 0.5
+    hazy = smooth(330.0, 30.0, yy_)[:, None, None]
+    light = light * (1 - hazy * 0.75) + blur(light, 1.1) * hazy * 0.75
     # what the water throws back: each lamp by the shore drawn down into a broken streak
     yy, xx = np.mgrid[0:H, 0:W]
     wet = water(xx + LEFT + 0.5, yy + TOP + 0.5)
@@ -510,8 +640,8 @@ def tone(wet):
     yy, xx = np.mgrid[0:H, 0:W]
     u, v = xx + LEFT + 0.5, yy + TOP + 0.5
     x, z = world(u, v)
-    fields = fbm(Noise(61), x * 30.0, z * 30.0, 5)
-    hills = fbm(Noise(62), x * 8.0, z * 8.0, 6)
+    fields = fbm(Noise(61), x / 45.0, z / 45.0, 5)
+    hills = fbm(Noise(62), x / 620.0 * 4.0, z / 620.0 * 4.0, 6)
     ridge = np.zeros_like(hills)
     ridge[2:, 2:] = hills[2:, 2:] - hills[:-2, :-2]
     out = 0.42 + 0.55 * (fields - 0.5) + 4.0 * ridge
@@ -563,104 +693,89 @@ def figure(place, d):
              for line in strokes(d)]
     total = sum(s[-1] for _, s in lines)
     main = SODIUM if rng.random() < 0.6 else WARM
-    # how far every place of the cell is from the figure's roads
+    other = WARM if main is SODIUM else SODIUM
     yy, xx = np.mgrid[0:CELL_H, 0:CELL_W]
     every = np.vstack([q for q, _ in lines])[::2]
     far = np.full(xx.shape, 1e9)
     for px, py in every:
         far = np.minimum(far, (xx + left - px) ** 2 + (yy + top - py) ** 2)
     far = np.sqrt(far)
-    edge = Noise(int(rng.integers(1 << 30)))
-    half = 19.0 + (fbm(edge, xx / 30.0, yy / 30.0) - 0.5) * 17.0 + (fbm(edge, xx / 8.0 + 9, yy / 8.0) - 0.5) * 9.0
+    warp = Noise(int(rng.integers(1 << 30)))
 
-    def depth(x, y):
+    def dist(x, y):
         i = np.clip((x - left).astype(int), 0, CELL_W - 1)
         j = np.clip((y - top).astype(int), 0, CELL_H - 1)
-        return far[j, i] - half[j, i]
+        return far[j, i]
 
-    def keep_by(d):
-        """All inside the district, few past its ragged edge."""
-        return rng.random(len(d)) < np.where(d < 0, 1.0, np.exp(-d / 3.5) * 0.55)
-
-    def put(x, y, colour, energy, jitter=0.45):
+    def put(x, y, colour, energy, jitter=0.35):
         n = len(x)
-        lamps.add(x + rng.normal(0, jitter, n), y + rng.normal(0, jitter, n), colour, energy * rng.lognormal(-0.12, 0.55, n))
+        lamps.add(x + rng.normal(0, jitter, n), y + rng.normal(0, jitter, n), colour, energy)
 
-    warp = Noise(int(rng.integers(1 << 30)))
-    turn0 = rng.uniform(-0.5, 0.5)
-    # two grids that were laid out at different times, meeting at a crooked seam
-    seam = Noise(int(rng.integers(1 << 30)))
-    for part, turn in enumerate((turn0, turn0 + rng.uniform(0.35, 0.75))):
-        ca, sa = math.cos(turn), math.sin(turn)
-        for axis, gap in ((0, rng.uniform(8.0, 9.5)), (1, rng.uniform(10.0, 13.0))):
-            line = -230.0 + rng.uniform(0, gap)
-            while line < 230.0:
-                main_street = rng.random() < 0.13
-                t = np.arange(-230.0, 230.0, 3.0 if main_street else 3.7)
-                a, b = (np.full(len(t), line), t) if axis == 0 else (t, np.full(len(t), line))
-                x = cu + a * ca - b * sa + (fbm(warp, a / 50.0, b / 50.0) - 0.5) * 16
-                y = cv + a * sa + b * ca + (fbm(warp, a / 50.0 + 7, b / 50.0) - 0.5) * 16
-                mine = (fbm(seam, x / 60.0, y / 60.0) > 0.5) == bool(part)
-                built = fbm(seam, x / 13.0 + 30, y / 13.0) > 0.30
-                d = depth(x, y)
-                ok = mine & (built | main_street) & keep_by(d) & (x > left) & (x < left + CELL_W) & (y > top) & (y < top + CELL_H)
-                colour = main if rng.random() < 0.7 else (WARM if rng.random() < 0.6 else COOL)
-                put(x[ok], y[ok], colour, 2.3 if main_street else 1.05)
-                if main_street or rng.random() < 0.35:
-                    fine = np.arange(-230.0, 230.0, 1.2)
-                    a, b = (np.full(len(fine), line), fine) if axis == 0 else (fine, np.full(len(fine), line))
-                    x = cu + a * ca - b * sa + (fbm(warp, a / 50.0, b / 50.0) - 0.5) * 16
-                    y = cv + a * sa + b * ca + (fbm(warp, a / 50.0 + 7, b / 50.0) - 0.5) * 16
-                    d = depth(x, y)
-                    ok = ((fbm(seam, x / 60.0, y / 60.0) > 0.5) == bool(part)) & (d < 1.0) & (x > left) & (x < left + CELL_W)
-                    put(x[ok], y[ok], colour, 0.26 if main_street else 0.11, 0.25)
-                line += gap * rng.uniform(0.8, 1.25)
-    # the old through road: here and there along each stroke, never the whole of it
     for q, s in lines:
-        at = np.arange(0, s[-1], 4.0)
-        x, y, dx, dy = along(q, s, at)
-        o = (fbm(warp, at / 25.0, np.full(len(at), 3.0)) - 0.5) * 22
-        ok = fbm(warp, at / 40.0, np.full(len(at), 9.0)) > 0.42
-        put((x - dy * o)[ok], (y + dx * o)[ok], main, 3.4)
-        for side in (-15.0, 15.0):
-            fine = np.arange(0, s[-1], 3.4)
-            x, y, dx, dy = along(q, s, fine)
-            o = side + (fbm(warp, fine / 28.0, np.full(len(fine), side)) - 0.5) * 9
-            ok = fbm(warp, fine / 34.0, np.full(len(fine), side + 40.0)) > 0.46
-            put((x - dy * o)[ok], (y + dx * o)[ok], main if side < 0 else WARM, 2.0)
-        # roads that leave the district and thin out into the country
-        for _ in range(int(s[-1] / 55)):
+        # an avenue down each side of the stroke, nearly unbroken, and a quieter street between them
+        for o0, strong, tint in ((-15.0, 1.0, main), (14.0, 0.72, main if rng.random() < 0.6 else other), (-1.0, 0.28, other)):
+            for step, base in ((0.8, 0.55), (4.5, 2.2)):
+                at = np.arange(0, s[-1], step)
+                x, y, dx, dy = along(q, s, at)
+                o = o0 + (fbm(warp, at / 30.0, at * 0 + o0) - 0.5) * 7.0
+                run = np.clip(2.6 * fbm(warp, at / 27.0, at * 0 + 50 + o0, 3) - 0.60, 0.30, 1.9)
+                e = base * strong * run * 1.25
+                if step > 1:
+                    e = e * rng.lognormal(-0.3, 0.85, len(at))
+                put(x - dy * o, y + dx * o, tint, e, 0.45)
+        # fine cross streets, each a little askew
+        at = 2.0
+        while at < s[-1]:
+            x, y, dx, dy = along(q, s, np.array([at]))
+            tilt = rng.normal(0, 0.14)
+            nx, ny = -dy[0] * math.cos(tilt) - dx[0] * math.sin(tilt), dx[0] * math.cos(tilt) - dy[0] * math.sin(tilt)
+            lo, hi = -rng.uniform(19, 26), rng.uniform(19, 26)
+            if rng.random() < 0.12:
+                lo *= 1.7
+            if rng.random() < 0.12:
+                hi *= 1.7
+            t = np.arange(lo, hi, 3.0)
+            edge = np.clip(1.0 - (np.abs(t) - 18.0) / 16.0, 0.15, 1.0)
+            tint = main if rng.random() < 0.7 else (other if rng.random() < 0.6 else COOL)
+            loud = rng.lognormal(-0.2, 0.55)
+            put(x[0] + nx * t, y[0] + ny * t, tint, 0.85 * loud * edge * rng.lognormal(-0.2, 0.8, len(t)))
+            fine = np.arange(lo, hi, 0.9)
+            put(x[0] + nx * fine, y[0] + ny * fine, tint, 0.22 * loud * np.clip(1.0 - (np.abs(fine) - 18.0) / 16.0, 0.1, 1.0), 0.15)
+            at += rng.uniform(6.5, 10.5)
+        # roads that leave and fray into the suburbs, with small quarters along them
+        for _ in range(int(s[-1] / 46)):
             x, y, dx, dy = along(q, s, np.array([rng.uniform(8, s[-1] - 8)]))
             side = rng.choice((-1.0, 1.0))
-            ang = math.atan2(dx[0] * side, -dy[0] * side) + rng.normal(0, 0.6)
-            px, py = x[0] + math.cos(ang) * 20, y[0] + math.sin(ang) * 20
-            for i in range(int(rng.integers(4, 12))):
-                ang += rng.normal(0, 0.22)
-                px, py = px + math.cos(ang) * 4.6, py + math.sin(ang) * 4.6
-                lamps.add(px + rng.normal(0, 0.6), py + rng.normal(0, 0.6), main, 0.7 * math.exp(-i / 5.0) * rng.lognormal(0, 0.5))
-    # roofs and yards, thick in the district and ragged past it
-    n = 9000
+            ang = math.atan2(dx[0] * side, -dy[0] * side) + rng.normal(0, 0.55)
+            px, py = x[0] + math.cos(ang) * 17, y[0] + math.sin(ang) * 17
+            for i in range(int(rng.integers(10, 30))):
+                ang += rng.normal(0, 0.16)
+                px, py = px + math.cos(ang) * 2.2, py + math.sin(ang) * 2.2
+                fade = math.exp(-i / 9.0)
+                lamps.add(px, py, main, 0.20 * fade * rng.lognormal(0, 0.8))
+                if i % 4 == 0:
+                    t = np.arange(-rng.uniform(3, 11), rng.uniform(3, 11), 3.0)
+                    put(px - math.sin(ang) * t, py + math.cos(ang) * t, WARM, 0.16 * fade * rng.lognormal(-0.2, 0.8, len(t)))
+    # roofs: thick under the streets, ragged past them
+    n = 24000
     x, y = left + rng.uniform(0, CELL_W, n), top + rng.uniform(0, CELL_H, n)
-    d = depth(x, y)
-    ok = (rng.random(n) < np.where(d < -4, 1.0, np.exp(-(d + 4) / 5.0))) & (fbm(seam, x / 11.0, y / 11.0 + 50) > 0.33)
+    d = dist(x, y)
+    clump = fbm(warp, x / 13.0, y / 13.0)
+    ok = (rng.random(n) < np.where(d < 18, 0.8, np.exp(-(d - 18) / 7.0) * 0.8)) & (clump > 0.40)
     m = int(ok.sum())
-    tint = np.array((SODIUM, WARM, COOL))[rng.choice(3, m, p=(0.42, 0.40, 0.18))]
-    lamps.add(x[ok], y[ok], tint, 0.34 * rng.lognormal(0, 0.8, m))
-    # the district's own glow off its ground
-    n = 2500
-    x, y = left + rng.uniform(0, CELL_W, n), top + rng.uniform(0, CELL_H, n)
-    ok = depth(x, y) < 0
-    lamps.add(x[ok], y[ok], SODIUM, 0.42)
-    # white yards, a sign or two
-    for _ in range(int(total / 34)):
+    tint = np.array((SODIUM, WARM, COOL))[rng.choice(3, m, p=(0.45, 0.40, 0.15))]
+    lamps.add(x[ok], y[ok], tint, 0.17 * rng.lognormal(-0.1, 1.0, m))
+    # junctions, yards, a sign or two: a few very bright
+    for _ in range(int(total / 30)):
         q, s = lines[rng.integers(len(lines))]
         x, y, dx, dy = along(q, s, np.array([rng.uniform(0, s[-1])]))
-        o = rng.uniform(-14, 14)
-        m = int(rng.integers(2, 7))
-        tint = (COOL, COOL, WARM, GREEN, BLUE)[rng.choice(5, p=(0.42, 0.2, 0.22, 0.08, 0.08))]
-        lamps.add(x - dy * o + rng.normal(0, 2.4, m), y + dx * o + rng.normal(0, 1.7, m), tint, rng.uniform(1.2, 3.6))
+        o = (-15.0, 14.0, -1.0)[rng.integers(3)]
+        tint = (COOL, WARM, SODIUM)[rng.choice(3, p=(0.4, 0.4, 0.2))]
+        lamps.add(x - dy * o, y + dx * o, tint, min(2.4 * (1 + rng.pareto(1.6)), 12.0))
+        m = int(rng.integers(2, 6))
+        lamps.add(x - dy * o + rng.normal(0, 2.4, m), y + dx * o + rng.normal(0, 1.7, m), tint, 0.4 * rng.lognormal(0, 0.6, m))
     u, v, c, e, _ = lamps.all()
-    light = lens(splat(u, v, c, e * 1.2, CELL_W, CELL_H, left, top), 0.05)
+    light = lens(splat(u, v, c, e, CELL_W, CELL_H, left, top), 0.11)
     # the edges of the cell give nothing, so no square is ever seen
     yy, xx = np.mgrid[0:CELL_H, 0:CELL_W]
     ex = np.clip(np.minimum(xx, CELL_W - 1 - xx) / 22.0, 0, 1)

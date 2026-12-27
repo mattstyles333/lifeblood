@@ -57,8 +57,8 @@ for p in range(4):
 ground = np.load(bake / 'ground.npy')
 aux = np.load(bake / 'aux.npy')
 yy, xx = np.mgrid[0:L.H, 0:L.W]
-near = smooth(150, 10, rim[None, :] - (yy + L.TOP))[..., None]
-soft = L.blur(ground.astype(np.float64), 2.6)
+near = smooth(90, 6, rim[None, :] - (yy + L.TOP))[..., None]
+soft = L.blur(ground.astype(np.float64), 1.6)
 ground = ground * (1 - near) + soft * near
 rgb = root(ground)
 rgb[rgb < 0.02] = 0
@@ -97,6 +97,39 @@ def scratch(n, long_, lum, thick):
         np.add.at(out, (py[ok].astype(int), px[ok].astype(int)), lum * fade[ok] * rng.uniform(0.4, 1.3))
     return L.blur(out, thick)
 
+
+# the sill: years of bags and elbows on it, and the city's light falling on it from the pane
+spill = L.blur(ground.astype(np.float64), 14.0)
+along_rim = np.array([spill[int(np.clip(rim[u + 60] - 60 - L.TOP, 0, L.H - 1)), u + 60] for u in range(1080)])
+along_rim = L.blur(np.tile(along_rim.sum(-1) / 3, (9, 1)), 40.0)[4]
+along_rim = 0.55 + 0.45 * along_rim / max(along_rim.max(), 1e-6)
+d_rim = v - edge
+ledge = a * smooth(34, 60, d_rim) * (1 - smooth(150, 176, d_rim))
+lum = colour.mean(-1)
+
+
+def sill_marks(n, long_, lum_, thick, slope):
+    out = np.zeros((FRAME_H, 1080))
+    for _ in range(n):
+        x = rng.uniform(0, 1080) if rng.random() < 0.5 else rng.uniform(640, 1080)
+        y = np.interp(x + 60, np.arange(-60, 1140), rim) - FRAME_TOP + rng.uniform(55, 165)
+        ang = math.atan(np.interp(x + 66, np.arange(-60, 1140), rim) / 12 - np.interp(x + 54, np.arange(-60, 1140), rim) / 12) + rng.normal(0, slope)
+        k = int(rng.uniform(0.25, 1.0) * long_)
+        s = np.arange(k)
+        px, py = x + np.cos(ang) * s, y + np.sin(ang) * s + rng.normal(0, 0.012) * s * s / 4
+        ok = (px >= 0) & (px < 1079) & (py >= 0) & (py < FRAME_H - 1)
+        np.add.at(out, (py[ok].astype(int), px[ok].astype(int)), lum_ * np.sin(math.pi * (s + 0.5) / max(k, 1))[ok] * rng.lognormal(0, 0.6))
+    return L.blur(out, thick)
+
+
+worn = sill_marks(520, 46, 0.20, 0.55, 0.45) + sill_marks(46, 150, 0.22, 0.6, 0.15)
+dents = sill_marks(120, 22, 0.55, 1.1, 1.2)
+scuff = np.clip(L.fbm(L.Noise(91), fx / 26.0, v / 9.0, 5) - 0.52, 0, 1) * 3.0
+specks = (rng.random((FRAME_H, 1080)) > 0.9965) * rng.uniform(0.2, 1.0, (FRAME_H, 1080))
+colour = colour * (1 - np.clip(dents * 0.8, 0, 0.6) * ledge)[..., None]
+light_on = np.exp(-np.clip(d_rim - 40, 0, None) / 75.0) * along_rim[fx] * ledge
+colour = colour + ((worn + scuff * 0.13 + specks * 0.3) * (0.25 + 1.6 * np.sqrt(lum)) * light_on * 0.75)[..., None] * np.array((1.0, 0.80, 0.56))
+colour = colour + (light_on * (0.028 + 0.05 * lum))[..., None] * np.array((1.0, 0.64, 0.32))
 
 marks = scratch(260, 40, 0.11, 0.55) + scratch(14, 130, 0.13, 0.6)
 # the rim mirrored once, faintly, in the outer pane

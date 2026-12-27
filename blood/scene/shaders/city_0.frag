@@ -29,11 +29,17 @@ float noise2(vec2 p) {
 
 vec4 art(vec2 texel) { return textureLod(baked, texel / ART_SIZE, 0.0); }
 
+// The same, leaning to the nearest art px, so a lamp one px across stays one px while the land drifts.
+vec4 sharp(vec2 texel) {
+    vec2 q = texel - 0.5;
+    return art(floor(q) + smoothstep(vec2(0.2), vec2(0.8), fract(q)) + 0.5);
+}
+
 // The light of figure d at place i, and when its block switches.
 vec4 figure(int i, int d, vec2 g) {
     vec2 q = g - vec2(PLACES[i], MID_V) + 0.5 * CELL_;
     if (d > 9 || any(lessThan(q, vec2(0.5))) || any(greaterThan(q, CELL_ - 0.5))) return vec4(0.0);
-    vec4 s = art(vec2(float(d), float(i)) * CELL_ + q);
+    vec4 s = sharp(vec2(float(d), float(i)) * CELL_ + q);
     return vec4(s.rgb * s.rgb * LIGHT_MOST, s.a);
 }
 
@@ -61,7 +67,7 @@ vec3 lamps(vec2 g) {
     vec2 q = g - LAND;
     vec3 sum = vec3(0.0);
     if (all(greaterThan(q, vec2(0.5))) && all(lessThan(q, vec2(1199.5)))) {
-        vec4 s = art(q + vec2(0.0, 1520.0));
+        vec4 s = sharp(q + vec2(0.0, 1520.0));
         sum = s.rgb * s.rgb * LIGHT_MOST * mix(1.0, f.own[5].x, s.a);
     }
     return sum + figures(g);
@@ -70,25 +76,42 @@ vec3 lamps(vec2 g) {
 // Light as the eye would see it on the screen.
 vec3 shown(vec3 light) { return pow(1.0 - exp(-light * 2.6), vec3(1.0 / 1.4)); }
 
-// Working agents: each a line of headlights running along its road.
+// Working agents: each a train of light running along its road, a soft warm-white head and a short trail that bends
+// with the road. Further off it is smaller.
 vec3 convoys(vec2 g, float time) {
     vec3 sum = vec3(0.0);
     int agents = min(int(f.own[4].y + 0.5), 5);
     for (int i = 0; i < agents; i++) {
         vec4 box = ROAD_BOX[i];
         if (any(lessThan(g, box.xy)) || any(greaterThan(g, box.zw))) continue;
-        float head = fract(time * 34.0 / ROAD_LONG[i] + 0.55 + 0.23 * float(i)) * 1.1;
-        for (int k = 0; k < 7; k++) {
-            float s = head - float(k) * 13.0 / ROAD_LONG[i];
-            if (s < 0.0 || s > 1.0) continue;
-            float at = s * 22.999;
+        float head = fract(time * 30.0 / ROAD_LONG[i] + 0.55 + 0.23 * float(i)) * 1.16;
+        float size = clamp((g.y + 260.0) / 828.0, 0.55, 1.35);
+        vec2 last = vec2(0.0);
+        bool had = false;
+        float trail = 0.0, front = 0.0;
+        for (int k = 0; k <= 10; k++) {
+            float s = head - float(k) * 11.0 * size / ROAD_LONG[i];
+            float at = clamp(s, 0.0, 1.0) * 22.999;
             int j = i * 24 + int(at);
-            vec2 d = g - mix(ROADS[j], ROADS[j + 1], fract(at));
-            float r = dot(d, d);
-            if (r > 900.0) continue;
-            float lead = 1.0 - 0.075 * float(k);
-            sum += vec3(0.86, 0.93, 1.0) * lead * (1.5 * exp(-r / 5.0) + 0.09 * exp(-r / 90.0));
+            vec2 here = mix(ROADS[j], ROADS[j + 1], fract(at));
+            if (s < 0.0 || s > 1.0) { had = false; continue; }
+            if (k == 0) {
+                vec2 d = g - here;
+                float r = dot(d, d) / (size * size);
+                if (r < 900.0) front = exp(-r / 9.0) + 0.11 * exp(-r / 110.0);
+            }
+            if (had) {
+                vec2 along_ = here - last, d = g - last;
+                float t = clamp(dot(d, along_) / max(dot(along_, along_), 0.001), 0.0, 1.0);
+                vec2 off = d - along_ * t;
+                float r = dot(off, off) / (size * size);
+                float fade = 1.0 - (float(k) - 1.0 + t) / 10.0;
+                if (r < 100.0) trail = max(trail, fade * fade * (exp(-r / 3.2) + 0.07 * exp(-r / 24.0)));
+            }
+            last = here;
+            had = true;
         }
+        sum += vec3(1.0, 0.91, 0.78) * (2.6 * front + 0.75 * trail);
     }
     return sum;
 }
@@ -185,8 +208,9 @@ void main() {
     if (f.pet.w > 0.5) {
         vec2 feet = (vec2(f.counts.w * f.screen.x, f.pet.x * f.screen.y) - f.own[0].xy) * each;
         float tall = f.pet.y * f.screen.y * each;
-        vec2 d = (p - feet - vec2(-0.14 * tall, -1.0)) / (tall * vec2(0.62, 0.12));
-        c *= 1.0 - 0.75 * exp(-dot(d, d));
+        vec2 d = (p - feet - vec2(0.16 * tall, -1.0)) / (tall * vec2(0.72, 0.15));
+        vec2 under = (p - feet - vec2(0.0, -2.0)) / (tall * vec2(0.40, 0.07));
+        c *= (1.0 - 0.70 * exp(-dot(d, d))) * (1.0 - 0.85 * exp(-dot(under, under)));
     }
 
     c *= f.own[4].w;
