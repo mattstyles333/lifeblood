@@ -12,12 +12,12 @@
 /// What goes first when room runs out: the quote, then the coming lines from the last; the ask always stays.
 namespace next.home_voyage
 
-const SHIP_FOOT: f32 = 0.43
+const SHIP_FOOT: f32 = 0.438
 /// Where the pet's feet stand in the ship and its height, as parts of the window's height.
-const PET_FEET: f32 = 0.375
-const PET_TALL: f32 = 0.092
+const PET_FEET: f32 = 0.384
+const PET_TALL: f32 = 0.112
 /// The ship's middle across, as a part of the window's width.
-const SHIP_ACROSS: f32 = 0.5
+const SHIP_ACROSS: f32 = 0.54
 /// The figures' height at most, as a part of the window's.
 const CLOCK_TALL: f32 = 0.155
 /// The height of four figures and the colon for their width, at the tallest the scene sets them.
@@ -48,11 +48,32 @@ priv fn words<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, said: str, fon
     v.text_box(key, said, .Fill, .Hug, st)
 }
 
+/// The day said short, "Sat 26 Dec": each word of the shell's line past three letters is cut to three.
+priv fn short(line: str) -> str {
+    let out = ""
+    for word in line.split(" ") {
+        let chars: u64 = 0
+        let cut = word.len()
+        let number = false
+        let at: u64 = 0
+        for c in word.chars() {
+            if chars == 3 { cut = at; break }
+            if c >= 48u32 && c <= 57u32 { number = true }
+            chars += 1
+            at += if c < 128u32 { 1u64 } else if c < 2048u32 { 2u64 } else if c < 65536u32 { 3u64 } else { 4u64 }
+        }
+        if !out.is_empty() { out.push(" ") }
+        out.push(if number { word } else { word[0..cut] })
+    }
+    out
+}
+
 priv fn date_words(c: next.Ctx) -> str {
+    let said = short(c.model.line)
     match c.model.home.ringer {
-        "vibrate" => "${c.model.line} · Vibrate"
-        "silent" => "${c.model.line} · Silent"
-        _ => c.model.line.clone()
+        "vibrate" => "${said} · Vibrate"
+        "silent" => "${said} · Silent"
+        _ => said
     }
 }
 
@@ -154,7 +175,7 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
     let small = look.font(.Meta)
     // The detail shows only whole, and only with room.
     let told = !line.detail.is_empty() && used + small.line_height <= text_room && v.measure_text(line.detail, small) <= wide
-    let taken = std.num.min<f32>(wide, v.measure_text(said, font) + 2.0)
+    let taken = std.num.min<f32>(wide, widest(mut v, said, font, wide) + 2.0)
     v.col("margin", ui.Box { w: .Fill, h: .Fixed { pt: high_up }, justify: .End, pad: ui.Insets { left: LEFT, right: LEFT, bottom: 8.0 } }) { mut v =>
         kit.row(mut v, look, "row", "Needs you: ${line.text}${detail}${next.lines.and_more(left)}", .Tap { key: line.id.clone() }) { mut v =>
             v.col("wide", ui.Box { w: .Fill, h: .Hug }) { mut v =>
@@ -174,6 +195,21 @@ priv fn asking(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
             }
         }
     }
+}
+
+/// How far the longest line of `said` reaches when it wraps in `wide`: the question's mark ends where its words do, so
+/// that the great world may rise past their right.
+priv fn widest(mut v: ui.View<next.lines.Msg>, said: str, font: ui.Font, wide: f32) -> f32 {
+    let line = ""
+    let most: f32 = 0.0
+    for word in said.split(" ") {
+        let longer = if line.is_empty() { "${word}" } else { "${line} ${word}" }
+        if !line.is_empty() && v.measure_text(longer, font) > wide {
+            most = std.num.max<f32>(most, v.measure_text(line, font))
+            line = "${word}"
+        } else { line = longer }
+    }
+    std.num.max<f32>(most, v.measure_text(line, font))
 }
 
 priv fn coming_font(c: next.Ctx) -> ui.Font { face(std.num.min<f32>(c.look.pt(19.0), 30.0), c.look.title.face, 1.3) }
@@ -215,9 +251,10 @@ priv fn agents(c: next.Ctx, mut v: ui.View<next.lines.Msg>, high: f32) {
     v.col("agents", ui.Box { w: .Fill, h: .Fixed { pt: high }, align: .Start, justify: .End, pad: ui.Insets { left: LEFT } }) { mut v =>
         if shows {
             let font = face(look.pt(14.0), look.number.face, 1.3)
-            let across = std.num.max<f32>(c.width * 0.22, 80.0)
+            let said = if c.working == 1 { "1 agent working" } else { "${c.working} agents working" }
+            let across = std.num.min<f32>(v.measure_text(said, font) + 2.0, c.width * 0.42)
             v.col("mark_working", ui.Box { w: .Fixed { pt: across }, h: .Hug }) { mut v =>
-                words(mut v, look, "words", if c.working == 1 { "1 agent working" } else { "${c.working} agents working" }, font, look.ink)
+                words(mut v, look, "words", said, font, look.ink)
             }
         }
     }
@@ -242,7 +279,6 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let room = if needs { std.num.max<f32>(under - ask_least(c, mut v, home.lines[shown[0]].text), 0.0) } else { under }
     let font = coming_font(c)
     let wide = c.width * COMING - LEFT
-    let big = large(c)
     let first: u64 = if needs { 1 } else { 0 }
     let highs: Vec<f32> = []
     let used: f32 = 0.0
@@ -250,7 +286,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let line = home.lines[shown[k]]
         let two_high = std.num.max<f32>(kit.TOUCH, font.line_height * 2.0 + 2.0)
         let one_high = std.num.max<f32>(kit.TOUCH, font.line_height + 4.0)
-        let high = if big && v.measure_text(line.text, font) > wide && used + two_high <= room + 0.5 { two_high } else { one_high }
+        let high = if v.measure_text(line.text, font) > wide && used + two_high <= room + 0.5 { two_high } else { one_high }
         if used + high > room + 0.5 { break }
         highs.push(high)
         used += high
@@ -265,7 +301,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let quoting = !quote.is_empty() && !needs && look.pt(15.0) <= 19.5 && quote_lines <= 4.0 && used + quote_high + 16.0 <= room
     let spare = std.num.max<f32>(room - used - (if quoting { quote_high + 16.0 } else { 0.0 }), 0.0)
     // With nothing asking, the lines stand well apart, as worlds on the way do.
-    let apart = if needs { 0.0 } else { std.num.min<f32>(spare / std.num.max<f32>(count.to_f32(), 1.0), 34.0) }
+    let apart = if needs { 0.0 } else { std.num.min<f32>(spare / std.num.max<f32>(count.to_f32(), 1.0), 16.0) }
 
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if next.lines.shows(c) {
@@ -293,7 +329,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
             let above = std.num.max<f32>(floor - (if next.lines.shows(c) && count > 0 { ship_foot + used + apart * count.to_f32() } else { ship_foot }) - quote_high - 8.0, 0.0)
             v.spacer("room", .Fill, .Fixed { pt: above })
             kit.enter(mut v, look, "arrival", 0, v.spring("quote", 1.0, look.enter)) { mut v =>
-                v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.col("mark_floor", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     v.col("margin", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: LEFT, right: c.width - LEFT - quote_wide, bottom: 8.0 } }) { mut v =>
                         let said = next.lines.fit(mut v, "“${quote}”", body, quote_wide, quote_lines.to_u64())
                         kit.text(mut v, look, "words", .Body, said)
