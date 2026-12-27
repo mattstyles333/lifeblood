@@ -80,7 +80,8 @@ void main() {
         head *= min(reach, 1.0);
         float kept = 1.0 - smoothstep(reach - 0.10, reach + 0.04, along);
         float d = along - head;
-        float pulse = exp(-pow(d / (d > 0.0 ? 0.045 : 0.24), 2.0));
+        float q = d / (d > 0.0 ? 0.045 : 0.24);
+        float pulse = exp(-q * q);
         float grain = min(cover * 3.0, 1.0) * smoothstep(0.20, 0.75, glow);
         // the whole line stands out a little, so that it is seen between pulses
         c += vec3(1.0, 0.58, 0.19) * kept * (grain * (0.14 + 1.7 * pulse) + glow * (0.02 + 0.42 * pulse));
