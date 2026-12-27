@@ -22,6 +22,9 @@ pub struct PetLight {
     pub scene: [f32; 4]
 }
 
+/// Deep's number among the themes (`SCENE_DEEP` of host/scene.h once it is wired).
+priv const DEEP_KIND: u32 = 10
+
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
 fn pet_toward(x: f32, y: f32, z: f32) -> [f32; 4] { pet_vec(math.Vec3.new(x, y, z).normalize_or_zero()) }
@@ -122,6 +125,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: pet_vec(math.Vec3.new(0.50, 0.45, 0.42).lerp(math.Vec3.new(0.30, 0.21, 0.16), night))
             ground: pet_vec(math.Vec3.new(0.26, 0.19, 0.14).lerp(math.Vec3.new(0.24, 0.14, 0.08), night))
             left: none, right: none, scene: tag
+        }
+    } else if kind == DEEP_KIND {
+        // Black water: the beam from above and a little right is all there is, blue-white. No light behind him, so
+        // no ring at his outline.
+        PetLight {
+            key: pet_toward(0.50, 0.74, 0.46), rim: pet_toward(0.6, 0.6, -0.5)
+            key_colour: pet_vec(math.Vec3.new(0.74, 0.88, 1.0).scale(2.3 - 0.3 * night))
+            rim_colour: none
+            sky: pet_vec(math.Vec3.new(0.050, 0.075, 0.100)), ground: pet_vec(math.Vec3.new(0.012, 0.016, 0.022))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CAST {
         // A dim room: the window's warm light from up and left, the liquid's soft red from below and behind, and a side

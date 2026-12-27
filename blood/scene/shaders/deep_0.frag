@@ -22,38 +22,46 @@ float noise3(vec3 p) {
 }
 
 vec4 rock() {
-    vec3 p = v_at.xyz;
+    vec3 p = v_at.xyz / 1.33; // in the pet's own heights of the other themes
     vec3 n = normalize(v_head.xyz);
     vec3 w = pow(abs(n), vec3(3.0));
     w /= w.x + w.y + w.z;
-    const float SIZE = 0.46;
+    const float SIZE = 0.80;
     vec2 ax = p.zy * SIZE + 0.31, ay = p.xz * SIZE, az = p.xy * SIZE + 0.67;
     vec3 base = scan(0, ax) * w.x + scan(0, ay) * w.y + scan(0, az) * w.z;
     vec3 bx = scan(1, ax) * 2.0 - 1.0, by = scan(1, ay) * 2.0 - 1.0, bz = scan(1, az) * 2.0 - 1.0;
-    vec3 bent = normalize(n + 1.1 * (vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, by.y) * w.y + vec3(bz.x, bz.y, 0.0) * w.z));
+    // Pebbled basalt: two sizes of grit, each tipping the face its own way.
+    vec3 grit = vec3(noise3(p * 15.0), noise3(p * 15.0 + 19.0), noise3(p * 15.0 + 41.0)) - 0.5;
+    vec3 fine = vec3(noise3(p * 37.0), noise3(p * 37.0 + 7.0), noise3(p * 37.0 + 23.0)) - 0.5;
+    vec3 bent = normalize(n + 1.4 * (vec3(0.0, bx.y, bx.x) * w.x + vec3(by.x, 0.0, by.y) * w.y + vec3(bz.x, bz.y, 0.0) * w.z)
+        + 1.5 * grit + 1.1 * fine);
     float tone = dot(base, vec3(0.30, 0.55, 0.15));
-    // Basalt under water: near black, a little blue, the scan's own pits and veins.
-    vec3 albedo = (0.012 + 0.50 * tone * tone) * vec3(0.90, 0.98, 1.06);
-    // Small dull ochre growth in patches, grainy, only on what faces up or out. Nothing near him is red.
+    vec3 albedo = (0.022 + 0.45 * tone * tone) * vec3(0.92, 0.98, 1.04) * (0.70 + 0.9 * noise3(p * 6.5));
+    // Small dull ochre growth in patches, only on what faces up or out. Nothing near him is red.
     float patch_ = noise3(p * 2.1 + 4.0) * 0.7 + noise3(p * 5.3) * 0.3;
-    float speck = noise3(p * 17.0);
-    float crust = smoothstep(0.60, 0.70, patch_) * smoothstep(0.34, 0.62, speck + 0.6 * tone) * step(0.0, n.y + n.z);
-    albedo = mix(albedo, vec3(0.140, 0.092, 0.030) * (0.40 + 1.2 * noise3(p * 31.0)), 0.85 * crust);
+    float speck = noise3(p * 19.0);
+    float crust = smoothstep(0.56, 0.68, patch_) * smoothstep(0.40, 0.66, speck + 0.5 * tone) * step(0.0, n.y + n.z);
+    albedo = mix(albedo, vec3(0.120, 0.078, 0.030) * (0.40 + 1.2 * noise3(p * 31.0)), 0.85 * crust);
 
-    float lit = clamp(dot(bent, normalize(vec3(0.35, 0.80, 0.48))), 0.0, 1.0);
-    float top = smoothstep(-1.9, 0.0, p.y);
-    vec3 col = albedo * (lit * vec3(4.2, 4.7, 5.1) + 0.22) * (0.10 + 0.90 * top * top);
+    // The beam, from above and a little right; the top edge takes most of it.
+    float lit = clamp(dot(bent, normalize(vec3(0.35, 0.82, 0.45))), 0.0, 1.0);
+    float top = smoothstep(-2.3, 0.15, p.y);
+    float crown = smoothstep(-0.55, 0.05, p.y - max(p.x - 0.6, 0.0) * 0.8 + max(-0.55 - p.x, 0.0) * 0.62);
+    vec3 col = albedo * (lit * vec3(4.4, 5.0, 5.6) * (0.75 + 2.4 * crown * crown) + 0.20) * (0.08 + 0.92 * top * top);
     // Wet: small sharp glints where the film of water turns to the light.
     vec3 view = normalize(vec3(0.0, 0.16, 1.0));
     float shine = pow(clamp(dot(bent, normalize(normalize(vec3(0.35, 0.80, 0.10)) + view)), 0.0, 1.0), 40.0);
-    col += vec3(0.22, 0.30, 0.36) * shine * top * (1.0 - crust) * smoothstep(0.02, 0.30, tone + 0.06);
-    col += vec3(0.018, 0.038, 0.052) * pow(clamp(bent.y, 0.0, 1.0), 3.0) * top;
+    col += vec3(0.14, 0.19, 0.23) * shine * top * (1.0 - crust);
+    // Warm specks of life on the lit side.
+    float life = smoothstep(0.80 - 0.07 * crown, 0.86 - 0.07 * crown, noise3(p * 30.0 + 9.0)) * smoothstep(0.45, 0.65, noise3(p * 3.0));
+    col = mix(col, vec3(0.55, 0.32, 0.12) * (0.25 + lit), life * top * 0.8);
     // His contact shadow.
-    col *= 1.0 - 0.75 * exp(-dot(p.xz * vec2(1.6, 2.2), p.xz * vec2(1.6, 2.2))) * step(-0.3, p.y);
-    col *= smoothstep(-1.9, -0.5, p.y);
+    vec2 foot = vec2(p.x * 2.0, (p.y - 0.01) * 7.0);
+    col *= 1.0 - 0.80 * exp(-dot(foot, foot));
+    col *= smoothstep(-2.6, -0.9, p.y);
     // In focus where he stands; away from him the edges melt into the water.
-    float near_ = exp(-dot(p.xz * vec2(1.1, 1.0), p.xz * vec2(1.1, 1.0)));
-    float a = mix(smoothstep(-0.05, 0.55, dot(n, view)), 1.0, near_);
+    float near_ = exp(-dot(p.xz * vec2(0.8, 0.8), p.xz * vec2(0.8, 0.8)));
+    float a = mix(smoothstep(-0.05, 0.45, dot(n, view)), 1.0, near_);
     return vec4(col * a, a);
 }
 
