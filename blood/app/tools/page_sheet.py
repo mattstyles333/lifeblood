@@ -267,6 +267,10 @@ def render(o, viewer, scene_render, conf, out, tag):
             env["PET_SUIT"] = str(suit)
     if o.pet != "none" and o.page == "pet" and place.get("shown"):
         env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{place['feet']},{place['tall']},{place['head']},{place['x']}", PET_SUIT=str(place["suit"]))
+        if o.toy:
+            env["PET_TOY"] = o.toy
+    if o.page == "pet" and place:
+        print("pet_place " + json.dumps(place), file=sys.stderr)
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, pixels(o), o.seconds], env=env, cwd=scene_render.parents[1])
@@ -365,6 +369,7 @@ def main():
     p.add_argument("--pet", default="bloody", choices=PETS)
     p.add_argument("--sky", choices=["sun", "dark", "light"], default="sun", help="Light and dark")
     p.add_argument("--suit", action="store_true", help="enough agents are at work: the pet in its suit")
+    p.add_argument("--toy", default="", help="page pet: twelve numbers of `OpagentPet.toy`, picked up")
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")

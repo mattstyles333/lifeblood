@@ -11,9 +11,10 @@ pub enum Msg {
     About { to: str }
 }
 
-/// The box kept for him, as part of the window's height. With large words he has less.
-const ROOM: f32 = 0.37
-const ROOM_LARGE: f32 = 0.24
+/// The box kept for him, as part of the window's height: he stands at its foot, where a thumb has him without reaching,
+/// with the room above to throw him into. With large words he has less.
+const ROOM: f32 = 0.66
+const ROOM_LARGE: f32 = 0.48
 /// Kept under the last row, inside the scroll.
 const END: f32 = 16.0
 /// The most sessions named under him.

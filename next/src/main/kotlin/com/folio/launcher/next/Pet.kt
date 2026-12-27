@@ -86,7 +86,7 @@ internal data class PetInput(
  * [x]: where his feet stand across, as a part of the window's width; 0 is the middle.
  * [suit]: the suit's height in [tall]s while he is in it; 0 is the plain pet.
  */
-internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f, val x: Float = 0f, val suit: Float = 0f)
+internal data class PetPlace(val shown: Boolean = false, val feet: Float = 0f, val tall: Float = 0f, val roams: Boolean = false, val head: Float = 0f, val x: Float = 0f, val suit: Float = 0f, val toy: List<Float> = emptyList())
 
 /** Agents at work at once, by the board the app reads; 0 where it has no live one. */
 internal fun agentsAtWork(s: HomeUiState): Int =

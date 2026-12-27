@@ -71,6 +71,68 @@ vec3 rock_point(float across, float down, float broad) {
     return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib - reach, z + rib);
 }
 
+// Picked up (`f.toy`, ../host/scene.c): one drop from his round bottom to the finger. His upper half is drawn out into a
+// tail that narrows all the way to a tip under the fingertip, longer and thinner the further the pull; the whole of him is
+// squashed about his feet, limbs hanging and trailing. `p` is from his feet.
+const vec3 HEART = vec3(0.0, 1.0, 0.0);
+const float TIP = 0.06; // the tail's radius at the finger, to his half width of 1
+
+// Moves a point of his surface above his middle out along the line to the finger; below it nothing changes.
+void toy_drop(inout vec3 p, inout vec3 n) {
+    float pull = min(length(f.toy[1].xy), 1.8), tall = 1.0 + f.toy[0].w;
+    // The finger, as it lies before the squash and the shrinking in `toy_shape`.
+    vec2 held = (f.toy[1].zw + f.toy[1].xy) / vec2(pow(tall, -0.78), tall);
+    vec2 to = HEART.xy + (held - HEART.xy) / (1.0 - 0.055 * pull) - vec2(0.0, MID);
+    float far = length(to);
+    if (far < 0.05) return;
+    vec3 d = vec3(to / far, 0.0);
+    // Drawn out only as far as the pull goes away from him.
+    float drawn = smoothstep(0.08, 0.9, dot(f.toy[1].xy, d.xy));
+    float reach = length(d.xy * vec2(HALF_W, HALF_H)); // the egg's own extent that way
+    vec3 from = p - vec3(0.0, MID, 0.0);
+    float s = dot(from, d);
+    if (drawn <= 0.0 || s <= 0.0) return;
+    vec3 across = from - d * s;
+    float len = mix(reach, max(far, reach), drawn), more = len - reach;
+    float u = min(s / reach, 0.999), at_s = s + more * u * u, t = min(at_s / len, 1.0);
+    // The tail: flat where it leaves his middle, then ever thinner; a longer one is thinner all along.
+    float a = 1.5 + 0.62 * len, left = 1.0 - t;
+    float tail = TIP + (1.0 - TIP) * pow(left, a) * (1.0 + a * t);
+    float tail_t = -(1.0 - TIP) * a * (a + 1.0) * t * pow(left, a - 1.0);
+    float cap = min(TIP / len, 0.5), over = clamp((t - 1.0 + cap) / cap, 0.0, 0.995), round_off = sqrt(1.0 - over * over);
+    float circle = sqrt(1.0 - u * u), ratio = tail * round_off / circle, g = mix(1.0, ratio, drawn);
+    float run = 1.0 + 2.0 * more * u / reach; // of the line per unit of his own height
+    float tail_u = tail_t * run * reach / len - tail * over / (round_off * round_off * cap) * run * reach / len * step(1e-4, over);
+    float g_u = drawn * ratio * (tail_u / tail + u / (circle * circle));
+    vec3 n_across = n - d * dot(n, d);
+    float n_along = (dot(n, d) - dot(across, n_across) * g_u / (reach * g)) / run;
+    n = normalize(n_across / g + d * n_along);
+    p = vec3(0.0, MID, 0.0) + d * at_s + across * g;
+}
+
+void toy_shape(inout vec3 p, inout vec3 n, bool limb, bool skin) {
+    float high = clamp(f.toy[0].z, 0.0, 1.0), pull = min(length(f.toy[1].xy), 1.8);
+    if (limb) {
+        float low = smoothstep(1.15, 0.0, p.y);
+        p.y -= 0.3 * high * smoothstep(0.55, 0.0, p.y);
+        p.xy += f.toy[2].xy * low * 1.4;
+    }
+    if (skin) toy_drop(p, n);
+    p = HEART + (p - HEART) * (1.0 - 0.055 * pull);
+    float tall = 1.0 + f.toy[0].w, wide = pow(tall, -0.78);
+    p *= vec3(wide, tall, wide);
+    n /= vec3(wide, tall, wide);
+    p.xy += f.toy[0].yz;
+    n = normalize(n);
+}
+
+// Where a point of the body's surface goes, for what rides there.
+vec3 toy_at(vec3 p) {
+    vec3 n = vec3(0.0, 0.0, 1.0);
+    toy_shape(p, n, false, true);
+    return p;
+}
+
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.547); }
 
 void main() {
@@ -80,6 +142,10 @@ void main() {
     bool body = (code / 10) % 2 == 1;
     kind = code % 10 + 10 * (code / 20);
     ink = part.ink;
+    // Lifted or thrown, his mouth is a small round "o"; on landing it shuts tight.
+    bool round_mouth = f.toy[0].x > 1.5 && f.toy[0].x < 2.5 && kind == LINE && part.a.y > 0.8;
+    if (round_mouth) { part.a.w = 0.075; part.b.x = 0.0; part.b.w = 0.075; }
+    if (f.toy[0].x > 2.5 && kind == BEAN && part.a.y > 0.8 && part.a.z > 0.6) part.s.y *= 0.18;
     uint across = grid.cells.x + 1u;
     uint i = uint(gl_VertexIndex) % across, j = uint(gl_VertexIndex) / across;
     vec2 uv = vec2(i, j) / vec2(grid.cells);
@@ -131,7 +197,7 @@ void main() {
         normal = n;
     } else if (kind == GROUND) {
         // In the land the rock takes his shadow, so there is nothing to draw here.
-        float size = int(f.scene.x) == LAND ? 0.0 : 1.0;
+        float size = int(f.scene.x) == LAND && f.toy[0].x == 0.0 ? 0.0 : 1.0;
         p = vec3((uv.x - 0.5) * 3.8, 0.0, (uv.y - 0.5) * 2.0) * size;
         at = p;
         normal = vec3(0.0, 1.0, 0.0);
@@ -227,7 +293,7 @@ void main() {
             out_way = egg_normal(centre);
             side_way = normalize(cross(out_way, next - centre));
             float s2 = s * s;
-            radius = part.b.w * sqrt(max(1.0 - s2 * s2 * s2 * s2, 0.0));
+            radius = part.b.w * sqrt(max(1.0 - (round_mouth ? s2 : s2 * s2 * s2 * s2), 0.0));
             centre += out_way * 0.008;
         } else {
             float round = s * TAU * 0.5;
@@ -259,12 +325,26 @@ void main() {
             n.xz = vec2(c * n.x + s * n.z, c * n.z - s * n.x);
         }
         p.y += f.size.w;
+        if (f.toy[0].x > 0.0) {
+            vec3 mid = kind == LINE ? vec3(part.a.xy, 0.9) : 0.5 * (part.a.xyz + part.b.xyz);
+            if (kind == LINE || (kind == BEAN && mid.y > 0.8 && mid.z > 0.6)) {
+                // The eyes and mouth ride together, level and as far apart as ever, a little towards the finger.
+                vec3 face = vec3(0.0, 1.25, 0.9);
+                p += toy_at(face) - face;
+                p.xy += f.toy[1].xy / max(length(f.toy[1].xy), 0.5) * 0.07;
+                p.z += 0.05;
+            } else toy_shape(p, n, kind == ARM || kind == BEAN, kind == EGG || kind == RING || kind == CAP);
+        }
         normal = n;
         if (grid.mirrored != 0u) p.y = -p.y;
         at = p;
     }
     // The shadow's quad is tipped towards us, so it reads as a patch of floor.
-    if (kind == GROUND) p.y = -0.22 * p.z;
+    if (kind == GROUND) {
+        // His shadow stays on the floor under him, smaller the higher he is.
+        if (f.toy[0].x > 0.0) p = p / (1.0 + 0.45 * max(f.toy[0].z, 0.0)) + vec3(f.toy[0].y, 0.0, 0.0);
+        p.y = -0.22 * p.z;
+    }
 
     // A long lens looking a little down.
     const float FAR_OFF = 14.0, DOWN_C = 0.9928, DOWN_S = 0.1197;
