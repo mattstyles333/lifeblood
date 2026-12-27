@@ -161,7 +161,7 @@ fn Window.touch(mut w: Window, aspect: f32, x: f32, y: f32) {}
 fn window_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 2240
-    p.tex_h = 3817
+    p.tex_h = 4057
     p.pipe[1] = Pipe { blend: BLEND_OVER }
 }
 

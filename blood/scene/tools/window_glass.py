@@ -1,12 +1,11 @@
 """The water on Window's pane, all of it our own: the field of condensation droplets, the ten figures a finger wipes into
-it, and the beads of water pushed to their edges. Used by tools/window_pack.py; needs NumPy only. Lengths are pixels of a
+it (the water at their edges is tools/window_water.py's). Used by tools/window_pack.py; needs NumPy only. Lengths are pixels of a
 1080 x 2340 window."""
 import numpy as np
 
-CELL_W, CELL_H = 280, 460          # one figure's cell
+CELL_W, CELL_H = 280, 540          # one figure's cell, with room below for its runs
 BODY_W, BODY_H = 148.0, 350.0      # the finger's path inside it
 FINGER = 27.0                      # half the width of a wiped stroke
-BEAD_PAD = 34
 
 
 def value_noise(rng, w, h, sx, sy):
@@ -187,8 +186,8 @@ def path_of(n, rng):
 
 
 def figure(n, variant=0):
-    """(sd, order, streak, water): sd is positive inside the wiped stroke, in pixels; order is when the finger passed;
-    streak is what it left in its track, 0..1; water holds the beads."""
+    """(sd, order, streak): sd is positive inside the wiped stroke, in pixels; order is when the finger passed; streak
+    is what it left in its track, 0..1."""
     rng = np.random.default_rng(1000 + n * 7 + variant)
     pts, order, half = path_of(n, rng)
     yy, xx = np.mgrid[0:CELL_H, 0:CELL_W].astype(np.float32)
@@ -222,72 +221,4 @@ def figure(n, variant=0):
     li = np.clip(along.astype(int), 0, 1023)
     streak = np.clip(0.5 + (table[ai, li] - 0.5) * 1.5 + (fine[ai, li] - 0.5) * 0.55, 0, 1)
 
-    # beads: water the finger pushed aside stands along the edge, broken, heavier where the edge faces down
-    water = Water(CELL_W, CELL_H)
-    gx = np.gradient(sd, axis=1)
-    gy = np.gradient(sd, axis=0)
-    ring = np.argwhere(np.abs(sd) < 0.9)
-    rng.shuffle(ring)
-    broken = value_noise(rng, CELL_W, CELL_H, 30, 30)
-    heavy = value_noise(rng, CELL_W, CELL_H, 22, 22)
-    taken = []
-    for y, x in ring:
-        g = np.hypot(gx[y, x], gy[y, x]) + 1e-6
-        out = np.array([-gx[y, x], -gy[y, x]]) / g   # pointing out of the stroke
-        low = max(out[1], 0.0)
-        if broken[y, x] < 0.52 - 0.34 * low:
-            continue
-        # beads gather: fat in one place, a mere wet line in the next
-        swell = 0.35 + 1.7 * np.clip((heavy[y, x] - 0.3) * 2.0, 0, 1)
-        r = (1.0 + 3.4 * rng.random() ** 2.2 + low * 4.2 * rng.random() ** 1.4) * swell
-        if rng.random() > 0.7 + 0.3 * low:
-            continue
-        stray = rng.uniform(0.3, 1.0)
-        cx, cy = x + out[0] * r * stray, y + out[1] * r * stray
-        if any((cx - a) ** 2 + (cy - b) ** 2 < (0.9 * (r + c)) ** 2 for a, b, c in taken):
-            continue
-        taken.append((cx, cy, r))
-        water.drop(rng, cx, cy, r, tall=1.0 + 0.3 * low * rng.random(), dry=1.25)
-    # where the finger stopped, what it pushed stands thickest
-    ends = np.cumsum([0] + [1 for _ in pts[1:]])[-1]
-    stops = [i for i in range(len(pts) - 1) if np.hypot(*(pts[i + 1] - pts[i])) > 6.0] + [int(ends)]
-    for i in stops:
-        way = pts[i] - pts[max(i - 8, 0)]
-        way = way / (np.linalg.norm(way) + 1e-6)
-        for turn in (-0.8, 0.05, 0.85):
-            a = np.arctan2(way[1], way[0]) + turn + rng.uniform(-0.2, 0.2)
-            r = rng.uniform(3.6, 6.8) * (1.2 if np.sin(a) > 0.3 else 0.8)
-            cx, cy = pts[i] + np.array([np.cos(a), np.sin(a)]) * (half[i] + r * 0.35)
-            if 0 <= int(cy) < CELL_H and 0 <= int(cx) < CELL_W and sd[int(cy), int(cx)] < 3:
-                taken.append((cx, cy, r))
-                water.drop(rng, cx, cy, r, tall=1.0 + 0.3 * rng.random(), dry=1.2)
-    # the heaviest hang from the lowest beads, and three or four have started to run
-    lows = sorted((b for b in taken if b[2] > 3.0), key=lambda b: -b[1])
-    hung = []
-    for x, y, r in lows:
-        if len(hung) == 5 or any(abs(x - a) < 34 for a in hung):
-            continue
-        hung.append(x)
-        big = rng.uniform(6.5, 9.0) if len(hung) < 5 else 5.5
-        run = rng.uniform(28, 92) if len(hung) < 5 else 0
-        x2 = x
-        if run:
-            drift = 0.0
-            for i in range(int(run / 2)):
-                drift = drift * 0.85 + rng.normal(0, 0.28)
-                x2 += drift * 0.6
-                yi, w2 = int(y + 3 + i * 2), 2.4 + rng.random()
-                if 2 <= yi < CELL_H - 2:
-                    a0, a1 = int(x2 - w2), int(x2 + w2) + 1
-                    sd[yi:yi + 2, a0:a1] = np.maximum(sd[yi:yi + 2, a0:a1], w2 - np.abs(np.arange(a0, a1) - x2))
-                    streak[yi:yi + 2, a0:a1] = 0.35
-                    t[yi:yi + 2, a0:a1] = t[min(int(y), CELL_H - 1), min(int(x), CELL_W - 1)]
-                    if rng.random() < 0.1:
-                        water.drop(rng, x2 + rng.uniform(-3, 3), yi, rng.uniform(1.0, 2.4), tall=1.3)
-        water.drop(rng, x2, min(y + run + big * 0.7, CELL_H - big - 2), big, tall=1.4, dry=1.25)
-    # a few specks the finger missed
-    for _ in range(46):
-        x, y = rng.integers(0, CELL_W), rng.integers(0, CELL_H)
-        if sd[y, x] > 3:
-            water.drop(rng, x, y, rng.uniform(0.8, 2.3))
-    return sd, t, streak, water
+    return sd, t, streak

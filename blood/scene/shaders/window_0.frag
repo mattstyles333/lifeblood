@@ -12,12 +12,12 @@ const float MIDDLE = 618.0;
 
 struct Wipe {
     float sd;      // inside the stroke, pixels
-    float near;    // how close outside one, 0..1
     float wiped;   // how clear the finger has made the glass here
     float streak;
     float tip;     // the water a moving finger pushes before it
     float cover;   // beads
-    vec2 n;
+    vec2 n;        // their surface's slope
+    float high;
 };
 
 int figure_of(float told, int place) {
@@ -45,15 +45,14 @@ void figure(inout Wipe w, int n, vec2 q, float drawn, float held) {
     float wiped = smoothstep(-1.3, 1.3, sd) * there * held;
     if (wiped > w.wiped) { w.wiped = wiped; w.streak = shape.b; }
     if (there > 0.5 && held > 0.5) w.sd = max(w.sd, sd);
-    w.near = max(w.near, smoothstep(-13.0, -3.0, sd) * there * held);
     w.tip = max(w.tip, tip);
     vec4 bead = cell(11 + n, q);
     float cover = bead.b * there * held;
-    if (cover > w.cover) { w.cover = cover; w.n = bead.rg * 2.0 - 1.0; }
+    if (cover > w.cover) { w.cover = cover; w.n = bead.rg * 2.0 - 1.0; w.high = bead.a; }
 }
 
 Wipe wipes(vec2 art) {
-    Wipe w = Wipe(-20.0, 0.0, 0.0, 0.5, 0.0, 0.0, vec2(0.0));
+    Wipe w = Wipe(-20.0, 0.0, 0.5, 0.0, 0.0, vec2(0.0), 0.0);
     float turned = f.own[1].z;
     for (int i = 0; i < 5; i++) {
         vec2 q = art - vec2(ACROSS[i], MIDDLE) + 0.5 * CELL_PX;
@@ -140,9 +139,8 @@ void main() {
     // the finger left none of the drops in its track
     float cover = water.b * (1.0 - smoothstep(-5.0, -1.0, w.sd) * step(0.5, w.wiped));
     float misted = water.a;
-    float bead = w.cover > 0.02 ? 1.0 : 0.0;
-    if (bead > 0.0) n = w.n;
-    cover = max(cover, w.cover);
+    // where the finger's water lies there is none of the fog's own
+    cover *= 1.0 - smoothstep(0.0, 0.3, w.cover);
     if (f.sky.x > 0.0) outside_drops(art, n, cover);
 
     // what light stands behind the pane here
@@ -152,20 +150,16 @@ void main() {
     vec3 pool = pools(art);
     float battery = f.own[3].y;
     float top = smoothstep(-60.0, 420.0, art.y);
-    // by night the mist is all but black away from the lamps; a thin lift lies behind the time
-    float band = exp(-(pow((art.x - 540.0) / 590.0, 4.0) + pow((art.y - MIDDLE) / 250.0, 4.0)));
-    vec3 night = vec3(0.0021, 0.0024, 0.0030) * top + vec3(0.0065, 0.0074, 0.0090) * band + pool;
-    vec3 day = vec3(0.262, 0.320, 0.390) * (0.80 + 0.45 * (1.0 - top)) + soft * 0.5;
+    // by night the mist is all but black but for what the lamps give it
+    vec3 night = vec3(0.0021, 0.0024, 0.0030) * top + pool;
+    // by day a deep steel blue, brighter at the top
+    vec3 day = mix(vec3(0.165, 0.222, 0.315), vec3(0.030, 0.052, 0.095), smoothstep(0.0, 1.02, art.y / 1060.0)) + soft * 0.16;
     vec3 fogged = mix(night, day, DAY);
     // fog is grain, never a flat grey: each speck carries the light a little differently
     float grain = noise2(art / 1.5) - 0.5, speck = noise2(art / 2.6 + 31.0), coarse = noise2(art / vec2(90.0, 130.0)) - 0.5;
-    fogged *= 1.0 + grain * 0.75 + coarse * 0.30;
-    fogged += pool * 0.9 * smoothstep(0.70, 0.95, speck) * (1.0 - DAY);
+    fogged *= 1.0 + grain * mix(0.95, 0.55, DAY) + coarse * 0.30;
+    fogged += pool * 1.3 * smoothstep(0.68, 0.95, speck) * (1.0 - DAY);
     fogged += lamps * 0.8;
-    // each lamp itself, a soft bright heart to its pool
-    for (int i = 0; i < 3; i++)
-        fogged += mix(LAMP_TINT[i], vec3(1.0, 0.86, 0.62), 0.6) * LAMP_AT[i].z * 2.2 * bokeh(art - LAMP_AT[i].xy, 13.0, 14.0) * (1.0 + grain) * (1.0 - DAY);
-
     // through a stroke the glass is clear: the dark street and its lights out of focus
     vec3 sharp = sharp_street(art) + working(art, 3.0) + car_light(c, art, 6.0) + red_light(art, 2.0);
     // weather behind the glass
@@ -178,26 +172,14 @@ void main() {
     vec3 through = sharp;
     through /= 1.0 + 0.8 * max(lum(through) - 0.25, 0.0);
     // the finest films the fingertip left: they show only where light passes behind them
-    through *= 1.0 + (w.streak - 0.5) * mix(0.30, 0.12, DAY);
-    through += lum(through) * mix(0.14, 0.04, DAY) * smoothstep(0.66, 0.92, w.streak);
+    through *= 1.0 + (w.streak - 0.5) * mix(0.14, 0.10, DAY);
+    through += lum(through) * mix(0.05, 0.03, DAY) * smoothstep(0.66, 0.92, w.streak);
+    // towards a stroke's edge the bent glass gathers less light: no lamp behind it breaks a figure's shape
+    through *= min(1.0, mix(mix(0.016, 0.060, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
 
+    through *= mix(1.0, 0.72, DAY);
     vec3 base = mix(sharp * 0.72, fogged, misted);
-    // water standing along the finger's edge lights the mist just outside it, unevenly, more below
-    float uneven = smoothstep(0.2, 0.8, noise2(art / 29.0)) * 1.1 + 0.45 + 0.35 * smoothstep(0.55, 0.9, noise2(art / 6.0));
-    float rim_fog = w.near * (1.0 - w.wiped) * uneven;
-    base += mix(vec3(0.104, 0.118, 0.142), vec3(0.052, 0.060, 0.072), DAY) * rim_fog * (0.8 + grain * 1.2);
     vec3 col = mix(base, through, w.wiped);
-    // the edge of a wipe stands proud of the glass: a shade just inside it, a thin broken light along it
-    float rim = exp(-pow((w.sd - 0.4) / 1.6, 2.0));
-    if (rim > 0.01) {
-        // which way the edge faces, from the figure's own distances a few pixels below
-        Wipe below = wipes(art + vec2(0.0, 3.0));
-        float falls = (below.sd - w.sd) / 3.0;
-        float broken = smoothstep(0.24, 0.62, noise2(art / 8.0 + 5.0));
-        float lit = 0.25 + 0.75 * smoothstep(0.1, 0.9, -falls);
-        col += (mix(vec3(0.24, 0.27, 0.32), vec3(0.24, 0.28, 0.33), DAY) + pool) * rim * broken * lit
-            * step(0.5, below.wiped + w.wiped);
-    }
     col += (lum(soft) * 0.2 + 0.006) * w.tip;
 
     if (f.sky.y > 0.0) {
@@ -227,9 +209,30 @@ void main() {
         lamp += red_light(art - way * 30.0, 40.0) * 0.6;
         vec3 gleam = mix(lamp, vec3(0.45, 0.55, 0.68) + soft, DAY);
         // the beads a finger left are the heaviest water on the pane, and glint the most
-        lit += gleam * own * (spark * mix(4.0, 1.4, DAY) + crescent * 0.9) * (1.0 + 2.2 * bead);
-        lit += mix(vec3(0.10, 0.115, 0.14), vec3(0.25, 0.30, 0.36), DAY) * bead * (spark * 3.0 + crescent * 0.8);
+        lit += gleam * own * (spark * mix(3.0, 1.4, DAY) + crescent * 0.9);
         col = mix(col, lit, cover);
+    }
+
+    // the water the finger pushed aside: flattened beads, each a dark little lens with the lamp in it
+    if (w.cover > 0.004) {
+        vec2 s = w.n;
+        float m = length(s);
+        vec2 way = lamp_way(art);
+        // it shows the street upside down and small, and hardly anything near its steep edge
+        vec2 seen = art + s * vec2(170.0, 200.0);
+        vec3 lit = sharp_street(seen) * 0.55 + pools(seen) * 0.35 + car_light(c, seen, 8.0) + red_light(seen, 8.0)
+            + working(seen, 6.0) + fogged * 0.04;
+        lit = mix(lit, sharp_street(seen) * 0.8 + fogged * 0.25, DAY);
+        lit *= 1.0 - mix(0.88, 0.60, DAY) * smoothstep(0.35, 0.92, m);
+        vec3 lamp = mix(pool * 3.2 + soft * 0.5 + vec3(0.085, 0.082, 0.078), vec3(0.34, 0.43, 0.58), DAY);
+        lamp += car_light(c, art, 60.0) * 0.5 + red_light(art, 40.0);
+        // no two catch it alike
+        float own = 0.35 + 1.5 * pow(noise2(art / 9.0 + 41.0), 2.0);
+        vec2 p = s + way * 0.42;
+        float spark = exp(-dot(p, p) / 0.018);
+        float crescent = smoothstep(0.55, 0.95, dot(s / max(m, 1e-3), -way)) * smoothstep(0.42, 0.66, m) * smoothstep(0.98, 0.80, m);
+        lit += lamp * own * (spark * mix(6.5, 2.6, DAY) + crescent * mix(2.2, 0.9, DAY));
+        col = mix(col, lit, w.cover);
     }
 
     // the sill under it
@@ -267,9 +270,12 @@ void main() {
             float body = smoothstep(1.06, 0.86, length((q - vec2(0.0, 0.56)) / vec2(0.43, 0.40)));
             float legs = smoothstep(1.2, 0.8, length((vec2(abs(q.x) - 0.17, q.y - 0.09)) / vec2(0.09, 0.12)));
             // the wood ends at the board's front edge: nothing of him is mirrored past it
-            float board = smoothstep(1166.0, 1150.0, art.y);
+            float board = smoothstep(1198.0, 1176.0, art.y);
             float like = max(body, legs) * step(0.0, q.y) * board * (0.6 + 0.6 * ripple) * (1.0 - 0.5 * q.y);
-            wood = mix(wood, mix(vec3(0.050, 0.0040, 0.0030), vec3(0.080, 0.007, 0.005), DAY), clamp(like, 0.0, 1.0) * 0.85 * f.pet.w);
+            // lit from the lamp's side only, as he is
+            float side = mix(1.7, 0.45, smoothstep(-0.30, 0.25, q.x));
+            wood = mix(wood, mix(vec3(0.105, 0.0095, 0.0042), vec3(0.110, 0.010, 0.007), DAY) * mix(side, 1.0, DAY),
+                clamp(like * 1.25, 0.0, 1.0) * 0.9 * f.pet.w);
         }
         col = mix(col, wood, sill.a);
     }

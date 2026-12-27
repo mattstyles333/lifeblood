@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """python3 -P tools/window_pack.py RENDERS
 
-Packs Window's one texture into host/window_art.bin from tools/window_sill.py's renders,
+Packs Window's one texture into host/window_art.bin from tools/window_sill.py's and window_water.py's renders,
 the street of tools/window_bokeh.py and the water of tools/window_glass.py, and writes where things are into shaders/window_art.glsl. NumPy only.
 
 The texture, ART_W x ART_H:
 - the figures and the colon, CELL cells eight to a row: cells 0..10 the wiped shape (distance to the edge, when the
-  finger passed, what it left in its track), cells 11..21 their beads (normal x, y, cover);
+  finger passed, what it left in its track), cells 11..21 their beads (normal x, y, cover, height / 6 px);
 - the pane's condensation: normal x, y, cover, mist;
 - then, once for the night and once for the day (baked.c loads one): the street's far and near layers as a lens sees them
   from the sill, the same street more and more out of focus for the drops and the mist, and the sill.
@@ -96,19 +96,31 @@ def colon(water, sd, t, streak):
     return sd, t, streak
 
 
-def figures(tex):
+def figures(tex, renders):
     for n in range(11):
         if n < 10:
-            sd, t, streak, water = G.figure(n)
+            sd, t, streak = G.figure(n)
+            w = np.load(renders / f'water{n}.npz')
+            nx, ny, cover, height = w['nx'], w['ny'], w['cover'], w['height']
+            # a run is a clear wet track down the glass, written when the finger passed its top
+            for x, y, half, top, at in w['runs']:
+                y0, a0, a1 = int(y), int(x - half) - 1, int(x + half) + 2
+                if 0 <= y0 < G.CELL_H - 2:
+                    across = half - np.abs(np.arange(a0, a1) - x)
+                    sd[y0:y0 + 2, a0:a1] = np.maximum(sd[y0:y0 + 2, a0:a1], across)
+                    streak[y0:y0 + 2, a0:a1] = 0.5
+                    t[y0:y0 + 2, a0:a1] = t[int(top), int(at)]
         else:
             water = G.Water(G.CELL_W, G.CELL_H)
             sd = np.full((G.CELL_H, G.CELL_W), -99.0, np.float32)
             t, streak = np.zeros_like(sd), np.full_like(sd, 0.5)
             sd, t, streak = colon(water, sd, t, streak)
+            nx, ny, cover = water.n[..., 0], water.n[..., 1], water.cover
+            height = np.where(cover > 0, 1.5, 0)
         shape = np.stack([sd / 32 + 0.5, t, np.where(sd > -4, streak, 0.5), np.ones_like(sd)], -1)
-        on = water.cover > 0.02
-        beads = np.stack([np.where(on, water.n[..., 0] * 0.5 + 0.5, 0.5), np.where(on, water.n[..., 1] * 0.5 + 0.5, 0.5),
-                          np.where(on, water.cover, 0), np.ones_like(sd)], -1)
+        on = cover > 0.02
+        beads = np.stack([np.where(on, nx * 0.5 + 0.5, 0.5), np.where(on, ny * 0.5 + 0.5, 0.5),
+                          np.where(on, cover, 0), np.clip(height / 6, 0, 1)], -1)
         for cell, img in ((n, shape), (11 + n, beads)):
             y, x = cell // 8 * G.CELL_H, cell % 8 * G.CELL_W
             tex[y:y + G.CELL_H, x:x + G.CELL_W] = unit(img)
@@ -126,7 +138,7 @@ def street(tex, renders, sky):
     rng = np.random.default_rng(2)
     far, near = window_bokeh.street(sky, LEFT, TOP, WIDE, HIGH, WIDE // 2, HIGH // 2)
     both = near[..., :3] + far * (1 - near[..., 3:4])
-    sharp_far = resize(lens(far, 1.6), SHARP_W, SHARP_H)
+    sharp_far = resize(lens(far, 1.6 if sky == 'night' else 1.4), SHARP_W, SHARP_H)
     sharp_near = resize(near, SHARP_W, SHARP_H)
     top = STREET_Y
     tex[top:top + SHARP_H, :SHARP_W] = np.dstack([stored(sharp_far, rng), np.full((SHARP_H, SHARP_W), 255, np.uint8)])
@@ -147,7 +159,7 @@ def main():
     for sky in ('night', 'day'):
         tex = np.zeros((ART_H, ART_W, 4), np.uint8)
         if sky == 'night':
-            figures(tex)
+            figures(tex, renders)
             pane(tex)
         street(tex, renders, sky)
         sheets.append(tex)

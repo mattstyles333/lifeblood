@@ -49,19 +49,21 @@ vec3 sharp_street(vec2 art) {
     return mix(far, linear(near.rgb), near.a);
 }
 
-// ---- the three lamps that light the mist (tools/window_bokeh.py has the same places): tight pools that fall off fast
+// ---- the lamps that light the mist, from well behind it: two broad falls of light behind the time, and one lamp low at
+// the side that can be made out. tools/window_sill.py has the same places, for the wood.
 
-const vec3 LAMP_AT[3] = vec3[](vec3(128.0, 226.0, 1.0), vec3(968.0, 318.0, 0.55), vec3(318.0, 934.0, 0.60));
-const vec3 LAMP_TINT[3] = vec3[](vec3(1.0, 0.55, 0.19), vec3(1.0, 0.40, 0.07), vec3(1.0, 0.58, 0.23));
+const vec3 LAMP_AT[3] = vec3[](vec3(170.0, 540.0, 1.0), vec3(930.0, 500.0, 0.62), vec3(62.0, 912.0, 0.70));
+const vec3 LAMP_TINT[3] = vec3[](vec3(1.0, 0.56, 0.22), vec3(0.80, 0.70, 0.56), vec3(1.0, 0.54, 0.18));
 
 vec3 pools(vec2 art) {
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 3; i++) {
-        vec2 d = (art - LAMP_AT[i].xy) * vec2(1.0, 0.86);
-        float r2 = dot(d, d);
-        sum += LAMP_TINT[i] * LAMP_AT[i].z * (0.30 * exp(-r2 / 4200.0) + 0.045 * exp(-r2 / 24000.0));
-    }
-    return sum;
+    // the mist is thicker here and thinner there: no lamp's light is round
+    vec2 bent = art + (vec2(noise2(art / 170.0 + 3.0), noise2(art / 190.0 + 11.0)) - 0.5) * 120.0;
+    vec2 a = (bent - LAMP_AT[0].xy) / vec2(360.0, 250.0), b = (bent - LAMP_AT[1].xy) / vec2(330.0, 270.0);
+    vec2 c = (bent - LAMP_AT[2].xy) / vec2(1.0, 1.15);
+    float low = dot(c, c);
+    vec3 sum = LAMP_TINT[0] * 0.150 * exp(-dot(a, a)) + LAMP_TINT[1] * 0.105 * exp(-dot(b, b));
+    // a soft core in a wide halo: no hard dot
+    return sum + LAMP_TINT[2] * (0.26 * exp(-low / 1500.0) + 0.11 * exp(-low / 16000.0) + 0.028 * exp(-low / 90000.0));
 }
 
 // Towards the lamp that lights a point most.

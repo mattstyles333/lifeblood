@@ -18,7 +18,7 @@ OUT = Path(ARGS[0])
 SAMPLES = int(ARGS[ARGS.index('--samples') + 1]) if '--samples' in ARGS else 128
 LEFT, SILL_TOP, WIDE, SILL_HIGH = -90, 1056, 1260, 224
 FOCAL, HORIZON = 1484.0, 440.0
-GLASS, BACK_ROW, FRONT = 1.0, 1084.0, 0.893
+GLASS, BACK_ROW, FRONT = 1.0, 1084.0, 0.862
 DROP = -(BACK_ROW - HORIZON) / FOCAL  # the board's top face below the eye, at the glass
 THICK = 0.032
 
@@ -137,10 +137,13 @@ def build(day):
     warm = (0.72, 0.82, 1.0) if day else (1.0, 0.56, 0.24)
     k = 5.0 if day else 1.0
     # round, unequal lamps at unequal heights, so that the wet wood gives soft broken patches and never a box
-    for sx, z, power, size in ((150, .10, .012, .03), (203, .055, .02, .018), (262, .13, .008, .045), (398, .045, .05, .022),
-                               (452, .095, .06, .034), (505, .06, .012, .016), (676, .15, .006, .05), (868, .05, .015, .014),
-                               (942, .085, .07, .036), (1010, .14, .012, .03), (64, .07, .006, .012), (590, .05, .006, .01)):
-        o = area((x_at(sx, 1.0), GLASS - .001, DROP + z), (x_at(sx, .9), FRONT, DROP), warm, power * k, size, size * 1.6)
+    # the same lamps as shaders/window.glsl's and tools/window_bokeh.py's, each where it stands and in its own colour
+    amber, pale = (1.0, 0.42, 0.10), (1.0, 0.72, 0.46)
+    for sx, z, power, size, tint in ((62, .045, .075, .035, warm), (170, .13, .030, .09, warm), (132, .07, .006, .02, warm),
+                                     (330, .06, .030, .022, warm), (384, .10, .008, .014, amber), (716, .055, .012, .016, pale),
+                                     (912, .075, .034, .022, amber), (940, .13, .016, .08, pale), (728, .09, .005, .012, warm)):
+        tint = warm if day else tint
+        o = area((x_at(sx, 1.0), GLASS - .001, DROP + z), (x_at(sx, .9), FRONT, DROP), tint, power * k, size, size * 1.6)
         o.data.shape = 'ELLIPSE'
     area((-.3, .5, DROP + .25), (0, FRONT, DROP - .02), (0.55, 0.62, 0.75), .05, .5, .3)
     area((0, GLASS - .002, DROP + .25), (0, FRONT, DROP), warm, (.9 if day else .045), 1.4, .3)
