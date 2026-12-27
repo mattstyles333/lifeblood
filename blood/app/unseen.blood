@@ -1,0 +1,45 @@
+/// A canvas with a moving stroke (the "Working" line on a session) makes std.ui paint the whole tree on every frame,
+/// whether it can be seen or not: the pages beside Home are built, and theirs kept Home repainting at rest. While
+/// nothing else moves, the ones out of sight are held still. Everything that can bring one into view moves something
+/// first, or commits a frame after which this looks again.
+namespace next
+
+/// Run before a tick asks std.ui what it needs, and again once the tick's frame is laid out.
+fn hold_unseen(mut w: ui.Scene<Msg>, finger: bool, mut scrolls: u64) {
+    // A frame that something has asked for, or a list that has been scrolled, is drawn with every stroke moving, so
+    // that a line coming into view is already at its place in that frame.
+    let still = !finger && w.pending is .Idle && w.eph.scroll_clock == scrolls
+        && !w.motion.busy(w.now_ns) && !w.eph.scroll_busy(w.now_ns) && !w.slab.v.springs.moving
+        && w.slab.shown.lives.len() == w.slab.v.decl.canvases.len()
+    scrolls = w.eph.scroll_clock
+    for i in 0..w.slab.v.decl.canvases.len() {
+        let rec = w.slab.v.decl.canvases[i]
+        let drifts = false
+        for j in rec.from.to_u64()..rec.to.to_u64() {
+            if !(w.slab.v.decl.drift[j] is ui.canvas.Drift.Still) { drifts = true; break }
+        }
+        if drifts && still { drifts = in_sight(w, i) }
+        w.slab.v.decl.canvases[i].drifts = drifts
+    }
+}
+
+/// Whether any of canvas `i` was on screen in the last frame. Unsure counts as seen.
+priv fn in_sight(w: ui.Scene<Msg>, i: u64) -> bool {
+    let shown = w.slab.shown.lives[i]
+    if shown.alpha <= 0.0 { return false }
+    let .Some(r) = w.rect_of(w.slab.v.decl.id[w.slab.v.decl.canvases[i].node.to_u64()]) else { return true }
+    let left = r.x
+    let top = r.y
+    let right = r.x + r.w
+    let bottom = r.y + r.h
+    let c = shown.clip
+    // All zeros is std.ui's "not clipped".
+    if !(c.x == 0.0 && c.y == 0.0 && c.w == 0.0 && c.h == 0.0) {
+        left = std.num.max<f32>(left, c.x)
+        top = std.num.max<f32>(top, c.y)
+        right = std.num.min<f32>(right, c.x + c.w)
+        bottom = std.num.min<f32>(bottom, c.y + c.h)
+    }
+    let v = w.vp()
+    std.num.min<f32>(right, v.w) > std.num.max<f32>(left, 0.0) && std.num.min<f32>(bottom, v.h) > std.num.max<f32>(top, 0.0)
+}

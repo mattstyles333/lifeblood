@@ -1,0 +1,261 @@
+/// The desk's frame meter: the real `App.dispatch` with made-up slices, one scenario at a time. `ui_frames.py` copies this
+/// beside the sources; it is never part of `libnext.so`.
+namespace next
+
+extern service Meter {
+    fn instructions() -> u64 = "desk_instructions"
+}
+
+priv fn said(name: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(v) { v } else { "" }
+}
+
+priv fn number(name: str) -> f32 needs { std.sys.Env } {
+    let v = said(name)
+    if v.is_empty() { return 0.0 }
+    try { std.json.decode<f32>(v)? } catch { _ => 0.0 }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    provide { ui.WindowHost, Meter, Host, Wall } { run() }
+}
+
+struct Bench {
+    app: App
+    handle: u64
+    now: u64 = 1_000_000_000
+    on: bool = false
+    frames: u64 = 0
+    events: u64 = 0
+    instr: u64 = 0
+    allocs: u64 = 0
+    bytes: u64 = 0
+    wanted: bool = false
+}
+
+priv fn Bench.send(mut b: Bench, kind: u32, mods: u32, a: i32, c: i32, data: [u8]) -> u32 needs { Host, Wall, Meter, ui.WindowHost } {
+    let ev = ui.engine.HostEvent { kind, mods, a, b: c, t_ns: b.now }
+    let allocs = std.perf.heap_allocs()
+    let bytes = std.perf.heap_bytes()
+    let before = Meter.instructions()
+    let got = b.app.dispatch(b.handle, ev, false, data)
+    let after = Meter.instructions()
+    if b.on {
+        b.instr += after - before
+        b.allocs += std.perf.heap_allocs() - allocs
+        b.bytes += std.perf.heap_bytes() - bytes
+        b.events += 1
+    }
+    b.wanted = (got & ui.android.REQ_WANTS_FRAME) != 0
+    got
+}
+
+priv fn Bench.tick(mut b: Bench) needs { Host, Wall, Meter, ui.WindowHost } {
+    b.now += 8_333_333
+    let _ = b.send(ui.engine.EV_TICK, 0u32, 0i32, 0i32, [])
+    if b.on { b.frames += 1 }
+}
+
+/// Ticks until nothing asks for another, at most `most`.
+priv fn Bench.settle(mut b: Bench, most: u64) needs { Host, Wall, Meter, ui.WindowHost } {
+    for i in 0..most {
+        b.tick()
+        if !b.wanted && i > 2 { return }
+    }
+}
+
+priv fn Bench.slice(mut b: Bench, code: i32, data: str) needs { Host, Wall, Meter, ui.WindowHost } {
+    if data.is_empty() { return }
+    let bytes = std.bytes.of_str(data)
+    let _ = b.send(ui.android.EV_EXTERNAL, 0u32, code, 0i32, bytes.view_of())
+}
+
+priv fn Bench.point(mut b: Bench, kind: u32, x: f32, y: f32) needs { Host, Wall, Meter, ui.WindowHost } {
+    let _ = b.send(kind, 0u32, std.f32.round(x * 16.0).to_i32(), std.f32.round(y * 16.0).to_i32(), [])
+}
+
+/// A scroll as BloodView sends it: `phase` 2 began, 3 changed, 5 ended.
+priv fn Bench.scroll(mut b: Bench, phase: u32, dx: f32, dy: f32, vx: f32, vy: f32, coasting: bool) needs { Host, Wall, Meter, ui.WindowHost } {
+    let data: Vec<u8> = []
+    if phase == 5 {
+        for v in [vx, vy] {
+            let bits = std.f32.to_bits(v)
+            for i in 0u32..4u32 { data.push(((bits >> (i * 8u32)) & 255u32).to_u8()) }
+        }
+    }
+    let shift: u32 = if coasting { 19 } else { 16 }
+    let _ = b.send(ui.engine.EV_SCROLL, (1u32 << 22) | (phase << shift), std.f32.round(dx * 16.0).to_i32(), std.f32.round(dy * 16.0).to_i32(), data.view_of())
+}
+
+/// A finger down, `n` frames of `dx`,`dy` each, and a lift with that speed.
+priv fn Bench.swipe(mut b: Bench, x: f32, y: f32, n: u64, dx: f32, dy: f32) needs { Host, Wall, Meter, ui.WindowHost } {
+    b.point(ui.engine.EV_DOWN, x, y)
+    b.tick()
+    for i in 0..n {
+        b.scroll(if i == 0 { 2u32 } else { 3u32 }, dx, dy, 0.0, 0.0, false)
+        b.tick()
+    }
+    // The view tells the speed of what it shows, which is the other way, in pixels.
+    b.scroll(5u32, 0.0, 0.0, -dx * 360.0, -dy * 360.0, false)
+}
+
+priv fn Bench.report(mut b: Bench, name: str) needs { std.sys.Stdio } {
+    let n = if b.frames == 0 { 1u64 } else { b.frames }
+    let line = "METER\t$name\t${b.frames}\t${b.instr / n}\t${b.allocs / n}\t${b.bytes / n}\n"
+    try { std.sys.Stdio.write_out(line)? } catch { _ => () }
+    b.frames = 0
+    b.events = 0
+    b.instr = 0
+    b.allocs = 0
+    b.bytes = 0
+    b.on = false
+}
+
+priv fn run() -> u8 needs { ui.WindowHost, Meter, Host, Wall, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let wide: f32 = 360.0
+    let high: f32 = 780.0
+    let theme = theme_of(said("DESK_LOOK"))
+    let hour = number("DESK_HOUR")
+    let sh = ui.Window.open(wide, high, "desk", .Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    if !sh.set_ui_scale(1500) { return 3u8 }
+    for i in 16u64..36u64 { if !sh.font(i.to_u8(), "Desk$i", 0u8) { return 4u8 } }
+
+    let app = App { surface: ui.android.Surface.new<Msg>(2048, .Dark), frame: Frame.new(kit.Look.of(theme, hour)), ready: true }
+    let b = Bench { app: move app, handle: sh.host_handle() }
+    let _ = b.send(ui.engine.EV_RESIZE, 0u32, 5760i32, 12480i32, [])
+    b.app.frame.c.width = wide
+    b.app.frame.c.height = high
+    b.app.frame.c.top = 34.0
+    b.app.frame.c.bottom = 16.0
+    let scale = number("DESK_TEXT")
+    if scale > 0.0 { for i in 0u64..101u64 { b.app.frame.c.look.curve[i] = i.to_f32() * scale } }
+    b.app.frame.c.fields.dress(b.app.frame.c.look)
+    for pair in [(CLOCK, "DESK_CLOCK"), (LOOK, "DESK_S_LOOK"), (PAGES, "DESK_S_PAGES"), (HOME, "DESK_S_HOME"),
+                 (APPS, "DESK_S_APPS"), (GRID, "DESK_S_GRID"), (DOCK, "DESK_S_DOCK"), (SESSIONS, "DESK_S_SESSIONS"),
+                 (PET, "DESK_S_PET"), (SETTINGS, "DESK_S_SETTINGS"), (NOTES, "DESK_S_NOTES")] {
+        b.slice(pair.0, said(pair.1))
+    }
+    for kind in 0u64..2 {
+        let path = said(if kind == 0 { "DESK_ICONS" } else { "DESK_PLATES" })
+        if path.is_empty() { continue }
+        let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => Vec.new() }
+        if !bytes.is_empty() { let _ = b.send(ui.android.EV_EXTERNAL, 0u32, if kind == 0 { ICONS } else { PLATES }, 0i32, bytes.view_of()) }
+    }
+    b.settle(300)
+    // Warming steps run once the home has rested.
+    for _ in 0..400 { b.tick() }
+    b.settle(50)
+
+    let only = said("DESK_ONLY")
+
+    if (only.is_empty() || only == "idle") {
+        b.on = true
+        for _ in 0..100 { b.tick() }
+        b.report("idle 100 ticks")
+    }
+    if (only.is_empty() || only == "clock") {
+        for i in 0..10 {
+            b.on = true
+            b.slice(CLOCK, "12:0$i\nSaturday 26 December")
+            b.tick()
+            b.settle(30)
+        }
+        b.report("clock minute change")
+    }
+    if (only.is_empty() || only == "swipe") {
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(300.0, 400.0, 24, -9.0, 0.0)
+            b.settle(200)
+            b.swipe(60.0, 400.0, 24, 9.0, 0.0)
+            b.settle(200)
+        }
+        b.report("swipe home <-> settings")
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(60.0, 400.0, 24, 9.0, 0.0)
+            b.settle(200)
+            b.swipe(300.0, 400.0, 24, -9.0, 0.0)
+            b.settle(200)
+        }
+        b.report("swipe home <-> sessions")
+    }
+    if (only.is_empty() || only == "drawer") {
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(180.0, 560.0, 24, 0.0, -14.0)
+            b.settle(200)
+            b.swipe(180.0, 120.0, 24, 0.0, 16.0)
+            b.settle(200)
+        }
+        b.report("open and close drawer")
+        b.swipe(180.0, 560.0, 24, 0.0, -14.0)
+        b.settle(300)
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(180.0, 560.0, 30, 0.0, -12.0)
+            b.settle(200)
+            b.swipe(180.0, 300.0, 30, 0.0, 12.0)
+            b.settle(200)
+        }
+        b.report("scroll the drawer")
+        let _ = b.send(ui.android.EV_BACK, BACK_DONE, 0i32, 0i32, [])
+        b.settle(300)
+    }
+    if (only.is_empty() || only == "settings") {
+        b.app.frame.go(mut b.app.surface.inner.window, "settings")
+        b.settle(300)
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(180.0, 600.0, 30, 0.0, -12.0)
+            b.settle(200)
+            b.swipe(180.0, 300.0, 30, 0.0, 12.0)
+            b.settle(200)
+        }
+        b.report("scroll settings")
+    }
+    if (only.is_empty() || only == "sessions") {
+        b.app.frame.go(mut b.app.surface.inner.window, "sessions")
+        b.settle(300)
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(180.0, 600.0, 30, 0.0, -12.0)
+            b.settle(200)
+            b.swipe(180.0, 300.0, 30, 0.0, 12.0)
+            b.settle(200)
+        }
+        b.report("scroll sessions")
+    }
+    if (only.is_empty() || only == "notebook") {
+        b.app.frame.go(mut b.app.surface.inner.window, "notebook")
+        b.settle(300)
+        for _ in 0..3 {
+            b.on = true
+            b.swipe(180.0, 600.0, 30, 0.0, -12.0)
+            b.settle(200)
+            b.swipe(180.0, 300.0, 30, 0.0, 12.0)
+            b.settle(200)
+        }
+        b.report("scroll notebook")
+    }
+    if (only.is_empty() || only == "search") {
+        b.app.frame.reset(mut b.app.surface.inner.window)
+        b.settle(300)
+        b.app.frame.open_layer(mut b.app.surface.inner.window, .Search)
+        b.settle(300)
+        for words in ["a", "al", "alm", "alma", "alman", "almanac", "almana", "a", "me", "mea"] {
+            b.on = true
+            b.app.frame.c.fields.write("search", words.clone())
+            next.search.touch(mut b.app.frame.screens.search, b.app.frame.c, next.Touch { phase: .Edit, id: ui.Id.none() }, mut b.app.frame.out)
+            b.app.surface.inner.window.invalidate()
+            b.tick()
+            b.settle(20)
+        }
+        b.report("search, per frame after a key")
+    }
+    0u8
+}
+
+const BACK_DONE: u32 = 5u32

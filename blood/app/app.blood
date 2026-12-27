@@ -49,6 +49,8 @@ pub struct App {
     /// The next warming step, and the time before which none is taken.
     warmed: u64 = 0
     warm_after: u64 = 0
+    /// `eph.scroll_clock` as `hold_unseen` last saw it.
+    scrolls: u64 = 0
     /// `Frame.warm_set` as those steps were counted.
     warm_for: u32 = 0
     /// The home has been stopped or something has come in front of it.
@@ -93,7 +95,13 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, red
 needs { Host, Wall, ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
-    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    app.dispatch(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, reduce_motion, text)
+}
+
+/// Everything one event does; `tools/ui_frames.py` calls it on a desk.
+fn App.dispatch(mut app: App, handle: u64, ev: ui.engine.HostEvent, reduce_motion: bool, text: [u8]) -> u32
+needs { Host, Wall, ui.WindowHost } {
+    let now_ns = ev.t_ns
     // No frame comes while nothing moves, so a press is timed by its own event: TalkBack's two taps are compared by it.
     // The 800 ms of a finger's hold run on a timer of the window's clock, which this leaves alone.
     app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, now_ns)
@@ -562,6 +570,7 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
 priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Host, ui.WindowHost } {
     // Timers run in here. A hold fires only while its button is still the one pressed.
     app.frame.c.pressed = app.surface.inner.window.pressed()
+    hold_unseen(mut app.surface.inner.window, app.frame.finger.mode != .Idle, mut app.scrolls)
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, app.surface.inner.window.now_ns)
     app.frame.finger_tick(ev.t_ns)
@@ -610,6 +619,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.frame.find_stage(app.surface.inner.window) { Host.set_stage(app.frame.staged[0..88]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
+    // After the last layout: what it put out of sight stops asking for frames.
+    hold_unseen(mut app.surface.inner.window, app.frame.finger.mode != .Idle, mut app.scrolls)
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)
     // A press means what was on screen; with Search not drawn there is nothing of it to press.
