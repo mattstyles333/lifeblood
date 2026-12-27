@@ -24,13 +24,13 @@ void main() {
     vec2 p = vec2(px.x, f.screen.y - px.y) / unit;
     float H = tall(), night = night_amount();
 
-    vec3 c = porcelain(p);
-
     // The window, where Home's building has it: a wide rounded opening on the top floor.
     vec2 off = home_off();
     vec2 from = p - off - window_at();
     vec2 at = from / WINDOW_HALF;
     float inside = pow(pow(abs(at.x), WINDOW_SQUARE) + pow(abs(at.y), WINDOW_SQUARE), 1.0 / WINDOW_SQUARE);
+    // Well inside the window none of the wall shows.
+    vec3 c = inside > 0.995 ? porcelain(p) : vec3(0.0);
     if (inside < 1.04) {
         int weather = int(f.who.z);
         bool cold = weather == PET_COLD;
@@ -53,8 +53,9 @@ void main() {
         // worse weather.
         float cover = weather == PET_CLOUD ? 0.68 : dull ? 0.80 : cold ? 0.28 : 0.47;
         vec2 cp = p * vec2(3.4, 4.6) + vec2(f.screen.z * 0.012, 0.0) - off * 2.0 + vec2(f.mood.z * 0.2, 0.0);
-        float dense = heap(cp), above = heap(cp + vec2(-0.07, 0.20));
+        float dense = heap(cp);
         float cloud = smoothstep(1.0 - cover, 1.0 - cover + 0.07, dense);
+        float above = cloud > 0.0 ? heap(cp + vec2(-0.07, 0.20)) : dense; // only a cloud has a shade
         float shade = smoothstep(-0.10, 0.20, above - dense + 0.04);
         vec3 bright = dull ? vec3(0.78, 0.79, 0.82) : mix(vec3(0.99, 0.98, 0.97), vec3(1.0, 0.86, 0.76), low);
         vec3 under = dull ? vec3(0.30, 0.33, 0.39) : mix(vec3(0.60, 0.67, 0.78), vec3(0.62, 0.52, 0.64), low);

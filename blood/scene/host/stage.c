@@ -31,6 +31,7 @@ typedef struct StageShader {
 #include "filings_spv.h"
 #include "hive_spv.h"
 #include "deep_spv.h"
+#include "candles_spv.h"
 #include "digits_nixie.h"
 #include "ice_spv.h"
 #include "nixie_spv.h"
@@ -65,6 +66,9 @@ static const uint8_t WINDOW_ART[] = {
 };
 static const uint8_t ICE_ART[] = {
 #embed "ice_art.bin"
+};
+static const uint8_t CANDLES_ART[] = {
+#embed "candles_art.bin"
 };
 static const uint8_t NIXIE_ART[] = {
 #embed "nixie_art.bin"
@@ -112,6 +116,8 @@ static const struct {
     BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
     // Nixie's figures are wires, drawn from their distances.
     BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
+    // Candles' figures are candles, in its picture.
+    BAKED(SCENE_CANDLES, SHADERS_CANDLES, CAST, CANDLES_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
