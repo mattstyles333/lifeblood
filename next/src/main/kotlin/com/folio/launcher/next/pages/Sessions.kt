@@ -713,7 +713,7 @@ internal class SessionCommands(
                 model.togglePassHeld()
             }
             "s_opencode" -> if (mature(open)) model.openSession(activity, open)
-            // A screen reader's action on a row, which has no docket up.
+            // A row slid up from its peek, or a screen reader's action on it: no docket is up.
             "s_app" -> openRow(open, c.text("root"))
             "s_quick" -> quick(c)
             "s_undo" -> undoQuick()
@@ -814,8 +814,8 @@ internal class SessionCommands(
         if (found != null) return model.openInOpenCode(activity, found)
         val why = notFound(s)
         tell(why)
-        // Only a screen reader presses this, and the line at the top is not among those Blood has said. Said on each
-        // press; no microphone is open over a Sessions row.
+        // The line at the top is not among those Blood has said, so a screen reader is told here. Said on each press;
+        // no microphone is open over a Sessions row.
         @Suppress("DEPRECATION")
         view.announceForAccessibility(why)
     }

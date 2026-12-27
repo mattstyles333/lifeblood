@@ -30,6 +30,10 @@ internal data class Extras(
     val lockScreen: Boolean = false,
     /** "ship" or "seat". */
     val voyageView: String = "ship",
+    val weatherInScene: Boolean = true,
+    val musicInScene: Boolean = true,
+    /** "rest", "always" or "still". */
+    val moving: String = "rest",
 ) {
     /** This with [key] set to [value]; itself for an unknown key or value. */
     fun with(key: String, value: String): Extras {
@@ -52,6 +56,9 @@ internal data class Extras(
             "specialDays" -> on { copy(specialDays = it) }
             "birthdays" -> on { copy(birthdays = it) }
             "lockScreen" -> on { copy(lockScreen = it) }
+            "weatherInScene" -> on { copy(weatherInScene = it) }
+            "musicInScene" -> on { copy(musicInScene = it) }
+            "moving" -> of("rest", "always", "still") { copy(moving = it) }
             "voyageView" -> of("ship", "seat") { copy(voyageView = it) }
             else -> this
         }
@@ -59,10 +66,10 @@ internal data class Extras(
 
     companion object {
         /**
-         * The finished features, of "bedside", "mech", "away", "feel", "seasons", "lock" and "voyage": one acts, and its
+         * The finished features, of "bedside", "mech", "away", "feel", "seasons", "lock", "voyage" and "ambience": one acts, and its
          * section in Settings shows, only when its word is here. A slice adds its own word in the change that finishes it.
          */
-        val READY: Set<String> = setOf("bedside", "feel", "lock", "mech")
+        val READY: Set<String> = setOf("bedside", "feel", "away", "lock", "mech", "seasons", "ambience")
     }
 }
 

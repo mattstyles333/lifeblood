@@ -50,8 +50,8 @@ android {
         applicationId = "com.lifeblood.launcher"
         minSdk = 31
         targetSdk = 35
-        versionCode = 205
-        versionName = "3.1.2"
+        versionCode = 206
+        versionName = "3.1.3"
         ndk { abiFilters += "arm64-v8a" }
         // True only in next/, which compiles these sources beside its own and must not act on the hub or the phone.
         buildConfigField("boolean", "TRIAL", "false")
@@ -125,8 +125,10 @@ android {
 
 androidComponents {
     val libraries = bloodLibraries(sdkComponents.sdkDirectory)
+    val themes = themeList()
     onVariants {
         for (library in libraries) it.sources.jniLibs?.addGeneratedSourceDirectory(library, BloodLibrary::output)
+        it.sources.kotlin?.addGeneratedSourceDirectory(themes, ThemeList::output)
     }
 }
 

@@ -45,6 +45,7 @@ typedef struct Govern {
     bool rose;                  // the last step was up
     // What is reported: numbers only.
     uint32_t rest_ns, move_ns, shown_permille, first_ms, steps;
+    uint64_t drawn, spent_ns;   // pictures made and GPU time taken, since create
 } Govern;
 
 typedef struct Wishes {
@@ -54,6 +55,8 @@ typedef struct Wishes {
     uint32_t panel_count;
     OpagentStage stage;
     bool has_stage;
+    OpagentAmbience ambience;
+    bool has_ambience;
     bool has_state, has_touch, has_aim, rest, paused;
     float touch_x, touch_y;
     OpagentPet pet;
@@ -246,11 +249,10 @@ static void mix_paper(const OpagentScene *s, Picture *p) {
 #define GROUND_UP 0.45f  // his ground starts this far above his feet, and runs to the bottom of the window
 #define CHEAP_SCALE 0.75f
 #define SUIT_S 1.3f        // getting in or out of the suit
-#define PET_KINDS 3u     // ../pet.blood: one this build has no shape for draws nothing
-#define PET_OXIDE 2u
+#define PET_KINDS 1u     // only Bloody: any other number draws nothing
 // Half of each in `PET_HIGH`'s units, dry and in rain (the umbrella is held out to one side): the nearest the middle
-// comes to an edge. Oxide's raised claw is wider than its umbrella.
-static const float PET_HALF[2][PET_KINDS] = { { 1.25f, 1.25f, 2.15f }, { 1.55f, 1.55f, 2.15f } };
+// comes to an edge.
+static const float PET_HALF[2][PET_KINDS] = { { 1.25f }, { 1.55f } };
 #define SIGNAL_RIDE 0.015f // the most Signal's wave lifts him (../pet_light.blood)
 
 // A frame of him for `box` alone: `feet` is where they are in the picture, in pixels from its top left.
@@ -304,7 +306,7 @@ static void make_room(OpagentScene *s, uint64_t now_ns) {
 }
 
 #define SUIT_TALL 3.75f  // the suit's height, feet to chimneys, in its units
-#define SUIT_MOST 3.0f   // the most pet heights it may be asked to stand
+#define SUIT_MOST 5.0f   // the most pet heights it may be asked to stand
 #define SUIT_HALF 2.7f  // the suit's box about its feet, in its units
 #define SUIT_UP 4.45f
 #define SUIT_DOWN 0.6f
@@ -347,14 +349,14 @@ static bool dress_suit(OpagentScene *s, uint32_t kind, PetShot *shot, float tall
     b->pose[0] = cosf(yaw);
     b->pose[1] = sinf(yaw);
     const MechWish wish = { b->pose[3], s->suit_in, pose_of, s->pet.calm || s->world.state.calm,
-        s->pet.state == 1u, s->pet_on != 1u };
+        s->pet.state == 1u, true };
     MechPose posed;
     mech_pose(&wish, &posed);
     memcpy(b->bones, posed.bones, sizeof(b->bones));
-    // Each one's colour, linear, for his arms: Bloody, Gimbal (none), Oxide.
-    static const float SKINS[PET_KINDS][3] = { { 0.50f, 0.012f, 0.010f }, { 0.0f, 0.0f, 0.0f }, { 0.34f, 0.085f, 0.025f } };
+    // His colour, linear, for his arms.
+    static const float SKIN[3] = { 0.50f, 0.012f, 0.010f };
     b->misc[0] = posed.lamp;
-    memcpy(&b->misc[1], SKINS[s->pet_on < PET_KINDS ? s->pet_on : 0u], sizeof(SKINS[0]));
+    memcpy(&b->misc[1], SKIN, sizeof(SKIN));
     m->outside = s->suit_in < 0.45f;
     // The pet's feet in the porthole, seen through the suit's lens (../shaders/mech.vert).
     const float c = cosf(posed.lean), n = sinf(posed.lean);
@@ -411,8 +413,8 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     }
     input.kind = s->pet_on;
     // Into the suit or out of it; a still picture just changes.
-    const float wanted = s->pet.suit > 0.0f ? 1.0f : 0.0f;
-    if (s->pet.suit > 0.0f) s->suit_k = fminf(s->pet.suit, SUIT_MOST); // kept while he climbs out
+    const float wanted = !here ? s->suit_in : s->pet.suit > 0.0f ? 1.0f : 0.0f;
+    if (here && s->pet.suit > 0.0f) s->suit_k = fminf(s->pet.suit, SUIT_MOST); // kept while he climbs out
     if (s->pet_alpha <= 0.0f || pet->calm || s->world.state.calm || (s->offscreen && !s->rig_open)) s->suit_in = wanted;
     else if (s->suit_in < wanted) s->suit_in = fminf(s->suit_in + fminf(dt, 0.05f) / SUIT_S, 1.0f);
     else if (s->suit_in > wanted) s->suit_in = fmaxf(s->suit_in - fminf(dt, 0.05f) / SUIT_S, 0.0f);
@@ -481,7 +483,6 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const float up = s->pet_rained && s->pet_head <= 0.0f ? PET_UP_RAIN : PET_UP;
     p->pet.alpha = s->pet_alpha;
     p->pet.cheap = pet->cheap || s->scale < CHEAP_SCALE;
-    p->pet.crab = s->pet_on == PET_OXIDE;
     p->pet.suit = s->suit_in > 0.0f;
     if (p->pet.suit && !mech_open(&s->gpu)) return undress(s, p);
 
@@ -546,7 +547,8 @@ static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, bool missed, uint
     uint32_t *mean = now_ns - s->moved_ns < SETTLED_NS ? &g->move_ns : &g->rest_ns;
     const uint32_t took = ns < 1000000000ull ? (uint32_t)ns : 1000000000u;
     *mean = *mean ? (uint32_t)((int64_t)*mean + ((int64_t)took - (int64_t)*mean) / 16) : took;
-    if (!governed(s) || s->world.state.calm) return;
+    g->spent_ns += took;
+    if (!governed(s) || s->world.state.calm || !s->fps) return; // running down to a rest says nothing of the scale
     const float scale = g->scale > 0.0f ? g->scale : SCALE_MOST;
     if (scale != s->scale) return; // a step is waiting for a still moment
     if (g->pace != s->fps) { // a stretch is at one frame limit
@@ -716,7 +718,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     // A vsync or more past its time, at the same limit as the picture before. Not half a frame exactly: at 60 on a
     // 120 Hz screen one missed vsync is 25 ms, on the line.
     const uint64_t gap = now_ns - s->drew_ns;
-    const bool missed = s->drew_ns && s->drew_fps == s->fps && now_ns > s->drew_ns && gap < AWAY_NS
+    const bool missed = s->fps && s->drew_ns && s->drew_fps == s->fps && now_ns > s->drew_ns && gap < AWAY_NS
         && gap > 1400000000ull / (s->fps ? s->fps : 60);
     s->drew_ns = now_ns;
     s->drew_fps = s->fps;
@@ -728,6 +730,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         s->asked_ns = 0;
     }
     s->stats.frames++;
+    s->govern[kind].drawn++;
     // A kind that has just become whole is written out now: the app may be gone before anything is built ahead.
     if (s->gpu.built && !s->offscreen && gpu_cache_save(&s->gpu)) s->gpu.built = false;
     // Nothing follows a still, so what it can do without goes at once.
@@ -863,6 +866,14 @@ void scene_host_set_stage(OpagentScene *s, const OpagentStage *stage) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_set_ambience(OpagentScene *s, const OpagentAmbience *ambience) {
+    if (s == NULL || ambience == NULL) return;
+    pthread_mutex_lock(&s->wishes.lock);
+    s->wishes.ambience = *ambience;
+    s->wishes.has_ambience = true;
+    pthread_mutex_unlock(&s->wishes.lock);
+}
+
 void scene_host_set_pet(OpagentScene *s, const OpagentPet *pet) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
@@ -882,7 +893,7 @@ void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
     s->wishes.scale = render_scale >= 0.25f ? (render_scale < 1.0f ? render_scale : 1.0f) : 0.25f; // NaN: 0.25
-    s->wishes.fps = fps >= 90 ? 120 : fps >= 45 ? 60 : 30;
+    s->wishes.fps = fps >= 90 ? 120 : fps >= 45 ? 60 : fps >= 25 ? 30 : fps >= 18 ? 20 : fps ? 15 : 0; // 0: come to rest
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
@@ -949,7 +960,7 @@ static void take_wishes(OpagentScene *s) {
     if (w->has_state) {
         const OpagentSceneState *a = &w->state, *b = &s->world.state;
         // All but the finger: a covered scene does not follow the hand.
-        if (a->time_of_day != b->time_of_day || a->calm != b->calm || a->kind != b->kind || a->agents != b->agents
+        if (a->time_of_day != b->time_of_day || a->calm != b->calm || a->kind != b->kind || a->agents != b->agents || a->year != b->year
             || a->page != b->page || a->accent != b->accent || a->theme_strength != b->theme_strength
             || a->sky != b->sky || a->horizon != b->horizon || a->ground != b->ground) s->news = true;
         scene_world_state(&s->world, &w->state);
@@ -960,6 +971,11 @@ static void take_wishes(OpagentScene *s) {
         scene_world_stage_set(&s->world, &w->stage);
         s->stirred = true;
         w->has_stage = false;
+    }
+    if (w->has_ambience) {
+        scene_world_ambience_set(&s->world, &w->ambience);
+        s->news = true;
+        w->has_ambience = false;
     }
     if (w->has_stir) s->stirred = true;
     w->has_stir = false;
@@ -1058,13 +1074,20 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
 }
 
 // One number about one kind, for the smoothness report: 0 GPU µs at rest, 1 the same while moving, 2 render scale in
-// thousandths, 3 ms to the first picture, 4 how often the scale stepped. 0 for what has not been seen.
+// thousandths, 3 ms to the first picture, 4 how often the scale stepped, 5 pictures made, 6 GPU ms spent on them. 7 is
+// the frames a second the look on show needs, whatever `kind`. 0 for what has not been seen.
 uint64_t scene_host_figure(OpagentScene *s, uint32_t kind, uint32_t which) {
     if (s == NULL || kind >= SCENE_KINDS) return 0;
     enter(s);
     const Govern *g = &s->govern[kind];
-    const uint32_t all[] = { g->rest_ns / 1000, g->move_ns / 1000, g->shown_permille, g->first_ms, g->steps };
-    const uint64_t answer = which < sizeof(all) / sizeof(all[0]) ? all[which] : 0;
+    const uint64_t all[] = { g->rest_ns / 1000, g->move_ns / 1000, g->shown_permille, g->first_ms, g->steps, g->drawn,
+        g->spent_ns / 1000000 };
+    uint64_t answer = which < sizeof(all) / sizeof(all[0]) ? all[which] : 0;
+    if (which == 7) {
+        answer = scene_world_pace(&s->world);
+        // The pet breathes and blinks on any look: too slow and it shows. Asleep he hardly moves.
+        if (s->has_pet && s->pet.shown && s->pet.state != 1u && answer < 20) answer = 20;
+    }
     pthread_mutex_unlock(&s->lock);
     return answer;
 }

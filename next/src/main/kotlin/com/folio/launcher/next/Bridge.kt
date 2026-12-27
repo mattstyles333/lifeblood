@@ -69,6 +69,9 @@ object Bridge {
     /** Opagent went out of sight. Empty. */
     const val STOPPED = 43
 
+    /** "While you were away" (Away.kt). */
+    const val AWAY = 45
+
     private val main = Handler(Looper.getMainLooper())
 
     /** What the home on screen hears from Blood's thread. Main thread only. */
