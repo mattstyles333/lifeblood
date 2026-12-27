@@ -2,7 +2,7 @@
 
     python3 -P tools/jungle_assets.py OUT
 """
-import json, sys, urllib.request, zipfile
+import json, sys, urllib.request
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -28,11 +28,6 @@ for a in ('anthurium_botany_01', 'calathea_orbifolia_01', 'moss_01', 'dead_tree_
     for rel, i in g.get('include', {}).items():
         save(i['url'], f'{a}/{rel}')
 save(json.loads(get('https://api.polyhaven.com/files/bark_willow'))['Diffuse']['2k']['jpg']['url'], 'bark_willow/Diffuse.jpg')
-save('https://ambientcg.com/get?file=LeafSet010_2K-JPG.zip', 'LeafSet010/LeafSet010.zip')
-with zipfile.ZipFile(OUT / 'LeafSet010/LeafSet010.zip') as z:
-    for n in ('LeafSet010_2K-JPG_Color.jpg', 'LeafSet010_2K-JPG_Opacity.jpg'):
-        (OUT / 'LeafSet010/x').mkdir(exist_ok=True)
-        (OUT / 'LeafSet010/x' / n).write_bytes(z.read(n))
 
 
 class ndimage:
@@ -77,11 +72,3 @@ for i,b in enumerate(boxes):
         out[:,x]=im[ys_,col]
     Image.fromarray(out).save(OUT/f'strip{k}.png'); k+=1
 
-
-# the leaves of LeafSet010 as (u0, v0, u1, v1)
-m = np.array(Image.open(OUT / 'LeafSet010/x/LeafSet010_2K-JPG_Opacity.jpg').convert('L')) > 128
-H, W = m.shape
-lab, _ = ndimage.label(m)
-cells = [(x.start / W, 1 - y.stop / H, x.stop / W, 1 - y.start / H) for y, x in ndimage.find_objects(lab)
-         if (y.stop - y.start) * (x.stop - x.start) > 60000]
-(OUT / 'cells.json').write_text(json.dumps(cells))

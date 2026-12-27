@@ -30,8 +30,8 @@ The sun, the stars and the ships are drawn by the code.
 
 ## Jungle (a look study so far; nothing ships yet)
 
-`tools/jungle_assets.py` downloads these, `tools/jungle_scene.py` renders them with our own modelled leaves, drops,
-fern and creeper (Blender, Cycles), and `tools/jungle_still.py` puts the still together. All are
+`tools/jungle_assets.py` downloads these, `tools/jungle_scene.py` renders them with our own modelled leaves
+(`tools/jungle_leaf.py`: outlines, veins, drops, fern, creeper; Blender, Cycles), and `tools/jungle_still.py` puts the still together. All are
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 | Taken | Used for | Source | Licence |
@@ -42,7 +42,6 @@ fern and creeper (Blender, Cycles), and `tools/jungle_still.py` puts the still t
 | `dead_tree_trunk_02` | the branch | [Poly Haven](https://polyhaven.com/a/dead_tree_trunk_02) | CC0 |
 | `moss_01` | the moss | [Poly Haven](https://polyhaven.com/a/moss_01) | CC0 |
 | `bark_willow` | far trunks | [Poly Haven](https://polyhaven.com/a/bark_willow) | CC0 |
-| `LeafSet010` | creeper leaves | [ambientCG](https://ambientcg.com/view?id=LeafSet010) | CC0 |
 
 ## Vendored code
 
