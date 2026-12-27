@@ -32,6 +32,8 @@ precision highp int;
 #define WIND f.air.y
 #define PLAY f.air.z
 #define SWELL f.air.w
+// How much of the music moves things: nothing with reduced motion, which keeps the colour alone.
+#define MOTION (PLAY * (1.0 - f.counts.z))
 #define PULSE f.own[7].y
 #define WET_CLOCK f.own[7].z
 // How far the glyph's outline is grown, in atlas texels: as the bake grew it.
@@ -41,12 +43,13 @@ const float FAT = 3.5;
 mediump vec3 pack_light(mediump vec3 c) { return sqrt(max(c, 0.0) * 0.8); }
 mediump vec3 unpack_light(mediump vec3 c) { return c * c * 1.25; }
 
-// The wine, which the music colours. `tuned` is 0 where red has to stay: what is asked of the owner.
+// The wine, which turns to amber while music plays. `tuned` is 0 where red has to stay: what is asked of the owner.
+const mediump vec3 AMBER = vec3(1.0, 0.20, 0.004);
 const mediump vec3 RED_DEEP_ = vec3(0.024, 0.0, 0.0006);
 const mediump vec3 RED_ = vec3(0.38, 0.0008, 0.003);
 const mediump vec3 RED_HOT_ = vec3(1.0, 0.010, 0.006);
 float tuned = 1.0;
-mediump vec3 wine_of(mediump vec3 own, float share) { float k = f.tune.a * tuned; return k > 0.0 ? mix(own, f.tune.rgb * share, k) : own; }
+mediump vec3 wine_of(mediump vec3 own, float share) { float k = PLAY * tuned; return k > 0.0 ? mix(own, AMBER * share, k) : own; }
 #define RED_DEEP wine_of(RED_DEEP_, 0.030)
 #define RED wine_of(RED_, 0.42)
 #define RED_HOT wine_of(RED_HOT_, 1.0)
@@ -68,7 +71,7 @@ mediump vec3 window_tone() {
     if (FOG > 0.0) day = mix(day, vec3(0.70, 0.74, 0.76), FOG);
     if (SUN > 0.0) day = mix(day, vec3(1.0, 0.70, 0.38), SUN);
     day = mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
-    if (f.tune.a > 0.0) day = mix(day, f.tune.rgb * 0.92 + 0.05, f.tune.a * 0.85);
+    if (PLAY > 0.0) day = mix(day, vec3(1.0, 0.40, 0.08), PLAY * 0.9);
     return day + day * f.own[14].rgb; // the season's light
 }
 

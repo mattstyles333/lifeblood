@@ -3,6 +3,7 @@
 // Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
 // end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times. KIND=2 is Glass.
 // YEAR=spring,autumn,winter[,day] is the time of year, 0..1 each; day as ../year.blood numbers them.
+// AMBIENCE and AMBIENCE_THEN set the weather and the music, now and later (see below).
 // TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
@@ -207,6 +208,18 @@ int main(int argc, char **argv) {
         opagent_scene_set_ambience(scene, &a);
     }
     if (him) opagent_scene_set_pet(scene, &pet);
+    // AMBIENCE_THEN=rain,snow,cloud,fog,sun,wind,playing,rrggbb,left[;...]: the weather or the music changes with `left`
+    // seconds to go, to film it coming and going.
+    struct { OpagentAmbience to; float left; } airs[4];
+    uint32_t changes = 0;
+    for (const char *at = getenv("AMBIENCE_THEN"); at && changes < 4;) {
+        OpagentAmbience a = { 0 };
+        if (sscanf(at, "%f,%f,%f,%f,%f,%f,%u,%x,%f", &a.rain, &a.snow, &a.cloud, &a.fog, &a.sun, &a.wind, &a.playing,
+                &a.colour, &airs[changes].left) != 9) return 2;
+        airs[changes++].to = a;
+        at = strchr(at, ';');
+        if (at) at++;
+    }
 
     uint64_t now = 1000000000ull;
     double begun = ms_now();
@@ -238,6 +251,8 @@ int main(int argc, char **argv) {
             state.kind = to[i].kind;
             opagent_scene_set_state(scene, &state);
         }
+        for (uint32_t i = 0; i < changes; i++)
+            if (frames == (uint32_t)((seconds - airs[i].left) * 60.0f + 0.5f)) opagent_scene_set_ambience(scene, &airs[i].to);
         if (film && opagent_scene_read(scene, rgba, size)) fwrite(rgba, 1, size, film);
         answer = opagent_scene_tick(scene, now);
         if (answer == SCENE_DREW) frames++;
