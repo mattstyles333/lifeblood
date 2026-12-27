@@ -34,6 +34,8 @@ priv const NIXIE_KIND: u32 = 16
 priv const ICE_KIND: u32 = 15
 /// `SCENE_FILINGS` of host/scene.h.
 priv const FILINGS_KIND: u32 = 18
+/// `SCENE_HIVE` of host/scene.h.
+priv const HIVE_KIND: u32 = 21
 /// `SCENE_JUNGLE` of host/scene.h.
 priv const JUNGLE_KIND: u32 = 13
 /// `SCENE_WEB` of host/scene.h.
@@ -190,6 +192,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             rim_colour: pet_vec(math.Vec3.new(0.80, 0.84, 1.0).scale(0.5))
             sky: pet_vec(math.Vec3.new(0.012, 0.010, 0.009).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
             ground: pet_vec(math.Vec3.new(0.014, 0.012, 0.010))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == HIVE_KIND {
+        // The honey's amber from their left, a little of it behind, and black all round; by day a dusk window.
+        let day = 1.0 - night
+        PetLight {
+            key: pet_toward(-0.85, 0.35, 0.40), rim: pet_toward(-0.70, 0.45, -0.55)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.62, 0.28).scale(1.7).lerp(math.Vec3.new(1.2, 1.1, 1.05), 0.6 * day))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.52, 0.12).scale(1.3))
+            sky: pet_vec(math.Vec3.new(0.012, 0.008, 0.005).lerp(math.Vec3.new(0.09, 0.08, 0.11), day))
+            ground: pet_vec(math.Vec3.new(0.050, 0.022, 0.004))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == DESERT_KIND {

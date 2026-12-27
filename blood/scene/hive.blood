@@ -1,0 +1,205 @@
+/// Honeycomb: the time as cells full of honey in a torn piece of wild comb, lit from behind. The art is path traced
+/// (tools/hive_*.py), `shaders/hive_*` put it together; here a new minute drains the old cells and fills the new, the
+/// agents' bees walk the comb and a drop now and then falls from its edge.
+///
+/// `own`: [0] where art (0, 0) stands (px), art px per screen px, calm; [1] lean x, y, seconds, music may breathe;
+/// [2] each figure's digit; [3] the digit before; [4] how far each is through its change, 1 done; [5] agents, the
+/// ask's red, the battery, what shows behind a page; [6] the art row the words begin at, the drop's cycle, rain, cold;
+/// [7..11] a bee each: art x, y, which way of eight, which step.
+namespace scene
+
+/// Seconds the old cells take to drain and the new ones to fill.
+priv const HIVE_CHANGE: f32 = 1.2
+/// Seconds of drawing without a break before a change of minute may be shown as one.
+priv const HIVE_AWAKE: f32 = 1.5
+/// Seconds between drops.
+priv const HIVE_DRIP: f32 = 17.0
+
+@repr(C)
+struct Hive {
+    /// The figures on show, and those before; 0xffff_ffff until the first.
+    now: u32
+    before: u32
+    /// Seconds since they changed.
+    since: f32
+    /// How a page swipe turns the view, and where the pager was.
+    turn: f32
+    page: f32
+    /// Seconds drawn without a break; 0 after opening, a rest, a return or a change of look.
+    awake: f32
+    /// Where in its cycle the drop is, seconds.
+    drip: f32
+}
+
+fn Hive.new() -> Hive {
+    Hive { now: 0xffffffffu32, before: 0xffffffffu32, since: 10.0, turn: 0.0, page: 0.0, awake: 0.0, drip: 0.0 }
+}
+
+/// The scene stopped drawing, or is about to start.
+fn Hive.wake(mut h: Hive) {
+    h.awake = 0.0
+    h.since = 10.0
+}
+
+/// Minutes since midnight (or twelve) of 0xHHMM, 0xF for no first figure; `None` while there is no time.
+priv fn hive_minutes(digits: u32) -> Option<u32> {
+    let tens = (digits >> 12) & 15
+    let ones = (digits >> 8) & 15
+    let ten = (digits >> 4) & 15
+    let one = digits & 15
+    if (digits >> 16) != 0 || (tens > 2 && tens != 15) || ones > 9 || ten > 5 || one > 9 { return .None }
+    .Some(((if tens == 15 { 0u32 } else { tens }) * 10 + ones) * 60 + ten * 10 + one)
+}
+
+/// Whether `now` is the minute right after `before`, on a clock of 24 hours or of 12.
+priv fn hive_follows(before: u32, now: u32) -> bool {
+    let .Some(a) = hive_minutes(before) else { return false }
+    let .Some(b) = hive_minutes(now) else { return false }
+    b == (a + 1) % 1440 || (a == 12 * 60 + 59 && b == 60)
+}
+
+fn Hive.advance(mut h: Hive, state: State, b: Boards, dt: f32) {
+    h.turn = std.num.clamp(h.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - h.page), -1.0, 1.0)
+    h.page = state.page
+    h.since = std.num.min(h.since + dt, 10.0)
+    h.drip += dt
+    if h.drip >= HIVE_DRIP { h.drip -= HIVE_DRIP }
+    let awake = h.awake >= HIVE_AWAKE
+    h.awake = std.num.min(h.awake + dt, 10.0)
+    if b.digits == h.now { return }
+    // Only the next minute, watched as it comes, is a change. Any other time simply stands there.
+    let next = awake && state.calm == 0 && b.views[0].x > 0.99 && hive_follows(h.now, b.digits)
+    h.before = if next { h.now } else { b.digits }
+    h.now = b.digits
+    h.since = if next { 0.0 } else { 10.0 }
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Hive.settle(mut h: Hive, state: State, b: Boards) {
+    h = Hive.new()
+    h.page = state.page
+    h.now = b.digits
+    h.before = b.digits
+}
+
+fn Hive.touch(mut h: Hive, aspect: f32, x: f32, y: f32) {}
+
+/// Whether honey is on the move: the frame rate asks.
+fn Hive.busy(h: Hive) -> bool { h.since < HIVE_CHANGE }
+
+fn hive_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 4096
+    p.tex_h = 2960
+    p.pipe[1] = Pipe { blend: BLEND_OVER, strip: 1 }
+    p.pipe[2] = Pipe { blend: BLEND_OVER, strip: 1 }
+}
+
+/// Nothing to fill: everything is in the baked atlas.
+fn hive_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn hive_bake(seed: u32, mut rgba: [u8]) {}
+
+priv fn hive_figure(digits: u32, i: u32) -> f32 { std.num.min((digits >> (12u32 - 4u32 * i)) & 15u32, 15u32).to_f32() }
+
+priv fn hive_four(digits: u32) -> V4 {
+    V4 {
+        x: hive_figure(digits, 0)
+        y: hive_figure(digits, 1)
+        z: hive_figure(digits, 2)
+        w: hive_figure(digits, 3)
+    }
+}
+
+priv fn hive_through(h: Hive, i: u32, still: bool) -> f32 {
+    if still || hive_figure(h.now, i) == hive_figure(h.before, i) { return 1.0 }
+    std.num.min(h.since / HIVE_CHANGE, 1.0)
+}
+
+/// A bee's beat: from `left` to `right` along row `row` and back, a rest and a turn at each end. All the rows lie above
+/// or below the figures, so she never crosses one.
+priv fn hive_bee(left: f32, right: f32, row: f32, period: f32, offset: f32, t: f32) -> V4 {
+    let at = t / period + offset
+    let u = at - std.f32.floor(at)
+    let back = u >= 0.5
+    let half = (if back { u - 0.5 } else { u }) * 2.0
+    // Walks for two thirds of a way, then stands and turns.
+    let walk = std.num.min(half / 0.66, 1.0)
+    let gone = walk * walk * (3.0 - 2.0 * walk)
+    let turn = std.num.clamp((half - 0.72) / 0.22, 0.0, 1.0)
+    let x = if back { right + (left - right) * gone } else { left + (right - left) * gone }
+    // A little up and down as she goes.
+    let y = row + 16.0 * std.f32.sin(x * 0.021 + offset * 9.0)
+    let slope = 16.0 * 0.021 * std.f32.cos(x * 0.021 + offset * 9.0)
+    let going: f32 = if back { 4.0 } else { 0.0 }
+    let lean: f32 = if slope > 0.22 { -1.0 } else if slope < -0.22 { 1.0 } else { 0.0 }
+    // Eighths of a turn, anticlockwise from facing right; she turns through the side that faces us.
+    let way = going + (if walk < 1.0 { if back { -lean } else { lean } } else { 0.0 }) + std.f32.floor(turn * 4.0 + 0.5)
+    let way = way - 8.0 * std.f32.floor(way / 8.0)
+    let paces = gone * (right - left) / 13.0
+    let step = if walk < 1.0 { paces } else if turn > 0.0 && turn < 1.0 { turn * 8.0 } else { 0.0 }
+    V4 { x: x, y: y, z: way, w: std.f32.floor(step - 4.0 * std.f32.floor(step / 4.0)) }
+}
+
+fn Hive.frame(h: Hive, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let width = std.num.max(out.shared.screen.x, 1.0)
+    let high = out.shared.screen.y
+    // As wide as the window, or as much as fits above the foot of the clock's box; the figures (art row 700) stand at
+    // the box's middle.
+    let box = out.shared.clock
+    let scale = std.num.clamp(std.num.min(width / 1080.0, high / 2000.0), 0.2, 4.0)
+    let middle: f32 = if box.z > 0.0 { (box.y + 0.5 * box.w) * high } else { 0.32 * high }
+    let top = std.num.clamp(middle - 700.0 * scale, -220.0 * scale, 420.0 * scale)
+    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: top, z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
+    let lean_x = std.num.clamp(h.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    out.own[1] = V4 { x: lean_x, y: lean_y, z: t, w: if calm { 0.0 } else { 1.0 } }
+    // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.
+    let asleep = h.awake <= 0.0
+    let now = if asleep { b.told.digits } else { h.now }
+    out.own[2] = hive_four(now)
+    out.own[3] = hive_four(if asleep { now } else { h.before })
+    let still = calm || asleep
+    out.own[4] = V4 {
+        x: hive_through(h, 0, still)
+        y: hive_through(h, 1, still)
+        z: hive_through(h, 2, still)
+        w: hive_through(h, 3, still)
+    }
+    let level = std.num.clamp(b.power[0].x, 0.0, 1.0)
+    let ask = std.num.clamp(out.shared.mood.x, 0.0, 1.0)
+    let throb: f32 = if calm { 1.0 } else { 0.85 + 0.15 * std.f32.sin(t * 2.1) }
+    // Behind the app sheet the comb stays, dim; the other pages are true black.
+    let sheet = std.num.clamp(out.shared.views.z, 0.0, 1.0)
+    let pages = std.num.clamp(out.shared.views.y + out.shared.views.w, 0.0, 1.0)
+    let bees = std.num.min(state.agents, 5u32)
+    out.own[5] = V4 {
+        x: bees.to_f32()
+        y: ask * throb
+        z: if level <= 0.0 { 1.0 } else { level }
+        w: (1.0 - 0.86 * sheet) * (1.0 - pages)
+    }
+    // The art row where the words begin, under the time's box.
+    let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.58 * high }
+    let cold: f32 = if pet.weather == PET_COLD || pet.weather == PET_SNOW { 1.0 } else { 0.0 }
+    let rain = std.num.max(std.num.clamp(out.sky.x, 0.0, 1.0), if pet.weather == PET_RAIN { 0.6 } else { 0.0 })
+    out.own[6] = V4 {
+        x: (foot - top) / scale
+        // Cold honey is slow to fall.
+        y: if still { 0.0 } else { h.drip / HIVE_DRIP * (1.0 - 0.3 * cold) }
+        z: rain
+        w: cold
+    }
+    out.own[7] = hive_bee(110.0, 350.0, 372.0, 23.0, 0.05, t)
+    out.own[8] = hive_bee(590.0, 860.0, 1012.0, 29.0, 0.40, t)
+    out.own[9] = hive_bee(630.0, 900.0, 420.0, 19.0, 0.62, t)
+    out.own[10] = hive_bee(130.0, 420.0, 1020.0, 31.0, 0.80, t)
+    out.own[11] = hive_bee(380.0, 560.0, 330.0, 26.0, 0.22, t)
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, 4, 4)
+    // The drop, the one that falls from it, and the bees.
+    out.add(2, 0, 4, 2 + bees)
+}

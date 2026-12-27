@@ -29,6 +29,7 @@ typedef struct StageShader {
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "filings_spv.h"
+#include "hive_spv.h"
 #include "deep_spv.h"
 #include "digits_nixie.h"
 #include "ice_spv.h"
@@ -77,6 +78,9 @@ static const uint8_t DESERT_ART[] = {
 static const uint8_t FILINGS_ART[] = {
 #embed "filings_art.bin"
 };
+static const uint8_t HIVE_ART[] = {
+#embed "hive_art.bin"
+};
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
 };
@@ -117,6 +121,8 @@ static const struct {
     BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
     // Filings' figures are its own, grain by grain, in its picture.
     BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
+    // Honeycomb's figures are its own cells of honey, in its picture.
+    BAKED(SCENE_HIVE, SHADERS_HIVE, CAST, HIVE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
