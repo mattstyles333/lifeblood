@@ -26,10 +26,50 @@ float bank(vec2 p, float detail) {
 
 void main() {
     vec3 r = normalize(ray);
-    vec3 c = sky(r);
     vec2 p = -r.xy / r.z * vec2(1.0, -1.0); // right and up
     float d = dot(r, f.toward);
 
+    // Beyond the last built hills: range behind range up to the horizon, each rising out of its own mist, bluer and paler.
+    // Nearest first: what a nearer one hides of the further ones and of the sky is never worked out.
+    float level = r.y / r.z;
+    vec3 land = vec3(0.0), haze = vec3(0.0);
+    float open = 1.0, hazed = 0.0; // how much still shows through, and how much of that is haze
+    if (level < 0.095) {
+        float way = r.x / r.z + f.eye.x * 0.0004;
+        haze = hazy(r);
+        hazed = 1.0 - smoothstep(-0.010, 0.004, level);
+        for (int i = 4; i >= 0; i--) {
+            float near = float(i), size = 5.0 + 1.3 * near;
+            // Lower and further apart the nearer they are, and tall and flat stretches take turns.
+            float base = 0.006 - 0.016 * near - 0.0075 * near * near;
+            if (level > base + 0.088 + 0.0205 * near) continue; // over its highest crest
+            float tall = 0.045 + 0.065 * noise(vec2(way * 2.2 + 9.0 * near, 1.5), FREE) * (0.35 + 0.25 * near);
+            float broad = base + tall * noise(vec2(way * size + 20.0 + 31.0 * near, 0.5), FREE);
+            if (level > broad + 0.0195 + 0.004 * near) continue; // over anything its crags could add
+            float crest = broad + (0.014 + 0.004 * near) * noise(vec2(way * size * 4.1 + 50.0 * near, 3.5), FREE)
+                + 0.005 * noise(vec2(way * size * 13.0, 7.5 + near), FREE);
+            float covers = smoothstep(-0.0005, 0.0005, crest - level);
+            if (covers <= 0.0) continue;
+            float faint = (0.42 + 0.08 * near) * exp(-max(broad + 0.008 - level, 0.0) * 42.0);
+            vec3 range = mix(haze, far_hill(), faint);
+            // Snow on the tops, ragged below, and fainter the further off.
+            if (f.snow > 0.0) {
+                float down = 1.0 - smoothstep(0.004, 0.040, crest - level);
+                float gully = noise(vec2(way * size * 17.0 + level * 140.0 + 4.0 * near, level * 190.0), FREE) * 0.6
+                    + noise(vec2(way * size * 47.0 - level * 320.0, level * 420.0 + near), FREE) * 0.4;
+                float patches = 1.0 - smoothstep(0.38, 0.62, gully + 0.45 * (0.5 - down));
+                vec3 white = shade_air() * 0.9 + f.glow * 0.14;
+                range = mix(range, mix(haze, white, 0.16 + 0.08 * near), patches * down * f.snow);
+            }
+            land += range * (open * covers);
+            open *= 1.0 - covers;
+            if (open <= 0.0) break;
+        }
+    }
+
+    vec3 c = haze;
+    if (open > 0.0 && hazed < 1.0) {
+    c = sky(r);
     float cover = 0.0;
     // Long thin streaks low in the sky, and nowhere else.
     if (r.y > 0.0 && p.y > 0.015 && p.y < 0.12) {
@@ -74,36 +114,7 @@ void main() {
         c += f.stars * clear * bright * bright * 0.9 * smoothstep(0.03, 0.25, r.y) * exp(-dot(off, off) * 110.0) * mix(vec3(1.0, 0.85, 0.7), vec3(0.7, 0.85, 1.0), pick.w);
     }
 
-    // Beyond the last built hills: range behind range up to the horizon, each rising out of its own mist, bluer and paler.
-    float level = r.y / r.z;
-    if (level < 0.095) {
-        float way = r.x / r.z + f.eye.x * 0.0004;
-        vec3 haze = hazy(r);
-        c = mix(c, haze, 1.0 - smoothstep(-0.010, 0.004, level));
-        for (int i = 0; i < 5; i++) {
-            float near = float(i), size = 5.0 + 1.3 * near;
-            // Lower and further apart the nearer they are, and tall and flat stretches take turns.
-            float base = 0.006 - 0.016 * near - 0.0075 * near * near;
-            if (level > base + 0.088 + 0.0205 * near) continue; // over its highest crest
-            float tall = 0.045 + 0.065 * noise(vec2(way * 2.2 + 9.0 * near, 1.5), FREE) * (0.35 + 0.25 * near);
-            float broad = base + tall * noise(vec2(way * size + 20.0 + 31.0 * near, 0.5), FREE);
-            float crest = broad + (0.014 + 0.004 * near) * noise(vec2(way * size * 4.1 + 50.0 * near, 3.5), FREE)
-                + 0.005 * noise(vec2(way * size * 13.0, 7.5 + near), FREE);
-            float covers = smoothstep(-0.0005, 0.0005, crest - level);
-            if (covers <= 0.0) continue;
-            float faint = (0.42 + 0.08 * near) * exp(-max(broad + 0.008 - level, 0.0) * 42.0);
-            vec3 range = mix(haze, far_hill(), faint);
-            // Snow on the tops, ragged below, and fainter the further off.
-            if (f.snow > 0.0) {
-                float down = 1.0 - smoothstep(0.004, 0.040, crest - level);
-                float gully = noise(vec2(way * size * 17.0 + level * 140.0 + 4.0 * near, level * 190.0), FREE) * 0.6
-                    + noise(vec2(way * size * 47.0 - level * 320.0, level * 420.0 + near), FREE) * 0.4;
-                float patches = 1.0 - smoothstep(0.38, 0.62, gully + 0.45 * (0.5 - down));
-                vec3 white = shade_air() * 0.9 + f.glow * 0.14;
-                range = mix(range, mix(haze, white, 0.16 + 0.08 * near), patches * down * f.snow);
-            }
-            c = mix(c, range, covers);
-        }
+    c = mix(c, haze, hazed);
     }
-    colour = finish(c, gl_FragCoord.xy);
+    colour = finish(land + open * c, gl_FragCoord.xy);
 }
