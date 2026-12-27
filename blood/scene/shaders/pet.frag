@@ -86,6 +86,7 @@ void main() {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
         float dark = contact_shadow(p) * inside;
+        if (f.toy[0].x > 0.0) dark /= 1.0 + 0.9 * max(f.toy[0].z, 0.0); // fainter the higher he is held
         vec3 back = vec3(0.0);
         if (scene == SIGNAL) {
             // No disc and no ring: here and there a speck of the field's own light near him, each its own size and

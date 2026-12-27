@@ -25,9 +25,9 @@ const LONGEST: f32 = 0.05
 const GRAVITY: f32 = 17.0
 /// How far the rubber goes before the body has to follow.
 const REACH: f32 = 1.0
-/// The pull of the stretch on the body and its damping: he hangs a third of his height under the finger.
-const PULL: f32 = 32.0
-const PULL_DAMP: f32 = 4.0
+/// The pull of the stretch on the body and its damping: at rest he hangs on a short neck under the finger.
+const PULL: f32 = 23.0
+const PULL_DAMP: f32 = 3.6
 /// The fastest a flick throws him, in heights a second.
 const FASTEST: f32 = 15.0
 
@@ -66,6 +66,8 @@ pub struct Toy {
     pub lvy: f32 = 0.0
     /// Time on the floor, or of the hop under way.
     pub floor: f32 = 0.0
+    /// Since a landing, how long his eyes stay shut.
+    pub wince: f32 = 0.0
     pub hop_from: f32 = 0.0
     pub hop_to: f32 = 0.0
     pub at_limit: bool = false
@@ -91,7 +93,7 @@ pub fn Toy.stand(mut t: Toy, x: f32, y: f32, tall: f32, wide: f32, roof: f32) {
 pub fn Toy.busy(t: Toy) -> bool { t.mode != .Rest }
 
 /// Half his body's width.
-fn Toy.half(t: Toy) -> f32 { t.tall * 0.55 }
+fn Toy.half(t: Toy) -> f32 { t.tall * 0.66 }
 
 /// Whether a finger at `x`, `y` is on him, where he is drawn now.
 pub fn Toy.on(t: Toy, x: f32, y: f32) -> bool {
@@ -103,8 +105,18 @@ pub fn Toy.on(t: Toy, x: f32, y: f32) -> bool {
 
 /// The finger has him at `x`, `y`.
 pub fn Toy.grab(mut t: Toy, x: f32, y: f32) {
-    let ax = clamp(x - t.home_x - t.x, -t.half(), t.half())
-    let ay = clamp(t.home_y + t.y - y, t.tall * 0.1, t.tall * 0.96)
+    // By the crown, unless a side or a limb was taken: the neck starts on his surface.
+    let dx = x - t.home_x - t.x
+    let dy = t.home_y + t.y - y - t.tall * 0.52
+    let ax: f32 = 0.0
+    let ay = t.tall * 0.93
+    if abs(dx) > t.half() * 0.6 || dy < -t.tall * 0.22 {
+        let long = root(dx * dx + dy * dy)
+        if long > 1.0 {
+            ax = dx / long * t.half() * 0.85
+            ay = t.tall * 0.52 + dy / long * t.tall * 0.4
+        }
+    }
     t.ax = ax
     t.ay = ay
     t.gx = x
@@ -216,7 +228,6 @@ pub fn Toy.advance(mut t: Toy, now_ns: u64) -> Felt {
 
 priv fn Toy.step(mut t: Toy) -> Felt {
     let felt: Felt = .Nothing
-    let (vx0, vy0) = (t.vx, t.vy)
     if t.mode == .Held {
         if !t.calm { felt = t.held() }
         t.follow()
@@ -229,14 +240,15 @@ priv fn Toy.step(mut t: Toy) -> Felt {
         if t.mode == .Free { felt = t.fall() } else { felt = t.walk() }
     }
     t.qv += (-430.0 * t.q - 15.0 * t.qv) * STEP
-    t.q = clamp(t.q + t.qv * STEP, -0.34, 0.3)
-    // Limbs lag behind what the body does and swing back.
-    let jolt_x = if t.mode == .Home { 0.0 } else { clamp((t.vx - vx0) / t.tall, -0.6, 0.6) }
-    let jolt_y = if t.mode == .Home { 0.0 } else { clamp((t.vy - vy0) / t.tall, -0.6, 0.6) }
-    t.lvx += (-110.0 * t.lx - 6.0 * t.lvx) * STEP - jolt_x * 0.9
-    t.lvy += (-110.0 * t.ly - 6.0 * t.lvy) * STEP - jolt_y * 0.9
-    t.lx = clamp(t.lx + t.lvx * STEP, -0.35, 0.35)
-    t.ly = clamp(t.ly + t.lvy * STEP, -0.3, 0.3)
+    t.q = clamp(t.q + t.qv * STEP, -0.26, 0.24)
+    t.wince = std.num.max<f32>(t.wince - STEP, 0.0)
+    // Limbs trail behind where he is going and swing back.
+    let to_x = if t.mode == .Home { 0.0 } else { clamp(-t.vx / (t.tall * 9.0), -0.4, 0.4) }
+    let to_y = if t.mode == .Home { 0.0 } else { clamp(t.vy / (t.tall * 14.0), -0.2, 0.3) }
+    t.lvx += (90.0 * (to_x - t.lx) - 7.0 * t.lvx) * STEP
+    t.lvy += (90.0 * (to_y - t.ly) - 7.0 * t.lvy) * STEP
+    t.lx = clamp(t.lx + t.lvx * STEP, -0.45, 0.45)
+    t.ly = clamp(t.ly + t.lvy * STEP, -0.35, 0.35)
     felt
 }
 
@@ -296,6 +308,8 @@ priv fn Toy.walls(mut t: Toy, back: f32) -> bool {
 
 priv fn Toy.fall(mut t: Toy) -> Felt {
     let felt: Felt = .Nothing
+    // A landing is felt on the floor: he flattens there before the bounce leaves it.
+    if t.wince > 0.17 && t.y >= 0.0 { return felt }
     t.vy += GRAVITY * t.tall * STEP
     t.x += t.vx * STEP
     t.y += t.vy * STEP
@@ -303,7 +317,8 @@ priv fn Toy.fall(mut t: Toy) -> Felt {
     if t.y >= 0.0 && t.vy >= 0.0 {
         t.y = 0.0
         if t.vy > t.tall * 1.6 {
-            t.qv -= std.num.min<f32>(t.vy / t.tall * 0.85, 6.5)
+            t.qv = -std.num.clamp(t.vy / t.tall * 1.5, 4.0, 8.2)
+            t.wince = 0.28
             t.vy = -t.vy * 0.34
             t.vx *= 0.7
             felt = .Land
@@ -351,11 +366,16 @@ priv fn Toy.walk(mut t: Toy) -> Felt {
     .Nothing
 }
 
+/// His face: 2 a small round mouth, lifted or thrown; 3 eyes squeezed on landing; 1 calm.
+fn Toy.mood(t: Toy) -> i32 {
+    if t.wince > 0.0 { 3 } else if t.mode == .Held || t.mode == .Free && t.y < -t.tall * 0.1 { 2 } else { 1 }
+}
+
 /// What the scene draws, in its units (half his width, y up): the offset, the stretch, the held point, the squash and the
 /// limbs' lag, after the word that it is on.
 pub fn Toy.said(t: Toy) -> str {
     if t.mode == .Rest { return "" }
     let u = t.tall / 1.9
     if u <= 0.0 { return "" }
-    ",\"toy\":[1,${t.x / u},${-t.y / u},${t.sx / u},${-t.sy / u},${t.ax / u},${t.ay / u},${t.q},${t.lx * 1.9},${-t.ly * 1.9},${clamp((t.gx - t.home_x - t.x) / (t.tall * 1.2), -1.0, 1.0)},${clamp((t.home_y + t.y - t.tall * 0.6 - t.gy) / (t.tall * 1.2), -1.0, 1.0)}]"
+    ",\"toy\":[${t.mood()},${t.x / u},${-t.y / u},${t.sx / u},${-t.sy / u},${t.ax / u},${t.ay / u},${t.q},${t.lx},${t.ly},${clamp((t.gx - t.home_x - t.x) / (t.tall * 1.2), -1.0, 1.0)},${clamp((t.home_y + t.y - t.tall * 0.6 - t.gy) / (t.tall * 1.2), -1.0, 1.0)}]"
 }

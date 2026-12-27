@@ -271,8 +271,17 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
 // The end of `PetBlock` (../shaders/pet.glsl): the offset and squash, the stretch and held point, the limbs' lag.
 static void toy_into(const OpagentPet *pet, PetFrame *f) {
     const float *t = pet->toy;
-    const float end[12] = { 1.0f, t[1], t[2], t[7], t[3], t[4], t[5], t[6], t[8], t[9] };
+    const float end[12] = { t[0], t[1], t[2], t[7], t[3], t[4], t[5], t[6], t[8], t[9] };
     memcpy(f->block + PET_BLOCK - sizeof(end), end, sizeof(end));
+    // His neck is one more tube after the rest, in his own colour (the egg's ink); the shader shapes it.
+    const uint32_t at = 1 + f->eggs + f->beans + f->tubes;
+    if (at >= 64) return;
+    float part[16] = { 0 };
+    const size_t parts = 304, egg = f->eggs > 1 ? 3 : 1; // in Land the knoll and its tufts come before the egg
+    memcpy(part + 12, f->block + parts + 64 * egg + 48, 4 * sizeof(float));
+    part[11] = 20.0f; // `NECK`
+    memcpy(f->block + parts + 64 * at, part, sizeof(part));
+    f->tubes++;
 }
 
 // He is asked for, there is room for him, and he has not failed too often.
@@ -721,8 +730,12 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     make_room(s, now_ns);
     // The sky's weather is the told one, umbrella or not.
-    const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        told.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x + (s->pet.toy[0] > 0.0f && size.width ? s->pet.toy[1] * s->pet.tall / 1.9f * (float)size.height / (float)size.width : 0.0f), s->stage_feet, s->stage_tall };
+    // The light he throws on a stage is under him while he is picked up, and smaller the higher he is.
+    const bool up = s->pet.toy[0] > 0.0f && size.width;
+    const float aside = up ? s->pet.toy[1] * s->pet.tall / 1.9f * (float)size.height / (float)size.width : 0.0f;
+    const float less = up ? 1.0f / (1.0f + 0.45f * fmaxf(s->pet.toy[2], 0.0f)) : 1.0f;
+    const StagePet on_stage = { s->pet.feet, s->pet.tall * less, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
+        told.weather, s->pet.busy, s->pet_x + aside, s->stage_room, s->stage_x + aside, s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];

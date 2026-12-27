@@ -71,27 +71,66 @@ vec3 rock_point(float across, float down, float broad) {
     return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib - reach, z + rib);
 }
 
-// Picked up: drawn out from the held point like thick rubber, thinner where it is longer so that he keeps his volume,
-// squashed on his feet, limbs trailing. `p` is from his feet.
+// Picked up (`f.toy`, ../host/scene.c): the body stays a round ball, a little drawn towards the finger and a little
+// smaller as the neck takes from it, squashed about its feet, limbs hanging and trailing. `p` is from his feet.
+const int NECK = 10;
+const vec3 HEART = vec3(0.0, 1.0, 0.0);
+
+vec2 toy_way() {
+    vec2 to = f.toy[1].zw - HEART.xy;
+    return dot(to, to) > 0.04 ? normalize(to) : vec2(0.0, 1.0);
+}
+
+// How far the neck is drawn out past him.
+float toy_long() {
+    float out_by = dot(f.toy[1].xy, toy_way());
+    return smoothstep(0.0, 0.12, out_by) * length(f.toy[1].xy);
+}
+
 void toy_shape(inout vec3 p, inout vec3 n, bool limb) {
-    if (limb) p.xy += f.toy[2].xy * smoothstep(1.15, 0.0, p.y);
-    float tall = 1.0 + f.toy[0].w, wide = inversesqrt(tall);
+    float high = clamp(f.toy[0].z, 0.0, 1.0), pull = min(toy_long(), 1.8);
+    if (limb) {
+        float low = smoothstep(1.15, 0.0, p.y);
+        p.y -= 0.3 * high * smoothstep(0.55, 0.0, p.y);
+        p.xy += f.toy[2].xy * low * 1.4;
+    }
+    vec3 d = vec3(toy_way(), 0.0);
+    // A drop: the side the neck leaves from comes up a little towards it.
+    float towards = max(dot(normalize(p - HEART + vec3(0.0, 1e-4, 0.0)), d), 0.0);
+    p += d * 0.14 * min(pull, 1.0) * towards * towards * towards;
+    p = HEART + (p - HEART) * (1.0 - 0.055 * pull);
+    float tall = 1.0 + f.toy[0].w, wide = pow(tall, -0.78);
     p *= vec3(wide, tall, wide);
     n /= vec3(wide, tall, wide);
-    vec3 pull = vec3(f.toy[1].xy, 0.0);
-    if (dot(pull, pull) > 1e-6) {
-        vec3 centre = vec3(0.0, 0.95, 0.0), to = vec3(f.toy[1].zw, 0.0) - centre;
-        vec3 d = dot(to, to) > 0.04 ? normalize(to) : vec3(0.0, 1.0, 0.0);
-        float t = clamp((dot(p - centre, d) + 0.35) / 1.45, 0.0, 1.0), h = t * t * (3.0 - 2.0 * t);
-        float grows = 1.0 + dot(pull, d) * 2.0 * h * 6.0 * t * (1.0 - t) / 1.45;
-        float thin = inversesqrt(clamp(grows, 0.7, 5.0));
-        vec3 perp = (p - centre) - d * dot(p - centre, d);
-        p += pull * h * h - perp * (1.0 - thin);
-        vec3 along = d * dot(n, d);
-        n = (n - along) / thin + along / clamp(grows, 0.5, 5.0);
-    }
     p.xy += f.toy[0].yz;
     n = normalize(n);
+}
+
+// Where a point of the body's surface goes, for what starts or rides there.
+vec3 toy_at(vec3 p) {
+    vec3 n = vec3(0.0, 0.0, 1.0);
+    toy_shape(p, n, false);
+    return p;
+}
+
+// The neck: flaring out of him, thin in the middle and thinner the longer it is, a small round end at the finger.
+void toy_neck(vec2 uv, out vec3 p, out vec3 n) {
+    float pull = toy_long();
+    vec2 way = toy_way();
+    vec3 from = toy_at(HEART + vec3(way * 0.55, 0.0));
+    vec3 to = vec3(f.toy[1].zw + f.toy[1].xy + f.toy[0].yz, 0.0);
+    vec3 along = to - from;
+    float t = clamp(uv.x, 0.0, 1.0);
+    float thin = clamp(0.17 / sqrt(0.6 + pull), 0.09, 0.15);
+    float wide = mix(thin, 0.4, pow(1.0 - smoothstep(0.0, 0.55, t), 2.0));
+    wide += (0.15 - thin) * smoothstep(0.7, 0.86, t);
+    float round_off = sqrt(clamp(1.0 - pow(max(t - 0.84, 0.0) / 0.16, 2.0), 0.0, 1.0));
+    float shown = smoothstep(0.0, 0.2, pull);
+    vec3 w = normalize(along + vec3(0.0, 1e-4, 0.0)), u = normalize(cross(w, vec3(0.0, 0.0, 1.0))), v = cross(w, u);
+    float turn = uv.y * TAU;
+    n = u * cos(turn) + v * sin(turn);
+    p = from + along * t + n * wide * round_off * shown;
+    n = normalize(mix(w, n, round_off));
 }
 
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.547); }
@@ -103,6 +142,10 @@ void main() {
     bool body = (code / 10) % 2 == 1;
     kind = code % 10 + 10 * (code / 20);
     ink = part.ink;
+    if (f.toy[0].x > 1.5 && kind == LINE && part.a.y > 0.8) { // a small round mouth; on landing it shuts tight
+        if (f.toy[0].x < 2.5) { part.a.w = 0.07; part.b.x = 0.0; part.b.w = 0.075; }
+    }
+    if (f.toy[0].x > 2.5 && kind == BEAN && part.a.y > 0.8 && part.a.z > 0.6) part.s.y *= 0.18;
     uint across = grid.cells.x + 1u;
     uint i = uint(gl_VertexIndex) % across, j = uint(gl_VertexIndex) / across;
     vec2 uv = vec2(i, j) / vec2(grid.cells);
@@ -110,7 +153,14 @@ void main() {
     open_sky = 1.0;
     strip = vec2(0.0);
 
-    if (kind == KNOLL) {
+    if (kind == NECK) {
+        toy_neck(uv, p, n);
+        open_sky = 1.0;
+        normal = n;
+        at = p;
+        if (grid.mirrored != 0u) p.y = -p.y;
+        at = p;
+    } else if (kind == KNOLL) {
         float broad = 0.0, to = 1.0;
         // A filled one still ends past the window's right edge when he is smallest.
         float full = filled(broad);
@@ -269,7 +319,7 @@ void main() {
         p = centre + (out_way * cos(turn) * (kind == LINE ? 0.5 : 0.65) + side_way * sin(turn)) * radius;
     }
 
-    if (kind != GROUND && kind != KNOLL && kind != TUFT) {
+    if (kind != GROUND && kind != KNOLL && kind != TUFT && kind != NECK) {
         if (body) {
             vec3 pivot = vec3(0.0, 0.2, 0.0);
             p = (p - pivot) * f.size.xyz + pivot;
@@ -283,15 +333,13 @@ void main() {
         }
         p.y += f.size.w;
         if (f.toy[0].x > 0.0) {
-            // His eyes and mouth ride on the rubber whole, so a long stretch doesn't smear his face.
             vec3 mid = kind == LINE ? vec3(part.a.xy, 0.9) : 0.5 * (part.a.xyz + part.b.xyz);
             if (kind == LINE || (kind == BEAN && mid.y > 0.8 && mid.z > 0.6)) {
-                mid = (mid - vec3(0.0, 0.2, 0.0)) * f.size.xyz + vec3(0.0, 0.2 + f.size.w, 0.0);
-                vec3 moved = mid, unused = vec3(0.0, 0.0, 1.0);
-                toy_shape(moved, unused, false);
-                p += moved - mid;
-                p.z += 0.02;
-                n = normalize(n);
+                // The eyes and mouth ride together, level and as far apart as ever, a little towards the finger.
+                vec3 face = vec3(0.0, 1.25, 0.9);
+                p += toy_at(face) - face;
+                p.xy += f.toy[1].xy / max(length(f.toy[1].xy), 0.5) * 0.07;
+                p.z += 0.05;
             } else toy_shape(p, n, kind == ARM || kind == BEAN);
         }
         normal = n;
