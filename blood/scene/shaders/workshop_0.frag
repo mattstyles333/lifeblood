@@ -63,29 +63,29 @@ void main() {
         sky = mix(sky, body, cloud * 0.94);
         // The moon, over the ledge.
         float moon = length(from / 0.39 - vec2(0.62, -0.18));
-        sky += night * (1.0 - cloud * 0.8) * (vec3(0.80, 0.84, 0.90) * smoothstep(0.085, 0.072, moon) * (0.85 + 0.15 * noise(at * 30.0))
+        sky += night * (1.0 - cloud * 0.8) * (vec3(0.80, 0.84, 0.90) * (1.0 - smoothstep(0.072, 0.085, moon)) * (0.85 + 0.15 * noise(at * 30.0))
             + vec3(0.10, 0.13, 0.22) * exp(-moon * moon * 14.0));
         // Stars.
         vec2 cell = floor(p * 55.0);
         vec2 in_cell = fract(p * 55.0) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.6;
-        float star = step(0.93, hash(cell)) * smoothstep(0.11, 0.03, length(in_cell));
+        float star = step(0.93, hash(cell)) * (1.0 - smoothstep(0.03, 0.11, length(in_cell)));
         sky += vec3(0.75, 0.76, 0.72) * star * night * (1.0 - cloud) * (0.75 + 0.25 * sin(f.screen.z * 1.3 + hash(cell) * 40.0));
         // Rain runs down the pane; snow falls beyond it.
         if (weather == PET_RAIN) {
             vec2 rp = vec2(p.x * 46.0, p.y * 9.0);
             float col = floor(rp.x);
             float fall = fract(rp.y * 0.55 + f.screen.z * (0.35 + 0.3 * hash(vec2(col, 1.0))) + hash(vec2(col, 2.0)));
-            float drop = smoothstep(0.16, 0.0, abs(fract(rp.x) - 0.5)) * smoothstep(0.0, 0.06, fall) * smoothstep(0.34, 0.08, fall);
+            float drop = (1.0 - smoothstep(0.0, 0.16, abs(fract(rp.x) - 0.5))) * smoothstep(0.0, 0.06, fall) * (1.0 - smoothstep(0.08, 0.34, fall));
             sky = mix(sky, sky * 1.22 + 0.05, drop * 0.8);
         }
         if (weather == PET_SNOW) {
             vec2 sp = p * 34.0 + vec2(sin(f.screen.z * 0.4 + p.y * 9.0) * 0.6, f.screen.z * 1.1);
             vec2 id = floor(sp);
-            float flake = step(0.72, hash(id)) * smoothstep(0.17, 0.05, length(fract(sp) - 0.5));
+            float flake = step(0.72, hash(id)) * (1.0 - smoothstep(0.05, 0.17, length(fract(sp) - 0.5)));
             sky = mix(sky, vec3(0.99), flake * 0.85);
         }
         // The pane's own soft sheen.
-        sky += 0.035 * smoothstep(0.5, 0.0, abs(at.x - at.y * 0.6 + 0.35)) * (1.0 - night);
+        sky += 0.035 * (1.0 - smoothstep(0.0, 0.5, abs(at.x - at.y * 0.6 + 0.35))) * (1.0 - night);
         // The reveal's shade round the glass.
         sky *= 1.0 - 0.16 * smoothstep(0.90, 1.0, inside);
         c = mix(sky, c, smoothstep(0.995, 1.01, inside));

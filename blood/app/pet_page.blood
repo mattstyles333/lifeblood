@@ -56,7 +56,7 @@ pub fn draw(board: next.sessions.Board, c: next.Ctx, mut v: ui.View<Msg>) {
     }
     v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.decorative()
-        v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: under }, style: v.style(ui.Style { bg: .Some(look.panel) }) })
+        v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: under }, style: v.style(ui.Style { bg: .Some(look.under()) }) })
     }
 }
 

@@ -29,10 +29,13 @@ typedef struct StageShader {
 #include "digits_workshop.h"
 #include "filings_spv.h"
 #include "deep_spv.h"
+#include "digits_nixie.h"
 #include "ice_spv.h"
+#include "nixie_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
+#include "web_spv.h"
 #include "window_spv.h"
 #include "workshop_spv.h"
 
@@ -60,6 +63,9 @@ static const uint8_t WINDOW_ART[] = {
 static const uint8_t ICE_ART[] = {
 #embed "ice_art.bin"
 };
+static const uint8_t NIXIE_ART[] = {
+#embed "nixie_art.bin"
+};
 static const uint8_t JUNGLE_ART[] = {
 #embed "jungle_art.bin"
 };
@@ -71,6 +77,9 @@ static const uint8_t FILINGS_ART[] = {
 };
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
+};
+static const uint8_t WEB_ART[] = {
+#embed "web_art.bin"
 };
 
 static const struct {
@@ -94,11 +103,15 @@ static const struct {
     BAKED(SCENE_WINDOW, SHADERS_WINDOW, CAST, WINDOW_ART),
     // Black ice's figures are bubbles, placed by its packer.
     BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
+    // Nixie's figures are wires, drawn from their distances.
+    BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
+    // Dew web's figures are its own drops.
+    BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
     // Filings' figures are its own, grain by grain, in its picture.
     BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
 };

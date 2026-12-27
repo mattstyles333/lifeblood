@@ -24,6 +24,8 @@ pub const DESERT: u32 = 12
 pub const JUNGLE: u32 = 13
 pub const VOLCANO: u32 = 14
 pub const BLACK_ICE: u32 = 15
+pub const NIXIE: u32 = 16
+pub const DEW_WEB: u32 = 17
 pub const FILINGS: u32 = 18
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
@@ -32,6 +34,8 @@ priv const FRAME_ROOM: u64 = 1024
 /// Speed of the flight, world units a second.
 priv const SPEED: f32 = 2.4
 /// After a pause or a stall the world carries on; it doesn't jump.
+/// A gap between two frames longer than this means the scene stood still.
+priv const BREAK: f32 = 0.5
 priv const LONGEST_STEP: f32 = 0.1
 /// Seconds to come to a rest, and to get going again.
 priv const WIND_DOWN: f32 = 2.0
@@ -108,7 +112,9 @@ pub struct World {
     deep: Deep
     window: Window
     ice: Ice
+    web: Web
     jungle: Jungle
+    nixie: Nixie
     filings: Filings
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
@@ -328,7 +334,9 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         deep: Deep.new()
         window: Window.new()
         ice: Ice.new()
+        web: Web.new()
         jungle: Jungle.new()
+        nixie: Nixie.new()
         filings: Filings.new()
         air: Air.new()
         tempo: 1.0
@@ -415,6 +423,8 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.last_ns = now_ns
         w.due_ns = now_ns + period
         w.stale = 1
+        w.nixie.wake()
+        w.web.wake()
         w.filings.wake()
         return DRAW
     }
@@ -431,7 +441,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     // By a frame's time at most: after a rest `dt` is the whole rest.
     let turn = std.num.min(dt, 0.05)
     // A scene that stood still doesn't show the time changing.
-    if dt > 0.5 { w.filings.wake() }
+    if dt > BREAK { w.filings.wake(); w.nixie.wake(); w.web.wake() }
     w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
     if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
     let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)

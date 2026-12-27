@@ -93,8 +93,8 @@ float running(vec2 p, float t) {
         float y = 300.0 + 560.0 * clamp((t - 0.3 * h) / 0.62, 0.0, 1.0) + 30.0 * h;
         float r = wide * (0.2 + 0.16 * hash(vec2(lane, 17.0)));
         float dx = p.x - x - 2.5 * sin(p.y / 29.0 + 6.0 * h), up = y - p.y;
-        float head = smoothstep(r, r * 0.45, length(vec2(dx, p.y - y) / vec2(1.0, 1.25)));
-        float tail = up > 0.0 ? smoothstep(r * 0.62, r * 0.15, abs(dx)) * smoothstep(230.0, 20.0, up) : 0.0;
+        float head = 1.0 - smoothstep(r * 0.45, r, length(vec2(dx, p.y - y) / vec2(1.0, 1.25)));
+        float tail = up > 0.0 ? (1.0 - smoothstep(r * 0.15, r * 0.62, abs(dx))) * (1.0 - smoothstep(20.0, 230.0, up)) : 0.0;
         wet = max(wet, max(head, tail));
     }
     return wet;
@@ -138,7 +138,7 @@ vec3 drop(vec3 c, vec2 d, float r) {
     if (l > r + 1.5) return c;
     float body = clamp(r - l + 0.5, 0.0, 1.0);
     float foot = smoothstep(0.35, 1.0, d.y / r + 0.35 * l / r) * body;
-    float glint = smoothstep(0.42 * r, 0.05 * r, length(d - vec2(-0.3, -0.32) * r));
+    float glint = 1.0 - smoothstep(0.05 * r, 0.42 * r, length(d - vec2(-0.3, -0.32) * r));
     vec3 light = mix(vec3(0.80, 0.86, 0.68), vec3(0.62, 0.74, 0.95), MOON);
     c = mix(c, c * 0.72 + 0.035, body);
     return c + light * (foot * 0.42 + glint * 0.8);
@@ -163,7 +163,7 @@ vec3 falling(vec3 c, vec2 p) {
             float y = tip.y + 6.0 + 1100.0 * fall * fall;
             float long_as = 1.0 + min(2.2 * fall, 1.6);
             seen = drop(c, (p - vec2(tip.x, y)) / vec2(1.0, long_as), 5.0 - 1.5 * min(fall, 1.0));
-            seen = mix(c, seen, smoothstep(BOTTOM - 100.0, BOTTOM - 420.0, y));
+            seen = mix(c, seen, 1.0 - smoothstep(BOTTOM - 420.0, BOTTOM - 100.0, y));
         }
         c = mix(c, seen, much);
     }
@@ -185,9 +185,9 @@ vec3 rain(vec2 p) {
         float u = mod(p.y - run, 520.0 + 260.0 * h) / (60.0 + 50.0 * h - 20.0 * float(k));
         if (u > 1.0 || hash(vec2(lane, turn)) < 0.15) continue;
         float thick = k == 0 ? 2.2 : 1.5;
-        lit_ += smoothstep(thick, 0.3, abs(p.x - x)) * u * u * (k == 0 ? 0.5 : 0.3);
+        lit_ += (1.0 - smoothstep(0.3, thick, abs(p.x - x))) * u * u * (k == 0 ? 0.5 : 0.3);
     }
-    return mix(vec3(0.72, 0.80, 0.70), vec3(0.55, 0.66, 0.90), MOON) * lit_ * much * smoothstep(1450.0, 1050.0, p.y);
+    return mix(vec3(0.72, 0.80, 0.70), vec3(0.55, 0.66, 0.90), MOON) * lit_ * much * (1.0 - smoothstep(1050.0, 1450.0, p.y));
 }
 
 // Two or three, far back behind the leaves, only while agents work: each in its own part of the forest, with its own
@@ -205,7 +205,7 @@ vec3 fireflies(vec2 p) {
         float d = length(p - at);
         if (d > 60.0) continue;
         float breath = 0.45 + 0.55 * smoothstep(-0.2, 0.9, sin(TIME * (0.9 + 0.23 * s) + 2.1 * s));
-        glow += vec3(0.72, 0.86, 0.30) * breath * (smoothstep(SIZE[i], SIZE[i] * 0.3, d) * 0.95 + exp(-d * d / 700.0) * 0.32);
+        glow += vec3(0.72, 0.86, 0.30) * breath * ((1.0 - smoothstep(SIZE[i] * 0.3, SIZE[i], d)) * 0.95 + exp(-d * d / 700.0) * 0.32);
     }
     return glow;
 }
@@ -227,7 +227,7 @@ void main() {
         + 0.4 * noise2((p + vec2(-TIME * 4.0, -TIME * 5.0)) * vec2(1.0, 2.0) / 70.0);
     vec3 beam = shaft * mix(vec3(0.92, 0.93, 0.74), vec3(0.60, 0.74, 1.0), MOON);
     c = screen_over(c, beam * 0.62);
-    c += smoothstep(1500.0, 1000.0, p.y) * smoothstep(500.0, 1100.0, p.y) * mist * (0.018 + 0.02 * RAIN) * vec3(0.6, 0.85, 0.6);
+    c += (1.0 - smoothstep(1000.0, 1500.0, p.y)) * smoothstep(500.0, 1100.0, p.y) * mist * (0.018 + 0.02 * RAIN) * vec3(0.6, 0.85, 0.6);
 
     // ---- the leaves behind the time, the time, the leaves before it
     vec2 mid_at = hung(p) - lean * vec2(-3.0, -1.5);

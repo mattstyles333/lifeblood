@@ -82,3 +82,18 @@ says both at its end).
 - Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).
 - Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).
+
+## Nixie
+- Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
+  outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
+- Reference photos of real tubes for judging only, not shipped or committed.
+
+## Dew web
+
+Nothing from outside. The web and the figures' chains are laid out by `tools/web_layout.py`
+and `tools/web_pack.py`; the drops of water are path traced by `tools/web_drops.py` and the dry grass is modelled and path traced by `tools/web_grass.py` in Blender. No scans, photos
+or generated pictures ship. To rebuild:
+
+    blender -b --factory-startup -P tools/web_grass.py -- OUT --samples 32
+    blender -b --factory-startup -P tools/web_drops.py -- DROPS
+    python3 -P tools/web_pack.py OUT DROPS && tools/shaders.sh web      (OUT may be an earlier host/web_art.bin)
