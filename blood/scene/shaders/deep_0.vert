@@ -34,12 +34,12 @@ vec4 in_glyph(int g, int j, float t, float speed, out float seen, out float fron
     int row = g * 3 + stroke;
     seen = 1.0;
     front = 0.0;
-    if (g == 10) { // a colon dot: a small ball, each fish at its own angle, shifting a little
-        float ring = sqrt(hash(float(j) * 5.3 + 1.7));
-        float a = 6.28318 * slot.g + 0.35 * sin(t * (0.5 + 0.4 * rnd) + rnd * 30.0);
+    if (g == 10) { // a colon dot: a small ball of fish, all swimming one way, each circling a little in its place
+        float ring = sqrt(fract(float(j) * 0.618034 + 0.13 * rnd));
+        float a = 6.28318 * hash(float(j) * 9.7 + 0.3) + t * (0.16 + 0.10 * rnd);
         vec2 ball = 0.5 * (along(row, 0.0) + along(row, 0.5));
-        float lie = 6.28318 * r + 0.5 * sin(t * 1.1 + rnd * 40.0);
-        return vec4(ball + 0.092 * ring * vec2(cos(a), sin(a)), cos(lie), sin(lie));
+        float lie = -0.16 + 0.22 * sin(t * 1.1 + rnd * 40.0) + (r - 0.5) * 0.35;
+        return vec4(ball + 0.098 * ring * vec2(cos(a), sin(a) * 0.96), cos(lie), sin(lie));
     }
     vec2 meta = pair(cell_at(48, row));
     float len = meta.x * 4.0;
@@ -89,7 +89,8 @@ void main() {
 
     vec2 screen = f.screen.xy;
     vec2 box = f.clock.zw * screen;
-    float high = min(box.y, box.x / 3.08);
+    // The figures fill the width, as tall as that makes them, a little past the box if it is low.
+    float high = min(box.y * 1.1, box.x * 0.97 / 3.08);
     vec2 origin = f.clock.xy * screen + 0.5 * (box - vec2(3.08 * high, high)
 );
     const float LEFT[4] = float[4](0.0, 0.70, 1.76, 2.46);
@@ -142,8 +143,8 @@ void main() {
     }
     // `rnd` is also how near a fish swims: the near are larger and brighter and cover the far, a few larger still.
     float near = step(0.93, rnd);
-    float len = high * 0.098 * mix(0.70, 1.18, rnd) * (0.90 + 0.22 * rnd2 * rnd2) * (1.0 + 0.16 * near) * (colon ? 0.82 : 1.0);
-    float deep_half = len * 0.100;
+    float len = high * 0.112 * mix(0.74, 1.16, rnd) * (0.90 + 0.22 * rnd2 * rnd2) * (1.0 + 0.14 * near) * (colon ? 0.84 : 1.0);
+    float deep_half = len * 0.138;
     float u = a0.z, side = a0.w * 2.0 - 1.0;
     // A card a little wider than the fish: its bend, shape and colours are drawn by the pixel.
     float beat = t * (9.0 + 5.0 * rnd) + rnd * 40.0;
