@@ -158,6 +158,17 @@ It is told everything in "What a theme is told" above; calm holds it still (`set
 and no frame may allocate. `days: true` means you draw a day version: the same place by day, ground still under 25 %
 luminance, ivory words. Splash: `next/.../Services.kt` keeps the manifest's dark one unless you add a case.
 
+## Jungle
+
+Deep leaves in a shaft of light, the time among them (kind 13; not ready in the app). The leaves are rendered with
+Blender (`tools/jungle_scene.py`, `jungle_leaf.py`; `tools/jungle_still.py` is the picture aimed at), and
+`tools/jungle_pack.py LAYERS` packs them into `host/jungle_art.bin` (1.5 MB) and `shaders/jungle_atlas.glsl`, and fails
+the eye if a leaf can cover over 10 % of a figure. One triangle: `shaders/jungle_0.vert` turns the eight near leaves,
+`jungle_0.frag` lays them over the forest. `own`: [0] art shift, art px per screen px, lean x, y; [1] seconds, spare,
+the minute's change, calm; [2] moon, dark look, rain, dimming behind a page; [3] working agents (fireflies).
+Bloody's place on the moss: feet 0.466, height 0.058, across 0.855 of a 1080 x 2340 window (`PET_AT`); the app does not
+say that yet.
+
 ## Cast time
 
 The time on one line, four hollow digits of thick glass with two drops of it for the colon, part filled with red liquid, on a dark floor under one window.

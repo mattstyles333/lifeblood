@@ -45,11 +45,27 @@ vec2 turn_about(vec2 p, vec2 pivot, vec2 a) {
     return pivot + vec2(d.x * a.x - d.y * a.y, d.x * a.y + d.y * a.x);
 }
 
+// With the time set low the art hangs lower: the top of the forest and the vine stretch up to the screen's edge, and
+// the two top leaves stay hung from it.
+float hung(float y) {
+    float s = max(f.own[0].x, 0.0);
+    return y < 300.0 ? (y + s) * 300.0 / (300.0 + s) : y;
+}
+
+vec2 hung(vec2 p) { return vec2(p.x, hung(p.y)); }
+
 // Leaf i as it stands now, premultiplied; `p` in art pixels.
 vec4 leaf(int i, vec2 p) {
+    if (i == 0) p.y = hung(p.y);
+    else if (i == 2 || i == 3) p.y += max(f.own[0].x, 0.0);
     p -= vec2(LEAN[i], 0.4 * LEAN[i]) * f.own[0].zw;
     vec2 q = turn_about(p, PIVOT[i], v_turn[i] * vec2(1.0, -1.0)) - RECT[i].xy;
-    if (any(lessThan(q, vec2(0.5))) || any(greaterThan(q, RECT[i].zw - 0.5))) return vec4(0.0);
+    // a leaf cut by the screen's edge carries on beyond it as its own reflection, so no cut shows when it moves
+    if (RECT[i].x < 1.0) q.x = abs(q.x);
+    if (RECT[i].y < 1.0) q.y = abs(q.y);
+    if (RECT[i].x + RECT[i].z > 1079.0) q.x = min(q.x, 2.0 * RECT[i].z - q.x);
+    if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, RECT[i].zw))) return vec4(0.0);
+    q = clamp(q, vec2(0.5), RECT[i].zw - 0.5);
     return texel(FROM[i] + q);
 }
 
@@ -135,6 +151,7 @@ vec3 falling(vec3 c, vec2 p) {
         if (much <= 0.0 || abs(p.x - TIP[k].x) > 40.0 || p.y < TIP[k].y - 40.0) continue;
         int i = ON[k];
         vec2 tip = turn_about(TIP[k], PIVOT[i], v_turn[i]) + vec2(LEAN[i], 0.4 * LEAN[i]) * f.own[0].zw;
+        if (i == 2 || i == 3) tip.y -= max(f.own[0].x, 0.0);
         float u = mod(TIME + PHASE[k], EVERY[k]), let_go = EVERY[k] - 1.2;
         vec3 seen;
         if (u < let_go) {
@@ -158,16 +175,16 @@ vec3 falling(vec3 c, vec2 p) {
 vec3 fireflies(vec2 p) {
     int n = int(f.own[3].x + 0.5);
     if (n == 0) return vec3(0.0);
-    const vec2 HOME[3] = vec2[](vec2(305.0, 235.0), vec2(905.0, 905.0), vec2(430.0, 1190.0));
+    const vec2 HOME[3] = vec2[](vec2(712.0, 235.0), vec2(868.0, 775.0), vec2(566.0, 1175.0));
     const float SIZE[3] = float[](5.0, 3.6, 2.8);
     vec3 glow = vec3(0.0);
     for (int i = 0; i < max(n, 2); i++) {
         float s = float(i);
-        vec2 at = HOME[i] + vec2(70.0 * sin(TIME * (0.11 + 0.03 * s) + 4.0 * s) + 18.0 * sin(TIME * 0.37 + s),
-            44.0 * sin(TIME * (0.17 - 0.02 * s) + 2.0 * s));
+        vec2 at = HOME[i] + vec2(40.0 * sin(TIME * (0.11 + 0.03 * s) + 4.0 * s) + 12.0 * sin(TIME * 0.37 + s),
+            30.0 * sin(TIME * (0.17 - 0.02 * s) + 2.0 * s));
         float d = length(p - at);
         if (d > 60.0) continue;
-        float breath = smoothstep(-0.2, 0.9, sin(TIME * (0.9 + 0.23 * s) + 2.1 * s));
+        float breath = 0.18 + 0.82 * smoothstep(-0.2, 0.9, sin(TIME * (0.9 + 0.23 * s) + 2.1 * s));
         glow += vec3(0.72, 0.86, 0.30) * breath * (smoothstep(SIZE[i], SIZE[i] * 0.3, d) * 0.75 + exp(-d * d / 420.0) * 0.14);
     }
     return glow;
@@ -182,10 +199,10 @@ void main() {
     vec2 lean = f.own[0].zw;
 
     // ---- the far forest, the shaft and the mist in it
-    vec2 far_at = clamp(p - lean * vec2(3.0, 2.0), vec2(1.0), vec2(1078.0, 1698.0));
+    vec2 far_at = clamp(abs(hung(p) - lean * vec2(3.0, 2.0)), vec2(1.0), vec2(1078.0, 1698.0));
     vec3 c = texel(far_at * 0.5).rgb;
-    float shaft = texel(clamp(p - lean * vec2(5.0, 2.0), vec2(1.0), vec2(1078.0, 1698.0)) * 0.5).a;
-    shaft *= (1.0 - 0.45 * RAIN) * mix(1.0, 0.55, MOON) * mix(1.0, 1.35, day);
+    float shaft = texel(clamp(abs(hung(p) - lean * vec2(5.0, 2.0)), vec2(1.0), vec2(1078.0, 1698.0)) * 0.5).a;
+    shaft *= (1.0 - 0.68 * RAIN) * mix(1.0, 0.55, MOON) * mix(1.0, 1.35, day);
     float mist = 0.6 * noise2((p + vec2(TIME * 7.0, -TIME * 2.5)) * vec2(1.0, 2.2) / 190.0)
         + 0.4 * noise2((p + vec2(-TIME * 4.0, -TIME * 5.0)) * vec2(1.0, 2.0) / 70.0);
     vec3 beam = shaft * mix(vec3(0.92, 0.93, 0.74), vec3(0.60, 0.74, 1.0), MOON);
@@ -194,9 +211,9 @@ void main() {
     c += fireflies(p - lean * vec2(4.0, 2.0));
 
     // ---- the leaves behind the time, the time, the leaves before it
-    vec2 mid_at = p - lean * vec2(-3.0, -1.5);
+    vec2 mid_at = hung(p) - lean * vec2(-3.0, -1.5);
     mid_at.x += 2.0 * sin(TIME * 0.5 + p.y / 320.0) * (1.0 - f.own[1].w);
-    vec4 mid = texel(clamp(mid_at, vec2(1.0), vec2(1078.0, 1698.0)) * 0.5 + vec2(540.0, 0.0));
+    vec4 mid = texel(clamp(abs(mid_at), vec2(1.0), vec2(1078.0, 1698.0)) * 0.5 + vec2(540.0, 0.0));
     c = mid.rgb + c * (1.0 - mid.a);
     c = screen_over(c, beam * (0.16 + 0.22 * mist));
 
