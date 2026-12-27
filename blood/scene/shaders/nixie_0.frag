@@ -206,9 +206,11 @@ void main() {
             int d = STACK[k];
             float y = -40.0 + 8.6 * float(9 - k);
             vec2 q = p - vec2(cx, DIGIT_V - y * TILT_SIN) + lean * vec2(y * 0.075, y * 0.05);
+            float level = (d == now ? i_now : 0.0) + (d == before ? i_before : 0.0);
+            // A cold wire shows only as wire, and no figure's reaches past this (the atlas, within 2.3 art px).
+            if (level <= 0.0 && (abs(q.x) > 71.0 || abs(q.y) > 161.0)) continue;
             float dist = wire(d, q);
             if (dist >= DIST_MOST - 0.5) continue;
-            float level = (d == now ? i_now : 0.0) + (d == before ? i_before : 0.0);
             float cover = 1.0 - smoothstep(0.9, 2.3, dist);
             if (cover > 0.0) {
                 // bare wire: a dull thread with a line of sheen, warmed by whichever figure burns near it
