@@ -172,7 +172,8 @@ def wax_field(comb, x, y):
     """Height, colour and glow of the comb's face at flat arrays of unwarped points."""
     index, d, other = comb.edge(x, y)
     sd = outline_distance(x, y)
-    torn = 1 - smooth(4, 75, sd)
+    # at the foot the tear is thin: no tall shards there
+    torn = (1 - smooth(4, 75, sd)) * (1 - 0.92 * smooth(960, 1020, y))
     wall = 4.4 + 2.6 * noise(x, y, 45, 21) + 1.4 * noise(x, y, 11, 22)
     full = comb.honey[index]
     joined = full & comb.honey[other]
@@ -240,6 +241,16 @@ def wax(comb, material, x0, x1, y0, y1, honeyed=True):
     x, y = x.ravel(), y.ravel()
     z, col, g, sd, deep = wax_field(comb, x, y)
     keep = (sd > 0) & ~((fbm(x, y, 34, 45) > 0.36) & (sd < 64) & (~comb.honey[comb.edge(x, y)[0]]))
+    # The foot is broken cells: the floors give out first, and the thin walls run on a little and end raggedly.
+    foot = y > 975
+    if foot.any():
+        fx, fy, fs = x[foot], y[foot], sd[foot]
+        d = comb.edge(fx, fy)[1]
+        floor = fs > 46 + 44 * fbm(fx, fy, 46, 80, 3)
+        thin = 2.6 + 4.6 * smooth(0, 60, fs) + 1.2 * noise(fx, fy, 7, 82)
+        walls = (d < thin) & (fs + 30 * fbm(fx, fy, 27, 81, 3) + 2 * noise(fx, fy, 11, 83) > 9)
+        ledge = (np.abs(fx - L.FEET[0]) < 110) & (np.abs(fy - L.FEET[1]) < 22)
+        keep[foot] = (sd[foot] > 0) & (floor | walls | ledge)
     # Nothing floats: only what hangs together with the middle.
     held = np.zeros(nx * ny, bool).reshape(ny, nx)
     solid = keep.reshape(ny, nx)
@@ -536,29 +547,17 @@ def flake(material, x, y, z, wide, long, seed, lean):
 
 
 def torn_edge(mats):
-    """The lower tear: thin wet leaves of wax with long tips, a thin ragged bead between them, and Bloody's ledge."""
-    rng = random.Random(5)
-    foot = [p for p in L.OUTLINE if p[1] > 950]
-    balls = []
-    n = 0
-    for (ax, ay), (bx, by) in zip(foot, foot[1:]):
-        length = math.hypot(bx - ax, by - ay)
-        for k in range(int(length / 24) + 1):
-            t = (k + rng.random()) / (int(length / 24) + 1)
-            x, y = ax + (bx - ax) * t, ay + (by - ay) * t
-            if abs(x - L.FEET[0]) < 80:
-                continue
-            n += 1
-            tip = max(by, ay) > 1200 and abs(x - (ax if ay > by else bx)) < 30
-            flake(mats['wax'], x, y - 22, -6 - rng.random() * 18, rng.uniform(34, 76),
-                  rng.uniform(64, 92) if tip else rng.uniform(18, 46), n, rng.uniform(-0.25, 0.25))
-        for k in range(int(length / 8) + 1):
-            t = k / (int(length / 8) + 1)
-            x, y = ax + (bx - ax) * t, ay + (by - ay) * t
-            if rng.random() < 0.55:
-                r = rng.uniform(5, 13)
-                balls.append((x + rng.uniform(-4, 4), y - 24 + rng.uniform(-6, 6), -12, r * 1.6, r * 0.6, r * 0.5))
-    molten('rags', mats['wax'], balls, 0.022, 2.0, 101, (0.045, 0.016, 0.004), (0.02, 0.006, 0.0))
+    """Under the broken cells: a few thin leaves of wax with the light through them, a few soft dark drips of old
+    honey, and Bloody's ledge."""
+    rng = random.Random(8)
+    for n, (x, y, wide, long) in enumerate(((96, 1030, 60, 26), (318, 1082, 74, 30), (676, 1088, 66, 24),
+                                            (884, 1066, 50, 28))):
+        flake(mats['wax'], x, y, -10 - rng.random() * 14, wide, long, 40 + n, rng.uniform(-0.35, 0.35))
+    for x, y, long, r in ((150, 1064, 44, 7.5), (384, 1098, 62, 8.5), (728, 1094, 34, 7.0), (842, 1074, 52, 6.0)):
+        # a round-ended bead: wide where it leaves the wax, a waist, a soft tip
+        spun(mats['dark'], (x, y - 8, -8),
+             [(0, r * 1.15), (8, r * 0.72), (18, r * 0.52), (long * 0.6, r * 0.45), (long * 0.82, r * 0.82),
+              (long, r), (long + r * 0.55, r * 0.8), (long + r * 0.9, r * 0.2)], rng.uniform(0, 6))
     fx, fy = L.FEET
     shelf = []
     for k in range(22):
@@ -566,9 +565,6 @@ def torn_edge(mats):
         shelf.append((x, fy + 11 + rng.uniform(-1, 1) + 5 * math.sin(k * 0.21) + rng.uniform(-2, 2), 22, rng.uniform(18, 28),
                       rng.uniform(13, 18), rng.uniform(22, 30)))
     molten('shelf', mats['wax'], shelf, 0.025, 1.6, 131, (0.065, 0.025, 0.005), (0.008, 0.003, 0.0))
-    for k in range(7):
-        flake(mats['wax'], fx - 130 + k * 42 + rng.uniform(-8, 8), fy + 18, 24, rng.uniform(22, 50), rng.uniform(22, 66),
-              400 + k, rng.uniform(-0.2, 0.2))
 
 
 def spun(material, at, profile, seed, n=64, glow=None):
@@ -689,6 +685,10 @@ def materials():
         em.inputs['Strength'].default_value = strength
         t.links.new(em.outputs[0], t.nodes['Material Output'].inputs['Surface'])
         mats[name] = e
+    dark = material('dark', **{'Base Color': (0.16, 0.045, 0.004, 1), 'Roughness': 0.06, 'IOR': 1.47,
+                               'Transmission Weight': 0.55, 'Emission Color': (0.10, 0.026, 0.0, 1),
+                               'Emission Strength': 0.22, 'Coat Weight': 0.6})
+    mats['dark'] = dark
     mats['bubble'] = material('bubble', **{'Roughness': 0.02, 'IOR': 0.72, 'Transmission Weight': 1.0})
     mats['pollen'] = material('pollen', **{'Base Color': (0.30, 0.10, 0.006, 1), 'Roughness': 0.6})
     return mats
@@ -814,6 +814,9 @@ def main():
             build([d] * 4, mats, window=(-10, L.W + 10, L.PATCH_TOP - 90, L.PATCH_TOP + L.PATCH_H + 90),
                   honeyed=MODE == 'patches')
             render('%s-%d' % (MODE, d), band)
+    elif MODE == 'foot':
+        build([None] * 4, mats, window=(-10, L.W + 10, 820, L.H - 60))
+        render('foot', (0, 880, L.W, 400))
     elif MODE == 'bg':
         build([None] * 4, mats)
         render('bg')
