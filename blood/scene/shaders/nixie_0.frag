@@ -136,7 +136,7 @@ void main() {
         room += dot(g * g, throws) * LIGHT_MOST * NEON * 2.6;
         // by day the bench fades into the dark of the room above and at the sides
         float there = mix(1.0, smoothstep(190.0, 640.0, at.y) * smoothstep(0.0, 70.0, at.x)
-            * smoothstep(0.0, 70.0, 1080.0 - at.x) * smoothstep(1420.0, 1395.0 + 0.0, at.y), day);
+            * smoothstep(0.0, 70.0, 1080.0 - at.x) * (1.0 - smoothstep(1395.0, 1420.0, at.y)), day);
         c = mix(ground, room, there);
     }
 
@@ -249,7 +249,7 @@ void main() {
         if (i_now > 0.0 && abs(dx) < wide_here - 4.0) {
             float ghost = 0.0;
             if (abs(dx) > 62.0 && p.y > 420.0 && p.y < 780.0) {
-                vec2 q = vec2((abs(dx) - 90.0) * (dx < 0.0 ? 3.4 : -3.4) - 0.0015 * pow(p.y - DIGIT_V, 2.0) * sign(dx),
+                vec2 q = vec2((abs(dx) - 90.0) * (dx < 0.0 ? 3.4 : -3.4) - 0.0015 * (p.y - DIGIT_V) * (p.y - DIGIT_V) * sign(dx),
                               (p.y - DIGIT_V) * 1.04);
                 ghost = (dx < 0.0 ? 0.11 : 0.065) * (1.0 - smoothstep(2.0, 17.0, wire(now, q)));
             } else if (p.y < 344.0) {
