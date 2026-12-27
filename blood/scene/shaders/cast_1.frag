@@ -94,9 +94,9 @@ mediump vec3 wall(vec2 px) {
         float side = p.x * 0.66 + (p.y - FLOOR_Y / w) * 0.75;
         float run = p.x * 0.75 - p.y * 0.66;
         float shafts = bump(side, 0.10, 0.060) + 0.6 * bump(side, -0.12, 0.030) + 0.45 * bump(side, 0.27, 0.022);
-        shafts *= 0.80 + 0.20 * noise(vec2(side * 40.0, run * 3.0 - SWELL * 0.3));
+        shafts *= 0.80 + 0.20 * noise(vec2(side * 40.0, run * 3.0 - SWELL * 0.3 * (1.0 - f.counts.z)));
         c += vec3(1.0, 0.24, 0.015) * PLAY * shafts * 0.13 * smoothstep(0.02, 0.75, run + 0.35) * exp(-sq((px.y - FLOOR_Y) / (w * 0.85)));
-        c += AMBER * PLAY * (0.020 + 0.005 * sin(SWELL)) * exp(-sq((p.x - 0.5) / 0.55) - sq((px.y - FLOOR_Y + w * 0.10) / (w * 0.30)));
+        c += AMBER * PLAY * (0.020 + 0.005 * sin(SWELL * (1.0 - f.counts.z))) * exp(-sq((p.x - 0.5) / 0.55) - sq((px.y - FLOOR_Y + w * 0.10) / (w * 0.30)));
     }
     if (FOG > 0.0) {
         // Seen only where light passes through it: the dark stays black.
