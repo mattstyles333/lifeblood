@@ -79,7 +79,8 @@ void main() {
     float dim = f.pose.z;
     int scene = int(f.scene.x);
     const int DEEP = 10; // Deep: black water, where red means "needs you" alone and nothing stands below him
-    if (scene == DEEP && mirrored > 0.5) discard;
+    const int JUNGLE = 13; // Jungle: matt on the moss
+    if ((scene == DEEP || scene == JUNGLE) && mirrored > 0.5) discard;
     const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
     if (kind == GROUND) {
         vec2 p = at.xz;
@@ -108,6 +109,10 @@ void main() {
         } else if (scene == 8) {
             // Inside (kind 8): red is the board's needs-you colour, so only a plain shadow and a faint warm bounce.
             back = vec3(0.010, 0.006, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
+        } else if (scene == JUNGLE) {
+            // a soft contact shadow in the moss, and the moss's faint green given back
+            dark = min(1.15 * dark, 0.92);
+            back = vec3(0.001, 0.006, 0.001) * exp(-dot(p * vec2(1.1, 1.8), p * vec2(1.1, 1.8))) * (1.0 - 0.7 * f.scene.y);
         } else {
             back = (scene == DEEP ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
@@ -219,6 +224,10 @@ void main() {
         c *= 1.0 + 0.55 * grain;
         c *= 0.92;
     }
+    // Jungle: his red stays deep and matt, with a little green thrown up from the moss.
+    if (scene == JUNGLE && ink.r > 4.0 * ink.g)
+        c = vec3(0.30, 0.0035, 0.006) * (0.16 + 0.62 * wrap + 0.2 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open) * (1.0 - 0.4 * f.scene.y)
+            + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
