@@ -19,9 +19,9 @@ ZOOM = 1.2
 WIN = (90, 70)
 GOLD_ROWS = (580, 980)  # texture rows the plating's light is kept for
 # Live things, art px. The shader and the stage know the same numbers (pack.py writes them out).
-LENSES = [(150, 236, 72), (322, 238, 42)]  # x, y, radius of the glass
+LENSES = [(150, 196, 72), (322, 198, 42)]  # x, y, radius of the glass
 LED = (800, 966)
-# The long runs light travels, start to end, in the order the shader and frame.blood number them (GROUPS in pack.py).
+# The long runs light travels, start to end, in the order the shader and inside.blood number them (GROUPS in pack.py).
 # None enters a figure's cell: they go above the time, under it, or through the gaps between figures and the colon.
 ROUTES = {
     # a message: the antenna's clip, down the right, over the time, down beside the colon, into the processor
@@ -197,13 +197,14 @@ def materials():
         'mlcc2': material('mlcc2', (0.25, 0.20, 0.13), 0.48, bump=(20, 0.006), mottle=0.2),
         'resist': material('resist', (0.008, 0.008, 0.009), 0.24, bump=(16, 0.004)),
         'ferrite': material('ferrite', (0.052, 0.052, 0.056), 0.55, bump=(12, 0.012), mottle=0.35),
-        'mould': material('mould', (0.011, 0.011, 0.012), 0.52, bump=(16, 0.012), vary=0.1, mottle=0.18, smear=0.3),
+        'mould': material('mould', (0.011, 0.011, 0.012), 0.50, brush=0.0022),
         'mark': material('mark', (0.040, 0.039, 0.037), 0.75, bump=(30, 0.008), mottle=0.5),
         'substrate': material('substrate', (0.012, 0.030, 0.018), 0.30, bump=(14, 0.008), mottle=0.3),
         'underfill': material('underfill', (0.014, 0.009, 0.005), 0.12, bump=(1.6, 0.018)),
         'flux': material('flux', (0.055, 0.030, 0.009), 0.05, bump=(3.5, 0.03)),
         'can': material('can', (0.43, 0.41, 0.37), 0.33, metallic=1, brush=0.004, smear=0.16),
-        'can2': material('can2', (0.31, 0.295, 0.27), 0.37, metallic=1, brush=0.003, smear=0.10),
+        'can2': material('can2', (0.31, 0.295, 0.27), 0.37, metallic=1, brush=0.0035),
+        'lid': material('lid', (0.50, 0.48, 0.44), 0.30, metallic=1, brush=0.0025),
         'steel': material('steel', (0.52, 0.50, 0.46), 0.22, metallic=1, vary=0.2),
         'anod': material('anod', (0.022, 0.022, 0.024), 0.33, metallic=0.8, bump=(18, 0.006), vary=0.1),
         'black': material('black', (0.004, 0.004, 0.004), 0.45),
@@ -749,7 +750,7 @@ def lumps(board, m, chips):
     for x, y in ((446, 560 - 24), (452, 1222)):
         if board.free(x - 30, y - 18, x + 30, y + 18):
             prism([rounded(x - 30, y - 18, x + 30, y + 18, 7)], 0.5, 0.46, 0.05, m['ivory'])
-            prism([rounded(x - 24, y - 13, x + 24, y + 13, 9)], 0.66, 0.17, 0.05, m['steel'])
+            prism([rounded(x - 24, y - 13, x + 24, y + 13, 9)], 0.66, 0.17, 0.05, m['lid'])
             board.reserve(x - 34, y - 22, x + 34, y + 22)
 
 
@@ -790,10 +791,10 @@ def build(m=None, gold_time=False):
         b.reserve(x - r - 16, y - r - 16, x + r + 16, y + r + 16)
 
     # ---- the big things, top to foot
-    camera_module(b, m, 150, 236, 106, 72)
-    camera_module(b, m, 322, 238, 62, 42)
+    camera_module(b, m, 150, 196, 106, 72)
+    camera_module(b, m, 322, 198, 62, 42)
     shield(b, m, [(470, 92), (634, 92), (634, 286), (560, 286), (540, 310), (470, 310)], 1.15,
-           holes=((492, 114, 9), (612, 114, 9), (492, 288, 9)))
+           holes=((492, 114, 9), (612, 114, 9)))
     fence(b, m, 662, 190, 890, 440)
     package(b, m, 728, 262, 816, 372, 0.7, pins=13, fill=False, mark=False)
     package(b, m, 96, 372, 330, 448, 0.8, mark=True)
@@ -812,6 +813,7 @@ def build(m=None, gold_time=False):
            holes=((48, 934, 8), (48, 1036, 8), (146, 1036, 8)))
     flex(b, m)
     package(b, m, 842, 946, 974, 1022, 1.0, pins=12, fill=False)  # he stands on this one, beside the last figure
+    prism([rounded(850, 952, 966, 1016, 8)], 1.08, 0.08, 0.03, m['lid'])
     b2b(b, m, 400, 1236, 630, 1300)
     led(b, m)
     lumps(b, m, chips)

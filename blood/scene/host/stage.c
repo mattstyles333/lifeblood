@@ -21,6 +21,7 @@ typedef struct StageShader {
 #include "digits_cast.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
 #include "workshop_spv.h"
@@ -28,6 +29,13 @@ typedef struct StageShader {
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
 // with. A kind without a row has no scene yet and is never built.
 #define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0 }
+// The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
+#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art) }
+
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const uint8_t INSIDE_ART[] = {
+#embed "inside_art.bin"
+};
 
 static const struct {
     const StageShader *shaders;
@@ -41,6 +49,8 @@ static const struct {
     ROW(SCENE_WORLD, SHADERS_WORKSHOP, WORKSHOP),
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
     ROW(SCENE_VOYAGE, SHADERS_VOYAGE, CAST),
+    // Inside's figures are its own, in its picture.
+    BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.

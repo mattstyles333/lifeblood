@@ -7,7 +7,8 @@
 // they are tinted and moved; the time is its plating, the signals are light under the solder mask, and both throw light
 // on what stands beside them. All places are art pixels, 1080 wide, y down, 30 to the millimetre.
 // own[0]: day, the art's shift down, lean x, lean y. own[1]: seconds, needs you 0..1, the minute's change 0..1 (1 done).
-// own[2]: lamp a, lamp b, where the light pools (art px). own[3..15]: the signals, as frame.blood says.
+// own[1].w: a clock is shown. own[2]: lamp a, lamp b, where the light pools (art px). own[3].w: how bright the board
+// is behind a page. own[3..15]: the signals, as inside.blood says.
 layout(location = 0) out vec4 colour;
 layout(location = 0) flat in vec2 heads[11]; // where each signal's head is, from inside.vert
 
@@ -20,7 +21,8 @@ const vec2 WIN = vec2(90.0, 70.0);
 const float FIGURE = 0.88; // the figures' size against their 200 x 290 cell
 const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec2 LED = vec2(800.0, 966.0);
-const vec3 LENS[2] = vec3[](vec3(150.0, 236.0, 72.0), vec3(322.0, 238.0, 42.0));
+const vec2 PERCH = vec2(908.0, 970.0); // the lid Bloody stands on: the light does not die away there
+const vec3 LENS[2] = vec3[](vec3(150.0, 196.0, 72.0), vec3(322.0, 198.0, 42.0));
 const vec2 GLYPH_CELL = vec2(108.0, 153.0);
 const float RISE = 10.0; // art px a part moves for each mm it stands, at full lean
 const vec4 SOC = vec4(500.0, 918.0, 770.0, 1188.0);
@@ -260,7 +262,7 @@ void main() {
 
     // the time: raised gold plate
     float kept = 0.0;
-    if (q.y > 572.0 && q.y < 884.0 && mm < 0.5) {
+    if (f.own[1].w > 0.5 && q.y > 572.0 && q.y < 884.0 && mm < 0.5) {
         vec2 ink = plating(q);
         float d = ink.x;
         float cover = clamp(d + 0.5, 0.0, 1.0);
@@ -337,16 +339,19 @@ void main() {
     float board = geo.a;
     float fade = 1.0;
     if (p.y > 690.0) {
-    float edge = 975.0 + 105.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
+    float edge = 940.0 + 80.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
                + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + height * 0.7;
     fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
-    float glint = 1.0 - smoothstep(edge + 30.0, edge + 180.0, p.y);
+    float glint = 1.0 - smoothstep(edge + 10.0, edge + 130.0, p.y);
     fade = mix(fade, glint, 0.30 * smoothstep(0.10, 0.45, dot(c, LUMA)));
     }
     if (DAY == 0) {
         // one lamp: the light dies away toward the right (the plating keeps more)
         vec2 far = (p - WIN) / (ART / ZOOM);
-        float die = smoothstep(0.80, 1.90, far.x + far.y);
+        float perch = pool(p, PERCH, vec2(130.0, 90.0));
+        float die = smoothstep(0.80, 1.90, far.x + far.y) * (1.0 - perch);
+        fade = mix(fade, 1.0, perch * 0.8);
+        c *= 1.0 + 0.8 * perch;
         fade *= board * (1.0 - die * (0.72 - 0.5 * kept));
     } else if (board < 1.0) {
         // the watchmaker's bench the board lies on: oiled walnut, the window from the left
@@ -354,7 +359,7 @@ void main() {
         vec3 wood = vec3(0.060, 0.032, 0.016) * (0.55 + 0.8 * ray) * (1.4 - p.x / 1100.0);
         c = mix(wood, c, board);
     }
-    c *= fade;
+    c *= fade * f.own[3].w;
     vec3 shown = tone(c * (DAY == 0 ? 1.45 : 1.35));
     shown += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0;
     // what is next to black is black: the panel's pixels off
