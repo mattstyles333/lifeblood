@@ -49,7 +49,7 @@ class Shape:
         self.xmin = PROFILES[kind][0][0]
         self.ymax = float(self.h(np.linspace(self.xmin, 1, 400)).max()) * (1 + lop) + 0.02
         self.lines = []  # (points (n, 2), half width at start, at end, major)
-        self.cuts = []  # capsules and ellipses taken out
+        self.cuts = []  # slits and ovals taken out
         self.veins(rng)
         if slits or holes:
             self.pierce(rng, slits, holes)
@@ -85,43 +85,87 @@ class Shape:
                         break
                 pts = np.array(pts)
                 self.sec[sign].append(pts)
-                w = 0.0068 * (1 - 0.45 * q)
-                self.lines.append((pts, w, 0.0012, True))
+                w = 0.0046 * (1 - 0.45 * q)
+                self.lines.append((pts, w, 0.0005, False))
 
     def pierce(self, rng, slits, holes):
-        """Monstera's: slits run in from the margin between two veins, holes sit along the midrib; all rounded."""
-        gaps = [(s, i) for s in (-1, 1) for i in range(1, len(self.sec[s]) - 1)]
-        rng.shuffle(gaps)
-
+        """Monstera's: slits follow the side veins out past the margin, uneven and rounded at the lobes' tips; holes
+        of different sizes sit close to the midrib."""
         def between(sign, i):
             a, b = self.sec[sign][i], self.sec[sign][i + 1]
             m = min(len(a), len(b))
             return (a[:m] + b[:m]) / 2
-        for sign, i in gaps[:slits]:
+        self.slit = {-1: [], 1: []}
+        gaps = [(s, i) for s in (-1, 1) for i in range(0, len(self.sec[s]) - 1)]
+        rng.shuffle(gaps)
+        chosen = gaps[:slits]
+        deep = {}
+        for sign, i in chosen:
             line = between(sign, i)
-            deep = rng.uniform(0.3, 0.66)
-            start = line[int((len(line) - 1) * (1 - deep))]
-            end = line[-1]
-            out = end + (end - start) * 0.8 + np.array([rng.uniform(0.0, 0.03), 0])
-            self.cuts.append(('slit', start, out, rng.uniform(0.019, 0.028), rng.uniform(0.022, 0.036)))
-        for sign, i in gaps[slits:slits + holes]:
+            inner = rng.choice((0.2, 0.34, 0.45, 0.6, 0.72)) + rng.uniform(-0.07, 0.07)
+            deep[(sign, i)] = inner
+            line = line[int((len(line) - 1) * inner):]
+            d = line[-1] - line[max(len(line) - 5, 0)]
+            d = d / max(np.linalg.norm(d), 1e-6)
+            line = np.vstack([line, line[-1] + d * 0.08 + [0.015, 0], line[-1] + d * 0.2 + [0.05, 0]])
+            self.cuts.append(('slit', line, rng.uniform(0.002, 0.007), rng.uniform(0.018, 0.052)))
+            self.slit[sign].append(line)
+        rng.shuffle(gaps)
+        made = 0
+        for sign, i in gaps:
+            if made >= holes:
+                break
+            if deep.get((sign, i), 1) < 0.34:
+                continue
             line = between(sign, i)
-            k = int((len(line) - 1) * rng.uniform(0.16, 0.36))
+            k = min(int((len(line) - 1) * rng.uniform(0.09, 0.2)), len(line) - 4)
             c, d = line[k], line[k + 3] - line[k]
-            self.cuts.append(('oval', c, d / np.linalg.norm(d), rng.uniform(0.028, 0.055), rng.uniform(0.010, 0.018)))
+            ra = rng.choice((0.014, 0.024, 0.038, 0.056)) * rng.uniform(0.85, 1.15)
+            self.cuts.append(('oval', c, d / np.linalg.norm(d), ra, ra * rng.uniform(0.28, 0.45)))
+            made += 1
+
+    def lobe(self, x, y):
+        """Which lobe a place lies in, as (number, side)."""
+        side = np.where(y > 0, 1, -1)
+        n = np.zeros(x.shape, int)
+        for s in (-1, 1):
+            for line in getattr(self, 'slit', {}).get(s, []):
+                ay = np.abs(line[:, 1])
+                order = np.argsort(ay)
+                at = np.interp(np.abs(y), ay[order], line[order, 0])
+                n += ((side == s) & (x > at)).astype(int)
+        return n, side
+
+    def rib(self, x, y):
+        """Distance to the nearest vein."""
+        d = np.full(x.shape, 9.0)
+        for pts, _, _, mid in self.lines:
+            for k in range(0, len(pts) - 1, 3):
+                a, b = pts[k], pts[min(k + 3, len(pts) - 1)]
+                v = b - a
+                t = np.clip(((x - a[0]) * v[0] + (y - a[1]) * v[1]) / max(v @ v, 1e-12), 0, 1)
+                d = np.minimum(d, np.hypot(x - a[0] - v[0] * t, y - a[1] - v[1] * t) * (0.6 if mid else 1))
+        return d
 
     def sdf(self, x, y):
         h = self.half(x, np.sign(y))
-        f = h - np.abs(y - self.lines[0][0][0, 1] * 0)
+        f = h - np.abs(y)
         f = np.where((x < self.xmin) | (x > 1), -0.01, f)
         if self.xmin < 0:  # the notch where the stalk goes in
             f = np.minimum(f, np.abs(y) - (-x) * 0.55 + 0.004)
         for c in self.cuts:
             if c[0] == 'slit':
-                _, a, b, w0, w1 = c
-                d = b - a
-                t = np.clip(((x - a[0]) * d[0] + (y - a[1]) * d[1]) / (d @ d), 0, 1)
-                f = np.minimum(f, np.hypot(x - a[0] - d[0] * t, y - a[1] - d[1] * t) - (w0 + (w1 - w0) * t ** 2))
+                _, line, w0, w1 = c
+                g = np.full(np.shape(x), 9.0)
+                n = len(line) - 1
+                for k in range(0, n, 2):
+                    a, b = line[k], line[min(k + 2, n)]
+                    d = b - a
+                    t = np.clip(((x - a[0]) * d[0] + (y - a[1]) * d[1]) / max(d @ d, 1e-12), 0, 1)
+                    u = np.clip((k + t * 2) / n, 0, 1)
+                    g = np.minimum(g, np.hypot(x - a[0] - d[0] * t, y - a[1] - d[1] * t) - (w0 + (w1 - w0) * u ** 1.7))
+                r = 0.05  # a smooth meet rounds the lobes' corners
+                f = np.minimum(f, g) - np.maximum(r - np.abs(f - g), 0) ** 2 / (4 * r)
             else:
                 _, p, d, ra, rb = c
                 u = (x - p[0]) * d[0] + (y - p[1]) * d[1]
@@ -191,7 +235,7 @@ class Shape:
         sx, sy = xs[1] - xs[0], ys[1] - ys[0]
         major = np.zeros((N, N), np.float32)  # [y, x]
         relief = np.zeros((N, N), np.float32)
-        for pts, w0, w1, _ in self.lines:
+        for pts, w0, w1, mid in self.lines:
             s = np.linspace(0, 1, len(pts))
             for k in range(len(pts) - 1):
                 a, b = pts[k], pts[k + 1]
@@ -205,8 +249,11 @@ class Shape:
                 d = b - a
                 t = np.clip(((X - a[0]) * d[0] + (Y - a[1]) * d[1]) / max(d @ d, 1e-12), 0, 1)
                 r = np.hypot(X - a[0] - d[0] * t, Y - a[1] - d[1] * t)
-                np.maximum(major[j0:j1, i0:i1], np.clip(1.5 - r / w, 0, 1), out=major[j0:j1, i0:i1])
-                np.maximum(relief[j0:j1, i0:i1], np.exp(-(r / (w * 2.4)) ** 2) * min(w / 0.008, 1), out=relief[j0:j1, i0:i1])
+                q = min(max((s[k] - 0.35) / 0.55, 0), 1)
+                fade = 1.0 if mid else 0.75 * (1 - q * q * (3 - 2 * q))  # side veins die before the edge
+                np.maximum(major[j0:j1, i0:i1], np.clip(1.5 - r / w, 0, 1) * fade, out=major[j0:j1, i0:i1])
+                amp = min(w / 0.008, 1) * (1.0 if mid else 0.6 * fade)
+                np.maximum(relief[j0:j1, i0:i1], np.exp(-(r / (w * 2.4)) ** 2) * amp, out=relief[j0:j1, i0:i1])
         X, Y = np.meshgrid(xs, ys)
         rng = np.random.default_rng(self.seed + 7)
 

@@ -268,9 +268,9 @@ def map_image(sh):
     return bpy.data.images[name]
 
 
-def leaf_material(sh, strip, tone=1.0, through=0.3):
+def leaf_material(sh, strip, tone=1.0, through=0.3, sheen=0.0, matt=False):
     """One wet leaf: our veins for shape, the scan for colour and grain, a broken film of water, light coming through."""
-    key = (sh.kind, sh.seed, str(strip), tone, through)
+    key = (sh.kind, sh.seed, str(strip), tone, through, sheen, matt)
     if key in leaf_mats:
         return leaf_mats[key]
     m = bpy.data.materials.new('leaf')
@@ -312,6 +312,11 @@ def leaf_material(sh, strip, tone=1.0, through=0.3):
     t.links.new(ramp(t, noise_tex(t, pos, 9.0, 4.0), [(0.50, (0.0,) * 3), (0.66, (0.35,) * 3)]), pr.inputs['Coat Weight'])
     pr.inputs['Coat Roughness'].default_value = 0.09
     pr.inputs['Coat IOR'].default_value = 1.33
+    if matt:  # the small hearts: a deep green skin, no film to turn it pale
+        pr.inputs['Specular IOR Level'].default_value = 0.16
+        for l in list(pr.inputs['Coat Weight'].links):
+            t.links.remove(l)
+        pr.inputs['Coat Weight'].default_value = 0.0
     # what comes through: yellow-green, the veins dark against it
     glow = ramp(t, noise_tex(t, pos, 8.0), [(0.3, (0.11, 0.25, 0.006)), (0.7, (0.30, 0.46, 0.012))])
     glow = mix_rgb(t, 'MULTIPLY', 1.0, glow, ramp(t, math_node(t, 'MULTIPLY', grain, math_node(t, 'ADD', 0.62, math_node(t, 'MULTIPLY', cell, 0.76))),
@@ -321,7 +326,7 @@ def leaf_material(sh, strip, tone=1.0, through=0.3):
     at = t.nodes.new('ShaderNodeAttribute')
     at.attribute_name = 'glow'
     t.links.new(glow, pr.inputs['Emission Color'])
-    t.links.new(math_node(t, 'MULTIPLY', at.outputs['Fac'], ramp(t, noise_tex(t, pos, 5.0, 4.0), [(0.35, (0.01,) * 3), (0.75, (0.5,) * 3)])), pr.inputs['Emission Strength'])
+    t.links.new(math_node(t, 'MULTIPLY', at.outputs['Fac'], ramp(t, noise_tex(t, pos, 5.0, 4.0), [(0.35, (0.08,) * 3), (0.75, (0.5,) * 3)])), pr.inputs['Emission Strength'])
     tr = t.nodes.new('ShaderNodeBsdfTranslucent')
     t.links.new(glow, tr.inputs['Color'])
     t.links.new(bump.outputs[0], tr.inputs['Normal'])
@@ -329,13 +334,28 @@ def leaf_material(sh, strip, tone=1.0, through=0.3):
     mx.inputs[0].default_value = through
     t.links.new(pr.outputs[0], mx.inputs[1])
     t.links.new(tr.outputs[0], mx.inputs[2])
-    t.links.new(mx.outputs[0], out.inputs[0])
+    end = mx.outputs[0]
+    if sheen:  # the sky lying broad and soft on the water along the ribs
+        sa = t.nodes.new('ShaderNodeAttribute')
+        sa.attribute_name = 'sheen'
+        patchy = ramp(t, noise_tex(t, pos, 4.5, 3.0), [(0.44, (0, 0, 0)), (0.68, (1, 1, 1))])
+        broken = ramp(t, noise_tex(t, pos, 60.0, 2.0), [(0.35, (0.55,) * 3), (0.65, (1.0,) * 3)])
+        k = math_node(t, 'MULTIPLY', math_node(t, 'MULTIPLY', sa.outputs['Fac'], patchy), math_node(t, 'MULTIPLY', broken, sheen))
+        k = math_node(t, 'MULTIPLY', k, math_node(t, 'ADD', 0.55, math_node(t, 'MULTIPLY', cell, 0.9)))
+        em = t.nodes.new('ShaderNodeEmission')
+        em.inputs['Color'].default_value = (0.55, 0.66, 0.68, 1)
+        t.links.new(k, em.inputs['Strength'])
+        add = t.nodes.new('ShaderNodeAddShader')
+        t.links.new(end, add.inputs[0])
+        t.links.new(em.outputs[0], add.inputs[1])
+        end = add.outputs[0]
+    t.links.new(end, out.inputs[0])
     leaf_mats[key] = m
     return m
 
 
 def leaf(base, tip, width, strip, kind='ovate', variant=0, fold=0.14, curl=0.10, wave=0.05, twist=0.0, seed=0, drops=14,
-         tipdrop=True, stalk=0, step=0.0065, glow=0.0, rim=0.0, tone=1.0, through=0.16, slits=0, holes=0):
+         tipdrop=True, stalk=0, step=0.0065, glow=0.0, rim=0.0, tone=1.0, through=0.16, slits=0, holes=0, sheen=0.0, droop=0.0, matt=False):
     """One leaf from base (px, py, d) to tip; `width` px across at its widest.
 
     `glow` is light from behind: a number for the whole blade, or (side, strength) for one margin."""
@@ -367,11 +387,20 @@ def leaf(base, tip, width, strip, kind='ovate', variant=0, fold=0.14, curl=0.10,
         lift += 0.07 * half * np.sin(x * 4.3 + seed) * np.sin(s * 2.1 + seed * 0.7)
         lift += twist * half * s * (x - 0.4)
         lift -= 0.009 * L * relief
+        if droop:  # each lobe hangs its own way and laps its neighbour
+            num, sd_ = sh.lobe(x, y)
+            own = np.sin(num * 2.4 + sd_ * 1.7 + seed)
+            out_ = np.clip((np.abs(s) - 0.25) / 0.6, 0, 1)
+            lift += droop * L * (own * 0.045 * out_ - 0.07 * out_ ** 2)
         lift += 0.006 * L * np.minimum(f / 0.05, 1) * (0.5 - relief)
         return lift + rim * 0.006 * L * np.exp(-(f / 0.012) ** 2)
     lift = lift_at(x, y, relief, f)
     O, A_, Sd, Nr = (np.array(v) for v in (b, a, side, nrm))
     co = O + np.outer(x * L, A_) + np.outer(y * across, Sd) + np.outer(lift, Nr)
+    if droop:
+        num, sd_ = sh.lobe(x, y)
+        out_ = np.clip((np.abs(y) / np.maximum(sh.half(x, np.sign(y)), 1e-3) - 0.3) / 0.7, 0, 1) ** 2
+        co[:, 2] -= droop * L * out_ * (0.03 + 0.02 * np.sin(num * 3.7 + sd_))
     n = len(co)
     # thickness: the margin and every hole turn a narrow wall away from the eye
     used = sorted({i for ed in border for i in ed})
@@ -391,15 +420,21 @@ def leaf(base, tip, width, strip, kind='ovate', variant=0, fold=0.14, curl=0.10,
         layer_.data.foreach_set('uv', np.stack([uu[src][loops], vv[src][loops]], -1).astype(np.float32).ravel())
     if isinstance(glow, tuple):
         where, amount = glow
-        if where:  # one margin
+        if where == 'shaft':  # only along the edge that faces the light
+            where = 1 if side.dot(P(640, 250, base[2]) - (b + e) / 2) > 0 else -1
+            lit = amount * np.clip((where * y / h - 0.35) / 0.55, 0, 1) * np.exp(-f / 0.09)
+        elif where:  # one margin
             lit = amount * np.clip((where * y / h - 0.1) / 0.7, 0, 1) ** 1.4
         else:  # all round, strongest at the margin
             lit = amount * (0.35 + 0.65 * np.exp(-f / 0.07))
     else:
         lit = np.full(n, float(glow)) * (0.55 + 0.45 * np.clip(x * 1.3, 0, 1))
     me.attributes.new('glow', 'FLOAT', 'POINT').data.foreach_set('value', lit[src].astype(np.float32))
+    if sheen:
+        broad = np.exp(-(sh.rib(x, y) / 0.045) ** 2) * np.clip(f / 0.04, 0, 1)
+        me.attributes.new('sheen', 'FLOAT', 'POINT').data.foreach_set('value', broad[src].astype(np.float32))
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
-    me.materials.append(leaf_material(sh, strip, tone, through))
+    me.materials.append(leaf_material(sh, strip, tone, through, sheen, matt))
     o = put(bpy.data.objects.new('leaf', me))
 
     def at(tx, s):
@@ -629,6 +664,18 @@ for x, d, r in [(70, 4.0, 46), (300, 7.0, 24), (395, 9.0, 16), (700, 6.0, 34), (
 for _ in range(16):
     x, d = rng.uniform(-50, 1130), rng.uniform(3.0, 9.0)
     trunk(x, x + rng.uniform(-240, 240), d, rng.uniform(2.5, 7), rng.uniform(-40, 40))
+stand = bark.copy()
+t = stand.node_tree
+p = t.nodes['Principled BSDF']
+lw = t.nodes.new('ShaderNodeLayerWeight')
+lw.inputs['Blend'].default_value = 0.35
+t.links.new(ramp(t, lw.outputs['Facing'], [(0.25, (0.006, 0.018, 0.011)), (0.8, (0.09, 0.22, 0.12))]), p.inputs['Emission Color'])
+p.inputs['Emission Strength'].default_value = 1.0
+for x, d, r, lean in [(215, 3.2, 50, -60), (655, 5.0, 40, 45), (925, 2.9, 58, 70)]:
+    stem([P(x + lean * i / 7 + 14 * math.sin(i * 1.3 + x), -200 + 2300 * i / 7, d) for i in range(8)], S(r, d), taper=1.0, mat=stand)
+    for k in range(5):
+        y = rng.uniform(200, 1300)
+        stem([P(x + lean * y / 2300, y, d), P(x + rng.choice((-1, 1)) * rng.uniform(80, 190), y - rng.uniform(60, 220), d + 0.3)], S(r * 0.14, d), taper=0.3, mat=stand)
 whole = [('anthurium_botany_01', f'anthurium_botany_{n}') for n in ('01_a', '01_b', '01_c', '04_d')] + [('pachira_aquatica_01', 'pachira_aquatica_01_leaves_c'), ('calathea_orbifolia_01', 'calathea_orbifolia_01_a')]
 for a_, n_ in whole:
     dress(scan(a_)[n_], value=0.3, through=0.3, rough=0.3)
@@ -696,38 +743,80 @@ for i in range(40):
 
 # -- in front: the frame, one great monstera on the left and one plain leaf on the right, dark between them
 layer('top_l', depth=-0.6, pivot=(-120, -40), sway=1.0, drip=True)
-leaf((-30, -30, -0.55), (415, 405, -0.7), 540, STRIP[0], kind='monstera', variant=8, slits=6, holes=5, seed=21, curl=0.11,
-     fold=0.16, wave=0.06, twist=0.25, drops=90, stalk=120, rim=1.0, glow=(1, 0.5), step=0.0055)
+leaf((-30, -30, -0.55), (415, 405, -0.7), 560, STRIP[0], kind='monstera', variant=8, slits=9, holes=5, seed=21, curl=0.11,
+     fold=0.16, wave=0.07, twist=0.25, drops=90, stalk=120, rim=1.0, glow=('shaft', 2.2), step=0.0055, tone=0.24,
+     through=0.05, sheen=0.22, droop=1.0)
 layer('top_r', depth=-0.65, pivot=(1150, -40), sway=1.0, drip=True)
 leaf((1185, -10, -0.5), (750, 415, -0.8), 390, STRIP[4], variant=4, seed=24, curl=0.13, fold=0.2, wave=0.08, drops=80, stalk=120,
-     glow=(-1, 0.5), step=0.0055)
+     glow=('shaft', 2.2), step=0.0055, tone=0.24, through=0.05, sheen=0.22)
 
 layer('left', depth=-1.3, pivot=(-140, 1150), sway=0.8, drip=True)
 leaf((-120, 1350, -1.4), (70, 850, -1.5), 280, STRIP[6], variant=5, seed=31, curl=0.15, drops=30, tone=0.6)
 
 layer('low_l', depth=-0.6, pivot=(-100, 1000), sway=0.8, drip=True)
-leaf((-40, 1020, -0.45), (450, 1420, -0.75), 420, STRIP[0], kind='monstera', variant=6, slits=7, holes=4, seed=32, curl=0.1,
-     fold=0.14, drops=90, stalk=160, rim=1.0, tone=0.7, step=0.0055)
+leaf((-40, 1020, -0.45), (450, 1420, -0.75), 420, STRIP[0], kind='monstera', variant=6, slits=9, holes=4, seed=32, curl=0.1,
+     fold=0.14, drops=90, stalk=160, rim=1.0, tone=0.6, step=0.0055, droop=1.0, sheen=0.04)
 
 layer('fern', depth=-0.45, pivot=(-80, 800), sway=1.4)
 frond([(-110, 1330, -0.3), (20, 1105, -0.4), (170, 975, -0.48), (330, 950, -0.52), (470, 1060, -0.55)], 165, STRIP[4], seed=9)
 
 # the creeper hangs where the colon stands, its hearts between the figures
 layer('creeper', depth=-0.3, pivot=(520, -200), sway=0.7, drip=True, hang=True)
-green_w = 5.4
-vine = [(548, -200), (600, 90), (566, 290), (592, 470), (578, 640), (560, 760), (548, 880), (520, 975)]
-green = simple('vine', (0.008, 0.012, 0.003), 0.6)
-stem([P(x, y, -0.3) for x, y in vine], S(green_w), taper=0.4, mat=green)
-stem([P(x + 9 * math.sin(i * 2.1), y, -0.32 + 0.02 * math.cos(i * 2.1)) for i, (x, y) in enumerate(vine[:6])], S(2.8), mat=green)
+vine = [(560, -200), (601, 80), (573, 275), (606, 390), (592, 465), (599, 545), (589, 640), (603, 735), (567, 828), (545, 885), (522, 975)]
+bine = bpy.data.materials.new('bine')
+bine.use_nodes = True
+t = bine.node_tree
+p = t.nodes['Principled BSDF']
+pos = t.nodes.new('ShaderNodeNewGeometry').outputs['Position']
+t.links.new(ramp(t, noise_tex(t, pos, 26.0), [(0.36, (0.028, 0.016, 0.005)), (0.52, (0.022, 0.030, 0.006)), (0.66, (0.055, 0.052, 0.012))]), p.inputs['Base Color'])
+p.inputs['Roughness'].default_value = 0.42
+bump = node(t, 'ShaderNodeBump', Strength=0.6, Distance=0.006)
+t.links.new(noise_tex(t, pos, 130.0), bump.inputs['Height'])
+t.links.new(bump.outputs[0], p.inputs['Normal'])
+green = bine
+vrng = random.Random(3)
+
+
+def knotted(path, r0, r1, depth=-0.3):
+    """A living stem: slight bends between its points, a swollen knot at each, thinner and thicker between."""
+    pts, rad = [], []
+    for i in range(len(path) - 1):
+        (x0, y0), (x1, y1) = path[i], path[i + 1]
+        bow = vrng.uniform(-5, 5)
+        for j in range(6):
+            u = j / 6
+            whole = (i + u) / (len(path) - 1)
+            pts.append(P(x0 + (x1 - x0) * u + bow * math.sin(math.pi * u), y0 + (y1 - y0) * u, depth))
+            rad.append((r0 + (r1 - r0) * whole) * (1.55 if j == 0 else 1.0 + vrng.uniform(-0.18, 0.18)))
+    pts.append(P(*path[-1], depth))
+    rad.append(r1)
+    cu = bpy.data.curves.new('bine', 'CURVE')
+    cu.dimensions, cu.bevel_depth, cu.bevel_resolution, cu.use_fill_caps = '3D', S(1), 4, True
+    sp = cu.splines.new('POLY')
+    sp.points.add(len(pts) - 1)
+    for sp_, p_, r_ in zip(sp.points, pts, rad):
+        sp_.co, sp_.radius = (*p_, 1), r_
+    cu.materials.append(bine)
+    put(bpy.data.objects.new('bine', cu))
+
+
+knotted(vine, 6.6, 3.2)
+# one thin tendril off the knot under the first hearts, curling
+curl_ = [P(601, 80, -0.33)]
+for i in range(1, 60):
+    u = i / 59
+    r_ = 26 * u * (1.15 - u)
+    curl_.append(P(601 + 62 * u + r_ * math.sin(u * 19), 80 + 190 * u + r_ * math.cos(u * 19), -0.33))
+stem(curl_, S(1.5), taper=0.45, mat=bine)
 for i, (at_, base, tip, w) in enumerate([
-        ((600, 100), (622, 122), (650, 262), 100),
-        ((568, 270), (538, 300), (492, 420), 108),
-        ((566, 850), (592, 872), (648, 992), 110),
-        ((530, 925), (500, 945), (418, 1035), 100),
-        ((524, 965), (522, 992), (548, 1085), 72)]):
-    stem([P(*at_, -0.3), P((at_[0] + base[0]) / 2, base[1] - 14, -0.33), P(*base, -0.34)], S(2.0), mat=green)
-    leaf((*base, -0.34), (*tip, -0.42), w, STRIP[(0, 4, 6)[i % 3]], kind='heart', variant=i, seed=40 + i, curl=0.12, fold=0.18,
-         twist=(-1) ** i * 0.8, drops=12, glow=(0, 0.45), tone=0.65, through=0.25, step=0.009)
+        ((601, 80), (624, 108), (652, 252), 100),
+        ((573, 275), (540, 300), (494, 420), 108),
+        ((567, 828), (593, 862), (649, 985), 110),
+        ((545, 885), (505, 925), (420, 1020), 100),
+        ((522, 975), (521, 1000), (548, 1092), 72)]):
+    stem([P(*at_, -0.3), P((at_[0] + base[0]) / 2, base[1] - 14, -0.33), P(*base, -0.34)], S(2.4), mat=bine)
+    leaf((*base, -0.34), (*tip, -0.42), w, STRIP[4], kind='heart', variant=i, seed=40 + i, curl=0.12, fold=0.18,
+         twist=(-1) ** i * 0.8, drops=12, glow=(0, 0.3), tone=0.55, through=0.3, matt=True, step=0.009)
 
 # the great hanging leaf under the last figures
 layer('hang', depth=-0.35, pivot=(580, 760), sway=0.8, drip=True, hang=True)

@@ -68,5 +68,7 @@ for place,x in enumerate(PLACES):
 for n in FRONT: layer(n)
 c=screen(c,shaft*(0.05+0.08*mist)[...,None])
 # the screen's own black: the dimmest murk goes to true zero
-c=np.clip((c-0.028)/(1-0.028),0,1)
-Image.fromarray((c*255+0.5).astype(np.uint8)).save(out)
+c=np.clip((c-0.037)/(1-0.037),0,1)
+o=(c*255+0.5).astype(np.uint8)
+print(f'true black {float((o.max(-1)==0).mean()):.1%}')
+Image.fromarray(o).save(out)
