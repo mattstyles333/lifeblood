@@ -148,7 +148,7 @@ static bool ready_stage(Gpu *g, uint32_t kind) {
     s->idle = 0;
     if (!gpu_pass(g, kind)) return false;
     while (kind >= SCENE_STRAND && !g->stages[kind - SCENE_STRAND].ready)
-        if (!stage_things(g, kind)) return false;
+        if (!stage_things(g, kind, false)) return false;
     if (kind >= SCENE_STRAND && !stage_targets(g, kind)) return false;
     if (kind >= SCENE_STRAND) g->stages[kind - SCENE_STRAND].idle = 0;
     if (s->depth.view) return true;
@@ -254,7 +254,7 @@ void targets_trim(Gpu *g, bool all) {
     g->DeviceWaitIdle(g->device);
     drop_idle(g, frames, 2);
     if (g->stages[SCENE_CAST - SCENE_STRAND].idle >= 2) stage_drop(g, SCENE_CAST);
-    stage_drop_unused(g, SCENE_NONE, 2);
+    if (all) stage_drop_unused(g, SCENE_NONE, 2, 0);
 }
 
 // Keeping the surface also keeps the swapchain, for open_swapchain to hand over from.
@@ -525,7 +525,7 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
         const uint32_t kind = i ? picture->hand.from : picture->hand.to;
         if (kind >= SCENE_STRAND && kind < SCENE_KINDS) g->stages[kind - SCENE_STRAND].idle = 0;
     }
-    stage_drop_unused(g, picture->hand.to, KEEP_FRAMES);
+    stage_drop_unused(g, picture->hand.to, KEEP_FRAMES, g->now_ns);
     if (!ready(g, picture)) return NO_DEVICE;
 
     uint32_t image = 0;

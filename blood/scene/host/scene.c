@@ -121,6 +121,13 @@ struct OpagentScene {
 
 // A mutex is not fair: a render thread that ticks back to back could keep the UI thread waiting for ever. So tick stands
 // back while anyone else is waiting.
+atomic_uint scene_hurry; // every scene's: the thread that waits says so before it can ask for the lock
+
+void scene_host_hurry(uint32_t on) {
+    if (on) atomic_fetch_add(&scene_hurry, 1);
+    else atomic_fetch_sub(&scene_hurry, 1);
+}
+
 static void enter(OpagentScene *s) {
     atomic_fetch_add(&s->callers, 1);
     pthread_mutex_lock(&s->lock);
@@ -668,7 +675,14 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     // by side, the meshes and art beside them. A surface going away waits for this tick, as it did for its longest piece.
     const uint32_t need[] = { s->world.hand.to, s->world.hand.from,
         s->panel_count || s->world.hand.from != SCENE_NONE ? SCENE_KINDS : SCENE_NONE }; // the last is FLAT
+    s->gpu.now_ns = now_ns;
+    for (uint32_t i = 0; i < 2; i++)
+        if (need[i] >= SCENE_STRAND && need[i] < SCENE_KINDS) s->gpu.stages[need[i] - SCENE_STRAND].used_ns = now_ns;
     if (!gpu_passes(&s->gpu, need, 3)) return NO_DEVICE;
+    // Stopped part way, or more than one tick's list: the rest next time.
+    if (atomic_load(&scene_hurry)) return BUILDING;
+    for (uint32_t i = 0; i < 3; i++)
+        if (need[i] <= SCENE_KINDS && !s->gpu.passes[need[i]].whole) return BUILDING;
     // Under a full panel nothing of the scene is seen: once the picture under it is finished and nothing but the hand
     // has changed for a while, it stays as it is. World time stands meanwhile and goes on from there.
     if (s->news) {
@@ -811,7 +825,7 @@ OpagentScene *scene_host_create(uint32_t seed, float start) {
 static void leave_window(OpagentScene *s) {
     if (s->gpu.device) {
         targets_close(&s->gpu, false); // leaves the GPU idle
-        stage_drop_unused(&s->gpu, s->world.hand.to, 0); // hidden: only what brings this look back fast stays
+        stage_drop_unused(&s->gpu, s->world.hand.to, 0, 0); // hidden: only what brings this look back fast stays
     }
     if (s->window) hold_window(s->window, false);
     s->window = NULL;

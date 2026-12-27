@@ -519,6 +519,7 @@ typedef struct Builds {
 // made before the threads were.
 static void build(Builds *b) {
     for (;;) {
+        if (atomic_load(&scene_hurry)) return; // the next tick finds what is still lacking
         const uint32_t i = atomic_fetch_add(&b->next, 1);
         if (i >= b->count) return;
         const uint32_t kind = b->job[i].kind, at = b->job[i].at;
@@ -543,7 +544,7 @@ bool gpu_passes(Gpu *g, const uint32_t *kinds, uint32_t count) {
         const uint32_t kind = kinds[i];
         if (kind > FLAT || fresh[kind]) continue;
         const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
-        if (staged && !g->stages[kind - SCENE_STRAND].ready && !g->stages[kind - SCENE_STRAND].staging.buffer) beside++;
+        if (staged && !g->stages[kind - SCENE_STRAND].ready && !g->stages[kind - SCENE_STRAND].baked_whole) beside++;
         if (g->passes[kind].whole) continue;
         fresh[kind] = true;
         if ((staged && !stage_open(g, kind)) || !open_passes(g, kind)) return false;
@@ -563,24 +564,33 @@ bool gpu_passes(Gpu *g, const uint32_t *kinds, uint32_t count) {
     uint32_t wanted = b.count;
     if (!beside && wanted) wanted--;
     if (wanted > MOST_BUILDERS) wanted = MOST_BUILDERS;
+    if (g->warm) wanted = 0; // out of the cache a pipeline costs less than the thread that would ask for it
     if (cores > 0 && wanted > (uint32_t)cores) wanted = (uint32_t)cores;
     pthread_t others[MOST_BUILDERS];
     uint32_t started = 0;
     while (started < wanted && pthread_create(&others[started], NULL, builder, &b) == 0) started++;
     bool ok = true;
-    for (uint32_t i = 0; ok && i < count; i++) {
+    for (uint32_t i = 0; ok && i < count && !atomic_load(&scene_hurry); i++) {
         const uint32_t kind = kinds[i];
         if (kind > FLAT) continue;
         if (kind >= SCENE_STRAND && kind < SCENE_KINDS) {
             const StageGpu *s = &g->stages[kind - SCENE_STRAND];
-            if (!s->ready && !s->staging.buffer) ok = stage_things(g, kind); // its mesh and art; `ready_stage` uploads
+            if (!s->ready && !s->baked_whole) ok = stage_things(g, kind, true); // its mesh and art; `ready_stage` uploads
         } else if (!has_mesh(g, kind)) ok = open_mesh(g, kind);
     }
     build(&b);
     for (uint32_t i = 0; i < started; i++) pthread_join(others[i], NULL);
     if (!ok || atomic_load(&b.failed)) return false;
-    for (uint32_t kind = 0; kind <= FLAT; kind++)
-        if (fresh[kind]) g->passes[kind].whole = g->built = true;
+    for (uint32_t kind = 0; kind <= FLAT; kind++) {
+        if (!fresh[kind]) continue;
+        uint32_t at[STAGE_PIPES], lacks = 0;
+        if (kind >= SCENE_STRAND && kind < SCENE_KINDS) lacks = stage_missing(g, kind, at);
+        else {
+            lacks += !has_mesh(g, kind);
+            for (uint32_t k = 0; k < PIPELINES[kind]; k++) lacks += !g->passes[kind].draw[k];
+        }
+        if (!lacks) g->passes[kind].whole = g->built = true;
+    }
     return true;
 }
 
@@ -640,6 +650,7 @@ static void open_cache(Gpu *g) {
     }
     if (r == VK_SUCCESS) {
         g->cache = made;
+        g->warm = size != 0;
         g->cache_saved = size;
     }
     free(data);

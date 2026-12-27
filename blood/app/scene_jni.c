@@ -53,6 +53,7 @@ static bool load_scene(void) {
     else {
         set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
         set_cache = (__typeof__(set_cache))dlsym(library, "opagent_scene_set_cache");
+        hurry = (__typeof__(hurry))dlsym(library, "opagent_scene_hurry");
         prepare = (__typeof__(prepare))dlsym(library, "opagent_scene_prepare");
         set_pet = (__typeof__(set_pet))dlsym(library, "opagent_scene_set_pet");
         stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
@@ -374,6 +375,13 @@ static jint scene_tick(JNIEnv *env, jclass type, jlong handle, jlong ns) {
     return (jint)answer;
 }
 
+static void (*hurry)(uint32_t);
+
+static void scene_hurry(JNIEnv *env, jclass type, jboolean on) {
+    (void)env, (void)type;
+    if (hurry) hurry(on == JNI_TRUE);
+}
+
 static void scene_shown(JNIEnv *env, jclass type, jlong handle, jboolean shown) {
     (void)env, (void)type;
     if (shown) api.resume(scene_of(handle));
@@ -480,6 +488,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "quality", "(JFI)V", (void *)scene_quality },
         { "tick", "(JJ)I", (void *)scene_tick },
         { "shown", "(JZ)V", (void *)scene_shown },
+        { "hurry", "(Z)V", (void *)scene_hurry },
         { "size", "(J)J", (void *)scene_size },
     };
     jclass type = (*env)->FindClass(env, "com/folio/launcher/next/Scene");

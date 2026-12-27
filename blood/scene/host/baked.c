@@ -47,6 +47,8 @@ typedef struct Job {
     bool webp;
     atomic_uint next;
     atomic_bool failed;
+    const atomic_uint *stop;  // NULL: never
+    _Atomic uint64_t done;    // a bit a strip
 } Job;
 
 // A strip that is its own picture, decoded straight into `to`, which is only written.
@@ -79,9 +81,12 @@ static bool undo(const Strip *s, uint8_t *to, uint32_t w) {
 static void *work(void *arg) {
     Job *job = arg;
     for (;;) {
+        if (job->stop && atomic_load(job->stop)) return NULL;
         const uint32_t at = atomic_fetch_add(&job->next, 1);
         if (at >= job->count) return NULL;
+        if (atomic_load(&job->done) >> at & 1) continue;
         if (!(job->webp ? unpack : undo)(&job->strips[at], job->to, job->w)) atomic_store(&job->failed, true);
+        else atomic_fetch_or(&job->done, (uint64_t)1 << at);
     }
 }
 
@@ -91,13 +96,15 @@ static void *helper(void *arg) {
 }
 
 static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t first, uint32_t h,
-    bool alone) {
+    bool alone, uint64_t *done, const atomic_uint *stop, bool *whole) {
     Table t;
     if (!table_of(packed, size, &t)) return false;
     size_t at = t.start + (size_t)t.count * t.step;
     Job job = { .w = w, .to = to, .webp = t.webp };
     atomic_init(&job.next, 0);
     atomic_init(&job.failed, false);
+    job.stop = stop;
+    atomic_init(&job.done, done ? *done : 0);
     for (uint32_t i = 0; i < t.count; i++) {
         uint32_t head[5] = { 0 };
         memcpy(head, packed + t.start + (size_t)i * t.step, t.step);
@@ -115,15 +122,22 @@ static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, 
         && pthread_create(&others[started], NULL, helper, &job) == 0) started++;
     work(&job);
     for (uint32_t i = 0; i < started; i++) pthread_join(others[i], NULL);
+    if (done) *done = atomic_load(&job.done);
+    if (whole) *whole = atomic_load(&job.done) == (job.count < 64 ? ((uint64_t)1 << job.count) - 1 : UINT64_MAX);
     return job.count && !atomic_load(&job.failed);
 }
 
 bool baked_load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t h) {
-    return load(packed, size, set, to, w, 0, h, false);
+    return load(packed, size, set, to, w, 0, h, false, NULL, NULL, NULL);
+}
+
+bool baked_load_part(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t h, uint64_t *done,
+    const atomic_uint *stop, bool *whole) {
+    return load(packed, size, set, to, w, 0, h, false, done, stop, whole);
 }
 
 bool baked_change(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t top, uint32_t end) {
-    return load(packed, size, set, to, w, top, end, true);
+    return load(packed, size, set, to, w, top, end, true, NULL, NULL, NULL);
 }
 
 uint32_t baked_differs(const uint8_t *packed, size_t size, uint32_t *top) {

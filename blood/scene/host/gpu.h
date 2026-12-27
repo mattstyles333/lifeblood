@@ -13,6 +13,7 @@
 // that was only half built, or twice.
 #ifndef SCENE_GPU_H
 #define SCENE_GPU_H
+#include <stdatomic.h>
 
 #ifdef __ANDROID__
 #define VK_USE_PLATFORM_ANDROID_KHR
@@ -25,6 +26,11 @@
 #define SLOTS 2u       // frames the CPU may be ahead of the GPU
 #define MAX_IMAGES 8u
 #define KEEP_FRAMES 30u  // at least SLOTS, so the GPU has finished with what goes
+#define KEEP_NS 30000000000ull          // how long the theme just left keeps its art
+#define KEEP_BYTES (125u * 1000000u)    // and only while all on the GPU is within this
+
+// Above 0 while a thread waits for the scene to let go of its window: whatever is being built stops after its piece.
+extern atomic_uint scene_hurry;
 #define GPU_WAIT_NS 1000000000ull    // a GPU silent for this long counts as lost
 #define DISPLAY_WAIT_NS 50000000ull  // for a display buffer; then give the vsync up
 
@@ -225,6 +231,9 @@ typedef struct PetGpu {
 typedef struct StageGpu {
     StagePlan plan;
     bool planned;            // `plan` holds it
+    bool baked_whole;        // `staging` is complete
+    uint64_t strips;         // the art's strips already in `staging`, kept across a stop
+    uint64_t used_ns;        // when it was last on show
     Buffer vertices, indices;
     Image digits, baked;
     VkRenderPass half_pass;
@@ -272,6 +281,8 @@ typedef struct Gpu {
     VkPipelineCache cache;
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
+    uint64_t now_ns;         // of the tick being drawn
+    bool warm;               // the pipeline cache came with something in it
     bool bedside;              // the screen saver's still: see bedside.blood
     bool daylight; // past the middle of the ease to day: which set of baked art a stage wears
     bool built;              // a kind has become whole and the file has not been written since
@@ -323,8 +334,12 @@ bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
 bool stage_open(Gpu *gpu, uint32_t kind);        // what its pipelines are made with
 uint32_t stage_missing(const Gpu *gpu, uint32_t kind, uint32_t at[STAGE_PIPES]); // the pipelines it lacks
 bool stage_pipeline(Gpu *gpu, uint32_t kind, uint32_t at); // one of them; any thread, one for each `at`
-void stage_drop_unused(Gpu *gpu, uint32_t kind, uint32_t idle); // the art of every kind but `kind` idle this long
-bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
+// The art of every kind but `kind` idle this long. With `keep_ns`, the one left last stays for KEEP_NS from when it was on
+// show, while all the GPU holds is within KEEP_BYTES. 0 keeps none.
+void stage_drop_unused(Gpu *gpu, uint32_t kind, uint32_t idle, uint64_t keep_ns);
+// The next piece of its mesh and textures, until `ready`. With `yields`, gives up between strips when hurried, which is no
+// failure: what was made is kept.
+bool stage_things(Gpu *gpu, uint32_t kind, bool yields);
 void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; the GPU must be done with them
 void stage_follow_light(Gpu *gpu);               // loads over what differs between the art of day and dark
 bool voyage_art(uint8_t *rgba, size_t bytes);   // host/art.c
