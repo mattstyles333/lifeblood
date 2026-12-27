@@ -1,0 +1,107 @@
+/// Dew web: the time in dewdrops on an orb web, a low sun behind, dry grass at the left and foot. The grass is path
+/// traced offline and the web, the figures' drops and the little picture every drop looks through are laid out by
+/// tools/web_*.py into one texture; `shaders/web_1.*` draw the silk and `web_2.*` the drops, one instanced quad each,
+/// straight from the numbers in that texture. Here only the minute is timed and the air moved.
+///
+/// Places are art pixels, 1080 across, y down, the grass ends at 1360.
+///
+/// `own`: [0] the art's shift down, art px per screen px, lean x, lean y; [1] seconds, needs you, the change 0..1, calm;
+/// [2] the time now, the one before (0xHHMM), daylight, agents; [3] shown (dim behind pages), battery, rain, wind;
+/// [4] the sway: membrane x, y, the second mode, music's trembling.
+namespace scene
+
+/// Seconds the old figure's drops take to run down and the new to gather.
+priv const WEB_MINUTE: f32 = 1.5
+/// The art's rows from its top to its foot, which the theme's clock box ends on.
+priv const WEB_FOOT: f32 = 1345.0
+
+@repr(C)
+struct Web {
+    /// The time shown, the one it is leaving, and how far between.
+    seen: u32
+    was: u32
+    turned: f32
+    agents: f32
+    turn: f32
+    page: f32
+    started: u32
+}
+
+fn Web.new() -> Web {
+    Web { seen: 0xffffu32, was: 0xffffu32, turned: 1.0, agents: 0.0, turn: 0.0, page: 0.0, started: 0 }
+}
+
+fn Web.advance(mut w: Web, state: State, b: Boards, dt: f32) {
+    w.turn = std.num.clamp(w.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - w.page), -1.0, 1.0)
+    w.page = state.page
+    if b.digits != w.seen {
+        w.was = w.seen
+        w.seen = b.digits
+        // the first time is simply there
+        w.turned = if w.was == 0xffffu32 || w.started == 0 { 1.0 } else { 0.0 }
+        w.started = 1
+    }
+    w.turned = std.num.min(w.turned + dt / WEB_MINUTE, 1.0)
+    let agents = std.num.min(state.agents, 5u32).to_f32()
+    w.agents += (agents - w.agents) * std.num.min(dt * 2.0, 1.0)
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Web.settle(mut w: Web, state: State, b: Boards) {
+    w.seen = b.digits
+    w.was = b.digits
+    w.turned = 1.0
+    w.started = 1
+    w.page = state.page
+    w.turn = 0.0
+    w.agents = std.num.min(state.agents, 5u32).to_f32()
+}
+
+fn Web.touch(mut w: Web, aspect: f32, x: f32, y: f32) {}
+
+fn web_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 1080
+    p.tex_h = WEB_TALL
+    p.pipe[1] = Pipe { blend: BLEND_OVER }
+    p.pipe[2] = Pipe { blend: BLEND_OVER }
+    p.pipe[3] = Pipe { blend: BLEND_OVER }
+}
+
+/// Nothing to fill: the host unpacks the baked picture, and the shaders make their own corners.
+fn web_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn web_bake(seed: u32, mut rgba: [u8]) {}
+
+fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let day = 1.0 - std.num.clamp(out.shared.who.w, 0.0, 1.0)
+    let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
+    let box = out.shared.clock
+    let tall = out.shared.screen.y * each
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + box.w) * tall - WEB_FOOT, -240.0, 120.0) } else { 0.0 }
+    let lean_x = std.num.clamp(w.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    let wind = std.num.clamp(out.air.y, 0.0, 1.0)
+    let music = std.num.clamp(out.air.z, 0.0, 1.0)
+    out.own[0] = V4 { x: shift, y: each, z: lean_x, w: lean_y }
+    out.own[1] = V4 { x: t, y: out.shared.mood.x, z: if calm { 1.0 } else { w.turned }, w: if calm { 1.0 } else { 0.0 } }
+    out.own[2] = V4 { x: w.seen.to_f32(), y: w.was.to_f32(), z: day, w: w.agents }
+    out.own[3] = V4 { x: 1.0 - 0.85 * away, y: out.shared.power.x, z: out.sky.x, w: wind }
+    // One slow breath of air, never twice the same: the whole membrane, then its halves against each other.
+    let still: f32 = if calm { 0.0 } else { 1.0 + 2.2 * wind }
+    let gust = 0.65 + 0.35 * std.f32.sin(t * 0.23) * std.f32.sin(t * 0.071 + 1.3)
+    out.own[4] = V4 {
+        x: still * gust * (3.6 * std.f32.sin(t * 1.05) + 1.4 * std.f32.sin(t * 1.63 + 2.0))
+        y: still * gust * (2.2 * std.f32.sin(t * 0.79 + 0.7))
+        z: still * gust * 1.8 * std.f32.sin(t * 1.9 + 0.4)
+        w: music * (if calm { 0.0 } else { 1.0 })
+    }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, 6, WEB_THREADS)
+    out.add(2, 0, 6, WEB_DROPS)
+    out.add(3, 0, 3, 1)
+}

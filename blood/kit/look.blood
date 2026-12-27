@@ -3,7 +3,7 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Web }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)

@@ -16,6 +16,7 @@ fn theme_plan(kind: u32, mut out: Plan) -> bool {
         WINDOW => window_plan(mut out)
         BLACK_ICE => ice_plan(mut out)
         JUNGLE => jungle_plan(mut out)
+        DEW_WEB => web_plan(mut out)
         _ => return false
     }
     true
@@ -33,6 +34,7 @@ fn theme_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) {
         DEEP => deep_mesh(seed, mut vertices, mut indices)
         WINDOW => window_mesh(seed, mut vertices, mut indices)
         BLACK_ICE => ice_mesh(seed, mut vertices, mut indices)
+        DEW_WEB => web_mesh(seed, mut vertices, mut indices)
         JUNGLE => ()
         _ => ()
     }
@@ -50,6 +52,7 @@ fn theme_bake(kind: u32, seed: u32, mut rgba: [u8]) {
         DEEP => deep_bake(seed, mut rgba)
         WINDOW => window_bake(seed, mut rgba)
         BLACK_ICE => ice_bake(seed, mut rgba)
+        DEW_WEB => web_bake(seed, mut rgba)
         JUNGLE => ()
         _ => ()
     }
@@ -68,6 +71,7 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
         WINDOW => w.window.frame(w.state, w.boards, pet, mut out)
         BLACK_ICE => w.ice.frame(w.state, w.boards, pet, mut out)
         JUNGLE => w.jungle.frame(w.state, w.boards, pet, mut out)
+        DEW_WEB => w.web.frame(w.state, w.boards, pet, mut out)
         _ => ()
     }
 }
@@ -76,7 +80,7 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
 fn theme_advance(mut w: World, dt: f32) {
     let s = w.state
     let staged = false
-    for kind in STRAND..BLACK_ICE + 1 { if w.hand.shows(kind) { staged = true } }
+    for kind in STRAND..DEW_WEB + 1 { if w.hand.shows(kind) { staged = true } }
     if !staged { return }
     w.boards.advance(s, dt)
     if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
@@ -90,6 +94,7 @@ fn theme_advance(mut w: World, dt: f32) {
     if w.hand.shows(WINDOW) { w.window.advance(s, w.boards, dt) }
     if w.hand.shows(BLACK_ICE) { w.ice.advance(s, w.boards, dt) }
     if w.hand.shows(JUNGLE) { w.jungle.advance(s, w.boards, dt) }
+    if w.hand.shows(DEW_WEB) { w.web.advance(s, w.boards, dt) }
 }
 
 /// The still picture for calm, and a theme about to be shown.
@@ -107,6 +112,7 @@ fn theme_settle(mut w: World, kind: u32) {
         WINDOW => w.window.settle(w.state, w.boards)
         BLACK_ICE => w.ice.settle(w.state, w.boards)
         JUNGLE => w.jungle.settle(w.state, w.boards)
+        DEW_WEB => w.web.settle(w.state, w.boards)
         _ => ()
     }
 }
@@ -135,6 +141,8 @@ fn theme_pace(w: World) -> u32 {
         DEEP => 20
         // Snow dust, bubbles rising from below: slow things. (Falling snow is quicker: world.blood.)
         BLACK_ICE => 20
+        // A slow breath of air; a changing minute needs the full rate.
+        DEW_WEB => if w.boards.blend >= 1.0 && w.web.turned >= 1.0 { 20 } else { 30 }
         _ => 30
     }
 }
@@ -154,6 +162,7 @@ fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
         WINDOW => w.window.touch(wide, across, down)
         BLACK_ICE => w.ice.touch(wide, across, down)
         JUNGLE => ()
+        DEW_WEB => w.web.touch(wide, across, down)
         _ => ()
     }
 }

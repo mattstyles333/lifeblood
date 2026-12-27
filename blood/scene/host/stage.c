@@ -32,6 +32,7 @@ typedef struct StageShader {
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
+#include "web_spv.h"
 #include "window_spv.h"
 #include "workshop_spv.h"
 
@@ -65,6 +66,9 @@ static const uint8_t DESERT_ART[] = {
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
 };
+static const uint8_t WEB_ART[] = {
+#embed "web_art.bin"
+};
 
 static const struct {
     const StageShader *shaders;
@@ -92,6 +96,8 @@ static const struct {
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
+    // Dew web's figures are its own drops.
+    BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.

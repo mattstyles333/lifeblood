@@ -1,0 +1,6 @@
+/// Made by tools/web_pack.py. Do not edit.
+namespace scene
+
+priv const WEB_THREADS: u32 = 3498
+priv const WEB_DROPS: u32 = 3314
+priv const WEB_TALL: u32 = 3162

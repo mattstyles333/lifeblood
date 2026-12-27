@@ -1,0 +1,22 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#include "web.glsl"
+
+layout(location = 0) in vec2 across;
+layout(location = 1) flat in vec4 look;
+layout(location = 2) flat in vec2 run;
+layout(location = 0) out vec4 colour;
+
+void main() {
+    // a hair far finer than a pixel: its light is spread over the pixel it crosses
+    float wide = max(look.x, 0.55 * EACH);
+    float cover = clamp((wide - abs(across.x)) / EACH + 0.5, 0.0, 1.0) * min(look.x / wide * 1.15, 1.0);
+    vec3 silk = mix(SUN, vec3(0.86, 0.90, 0.86), DAY * 0.7);
+    vec3 col = silk * cover * look.y * mix(0.62, 0.8, DAY);
+    float alpha = cover * look.y * DAY * 0.3;
+    if (run.x < 15.5 && AGENTS > 0.0) {
+        float lit = carried(run.x, run.y + across.y);
+        col += vec3(1.0, 0.76, 0.42) * lit * (cover * 0.9 + 0.12 * max(1.0 - abs(across.x) / 4.5, 0.0));
+    }
+    colour = vec4(col * SHOWN, alpha * SHOWN);
+}
