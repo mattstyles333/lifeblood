@@ -129,7 +129,15 @@ internal suspend fun OpenCodeClient.tick(knownAskTimes: Map<String, Long>, seen:
     val refreshRoots = rootsDue || index % ROOTS_EVERY == 0
     if (refreshRoots) {
         val fresh = LinkedHashMap<String, SessionRow>()
-        val landed = fetchRoots()
+        // Cleared before the read: an event that lands during it asks for another.
+        val wasDue = rootsDue
+        rootsDue = false
+        val landed = try {
+            fetchRoots()
+        } catch (e: Throwable) {
+            rootsDue = wasDue || rootsDue
+            throw e
+        }
         // A list that came back at the limit may have older sessions behind it (brief sh-1).
         rootsFull = landed.size >= ROOTS_LIMIT
         for (dto in landed) {
@@ -147,7 +155,6 @@ internal suspend fun OpenCodeClient.tick(knownAskTimes: Map<String, Long>, seen:
         rootRows.clear()
         rootRows.putAll(fresh)
         rows.putAll(fresh)
-        rootsDue = false
         rootsReady = true
         // Brief ind-1b note 5: a todo entry only outlives its session until the next roots
         // refresh, and the cache stays small.

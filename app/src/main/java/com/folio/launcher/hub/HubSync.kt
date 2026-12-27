@@ -642,10 +642,12 @@ internal class HubSync(
                     pushToken = pushToken,
                 )
             var sentEvents = events
+            var sentSnapshot = currentSnapshot
             var request = buildRequest(currentSnapshot, sentEvents)
             // The 256 KB request limit counts acks and events as well as the snapshot: drop the
             // snapshot first, then keep only the oldest events that fit (the rest stay queued).
             if (!HubProtocol.requestSizeOk(request)) {
+                sentSnapshot = null
                 request = buildRequest(null, sentEvents)
             }
             while (!HubProtocol.requestSizeOk(request) && sentEvents.isNotEmpty()) {
@@ -680,8 +682,8 @@ internal class HubSync(
                         }
                     }
                     val outcome = applyResponse(parsed, sentEvents, now, trigger, fresh, pushToken)
-                    if (currentSnapshot != null) {
-                        syncedPlace = (currentSnapshot["place"] as? JsonPrimitive)?.content to true
+                    sentSnapshot?.let {
+                        syncedPlace = (it["place"] as? JsonPrimitive)?.content to true
                     }
                     if (connectAttempt != null) {
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured

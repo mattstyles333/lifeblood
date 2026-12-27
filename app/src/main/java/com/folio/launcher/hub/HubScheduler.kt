@@ -2,7 +2,6 @@ package com.folio.launcher.hub
 
 import com.folio.launcher.handover.Handover
 import android.content.Context
-import android.os.SystemClock
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -46,8 +45,8 @@ internal object HubScheduler {
     private val wakeLock = Any()
     private var wakeDirty = false
     private var wakeTrigger = "push"
-    /** When the last `hub-sync-events` enqueued is due (elapsedRealtime): until then it takes new events. */
-    private var eventsDueAt = 0L
+    /** A `hub-sync-events` is enqueued and has not started: it takes new events, so no other is appended. */
+    private var eventsWaiting = false
 
     /** Starts or refreshes the background sync; called whenever both address and token are saved. */
     fun configure(context: Context) {
@@ -70,7 +69,7 @@ internal object HubScheduler {
     }
 
     fun cancel(context: Context) {
-        synchronized(wakeLock) { eventsDueAt = 0L }
+        synchronized(wakeLock) { eventsWaiting = false }
         for (name in listOf(WORK_PERIODIC, WORK_CHARGING, WORK_NOW, WORK_EVENTS)) {
             runCatching { WorkManager.getInstance(context).cancelUniqueWork(name) }
         }
@@ -83,8 +82,7 @@ internal object HubScheduler {
     fun enqueueEvents(context: Context) {
         if (!Handover.mayWork()) return
         synchronized(wakeLock) {
-            val now = SystemClock.elapsedRealtime()
-            if (now < eventsDueAt) return
+            if (eventsWaiting) return
             val request = OneTimeWorkRequestBuilder<HubSyncWorker>()
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_MS, TimeUnit.MILLISECONDS)
@@ -94,7 +92,7 @@ internal object HubScheduler {
             runCatching {
                 WorkManager.getInstance(context)
                     .enqueueUniqueWork(WORK_EVENTS, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
-                eventsDueAt = now + EVENTS_DELAY_MS
+                eventsWaiting = true
             }
         }
     }
@@ -135,6 +133,11 @@ internal object HubScheduler {
             wakeTrigger = trigger
         }
         enqueueUniqueExpedited(context, trigger, ExistingWorkPolicy.KEEP)
+    }
+
+    /** An events run is about to read the queue: events from now on need the next one. */
+    fun onEventsStarted() {
+        synchronized(wakeLock) { eventsWaiting = false }
     }
 
     /** A sync is starting: the queued wake it is about to answer is no longer pending. True if it was a push. */
@@ -178,10 +181,12 @@ internal class HubSyncWorker(
         val app = applicationContext as? FolioApp ?: return Result.success()
         val hub = app.hubOrNull ?: return Result.success()
         val trigger = inputData.getString(HubScheduler.KEY_TRIGGER) ?: "periodic"
+        val eventsWork = inputData.getBoolean(HubScheduler.KEY_EVENTS, false)
+        // First run only: a retry may already have the next one waiting behind it.
+        if (eventsWork && runAttemptCount == 0) HubScheduler.onEventsStarted()
         // The latest a ring cap held back by quiet is settled, should its alarm have been lost.
         runCatching { withContext(Dispatchers.Main) { app.ringer.refresh() } }
         // Nothing to say: another sync just succeeded, or the queued events came to nothing.
-        val eventsWork = inputData.getBoolean(HubScheduler.KEY_EVENTS, false)
         if (eventsWork && !hub.eventsNeedSync()) return Result.success()
         if (trigger == "periodic") {
             val status = hub.status.value
