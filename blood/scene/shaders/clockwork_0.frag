@@ -21,6 +21,7 @@ const float WINDOW_R = 228.0; // the balance's window in the plate
 const vec2 BARREL = vec2(690.0, 920.0), CENTRE = vec2(475.0, 757.0), THIRD = vec2(320.0, 594.0),
     FOURTH = vec2(508.0, 545.0), ESCAPE = vec2(610.0, 420.0), PALLET = vec2(680.0, 365.0), BAL = vec2(770.0, 280.0);
 // sprites: top-left of the first map and the side; the second map stands beside it
+const vec2 SEAT = vec2(905.0, 1150.0); // the screw Bloody stands on (clockwork_train.SEAT_SCREW)
 const vec3 S_BARREL = vec3(0.0, 1220.0, 504.0), S_CENTRE = vec3(1008.0, 1220.0, 424.0),
     S_THIRD = vec3(1856.0, 1220.0, 368.0), S_PALLET = vec3(2592.0, 1220.0, 224.0),
     S_ESCAPE = vec3(2592.0, 1444.0, 152.0), S_FOURTH = vec3(0.0, 1724.0, 320.0),
@@ -274,7 +275,8 @@ float cut(vec2 p, vec4 box) {
     float high = box.y, far = -60.0;
     if (high <= 0.0) return far;
     float cell_h = high * CELL.y / 134.0, cell_w = cell_h * CELL.x / CELL.y; // the figure is 134 texels tall
-    float step_x = high * 0.61, colon = high * 0.25;
+    // (a hair of plate stays between any two figures: their milled edges are up to 0.62 high wide)
+    float step_x = high * 0.645, colon = high * 0.23;
     float wear = high / HIGH; // art pixels to one of the edge's picture
     for (int i = 0; i < 4; i++) {
         float x = box.x + step_x * (float(i) - 1.5) + colon * (i < 2 ? -0.5 : 0.5);
@@ -409,7 +411,7 @@ void main() {
     }
     // the digits' height and their middle, in art pixels
     float high = 0.0;
-    if (f.clock.z > 0.0) high = min(clock.w * f.screen.y, clock.z * f.screen.x / 2.62) / scale;
+    if (f.clock.z > 0.0) high = min(clock.w * f.screen.y, clock.z * f.screen.x / 2.70) / scale;
     vec4 box = vec4(CLOCK.x, high, 0.0, 0.0);
     vec2 to_key = vec2(L[0].x, -L[0].y) / L[0].z; // art pixels of offset for a pixel of height
 
@@ -509,7 +511,9 @@ void main() {
         foot -= vec2(0.10, 0.0);
         c *= 1.0 - 0.75 * f.pet.w * exp(-dot(foot * vec2(2.2, 12.0), foot * vec2(2.2, 12.0)));
     }
-    c *= f.own[2].z;
+    // one long smooth fall into true black under the figures, over before the picture ends; the screw keeps its own light
+    float fall = pow(1.0 - smoothstep(1000.0, 1208.0, flat_p.y), 1.5);
+    c *= max(fall, 1.0 - smoothstep(52.0, 68.0, distance(flat_p, SEAT))) * f.own[2].z;
     // a dither, so that the long falls into black don't band
     c += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0 * step(0.004, c);
     colour = vec4(c, 1.0);
