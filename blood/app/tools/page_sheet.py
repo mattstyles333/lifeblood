@@ -102,7 +102,7 @@ def build(scene):
     files["app/package.blood"] = """Package {
     name: "next"
     entry: "next.main"
-    caps: [.Env, .Stdio]
+    caps: [.Env, .Fs, .Stdio]
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
@@ -141,6 +141,18 @@ def build(scene):
     env.setdefault("ANDROID_HOME", str(HOME / ".android-sdk"))
     run([scene / "tools/build.sh", "desk"], env=env)
     return viewer, scene / "build/render"
+
+
+def stills():
+    """The Extras pictures there are, as `Stills.kt` sends them: ids from `settings_extras.FIRST_STILL`."""
+    from PIL import Image
+    keys = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience"]
+    found = [(64 + i, Image.open(p).convert("RGBA")) for i, k in enumerate(keys)
+             if (p := REPO / f"next/src/main/assets/extras/{k}.webp").exists()]
+    data = len(found).to_bytes(4, "little")
+    for n, im in found:
+        data += n.to_bytes(4, "little") + im.width.to_bytes(2, "little") + im.height.to_bytes(2, "little") + im.tobytes()
+    (WORK / "stills.bin").write_bytes(data)
 
 
 def slices(o):
@@ -186,7 +198,9 @@ def slices(o):
     }
     if o.group == "extras":
         # Every feature finished, or those named: none draws the row and the page's sections not at all.
-        ready = "bedside mech away feel seasons lock voyage" if o.ready is None else o.ready
+        ready = "bedside mech away feel seasons lock voyage ambience" if o.ready is None else o.ready
+        stills()
+        env["DESK_STILLS"] = str(WORK / "stills.bin")
         env["DESK_S_SETTINGS"] = {"extras": {"ready": ready.split()},
                                   "sounds": {"quiet": True, "from": "23:00", "until": "7:00"}}
     elif o.ready is not None:

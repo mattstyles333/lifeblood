@@ -26,7 +26,7 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
     private fun batch(names: String): ByteArray {
         val found = names.split(' ').mapNotNull { name ->
             val extra = name.removePrefix("extra_").takeIf { it != name }
-            val id = if (extra == null) NAMES.indexOf(name) + 1 else EXTRAS.indexOf(extra).let { if (it < 0) 0 else NAMES.size + 1 + it }
+            val id = if (extra == null) NAMES.indexOf(name) + 1 else EXTRAS.indexOf(extra).let { if (it < 0) 0 else FIRST_EXTRA + it }
             if (id == 0) return@mapNotNull null
             val path = if (extra == null) "looks/$name.webp" else "extras/$extra.webp"
             runCatching { assets.open(path).use(BitmapFactory::decodeStream) }.getOrNull()
@@ -46,10 +46,11 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
         /** In the order of the ids: `still_of` in settings.blood. */
         val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world", "auto", "voyage")
 
-        /** `settings_extras.KEYS`, whose ids follow the looks'. */
-        val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage")
+        /** `settings_extras.KEYS`, numbered from `settings_extras.FIRST_STILL`. */
+        val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience")
+        const val FIRST_EXTRA = 64
 
-        /** 2.75 to 1, the page's width by 120 pt; seven are under 5 MB. */
+        /** 2.75 to 1, the page's width by 120 pt; eight are about 5 MB. `icons.blood` refuses a side over `SIDE`. */
         const val EXTRA_WIDTH = 660
         const val EXTRA_HEIGHT = 240
 

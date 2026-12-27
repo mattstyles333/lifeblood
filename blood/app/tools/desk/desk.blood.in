@@ -18,7 +18,7 @@ const SCROLL_AT: u64 = 40
 /// The draw the sheet is pulled at: after Home has found the pet's place, which takes a little over 60.
 const PULL_AT: u64 = 70
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     provide { ui.WindowHost } { desk_run() }
 }
 
@@ -29,7 +29,7 @@ priv fn feed(mut f: Frame, code: i32, data: str) {
     let _ = f.screens.read(code, bytes.view_of())
 }
 
-priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
+priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let wide: f32 = 360.0
     let high: f32 = 780.0
     let theme = theme_of(said("DESK_LOOK"))
@@ -83,6 +83,11 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
                     feed(mut f, PAGES, said("DESK_S_PAGES"))
                     feed(mut f, SETTINGS, said("DESK_S_SETTINGS"))
                     feed(mut f, SEARCH, said("DESK_S_SEARCH"))
+                    // The pictures Settings asks for, as the shell would send them (page_sheet.py packs them).
+                    if !said("DESK_STILLS").is_empty() {
+                        let pictures = try { std.sys.Fs.read(said("DESK_STILLS"))? } catch { _ => [] }
+                        let _ = f.c.stills.read(sh.host_handle(), pictures.view_of())
+                    }
                     f.arrange(mut scene)
                     f.settle(mut scene)
                     let to = if page == "apps" || page == "search" { "home" } else { page }

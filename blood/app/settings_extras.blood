@@ -4,9 +4,9 @@
 namespace next.settings_extras
 
 /// The features in the page's order. A feature's place here is its picture's id less `FIRST_STILL`.
-pub const KEYS: [str; 7] = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage"]
-/// Under these ids the shell sends the pictures, after the looks' own.
-pub const FIRST_STILL: u32 = 9
+pub const KEYS: [str; 8] = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience"]
+/// Under these ids the shell sends the pictures: far past the looks' own, so a new look takes none of them.
+pub const FIRST_STILL: u32 = 64
 /// Every picture's height; its width is the page's (`Stills.kt` cuts to that shape on a 360 pt phone).
 priv const PICTURE_H: f32 = 120.0
 
