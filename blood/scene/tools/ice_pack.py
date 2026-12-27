@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from baked import BOTH, pack
@@ -141,13 +141,24 @@ for cell, left in ((96, 0), (48, 768), (24, 1152)):
     small = np.asarray(Image.fromarray(full).resize(size, Image.LANCZOS))
     tex[ATLAS_Y:ATLAS_Y + size[1], left:left + size[0]] = small
 
-# ---- the lake: the far shore, and the sheets under the surface
-for name, at in (('range', 0), ('cracks', 1080)):
-    p = bake / f'{name}.png'
-    if p.exists():
-        c = np.asarray(Image.open(p).convert('RGBA')).copy()
-        c[..., :3] = (c[..., :3] // 2) * 2
-        c[c[..., 3] == 0] = 0
-        tex[:BG_H, at:at + 1080] = c
+# ---- the lake: the far shore, and the fractures under the surface (tools/ice_cracks.py)
+c = np.asarray(Image.open(bake / 'range.png').convert('RGBA')).copy()
+c[..., :3] = (c[..., :3] // 2) * 2
+c[c[..., 3] == 0] = 0
+tex[:BG_H, :1080] = c
+BASE = 0.45     # what tools/ice_cracks.py shows where no crack is
+lit = np.asarray(Image.open(bake / 'cracks.png').convert('RGB'), np.float32) / 255.0
+sky = np.clip((lit[..., 0] - BASE - 0.008) / (1.0 - BASE), 0, 1)
+glint = np.clip(lit[..., 1] - 0.012, 0, 1)
+# (spread a few pixels, so that no dotted rim is left round the part still to grow)
+along = np.asarray(Image.fromarray(np.asarray(Image.open(bake / 'grow.png').convert('RGB'))[..., 2])
+                   .filter(ImageFilter.MaxFilter(7)))
+c = np.zeros((BG_H, 1080, 4), np.uint8)
+c[..., 0] = (sky * 127 + 0.5).astype(np.uint8) * 2
+c[..., 1] = (glint * 127 + 0.5).astype(np.uint8) * 2
+c[..., 2] = along
+c[..., 3] = (np.clip(np.maximum(sky, glint) * 1.6, 0, 1) * 255 + 0.5).astype(np.uint8)
+c[c[..., 3] < 3] = 0
+tex[:BG_H, 1080:] = c
 
 print('packed', pack([(BOTH, 0, tex[:ATLAS_Y]), (BOTH, ATLAS_Y, tex[ATLAS_Y:])], out, 1), 'bytes')

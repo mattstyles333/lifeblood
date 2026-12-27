@@ -1,23 +1,19 @@
-"""Black ice's solid things: the mountains over the far shore, and the fracture sheets standing in the ice.
+"""Black ice's far shore (the fractures are tools/ice_cracks.py).
 
     nice -n 10 blender -b --factory-startup -t 24 -P tools/ice_lake.py -- BAKE N52E106.hgt.gz
 
 One camera: 1 unit over the ice, looking level, the horizon on row HORIZON of a 1080 x 1750 picture.
-BAKE/range.png: red open-sky light, green low sun, blue distance, alpha where land stands.
-BAKE/cracks.png: red the sheet's own light, green where it can flash, blue how far along a growing crack (0: does not
-grow), alpha cover."""
+BAKE/range.png: red open-sky light, green low sun, blue distance, alpha where land stands."""
 import gzip
 import math
-import random
 import sys
 
 import bpy
 import numpy as np
-from mathutils import Vector, noise
+from mathutils import Vector
 
 args = sys.argv[sys.argv.index('--') + 1:]
 BAKE, DEM = args[0], args[1]
-ONLY = args[2] if len(args) > 2 else 'both'
 W, H, HORIZON, FOCAL, EYE = 1080, 1750, 560.0, 1800.0, 1.0
 
 
@@ -187,163 +183,4 @@ def mountains():
     bpy.ops.render.render(write_still=True)
 
 
-# ---------------------------------------------------------------- fracture sheets
-
-def ground(px, py):
-    """The point of the ice that is seen at this screen point."""
-    d = EYE * FOCAL / (py - HORIZON)
-    return Vector(((px - 540) * d / FOCAL, d, 0.0))
-
-
-# each: screen points of where it meets the surface, how deep it goes (screen px at its place), how strong, grows
-CRACKS = [
-    ([(-90, 1500), (120, 1385), (330, 1330), (520, 1265), (760, 1235), (930, 1150), (1170, 1120)], 190, 1.0, False),
-    ([(-80, 800), (170, 790), (360, 735), (560, 730), (760, 690), (1150, 640)], 62, 0.85, False),
-    ([(760, 1235), (820, 1340), (980, 1390), (1040, 1500), (1180, 1560)], 120, 0.75, False),
-    ([(360, 735), (300, 660), (330, 600), (260, 570)], 3, 0.5, False),
-    ([(560, 730), (700, 790), (900, 775), (1120, 830)], 3, 0.45, False),
-    ([(-60, 1010), (60, 930), (30, 860), (90, 800)], 3, 0.35, False),
-    ([(520, 1265), (560, 1350), (640, 1385), (660, 1470), (750, 1520)], 45, 0.8, True),
-    ([(120, 1385), (90, 1480), (160, 1600)], 3, 0.5, False),
-    ([(150, 640), (330, 622), (520, 600), (760, 596), (1000, 585)], 2, 0.5, False),
-]
-
-
-def sheets():
-    s = fresh()
-
-    def material(strength, grows, seed):
-        mat = bpy.data.materials.new(f'crack{seed}')
-        mat.use_nodes = True
-        t = mat.node_tree
-        t.nodes.clear()
-        N, L = t.nodes.new, t.links.new
-        uv = N('ShaderNodeUVMap')
-        uv.uv_map = 'sheet'
-        sep = N('ShaderNodeSeparateXYZ')
-        L(uv.outputs[0], sep.inputs[0])
-        along, down = sep.outputs['X'], sep.outputs['Y']
-
-        def math_(op, a, b=None):
-            n = N('ShaderNodeMath')
-            n.operation = op
-            for k, v in enumerate((a, b)):
-                if v is None:
-                    continue
-                if isinstance(v, (int, float)):
-                    n.inputs[k].default_value = v
-                else:
-                    L(v, n.inputs[k])
-            return n.outputs[0]
-
-        def tex(sx, sy, detail, rough, lo, hi):
-            c = N('ShaderNodeCombineXYZ')
-            L(math_('MULTIPLY_ADD' if False else 'MULTIPLY', along, sx), c.inputs[0])
-            L(math_('MULTIPLY', down, sy), c.inputs[1])
-            c.inputs[2].default_value = seed * 7.3
-            n = N('ShaderNodeTexNoise')
-            n.inputs['Scale'].default_value = 1.0
-            n.inputs['Detail'].default_value = detail
-            n.inputs['Roughness'].default_value = rough
-            L(c.outputs[0], n.inputs['Vector'])
-            m = N('ShaderNodeMapRange')
-            m.clamp = True
-            m.interpolation_type = 'SMOOTHSTEP'
-            L(n.outputs['Fac'], m.inputs['Value'])
-            m.inputs['From Min'].default_value = lo
-            m.inputs['From Max'].default_value = hi
-            return m.outputs[0]
-
-        # feathers running down and aslant; broad cloudy patches; some stretches nearly unseen
-        feather = tex(34.0, 2.2, 5, 0.65, 0.42, 0.72)
-        cloud = tex(6.0, 2.6, 6, 0.6, 0.38, 0.70)
-        present = tex(2.6, 0.01, 3, 0.5, 0.30, 0.62)
-        fade = math_('POWER', math_('SUBTRACT', 1.0, down), 1.7)
-        # conchoidal ribs: arcs about points along the top, broken and uneven, as a brittle face parts
-        def arcs(cx, spacing):
-            dx = math_('SUBTRACT', math_('FRACT', math_('MULTIPLY', along, cx)), 0.5)
-            dx = math_('MULTIPLY', dx, 420.0 / cx)
-            dy = math_('MULTIPLY', down, 170.0)
-            rr = math_('SQRT', math_('ADD', math_('MULTIPLY', dx, dx), math_('MULTIPLY', dy, dy)))
-            rr = math_('ADD', rr, math_('MULTIPLY', tex(9.0, 3.0, 3, 0.5, 0.3, 0.7), 26.0))
-            wave = math_('SINE', math_('MULTIPLY', rr, math.tau / spacing))
-            return math_('POWER', math_('MAXIMUM', wave, 0.0), 5.0)
-
-        ribs = math_('MULTIPLY', math_('ADD', arcs(2.3, 13.0), arcs(5.1, 7.0)), tex(5.0, 2.0, 3, 0.5, 0.40, 0.66))
-        feather = math_('ADD', feather, math_('MULTIPLY', ribs, 1.1))
-        body = math_('MULTIPLY', fade, math_('ADD', 0.05, math_('ADD', math_('MULTIPLY', feather, 0.42),
-                                                               math_('MULTIPLY', cloud, 0.34))))
-        body = math_('MULTIPLY', body, math_('MULTIPLY_ADD' if False else 'ADD', 0.25, math_('MULTIPLY', present, 0.9)))
-        # where it breaks the surface: a thin line, bright in places only
-        line = math_('MULTIPLY', math_('LESS_THAN', down, 0.035), math_('ADD', 0.02, math_('MULTIPLY', tex(14.0, 0.01, 4, 0.7, 0.46, 0.72), 0.6)))
-        # and its far edge, faint, where it stops in the dark
-        cover = math_('MINIMUM', math_('MULTIPLY', math_('ADD', body, math_('MULTIPLY', line, 0.75)), strength), 0.95)
-        ends = math_('MINIMUM', math_('MULTIPLY', along, 14.0), math_('MULTIPLY', math_('SUBTRACT', 1.0, along), 14.0))
-        if grows:
-            cover = math_('MULTIPLY', cover, math_('MINIMUM', ends, 1.0))
-        light = math_('MINIMUM', math_('ADD', math_('ADD', 0.35, math_('MULTIPLY', cloud, 0.4)),
-                                       math_('MULTIPLY', line, 0.6)), 1.0)
-        flash = math_('MULTIPLY', tex(9.0, 1.4, 3, 0.5, 0.52, 0.70), math_('SUBTRACT', 1.0, math_('MULTIPLY', down, 0.7)))
-        col = N('ShaderNodeCombineColor')
-        L(light, col.inputs[0])
-        L(flash, col.inputs[1])
-        if grows:
-            L(math_('MAXIMUM', along, 0.004), col.inputs[2])
-        em = N('ShaderNodeEmission')
-        L(col.outputs[0], em.inputs['Color'])
-        clear = N('ShaderNodeBsdfTransparent')
-        mix = N('ShaderNodeMixShader')
-        L(cover, mix.inputs[0])
-        L(clear.outputs[0], mix.inputs[1])
-        L(em.outputs[0], mix.inputs[2])
-        out = N('ShaderNodeOutputMaterial')
-        L(mix.outputs[0], out.inputs['Surface'])
-        return mat
-
-    for k, (points, deep, strength, grows) in enumerate(CRACKS):
-        r = random.Random(40 + k)
-        # jagged on screen: each leg broken again and again, sideways
-        line = points
-        rough = 0.11
-        for _ in range(5):
-            finer = [line[0]]
-            for (ax, ay), (bx, by) in zip(line, line[1:]):
-                dx, dy = bx - ax, by - ay
-                off = r.uniform(-rough, rough)
-                finer += [(ax + dx * 0.5 - dy * off * 0.6, ay + dy * 0.5 + dx * off * 0.6), (bx, by)]
-            line = finer
-            rough *= 0.78
-        total = sum(math.dist(a, b) for a, b in zip(line, line[1:]))
-        verts, faces, uvs = [], [], []
-        gone = 0.0
-        ROWS_ = 14
-        for i, (px, py) in enumerate(line):
-            if i:
-                gone += math.dist(line[i - 1], line[i])
-            u = gone / total
-            top = ground(px, py)
-            d = top.y
-            reach = deep * d / FOCAL * (0.6 + 0.75 * (0.5 + noise.noise(Vector((u * 7.0, k * 3.1, 0)))))
-            lean = (noise.noise(Vector((u * 3.0, k * 1.7, 5.0))) * 1.3 + (0.5 if k % 2 else -0.5))
-            for j in range(ROWS_ + 1):
-                v = j / ROWS_
-                wave = noise.noise(Vector((u * 16.0, v * 2.0, k * 2.0))) * reach * 0.18
-                verts.append((top.x + lean * reach * v * 0.9 + wave, top.y + lean * reach * 0.6 * v, -reach * v))
-                uvs.append((u * total / 420.0 if not grows else u, v))
-            if i:
-                a, b = (i - 1) * (ROWS_ + 1), i * (ROWS_ + 1)
-                faces += [(a + j, b + j, b + j + 1, a + j + 1) for j in range(ROWS_)]
-        obj(s, f'sheet{k}', verts, faces, uvs={'sheet': uvs}, mat=material(strength, grows, k + 1))
-
-    s.cycles.samples = 48
-    s.cycles.use_denoising = False
-    s.cycles.transparent_max_bounces = 16
-    s.render.dither_intensity = 0.0
-    s.render.filepath = f'{BAKE}/cracks.png'
-    bpy.ops.render.render(write_still=True)
-
-
-if ONLY in ('both', 'range'):
-    mountains()
-if ONLY in ('both', 'cracks'):
-    sheets()
+mountains()

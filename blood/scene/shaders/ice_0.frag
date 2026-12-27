@@ -27,12 +27,15 @@ void main() {
         float cos_in = down / sqrt(down * down + FOCAL * FOCAL);
         float mirror = 0.012 + 0.9 * pow(1.0 - cos_in, 7.0);
         // where the ice froze rough it is matt, elsewhere polished flat
-        float matt = smoothstep(0.52, 0.70, noise2(g * vec2(0.9, 0.5) + 4.0 + 0.5 * noise2(g * 1.7)) * 0.6 + noise2(g * vec2(2.6, 1.6)) * 0.4);
+        vec2 patchy = g + 0.6 * vec2(noise2(g * 1.3), noise2(g * 1.3 + 9.0));
+        float matt = smoothstep(0.50, 0.62, noise2(patchy * vec2(0.55, 0.32) + 4.0) * 0.55 + noise2(patchy * vec2(1.6, 0.9)) * 0.3 + noise2(patchy * 4.3) * 0.15);
+        // far off the patches close up into stripes, like ripples: they melt into one sheen there
+        matt = mix(0.25, matt, smoothstep(35.0, 260.0, down));
         // (the grain dies away with distance, or it bands like ripples)
-        float grain = (noise2(vec2(g.x * 26.0, away * 15.0)) - 0.5) * smoothstep(40.0, 420.0, down);
+        float grain = (noise2(vec2(g.x * 46.0, away * 30.0)) - 0.5) * smoothstep(120.0, 600.0, down) * matt;
         // the shore in it: smeared down the ice, the more so the nearer, never a looking glass
-        vec2 m = vec2(p.x + grain * (1.0 + matt * 6.0), 2.0 * HORIZON - p.y);
-        float smear = 3.0 + down * 0.10 + matt * 22.0;
+        vec2 m = vec2(p.x + grain * matt * 6.0, 2.0 * HORIZON - p.y);
+        float smear = 2.0 + down * 0.04 + matt * 34.0;
         vec3 seen = vec3(0.0);
         for (int k = 0; k < 3; k++) {
             vec2 q = m + vec2((hash2(px + float(k)) - 0.5) * smear * 0.25, (float(k) + hash2(px * 1.3 + float(k)) - 1.5) * smear / 1.5);
@@ -41,13 +44,13 @@ void main() {
             seen += rock.a > 0.99 ? rock.rgb : mix(sky_tone(q), rock.rgb, rock.a);
         }
         seen /= 3.0;
-        float cloud = noise2(g * vec2(1.1, 0.7) + lean * 0.12) * noise2(g * 3.7 + lean * 0.3);
+        float cloud = noise2(g * vec2(1.1, 0.7) + lean * 0.12) * noise2(g * 3.7 + lean * 0.3) * 0.5;
         vec3 body = pick(vec3(8, 12, 16), vec3(5, 8, 13), vec3(10, 19, 27)) * (0.55 + 1.3 * cloud);
         for (int k = 0; k < 2; k++) {
             float deep = k == 0 ? 0.25 : 0.7;
             vec2 q = (p + lean * vec2(56.0, 36.0) * deep) / (k == 0 ? 6.0 : 4.0);
             float s = hash2(floor(q) + float(k) * 37.0);
-            body += step(0.988, s) * smoothstep(0.42, 0.1, length(fract(q) - 0.5)) * (k == 0 ? 0.14 : 0.06)
+            body += step(0.995, s) * smoothstep(0.42, 0.1, length(fract(q) - 0.5)) * (k == 0 ? 0.14 : 0.06)
                     * pick(vec3(170, 186, 200), vec3(100, 124, 170), vec3(200, 224, 232));
         }
         c = body + seen * mirror * (1.0 - 0.6 * matt);
@@ -60,29 +63,12 @@ void main() {
         float light_x = mix(SUN_X, MOON_X, MOON);
         float wide = 7.0 + down * 0.13;
         float road = exp(-pow((p.x - light_x - lean.x * 30.0) / wide, 2.0));
-        float broken = (1.0 - 0.85 * matt) * (0.75 + 0.5 * noise2(g * vec2(3.0, 1.2) + lean * 2.0))
-                       * (0.85 + 0.3 * hash2(floor(p / 2.0)));
+        // (polished ice keeps the streak whole and bright, a matt patch spreads it wide and dull)
+        float broken = mix(0.9 + 0.2 * noise2(patchy * 2.0 + lean), 0.22 + 0.2 * hash2(floor(p / 2.0)), matt);
         c += road * broken * exp(-down / 150.0) * (1.0 - smoothstep(170.0, 290.0, down))
              * pick(vec3(255, 162, 76), vec3(96, 120, 170), vec3(226, 222, 204)) * 1.15;
         c += exp(-pow((down - 4.0) / 3.5, 2.0)) * exp(-abs(p.x - SUN_X) / 380.0)
              * pick(vec3(255, 176, 100), vec3(30, 44, 74), vec3(130, 138, 134));
-
-        // long hairline cracks: a few, each one unbroken line that wanders, forks of the plates far off
-        for (int k = 0; k < 7; k++) {
-            float n = float(k);
-            if (abs(p.y - (HORIZON + 14.0 + 640.0 * pow((n + hash2(vec2(n, 3.0))) / 7.0, 1.7))) > 200.0) continue;
-            float base = HORIZON + 14.0 + 640.0 * pow((n + hash2(vec2(n, 3.0))) / 7.0, 1.7);
-            float near = (base - HORIZON) / 640.0;
-            float run = (p.x - 540.0) / (90.0 + 260.0 * near);
-            float at = base + (k % 2 == 0 ? 1.0 : -1.0) * (0.04 + 0.22 * hash2(vec2(n, 9.0))) * (0.4 + near) * (p.x - 540.0)
-                       + (noise2(vec2(run + n * 13.0, n)) - 0.5) * 70.0 * near
-                       + (noise2(vec2(run * 5.0, n + 4.0)) - 0.5) * 17.0 * near;
-            float d = abs(p.y - at) / max(fwidth(p.y - at), 1e-4);
-            float there = smoothstep(0.32, 0.6, noise2(vec2(p.x / 330.0 + n * 7.0, n)));
-            float line = (1.0 - smoothstep(0.1, 1.2, d)) + 0.10 * exp(-max(d - 1.0, 0.0) / 5.0);
-            c += line * there * pick(vec3(70, 80, 90), vec3(40, 52, 78), vec3(100, 116, 128)) * (0.25 + 0.3 * near) * (0.35 + 1.1 * noise2(vec2(p.x / 45.0, n)))
-                 * (1.0 - 0.85 * smoothstep(760.0, 830.0, p.y) * (1.0 - smoothstep(1100.0, 1170.0, p.y)));
-        }
 
         // thin snow the wind has laid along the cracks and in a few long tongues
         float seam = 0.0;
@@ -90,7 +76,7 @@ void main() {
             for (int k = 0; k < 3; k++)
                 seam = max(seam, textureLod(baked, (p + vec2(1080.0 + float(k) * 7.0, float(k - 1) * 5.0)) / ATLAS, 0.0).a);
         float tongue = smoothstep(0.64, 0.84, noise2(g * vec2(0.55, 1.5) + vec2(2.0, 0.0) + 0.4 * noise2(g * 1.4)) );
-        float blown = max(tongue * near_fade * 0.75, smoothstep(0.03, 0.3, seam) * 0.6);
+        float blown = max(tongue * near_fade * 0.75, smoothstep(0.1, 0.6, seam) * 0.25);
         float fine = smoothstep(0.38, 0.8, noise2(vec2(g.x * 34.0 + away * 3.0, away * 21.0)) * 0.55 + noise2(vec2(g.x * 110.0, away * 60.0)) * 0.45);
         // far off the grains run into a soft drift
         fine = mix(0.32, fine, smoothstep(30.0, 420.0, down));
