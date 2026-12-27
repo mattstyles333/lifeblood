@@ -403,6 +403,8 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
 @export("scene_world_rest")
 pub fn world_rest(mut w: World) -> u32 {
     w.started = 0
+    // Back on screen, Strand's path is where it belongs: it does not glide there.
+    w.strand.fresh = 1
     w.stale = 1
     1
 }
