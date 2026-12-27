@@ -702,8 +702,8 @@ class SceneLoop(
 
     /** What each kind has cost since the last time it was hidden: numbers only. */
     private fun report() {
-        // The interface's frames presented and repeats skipped since the last event, whichever scene it is about.
-        val ui = LongArray(8)
+        // The interface's frames presented, repeats skipped and draw calls since the last event, whichever scene it is about.
+        val ui = LongArray(9)
         ifThere { Scene.meter(ui) }
         measured().forEach { figures ->
             val at = figures.getValue("kind").toInt()
@@ -714,14 +714,14 @@ class SceneLoop(
                 figures + why(at) + mapOf(
                     "seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2],
                     "cpu_us" to cpuNs[at] / maxOf(cpuFrames[at], 1L) / 1000, "late" to lateFrames[at], "waits" to waits[at],
-                    "ui_frames" to ui[6] - toldUi[0], "ui_repeats" to ui[7] - toldUi[1],
+                    "ui_frames" to ui[6] - toldUi[0], "ui_repeats" to ui[7] - toldUi[1], "ui_draws" to ui[8] - toldUi[2],
                 ),
             )
             cpuNs[at] = 0
             cpuFrames[at] = 0
             lateFrames[at] = 0
             waits[at] = 0
-            ui.copyInto(toldUi, 0, 6, 8)
+            ui.copyInto(toldUi, 0, 6, 9)
             now.copyInto(told[at])
         }
     }
@@ -915,7 +915,7 @@ class SceneLoop(
 
     internal companion object {
         /** The interface counts already reported: they are the process's, so this is too. */
-        private val toldUi = LongArray(2)
+        private val toldUi = LongArray(3)
 
         /** [drew] before the first picture, during a change of kind and once the scene is lost. */
         const val NO_PICTURE = -1

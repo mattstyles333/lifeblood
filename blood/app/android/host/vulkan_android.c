@@ -257,11 +257,12 @@ struct BloodAndroidRenderer {
 _Static_assert(BLOOD_VK_FRAMES == BLOOD_VK_TEXT_FRAMES, "frame slot count mismatch");
 
 // Frames presented and repeats skipped since the process began, over every renderer.
-static _Atomic uint64_t g_vk_presented, g_vk_repeated;
+static _Atomic uint64_t g_vk_presented, g_vk_repeated, g_vk_draws;
 
-BLOOD_ANDROID_EXPORT void blood_android_vulkan_counts(uint64_t out[2]) {
+BLOOD_ANDROID_EXPORT void blood_android_vulkan_counts(uint64_t out[3]) {
     out[0] = atomic_load_explicit(&g_vk_presented, memory_order_relaxed);
     out[1] = atomic_load_explicit(&g_vk_repeated, memory_order_relaxed);
+    out[2] = atomic_load_explicit(&g_vk_draws, memory_order_relaxed);
 }
 
 static pthread_mutex_t g_vk_jvm_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -1675,6 +1676,7 @@ static bool vk_record_frame(
                     r->vk.CmdPushConstants(f->cmd_buf, c->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(CardPose), &range.pose);
                     r->vk.CmdBindDescriptorSets(f->cmd_buf, VK_PIPELINE_BIND_POINT_GRAPHICS, c->layout, 0, 1, &c->set, 0, NULL);
                     r->vk.CmdDraw(f->cmd_buf, 6, 1, 0, 0);
+                    atomic_fetch_add_explicit(&g_vk_draws, 1u, memory_order_relaxed);
                     bound = 0;
                 }
                 for (uint32_t type = 0; type < DRAW_TYPES; type++) first[type] += draws->counts[type][b];
@@ -1693,6 +1695,7 @@ static bool vk_record_frame(
                     bound = 1u;
                 }
                 r->vk.CmdDraw(f->cmd_buf, type == TRIANGLE ? 3 : 6, count, 0, first[type]);
+                atomic_fetch_add_explicit(&g_vk_draws, 1u, memory_order_relaxed);
                 first[type] += count;
             }
             if (tprep->band_counts[b] > 0u) {
@@ -1701,6 +1704,7 @@ static bool vk_record_frame(
                     bound = 2u;
                 }
                 r->vk.CmdDraw(f->cmd_buf, 6u, tprep->band_counts[b], 0u, t_off);
+                atomic_fetch_add_explicit(&g_vk_draws, 1u, memory_order_relaxed);
                 t_off += tprep->band_counts[b];
             }
         }

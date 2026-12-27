@@ -558,7 +558,9 @@ static BloodAndroidTextAtlas *create_atlas(uint32_t dim, float scale,
     if (a == NULL) return NULL;
 
     // Preserve the maximum shaped line width, even on wide displays.
-    a->height = color && dim > 1024u ? 1024u : dim;
+    // Half as tall as it is wide is still over three screens of text, and 8 MiB less than square.
+    uint32_t tallest = color ? 1024u : BLOOD_ANDROID_ATLAS_MASK_HEIGHT;
+    a->height = dim > tallest ? tallest : dim;
     a->stride = color ? 4u : 1u;
     a->pixels = calloc((size_t)dim * a->height, a->stride);
     set_channels(a, src->encoded);

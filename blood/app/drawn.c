@@ -104,7 +104,7 @@ BLOOD_ANDROID_EXPORT uint64_t blood_ui_present_frame(
     const ImageInst *images, uint64_t images_len, const ClipRect *clips, uint64_t clips_len,
     uint64_t flags, uint64_t sidebar_w_milli) {
     // Microseconds spent, or 0 when nothing was shown. A repeat of what is on screen is not timed for the meter.
-    uint64_t before[2], after[2];
+    uint64_t before[3], after[3];
     blood_android_vulkan_counts(before);
     uint64_t us = next_host_present_frame(host, quads, quads_len, tris, tris_len, icons, icons_len, runs,
                                           runs_len, text, text_len, strokes, strokes_len, images, images_len,

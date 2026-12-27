@@ -296,14 +296,14 @@ static void scene_meter(JNIEnv *env, jclass type, jlongArray out) {
     (void)type;
     int64_t values[6];
     next_meter_read(values);
-    jlong copy[8];
+    jlong copy[9];
     for (int i = 0; i < 6; i++) copy[i] = values[i];
-    // With room for them: the interface's frames presented and repeats skipped, since the process began.
-    uint64_t counts[2];
+    // With room for them: the interface's frames presented, repeats skipped and draw calls, since the process began.
+    uint64_t counts[3];
     blood_android_vulkan_counts(counts);
-    copy[6] = (jlong)counts[0], copy[7] = (jlong)counts[1];
+    copy[6] = (jlong)counts[0], copy[7] = (jlong)counts[1], copy[8] = (jlong)counts[2];
     jsize len = (*env)->GetArrayLength(env, out);
-    (*env)->SetLongArrayRegion(env, out, 0, len < 8 ? 6 : 8, copy);
+    (*env)->SetLongArrayRegion(env, out, 0, len < 9 ? 6 : 9, copy);
 }
 
 static void scene_cache(JNIEnv *env, jclass type, jlong handle, jstring path) {
