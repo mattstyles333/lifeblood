@@ -86,6 +86,14 @@ says both at its end).
 - Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).
 
+## The Shore
+- Rocks: Poly Haven, CC0 (https://polyhaven.com/license): `namaqualand_boulder_02`, `namaqualand_boulder_03`,
+  `namaqualand_boulder_05`, `boulder_01` (2k); the headland: `namaqualand_cliff_02` and `coastal_cliff_04` (2k).
+- Cloud shapes: Poly Haven HDRI `kloofendal_38d_partly_cloudy_puresky` (4k), CC0.
+- The moon's face: `host/art/moon.jpg` (NASA LRO, above).
+- Sand, stones, figures, foam net and water: our own, `tools/shore_*.py` and `shaders/shore_0.frag`; no font.
+- Reference photos for judging only, not shipped or committed (Wikimedia Commons, CC0 / CC BY / CC BY-SA beaches).
+
 ## Nixie
 - Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
   outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
@@ -128,3 +136,8 @@ pictures in perspective and cuts the figures' streets from them.
 
 The lock and picker pictures are renders of the scene, so they carry the same photographs. The drawer's plates
 (`app/tools/drawer_plates.py city`) are our own models. The credit also ships in `next/src/main/assets/licences/nasa.txt`.
+
+## Honeycomb
+- Comb, honey, drip, bees and drawer plates: our own geometry and procedural materials, path traced in Blender
+  (`tools/hive_*.py`, `../app/tools/drawer_plates_themes.py`). No outside textures, models or pictures.
+- Reference photos of real comb and bees for judging only, not shipped or committed.

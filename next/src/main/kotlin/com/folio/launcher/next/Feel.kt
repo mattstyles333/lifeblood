@@ -48,6 +48,8 @@ private val MATERIALS = mapOf(
     "candles" to Material(TICK, LOW, Hit(TICK, 0.25f, 18), 0.6f, 70),
     // A cabin's window blind: a small dry click and the soft stop after it.
     "city" to Material(TICK, CLICK, Hit(LOW, 0.3f, 40), 0.7f, 90),
+    // Wax and thick honey: a soft press that gives, and a slow low follow.
+    "hive" to Material(LOW, LOW, Hit(LOW, 0.3f, 34), 0.6f, 90),
     "nixie" to Material(TICK, CLICK, Hit(LOW, 0.5f, 28), 0.85f, 70),
     // Ice: hard and short, a glassy tick that rings once, right away.
     "ice" to Material(TICK, CLICK, Hit(TICK, 0.45f, 9), 0.85f, 60),
@@ -55,6 +57,8 @@ private val MATERIALS = mapOf(
     "filings" to Material(TICK, CLICK, Hit(TICK, 0.6f, 6), 0.85f, 55),
     // A drop taken and let go: a light tick and the soft swing after it.
     "web" to Material(TICK, LOW, Hit(LOW, 0.3f, 40), 0.6f, 80),
+    // Wet sand under a thumb, and the water drawing back over it.
+    "shore" to Material(LOW, LOW, Hit(FALL, 0.35f, 55), 0.65f, 110),
     // Damp moss and wet leaf: a soft give with nothing hard in it.
     "jungle" to Material(LOW, LOW, Hit(LOW, 0.35f, 30), 0.65f, 100),
     // A finger on wet glass: a small damp touch, soon gone.

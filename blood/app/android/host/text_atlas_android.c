@@ -95,6 +95,7 @@ struct BloodAndroidTextAtlas {
     uint32_t dirty_top;
     uint32_t dirty_bot;
     uint64_t generation;
+    bool missed; // the last shape left a run out
 
     AtlasEntry entries[BLOOD_ATLAS_HASH_CAP];
     uint32_t entry_count;
@@ -557,7 +558,9 @@ static BloodAndroidTextAtlas *create_atlas(uint32_t dim, float scale,
     if (a == NULL) return NULL;
 
     // Preserve the maximum shaped line width, even on wide displays.
-    a->height = color && dim > 1024u ? 1024u : dim;
+    // Half as tall as it is wide is still over three screens of text, and 8 MiB less than square.
+    uint32_t tallest = color ? 1024u : BLOOD_ANDROID_ATLAS_MASK_HEIGHT;
+    a->height = dim > tallest ? tallest : dim;
     a->stride = color ? 4u : 1u;
     a->pixels = calloc((size_t)dim * a->height, a->stride);
     set_channels(a, src->encoded);
@@ -682,6 +685,7 @@ bool blood_android_text_atlas_shape(
     uint32_t ov_n = 0u;
 
 restart:
+    a->missed = false;
     for (uint32_t k = 0u; k < scan_n; ++k) {
         if (emitted >= out_cap) break;
         const TextRun *tr = &runs[a->order[k]];
@@ -755,9 +759,13 @@ restart:
                 ov_n = 0u;
                 goto restart;
             }
+            a->missed = true;
             continue;
         }
-        if (st != LOOKUP_OK) continue;
+        if (st != LOOKUP_OK) {
+            a->missed = true;
+            continue;
+        }
 
         // Keep the atlas key and font metrics at the declared point size.
         float zoom = ui_run_scale(tr);
@@ -862,6 +870,10 @@ restart:
     *out_base_count = base_n;
     *out_overlay_count = ov_n;
     return true;
+}
+
+bool blood_android_text_atlas_missed(const BloodAndroidTextAtlas *a) {
+    return a != NULL && a->missed;
 }
 
 bool blood_android_text_atlas_take_dirty_rect(BloodAndroidTextAtlas *a,

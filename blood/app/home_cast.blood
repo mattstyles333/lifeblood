@@ -185,7 +185,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32, 
         let one = run_of(mut v, c.model.home.lines[shown[0]].text, font) <= wide(c) - button_wide(mut v, look) - tail - APART
         short = if one { 4.0 + std.num.max<f32>(ask_high(font), high) } else { 8.0 + 2.0 * ask_high(font) + high }
     }
-    let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, of.least)
+    let least = std.num.clamp(room - above - under - short, std.num.min<f32>(SHORTEST * c.height, of.least), of.least)
     let free = room - above - under - least
     let p = Plan { clock: least, gap: 0.0, lines: 0, tall: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false, tail }
     let used: f32 = 0.0
