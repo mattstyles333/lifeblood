@@ -93,6 +93,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -123,7 +124,6 @@ class HomeViewModel(
         ExtraState(
             isDefaultHome = RingerController.isDefaultHome(app),
             grants = access.grants(),
-            systemWallpaperReadable = app.wallpaper.systemWallpaperReadable(),
         ),
     )
 
@@ -266,8 +266,11 @@ class HomeViewModel(
 
     private val agentUndoLock = Mutex()
 
+    private var wallpaperRead: Job? = null
+
     init {
         PhoneTools.bindHands(agentHands)
+        readSystemWallpaper()
         print.start()
         openCode.start()
         phone.start()
@@ -297,6 +300,16 @@ class HomeViewModel(
         _idleTick.tryEmit(Unit)
     }
 
+    /** A call into the system that may decode the wallpaper, so not on the main thread. */
+    private fun readSystemWallpaper() {
+        // The last one asked for answers: an older read finishing late would put back a stale one.
+        wallpaperRead?.cancel()
+        wallpaperRead = viewModelScope.launch {
+            val readable = withContext(Dispatchers.IO) { app.wallpaper.systemWallpaperReadable() }
+            extra.update { it.copy(systemWallpaperReadable = readable) }
+        }
+    }
+
     fun refreshSystemState() {
         ringer.refresh()
         if (!BuildConfig.TRIAL) app.places.resume()
@@ -311,8 +324,8 @@ class HomeViewModel(
         extra.value = extra.value.copy(
             isDefaultHome = RingerController.isDefaultHome(app),
             grants = grants,
-            systemWallpaperReadable = app.wallpaper.systemWallpaperReadable(),
         )
+        readSystemWallpaper()
         app.signals.refresh()
         // Each read makes the system parse every day of events it keeps, and Home resumes all day.
         val now = SystemClock.elapsedRealtime()

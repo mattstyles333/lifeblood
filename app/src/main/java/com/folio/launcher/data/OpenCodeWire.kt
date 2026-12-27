@@ -199,7 +199,8 @@ internal class OpenCodeTransport(
     private val auth: String = "Basic " + Base64.getEncoder()
         .encodeToString("$AUTH_USER:$password".toByteArray(Charsets.UTF_8))
 
-    private val http: OkHttpClient = OkHttpClient.Builder()
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
         .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
         .readTimeout(readMs, TimeUnit.MILLISECONDS)
         .writeTimeout(readMs, TimeUnit.MILLISECONDS)
@@ -207,6 +208,7 @@ internal class OpenCodeTransport(
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .build()
+    }
 
     /** Client for long-lived SSE event streams (no read timeout; server sends heartbeats). */
     private val streamHttp: OkHttpClient by lazy {
