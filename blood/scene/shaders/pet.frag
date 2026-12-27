@@ -238,6 +238,12 @@ void main() {
             + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
     // Desert: his red stays deep and matt whatever the hour lays on the sand.
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    // Candles: matt deep red, lit from the candles at their left, the far side all but gone into the room.
+    if (scene == 19 && ink.r > 4.0 * ink.g) {
+        float side = clamp(0.34 - 0.84 * n.x + 0.24 * n.z + 0.1 * n.y, 0.0, 1.0);
+        c = vec3(0.36, 0.0045, 0.004) * (0.035 + 0.95 * side * side) * (0.5 + 0.5 * open)
+            + f.key_colour.rgb * vec3(0.05, 0.012, 0.004) * pow(side, 6.0);
+    }
     // On his own page, where he is picked up, Land's haze and Glass's coloured side lights would grey him or turn him
     // purple: the same solid matt deep red as elsewhere, lit from where the scene's light is.
     if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && ink.w <= 0.55 && ink.r > 4.0 * ink.g)
