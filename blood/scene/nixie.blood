@@ -128,7 +128,7 @@ fn Nixie.frame(n: Nixie, state: State, b: Boards, pet: Actor, mut out: StageFram
     // twentieth and the foot of the clock's box, standing on that foot.
     let box = out.shared.clock
     let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.6 * high }
-    let scale = std.num.clamp((foot - 0.052 * high) / 1192.0, 0.2, width / 1080.0)
+    let scale = std.num.clamp((foot - 0.052 * high) / 1192.0, std.num.min(0.2, width / 1080.0), width / 1080.0)
     out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: foot - 1414.0 * scale, z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
     let lean_x = std.num.clamp(n.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)

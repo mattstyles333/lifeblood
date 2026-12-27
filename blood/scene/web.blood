@@ -103,7 +103,7 @@ fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     // A window wider than it is tall has no room for the grass: the figures alone fill the box, the grass goes under.
     let low = wide > high
     let rows: f32 = if low { 780.0 } else { WEB_FOOT }
-    let scale = std.num.clamp(foot / (rows - (if low { 320.0 } else { 240.0 })), 0.2, wide / 1080.0)
+    let scale = std.num.clamp(foot / (rows - (if low { 320.0 } else { 240.0 })), std.num.min(0.2, wide / 1080.0), wide / 1080.0)
     let each = 1.0 / scale
     let across = std.num.max(0.5 * (wide * each - 1080.0), 0.0)
     let shift: f32 = if low { foot * each - rows } else { std.num.clamp(foot * each - rows, -240.0, 120.0) }

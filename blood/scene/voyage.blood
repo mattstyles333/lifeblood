@@ -393,7 +393,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         let dy = spot[i].y - view.ship.y
         // Where the ship is close it is a smaller world; with no room at all it gives way.
         let room = (dx * dx + dy * dy).sqrt() - 1.05 * view.ship.z
-        orbs[n].r = std.num.clamp(room, 1.0, spot[i].r)
+        orbs[n].r = std.num.clamp(room, std.num.min(1.0, spot[i].r), spot[i].r)
         orbs[n].here *= smoothstep(0.035 * w, 0.075 * w, room)
         n += 1
     }

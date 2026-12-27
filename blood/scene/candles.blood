@@ -109,7 +109,7 @@ fn Candles.frame(c: Candles, state: State, b: Boards, pet: Actor, mut out: Stage
     // it first and only then makes it smaller (`candles_seat` in app/home_place.blood does the same).
     let box = out.shared.clock
     let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.6 * high }
-    let size = std.num.clamp(foot / 910.0, 0.2, width / 1080.0)
+    let size = std.num.clamp(foot / 910.0, std.num.min(0.2, width / 1080.0), width / 1080.0)
     out.own[0] = V4 { x: 0.5 * (width - 1080.0 * size), y: std.num.max(foot - 1340.0 * size, -150.0 * size), z: 1.0 / size, w: if calm { 1.0 } else { 0.0 } }
     let lean_x = std.num.clamp(c.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
