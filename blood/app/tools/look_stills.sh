@@ -74,6 +74,7 @@ if [ "${1:-}" = --lock ]; then
     shot filings 18 0.917 0 0.393 "night=1" 0.915 0.034
     shot web 17 0.917 0 0.447 "night=1" 0.84 0.038
     shot nixie 16 0.917 0 0.638 "night=1 clock=0.03,0.30,0.94,0.55" 0.919 0.039
+    shot candles 19 0.917 0 0.431 "night=1 clock=0.03,0.05,0.94,0.55" 0.88 0.029
     du -cb "$out"/*.webp | tail -1
     exit 0
 fi
@@ -88,7 +89,7 @@ mkdir -p "$out"
 # voyage-seat is Voyage from the pilot's seat.
 for look in ${looks:-signal land glass strand cast world voyage voyage-seat}; do
     # The hour each look is at its most itself.
-    case $look in strand | inside | deep | window | nixie | web | filings) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
+    case $look in strand | inside | deep | window | nixie | web | filings | candles) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
     scene=$here/../../scene
     for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
     view=ship
