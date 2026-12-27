@@ -19,7 +19,7 @@ internal object NativeLibraries {
 
     /**
      * On a thread of its own, and only when the process was started for the screen, this very build's library has loaded
-     * before and the last process did not die in native code. Writes nothing: a load that kills the process leaves that
+     * before and no recent process died in native code. Writes nothing: a load that kills the process leaves that
      * in the system's exit record, so the next start meets it after the face ledger's mark, which counts it.
      */
     fun preload(context: Context) {
@@ -48,8 +48,8 @@ internal object NativeLibraries {
     private fun diedInNative(context: Context): Boolean =
         context.getSystemService(ActivityManager::class.java)
             .getHistoricalProcessExitReasons(context.packageName, 0, EXITS)
-            .firstOrNull { it.processName == context.packageName }
-            ?.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+            // Any recent one: a background start killed since the crash must not hide it.
+            .any { it.processName == context.packageName && it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE }
 
     /** Throws as `System.loadLibrary` does. */
     fun load() {
