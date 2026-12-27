@@ -7,5 +7,5 @@ const vec2 FOAM_AT = vec2(0.0, 1080.0), WAVE_AT = vec2(1040.0, 1080.0);
 const float FOAM_TILE = 768.0, WAVE_TILE = 512.0, FIGS = 2120.0, LIGHTS = 4220.0;
 const vec2 LOW = vec2(162.0, 210.0);
 const vec2 SPRITE = vec2(270.0, 350.0);
-const vec2 BOXES[5] = vec2[](vec2(72.0, 853.0), vec2(276.0, 853.0), vec2(534.0, 853.0), vec2(738.0, 853.0), vec2(405.0, 853.0));
+const vec2 BOXES[5] = vec2[](vec2(79.0, 854.0), vec2(268.0, 854.0), vec2(542.0, 854.0), vec2(731.0, 854.0), vec2(405.0, 854.0));
 const float FOCAL = 1500.0, HORIZON = 380.0, EYE = 1.5;

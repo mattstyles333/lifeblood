@@ -62,6 +62,16 @@ moon, sky = light(rock)
 n = tex[0:ROCK_ROWS, S.W:]
 cover = rock[..., 3]
 n[..., 0], n[..., 1], n[..., 3] = root(moon, 1.0), root(sky, 0.25), byte(cover)
+# each rock's likeness in the water under its own foot
+for col in range(S.W):
+    base, gone = -1, 0
+    for row in range(int(S.HORIZON) + 3, ROCK_ROWS):
+        if cover[row, col] > 0.5:
+            base, gone = row, 0
+        elif base >= 0:
+            gone = row - base
+            if gone < 70 and 2 * base - row >= 0:
+                n[row, col, 2] = byte(cover[2 * base - row, col] * np.exp(-gone / 45))
 
 # ---- the sky's clouds: the broken altocumulus round the HDRI's bright disc, laid round our moon
 hdr = np.load(SRC / 'kloofendal_38d_partly_cloudy_puresky.npy').astype(np.float32)

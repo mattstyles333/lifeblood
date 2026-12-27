@@ -72,7 +72,7 @@ fn Shore.frame(s: Shore, state: State, b: Boards, pet: Actor, mut out: StageFram
     let box = out.shared.clock
     let tall = out.shared.screen.y * each
     let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 1062.0, -150.0, 140.0) } else { 0.0 }
-    let words: f32 = if box.z > 0.0 { std.num.max((box.y + box.w) * tall - shift + 110.0, 1345.0) } else { 1380.0 }
+    let words: f32 = if box.z > 0.0 { std.num.max((box.y + box.w) * tall - shift + 70.0, 1300.0) } else { 1340.0 }
     let lean_x = std.num.clamp(s.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
     let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)

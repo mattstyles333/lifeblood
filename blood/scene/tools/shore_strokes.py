@@ -1,6 +1,7 @@
 """The Shore's figures: our own finger-drawn strokes on the sand, and where they lie. No font.
 
-A figure is a set of polylines in a box u -1..1 (left to right) by v 0..1 (far to near). The ground is metres: x right,
+A figure is a set of polylines in a box u -1..1 (left to right) by v 0..1 (top to foot), laid out on the screen so that
+it reads upright and even from the camera, then carried down onto the sand. The ground is metres: x right,
 y away from the camera. The camera stands `EYE` over the sand, level, with `FOCAL` px and the horizon on `HORIZON`."""
 import math
 
@@ -8,13 +9,15 @@ import numpy as np
 
 W, H = 1080, 1560          # the art the camera sees, design px (the screen is 1080 x 2340)
 FOCAL, HORIZON, EYE = 1500.0, 380.0, 1.5
-FAR, NEAR = 4.34, 2.87     # the ground rows of a figure's top and foot strokes
-HALF = 0.170               # half the width between a figure's outer strokes
-PLACES = (-0.80, -0.31, 0.31, 0.80)
-DOTS = (3.30, 3.92)        # the colon's two, at x 0
-RX, RY = 0.041, 0.092      # half the channel across and along the view: equal on the screen
+TOP, FOOT = 912.0, 1146.0  # the art rows of a figure's top and foot strokes
+HALF = 62.0                # half the width between a figure's outer strokes, px
+PLACES = (-326.0, -137.0, 137.0, 326.0)   # px from the middle
+DOTS = (990.0, 1082.0)     # the colon's two
+STROKE = 21.0              # half the pressed channel, px
+FAR, NEAR = FOCAL * EYE / (TOP - STROKE - HORIZON), FOCAL * EYE / (FOOT + STROKE - HORIZON)
+RX = 0.041                 # the channel's edge, in the metres `distance` answers
 LIP = 0.030                # the rim outside the channel, in x metres
-LOW = 0.004                # the water lies this far under the sand
+LOW = 0.017                # the water lies this far under the sand
 SPRITE = (270, 350)        # one figure's picture, design px
 
 
@@ -49,38 +52,51 @@ def digit(d):
 
 
 def strokes(place, d):
-    cx = PLACES[place]
-
-    def hand(s, k):
-        """Drawn by a finger: finely stepped, and never quite steady."""
-        p = np.array(s, np.float64)
+    """In screen px. Corners are rounded as a finger leaves them, and the line is never quite ruled."""
+    cx, out = W / 2 + PLACES[place], []
+    for k, s in enumerate(digit(d)):
+        p = np.array(s, np.float64) * (HALF, FOOT - TOP) + (cx, TOP)
         run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
-        t = np.linspace(0, run[-1], max(int(run[-1] / 0.06), len(p)) + 1)
-        t = np.union1d(t, run)
-        u, v = np.interp(t, run, p[:, 0]), np.interp(t, run, p[:, 1])
-        u += 0.040 * np.sin(t * 5.3 + d * 1.7 + place + k * 2.0) + 0.016 * np.sin(t * 13.1 + d)
-        v += 0.014 * np.sin(t * 6.7 + d * 0.9 + place * 2.3 + k) + 0.006 * np.sin(t * 15.0)
-        return [(cx + a * HALF, FAR - b * (FAR - NEAR)) for a, b in zip(u, v)]
-
-    return [hand(s, k) for k, s in enumerate(digit(d))]
+        t = np.linspace(0, run[-1], int(run[-1] / 3.0) + 2)
+        q = np.stack([np.interp(t, run, p[:, i]) for i in (0, 1)], 1)
+        closed = np.hypot(*(p[0] - p[-1])) < 1.0
+        g = np.exp(-0.5 * (np.arange(-12, 13) / 5.0) ** 2)
+        g /= g.sum()
+        if closed:
+            q = np.concatenate([q[-13:-1], q, q[1:13]])
+        else:
+            q = np.concatenate([2 * q[0] - q[12:0:-1], q, 2 * q[-1] - q[-2:-14:-1]])
+        q = np.stack([np.convolve(q[:, i], g, 'valid') for i in (0, 1)], 1)
+        q[:, 0] += 1.6 * np.sin(t * 0.031 + d * 1.7 + place + k * 2.0) + 0.7 * np.sin(t * 0.085 + d)
+        q[:, 1] += 1.3 * np.sin(t * 0.043 + d * 0.9 + place * 2.3 + k)
+        if closed:
+            q[-1] = q[0]
+        out.append([(float(x), float(y)) for x, y in q])
+    return out
 
 
 def dots():
-    return [[(0.0, y), (0.0005, y)] for y in DOTS]
+    return [[(W / 2, y), (W / 2 + 0.3, y)] for y in DOTS]
 
 
 def distance(lines, x, y, dot=False):
-    """To the strokes, in x metres (y shrunk by RX/RY so that the brush is an ellipse)."""
-    k = RX / RY
-    best = np.full(x.shape, 9.0, np.float32)
-    ys = y * k
+    """From ground points to the strokes as the camera sees them: RX on the channel's edge, growing with the px past it
+    at the rate of a metre across at that depth."""
+    sx = (W / 2 + FOCAL * x / y).astype(np.float32)
+    sy = (HORIZON + FOCAL * EYE / y).astype(np.float32)
+    pad = 90.0
+    xs, ys = [p[0] for s in lines for p in s], [p[1] for s in lines for p in s]
+    near = (sx > min(xs) - pad) & (sx < max(xs) + pad) & (sy > min(ys) - pad) & (sy < max(ys) + pad)
+    px, py = sx[near], sy[near]
+    best = np.full(px.shape, pad, np.float32)
     for s in lines:
         for (ax, ay), (bx, by) in zip(s[:-1], s[1:]):
-            ay, by = ay * k, by * k
             ex, ey = bx - ax, by - ay
-            t = np.clip(((x - ax) * ex + (ys - ay) * ey) / max(ex * ex + ey * ey, 1e-12), 0, 1)
-            np.minimum(best, np.hypot(x - ax - t * ex, ys - ay - t * ey), out=best)
-    return best - (0.012 if dot else 0.0)
+            t = np.clip(((px - ax) * ex + (py - ay) * ey) / max(ex * ex + ey * ey, 1e-12), 0, 1)
+            np.minimum(best, np.hypot(px - ax - t * ex, py - ay - t * ey), out=best)
+    out = np.full(x.shape, 9.0, np.float32)
+    out[near] = (best - (STROKE + (3.0 if dot else 0.0))) * y[near] / FOCAL + RX
+    return out
 
 
 def value_noise(x, y, cell, seed=0):
@@ -115,8 +131,8 @@ def carved(base, x, y, d):
     """The sand with a channel pressed in it: flat damp floor, a sloping wall, a low soft rim pushed up beside it."""
     crumb = value_noise(x, y, 0.016, 7) - 0.5
     edge = d - RX + 0.0035 * crumb + 0.002 * (value_noise(x, y, 0.006, 8) - 0.5)
-    wall = smooth(-0.014, 0.010, edge)
-    floor = -0.013 + 0.0015 * (value_noise(x, y, 0.01, 9) - 0.5)
+    wall = smooth(-0.011, 0.008, edge)
+    floor = -0.031 + 0.0015 * (value_noise(x, y, 0.01, 9) - 0.5)
     lip = np.exp(-((edge - 0.016) / (LIP * 0.45)) ** 2) * (0.0100 + 0.006 * crumb)
     return (floor * (1 - wall) + (base * smooth(0.0, 0.05, edge) + lip) * wall).astype(np.float32)
 
@@ -127,10 +143,9 @@ def screen(x, y, z):
 
 def box(place):
     """The sprite's top left on the art, for a figure's place or 4, the colon."""
-    cx = 0.0 if place == 4 else PLACES[place]
-    mid = (FAR + NEAR) / 2
-    sx, sy = screen(cx, mid, 0)
-    return int(round(sx - SPRITE[0] / 2)), int(round(sy - SPRITE[1] / 2 + 24))
+    sx = W / 2 + (0.0 if place == 4 else PLACES[place])
+    sy = (TOP + FOOT) / 2
+    return int(round(sx - SPRITE[0] / 2)), int(round(sy - SPRITE[1] / 2))
 
 
 def rows_to_y(row):
@@ -149,7 +164,7 @@ def water(lines, place, dot=False, over=3):
     across = (sx - W / 2) / FOCAL
     yw = (EYE + LOW) / slope
     hit = distance(lines, across * yw, yw, dot) < RX - 0.001
-    for z in np.linspace(0.016, -0.002, 10):
+    for z in np.linspace(0.018, -LOW + 0.002, 14):
         yy = (EYE - z) / slope
         xx = across * yy
         d = distance(lines, xx, yy, dot)

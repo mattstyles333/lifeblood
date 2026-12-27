@@ -38,10 +38,10 @@ vec4 tile(vec2 from, vec2 px) {
 
 // ---- the light: each colour is what a unit of baked light comes to, linear
 vec3 by_hour(vec3 night, vec3 day, vec3 light) { return mix(mix(night, day, SUN), light, DAY); }
-vec3 key_colour() { return by_hour(vec3(0.37, 0.41, 0.49), vec3(0.62, 0.54, 0.48), vec3(0.46, 0.60, 0.82)); }
-vec3 sky_fill() { return by_hour(vec3(0.024, 0.033, 0.056), vec3(0.16, 0.20, 0.28), vec3(0.17, 0.27, 0.44)); }
-vec3 sky_low() { return by_hour(vec3(0.0085, 0.0115, 0.019), vec3(0.11, 0.12, 0.15), vec3(0.11, 0.17, 0.28)); }
-vec3 sky_top() { return by_hour(vec3(0.0018, 0.0028, 0.0065), vec3(0.022, 0.032, 0.055), vec3(0.028, 0.050, 0.100)); }
+vec3 key_colour() { return by_hour(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.54, 0.48), vec3(0.46, 0.60, 0.82)); }
+vec3 sky_fill() { return by_hour(vec3(0.010, 0.0115, 0.015), vec3(0.16, 0.20, 0.28), vec3(0.17, 0.27, 0.44)); }
+vec3 sky_low() { return by_hour(vec3(0.0042, 0.0050, 0.0068), vec3(0.11, 0.12, 0.15), vec3(0.11, 0.17, 0.28)); }
+vec3 sky_top() { return by_hour(vec3(0.0007, 0.0009, 0.0015), vec3(0.022, 0.032, 0.055), vec3(0.028, 0.050, 0.100)); }
 
 // The sky at an art pixel above the horizon: gradient, the photographed cloud round the moon, its glow.
 vec3 sky_at(vec2 p, float soft) {
@@ -59,8 +59,8 @@ vec3 sky_at(vec2 p, float soft) {
     float body = smoothstep(0.08 - 0.05 * soft, 0.95 + 0.3 * soft, cl.r) * (1.0 - 0.8 * smoothstep(300.0, 378.0, p.y));
     body = max(body, f.sky.z * 0.8);
     // dark bellies, silver where thin cloud stands near the moon
-    vec3 lit = sky_low() * (0.45 + 0.9 * cl.g) + key_colour() * (cl.g * cl.g * (0.02 + 0.42 * glow * glow)
-        + 0.16 * exp(-from / 130.0) * (1.0 - cl.r * 0.5));
+    vec3 lit = sky_low() * (0.35 + 1.0 * cl.g) + key_colour() * (cl.g * cl.g * (0.001 + 0.55 * glow * glow * glow)
+        + 0.22 * exp(-from / 105.0) * (1.0 - cl.r * 0.55));
     return mix(c, lit, body);
 }
 
@@ -130,7 +130,7 @@ void wash(float x, out float edge, out float wet, out float dry_in) {
 }
 
 // ---- the minute: a tongue of water runs over each figure that changes and draws back
-const float PLACE_X[4] = float[](-0.80, -0.31, 0.31, 0.80);
+const float PLACE_X[4] = float[](-326.0, -137.0, 137.0, 326.0); // art px from the middle, as in shore_strokes.py
 
 int digit_of(float told, int slot) {
     int n = (int(told) >> (12 - 4 * slot)) & 15;
@@ -144,7 +144,7 @@ float tongue(vec2 g) {
     if (age >= 1.0) return 99.0;
     float over = 0.0;
     for (int i = 0; i < 4; i++)
-        if (turning(i)) over = max(over, 1.0 - smoothstep(0.16, 0.40, abs(g.x - PLACE_X[i]) + 0.05 * (noise(g * 9.0) - 0.5)));
+        if (turning(i)) over = max(over, 1.0 - smoothstep(70.0, 165.0, abs(g.x * FOCAL / g.y - PLACE_X[i]) + 22.0 * (noise(g * 9.0) - 0.5)));
     if (over <= 0.0) return 99.0;
     float run = age < 0.40 ? 1.0 - pow(1.0 - age / 0.40, 2.0) : 1.0 - smoothstep(0.52, 1.0, age);
     float tip = REST - (REST - 2.62) * run * (0.35 + 0.65 * sqrt(over));
@@ -174,13 +174,15 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     vec3 c = sky_at(vec2(clamp(sp.x, 0.0, 1079.0), max(sp.y, 0.0)), 1.0) * min(fres * 1.6, 1.0);
     c = mix(c, mix(sky_low(), sky_top(), 0.45) * 0.85, smoothstep(9.0, 26.0, g.y));
     c *= 1.0 - 0.45 * smoothstep(7.0, 45.0, g.y);
-    c += vec3(0.0012, 0.0028, 0.0052) * (1.0 + DAY * 4.0);
+    c += vec3(0.0006, 0.0010, 0.0016) * (1.0 + DAY * 8.0);
     float spread = sqrt(0.0022 + lost * 0.45);
     spec = glint(view, s, spread);
     // unresolved facets still flash one at a time
     float far = smoothstep(9.0, 40.0, g.y);
     float flash = noise(vec2(p.x / 4.0, p.y / 1.7) + vec2(TIME * 2.3, TIME * 5.1)) * noise(vec2(p.x / 9.0, p.y / 3.0) - vec2(TIME * 3.1, TIME * 1.7));
-    spec *= mix(1.0, 0.35 + 5.0 * smoothstep(0.30, 0.75, flash), far);
+    float fine = noise(vec2(p.x / 2.2, p.y / 1.0) + vec2(TIME * 1.7, TIME * 3.9)) * noise(vec2(p.x / 5.0, p.y / 2.0) - vec2(TIME * 2.1, TIME * 1.2));
+    flash = mix(flash, fine, smoothstep(14.0, 55.0, g.y));
+    spec *= mix(1.0, 0.2 + 6.0 * smoothstep(0.36, 0.72, flash), far);
     spec = min(spec, 1.8);
     c += vec3(0.62, 0.68, 0.78) * spec * (1.0 - 0.85 * SUN) * 3.6;
     return c;
@@ -205,7 +207,7 @@ vec4 foam(vec2 g, float s, float carried, float light) {
     float loose = smoothstep(0.55, 0.9, b.g) * (1.0 - smoothstep(wide, wide + 0.3, a.r)) * exp(-s / 1.4) * patchy;
     float cover = clamp(lace + 0.7 * loose, 0.0, 1.0);
     float bead = 0.62 + 0.55 * b.g + 0.25 * (a.b - 0.5) + 0.25 * exp(-s / 0.07);
-    vec3 c = (key_colour() * (0.30 + 0.55 * light) + sky_fill() * 0.9) * bead * mix(1.0, 0.55, smoothstep(0.1, 1.0, s));
+    vec3 c = (key_colour() * (0.14 + 0.66 * light) + sky_fill() * 0.9) * bead * mix(1.0, 0.55, smoothstep(0.1, 1.0, s));
     return vec4(c, cover * 0.94);
 }
 
@@ -214,26 +216,38 @@ float lane(float x, float y) {
     return exp(-pow((x - f.own[2].x + 0.08 * (y - 600.0)) / (150.0 + 0.12 * (y - HORIZON)), 2.0));
 }
 
-vec3 sand_light(vec2 t) { return (key_colour() * t.r * t.r * 0.34 + sky_fill() * t.g * t.g * 0.10); }
+vec3 sand_light(vec2 t) { return key_colour() * t.r * t.r * 0.13 + sky_fill() * t.g * t.g * 0.09; }
 
 // A figure's water: a mirror of the broken sky, the moon in the pool under it, gently stirred.
 vec3 pool(vec2 p, vec2 g) {
-    vec2 stir = (tile(WAVE_AT, vec2(g.x, g.y * 0.55) * 520.0 + TIME * vec2(7.0, -11.0)).rg - 0.5)
-        + 0.5 * (tile(WAVE_AT, vec2(g.x * 2.3, g.y * 1.2) * 520.0 - TIME * vec2(12.0, 5.0)).rg - 0.5);
-    stir *= 1.0 + f.air.y;
-    float down = clamp((p.y - 890.0) / 290.0, 0.0, 1.0);
-    // one sky across all the figures: its clouds, upside down, sharp in the still water
-    vec2 sp = vec2(clamp(p.x * 0.62 + 380.0 + stir.x * 60.0, 0.5, 1079.0),
-        clamp(300.0 - (p.y - 890.0) * 0.85 + stir.y * 80.0, 0.5, SKY_ROWS - 0.5));
-    float cl = smoothstep(0.12, 0.85, at(SKY_AT + sp).r);
-    float across = (p.x - f.own[2].x + 90.0 * stir.x) / 330.0;
-    float near = exp(-across * across);
-    vec3 clear = key_colour() * mix(0.30, 0.13, down) + sky_fill() * 0.5;
-    vec3 white = key_colour() * mix(0.95, 0.55, down) * (0.75 + 0.45 * near);
-    vec3 c = mix(clear, white, cl);
-    c += key_colour() * 0.45 * smoothstep(0.035, 0.16, stir.y) * near;
-    vec2 m = vec2((p.x - f.own[2].x + 70.0 * stir.x) / 17.0, (p.y - 1020.0 + 90.0 * stir.y) / 23.0);
-    c += vec3(0.9, 0.95, 1.05) * (smoothstep(1.3, 0.5, length(m)) + 0.25 * exp(-length(m) * 0.6)) * (1.0 - 0.8 * SUN);
+    // still water: only a slow, broad stir
+    vec2 stir = (tile(WAVE_AT, vec2(g.x, g.y * 0.6) * 150.0 + TIME * vec2(2.0, -3.0)).rg - 0.5) * 0.5
+        + (tile(WAVE_AT, vec2(g.x * 2.1, g.y * 1.3) * 150.0 - TIME * vec2(4.0, 1.5)).rg - 0.5) * 0.18;
+    stir *= 1.0 + 2.0 * f.air.y;
+    float down = clamp((p.y - 890.0) / 280.0, 0.0, 1.0);
+    // one sky across all the figures, its cloud upside down and large
+    vec2 sp = vec2(clamp(p.x * 0.42 + 520.0 + stir.x * 110.0, 0.5, 1079.0),
+        clamp(250.0 - (p.y - 890.0) * 0.55 + stir.y * 150.0, 0.5, SKY_ROWS - 0.5));
+    vec2 cl = at(SKY_AT + sp).rg;
+    float side = exp(-pow((p.x - f.own[2].x + 80.0 * stir.x) / 470.0, 2.0));
+    // mostly dark sky, with broken cloud standing clear in it, brighter towards the moon's side
+    vec2 q = vec2(p.x + stir.x * 130.0, p.y + stir.y * 170.0);
+    float cloud = noise(q / vec2(58.0, 34.0)) * 0.58 + noise(q / vec2(24.0, 12.0) + 7.0) * 0.28
+        + noise(q / vec2(9.0, 4.5) + 3.0) * 0.14 + 0.18 * (cl.r - 0.5);
+    cloud = smoothstep(0.40, 0.68, cloud);
+    // the far edge holds the bright low sky, the near edge the dark high one
+    float low = 1.0 - smoothstep(0.05, 0.9, down + 0.9 * stir.y);
+    vec3 c = key_colour() * (0.062 + 0.21 * low * low + 0.06 * side) + sky_fill();
+    c += key_colour() * cloud * (0.19 + 0.62 * side) * (0.55 + 0.45 * low);
+    // thin lines of light lying across it
+    float line = noise(vec2(p.x / 46.0 + TIME * 0.2, q.y / 3.2)) * noise(vec2(p.x / 17.0 - TIME * 0.3, q.y / 7.0 + 11.0));
+    c += key_colour() * 1.1 * smoothstep(0.40, 0.72, line) * (0.25 + 0.75 * side);
+    // the moon in the water, whole but for the stir, and its broken tail
+    vec2 m = vec2(p.x - 862.0 - (f.own[2].x - 900.0) * 0.5 + 60.0 * stir.x, p.y - 1004.0 + 90.0 * stir.y);
+    float disc = smoothstep(1.15, 0.8, length(m / vec2(15.0, 18.0)));
+    float tail = smoothstep(0.015, 0.07, stir.y) * exp(-pow(m.x / 17.0, 2.0) - pow((m.y - 45.0) / 50.0, 2.0));
+    disc *= 0.45 + 0.55 * smoothstep(0.25, 0.55, noise(vec2(p.x / 14.0, p.y / 2.6 - TIME * 0.8)) + 0.35 * smoothstep(1.0, 0.3, length(m / vec2(15.0, 18.0))));
+    c += vec3(0.95, 0.98, 1.04) * (1.8 * disc + 1.0 * tail + 0.22 * exp(-length(m) / 34.0)) * (1.0 - 0.8 * SUN);
     return c;
 }
 
@@ -259,12 +273,18 @@ void figure(inout vec3 c, vec2 p, vec2 g, int slot, int n, float kept) {
         vec3 water = pool(p, g);
         // the far wall stands in the mirror just under its edge
         float under = q.y > 12.0 ? at(from + q - vec2(0.0, 11.0)).b : 0.0;
-        water *= mix(0.20, 1.0, smoothstep(0.1, 0.9, under));
+        water *= mix(0.07, 1.0, smoothstep(0.1, 0.9, under));
         // the near edge: a bright hair where the water climbs the sand
         float lip = q.y < SPRITE.y - 5.0 ? at(from + q + vec2(0.0, 3.0)).b : 0.0;
-        water += key_colour() * 0.35 * clamp(s.b - lip, 0.0, 1.0);
+        water += key_colour() * 0.55 * clamp(s.b - lip, 0.0, 1.0);
         ground = mix(ground, water, smoothstep(0.0, 1.0, s.b));
     }
+    float below = max(at(from + q + vec2(0.0, 7.0)).b, max(at(from + q + vec2(0.0, 13.0)).b, at(from + q + vec2(0.0, 19.0)).b));
+    ground *= 1.0 - 0.72 * clamp(below - s.b, 0.0, 1.0);
+    // the wet edge: a dark hair of soaked sand round the water
+    float round_it = max(max(at(from + q + vec2(5.0, 0.0)).b, at(from + q - vec2(5.0, 0.0)).b),
+        max(at(from + q + vec2(0.0, 4.0)).b, at(from + q - vec2(0.0, 4.0)).b));
+    ground *= 1.0 - 0.6 * clamp(round_it - s.b, 0.0, 1.0);
     c = mix(c, ground, s.a * kept);
 }
 
@@ -338,13 +358,13 @@ void main() {
             float after = 0.0;
             if (f.own[1].z > 0.46 && f.own[1].z < 1.0) {
                 for (int i = 0; i < 4; i++)
-                    if (turning(i)) after = max(after, (1.0 - smoothstep(0.16, 0.42, abs(g.x - PLACE_X[i]))) * (1.0 - smoothstep(0.75, 1.0, f.own[1].z)));
+                    if (turning(i)) after = max(after, (1.0 - smoothstep(70.0, 175.0, abs(g.x * FOCAL / g.y - PLACE_X[i]))) * (1.0 - smoothstep(0.75, 1.0, f.own[1].z)));
                 after *= smoothstep(2.55, 3.0, g.y);
             }
             damp = max(damp, max(just, after));
             // where Bloody stands the sand is wet too
             vec2 feet = vec2((f.counts.w - 0.5) * f.screen.x * f.own[0].y + 540.0, f.pet.x * f.screen.y * f.own[0].y - f.own[0].x);
-            float tall = f.pet.y * f.screen.y * f.own[0].y;
+            float tall = f.pet.y * f.screen.y * f.own[0].y * 0.68;
             float his = 0.0;
             if (f.pet.w > 0.5) {
                 his = exp(-dot((q - feet) / vec2(170.0, 70.0), (q - feet) / vec2(170.0, 70.0)));
@@ -359,9 +379,9 @@ void main() {
                 vec3 r = reflect(view, normalize(vec3(-s, 1.0)));
                 vec2 sp = vec2(540.0 + FOCAL * r.x / r.y, HORIZON - FOCAL * abs(r.z) / r.y);
                 float mirror = 0.08 + 0.9 * pow(1.0 - clamp(-view.z, 0.0, 1.0), 3.0);
-                vec3 gloss = sky_at(vec2(clamp(sp.x, 0.0, 1079.0), clamp(sp.y, 0.0, 379.0)), 0.6) * mirror * 2.2;
+                vec3 gloss = sky_at(vec2(clamp(sp.x, 0.0, 1079.0), clamp(sp.y, 0.0, 379.0)), 0.6) * mirror * 1.3;
                 gloss += key_colour() * min(glint(view, s * 2.2, 0.075), 1.4) * (1.0 - 0.85 * SUN) * 0.7;
-                gloss += key_colour() * lane(q.x, q.y) * (0.03 + 0.30 * smoothstep(0.62, 0.95, noise(vec2(q.x / 22.0, q.y / 4.0 + TIME * 0.6))) );
+                gloss += key_colour() * lane(q.x, q.y) * (0.03 + 0.30 * smoothstep(0.66, 0.95, noise(vec2(q.x / 9.0, q.y / 2.2 + TIME * 0.6)) * 0.6 + 0.4 * noise(vec2(q.x / 31.0, q.y / 7.0))) * 0.6);
                 c = mix(c, c * 0.18 + gloss, damp * 0.92);
             }
             // the film's lip just ahead of the foam: a thin dark line, then a bright one
@@ -377,7 +397,7 @@ void main() {
                 // his contact shadow, his dim reflection below him, and the small prints he came by
                 vec2 d = q - feet;
                 c *= 1.0 - 0.75 * exp(-dot(d / (tall * vec2(0.34, 0.085)), d / (tall * vec2(0.34, 0.085))));
-                vec2 m = vec2(d.x + 5.0 * sin(d.y * 0.35 + TIME * 1.7), d.y - tall * 0.34) / (tall * vec2(0.25, 0.32));
+                vec2 m = vec2(d.x + 3.0 * sin(d.y * 0.35 + TIME * 1.7), d.y - tall * 0.30) / (tall * vec2(0.25, 0.32));
                 c += vec3(0.085, 0.002, 0.004) * smoothstep(1.2, 0.3, length(m)) * step(2.0, d.y)
                     * (0.7 + 0.3 * sin(d.y * 1.1));
                 for (int i = 1; i < 6; i++) {
@@ -433,6 +453,10 @@ void main() {
                 float ring = abs(length(fract(g * 5.0) - 0.5) - age * 0.45);
                 water += key_colour() * rain * 0.12 * smoothstep(0.07, 0.0, ring) * (1.0 - age);
             }
+            if (q.y < ROCK_ROWS - 1.0) {
+                float sway = 7.0 * (noise(vec2(q.x / 30.0, q.y / 3.5 - TIME * 1.3)) - 0.5);
+                water *= 1.0 - 0.85 * at(ROCK_AT + vec2(clamp(q.x + sway, 0.5, 1079.0), q.y)).b;
+            }
             c = mix(c, water, over);
         }
         // the sea's far edge takes the air's colour
@@ -446,12 +470,20 @@ void main() {
         if (r.a > 0.0) {
             float away = 1.0 - smoothstep(382.0, 470.0, q.y);
             float moon = r.r * r.r, open = r.g * r.g * 0.25;
-            vec3 rock = key_colour() * moon * 0.55 + sky_fill() * open * 0.4;
+            vec3 rock = key_colour() * moon * 0.30 + sky_fill() * open * 0.22;
             // the air over the far headland
             rock = mix(rock, mix(sky_low(), sky_top(), 0.25) * 0.5, away * 0.3);
             if (snow > 0.0) rock = mix(rock, sky_fill() * 1.2 + key_colour() * moon * 2.0,
                 snow * smoothstep(0.05, 0.17, open + moon * 0.4) * smoothstep(0.35, 0.65, noise(q / 3.0)));
             c = mix(c, rock, smoothstep(0.0, 1.0, r.a));
+        }
+        // surf breaking round their feet
+        if (r.a < 0.9 && q.y > HORIZON + 8.0) {
+            float deep = 3.0 + (q.y - HORIZON) * 0.06;
+            vec2 wob = vec2(14.0 * (noise(q / 17.0 + TIME * 0.4) - 0.5), 0.0);
+            float base = at(ROCK_AT + clamp(q - vec2(0.0, deep) + wob, vec2(0.5), vec2(1079.0, ROCK_ROWS - 1.0))).a * (1.0 - r.a);
+            float torn = noise(vec2(q.x / 7.0, q.y / 3.0) + vec2(TIME * 0.9, 0.0)) * 0.6 + noise(q / 2.3 - TIME * 0.6) * 0.4;
+            c = mix(c, (key_colour() * (0.14 + 0.5 * lane(q.x, q.y)) + sky_fill()) * (0.6 + torn), base * smoothstep(0.38, 0.72, torn) * (0.2 + 0.8 * smoothstep(HORIZON + 25.0, HORIZON + 190.0, q.y)));
         }
     }
 
@@ -459,9 +491,9 @@ void main() {
     int agents = int(f.own[3].z);
     for (int i = 0; i < agents; i++) {
         float k = float(i);
-        lamp(c, p, 640.0 + 74.0 * k - 290.0 * step(3.5, k) + 14.0 * sin(TIME * 0.02 + k * 2.0), vec3(1.0, 0.56, 0.16), 0.55);
+        lamp(c, p, 790.0 + 60.0 * k + 14.0 * sin(TIME * 0.02 + k * 2.0), vec3(1.0, 0.56, 0.16), 0.55);
     }
-    if (f.own[1].y > 0.0) lamp(c, p, 430.0, vec3(1.0, 0.012, 0.008), f.own[1].y * (1.05 + 0.25 * sin(TIME * 2.2)));
+    if (f.own[1].y > 0.0) lamp(c, p, 700.0, vec3(1.0, 0.012, 0.008), f.own[1].y * (1.05 + 0.25 * sin(TIME * 2.2)));
 
     // ---- the words stand on black; behind a page the beach stands back
     c *= fade * f.own[3].y;

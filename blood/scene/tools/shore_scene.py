@@ -4,7 +4,7 @@ so the phone can colour each by the hour.
     blender -b --factory-startup -P tools/shore_scene.py -- SRC OUT [--only rocks,sand,figures] [--digits 0,5]
         [--samples 48]
 
-SRC holds Poly Haven's `coast_land_rocks_03/`, `coastal_cliff_01/`, `coast_rocks_03/` (their 2k blend downloads)."""
+SRC holds Poly Haven's `namaqualand_boulder_02/`, `_03/`, `_05/` and `boulder_01/` (their 2k blend downloads)."""
 import math
 import os
 import sys
@@ -134,22 +134,26 @@ def pebbles(mat):
     proto.data.vertices.foreach_set('co', v.ravel())
     proto.data.materials.clear()
     proto.data.materials.append(mat)
+    stone = bpy.data.materials.new('stone')
+    stone.use_nodes = True
+    stone.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.24, .24, .24, 1)
+    stone.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .2
+    proto.data.materials.clear()
+    proto.data.materials.append(stone)
     mesh = proto.data
     bpy.data.objects.remove(proto)
-    for k in range(1500):
+    for k in range(520):
         row = rng.uniform(640, 1560)
         y = S.rows_to_y(row)
         x = (rng.uniform(-20, 1100) - S.W / 2) / S.FOCAL * y
         big = rng.random() ** 6
-        r = 0.003 + 0.016 * big
+        r = 0.005 + 0.018 * big
         # none where the figures are pressed
-        if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) < 0.90:
-            if big > 0.02:
-                continue
-            r = 0.003
+        if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) * S.FOCAL / y < 430:
+            continue
         ob = bpy.data.objects.new('p', mesh)
         ob.location = (x, y, float(S.sand(np.float32(x), np.float32(y))) + r * 0.15)
-        ob.scale = (r * rng.uniform(.8, 1.4), r * rng.uniform(.8, 1.3), r * rng.uniform(.4, .75))
+        ob.scale = (r * rng.uniform(.8, 1.4), r * rng.uniform(.8, 1.3), r * rng.uniform(.55, .9))
         ob.rotation_euler = (0, 0, rng.uniform(0, 6.3))
         scene.collection.objects.link(ob)
 
@@ -195,8 +199,9 @@ if 'sand' in ONLY or 'figures' in ONLY:
     if 'figures' in ONLY:
         for place in range(5):
             x0, y0 = S.box(place)
-            cx = 0.0 if place == 4 else S.PLACES[place]
-            near = (np.abs(gx - cx) < 0.30) & (gy > S.NEAR - 0.35) & (gy < S.FAR + 0.45)
+            sx = S.W / 2 + S.FOCAL * gx / gy
+            sy = S.HORIZON + S.FOCAL * S.EYE / gy
+            near = (np.abs(sx - x0 - S.SPRITE[0] / 2) < 165) & (sy > y0 - 30) & (sy < y0 + S.SPRITE[1] + 30)
             for d in ([10] if place == 4 else DIGITS):
                 lines = S.dots() if d == 10 else S.strokes(place, d)
                 z = base.copy()
@@ -235,7 +240,11 @@ def rock_material(src, name):
     dim.operation = 'POWER'
     dim.inputs[1].default_value = 1.7
     nt.links.new(bw.outputs[0], dim.inputs[0])
-    nt.links.new(dim.outputs[0], bsdf.inputs['Base Color'])
+    dark = nt.nodes.new('ShaderNodeMath')
+    dark.operation = 'MULTIPLY'
+    dark.inputs[1].default_value = 0.4
+    nt.links.new(dim.outputs[0], dark.inputs[0])
+    nt.links.new(dark.outputs[0], bsdf.inputs['Base Color'])
     bsdf.inputs['Roughness'].default_value = 0.34
     if nor:
         t = nt.nodes.new('ShaderNodeTexImage')
@@ -269,31 +278,44 @@ def place(me, at, scale, turn, tilt=(0, 0)):
 
 
 if 'rocks' in ONLY:
-    near = scan('coast_land_rocks_03', 1)
-    cliff = scan('coastal_cliff_01', 1)
+    rocks = [scan(f'namaqualand_boulder_0{n}', 1) for n in (3, 5)] + [scan('boulder_01', 1)]
+    heap = scan('namaqualand_boulder_02', 1)
+    rng = np.random.default_rng(23)
+    wide = [max(np.ptp([v.co[0] for v in me.vertices]), np.ptp([v.co[1] for v in me.vertices])) for me in rocks + [heap]]
 
-    def at(col, row_base, y):
-        return ((col - S.W / 2) / S.FOCAL * y, y, S.EYE - (row_base - S.HORIZON) / S.FOCAL * y)
+    def boulder(col, foot, y, px, kind=None):
+        """A block `px` wide on the art, standing with its foot at height `foot` metres over the sea."""
+        k = int(rng.integers(len(rocks))) if kind is None else kind
+        s = px / S.FOCAL * y / wide[k]
+        place((rocks + [heap])[k], ((col - S.W / 2) / S.FOCAL * y, y, foot), (s, s, s * rng.uniform(.85, 1.2)),
+              rng.uniform(0, 360), tuple(rng.uniform(-.25, .25, 2)))
 
-    # the headland: a broken ridge falling from the top left to a low point past the middle, standing in the sea
-    place(near, at(-60, 405, 62), (1.5, 1.4, 7.2), 12)
-    place(near, at(110, 398, 70), (1.6, 1.5, 5.8), 205)
-    place(near, at(40, 410, 52), (1.3, 1.3, 3.8), 100)
-    place(cliff, at(-150, 402, 95), (0.45, 1.0, 1.5), -8, (0, math.radians(9)))
-    place(near, at(250, 394, 80), (1.6, 1.4, 3.6), 20)
-    place(near, at(340, 390, 95), (1.7, 1.6, 3.8), 68)
-    place(near, at(470, 387, 120), (1.8, 1.8, 2.8), 320)
-    place(near, at(585, 385, 150), (1.6, 1.6, 1.8), 40)
-    # sea rocks, then the heap at the near left
-    place(near, at(-10, 520, 17), (0.52, 0.5, 1.75), 24)
-    place(near, at(230, 478, 25), (0.36, 0.4, 1.3), 150)
-    place(near, at(-90, 640, 10.2), (0.36, 0.34, 1.0), 205)
-    place(near, at(20, 700, 8.0), (0.15, 0.15, 0.60), 70)
+    # the headland: blocks piled under a ridge that falls from the top left to a low point past the middle
+    ridge = [(-80, 115), (60, 135), (140, 175), (215, 250), (300, 262), (390, 318), (480, 345), (560, 360), (640, 378)]
+    cols, tops = zip(*ridge)
+    for col in np.arange(-90.0, 625.0, 13.0):
+        t = float(np.interp(col, cols, tops)) + rng.uniform(-10, 14)
+        y = float(np.interp(col, [-90, 200, 640], [55, 75, 140])) + rng.uniform(-6, 6)
+        high = (S.HORIZON - t) / S.FOCAL * y + S.EYE
+        px = float(np.clip((S.HORIZON - t) * 0.55, 22, 120))
+        step = px / S.FOCAL * y * 0.34
+        level = -0.3 * step
+        while level + step * 1.2 < high:
+            boulder(col + rng.uniform(-18, 18), level, y + rng.uniform(-3, 3), px * rng.uniform(.8, 1.3))
+            level += step
+        boulder(col, high - step * 1.3, y, px * rng.uniform(.6, 1.0))
+    # sea rocks, then the heap at the near left, standing in the surf
+    for col, row, y, px in [(330, 470, 27, 74), (385, 476, 25, 40), (255, 486, 22, 118), (150, 500, 19, 190),
+                            (20, 505, 18, 230), (95, 545, 13.5, 180), (-30, 570, 11.5, 250), (190, 560, 12.0, 96),
+                            (70, 610, 9.6, 130), (235, 530, 15.0, 70), (-10, 650, 8.3, 150)]:
+        foot = S.EYE - (row - S.HORIZON) / S.FOCAL * y
+        boulder(col, foot, y, px)
+    boulder(120, -0.05, 16.0, 260, 3)
     # the sea: whatever lies under it is not seen
     bpy.ops.mesh.primitive_plane_add(size=1200, location=(0, 560, 0))
     bpy.context.object.is_holdout = True
     moon.rotation_euler = Vector((0.55, 0.75, 0.36)).normalized().to_track_quat('Z', 'Y').to_euler()
-    sun.energy = 3.4
-    bg.inputs[1].default_value = 0.30
+    sun.energy = 3.0
+    bg.inputs[1].default_value = 0.22
     render('rocks')
 print('done', flush=True)

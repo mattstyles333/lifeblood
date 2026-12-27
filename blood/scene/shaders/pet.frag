@@ -80,7 +80,8 @@ void main() {
     int scene = int(f.scene.x);
     const int DEEP = 10; // Deep: black water, where red means "needs you" alone and nothing stands below him
     const int JUNGLE = 13; // Jungle: matt on the moss
-    if ((scene == DEEP || scene == JUNGLE) && mirrored > 0.5) discard;
+    const int SHORE = 11; // The Shore: matt on wet sand, which shore_0.frag shades and mirrors
+    if ((scene == DEEP || scene == JUNGLE || scene == SHORE) && mirrored > 0.5) discard;
     const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
     if (kind == GROUND) {
         vec2 p = at.xz;
@@ -113,7 +114,7 @@ void main() {
             // a soft contact shadow in the moss, and the moss's faint green given back
             dark = min(1.15 * dark, 0.92);
             back = vec3(0.001, 0.006, 0.001) * exp(-dot(p * vec2(1.1, 1.8), p * vec2(1.1, 1.8))) * (1.0 - 0.7 * f.scene.y);
-        } else if (scene == 12) {
+        } else if (scene == 12 || scene == SHORE) {
             // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
             back = vec3(0.0);
         } else {
@@ -233,6 +234,8 @@ void main() {
             + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
     // Desert: his red stays deep and matt whatever the hour lays on the sand.
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    // The Shore: deep matt red under the moon, no magenta in it.
+    if (scene == SHORE && ink.r > 4.0 * ink.g) c = vec3(0.19, 0.0022, 0.0012) * (0.20 + 0.58 * wrap + 0.22 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
