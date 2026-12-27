@@ -48,9 +48,16 @@ pub struct PetRoom {
     pub read: bool = false
     /// How far the quote reaches down from where it starts, as last drawn, and for which words; 0 while unknown.
     said: f32 = 0.0
-    said_of: str = ""
-    /// The theme they were last looked at in, and whether it was still changing.
-    faced: str = ""
+    said_quote: str = ""
+    said_author: str = ""
+    said_width: f32 = 0.0
+    said_text: f32 = 0.0
+    /// The theme they were last looked at in, and whether it was still changing: 1 settled, 2 changing, 0 never.
+    faced_theme: str = ""
+    faced: u8 = 0
+    /// The last line that shows him and the four numbers it was made from, so that it is written only when they move.
+    line: str = ""
+    line_of: [f32; 4] = [0.0; 4]
     /// These words have been measured and have fitted; until then they are laid out unseen.
     pub fitted: bool = false
     /// The words are to be measured in another frame, which nothing else may ask for.
@@ -99,12 +106,12 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     if f.c.model.pet.on && (f.page != f.home || std.f32.abs(f.at(w) - f.home.to_f32()) > PET_AWAY) {
         // With motion off each new word redraws the still, so he isn't held if he was last told hidden.
         let unseen = f.c.look.calm && (f.c.pet.told.is_empty() || f.c.pet.told == PET_HIDDEN)
-        f.pet_say(w, if f.travelling(w) && !unseen { PET_HELD.clone() } else { PET_HIDDEN.clone() }, false)
+        if f.travelling(w) && !unseen { f.pet_say(w, PET_HELD, false) } else { f.pet_say(w, PET_HIDDEN, false) }
         let read = f.c.pet.read
         f.c.pet.read = false
         // A quote that arrives meanwhile is measured afresh before it is shown.
         let fitted = f.c.pet.fitted
-        if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
+        if !same_words(f.c) { f.c.pet.fitted = false }
         return read || fitted != f.c.pet.fitted
     }
     if !f.c.model.pet.on {
@@ -178,15 +185,21 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             _ => {}
         }
 
-        let words = pet_words(f.c)
-        let face = "${f.c.model.look.theme} ${f.turning}"
+        let face: u8 = if f.turning { 2 } else { 1 }
         // Words with no room are not built, so another theme's face has to ask for them to be measured again. Ones
         // that are shown are measured every time.
-        let refaced = face != f.c.pet.faced && !quote
-        f.c.pet.faced = face
-        reset = words != f.c.pet.said_of || refaced
+        let other = face != f.c.pet.faced || f.c.model.look.theme != f.c.pet.faced_theme
+        let refaced = other && !quote
+        if other {
+            f.c.pet.faced = face
+            f.c.pet.faced_theme = f.c.model.look.theme.clone()
+        }
+        reset = !same_words(f.c) || refaced
         if reset {
-            f.c.pet.said_of = words.clone()
+            f.c.pet.said_quote = f.c.model.home.quote.clone()
+            f.c.pet.said_author = f.c.model.home.author.clone()
+            f.c.pet.said_width = f.c.width
+            f.c.pet.said_text = f.c.look.pt(15.0)
             f.c.pet.said = 0.0
             f.c.pet.fitted = false
             quote = true
@@ -234,19 +247,29 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     f.c.pet.measuring = (changed || reset) && top > 0.0 && quote && !f.c.pet.fitted
 
     let shown = top > 0.0 && f.c.height > 0.0 && f.c.width > 0.0
-    let now = if shown {
-        "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / f.c.height},\"tall\":${tall / f.c.height},\"x\":${pet_middle(f.c) / f.c.width},\"suit\":$suit}"
-    } else {
-        PET_HIDDEN
+    if shown {
+        let at: [f32; 4] = [(top + tall) / f.c.height, tall / f.c.height, pet_middle(f.c) / f.c.width, suit]
+        let same = !f.c.pet.line.is_empty()
+        for i in 0..4 { if at[i] != f.c.pet.line_of[i] { same = false } }
+        if !same {
+            f.c.pet.line_of = at
+            f.c.pet.line = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${at[0]},\"tall\":${at[1]},\"x\":${at[2]},\"suit\":$suit}"
+        }
+        if f.c.pet.line != f.c.pet.told {
+            let now = f.c.pet.line.clone()
+            f.pet_say(w, now, true)
+        }
+    } else if !f.c.pet.told.is_empty() || f.c.model.pet.on {
+        // A new view says he has no room too: the shell may hold an older view's place.
+        f.pet_say(w, PET_HIDDEN, false)
     }
-    // A new view says he has no room too: the shell may hold an older view's place.
-    if shown || !f.c.pet.told.is_empty() || f.c.model.pet.on { f.pet_say(w, now, shown) }
     changed
 }
 
-/// The quote and what its height depends on.
-priv fn pet_words(c: next.Ctx) -> str {
-    "${c.model.home.quote}\n${c.model.home.author}\n${c.width}\n${c.look.pt(15.0)}"
+/// Whether the quote and what its height depends on are as last looked at.
+pub fn same_words(c: next.Ctx) -> bool {
+    c.width == c.pet.said_width && c.look.pt(15.0) == c.pet.said_text
+        && c.model.home.quote == c.pet.said_quote && c.model.home.author == c.pet.said_author
 }
 
 /// Tells the shell where he stands, once for each change. A new place that shows him may need new pictures, so it

@@ -1,0 +1,16 @@
+Package {
+    name: "next"
+    entry: "next.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
+        Dep { name: "ui.android", source: .Blood, allow_ffi: true },
+        Dep { name: "ui.tokens", source: .Blood },
+        Dep { name: "kit", source: .Path { path: "../kit" } },
+        Dep { name: "core", source: .Path { path: "../core" } },
+    ]
+    ffi: Ffi {
+        symbols: ["JNI_OnLoad", "Java_*", "blood_android_*", "next_*", "time", "desk_instructions"]
+        common: Link { c_sources: ["stubs.c", "perf.c"] }
+    }
+}

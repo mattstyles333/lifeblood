@@ -119,11 +119,11 @@ priv fn perf_word(k: u64) -> str {
 
 def page_sheet(tree, work):
     """The tree's own desk tool, pointed at our work folder and our patched desk host."""
-    # Its last line runs it: that one is left off.
+    # Its last line may run it (older trees): that one is left off.
     path = tree / "blood/app/tools/page_sheet.py"
     mod = types.ModuleType(f"sheet_{work.name}")
     mod.__file__ = str(path)
-    exec(compile(once(path.read_text(), "\nmain()\n", "\n"), str(path), "exec"), mod.__dict__)
+    exec(compile(path.read_text().replace("\nmain()\n", "\n"), str(path), "exec"), mod.__dict__)
     here = work / "here"
     (here / "desk").mkdir(parents=True, exist_ok=True)
     (here / "desk/desk.blood.in").write_text(desk_source((tree / "blood/app/tools/desk/desk.blood.in").read_text(), UI_FRAMES))
