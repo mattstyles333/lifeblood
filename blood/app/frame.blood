@@ -909,7 +909,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     if away > 0.0 || w.motion.at(dock, .Y, w.now_ns).x != 0.0 {
         next.home.move_to(mut w, dock, .Y, (next.dock.HEIGHT + f.c.bottom) * away)
         next.home.move_to(mut w, dock, .Alpha, 1.0 - ui.clamp01(away * 2.5))
-        next.home.move_to(mut w, within(.Dock).child("under"), .Alpha, 1.0 - ui.clamp01(away * 2.5))
+        next.home.move_to(mut w, shelf_id().child("foot").child("under"), .Alpha, 1.0 - ui.clamp01(away * 2.5))
     }
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet && f.screens.apps.shut() { w.invalidate() }
     if f.arcs() {

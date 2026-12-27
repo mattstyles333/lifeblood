@@ -215,7 +215,7 @@ void main() {
     float day = 1.0 - DARK;
     // the light look stands on deep leaf green, never black and never white
     vec3 ground = mix(vec3(0.0), vec3(7.0, 17.0, 10.0) / 255.0, day);
-    if (p.y > BOTTOM) { colour = vec4(ground, 1.0); return; }
+    if (p.y > BOTTOM) { colour = vec4(ground * f.own[2].w, 1.0); return; }
     vec2 lean = f.own[0].zw;
 
     // ---- the far forest, the shaft and the mist in it
