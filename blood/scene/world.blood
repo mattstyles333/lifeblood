@@ -25,6 +25,7 @@ pub const JUNGLE: u32 = 13
 pub const VOLCANO: u32 = 14
 pub const BLACK_ICE: u32 = 15
 pub const NIXIE: u32 = 16
+pub const DEW_WEB: u32 = 17
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
 priv const WORLD_ROOM: u64 = 16384
@@ -61,7 +62,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene, `LAND` to `NIXIE`.
+    /// Which scene, `LAND` to `DEW_WEB`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -110,6 +111,7 @@ pub struct World {
     deep: Deep
     window: Window
     ice: Ice
+    web: Web
     jungle: Jungle
     nixie: Nixie
     air: Air
@@ -330,6 +332,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         deep: Deep.new()
         window: Window.new()
         ice: Ice.new()
+        web: Web.new()
         jungle: Jungle.new()
         nixie: Nixie.new()
         air: Air.new()
@@ -347,7 +350,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > NIXIE { s.kind = LAND }
+    if s.kind > DEW_WEB { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
@@ -418,6 +421,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.due_ns = now_ns + period
         w.stale = 1
         w.nixie.wake()
+        w.web.wake()
         return DRAW
     }
     if now_ns < w.last_ns {
@@ -433,7 +437,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     // By a frame's time at most: after a rest `dt` is the whole rest.
     let turn = std.num.min(dt, 0.05)
     // A scene that stood still doesn't show the time changing.
-    if dt > BREAK { w.nixie.wake() }
+    if dt > BREAK { w.nixie.wake(); w.web.wake() }
     w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
     if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
     let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)

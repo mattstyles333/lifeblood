@@ -156,6 +156,13 @@ glass, tilt and page drags shift the layers. The instrument and tubes are path t
 (`tools/nixie_scene.py`, `tools/nixie_pack.py`, `host/nixie_art.bin`, `tools/nixie_layout.py` for the places). It rests
 at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
 
+`web.blood`, kind 17 ("Dew"): the time in dew on a spider's web. The figures are drops of uneven size on their own
+threads (`tools/web_layout.py`, `tools/web_pack.py`, `host/web_art.bin`; drop pictures `tools/web_drops.py`, grass
+`tools/web_grass.py`). Only a watched change to the next minute falls and gathers; on opening, waking or a jump the
+right time stands. A window wider than it is tall keeps the figures and drops the grass, all but an ear drawn under
+Bloody, and hangs the ask's drop beside the figures. It rests at 20 frames a
+second. `own`: said above the frame function in `web.blood`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
