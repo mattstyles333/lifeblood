@@ -37,7 +37,12 @@ edit(dir + '/host/stage.c', here + '/host/stage.c', [
 ])
 edit(dir + '/package.blood', here + '/package.blood', [('"host/stage.c"]', '"host/stage.c", "host/baked.c"]'), ('libs: ["dl", "m"]', 'libs: ["dl", "m", "z"]')])
 PY
+# No red bounce light under Bloody here: in Deep red means needs-you only. The contact shadow stays. Wiring: the
+# same test against Deep's own kind.
+sed -i 's|back = vec3(0.07, 0.003, 0.002) \* |back = (scene == 4 ? 0.0 : 1.0) * vec3(0.07, 0.003, 0.002) * |' "$dir/shaders/pet.frag"
+grep -q 'scene == 4 ? 0.0' "$dir/shaders/pet.frag"
 cd "$dir"
 export PATH="$HOME/.local/opt/blood-0.0.23:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
 nice -n 10 tools/shaders.sh cast
+nice -n 10 sh tools/pet.sh shaders
 nice -n 10 tools/build.sh desk

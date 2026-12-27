@@ -23,23 +23,23 @@ vec2 along(int row, float s) {
 vec2 turn(vec2 v) { return vec2(-v.y, v.x); }
 
 // How far a band of fish reaches to each side of its stroke, in cell units.
-const float HALF = 0.108;
+const float HALF = 0.102;
 
 // Where the fish of slot `j` is in glyph `g`, in cell units (0.62 wide, 1 high), which way it is going, and in `seen`
 // how much of it shows.
-vec4 in_glyph(int g, int j, float t, float speed, out float seen) {
+vec4 in_glyph(int g, int j, float t, float speed, out float seen, out float front) {
     vec4 slot = cell_at(j, SLOT_ROW + g);
     int stroke = int(slot.r * 255.0 + 0.5);
     float phase = slot.g + hash(float(j) * 7.1) / 255.0, r = slot.b, rnd = slot.a;
     int row = g * 3 + stroke;
     seen = 1.0;
-    if (g == 10) { // a colon dot: a tight ball, every fish circling its own shell the same way round
+    front = 0.0;
+    if (g == 10) { // a colon dot: a small ball, each fish at its own angle, shifting a little
         float ring = sqrt(hash(float(j) * 5.3 + 1.7));
-        float a = 6.28318 * slot.g + t * (0.75 + 0.25 * rnd);
+        float a = 6.28318 * slot.g + 0.35 * sin(t * (0.5 + 0.4 * rnd) + rnd * 30.0);
         vec2 ball = 0.5 * (along(row, 0.0) + along(row, 0.5));
-        // Those deep inside cross over more than they circle.
-        float lean = (1.0 - ring) * 2.0 * (r - 0.5);
-        return vec4(ball + 0.105 * ring * vec2(cos(a), sin(a)), -sin(a + lean), cos(a + lean));
+        float lie = 6.28318 * r + 0.5 * sin(t * 1.1 + rnd * 40.0);
+        return vec4(ball + 0.092 * ring * vec2(cos(a), sin(a)), cos(lie), sin(lie));
     }
     vec2 meta = pair(cell_at(48, row));
     float len = meta.x * 4.0;
@@ -53,6 +53,9 @@ vec4 in_glyph(int g, int j, float t, float speed, out float seen) {
     }
     float over = (fract(r * 23.0 + rnd) - 0.5) * 0.05;
     vec2 p = along(row, s);
+    // The 4's bar is in front, and the upright breaks where it goes behind.
+    if (g == 4 && stroke == 0) front = 1.0;
+    if (g == 4 && stroke == 1) seen *= smoothstep(HALF * 0.75, HALF * 1.35, abs(p.y - 0.68));
     vec2 d = along(row, s + 0.03) - along(row, s - 0.03);
     vec2 tangent = d / max(length(d), 1e-5);
     vec2 n = turn(tangent);
@@ -86,20 +89,20 @@ void main() {
 
     vec2 screen = f.screen.xy;
     vec2 box = f.clock.zw * screen;
-    float high = min(box.y, box.x / 3.0);
-    vec2 origin = f.clock.xy * screen + 0.5 * (box - vec2(3.0 * high, high)
+    float high = min(box.y, box.x / 3.08);
+    vec2 origin = f.clock.xy * screen + 0.5 * (box - vec2(3.08 * high, high)
 );
-    const float LEFT[4] = float[4](0.0, 0.66, 1.70, 2.38);
+    const float LEFT[4] = float[4](0.0, 0.70, 1.76, 2.46);
 
     int shift = 12 - 4 * place;
     int now = colon ? 10 : (int(f.own[14].x) >> shift) & 15, before = colon ? 10 : (int(f.own[14].y) >> shift) & 15;
-    vec2 corner = colon ? vec2(1.19, place == 0 ? -0.17 : 0.17) : vec2(LEFT[place], 0.0);
+    vec2 corner = colon ? vec2(1.23, place == 0 ? -0.17 : 0.17) : vec2(LEFT[place], 0.0);
     float t = f.own[2].x, speed = 0.060 * (1.0 + 0.8 * f.own[2].y);
     float delay = rnd2 * 0.34;
     float turned = f.own[3].x;
 
     vec2 at[2];
-    float fade = 1.0, seen = 1.0, shown = 1.0;
+    float fade = 1.0, seen = 1.0, shown = 1.0, front = 0.0;
     // A milling fish heads along its stroke; only one that is changing figure or fleeing needs a second look.
     bool moving = (now != before && turned < 1.0) || f.own[3].z < 2.5;
     vec2 milling = vec2(1.0, 0.0);
@@ -107,10 +110,10 @@ void main() {
         float later = float(k) * 0.07;
         float e = now == before ? 1.0 : smoothstep(0.0, 1.0, (turned + later * 0.6 - delay) / 0.66);
         vec2 p = vec2(0.31, 0.5);
-        float tk = t + later + (colon ? 3.7 * float(place) : 0.0), a_seen = 1.0, b_seen = 1.0;
-        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, tk, speed, a_seen); p = g.xy; milling = g.zw; }
-        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, tk, speed, b_seen); p = mix(g.xy, p, e); if (e <= 0.0) milling = g.zw; }
-        if (k == 0) seen = mix(b_seen, a_seen, e);
+        float tk = t + later + (colon ? 3.7 * float(place) : 0.0), a_seen = 1.0, b_seen = 1.0, a_front = 0.0, b_front = 0.0;
+        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, tk, speed, a_seen, a_front); p = g.xy; milling = g.zw; }
+        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, tk, speed, b_seen, b_front); p = mix(g.xy, p, e); if (e <= 0.0) milling = g.zw; }
+        if (k == 0) { seen = mix(b_seen, a_seen, e); front = mix(b_front, a_front, step(0.5, e)); }
         // The old figure breaks, streams round and gathers into the new one.
         float swirl = sin(3.14159265 * e);
         vec2 from = p - vec2(0.31, 0.5);
@@ -137,15 +140,15 @@ void main() {
         float total = 4.0 * mix(before <= 9 ? b : a, now <= 9 ? a : b, smoothstep(0.0, 1.0, turned));
         shown = step(float(j), float(per) * clamp(total / 2.55, 0.46, 1.0));
     }
-    // The few nearest are larger.
+    // `rnd` is also how near a fish swims: the near are larger and brighter and cover the far, a few larger still.
     float near = step(0.93, rnd);
-    float len = high * 0.084 * (0.80 + 0.42 * rnd2 * rnd2) * (1.0 + 0.32 * near) * (colon ? 0.86 : 1.0);
-    float deep_half = len * 0.135;
+    float len = high * 0.098 * mix(0.70, 1.18, rnd) * (0.90 + 0.22 * rnd2 * rnd2) * (1.0 + 0.16 * near) * (colon ? 0.82 : 1.0);
+    float deep_half = len * 0.100;
     float u = a0.z, side = a0.w * 2.0 - 1.0;
     // A card a little wider than the fish: its bend, shape and colours are drawn by the pixel.
     float beat = t * (9.0 + 5.0 * rnd) + rnd * 40.0;
     vec2 pixel = at[0] + heading * (0.5 - u) * len + up * side * deep_half * 1.45;
-    float z = (float(iid) / float(total) - 0.5) * 0.05;
+    float z = (rnd - 0.5) * 0.05 + front * 0.055;
     vec3 world = vec3((pixel.x / screen.x - 0.5) * aspect(), 0.5 - pixel.y / screen.y, z);
     // The camera stands off the window: what is off the glass is scaled so it lands where it was meant to.
     world.xy = mix(world.xy, f.eye.xy, z / f.eye.z);

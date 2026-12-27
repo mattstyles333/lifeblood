@@ -25,6 +25,13 @@ void main() {
     float shaft = smoothstep(0.42, 0.95, a * 0.6 + b * 0.55) * smoothstep(0.52, 0.0, at.y);
     float water = pow(smoothstep(0.66, -0.05, at.y), 1.7);
     vec3 col = day * (vec3(0.008, 0.130, 0.255) * water + vec3(0.075, 0.190, 0.245) * shaft * water);
+    // By night one faint cool beam falls from above the top right corner, in soft rays, and is black before the time.
+    vec2 from = vec2((at.x - 1.02) * aspect(), at.y + 0.07);
+    float away = length(from), lean = atan(-from.x, from.y);
+    float rays = grain(vec2(lean * 0.62 + t * 0.0022, 0.37)).r * 0.65 + grain(vec2(lean * 1.45 - t * 0.0031, 0.81)).g * 0.55;
+    float beam = exp(-(lean - 0.50) * (lean - 0.50) * 9.0) * (0.45 + 0.9 * smoothstep(0.38, 0.86, rays)) * exp(-away * 4.6);
+    float low = f.clock.z > 0.0 ? min(f.clock.y - 0.015, 0.44) : 0.44;
+    col += (1.0 - day) * vec3(0.230, 0.320, 0.380) * beam * smoothstep(low, low * 0.35, at.y);
     col += (hash(gl_FragCoord.x * 0.37 + gl_FragCoord.y * 1.91) - 0.5) / 255.0 * step(0.002, col.b);
     colour = vec4(max(col, 0.0), 0.0);
 }
