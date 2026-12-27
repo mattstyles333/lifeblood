@@ -206,7 +206,7 @@ fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
         vertices[at + 6] = (((d >> 16) & 0xffu32) * 256 + (d >> 24)).to_f32()
         vertices[at + 7] = ((c & 0xffu32) + piece.to_u32() * 256).to_f32()
     }
-    let out = 0u64
+    let made = Vec.with_capacity<u32>(WORKSHOP_INDICES.to_u64())
     let grid = 0u64
     let loose = 0u64
     for p in 0..WORKSHOP_GRID_END.len() {
@@ -226,17 +226,49 @@ fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
                     let d = a + down
                     let c = d + along
                     let six = if flip == 0 { [a, b, c, a, c, d] } else { [a, c, b, a, d, c] }
-                    for n in 0..6u64 { indices[out + n] = six[n] }
-                    out += 6
+                    for n in 0..6u64 { made.push(six[n]) }
                 }
             }
             grid += 1
         }
         while loose < WORKSHOP_LOOSE_END[p] {
-            for n in 0..3u64 { indices[out + n] = workshop_tri(loose * 3 + n) }
-            out += 3
+            for n in 0..3u64 { made.push(workshop_tri(loose * 3 + n)) }
             loose += 1
         }
+    }
+    // Each draw's triangles, the nearest first: what they cover is then never shaded.
+    let ranges = [(AT_HOME, LEN_HOME), (AT_FRONT, LEN_FRONT), (AT_GEARS, LEN_GEARS), (AT_DRUM, LEN_DRUM), (AT_SHELF, LEN_SHELF), (AT_NICHE, LEN_NICHE)]
+    for r in 0..6u64 {
+        let (first, count) = ranges[r]
+        nearest_first(made, first.to_u64(), count.to_u64(), mut indices)
+    }
+}
+
+/// How far from the front a triangle's nearest corner is, in 256 steps. A vertex's z is in its first word.
+priv fn depth_of(made: Vec<u32>, at: u64) -> u64 {
+    let near: f32 = -2.0
+    for n in 0..3u64 {
+        near = std.num.max(near, fixed(workshop_vertex(made[at + n].to_u64() * 5) >> 16))
+    }
+    std.num.clamp((1.2 - near) * 100.0, 0.0, 255.0).to_u64()
+}
+
+/// Writes the `count` indices from `first` into `indices` with their triangles ordered by depth: a counting sort, which
+/// leaves triangles of one depth as they were.
+priv fn nearest_first(made: Vec<u32>, first: u64, count: u64, mut indices: [u32]) {
+    let next = [0u64; 256]
+    for t in 0..count / 3 { next[depth_of(made, first + t * 3)] += 3 }
+    let sum = first
+    for i in 0..256u64 {
+        let here = next[i]
+        next[i] = sum
+        sum += here
+    }
+    for t in 0..count / 3 {
+        let at = first + t * 3
+        let d = depth_of(made, at)
+        for n in 0..3u64 { indices[next[d] + n] = made[at + n] }
+        next[d] += 3
     }
 }
 
