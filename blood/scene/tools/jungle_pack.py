@@ -17,11 +17,11 @@ import baked
 D = Path(sys.argv[1])
 ROOT = Path(__file__).resolve().parent.parent
 W, H, TALL, SIDE = 1080, 2340, 1700, 2048
-FRONT = ('creeper', 'hang', 'top_l', 'top_r', 'branch', 'low_l', 'fern', 'left')
+FRONT = ('creeper', 'hang', 'top_l', 'top_r', 'branch', 'low_l', 'fern')
 # pivot (art px), how far its far end swings (px), how it shifts with the lean (px)
 MOVE = {'creeper': ((560, -200), 5.0, -5), 'hang': ((600, 720), 5.0, -6), 'top_l': ((-120, -40), 4.0, -5),
         'top_r': ((1150, -40), 6.0, -8), 'branch': ((1200, 1250), 1.5, -4), 'low_l': ((-100, 1000), 5.0, -8),
-        'fern': ((-100, 1220), 3.0, -3), 'left': ((-140, 1150), 6.0, -11)}
+        'fern': ((-100, 1220), 3.0, -3)}
 
 
 def load(n):

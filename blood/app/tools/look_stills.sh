@@ -60,6 +60,7 @@ if [ "${1:-}" = --lock ]; then
     # Drawn 15 % larger and cut from the bottom left, which takes the red cable clear of the clock's last figure.
     shot world 5 0.55 0 0.882 "$floors" 0.696 0.068 1242x2691
     shot voyage 6 0.74 0 0.865 ""
+    shot jungle 13 0.74 0 0.466 "" 0.855 0.058
     du -cb "$out"/*.webp | tail -1
     exit 0
 fi

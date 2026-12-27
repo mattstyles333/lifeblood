@@ -49,7 +49,7 @@ def figures(text, places):
 m=figures(TEXT,PLACES); d=ImageDraw.Draw(m)
 for y in (526,660): d.ellipse(((540-27)*4,(y-27)*4,(540+27)*4,(y+27)*4),fill=255)
 a=np.asarray(m.resize((W,H),Image.LANCZOS),np.float32)/255
-FRONT=('creeper','hang','top_l','top_r','branch','low_l','fern','left')
+FRONT=('creeper','hang','top_l','top_r','branch','low_l','fern')
 # soft shadows of the near leaves lie on the figures, and the light across them is not even
 near=Image.fromarray((np.clip(sum(load(n)[...,3] for n in ('creeper','hang','top_l','top_r','fern')),0,1)*255).astype(np.uint8))
 shade=np.asarray(near.filter(ImageFilter.GaussianBlur(11)).transform((W,H),Image.AFFINE,(1,0,-14,0,1,-24)),np.float32)/255

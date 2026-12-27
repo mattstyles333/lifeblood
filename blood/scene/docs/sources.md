@@ -28,10 +28,11 @@ The sun, the stars and the ships are drawn by the code.
 - **Reference pictures** of real boards were looked at for material and light only. None is in the repo or the app.
 - Nothing needs a licence or a credit.
 
-## Jungle (a look study so far; nothing ships yet)
+## Jungle
 
 `tools/jungle_assets.py` downloads these, `tools/jungle_scene.py` renders them with our own modelled leaves
-(`tools/jungle_leaf.py`: outlines, veins, drops, fern, creeper; Blender, Cycles), and `tools/jungle_still.py` puts the still together. All are
+(`tools/jungle_leaf.py`: outlines, veins, drops, fern, creeper; Blender, Cycles), and `tools/jungle_still.py` puts the still together. The figures are Cast's face (`cast.ttf`, under the
+SIL Open Font Licence, `shaders/jungle-OFL.txt`). Everything downloaded is
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 | Taken | Used for | Source | Licence |

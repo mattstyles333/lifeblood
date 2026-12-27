@@ -29,7 +29,7 @@ def k_at(d):
     return (DIST + d) / DIST
 
 
-RIDES = {'mid_l', 'mid_c', 'mid_r', 'right', 'left', 'low_l', 'fern', 'creeper', 'branch'}
+RIDES = {'mid_l', 'mid_c', 'mid_r', 'right', 'low_l', 'fern', 'creeper', 'branch'}
 
 
 def P(px, py, d=0.0):
@@ -758,9 +758,6 @@ leaf((-30, -30, -0.55), (415, 405, -0.7), 560, STRIP[0], kind='monstera', varian
 layer('top_r', depth=-0.65, pivot=(1150, -40), sway=1.0, drip=True)
 leaf((1185, -10, -0.5), (750, 415, -0.8), 390, STRIP[4], variant=4, seed=24, curl=0.13, fold=0.2, wave=0.08, drops=80, stalk=120,
      glow=('shaft', 6.0), step=0.0055, tone=0.2, through=0.03, sheen=0.3)
-
-layer('left', depth=-1.3, pivot=(-140, 1150), sway=0.8, drip=True)
-leaf((-120, 1350, -1.4), (70, 850, -1.5), 280, STRIP[6], variant=5, seed=31, curl=0.15, drops=30, tone=0.6)
 
 layer('low_l', depth=-0.6, pivot=(-100, 1000), sway=0.8, drip=True)
 leaf((-40, 1020, -0.45), (450, 1420, -0.75), 420, STRIP[0], kind='monstera', variant=6, uneven=True, slits=7, holes=4, seed=32, curl=0.1,
