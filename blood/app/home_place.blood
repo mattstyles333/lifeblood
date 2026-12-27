@@ -71,7 +71,7 @@ pub struct Seat { pub feet: f32, pub tall: f32, pub across: f32 }
 
 /// Whether the look's time is an instrument they stand on: it is as large as the time's box lets it be, and it is the
 /// time with the clock off too.
-pub fn seated(theme: str) -> bool { theme == "nixie" || theme == "candles" || theme == "filings" }
+pub fn seated(theme: str) -> bool { theme == "nixie" || theme == "candles" || theme == "filings" || theme == "city" }
 
 /// Candles' place for them: on the front of the tray's iron rim at the right, clear of the last figure. The tray is
 /// placed as `scene/candles.blood` places it: art row 1340 on the box's foot, as wide as the window, moved up over its
@@ -105,13 +105,11 @@ priv fn magnet(c: next.Ctx, middle: f32) -> Seat {
 /// placed as `scene/nixie.blood` places it from the time's box, in art pixels of a window 1080 wide: it stands on the
 /// box's foot (row 1414), the bar's top is row 918, and they are 92 high with their middle at 992.
 pub fn seat<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<Seat> {
-    // City's window is placed like an instrument, but with the clock off its land needs no time.
-    let city = c.model.look.theme == "city"
-    if !city && !seated(c.model.look.theme) { return .None }
+    if !seated(c.model.look.theme) { return .None }
     let filings = c.model.look.theme == "filings"
     let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
     let .Some(r) = w.rect_of(box) else { return .None }
-    if city { return .Some(city_seat(c.width, c.height, r)) }
+    if c.model.look.theme == "city" { return .Some(city_seat(c.width, c.height, r)) }
     if c.model.look.theme == "candles" { return .Some(candles_seat(c.width, r)) }
     if filings { return .Some(magnet(c, r.y + 0.5 * r.h)) }
     let foot = r.y + r.h
