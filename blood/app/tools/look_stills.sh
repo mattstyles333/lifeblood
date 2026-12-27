@@ -85,7 +85,7 @@ mkdir -p "$out"
 # voyage-seat is Voyage from the pilot's seat.
 for look in ${looks:-signal land glass strand cast world voyage voyage-seat}; do
     # The hour each look is at its most itself.
-    case $look in strand | inside | deep | window) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
+    case $look in strand | inside | deep | window | nixie) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
     scene=$here/../../scene
     for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
     view=ship

@@ -270,6 +270,45 @@ def ice(m, layers):
                 ob = layers[k][-1]
                 ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 0.2) * m.U)
 
+def nixie(m, layers):
+    """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
+    paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
+    alu = m.principled("alu", base=(0.36, 0.33, 0.29), rough=0.36, metal=1.0)
+    slot = m.principled("slot", base=(0.015, 0.012, 0.01), rough=0.6)
+    for mat, scale, strength, deep_ in ((paint, 34.0, 1.0, 0.05), (alu, 90.0, 0.25, 0.012)):
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 5.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = strength
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 0.5 * math.sin(a * 61.0 + 1.0) * math.sin(a * 13.0) + 0.3 * math.sin(a * 173.0)
+
+    zt = heights()
+    rng = random.Random(16)
+    for k in range(4):
+        layers[k].append(m.revolve(f"panel{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=0.4, dome_wide=10.0), zt[k], paint, steps=1400))
+        layers[k].append(m.revolve(f"rim{k}", m.slab(RADII[k], zt[k] + 1.8, 4.0, 1.4, inner=RADII[k] - 9.0, dome_wide=0.0),
+                                   zt[k] + 1.8, alu, steps=1400, wave=worn))
+        for deg in ((104.0, 149.0), (121.0, 168.0), (96.0, 137.0), (112.0, 158.0))[k]:
+            a, r = math.radians(deg), RADII[k] - 24.0
+            head = m.revolve(f"screw{k}_{deg}", [(0.0, 0.0), (7.0, 0.0), (6.4, 2.6), (3.5, 3.6), (0.0, 3.8)], zt[k] + 0.4, alu, a0=0.0, a1=360.0, steps=40)
+            head.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 0.4) * m.U)
+            turn = rng.uniform(0.0, 180.0)
+            cut = m.revolve(f"slot{k}_{deg}", [(0.0, 0.0), (5.6, 0.0), (5.6, 0.7), (0.0, 0.7)], zt[k] + 4.2, slot, a0=turn - 9.0, a1=turn + 9.0, steps=4)
+            other = m.revolve(f"slot2{k}_{deg}", [(0.0, 0.0), (5.6, 0.0), (5.6, 0.7), (0.0, 0.7)], zt[k] + 4.2, slot, a0=turn + 171.0, a1=turn + 189.0, steps=4)
+            for ob in (cut, other):
+                ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 4.0) * m.U)
+            layers[k] += [head, cut, other]
+
+
 def deep(m, layers):
     """Deep's ledge turned on a lathe: dark basalt, wet, its edges worn and uneven."""
     stone = m.principled("basalt", rough=0.2, coat=0.7)
@@ -421,6 +460,10 @@ THEMES = {
                                      (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
                                      (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
             "gleam": (222, 240, 255)},
+    "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
+                                         (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
+                                         (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
+              "gleam": (255, 190, 120)},
     "jungle": {"build": jungle, "lights": [(135, 40, 34, 14, (0.82, 0.95, 0.70), 8.0, False), (150, 30, 12, 10, (0.90, 1.0, 0.75), 16, True),
                                            (105, 55, 34, 16, (0.62, 0.85, 0.55), 2.4, False), (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False),
                                            (135, -30, 55, 10, (0.70, 0.90, 0.60), 1.0, False)], "gleam": (206, 238, 176)},
@@ -449,6 +492,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
+                  "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
                   "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
