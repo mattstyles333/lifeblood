@@ -93,6 +93,8 @@ fn theme_pace(w: World) -> u32 {
         VOYAGE => if w.voyage.idle() { 20 } else { 30 }
         // Signals run at the full rate; with none on the way only the lamps drift.
         INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
+        // Sand creeps and lanterns walk: nothing moves faster than this shows.
+        DESERT => 20
         _ => 30
     }
 }

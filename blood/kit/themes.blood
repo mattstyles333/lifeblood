@@ -18,6 +18,8 @@ pub struct Place {
     column: f32 = 1.0, right: bool = true
     pet_across: f32 = 0.8, pet_feet: f32 = 0.4, pet_size: f32 = 0.65
     dock_dark: f32 = 0.7, search_dark: f32 = 0.75
+    // At large text, where given: the time's box, their feet, and where the words start, so that an ask has its room.
+    large_top: f32 = 0.0, large_foot: f32 = 0.0, large_feet: f32 = 0.0, large_words: f32 = 0.0
 }
 
 /// The place a theme has until it says otherwise: `at: Place { clock_foot: 0.4 }` in its row changes one number.
@@ -43,7 +45,7 @@ pub const THEMES: [ThemeRow; 16] = [
     ThemeRow { theme: .Window, wire: "window", kind: 9, still: 19, title: "Window", about: "The weather outside, through your window", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x0E141B, at: PLACE },
     ThemeRow { theme: .Deep, wire: "deep", kind: 10, still: 20, title: "Deep", about: "Jellyfish and a shoal in dark water", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x021019, at: PLACE },
     ThemeRow { theme: .Shore, wire: "shore", kind: 11, still: 21, title: "Shore", about: "A moonlit beach and its pools", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x14181E, at: PLACE },
-    ThemeRow { theme: .Desert, wire: "desert", kind: 12, still: 22, title: "Desert", about: "Dunes under an open sky", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x1C0F09, at: Place { clock_top: 0.25, clock_foot: 0.605, pet_across: 0.885, pet_feet: 0.53, pet_size: 0.30 } },
+    ThemeRow { theme: .Desert, wire: "desert", kind: 12, still: 22, title: "Desert", about: "Dunes under an open sky", group: .Places, stage: .Place, ready: true, days: true, ground: 0x000000, day_ground: 0x1C0F09, at: Place { clock_top: 0.25, clock_foot: 0.605, pet_across: 0.885, pet_feet: 0.53, pet_size: 0.30, large_top: 0.18, large_foot: 0.535, large_feet: 0.47, large_words: 0.48 } },
     ThemeRow { theme: .Jungle, wire: "jungle", kind: 13, still: 23, title: "Jungle", about: "Deep leaves, with things that glow", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x07110A, at: PLACE },
     ThemeRow { theme: .Volcano, wire: "volcano", kind: 14, still: 24, title: "Volcano", about: "Cooling crust with fire in the cracks", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x120A0A, at: PLACE },
     ThemeRow { theme: .Ice, wire: "ice", kind: 15, still: 25, title: "Ice", about: "Black ice, lit from below", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x0A121A, at: PLACE }

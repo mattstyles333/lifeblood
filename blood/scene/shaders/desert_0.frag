@@ -117,12 +117,20 @@ float veil(vec2 p, float time) {
 
 // ---- the stones
 
-int figure(int slot) {
-    int shift = 12 - 4 * slot;
-    float z = f.own[1].z;
-    int n = (int(z < 0.5 ? f.digits.y : f.digits.x) >> shift) & 15;
+// The figure a slot shows in a told time, -1 for none.
+int digit(float told, int slot) {
+    int n = (int(told) >> (12 - 4 * slot)) & 15;
     return n > 9 ? -1 : n;
 }
+
+int figure(int slot) { return digit(f.own[1].z < 0.5 ? f.digits.y : f.digits.x, slot); }
+
+// Whether this figure is on its way to another.
+bool turning(int i) { return f.own[1].z < 1.0 && i < 4 && digit(f.digits.y, i) != digit(f.digits.x, i); }
+
+// Where the minute's two fronts stand in worn()'s key: what wears the old figure away, and what uncovers the new one.
+float gone_at() { return f.own[1].z * 1.9 - 0.2; }
+float come_at() { return f.own[1].z * 1.9 - 0.75; }
 
 vec4 sprite(int n, vec2 q) {
     if (n < 0 || any(lessThan(q, vec2(0.5))) || any(greaterThan(q, SPRITE - 0.5))) return vec4(0.0);
@@ -135,6 +143,15 @@ float worn(vec2 q) {
     return (SPRITE.x - 30.0 - q.x) / 210.0 + 0.75 * (fbm(q / vec2(58.0, 30.0)) - 0.5);
 }
 
+// How much stone stands at q of figure i (n when it isn't turning): the shadows are cast by this.
+float stands(int i, int n, vec2 q) {
+    if (!turning(i)) return sprite(n, q).a;
+    float key = worn(q);
+    float was = sprite(digit(f.digits.y, i), q).a * smoothstep(gone_at() - 0.05, gone_at() + 0.05, key);
+    float now = sprite(digit(f.digits.x, i), q).a * (1.0 - smoothstep(come_at() - 0.18, come_at() + 0.05, key));
+    return max(was, now);
+}
+
 // How much of the sun the figures keep from a point of the sand at p.
 float shadow(vec2 p, float time) {
     vec3 sun = f.own[2].xyz;
@@ -142,7 +159,7 @@ float shadow(vec2 p, float time) {
     for (int i = 0; i < 6; i++) {
         int slot = i < 4 ? i : 4;
         int n = i < 4 ? figure(i) : (figure(0) < 0 && figure(1) < 0 ? -1 : 6 + i);
-        if (n < 0) continue;
+        if (n < 0 && !turning(i)) continue;
         float row = FEET[slot];
         if (p.y < row - 30.0) continue;
         float zr = CAM_Z - (row - HORIZON) * AWAY / FOCAL;
@@ -156,10 +173,10 @@ float shadow(vec2 p, float time) {
         float soft = 1.0 + 1.1 * t;
         if (abs(q.x - 0.5 * SPRITE.x) > 0.5 * SPRITE.x + soft || q.y < -soft || q.y > SPRITE.y + soft) continue;
         float cover = 0.0;
-        cover += sprite(n, q + vec2(-soft, soft * 0.5)).a + sprite(n, q + vec2(soft, -soft * 0.5)).a;
-        cover += sprite(n, q).a;
+        cover += stands(i, n, q + vec2(-soft, soft * 0.5)) + stands(i, n, q + vec2(soft, -soft * 0.5));
+        cover += stands(i, n, q);
         // under the sand the block carries on
-        if (q.y > 352.0) cover = max(cover, 3.0 * sprite(n, vec2(q.x, 350.0)).a);
+        if (q.y > 352.0) cover = max(cover, 3.0 * stands(i, n, vec2(q.x, 350.0)));
         most = max(most, cover / 3.0 * clamp(1.2 - t / 19.0, 0.0, 1.0));
     }
     return most;
@@ -205,7 +222,7 @@ void main() {
     float time = f.own[1].x;
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].z;
-    float fade = 1.0 - smoothstep(words - 170.0, words + 150.0, p.y + 0.02 * (540.0 - p.x));
+    float fade = 1.0 - smoothstep(words - mix(210.0, 170.0, DAY), words + mix(0.0, 150.0, DAY), p.y + 0.02 * (540.0 - p.x));
     if (p.y > BOTTOM || fade <= 0.0) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
 
@@ -288,26 +305,30 @@ void main() {
     // ragged front, and the new one is uncovered the same way behind it.
     vec2 stand = p - lean * vec2(1.0, 0.0);
     float z = f.own[1].z;
-    float gone = z * 1.9 - 0.2, come = z * 1.9 - 0.75; // where the two fronts stand, in the key below
+    float gone = gone_at(), come = come_at();
     for (int i = 0; i < 6; i++) {
         int slot = i < 4 ? i : 4;
         if (abs(stand.x - SLOT[slot]) > 0.5 * SPRITE.x) continue;
         vec2 q = stand - vec2(SLOT[slot] - 0.5 * SPRITE.x, FEET[slot] - FOOT);
-        int shift = 12 - 4 * min(i, 3);
-        bool turning = z < 1.0 && i < 4 && ((int(f.digits.x) >> shift) & 15) != ((int(f.digits.y) >> shift) & 15);
-        float key = turning ? worn(q) : 0.0;
-        for (int pass = 0; pass < (turning ? 2 : 1); pass++) {
+        bool turns = turning(i);
+        float key = turns ? worn(q) : 0.0;
+        for (int pass = 0; pass < (turns ? 2 : 1); pass++) {
             int n = i < 4 ? figure(i) : (figure(0) < 0 && figure(1) < 0 ? -1 : 6 + i);
             float left = 1.0;
-            if (turning) {
-                n = (int(pass == 0 ? f.digits.y : f.digits.x) >> shift) & 15;
-                if (n > 9) continue;
-                left = pass == 0 ? smoothstep(gone - 0.05, gone + 0.05, key) : 1.0 - smoothstep(come - 0.05, come + 0.05, key);
+            vec2 at_q = q;
+            if (turns) {
+                n = digit(pass == 0 ? f.digits.y : f.digits.x, i);
+                if (n < 0) continue;
+                left = pass == 0 ? smoothstep(gone - 0.05, gone + 0.05, key) : 1.0 - smoothstep(come - 0.18, come + 0.05, key);
+                // Just uncovered, the new stone's flanks are still ragged with sand along the wind: a straight side
+                // coming out first would read as a cut.
+                if (pass == 1) at_q.x += 34.0 * noise2(vec2(q.x / 26.0, q.y / 4.5))
+                    * exp(-max(come - key, 0.0) / 0.3) * (1.0 - smoothstep(0.85, 1.0, z));
             }
-            vec4 s = sprite(n, q);
+            vec4 s = sprite(n, at_q);
             float a = s.a * left;
             if (a <= 0.0) continue;
-            vec3 rock = stone_colour(s, n, q);
+            vec3 rock = stone_colour(s, n, at_q);
             // the glow of the sand comes back up into its foot, and blown sand whitens it there
             float low = smoothstep(120.0, 0.0, FEET[slot] - stand.y);
             rock += low * s.b * sand_colour(0.16, 0.0) * mix(0.3, 0.12, MOON);
@@ -321,7 +342,7 @@ void main() {
             float dust = smoothstep(80.0, 4.0, FEET[slot] - stand.y) * fbm(vec2((stand.x + time * 70.0) / 46.0, stand.y / 9.0));
             rock = mix(rock, sand_colour(0.14, 0.3), 0.4 * dust);
             // sand boils off the front that is wearing it
-            if (turning) rock = mix(rock, sand_colour(0.27, 0.3), 0.85 * exp(-abs(key - (pass == 0 ? gone : come)) / 0.045));
+            if (turns) rock = mix(rock, sand_colour(0.27, 0.3), 0.85 * exp(-abs(key - (pass == 0 ? gone : come)) / (pass == 0 ? 0.045 : 0.11)));
             c = mix(c, rock, a);
         }
     }
@@ -338,7 +359,9 @@ void main() {
             float dense = 0.0;
             for (int j = 0; j < 7; j++) {
                 float d = (float(j) + jitter) * 34.0;
-                vec2 from = q + vec2(d, d * 0.16 + 14.0 * (noise2(vec2(w.x / 90.0, w.y / 30.0)) - 0.5));
+                // each thread of sand takes it from a little aside, so no straight side of a stone is drawn twice
+                vec2 from = q + vec2(d + 44.0 * (noise2(vec2(w.y / 2.6, float(j) * 7.0)) - 0.5),
+                    d * 0.16 + 14.0 * (noise2(vec2(w.x / 90.0, w.y / 30.0)) - 0.5));
                 float key = worn(from);
                 float fresh = exp(-max(gone - key, 0.0) / 0.22) * step(key, gone + 0.02);
                 float bare = exp(-max(key - come, 0.0) / 0.10) * step(come - 0.02, key);

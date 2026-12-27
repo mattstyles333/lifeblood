@@ -39,6 +39,8 @@ private val MATERIALS = mapOf(
     "cast" to Material(TICK, CLICK, Hit(TICK, 0.3f, 55), 0.9f, 90),
     // A contact seating: a click and the snap right after it.
     "inside" to Material(TICK, CLICK, Hit(TICK, 0.55f, 12), 0.8f, 70),
+    // Dry sand under a finger: a soft grain and another after it.
+    "desert" to Material(TICK, LOW, Hit(TICK, 0.3f, 22), 0.7f, 90),
     // Wood: a dead knock in two parts.
     "world" to Material(LOW, CLICK, Hit(LOW, 0.8f, 18), 1f, 80),
     // Very light and sharp.
