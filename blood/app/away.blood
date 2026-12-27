@@ -281,9 +281,19 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         // be on them, so they go beside the page marks instead.
         let found = fit(c, std.num.max<f32>(at.x, 0.0), wide, meant, tall, false)
         if found is .Some(f) { if look.stage is .Cast && f.top < meant - 4.0 { found = .None } }
+        // In the Workshop and on the Voyage the place beside him is his desk or his ship: the beads may lie there, and
+        // their words go beside the page marks.
+        let apart = !said.is_empty() && look.stage is .World | .Voyage
         if found is .Some(f) {
-            group(mut v, look, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
-            return
+            if !apart {
+                group(mut v, look, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
+                return
+            }
+            if n > 0 {
+                v.stack("laid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    group(mut v, look, "", f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
+                }
+            }
         }
         // No room: the beads leave and only the words stay, left of the page marks, as small as that takes.
         if said.is_empty() { return }
