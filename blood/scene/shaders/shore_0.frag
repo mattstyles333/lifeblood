@@ -612,18 +612,23 @@ void main() {
         }
     }
 
-    // spray thrown up where the swell meets the foot of the point: it leaps, hangs and falls, then waits
+    // spray thrown up where the swell meets the foot of the point: a faint mist and fine drops that fly apart and are
+    // soon gone, then it waits
     {
-        float beat = TIME / 7.3, seed = floor(beat), age = fract(beat) / 0.42;
+        float beat = TIME / 7.3, seed = mod(floor(beat), 225.0), age = fract(beat) / 0.22;
         vec2 from = vec2(228.0 + 150.0 * hash(vec2(seed, 3.0)), 452.0) - f.own[0].zw * vec2(4.0, 2.0);
         vec2 d = p - from;
-        if (age < 1.0 && abs(d.x) < 90.0 && d.y < 12.0 && d.y > -110.0) {
-            float high = 62.0 * sin(age * 3.14159) + 8.0, wide = 14.0 + 40.0 * age;
+        if (age < 1.0 && abs(d.x) < 70.0 && d.y < 6.0 && d.y > -80.0) {
+            float high = 44.0 * sin(age * 3.14159) + 8.0, wide = 12.0 + 34.0 * age;
             vec2 q2 = vec2(d.x / wide, d.y / high);
-            float body = exp(-q2.x * q2.x * 1.6) * smoothstep(-1.25, -0.2, q2.y) * fall(-0.06, 0.18, q2.y);
-            float drops = noise(vec2(d.x / 3.0, d.y / 3.0 + age * 14.0) + seed) * 0.6 + noise(d / 9.0 - vec2(0.0, age * 6.0) * 2.0 + seed) * 0.4;
-            float much = body * smoothstep(0.42, 0.85, drops + 0.25 * body) * (1.0 - age * age);
-            c = mix(c, key_colour() * (0.30 + 1.2 * lit(p.x, p.y, 200.0)) + sky_fill(), clamp(much * 1.3, 0.0, 0.85));
+            float body = exp(-q2.x * q2.x * 1.8) * smoothstep(-1.3, -0.1, q2.y) * fall(-0.1, 0.12, q2.y);
+            // the drops ride the burst: their grid grows with it
+            vec2 u = q2 * vec2(10.0, 13.0), cell = floor(u);
+            float h = hash(cell + seed);
+            vec2 off = (fract(u) - 0.25 - 0.5 * vec2(hash(cell + seed + 3.1), h)) * vec2(wide / 10.0, high / 13.0);
+            float drop = fall(0.3, 1.5, length(off)) * step(0.45, h);
+            float much = body * (drop * 0.75 + 0.16 * noise(d / 9.0 + seed)) * (1.0 - age) * smoothstep(0.0, 0.12, age);
+            c = mix(c, key_colour() * (0.30 + 1.2 * lit(p.x, p.y, 200.0)) + sky_fill(), much);
         }
     }
 
