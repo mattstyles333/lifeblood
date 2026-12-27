@@ -104,11 +104,13 @@ fn Candles.frame(c: Candles, state: State, b: Boards, pet: Actor, mut out: Stage
     let t: f32 = out.shared.screen.z
     let width = std.num.max(out.shared.screen.x, 1.0)
     let high = out.shared.screen.y
-    // The tray is art rows 0 to 1300: as large as the window is wide, or as fits above the foot of the clock's box.
+    // The tray is art rows 0 to 1300, its far rim from row 180 and its near rim at 1060. It is as wide as the window
+    // wherever rows 150 to 1060 fit above the foot of the clock's box; a low box moves it up into the empty black over
+    // it first and only then makes it smaller (`candles_seat` in app/home_place.blood does the same).
     let box = out.shared.clock
     let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.6 * high }
-    let size = std.num.clamp(foot / 1340.0, 0.2, width / 1080.0)
-    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * size), y: foot - 1340.0 * size, z: 1.0 / size, w: if calm { 1.0 } else { 0.0 } }
+    let size = std.num.clamp(foot / 910.0, 0.2, width / 1080.0)
+    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * size), y: std.num.max(foot - 1340.0 * size, -150.0 * size), z: 1.0 / size, w: if calm { 1.0 } else { 0.0 } }
     let lean_x = std.num.clamp(c.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
     // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.

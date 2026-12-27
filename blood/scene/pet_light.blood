@@ -195,14 +195,14 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CANDLES_KIND {
-        // The candles to their left, low and warm, and nothing on the right.
+        // The candles to their left and before them, low and warm: enough on the face for the eyes to show.
         let day = 1.0 - night
         PetLight {
-            key: pet_toward(-1.0, 0.08, 0.02), rim: pet_toward(-0.75, 0.30, -0.55)
-            key_colour: pet_vec(math.Vec3.new(1.0, 0.46, 0.12).scale(1.0))
+            key: pet_toward(-0.70, 0.22, 0.68), rim: pet_toward(-0.75, 0.30, -0.55)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.52, 0.18).scale(1.7))
             rim_colour: pet_vec(math.Vec3.new(1.0, 0.40, 0.07).scale(0.4))
-            sky: pet_vec(math.Vec3.new(0.0008, 0.0006, 0.0006).lerp(math.Vec3.new(0.06, 0.08, 0.13), day))
-            ground: pet_vec(math.Vec3.new(0.003, 0.0012, 0.0005))
+            sky: pet_vec(math.Vec3.new(0.010, 0.007, 0.005).lerp(math.Vec3.new(0.07, 0.09, 0.14), day))
+            ground: pet_vec(math.Vec3.new(0.030, 0.012, 0.004))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == DESERT_KIND {

@@ -74,12 +74,13 @@ pub struct Seat { pub feet: f32, pub tall: f32, pub across: f32 }
 pub fn seated(theme: str) -> bool { theme == "nixie" || theme == "candles" || theme == "filings" }
 
 /// Candles' place for them: on the front of the tray's iron rim at the right, clear of the last figure. The tray is
-/// placed as `scene/candles.blood` places it: art row 1340 on the box's foot, as wide as the window or as fits above.
+/// placed as `scene/candles.blood` places it: art row 1340 on the box's foot, as wide as the window, moved up over its
+/// empty top rows where the box is low, and only then made smaller.
 /// The rim there is row 1008; they are 68 high with their middle at 950.
 priv fn candles_seat(width: f32, r: ui.Rect) -> Seat {
     let foot = r.y + r.h
-    let scale = std.num.clamp(foot / 1340.0, 0.067, width / 1080.0)
-    Seat { feet: foot - (1340.0 - 1008.0) * scale, tall: 68.0 * scale, across: 0.5 * (width - 1080.0 * scale) + 950.0 * scale }
+    let scale = std.num.clamp(foot / 910.0, 0.067, width / 1080.0)
+    Seat { feet: std.num.max(foot - 1340.0 * scale, -150.0 * scale) + 1008.0 * scale, tall: 68.0 * scale, across: 0.5 * (width - 1080.0 * scale) + 950.0 * scale }
 }
 
 /// Filings' magnet, from the middle of the time's box: the art is placed as `scene/filings.blood` places it, in art

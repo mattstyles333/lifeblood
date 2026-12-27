@@ -42,20 +42,31 @@ void main() {
     float time = seconds();
     float day = 1.0 - clamp(f.who.w, 0.0, 1.0);
     vec2 lean = f.own[1].xy;
-    vec3 ground = mix(vec3(0.0), vec3(0.0045, 0.0050, 0.0072), day);
-    vec3 c = ground;
+    // by day the room round the tray's picture is the picture's own blue, so that it fills the window
+    vec3 blue = textureLod(baked, (vec2(1080.0, BG_TOP) + vec2(4.0, 4.0)) / ART_SIZE, 0.0).rgb;
+    vec3 sky = blue * blue * BG_MOST;
+    vec3 c;
 
     // ---- the tray
     vec2 at = p - lean * vec2(2.0, 1.4);
     float whole = 0.0;
     for (int i = 0; i < 4; i++) whole += 0.25 * (flicker(i, 0) + flicker(i, 1)) * 0.5;
+    float lit = (0.55 + 0.45 * whole) * 1.15;
+    vec3 ground = sky * lit * day;
+    c = ground;
+    // What is below the foot of the clock's box fades away under the words, and the sides of a tray narrower than the
+    // window fade over an eighth of its width.
+    float foot = ((f.clock.z > 0.0 ? f.clock.y + f.clock.w : 0.6) * f.screen.y - f.own[0].y) * each;
+    float narrow = clamp((1.0 - f.screen.x * each / 1080.0) * 60.0, 0.0, 1.0);
+    float side = mix(1.0, smoothstep(0.0, 0.13 * f.screen.x * each, min(p.x, 1080.0 - p.x)), narrow);
     if (day > 0.0) at.y = max(at.y, 1.0); // the dusk goes on above the tray's picture
     if (inside(at, vec2(1080.0, BG_H))) {
         vec3 night = textureLod(baked, (vec2(0.0, BG_TOP) + at) / ART_SIZE, 0.0).rgb;
         vec3 dusk = textureLod(baked, (vec2(1080.0, BG_TOP) + at) / ART_SIZE, 0.0).rgb;
-        vec3 room = mix(night * night, dusk * dusk, day) * BG_MOST * (0.55 + 0.45 * whole);
-        float there = 1.0 - smoothstep(1195.0, BG_H - 4.0, at.y);
-        c = mix(ground, room * 1.15, there);
+        vec3 room = mix(night * night, dusk * dusk, day) * BG_MOST * lit;
+        float low = min(1195.0, foot - 40.0);
+        float there = (1.0 - smoothstep(low, min(BG_H - 4.0, foot + 100.0), at.y)) * side;
+        c = mix(ground, room, there);
         // the floor inside and between the figures stays dark
         float counter = 0.0;
         for (int i = 0; i < 4; i++) {
