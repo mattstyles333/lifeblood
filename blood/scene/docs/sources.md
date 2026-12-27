@@ -1,4 +1,6 @@
-# Pictures and code from elsewhere
+# Where each theme's art comes from
+
+One entry a theme: what was made here, what was taken from elsewhere and under what licence.
 
 ## Voyage's art (`host/art/`)
 
@@ -17,6 +19,14 @@ picture ships.
 | `rock.jpg`, `rock_a.jpg` | path traced by `tools/voyage_rock.py` from our own letter shapes (`tools/voyage_glyphs.json`); the tone is the LRO mosaic above | as above | as above |
 
 The sun, the stars and the ships are drawn by the code.
+
+## Inside
+
+- **The board** is modelled by `tools/inside/board.py` and lit by `tools/inside/bake.py` (Blender, Cycles). No scan,
+  photograph, texture or third-party model goes into it; part sizes and layout are our own.
+- **The ten figures** are drawn point by point in `tools/inside/glyphs.py`; no font.
+- **Reference pictures** of real boards were looked at for material and light only. None is in the repo or the app.
+- Nothing needs a licence or a credit.
 
 ## Vendored code
 

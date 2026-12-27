@@ -17,27 +17,40 @@ typedef struct StageShader {
 } StageShader;
 
 #include "cast_spv.h"
+#include "baked.h"
 #include "digits_cast.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
 #include "workshop_spv.h"
 
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
 // with. A kind without a row has no scene yet and is never built.
-#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H }
+#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0 }
+// The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
+#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art) }
+
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const uint8_t INSIDE_ART[] = {
+#embed "inside_art.bin"
+};
 
 static const struct {
     const StageShader *shaders;
     const uint8_t *digits;
     uint32_t digits_w, digits_h;
+    const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
+    size_t art_size;
 } KINDS[STAGE_KINDS] = {
     ROW(SCENE_STRAND, SHADERS_STRAND, STRAND),
     ROW(SCENE_CAST, SHADERS_CAST, CAST),
     ROW(SCENE_WORLD, SHADERS_WORKSHOP, WORKSHOP),
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
     ROW(SCENE_VOYAGE, SHADERS_VOYAGE, CAST),
+    // Inside's figures are its own, in its picture.
+    BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -231,6 +244,9 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
     memset(to + offsets[1], 0, baked);
+    if (KINDS[kind - SCENE_STRAND].art)
+        return baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, to + offsets[1], plan->tex_w,
+            plan->tex_h);
     if (!plan->tex_w || maps_late(g, kind)) return true;
     return kind == SCENE_VOYAGE ? maps_fill(to + offsets[1], baked)
         : scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);

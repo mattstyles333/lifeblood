@@ -133,6 +133,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Cast => cast()
         .World => world()
         .Voyage => voyage()
+        .Inside => inside(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
 }
@@ -304,6 +305,34 @@ priv fn place(of: ThemeRow, day: bool) -> Look {
     l.stage = of.stage
     l.days = of.days
     l.at = of.at
+    l
+}
+
+/// The phone's own board: panels of dark solder mask with square corners, the one button a gold contact, ivory words.
+/// Parts seat and stop. Red is for what needs the owner and nothing else.
+@budget(max_heap_allocs: 0)
+priv fn inside(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    let gold = rgb(0xD8A94F)
+    l.ink = rgb(0xF2EBDC)
+    l.soft = rgb(0xBDB29C)
+    l.accent = rgb(0xFF4A55)
+    l.fill = gold
+    l.on_fill = rgb(0x140E04)
+    l.live = l.ink
+    l.panel = if day { rgb(0x0F2119, 0.97) } else { rgb(0x0B120F, 0.97) }
+    l.edge = gold.with_alpha(0.20)
+    l.edge_w = 0.0
+    l.corner_panel = 3.0
+    l.corner_control = 0.0
+    l.underline = 1.0
+    l.press = token(0.08, 0.0, 0.18, 0.0)
+    l.r#move = token(0.32, 0.0, 0.26, 0.0)
+    l.sheet = token(0.38, 0.0, 0.30, 0.0)
+    l.enter = token(0.34, 0.0, 0.22, 0.0)
+    l.stagger_ms = 30.0
+    l.grow = 0.0
+    l.rise = 6.0
     l
 }
 
