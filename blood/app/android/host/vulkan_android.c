@@ -240,6 +240,11 @@ struct BloodAndroidRenderer {
     size_t text_run_scratch_bytes, text_byte_scratch_bytes, text_clip_scratch_bytes;
     BloodVkFrame frames[BLOOD_VK_FRAMES];
     uint64_t dropped_frames;
+    // The draw list on the screen, byte for byte; `last_valid` only after it was presented cleanly.
+    uint8_t *last_draw;
+    size_t last_draw_cap, last_draw_len;
+    bool last_valid;
+    uint64_t presents, repeats;
 };
 
 _Static_assert(BLOOD_VK_FRAMES == BLOOD_VK_TEXT_FRAMES, "frame slot count mismatch");
@@ -1831,6 +1836,13 @@ static void blood_vk_destroy(BloodAndroidRenderer *r) {
     free(r->text_byte_scratch);
     free(r->text_run_scratch);
     free(r->quad_scratch);
+    free(r->last_draw);
+#if defined(__ANDROID__)
+    if (r->presents) {
+        __android_log_print(ANDROID_LOG_INFO, BLOOD_VK_LOG_TAG, "frames presented %llu, repeats skipped %llu",
+            (unsigned long long)r->presents, (unsigned long long)r->repeats);
+    }
+#endif
     free(r);
 }
 
@@ -1902,6 +1914,7 @@ fail:
 static void blood_vk_resize(BloodAndroidRenderer *r, uint32_t w_px, uint32_t h_px, float scale) {
     if (r == NULL || r->device_lost || w_px == 0u || h_px == 0u || !isfinite(scale) || scale <= 0.0f) return;
     r->width_px = w_px; r->height_px = h_px; r->scale = scale; r->swapchain_dirty = true;
+    r->last_valid = false;
     if (r->text_pass != NULL && !r->text_disabled) blood_vk_text_set_scale(r->text_pass, scale);
 }
 
@@ -2031,6 +2044,49 @@ static bool vk_prepare_text(BloodAndroidRenderer *r, const IconRun *icons, uint3
     return blood_vk_text_prepare(r->text_pass, r->frame_index, merged, count + nr, text, len, slots, used, prep);
 }
 
+#define BLOOD_VK_LAST_DRAW_MAX (1024u * 1024u)
+
+typedef struct VkDrawPart {
+    const void *p;
+    size_t n;
+} VkDrawPart;
+
+// Whether these are the bytes kept from the last frame. When they are not, keeps them instead and
+// leaves `last_valid` off until that frame is on the screen. A list too big to keep never matches.
+static bool vk_same_draw(BloodAndroidRenderer *r, const VkDrawPart *parts, uint32_t count) {
+    size_t total = 0u;
+    for (uint32_t i = 0u; i < count; i++) {
+        if (parts[i].n > BLOOD_VK_LAST_DRAW_MAX - total || (parts[i].n && !parts[i].p)) {
+            r->last_valid = false;
+            r->last_draw_len = 0u;
+            return false;
+        }
+        total += parts[i].n;
+    }
+    bool same = total == r->last_draw_len;
+    size_t at = 0u;
+    for (uint32_t i = 0u; same && i < count; i++) {
+        same = !parts[i].n || memcmp(r->last_draw + at, parts[i].p, parts[i].n) == 0;
+        at += parts[i].n;
+    }
+    if (same) return r->last_valid;
+    r->last_valid = false;
+    r->last_draw_len = 0u;
+    if (total > r->last_draw_cap) {
+        uint8_t *grown = realloc(r->last_draw, total);
+        if (!grown) return false;
+        r->last_draw = grown;
+        r->last_draw_cap = total;
+    }
+    at = 0u;
+    for (uint32_t i = 0u; i < count; i++) {
+        if (parts[i].n) memcpy(r->last_draw + at, parts[i].p, parts[i].n);
+        at += parts[i].n;
+    }
+    r->last_draw_len = total;
+    return false;
+}
+
 static uint64_t blood_vk_present(
     BloodAndroidRenderer *r, const QuadInst *q, uint32_t nq, const TriInst *tri, uint32_t nt,
     const IconRun *icons, uint32_t ni, const TextRun *runs, uint32_t nr, const uint8_t *bytes,
@@ -2058,6 +2114,27 @@ static uint64_t blood_vk_present(
         r->device_lost = true;
         return 0uLL;
     }
+    // The same list over the same pictures is already on the screen: nothing to record, acquire or
+    // compose. A new size, surface, font set or image table draws again.
+    const uint64_t counts[9] = { nq, nt, ni, nr, nb, nl, nm, nc,
+                                 r->images != NULL ? r->images->generation : 0u };
+    const VkDrawPart parts[] = {
+        { counts, sizeof(counts) },
+        { q, (size_t)nq * sizeof(*q) },
+        { tri, (size_t)nt * sizeof(*tri) },
+        { icons, icons ? (size_t)ni * sizeof(*icons) : 0u },
+        { runs, runs ? (size_t)nr * sizeof(*runs) : 0u },
+        { bytes, bytes ? (size_t)nb : 0u },
+        { lines, (size_t)nl * sizeof(*lines) },
+        { images, (size_t)nm * sizeof(*images) },
+        { clips, clips ? (size_t)nc * sizeof(*clips) : 0u },
+    };
+    if (vk_same_draw(r, parts, (uint32_t)(sizeof(parts) / sizeof(parts[0]))) && !r->surface_lost &&
+        !r->swapchain_dirty && r->surface != VK_NULL_HANDLE && r->swapchain != VK_NULL_HANDLE) {
+        r->repeats++;
+        return 1uLL;
+    }
+    r->last_valid = false;
     VkResult rc = r->vk.WaitForFences(r->device, 1u, &f->in_flight, VK_TRUE, UINT64_MAX);
     if (rc != VK_SUCCESS) { vk_note_err(r, rc); goto drop; }
     if ((r->surface_lost || r->surface == VK_NULL_HANDLE || r->swapchain == VK_NULL_HANDLE || r->swapchain_dirty) &&
@@ -2185,6 +2262,8 @@ static uint64_t blood_vk_present(
         }
         r->dropped_frames++;
     }
+    r->presents++;
+    r->last_valid = !need_redraw;
 
     struct timespec t1 = { 0 };
     return (have_t0 && clock_gettime(CLOCK_MONOTONIC, &t1) == 0) ? vk_elapsed_us(t0, t1) : 1uLL;
@@ -2210,11 +2289,13 @@ static bool blood_vk_font_metrics(BloodAndroidRenderer *r, float size_pt, uint32
 static uint64_t blood_vk_dropped_frames(BloodAndroidRenderer *r) { return r != NULL ? r->dropped_frames : 0uLL; }
 
 static void blood_vk_set_fonts(BloodAndroidRenderer *r, struct BloodAndroidFonts *fonts) {
+    r->last_valid = false;
     blood_vk_text_set_fonts(r->text_pass, fonts);
 }
 
 static void blood_vk_set_images(BloodAndroidRenderer *r, const AndroidImages *images) {
     r->images = images;
+    r->last_valid = false;
 }
 
 static BloodAndroidRenderer *blood_vk_create(ANativeWindow *w, uint32_t width, uint32_t height, float scale) {

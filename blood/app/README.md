@@ -123,3 +123,9 @@ file is copied again:
 - `FIELD_GIVES_UP_DRAGS` is false, so `onInterceptTouchEvent` takes nothing. From 0.0.24 Blood takes a sideways drag
   off a focused field once the field's text can't scroll that way, for its own sliders. No screen here has one under a
   field, and the drag would no longer move the cursor, or anything else.
+
+One change of Opagent's own is in `android/host/vulkan_android.c`; keep it too. A draw list that is byte for byte the one
+already on screen (same counts, arrays, text bytes and image table generation) is not drawn again: `blood_vk_present`
+answers 1 without recording, acquiring or presenting. A resize (which every new window size goes through), new fonts, a
+new image table, a dirty swapchain or lost surface, or a frame that did not reach the screen cleanly all draw again.
+Teardown logs the two counts, `frames presented N, repeats skipped M`.
