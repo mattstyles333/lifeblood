@@ -30,6 +30,8 @@ priv const CLOCKWORK_KIND: u32 = 7
 priv const DESERT_KIND: u32 = 12
 /// `SCENE_NIXIE` of host/scene.h.
 priv const NIXIE_KIND: u32 = 16
+/// `SCENE_CANDLES` of host/scene.h.
+priv const CANDLES_KIND: u32 = 19
 /// `SCENE_ICE` of host/scene.h.
 priv const ICE_KIND: u32 = 15
 /// `SCENE_JUNGLE` of host/scene.h.
@@ -175,6 +177,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             rim_colour: pet_vec(math.Vec3.new(1.0, 0.36, 0.04).scale(1.8))
             sky: pet_vec(math.Vec3.new(0.010, 0.008, 0.007).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
             ground: pet_vec(math.Vec3.new(0.060, 0.022, 0.006))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == CANDLES_KIND {
+        // The candles to their left and a little behind, low and warm; next to nothing else.
+        let day = 1.0 - night
+        PetLight {
+            key: pet_toward(-0.90, 0.12, 0.42), rim: pet_toward(-0.75, 0.30, -0.55)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.50, 0.14).scale(1.05))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.42, 0.08).scale(1.5))
+            sky: pet_vec(math.Vec3.new(0.008, 0.006, 0.005).lerp(math.Vec3.new(0.07, 0.09, 0.14), day))
+            ground: pet_vec(math.Vec3.new(0.055, 0.022, 0.006))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == DESERT_KIND {

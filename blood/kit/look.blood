@@ -3,7 +3,7 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Nixie }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Nixie, Candles }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
@@ -141,6 +141,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Ice => ice(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
         .Nixie => nixie(theme_info(theme), day)
+        .Candles => candles(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
         .Window => window(theme_info(theme), day)
         _ => place(theme_info(theme), day)
@@ -494,6 +495,20 @@ priv fn nixie(of: ThemeRow, day: bool) -> Look {
     l.stagger_ms = 28.0
     l.grow = 0.0
     l.rise = 5.0
+    l
+}
+
+/// A dark room lit by wax: warm near-black panels with a soft edge of iron, cream words, flame amber for what is live.
+/// Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn candles(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF6E6CC)
+    l.soft = rgb(0xB9A489)
+    l.live = rgb(0xFFB347)
+    l.panel = if day { rgb(0x14141B, 0.97) } else { rgb(0x0E0A07, 0.97) }
+    l.edge = rgb(0xC79A66, 0.20)
+    l.grow = 0.0
     l
 }
 
