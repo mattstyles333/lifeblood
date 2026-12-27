@@ -11,7 +11,7 @@
 // red the beacon is, how much shows behind a page. own[5]: the battery's share for the outer suburbs.
 layout(location = 0) out vec4 colour;
 
-const float PLACES[4] = float[](138.0, 350.0, 730.0, 942.0);
+const float PLACES[4] = float[](130.0, 338.0, 736.0, 950.0);
 const float MID_V = 568.0, FRAME_TOP = 660.0, FRAME_H = 760.0;
 const vec2 CELL_ = vec2(250.0, 380.0), LAND = vec2(-60.0, -40.0);
 

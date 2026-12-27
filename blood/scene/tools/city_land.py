@@ -22,8 +22,8 @@ from PIL import Image
 # The canvas: art px -60..1140 across, -40..1160 down.
 LEFT, TOP, W, H = -60, -40, 1200, 1200
 # Figures: each place's middle, their middle down, their size, and the cell each is baked in.
-PLACES = [138.0, 350.0, 730.0, 942.0]
-MID_V, DIGIT_W, DIGIT_H = 568.0, 156.0, 290.0
+PLACES = [130.0, 338.0, 736.0, 950.0]
+MID_V, DIGIT_W, DIGIT_H = 568.0, 144.0, 290.0
 CELL_W, CELL_H = 250, 380
 COLON = [(540.0, 514.0), (536.0, 633.0)]
 HORIZON, FOCAL = -260.0, 1380.0
@@ -423,6 +423,24 @@ def turned(at, u, v):
     return x + (u * math.cos(a) - v * math.sin(a)) * TEXTURE, y + (u * math.sin(a) + v * math.cos(a)) * TEXTURE
 
 
+def built_up(photo, first, u, v, ss):
+    """A quarter's streets at art places (u, v); where it has a flat stretch (a park, a yard, bare brown ground),
+    other quarters' streets take its place."""
+    out, have = None, None
+    for k in (0, 17, 31, 43):
+        px, py = turned(photo.quarters[(first + k) % len(photo.quarters)], u, v)
+        c = district(photo, px, py)
+        lum = c[::ss, ::ss] @ np.array((0.3, 0.55, 0.15))
+        lamps = blur(np.abs(lum - blur(lum, 2.5)), 7.0)
+        here = np.repeat(np.repeat(smooth(0.045, 0.095, lamps), ss, 0), ss, 1)[..., None]
+        if out is None:
+            out, have = c, here
+        else:
+            add = here * (1 - have)
+            out, have = out * (1 - add) + c * add, have + add
+    return out
+
+
 def figure(photos, place, d):
     """A district shaped as figure `d`: a stretch of Istanbul's densest streets, the stroke wide of them, its edge
     fraying street by street into the dark. Returns its light in its own cell and the order its blocks come on."""
@@ -442,14 +460,17 @@ def figure(photos, place, d):
     for q, s in lines:
         dist = np.minimum(dist, near_line(u, v, q)[2])
     warp = Noise(int(rng.integers(1 << 30)))
-    ragged = (fbm(warp, u / 11.0, v / 11.0, 3) - 0.5) * 15.0
-    px, py = turned(photo.quarters[(place * 13 + d * 3) % len(photo.quarters)], u - cu, v - cv)
-    town_ = district(photo, px, py)
+    ragged = (fbm(warp, u / 14.0, v / 14.0, 3) - 0.5) * 8.0
+    first = (place * 13 + d * 3) % len(photo.quarters)
+    town_ = built_up(photo, first, u - cu, v - cv, ss)
     lum = town_ @ np.array((0.3, 0.55, 0.15))
-    body = 1 - smooth(HALF - 5.0, HALF + 5.0, dist + ragged)
-    # past the edge only its brighter streets run on
-    fringe = smooth(0.28, 0.55, lum) * (1 - smooth(HALF + 4.0, HALF + 17.0, dist + ragged * 0.5)) * 0.7
-    out = town_ * np.maximum(body, fringe)[..., None]
+    # the edge thins: blocks go dark first, then only the streets and their lamps run on, fainter and fainter
+    at = dist + ragged
+    out_ = smooth(HALF - 12.0, HALF + 4.0, at)
+    street = smooth(0.14, 0.52, lum)
+    inner = (1 - 0.75 * out_) * (1 - out_ * (1 - street))
+    fringe = street * (1 - smooth(HALF - 3.0, HALF + 9.0, at)) * 0.42
+    out = town_ * np.maximum(inner * (1 - smooth(HALF + 1.0, HALF + 7.0, at)), fringe)[..., None]
     out = out.reshape(CELL_H, ss, CELL_W, ss, 3).mean((1, 3))
     light = halo(to_light(out), 0.4)
     # the edges of the cell give nothing, so no square is ever seen
