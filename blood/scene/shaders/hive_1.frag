@@ -50,7 +50,8 @@ vec4 figure(int k, float t, bool draining) {
     vec4 c = mix(none, full, honey);
     c.rgb *= 0.74 + 0.26 * level;
     // the lit lip of the surface
-    c.rgb += vec3(0.42, 0.23, 0.03) * where.a * moving * exp(-pow((down - surface - 0.02) / 0.085, 2.0));
+    float lip = (down - surface - 0.02) / 0.085;
+    c.rgb += vec3(0.42, 0.23, 0.03) * where.a * moving * exp(-lip * lip);
     return c;
 }
 
