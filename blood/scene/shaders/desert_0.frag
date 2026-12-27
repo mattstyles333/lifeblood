@@ -130,7 +130,8 @@ bool turning(int i) { return f.own[1].z < 1.0 && i < 4 && digit(f.digits.y, i) !
 
 // Where the minute's two fronts stand in worn()'s key: what wears the old figure away, and what uncovers the new one.
 float gone_at() { return f.own[1].z * 1.9 - 0.2; }
-float come_at() { return f.own[1].z * 1.9 - 0.75; }
+// It hurries over the last of the way, so that no sliver at the far side is left to pop in when the minute is done.
+float come_at() { return f.own[1].z * 1.9 - 0.75 + 0.5 * smoothstep(0.7, 1.0, f.own[1].z); }
 
 vec4 sprite(int n, vec2 q) {
     if (n < 0 || any(lessThan(q, vec2(0.5))) || any(greaterThan(q, SPRITE - 0.5))) return vec4(0.0);
