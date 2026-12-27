@@ -540,6 +540,6 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
         beans: beans.to_u32()
         tubes: std.num.min(l.tubes, 64 - l.solids).to_u32()
         eggs: eggs.to_u32()
-        mirror: if kind == GLASS { 1 } else { 0 }
+        mirror: if kind == GLASS || kind == 15u32 { 1 } else { 0 }
     }
 }

@@ -28,6 +28,7 @@ typedef struct StageShader {
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "deep_spv.h"
+#include "ice_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
@@ -47,6 +48,9 @@ static const uint8_t CLOCKWORK_ART[] = {
 };
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
+};
+static const uint8_t ICE_ART[] = {
+#embed "ice_art.bin"
 };
 static const uint8_t JUNGLE_ART[] = {
 #embed "jungle_art.bin"
@@ -75,6 +79,8 @@ static const struct {
     BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
+    // Black ice's figures are bubbles, placed by its packer.
+    BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),

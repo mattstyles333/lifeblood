@@ -117,7 +117,7 @@ void main() {
             // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
             back = vec3(0.0);
         } else {
-            back = (scene == DEEP ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
+            back = (scene == DEEP || scene == 15 ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
         vec3 lit = srgb(back) * inside;
         if (dark < 0.006 && lit.g + lit.r < 0.008) discard;
@@ -227,6 +227,10 @@ void main() {
         c *= 1.0 + 0.55 * grain;
         c *= 0.92;
     }
+    const int ICE = 15; // Black ice: matt and deep red in every light, and his own shape faint in the ice
+    if (scene == ICE && ink.w <= 0.55 && ink.r > 4.0 * ink.g)
+        c = vec3(0.19, 0.006, 0.004) * (0.22 + 1.05 * wrap) * (0.55 + 0.45 * clamp(sky_open, 0.0, 1.0))
+            * (0.92 + 0.16 * noise(at.xy * 29.0 + at.z * 13.0));
     // Jungle: his red stays deep and matt, with a little green thrown up from the moss.
     if (scene == JUNGLE && ink.r > 4.0 * ink.g)
         c = vec3(0.30, 0.0035, 0.006) * (0.16 + 0.62 * wrap + 0.2 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open) * (1.0 - 0.4 * f.scene.y)
@@ -240,6 +244,8 @@ void main() {
     if (mirrored > 0.5) { // the floor's soft, fading likeness of him, over before the page marks
         alpha = 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y);
         // (on the watch: only what the screw under him is wide enough to hold)
+        // on the ice: dim, and lost the farther it falls
+        if (scene == 15) alpha = 0.85 * exp(at.y * 1.7) * (0.8 + 0.4 * noise(at.xy * vec2(9.0, 60.0)));
         if (scene == WATCH) alpha = 0.20 * smoothstep(-0.55, -0.02, at.y) * smoothstep(1.1, 0.5, abs(at.x));
         if (alpha < 0.004) discard;
     }
