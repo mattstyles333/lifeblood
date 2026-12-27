@@ -272,6 +272,9 @@ pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
     }
 }
 
+/// Whether pictures of this page's are wanted: the drawer's plates make room for them.
+pub fn pictures(s: State) -> bool { !s.asked.is_empty() }
+
 priv fn film_key(i: u64) -> str {
     let .Some(t) = tile(i) else { return "auto" }
     next.theme_wire(t)
