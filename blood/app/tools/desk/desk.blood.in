@@ -191,7 +191,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys
     done = true
     let out = "DESK_TOLD"
     out.push(" stage")
-    for i in 0u64..86u64 { out.push(" ${f.staged[i]}") }
+    for i in 0u64..88u64 { out.push(" ${f.staged[i]}") }
     out.push("\nDESK_TOLD panels")
     let told = if f.told_panels > 48 { 0u64 } else { f.told_panels }
     for i in 0u64..told { out.push(" ${f.panels[i]}") }

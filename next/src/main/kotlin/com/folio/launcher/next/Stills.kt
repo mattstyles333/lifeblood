@@ -24,16 +24,23 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
     }
 
     private fun batch(names: String): ByteArray {
-        val found = names.split(' ').mapNotNull { name ->
+        val wanted = names.split(' ')
+        // The host keeps them beside the icons in 16 MiB: many looks are decoded smaller.
+        val width = if (wanted.size > 8) SMALL_WIDTH else WIDTH
+        val height = width * HEIGHT / WIDTH
+        val found = wanted.mapNotNull { name ->
             val extra = name.removePrefix("extra_").takeIf { it != name }
-            val id = if (extra == null) NAMES.indexOf(name) + 1 else EXTRAS.indexOf(extra).let { if (it < 0) 0 else FIRST_EXTRA + it }
+            val id = if (extra == null) look(name) else EXTRAS.indexOf(extra).let { if (it < 0) 0 else FIRST_EXTRA + it }
             if (id == 0) return@mapNotNull null
             val path = if (extra == null) "looks/$name.webp" else "extras/$extra.webp"
             runCatching { assets.open(path).use(BitmapFactory::decodeStream) }.getOrNull()
-                ?.let { id to if (extra == null) it.scale(WIDTH, HEIGHT) else cut(it, EXTRA_WIDTH, EXTRA_HEIGHT) }
+                ?.let { id to if (extra == null) it.scale(width, height) else cut(it, EXTRA_WIDTH, EXTRA_HEIGHT) }
         }
         return IconBook.write(found.map { it.first }, found.map { it.second })
     }
+
+    /** A look's still has the id its row gives it; "Day and night" is 7. */
+    private fun look(name: String): Int = if (name == "auto") AUTO else Theme.entries.firstOrNull { it.wire == name }?.still ?: 0
 
     /** The middle of [picture] in the shape wanted, at that size. */
     private fun cut(picture: Bitmap, width: Int, height: Int): Bitmap {
@@ -43,19 +50,22 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
     }
 
     private companion object {
-        /** In the order of the ids: `still_of` in settings.blood. */
-        val NAMES = listOf("signal", "land", "glass", "strand", "cast", "world", "auto", "voyage")
+        /** "Day and night"; the looks' ids are in `blood/kit/themes.blood`. */
+        const val AUTO = 7
+
+        /** Where the ids of Extras' pictures begin, under the new looks' 17. */
+        const val FIRST_EXTRA = 9
 
         /** `settings_extras.KEYS`, numbered from `settings_extras.FIRST_STILL`. */
         val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience")
-        const val FIRST_EXTRA = 64
 
         /** 2.75 to 1, the page's width by 120 pt; eight are about 5 MB. `icons.blood` refuses a side over `SIDE`. */
         const val EXTRA_WIDTH = 660
         const val EXTRA_HEIGHT = 240
 
-        /** Eight of these fit in what the icons leave of the host's 16 MiB. */
+        /** Eight of these fit in what the icons leave of the host's 16 MiB, and sixteen of the small. */
         const val WIDTH = 250
         const val HEIGHT = 542
+        const val SMALL_WIDTH = 180
     }
 }

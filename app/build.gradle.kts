@@ -125,8 +125,10 @@ android {
 
 androidComponents {
     val libraries = bloodLibraries(sdkComponents.sdkDirectory)
+    val themes = themeList()
     onVariants {
         for (library in libraries) it.sources.jniLibs?.addGeneratedSourceDirectory(library, BloodLibrary::output)
+        it.sources.kotlin?.addGeneratedSourceDirectory(themes, ThemeList::output)
     }
 }
 

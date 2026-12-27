@@ -15,6 +15,15 @@ pub const STRAND: u32 = 3
 pub const CAST: u32 = 4
 pub const WORKSHOP: u32 = 5
 pub const VOYAGE: u32 = 6
+pub const CLOCKWORK: u32 = 7
+pub const INSIDE: u32 = 8
+pub const WINDOW: u32 = 9
+pub const DEEP: u32 = 10
+pub const SHORE: u32 = 11
+pub const DESERT: u32 = 12
+pub const JUNGLE: u32 = 13
+pub const VOLCANO: u32 = 14
+pub const BLACK_ICE: u32 = 15
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
 priv const WORLD_ROOM: u64 = 16384
@@ -23,6 +32,11 @@ priv const FRAME_ROOM: u64 = 1024
 priv const SPEED: f32 = 2.4
 /// After a pause or a stall the world carries on; it doesn't jump.
 priv const LONGEST_STEP: f32 = 0.1
+/// Seconds to come to a rest, and to get going again.
+priv const WIND_DOWN: f32 = 2.0
+priv const WIND_UP: f32 = 0.6
+/// Frames a second while it runs down.
+priv const WINDING: u32 = 30
 /// The water's clock wraps here. Its waves all turn a whole number of times in it.
 priv const RIPPLE_WRAP: f32 = 62.831853
 /// A vsync this close to the due time counts as on time.
@@ -44,7 +58,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene, `LAND` to `VOYAGE`.
+    /// Which scene, `LAND` to `BLACK_ICE`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -88,6 +102,8 @@ pub struct World {
     workshop: Workshop
     voyage: Voyage
     air: Air
+    /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
+    tempo: f32
 }
 
 /// One frame for the shaders. Mirrors the `Frame` block in `shaders/common.glsl`.
@@ -154,11 +170,7 @@ fn advance(mut w: World, dt: f32) {
     w.air.advance(dt)
     if w.hand.shows(SIGNAL) { w.signal.advance(s, dt) }
     if w.hand.shows(GLASS) { w.glass.advance(s, dt) }
-    if w.hand.shows(STRAND) || w.hand.shows(CAST) || w.hand.shows(WORKSHOP) || w.hand.shows(VOYAGE) { w.boards.advance(s, dt) }
-    if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
-    if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
-    if w.hand.shows(WORKSHOP) { w.workshop.advance(s, w.boards, dt) }
-    if w.hand.shows(VOYAGE) { w.voyage.advance(s, w.boards, dt) }
+    theme_advance(mut w, dt)
     if !w.hand.shows(LAND) { return }
     w.wind.advance(dt)
     w.wind.light_lamps(s.agents, dt)
@@ -176,25 +188,10 @@ fn settle(mut w: World) {
     w.pointer_x = Follow {}
     w.pointer_y = Follow {}
     w.air.settle()
+    if s.kind >= STRAND { theme_settle(mut w, s.kind); return }
     match s.kind {
         SIGNAL => w.signal.settle(s)
         GLASS => w.glass.settle(s)
-        STRAND => {
-            w.boards.settle(s)
-            w.strand.settle(s, w.boards)
-        }
-        CAST => {
-            w.boards.settle(s)
-            w.cast.settle(s, w.boards)
-        }
-        WORKSHOP => {
-            w.boards.settle(s)
-            w.workshop.settle(s, w.boards)
-        }
-        VOYAGE => {
-            w.boards.settle(s)
-            w.voyage.settle(s, w.boards)
-        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = s.agents.to_f32()
@@ -205,25 +202,10 @@ fn settle(mut w: World) {
 
 /// Makes a scene that wasn't on show ready to be.
 fn enter(mut w: World, kind: u32) {
+    if kind >= STRAND { theme_settle(mut w, kind); return }
     match kind {
         SIGNAL => w.signal.enter(w.state)
         GLASS => w.glass.enter(w.state)
-        STRAND => {
-            w.boards.settle(w.state)
-            w.strand.settle(w.state, w.boards)
-        }
-        CAST => {
-            w.boards.settle(w.state)
-            w.cast.settle(w.state, w.boards)
-        }
-        WORKSHOP => {
-            w.boards.settle(w.state)
-            w.workshop.settle(w.state, w.boards)
-        }
-        VOYAGE => {
-            w.boards.settle(w.state)
-            w.voyage.settle(w.state, w.boards)
-        }
         _ => {
             w.wind = Wind.new()
             w.wind.lamps.x = w.state.agents.to_f32()
@@ -332,6 +314,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         workshop: Workshop.new()
         voyage: Voyage.new()
         air: Air.new()
+        tempo: 1.0
     }
     1
 }
@@ -345,7 +328,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > VOYAGE { s.kind = LAND }
+    if s.kind > BLACK_ICE { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
@@ -366,7 +349,23 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     1
 }
 
-/// Decides what to do with the vsync at `now_ns` and moves the world if a frame is due. `fps` is the frame limit.
+/// Something waits for the owner. Only the stage looks are told when it has been answered (`STRAND` and after).
+priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs != 0 }
+
+/// The frames a second this look needs for its own motion, when no hand is on it and nothing has just happened: the
+/// slowest at which it looks the same.
+@export("scene_world_pace")
+pub fn world_pace(w: World) -> u32 {
+    let a = w.air
+    // Falling drops, music and a waiting ask are quick enough to need it all.
+    if a.rain > 0.02 || a.snow > 0.02 || a.play > 0.02 || a.wind > 0.3 || asked(w) || w.hand.from != NONE {
+        return 30
+    }
+    theme_pace(w)
+}
+
+/// Decides what to do with the vsync at `now_ns` and moves the world if a frame is due. `fps` is the frame limit; 0 asks
+/// for a rest: time runs down to a still, then `REST`. Nothing rests while something waits for the owner.
 @export("scene_world_step")
 pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     if w.state.calm != 0 {
@@ -376,10 +375,14 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         return DRAW
     }
     go_on(mut w)
-    let period: u64 = 1_000_000_000 / std.num.clamp(fps, 1, 240).to_u64()
+    let stopping = fps == 0 && !asked(w) && w.hand.from == NONE
+    let rate = if fps == 0 { WINDING } else { fps }
+    let period: u64 = 1_000_000_000 / std.num.clamp(rate, 1, 240).to_u64()
+    if stopping && w.started != 0 && w.stale == 0 && w.tempo <= 0.0 { return REST }
     if w.started == 0 {
         // The first frame after a start or a rest: the camera is where it was left, the light is already right.
         w.started = 1
+        w.tempo = if stopping { 0.0 } else { 1.0 }
         w.light = light_of(w.state)
         w.signal.inks = inks_of(w.state)
         w.last_ns = now_ns
@@ -391,11 +394,18 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.last_ns = now_ns
         w.due_ns = now_ns
     }
-    if now_ns + EARLY_NS < w.due_ns { return WAIT }
+    // A quicker limit than the last frame's counts from that frame: a touch never waits out a slow frame's time.
+    let due = std.num.min(w.due_ns, w.last_ns + period)
+    if now_ns + EARLY_NS < due { return WAIT }
     let dt = (now_ns - w.last_ns).to_f32() / 1.0e9
-    w.due_ns = std.num.max(w.due_ns + period, now_ns)
+    w.due_ns = std.num.max(due + period, now_ns)
     w.last_ns = now_ns
-    advance(mut w, std.num.min(dt, LONGEST_STEP))
+    // By a frame's time at most: after a rest `dt` is the whole rest.
+    let turn = std.num.min(dt, 0.05)
+    w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
+    if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
+    let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)
+    advance(mut w, std.num.min(dt, LONGEST_STEP) * ease)
     DRAW
 }
 
@@ -451,13 +461,7 @@ pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
     } else if w.state.kind == GLASS {
         w.glass.touch(wide, across, down)
     } else if w.state.kind >= STRAND {
-        w.boards.touch(across, down)
-        match w.state.kind {
-            STRAND => w.strand.touch(wide, across, down)
-            CAST => w.cast.touch(wide, across, down)
-            VOYAGE => w.voyage.touch(wide, across, down)
-            _ => w.workshop.touch(wide, across, down)
-        }
+        theme_touch(mut w, wide, across, down)
     } else {
         let at = land_look(w)
         let tall = std.f32.tan(LAND_VIEW * 0.5)

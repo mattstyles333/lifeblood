@@ -1,5 +1,9 @@
 package com.folio.launcher.next
 
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -10,6 +14,7 @@ import android.view.Choreographer
 import android.view.Surface
 import com.folio.launcher.telemetry.Telemetry
 import java.util.concurrent.CountDownLatch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The longest step of building ahead since the process began. Scene threads write it. */
@@ -67,6 +72,8 @@ class SceneLoop(
     private val renew: () -> Unit,
     /** Told the kind whose picture is on screen, [NO_PICTURE] while there is none, on the scene thread or the main one. */
     private val drew: (Int) -> Unit,
+    /** For picking the phone up, which wakes a rest. */
+    private val sensors: SensorManager?,
 ) {
     private val thread = HandlerThread("Scene", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -128,8 +135,18 @@ class SceneLoop(
     private var ambience: FloatArray? = null
     private var ambienceStale = false
     private var stirredNs = Long.MIN_VALUE / 2
-    // When something was last told or touched: at rest the scene runs at 60 for a while after it, then slower.
-    private var toldNs = System.nanoTime()
+    // A stir (a touch, the phone picked up, an agent) keeps the pictures moving for a good while; a tick (the minute, a
+    // change in what is shown) only long enough to show it. Then the scene rests.
+    private var stirNs = System.nanoTime()
+    private var tickNs = stirNs
+    private var always = false
+    private var charging = false
+    /** Under [LOW] percent and not charging. */
+    private var flat = false
+    // Seconds each kind has been on show, and what has been reported of it already.
+    private val showNs = LongArray(SceneFigures.KINDS)
+    private var sinceNs = 0L
+    private val told = Array(SceneFigures.KINDS) { LongArray(3) }
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -137,6 +154,7 @@ class SceneLoop(
     private var sentFps = 0
     private var voted = 0f
     private var scheduled = false
+    private var later = false
 
     // How the frames are running.
     private var lastNs = 0L
@@ -212,7 +230,11 @@ class SceneLoop(
         handler.post {
             if (now == shown) return@post
             shown = now
-            if (!now) {
+            if (now) {
+                sinceNs = System.nanoTime()
+                stir()
+            } else {
+                spent()
                 // Back on screen the scene has finished any change of kind at once.
                 onShow = false
                 crossing = false
@@ -226,7 +248,7 @@ class SceneLoop(
                 prepareSoon()
             } else {
                 stop()
-                measured().forEach { Telemetry.event("scene.smoothness", it) }
+                report()
                 handler.postDelayed(away, AWAY_MS)
             }
         }
@@ -241,10 +263,33 @@ class SceneLoop(
         handler.post {
             if (day == this.day && calm == this.calm && !stateStale) return@post
             if (this.calm && !calm) prepareSoon()
+            // The minute's tick changes only the time of day: that alone doesn't start the wait for a rest again.
+            if (calm != this.calm) stir() else tick()
             this.day = day
             this.calm = calm
             stateStale = true
-            told()
+            ask()
+        }
+    }
+
+    /** The owner's "Moving pictures": [on] never rests while there is battery and the phone is cool. */
+    fun always(on: Boolean) {
+        handler.post {
+            if (on == always) return@post
+            always = on
+            stir()
+            ask()
+        }
+    }
+
+    /** [level] in percent. */
+    fun battery(level: Int, plugged: Boolean) {
+        handler.post {
+            val low = !plugged && level < LOW
+            if (plugged == charging && low == flat) return@post
+            charging = plugged
+            flat = low
+            stir()
             ask()
         }
     }
@@ -266,9 +311,10 @@ class SceneLoop(
                 crossedAtNs = 0
                 picture(NO_PICTURE)
             }
+            spent()
             kind = next
             kindStale = true
-            told()
+            stir()
             ask()
             prepareSoon()
         }
@@ -322,7 +368,7 @@ class SceneLoop(
             if (word == year) return@post
             year = word
             yearStale = true
-            told()
+            tick()
             ask()
         }
     }
@@ -333,7 +379,7 @@ class SceneLoop(
             if (count == agents) return@post
             agents = count
             agentsStale = true
-            told()
+            stir()
             ask()
         }
     }
@@ -345,12 +391,12 @@ class SceneLoop(
             panels = values
             covered = coversWindow(values)
             panelsStale = true
-            told()
+            tick()
             ask()
         }
     }
 
-    /** Main thread. Doesn't wake a resting scene: at rest it is calm and ignores the finger. */
+    /** Main thread. Doesn't wake a resting scene by itself: the press before it has ([touch]). */
     fun pointer(x: Float, y: Float) {
         pointerX = x
         pointerY = y
@@ -365,6 +411,7 @@ class SceneLoop(
     fun hot(now: Boolean) {
         handler.post {
             hot = now
+            stir()
             petStale = petStale || petInput != null
             ask()
         }
@@ -377,7 +424,7 @@ class SceneLoop(
             petInput = input
             petPlace = place
             petStale = true
-            told()
+            tick()
             ask()
             // What draws him is built a piece at a time, as the themes are.
             prepareSoon()
@@ -390,7 +437,7 @@ class SceneLoop(
             if (values.contentEquals(ambience)) return@post
             ambience = values
             ambienceStale = true
-            told()
+            tick()
             ask()
         }
     }
@@ -398,7 +445,8 @@ class SceneLoop(
     /** One ring from a place in the window, 0..1 from the top left. */
     fun touch(x: Float, y: Float) {
         handler.post {
-            told()
+            stir()
+            ask()
             if (canDraw() && !calm && !covered) Scene.touch(scene, x, y)
         }
     }
@@ -437,13 +485,14 @@ class SceneLoop(
         if (scene == 0L) return emptyList()
         return try {
             (0 until SceneFigures.KINDS).mapNotNull { at ->
-                val n = LongArray(5) { SceneFigures.read(scene, at, it) }
-                if (n[2] == 0L) {
+                val n = LongArray(7) { SceneFigures.read(scene, at, it) }
+                if (n[5] == 0L) {
                     null
                 } else {
                     mapOf(
                         "kind" to at.toLong(), "rest_us" to n[0], "move_us" to n[1], "scale" to n[2],
                         "first_ms" to n[3], "steps" to n[4],
+                        "frames" to n[5], "gpu_ms" to n[6],
                     )
                 }
             }
@@ -490,7 +539,8 @@ class SceneLoop(
                 drewNs = ns
                 count(ns)
                 drawn.run()
-                ask()
+                // Under 60 a second, sleep through the vsyncs between: ask for the one the next picture is due on.
+                ask(if (sentFps >= FPS) 0L else 1000L / paceOr(WINDING_FPS) - SLACK_MS)
             }
             Scene.WAIT -> ask()
             Scene.LOST -> {
@@ -504,6 +554,7 @@ class SceneLoop(
             else -> {
                 stop()
                 resting = true
+                if (sentFps == 0 && !calm) listen()
                 // At rest nothing more of a change of kind is coming.
                 if (crossing) {
                     crossing = false
@@ -569,22 +620,87 @@ class SceneLoop(
             values[at + 1] + values[at + 3] >= 1 - EDGE && values[at + 5] >= COVERS
     }
 
-    private fun told() {
-        toldNs = System.nanoTime()
+    private fun paceOr(still: Int) = if (sentFps > 0) sentFps else still
+
+    private fun stir() {
+        stirNs = System.nanoTime()
+    }
+
+    private fun tick() {
+        tickNs = System.nanoTime()
+    }
+
+    private var listening = false
+    private val gravity = FloatArray(3)
+    private var felt = false
+
+    /** While resting: the phone moved in the hand is a stir. Nothing is read while the pictures move. */
+    private val pickUp = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) {
+            val v = event.values
+            if (!felt) {
+                felt = true
+                v.copyInto(gravity, 0, 0, 3)
+            } else if (abs(v[0] - gravity[0]) + abs(v[1] - gravity[1]) + abs(v[2] - gravity[2]) > PICKED_UP) {
+                stir()
+                ask()
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+
+    private fun listen() {
+        val sensor = sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        if (listening) return
+        felt = false
+        listening = sensors.registerListener(pickUp, sensor, SensorManager.SENSOR_DELAY_NORMAL, handler)
+    }
+
+    private fun deafen() {
+        if (listening) sensors?.unregisterListener(pickUp)
+        listening = false
+    }
+
+    /** Adds the time since the last look to the kind on show. */
+    private fun spent() {
+        val now = System.nanoTime()
+        if (sinceNs != 0L && kind in showNs.indices) showNs[kind] += now - sinceNs
+        sinceNs = if (shown) now else 0
+    }
+
+    /** What each kind has cost since the last time it was hidden: numbers only. */
+    private fun report() {
+        measured().forEach { figures ->
+            val at = figures.getValue("kind").toInt()
+            val now = longArrayOf(showNs[at] / SECOND_NS, figures.getValue("frames"), figures.getValue("gpu_ms"))
+            if (now[0] == told[at][0] && now[1] == told[at][1]) return@forEach
+            Telemetry.event(
+                "scene.smoothness",
+                figures + mapOf("seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2]),
+            )
+            now.copyInto(told[at])
+        }
     }
 
     private fun canDraw() = scene != 0L && surface != null && shown && !lost
 
-    private fun ask() {
-        if (scheduled || !canDraw()) return
+    private fun ask(delayMs: Long = 0) {
+        deafen()
+        if (!canDraw()) return
+        // A frame for now can't wait behind one posted for later: a touch never sits out a slow pace.
+        if (scheduled && (delayMs > 0 || !later)) return
+        if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
+        later = delayMs > 0
         scheduled = true
-        Choreographer.getInstance().postFrameCallback(frame)
+        Choreographer.getInstance().postFrameCallbackDelayed(frame, delayMs.coerceAtLeast(0))
     }
 
     private fun stop() {
         drawn.run()
         if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
         scheduled = false
+        deafen()
         fps = 0
         drewNs = 0
         secondNs = 0
@@ -634,7 +750,7 @@ class SceneLoop(
         }
         val x = pointerX
         val y = pointerY
-        if (x != sentX || y != sentY) told()
+        if (x != sentX || y != sentY) stir()
         if (stateStale || x != sentX || y != sentY) {
             Scene.state(scene, day, x, y, calm)
             stateStale = false
@@ -642,12 +758,19 @@ class SceneLoop(
             sentY = y
         }
         val moving = !calm && ns - lastMoved(ns) < HOLD_NS
-        val wanted = when {
-            moving -> if (hot) FPS else FAST_FPS
-            covered && !calm -> COVERED_FPS
-            calm || System.nanoTime() - toldNs < AWAKE_NS -> FPS
-            else -> IDLE_FPS
+        val now = System.nanoTime()
+        // Low on battery or warm: half the pace, and a rest sooner, whatever the owner chose.
+        val low = hot || flat
+        val stirred = maxOf(stirNs, movedNs)
+        val restNs = maxOf(stirred + if (low) REST_LOW_NS else REST_NS, tickNs + TICK_NS)
+        var wanted = when {
+            calm -> FPS
+            (low || (!always && !charging)) && now >= restNs -> 0 // the library runs time down, then answers REST
+            moving -> FAST_FPS
+            now - stirred < AWAKE_NS -> FPS
+            else -> pace().let { if (covered) minOf(it, COVERED_FPS) else it }
         }
+        if (low && !calm) wanted = minOf(wanted, LOW_FPS)
         if (wanted != sentFps || scale != sentScale) {
             Scene.quality(scene, scale, wanted)
             sentFps = wanted
@@ -656,6 +779,13 @@ class SceneLoop(
         }
         // Never under 60: the display would slow the interface down with it.
         vote(if (calm) 0f else maxOf(wanted, FPS).toFloat())
+    }
+
+    /** The frames a second the look on show needs for its own motion. */
+    private fun pace(): Int {
+        var pace = 0L
+        ifThere { pace = SceneFigures.read(scene, kind, PACE) }
+        return if (pace > 0) pace.toInt() else IDLE_FPS
     }
 
     /** `OpagentPet`, field for field. A warm phone gets the coarser him. */
@@ -742,8 +872,23 @@ class SceneLoop(
         const val SECOND_NS = 1_000_000_000L
         const val COVERED_FPS = 30
         const val IDLE_FPS = 30
-        /** At rest, 60 lasts this long after the last thing told or touched. */
-        const val AWAKE_NS = 8 * SECOND_NS
+        /** 60 lasts this long after the last thing told or touched. */
+        const val AWAKE_NS = 5 * SECOND_NS / 2
+        /** Untouched for this long, the pictures come to a rest; sooner on a low or warm phone. */
+        const val REST_NS = 30 * SECOND_NS
+        const val REST_LOW_NS = 10 * SECOND_NS
+        /** What the minute or a change on show wakes a resting scene for. */
+        const val TICK_NS = 2 * SECOND_NS
+        const val LOW = 20
+        const val LOW_FPS = 30
+        /** The library's own pace while it runs down. */
+        const val WINDING_FPS = 30
+        /** A delayed frame callback lands on the first vsync after it: ask this much early. */
+        const val SLACK_MS = 9L
+        /** m/s² of change over the three axes that says a hand has the phone. */
+        const val PICKED_UP = 1.5f
+        /** `scene_host_figure`: the look's own pace. */
+        const val PACE = 7
         /** 120 lasts this long after the last movement, so a finger that pauses mid-drag doesn't switch the display. */
         const val HOLD_NS = 400_000_000L
         const val PREPARE_AFTER_MS = 2_000L

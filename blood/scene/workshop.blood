@@ -136,6 +136,12 @@ priv fn Workshop.aim(mut k: Workshop, state: State, b: Boards, dt: f32) {
     }
 }
 
+/// No machine is turning.
+fn Workshop.idle(k: Workshop) -> bool {
+    for i in 0..SLOTS { if k.run[i] > 0.01 { return false } }
+    true
+}
+
 /// Moves it on by `dt` seconds. `b` has already moved.
 fn Workshop.advance(mut k: Workshop, state: State, b: Boards, dt: f32) {
     if k.started == 0 {

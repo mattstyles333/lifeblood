@@ -49,7 +49,7 @@ pub struct Frame {
     scened: bool = true
     /// What the stages were last told (stage.blood), the nodes that are marks in the tree of `stage_scanned`, and the
     /// node the time stands in.
-    staged: [f32; 86] = [0.0; 86]
+    staged: [f32; 88] = [0.0; 88]
     told_stage: bool = false
     marked: Vec<Mark> = []
     timed: ui.Id = ui.NO_KEY
@@ -97,7 +97,7 @@ pub struct Held { code: i32, data: Vec<u8> }
 pub enum Leaving { Layer { rank: u64 }, Sheet, Screen, Inner, Page }
 
 /// The sheet stops this far under the status bar.
-const GAP: f32 = 8.0
+pub const GAP: f32 = 8.0
 /// Over this much of its way up the sheet's ground and apps appear.
 const APPEAR: f32 = 56.0
 /// Drawn below the sheet's end, for when it is pulled too far.
@@ -157,7 +157,12 @@ priv fn Frame.dock_top(f: Frame) -> f32 { std.num.max<f32>(0.0, f.c.height - nex
 
 /// The height of the window the sheet comes up in, which is how far it goes: from the top of the screen to the foot of
 /// the dock's grip.
-pub fn Frame.most(f: Frame) -> f32 { std.num.max<f32>(0.0, f.dock_top() + next.apps.LETTERS) }
+pub fn Frame.most(f: Frame) -> f32 {
+    // The three arcs go to the foot of the screen, and the dock makes way for them.
+    if f.arcs() { f.c.height } else { std.num.max<f32>(0.0, f.dock_top() + next.apps.LETTERS) }
+}
+
+pub fn Frame.arcs(f: Frame) -> bool { next.arcs.on(f.screens.apps, f.c) }
 
 pub fn Frame.top_layer(f: Frame) -> Option<u64> {
     let found: Option<u64> = .None
@@ -192,7 +197,7 @@ impl ui.App<Msg> for Frame {
         let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             // A stage look stands on its own plain ground until its scene's picture is there, and without one.
-            if !(c.model.look.scene && f.pictured == c.model.look.theme) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World | .Voyage) {
+            if !(c.model.look.scene && f.pictured == c.model.look.theme) && !(kit.theme_info(theme_of(c.model.look.theme)).stage is .Plain) {
                 v.rect("plain", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c.look.ground), transition: .Snap }) })
                 v.decorative()
             }
@@ -741,7 +746,7 @@ pub fn Frame.note_press(mut f: Frame, mut w: ui.Scene<Msg>) {
     let id = w.pressed()
     if id == f.pressed { return }
     f.pressed = id
-    let picture: Option<ui.Id> = if next.apps.pressed_picture(f.c, id) is .Some(p) { .Some(p) } else { next.dock.pressed_picture(f.c, id) }
+    let picture: Option<ui.Id> = if next.apps.pressed_picture(f.screens.apps, f.c, id) is .Some(p) { .Some(p) } else { next.dock.pressed_picture(f.c, id) }
     if f.shrunk != ui.NO_KEY {
         shrink(mut w, f.shrunk, 1.0, f.c.look.press.exit)
         f.shrunk = ui.NO_KEY
@@ -880,8 +885,20 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         f.c.model.held = true
     }
     f.glide_on(mut w)
-    next.apps.follow(f.c, mut w, p, pull)
-    next.apps.follow_letters(f.c, mut w, p, f.on_line)
+    // The dock slides off the foot as the arcs come up.
+    let dock = within(.Dock).child("dock")
+    let away: f32 = if f.arcs() { p } else { 0.0 }
+    if away > 0.0 || w.motion.is_pinned(dock, .Y) {
+        next.home.move_to(mut w, dock, .Y, (next.dock.HEIGHT + f.c.bottom) * away)
+        next.home.move_to(mut w, dock, .Alpha, 1.0 - ui.clamp01(away * 2.5))
+    }
+    if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet && f.screens.apps.shut() { w.invalidate() }
+    if f.arcs() {
+        if next.arcs.follow(mut f.screens.apps, f.c, mut w, p, f.finger.mode != .Idle) { w.invalidate() }
+    } else {
+        next.apps.follow(f.c, mut w, p, pull)
+        next.apps.follow_letters(f.c, mut w, p, f.on_line)
+    }
     next.lines.follow(mut f.screens.lines, f.c, mut w, pull)
     f.follow_away(mut w, pull)
     next.settings.follow(mut f.screens.settings, f.c, mut w)
@@ -1054,13 +1071,13 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
     true
 }
 
+/// The theme stored under `wire`; Signal for a name nobody knows.
 pub fn theme_of(wire: str) -> kit.Theme {
-    if wire == "land" { .Land } else if wire == "glass" { .Glass } else if wire == "strand" { .Strand } else if wire == "cast" { .Cast } else if wire == "world" { .World } else if wire == "voyage" { .Voyage } else { .Signal }
+    for r in kit.THEMES { if r.wire == wire { return r.theme } }
+    .Signal
 }
 
-pub fn theme_wire(theme: kit.Theme) -> str {
-    match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world", .Voyage => "voyage" }
-}
+pub fn theme_wire(theme: kit.Theme) -> str { kit.theme_info(theme).wire }
 
 /// The empty home page, with nothing over it. The unseen button over a clock that is off is empty ground too.
 pub fn Frame.bare_home(f: Frame) -> bool {
@@ -1362,7 +1379,7 @@ pub fn Frame.warm_set(f: Frame) -> u32 {
     let (themes, count) = f.warm_themes()
     let set: u32 = 0
     for i in 0..count {
-        set = set | match themes[i] { .Signal => 1u32, .Land => 2u32, .Glass => 4u32, .Strand => 8u32, .Cast => 16u32, .World => 32u32, .Voyage => 64u32 }
+        set = set | (1u32 << kit.theme_info(themes[i]).kind)
     }
     set
 }
