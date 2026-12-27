@@ -691,7 +691,12 @@ static bool half_still(StageGpu *s, const StageFrame *frame) {
 void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind, const StageFrame *frame) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!s->plan.half_pipe) return;
-    if (kind == SCENE_CAST && half_still(s, frame)) return;
+    // Only a pass that really draws is worth keeping: before its pipeline is built, or in a frame without it, it clears.
+    if (kind == SCENE_CAST) {
+        if (!frame->half.count || frame->half.pipe + 1 != s->plan.half_pipe || !g->passes[kind].draw[frame->half.pipe])
+            s->half_kept = false;
+        else if (half_still(s, frame)) return;
+    }
     const Texture *t = &g->targets.halves[kind - SCENE_STRAND];
     const VkClearValue clear = { 0 };
     const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = s->half_pass,
