@@ -25,6 +25,14 @@ pub fn Icons.image(s: Icons, id: u32) -> ui.ImageId {
     if s.known.get_view(id) is .Some(h) { h.image } else { ui.ImageId.none() }
 }
 
+/// Whether any picture is held now. `rev` also counts releases, so it can't say.
+pub fn Icons.any(s: Icons) -> bool {
+    for (_, kept) in s.known.entries() {
+        if !kept.image.is_none() { return true }
+    }
+    false
+}
+
 /// Every picture that arrived, in no order.
 pub fn Icons.tiles(s: Icons) -> Vec<Tile> {
     let list: Vec<Tile> = []

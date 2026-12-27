@@ -251,7 +251,7 @@ priv fn foot(c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
                 v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(c.look.page_pad, 0.0) }) { mut v =>
                     v.decorative()
                     // A rim can pass behind it, so on plates it takes the names' brighter colour.
-                    let tone = if c.plates.rev == 0 { c.look.soft } else { c.look.ink }
+                    let tone = if !c.plates.any() { c.look.soft } else { c.look.ink }
                     v.text_box("of", "All apps", .Fill, .Hug, v.style(ui.Style { color: .Some(tone), font: c.look.font(.Body) }))
                 }
             }

@@ -56,7 +56,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.apps.Msg>, tiles: Vec<next.Tile>) {
 /// How far below its place plate `plate` still is as the drawer comes up: the hub arrives first and the rest one after
 /// another, and at the top of the travel all are in place.
 pub fn lag(c: next.Ctx, plate: u64, p: f32) -> f32 {
-    if c.look.calm || c.plates.rev == 0 { return 0.0 }
+    if c.look.calm || !c.plates.any() { return 0.0 }
     let q = ui.clamp01((p - 0.34 - 0.11 * plate.to_f32()) / 0.33)
     let left = (1.0 - q) * (1.0 - q)
     left * 22.0 * (plate + 1).to_f32() * next.arcs.scale(c)
