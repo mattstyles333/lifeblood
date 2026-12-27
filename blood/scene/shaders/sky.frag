@@ -46,14 +46,19 @@ void main() {
             float tall = 0.045 + 0.065 * noise(vec2(way * 2.2 + 9.0 * near, 1.5), FREE) * (0.35 + 0.25 * near);
             float broad = base + tall * noise(vec2(way * size + 20.0 + 31.0 * near, 0.5), FREE);
             if (level > broad + 0.0195 + 0.004 * near) continue; // over anything its crags could add
-            float crest = broad + (0.014 + 0.004 * near) * noise(vec2(way * size * 4.1 + 50.0 * near, 3.5), FREE)
-                + 0.005 * noise(vec2(way * size * 13.0, 7.5 + near), FREE);
-            float covers = smoothstep(-0.0005, 0.0005, crest - level);
-            if (covers <= 0.0) continue;
+            // Well under the broad line the crags, which only add, change nothing: all covered, and no snow that far down.
+            bool under = level < broad - (f.snow > 0.0 ? 0.040 : 0.0005);
+            float crest = broad, covers = 1.0;
+            if (!under) {
+                crest += (0.014 + 0.004 * near) * noise(vec2(way * size * 4.1 + 50.0 * near, 3.5), FREE)
+                    + 0.005 * noise(vec2(way * size * 13.0, 7.5 + near), FREE);
+                covers = smoothstep(-0.0005, 0.0005, crest - level);
+                if (covers <= 0.0) continue;
+            }
             float faint = (0.42 + 0.08 * near) * exp(-max(broad + 0.008 - level, 0.0) * 42.0);
             mediump vec3 range = mix(haze, far_hill(), faint);
             // Snow on the tops, ragged below, and fainter the further off.
-            if (f.snow > 0.0) {
+            if (f.snow > 0.0 && !under) {
                 float down = 1.0 - smoothstep(0.004, 0.040, crest - level);
                 float gully = noise(vec2(way * size * 17.0 + level * 140.0 + 4.0 * near, level * 190.0), FREE) * 0.6
                     + noise(vec2(way * size * 47.0 - level * 320.0, level * 420.0 + near), FREE) * 0.4;
@@ -69,7 +74,8 @@ void main() {
 
     mediump vec3 c = haze;
     if (open > 0.0 && hazed < 1.0) {
-    c = sky(r);
+    mediump vec3 clear_sky = sky(r);
+    c = clear_sky;
     mediump float cover = 0.0;
     // Long thin streaks low in the sky, and nowhere else.
     if (r.y > 0.0 && p.y > 0.015 && p.y < 0.12) {
@@ -95,7 +101,7 @@ void main() {
                 mediump vec3 cloud = mix(shade, bright, face * face * mix(0.22, 0.85, smoothstep(0.05, 0.5, f.toward.y)) + edge * 0.55);
                 cloud += f.glow * edge * 0.55 * pow(max(d, 0.0), 40.0);
                 mediump float solid = smoothstep(0.0, 0.10, here);
-                cloud = mix(cloud, sky(r), 0.35 * exp(-max(p.y, 0.0) * 14.0));
+                cloud = mix(cloud, clear_sky, 0.35 * exp(-max(p.y, 0.0) * 14.0));
                 c = mix(c, cloud, solid);
                 cover = max(cover, solid);
             }
