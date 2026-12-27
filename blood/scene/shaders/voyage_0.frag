@@ -5,6 +5,10 @@
 layout(location = 0) in vec2 at;
 layout(location = 1) flat in int quad;
 layout(location = 2) flat in vec4 ball;
+layout(location = 3) flat in vec3 body_key; // the body's own constants, from voyage_0.vert
+layout(location = 4) flat in vec3 body_sun;
+layout(location = 5) flat in vec3 body_axis;
+layout(location = 6) flat in vec2 body_lean;
 layout(location = 0) out vec4 colour;
 
 vec3 lin_of(vec3 c) { return c * (c * 0.55 + c * c * 0.45 + 0.0) + c * c * 0.0; }
@@ -31,6 +35,7 @@ vec2 relief(vec4 m, vec2 p, float by) {
 vec3 keen(vec4 m, vec2 p, float k) {
     vec2 one = vec2(1.3 / m.z, 0.0), two = vec2(0.0, 1.3 / m.w);
     vec3 c = chart(m, p).rgb;
+    if (k == 0.0) return c; // no sharpening asked: nothing round about is read
     vec3 soft = (chart(m, p + one).rgb + chart(m, p - one).rgb + chart(m, p + two).rgb + chart(m, p - two).rgb) * 0.25;
     return clamp(c + (c - soft) * k, 0.0, 1.0);
 }
@@ -119,15 +124,13 @@ vec4 world(int i) {
     float spin = b.w - float(kind);
     bool great = b.z > f.screen.x * 0.5;
     bool coming = m.z < -0.5;
-    // One sun for all of them. A coming world shows more of its day, so that it reads small.
-    vec3 l = key(coming ? 0.56 : great ? 0.42 : 0.36);
-    vec3 sun = mix(vec3(1.0, 0.94, 0.86), sunlight(), great ? 0.45 : 0.3);
+    vec3 l = body_key;
+    vec3 sun = body_sun;
     vec4 out_colour = vec4(0.0);
+    if (m.z <= 0.5 && d >= 1.13 && d >= 1.0 + px) return out_colour; // past the ball and its air, and no ring
     float disc = clamp((1.0 - d) / px * 0.8 + 0.5, 0.0, 1.0);
     vec3 n = normalize(vec3(p, sqrt(max(1.0 - d * d, 0.0))));
-    // The ring's plane, leaning; we look at it nearly edge on.
-    float tilt = m.y;
-    vec3 axis = normalize(vec3(sin(tilt), cos(tilt), -0.45));
+    vec3 axis = body_axis;
     float ring_t = 0.0;
     vec4 rg = vec4(0.0);
     vec3 rq = vec3(0.0);
@@ -140,7 +143,7 @@ vec4 world(int i) {
     }
     bool covered = rg.a > 0.99 && ring_t > n.z && d < 1.0;
     if (disc > 0.0 && !covered) {
-        float ct = cos(tilt * 0.8), st = sin(tilt * 0.8);
+        float ct = body_lean.x, st = body_lean.y;
         vec3 q = vec3(ct * n.x - st * n.y, st * n.x + ct * n.y, n.z);
         // Its near pole leans away, so that what stands above the screen's foot is the middle of the world.
         if (great) q.yz = vec2(q.y * 0.989 - q.z * 0.149, q.z * 0.989 + q.y * 0.149);
@@ -155,13 +158,14 @@ vec4 world(int i) {
         bool air = dot(s.air, s.air) > 0.0;
         float lit = air ? smoothstep(-0.04, 0.34, round_ndl) * (0.30 + 0.70 * max(ndl, 0.0))
             : max(ndl, 0.0) * smoothstep(-0.02, 0.14, round_ndl);
-        if (m.z > 0.5) {
+        if (m.z > 0.5 && lit > 0.0) { // (on the night side there is no light to take)
             // Its shadow on the clouds: the ring's own footing, dropped a little down the ball and softened, as a
             // sun just above the ring's plane would throw it.
             float thrown = 0.0;
             for (int j = 0; j < 3; j++) {
                 vec2 at = pr + vec2(0.030, 0.070 + 0.022 * float(j));
-                thrown += ring(length(vec3(at, -dot(axis.xy, at) / axis.z))).a;
+                float rr = length(vec3(at, -dot(axis.xy, at) / axis.z));
+                if (rr > 1.50 && rr < 1.96) thrown += ring(rr).a; // (the picture is read only where the ring is)
             }
             lit *= 1.0 - 0.31 * min(thrown * 1.4, 3.0);
         }
@@ -387,6 +391,7 @@ void main() {
             return;
         }
         colour = world(i);
+        if (colour == vec4(0.0)) discard; // nothing of it here: nothing to blend
         // A coming world keeps its light; the rest stand back behind lists and apps.
         bool coming = f.own[i * 2 + 1].z < -0.5;
         colour.rgb *= coming ? max(f.views.x, DIM) : DIM * low;

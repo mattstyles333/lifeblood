@@ -61,8 +61,31 @@ void main() {
     }
     vec2 c = corner();
     float reach = 1.9;
-    at = c * vec2(1.0, -1.0) * reach;
+    // The quad goes just round what can show: the box the solid is marched in, as the pose turns it, and the flame
+    // behind the engine (as voyage_2.frag has both), inside the square it can never leave.
+    float cy = cos(yaw), sy = sin(yaw), cp = cos(0.22), sp = sin(0.22), cr = cos(roll), sr = sin(roll);
+    mat3 m = mat3(cr, sr, 0.0, -sr, cr, 0.0, 0.0, 0.0, 1.0) * mat3(1.0, 0.0, 0.0, 0.0, cp, sp, 0.0, -sp, cp)
+        * mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+    vec2 low = vec2(reach), high = vec2(-reach);
+    for (int i = 0; i < 8; i++) {
+        vec3 p = vec3((i & 1) != 0 ? 1.38 : -1.27, (i & 2) != 0 ? 0.73 : -0.55, (i & 4) != 0 ? 1.02 : -1.02);
+        vec2 q = (m * p).xy;
+        low = min(low, q);
+        high = max(high, q);
+    }
+    vec2 jet = (m * vec3(-1.0, 0.0, 0.0)).xy, mouth = (m * vec3(-1.20, -0.04, 0.0)).xy;
+    vec2 tip = mouth + jet / max(length(jet), 1e-4) * 3.8; // past the square's edge, then cut to it
+    low = min(low, min(mouth, tip) - 0.45);
+    high = max(high, max(mouth, tip) + 0.45);
+    low = max(low - 2.0 / unit, -reach); // and a pixel or two for the soft edge
+    high = min(high + 2.0 / unit, reach);
+    if (id == 7) { // before the pilot only the canopy's patch is drawn (voyage_2.frag discards the rest)
+        vec2 dome = (m * vec3(-0.1, 0.355, 0.0)).xy;
+        low = max(low, dome - vec2(0.62, 0.74));
+        high = min(high, dome + vec2(0.62, 0.74));
+    }
+    at = vec2(c.x < 0.0 ? low.x : high.x, c.y < 0.0 ? high.y : low.y);
     pose = vec4(yaw, 0.22, roll, unit);
     quad = id;
-    gl_Position = to_clip(centre + c * reach * unit);
+    gl_Position = to_clip(centre + at * vec2(1.0, -1.0) * unit);
 }
