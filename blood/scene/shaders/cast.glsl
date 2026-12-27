@@ -44,7 +44,7 @@ mediump vec3 pack_light(mediump vec3 c) { return sqrt(max(c, 0.0) * 0.8); }
 mediump vec3 unpack_light(mediump vec3 c) { return c * c * 1.25; }
 
 // The wine, which turns to amber while music plays. `tuned` is 0 where red has to stay: what is asked of the owner.
-const mediump vec3 AMBER = vec3(1.0, 0.30, 0.012);
+const mediump vec3 AMBER = vec3(1.0, 0.20, 0.004);
 const mediump vec3 RED_DEEP_ = vec3(0.024, 0.0, 0.0006);
 const mediump vec3 RED_ = vec3(0.38, 0.0008, 0.003);
 const mediump vec3 RED_HOT_ = vec3(1.0, 0.010, 0.006);
@@ -71,7 +71,7 @@ mediump vec3 window_tone() {
     if (FOG > 0.0) day = mix(day, vec3(0.70, 0.74, 0.76), FOG);
     if (SUN > 0.0) day = mix(day, vec3(1.0, 0.70, 0.38), SUN);
     day = mix(day, vec3(0.34, 0.47, 0.80) * 0.7, NIGHT);
-    if (PLAY > 0.0) day = mix(day, vec3(1.0, 0.52, 0.16), PLAY * 0.9);
+    if (PLAY > 0.0) day = mix(day, vec3(1.0, 0.40, 0.08), PLAY * 0.9);
     return day + day * f.own[14].rgb; // the season's light
 }
 

@@ -53,6 +53,8 @@ mediump vec3 wall(vec2 px) {
     if (RAIN > 0.0) { strength = mix(strength, mix(0.62, 0.34, NIGHT), RAIN); base *= mix(vec3(1.0), vec3(0.55, 0.75, 1.0), RAIN); }
     if (SNOW > 0.0) { strength = mix(strength, mix(0.70, 0.36, NIGHT), SNOW); }
     if (SUN > 0.0) strength *= 1.0 + 0.85 * SUN;
+    // Rain: the window stands colder and clearer.
+    if (RAIN > 0.0) strength *= 1.0 + 0.9 * RAIN;
     // With music the room is lit by the liquid, the window hardly at all.
     if (PLAY > 0.0) strength *= 1.0 - 0.80 * PLAY;
     // Cloud passing over: the light on the wall swells and fades, slowly.
@@ -93,7 +95,7 @@ mediump vec3 wall(vec2 px) {
         float run = p.x * 0.75 - p.y * 0.66;
         float shafts = bump(side, 0.10, 0.060) + 0.6 * bump(side, -0.12, 0.030) + 0.45 * bump(side, 0.27, 0.022);
         shafts *= 0.80 + 0.20 * noise(vec2(side * 40.0, run * 3.0 - SWELL * 0.3));
-        c += vec3(1.0, 0.36, 0.045) * PLAY * shafts * 0.090 * smoothstep(0.02, 0.75, run + 0.35) * exp(-sq((px.y - FLOOR_Y) / (w * 0.85)));
+        c += vec3(1.0, 0.24, 0.015) * PLAY * shafts * 0.13 * smoothstep(0.02, 0.75, run + 0.35) * exp(-sq((px.y - FLOOR_Y) / (w * 0.85)));
         c += AMBER * PLAY * (0.020 + 0.005 * sin(SWELL)) * exp(-sq((p.x - 0.5) / 0.55) - sq((px.y - FLOOR_Y + w * 0.10) / (w * 0.30)));
     }
     if (FOG > 0.0) {
@@ -207,7 +209,7 @@ mediump vec3 floor_at(vec2 px) {
         c = mix(c, image, ins * shown * 0.9);
         c += mix(window_tone() * 0.20, RED_HOT * 0.30, wet) * edge * shown;
         // Rain lays water on the stone, and the dry mirror gives way to it.
-        if (RAIN > 0.0) c = mix(c, wet_mirror(dry, px, floor_y, tilt), smoothstep(0.0, 0.5, RAIN));
+        if (RAIN > 0.0) c = mix(c, wet_mirror(dry, px, floor_y, tilt) * (1.0 - 0.55 * smoothstep(u * 14.0, u * 55.0, dy)), smoothstep(0.0, 0.5, RAIN));
     }
     // Where the glass stands, and whether there is liquid low in it.
     float stand = glass_near(vec2(px.x, floor_y - u * 2.0), u * 9.0, i);
@@ -250,7 +252,7 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
         float tilt = wet_rings(px, dy);
         mediump vec3 lit = mix(tone, RED_HOT, 0.45 * there * exp(-dy / (w * 0.20)) * bump(px.x / w, 0.5, 0.45));
         c *= 1.0 - 0.6 * clamp(-tilt, 0.0, 1.0) * RAIN;
-        c += lit * clamp(tilt, 0.0, 1.0) * (0.10 + 0.20 * window) * words * RAIN * smoothstep(0.0, u * 3.0, dy);
+        c += lit * clamp(tilt, 0.0, 1.0) * (0.20 + 0.34 * window) * words * RAIN * smoothstep(0.0, u * 3.0, dy);
         // A drop's little splash, here and there, a fleck of light.
         vec2 q = vec2(px.x, dy * 3.0) / (u * 14.0);
         float hs = hash(floor(q) + floor(WET_CLOCK * 5.0 + hash(floor(q)) * 5.0));
@@ -283,7 +285,7 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
         float b = max(1.0 - abs(sin(q.x * 0.9 + q.y * 0.6 + sin(q.y * 1.3 - turn) + 2.0)) * 1.7, 0.0);
         float light = a * a * (0.35 + 0.65 * b) + 0.45 * b * b * a;
         float reach = exp(-dy / (w * 0.17)) * smoothstep(0.0, u * 5.0, dy) * exp(-sq((px.x / w - 0.5) / 0.55));
-        c += vec3(1.0, 0.40, 0.045) * PLAY * there * (light * 0.34 + 0.014) * reach * words;
+        c += vec3(1.0, 0.27, 0.012) * PLAY * there * (light * 0.34 + 0.014) * reach * words;
     }
     if (FOG > 0.0) c = mix(c, window_tone() * mix(0.040, 0.016, NIGHT), FOG * exp(-dy / (w * 0.14)) * (0.5 + 0.5 * noise(vec2(px.x / (u * 30.0) + f.screen.z * 0.05, dy / (u * 12.0)))));
     if (SUN > 0.0) {

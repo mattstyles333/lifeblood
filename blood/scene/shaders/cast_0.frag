@@ -27,6 +27,8 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     c += RED * 0.75 * sq(smoothstep(0.45, 1.0, height)) * (0.35 + 0.65 * sqrt(thin));
     c += RED_HOT * exp(-deep * 0.55) * (0.30 + 0.45 * height);
     c += RED_HOT * bump(deep, 3.2, 1.1) * (0.06 + 0.30 * sq(height));
+    // Under a rain sky the wine stands darker.
+    if (RAIN > 0.0) c *= 1.0 - 0.24 * RAIN * tuned;
     float warm = PLAY * tuned;
     if (warm > 0.0) {
         // Lit from within: deep amber, brightest under the surface and along the walls, and broad soft ribbons of
@@ -34,12 +36,12 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
         float x = px.x / u, s = below / u, turn = SWELL;
         float a = s - 17.0 - 9.0 * sin(x / 19.0 + turn) - 5.0 * sin(x / 8.5 - 2.0 * turn);
         float b = s - 46.0 - 14.0 * sin(x / 27.0 - turn + 2.0) - 4.0 * sin(x / 11.0 + turn);
-        float ribbon = exp(-sq(a / 5.5)) + 0.7 * exp(-sq(b / 9.0));
-        float thread = exp(-sq((a + 2.0) / 1.3)) + 0.6 * exp(-sq((b - 4.0) / 1.6));
-        float crest = exp(-max(s, 0.0) / 7.0);
-        mediump vec3 amber = mix(vec3(0.085, 0.017, 0.0008), vec3(0.36, 0.090, 0.002), thin);
-        amber += AMBER * (0.42 * ribbon + 0.55 * crest + 0.50 * lower * (0.35 + 0.65 * thin));
-        amber += vec3(1.0, 0.66, 0.24) * (0.38 * thread * (1.0 - height) + 0.50 * exp(-deep * 0.6) + 0.20 * bump(deep, 3.2, 1.1));
+        float ribbon = exp(-sq(a / (a > 0.0 ? 11.0 : 2.6))) + 0.7 * exp(-sq(b / (b > 0.0 ? 16.0 : 4.0)));
+        float thread = exp(-sq((a + 0.6) / 1.0)) + 0.6 * exp(-sq((b + 0.8) / 1.3));
+        float crest = exp(-max(s, 0.0) / 5.0);
+        mediump vec3 amber = mix(vec3(0.026, 0.0028, 0.0001), vec3(0.165, 0.022, 0.0004), thin);
+        amber += AMBER * (0.52 * ribbon + 0.60 * crest + 0.55 * lower * (0.25 + 0.75 * thin));
+        amber += vec3(1.0, 0.55, 0.12) * (0.62 * thread * (1.0 - 0.7 * height) + 0.55 * exp(-deep * 0.7) + 0.16 * bump(deep, 3.2, 1.1));
         c = mix(c, amber, warm);
     }
     c *= breath;
@@ -69,7 +71,7 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
         float lift = u * MOTION * max(10.0 * sin(x / 23.0 + SWELL + 2.2) + 4.0 * sin(x / 10.0 - 2.0 * SWELL), 0.0);
         float back = smoothstep(-0.8, 0.8, below + lift) * inside * (1.0 - wet) * smoothstep(0.5, u * 1.5, lift);
         if (back > 0.0) {
-            mediump vec3 film = AMBER * (0.16 + 0.95 * exp(-max(below + lift, 0.0) / (u * 2.0)));
+            mediump vec3 film = AMBER * (0.09 + 0.95 * exp(-max(below + lift, 0.0) / (u * 2.0)));
             float share = back * 0.8 * warm;
             return vec4(mix(c, film, share / max(wet + share, 1e-3)), wet + share);
         }
@@ -82,7 +84,7 @@ float surface(float level, float centre, float x, float u) {
     // Music: two standing waves, their nodes still, swelling and sinking. Wind: a quick ripple.
     float a = (x - centre) / u;
     // One slow heavy wave runs through all the figures, with a shorter one against it.
-    if (MOTION > 0.0) level += MOTION * u * (11.0 * sin(x / (u * 25.0) - SWELL) + 4.5 * sin(x / (u * 11.5) + 2.0 * SWELL + 1.3) * sin(a / 30.0 + SWELL));
+    if (MOTION > 0.0) level += MOTION * u * (15.0 * sin(x / (u * 22.0) - SWELL) + 5.5 * sin(x / (u * 11.5) + 2.0 * SWELL + 1.3) * sin(a / 30.0 + SWELL));
     if (WIND > 0.0) level += WIND * u * 0.9 * sin(a / 4.0 - f.screen.z * 3.0);
     return level + f.own[5].x * (x - centre)
         + f.own[5].y * (sin(x / (u * 22.0) + f.own[5].z) * 0.7 + 0.3 * sin(x / (u * 9.0) - f.own[5].z * 1.7));
@@ -243,8 +245,8 @@ mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back
     mediump vec3 shine_wet = vec3(0.62, 0.16, 0.12), line_wet = vec3(0.75, 0.07, 0.05);
     float warm = PLAY * tuned;
     if (warm > 0.0) {
-        shine_wet = mix(shine_wet, vec3(1.0, 0.55, 0.16), warm);
-        line_wet = mix(line_wet, vec3(0.95, 0.40, 0.05), warm);
+        shine_wet = mix(shine_wet, vec3(1.0, 0.43, 0.07), warm);
+        line_wet = mix(line_wet, vec3(0.95, 0.27, 0.012), warm);
     }
     col += mix(tone, vec3(1.0), 0.20) * shone * mix(1.0, 0.55, CLOUD) * mix(vec3(1.08, 0.86, 0.81), shine_wet, wet * 0.85) * side;
     col += tone * vec3(1.02, 0.83, 0.79) * side * lined * mix(vec3(0.82), line_wet, wet * 0.85);
@@ -252,9 +254,9 @@ mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back
     if (RAIN + SNOW > 0.0) col += tone * lined * (0.35 * RAIN + 0.30 * SNOW) * (1.0 - 0.6 * wet);
     if (warm > 0.0) {
         // The liquid's light carried up through the walls: gold edges, and its caustics crossing the empty glass.
-        col += vec3(1.0, 0.50, 0.10) * (lined * 0.75 + shone * 0.35) * warm;
-        col += AMBER * (1.0 - g.through) * g.ink * 0.11 * warm;
-        col += vec3(1.0, 0.55, 0.14) * caustic(px / (UNIT * 17.0), SWELL * (1.0 - f.counts.z)) * g.ink * (0.10 + 0.55 * (1.0 - g.through)) * warm * (1.0 - wet);
+        col += vec3(1.0, 0.36, 0.03) * (lined * 0.80 + shone * 0.30) * warm;
+        col += AMBER * (1.0 - g.through) * g.ink * 0.045 * warm;
+        col += vec3(1.0, 0.40, 0.06) * caustic(px / (UNIT * 17.0), SWELL * (1.0 - f.counts.z)) * g.ink * (0.07 + 0.30 * (1.0 - g.through)) * warm * (1.0 - wet);
     }
     if (FOG > 0.0) {
         // Misted, most towards the foot, where a finger could write on it.
