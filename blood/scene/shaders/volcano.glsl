@@ -60,11 +60,16 @@ float cell_left(Line l, int i) { return l.left + l.wide * (ADVANCE * float(i) + 
 struct Cut { float d, s, t, s2, t2, w; };
 const Cut NOWHERE = Cut(-60.0, 0.0, 0.0, 0.0, 0.0, 0.0);
 
-Cut figure(Line l, int i, int digits, vec2 p) {
+// How far inside figure `digit` in cell `i` an art pixel is, from the packed distances: what `figure` finds, cheaply.
+float inside(Line l, int i, int digit, vec2 p) {
     vec2 at = (p - vec2(cell_left(l, i), l.top)) / l.wide;
-    if (at.x < -0.02 || at.x > 1.02 || at.y < -0.12 || at.y > 1.37) return NOWHERE;
-    int digit = (digits >> (12 - 4 * i)) & 15;
-    if (digit > 9) return NOWHERE;
+    if (digit > 9 || at.x < -0.09 || at.x > 1.09 || at.y < -0.14 || at.y > 1.39) return -60.0;
+    vec2 cell = (at + vec2(0.1, 0.15)) / vec2(1.2, 1.55) * vec2(135.0, 200.0);
+    vec2 texel = vec2(540.0, ART_H) + vec2(135.0, 200.0) * vec2(digit % 4, digit / 4) + cell;
+    return (textureLod(baked, texel / TEX, 0.0).r - 0.75) * 0.6 * l.wide;
+}
+Cut figure(Line l, int i, int digit, vec2 p) {
+    vec2 at = (p - vec2(cell_left(l, i), l.top)) / l.wide;
     float best = 1e9, along = 0.0, across = 0.0, next = 1e9, along2 = 0.0, across2 = 0.0;
     for (int k = FIRST[digit]; k < FIRST[digit + 1]; k++) {
         vec4 g = SEGMENT[k];

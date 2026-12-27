@@ -78,31 +78,34 @@ vec3 piece(vec2 p) {
     return vec3((fract(id * 7.31) - 0.5) * 6.0 + (noise(p / 19.0) - 0.5) * 2.0, 7.0 + 7.0 * fract(id * 3.77), id);
 }
 
-// The nearest opening at an art pixel, with the piece's edge already broken off, and how cooled over it is (0 live).
-struct Hole { Cut cut; float cooled; };
+// The nearest opening at an art pixel, with the piece's edge already broken off: how far inside, how cooled over (0
+// live), and which figure in which cell (cell 4 the colon).
+struct Hole { float d, cooled; int i, digit; };
 Hole opening(Line l, vec2 p, vec3 rock) {
-    Hole best = Hole(NOWHERE, 0.0);
+    Hole best = Hole(-60.0, 0.0, 4, 0);
     // Above and below the time there is nothing to cut.
     if (p.y < l.top - 40.0 || p.y > l.top + l.tall + 40.0) return best;
     int now = int(f.own[0].x), before = int(f.own[0].y);
     float turn = f.own[0].z;
     for (int i = 0; i < 4; i++) {
+        float across = p.x - cell_left(l, i);
+        if (across < -0.09 * l.wide || across > 1.09 * l.wide) continue;
         int a = (now >> (12 - 4 * i)) & 15, b = (before >> (12 - 4 * i)) & 15;
-        Cut c = figure(l, i, now, p);
-        float cooled = 0.0;
+        int digit = a;
+        float d = inside(l, i, a, p), cooled = 0.0;
         if (a != b && turn < 1.0) {
             // The new figure cracks open from its middle out, piece by piece; the old one skins over and closes.
             float open = smoothstep(0.0, 1.0, turn * 1.45 - 0.35 * rock.z);
-            c.d -= 46.0 * (1.0 - open) + (turn < 0.02 ? 60.0 : 0.0);
-            Cut old = figure(l, i, before, p);
-            old.d -= 46.0 * smoothstep(0.35, 1.0, turn + 0.3 * (rock.z - 0.5)) + (turn > 0.98 ? 60.0 : 0.0);
-            if (old.d > c.d) { c = old; cooled = smoothstep(0.0, 0.65, turn); }
+            d -= 46.0 * (1.0 - open) + (turn < 0.02 ? 60.0 : 0.0);
+            float old = inside(l, i, b, p);
+            old -= 46.0 * smoothstep(0.35, 1.0, turn + 0.3 * (rock.z - 0.5)) + (turn > 0.98 ? 60.0 : 0.0);
+            if (old > d) { d = old; digit = b; cooled = smoothstep(0.0, 0.65, turn); }
         }
-        if (c.d > best.cut.d) best = Hole(c, cooled);
+        if (d > best.d) best = Hole(d, cooled, i, digit);
     }
-    Cut dots = colon(l, p);
-    if (dots.d > best.cut.d) best = Hole(dots, 0.0);
-    best.cut.d += rock.x;
+    float dots = colon(l, p).d;
+    if (dots > best.d) best = Hole(dots, 0.0, 4, 0);
+    best.d += rock.x;
     return best;
 }
 
@@ -177,11 +180,11 @@ void main() {
     vec3 V = normalize(cam_from() - P);
 
     vec3 broke = has_time && p.y > l.top - 60.0 && p.y < l.top + l.tall + 60.0 ? piece(p) : vec3(0.0, 9.0, 0.5);
-    Hole hole = Hole(NOWHERE, 0.0);
+    Hole hole = Hole(-60.0, 0.0, 4, 0);
     if (has_time) hole = opening(l, p, broke);
     float thin = has_time ? crack_in(l, p) : -40.0;
-    float e = max(hole.cut.d, thin);
-    bool cracked = thin > hole.cut.d;
+    float e = max(hole.d, thin);
+    bool cracked = thin > hole.d;
     float cooled = cracked ? 0.0 : hole.cooled;
 
     // ---- the rock
@@ -189,8 +192,8 @@ void main() {
     float lip = smoothstep(-20.0, -10.0, e) * step(e, 0.0);
     float brink = 0.0;
     if (lip > 0.0 && !cracked) {
-        vec2 grad = vec2(opening(l, p + vec2(3.0, 0.0), broke).cut.d - opening(l, p - vec2(3.0, 0.0), broke).cut.d,
-            opening(l, p + vec2(0.0, 3.0), broke).cut.d - opening(l, p - vec2(0.0, 3.0), broke).cut.d);
+        vec2 grad = vec2(opening(l, p + vec2(3.0, 0.0), broke).d - opening(l, p - vec2(3.0, 0.0), broke).d,
+            opening(l, p + vec2(0.0, 3.0), broke).d - opening(l, p - vec2(0.0, 3.0), broke).d);
         vec2 inward = length(grad) > 0.01 ? normalize(grad) : vec2(0.0);
         vec2 tip = vec2(fract(broke.z * 17.3), fract(broke.z * 29.1)) - 0.5;
         N = normalize(mix(N, normalize(vec3(tip * 0.8, 1.0)), 0.75 * lip));
@@ -256,22 +259,27 @@ void main() {
         vec3 in_hole;
         // The slab's own edge: a face `thick` deep on every side that turns to us, its underside lit by the melt.
         float thick = cracked ? 4.0 : broke.y;
-        float under_far = cracked ? 1.0 : opening(l, p - vec2(0.0, thick * 1.9), broke).cut.d;
-        float under_side = cracked ? 1.0 : min(opening(l, p - vec2(thick * 0.75, 0.0), broke).cut.d,
-            opening(l, p + vec2(thick * 0.75, 0.0), broke).cut.d);
+        float under_far = cracked ? 1.0 : opening(l, p - vec2(0.0, thick * 1.9), broke).d;
+        float under_side = cracked ? 1.0 : min(opening(l, p - vec2(thick * 0.75, 0.0), broke).d,
+            opening(l, p + vec2(thick * 0.75, 0.0), broke).d);
         if (under_far > 0.0 && under_side > 0.0) {
-            float t = melt(cracked ? Cut(thin, p.y * 1.3, 0.0, 0.0, 0.0, 0.0) : hole.cut);
+            Cut flow = Cut(thin, p.y * 1.3, 0.0, 0.0, 0.0, 0.0);
+            if (!cracked) {
+                flow = hole.i == 4 ? colon(l, p) : figure(l, hole.i, hole.digit, p);
+                flow.d = hole.d;
+            }
+            float t = melt(flow);
             // It lies below, in the shade of the far wall just here.
-            if (!cracked) t -= 90.0 * (1.0 - smoothstep(0.0, 16.0, opening(l, p - vec2(0.0, thick * 1.9 + 14.0), broke).cut.d));
+            if (!cracked) t -= 90.0 * (1.0 - smoothstep(0.0, 16.0, opening(l, p - vec2(0.0, thick * 1.9 + 14.0), broke).d));
             t -= cooled * 520.0;
             in_hole = glow(t) + vec3(0.004, 0.003, 0.003) + vec3(0.050, 0.030, 0.024) * skin_shine * (1.0 - cooled);
         } else {
             // How near the foot of the face this is: 0 under the brink, 1 at the melt.
             float foot = 0.0;
             vec2 way = under_far <= 0.0 ? vec2(0.0, thick * 1.9)
-                : vec2(opening(l, p + vec2(thick * 0.75, 0.0), broke).cut.d <= 0.0 ? -thick * 0.75 : thick * 0.75, 0.0);
+                : vec2(opening(l, p + vec2(thick * 0.75, 0.0), broke).d <= 0.0 ? -thick * 0.75 : thick * 0.75, 0.0);
             for (int k = 1; k <= 4; k++) {
-                if (opening(l, p - way * float(k) / 4.0, broke).cut.d <= 0.0) break;
+                if (opening(l, p - way * float(k) / 4.0, broke).d <= 0.0) break;
                 foot = float(k) / 4.0;
             }
             float band = noise(vec2(p.x / 21.0, p.y / 4.0));

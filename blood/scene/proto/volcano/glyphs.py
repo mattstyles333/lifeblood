@@ -48,4 +48,5 @@ out = ['// Made by proto/volcano/glyphs.py. Do not edit.',
        f'const int FIRST[11] = int[11]({", ".join(map(str, starts))});',
        f'const vec2 LAMP_AT[{len(lamps)}] = vec2[{len(lamps)}](',
        ',\n'.join(f'vec2({x:.3f}, {y:.3f})' for x, y in lamps) + ');']
-open(sys.argv[1], 'w').write('\n'.join(out) + '\n')
+if __name__ == '__main__':
+    open(sys.argv[1], 'w').write('\n'.join(out) + '\n')

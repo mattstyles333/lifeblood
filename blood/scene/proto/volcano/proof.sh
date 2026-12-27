@@ -10,7 +10,8 @@ if git -C "$out" rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "proof.sh: $out is inside a git tree; give a scratch folder" >&2
     exit 2
 fi
-if [ ! -f "$out/bake/art.bin" ] || [ "$here/bake.c" -nt "$out/bake/art.bin" ]; then
+if [ ! -f "$out/bake/art.bin" ] || [ "$here/bake.c" -nt "$out/bake/art.bin" ] || [ "$here/pack.py" -nt "$out/bake/art.bin" ] \
+    || [ "$here/glyphs.py" -nt "$out/bake/art.bin" ]; then
     rm -f "$out/bake/art.bin"
     ${CC:-gcc} -O3 -march=native -fopenmp -o "$out/bake/bake" "$here/bake.c" -lm
     OMP_NUM_THREADS=24 nice -n 10 "$out/bake/bake" "$out/bake" >/dev/null
