@@ -23,6 +23,8 @@ pub struct State {
     pub list: bool = false
     /// The wheel of the arcs, in pages, and what runs or holds it (`arcs.blood`).
     pub turn: f32 = 0.0
+    /// The page the tree was last made from.
+    pub drawn: u64 = 0
     pub flick: Option<next.arcs.Flick> = .None
     pub speed: f32 = 0.0
     pub grab: next.arcs.Grab = .None
@@ -37,6 +39,7 @@ pub fn State.shut(mut s: State) -> bool {
     let changed = s.list || s.turn != 0.0
     s.list = false
     s.turn = 0.0
+    s.drawn = 0
     s.flick = .None
     s.grab = .None
     s.rim = .None

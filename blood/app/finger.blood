@@ -90,6 +90,8 @@ priv fn Frame.under(f: Frame, w: ui.Scene<Msg>, x: f32, y: f32) -> Screen {
     if page != .Home { return page }
     for s in [Screen.Dock, .Apps, .Lines, .Playback] {
         if s == .Apps && f.sheet == 0.0 { continue }
+        // The dock has slid off under the arcs; its box still stands where it was.
+        if s == .Dock && f.sheet > 0.0 && f.arcs() { continue }
         if w.rect_of(place(s)) is .Some(r) { if r.contains(x, y) { return s } }
     }
     .Home
@@ -392,6 +394,8 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
     let fast_y: f32 = if cancelled { 0.0 } else { vy }
     f.finger.mode = .Idle
     f.finger.coasts = false
+    // A wheel let go, or one a finger stopped, runs on to its rest: a frame starts it.
+    if f.finger.who == .Apps { w.pending = w.pending.join(.Paint) }
     match g.mode {
         .Pages => {
             let wide = std.num.max<f32>(f.c.width, 1.0)
@@ -416,8 +420,6 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
         }
         .Given => {
             f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
-            // A wheel let go runs on: a frame starts it.
-            if g.who == .Apps { w.pending = w.pending.join(.Paint) }
             f.lift(mut w, true)
         }
         .Watch if g.line => {

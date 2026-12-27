@@ -112,13 +112,7 @@ pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
     v.stack("arcs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // His wall is lit too brightly for small words: it is dimmed behind the wheel.
         if c.look.stage is .World {
-            let shade = ui.Color.from_rgb(0x0B0908, 0.72)
-            let fade = ui.Gradient { from: shade.with_alpha(0.0), to: shade, vertical: true }
-            v.col("dim", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-                v.decorative()
-                v.rect("top", ui.Box { w: .Fill, h: .Fixed { pt: 80.0 }, style: v.style(ui.Style { gradient: .Some(fade) }) })
-                v.rect("of", ui.Box { w: .Fill, h: .Fixed { pt: 560.0 * scale(c) }, style: v.style(ui.Style { bg: .Some(shade) }) })
-            }
+            v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0B0908, 0.86)) }) })
         }
         rims(c, mut v, top)
         v.stack("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -170,6 +164,8 @@ priv fn rims(c: next.Ctx, mut v: ui.View<next.apps.Msg>, top: f32) {
     let s = scale(c)
     let at = ui.canvas.Pt.new(o.x, o.y - top)
     let high = std.num.max<f32>(1.0, c.height - top)
+    // How far over the centre the words at the bottom left reach.
+    let words = BELOW * s + c.bottom + 115.0
     v.canvas("rims", ui.Size { w: c.width, h: high }) { mut k, _t =>
         let ink = look.ink
         let a0: f32 = 3.1416 - 0.25
@@ -177,36 +173,39 @@ priv fn rims(c: next.Ctx, mut v: ui.View<next.apps.Msg>, top: f32) {
         let radii: [f32; 4] = [186.0, 318.0, 440.0, 552.0]
         for i: u64 in 0..4 {
             let r = radii[i] * s
+            // A track that would run through them ends just above.
+            let across = if r > words { std.f32.sqrt(r * r - words * words) } else { 0.0 }
+            let from = if r > words && o.x - across < 170.0 { 3.1416 + std.f32.atan2(words, across) } else { a0 }
             // The inner edge is lit warm from below, as the thumb's end of the wheel.
             let warm = i == 0 && !(look.stage is .Plain) && !(look.stage is .Voyage)
             let lit = if warm { look.accent } else { ink }
             match look.stage {
                 // A pane of glass: a thin bright edge, brightest where the light falls on it, and a faint body under it.
                 .Cast | .Plain => {
-                    k.arc(at, r - 7.0, a0, a1, ui.canvas.StrokeStyle { width: 13.0, ink: lit.with_alpha(if warm { 0.10 } else { 0.022 }) })
-                    k.arc(at, r - 2.0, a0, a1, ui.canvas.StrokeStyle { width: 3.5, ink: lit.with_alpha(if warm { 0.20 } else { 0.06 }) })
-                    k.arc(at, r, a0, a1, ui.canvas.StrokeStyle { width: 1.0, ink: lit.with_alpha(if warm { 0.75 } else { 0.22 }) })
+                    k.arc(at, r - 7.0, from, a1, ui.canvas.StrokeStyle { width: 13.0, ink: lit.with_alpha(if warm { 0.10 } else { 0.022 }) })
+                    k.arc(at, r - 2.0, from, a1, ui.canvas.StrokeStyle { width: 3.5, ink: lit.with_alpha(if warm { 0.20 } else { 0.06 }) })
+                    k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: lit.with_alpha(if warm { 0.75 } else { 0.22 }) })
                     // The glint.
-                    k.arc(at, r, 3.62, 4.12, ui.canvas.StrokeStyle { width: 1.6, ink: ink.with_alpha(0.55), caps: ui.CAP_ROUND })
-                    k.arc(at, r - 1.5, 3.74, 3.98, ui.canvas.StrokeStyle { width: 3.0, ink: ink.with_alpha(0.20), caps: ui.CAP_ROUND })
+                    k.arc(at, r, std.num.max<f32>(3.62, from), std.num.max<f32>(4.12, from + 0.4), ui.canvas.StrokeStyle { width: 1.6, ink: ink.with_alpha(0.55), caps: ui.CAP_ROUND })
+                    k.arc(at, r - 1.5, std.num.max<f32>(3.74, from + 0.12), std.num.max<f32>(3.98, from + 0.3), ui.canvas.StrokeStyle { width: 3.0, ink: ink.with_alpha(0.20), caps: ui.CAP_ROUND })
                 }
                 // Lacquer: a deep red band with one sharp shine.
                 .Strand => {
                     let red = ui.Color.from_rgb(0xD10F1D, 1.0)
-                    k.arc(at, r - 7.0, a0, a1, ui.canvas.StrokeStyle { width: 13.0, ink: red.with_alpha(if warm { 0.34 } else { 0.18 }) })
-                    k.arc(at, r - 2.0, a0, a1, ui.canvas.StrokeStyle { width: 4.0, ink: red.with_alpha(if warm { 0.85 } else { 0.52 }) })
-                    k.arc(at, r - 1.0, a0, a1, ui.canvas.StrokeStyle { width: 0.8, ink: ink.with_alpha(0.24) })
-                    k.arc(at, r - 2.0, 3.60, 4.20, ui.canvas.StrokeStyle { width: 1.8, ink: ink.with_alpha(0.70), caps: ui.CAP_ROUND })
+                    k.arc(at, r - 7.0, from, a1, ui.canvas.StrokeStyle { width: 13.0, ink: red.with_alpha(if warm { 0.34 } else { 0.18 }) })
+                    k.arc(at, r - 2.0, from, a1, ui.canvas.StrokeStyle { width: 4.0, ink: red.with_alpha(if warm { 0.85 } else { 0.52 }) })
+                    k.arc(at, r - 1.0, from, a1, ui.canvas.StrokeStyle { width: 0.8, ink: ink.with_alpha(0.24) })
+                    k.arc(at, r - 2.0, std.num.max<f32>(3.60, from), std.num.max<f32>(4.20, from + 0.4), ui.canvas.StrokeStyle { width: 1.8, ink: ink.with_alpha(0.70), caps: ui.CAP_ROUND })
                 }
                 // Turned wood and a brass strip.
                 .World => {
-                    k.arc(at, r - 9.0, a0, a1, ui.canvas.StrokeStyle { width: 18.0, ink: look.panel.with_alpha(0.85) })
-                    k.arc(at, r, a0, a1, ui.canvas.StrokeStyle { width: 2.2, ink: if warm { look.accent.with_alpha(0.8) } else { ui.Color.from_rgb(0xB98D52, 0.85) } })
-                    k.arc(at, r - 18.0, a0, a1, ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(0xB98D52, 0.4) })
+                    k.arc(at, r - 9.0, from, a1, ui.canvas.StrokeStyle { width: 18.0, ink: look.panel.with_alpha(0.85) })
+                    k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 2.2, ink: if warm { look.accent.with_alpha(0.8) } else { ui.Color.from_rgb(0xB98D52, 0.85) } })
+                    k.arc(at, r - 18.0, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(0xB98D52, 0.4) })
                 }
                 // Orbits.
                 .Voyage => {
-                    k.arc(at, r, a0, a1, ui.canvas.StrokeStyle { width: 1.0, ink: ink.with_alpha(0.30) })
+                    k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: ink.with_alpha(0.30) })
                 }
             }
         }
@@ -274,6 +273,9 @@ priv fn kind(c: next.Ctx, x: f32, y: f32, dx: f32, dy: f32, on_app: bool) -> u64
     let out = (-d * dx - e * dy) / rho
     let s = scale(c)
     if on_app && out > std.f32.abs(along) { return 3 }
+    // Low on the left an arc stands nearly upright: a pull straight down there, off any app, is still the sheet's.
+    let (_, angle) = polar(c, x, y)
+    if !on_app && angle < 0.75 && dy > 2.0 * std.f32.abs(dx) { return 0 }
     if along <= std.f32.abs(out) || rho < 150.0 * s || rho > 620.0 * s { return 0 }
     if rho > 544.0 * s && !on_app && !c.model.letters.is_empty() { 2 } else { 1 }
 }
@@ -416,8 +418,18 @@ pub fn step(mut s: next.apps.State, c: next.Ctx, by: f32) {
 
 /// One frame: the wheel runs on, and every node on it goes where the turn puts it. True when the tree has to be built
 /// again, the wheel having passed into another page.
-pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32) -> bool {
-    let before = built(s, c)
+pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, down: bool) -> bool {
+    // With no finger on it, nothing holds the wheel: left between pages, or past the last one after an app went, it
+    // runs to the nearest.
+    if !down {
+        s.grab = .None
+        s.rim = .None
+        let rest = std.num.clamp(std.f32.floor(s.turn + 0.5), 0.0, last(c))
+        if s.flick is .None && std.f32.abs(s.turn - rest) > 0.001 {
+            settle(mut s, c, rest, 0.0)
+            w.pending = w.pending.join(.Paint)
+        }
+    }
     if s.flick is .Some(f) {
         let since = if f.since == 0 { w.now_ns } else { f.since }
         let t = if w.now_ns > since { (w.now_ns - since).to_f32() / 1000000000.0 } else { 0.0 }
@@ -444,7 +456,11 @@ pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32
     let ride = -(1.0 - ui.clamp01(p)) * lift
     next.home.move_to(mut w, root_id().child("rims"), .Y, ride)
     place(s, c, mut w, ride)
-    before != built(s, c)
+    // Against what the tree was last made from: a drag turns the wheel before the frame does.
+    let page = built(s, c)
+    let changed = page != s.drawn
+    s.drawn = page
+    changed
 }
 
 priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, ride: f32) {
