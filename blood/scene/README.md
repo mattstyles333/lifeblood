@@ -493,4 +493,5 @@ A night flight: through a worn window a coast and its city, the time as four lit
 here, no map data: `tools/city_land.py` (streets, lamps, figures), `tools/city_scene.py` (Blender: frame and sill),
 `tools/city_pack.py` (packs both, adds the pane's scratches). Bake order: scene, land, pack, then `tools/shaders.sh city`.
 `own[0]` art place, [1] lean and time, [2] [3] figures now and before, [4] seconds since the change, agents, beacon, dim,
-[5] the outer suburbs' share by battery. A change of minute takes 1.2 s; a jump, wake or open shows the time at once.
+[5] the outer suburbs' share by battery
+(also dims the land far from the figures). A change of minute takes 1.2 s; a jump, wake or open shows the time at once.
