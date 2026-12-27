@@ -130,6 +130,12 @@ struct OpagentScene {
 
 // A mutex is not fair: a render thread that ticks back to back could keep the UI thread waiting for ever. So tick stands
 // back while anyone else is waiting.
+atomic_uint scene_hurry; // every scene's: the thread that waits says so before it can ask for the lock
+
+void scene_host_hurry(uint32_t on) {
+    atomic_store(&scene_hurry, on != 0); // a flag, so a "no" whose "yes" never arrived does nothing
+}
+
 static void enter(OpagentScene *s) {
     atomic_fetch_add(&s->callers, 1);
     pthread_mutex_lock(&s->lock);
@@ -694,19 +700,18 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     s->gpu.bedside = s->stage.night == STAGE_BEDSIDE;
     s->gpu.daylight = scene_world_stage_night(&s->world) == 0;
     stage_follow_light(&s->gpu);
-    // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
-    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
-        if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;
-        if (s->offscreen) break; // a desk picture is made in one tick
-        return stage_things(&s->gpu, at) ? BUILDING : NO_DEVICE;
-    }
-    // And a kind's pipelines one a tick: all of them at once is the longest wait of a first switch.
+    // All the frame lacks is made in this one tick, so that no vsync is waited out between its pieces: the pipelines side
+    // by side, the meshes and art beside them. A surface going away waits for this tick, as it did for its longest piece.
     const uint32_t need[] = { s->world.hand.to, s->world.hand.from,
         s->panel_count || s->world.hand.from != SCENE_NONE ? SCENE_KINDS : SCENE_NONE }; // the last is FLAT
-    for (uint32_t i = 0; i < 3 && !s->offscreen; i++) {
-        if (need[i] > SCENE_KINDS || s->gpu.passes[need[i]].whole) continue;
-        return gpu_pass_step(&s->gpu, need[i]) ? BUILDING : NO_DEVICE;
-    }
+    s->gpu.now_ns = now_ns;
+    for (uint32_t i = 0; i < 2; i++)
+        if (need[i] >= SCENE_STRAND && need[i] < SCENE_KINDS) s->gpu.stages[need[i] - SCENE_STRAND].used_ns = now_ns;
+    if (!gpu_passes(&s->gpu, need, 3)) return NO_DEVICE;
+    // Stopped part way: the rest next time.
+    if (gpu_hurried(&s->gpu)) return BUILDING;
+    for (uint32_t i = 0; i < 3; i++)
+        if (need[i] <= SCENE_KINDS && !s->gpu.passes[need[i]].whole) return BUILDING;
     // Under a full panel nothing of the scene is seen: once the picture under it is finished and nothing but the hand
     // has changed for a while, it stays as it is. World time stands meanwhile and goes on from there.
     if (s->news) {
@@ -847,7 +852,10 @@ OpagentScene *scene_host_create(uint32_t seed, float start) {
 
 // Lets go of the window. The GPU has finished with it when this returns.
 static void leave_window(OpagentScene *s) {
-    if (s->gpu.device) targets_close(&s->gpu, false);
+    if (s->gpu.device) {
+        targets_close(&s->gpu, false); // leaves the GPU idle
+        stage_drop_unused(&s->gpu, s->world.hand.to, 0, 0); // hidden: only what brings this look back fast stays
+    }
     if (s->window) hold_window(s->window, false);
     s->window = NULL;
     s->fits = false;

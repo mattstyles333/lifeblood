@@ -209,8 +209,10 @@ class SceneLoop(
         going = true
         gone++
         val done = CountDownLatch(1)
+        ifThere { Scene.hurry(true) } // the thread may be in a tick that builds
         handler.post {
             stop()
+            ifThere { Scene.hurry(false) }
             if (scene != 0L) Scene.surface(scene, null, 0, 0)
             surface = null
             synchronized(saying) { blank = true }

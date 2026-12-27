@@ -54,6 +54,9 @@ object Scene {
 
     @JvmStatic external fun shown(scene: Long, shown: Boolean)
 
+    /** True before waiting for the scene's thread to drop a surface, false once it has: a long build stops early. */
+    @JvmStatic external fun hurry(on: Boolean)
+
     // The rest came later and is registered one by one, as [kind] is.
 
     /** When something last moved on screen, on the clock of [System.nanoTime]; 0 for never. [now] is that clock now. */

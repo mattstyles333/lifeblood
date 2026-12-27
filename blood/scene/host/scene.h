@@ -165,6 +165,9 @@ uint32_t opagent_scene_prepare(OpagentScene *scene);
 
 uint32_t opagent_scene_tick(OpagentScene *scene, uint64_t frame_time_ns);
 void opagent_scene_pause(OpagentScene *scene);
+// Says (1), and takes back (0), that a thread is about to wait for the scene to let go of a window: a tick under way stops
+// building after the piece it is on. From any thread, before asking the thread that ticks.
+void opagent_scene_hurry(uint32_t on);
 void opagent_scene_resume(OpagentScene *scene);
 void opagent_scene_stats(OpagentScene *scene, OpagentSceneStats *out);
 
