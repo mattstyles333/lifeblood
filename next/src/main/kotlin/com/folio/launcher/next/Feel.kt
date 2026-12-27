@@ -43,6 +43,8 @@ private val MATERIALS = mapOf(
     "inside" to Material(TICK, CLICK, Hit(TICK, 0.55f, 12), 0.8f, 70),
     // Dry sand under a finger: a soft grain and another after it.
     "desert" to Material(TICK, LOW, Hit(TICK, 0.3f, 22), 0.7f, 90),
+    // Damp moss and wet leaf: a soft give with nothing hard in it.
+    "jungle" to Material(LOW, LOW, Hit(LOW, 0.35f, 30), 0.65f, 100),
     // Under water: nothing clicks; a low give, and it swells away.
     "deep" to Material(LOW, LOW, Hit(FALL, 0.45f, 45), 0.7f, 120),
     // Wood: a dead knock in two parts.
