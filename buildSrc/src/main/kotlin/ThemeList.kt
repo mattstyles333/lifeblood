@@ -18,7 +18,7 @@ abstract class ThemeList : DefaultTask() {
         val row = Regex(
             """ThemeRow \{ theme: \.(\w+), wire: "([a-z]+)", kind: (\d+), still: (\d+), title: "([^"$\\]+)", """ +
                 """about: "[^"]*", group: \.\w+, stage: \.\w+, ready: (true|false), days: (?:true|false), """ +
-                """ground: 0x([0-9A-F]{6}), day_ground: 0x([0-9A-F]{6}) \},?""",
+                """ground: 0x([0-9A-F]{6}), day_ground: 0x([0-9A-F]{6}), at: (?:PLACE|Place \{[^}]*\}) \},?""",
         )
         // The first such line is the struct itself.
         val entries = lines.filter { "theme: ." in it }.map { line ->

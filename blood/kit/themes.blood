@@ -7,30 +7,46 @@ namespace kit
 @derive(Eq, Show, Copy)
 pub enum Group { Places, Machines, Made }
 
+/// Where a place theme's Home puts things, as parts of the window (`app/home_place.blood`). The time's box runs from
+/// `clock_top` to `clock_foot`, `clock_side` in from each side. The date, ask, lines and quote stand under it in a
+/// column `column` of the width, on the right with `right`, else on the left. Bloody's middle is at `pet_across`, their
+/// feet at `pet_feet`, at `pet_size` of their usual height. `dock_dark` and `search_dark`: how much of the ground is
+/// laid under the dock and over the scene in Search, 0..1.
+@derive(Copy)
+pub struct Place {
+    clock_top: f32 = 0.06, clock_foot: f32 = 0.36, clock_side: f32 = 0.03
+    column: f32 = 1.0, right: bool = true
+    pet_across: f32 = 0.8, pet_feet: f32 = 0.4, pet_size: f32 = 0.65
+    dock_dark: f32 = 0.7, search_dark: f32 = 0.75
+}
+
+/// The place a theme has until it says otherwise: `at: Place { clock_foot: 0.4 }` in its row changes one number.
+pub const PLACE: Place = Place {}
+
 /// `wire`: the name that is stored and sent. `kind`: the scene's number (`scene/host/scene.h`). `still`: the id its
 /// picture arrives under. `about`: one plain sentence. `stage`: the composition it wears. `ready`: a theme that isn't
 /// shows nowhere. `days`: it has a day version of its own, so "Light and dark" changes its scene. `ground`,
 /// `day_ground`: what shows behind everything, 0xRRGGBB.
-pub struct ThemeRow { theme: Theme, wire: str, kind: u32, still: u32, title: str, about: str, group: Group, stage: Stage, ready: bool, days: bool, ground: u32, day_ground: u32 }
+pub struct ThemeRow { theme: Theme, wire: str, kind: u32, still: u32, title: str, about: str, group: Group, stage: Stage, ready: bool, days: bool, ground: u32, day_ground: u32, at: Place }
 
 /// In the order double tap goes round. One row a line, every field named and in this order: the build reads them.
 pub const THEMES: [ThemeRow; 16] = [
-    ThemeRow { theme: .Strand, wire: "strand", kind: 3, still: 4, title: "Strand", about: "A red ribbon through your day", group: .Made, stage: .Strand, ready: true, days: true, ground: 0x000000, day_ground: 0x17070A },
-    ThemeRow { theme: .Cast, wire: "cast", kind: 4, still: 5, title: "Cast", about: "The time in glass, filling with red", group: .Made, stage: .Cast, ready: true, days: false, ground: 0x0B0A0A, day_ground: 0x0B0A0A },
-    ThemeRow { theme: .World, wire: "world", kind: 5, still: 6, title: "Workshop", about: "Bloody's workshop, one floor per job", group: .Machines, stage: .World, ready: true, days: false, ground: 0x1A1715, day_ground: 0x1A1715 },
-    ThemeRow { theme: .Voyage, wire: "voyage", kind: 6, still: 8, title: "Voyage", about: "A small ship, on its way through space", group: .Machines, stage: .Voyage, ready: true, days: false, ground: 0x000000, day_ground: 0x000000 },
-    ThemeRow { theme: .Glass, wire: "glass", kind: 2, still: 3, title: "Glass", about: "Light through a prism", group: .Made, stage: .Plain, ready: true, days: false, ground: 0x050607, day_ground: 0x050607 },
-    ThemeRow { theme: .Signal, wire: "signal", kind: 1, still: 1, title: "Signal", about: "Points of light on black", group: .Made, stage: .Plain, ready: true, days: false, ground: 0x050607, day_ground: 0x050607 },
-    ThemeRow { theme: .Land, wire: "land", kind: 0, still: 2, title: "Land", about: "The valley at this hour", group: .Places, stage: .Plain, ready: true, days: false, ground: 0x050607, day_ground: 0x050607 },
-    ThemeRow { theme: .Clockwork, wire: "clockwork", kind: 7, still: 17, title: "Clockwork", about: "The time cut into a watch movement", group: .Machines, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x0B0B0C },
-    ThemeRow { theme: .Inside, wire: "inside", kind: 8, still: 18, title: "Inside", about: "The circuit board under your screen", group: .Machines, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x07120E },
-    ThemeRow { theme: .Window, wire: "window", kind: 9, still: 19, title: "Window", about: "The weather outside, through your window", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x0E141B },
-    ThemeRow { theme: .Deep, wire: "deep", kind: 10, still: 20, title: "Deep", about: "Jellyfish and a shoal in dark water", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x021019 },
-    ThemeRow { theme: .Shore, wire: "shore", kind: 11, still: 21, title: "Shore", about: "A moonlit beach and its pools", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x14181E },
-    ThemeRow { theme: .Desert, wire: "desert", kind: 12, still: 22, title: "Desert", about: "Dunes under an open sky", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x1C0F09 },
-    ThemeRow { theme: .Jungle, wire: "jungle", kind: 13, still: 23, title: "Jungle", about: "Deep leaves, with things that glow", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x07110A },
-    ThemeRow { theme: .Volcano, wire: "volcano", kind: 14, still: 24, title: "Volcano", about: "Cooling crust with fire in the cracks", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x120A0A },
-    ThemeRow { theme: .Ice, wire: "ice", kind: 15, still: 25, title: "Ice", about: "Black ice, lit from below", group: .Places, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x0A121A }
+    ThemeRow { theme: .Strand, wire: "strand", kind: 3, still: 4, title: "Strand", about: "A red ribbon through your day", group: .Made, stage: .Strand, ready: true, days: true, ground: 0x000000, day_ground: 0x17070A, at: PLACE },
+    ThemeRow { theme: .Cast, wire: "cast", kind: 4, still: 5, title: "Cast", about: "The time in glass, filling with red", group: .Made, stage: .Cast, ready: true, days: false, ground: 0x0B0A0A, day_ground: 0x0B0A0A, at: PLACE },
+    ThemeRow { theme: .World, wire: "world", kind: 5, still: 6, title: "Workshop", about: "Bloody's workshop, one floor per job", group: .Machines, stage: .World, ready: true, days: false, ground: 0x1A1715, day_ground: 0x1A1715, at: PLACE },
+    ThemeRow { theme: .Voyage, wire: "voyage", kind: 6, still: 8, title: "Voyage", about: "A small ship, on its way through space", group: .Machines, stage: .Voyage, ready: true, days: false, ground: 0x000000, day_ground: 0x000000, at: PLACE },
+    ThemeRow { theme: .Glass, wire: "glass", kind: 2, still: 3, title: "Glass", about: "Light through a prism", group: .Made, stage: .Plain, ready: true, days: false, ground: 0x050607, day_ground: 0x050607, at: PLACE },
+    ThemeRow { theme: .Signal, wire: "signal", kind: 1, still: 1, title: "Signal", about: "Points of light on black", group: .Made, stage: .Plain, ready: true, days: false, ground: 0x050607, day_ground: 0x050607, at: PLACE },
+    ThemeRow { theme: .Land, wire: "land", kind: 0, still: 2, title: "Land", about: "The valley at this hour", group: .Places, stage: .Plain, ready: true, days: false, ground: 0x050607, day_ground: 0x050607, at: PLACE },
+    ThemeRow { theme: .Clockwork, wire: "clockwork", kind: 7, still: 17, title: "Clockwork", about: "The time cut into a watch movement", group: .Machines, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x0B0B0C, at: PLACE },
+    ThemeRow { theme: .Inside, wire: "inside", kind: 8, still: 18, title: "Inside", about: "The circuit board under your screen", group: .Machines, stage: .Plain, ready: false, days: true, ground: 0x000000, day_ground: 0x07120E, at: PLACE },
+    ThemeRow { theme: .Window, wire: "window", kind: 9, still: 19, title: "Window", about: "The weather outside, through your window", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x0E141B, at: PLACE },
+    ThemeRow { theme: .Deep, wire: "deep", kind: 10, still: 20, title: "Deep", about: "Jellyfish and a shoal in dark water", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x021019, at: PLACE },
+    ThemeRow { theme: .Shore, wire: "shore", kind: 11, still: 21, title: "Shore", about: "A moonlit beach and its pools", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x14181E, at: PLACE },
+    ThemeRow { theme: .Desert, wire: "desert", kind: 12, still: 22, title: "Desert", about: "Dunes under an open sky", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x1C0F09, at: PLACE },
+    ThemeRow { theme: .Jungle, wire: "jungle", kind: 13, still: 23, title: "Jungle", about: "Deep leaves, with things that glow", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x07110A, at: PLACE },
+    ThemeRow { theme: .Volcano, wire: "volcano", kind: 14, still: 24, title: "Volcano", about: "Cooling crust with fire in the cracks", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x120A0A, at: PLACE },
+    ThemeRow { theme: .Ice, wire: "ice", kind: 15, still: 25, title: "Ice", about: "Black ice, lit from below", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x0A121A, at: PLACE }
 ]
 
 /// The row of `theme`. Every theme has one.

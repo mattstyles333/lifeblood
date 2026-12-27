@@ -130,7 +130,7 @@ priv fn made(look: kit.Look, red: bool) -> Made {
         // Turned wood, oiled: a soft shine.
         .World => if red { Made { rim: rgb(0x7E0A0E, 1.0), top: rgb(0xE24538, 1.0), foot: rgb(0xA8141A, 1.0), shine: rgb(0xFFE9DC, 0.6) } }
             else { Made { rim: rgb(0x2A160C, 1.0), top: rgb(0x8A5A3A, 1.0), foot: rgb(0x3E2314, 1.0), shine: rgb(0xFFE9DC, 0.55) } }
-        .Plain | .Voyage => if red { Made { rim: look.fill, top: look.fill, foot: look.fill, shine: rgb(0xFFFFFF, 0.45) } }
+        .Plain | .Voyage | .Place => if red { Made { rim: look.fill, top: look.fill, foot: look.fill, shine: rgb(0xFFFFFF, 0.45) } }
             else { Made { rim: look.soft, top: look.ink, foot: look.soft, shine: rgb(0xFFFFFF, 0.35) } }
     }
 }
@@ -144,7 +144,7 @@ priv fn disc<Msg>(mut v: ui.View<Msg>, key: str, x: f32, y: f32, w: f32, h: f32,
 /// A bead `size` across, with its contact shadow under it.
 priv fn bead<Msg>(mut v: ui.View<Msg>, look: kit.Look, key: str, size: f32, red: bool) {
     let m = made(look, red)
-    let plain = look.stage is .Plain | .Voyage
+    let plain = look.stage is .Plain | .Voyage | .Place
     let d = if plain { size * 0.78 } else { size }
     let off = (size - d) * 0.5
     v.stack(key, ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size + 3.0 } }) { mut v =>
@@ -178,11 +178,12 @@ priv fn him(c: next.Ctx) -> Him {
         .Cast => (0.79f32, 0.44f32, 0.095f32)
         .World => (0.50f32, 0.42f32, 0.14f32)
         .Plain | .Voyage => (0.50f32, 0.71f32, 0.14f32)
+        .Place => (c.look.at.pet_across, c.look.at.pet_feet, c.look.at.pet_size * next.PET_TALL)
     }
     Him { across: c.width * across, top: c.height * (feet - tall), tall: c.height * tall }
 }
 
-priv fn look_is_plain(c: next.Ctx) -> bool { c.look.stage is .Plain | .Voyage }
+priv fn look_is_plain(c: next.Ctx) -> bool { c.look.stage is .Plain | .Voyage | .Place }
 
 priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
     let h = him(c)
@@ -196,7 +197,7 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
         // On the shelf under him.
         .World => (h.across - side * 0.5, feet - 6.0)
         // Beside his feet.
-        .Plain | .Voyage => (h.across + h.tall * 0.62, feet - 24.0)
+        .Plain | .Voyage | .Place => (h.across + h.tall * 0.62, feet - 24.0)
     }
     let right = c.width - 8.0
     // Over the page marks, which nothing covers.
@@ -215,7 +216,7 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
             else { At { x: 10.0, y: y - BEAD - 6.0, under: true } }
         }
         .World => At { x: std.num.clamp(x, 10.0, std.num.max<f32>(right - side, 10.0)), y, under: false }
-        .Plain | .Voyage => {
+        .Plain | .Voyage | .Place => {
             if x + side <= right { At { x, y, under: false } }
             else { let below = std.num.min<f32>(y - 8.0, low + 16.0)
                 At { x: std.num.max<f32>(std.num.min<f32>(x, right - std.num.max<f32>(beads, label)), 10.0), y: below, under: true } }

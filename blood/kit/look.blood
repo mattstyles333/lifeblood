@@ -7,7 +7,7 @@ pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, In
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
-pub enum Stage { Plain, Strand, Cast, World, Voyage }
+pub enum Stage { Plain, Strand, Cast, World, Voyage, Place }
 
 /// Whether Settings, double tap and `auto` may use `theme`: its row in themes.blood says.
 pub fn is_ready(theme: Theme) -> bool { theme_info(theme).ready }
@@ -60,6 +60,8 @@ pub struct Look {
     stage: Stage = .Plain
     /// It has a day version of its own: the scene is then told the day (`ThemeRow.days`).
     days: bool = false
+    /// Where a `.Place` stage puts things.
+    at: Place = Place {}
     // Shape and space, in points.
     corner_panel: f32
     corner_control: f32
@@ -301,6 +303,7 @@ priv fn place(of: ThemeRow, day: bool) -> Look {
     l.ground = rgb(if day && of.days { of.day_ground } else { of.ground })
     l.stage = of.stage
     l.days = of.days
+    l.at = of.at
     l
 }
 
