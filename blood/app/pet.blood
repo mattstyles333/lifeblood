@@ -17,7 +17,7 @@ const PET_FEET: f32 = 0.775
 const SUIT_MOST: f32 = 2.0 / PET_HOME_SIZE
 const SUIT_LEAST: f32 = 1.3 / PET_HOME_SIZE
 /// Strand has him at the left of a column of words, so the suit is only as wide as the room left of it.
-const SUIT_STRAND: f32 = 1.25
+const SUIT_STRAND: f32 = 1.25 / PET_HOME_SIZE
 /// In the Workshop he sits, and fits the niche under the machines.
 const SUIT_WORLD: f32 = 1.75 / PET_HOME_SIZE
 /// Cast's time gives up a strip at its right for him.
@@ -114,7 +114,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         top = next.home_strand.pet_top(f.c)
         quote = true
         if worn {
-            suit = suit_in(top + tall, next.home_strand.head_foot(f.c), tall, SUIT_STRAND, 1.0)
+            suit = suit_in(top + tall, next.home_strand.head_foot(f.c), tall, SUIT_STRAND, 1.0 / PET_HOME_SIZE)
         }
     } else if f.c.look.stage is .Voyage {
         // The ship has one place too.

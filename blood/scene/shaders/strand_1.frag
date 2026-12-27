@@ -114,7 +114,7 @@ void main() {
     }
 
     // Low on the page, from a little under his shelf, it is dark: nothing bright runs between the things there.
-    col *= 1.0 - 0.82 * smoothstep(f.own[13].z * HIGH - 0.02, f.own[13].z * HIGH + 0.08, place.y) * f.views.x;
+    col *= 1.0 - 0.82 * smoothstep(HIS_FEET * HIGH + 0.17, HIS_FEET * HIGH + 0.27, place.y) * f.views.x;
 
     // Under his feet: the shadow of his weight, and himself red in the gloss.
     if (HIS_KIND > 0.5 && HIS_ROOM > 0.0) {

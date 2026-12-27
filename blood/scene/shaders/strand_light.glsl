@@ -21,13 +21,10 @@ float window_light(vec2 place) {
 }
 
 // How much of the sun is left at `place`: none behind the column of words on the right, from a little above its first.
+// strand.blood eases where that is and how much of it.
 float off_words(vec2 place) {
-    float top = 9.0;
-    for (int i = 0; i < MARKS; i++) {
-        if (int(f.kinds[i].x + 0.5) == 6 || f.kinds[i].y <= 0.001 || f.boxes[i].z <= 0.0 || f.boxes[i].x < 0.30) continue;
-        top = min(top, f.boxes[i].y * HIGH);
-    }
-    return 1.0 - smoothstep(top - 0.13, top - 0.01, place.y) * smoothstep(0.36, 0.47, place.x);
+    float top = f.own[13].z;
+    return 1.0 - f.own[13].w * smoothstep(top - 0.13, top - 0.01, place.y) * smoothstep(0.36, 0.47, place.x);
 }
 
 // The page at `place`, without the time on it, as display colours.

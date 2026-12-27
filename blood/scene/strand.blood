@@ -10,6 +10,8 @@ priv const STRAND_PET_X: f32 = 0.27
 priv const STRAND_BLOODY: u32 = 0
 /// Thick liquid: it goes heavily, swings past and comes slowly to rest.
 priv const STRAND_GIVE: motion.Spring = motion.Spring { duration: 1.3, bounce: 0.38 }
+/// How the Home path goes to a new place when the words, the figures or the dock change: heavily, and never past it.
+priv const STRAND_EASE: motion.Spring = motion.Spring { duration: 0.7, bounce: 0.0 }
 /// Places the strand goes through, its two ends off the page.
 priv const STRAND_POINTS: u64 = 10
 /// The control points of its cubic B-spline (two more, so nine pieces): `shaders/strand.glsl` has the same.
@@ -99,14 +101,20 @@ fn other_spine(high: f32) -> [math.Vec4; 10] {
     s
 }
 
-/// Left of the right column, from a little above its first words: on Home nothing of it comes under them.
-fn keep_left(mut spine: [math.Vec4; 10], b: Boards, high: f32) {
+/// Where the first words of the right column start, or 9 with none.
+priv fn words_top(b: Boards, high: f32) -> f32 {
     let top: f32 = 9.0
     for m in 0..STAGE_MARKS {
         let box = b.marks[m]
         if box.weight <= 0.001 || box.w <= 0.0 || box.kind == 6 || box.x < 0.30 { continue }
         top = std.num.min(top, box.y * high)
     }
+    top
+}
+
+/// Left of the right column, from a little above its first words: on Home nothing of it comes under them.
+fn keep_left(mut spine: [math.Vec4; 10], b: Boards, high: f32) {
+    let top = words_top(b, high)
     for i in 0..STRAND_POINTS {
         // The shelf is where he stands, words or not.
         if i == 6 || i == 7 { continue }
@@ -351,13 +359,35 @@ struct Strand {
     age: f32
     push_x: Follow
     push_y: Follow
+    /// Seconds moved on since the last picture.
+    step: f32
+    /// The page's height at the last picture: another one is a resize.
+    high: f32
+    /// Not 0: the next picture takes everything where it is going.
+    fresh: u32
+    /// The Home path on its way, x, y, half width and turn of each point. The two he stands on are kept from his feet.
+    path: [Follow; 40]
+    /// Where the sun is cut off above the words, and how much of that cut there is.
+    cut_top: Follow
+    cut: Follow
 }
 
-fn Strand.new() -> Strand { Strand { time: 0.0, x: -9.0, y: -9.0, age: 9.0, push_x: Follow {}, push_y: Follow {} } }
+fn Strand.new() -> Strand {
+    Strand {
+        time: 0.0, x: -9.0, y: -9.0, age: 9.0, push_x: Follow {}, push_y: Follow {}
+        step: 0.0, high: 0.0, fresh: 1, path: [Follow {}; 40], cut_top: Follow {}, cut: Follow {}
+    }
+}
+
+fn Strand.ease(mut k: Strand, i: u64, target: f32, snap: bool) -> f32 {
+    k.path[i] = if snap { Follow { x: target } } else { k.path[i].toward(STRAND_EASE, target, k.step) }
+    k.path[i].x
+}
 
 /// Moves it on by `dt` seconds. `b` has already moved.
 fn Strand.advance(mut k: Strand, state: State, b: Boards, dt: f32) {
     k.time += dt
+    k.step += dt
     if k.time >= 3600.0 { k.time -= 3600.0 }
     k.age = std.num.min(k.age + dt, 9.0)
     // A short press holds it aside, then lets go.
@@ -372,6 +402,7 @@ fn Strand.settle(mut k: Strand, state: State, b: Boards) {
     k.age = 9.0
     k.push_x = Follow {}
     k.push_y = Follow {}
+    k.fresh = 1
 }
 
 /// A finger came down, 0..1 from the top left.
@@ -396,7 +427,7 @@ fn strand_bake(seed: u32, mut rgba: [u8]) {}
 priv fn strand_v4(v: math.Vec4) -> V4 { V4 { x: v.x, y: v.y, z: v.z, w: v.w } }
 
 /// Fills the kind's part of the frame: `own`, `clear` and the draws.
-fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+fn Strand.frame(mut k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     // A dark ground that the panels take too: black by night, oxblood by day. `page_colour` in shaders/strand_light.glsl.
     out.paper = 1000
     let day = 1.0 - std.num.min(out.shared.who.w, 1.0)
@@ -422,6 +453,33 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     let home = home_spine(px, feet, high, floor)
     keep_left(mut home, b, high)
     clear_time(mut home, b, high)
+    // The path never jumps: it goes to its new place, except where there is nothing on screen to go from.
+    let snap = k.fresh != 0 || state.calm != 0 || (high - k.high).abs() > 0.01
+    for i in 0..STRAND_POINTS {
+        let p = home[i]
+        // His shelf goes with him: only its shape on him is eased.
+        let his = i == 6 || i == 7
+        let ax: f32 = if his { px } else { 0.0 }
+        let ay: f32 = if his { feet } else { 0.0 }
+        home[i] = p4(
+            ax + k.ease(4 * i, p.x - ax, snap),
+            ay + k.ease(4 * i + 1, p.y - ay, snap),
+            k.ease(4 * i + 2, p.z, snap),
+            k.ease(4 * i + 3, p.w, snap),
+        )
+    }
+    // The sun's cut behind the words: it fades in and out, and moves with them.
+    let words = words_top(b, high)
+    let any = words < 9.0
+    if any {
+        k.cut_top = if snap || k.cut.x < 0.01 { Follow { x: words } } else { k.cut_top.toward(STRAND_EASE, words, k.step) }
+    }
+    let cut: f32 = if any { 1.0 } else { 0.0 }
+    k.cut = if snap { Follow { x: cut } } else { k.cut.toward(STRAND_EASE, cut, k.step) }
+    k.step = 0.0
+    k.high = high
+    // Until the interface has said anything, there is still nothing to go from.
+    k.fresh = if b.heard == 0 { 1 } else { 0 }
     let list = sessions_spine(px, mid, high, room)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
     if v.y > 0.001 {
@@ -474,7 +532,7 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     out.hides = (gone * 1000.0).to_u32()
     // He stands on it and is no part of it.
     out.own[12] = V4 { x: t, y: px, z: feet / high, w: tall / high }
-    out.own[13] = V4 { z: (feet + 0.19) / high, x: room, y: if !has { 0.0 } else if pet.kind == STRAND_BLOODY { 1.0 } else { 2.0 } }
+    out.own[13] = V4 { x: room, y: if !has { 0.0 } else if pet.kind == STRAND_BLOODY { 1.0 } else { 2.0 }, z: k.cut_top.x, w: std.num.clamp(k.cut.x, 0.0, 1.0) }
     out.clear = rgb(if day > 0.5 { 0x17070A } else { 0x000000 }, 1.0)
     out.add(0, 0, 3, 1)
     out.add(1, 0, STRAND_STRIP, 2)

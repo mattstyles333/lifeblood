@@ -73,25 +73,25 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 
 ### Strand
 
-One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
-pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
-one bend), then blended between views and breathed. On Home it runs from under the pet in one wide curve to the left and
-out through the left edge between 0.60 and 0.80 of the height; that lower half is not moved for words, which have the right side. It
-never ends in view, and nothing grows from it. A coming line, and a question where the pet doesn't ask, has one loose drop
-of 28 pt, 28 pt before its words (`drop_of`). On Sessions
-it has one width. When the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s
-(`StagePet.room`, `at_*`). The shaders draw it in two passes:
+One poured ribbon, not a mesh. `strand.blood` says where it runs, how wide its flat face is and how it turns: ten points
+per view, made into the twelve control points of a cubic B-spline (nine pieces) with no bend tighter than the ribbon is
+wide, blended between views and breathed. On Home it comes in at the top right, crosses the end of the time's last
+figure, bends out and back, and makes a shelf under the pet's feet; with a dock it leaves at the left edge above the page
+marks, without one it runs out at the foot. It stays left of the column of words. On Sessions it keeps off the rows at one
+even width, with one loose drop before each coming line or question (`drop_of`). It never ends in view.
 
-- `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
-  bytes) and its thickness. The strand and the swell round the pet are joined by a smooth minimum, so there are no seams.
-- `strand_0`, full size: outline, round cross-section, coat, beads, shadow, red bounce, and the time (dimmed and bent where
-  it passes behind). The field is filtered by hand with `textureGather`: hardware filtering rounds each byte and makes the
-  highlights ripple.
+**The Home path never jumps.** When the figures, the words or the dock change, each point goes to its new place on a slow
+spring kept in `Strand` (`STRAND_EASE`, 0.7 s, no overshoot). The two points he stands on are eased from his feet, so the
+shelf goes with him. The first picture, a return from another look, a resize and calm mode take the path where it is
+going at once. The sun's cut behind the words fades and moves the same way (`own[13].zw`). The shaders draw it:
+
+- `strand_0`: the page (black by night; oxblood with a window's sun by day) and, on Sessions, the loose drops.
+- `strand_1`: one strip about the curve, drawn twice: its shadow on the wall, then the resin, with the time dimmed where
+  it passes behind, and the pet's shadow and red reflection.
 - `strand_2`: rain drops, only when it rains.
+- `strand_3`: the bedside screen saver (`bedside.blood`).
 
-Cost at 1080 × 2340: the half pass shades at most 540 × 1170 pixels, each against the pieces its tile names. The full
-pass reads 4 gathers for bare page, 8 where the shadow can fall, and 12 on the lacquer (4 more atlas samples over the
-time). No multisampling, no mesh, no baked texture. Not measured on a phone.
+No multisampling, no mesh, no baked texture. Not measured on a phone.
 
 The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
 the same measure.
@@ -141,7 +141,7 @@ each look's own light, so 0 is the plain look to the byte and weather can be lai
 | Signal | the colour of the field's points | each day has its own colour |
 | Glass | the three lamps round the glass | each day has its own lamps |
 | Cast | the light through the window, nothing else | Bonfire Night: orange firelight in the window |
-| Strand | wired (`own[13..15]`), not drawn yet: its dark look reads them | none drawn |
+| Strand | wired (`own[14..15]`), not drawn | none drawn |
 | Workshop | wired, not drawn yet | none drawn |
 | Voyage | none | none |
 
@@ -177,16 +177,16 @@ Each stage's 256 bytes (`own[0..15]`) are its own. Only the year writes over ano
 
 | slot | Strand (3) | Cast (4) | Workshop (5) | Voyage (6) |
 |---|---|---|---|---|
-| 0..3 | spine points | the time's figures | anchors (0..2), machines shown (3) | planets, in pairs |
-| 4..6 | spine points; `.w` his feet, height, room | 4 liquid levels, 5 liquid and floor, 6 finger, night, cloud | 4 run, 5 turned, 6 button and him | planets, in pairs |
-| 7 | spine point | sky (`.x`), pulse, wet, bead rise | his feet and height | planets, in pairs |
-| 8..9 | spine points | 8 the time's box, 9 Sessions' mark | free | planets, in pairs |
-| 10 | time, width, swell, who | views, there, unit | free | planets, in pairs |
-| 11 | free | free | free | planets, in pairs |
-| 12 | free | free | free | peel, working, road |
-| 13 | **year** (low colour; none set) | free | **year** (window's low colour) | light, road |
-| 14 | **year** (paper's light, gold edge) | **year** (window's light) | **year** (window's light, snow) | sun, dim |
-| 15 | **year** (lacquer) | the colon | **year** (leaves) | the ship |
+| 0..3 | control points | the time's figures | anchors (0..2), machines shown (3) | planets, in pairs |
+| 4..6 | control points; `.w` his feet, height, room | 4 liquid levels, 5 liquid and floor, 6 finger, night, cloud | 4 run, 5 turned, 6 button and him | planets, in pairs |
+| 7 | control point | sky (`.x`), pulse, wet, bead rise | his feet and height | planets, in pairs |
+| 8..9 | control points | 8 the time's box, 9 Sessions' mark | free | planets, in pairs |
+| 10 | control points | views, there, unit | free | planets, in pairs |
+| 11 | control point | free | free | planets, in pairs |
+| 12 | time, his place across, feet, height | free | free | peel, working, road |
+| 13 | his room, who, the sun's cut and how much | free | **year** (window's low colour) | light, road |
+| 14 | **year** (paper's light, gold edge; not drawn) | **year** (window's light) | **year** (window's light, snow) | sun, dim |
+| 15 | **year** (lacquer; not drawn) | the colon | **year** (leaves) | the ship |
 
 
 ## Build
