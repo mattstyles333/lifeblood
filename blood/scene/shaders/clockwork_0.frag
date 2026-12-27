@@ -10,7 +10,10 @@
 layout(location = 0) out vec4 colour;
 
 const float PI = 3.14159265, TAU = 6.2831853;
-const vec2 TEX = vec2(3240.0, 2060.0);
+const vec2 TEX = vec2(3240.0, 2508.0);
+// The milled edge of each cut (tools/clockwork_rims.py), made for figures HIGH tall: 0-9, then the colon.
+const vec2 CUT = vec2(256.0, 448.0);
+const float CUT_TOP = 2060.0, HIGH = 396.0;
 const vec2 ART = vec2(1080.0, 1440.0);
 const vec2 CLOCK = vec2(540.0, 800.0);
 const float WINDOW_R = 228.0; // the balance's window in the plate
@@ -253,12 +256,23 @@ void balance(inout vec3 c, vec2 p, float turn, float arc, float lit) {
 // Clockwork's own figures (tools/clockwork_digits.py) store twice the slope of the other looks'.
 float figure(int d, vec2 at) { return 0.5 * digit_distance(d, at); }
 
+// What the cuts' edges lay over `p`, as laid over black: the metal's light, the second lamp's, warmth, cover.
+vec4 rim = vec4(0.0);
+
+void edge(int n, vec2 at, float seen) {
+    at += 0.5 * CUT;
+    if (at.x <= 0.5 || at.y <= 0.5 || at.x >= CUT.x - 0.5 || at.y >= CUT.y - 0.5) return;
+    vec4 one = tex(vec2(float(n) * CUT.x, CUT_TOP) + at) * seen;
+    rim = one + rim * (1.0 - one.a);
+}
+
 // How far inside the cut of the time `p` is, art pixels; negative on the plate. The digits are `high` tall.
 float cut(vec2 p, vec4 box) {
     float high = box.y, far = -60.0;
     if (high <= 0.0) return far;
     float cell_h = high * CELL.y / 134.0, cell_w = cell_h * CELL.x / CELL.y; // the figure is 134 texels tall
     float step_x = high * 0.61, colon = high * 0.25;
+    float wear = high / HIGH; // art pixels to one of the edge's picture
     for (int i = 0; i < 4; i++) {
         float x = box.x + step_x * (float(i) - 1.5) + colon * (i < 2 ? -0.5 : 0.5);
         vec2 at = (p - vec2(x, CLOCK.y)) / vec2(cell_w, cell_h) + 0.5;
@@ -266,8 +280,10 @@ float cut(vec2 p, vec4 box) {
         int shift = 12 - 4 * i;
         int now = (int(f.digits.x) >> shift) & 15, before = (int(f.digits.y) >> shift) & 15;
         float d;
+        vec2 of_cut = (p - vec2(x, CLOCK.y)) / wear;
         if (now == before || f.digits.z >= 0.8) {
             d = figure(now, at) * cell_w / CELL.x;
+            edge(now, of_cut, 1.0);
         } else {
             // 560 ms: falls, overshoots a hair, and settles, as a sprung jumper does
             float t = f.digits.z / 0.8 - 1.0;
@@ -275,7 +291,11 @@ float cut(vec2 p, vec4 box) {
             float slide = gone * 1.12;
             d = max(figure(now, at + vec2(0.0, 1.12 - slide)), figure(before, at - vec2(0.0, slide)))
                 * cell_w / CELL.x;
-            d = min(d, high * 0.53 - abs(p.y - CLOCK.y)); // the window the figure slides in
+            float open = high * 0.53 - abs(p.y - CLOCK.y); // the window the figure slides in
+            d = min(d, open);
+            float seen = clamp(open / 6.0 + 1.0, 0.0, 1.0);
+            edge(before, of_cut - vec2(0.0, slide * cell_h / wear), seen);
+            edge(now, of_cut + vec2(0.0, (1.12 - slide) * cell_h / wear), seen);
         }
         far = max(far, d);
     }
@@ -283,6 +303,7 @@ float cut(vec2 p, vec4 box) {
         vec2 dot_at = vec2(box.x, CLOCK.y + high * (i == 0 ? -0.19 : 0.19));
         far = max(far, high * 0.068 - length(p - dot_at));
     }
+    edge(10, (p - vec2(box.x, CLOCK.y)) / wear, 1.0);
     return far;
 }
 
@@ -294,8 +315,8 @@ float grain(vec2 p) {
     return mix(mix(h.x, h.y, f2.x), mix(h.z, h.w, f2.x), f2.y);
 }
 
-// The polished chamfer round a cut, in the plate's own metal: bright all the way round, blazing where its slope faces
-// the lamp, with a hard glint on its outer corner. `d` is how far inside the cut (negative on the plate), `in_way` the
+// The polished chamfer round the balance's window, in the plate's own metal (the time's cuts have pictures of their
+// own, `edges`). `d` is how far inside the cut (negative on the plate), `in_way` the
 // way into the cut, y up.
 void bevel(inout vec3 c, vec2 p, float d, vec2 in_way) {
     const float WIDE = 16.0;
@@ -343,19 +364,30 @@ float found(vec2 p) {
     return min(sum, 1.0);
 }
 
-// What the openings show of the movement: mostly dark, nothing near the chamfer's brightness but a jewel's spark.
-vec3 deep(vec3 c, vec2 p, float blocked) {
-    float red = smoothstep(1.8, 3.2, c.r / max(c.g, 0.02)) * smoothstep(0.10, 0.25, c.r);
-    c = mix(c, c * vec3(0.66, 0.9, 0.9), red); // a stone glows from within, it isn't a lamp
+// What the openings show of the movement, lit from within: brightest where the lamp finds a wheel or a stone.
+vec3 deep(vec3 c, vec2 p) {
     float light = found(p);
-    c *= mix(DAY == 0 ? 0.30 : 0.48, 1.70, light) * (1.0 - 0.78 * blocked);
+    c *= mix(DAY == 0 ? 0.95 : 1.1, 1.75, light);
     float top = max(max(c.r, c.g), max(c.b, 1e-4));
-    const float FROM = 0.28, MOST = 0.52;
+    const float FROM = 0.55, MOST = 0.92;
     float held = top <= FROM ? top : FROM + (MOST - FROM) * (1.0 - exp((FROM - top) / (MOST - FROM)));
-    c *= held / top;
-    // deeper is darker and warmer: the mid tones go first
-    c *= mix(vec3(0.70, 0.66, 0.62), vec3(1.0), smoothstep(0.03, 0.30, held));
-    return c + red * vec3(0.06, 0.0, 0.01) * light;
+    return c * (held / top);
+}
+
+// Lays the cuts' edges, lit by the plate's lamp: dimmer the further from it, and with a gleam that runs along them as
+// the phone tilts.
+void edges(inout vec3 c, vec2 p, vec2 drift) {
+    float cover_of = rim.a;
+    vec2 to_lamp = (p - vec2(60.0, 560.0)) * vec2(1.0, 0.85) / 760.0;
+    float reach = 0.62 + 0.62 * exp(-dot(to_lamp, to_lamp));
+    float run = (p.x * 0.75 + p.y * 0.66) / 260.0 + drift.x * 0.09 - drift.y * 0.07;
+    float gleam = 0.18 + 0.9 * pow(0.5 + 0.5 * sin(run * 2.3), 6.0);
+    float warm = rim.b / max(rim.a, 0.001);
+    if (DAY == 1) warm *= 0.45;
+    vec3 tint = vec3(1.0, 1.0 - 0.46 * warm, 1.0 - min(warm, 0.92));
+    vec3 lit = tint * (rim.r / dot(tint, vec3(0.3, 0.55, 0.15))) * reach * (DAY == 0 ? 1.0 : 1.18);
+    lit += vec3(1.0, 0.90, 0.72) * rim.g * gleam * reach;
+    c = c * (1.0 - cover_of) + lit;
 }
 
 void main() {
@@ -451,31 +483,13 @@ void main() {
     }
 
     // the plate, and the time cut through it
-    float d = cut(p, box);
+    float d = high > 0.0 ? cut(p, box) : -60.0;
     vec4 plate = still(2, p);
     float round_window = WINDOW_R - distance(p, BAL);
-    if (d > -20.0 && high > 0.0) {
-        // the way in comes from how `d` changes across the pixels: the cutter is costly to ask again
-        vec2 grad = vec2(dFdx(d), dFdy(d));
-        vec2 in_way = normalize(vec2(grad.x, -grad.y) + 1e-5); // toward the middle of the cut, y up
-        if (d > -1.0) {
-            // in the cut: the plate's shadow on what lies below, and the dark under its edge
-            float blocked = clamp(0.5 - cut(p + to_key * 26.0, box) / 16.0, 0.0, 1.0);
-            c = deep(c, p - drift, blocked) * mix(0.30, 1.0, smoothstep(0.0, 14.0, d));
-            // the wall of the cut: the plate is thick, and the eye stands a little below the time
-            float wall = clamp(0.5 - cut(p + vec2(f.mood.z * 9.0, -18.0), box), 0.0, 1.0);
-            if (wall > 0.0) {
-                vec3 n = normalize(vec3(in_way, 0.24));
-                float streak = 0.6 + 0.8 * grain(vec2(d * 1.3, (p.x + p.y) * 0.02));
-                vec3 lin = metal(vec3(0.08, 0.05, 0.03), n, vec3(-in_way.y, in_way.x, 0.0), 0.42, 0.7, 0.6, 1.0) * streak;
-                c = mix(c, min(tone(lin * pool(p)), vec3(0.30, 0.22, 0.15)), wall);
-            }
-        }
-        c = mix(c, plate.rgb, plate.a * clamp(0.5 - d * scale, 0.0, 1.0));
-        if (plate.a > 0.5 || d > -1.0) bevel(c, p, d, in_way);
-    } else {
-        c = mix(c, plate.rgb, plate.a);
-    }
+    if (d > -10.0) c = deep(c, p - drift) * (d > 0.0 ? 1.0 : 0.6);
+    // (the plate ends under the chamfer's middle)
+    c = mix(c, plate.rgb, plate.a * clamp(0.5 - (d + 7.0) * scale, 0.0, 1.0));
+    if (rim.a > 0.0) edges(c, p, drift);
     if (round_window > -18.0 && round_window < 0.5 && d < -14.0) {
         bevel(c, p, min(round_window * 1.6, 0.6), normalize(vec2(BAL.x - p.x, p.y - BAL.y)));
     }

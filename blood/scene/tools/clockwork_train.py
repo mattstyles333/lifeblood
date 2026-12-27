@@ -30,6 +30,11 @@ BALANCE = (770, 280)
 BALANCE_R = 180
 WINDOW_R = 228
 
+# The milled edge of each cut is a picture of its own (clockwork_rims.py): CUT_W x CUT_H art pixels about a figure's
+# middle, made for figures HIGH tall. 0-9, then the colon.
+CUT_W, CUT_H, HIGH = 256, 448, 396
+CUTS = 11
+
 # The plate that hides it all: a disc with the balance's window in it.
 PLATE = (590, 830, 800)
 # Screws on the plate: centre, radius, the slot's angle.
@@ -41,7 +46,9 @@ SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 1
 # the rows that can show: (x in the texture, first art row, rows).
 STILLS = {'plate': (0, 0, 1220), 'back': (ART_W, 40, 1040), 'front': (2 * ART_W, 40, 1040)}
 BAND = 1220
-TEX_W, TEX_H = 3240, 2060
+# The cuts' edges stand side by side under the movers, from row CUT_TOP.
+CUT_TOP = 2060
+TEX_W, TEX_H = 3240, CUT_TOP + CUT_H
 # A mover's two maps stand side by side at (x, y).
 MOVERS = {'barrel': (0, 1220), 'centre': (1008, 1220), 'third': (1856, 1220), 'pallet': (2592, 1220),
           'escape': (2592, 1444), 'fourth': (0, 1724), 'big': (640, 1724), 'wind36': (1312, 1724),

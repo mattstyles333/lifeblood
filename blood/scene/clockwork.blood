@@ -78,7 +78,7 @@ pub fn world_clockwork_seat(w: World, width: u32, height: u32, mut out: V4) -> u
 fn clockwork_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 3240
-    p.tex_h = 2060
+    p.tex_h = 2508
     p.pipe[0] = Pipe {}
 }
 
