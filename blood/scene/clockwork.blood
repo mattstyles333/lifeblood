@@ -46,6 +46,29 @@ fn Clockwork.settle(mut k: Clockwork, state: State, b: Boards) {
     k.since = 0.04
 }
 
+/// Where Bloody stands while Home shows the time: on the lower edge of the last figure, whatever it is, for a window
+/// of `width` by `height`. His feet across and down, window fractions; the layout is `cut` in `shaders/clockwork_0.frag`.
+@export("scene_world_clockwork_seat")
+pub fn world_clockwork_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 {
+    let b = w.boards
+    if width == 0 || height == 0 || !(b.stood[2].x > 0.0 && b.stood[3].x > 0.0) { return 0 }
+    let wide = width.to_f32()
+    let tall = height.to_f32()
+    let high = std.num.min(b.stood[3].x * tall, b.stood[2].x * wide / 2.62)
+    // Where each figure's foot is cut, off its middle, in hundredths of its height (tools/clockwork_digits.py).
+    let foot: f32 = match b.digits & 15 {
+        1 => 4.0
+        4 => 15.0
+        7 => -10.0
+        _ => 0.0
+    }
+    out = V4 {
+        x: ((b.stood[0].x + 0.5 * b.stood[2].x) * wide + high * (1.04 + foot * 0.01)) / wide
+        y: ((b.stood[1].x + 0.5 * b.stood[3].x) * tall + high * 0.47) / tall
+    }
+    1
+}
+
 fn clockwork_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 3240
