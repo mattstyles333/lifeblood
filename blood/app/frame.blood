@@ -1318,6 +1318,11 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             shown = true
         }
     }
+    // Not drawn, so there is nothing of him to take hold of.
+    if !shown {
+        f.toy.settle()
+        f.toy.tall = 0.0
+    }
     // Home's own element for TalkBack is not over this page.
     let read = f.c.pet.read
     f.c.pet.read = false
