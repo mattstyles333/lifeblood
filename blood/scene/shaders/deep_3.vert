@@ -11,7 +11,11 @@ void main() {
     vec2 c = CORNER[gl_VertexIndex % 6];
     if (gl_VertexIndex >= 6) {
         v_at = vec4(c, 0.0, 1.0);
-        gl_Position = vec4(c, 0.5, 1.0);
+        // Only as far down as there is light: below, it would add nothing. By day the column ends at 0.66 of the window,
+        // by night the beam above the time (`deep_3.frag`). The stages are drawn y up.
+        float low = f.clock.z > 0.0 ? max(min(f.clock.y - 0.015, 0.44), 0.001) : 0.44;
+        float ends = f.own[3].y > 0.0 ? 0.66 : low;
+        gl_Position = vec4(c.x, c.y > 0.0 ? 1.0 : 1.0 - 2.0 * ends, 0.5, 1.0);
         return;
     }
     float id = float(gl_InstanceIndex);

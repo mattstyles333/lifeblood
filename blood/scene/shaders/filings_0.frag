@@ -25,6 +25,12 @@ void main() {
     float time = f.own[1].z;
     float calm = f.own[0].w;
     bool inside = p.y > GROUND_TOP + 0.5 && p.y < GROUND_TOP + GROUND_HIGH - 0.5 && p.x > 0.5 && p.x < 1079.5;
+    // Under the words nothing of the sheet is left, only the ground; by night there is nothing outside the art either.
+    bool gone_ = p.y >= f.own[6].x - 10.0;
+    if (gone_ || (day <= 0.0 && !inside)) {
+        colour = sRGB(mix(vec3(0.0), vec3(0.006, 0.0065, 0.0072), day) * f.own[5].w, 1.0, gl_FragCoord.xy);
+        return;
+    }
     float l = 0.0, cover = 0.0;
     int line = 0;
     float along = 0.0;
