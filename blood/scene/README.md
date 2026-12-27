@@ -535,3 +535,13 @@ Cast uses all of them, Inside the music alone. The others don't yet. What each s
 | Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
 | Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
 | Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |
+
+## City (kind 20)
+
+A night flight: through a worn window a coast and its city, the time as four lit districts. The land and figures are
+NASA ISS night photographs (`docs/sources.md`): `tools/city_land.py` lays them in perspective and cuts each figure from
+Istanbul's dense streets. `tools/city_scene.py` (Blender) makes the frame and sill, `tools/city_pack.py` packs both and
+adds the pane's scratches. Bake order: scene, land, pack, then `tools/shaders.sh city`.
+`own[0]` art place, [1] lean and time, [2] [3] figures now and before, [4] seconds since the change, agents, beacon, dim,
+[5] the outer suburbs' share by battery
+(also dims the land far from the figures). A change of minute takes 1.2 s; a jump, wake or open shows the time at once.
