@@ -260,17 +260,18 @@ static bool kept_fill(int fd, const BakedKey *key, const uint8_t *packed, size_t
 static void kept_write(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint32_t turn) {
     char beside[KEPT_PATH + 8];
     snprintf(beside, sizeof(beside), "%s.new", path);
-    if (!packed || !kept_bytes(key) || kept_bytes(key) > KEPT_MOST) {
-        unlink(path);
-        unlink(beside);
-        return;
-    }
     const int fd = open(beside, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
     if (fd < 0) return;
     struct stat held, named;
     // Another writer has it, or it was moved over the file between the open and the lock.
     if (flock(fd, LOCK_EX | LOCK_NB) != 0 || fstat(fd, &held) != 0 || stat(beside, &named) != 0
         || held.st_ino != named.st_ino) {
+        close(fd);
+        return;
+    }
+    if (!packed || !kept_bytes(key) || kept_bytes(key) > KEPT_MOST) { // nothing to keep: the last one's goes
+        unlink(path);
+        unlink(beside);
         close(fd);
         return;
     }
