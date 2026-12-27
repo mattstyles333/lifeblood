@@ -1,0 +1,122 @@
+/// Nixie: the time in four glowing tubes on an old laboratory instrument. The art is baked (tools/nixie_*.py),
+/// `shaders/nixie_0.frag` draws the cathodes and lays their light; here the minute becomes the figures that burn.
+///
+/// `own`: [0] where art (0, 0) stands (px), art px per screen px, calm; [1] lean x, y, 0, seconds; [2..5] each tube's
+/// figure, its level, the figure before, its level; [6] agents, the ask's lamp, the needle's angle, what shows behind a
+/// page.
+namespace scene
+
+/// Seconds the run through all ten figures takes, once an hour, against cathode poisoning.
+priv const RUN: f32 = 1.5
+/// The meter's needle to each side of upright, radians.
+priv const SWING: f32 = 0.803
+
+@repr(C)
+struct Nixie {
+    /// The figures on show, and those before; 0xffff_ffff until the first.
+    now: u32
+    before: u32
+    /// Seconds since they changed, and whether that change is the hour's run.
+    since: f32
+    run: u32
+    /// How a page swipe turns the view, and where the pager was.
+    turn: f32
+    page: f32
+}
+
+fn Nixie.new() -> Nixie { Nixie { now: 0xffffffffu32, before: 0xffffffffu32, since: 10.0, run: 0, turn: 0.0, page: 0.0 } }
+
+fn Nixie.advance(mut n: Nixie, state: State, b: Boards, dt: f32) {
+    n.turn = std.num.clamp(n.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - n.page), -1.0, 1.0)
+    n.page = state.page
+    n.since = std.num.min(n.since + dt, 10.0)
+    if b.digits == n.now { return }
+    let first = n.now == 0xffffffffu32
+    let hour = state.time_of_day * 24.0
+    // The run is kept out of the quiet hours, 22:00 to 07:00.
+    n.run = if !first && (b.digits >> 8) != (n.now >> 8) && hour >= 7.0 && hour < 22.0 { 1 } else { 0 }
+    n.before = if first { b.digits } else { n.now }
+    n.now = b.digits
+    n.since = if first { 10.0 } else { 0.0 }
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Nixie.settle(mut n: Nixie, state: State, b: Boards) {
+    n = Nixie.new()
+    n.page = state.page
+    n.now = b.digits
+    n.before = b.digits
+}
+
+fn Nixie.touch(mut n: Nixie, aspect: f32, x: f32, y: f32) {}
+
+/// Whether figures are on their way: the frame rate asks.
+fn Nixie.busy(n: Nixie) -> bool { n.since < (if n.run == 1 { RUN } else { 0.5 }) }
+
+fn nixie_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 2160
+    p.tex_h = 3190
+}
+
+/// Nothing to fill: one triangle, and the host unpacks the baked picture.
+fn nixie_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn nixie_bake(seed: u32, mut rgba: [u8]) {}
+
+/// The figure of tube `i`, 15 for none.
+priv fn nixie_figure(digits: u32, i: u32) -> u32 { std.num.min((digits >> (12u32 - 4u32 * i)) & 15u32, 15u32) }
+
+/// Tube `i`: the figure that burns and how much, and the one dying and how much.
+priv fn nixie_tube(n: Nixie, i: u32, calm: bool) -> V4 {
+    let now = nixie_figure(n.now, i)
+    let before = nixie_figure(n.before, i)
+    let t = n.since
+    let on: f32 = if now > 9 { 0.0 } else { 1.0 }
+    if !calm && n.run == 1 && t < RUN && now <= 9 {
+        // each figure in turn, the one just left still dying
+        let step = (t / RUN * 10.0).floor()
+        let into = t / RUN * 10.0 - step
+        let at = (now + 1u32 + step.to_u32()) % 10u32
+        return V4 { x: at.to_f32(), y: 1.0, z: ((at + 9u32) % 10u32).to_f32(), w: 0.55 * std.num.max(1.0 - 2.0 * into, 0.0) }
+    }
+    if calm || now == before || t >= 0.5 { return V4 { x: now.to_f32(), y: on, z: 15.0, w: 0.0 } }
+    // The old one dies away; the new one strikes while it still glows, falters once and holds.
+    let dying = std.num.clamp(1.0 - (t - 0.08) / 0.30, 0.0, 1.0)
+    let struck: f32 = if t < 0.13 { 0.0 } else if t < 0.19 { 0.85 } else if t < 0.23 { 0.22 }
+        else { std.num.clamp(0.7 + (t - 0.23) * 2.0, 0.0, 1.0) }
+    V4 { x: now.to_f32(), y: struck * on, z: before.to_f32(), w: if before > 9 { 0.0 } else { dying } }
+}
+
+fn Nixie.frame(n: Nixie, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let width = std.num.max(out.shared.screen.x, 1.0)
+    let high = out.shared.screen.y
+    // The instrument, pip to foot, is art rows 222 to 1414: as large as the window is wide, or as fits between the top
+    // twentieth and the foot of the clock's box, standing on that foot.
+    let box = out.shared.clock
+    let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.6 * high }
+    let scale = std.num.clamp((foot - 0.052 * high) / 1192.0, 0.2, width / 1080.0)
+    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: foot - 1414.0 * scale, z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
+    let lean_x = std.num.clamp(n.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    out.own[1] = V4 { x: lean_x, y: lean_y, z: 0.0, w: t }
+    for i in 0..4u64 { out.own[2 + i] = nixie_tube(n, i.to_u32(), calm) }
+    // The needle reads the battery, lies at the left while that isn't known, and trembles on the charger.
+    let level = std.num.clamp(b.power[0].x, 0.0, 1.0)
+    let tremble: f32 = if calm { 0.0 } else {
+        b.power[1].x * (0.014 * std.f32.sin(t * 31.0) + 0.009 * std.f32.sin(t * 17.3))
+    }
+    let ask = std.num.clamp(out.shared.mood.x, 0.0, 1.0)
+    let throb: f32 = if calm { 1.0 } else { 0.84 + 0.16 * std.f32.sin(t * 2.6) }
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[6] = V4 {
+        x: std.num.min(state.agents, 5u32).to_f32()
+        y: ask * throb
+        z: (level - 0.5) * 2.0 * SWING + tremble
+        w: 1.0 - 0.86 * away
+    }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+}

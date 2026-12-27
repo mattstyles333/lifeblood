@@ -32,7 +32,7 @@ pub const PLACE: Place = Place {}
 pub struct ThemeRow { theme: Theme, wire: str, kind: u32, still: u32, title: str, about: str, group: Group, stage: Stage, ready: bool, days: bool, ground: u32, day_ground: u32, at: Place }
 
 /// In the order double tap goes round. One row a line, every field named and in this order: the build reads them.
-pub const THEMES: [ThemeRow; 16] = [
+pub const THEMES: [ThemeRow; 17] = [
     ThemeRow { theme: .Strand, wire: "strand", kind: 3, still: 4, title: "Strand", about: "A red ribbon through your day", group: .Made, stage: .Strand, ready: true, days: true, ground: 0x000000, day_ground: 0x17070A, at: PLACE },
     ThemeRow { theme: .Cast, wire: "cast", kind: 4, still: 5, title: "Cast", about: "The time in glass, filling with red", group: .Made, stage: .Cast, ready: true, days: false, ground: 0x0B0A0A, day_ground: 0x0B0A0A, at: PLACE },
     ThemeRow { theme: .World, wire: "world", kind: 5, still: 6, title: "Workshop", about: "Bloody's workshop, one floor per job", group: .Machines, stage: .World, ready: true, days: false, ground: 0x1A1715, day_ground: 0x1A1715, at: PLACE },
@@ -49,6 +49,7 @@ pub const THEMES: [ThemeRow; 16] = [
     ThemeRow { theme: .Jungle, wire: "jungle", kind: 13, still: 23, title: "Jungle", about: "Deep leaves, with things that glow", group: .Places, stage: .Place, ready: true, days: true, ground: 0x000000, day_ground: 0x07110A, at: Place { clock_top: 0.10, clock_foot: 0.40, pet_across: 0.855, pet_feet: 0.534, large_top: 0.07, large_foot: 0.30, large_feet: 0.471, large_words: 0.475 } },
     ThemeRow { theme: .Volcano, wire: "volcano", kind: 14, still: 24, title: "Volcano", about: "Cooling crust with fire in the cracks", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x120A0A, at: PLACE },
     ThemeRow { theme: .Ice, wire: "ice", kind: 15, still: 25, title: "Black ice", about: "A frozen lake under a low sun", group: .Places, stage: .Place, ready: true, days: true, ground: 0x000000, day_ground: 0x0A121A, at: Place { pet_across: 0.76, pet_size: 0.42, large_top: 0.045, large_foot: 0.335, large_feet: 0.373, large_words: 0.378 } }
+    ThemeRow { theme: .Nixie, wire: "nixie", kind: 16, still: 26, title: "Nixie", about: "The time in four glowing tubes", group: .Machines, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x0B0A09, at: Place { clock_top: 0.05, clock_foot: 0.6, pet_across: 0.905, pet_feet: 0.388, pet_size: 0.36 } },
 ]
 
 /// The row of `theme`. Every theme has one.
