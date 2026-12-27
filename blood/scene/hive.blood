@@ -9,7 +9,7 @@
 namespace scene
 
 /// Seconds the old cells take to drain and the new ones to fill.
-priv const HIVE_CHANGE: f32 = 1.2
+priv const HIVE_CHANGE: f32 = 1.45
 /// Seconds of drawing without a break before a change of minute may be shown as one.
 priv const HIVE_AWAKE: f32 = 1.5
 /// Seconds between drops.
@@ -136,7 +136,9 @@ priv fn hive_bee(left: f32, right: f32, row: f32, period: f32, offset: f32, t: f
     // Eighths of a turn, anticlockwise from facing right; she turns through the side that faces us.
     let way = going + (if walk < 1.0 { if back { -lean } else { lean } } else { 0.0 }) + std.f32.floor(turn * 4.0 + 0.5)
     let way = way - 8.0 * std.f32.floor(way / 8.0)
-    let paces = gone * (right - left) / 13.0
+    // A frame of the walk for each stretch a planted foot travels back in the sprite (tools/hive_bee.py: half of 1.5 mm
+    // at 11.4 art px a millimetre), so the feet don't slide.
+    let paces = gone * std.f32.abs(right - left) / 8.55
     let step = if walk < 1.0 { paces } else if turn > 0.0 && turn < 1.0 { turn * 8.0 } else { 0.0 }
     V4 { x: x, y: y, z: way, w: std.f32.floor(step - 4.0 * std.f32.floor(step / 4.0)) }
 }

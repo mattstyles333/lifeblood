@@ -21,22 +21,36 @@ vec4 half_patch(int k) {
     return art(vec2(float(k % 36) * HALF_PATCH.x, HALF_Y + float(k / 36) * HALF_PATCH.y) + in_half);
 }
 
-// Honey standing to `level` of its cell (0 empty, 1 domed full) in figure `k`.
-vec4 figure(int k, float level) {
+// Honey in figure `k` when the figure is `t` of the way through draining or filling: 0 and 1 are the ends. Each cell
+// has its own level, a moment after its neighbours, with a surface that hangs on the walls.
+vec4 figure(int k, float t, bool draining) {
     if (k < 0) return vec4(0.0);
     vec4 full = full_patch(k);
-    if (level >= 1.0) return full;
+    if (draining ? t <= 0.0 : t >= 1.0) return full;
     vec4 none = half_patch(k), where = half_patch(k + 29);
+    // from the cell's middle, 1 at about its wall; the middle itself names the cell
+    vec2 off = (where.rg - 0.5) * 64.0;
+    vec2 seed = vec2(LEFT[slot], PATCH_TOP) + at - off;
+    vec2 n = off / 28.0;
+    float lag = 0.5 + 0.5 * sin(seed.x * 0.097 + seed.y * 0.061);
+    float u = smoothstep(0.0, 1.0, clamp((t - 0.42 * lag) / 0.58, 0.0, 1.0));
+    float level = draining ? 1.0 - u : u;
+    float moving = sin(3.14159 * level);
     // down the cell, 0 at its top
-    float down = clamp((where.g - 0.5) / 0.9 + 0.5, 0.0, 1.0);
-    // honey clings up the walls: the level is a curve, not a ruled line
-    float surface = 1.0 - level * 1.08 - 0.16 * level * (1.0 - level) * 4.0 * (where.r - 0.5) * (where.r - 0.5) * 4.0;
-    float honey = where.a > 0.3 ? smoothstep(surface - 0.04, surface + 0.04, down) : smoothstep(0.0, 1.0, level);
+    float down = clamp(off.y / 57.6 + 0.5, 0.0, 1.0);
+    float x = clamp(n.x, -1.0, 1.0);
+    // thick honey: a deep curve that climbs both walls, each cell leaning its own way
+    float surface = 1.07 - 1.14 * level - 0.38 * sqrt(moving) * (x * x - 0.35)
+        + 0.12 * moving * x * sin(seed.x * 0.31 + seed.y * 0.17);
+    float honey = smoothstep(surface - 0.06, surface + 0.06, down);
+    // what it leaves on the walls on the way out, and takes to them first on the way in
+    float film = (draining ? 0.62 : 0.30) * moving * smoothstep(0.45, 0.90, dot(n, n))
+        * smoothstep(surface - 0.75, surface - 0.20, down);
+    honey = mix(smoothstep(0.0, 1.0, level), max(honey, film), smoothstep(0.10, 0.40, where.a));
     vec4 c = mix(none, full, honey);
-    c.rgb *= 0.72 + 0.28 * level;
-    // the lit lip of the level
-    if (where.a > 0.3 && level > 0.02)
-        c.rgb += vec3(0.55, 0.30, 0.04) * where.a * exp(-pow((down - surface) / 0.06, 2.0));
+    c.rgb *= 0.74 + 0.26 * level;
+    // the lit lip of the surface
+    c.rgb += vec3(0.42, 0.23, 0.03) * where.a * moving * exp(-pow((down - surface - 0.02) / 0.085, 2.0));
     return c;
 }
 
@@ -45,26 +59,23 @@ void main() {
     float through = f.own[4][slot];
     int now = patch_of(f.own[2][slot]), before = patch_of(f.own[3][slot]);
     vec4 c;
-    float level = 1.0;
+    bool still = through >= 1.0;
     int shown = now;
-    if (through >= 1.0) {
-        c = figure(now, 1.0);
-    } else if (through < 0.44) {
+    if (still) {
+        c = figure(now, 1.0, false);
+    } else if (through < 0.46) {
         shown = before;
-        level = 1.0 - smoothstep(0.0, 0.44, through);
-        c = figure(before, level);
-    } else if (through < 0.56) {
-        level = 0.0;
-        c = mix(figure(before, 0.0), figure(now, 0.0), smoothstep(0.44, 0.56, through));
+        c = figure(before, through / 0.46, true);
+    } else if (through < 0.54) {
+        c = mix(figure(before, 1.0, true), figure(now, 0.0, false), smoothstep(0.46, 0.54, through));
     } else {
-        level = smoothstep(0.56, 1.0, through);
-        c = figure(now, level);
+        c = figure(now, (through - 0.54) / 0.46, false);
     }
     if (c.a <= 0.004) discard;
     c.rgb = dusk(c.rgb, c.a, p);
     // tilt slides a second highlight over the domes
     vec2 lean = f.own[1].xy;
-    if (shown >= 0 && level >= 1.0 && dot(lean, lean) > 0.0004) {
+    if (shown >= 0 && still && dot(lean, lean) > 0.0004) {
         vec4 where = half_patch(shown + 29);
         if (where.a > 0.3) {
             vec2 n = (where.rg - 0.5) * 2.0;
