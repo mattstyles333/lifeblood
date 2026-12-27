@@ -92,7 +92,9 @@ vec3 convoys(vec2 g, float time) {
     for (int i = 0; i < agents; i++) {
         vec4 box = ROAD_BOX[i];
         if (any(lessThan(g, box.xy)) || any(greaterThan(g, box.zw))) continue;
-        float head = fract(time * 34.0 / ROAD_LONG[i] + 0.55 + 0.23 * float(i));
+        // where each is as the window opens: all five on screen
+        const float FROM[5] = float[](0.55, 0.70, 0.45, 0.35, 0.60);
+        float head = fract(time * 34.0 / ROAD_LONG[i] + FROM[i]);
         float size = clamp((g.y + 260.0) / 828.0, 0.7, 1.35);
         float nearest = 1e9, trail = 0.0, front = 0.0, run = 0.0;
         int part = -1;

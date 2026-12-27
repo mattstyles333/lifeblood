@@ -526,7 +526,7 @@ def roads():
         # the near town's main avenue, under the figures (art px)
         [(14, 772), (100, 764), (160, 800), (228, 840), (320, 856), (420, 852), (500, 838), (566, 822), (622, 808)],
         # the bridge
-        [(float(x), float(y)) for x, y in bridge_line()[0][::40]],
+        [(float(x), float(y)) for x, y in bridge_line()[0][::20] if x <= 1072],
         # the road round the near town's headland
         [(372, 748), (480, 762), (562, 768), (622, 776), (644, 808), (634, 846), (578, 862), (500, 868), (420, 886), (360, 904), (282, 924)],
         # the avenue across the far side of town
