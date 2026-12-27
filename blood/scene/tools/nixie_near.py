@@ -11,7 +11,8 @@ HERE = pathlib.Path(__file__).resolve().parent.parent
 CELL, COLS, ROWS = 8, 19, 42
 LEFT, TOP = -76, -168  # the grid's corner, art px from (the tube's middle, DIGIT_V)
 # nixie_0.frag's: a wire shows bare within 2.3 px; the cathodes stand -40..37.4 deep and move with the lean (-1..1).
-SHOWS, DIST_MOST, DEEP, NEAR_END, TILT_SIN = 2.3, 96.0, -40.0, 37.4, 0.12187
+SHOWS, DIST_MOST, TILT_SIN = 2.3, 96.0, 0.12187
+STACK = [3, 8, 9, 4, 0, 5, 7, 2, 6, 1]  # back to front; place k stands -40 + 8.6 * (9 - k) deep
 LEAN_X, LEAN_Y = 0.075, 0.05
 
 text = (HERE / 'host/digits_nixie.h').read_text()
@@ -30,12 +31,12 @@ for y in range(high):
 cell_w, cell_h = wide // 10, high
 # A bilinear read is never nearer than its four texels, so only these can show. One step of the byte to spare.
 most = int(255 * math.sqrt(SHOWS / DIST_MOST)) + 1
-# How far a layer's q lies from the pixel's own offset: q = base + shift.
-ys = [DEEP, NEAR_END]
-shift_x = max(abs(y) * LEAN_X for y in ys)
-shift_y = [y * (TILT_SIN + s * LEAN_Y) for y in ys for s in (-1, 1)]
 grid = [0] * (COLS * ROWS)
 for digit in range(10):
+    # How far this figure's layer lies from the pixel's own offset: q = base + shift.
+    deep = -40.0 + 8.6 * (9 - STACK.index(digit))
+    shift_x = abs(deep) * LEAN_X
+    shift_y = [deep * (TILT_SIN + s * LEAN_Y) for s in (-1, 1)]
     for y in range(cell_h):
         for x in range(cell_w):
             if rows[y][digit * cell_w + x] > most:
