@@ -88,7 +88,7 @@ vec4 counter(vec3 suns) {
 // An instrument lamp that is on: its lens and the little it throws on the metal round it.
 vec3 lamp(vec2 at, vec3 tint, float size) {
     float d = length(art - at) / size;
-    return tint * (smoothstep(1.0, 0.45, d) * (1.0 - 0.45 * d * d) + 0.10 / (1.0 + 2.5 * d * d) * smoothstep(5.0, 1.0, d));
+    return tint * ((1.0 - smoothstep(0.45, 1.0, d)) * (1.0 - 0.45 * d * d) + 0.10 / (1.0 + 2.5 * d * d) * (1.0 - smoothstep(1.0, 5.0, d)));
 }
 
 void cockpit() {
@@ -140,7 +140,7 @@ void cockpit() {
             float co = cos(THUMB[i].w), si = sin(THUMB[i].w);
             e = vec2(e.x * co + e.y * si, (e.y * co - e.x * si) * 0.72) / THUMB[i].z;
             float ridge = 0.62 + 0.38 * smoothstep(0.35, 0.65, land(e * 0.11 + float(i) * 0.37).g);
-            marks += smoothstep(1.0, 0.15, length(e) + (patchy - 0.5) * 0.5) * ridge * 0.055;
+            marks += (1.0 - smoothstep(0.15, 1.0, length(e) + (patchy - 0.5) * 0.5)) * ridge * 0.055;
         }
         float sweep = smoothstep(0.55, 0.95, land(vec2(length(q - vec2(-420.0, 520.0)) / 60.0, atan(q.y - 520.0, q.x + 420.0) * 0.55)).b);
         marks += sweep * smoothstep(0.45, 1.0, r) * patchy * 0.07;

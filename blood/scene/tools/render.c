@@ -126,6 +126,15 @@ static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint
     return true;
 }
 
+static void toy_of(const char *at, float toy[12]) {
+    memset(toy, 0, 12 * sizeof(float));
+    for (int i = 0; i < 12 && *at; i++) {
+        char *end;
+        toy[i] = strtof(at, &end);
+        at = *end == ',' ? end + 1 : end;
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: render OUT.png [time] [start] [page] [calm] [WxH] [seconds] [strength sky horizon ground accent]\n"); return 2; }
     float number[4] = { 0.76f, 0.0f, 0.0f, 0.0f };
@@ -170,8 +179,12 @@ int main(int argc, char **argv) {
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
+    pet.roams = pet.head > 0.0f; // given room above him: his own page
     pet.suit = getenv("PET_SUIT") ? strtof(getenv("PET_SUIT"), NULL) : 0.0f;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
+    // PET_TOY: `OpagentPet.toy`, twelve numbers with commas. PET_TOYS=file: a line of them for each frame, for a film.
+    if (getenv("PET_TOY")) toy_of(getenv("PET_TOY"), pet.toy);
+    FILE *toys = getenv("PET_TOYS") ? fopen(getenv("PET_TOYS"), "r") : NULL;
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     OpagentStage stage = { .digits = 0x0941, .home = 1.0f, .text = 1.0f, .clock_x = 0.08f, .clock_y = 0.09f, .clock_w = 0.6f,
         .clock_h = 0.09f };
@@ -262,6 +275,13 @@ int main(int argc, char **argv) {
             state.kind = to[i].kind;
             opagent_scene_set_state(scene, &state);
         }
+        char line[512];
+        if (toys && fgets(line, sizeof(line), toys)) {
+            toy_of(line, pet.toy);
+            opagent_scene_set_pet(scene, &pet);
+            opagent_scene_stir(scene);
+        }
+
         for (uint32_t i = 0; i < changes; i++)
             if (frames == (uint32_t)((seconds - airs[i].left) * 60.0f + 0.5f)) opagent_scene_set_ambience(scene, &airs[i].to);
         if (film && opagent_scene_read(scene, rgba, size)) fwrite(rgba, 1, size, film);

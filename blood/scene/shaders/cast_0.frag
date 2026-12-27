@@ -289,7 +289,7 @@ mediump vec3 digit_glass(vec2 at_px, int i, mediump vec3 c, Water rain, inout fl
         vec2 cq = q / CELL;
         float here_d = digit_distance(glyph, cq) + FAT;
         float over = digit_distance(glyph, cq - vec2(0.0, deep_ / CELL.y)) + FAT;
-        float cap = smoothstep(-0.6, 0.6, here_d) * smoothstep(0.6, -0.6, over);
+        float cap = smoothstep(-0.6, 0.6, here_d) * (1.0 - smoothstep(-0.6, 0.6, over));
         if (cap > 0.0) {
             float lit = 0.55 + 0.45 * smoothstep(-0.6, 0.8, digit_distance(glyph, cq + vec2(0.0, deep_ * 0.6 / CELL.y)) + FAT - here_d);
             mediump vec3 white = vec3(0.34, 0.42, 0.55) * lit * (0.85 + 0.3 * noise(px / (u * 1.3))) * (1.0 - 0.55 * NIGHT);

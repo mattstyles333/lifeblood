@@ -39,7 +39,7 @@ void digit(vec2 px, int i, inout vec4 c) {
     float lit = sq(sq(max(toward, 0.0))) + 0.30 * sq(sq(max(-toward, 0.0)));
     float patch_ = broken(q, i);
     // The body is nearly gone: a breath of warmth inside the outline, the glints, and no line round it.
-    vec3 col = WARM * (0.022 + 0.030 * smoothstep(9.0, 0.0, d));
+    vec3 col = WARM * (0.022 + 0.030 * (1.0 - smoothstep(0.0, 9.0, d)));
     col += WARM * bump(d - 2.0, 1.7) * lit * (0.25 + 0.95 * patch_);
     col += WARM * bump(d - 7.0, 2.2) * lit * broken(q.yx, i) * 0.34;
     col += WARM * min(g.window, 1.2) * 0.17 * step(1.0, d) * patch_;

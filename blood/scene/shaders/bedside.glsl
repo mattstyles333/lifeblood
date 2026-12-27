@@ -23,6 +23,6 @@ void pet_shade(vec2 px, vec2 lamp, float all, float side, inout vec4 c) {
     if (f.pet.w <= 0.0) return;
     vec2 p = (px - ANCHOR) / TALL - vec2(0.0, -0.50);
     float body = 1.0 - smoothstep(0.92, 1.22, length(p / vec2(0.56, 0.52)));
-    float away = smoothstep(0.35, -0.55, dot(p, normalize(lamp)));
+    float away = 1.0 - smoothstep(-0.55, 0.35, dot(p, normalize(lamp)));
     lay(c, vec3(0.012, 0.002, 0.001), body * (all + side * away));
 }

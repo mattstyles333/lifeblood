@@ -117,6 +117,8 @@ pub struct PetFrame {
     /// Spheres that shade the egg: the arm roots and the feet, x, y, z, radius.
     shade: [f32; 16]
     parts: [PetPart; 64]
+    /// Picked up: the host writes it (host/scene.c); all 0 while he only stands.
+    toy: [f32; 12]
     /// Instances to draw, in this order: the ground, the egg, then `beans` capsules and domes, then `tubes`.
     beans: u32
     tubes: u32
@@ -515,6 +517,7 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     let lit = light
     lit.ground[3] = std.num.clamp(c[CH_DESK], 0.0, 1.0) * (0.15 + 0.85 * std.num.clamp(c[CH_BUSY], 0.0, 1.0))
     PetFrame {
+        toy: [0.0; 12],
         ax: 2.0 * sane(place.x, -1.0, 2.0) - 1.0
         ay: 1.0 - 2.0 * feet
         sx: sy / sane(place.aspect, 0.1, 10.0)

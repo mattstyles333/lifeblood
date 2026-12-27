@@ -50,7 +50,7 @@ vec3 sunlight() {
     vec3 l = SUN;
     float low = 1.0 - smoothstep(0.1, 0.6, abs(l.y));
     vec3 c = mix(vec3(1.0, 0.92, 0.80), vec3(1.0, 0.68, 0.40), low * step(-0.2, l.z));
-    return mix(c, vec3(0.80, 0.86, 1.0), smoothstep(-0.1, -0.6, l.z));
+    return mix(c, vec3(0.80, 0.86, 1.0), 1.0 - smoothstep(-0.6, -0.1, l.z));
 }
 
 // How far `px` lies in the ship's shadow, thrown onto whatever it passes.
@@ -58,7 +58,7 @@ float ship_shadow(vec2 px) {
     vec2 c = SHIP.xy + vec2(-SUNWARD.x, SUNWARD.y) * 1.7 * SHIP.z; // away from the sun
     vec2 e = (px - c) / SHIP.z;
     float hull = length(e / vec2(1.10, 0.44)), dome = length((e - vec2(-0.1, -0.46)) / vec2(0.50));
-    return smoothstep(1.14, 0.88, min(hull, dome)) * f.views.x;
+    return (1.0 - smoothstep(0.88, 1.14, min(hull, dome))) * f.views.x;
 }
 
 // The pilot's seat: the window's middle in art pixels, and between art and screen pixels. The cockpit hangs a little

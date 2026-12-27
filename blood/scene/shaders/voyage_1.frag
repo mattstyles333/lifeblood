@@ -62,8 +62,8 @@ void main() {
     if (cover < 1.0) {
         // What the block throws on whatever lies behind: towards the side away from the light.
         vec2 up = vec2(sun_key.x, -sun_key.y);
-        float near = smoothstep(14.0, -6.0, carved(now, at + up * 30.0).w);
-        float far = smoothstep(20.0, -12.0, carved(now, at + up * 68.0).w);
+        float near = 1.0 - smoothstep(-6.0, 14.0, carved(now, at + up * 30.0).w);
+        float far = 1.0 - smoothstep(-12.0, 20.0, carved(now, at + up * 68.0).w);
         float shade = max(near * 0.78, far * 0.52) * (1.0 - smoothstep(0.0, 4.0, -t.w));
         out_colour = vec4(0.0, 0.0, 0.0, shade);
     }
@@ -78,7 +78,7 @@ void main() {
         vec3 albedo = vec3(1.02, 0.94, 0.82) * pow(t.z, 1.05);
         vec3 lin = albedo * (mix(vec3(1.0), sun, 0.5) * pow(diffuse, 1.7) * 8.0 * fall + vec3(0.004, 0.005, 0.008));
         // The chipped edges that look at the sun catch it.
-        float rim = smoothstep(7.0, 0.5, -t.w);
+        float rim = 1.0 - smoothstep(0.5, 7.0, -t.w);
         lin += sun * albedo * rim * pow(max(dot(normalize(n.xy + 1e-4), SUNWARD), 0.0), 2.0) * 3.0 * fall;
         lin *= 1.0 - 0.6 * thrown;
         out_colour = vec4(shown(lin * (1.0 + lin * 0.2) / (1.0 + lin * 0.6)), 1.0) * cover + out_colour * (1.0 - cover);
