@@ -114,6 +114,25 @@ priv fn no_clock(look: kit.Look, mut v: ui.View<Msg>, time: str) {
     }
 }
 
+/// The date as the page says it, with the ringer while it isn't ringing.
+priv fn dated(c: next.Ctx) -> str {
+    match c.model.home.ringer {
+        "vibrate" => "${c.model.line} · Vibrate"
+        "silent" => "${c.model.line} · Silent"
+        _ => c.model.line.clone()
+    }
+}
+
+/// How far down the clock and the date reach on a plain page with lines under them, for what has to fit below.
+pub fn foot<Msg>(c: next.Ctx, mut v: ui.View<Msg>) -> f32 {
+    let look = c.look
+    let wide = std.num.max<f32>(c.width - edge(look) - look.page_pad, 120.0)
+    let date = look.font(.Body)
+    let rows: f32 = if v.measure_text(dated(c), date) > wide { 2.0 } else { 1.0 }
+    let numbers = if c.counting { look.gap + look.font(.Meta).line_height } else { 0.0 }
+    c.top + TOP + face(look).line_height + rows * date.line_height + numbers + look.gap
+}
+
 pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let staged = match look.stage {
@@ -121,7 +140,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => next.home_strand.draw(c, mut v)
         .Cast => next.home_cast.draw(c, mut v)
         .World => next.home_world.draw(c, mut v)
-        .Voyage => next.home_voyage.draw(c, mut v)
+        .Voyage => if c.model.look.seat { next.home_voyage_seat.draw(c, mut v) } else { next.home_voyage.draw(c, mut v) }
         .Place => next.home_place.draw(c, mut v)
     }
     if staged { return }
@@ -133,11 +152,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("words", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
             // Silent dims the clock and the date; over the ground they stay readable at every hour.
             let silent = c.model.home.ringer == "silent"
-            let date = match c.model.home.ringer {
-                "vibrate" => "${c.model.line} · Vibrate"
-                "silent" => "${c.model.line} · Silent"
-                _ => c.model.line.clone()
-            }
+            let date = dated(c)
             if c.model.home.clock {
                 clock(mut v, look, c.model.clock, if silent { look.ink.with_alpha(0.72) } else { look.ink })
                 kit.text(mut v, look, "date", .Body, date, if silent { .Soft } else { .Ink })
@@ -163,11 +178,12 @@ pub const SOFT: f32 = 28.0
 /// The kit's veil with a lower edge that fades too: the scene runs on under the quote.
 priv fn soft<Msg>(mut v: ui.View<Msg>, look: kit.Look) {
     v.col("veil", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        let none = look.panel.with_alpha(0.0)
-        let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: look.panel, vertical: true }) })
+        let under = look.under()
+        let none = under.with_alpha(0.0)
+        let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: under, vertical: true }) })
         v.rect("top", ui.Box { w: .Fill, h: .Fixed { pt: kit.VEIL_TOP }, style: top })
-        v.rect("rest", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.panel) }) })
-        let out = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.panel, to: none, vertical: true }) })
+        v.rect("rest", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(under) }) })
+        let out = v.style(ui.Style { gradient: .Some(ui.Gradient { from: under, to: none, vertical: true }) })
         v.rect("out", ui.Box { w: .Fill, h: .Fixed { pt: SOFT }, style: out })
         v.decorative()
     }

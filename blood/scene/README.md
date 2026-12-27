@@ -81,7 +81,7 @@ then sample `earlier`. Depth is cleared each frame; draws run in the order added
 `n` draws over the pet (things that stand before him), in the same pass with the same depth and samples; 0, the default,
 has him over everything. His picture is laid without depth, so it neither hides nor is hidden by depth there. `digit`, `time_distance` (with the
 minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
-`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
+`host/digits_<kind>.h`, packed; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
 `shaders/cast-OFL.txt`), Workshop Gabarito (OFL).
 
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
@@ -139,6 +139,44 @@ headland, the cloud and the moon's face, the moon's light and the sky's in separ
 (`shaders/shore_0.frag`): the sea and its glitter, one low wave ahead of each wash, foam, wet sand, the figures' water as
 a mirror of the same sky, spray, boats for agents at work and a red one when you are asked.
 
+## Black ice
+
+`ice.blood`, kind 15: a frozen lake under a low sun, the time in air trapped in the ice. The sun goes by the hour, the
+moon takes the night. Working agents send strings of bubbles up; an ask lights a soft red glow far down, which
+the near cracks pick up. Snow outside
+drifts past and lies thicker on the ice. The bubbles, the fractures (path traced as thin air gaps) and the far shore are
+pictures made off the phone (`tools/ice_figures.py`, `tools/ice_cracks.py`, `tools/ice_lake.py`, `tools/ice_pack.py`,
+`host/ice_art.bin`). It runs at 20 frames a second, 30 while it snows.
+
+## Nixie
+
+`nixie.blood`, kind 16: the time in four Nixie tubes on an old bench instrument, not ready yet. Each tube holds ten wire
+cathodes, each at its own depth, drawn from their distances (`host/digits_nixie.h`, `tools/nixie_digits.py`); the lit one
+glows and lights the mesh, glass, wires and metal about it. A new minute lets the old figure die as the new one strikes;
+a new hour runs through all ten in 1.5 s, but not from 22:00 to 07:00. Only the next minute, seen as it
+comes by a scene that has been drawing for 1.5 s with Home up, is shown as a change: on opening, a return, a rest, a
+theme switch or a jump in time the right time stands there at once. On Home
+they stand on the bar at the right end and are sized with the instrument (`seat` in `app/home_place.blood`, which
+repeats the placing of `nixie.blood`: change both). Behind Sessions and the other pages the scene is black; behind the
+app sheet it stays at 14 %. Amber lamps are agents (up to five), the red jewel
+is an ask, the meter is the battery and trembles on the charger. Music makes the neon breathe, rain leaves drops on the
+glass, tilt and page drags shift the layers. The instrument and tubes are path traced off the phone
+(`tools/nixie_scene.py`, `tools/nixie_pack.py`, `host/nixie_art.bin`, `tools/nixie_layout.py` for the places). It rests
+at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
+
+`web.blood`, kind 17 ("Dew"): the time in dew on a spider's web. The figures are drops of uneven size on their own
+threads (`tools/web_layout.py`, `tools/web_pack.py`, `host/web_art.bin`; drop pictures `tools/web_drops.py`, grass
+`tools/web_grass.py`). Only a watched change to the next minute falls and gathers; on opening, waking or a jump the
+right time stands. A window wider than it is tall keeps the figures and drops the grass, all but an ear drawn under
+Bloody, and hangs the ask's drop beside the figures. It rests at 20 frames a
+second. `own`: said above the frame function in `web.blood`.
+
+`filings.blood`, kind 18 ("Filings"): the time as standing bristles of iron filings on black paper, held by magnets.
+The art is path traced (`tools/filings_layout.py`, `filings_scene.py`, `filings_pack.py`, `host/filings_art.bin`). Only
+a watched change to the next minute slumps and stands; on opening, waking or a jump the right time stands. The sheet
+ends above the words, and Bloody stands on the magnet at the right (`app/home_place.blood`). It rests at 20 frames a
+second. `own`: said at the top of `filings.blood`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
@@ -166,7 +204,9 @@ below is the wire name. Paths are under `blood/`.
    without a row is never built. A picture baked off the phone is packed by
    `tools/baked.py` into `scene/host/<kind>_art.bin`, embedded beside its row and named with `BAKED(...)` instead of
    `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
-   5 MB. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
+   5 MB. A file packed before the lossless WebP form (a branch begun earlier) still loads; `python3 -P
+   scene/tools/repack.py scene/host/<kind>_art.bin` writes it in the new form in place, having checked every pixel
+   ("Packed pictures"). A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
@@ -283,6 +323,23 @@ Each stage's 256 bytes (`own[0..15]`) are its own. Only the year writes over ano
 
 Photo-real looks (baked parts, live light on what moves): [docs/photo-real.md](docs/photo-real.md).
 
+## Packed pictures
+
+`host/<kind>_art.bin` (`tools/baked.py`, read by `host/baked.c`) is the baked picture cut into strips of whole rows,
+each a lossless WebP of its own (`exact`: the colour under alpha 0 holds data) with a CRC-32 of its bytes. Up to four
+threads decode them. A picture is at least 8 strips and no strip unpacks to more than 1.8 MB, which keeps what the
+threads hold at once small. A file without the `OPW1` mark is the older zlib form, read as before. The digit atlases
+in `host/digits_<kind>.h` are each byte less what its left and upper neighbours predict, under zlib; `host/stage.c`
+undoes them into the GPU's staging memory when a theme is loaded.
+
+The decoder is [libwebp](https://chromium.googlesource.com/webm/libwebp) **1.6.0**, from
+<https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz> (SHA-256
+`e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564`, signed by the WebP release key
+`6B0E6B70976DE303EDF2F601F9C3D6BDB8232B5D`). `host/webp/` holds only what the lossless decoder includes, unmodified,
+with its `COPYING` (BSD 3-clause) and `PATENTS`; the two ship in `next/src/main/assets/licences/libwebp.txt`.
+`host/webp.c` builds it as one file, and `host/webp_none.h` stands in for the lossy codec, YUV output and rescaling,
+so none of those can decode. About 50 KB of arm64 code. To take a new release, copy the same files and build.
+
 ## Build
 
 ```sh
@@ -382,6 +439,20 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
 
+**The pilot's seat** (the second view, `scene_world_voyage_view(1)`; `VIEW=seat` on the desk). The same journey seen from
+the couch: a cockpit round a round window, the time on mechanical number drums, Bloody in the couch with a hand by the
+lever, an ask as the one red lamp and the working agents as small warm instrument lamps.
+
+- **Cockpit.** Our own model, path traced by `tools/seat_scene.py` (each light alone) and packed by `tools/seat_pack.py`;
+  `shaders/voyage_3` weighs the lights as the sun moves and draws the drums, lamps and glass. It hangs a little under the
+  top, so the drum panel clears the status bar, and the words keep the foot of the screen.
+- **Worlds.** The same NASA maps shown whole and small enough to be read near 1:1: one soft sun from the upper right, no
+  sharpening, a thin haze at the limb. Jupiter has no rings from this seat.
+- **Measured** (desk, llvmpipe, 1080 x 2340, busy machine, five alternating runs): 86.0 MB on the GPU (limit 90), a frame
+  0.86 times Cast's (limit 1.6), first frame with `VOYAGE_COLD=1` 518 ms against Cast's 683, 3.4 MB of Voyage art in the
+  library (limit 5). Without `VOYAGE_COLD=1` the desk makes the textures first: 224 ms over Cast (the ship view, 317).
+  Not measured on a phone.
+
 ## Clockwork (kind 7)
 
 A watch movement with the time cut through its plate. `clockwork.blood` turns the phone's state into the picture,
@@ -413,6 +484,24 @@ The phone's own mainboard, the time in raised gold plate on it. `inside.blood` t
   copy `OUT/inside_art.bin` to `host/` and `OUT/inside_paths.glsl` to `shaders/`, and `tools/shaders.sh inside`.
   Places the shader knows (lenses, LED, routes, Bloody's lid) are also in `board.py`: change both.
 
+## Window (kind 9)
+
+A fogged pane at night, the time wiped into it with a finger, a wet street behind. `window.blood` times the minute and
+moves 24 runs of water (grow, creep, stop, merge, rush); `shaders/window_0.*` put the pane together and `window_1.*`
+draw the runs, one instanced quad each. `own[4..15]` carries the runs, two to a row.
+
+The street is out-of-focus light computed by `tools/window_bokeh.py` (its three lamps are also in
+`shaders/window.glsl`). The water a finger leaves along each figure's edge is solved as surface-tension caps in numpy by
+`tools/window_water.py` (run in Blender, which gives the normals) and written to the same scratch directory. The sill is baked at a desk: `tools/window_sill.py` (Blender) into a scratch directory, then
+`tools/window_pack.py <that directory>` writes `host/window_art.bin` and `shaders/window_art.glsl`.
+
+It is told: minute (the fog comes back over the old figure, the new one is written), agents (a small warm light far up
+the street each, up to 5), needs (a red lamp behind the glass), rain (drops outside), snow (flakes), lean and
+page (street layers shift), battery (the water along the sill), light look (overcast morning). A car's lamps pass now
+and then, hour (the lamps are turned down in the small hours). It rests at 20 frames a second. By day a stroke shows
+the street dark and very soft, never near the mist's light beside it. The drawer's plates:
+`app/tools/drawer_plates.py window`.
+
 ## Weather and music
 
 `opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
@@ -420,6 +509,12 @@ or without. A shader reads them from the shared block (`shaders/stage.glsl`): `s
 wind, music playing, its slow phase; `tune` = the artwork's colour (linear, luminance bounded) and how much of it. All are
 eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
 what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
+
+Cast in rain: beads and runs on the figures' glass that refract what is behind them (only on the glass), a colder window,
+a darker wine, rain seen where the window's light falls, and a wet floor with rings and a long broken mirror. In music:
+the liquid turns amber whatever the artwork's colour, a slow long wave runs through the figures, caustics cross the glass
+and floor, and what is asked stays red. With reduced motion the music changes colour only. The floor stays dark under the
+words.
 
 Cast uses all of them, Inside the music alone. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
 

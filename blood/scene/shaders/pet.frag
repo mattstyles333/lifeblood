@@ -87,6 +87,7 @@ void main() {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
         float dark = contact_shadow(p) * inside;
+        if (f.toy[0].x > 0.0) dark /= 1.0 + 0.9 * max(f.toy[0].z, 0.0); // fainter the higher he is held
         vec3 back = vec3(0.0);
         if (scene == SIGNAL) {
             // No disc and no ring: here and there a speck of the field's own light near him, each its own size and
@@ -118,7 +119,7 @@ void main() {
             // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
             back = vec3(0.0);
         } else {
-            back = (scene == DEEP ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
+            back = (scene == DEEP || scene == 15 ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
         vec3 lit = srgb(back) * inside;
         if (dark < 0.006 && lit.g + lit.r < 0.008) discard;
@@ -228,6 +229,10 @@ void main() {
         c *= 1.0 + 0.55 * grain;
         c *= 0.92;
     }
+    const int ICE = 15; // Black ice: matt and deep red in every light, and his own shape faint in the ice
+    if (scene == ICE && ink.w <= 0.55 && ink.r > 4.0 * ink.g)
+        c = vec3(0.19, 0.006, 0.004) * (0.22 + 1.05 * wrap) * (0.55 + 0.45 * clamp(sky_open, 0.0, 1.0))
+            * (0.92 + 0.16 * noise(at.xy * 29.0 + at.z * 13.0));
     // Jungle: his red stays deep and matt, with a little green thrown up from the moss.
     if (scene == JUNGLE && ink.r > 4.0 * ink.g)
         c = vec3(0.30, 0.0035, 0.006) * (0.16 + 0.62 * wrap + 0.2 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open) * (1.0 - 0.4 * f.scene.y)
@@ -236,6 +241,18 @@ void main() {
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
     // The Shore: deep matt red under the moon, no magenta in it.
     if (scene == SHORE && ink.r > 4.0 * ink.g) c = vec3(0.19, 0.0022, 0.0012) * (0.20 + 0.58 * wrap + 0.22 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    // On his own page, where he is picked up, Land's haze and Glass's coloured side lights would grey him or turn him
+    // purple: the same solid matt deep red as elsewhere, lit from where the scene's light is.
+    if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && ink.w <= 0.55 && ink.r > 4.0 * ink.g)
+    {
+        float s2 = shine * shine, s8 = s2 * s2 * s2 * s2;
+        c = vec3(0.56, 0.006, 0.004) * (0.16 + 0.86 * wrap + 0.14 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * clamp(sky_open, 0.0, 1.0))
+            * (1.0 - 0.3 * f.scene.y) + f.rim_colour.rgb * vec3(0.10, 0.008, 0.004) * edge * edge
+            + f.key_colour.rgb * s8 * s8 * vec3(0.045, 0.020, 0.016);
+    }
+    // There too his eyes and mouth are black, not lifted by the haze, with the eyes' one small glint.
+    if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && max(ink.r, max(ink.g, ink.b)) < 0.03)
+        c = ink.rgb * 0.3 + (ink.w > 0.55 ? pow(max(dot(n, vec3(-0.40, 0.52, 0.755)), 0.0), 160.0) * 1.6 * ink.w : 0.0);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
@@ -243,6 +260,8 @@ void main() {
     if (mirrored > 0.5) { // the floor's soft, fading likeness of him, over before the page marks
         alpha = 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y);
         // (on the watch: only what the screw under him is wide enough to hold)
+        // on the ice: dim, and lost the farther it falls
+        if (scene == 15) alpha = 0.85 * exp(at.y * 1.7) * (0.8 + 0.4 * noise(at.xy * vec2(9.0, 60.0)));
         if (scene == WATCH) alpha = 0.20 * smoothstep(-0.55, -0.02, at.y) * smoothstep(1.1, 0.5, abs(at.x));
         if (alpha < 0.004) discard;
     }

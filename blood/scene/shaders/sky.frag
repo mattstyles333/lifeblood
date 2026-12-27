@@ -91,7 +91,7 @@ void main() {
                 float down = 1.0 - smoothstep(0.004, 0.040, crest - level);
                 float gully = noise(vec2(way * size * 17.0 + level * 140.0 + 4.0 * near, level * 190.0), FREE) * 0.6
                     + noise(vec2(way * size * 47.0 - level * 320.0, level * 420.0 + near), FREE) * 0.4;
-                float patches = smoothstep(0.62, 0.38, gully + 0.45 * (0.5 - down));
+                float patches = 1.0 - smoothstep(0.38, 0.62, gully + 0.45 * (0.5 - down));
                 vec3 white = shade_air() * 0.9 + f.glow * 0.14;
                 range = mix(range, mix(haze, white, 0.16 + 0.08 * near), patches * down * f.snow);
             }

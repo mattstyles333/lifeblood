@@ -142,7 +142,66 @@ priv fn dot<Msg>(mut v: ui.View<Msg>, colour: ui.Color) {
     v.rect("dot", ui.Box { w: .Fixed { pt: DOT }, h: .Fixed { pt: DOT }, style: v.style(ui.Style { bg: .Some(colour), radius: DOT / 2.0 }) })
 }
 
-priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, margin: f32, left: u64) {
+/// How many rows of the ask's words and of its detail are set.
+@derive(Copy)
+struct Rows { text: u64, detail: u64 }
+
+/// How many rows `words` wrap to once cut to `most`.
+priv fn rows_of<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font, wide: f32, most: u64) -> u64 {
+    let said = next.home_strand.cut(mut v, words, font, wide, most)
+    std.num.min<u64>(next.home_strand.wrapped(mut v, said, font, wide), most)
+}
+
+/// The height of the "Needs you" panel with those rows.
+priv fn ask_high<Msg>(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, wide: f32, most: Rows) -> f32 {
+    let look = c.look
+    let body = look.font(.Body)
+    let meta = look.font(.Meta)
+    // With the 8 points the pressable row keeps over and under it.
+    let high = 16.0 + 2.0 * (look.gap + 4.0) + std.num.max<f32>(meta.line_height, DOT) + look.gap * 0.75
+        + rows_of(mut v, line.text, body, wide, most.text).to_f32() * body.line_height
+    if line.detail.is_empty() || most.detail == 0 { return high }
+    high + look.gap * 0.75 + rows_of(mut v, line.detail, meta, wide, most.detail).to_f32() * meta.line_height
+}
+
+/// The ask's rows, how many of `shown` stand whole above the foot of the page, and the room left under them: at large text the ask gives up its
+/// detail and then its words' rows, and the lines that have no room are left out, so that no word runs into the page
+/// marks, the controls or the dock.
+priv fn planned<Msg>(c: next.Ctx, mut v: ui.View<Msg>, shown: Vec<u64>) -> (Rows, u64, f32) {
+    let lines = c.model.home.lines
+    let look = c.look
+    let home = c.model.home
+    let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
+    // What `playback.blood` puts at the foot: the controls and the charge, or only the charge's room.
+    let foot: f32 = if home.music || home.media || c.transport { 100.0 } else { 28.0 }
+    // And 8 points of air, for what a phone's faces set taller than asked.
+    let room = c.height - c.bottom - next.dock.HEIGHT - foot - 8.0 - next.home.foot(c, mut v)
+    let rows = Rows { text: 3, detail: 2 }
+    let used: f32 = 0.0
+    let n: u64 = 0
+    for k in 0..shown.len() {
+        let line = lines[shown[k]]
+        if k == 0 && line.kind == NEEDS_OWNER {
+            while ask_high(c, mut v, line, wide, rows) > room {
+                if rows.detail > 1 { rows.detail -= 1 }
+                else if rows.text > 2 { rows.text -= 1 }
+                else if rows.detail > 0 { rows.detail = 0 }
+                else if rows.text > 1 { rows.text -= 1 }
+                else { break }
+            }
+            used += ask_high(c, mut v, line, wide, rows)
+        } else {
+            let font = look.font(.Body)
+            let high = std.num.max<f32>(QUIET, rows_of(mut v, line.text, font, wide, if scale(c) > 1.3 { 2 } else { 1 }).to_f32() * font.line_height + 6.0)
+            if used + high > room { break }
+            used += high
+        }
+        n += 1
+    }
+    (rows, n, room - used)
+}
+
+priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, margin: f32, left: u64, rows: Rows) {
     let look = c.look
     let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
     let detail = if line.detail.is_empty() { "" } else { ", ${line.detail}" }
@@ -155,10 +214,10 @@ priv fn asking(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line, margin: f32, l
                         kit.text(mut v, look, "label", .Meta, "Needs you", .Accent)
                         tally(mut v, look, left)
                     }
-                    let text = fit(mut v, line.text, look.font(.Body), wide, 3)
+                    let text = next.home_strand.cut(mut v, line.text, look.font(.Body), wide, rows.text)
                     kit.text(mut v, look, "text", .Body, text)
-                    if !line.detail.is_empty() {
-                        let more = fit(mut v, line.detail, look.font(.Meta), wide, 2)
+                    if !line.detail.is_empty() && rows.detail > 0 {
+                        let more = next.home_strand.cut(mut v, line.detail, look.font(.Meta), wide, rows.detail)
                         kit.text(mut v, look, "detail", .Meta, more, .Soft)
                     }
                 }
@@ -191,7 +250,7 @@ priv fn quiet(c: next.Ctx, mut v: ui.View<Msg>, line: next.Line) {
             v.button_box("hit", "${line.text}${detail}", .Fill, .Fill, st, .Tap { key: line.id.clone() })
             v.col("body", ui.Box { w: .Fill, h: .Hug, min_h: QUIET, justify: .Center, pad: ui.Insets.xy(0.0, 3.0) }) { mut v =>
                 v.decorative()
-                let text = fit(mut v, line.text, look.font(.Body), wide, if large { 2 } else { 1 })
+                let text = next.home_strand.cut(mut v, line.text, look.font(.Body), wide, if large { 2 } else { 1 })
                 if line.kind == NEEDS_OWNER { kit.text(mut v, look, "text", .Body, text, .Accent) }
                 else if line.live { kit.text(mut v, look, "text", .Body, text, .Live) }
                 else { kit.text(mut v, look, "text", .Body, text) }
@@ -205,6 +264,18 @@ pub fn quote_wanted(s: State, c: next.Ctx) -> bool {
     let shown = order(s, c)
     let needs = shown.len() > 0 && c.model.home.lines[shown[0]].kind == NEEDS_OWNER
     !needs && (shown.is_empty() || scale(c) <= 1.3)
+}
+
+/// Whether the quote's words and who said them stand in `room`, as `home.quote` sets them.
+priv fn quote_fits<Msg>(c: next.Ctx, mut v: ui.View<Msg>, room: f32) -> bool {
+    let look = c.look
+    let words = c.model.home.quote
+    if words.is_empty() { return true }
+    let wide = std.num.max<f32>(c.width - 2.0 * next.home.edge(look), 120.0)
+    let body = look.font(.Body)
+    let high = kit.VEIL_TOP * 0.6 + rows_of(mut v, "“${words}”", body, wide, 4).to_f32() * body.line_height
+        + (if c.model.home.author.is_empty() { 0.0 } else { look.font(.Meta).line_height })
+    high <= room
 }
 
 /// Where home.blood puts the quote's words.
@@ -260,7 +331,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => { next.home_strand.lines(s, c, mut v); return }
         .Cast => { next.home_cast.lines(s, c, mut v); return }
         .World => { next.home_world.lines(s, c, mut v); return }
-        .Voyage => { next.home_voyage.lines(s, c, mut v); return }
+        .Voyage => { if c.model.look.seat { next.home_voyage_seat.lines(s, c, mut v) } else { next.home_voyage.lines(s, c, mut v) }; return }
         .Place => { next.home_place.lines(s, c, mut v); return }
         .Plain => {}
     }
@@ -269,15 +340,17 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let shown = order(s, c)
     let needs = shown.len() > 0 && lines[shown[0]].kind == NEEDS_OWNER
     let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
+    let (rows, fits, spare) = planned(c, mut v, shown.clone())
+    let quoting = quote_wanted(s, c) && quote_fits(c, mut v, spare - (if shows(c) { next.home.FADE } else { 0.0 }))
     v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         if shows(c) {
             v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 next.home.ground(mut v, look, true)
                 v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 0.0, pad: ui.Insets { bottom: next.home.FADE } }) { mut v =>
-                    for k in 0..shown.len() {
+                    for k in 0..fits {
                         let line = lines[shown[k]]
                         kit.enter(mut v, look, line.id, k, open) { mut v =>
-                            if k == 0 && needs { asking(c, mut v, line, next.home.panel_margin(look), more(s, c, shown.clone())) }
+                            if k == 0 && needs { asking(c, mut v, line, next.home.panel_margin(look), more(s, c, shown.slice(0, fits)), rows) }
                             else { quiet(c, mut v, line) }
                         }
                     }
@@ -286,11 +359,11 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
         // With a pet the quote moves up under the lines, above him, and gives way if there is no room.
         if c.pet.top > 0.0 {
-            next.home.quote(c, mut v, quote_wanted(s, c) && c.pet.quote)
+            next.home.quote(c, mut v, quoting && c.pet.quote)
             v.spacer("room", .Fill, .Fill)
         } else {
             v.spacer("room", .Fill, .Fill)
-            next.home.quote(c, mut v, quote_wanted(s, c))
+            next.home.quote(c, mut v, quoting)
         }
     }
 }

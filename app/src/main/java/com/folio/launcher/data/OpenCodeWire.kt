@@ -363,6 +363,7 @@ internal class OpenCodeTransport(
      */
     suspend fun streamEvents(
         path: String,
+        onOpen: () -> Unit,
         onEvent: (event: String, data: String) -> Unit,
     ): Boolean = withContext(Dispatchers.IO) {
         val request = try {
@@ -383,6 +384,7 @@ internal class OpenCodeTransport(
             call.execute().use { res ->
                 if (res.code == 401) return@withContext false
                 if (res.code !in 200..299) return@withContext true
+                onOpen()
                 val reader = res.body.charStream().buffered()
                 var eventName = ""
                 val data = StringBuilder()

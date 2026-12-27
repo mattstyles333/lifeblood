@@ -80,7 +80,7 @@ float scratch(vec2 p, float angle, float cell) {
     vec2 i = floor(r / vec2(cell * 3.0, cell)), k = r / vec2(cell * 3.0, cell) - i;
     if (hash(i) < 0.55) return 0.0;
     float y = 0.2 + 0.6 * hash(i + 3.0) + (k.x - 0.5) * 0.15 * (hash(i + 5.0) - 0.5);
-    return smoothstep(0.9, 0.2, abs(k.y - y) * cell) * smoothstep(0.5, 0.15, abs(k.x - 0.5)) * hash(i + 9.0);
+    return (1.0 - smoothstep(0.2, 0.9, abs(k.y - y) * cell)) * (1.0 - smoothstep(0.15, 0.5, abs(k.x - 0.5))) * hash(i + 9.0);
 }
 
 // ---- the time
@@ -158,7 +158,7 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
     float off = way.a * 255.0 / 8.0; // texels from the run's middle
     // under a part the light is hidden
     float open = 1.0 - smoothstep(0.20, 0.45, height / 30.0);
-    float core = smoothstep(3.4, 1.6, off) * open;
+    float core = (1.0 - smoothstep(1.6, 3.4, off)) * open;
     float soft = exp(-off * off / 90.0) * open;
     float gold = smoothstep(0.04, 0.30, albedo.r - albedo.b);
     float amber = 0.0, hot = 0.0;
@@ -313,7 +313,7 @@ void main() {
         float facing = max(dot(n, to * inversesqrt(far)), 0.0);
         vec3 red = vec3(1.0, 0.035, 0.015);
         c += red * breathe * facing * (albedo * 7.0 + 0.04) / (1.0 + far / 900.0) * 2.0;
-        c += red * breathe * (2.6 * smoothstep(12.0, 6.0, d) + 0.10 * exp(-d * d / 900.0));
+        c += red * breathe * (2.6 * (1.0 - smoothstep(6.0, 12.0, d)) + 0.10 * exp(-d * d / 900.0));
         c += vec3(1.0, 0.55, 0.45) * breathe * 1.5 * exp(-dot(p - LED + vec2(2.0, 2.0), p - LED + vec2(2.0, 2.0)) / 9.0);
     }
 
@@ -325,14 +325,14 @@ void main() {
         vec2 slide = lean * 0.7;
         // a curved front element: the lamp's image is a small bent bar, its ghost a dot on the far side
         vec2 a = d - vec2(-0.40, -0.42) + slide;
-        float bar = smoothstep(0.13, 0.08, abs(length(d + slide * 0.6) - 0.66)) *
-                    smoothstep(0.50, 0.28, abs(atan(d.y + slide.y, d.x + slide.x) + 2.35));
-        float spot = smoothstep(0.075, 0.04, length(a));
-        float ghost = smoothstep(0.045, 0.02, length(d - vec2(0.20, 0.24) - slide * 0.5));
-        float coat = smoothstep(0.55, 0.0, length(d - vec2(0.10, 0.14) - slide * 0.4));
+        float bar = (1.0 - smoothstep(0.08, 0.13, abs(length(d + slide * 0.6) - 0.66))) *
+                    (1.0 - smoothstep(0.28, 0.50, abs(atan(d.y + slide.y, d.x + slide.x) + 2.35)));
+        float spot = 1.0 - smoothstep(0.04, 0.075, length(a));
+        float ghost = 1.0 - smoothstep(0.02, 0.045, length(d - vec2(0.20, 0.24) - slide * 0.5));
+        float coat = 1.0 - smoothstep(0.0, 0.55, length(d - vec2(0.10, 0.14) - slide * 0.4));
         float edge = 1.0 - smoothstep(0.93, 1.0, r);
         c += (vec3(1.0, 0.80, 0.56) * (spot * 0.9 + bar * 0.16) + vec3(0.20, 0.55, 0.30) * ghost * 0.35
-              + vec3(0.004, 0.012, 0.010) * coat + vec3(0.010, 0.004, 0.014) * smoothstep(0.9, 0.3, r) * (1.0 - coat)) * edge;
+              + vec3(0.004, 0.012, 0.010) * coat + vec3(0.010, 0.004, 0.014) * (1.0 - smoothstep(0.3, 0.9, r)) * (1.0 - coat)) * edge;
     }
 
     // out into true black where the lamp's light ends: further down under the lamp and on what stands up, never level.
@@ -368,5 +368,7 @@ void main() {
     vec3 shown = tone(c * (DAY == 0 ? 1.45 : 1.35));
     shown += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0;
     // what is next to black is black: the panel's pixels off
-    colour = vec4(shown * smoothstep(3.0 / 255.0, 7.0 / 255.0, max(shown.r, max(shown.g, shown.b))), 1.0);
+    // and black at the middle of the ease between day and dark, where the look changes
+    shown *= smoothstep(3.0 / 255.0, 7.0 / 255.0, max(shown.r, max(shown.g, shown.b)));
+    colour = vec4(shown * min(abs(f.who.w * 2.0 - 1.0), 1.0), 1.0);
 }

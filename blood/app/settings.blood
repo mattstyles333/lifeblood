@@ -195,7 +195,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
 }
 
 /// The picker's tiles: 0 is "Day and night", then one for each row of `kit.THEMES`.
-const TILES: u64 = 17
+const TILES: u64 = 20
 
 /// From this many ready looks on, they stand under their groups; below it in one grid, Cast first.
 const GROUPED_FROM: u64 = 10
@@ -246,6 +246,9 @@ priv fn film_said(i: u64, used: bool) -> str {
     if used { "${film_name(i)}, in use. ${film_about(i)}" } else { "${film_name(i)}. ${film_about(i)}" }
 }
 
+/// Left free beside the icons and the stills.
+priv const SPARE: u64 = 256 * 1024
+
 /// The id a look's still arrives under; the shell numbers them the same way.
 priv fn still_of(t: kit.Theme) -> u32 { kit.theme_info(t).still }
 
@@ -259,18 +262,24 @@ pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
             if !want.is_empty() { want.push(" ") }
             want.push("extra_$key")
         }
+        if next.settings_extras.ready(s.slice.extras, "voyage") { want.push(" view_ship view_seat") }
     } else if open && s.at is .Look {
         for i in 0..TILES {
             if !offered(i) { continue }
             if !want.is_empty() { want.push(" ") }
             want.push(film_key(i))
         }
+        // What the icons leave of the host's cap: the shell decodes the looks as large as fit in it.
+        want.push(" room=${next.HOST - std.num.min<u64>(c.icons.held() + SPARE, next.HOST)}")
     }
     if want != s.asked {
         s.asked = want.clone()
         out.send(.Stills { want: move want })
     }
 }
+
+/// The host let the pictures go to make room: they are asked for again, at once or on the way back.
+pub fn forget_pictures(mut s: State) { if !s.asked.is_empty() { s.asked = "?" } }
 
 /// Whether pictures of this page's are wanted: the drawer's plates make room for them.
 pub fn pictures(s: State) -> bool { !s.asked.is_empty() }
@@ -763,6 +772,8 @@ priv fn enter(mut s: State, group: Group) {
     s.at = group
     s.arriving = true
     s.read_at = .Some(group_id(s).child("title").child("hit"))
+    // Look opens with the look in use on screen.
+    s.to_control = group is .Look
 }
 
 /// One step out.
@@ -833,11 +844,47 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
 /// The owner has the page now: it is not moved under them.
 pub fn touched(mut s: State) { s.to_control = false }
 
+/// Scrolls Look, once per opening, so that the look in use stands in the middle where it was not whole on screen.
+priv fn show_used(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> bool {
+    let page = group_id(s)
+    let i = in_use(c)
+    let tiles: Vec<u64> = []
+    let shelf: u64 = 0
+    if grouped() {
+        for g in 0..SHELVES.len() { if on_shelf(i, SHELVES[g]) { shelf = g } }
+        for k in 0..TILES { if on_shelf(k, SHELVES[shelf]) { tiles.push(k) } }
+    } else {
+        tiles = all_tiles()
+    }
+    let k: u64 = 0
+    for j in 0..tiles.len() { if tiles[j] == i { k = j / 2u64 * 2u64 } }
+    let key: str = if grouped() { SHELF_KEYS[shelf] } else { SHELF_KEYS[0] }
+    let tile = page.child("looks").child(key).index(k).index(i)
+    let .Some(at) = w.slab.shown.find(page) else { return false }
+    let .Some(mark) = w.slab.shown.find(tile) else { return false }
+    let window = w.slab.shown.presented[at]
+    let start = w.slab.shown.presented[mark]
+    if window.h <= 0.0 || start.h <= 0.0 { return false }
+    for range in w.routing.displayed.scrolls {
+        if range.key != page.bits { continue }
+        s.to_control = false
+        if start.y + start.h <= window.y + window.h { return false }
+        let moved = w.eph.scroll_by(page, start.y - window.y - std.num.max<f32>((window.h - start.h) * 0.5, 0.0), range.most, w.now_ns)
+        if moved {
+            w.scroll_moved = true
+            w.pending = w.pending.join(.Paint)
+        }
+        return moved
+    }
+    false
+}
+
 /// Called after a layout. Scrolls Agents to Hub control, or Home and apps to the scroll limit, once per opening, when that section has been laid out: the
 /// slice may come after the page. True if it wants a frame.
 pub fn show_control(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) -> bool {
     if !s.to_control { return false }
     let page = group_id(s)
+    if s.at is .Look { return show_used(mut s, c, mut w) }
     let section = if s.at is .Home { page.child("limit_head") } else if s.at is .Health { page.child("sub").child("sounds") } else { page.child("sub").child("control") }
     let .Some(at) = w.slab.shown.find(page) else { return false }
     let .Some(mark) = w.slab.shown.find(section) else { return false }

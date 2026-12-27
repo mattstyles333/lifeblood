@@ -42,6 +42,9 @@ internal class PlacesStore(context: Context) {
         enabled.value = on
     }
 
+    /** Wall time of the last change of [current], 0 before any. */
+    fun changedAtMs(): Long = prefs.getLong("changed_at", 0L)
+
     fun move(id: String?): Boolean {
         val now = System.currentTimeMillis()
         val returning = id != null && prefs.getString("last_exit", null) == id &&
@@ -49,6 +52,7 @@ internal class PlacesStore(context: Context) {
         prefs.edit {
             current.value?.let { putString("last_exit", it).putLong("exit_at", now) }
             putString("current", id)
+            putLong("changed_at", now)
         }
         current.value = id
         return returning

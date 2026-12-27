@@ -11,7 +11,7 @@
 # Files named (cast-gimbal, say) are the only ones written; none named remakes them all.
 # Build the desk first (blood/scene/tools/build.sh desk).
 #
-# look is a wire name in kit/themes.blood; none named means all the seven first ones. --scene draws that look's
+# look is a wire name in kit/themes.blood (or voyage-seat); none named means all the seven first ones. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
 # always this tree's. With none named it also makes auto.webp ("Day and night"): Cast's picture.
 set -eu
@@ -60,13 +60,20 @@ if [ "${1:-}" = --lock ]; then
     # Drawn 15 % larger and cut from the bottom left, which takes the red cable clear of the clock's last figure.
     shot world 5 0.55 0 0.882 "$floors" 0.696 0.068 1242x2691
     shot voyage 6 0.74 0 0.865 ""
+    # From the pilot's seat he sits in the couch (`SEAT_PET_*` of scene/voyage.blood).
+    export VOYAGE_VIEW=seat; shot voyage-seat 6 0.74 0 0.527 "" 0.216 0.080; unset VOYAGE_VIEW
     shot jungle 13 0.74 0 0.466 "" 0.855 0.058
+    shot window 9 0.917 0 0.478 "night=1" 0.83 0.042
     # Place themes by night, his feet and size as on Home. A clock box low down hangs Clockwork's and Desert's art clear
     # of the phone's clock; lock_still.py moves Inside and Deep down.
     shot clockwork 7 0.924 0 0.784 "night=1 clock=0.06,0.57,0.88,0.17" 0.838 0.059
     shot inside 8 0.917 0 0.464 "night=1" 0.909 0.059
     shot deep 10 0.917 0 0.44 "night=1" 0.85 0.047
     shot desert 12 0.917 0 0.556 "night=1 clock=0.06,0.55,0.88,0.17" 0.885 0.030
+    shot ice 15 0.917 0 0.73 "night=1 clock=0.06,0.55,0.88,0.17" 0.76 0.038
+    shot filings 18 0.917 0 0.393 "night=1" 0.915 0.034
+    shot web 17 0.917 0 0.447 "night=1" 0.84 0.038
+    shot nixie 16 0.917 0 0.638 "night=1 clock=0.03,0.30,0.94,0.55" 0.919 0.039
     du -cb "$out"/*.webp | tail -1
     exit 0
 fi
@@ -74,16 +81,19 @@ scenes= looks=
 while [ $# -gt 0 ]; do
     case $1 in
         --scene) scenes="$scenes $2"; shift 2 ;;
-        *) grep -q "wire: \"$1\"" "$here/../../kit/themes.blood" || { sed -n '2,10p' "$0"; exit 2; }; looks="$looks $1"; shift ;;
+        *) grep -q "wire: \"${1%-seat}\"" "$here/../../kit/themes.blood" || { sed -n '2,10p' "$0"; exit 2; }; looks="$looks $1"; shift ;;
     esac
 done
 mkdir -p "$out"
-for look in ${looks:-signal land glass strand cast world voyage}; do
+# voyage-seat is Voyage from the pilot's seat.
+for look in ${looks:-signal land glass strand cast world voyage voyage-seat}; do
     # The hour each look is at its most itself.
-    case $look in strand | inside | deep) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
+    case $look in strand | inside | deep | window | nixie | web | filings) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
     scene=$here/../../scene
     for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
-    "$here/page_sheet.sh" "$look" home --hour "$hour" --slice "dock=$work/dock.json" --scene "$scene" -o "$work/$look.png" >/dev/null
+    view=ship
+    case $look in *-seat) view=seat ;; esac
+    VOYAGE_VIEW=$view "$here/page_sheet.sh" "${look%-seat}" home --hour "$hour" --slice "dock=$work/dock.json" --scene "$scene" -o "$work/$look.png" >/dev/null
     python3 - "$work/$look.png" "$out/$look.webp" <<'PY'
 import io, sys
 from PIL import Image

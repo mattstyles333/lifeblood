@@ -3,7 +3,7 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Nixie, Web, Filings }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
@@ -56,6 +56,8 @@ pub struct Look {
     /// The one filled button, and the words on it. `accent` is for words and marks on the ground.
     fill: ui.Color
     on_fill: ui.Color
+    /// What lies under words on the scene (`Look.under`). `Look.of` sets it.
+    foot: ui.Color = ui.Color.from_rgb(0x000000, 1.0)
     /// The composition. Every look's words are light on a dark ground, by day too.
     stage: Stage = .Plain
     /// It has a day version of its own: the scene is then told the day (`ThemeRow.days`).
@@ -125,7 +127,7 @@ pub struct Look {
 /// The look of `theme` at `hour`, 0 to 24. Land takes its colours from the hour, Glass its accent.
 @budget(max_heap_allocs: 0)
 pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
-    match theme {
+    let l = match theme {
         .Signal => signal()
         .Land => land(day_hour(hour))
         .Glass => glass(day_hour(hour))
@@ -136,9 +138,35 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Clockwork => clockwork(theme_info(theme), day)
         .Inside => inside(theme_info(theme), day)
         .Desert => desert(theme_info(theme), day)
+        .Ice => ice(theme_info(theme), day)
+        .Filings => filings(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
+        .Nixie => nixie(theme_info(theme), day)
+        .Web => web(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
+        .Window => window(theme_info(theme), day)
         _ => place(theme_info(theme), day)
+    }
+    l.foot = foot(l, theme, day)
+    l
+}
+
+/// The colour that lies under words on the scene, as solid as a panel, so the page runs on from the foot of the scene:
+/// true black where that is black, the ground itself where the scene stands on it (the places, by day their day ground,
+/// and Signal), and elsewhere the panel.
+@budget(max_heap_allocs: 0)
+pub fn Look.under(l: Look) -> ui.Color { l.foot }
+
+@budget(max_heap_allocs: 0)
+priv fn foot(l: Look, theme: Theme, day: bool) -> ui.Color {
+    let black = ui.Color.from_rgb(0x000000, l.panel.a)
+    match theme {
+        .Cast => black
+        .Voyage => black
+        .Glass => black
+        .Strand => if day { l.panel } else { black }
+        .Signal => l.ground.with_alpha(l.panel.a)
+        _ => if l.stage is .Place { l.ground.with_alpha(l.panel.a) } else { l.panel }
     }
 }
 
@@ -368,6 +396,31 @@ priv fn inside(of: ThemeRow, day: bool) -> Look {
     l
 }
 
+/// Black paper and iron: panels near black with a thin steel edge, lamp-warm words. Things snap into place as a
+/// filing does to a magnet. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn filings(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF3E9D8)
+    l.soft = rgb(0xAFA392)
+    l.live = l.ink
+    l.panel = if day { rgb(0x222325, 0.97) } else { rgb(0x0D0C0B, 0.97) }
+    l.edge = rgb(0xC9BFAE, 0.20)
+    l.corner_panel = 8.0
+    l.corner_control = 6.0
+    l.underline = 0.0
+    l.press = token(0.16, 0.0, 0.30, 0.0)
+    l.r#move = token(0.34, 0.0, 0.30, 0.0)
+    l.sheet = token(0.42, 0.0, 0.32, 0.0)
+    l.enter = token(0.40, 0.0, 0.30, 0.0)
+    l.exit = token(0.24, 0.0, 0.20, 0.0)
+    l.stagger_ms = 30.0
+    l.press_scale = 0.022
+    l.grow = 0.0
+    l.rise = 6.0
+    l
+}
+
 /// Dry stone and sand at night: panels of dark umber, a warm lit edge, sand-pale words. Things slide and come to rest
 /// without a bounce. Red is for what needs the owner.
 @budget(max_heap_allocs: 0)
@@ -390,6 +443,111 @@ priv fn desert(of: ThemeRow, day: bool) -> Look {
     l.press_scale = 0.018
     l.grow = 0.0
     l.rise = 8.0
+    l
+}
+
+/// Wet glass at night: panels dark as the pane's unlit corner with a thin cold edge like standing water, pale words.
+/// Things give softly and stop at once, as a finger does on damp glass. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn window(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEEF1F4)
+    l.soft = rgb(0xA8B4C0)
+    l.live = l.ink
+    l.panel = if day { rgb(0x17212C, 0.97) } else { rgb(0x0B0F14, 0.97) }
+    l.edge = rgb(0xB8D0E4, 0.20)
+    l.corner_panel = 18.0
+    l.corner_control = 14.0
+    l.underline = 0.0
+    l.press = token(0.14, 0.0, 0.24, 0.0)
+    l.r#move = token(0.32, 0.0, 0.26, 0.0)
+    l.sheet = token(0.36, 0.0, 0.28, 0.0)
+    l.enter = token(0.36, 0.0, 0.24, 0.0)
+    l.exit = token(0.20, 0.0, 0.18, 0.0)
+    l.stagger_ms = 28.0
+    l.press_scale = 0.018
+    l.grow = 0.0
+    l.rise = 6.0
+    l
+}
+
+/// Clear black ice: panels of dark blue-black, small hard corners, a thin frost-white edge, cold white words. Things
+/// arrive at once and stop dead. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn ice(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEFF5F8)
+    l.soft = rgb(0xA8B8C6)
+    l.live = l.ink
+    l.panel = if day { rgb(0x0C1C28, 0.96) } else { rgb(0x000000, 0.96) }
+    l.edge = rgb(0xD6ECFA, 0.26)
+    l.corner_panel = 6.0
+    l.corner_control = 4.0
+    l.underline = 1.0
+    l.press = token(0.06, 0.0, 0.14, 0.0)
+    l.r#move = token(0.24, 0.0, 0.18, 0.0)
+    l.sheet = token(0.30, 0.0, 0.22, 0.0)
+    l.enter = token(0.26, 0.0, 0.18, 0.0)
+    l.exit = token(0.14, 0.0, 0.12, 0.0)
+    l.stagger_ms = 24.0
+    l.press_scale = 0.012
+    l.press_edge = 1.0
+    l.grow = 0.0
+    l.rise = 4.0
+    l
+}
+
+/// The bench instrument: panels of black crackle paint, small machined corners, a worn aluminium edge, warm
+/// ivory words with fixed-width figures, the tubes' orange for what is live. Parts switch like a relay. Red is for what
+/// needs the owner and nothing else.
+@budget(max_heap_allocs: 0)
+priv fn nixie(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF2E9DC)
+    l.soft = rgb(0xB3A797)
+    l.live = rgb(0xFF9A3D)
+    l.meta.face = SIGNAL_PLAIN
+    l.number.face = SIGNAL_PLAIN
+    l.panel = if day { rgb(0x17130F, 0.97) } else { rgb(0x0C0A09, 0.97) }
+    l.edge = rgb(0xC9B89E, 0.22)
+    l.corner_panel = 8.0
+    l.corner_control = 6.0
+    l.underline = 1.0
+    l.press = token(0.07, 0.0, 0.16, 0.0)
+    l.r#move = token(0.28, 0.0, 0.22, 0.0)
+    l.sheet = token(0.34, 0.0, 0.26, 0.0)
+    l.enter = token(0.30, 0.0, 0.20, 0.0)
+    l.exit = token(0.16, 0.0, 0.14, 0.0)
+    l.stagger_ms = 28.0
+    l.grow = 0.0
+    l.rise = 5.0
+    l
+}
+
+/// Dew: round, clear controls like drops, panels of near black with the green of a wet night in them, a thin bright
+/// edge where the light runs round, warm ivory words. Parts give like water under its skin and settle once. Red is for
+/// what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn web(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF4EFE2)
+    l.soft = rgb(0xB4B7A6)
+    l.live = l.ink
+    l.panel = if day { rgb(0x151F18, 0.97) } else { rgb(0x080B09, 0.97) }
+    l.edge = rgb(0xEAF3E6, 0.24)
+    l.corner_panel = 28.0
+    l.corner_control = 24.0
+    l.underline = 0.0
+    l.press = token(0.16, 0.0, 0.26, 0.0)
+    l.r#move = token(0.40, 0.18, 0.30, 0.0)
+    l.sheet = token(0.44, 0.0, 0.32, 0.0)
+    l.enter = token(0.46, 0.14, 0.28, 0.0)
+    l.exit = token(0.22, 0.0, 0.18, 0.0)
+    l.stagger_ms = 34.0
+    l.press_scale = 0.03
+    l.press_edge = 1.0
+    l.grow = 0.04
+    l.rise = 6.0
     l
 }
 

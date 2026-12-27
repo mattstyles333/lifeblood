@@ -127,6 +127,8 @@ class SceneLoop(
     private var agentsStale = true
     private var year = 0
     private var yearStale = true
+    private var seat = false
+    private var seatStale = true
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
@@ -369,6 +371,17 @@ class SceneLoop(
             year = word
             yearStale = true
             tick()
+            ask()
+        }
+    }
+
+    /** Voyage's view; wakes a resting scene, as [year] does. */
+    fun seat(on: Boolean) {
+        handler.post {
+            if (on == seat) return@post
+            seat = on
+            seatStale = true
+            stir()
             ask()
         }
     }
@@ -721,6 +734,10 @@ class SceneLoop(
             kindStale = false
             ifThere { Scene.kind(scene, kind) }
         }
+        if (seatStale) {
+            seatStale = false
+            ifThere { Scene.view(scene, seat) }
+        }
         if (yearStale) {
             yearStale = false
             ifThere { Scene.year(scene, year) }
@@ -794,7 +811,7 @@ class SceneLoop(
         him.busy, him.lookX, him.lookY, petPlace.feet, petPlace.tall, if (petPlace.shown) 1f else 0f, if (hot) 1f else 0f,
         him.kind.toFloat(), if (petPlace.roams) 1f else 0f, petPlace.head, him.feel.toFloat(), petPlace.x,
         petPlace.suit,
-    )
+    ) + FloatArray(TOY) { petPlace.toy.getOrElse(it) { 0f } }
 
     /** Lets the display itself slow down to the scene. Only when it can without a flicker, which is what two arguments ask. */
     private fun vote(hz: Float) {
@@ -872,6 +889,9 @@ class SceneLoop(
         const val SECOND_NS = 1_000_000_000L
         const val COVERED_FPS = 30
         const val IDLE_FPS = 30
+
+        /** `OpagentPet.toy`. */
+        const val TOY = 12
         /** 60 lasts this long after the last thing told or touched. */
         const val AWAKE_NS = 5 * SECOND_NS / 2
         /** Untouched for this long, the pictures come to a rest; sooner on a low or warm phone. */

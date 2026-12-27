@@ -78,11 +78,13 @@ typedef struct StageFrame {
 typedef struct StagePet { float feet, tall; uint32_t shown, kind, state, weather; float busy, x, room, at_x, at_feet, at_tall; } StagePet;
 
 // Voyage: the wall clock it lays its journey out from, and where its ship seats the pet (feet across, down, height).
+uint32_t scene_world_voyage_view(SceneWorld *world, uint32_t seat);
 uint32_t scene_world_voyage_moment(SceneWorld *world, uint32_t day, float second);
 uint32_t scene_world_voyage_seat(const SceneWorld *world, uint32_t width, uint32_t height, float out[4]);
 uint32_t scene_world_clockwork_seat(const SceneWorld *world, uint32_t width, uint32_t height, float out[4]);
 uint32_t scene_world_ambience_set(SceneWorld *world, const OpagentAmbience *ambience);
 uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
+uint32_t scene_world_stage_night(const SceneWorld *world);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
 uint32_t scene_world_stage_mesh(uint32_t kind, uint32_t seed, float *vertices, size_t floats, uint32_t *indices, size_t count);
 uint32_t scene_world_stage_bake(uint32_t kind, uint32_t seed, uint8_t *rgba, size_t len);
@@ -113,7 +115,7 @@ typedef struct PetInput { uint32_t state, weather, hat, calm, touches; float bus
 typedef struct PetPlace { float x, y, tall, aspect, head; } PetPlace;
 typedef struct PetTheme { uint32_t sky, horizon, ground, accent; float strength; } PetTheme;
 // The shaders' block, then how many to draw.
-enum { PET_BLOCK = (1 + 3 + 1 + 1 + 9 + 4 + 64 * 4) * 16, PET_RIG = 1024 };
+enum { PET_BLOCK = (1 + 3 + 1 + 1 + 9 + 4 + 64 * 4 + 3) * 16, PET_RIG = 1024 };
 typedef struct PetFrame { _Alignas(16) uint8_t block[PET_BLOCK]; uint32_t beans, tubes, eggs, mirror; } PetFrame;
 
 uint32_t scene_world_pet_open(void *rig, const PetInput *input);
@@ -121,6 +123,7 @@ uint32_t scene_world_pet_step(void *rig, const PetInput *input, float dt);
 uint32_t scene_world_pet_frame(const void *rig, const PetPlace *place, uint32_t kind, float day, const PetTheme *theme,
     PetFrame *out);
 // The screen saver's light on him (../bedside.blood).
+uint32_t scene_world_seat_pet(PetFrame *out);
 uint32_t scene_world_bedside_pet(uint32_t kind, PetFrame *out);
 float scene_world_pet_ride(const SceneWorld *world, float aspect, float x, float y);
 uint32_t scene_world_pet_grid(uint32_t cols, uint32_t rows, uint16_t *indices, size_t count);

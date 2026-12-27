@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """tools/digits.py FONT.ttf KIND [axis=value ...]
 
-Turns the digits 0-9 of an OFL font into one signed distance field, ten cells in a row, and writes it to
-host/digits_<kind>.h. 0.5 is the edge, above it is inside, and the ends of the range are SPREAD texels from the edge
+Turns the digits 0-9 of an OFL font into one signed distance field, ten cells in a row, and writes it, packed
+(tools/baked.py), to host/digits_<kind>.h. 0.5 is the edge, above it is inside, and the ends of the range are SPREAD texels from the edge
 (as `shaders/stage.glsl` has it). Needs Pillow and NumPy. Example:
 
     tools/digits.py bricolage.ttf strand wght=700 opsz=96 wdth=85
@@ -12,6 +12,9 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import baked  # noqa: E402
 
 CELL_W, CELL_H, SPREAD, FINE, MARGIN = 128, 160, 16, 4, 12
 
@@ -69,15 +72,8 @@ def main():
         small = signed.reshape(CELL_H, FINE, CELL_W, FINE).mean(axis=(1, 3))
         cells.append(np.clip(np.round((small / SPREAD * 0.5 + 0.5) * 255), 0, 255).astype(np.uint8))
     atlas = np.concatenate(cells, axis=1)
-    name = kind.upper()
-    lines = ["// Made by tools/digits.py from an OFL font (licences in assets). Do not edit.", "#include <stdint.h>",
-             f"#define DIGITS_{name}_W {atlas.shape[1]}", f"#define DIGITS_{name}_H {atlas.shape[0]}",
-             f"static const uint8_t DIGITS_{name}[] = {{"]
-    flat = atlas.ravel()
-    lines += [",".join(map(str, flat[i:i + 64].tolist())) + "," for i in range(0, flat.size, 64)]
-    lines.append("};")
     out = Path(__file__).resolve().parent.parent / "host" / f"digits_{kind}.h"
-    out.write_text("\n".join(lines) + "\n")
+    baked.digits(out, kind, atlas, "tools/digits.py from an OFL font (licences in assets)")
     Image.fromarray(atlas).save(f"/tmp/opencode/digits_{kind}.png")
     print(out, out.stat().st_size)
 

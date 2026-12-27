@@ -335,7 +335,7 @@ void bevel(inout vec3 c, vec2 p, float d, vec2 in_way) {
     float lit = 0.17 + 0.10 * smoothstep(-0.6, 0.7, face) + 0.90 * pow(max(face, 0.0), 3.0) + 0.20 * pow(max(-face, 0.0), 3.0);
     lit *= reach * (0.55 + 0.90 * slow);
     // a rounded polish mirrors the dark room along its middle and the lamp at its corners
-    lit *= 1.0 - 0.42 * smoothstep(0.12, 0.42, t) * smoothstep(0.92, 0.55, t);
+    lit *= 1.0 - 0.42 * smoothstep(0.12, 0.42, t) * (1.0 - smoothstep(0.55, 0.92, t));
     // the cutter's fine lines, and nicks
     lit *= 0.80 + 0.40 * grain(vec2(d * 0.9, (p.x + p.y) * 0.014));
     lit *= 1.0 - 0.45 * smoothstep(0.76, 0.90, grain(p / 3.0 + 57.0));
@@ -480,7 +480,7 @@ void main() {
     if (top.a > 0.9 && top.r < top.g * 1.7) {
         vec2 q = p - drift * 0.45;
         float band = fract((q.x * 0.82 + q.y * 0.57) / 30.0 + drift.x * 0.035 + drift.y * 0.02);
-        top.rgb *= 0.78 + 0.44 * smoothstep(0.0, 0.7, band) * smoothstep(1.0, 0.85, band);
+        top.rgb *= 0.78 + 0.44 * smoothstep(0.0, 0.7, band) * (1.0 - smoothstep(0.85, 1.0, band));
     }
     c = mix(c, top.rgb, top.a);
     // Red is for what needs the owner: at rest every stone is a dark smoky one.
@@ -516,5 +516,6 @@ void main() {
     c *= max(fall, 1.0 - smoothstep(52.0, 68.0, distance(flat_p, SEAT))) * f.own[2].z;
     // a dither, so that the long falls into black don't band
     c += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0 * step(0.004, c);
-    colour = vec4(c, 1.0);
+    // black at the middle of the ease between day and dark, where the art changes
+    colour = vec4(c * min(abs(f.who.w * 2.0 - 1.0), 1.0), 1.0);
 }

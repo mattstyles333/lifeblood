@@ -24,6 +24,9 @@ pub const DESERT: u32 = 12
 pub const JUNGLE: u32 = 13
 pub const VOLCANO: u32 = 14
 pub const BLACK_ICE: u32 = 15
+pub const NIXIE: u32 = 16
+pub const DEW_WEB: u32 = 17
+pub const FILINGS: u32 = 18
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
 priv const WORLD_ROOM: u64 = 16384
@@ -31,6 +34,8 @@ priv const FRAME_ROOM: u64 = 1024
 /// Speed of the flight, world units a second.
 priv const SPEED: f32 = 2.4
 /// After a pause or a stall the world carries on; it doesn't jump.
+/// A gap between two frames longer than this means the scene stood still.
+priv const BREAK: f32 = 0.5
 priv const LONGEST_STEP: f32 = 0.1
 /// Seconds to come to a rest, and to get going again.
 priv const WIND_DOWN: f32 = 2.0
@@ -58,7 +63,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene, `LAND` to `BLACK_ICE`.
+    /// Which scene, `LAND` to `FILINGS`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -106,7 +111,12 @@ pub struct World {
     shore: Shore
     desert: Desert
     deep: Deep
+    window: Window
+    ice: Ice
+    web: Web
     jungle: Jungle
+    nixie: Nixie
+    filings: Filings
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
     tempo: f32
@@ -324,7 +334,12 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         shore: Shore.new()
         desert: Desert.new()
         deep: Deep.new()
+        window: Window.new()
+        ice: Ice.new()
+        web: Web.new()
         jungle: Jungle.new()
+        nixie: Nixie.new()
+        filings: Filings.new()
         air: Air.new()
         tempo: 1.0
     }
@@ -340,7 +355,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > BLACK_ICE { s.kind = LAND }
+    if s.kind > FILINGS { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
@@ -369,12 +384,16 @@ priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs 
 @export("scene_world_pace")
 pub fn world_pace(w: World) -> u32 {
     let a = w.air
+    // Snow is the only weather on the ice, and nothing in it quickens for an ask or music.
+    if w.state.kind == BLACK_ICE && a.snow <= 0.02 && w.hand.from == NONE { return theme_pace(w) }
     // The desert draws no weather, and nothing in it quickens for an ask or music.
     if w.state.kind == DESERT && w.hand.from == NONE { return theme_pace(w) }
     // The sea keeps its own pace whatever is asked.
     if w.state.kind == SHORE && w.hand.from == NONE { return theme_pace(w) }
     // Nothing in the jungle quickens for an ask or music; only rain falls fast.
     if w.state.kind == JUNGLE && a.rain <= 0.02 && w.hand.from == NONE { return theme_pace(w) }
+    // Drops, flakes and a car far off all read at the pane's own rate.
+    if w.state.kind == WINDOW && w.hand.from == NONE { return theme_pace(w) }
     // Under water there is no weather, and an ask's line of light runs slowly.
     if w.state.kind == DEEP && w.hand.from == NONE { return theme_pace(w) }
     // Falling drops, music and a waiting ask are quick enough to need it all.
@@ -408,6 +427,9 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.last_ns = now_ns
         w.due_ns = now_ns + period
         w.stale = 1
+        w.nixie.wake()
+        w.web.wake()
+        w.filings.wake()
         return DRAW
     }
     if now_ns < w.last_ns {
@@ -422,6 +444,8 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     w.last_ns = now_ns
     // By a frame's time at most: after a rest `dt` is the whole rest.
     let turn = std.num.min(dt, 0.05)
+    // A scene that stood still doesn't show the time changing.
+    if dt > BREAK { w.filings.wake(); w.nixie.wake(); w.web.wake() }
     w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
     if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
     let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <zlib.h>
 
 typedef struct StageShader {
     const uint32_t *vertex;
@@ -28,26 +29,45 @@ typedef struct StageShader {
 #include "jungle_spv.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "filings_spv.h"
 #include "deep_spv.h"
+#include "digits_nixie.h"
+#include "ice_spv.h"
+#include "nixie_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
+#include "web_spv.h"
+#include "window_spv.h"
 #include "workshop_spv.h"
 
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
 // with. A kind without a row has no scene yet and is never built.
-#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0, 0 }
+#define DIGITS(name) DIGITS_##name##_PACKED, sizeof(DIGITS_##name##_PACKED), DIGITS_##name##_W, DIGITS_##name##_H
+#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), NULL, 0, 0 }
 // The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
-#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), 0 }
+#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), 0 }
 // The same, where the picture lies under `top` rows that the kind fills itself.
-#define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), top }
+#define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), top }
 
 #pragma clang diagnostic ignored "-Wc23-extensions"
 static const uint8_t CLOCKWORK_ART[] = {
 #embed "clockwork_art.bin"
 };
+static const uint8_t SEAT_ART[] = {
+#embed "voyage_seat_art.bin"
+};
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
+};
+static const uint8_t WINDOW_ART[] = {
+#embed "window_art.bin"
+};
+static const uint8_t ICE_ART[] = {
+#embed "ice_art.bin"
+};
+static const uint8_t NIXIE_ART[] = {
+#embed "nixie_art.bin"
 };
 static const uint8_t JUNGLE_ART[] = {
 #embed "jungle_art.bin"
@@ -58,13 +78,20 @@ static const uint8_t DESERT_ART[] = {
 static const uint8_t SHORE_ART[] = {
 #embed "shore_art.bin"
 };
+static const uint8_t FILINGS_ART[] = {
+#embed "filings_art.bin"
+};
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
+};
+static const uint8_t WEB_ART[] = {
+#embed "web_art.bin"
 };
 
 static const struct {
     const StageShader *shaders;
-    const uint8_t *digits;
+    const uint8_t *digits; // packed (tools/baked.py)
+    size_t digits_size;
     uint32_t digits_w, digits_h;
     const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
     size_t art_size;
@@ -79,6 +106,12 @@ static const struct {
     BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
+    // Window's figures are wiped into its own picture.
+    BAKED(SCENE_WINDOW, SHADERS_WINDOW, CAST, WINDOW_ART),
+    // Black ice's figures are bubbles, placed by its packer.
+    BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
+    // Nixie's figures are wires, drawn from their distances.
+    BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
@@ -86,6 +119,10 @@ static const struct {
     BAKED(SCENE_SHORE, SHADERS_SHORE, CAST, SHORE_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
+    // Dew web's figures are its own drops.
+    BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
+    // Filings' figures are its own, grain by grain, in its picture.
+    BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -124,9 +161,9 @@ static void change(Gpu *g, VkCommandBuffer c, VkImage image, VkImageLayout from,
     g->CmdPipelineBarrier(c, after, before, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
-// Copies `staging` into both images, once, and waits for it. Both are then ready to be read.
-static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
-    const VkDeviceSize *offsets) {
+// Copies `staging` into the images, from row `row` of each, and waits for it. They are then ready to be read.
+static bool copy(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
+    const VkDeviceSize *offsets, VkImageLayout from, uint32_t row) {
     const VkCommandPoolCreateInfo pooled = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = g->family };
     VkCommandPool pool;
@@ -142,10 +179,10 @@ static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *c
         && g->CreateFence(g->device, &fenced, NULL, &done) == VK_SUCCESS && g->BeginCommandBuffer(c, &once) == VK_SUCCESS;
     if (ok) {
         for (uint32_t i = 0; i < count; i++) {
-            change(g, c, images[i]->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+            change(g, c, images[i]->image, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             const VkBufferImageCopy area = { .bufferOffset = offsets[i],
-                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageOffset = { 0, (int32_t)row, 0 },
                 .imageExtent = { extents[i].width, extents[i].height, 1 } };
             g->CmdCopyBufferToImage(c, staging->buffer, images[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &area);
             change(g, c, images[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -162,6 +199,18 @@ static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *c
     if (done) g->DestroyFence(g->device, done, NULL);
     g->DestroyCommandPool(g->device, pool, NULL); // its buffer goes with it
     return ok;
+}
+
+// Into new images: all of each.
+static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
+    const VkDeviceSize *offsets) {
+    return copy(g, staging, count, images, extents, offsets, VK_IMAGE_LAYOUT_UNDEFINED, 0);
+}
+
+// Over `rows` of an image in use, keeping the rest.
+static bool upload_rows(Gpu *g, const Buffer *staging, const Image *image, uint32_t row, VkExtent2D rows) {
+    const VkDeviceSize start = 0;
+    return copy(g, staging, 1, &image, &rows, &start, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, row);
 }
 
 static void bind_texture(Gpu *g, VkDescriptorSet set, uint32_t at, VkImageView view) {
@@ -252,8 +301,68 @@ bool stage_maps_land(Gpu *g) {
     return ok;
 }
 
+// The cockpit of the view from the pilot's seat, at binding 2 of Voyage's second set: Voyage has no half pass.
+#define SEAT_W 1880u
+#define SEAT_H 3032u
+
+bool stage_seat(Gpu *g, bool want) {
+    StageGpu *s = &g->stages[SCENE_VOYAGE - SCENE_STRAND];
+    if (!s->ready || want == (s->seat.view != VK_NULL_HANDLE)) return true;
+    g->DeviceWaitIdle(g->device); // frames in flight read the set
+    if (!want) {
+        bind_texture(g, s->sets[1], 2, s->baked.view);
+        gpu_image_close(g, &s->seat);
+        return true;
+    }
+    const VkExtent2D extent = { SEAT_W, SEAT_H };
+    const VkDeviceSize offset = 0;
+    Buffer staging = { 0 };
+    bool ok = gpu_buffer(g, (VkDeviceSize)SEAT_W * SEAT_H * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging)
+        && baked_load(SEAT_ART, sizeof(SEAT_ART), 0, staging.mapped, SEAT_W, SEAT_H)
+        && gpu_image(g, extent, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &s->seat);
+    const Image *const images[1] = { &s->seat };
+    ok = ok && upload(g, &staging, 1, images, &extent, &offset);
+    gpu_buffer_close(g, &staging);
+    if (ok) bind_texture(g, s->sets[1], 2, s->seat.view);
+    else gpu_image_close(g, &s->seat);
+    return ok;
+}
+
 static bool maps_late(const Gpu *g, uint32_t kind) {
     return kind == SCENE_VOYAGE && (!g->offscreen || getenv("VOYAGE_COLD"));
+}
+
+// Unpacks a digits atlas of `w` by `h` into `to`, which is only written: each row is undone in memory of our own, and the
+// one over it is kept there to add. False when the data is not exactly that.
+static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_t w, uint32_t h) {
+    uint8_t *lines = calloc(2, w);
+    z_stream z = { .next_in = (Bytef *)packed, .avail_in = (uInt)size };
+    bool ok = lines && inflateInit(&z) == Z_OK;
+    int got = Z_OK;
+    for (uint32_t y = 0; ok && y < h; y++) {
+        uint8_t *line = lines + (y & 1) * (size_t)w;
+        const uint8_t *over = lines + (~y & 1) * (size_t)w;
+        z.next_out = line;
+        z.avail_out = w;
+        got = inflate(&z, Z_SYNC_FLUSH);
+        ok = (got == Z_OK || got == Z_STREAM_END) && z.avail_out == 0;
+        uint8_t along = 0; // the row's difference from the one over it, summed from the left
+        for (uint32_t x = 0; ok && x < w; x++) {
+            along = (uint8_t)(along + line[x]);
+            line[x] = (uint8_t)(over[x] + along);
+        }
+        if (ok) memcpy(to + (size_t)y * w, line, w);
+    }
+    if (ok && got != Z_STREAM_END) { // the stream's end and its sum
+        uint8_t more;
+        z.next_out = &more;
+        z.avail_out = 1;
+        ok = inflate(&z, Z_FINISH) == Z_STREAM_END && z.avail_out == 1;
+    }
+    inflateEnd(&z);
+    free(lines);
+    return ok;
 }
 
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
@@ -277,7 +386,9 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     const VkDeviceSize baked = (VkDeviceSize)extents[1].width * extents[1].height * 4;
     if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
     uint8_t *to = s->staging.mapped;
-    memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
+    if (!digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to, extents[0].width,
+            extents[0].height))
+        return false;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
     if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
         s->set = g->daylight;
@@ -339,15 +450,40 @@ void stage_drop(Gpu *g, uint32_t kind) {
     gpu_buffer_close(g, &s->staging);
     gpu_image_close(g, &s->digits);
     gpu_image_close(g, &s->baked);
+    gpu_image_close(g, &s->seat);
     maps_release(s->maps);
     s->maps = NULL;
     s->ready = false;
+}
+
+// Loads the rows of `kind`'s picture that differ between day and dark over the ones it wears, and waits. The rest of the
+// picture stays as it is. False when that could not be done.
+static bool stage_change(Gpu *g, uint32_t kind, uint32_t top, uint32_t end) {
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    const uint32_t under = KINDS[kind - SCENE_STRAND].art_top, w = s->plan.tex_w;
+    if (under > s->plan.tex_h || end > s->plan.tex_h - under) return false;
+    Buffer staging = { 0 };
+    if (!gpu_buffer(g, (VkDeviceSize)w * (end - top) * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging)) return false;
+    bool ok = baked_change(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, g->daylight, staging.mapped,
+        w, top, end);
+    if (ok) {
+        g->DeviceWaitIdle(g->device); // frames in flight read what is written over
+        ok = upload_rows(g, &staging, &s->baked, under + top, (VkExtent2D){ w, end - top });
+    }
+    gpu_buffer_close(g, &staging);
+    return ok;
 }
 
 void stage_follow_light(Gpu *g) {
     for (uint32_t kind = SCENE_STRAND; kind < SCENE_STRAND + STAGE_KINDS; kind++) {
         StageGpu *s = &g->stages[kind - SCENE_STRAND];
         if (!KINDS[kind - SCENE_STRAND].art || (!s->ready && !s->staging.buffer) || s->set == (uint32_t)g->daylight) continue;
+        uint32_t top;
+        const uint32_t end = baked_differs(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, &top);
+        if (!end || (s->ready && stage_change(g, kind, top, end))) {
+            s->set = g->daylight;
+            continue;
+        }
         g->DeviceWaitIdle(g->device); // frames in flight read what goes
         stage_drop(g, kind);
     }
@@ -552,6 +688,7 @@ void stage_close(Gpu *g) {
         gpu_buffer_close(g, &s->staging);
         gpu_image_close(g, &s->digits);
         gpu_image_close(g, &s->baked);
+        gpu_image_close(g, &s->seat);
         maps_release(s->maps);
         s->maps = NULL;
         s->ready = false;

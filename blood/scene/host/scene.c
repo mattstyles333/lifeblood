@@ -67,6 +67,10 @@ typedef struct Wishes {
 
 struct OpagentScene {
     Wishes wishes;
+    atomic_uint voyage_view; // 1: from the pilot's seat
+    bool seated;             // and its art is up
+    bool view_told;          // the view the last tick took
+    bool seat_lost;          // its art did not load; asked again only after the view is chosen again
     pthread_mutex_t lock;
     atomic_uint callers;    // waiting for the lock, other than tick
     SceneWorld world;
@@ -265,7 +269,15 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
     const PetTheme theme = { st->sky, st->horizon, st->ground, st->accent, st->theme_strength };
     if (scene_world_pet_frame(s->rig, &place, kind, st->time_of_day, &theme, out) == 0) return false;
     if (s->stage.night == STAGE_BEDSIDE) scene_world_bedside_pet(kind, out);
+    if (s->seated && kind == SCENE_VOYAGE) scene_world_seat_pet(out);
     return true;
+}
+
+// The end of `PetBlock` (../shaders/pet.glsl): the offset and squash, the stretch and held point, the limbs' lag.
+static void toy_into(const OpagentPet *pet, PetFrame *f) {
+    const float *t = pet->toy;
+    const float end[12] = { t[0], t[1], t[2], t[7], t[3], t[4], t[5], t[6], t[8], t[9] };
+    memcpy(f->block + PET_BLOCK - sizeof(end), end, sizeof(end));
 }
 
 // He is asked for, there is room for him, and he has not failed too often.
@@ -412,6 +424,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         s->pet_alpha = 0.0f;
     }
     input.kind = s->pet_on;
+    if (pet->toy[0] > 0.0f) { input.look_x = pet->toy[10]; input.look_y = pet->toy[11]; }
     // Into the suit or out of it; a still picture just changes.
     const float wanted = !here ? s->suit_in : s->pet.suit > 0.0f ? 1.0f : 0.0f;
     if (here && s->pet.suit > 0.0f) s->suit_k = fminf(s->pet.suit, SUIT_MOST); // kept while he climbs out
@@ -490,10 +503,14 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = s->pet_x * w, feet_y = s->pet_feet * h;
     // However much room his page has, the fitted umbrella stays inside `PET_UP`.
     const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
+    // Picked up, he may be anywhere in the window.
+    const bool toyed = pet->toy[0] > 0.0f;
+    p->pet.page = pet->roams && s->pet_head > 0.0f;
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!p->pet.on[kind]) continue;
-        const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
+        VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
             { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((up + PET_DOWN) * unit) + 1u } };
+        if (toyed) box = (VkRect2D){ { 0, 0 }, size };
         // In Signal the wave under him carries him.
         const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, s->pet_x, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
@@ -501,6 +518,11 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         float head = room;
         if (kind == SCENE_SIGNAL && head > 0.0f) head -= SIGNAL_RIDE * h;
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, head, &p->pet.him[kind])) return undress(s, p);
+        if (toyed) toy_into(pet, &p->pet.him[kind]);
+        if (p->pet.page) {
+            const float page = 1.0f;
+            memcpy(p->pet.him[kind].block + PET_BLOCK - 2 * sizeof(float), &page, sizeof(page));
+        }
         if (p->pet.suit && !dress_suit(s, kind, &p->pet, tall, feet_x, feet_y - ride, head, size)) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
@@ -640,7 +662,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         }
     }
     s->gpu.bedside = s->stage.night == STAGE_BEDSIDE;
-    s->gpu.daylight = s->stage.night == 0;
+    s->gpu.daylight = scene_world_stage_night(&s->world) == 0;
     stage_follow_light(&s->gpu);
     // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
@@ -683,6 +705,15 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     const OpagentPet told = s->pet;
     if (shows(&picture, SCENE_VOYAGE)) {
         voyage_moment(s, now_ns);
+        // Without its art (no memory) the ship is seen from outside.
+        const StageGpu *const voyage = &s->gpu.stages[SCENE_VOYAGE - SCENE_STRAND];
+        const bool wanted = atomic_load(&s->voyage_view);
+        if (!wanted) s->seat_lost = false;
+        else if (voyage->ready && !s->seat_lost) s->seat_lost = !stage_seat(&s->gpu, true);
+        const bool seated = wanted && voyage->seat.view != VK_NULL_HANDLE;
+        if (!seated) stage_seat(&s->gpu, false);
+        scene_world_voyage_view(&s->world, seated);
+        s->seated = seated;
         float seat[4];
         if (kind == SCENE_VOYAGE && scene_world_voyage_seat(&s->world, size.width, size.height, seat)) {
             s->pet.x = s->pet_x = seat[0];
@@ -708,8 +739,12 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     make_room(s, now_ns);
     // The sky's weather is the told one, umbrella or not.
-    const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        told.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
+    // The light he throws on a stage is under him while he is picked up, and smaller the higher he is.
+    const bool up = s->pet.toy[0] > 0.0f && size.width;
+    const float aside = up ? s->pet.toy[1] * s->pet.tall / 1.9f * (float)size.height / (float)size.width : 0.0f;
+    const float less = up ? 1.0f / (1.0f + 0.45f * fmaxf(s->pet.toy[2], 0.0f)) : 1.0f;
+    const StagePet on_stage = { s->pet.feet, s->pet.tall * less, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
+        told.weather, s->pet.busy, s->pet_x + aside, s->stage_room, s->stage_x + aside, s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];
@@ -910,6 +945,10 @@ void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_set_voyage_view(OpagentScene *s, uint32_t view) {
+    if (s != NULL) atomic_store(&s->voyage_view, view == 1u);
+}
+
 void scene_host_set_cache(OpagentScene *s, const char *path) {
     if (s == NULL || path == NULL || strlen(path) >= sizeof(s->cache_path)) return;
     enter(s);
@@ -989,6 +1028,12 @@ static void take_wishes(OpagentScene *s) {
         scene_world_ambience_set(&s->world, &w->ambience);
         s->news = true;
         w->has_ambience = false;
+    }
+    const bool view = atomic_load(&s->voyage_view);
+    if (view != s->view_told) { // another view is another picture, under a panel and at rest too
+        s->view_told = view;
+        s->news = s->stirred = true;
+        if (s->world.state.calm) s->world.stale = 1;
     }
     if (w->has_stir) s->stirred = true;
     w->has_stir = false;

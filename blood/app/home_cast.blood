@@ -102,6 +102,12 @@ priv fn wraps(length: f32, wide: f32) -> u64 {
     if length <= wide { 1 } else { std.num.clamp(std.f32.ceil((length / wide - 0.15) / 0.85), 2.0, 9.0).to_u64() }
 }
 
+/// The ask's width without its tracking: the host may not tighten words as it measures them, and a row planned for
+/// one line would then wrap.
+priv fn run_of<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font) -> f32 {
+    v.measure_text(words, ui.Font { letter_spacing: 0.0, ..font })
+}
+
 priv fn button_font(look: kit.Look) -> ui.Font {
     ui.Font { face: look.title.face, ..kit.hugged(look, .Body, .Center) }
 }
@@ -176,7 +182,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32, 
     if needs(c, shown) {
         let font = ask_font(look)
         let high = button_high(look)
-        let one = v.measure_text(c.model.home.lines[shown[0]].text, font) <= wide(c) - button_wide(mut v, look) - tail - APART
+        let one = run_of(mut v, c.model.home.lines[shown[0]].text, font) <= wide(c) - button_wide(mut v, look) - tail - APART
         short = if one { 4.0 + std.num.max<f32>(ask_high(font), high) } else { 8.0 + 2.0 * ask_high(font) + high }
     }
     let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, of.least)
@@ -189,7 +195,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32, 
         let font = ask_font(look)
         let button = button_wide(mut v, look) + tail
         let high = button_high(look)
-        let length = v.measure_text(line.text, font)
+        let length = run_of(mut v, line.text, font)
         p.lines = 1
         if length <= wide(c) - button - APART {
             p.beside = true
@@ -198,7 +204,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32, 
             if length > wide(c) {
                 p.long = true
                 font = scaled_line(font, LONG)
-                length = v.measure_text(line.text, font)
+                length = run_of(mut v, line.text, font)
             }
             // The button's row holds the detail too, so that costs no line of its own.
             let row = std.num.max<f32>(high, meta.line_height)

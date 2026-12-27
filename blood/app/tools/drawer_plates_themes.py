@@ -4,6 +4,7 @@
 strength, broken). The quarter on screen runs from 90 (the top, at the right edge) to 180 (the left). `build` makes the
 four layers; `name` is the theme's wire name."""
 import math
+import random
 
 # `arcs.blood`'s rims: the hub, then three plates outward.
 RADII = [186, 318, 440, 552]
@@ -238,6 +239,170 @@ def desert(m, layers):
         layers[k].append(m.revolve(f"lip{k}", m.slab(RADII[k] - 2.0, zt[k] + 0.9, 2.0, 0.9, inner=RADII[k] - 4.6, dome_wide=0.0), zt[k] + 0.9, lip, steps=1400, wave=worn))
 
 
+def ice(m, layers):
+    """Plates of clear black ice: broken round their rims, frozen bubbles just under the face."""
+    clear = m.principled("ice", base=(0.030, 0.070, 0.105), rough=0.07, coat=0.6, emit=(0.10, 0.22, 0.34), strength=0.10)
+    milk = m.principled("frozen", base=(0.34, 0.40, 0.46), rough=0.45, emit=(0.45, 0.60, 0.75), strength=0.34)
+    broken = m.principled("broken", base=(0.40, 0.50, 0.58), rough=0.22, emit=(0.55, 0.74, 0.90), strength=0.40)
+
+    # (flakes off the edge: flat chords and sharp steps, no smooth wave)
+    def chipped(a, _r):
+        saw = abs((a * 23.0 + math.sin(a * 7.0)) % 2.0 - 1.0)
+        fine = abs((a * 89.0) % 2.0 - 1.0)
+        return 5.5 * saw * saw * (0.5 + 0.5 * math.sin(a * 5.0 + 2.0)) + 1.6 * fine - 2.0
+
+    zt = heights()
+    for k in range(4):
+        layers[k].append(m.revolve(f"sheet{k}", m.slab(RADII[k], zt[k], 14.0, 2.5, dome=1.0, dome_wide=16.0), zt[k], clear, steps=1400, wave=chipped))
+        layers[k].append(m.revolve(f"break{k}", m.slab(RADII[k] - 0.8, zt[k] + 0.7, 1.6, 0.6, inner=RADII[k] - 3.0, dome_wide=0.0), zt[k] + 0.7, broken, steps=1400, wave=chipped))
+
+    # Bubbles frozen in just under each rim: flat pale discs in loose strings, few and of many sizes.
+    rng = random.Random(15)
+    for k in range(4):
+        for _ in range(64):
+            at = math.radians(rng.uniform(88.0, 182.0))
+            r = RADII[k] - rng.uniform(8.0, 30.0)
+            size = 1.4 + 5.5 * rng.random() ** 2.5
+            for i in range(rng.choice((1, 1, 2, 3))):
+                a, s = at + i * size * 1.5 / r, size * (1.0 - 0.22 * i)
+                layers[k].append(m.revolve(f"bubble{k}_{_}_{i}", [(0.0, 0.0), (s, 0.0), (s * 0.6, s * 0.3), (0.0, s * 0.4)], 0.0,
+                                           milk, a0=0.0, a1=360.0, steps=16))
+                ob = layers[k][-1]
+                ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 0.2) * m.U)
+
+def web(m, layers):
+    """Dark wet bark, a dry grass stalk lying along each rim, and dew on it."""
+    bark = m.principled("bark", base=(0.012, 0.009, 0.006), rough=0.30)
+    straw = m.principled("straw", base=(0.23, 0.14, 0.050), rough=0.38)
+    dew = m.principled("dew", base=(0.55, 0.60, 0.52), rough=0.04, metal=0.9, emit=(0.9, 0.72, 0.40), strength=0.06)
+    n, links = m.nodes_of(bark)
+    geo = n.new("ShaderNodeNewGeometry")
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 11.0
+    noise.inputs["Detail"].default_value = 6.0
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = 0.08
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def grain(a, _r):
+        return 0.8 * math.sin(a * 37.0 + 2.0) * math.sin(a * 9.0) + 0.3 * math.sin(a * 131.0)
+
+    zt = heights()
+    rng = random.Random(17)
+    for k in range(4):
+        layers[k].append(m.revolve(f"bark{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=0.6, dome_wide=14.0), zt[k], bark, steps=1400, wave=grain))
+        layers[k].append(m.revolve(f"stalk{k}", m.slab(RADII[k] - 1.0, zt[k] + 2.4, 3.6, 1.7, inner=RADII[k] - 4.8, dome_wide=0.0),
+                                   zt[k] + 2.4, straw, steps=1400))
+        # Dew: a few large drops among many small, on the stalk and just inside it.
+        for i in range(70):
+            at = math.radians(rng.uniform(88.0, 182.0))
+            size = 1.0 + 4.6 * rng.random() ** 3.0
+            r = RADII[k] - 3.0 - (rng.uniform(5.0, 20.0) if i % 3 == 0 else 0.0)
+            profile = [(size * math.cos(t), size * 0.8 * math.sin(t)) for t in (j * math.pi / 16.0 for j in range(9))]
+            ob = m.revolve(f"drop{k}_{i}", [(0.0, 0.0)] + profile, 0.0, dew, a0=0.0, a1=360.0, steps=20)
+            ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 3.0) * m.U)
+            layers[k].append(ob)
+
+def filings(m, layers):
+    """Plates of worn steel, black paper on each face's middle, and iron filings standing along the rims."""
+    paper = m.principled("paper", base=(0.006, 0.0055, 0.005), rough=0.78)
+    steel = m.principled("worn", base=(0.17, 0.16, 0.145), rough=0.42, metal=1.0)
+    iron = m.principled("iron", base=(0.30, 0.27, 0.23), rough=0.30, metal=1.0)
+    for mat, scale, strength, deep_ in ((paper, 55.0, 1.0, 0.03), (steel, 70.0, 0.6, 0.02)):
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 6.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = strength
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 0.45 * math.sin(a * 47.0 + 1.0) * math.sin(a * 11.0) + 0.3 * math.sin(a * 191.0)
+
+    zt = heights()
+    rng = random.Random(18)
+    for k in range(4):
+        layers[k].append(m.revolve(f"sheet{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=0.3, dome_wide=10.0), zt[k], paper, steps=1400))
+        layers[k].append(m.revolve(f"edge{k}", m.slab(RADII[k], zt[k] + 1.6, 3.8, 1.4, inner=RADII[k] - 7.0, dome_wide=0.0),
+                                   zt[k] + 1.6, steel, steps=1400, wave=worn))
+        # Each sliver is a thin spike of three sides. They point out from the plate, as the field would set them, and
+        # gather in clumps with bare steel between.
+        verts, faces = [], []
+        clumps = [(rng.uniform(88.0, 182.0), rng.uniform(0.6, 2.6)) for _ in range(34)]
+        for i in range(2600):
+            if i % 4:
+                at, wide = clumps[rng.randrange(len(clumps))]
+                deg = rng.gauss(at, wide)
+            else:
+                deg = rng.uniform(88.0, 182.0)
+            a = math.radians(deg)
+            r = RADII[k] - abs(rng.gauss(2.0, 4.5))
+            x, y, z = r * math.cos(a), r * math.sin(a), zt[k] + 2.6
+            lean = a + rng.gauss(0.0, 0.45)
+            long_, thick = 1.6 + 6.0 * rng.random() ** 2.0, rng.uniform(0.35, 0.8)
+            tip = (x + long_ * math.cos(lean), y + long_ * math.sin(lean), z + long_ * rng.uniform(0.1, 0.8))
+            base = len(verts)
+            for j in range(3):
+                t = j * math.tau / 3.0 + rng.random()
+                verts.append(((x - thick * math.sin(lean) * math.cos(t)) * m.U, (y + thick * math.cos(lean) * math.cos(t)) * m.U,
+                              (z + thick * math.sin(t)) * m.U))
+            verts.append(tuple(v * m.U for v in tip))
+            faces += [(base, base + 1, base + 3), (base + 1, base + 2, base + 3), (base + 2, base, base + 3), (base, base + 2, base + 1)]
+        mesh = m.bpy.data.meshes.new(f"grains{k}")
+        mesh.from_pydata(verts, [], faces)
+        mesh.materials.append(iron)
+        ob = m.bpy.data.objects.new(f"grains{k}", mesh)
+        m.scene.collection.objects.link(ob)
+        layers[k].append(ob)
+
+
+def nixie(m, layers):
+    """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
+    paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
+    alu = m.principled("alu", base=(0.36, 0.33, 0.29), rough=0.36, metal=1.0)
+    slot = m.principled("slot", base=(0.015, 0.012, 0.01), rough=0.6)
+    for mat, scale, strength, deep_ in ((paint, 34.0, 1.0, 0.05), (alu, 90.0, 0.25, 0.012)):
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 5.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = strength
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 0.5 * math.sin(a * 61.0 + 1.0) * math.sin(a * 13.0) + 0.3 * math.sin(a * 173.0)
+
+    zt = heights()
+    rng = random.Random(16)
+    for k in range(4):
+        layers[k].append(m.revolve(f"panel{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=0.4, dome_wide=10.0), zt[k], paint, steps=1400))
+        layers[k].append(m.revolve(f"rim{k}", m.slab(RADII[k], zt[k] + 1.8, 4.0, 1.4, inner=RADII[k] - 9.0, dome_wide=0.0),
+                                   zt[k] + 1.8, alu, steps=1400, wave=worn))
+        for deg in ((104.0, 149.0), (121.0, 168.0), (96.0, 137.0), (112.0, 158.0))[k]:
+            a, r = math.radians(deg), RADII[k] - 24.0
+            head = m.revolve(f"screw{k}_{deg}", [(0.0, 0.0), (7.0, 0.0), (6.4, 2.6), (3.5, 3.6), (0.0, 3.8)], zt[k] + 0.4, alu, a0=0.0, a1=360.0, steps=40)
+            head.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 0.4) * m.U)
+            turn = rng.uniform(0.0, 180.0)
+            cut = m.revolve(f"slot{k}_{deg}", [(0.0, 0.0), (5.6, 0.0), (5.6, 0.7), (0.0, 0.7)], zt[k] + 4.2, slot, a0=turn - 9.0, a1=turn + 9.0, steps=4)
+            other = m.revolve(f"slot2{k}_{deg}", [(0.0, 0.0), (5.6, 0.0), (5.6, 0.7), (0.0, 0.7)], zt[k] + 4.2, slot, a0=turn + 171.0, a1=turn + 189.0, steps=4)
+            for ob in (cut, other):
+                ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 4.0) * m.U)
+            layers[k] += [head, cut, other]
+
+
 def deep(m, layers):
     """Deep's ledge turned on a lathe: dark basalt, wet, its edges worn and uneven."""
     stone = m.principled("basalt", rough=0.2, coat=0.7)
@@ -312,6 +477,40 @@ def jungle(m, layers):
         layers[k].append(m.revolve(f"moss{k}", m.slab(RADII[k] - 3, zt[k] + 1.2, 3.2, 1.6, inner=RADII[k] - 11, dome_wide=0.0), zt[k] + 1.2, moss, steps=1400, wave=tufted))
 
 
+def window(m, layers):
+    """Old dark window wood, worn and painted over, its rims rounded, with water standing on them in drops."""
+    import random
+
+    import bmesh
+    w = wood(m, "sash", (0.0012, 0.0011, 0.0010), (0.030, 0.022, 0.016))
+    water = m.principled("water", base=(0.80, 0.86, 0.92), rough=0.015, trans=1.0, ior=1.33, coat=0.5)
+    zt = heights()
+    plates(m, layers, [w] * 4, thick=14.0, bevel=5.5, dome=2.6, dome_wide=26.0)
+    rng = random.Random(9)
+    for k in range(4):
+        # the bead of the glazing just inside each rim
+        ring(m, layers[k], RADII[k] - 13, zt[k] + 1.6, 3.0, 3.0, w, round_=1.4)
+        a = 92.0
+        while a < 184.0:
+            big = rng.random() < 0.18
+            size = rng.uniform(3.4, 5.6) if big else rng.uniform(1.0, 2.8)
+            r = RADII[k] - rng.uniform(3.0, 11.0) - (rng.uniform(8.0, 30.0) if rng.random() < 0.2 else 0.0)
+            mesh = m.bpy.data.meshes.new("drop")
+            bm = bmesh.new()
+            bmesh.ops.create_icosphere(bm, subdivisions=4, radius=size * m.U)
+            bm.to_mesh(mesh)
+            bm.free()
+            mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+            mesh.materials.append(water)
+            ob = m.bpy.data.objects.new("drop", mesh)
+            turn = math.radians(a)
+            ob.location = (r * math.cos(turn) * m.U, r * math.sin(turn) * m.U, (zt[k] + size * 0.12) * m.U)
+            ob.scale = (1.0, 1.18 if big else 1.0, 0.55)
+            m.scene.collection.objects.link(ob)
+            layers[k].append(ob)
+            a += math.degrees((size * 2.0 + rng.uniform(1.0, 26.0)) / RADII[k])
+
+
 def lights(warm=1.0, warm_colour=WARM, ember=RED, red=1.0):
     """Gleams on the upper left, red toward the thumb's end, and a faint second line along each plate's side."""
     return [
@@ -351,9 +550,28 @@ THEMES = {
     "desert": {"build": desert, "lights": [(140, 34, 34, 14, (1.0, 0.66, 0.36), 7.0, False), (168, 28, 12, 10, (1.0, 0.58, 0.28), 12, True),
                                            (105, 48, 30, 18, (1.0, 0.70, 0.44), 2.2, False), (135, 80, 60, 10, (0.80, 0.82, 0.90), 0.3, False)],
                "suns": [((-0.75, 0.35, 0.55), (1.0, 0.64, 0.34), 1.1, 8)], "gleam": (255, 204, 146)},
+    "ice": {"build": ice, "lights": [(140, 36, 26, 10, (0.80, 0.90, 1.0), 14, True), (163, 30, 9, 9, (0.85, 0.93, 1.0), 60, True),
+                                     (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
+                                     (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
+            "gleam": (222, 240, 255)},
+    "web": {"build": web, "lights": [(137, 40, 34, 14, (1.0, 0.80, 0.52), 6.0, False), (139, 33, 9, 8, (1.0, 0.86, 0.62), 36, True),
+                                     (105, 52, 30, 16, (0.70, 0.84, 0.72), 2.0, False), (163, 31, 8, 9, (1.0, 0.70, 0.36), 26, True),
+                                     (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False), (135, -30, 55, 10, (1.0, 0.66, 0.30), 1.0, False)],
+            "gleam": (255, 224, 164)},
+    "filings": {"build": filings, "lights": [(137, 40, 34, 14, (1.0, 0.78, 0.55), 6.0, False), (139, 33, 9, 8, (1.0, 0.82, 0.60), 34, True),
+                                             (105, 52, 30, 16, (0.78, 0.82, 0.92), 2.2, False), (163, 31, 8, 9, (1.0, 0.72, 0.46), 24, True),
+                                             (135, 80, 60, 10, (0.80, 0.83, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.70, 0.45), 1.0, False)],
+                "gleam": (255, 226, 196)},
+    "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
+                                         (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
+                                         (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
+              "gleam": (255, 190, 120)},
     "jungle": {"build": jungle, "lights": [(135, 40, 34, 14, (0.82, 0.95, 0.70), 8.0, False), (150, 30, 12, 10, (0.90, 1.0, 0.75), 16, True),
                                            (105, 55, 34, 16, (0.62, 0.85, 0.55), 2.4, False), (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False),
                                            (135, -30, 55, 10, (0.70, 0.90, 0.60), 1.0, False)], "gleam": (206, 238, 176)},
+    "window": {"build": window, "lights": [(137, 38, 30, 12, WARM, 6.0, False), (139, 33, 10, 8, WARM, 40, True), (100, 55, 34, 16, (0.70, 0.80, 0.95), 2.2, False),
+                                           (165, 32, 10, 9, (0.70, 0.80, 0.95), 14, True), (135, 80, 60, 10, (0.75, 0.82, 0.95), 0.4, False),
+                                           (135, -30, 55, 10, WARM, 1.0, False)], "gleam": (206, 222, 240)},
     "deep": {"build": deep, "lights": [(112, 58, 34, 14, (0.55, 0.74, 0.90), 7.0, True), (135, 40, 22, 12, (0.55, 0.74, 0.90), 9.0, True),
                                        (100, 75, 50, 10, (0.45, 0.66, 0.85), 0.9, False)], "gleam": (188, 218, 238)},
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
@@ -376,7 +594,12 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
+                  "filings": {"face": 0.34, "band": 20.0, "dim": 0.6, "hub": 0.3},
+                  "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
+                  "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
+                  "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
+                  "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
                   "clockwork": {"face": 0.2, "band": 17.0, "dim": 0.4, "hub": 0.3},
                   "inside": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3}}.items():

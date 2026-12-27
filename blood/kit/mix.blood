@@ -64,6 +64,7 @@ fn Look.recolour(a: Look, b: Look, t: f32) -> Look {
         live: mix_colour(a.live, b.live, u)
         fail: mix_colour(a.fail, b.fail, u)
         panel: mix_colour(a.panel, b.panel, u)
+        foot: mix_colour(a.foot, b.foot, u)
         edge: mix_colour(a.edge, b.edge, u)
         fill: mix_colour(a.fill, b.fill, u)
         on_fill: mix_colour(a.on_fill, b.on_fill, u)

@@ -35,6 +35,7 @@ static __typeof__(&opagent_scene_set_pet) set_pet;
 static __typeof__(&opagent_scene_stir) stir;
 static __typeof__(&opagent_scene_set_stage) set_stage;
 static __typeof__(&opagent_scene_set_ambience) set_ambience;
+static __typeof__(&opagent_scene_set_voyage_view) set_voyage_view;
 
 // The scene thread is the only caller of everything below but `next_set_page`, so `api` needs no lock.
 static bool load_scene(void) {
@@ -57,6 +58,7 @@ static bool load_scene(void) {
         stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
         set_stage = (__typeof__(set_stage))dlsym(library, "opagent_scene_set_stage");
         set_ambience = (__typeof__(set_ambience))dlsym(library, "opagent_scene_set_ambience");
+        set_voyage_view = (__typeof__(set_voyage_view))dlsym(library, "opagent_scene_set_voyage_view");
     }
     return whole;
 }
@@ -316,20 +318,21 @@ static void scene_stir(JNIEnv *env, jclass type, jlong handle) {
 static void scene_pet(JNIEnv *env, jclass type, jlong handle, jfloatArray values) {
     (void)type;
     if (!set_pet) return;
-    jfloat v[18];
+    jfloat v[30];
     if (!values) {
         set_pet(scene_of(handle), NULL);
         return;
     }
-    if ((*env)->GetArrayLength(env, values) != 18) return;
-    (*env)->GetFloatArrayRegion(env, values, 0, 18, v);
-    const OpagentPet pet = {
+    if ((*env)->GetArrayLength(env, values) != 30) return;
+    (*env)->GetFloatArrayRegion(env, values, 0, 30, v);
+    OpagentPet pet = {
         .state = (uint32_t)v[0], .weather = (uint32_t)v[1], .hat = (uint32_t)v[2], .calm = (uint32_t)v[3],
         .touches = (uint32_t)v[4], .busy = v[5], .look_x = v[6], .look_y = v[7], .feet = v[8], .tall = v[9],
         .shown = (uint32_t)v[10], .cheap = (uint32_t)v[11], .kind = (uint32_t)v[12],
         .roams = (uint32_t)v[13], .head = v[14], .feel = (uint32_t)v[15],
         .x = v[16], .suit = v[17],
     };
+    memcpy(pet.toy, v + 18, sizeof(pet.toy));
     set_pet(scene_of(handle), &pet);
 }
 
@@ -344,6 +347,12 @@ static void scene_ambience(JNIEnv *env, jclass type, jlong handle, jfloatArray v
         .playing = (uint32_t)v[6], .colour = (uint32_t)v[7], .indoors = (uint32_t)v[8],
     };
     set_ambience(scene_of(handle), &now);
+}
+
+// Voyage from the pilot's seat. A still never gets it: the screen saver keeps the ship.
+static void scene_view(JNIEnv *env, jclass type, jlong handle, jboolean seat) {
+    (void)env, (void)type;
+    if (set_voyage_view) set_voyage_view(scene_of(handle), seat);
 }
 
 static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat y) {
@@ -482,6 +491,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "panels", "(J[F)V", (void *)scene_panels },
         { "agents", "(JI)V", (void *)scene_agents },
         { "year", "(JI)V", (void *)scene_year },
+        { "view", "(JZ)V", (void *)scene_view },
         { "moved", "(J)J", (void *)scene_moved },
         { "counted", "(ZI)V", (void *)scene_counted },
         { "meter", "([J)V", (void *)scene_meter },

@@ -57,7 +57,7 @@ void main() {
             // The cable's end goes to the words' button, or with none behind the floor's front.
             float there = f.own[6].y;
             p.x += there * (f.own[2].w - 0.80) * clamp((0.885 - p.x) / 0.085, 0.0, 1.0);
-            p.z -= (1.0 - there) * 0.6 * smoothstep(anchor(7), anchor(7) - 0.07, p.y);
+            p.z -= (1.0 - there) * 0.6 * (1.0 - smoothstep(anchor(7) - 0.07, anchor(7), p.y));
         }
         if (part == 10) {
             kind_of = 2;

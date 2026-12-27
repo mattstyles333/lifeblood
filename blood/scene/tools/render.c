@@ -3,6 +3,7 @@
 // Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
 // end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times. KIND=2 is Glass.
 // YEAR=spring,autumn,winter[,day] is the time of year, 0..1 each; day as ../year.blood numbers them.
+// AMBIENCE and AMBIENCE_THEN set the weather and the music, now and later (see below).
 // TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
@@ -11,6 +12,7 @@
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop, 6 Voyage), as words apart:
 //   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 charge=0.6 charging=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
+// REST=seconds,HHMM hides the scene that long before the end, lets an hour pass and shows it again at that time.
 // AMBIENCE=rain,snow,cloud,fog,sun,wind[,playing,rrggbb,indoors] is the weather and the music (`OpagentAmbience`).
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
@@ -124,6 +126,15 @@ static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint
     return true;
 }
 
+static void toy_of(const char *at, float toy[12]) {
+    memset(toy, 0, 12 * sizeof(float));
+    for (int i = 0; i < 12 && *at; i++) {
+        char *end;
+        toy[i] = strtof(at, &end);
+        at = *end == ',' ? end + 1 : end;
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: render OUT.png [time] [start] [page] [calm] [WxH] [seconds] [strength sky horizon ground accent]\n"); return 2; }
     float number[4] = { 0.76f, 0.0f, 0.0f, 0.0f };
@@ -168,8 +179,12 @@ int main(int argc, char **argv) {
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
+    pet.roams = pet.head > 0.0f; // given room above him: his own page
     pet.suit = getenv("PET_SUIT") ? strtof(getenv("PET_SUIT"), NULL) : 0.0f;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
+    // PET_TOY: `OpagentPet.toy`, twelve numbers with commas. PET_TOYS=file: a line of them for each frame, for a film.
+    if (getenv("PET_TOY")) toy_of(getenv("PET_TOY"), pet.toy);
+    FILE *toys = getenv("PET_TOYS") ? fopen(getenv("PET_TOYS"), "r") : NULL;
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     OpagentStage stage = { .digits = 0x0941, .home = 1.0f, .text = 1.0f, .clock_x = 0.08f, .clock_y = 0.09f, .clock_w = 0.6f,
         .clock_h = 0.09f };
@@ -195,6 +210,8 @@ int main(int argc, char **argv) {
     opagent_scene_set_state(scene, &state);
     opagent_scene_set_offscreen(scene, w, h);
     opagent_scene_set_quality(scene, 1.0f, 60);
+    const char *view = getenv("VOYAGE_VIEW");
+    if (view && !strcmp(view, "seat")) opagent_scene_set_voyage_view(scene, 1);
     opagent_scene_set_panels(scene, panels, panel_count);
     opagent_scene_set_stage(scene, &stage);
     const char *air = getenv("AMBIENCE");
@@ -205,6 +222,18 @@ int main(int argc, char **argv) {
         opagent_scene_set_ambience(scene, &a);
     }
     if (him) opagent_scene_set_pet(scene, &pet);
+    // AMBIENCE_THEN=rain,snow,cloud,fog,sun,wind,playing,rrggbb,left[;...]: the weather or the music changes with `left`
+    // seconds to go, to film it coming and going.
+    struct { OpagentAmbience to; float left; } airs[4];
+    uint32_t changes = 0;
+    for (const char *at = getenv("AMBIENCE_THEN"); at && changes < 4;) {
+        OpagentAmbience a = { 0 };
+        if (sscanf(at, "%f,%f,%f,%f,%f,%f,%u,%x,%f", &a.rain, &a.snow, &a.cloud, &a.fog, &a.sun, &a.wind, &a.playing,
+                &a.colour, &airs[changes].left) != 9) return 2;
+        airs[changes++].to = a;
+        at = strchr(at, ';');
+        if (at) at++;
+    }
 
     uint64_t now = 1000000000ull;
     double begun = ms_now();
@@ -217,6 +246,16 @@ int main(int argc, char **argv) {
         if (touch && frames == (uint32_t)((seconds - touch_left) * 60.0f)) opagent_scene_touch(scene, touch_x, touch_y);
         if (then_left >= 0.0f && frames == (uint32_t)((seconds - then_left) * 60.0f)) {
             stage.digits = then_digits;
+            opagent_scene_set_stage(scene, &stage);
+        }
+        float rest_left;
+        char rest_digits[8];
+        if (getenv("REST") && sscanf(getenv("REST"), "%f,%7s", &rest_left, rest_digits) == 2
+            && frames == (uint32_t)((seconds - rest_left) * 60.0f)) {
+            opagent_scene_pause(scene);
+            now += 3600000000000ull;
+            opagent_scene_resume(scene);
+            stage.digits = digits_of(rest_digits);
             opagent_scene_set_stage(scene, &stage);
         }
         if (later_left >= 0.0f && frames == (uint32_t)((seconds - later_left) * 60.0f)) opagent_scene_set_stage(scene, &later);
@@ -236,6 +275,15 @@ int main(int argc, char **argv) {
             state.kind = to[i].kind;
             opagent_scene_set_state(scene, &state);
         }
+        char line[512];
+        if (toys && fgets(line, sizeof(line), toys)) {
+            toy_of(line, pet.toy);
+            opagent_scene_set_pet(scene, &pet);
+            opagent_scene_stir(scene);
+        }
+
+        for (uint32_t i = 0; i < changes; i++)
+            if (frames == (uint32_t)((seconds - airs[i].left) * 60.0f + 0.5f)) opagent_scene_set_ambience(scene, &airs[i].to);
         if (film && opagent_scene_read(scene, rgba, size)) fwrite(rgba, 1, size, film);
         answer = opagent_scene_tick(scene, now);
         if (answer == SCENE_DREW) frames++;

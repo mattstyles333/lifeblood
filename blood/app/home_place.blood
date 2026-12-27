@@ -3,10 +3,12 @@
 /// are Cast's (`home_cast.blood`).
 namespace next.home_place
 
-/// The row's place, with its large-text numbers taken where it gives them and the text is large.
+/// The row's place, with its higher numbers taken where it gives them and the words need the room: the text is large,
+/// or the playing controls show.
 pub fn at(c: next.Ctx) -> kit.Place {
     let a = c.look.at
-    if a.large_top <= 0.0 || c.look.pt(15.0) <= 15.0 * 1.3 { return a }
+    let playing = c.model.home.music || c.model.home.media || c.transport
+    if a.large_top <= 0.0 || (c.look.pt(15.0) <= 15.0 * 1.3 && !playing) { return a }
     kit.Place { clock_top: a.large_top, clock_foot: a.large_foot, pet_feet: a.large_feet, ..a }
 }
 
@@ -62,6 +64,32 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
         }
     }
     true
+}
+
+/// Where they stand on an instrument, in points: their feet, height and middle.
+pub struct Seat { pub feet: f32, pub tall: f32, pub across: f32 }
+
+/// Filings' magnet, from the middle of the time's box: the art is placed as `scene/filings.blood` places it, in art
+/// pixels of a window 1080 wide. The disc's top face is at (988, 882); their feet stand a little in front of its middle,
+/// and they are 80 high, about a tenth of the window wide.
+priv fn magnet(c: next.Ctx, middle: f32) -> Seat {
+    let scale = std.num.clamp(std.num.min(c.width / 1080.0, c.height / 2000.0), 0.067, 4.0)
+    let top = std.num.clamp(middle - 720.0 * scale, -200.0 * scale, 420.0 * scale)
+    Seat { feet: top + 890.0 * scale, tall: 80.0 * scale, across: 0.5 * (c.width - 1080.0 * scale) + 988.0 * scale }
+}
+
+/// Nixie's place for them: on the aluminium bar at the right end, under the last tube's figure. The instrument is
+/// placed as `scene/nixie.blood` places it from the time's box, in art pixels of a window 1080 wide: it stands on the
+/// box's foot (row 1414), the bar's top is row 918, and they are 92 high with their middle at 992.
+pub fn seat<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<Seat> {
+    let filings = c.model.look.theme == "filings"
+    if !filings && c.model.look.theme != "nixie" { return .None }
+    let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
+    let .Some(r) = w.rect_of(box) else { return .None }
+    if filings { return .Some(magnet(c, r.y + 0.5 * r.h)) }
+    let foot = r.y + r.h
+    let scale = std.num.clamp((foot - 0.052 * c.height) / 1192.0, 0.067, c.width / 1080.0)
+    .Some(Seat { feet: foot - (1414.0 - 918.0) * scale, tall: 92.0 * scale, across: 0.5 * (c.width - 1080.0 * scale) + 992.0 * scale })
 }
 
 pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {

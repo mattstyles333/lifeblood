@@ -28,8 +28,16 @@ priv const DEEP_KIND: u32 = 10
 priv const CLOCKWORK_KIND: u32 = 7
 /// `SCENE_DESERT` of host/scene.h.
 priv const DESERT_KIND: u32 = 12
+/// `SCENE_NIXIE` of host/scene.h.
+priv const NIXIE_KIND: u32 = 16
+/// `SCENE_ICE` of host/scene.h.
+priv const ICE_KIND: u32 = 15
+/// `SCENE_FILINGS` of host/scene.h.
+priv const FILINGS_KIND: u32 = 18
 /// `SCENE_JUNGLE` of host/scene.h.
 priv const JUNGLE_KIND: u32 = 13
+/// `SCENE_WEB` of host/scene.h.
+priv const WEB_KIND: u32 = 17
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -150,6 +158,40 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: pet_vec(math.Vec3.new(0.050, 0.075, 0.100)), ground: pet_vec(math.Vec3.new(0.012, 0.016, 0.022))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
+    } else if kind == ICE_KIND {
+        // The low sun on the left, the moon by night, under a cold sky; the ice gives a little blue back.
+        let sun_on = math.Vec3.new(1.0, 0.76, 0.54).lerp(math.Vec3.new(0.44, 0.58, 0.94), night)
+        PetLight {
+            key: key, rim: rim
+            key_colour: pet_vec(sun_on.scale(1.6 - 0.8 * night))
+            rim_colour: pet_vec(sun_on.scale(0.8 - 0.35 * night))
+            sky: pet_vec(math.Vec3.new(0.045, 0.065, 0.100).scale(1.0 - 0.5 * night))
+            ground: pet_vec(math.Vec3.new(0.020, 0.032, 0.048).scale(1.0 - 0.5 * night))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == NIXIE_KIND {
+        // The tube beside them: orange from their left and a little behind, and next to nothing else at night; by day
+        // a dim window.
+        let day = 1.0 - night
+        PetLight {
+            key: pet_toward(-0.95, 0.22, 0.22), rim: pet_toward(-0.80, 0.35, -0.48)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.42, 0.07).scale(2.1).lerp(math.Vec3.new(0.80, 0.82, 0.90), 0.35 * day))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.36, 0.04).scale(1.8))
+            sky: pet_vec(math.Vec3.new(0.010, 0.008, 0.007).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
+            ground: pet_vec(math.Vec3.new(0.060, 0.022, 0.006))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == FILINGS_KIND {
+        // The one low warm lamp at the left, a faint cool edge behind, and black all round; by day a window.
+        let day = 1.0 - night
+        PetLight {
+            key: pet_toward(-0.92, 0.30, 0.24), rim: pet_toward(0.60, 0.55, -0.55)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.76, 0.52).scale(2.0).lerp(math.Vec3.new(1.3, 1.4, 1.55), day))
+            rim_colour: pet_vec(math.Vec3.new(0.80, 0.84, 1.0).scale(0.5))
+            sky: pet_vec(math.Vec3.new(0.012, 0.010, 0.009).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
+            ground: pet_vec(math.Vec3.new(0.014, 0.012, 0.010))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
     } else if kind == DESERT_KIND {
         // The low sun off the sand, the moon by night; the sand gives its warmth back from below.
         let sun_on = math.Vec3.new(1.0, 0.72, 0.46).lerp(math.Vec3.new(0.46, 0.58, 0.92), night)
@@ -172,6 +214,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             ground: pet_vec(math.Vec3.new(0.018, 0.055, 0.012).scale(1.0 - 0.6 * night))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
+    } else if kind == WEB_KIND {
+        // The low sun behind and to the left draws their edge; in front only what the dark field gives back, so they
+        // stay a matt deep red. By day the mist, soft and grey.
+        PetLight {
+            key: pet_toward(-0.80, 0.45, 0.40), rim: pet_toward(-0.80, 0.34, -0.50)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.72, 0.44).scale(0.85).lerp(math.Vec3.new(0.56, 0.60, 0.56), 1.0 - night))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.62, 0.26).scale(2.2 - 0.9 * (1.0 - night)))
+            sky: pet_vec(math.Vec3.new(0.016, 0.018, 0.022).lerp(math.Vec3.new(0.22, 0.26, 0.23), 1.0 - night))
+            ground: pet_vec(math.Vec3.new(0.060, 0.030, 0.008)), left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
     } else if kind == CLOCKWORK_KIND {
         // The watch's one warm lamp, hard from the upper left; hardly anything from elsewhere.
         let lamp = 1.0 - 0.15 * night
@@ -193,6 +245,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: pet_vec(math.Vec3.new(0.085, 0.076, 0.068).scale(dim_inside))
             ground: pet_vec(math.Vec3.new(0.085, 0.052, 0.024).scale(dim_inside))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == 9 {
+        // Window: one warm lamp from up and left, next to nothing from elsewhere, and no red light on or under him: he
+        // is a matt deep red in every light. By day the grey morning from the pane, soft and white.
+        PetLight {
+            key: pet_toward(-0.97, 0.20, 0.04 + 0.40 * (1.0 - night)), rim: pet_toward(0.7, 0.6, -0.5)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.66, 0.34).scale(1.6).lerp(math.Vec3.new(0.58, 0.58, 0.58), 1.0 - night))
+            rim_colour: none
+            sky: pet_vec(math.Vec3.new(0.012, 0.012, 0.015).lerp(math.Vec3.new(0.26, 0.26, 0.27), 1.0 - night))
+            ground: pet_vec(math.Vec3.new(0.016, 0.012, 0.010)), left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CAST {
         // A dim room: the window's warm light from up and left, the liquid's soft red from below and behind, and a side

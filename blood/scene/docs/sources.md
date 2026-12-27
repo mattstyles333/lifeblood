@@ -18,7 +18,9 @@ picture ships.
 | `moon.jpg`, `moon_small.jpg` | LRO WAC mosaic, level 3 tiles, and the LOLA height preview | [NASA Moon Trek](https://trek.nasa.gov/moon/), [SVS 4720](https://svs.gsfc.nasa.gov/4720) | NASA/GSFC/Arizona State University, NASA's Scientific Visualization Studio |
 | `rock.jpg`, `rock_a.jpg` | path traced by `tools/voyage_rock.py` from our own letter shapes (`tools/voyage_glyphs.json`); the tone is the LRO mosaic above | as above | as above |
 
-The sun, the stars and the ships are drawn by the code.
+The sun, the stars and the ships are drawn by the code. The pilot's seat's cockpit, its wear and its lettering are our own model,
+path traced by `tools/seat_scene.py`: no scan, photograph, downloaded texture or AI picture. NASA cabin photographs were
+looked at for comparison only and do not ship.
 
 ## Inside
 
@@ -53,10 +55,31 @@ SIL Open Font Licence, `shaders/jungle-OFL.txt`). Everything downloaded is
 Deep's oral arms are our own: `tools/deep_bake.py` models and renders them in Blender 5.3, `tools/deep_pack.py` packs
 them with the rock.
 
+Black ice's bubbles and fractures are our own (`tools/ice_figures.py`, `tools/ice_cracks.py`, Blender 5.3;
+`tools/ice_pack.py` packs them). Its far shore is real ground: the Primorsky range over Lake Baikal, rendered by
+`tools/ice_lake.py` from SRTM elevation heights (NASA / USGS, public domain in the United States), tile
+`N52E106.hgt.gz` from the AWS Terrain Tiles open data set
+(`https://s3.amazonaws.com/elevation-tiles-prod/skadi/N52/N52E106.hgt.gz`, sha256
+`446c50fb665bb4d982c480046f41abfa1bea91817ca43483eff69beb063dcd50`). The tile itself does not ship. Photographs of
+real lakes were looked at for comparison; none is used in the art.
+
 ## Vendored code
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file
 says both at its end).
+
+`host/webp/` is the lossless decoder of [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.6.0, BSD 3-clause
+(`host/webp/COPYING`, `PATENTS`); version and checksum in the scene README, "Packed pictures".
+
+## Window
+
+- **The street** is computed as out-of-focus lights by `tools/window_bokeh.py`; **the sill** is modelled and path
+  traced by `tools/window_sill.py` (Blender, Cycles). No scan, photograph, texture or third-party model goes into either.
+- **The water, the fog and the ten wiped figures** are computed by `tools/window_glass.py`
+  and `tools/window_water.py`; no font.
+- **Reference photographs** of misted and rain-wet windows were looked at for material and light only. None is in the
+  repo or the app.
+- Nothing needs a licence or a credit.
 
 ## Desert
 - Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).
@@ -70,3 +93,24 @@ says both at its end).
 - The moon's face: `host/art/moon.jpg` (NASA LRO, above).
 - Sand, stones, figures, foam net and water: our own, `tools/shore_*.py` and `shaders/shore_0.frag`; no font.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons, CC0 / CC BY / CC BY-SA beaches).
+
+## Nixie
+- Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
+  outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
+- Reference photos of real tubes for judging only, not shipped or committed.
+
+## Dew web
+
+Nothing from outside. The web and the figures' chains are laid out by `tools/web_layout.py`
+and `tools/web_pack.py`; the drops of water are path traced by `tools/web_drops.py` and the dry grass is modelled and path traced by `tools/web_grass.py` in Blender. No scans, photos
+or generated pictures ship. To rebuild:
+
+    blender -b --factory-startup -P tools/web_grass.py -- OUT --samples 32
+    blender -b --factory-startup -P tools/web_drops.py -- DROPS
+    python3 -P tools/web_pack.py OUT DROPS && tools/shaders.sh web      (OUT may be an earlier host/web_art.bin)
+
+## Filings
+
+Nothing from outside. Every grain, the paper, the magnet and the drawer plates are our own geometry and procedural
+materials, path traced in Blender (`tools/filings_scene.py`, `tools/filings_layout.py`, `tools/filings_pack.py`,
+`../app/tools/drawer_plates_themes.py`). No scans, photos or generated pictures ship.

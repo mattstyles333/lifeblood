@@ -176,7 +176,7 @@ internal class Commands(
         opened = { route("", reset = true, sent = true) },
     )
 
-    private val stills = Stills(activity.assets, scope, post)
+    private val stills = Stills(activity.assets, scope, { ExtrasStore(activity.application).state.value.voyageView == "seat" }, post)
     private val plates = Plates(activity.assets, scope, post)
     private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
 
@@ -314,7 +314,7 @@ internal class Commands(
                 pet.touch(c.float("x"), c.float("y"))
                 if (front && pets.pet.value != Pet.OFF) feel.play(Moment.PET)
             }
-            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x"), c.float("suit")))
+            "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x"), c.float("suit"), c.floats("toy")))
             "buzz" -> buzz(c.text("kind"))
             "feel_try" -> if (front) feel.play(Moment.YES)
             "field" -> keys.opened(c.text("name"))
@@ -450,6 +450,8 @@ internal class Commands(
     private fun JsonObject.text(name: String) = value(name)?.contentOrNull.orEmpty()
     private fun JsonObject.int(name: String) = value(name)?.intOrNull
     private fun JsonObject.float(name: String) = value(name)?.doubleOrNull?.takeIf { it.isFinite() }?.toFloat() ?: 0f
+    private fun JsonObject.floats(name: String) =
+        (this[name] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull?.takeIf { v -> v.isFinite() }?.toFloat() ?: 0f }.orEmpty()
     private fun JsonObject.flag(name: String) = value(name)?.booleanOrNull == true
     private fun JsonObject.px(name: String) =
         value(name)?.doubleOrNull?.takeIf { it.isFinite() }?.let { (it * density).coerceIn(-1e6, 1e6).roundToInt() }

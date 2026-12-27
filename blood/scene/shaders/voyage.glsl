@@ -50,7 +50,7 @@ vec3 sunlight() {
     vec3 l = SUN;
     float low = 1.0 - smoothstep(0.1, 0.6, abs(l.y));
     vec3 c = mix(vec3(1.0, 0.92, 0.80), vec3(1.0, 0.68, 0.40), low * step(-0.2, l.z));
-    return mix(c, vec3(0.80, 0.86, 1.0), smoothstep(-0.1, -0.6, l.z));
+    return mix(c, vec3(0.80, 0.86, 1.0), 1.0 - smoothstep(-0.6, -0.1, l.z));
 }
 
 // How far `px` lies in the ship's shadow, thrown onto whatever it passes.
@@ -58,7 +58,21 @@ float ship_shadow(vec2 px) {
     vec2 c = SHIP.xy + vec2(-SUNWARD.x, SUNWARD.y) * 1.7 * SHIP.z; // away from the sun
     vec2 e = (px - c) / SHIP.z;
     float hull = length(e / vec2(1.10, 0.44)), dome = length((e - vec2(-0.1, -0.46)) / vec2(0.50));
-    return smoothstep(1.14, 0.88, min(hull, dome)) * f.views.x;
+    return (1.0 - smoothstep(0.88, 1.14, min(hull, dome))) * f.views.x;
 }
+
+// The pilot's seat: the window's middle in art pixels, and between art and screen pixels. The cockpit hangs a little
+// under the top, clear of the status bar, drawn small enough to leave the words the foot of the screen, and leans a
+// little with the phone. `voyage.blood` places the worlds and Bloody by the same numbers.
+const vec2 SEAT_PANE = vec2(570.0, 900.0);
+const float SEAT_SMALL = 0.88, SEAT_DROP = 0.005;
+vec2 seat_shift() { return vec2(-f.mood.z, f.mood.w) * 22.0; }
+// On a screen shorter than a phone of 9:19.5 it is drawn smaller, so that the lamps stay above the words.
+float seat_scale() {
+    float small = clamp(SEAT_SMALL - (2.14 - f.screen.y / f.screen.x) * 1.2, 0.5, SEAT_SMALL);
+    return min(f.screen.x / 1080.0 * small, f.screen.y * 0.00054);
+}
+vec2 seat_px(vec2 art) { return (art + seat_shift() - vec2(570.0, 0.0)) * seat_scale() + vec2(0.5 * f.screen.x, SEAT_DROP * f.screen.y); }
+vec2 seat_art(vec2 px) { return (px - vec2(0.5 * f.screen.x, SEAT_DROP * f.screen.y)) / seat_scale() + vec2(570.0, 0.0) - seat_shift(); }
 
 vec3 shown(vec3 linear) { return pow(max(linear, 0.0), vec3(1.0 / 2.2)); }

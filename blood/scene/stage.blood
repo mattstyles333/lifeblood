@@ -402,6 +402,11 @@ pub fn world_stage_set(mut w: World, told: Told) -> u32 {
     1
 }
 
+/// Which art a stage wears now: 1 the dark, from the middle of the light's ease, else 0 the day's. The shaders' day
+/// starts at the same point.
+@export("scene_world_stage_night")
+pub fn world_stage_night(w: World) -> u32 { if w.boards.dusk.x > 0.5 { 1 } else { 0 } }
+
 /// What kind `kind` needs built.
 @export("scene_world_stage_plan")
 pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {

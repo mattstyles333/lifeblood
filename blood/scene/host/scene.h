@@ -30,7 +30,8 @@ enum {
 // Each theme's number, as its row in ../../kit/themes.blood and the constants in ../world.blood say it.
 enum { SCENE_LAND = 0, SCENE_SIGNAL = 1, SCENE_GLASS = 2, SCENE_STRAND = 3, SCENE_CAST = 4, SCENE_WORLD = 5, SCENE_VOYAGE = 6,
     SCENE_CLOCKWORK = 7, SCENE_INSIDE = 8, SCENE_WINDOW = 9, SCENE_DEEP = 10, SCENE_SHORE = 11, SCENE_DESERT = 12,
-    SCENE_JUNGLE = 13, SCENE_VOLCANO = 14, SCENE_ICE = 15, SCENE_KINDS };
+    SCENE_JUNGLE = 13, SCENE_VOLCANO = 14, SCENE_ICE = 15, SCENE_NIXIE = 16, SCENE_WEB = 17,
+    SCENE_FILINGS = 18, SCENE_KINDS };
 
 // Mirrors `State` in ../world.blood. Colours are 0xRRGGBB.
 typedef struct OpagentSceneState {
@@ -40,7 +41,7 @@ typedef struct OpagentSceneState {
     uint32_t calm;              // not 0: one still frame, then rest
     uint32_t sky, horizon, ground, accent;
     float theme_strength;       // 0 natural colours, 1 all theme
-    uint32_t kind;              // one of SCENE_LAND to SCENE_ICE. A change hands over in 900 ms from the last
+    uint32_t kind;              // one of SCENE_LAND to SCENE_FILINGS. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
     uint32_t year;              // the season and the day, as ../year.blood reads it; 0 is a plain day
@@ -117,6 +118,9 @@ typedef struct OpagentPet {
                                 // middle. Kept far enough in for him to stay in the window. A change is sprung to.
     float suit;                 // the suit's height in the pet's own `tall`s (mech.c): he is in it, over the same
                                 // feet; 0 is the plain pet
+    // Picked up (../../app/toy.blood), in his units (half his width, y up): whether, the offset from his feet, the
+    // stretch, the held point, the squash, the limbs' lag and where he looks. All 0 while he only stands.
+    float toy[12];
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.
@@ -143,6 +147,8 @@ void opagent_scene_set_ambience(OpagentScene *scene, const OpagentAmbience *ambi
 // `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 15, 20, 30, 60 or 120; 0 runs
 // time down to a still, after which `tick` answers REST.
 void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
+// Where Voyage is seen from: 0 the ship from outside, 1 the pilot's seat. Its art is on the GPU only with 1. Any thread.
+void opagent_scene_set_voyage_view(OpagentScene *scene, uint32_t view);
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.
 // Without it, or with a file that doesn't fit this GPU and driver, they are built from nothing.
 void opagent_scene_set_cache(OpagentScene *scene, const char *path);

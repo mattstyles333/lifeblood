@@ -68,7 +68,7 @@ priv fn short(line: str) -> str {
     out
 }
 
-priv fn date_words(c: next.Ctx) -> str {
+pub fn date_words(c: next.Ctx) -> str {
     let said = short(c.model.line)
     match c.model.home.ringer {
         "vibrate" => "${said} · Vibrate"
@@ -236,7 +236,8 @@ priv fn coming(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, hig
             v.col("body", ui.Box { w: .Fill, h: .Fill, justify: .Center }) { mut v =>
                 v.decorative()
                 v.col(if line.live { "mark_working" } else { "mark_coming" }, ui.Box { w: .Fixed { pt: taken }, h: .Hug }) { mut v =>
-                    words(mut v, look, "text", said, font, if line.kind == "session" { look.accent } else { look.ink })
+                    // At large text it stands as big as the ask: dimmed, as the other looks dim what comes.
+                    words(mut v, look, "text", said, font, if line.kind == "session" { look.accent } else if large(c) { look.soft } else { look.ink })
                 }
             }
         }

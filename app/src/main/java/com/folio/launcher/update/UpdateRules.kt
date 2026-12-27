@@ -190,6 +190,7 @@ object UpdateRules {
 
     /** Rule 6's 6 h: how long a tag must have been known before an automatic install. */
     const val AUTO_AGE_MS: Long = 6L * 60L * 60L * 1000L
+    const val CHECK_GAP_MS = 6L * 60 * 60 * 1000
 
     /** How long a failed pre-install ask waits before another: a dead network must not ask every time. */
     const val AUTO_ASK_BACKOFF_MS: Long = 60L * 60L * 1000L
@@ -398,8 +399,12 @@ object UpdateRules {
     /** The system wouldn't give up the old session, so no tap may launch it until one can cancel it. */
     fun confirmBlockedStatus(): String = "Couldn't cancel the old update; try again."
 
-    /** At most one check per calendar day (rule 3); [checkedDay] and [today] are epoch days. */
-    fun checkDue(checkedDay: Int, today: Int): Boolean = checkedDay != today
+    /**
+     * Rule 3: a check every 6 hours, and on a day with none counted yet ([checkedDay] and [today] are
+     * epoch days; a discover-only refresh leaves the day unstamped so the download is still owed).
+     */
+    fun checkDue(checkedDay: Int, today: Int, checkedAtMs: Long, now: Long): Boolean =
+        checkedDay != today || now < checkedAtMs || now - checkedAtMs >= CHECK_GAP_MS
 
     /** The installed build is at or above the version the system was asked for: it installed (rule 9). */
     fun didInstall(installedCode: Int, attemptedCode: Int): Boolean = installedCode >= attemptedCode
