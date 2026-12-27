@@ -1,5 +1,6 @@
 // Scene.kt's way into libopagent_scene.so. The scene is its own library, opened here by name: without it the interface
 // still loads and `open` answers 0. This file and Scene.kt are all that know the scene's C interface.
+#include "../scene/host/bedside_still.h"
 #include "../scene/host/scene.h"
 
 #include "hint.h"
@@ -9,6 +10,7 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 void next_meter_add(uint32_t which, bool late, uint32_t us); // drawn.c
@@ -433,15 +435,16 @@ static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint w
         .text = 1.0f, .night = STAGE_BEDSIDE, .mark_count = 1,
     };
     stage.marks[0] = (OpagentMark){ .x = v[9], .y = v[7], .h = v[8], .kind = MARK_FLOOR, .weight = 1.0f };
+    OpagentPet pet = { .state = 1, .calm = 1, .feet = v[7], .tall = v[8], .shown = 1, .kind = (uint32_t)v[6], .x = v[9] };
+    // A look without a night of its own is drawn upright at its own size, whichever way the phone lies, then framed.
+    const OpagentBedside *framed = opagent_bedside_place(now.kind, &stage, &pet);
+    const int draw_w = framed ? BEDSIDE_WIDTH : width, draw_h = framed ? BEDSIDE_HEIGHT : height;
+    const size_t draw_length = (size_t)draw_w * (size_t)draw_h * 4;
     set_state(scene, &now);
-    set_offscreen(scene, (uint32_t)width, (uint32_t)height);
+    set_offscreen(scene, (uint32_t)draw_w, (uint32_t)draw_h);
     set_quality(scene, 1.0f, 30);
     set_stage(scene, &stage);
-    if (v[6] >= 0.0f) {
-        const OpagentPet pet = { .state = 1, .calm = 1, .feet = v[7], .tall = v[8], .shown = 1, .kind = (uint32_t)v[6],
-            .x = v[9] };
-        set_pet(scene, &pet);
-    }
+    if (v[6] >= 0.0f) set_pet(scene, &pet);
     uint64_t at = clock_ns();
     uint32_t answer = SCENE_WAIT;
     bool drew = false;
@@ -450,8 +453,14 @@ static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint w
         answer = tick(scene, at);
         drew = drew || answer == SCENE_DREW;
     }
-    const bool ok = drew && answer != SCENE_LOST && read(scene, out, length);
+    uint8_t *drawn = framed ? malloc(draw_length) : out;
+    bool ok = drawn && drew && answer != SCENE_LOST && read(scene, drawn, framed ? draw_length : length);
+    // The GPU memory goes before the framing, which needs none.
     destroy(scene);
+    if (framed) {
+        ok = ok && opagent_bedside_compose(framed, drawn, draw_w, draw_h, out, width, height);
+        free(drawn);
+    }
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
