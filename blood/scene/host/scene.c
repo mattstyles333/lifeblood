@@ -640,6 +640,8 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         }
     }
     s->gpu.bedside = s->stage.night == STAGE_BEDSIDE;
+    s->gpu.daylight = s->stage.night == 0;
+    stage_follow_light(&s->gpu);
     // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;
@@ -691,6 +693,17 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             s->pet.suit = s->suit_in = 0.0f; // nor the metal suit
             s->pet_vx = 0.0f;
         }
+    }
+    // Clockwork stands them on a screw under the time: its own place and size.
+    float stand[4];
+    if (kind == SCENE_CLOCKWORK && scene_world_clockwork_seat(&s->world, size.width, size.height, stand)) {
+        s->pet.x = s->pet_x = stand[0];
+        s->pet.feet = s->pet_feet = stand[1];
+        s->pet.tall = stand[2];
+        s->pet.head = 0.0f;
+        s->pet.weather = 0; // no umbrella inside a watch
+        s->pet.suit = s->suit_in = 0.0f;
+        s->pet_vx = 0.0f;
     }
     if (!dress(s, &picture, size, aspect, now_ns)) return NO_DEVICE;
     make_room(s, now_ns);

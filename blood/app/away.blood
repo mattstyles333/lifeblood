@@ -286,6 +286,11 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
                 v.col("held", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - size * 0.5 + roll, top: y - size * 0.5 } }) { mut v =>
                     held_bead(mut v, size)
                 }
+                // A finger's box round it: it opens Sessions as the words do, whether or not they found room.
+                let box = kit.TOUCH
+                v.col("take", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(x - box * 0.5, 0.0) + roll, top: std.num.max<f32>(y - box * 0.5, 0.0) } }) { mut v =>
+                    v.stack("hold", ui.Box { w: .Fixed { pt: box }, h: .Fixed { pt: box } }) { mut v => press(mut v, look, "${sentence(a)} Opens Sessions.") }
+                }
             }
         }
         if n == 0 { return }
@@ -305,12 +310,12 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let apart = !said.is_empty() && look.stage is .World | .Voyage
         if found is .Some(f) {
             if !apart {
-                group(mut v, look, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
+                group(mut v, look, a, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
                 return
             }
             if n > 0 {
                 v.stack("laid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    group(mut v, look, "", f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
+                    group(mut v, look, a, "", f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
                 }
             }
         }
@@ -323,27 +328,32 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let short = v.measure_text(said, small) + 4.0
         let mid = c.height - c.bottom - c.away_room.mark_up
         if fit(c, 10.0, short, mid - small.line_height * 0.5, small.line_height, true) is .Some(f) {
-            group(mut v, look, said, f, 10.0, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
+            group(mut v, look, a, said, f, 10.0, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
         }
     }
 }
 
 struct Shown { n: u64, red_down: u64, beads: f32, label: f32, font: ui.Font, before: bool, under: bool }
 
-/// The beads and their words in their touch box.
-priv fn group(mut v: ui.View<next.lines.Msg>, look: kit.Look, said: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
-    v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x + roll, top: f.hit } }) { mut v =>
-        v.stack("hold", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: f.tall } }) { mut v =>
-            if !said.is_empty() {
-                let none = ui.Color.clear()
-                let st = v.style(ui.Style {
-                    bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
-                    color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
-                    radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
-                })
-                v.button_box("go", "$said. Opens Sessions", .Fill, .Fill, st, .Away)
-            }
-            v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: std.num.max<f32>(f.top - f.hit, 0.0) }, gap: 4.0 }) { mut v =>
+/// The invisible button over beads or words.
+priv fn press(mut v: ui.View<next.lines.Msg>, look: kit.Look, label: str) {
+    let none = ui.Color.clear()
+    let st = v.style(ui.Style {
+        bg: .Some(none), hover_bg: .Some(none), pressed_bg: .Some(look.ink.with_alpha(0.14))
+        color: .Some(none), hover_color: .Some(none), pressed_color: .Some(none)
+        radius: look.corner_control, font: ui.Font.sized(1.0, look.body.face)
+    })
+    v.button_box("go", label, .Fill, .Fill, st, .Away)
+}
+
+/// The beads and their words in their touch box, at least a finger wide. Beads alone say the whole sentence.
+priv fn group(mut v: ui.View<next.lines.Msg>, look: kit.Look, a: Slice, said: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
+    let across = std.num.max<f32>(wide, kit.TOUCH)
+    let left = std.num.max<f32>(x - (across - wide) * 0.5, 0.0)
+    v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: left + roll, top: f.hit } }) { mut v =>
+        v.stack("hold", ui.Box { w: .Fixed { pt: across }, h: .Fixed { pt: f.tall } }) { mut v =>
+            press(mut v, look, if said.is_empty() { "${sentence(a)} Opens Sessions." } else { "$said. Opens Sessions" })
+            v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: x - left, top: std.num.max<f32>(f.top - f.hit, 0.0) }, gap: 4.0 }) { mut v =>
                 v.row("line", ui.Box { w: .Fill, h: .Hug, gap: WORDS_GAP, align: .Center }) { mut v =>
                     if s.before && !said.is_empty() { word(mut v, look, said, s.font, s.label) }
                     if s.n > 0 {

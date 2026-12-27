@@ -67,6 +67,8 @@ pub struct Frame {
     told_screen: str = ""
     /// What the shell was last told a frame showed; "" for nothing.
     told_drawn: str = ""
+    /// The theme whose plates were last asked for.
+    told_plates: str = ""
     /// The refused password has been acted on.
     refused: bool = false
     /// A home slice has come: before it there is nowhere to slide from.
@@ -635,6 +637,12 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
     let seen = false
     for i in 0..f.pages.len() { if f.pages[i] is .Settings && std.f32.abs(at - i.to_f32()) < 0.98 { seen = true } }
     next.settings.want_stills(mut f.screens.settings, f.c, seen, mut f.out)
+    // After the stills: the host has no room for both at their largest.
+    let plates: str = if next.settings.pictures(f.screens.settings) { "" } else { f.c.model.look.theme.clone() }
+    if plates != f.told_plates {
+        f.told_plates = plates.clone()
+        f.out.send(.Plates { want: move plates })
+    }
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     f.moves(mut w)
@@ -885,10 +893,17 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         f.c.model.held = true
     }
     f.glide_on(mut w)
+    // The arcs and the plain list rest at different heights: text made larger or a turn of the screen while it is open.
+    if f.finger.mode is .Idle && f.sheet > 0.0 && std.f32.abs(f.sheet - f.most()) > 0.5 {
+        f.sheet = f.most()
+        f.glide = .None
+        set_sheet(mut w, f.sheet)
+        w.invalidate()
+    }
     // The dock slides off the foot as the arcs come up.
     let dock = within(.Dock).child("dock")
     let away: f32 = if f.arcs() { p } else { 0.0 }
-    if away > 0.0 || w.motion.is_pinned(dock, .Y) {
+    if away > 0.0 || w.motion.at(dock, .Y, w.now_ns).x != 0.0 {
         next.home.move_to(mut w, dock, .Y, (next.dock.HEIGHT + f.c.bottom) * away)
         next.home.move_to(mut w, dock, .Alpha, 1.0 - ui.clamp01(away * 2.5))
     }
@@ -1433,4 +1448,29 @@ pub fn Frame.tell_page(mut f: Frame) {
     if name == f.told_page { return }
     f.told_page = name.clone()
     f.out.send(.Page { name: name.clone() })
+}
+
+/// Icons come before every other picture. Where the host has no room for a batch, the drawer's plates go first and are
+/// asked for again, to be fitted into what is left (`take_plates`), and then Settings' pictures.
+pub fn Frame.take_icons(mut f: Frame, host: u64, data: [u8]) -> bool needs { ui.WindowHost } {
+    let need = next.cost(data, next.HOST)
+    let changed = false
+    if need + f.c.plates.held() + f.c.stills.held() > next.HOST && f.c.plates.drop(host) {
+        f.told_plates = "?"
+        changed = true
+    }
+    if need + f.c.stills.held() > next.HOST && f.c.stills.drop(host) { changed = true }
+    f.c.icons.read(host, data) || changed
+}
+
+/// Only one look's plates are ever held: the old go before the new are loaded. They are halved where the room is short,
+/// and where even that is too much, or one is refused, there are none and the arcs are drawn.
+pub fn Frame.take_plates(mut f: Frame, host: u64, data: [u8]) -> bool needs { ui.WindowHost } {
+    let had = f.c.plates.drop(host)
+    let taken = f.c.icons.held() + f.c.stills.held()
+    let room = if taken < next.HOST { next.HOST - taken } else { 0 }
+    if next.cost(data, room) > room { return had }
+    let changed = f.c.plates.load(host, data, room)
+    if f.c.plates.holed() { let _ = f.c.plates.drop(host) }
+    changed || had
 }

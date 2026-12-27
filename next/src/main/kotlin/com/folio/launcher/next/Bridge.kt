@@ -57,6 +57,9 @@ object Bridge {
     /** Pictures of the looks, in the form of [ICONS]. */
     const val STILLS = 31
 
+    /** The drawer's plates, a batch of tiles. */
+    const val PLATES = 32
+
     /** Go to a page; with "reset", close everything first. */
     const val ROUTE = 40
 
