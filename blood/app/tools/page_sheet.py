@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The real interface over the real scene, as one PNG at 1080x2340. See page_sheet.sh --help."""
+"""The real interface over the real scene, as one PNG at three pixels a point. See page_sheet.sh --help."""
 import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, re, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -103,7 +103,7 @@ def build(scene):
     files["app/package.blood"] = """Package {
     name: "next"
     entry: "next.main"
-    caps: [.Env, .Stdio]
+    caps: [.Env, .Fs, .Stdio]
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] },
         Dep { name: "ui.android", source: .Blood, allow_ffi: true },
@@ -142,6 +142,18 @@ def build(scene):
     env.setdefault("ANDROID_HOME", str(HOME / ".android-sdk"))
     run([scene / "tools/build.sh", "desk"], env=env)
     return viewer, scene / "build/render"
+
+
+def stills():
+    """The Extras pictures there are, as `Stills.kt` sends them: ids from `settings_extras.FIRST_STILL`."""
+    from PIL import Image
+    keys = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience"]
+    found = [(9 + i, Image.open(p).convert("RGBA")) for i, k in enumerate(keys)
+             if (p := REPO / f"next/src/main/assets/extras/{k}.webp").exists()]
+    data = len(found).to_bytes(4, "little")
+    for n, im in found:
+        data += n.to_bytes(4, "little") + im.width.to_bytes(2, "little") + im.height.to_bytes(2, "little") + im.tobytes()
+    (WORK / "stills.bin").write_bytes(data)
 
 
 def slices(o):
@@ -187,7 +199,9 @@ def slices(o):
     }
     if o.group == "extras":
         # Every feature finished, or those named: none draws the row and the page's sections not at all.
-        ready = "bedside mech away feel seasons lock voyage" if o.ready is None else o.ready
+        ready = "bedside mech away feel seasons lock voyage ambience" if o.ready is None else o.ready
+        stills()
+        env["DESK_STILLS"] = str(WORK / "stills.bin")
         env["DESK_S_SETTINGS"] = {"extras": {"ready": ready.split()},
                                   "sounds": {"quiet": True, "from": "23:00", "until": "7:00"}}
     elif o.ready is not None:
@@ -201,7 +215,7 @@ def slices(o):
 def render(o, viewer, scene_render, conf, out, tag):
     work = WORK / "case" / tag
     work.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
+    env = dict(os.environ, **slices(o), DESK_W=o.size.split("x")[0], DESK_H=o.size.split("x")[1], DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
                DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_SCROLL=str(float(o.scroll)) if o.scroll else "",
                DESK_NUMBERS=o.numbers, DESK_HELD=str(float(o.held)) if o.held is not None else "", DESK_WORDS=o.words, DESK_GROUP=o.group, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
@@ -250,26 +264,32 @@ def render(o, viewer, scene_render, conf, out, tag):
         env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{place['feet']},{place['tall']},{place['head']},{place['x']}", PET_SUIT=str(place["suit"]))
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
-    run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])
-    compose(work / "ui0.png", work / "ui1.png", under, out)
+    run([scene_render, under, o.hour / 24.0, 0, at, 0, pixels(o), o.seconds], env=env, cwd=scene_render.parents[1])
+    compose(work / "ui0.png", work / "ui1.png", under, out, tuple(map(int, pixels(o).split("x"))))
     if o.scene_only:
         shutil.copy(under, o.scene_only)
-    (work / "told.txt").write_text(stage + "\n" + env.get("PANELS", "") + "\n")
+    words = " ".join(map(str, told.get("room", [])))
+    (work / "told.txt").write_text(stage + "\n" + env.get("PANELS", "") + "\n" + words + "\n")
 
 
 def digits(packed):
     return "".join("_" if (packed >> s) & 15 == 15 else str((packed >> s) & 15) for s in (12, 8, 4, 0))
 
 
-def compose(dark, light, under, out):
+def pixels(o):
+    """The screen in pixels: three a point, as the S23."""
+    return "x".join(str(int(v) * 3) for v in o.size.split("x"))
+
+
+def compose(dark, light, under, out, size):
     """The interface drawn on the host's dark and light grounds gives what it covers; blending is in linear light."""
     from PIL import Image, ImageMath
     lin = [((v / 255) / 12.92 if v <= 10 else ((v / 255 + 0.055) / 1.055) ** 2.4) for v in range(256)]
     enc = bytes(min(255, int(255 * (12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055) + 0.5))
                 for x in (i / 8191 for i in range(8192)))
     a, b, s = (Image.open(p).convert("RGBA") for p in (dark, light, under))
-    if a.size != (1080, 2340):
-        sys.exit(f"the interface was drawn at {a.size}, not 1080x2340")
+    if a.size != size:
+        sys.exit(f"the interface was drawn at {a.size}, not {size}")
     if a.getchannel("A").getextrema()[0] < 255:  # the host cleared to nothing: it is already a layer
         front = a
         s.alpha_composite(front)
@@ -325,6 +345,7 @@ def main():
     p.add_argument("look", help="|".join(KINDS) + ", or all")
     p.add_argument("page", help="|".join(PAGES) + "; after all: the look")
     p.add_argument("-o", "--out", help="the PNG (default <look>-<page>.png in this worktree's folder under /tmp/opencode/desk/)")
+    p.add_argument("--size", default="360x780", help="the screen in points, such as 412x915")
     p.add_argument("--text", type=float, default=1.0, help="text size: 1.0, 1.3, 2.0")
     p.add_argument("--hour", type=float, default=17.7)
     p.add_argument("--agents", type=int, default=2, help="working agents, 0..8")

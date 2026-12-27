@@ -48,6 +48,8 @@ pub const IMPORT: i32 = 29
 pub const ICONS: i32 = 30
 /// Pictures of the looks' Homes, in the icons' form.
 pub const STILLS: i32 = 31
+/// The drawer's plates: a batch of tiles, as icons come.
+pub const PLATES: i32 = 32
 /// Go to a page. With `reset`, everything closes first.
 pub const ROUTE: i32 = 40
 pub const SLIP: i32 = 42
@@ -117,6 +119,8 @@ pub enum Command {
     Classic { screen: str }
     /// The looks whose pictures are wanted, by wire name with a space between; none lets them all go.
     Stills { want: str }
+    /// The theme whose plates are wanted, by wire name; none lets them go.
+    Plates { want: str }
     LineTap { id: str }
     LineDismiss { id: str }
     Shade
@@ -242,6 +246,7 @@ pub fn Command.json(c: Command) -> str {
         .Copy { text } => "{\"do\":\"copy\",\"text\":${quoted(text)}}"
         .Classic { screen } => "{\"do\":\"classic\",\"screen\":${quoted(screen)}}"
         .Stills { want } => "{\"do\":\"stills\",\"want\":${quoted(want)}}"
+        .Plates { want } => "{\"do\":\"plates\",\"want\":${quoted(want)}}"
         .LineTap { id } => "{\"do\":\"line_tap\",\"id\":${quoted(id)}}"
         .LineDismiss { id } => "{\"do\":\"line_dismiss\",\"id\":${quoted(id)}}"
         .Shade => "{\"do\":\"shade\"}"
