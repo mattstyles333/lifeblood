@@ -5,6 +5,7 @@ hole, and down in it the melt, a folded skin whose colour is its temperature and
 
 FIGURES: such as 0,colon. For each figure N, at twice the cell's size (figures.py's cell):
   eN.png  what the melt's light makes (the melt itself, and it on the rock)
+  mN.png  the same without the denoiser: the melt is taken from this one
   sN.png  what the sky makes (grey)
   uN.png  red: temperature, (K - 700) / 800; green: melt seen (0 rock)
   aN.npy  how much of the cell covers the crust
@@ -18,51 +19,29 @@ import numpy as np
 
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 import figures as F  # noqa: E402
+import synth  # noqa: E402
 
 CW, CH, W = F.CW, F.CH, F.W
 S = 2                      # grid points an art pixel
 TILT = math.radians(33)    # the eye stands this far below straight above
 UNIT = 0.01                # Blender units an art pixel
-THICK = 17.0               # the crust slab, art pixels: a fifth or so of a stroke
+THICK = 22.0               # the crust slab, art pixels: a fifth or so of a stroke
 
 
 def fbm(px, py, size, seed, octaves=3):
     return F.fbm(px / size, py / size, seed, octaves)
 
 
-def ramp(K):
-    """The melt's colour at a temperature (sRGB, 0..1): dark red, orange, yellow, yellow-white."""
-    at = np.array([700, 850, 950, 1050, 1140, 1220, 1300, 1380, 1460], np.float32)
-    col = np.array([[.07, .008, .004], [.25, .025, .008], [.45, .055, .008], [.70, .13, .005], [.93, .26, .0],
-                    [1.0, .43, .0], [1.0, .62, .02], [1.0, .80, .14], [1.0, .93, .45]], np.float32)
-    return np.stack([np.interp(K, at, col[:, i]) for i in range(3)], -1).astype(np.float32)
+def ramp(t):
+    """Heat 0..1 to colour as seen: one ramp, hue from nowhere else."""
+    at = [0, 0.12, 0.20, 0.30, 0.42, 0.68, 0.86, 1]
+    stops = np.array([(.040, .018, .012), (.085, .026, .016), (.19, .030, .010), (.46, .045, .0), (.74, .11, .0),
+                      (.99, .40, .0), (1.0, .64, .06), (1.0, .90, .58)])
+    return np.stack([np.interp(t, at, stops[:, i]) for i in range(3)], -1).astype(np.float32)
 
 
 def linear(c):
     return np.clip(c, 0, 1) ** 2.2
-
-
-def cracks(px, py, vx, vy, size, long, seed):
-    """Plates of set skin drawn out along the flow: how far each point is from the crack between two, art pixels, and
-    the plate's own number."""
-    wx = px + (fbm(px, py, size * 1.3, seed + 1) - 0.5) * size * 1.5 + (fbm(px, py, size * 0.45, seed + 2) - 0.5) * size * 0.5
-    wy = py + (fbm(px, py, size * 1.3, seed + 3) - 0.5) * size * 1.5 + (fbm(px, py, size * 0.45, seed + 4) - 0.5) * size * 0.5
-    ix, iy = np.floor(wx / size), np.floor(wy / size)
-    first = np.full(px.shape, 99.0, np.float32)
-    second = first.copy()
-    who = np.zeros(px.shape, np.float32)
-    for dy in (-2, -1, 0, 1, 2):
-        for dx in (-2, -1, 0, 1, 2):
-            gx, gy = (ix + dx).astype(np.int64), (iy + dy).astype(np.int64)
-            ox = ((ix + dx + F.hash2(gx, gy, seed + 5)) * size - wx).astype(np.float32)
-            oy = ((iy + dy + F.hash2(gx, gy, seed + 6)) * size - wy).astype(np.float32)
-            # Near along the flow counts for less: the cells are long that way.
-            r = np.hypot((ox * vx + oy * vy) / long, ox * vy - oy * vx)
-            near = r < first
-            second = np.where(near, first, np.minimum(second, r))
-            who = np.where(near, F.hash2(gx, gy, seed + 7), who)
-            first = np.where(near, r, first)
-    return (second - first) * 0.5, who
 
 
 def along_flow(shape, d3):
@@ -120,9 +99,9 @@ def build(n):
     d0 = F.outline(shape, x, y, seed)
     jut = F.jut(x, y, seed)
     # The break: slabs snapped off leave straight bites, slabs still on stand out as corners.
-    wx = px + (fbm(px, py, 9, seed + 30) - 0.5) * 7
-    wy = py + (fbm(px, py, 9, seed + 31) - 0.5) * 7
-    bite = (F.noise(wx / 25, wy / 25, seed + 32) - 0.5) * 12 + (F.noise(wx / 9, wy / 9, seed + 33) - 0.5) * 3
+    wx = px + (fbm(px, py, 14, seed + 30) - 0.5) * 4
+    wy = py + (fbm(px, py, 14, seed + 31) - 0.5) * 4
+    bite = (F.noise(wx / 25, wy / 25, seed + 32) - 0.5) * 12 + (F.noise(wx / 9, wy / 9, seed + 33) - 0.5) * 0.8
     d = d0 - 0.35 * jut - 0.85 * bite + 1.0  # art pixels, inside the hole positive
 
     fy3, fx3 = np.mgrid[0:F.FH, 0:F.FW]
@@ -133,91 +112,52 @@ def build(n):
     vx, vy = np.cos(ang).astype(np.float32), np.sin(ang).astype(np.float32)
     s = F.bilinear(along_flow(shape, d3), gx, gy)
 
-    # ---- the melt
-    inner = F.blur(np.clip(d0, 0, None).astype(np.float32), 8 * S)
-    bulge = np.clip(inner / 30.0, 0, 1)
-    # Pushed cloth: the middle runs ahead of the banks, so the folds bow; and they wander.
-    sw = s + 55 * bulge ** 1.5 + (fbm(px, py, 52, seed + 1) - 0.5) * 80 + (fbm(px, py, 20, seed + 2) - 0.5) * 24
-    big, bw, bi = ropes(sw, seed + 3, 16, 30)
-    mid, mw, mi = ropes(sw * 1.07 + (fbm(px, py, 30, seed + 4) - 0.5) * 30, seed + 5, 9, 16)
-    fine, _, _ = ropes(sw + (fbm(px, py, 8, seed + 6) - 0.5) * 9, seed + 7, 4.0, 7.0)
-    which = F.smooth(0.40, 0.60, fbm(px, py, 38, seed + 8))  # where the folds are broad and where fine
-    fold = big * (1 - which) + mid * which
-    # Where the skin is only stretched it is smooth, drawn in long strands.
-    pushed = F.smooth(0.36, 0.56, fbm(px, py, 34, seed + 25))
-    fold = 0.55 + (fold - 0.55) * pushed
-    width = bw * (1 - which) + mw * which
-    # Skin drawn out along the flow.
-    src = F.noise(px / 3.2, py / 3.2, seed + 9)
-    drawn = F.stretched(F.streak(src, vx, vy, 14, 2.0 * S, px * S, py * S)).astype(np.float32)
+    # ---- the melt: photographs of glowing streams quilted along the flow (synth.py)
+    deep = np.clip(d0 / (30.0), 0, 1)
+    bulge = np.sqrt(np.clip(deep * (2 - deep), 0, 1)).astype(np.float32)
+    ang2x = F.bilinear(cx_ * cx_ - cy_ * cy_, gx, gy).astype(np.float32)
+    ang2y = F.bilinear(2 * cx_ * cy_, gx, gy).astype(np.float32)
+    mask = d0 > -12
+    bank = np.load(os.environ['BANK']).astype(np.float32)
+    detail = synth.quilt(bank, ang2x, ang2y, s * S, mask, seed)
+    # Folded as it goes: the threads are pushed about, a long wave and a short one.
+    gx_w = xs * S + 24 * (fbm(px, py, 34, seed + 15) - 0.5) + 7 * (fbm(px, py, 11, seed + 16) - 0.5)
+    gy_w = ys * S + 24 * (fbm(px, py, 34, seed + 17) - 0.5) + 7 * (fbm(px, py, 11, seed + 18) - 0.5)
+    detail = F.bilinear(detail, gx_w.astype(np.float32), gy_w.astype(np.float32))
+    detail = np.clip(detail + 0.5 * (detail - F.blur(detail, 3)), -2.5, 2.5)
+    # A bright run wanders from bank to bank; darker skin by the banks.
+    run = F.smooth(0.34, 0.66, fbm(px, py, 60, seed + 12))
+    v = (0.62 * detail + 1.6 * F.smooth(1.0, 26.0, d0) * (0.6 + 0.8 * run) + 0.5 * run
+         + 0.8 * (fbm(px, py, 16, seed + 14) - 0.5))
+    # Ranked, so that the shares are the ones asked: under half black skin, a twentieth pale.
+    ranked = np.sort(v[d0 > 0])
+    q = np.searchsorted(ranked, v).astype(np.float32) / len(ranked)
+    heat = np.interp(q, [0, 0.28, 0.45, 0.68, 0.91, 1], [0, 0.20, 0.42, 0.68, 0.86, 1]).astype(np.float32)
+    seen = ramp(heat) * (1 + 0.22 * np.clip(detail, -1.5, 1.5) * (1 - F.smooth(0.15, 0.4, heat)))[..., None]
+    seen = np.clip(seen, 0, 1) * (0.75 + 0.25 * F.smooth(0.0, 10.0, d0))[..., None]
     lump = fbm(px, py, 26, seed + 10)
-    zm = (-THICK + 2.0 + 4.0 * bulge + 6.0 * (lump - 0.5) + fold * np.minimum(width * 0.36, 7.0)
-          + 0.6 * fine * fold * pushed + (3.0 + 4.0 * (1 - pushed)) * (drawn - 0.5) + 0.7 * (fbm(px, py, 3.5, seed + 11) - 0.5))
-
-    # ---- heat: thin in the creases and the tears, cool on the backs of the folds
-    rng = np.random.default_rng(seed)
-    crest = np.clip(bulge * (0.4 + 0.6 * fold), 0, 1)
-    torn, core = F.openings(rng, np.where(d0 > 0, d0, -1) * S, vx, vy, crest.astype(np.float32), S)
-    torn, core = F.blur(torn, 1), F.blur(core, 2)
-    # The net of bright tears in stretched skin: small openings drawn out along the flow.
-    net = F.noise((px + 2.6 * fbm(px, py, 6, seed + 20) * 6) / 4.6, py / 4.6, seed + 21)
-    net = F.stretched(F.streak(net, vx, vy, 5, 1.6 * S, px * S, py * S))
-    # The hot run of the channel wanders from bank to bank.
-    heat = F.smooth(0.34, 0.68, fbm(px + 18 * vx, py, 44, seed + 12))
-    hot = heat * F.smooth(0.15, 0.8, bulge)
-    K = 1070 + 270 * hot
-    crease = 1 - F.smooth(0.10, 0.60, fold)
-    back = F.smooth(0.50, 0.97, fold)
-    K = K + (150 + 60 * hot) * crease - (170 + 30 * hot) * back
-    K = K + (240 + 260 * (1 - pushed)) * (drawn - 0.5) + 130 * (F.smooth(0.42, 0.70, net) - 0.45) + 90 * (fbm(px, py, 5, seed + 13) - 0.5)
-    K = K + (1450 - K) * F.smooth(0.20, 0.75, torn) * (0.45 + 0.45 * hot) + 30 * core
-    # The skin: set into small dark plates with bright cracks between, broad and dense where it is cooler, torn thin
-    # and gone where it runs hot.
-    gap, who = cracks(px, py, vx, vy, 8.5, 2.3, seed + 90)
-    gap2, who2 = cracks(px, py, vx, vy, 4.2, 1.8, seed + 100)
-    cool = 1 - F.smooth(1190.0, 1330.0, K + 190 * (fbm(px, py, 20, seed + 26) - 0.5))
-    cover_ = cool * (0.45 + 0.55 * F.smooth(0.30, 0.55, fbm(px, py, 30, seed + 27)))
-    plates = F.smooth(0.35, 1.5, gap + 0.8 * (fbm(px, py, 3, seed + 28) - 0.5)) * F.smooth(0.1, 0.7, gap2)
-    set_ = 960 + 150 * (who - 0.5) + 60 * (who2 - 0.5) + 130 * (1 - F.smooth(0.5, 3.0, gap)) + 0.15 * (K - 1100)
-    crack_ = np.maximum(K + 110, 1250)
-    K = K + (crack_ + (set_ - crack_) * plates - K) * cover_
-    zm = zm + 1.5 * plates * cover_ * F.smooth(0.0, 3.0, gap)
-    # Near the edge the skin stands still, thick and dark, broken into plates with bright seams between.
-    ex = px + (fbm(px, py, 11, seed + 14) - 0.5) * 18
-    ey = py + (fbm(px, py, 11, seed + 15) - 0.5) * 18
-    pn = F.fbm(ex / 17, ey / 17, seed + 16)
-    far_ = 1 - F.smooth(10.0, 30.0, d0)
-    plate = F.smooth(0.555, 0.575, pn) * far_
-    seam = F.smooth(0.52, 0.55, pn) * far_ * (1 - plate)
-    K = K + 260 * seam
-    K = K + (880 + 170 * (fbm(px, py, 4, seed + 17) - 0.5) - K) * plate
-    zm = zm + plate * (4.0 + 3.0 * fbm(px, py, 6, seed + 18))
-    # Against the wall the melt is lit thin and hot where it wets the rock, in places.
-    wet = (1 - F.smooth(1.0, 7.0, d)) * F.smooth(0.45, 0.70, fbm(px, py, 24, seed + 19))
-    K = K + 210 * wet
-    K = F.blur(K.astype(np.float32), 1)
-    # The form of the folds, seen: a back turned from the upper left is darker.
-    hy, hx = np.gradient(F.blur(zm.astype(np.float32), 1))
-    hx, hy = hx * S, hy * S
-    face = (0.55 * hx + 0.70 * hy + 0.55) / np.sqrt(hx * hx + hy * hy + 1)
-    shade = np.ones_like(K)
-    K = (K - 260 * np.clip(0.62 - face, 0, 0.6) + 60 * np.clip(face - 0.62, 0, 0.4)).astype(np.float32)
+    soft = F.blur(heat, 3)
+    # Set skin stands up in folds; the hot runs lie low between them.
+    zm = (-THICK + 4.0 + 5.0 * bulge + 4.0 * (lump - 0.5) - 6.0 * (soft - 0.5) - 2.0 * (heat - soft))
+    shade = seen.astype(np.float32)
+    K = 800 + 700 * heat
 
     # ---- the crust slab
     out = np.clip(-d, 0, None)
-    rx = px + (fbm(px, py, 13, seed + 40) - 0.5) * 14
-    ry = py + (fbm(px, py, 13, seed + 41) - 0.5) * 14
-    # Old ropes on the crust, running round the hole.
-    old, ow, _ = ropes(np.clip(-d0, -20, 80) + (fbm(px, py, 40, seed + 42) - 0.5) * 46, seed + 43, 7, 17)
-    zs = (8.0 * old * F.smooth(3.0, 14.0, out) + 5.0 * (fbm(rx, ry, 34, seed + 44) - 0.5) * 2
+    rx = px + (fbm(px, py, 13, seed + 40) - 0.5) * 14 * F.smooth(2.0, 20.0, out)
+    ry = py + (fbm(px, py, 13, seed + 41) - 0.5) * 14 * F.smooth(2.0, 20.0, out)
+    # Old ropes on the crust, lying as the flow left them: nothing rings the hole.
+    old, ow, _ = ropes(0.45 * px + 0.9 * py + (fbm(px, py, 55, seed + 42) - 0.5) * 120, seed + 43, 9, 20)
+    zs = (4.5 * old * F.smooth(3.0, 14.0, out) + 5.0 * (fbm(rx, ry, 34, seed + 44) - 0.5) * 2
           + 4.5 * F.smooth(0.0, 4.0, out) * (1 - F.smooth(6.0, 24.0, out)) * F.noise(rx / 19, ry / 19, seed + 45)
-          + 3.0 * (fbm(rx, ry, 8, seed + 46) - 0.5) + 1.0 * (fbm(rx, ry, 3, seed + 47) - 0.5))
+          + F.smooth(3.0, 18.0, out) * (3.0 * (fbm(rx, ry, 8, seed + 46) - 0.5) + 1.0 * (fbm(rx, ry, 3, seed + 47) - 0.5)))
     # Slabs heaped about the break, each tipped its own way, black cracks between.
     near = 1 - F.smooth(4.0, 30.0, out)
-    zs = zs - 7.0 * (1 - F.smooth(0.0, 11.0, out))
+    zs = (zs + (5.0 + 6.0 * F.smooth(0.42, 0.56, F.fbm(rx / 17, ry / 17, seed + 49))) * (1 - F.smooth(9.0, 17.0, out))
+          - 7.0 * (1 - F.smooth(0.0, 7.0, out)) ** 2)
     block = F.fbm(rx / 22, ry / 22, seed + 48)
-    zs = zs + near * (9.0 * F.smooth(0.44, 0.52, block) + 5.0 * F.smooth(0.55, 0.62, block) - 3.0)
-    return dict(shade=shade, d=d, d0=d0, zm=zm.astype(np.float32), K=K.astype(np.float32), zs=zs.astype(np.float32),
+    zs = zs + near * F.smooth(1.0, 10.0, out) * (9.0 * F.smooth(0.44, 0.52, block) + 5.0 * F.smooth(0.55, 0.62, block) - 3.0)
+    return dict(seen=shade, d=d, d0=d0, zm=zm.astype(np.float32), K=K.astype(np.float32), zs=zs.astype(np.float32),
                 px=px, py=py, seed=seed)
 
 
@@ -257,7 +197,7 @@ def geometry(g):
     K = g['K']
     heat = np.stack([np.clip((K - 700) / 800, 0, 1), np.ones_like(K), np.zeros_like(K)], -1)
     melt = mesh_of('melt', world(px, py, g['zm']).reshape(-1, 3), grid_quads(h, w),
-                   dict(glow=(linear(ramp(K)) * g['shade'][..., None] ** 1.6).reshape(-1, 3), heat=heat.reshape(-1, 3),
+                   dict(glow=linear(g['seen']).reshape(-1, 3), heat=heat.reshape(-1, 3),
                         skin=np.repeat(np.clip((1330 - K) / 300, 0, 1).reshape(-1, 1), 3, 1)))
 
     # The slab's top: the grid outside the hole, its edge vertices pulled onto the break.
@@ -306,10 +246,10 @@ def geometry(g):
     for l in range(levels + 1):
         t = l / levels
         z = top_z * (1 - t) + (-THICK - 9.0) * t
-        rough = ((F.fbm(ex / 14 + t * 1.3, ey / 14 + t * 1.0, seed + 51) - 0.5) * 7
-                 + (F.noise(ex / 4.5 + t * 3.1, ey / 4.5 + t * 2.3, seed + 52) - 0.5) * 1.4
+        rough = ((F.fbm(ex / 20 + t * 1.3, ey / 20 + t * 1.0, seed + 51) - 0.5) * 5
+                 + (F.noise(ex / 4.5 + t * 3.1, ey / 4.5 + t * 2.3, seed + 52) - 0.5) * 0.5
                  # Layers in the slab.
-                 + (F.noise(np.full_like(ex, t * 4.5), ex * 0.01 + ey * 0.01, seed + 53) - 0.5) * 5)
+                 + (F.noise(np.full_like(ex, t * 4.5), ex * 0.01 + ey * 0.01, seed + 53) - 0.5) * 3)
         off = lean * math.sin(math.pi * 0.5 * min(t * 1.5, 1.0)) + rough * min(t * 5, 1.0) + 1.5 * math.sin(math.pi * min(t * 3, 1.0))
         rings.append(world(ex + nx_ * off, ey + ny_ * off, z.astype(np.float32) if hasattr(z, 'astype') else z))
     base = len(co)
@@ -343,7 +283,7 @@ def melt_material():
     glow = node(nt, 'ShaderNodeAttribute', attribute_name='glow').outputs['Color']
     skin = node(nt, 'ShaderNodeAttribute', attribute_name='skin').outputs['Fac']
     p = node(nt, 'ShaderNodeBsdfPrincipled')
-    p.inputs['Base Color'].default_value = (0.010, 0.004, 0.003, 1)
+    p.inputs['Base Color'].default_value = (0.004, 0.002, 0.0015, 1)
     p.inputs['IOR'].default_value = 1.55
     rough = node(nt, 'ShaderNodeMapRange')
     link(skin, rough.inputs['Value'])
@@ -359,12 +299,12 @@ def melt_material():
     link(ray, colour.inputs['Factor'])
     red = node(nt, 'ShaderNodeVectorMath', operation='MULTIPLY')
     link(glow, red.inputs[0])
-    red.inputs[1].default_value = (1.0, 0.55, 0.3)
+    red.inputs[1].default_value = (1.0, 0.45, 0.16)
     link(red.outputs[0], colour.inputs['A'])
     link(glow, colour.inputs['B'])
     strength = node(nt, 'ShaderNodeMapRange')
     link(ray, strength.inputs['Value'])
-    strength.inputs['To Min'].default_value, strength.inputs['To Max'].default_value = 6.0, 1.05
+    strength.inputs['To Min'].default_value, strength.inputs['To Max'].default_value = 3.5, 1.0
     link(colour.outputs['Result'], p.inputs['Emission Color'])
     link(strength.outputs[0], p.inputs['Emission Strength'])
     o = node(nt, 'ShaderNodeOutputMaterial')
@@ -408,8 +348,8 @@ def rock_material(scans):
     link(height, bump.inputs['Height'])
     colour = node(nt, 'ShaderNodeMix', data_type='RGBA')
     link(mul(scan(r50 + 'Color.jpg', 1.3, False), 2.0), colour.inputs['Factor'])
-    colour.inputs['A'].default_value = (0.008, 0.007, 0.007, 1)
-    colour.inputs['B'].default_value = (0.055, 0.058, 0.066, 1)
+    colour.inputs['A'].default_value = (0.008, 0.0065, 0.0055, 1)
+    colour.inputs['B'].default_value = (0.062, 0.054, 0.048, 1)
     p = node(nt, 'ShaderNodeBsdfPrincipled')
     link(colour.outputs['Result'], p.inputs['Base Color'])
     link(bump.outputs['Normal'], p.inputs['Normal'])
@@ -458,7 +398,7 @@ def render(n, out, samples, scans):
     scene.world = w
     w.use_nodes = True
     bg = w.node_tree.nodes['Background']
-    bg.inputs['Color'].default_value = (0.010, 0.014, 0.026, 1)
+    bg.inputs['Color'].default_value = (0.017, 0.013, 0.011, 1)
 
     lamps = []
 
@@ -471,8 +411,8 @@ def render(n, out, samples, scans):
         scene.collection.objects.link(ob)
         lamps.append(ob)
     # Low from the upper left, and a cold one from far behind.
-    sun(3.0, (0.95, 0.90, 0.85), (0.60, -0.55, -0.50), 0.2)
-    sun(0.7, (0.62, 0.74, 1.0), (-0.2, -0.9, -0.33), 0.1)
+    sun(4.0, (0.95, 0.90, 0.85), (0.60, -0.55, -0.50), 0.2)
+    sun(0.6, (1.0, 0.86, 0.72), (-0.2, -0.9, -0.33), 0.1)
 
     r = scene.render
     r.engine = 'CYCLES'
@@ -495,34 +435,14 @@ def render(n, out, samples, scans):
         r.filepath = os.path.join(out, f'{name}{n}.png')
         bpy.ops.render.render(write_still=True)
 
-    edge_ = (np.abs(g['d'] + 2.0) < 0.5)
-    ys_, xs_ = np.nonzero(edge_)
-    rng = np.random.default_rng(g['seed'] + 80)
-    order = rng.permutation(len(ys_))
-    spots = []
-    for k in order:
-        q = (g['px'][ys_[k], xs_[k]], g['py'][ys_[k], xs_[k]])
-        if all(math.hypot(q[0] - a_, q[1] - b_) > 16 for a_, b_ in spots):
-            spots.append(q)
-    glows = []
-    for qx, qy in spots:
-        l = bpy.data.lights.new('lip', 'POINT')
-        l.energy = float(0.004 + 0.05 * rng.random() ** 3)
-        l.color = (1.0, 0.22 + 0.2 * float(rng.random()), 0.01)
-        l.shadow_soft_size = 0.02
-        ob = bpy.data.objects.new('lip', l)
-        ob.location = world(np.float32(qx), np.float32(qy), np.float32(1.5)).tolist()
-        scene.collection.objects.link(ob)
-        glows.append(ob)
-
     # The melt's light alone.
     bg.inputs['Strength'].default_value = 0.0
     for l in lamps:
         l.hide_render = True
     shot('e', samples)
+    # The melt itself, sharp: the denoiser takes the threads out of it.
+    shot('m', 8, denoise=False)
     # The sky's alone.
-    for l in glows:
-        l.hide_render = True
     bg.inputs['Strength'].default_value = 1.0
     for l in lamps:
         l.hide_render = False

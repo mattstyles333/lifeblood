@@ -8,7 +8,8 @@ Black ropy pahoehoe at night (blue hour by day); the time is where the crust has
 | `render.py` | Blender 5.3: path-traces it from the shader's camera (night, blue hour, height, each figure's light). |
 | `pack.py` | Packs those renders and the skin over the melt into `host/volcano_art.bin`, in Clockwork's format. |
 | `figures.py` | Each figure and the colon baked on its own: shape, solved flow, folded skin, rock lip (numpy, about a minute a figure). |
-| `melt.py` | A figure as real geometry, path-traced (Blender 5.3): broken slab, folded melt, colour from temperature. **Not packed or wired yet**; `SCANS=... blender -b --factory-startup -P melt.py -- OUT 0`. |
+| `synth.py` | Brightness detail cut out of USGS photographs along its own flow, quilted along a figure's flow. `python3 -P synth.py PHOTOS BANK.npy` (the two files in `../../docs/sources.md`). |
+| `melt.py` | A figure as real geometry, path-traced (Blender 5.3): broken slab, folded melt from those photographs. **Not packed or wired yet** (`pack.py` must take the melt from `mN.png` as `still.py` does); `SCANS=... BANK=... blender -b --factory-startup -P melt.py -- OUT 0`. |
 | `still.py` | One of `melt.py`'s figures over the baked crust, to judge it. |
 | `proof.sh OUT` | Puts Volcano in Cast's place in a scratch copy and builds the desk renderer. |
 | `../../volcano.blood`, `../../shaders/volcano*` | The kind: one picture pass and a small one over the pet. |
