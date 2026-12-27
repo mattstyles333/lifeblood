@@ -270,6 +270,42 @@ def ice(m, layers):
                 ob = layers[k][-1]
                 ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 0.2) * m.U)
 
+def web(m, layers):
+    """Dark wet bark, a dry grass stalk lying along each rim, and dew on it."""
+    bark = m.principled("bark", base=(0.012, 0.009, 0.006), rough=0.30)
+    straw = m.principled("straw", base=(0.23, 0.14, 0.050), rough=0.38)
+    dew = m.principled("dew", base=(0.55, 0.60, 0.52), rough=0.04, metal=0.9, emit=(0.9, 0.72, 0.40), strength=0.06)
+    n, links = m.nodes_of(bark)
+    geo = n.new("ShaderNodeNewGeometry")
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 11.0
+    noise.inputs["Detail"].default_value = 6.0
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = 0.08
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def grain(a, _r):
+        return 0.8 * math.sin(a * 37.0 + 2.0) * math.sin(a * 9.0) + 0.3 * math.sin(a * 131.0)
+
+    zt = heights()
+    rng = random.Random(17)
+    for k in range(4):
+        layers[k].append(m.revolve(f"bark{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=0.6, dome_wide=14.0), zt[k], bark, steps=1400, wave=grain))
+        layers[k].append(m.revolve(f"stalk{k}", m.slab(RADII[k] - 1.0, zt[k] + 2.4, 3.6, 1.7, inner=RADII[k] - 4.8, dome_wide=0.0),
+                                   zt[k] + 2.4, straw, steps=1400))
+        # Dew: a few large drops among many small, on the stalk and just inside it.
+        for i in range(70):
+            at = math.radians(rng.uniform(88.0, 182.0))
+            size = 1.0 + 4.6 * rng.random() ** 3.0
+            r = RADII[k] - 3.0 - (rng.uniform(5.0, 20.0) if i % 3 == 0 else 0.0)
+            profile = [(size * math.cos(t), size * 0.8 * math.sin(t)) for t in (j * math.pi / 16.0 for j in range(9))]
+            ob = m.revolve(f"drop{k}_{i}", [(0.0, 0.0)] + profile, 0.0, dew, a0=0.0, a1=360.0, steps=20)
+            ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 3.0) * m.U)
+            layers[k].append(ob)
+
 def nixie(m, layers):
     """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
     paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
@@ -460,6 +496,10 @@ THEMES = {
                                      (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
                                      (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
             "gleam": (222, 240, 255)},
+    "web": {"build": web, "lights": [(137, 40, 34, 14, (1.0, 0.80, 0.52), 6.0, False), (139, 33, 9, 8, (1.0, 0.86, 0.62), 36, True),
+                                     (105, 52, 30, 16, (0.70, 0.84, 0.72), 2.0, False), (163, 31, 8, 9, (1.0, 0.70, 0.36), 26, True),
+                                     (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False), (135, -30, 55, 10, (1.0, 0.66, 0.30), 1.0, False)],
+            "gleam": (255, 224, 164)},
     "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
                                          (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
                                          (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
@@ -492,6 +532,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
+                  "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
