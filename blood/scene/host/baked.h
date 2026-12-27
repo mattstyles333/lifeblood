@@ -19,3 +19,16 @@ uint32_t baked_differs(const uint8_t *packed, size_t size, uint32_t *top);
 // `baked_load` of the strips of `set` alone, into `to`, whose first row is row `top` of the picture and which ends at
 // row `end`.
 bool baked_change(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t top, uint32_t end);
+
+// The art of the theme in use, kept decoded in one file so that a later opening doesn't unpack it. What the file holds is
+// said in its header; anything else, or another length, and the art is unpacked as ever.
+typedef struct BakedKey {
+    uint32_t build[3];          // the app's library: another install is another key
+    uint32_t kind, set, w, rows; // rows of art, under any the theme fills itself
+} BakedKey;
+
+// Reads the file at `path` straight into `to` (`w * rows * 4` bytes). False: unpack instead; `to` may be partly written.
+bool baked_kept_read(const char *path, const BakedKey *key, uint8_t *to);
+// Has the file at `path` hold this art, on a thread of its own, once it has stayed wanted for a few seconds. NULL
+// `packed`, or art over the limit: has the file removed. `packed` must outlive the process. A later call takes over.
+void baked_keep(const char *path, const BakedKey *key, const uint8_t *packed, size_t size);

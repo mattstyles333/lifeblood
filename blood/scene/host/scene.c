@@ -816,6 +816,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     s->govern[kind].drawn++;
     // A kind that has just become whole is written out now: the app may be gone before anything is built ahead.
     if (s->gpu.built && !s->offscreen && gpu_cache_save(&s->gpu)) s->gpu.built = false;
+    if (s->world.hand.from == SCENE_NONE) stage_keep(&s->gpu, kind); // once a hand-over is over
     // Nothing follows a still, so what it can do without goes at once.
     if (s->world.state.calm) {
         targets_trim(&s->gpu, false);

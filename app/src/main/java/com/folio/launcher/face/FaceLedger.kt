@@ -55,8 +55,12 @@ internal class FaceLedger(context: Context) {
             // Exits that couldn't be read aren't passed on as none: safe mode then asks for itself.
             .copy(seen = exits)
         // A pipeline cache can be why Blood died, but only a death that counts: an update, a reboot or a stop by the
-        // owner leaves the marker too, and dropping the cache then costs a slow opening for nothing.
-        if (judged.state.deaths.any { it !in saved.deaths } || (judged.state.fallback && !saved.fallback)) dropPipelines()
+        // owner leaves the marker too, and dropping the cache then costs a slow opening for nothing. A death Android has no
+        // record of shows only as openings that don't last, so the second of those in a row drops it too.
+        val unrecorded = judged.state.unsettled > saved.unsettled && judged.state.unsettled >= 2
+        if (judged.state.deaths.any { it !in saved.deaths } || (judged.state.fallback && !saved.fallback) || unrecorded) {
+            dropPipelines()
+        }
         if (write(judged.state)) {
             face = chooseFace(judged.state, vulkan())
             judged
