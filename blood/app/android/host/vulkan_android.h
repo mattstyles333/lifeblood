@@ -40,6 +40,9 @@ BloodAndroidRenderer *blood_android_vulkan_create_view(ANativeWindow *, uint32_t
 // renderers created with it have been destroyed.
 BLOOD_ANDROID_EXPORT void blood_android_vulkan_set_jvm(JavaVM *vm);
 
+// Frames presented and repeats of the screen's picture skipped, since the process began. Any thread.
+BLOOD_ANDROID_EXPORT void blood_android_vulkan_counts(uint64_t out[2]);
+
 #ifdef __cplusplus
 }
 #endif

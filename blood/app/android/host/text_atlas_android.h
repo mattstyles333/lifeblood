@@ -138,6 +138,9 @@ BLOOD_ANDROID_EXPORT bool blood_android_text_atlas_shape(
     uint32_t *out_base_count,
     uint32_t *out_overlay_count);
 
+// Whether the last shape left a run out that another try might draw: not rasterised, or no room.
+bool blood_android_text_atlas_missed(const BloodAndroidTextAtlas *a);
+
 // Borrow the optional RGBA8 plane for uploads. Its width is the mask dimension.
 // It shares the owner's lifetime and has its own cache, generation and dirty rect.
 BLOOD_ANDROID_EXPORT BloodAndroidTextAtlas *blood_android_text_atlas_color(
