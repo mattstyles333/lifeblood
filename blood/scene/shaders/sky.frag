@@ -1,4 +1,5 @@
 #version 450
+#define LAND_LOOK
 #include "common.glsl"
 layout(location = 0) in vec3 ray;
 layout(location = 0) out mediump vec4 colour;
