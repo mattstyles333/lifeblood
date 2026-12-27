@@ -214,7 +214,8 @@ below is the wire name. Paths are under `blood/`.
    `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
    5 MB. A file packed before the lossless WebP form (a branch begun earlier) still loads; `python3 -P
    scene/tools/repack.py scene/host/<kind>_art.bin` writes it in the new form in place, having checked every pixel
-   ("Packed pictures"). A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
+   ("Packed pictures"). `python3 -P scene/tools/round.py scene/host/<kind>_art.bin [dark|day]` rounds
+   a fresh pack by at most 2 a byte; it is lossy, so keep it only if the stills pass the limits in its header. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
@@ -417,7 +418,7 @@ The niches are behind the marked rows, which ride the sheet; with no row marked,
 Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
 half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view
 under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices, the light map (0.9 MB), the shared
-digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
+digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 2.5 MB of source. The desk
 build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
 phone with lazily allocated memory need not back. Not measured on a phone.
 

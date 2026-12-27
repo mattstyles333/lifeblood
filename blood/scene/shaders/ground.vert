@@ -7,6 +7,8 @@ layout(location = 0) out vec4 at_open;
 layout(location = 1) out vec3 normal_lit;
 layout(location = 2) out vec2 air_wood;
 layout(location = 3) out vec3 broad;
+layout(location = 4) out float course;
+layout(location = 5) out float mist_broad;
 void main() {
     vec3 at = position_open.xyz;
     at.z += float(gl_InstanceIndex) * f.loop_length;
@@ -18,6 +20,9 @@ void main() {
     // The last hills sink into the mist, so a row that comes into reach has nothing to show yet.
     at.y = mix(at.y, WATER - 40.0, smoothstep(370.0, 495.0, at.z - f.eye.z));
     air_wood = vec2(noised(at.xz / 32.0 + drift(1.6), LOOP / 32.0).x, noise(at.xz / 32.0 + 7.3, LOOP / 32.0));
+    course = stream(at.z);
+    vec2 q = at.xz - (at.xz - f.eye.xz) * 0.12; // as the mist is looked up in ground.frag
+    mist_broad = noise(q / 64.0 + drift(0.7), LOOP / 64.0) * 0.62 + noise(q / 16.0 + drift(-1.3), LOOP / 16.0) * 0.27;
     broad = noised(at.xz / 16.0 + 40.0, LOOP / 16.0);
     gl_Position = place(at);
 }

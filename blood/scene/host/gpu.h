@@ -208,6 +208,7 @@ typedef struct PetGpu {
     VkPipelineLayout layout, over_layout;
     VkDescriptorPool descriptors;
     VkPipeline pipeline;
+    VkPipeline body[SCENE_KINDS];           // his body alone, made for that scene
     VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
     Buffer indices[2][4];                   // the grids, full and cheap
     Buffer blocks[SLOTS];
@@ -220,6 +221,9 @@ typedef struct PetGpu {
     uint32_t triangles;                     // drawn for him in the last frame
     MechGpu mech;                           // empty until the suit is first worn (mech.c)
 } PetGpu;
+
+// What of a frame Cast's half size pass reads (`half_inputs` in stage.c).
+enum { HALF_INPUTS = 162 };
 
 // What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.
 typedef struct StageGpu {
@@ -234,6 +238,8 @@ typedef struct StageGpu {
     uint32_t idle;           // frames since it was last drawn
     struct Maps *maps;       // Voyage's, still being made
     Image seat;              // Voyage's cockpit, only while the view from the pilot's seat is on
+    bool half_kept;          // Cast: the half size picture still shows `half_of`
+    float half_of[HALF_INPUTS];
 } StageGpu;
 
 typedef struct Gpu {
