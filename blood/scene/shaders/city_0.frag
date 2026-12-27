@@ -59,7 +59,8 @@ vec3 figures(vec2 g) {
                 + fresh.rgb * (1.0 - smoothstep(on - 0.04, on + 0.04, fresh.a));
         }
     }
-    return sum;
+    // at least three times as light as the land round them
+    return sum * 1.16;
 }
 
 // The lamps at ground place g: the land, dimmed in its outer parts as the battery runs down, and the figures.
