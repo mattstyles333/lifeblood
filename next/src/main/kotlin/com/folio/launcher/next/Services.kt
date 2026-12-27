@@ -44,55 +44,26 @@ internal object Services {
 }
 
 /**
- * The looks. [scene] is the scene's own number for its kind, from `scene.h`; [title] the name the owner reads. [ground]
- * is what shows behind everything: splash, window and a home with no scene (`themes.xml` has the splash's own copies).
+ * The splash for the next start; none for the dark ones, which keep the manifest's. It is stored and can't follow the
+ * clock, so it is Strand's black by day too, and Cast's for "Day and night" ([auto]). [Theme] itself is made at build time
+ * from `blood/kit/themes.blood` (`ThemeList` in buildSrc), so there is one list of looks.
  */
-enum class Theme(val wire: String, val scene: Int, val title: String, private val ground: Int) {
-    LAND("land", 0, "Land", 0xFF050607.toInt()),
-    SIGNAL("signal", 1, "Signal", 0xFF050607.toInt()),
-    GLASS("glass", 2, "Glass", 0xFF050607.toInt()),
-    STRAND("strand", 3, "Strand", 0xFF000000.toInt()),
-    CAST("cast", 4, "Cast", 0xFF0B0A0A.toInt()),
-    WORLD("world", 5, "Workshop", 0xFF1A1715.toInt()),
-    VOYAGE("voyage", 6, "Voyage", 0xFF000000.toInt());
-
-    /** Strand by daylight stands on a deep oxblood; every other ground is the same by day and by night. */
-    fun ground(day: Boolean): Int = if (this == STRAND && day) STRAND_DAY else ground
-
-    /**
-     * The splash for the next start; none for the dark three, which keep the manifest's. It is stored and can't follow
-     * the clock, so it is Strand's black by day too, and Cast's for "Day and night" ([auto]).
-     */
-    fun splash(auto: Boolean): Int = when {
-        auto || this == CAST -> R.style.Splash_Cast
-        this == WORLD -> R.style.Splash_World
-        this == STRAND -> R.style.Splash_Strand
-        else -> Resources.ID_NULL
-    }
-
-    companion object {
-        fun of(wire: String?): Theme = entries.firstOrNull { it.wire == wire } ?: SIGNAL
-    }
+fun Theme.splash(auto: Boolean): Int = when {
+    auto || this == Theme.CAST -> R.style.Splash_Cast
+    this == Theme.WORLD -> R.style.Splash_World
+    this == Theme.STRAND -> R.style.Splash_Strand
+    else -> Resources.ID_NULL
 }
-
-/** Strand's ground by daylight: `strand` in `blood/kit/look.blood`; change both together. */
-private const val STRAND_DAY = 0xFF17070A.toInt()
-
-/**
- * The looks that are finished. A theme joins in the merge that finishes it, here and in `READY` in
- * `blood/kit/look.blood`: change both together.
- */
-private val READY = setOf(Theme.STRAND, Theme.CAST, Theme.WORLD, Theme.VOYAGE, Theme.GLASS, Theme.SIGNAL, Theme.LAND)
 
 /** "Day and night": Cast by day and by night, whatever "Light and dark" says. Offered once both looks are ready. */
 private const val AUTO = "auto"
 /** What it wears by day: Cast all day (3.1.3), until Strand's day has been seen on a phone. */
 private val AUTO_DAY = Theme.CAST
-private val AUTO_READY = Theme.STRAND in READY && Theme.CAST in READY
+private val AUTO_READY = Theme.STRAND.ready && Theme.CAST.ready
 
 /** [wire] as a choice that can be worn: itself, or Signal where its look (or "Day and night") isn't finished. */
 private fun wearable(wire: String?): String =
-    if (wire == AUTO && AUTO_READY) AUTO else (Theme.of(wire).takeIf { it in READY } ?: Theme.SIGNAL).wire
+    if (wire == AUTO && AUTO_READY) AUTO else (Theme.of(wire).takeIf { it.ready } ?: Theme.SIGNAL).wire
 
 /** What is on: [theme] is [chosen] resolved for the moment; [day] is what "Light and dark" ([sky]) gives now. */
 internal data class Worn(val theme: Theme, val chosen: String, val day: Boolean, val sky: String) {

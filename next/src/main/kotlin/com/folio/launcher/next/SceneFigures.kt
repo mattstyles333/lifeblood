@@ -5,7 +5,8 @@ package com.folio.launcher.next
  * UnsatisfiedLinkError where there is no such library. Scene thread, with a scene that is open.
  */
 object SceneFigures {
-    const val KINDS = 7
+    /** One past the highest kind in the theme table: kinds are their own numbers, not places in the list. */
+    val KINDS = Theme.entries.maxOf { it.scene } + 1
 
     init {
         try {

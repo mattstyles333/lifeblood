@@ -1,0 +1,56 @@
+/// Home for a place theme: the scene sets the time in the box this gives it, and the date, ask, lines and quote stand
+/// under it in one column. Where all of it goes, and Bloody, is the theme's row (`at` in `kit/themes.blood`). The words
+/// are Cast's (`home_cast.blood`).
+namespace next.home_place
+
+/// The window as the column sees it: as wide as the column.
+priv fn narrowed(c: next.Ctx) -> next.Ctx {
+    let n = c.clone()
+    n.width = c.width * ui.clamp01(c.look.at.column)
+    n
+}
+
+/// What the column leaves free at the other side.
+priv fn aside(c: next.Ctx) -> ui.Insets {
+    let free = c.width * (1.0 - ui.clamp01(c.look.at.column))
+    if c.look.at.right { ui.Insets { left: free } } else { ui.Insets { right: free } }
+}
+
+/// How far down the window the time's box starts.
+priv fn head(c: next.Ctx) -> f32 { std.num.max<f32>(c.look.at.clock_top * c.height, c.top + 4.0) }
+
+/// How far under the box their feet come, so that the words start below them.
+priv fn fore(c: next.Ctx) -> f32 {
+    if !c.model.pet.on { return 0.0 }
+    std.num.max<f32>(c.look.at.pet_feet * c.height - c.look.at.clock_foot * c.height, 0.0)
+}
+
+priv fn shape(c: next.Ctx) -> next.home_cast.Shape {
+    let box = std.num.max<f32>(c.look.at.clock_foot * c.height - head(c), 0.0)
+    next.home_cast.Shape { above: head(c) - c.top + fore(c), least: box, floor: box, quoted: 0.0 }
+}
+
+/// Draws the time's box and the date.
+pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
+    let look = c.look
+    let n = narrowed(c)
+    // The box is the row's own; it gives way only where the ask would not fit under it.
+    let high = next.home_cast.box_high(mut v, n, shape(c))
+    let other = aside(c)
+    v.col("home", ui.Box { w: .Fill, h: .Hug, align: .End }) { mut v =>
+        // Nothing to see: its middle is where they stand (`pet_holder`).
+        let him = 2.0 * (c.width - look.at.pet_across * c.width)
+        v.stack("him", ui.Box { w: .Fixed { pt: him }, h: .Fixed { pt: 0.0 } }) { mut v => v.decorative() }
+        v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: head(c) } }) { mut v =>
+            let side = look.at.clock_side * c.width
+            next.home_cast.time(mut v, c, high.0, ui.Insets { left: side, right: side })
+            let top = fore(c) + 8.0 + high.1
+            next.home_cast.dated(mut v, n, ui.Insets { left: other.left + next.home.edge(look), top, right: other.right + look.page_pad })
+        }
+    }
+    true
+}
+
+pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
+    next.home_cast.column(s, narrowed(c), mut v, shape(c), aside(c))
+}

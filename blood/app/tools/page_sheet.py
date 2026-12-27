@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The real interface over the real scene, as one PNG at 1080x2340. See page_sheet.sh --help."""
-import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, shutil, subprocess, sys
+import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, re, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 BLOOD_DIR = HERE.parents[1]
@@ -9,7 +9,8 @@ HOME = pathlib.Path.home()
 BLOOD = os.environ.get("OPAGENT_BLOOD", str(HOME / ".local/opt/blood-0.0.23/blood"))
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
-KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5, "voyage": 6}
+# Each look and its scene's number, from the theme table.
+KINDS = {w: int(k) for w, k in re.findall(r'wire: "([a-z]+)", kind: (\d+)', (BLOOD_DIR / "kit/themes.blood").read_text())}
 PAGES = ["home", "sessions", "apps", "settings", "search", "day", "feed", "health", "pet"]
 PETS = ["none", "bloody"]
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
@@ -232,9 +233,9 @@ def render(o, viewer, scene_render, conf, out, tag):
                 told[what] = [float(v) for v in values]
     s = told["stage"]
     stage = (f"clock={s[0]},{s[1]},{s[2]},{s[3]} digits={digits(int(s[4]))} views={s[5]},{s[6]},{s[7]},{s[8]} "
-             f"text={s[9]} needs={int(s[10])} weather={int(s[12])} night={int(s[13])}")
+             f"text={s[9]} needs={int(s[10])} weather={int(s[12])} night={int(s[13])} charge={s[14]} charging={int(s[15])}")
     for i in range(int(s[11])):
-        x, y, w, h, weight, kind = s[14 + i * 6:20 + i * 6]
+        x, y, w, h, weight, kind = s[16 + i * 6:22 + i * 6]
         stage += f" mark={int(kind)},{x},{y},{w},{h},{weight}"
     p = told.get("panels", [])
     env = dict(os.environ, STAGE=stage, KIND=str(KINDS[o.look]), LAMPS=str(o.agents))

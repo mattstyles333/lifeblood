@@ -16,7 +16,6 @@ enum { SIGNAL_POINTS = 36000, SIGNAL_PULSES = 8 };
 typedef struct SignalPoint { float x, z, seed; } SignalPoint;
 
 // Mirrors `Handover` in ../handover.blood.
-enum { SCENE_KINDS = 7 };
 #define SCENE_NONE 0xffffffffu
 #define SCENE_STILL 0xfffffffeu
 typedef struct SceneHandover {
@@ -89,7 +88,7 @@ uint32_t scene_world_stage_bake(uint32_t kind, uint32_t seed, uint8_t *rgba, siz
 uint32_t scene_world_stage_frame(SceneWorld *world, uint32_t kind, uint32_t width, uint32_t height,
     const StagePet *pet, StageFrame *out);
 
-_Static_assert(sizeof(OpagentStage) == 344 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1536 && sizeof(StagePet) == 48,
+_Static_assert(sizeof(OpagentStage) == 352 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1536 && sizeof(StagePet) == 48,
     "layout shared with Blood");
 _Static_assert(sizeof(SceneVertex) == 32 && sizeof(OpagentSceneState) == 52, "layout shared with Blood");
 _Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 16384 && sizeof(SceneFrame) == 304 && sizeof(SignalFrame) == 768, "layout shared with Blood");

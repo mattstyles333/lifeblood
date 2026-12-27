@@ -154,7 +154,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     // Paper is the exception: what shows through turns it grey, so a light look lays its own ground over the scene. Most
     // of it: the paper stays as on its Home, and what stands on it goes quiet.
     let paper = if look.stage is .Strand { PAPER_STRAND } else { PAPER }
-    let under = if !scene { look.ground } else { ui.Color.clear() }
+    let under = if !scene { look.ground } else if look.stage is .Place { look.ground.with_alpha(look.at.search_dark) } else { ui.Color.clear() }
     let ground = v.style(ui.Style { bg: .Some(under), transition: .Snap })
     v.rect("ground", ui.Box { w: .Fill, h: .Fill, style: ground })
     let at = s.at()
