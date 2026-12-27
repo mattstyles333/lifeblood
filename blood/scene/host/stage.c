@@ -17,6 +17,9 @@ typedef struct StageShader {
 } StageShader;
 
 #include "cast_spv.h"
+#include "clockwork_spv.h"
+#include "baked.h"
+#include "digits_clockwork.h"
 #include "digits_cast.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
@@ -24,16 +27,25 @@ typedef struct StageShader {
 #include "voyage_spv.h"
 #include "workshop_spv.h"
 
+// A theme's baked picture, as its packer wrote it (host/baked.h).
+#pragma clang diagnostic ignored "-Wc23-extensions"
+static const uint8_t CLOCKWORK_ART[] = {
+#embed "clockwork_art.bin"
+};
+
 static const struct {
     const StageShader *shaders;
     const uint8_t *digits;
     uint32_t digits_w, digits_h;
+    const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
+    size_t art_size;
 } KINDS[STAGE_KINDS] = {
-    { SHADERS_STRAND, DIGITS_STRAND, DIGITS_STRAND_W, DIGITS_STRAND_H },
-    { SHADERS_CAST, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
-    { SHADERS_WORKSHOP, DIGITS_WORKSHOP, DIGITS_WORKSHOP_W, DIGITS_WORKSHOP_H },
+    { SHADERS_STRAND, DIGITS_STRAND, DIGITS_STRAND_W, DIGITS_STRAND_H, NULL, 0 },
+    { SHADERS_CAST, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H, NULL, 0 },
+    { SHADERS_WORKSHOP, DIGITS_WORKSHOP, DIGITS_WORKSHOP_W, DIGITS_WORKSHOP_H, NULL, 0 },
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
-    { SHADERS_VOYAGE, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },
+    { SHADERS_VOYAGE, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H, NULL, 0 },
+    { SHADERS_CLOCKWORK, DIGITS_CLOCKWORK, DIGITS_CLOCKWORK_W, DIGITS_CLOCKWORK_H, CLOCKWORK_ART, sizeof(CLOCKWORK_ART) },
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -245,6 +257,9 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
     memset(to + offsets[1], 0, baked);
+    if (KINDS[kind - SCENE_STRAND].art)
+        return baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, to + offsets[1], plan->tex_w,
+            plan->tex_h);
     return !plan->tex_w || maps_late(g, kind)
         || scene_world_stage_bake(kind, kind == SCENE_VOYAGE ? MAPS_SEED : g->seed, to + offsets[1], baked);
 }
