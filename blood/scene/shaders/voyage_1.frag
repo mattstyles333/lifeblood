@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "voyage.glsl"
 
-// The time as blocks of moon rock under the same sun, carved ahead in `../voyage_bake.blood`: a frame only lights them.
+// The time as blocks of moon rock under the same sun, traced ahead by `../tools/voyage_rock.py`: a frame only lights them.
 // A new minute: the old figure breaks into stones that drop, the new one gathers.
 layout(location = 0) in vec2 at;
 layout(location = 1) flat in int quad;
@@ -11,10 +11,11 @@ layout(location = 0) out vec4 colour;
 
 const vec2 CELLS = vec2(384.0, 376.0);
 
-// Figure `d` at `q` of its cell: slopes, tone, and how far outside the block in cell pixels.
+// Figure `d` at `q` of its cell: slopes, tone, and how far outside the block in cell pixels. The sheet keeps the cells
+// at three quarters of that size.
 vec4 carved(int d, vec2 q) {
     if (d > 9 || any(lessThan(q, vec2(1.0))) || any(greaterThan(q, CELLS - 1.0))) return vec4(0.5, 0.5, 0.0, 24.0);
-    vec4 t = textureLod(baked, (vec2(float(d % 5), float(d / 5)) * CELLS + vec2(0.0, 768.0) + q) / VTEX, 0.0);
+    vec4 t = textureLod(baked, (vec2(float(d % 5), float(d / 5)) * CELLS * 0.75 + vec2(1536.0, 768.0) + q * 0.75) / VTEX, 0.0);
     return vec4(t.rgb, (0.5 - t.a) * 48.0);
 }
 
@@ -23,7 +24,7 @@ void main() {
     vec3 l = SUN, sun = sunlight();
     // The key stands on the sun's side, and always far enough round to the front for the faces to be read.
     float side = clamp(l.x * 3.0, -1.0, 1.0);
-    vec3 key = normalize(vec3(side * 0.72, 0.52 + 0.25 * max(l.y, 0.0), 0.50));
+    vec3 key = normalize(vec3(side * 0.82, 0.50 + 0.25 * max(l.y, 0.0), 0.34));
     // Gone under the drawer: its names have the page.
     float dim = 1.0 - smoothstep(0.05, 0.75, f.views.z);
     if (dim <= 0.0) discard;
@@ -32,10 +33,9 @@ void main() {
         float d = length(p), cover = clamp((1.0 - d) * place.z + 0.5, 0.0, 1.0);
         if (cover <= 0.0) discard;
         vec3 n = vec3(p, sqrt(max(1.0 - d * d, 0.0)));
-        vec4 t = chart(MOON_SMALL, p * vec2(0.11, 0.22) + place.w * 0.4 + 0.2);
-        vec2 slope = (t.ba - 0.5) / 0.34;
-        n = normalize(n - vec3(slope, 0.0) * 0.45);
-        vec3 lin = vec3(1.0, 0.90, 0.76) * t.r * (sun * max(dot(n, key), 0.0) * 2.0 + 0.05);
+        vec3 t = chart(MOON_SMALL, p * vec2(0.09, 0.18) + place.w * 0.4 + 0.2).rgb;
+        n = normalize(n - vec3((t.gb - 0.5) / 0.34, 0.0) * 0.9);
+        vec3 lin = vec3(1.0, 0.95, 0.86) * t.r * t.r * (sun * max(dot(n, key), 0.0) * 4.0 + 0.02);
         colour = vec4(shown(lin), 1.0) * cover * dim;
         return;
     }
@@ -72,24 +72,21 @@ void main() {
     if (cover > 0.0) {
         vec2 nxy = t.xy * 2.0 - 1.0;
         nxy = sign(nxy) * max(abs(nxy) - 0.004, 0.0);
-        vec3 n = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.04)));
-        n = normalize(n);
-        float face = smoothstep(0.34, 0.75, n.z);
+        vec3 n = normalize(vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.04))));
+        float face = smoothstep(0.55, 0.90, n.z);
         float diffuse = max(dot(n, key), 0.0);
-        // Grain finer than the carving, and the warmth of the sun falling off across the whole time.
-        vec4 g = land(px / f.screen.x * 2.4);
-        float grain = 0.95 + 0.10 * g.a + (g.g - 0.5) * 0.10;
+        // Stone in hard sunlight: what the sun finds is pale, what it does not is nearly black.
         vec2 whole = (px - f.clock.xy * f.screen.xy) / (f.clock.zw * f.screen.xy);
-        float fall = 1.30 - 0.80 * clamp(distance(whole, vec2(side > 0.0 ? 1.0 : 0.0, 0.0)) * 0.80, 0.0, 1.0);
-        vec3 rock = mix(vec3(0.50, 0.33, 0.20), vec3(0.66, 0.53, 0.40), land(px / f.screen.x * 0.9 + 0.3).b);
-        vec3 albedo = rock * t.z * grain;
-        vec3 lin = albedo * (sun * diffuse * diffuse * 2.5 * fall + vec3(0.040, 0.033, 0.032));
-        // Faces keep enough light to read at every hour.
-        lin = max(lin, vec3(0.11, 0.090, 0.070) * face * (0.4 + t.z));
-        // A warm edge on the sides that look at the sun.
-        lin += sun * albedo * (1.0 - face) * pow(max(dot(normalize(n.xy + 1e-4), normalize(key.xy)), 0.0), 3.0) * 0.55 * fall;
-        lin *= 1.0 - 0.74 * thrown;
-        out_colour = vec4(shown(lin), 1.0) * cover + out_colour * (1.0 - cover);
+        float fall = 1.18 - 0.42 * clamp(distance(whole, vec2(side > 0.0 ? 1.0 : 0.0, 0.0)) * 0.80, 0.0, 1.0);
+        vec3 albedo = vec3(1.02, 0.95, 0.84) * pow(t.z, 1.5);
+        vec3 lin = albedo * (mix(vec3(1.0), sun, 0.6) * pow(diffuse, 2.0) * 10.0 * fall + vec3(0.006, 0.007, 0.010));
+        // The faces keep enough to read at every hour.
+        lin = max(lin, albedo * 0.46 * face);
+        // The chipped edges that look at the sun catch it.
+        float rim = smoothstep(7.0, 0.5, -t.w);
+        lin += sun * albedo * rim * pow(max(dot(normalize(n.xy + 1e-4), normalize(key.xy)), 0.0), 2.0) * 3.6 * fall;
+        lin *= 1.0 - 0.6 * thrown;
+        out_colour = vec4(shown(lin * (1.0 + lin * 0.2) / (1.0 + lin * 0.6)), 1.0) * cover + out_colour * (1.0 - cover);
     }
     if (out_colour.a <= 0.003) discard;
     colour = out_colour * dim;

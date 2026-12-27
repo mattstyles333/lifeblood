@@ -25,12 +25,13 @@ float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
 vec4 to_clip(vec2 px) { return vec4(px.x / f.screen.x * 2.0 - 1.0, 1.0 - px.y / f.screen.y * 2.0, 0.0, 1.0); }
 
 // The maps of the one texture, as `../voyage_bake.blood` lays them: a place in pixels and a size.
-const vec2 VTEX = vec2(2048.0, 2048.0);
-const vec4 GIANT = vec4(0.0, 0.0, 1536.0, 768.0), MOONS = vec4(0.0, 1536.0, 1024.0, 512.0), OCEANS = vec4(1024.0, 1536.0, 1024.0, 512.0);
-const vec4 NOISES = vec4(1536.0, 0.0, 512.0, 512.0), SUNS = vec4(1536.0, 512.0, 256.0, 256.0), RINGS = vec4(0.0, 1520.0, 1024.0, 16.0);
-const vec4 MOON_SMALL = vec4(1792.0, 640.0, 256.0, 128.0), OCEAN_SMALL = vec4(1792.0, 512.0, 256.0, 128.0);
+const vec2 VTEX = vec2(3072.0, 2064.0);
+// The moon's tone lies in the giant's fourth channel.
+const vec4 GIANT = vec4(0.0, 0.0, 1536.0, 768.0), RUSTS = vec4(1536.0, 0.0, 1536.0, 768.0), OCEANS = vec4(0.0, 768.0, 1536.0, 768.0);
+const vec4 MOON_SMALL = vec4(512.0, 1536.0, 1024.0, 512.0), NOISES = vec4(0.0, 1536.0, 512.0, 512.0), SUNS = vec4(1536.0, 1536.0, 256.0, 256.0);
+const vec4 OCEAN_SMALL = vec4(1792.0, 1536.0, 256.0, 128.0), RUST_SMALL = vec4(1792.0, 1664.0, 256.0, 128.0), RINGS = vec4(0.0, 2048.0, 1024.0, 16.0);
 // The host shows the first frames before the maps are made; until then this texel is black.
-#define MAPS (texelFetch(baked, ivec2(1100, 1528), 0).a > 0.5)
+#define MAPS (texelFetch(baked, ivec2(2600, 2056), 0).a > 0.5)
 
 // Map `m` at `uv`, which goes round.
 vec4 chart(vec4 m, vec2 uv) {

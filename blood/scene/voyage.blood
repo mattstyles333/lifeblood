@@ -33,7 +33,7 @@ priv const PALE_BANDS: u32 = 6
 /// One world in the picture: its place and radius in pixels.
 @repr(C)
 @derive(Copy)
-struct Orb { x: f32 = 0.0, y: f32 = 0.0, r: f32 = 0.0, kind: u32 = 0, seed: f32 = 0.0, tilt: f32 = 0.0, ring: f32 = 0.0, here: f32 = 0.0, depth: f32 = 0.0 }
+struct Orb { x: f32 = 0.0, y: f32 = 0.0, r: f32 = 0.0, kind: u32 = 0, seed: f32 = 0.0, tilt: f32 = 0.0, ring: f32 = 0.0, here: f32 = 0.0, depth: f32 = 0.0, spin: f32 = 0.0 }
 
 /// What Voyage remembers between frames.
 @repr(C)
@@ -95,7 +95,7 @@ pub fn world_voyage_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 
     let tall = height.to_f32()
     let ship = voyage_view(w.voyage, w.boards, w.pointer_x.x, w.pointer_y.x, wide, tall).ship
     // The seat of the model, turned as `shaders/voyage_2.frag` turns it.
-    let yaw = -0.45 - 0.75 * w.boards.needs.x
+    let yaw = -0.36 - 0.14 * w.boards.needs.x
     let (cy, sy) = (std.f32.cos(yaw), std.f32.sin(yaw))
     let (cp, sp) = (std.f32.cos(0.22), std.f32.sin(0.22))
     let (cr, sr) = (std.f32.cos(ship.w), std.f32.sin(ship.w))
@@ -129,9 +129,9 @@ fn voyage_view(k: Voyage, b: Boards, lean_x: f32, lean_y: f32, w: f32, h: f32) -
     let away = std.num.clamp(b.views[2].x + b.views[3].x, 0.0, 1.0)
     let all = std.num.max(home + sessions + away, 0.001)
     // Home: over the figures' foot. Sessions: small and far, high up. Apps and the rest: out of the way.
-    let x = (0.52 * home + 0.80 * sessions + 0.86 * away) / all
-    let y = (0.368 * home + 0.085 * sessions + 0.055 * away) / all
-    let size = (0.168 * home + 0.072 * sessions + 0.055 * away) / all
+    let x = (0.57 * home + 0.80 * sessions + 0.86 * away) / all
+    let y = (0.376 * home + 0.085 * sessions + 0.055 * away) / all
+    let size = (0.21 * home + 0.072 * sessions + 0.055 * away) / all
     let cx = x * w
     let cy = y * h
     // Asked: it comes down to wait just above the question.
@@ -176,27 +176,27 @@ priv fn pass_of(k: Voyage, period: f64, lag: f64) -> (u64, f32) {
 
 priv fn picked(whole: u64, lane: u32) -> u32 { (whole & 0xffffffu64).to_u32().wrapping_mul(2654435761u32) ^ lane.wrapping_mul(668265263u32) }
 
-/// The great world of pass `whole`: mostly out of the picture, low on the right, its top below the figures. `through`
-/// is how far it is through its stay.
+/// The great world of pass `whole`: mostly out of the picture, low on the right, its top below the figures. Four take
+/// turns: the ringed giant, the rust world, the ocean world and a grey cratered one. `through` is how far it is
+/// through its stay, over which it turns a little.
 priv fn great(whole: u64, through: f32, w: f32, h: f32) -> Orb {
     let p = picked(whole, 1u32)
-    // Turn and turn about, so that two in a row are never alike.
-    let c = chance(p.wrapping_add(7u32))
-    let kind = if (whole & 1u64) == 0 { if c < 0.72 { BANDS } else { PALE_BANDS } } else if c < 0.45 { OCEAN } else if c < 0.75 { RUST } else { ICE }
-    let ringed = kind == BANDS || kind == PALE_BANDS || kind == ICE && chance(p.wrapping_add(8u32)) < 0.7
-    // The day its stay began picks the side it stands on, its size and how high it comes, so that no two days look
-    // alike and nothing jumps at midnight.
+    let turn = whole & 3u64
+    let kind = if turn == 0 { if chance(p.wrapping_add(7u32)) < 0.8 { BANDS } else { PALE_BANDS } }
+        else if turn == 1 { RUST } else if turn == 2 { OCEAN } else { ICE }
+    let ringed = kind == BANDS || kind == PALE_BANDS
+    // The day its stay began picks its size and how high it comes, so that no two days look alike and nothing jumps
+    // at midnight.
     let began = std.num.max((whole.to_f64() - 0.37) * GREAT_PASS / 86400.0, 0.0).to_u64()
     let d = picked(began, 11u32)
-    let left = chance(d) < 0.45
-    let r = w * (0.86 + 0.40 * chance(d.wrapping_add(1u32))) * (0.95 + 0.10 * chance(p.wrapping_add(2u32))) * (0.96 + 0.08 * through)
-    let top = h * (0.375 + 0.095 * chance(d.wrapping_add(2u32)) + 0.015 * chance(p.wrapping_add(3u32)))
-    let across = 0.12 * chance(p.wrapping_add(4u32))
+    let r = w * (1.16 + 0.10 * chance(d.wrapping_add(1u32))) * (0.98 + 0.04 * chance(p.wrapping_add(2u32))) * (0.98 + 0.04 * through)
+    let top = h * (0.572 + 0.020 * chance(d.wrapping_add(2u32)) + 0.008 * chance(p.wrapping_add(3u32)))
     Orb {
-        x: w * (if left { 0.10 + across + 0.05 * through } else { 1.06 + across - 0.05 * through })
+        x: w * (1.18 + 0.05 * chance(p.wrapping_add(4u32)) - 0.04 * through)
         y: top + r, r, kind
         seed: chance(p.wrapping_add(5u32)) * 7.0
-        tilt: (-0.44 + 0.14 * chance(p.wrapping_add(6u32))) * (if left { -1.0 } else { 1.0 })
+        spin: (through - 0.5) * 0.14
+        tilt: -0.46 + 0.10 * chance(p.wrapping_add(6u32))
         ring: if ringed { 1.0 } else { 0.0 }
         here: 1.0, depth: 40.0
     }
@@ -214,9 +214,9 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 2 { continue }
         let right = (mark.x + mark.w) * w
         let room = std.num.max(w * 0.99 - right - w * 0.04, w * 0.05)
-        let r = std.num.min(if coming == 0 { w * 0.175 } else { w * 0.11 }, room * 0.5)
+        let r = std.num.min(if coming == 0 { w * 0.20 } else { w * 0.135 }, room * 0.5)
         spot[coming] = Orb {
-            x: std.num.min(right + w * 0.04 + r + (if coming == 0 { w * 0.04 } else { 0.0 }), w - r * 0.8)
+            x: std.num.max(std.num.min(right + w * 0.04 + r + (if coming == 0 { w * 0.14 } else { w * 0.06 }), w - r * 0.75), right + r)
             y: mark.y * h + 0.5 * mark.h * h, r
             kind: if coming == 0 { OCEAN } else { RUST }, seed: 1.7 + coming.to_f32() * 2.2, tilt: 0.2
             // A ring below nothing marks it for the shader: it is lit from the front, so that it reads small.
@@ -273,7 +273,7 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
     // Not while two great worlds are about.
     let alone = smoothstep(0.0, GREAT_TURN * 0.5, into - GREAT_TURN) * (1.0 - smoothstep(GREAT_PASS.to_f32() - 60.0, GREAT_PASS.to_f32(), into))
     if chance(p.wrapping_add(9u32)) < 0.75 && there * alone > 0.001 {
-        let r = w * (if sun_right { 0.070 + 0.015 * chance(p.wrapping_add(1u32)) } else { 0.20 + 0.06 * chance(p.wrapping_add(1u32)) })
+        let r = w * (if sun_right { 0.095 + 0.02 * chance(p.wrapping_add(1u32)) } else { 0.25 + 0.06 * chance(p.wrapping_add(1u32)) })
         let off = 1.0 - there * alone
         let x = if sun_right { -w * 0.01 - off * (r * 2.6) } else { w * 0.90 + off * (r * 2.6) }
         let y = h * (if sun_right { 0.447 } else { 0.092 } + 0.02 * chance(p.wrapping_add(3u32)))
@@ -294,8 +294,10 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         // It gives way where the ship comes down to it.
         let dx = spot[i].x - view.ship.x
         let dy = spot[i].y - view.ship.y
-        let clear = (dx * dx + dy * dy).sqrt() - spot[i].r - 1.2 * view.ship.z
-        orbs[n].here *= smoothstep(-0.2 * view.ship.z, 0.1 * view.ship.z, clear)
+        // Where the ship is close it is a smaller world; with no room at all it gives way.
+        let room = (dx * dx + dy * dy).sqrt() - 1.05 * view.ship.z
+        orbs[n].r = std.num.clamp(room, 1.0, spot[i].r)
+        orbs[n].here *= smoothstep(0.035 * w, 0.075 * w, room)
         n += 1
     }
     if coming > 0 { road = V4 { x: spot[0].x - spot[0].r * 0.75, y: spot[0].y - spot[0].r * 0.75, z: std.num.min(spot[0].here * 0.5, 1.0) * home, w: 0.0 } }
@@ -344,7 +346,7 @@ fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFr
     let n = k.worlds(b, view, w, h, mut orbs, mut road)
     for i in 0..n {
         let o = orbs[i]
-        out.own[i * 2] = V4 { x: o.x, y: o.y, z: std.num.max(o.r, 1.0), w: o.kind.to_f32() }
+        out.own[i * 2] = V4 { x: o.x, y: o.y, z: std.num.max(o.r, 1.0), w: o.kind.to_f32() + o.spin }
         out.own[i * 2 + 1] = V4 { x: o.seed, y: o.tilt, z: o.ring, w: o.here }
     }
     let working = std.num.min(std.num.max(state.agents, counted(b, KIND_WORKING)), 5u32)

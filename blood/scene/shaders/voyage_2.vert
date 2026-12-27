@@ -8,18 +8,18 @@ layout(location = 0) out vec2 at;          // model units from the ship's middle
 layout(location = 1) flat out vec4 pose;   // yaw, pitch, roll, pixels a unit
 layout(location = 2) flat out int quad;
 
-const vec2 FORM[5] = vec2[](vec2(-1.60, -0.80), vec2(-2.15, -0.45), vec2(-1.20, -1.30), vec2(-2.30, -1.15), vec2(-1.85, 0.55));
+const vec2 FORM[5] = vec2[](vec2(-1.60, -0.80), vec2(-2.25, -1.20), vec2(-1.20, -1.30), vec2(-1.75, -1.60), vec2(-1.85, 0.55));
 
 void main() {
     int id = gl_VertexIndex / 6;
     int which = min(id, 6); // 7 is our own again
     vec2 centre = SHIP.xy;
-    float unit = SHIP.z, yaw = -0.45 - 0.75 * f.mood.x, roll = SHIP.w;
+    float unit = SHIP.z, yaw = -0.36 - 0.14 * f.mood.x, roll = SHIP.w;
     if (which < 6) {
         unit = SHIP.z * 0.22;
         yaw = -0.30;
         float t = f.screen.z, n = float(id);
-        centre = SHIP.xy + FORM[id % 5] * SHIP.z + vec2(sin(t * 0.69988 + n * 2.1), sin(t * 0.90059 + n * 1.3)) * SHIP.z * 0.06;
+        centre = SHIP.xy + FORM[id % 5] * SHIP.z * 0.86 + vec2(sin(t * 0.69988 + n * 2.1), sin(t * 0.90059 + n * 1.3)) * SHIP.z * 0.06;
         roll = SHIP.w * 0.7 + 0.04 * sin(t * 0.60039 + n);
         centre.x = max(centre.x, unit * 1.8); // the formation never leaves the picture
         // A working mark's box is words: the escort flies just before them, or after them where they start at the edge.
@@ -36,9 +36,17 @@ void main() {
                 unit = min(unit, box.z * 0.40);
                 across = box.x + box.z * 0.5;
             }
-            centre = vec2(across, box.y + box.w * 0.5) + vec2(0.0, sin(t * 0.90059 + n * 1.3)) * unit * 0.1;
+            float middle = box.y + box.w * 0.5;
+            // Where that would be under our own ship, they fly side by side over the words instead.
+            if (across + unit * 1.8 > SHIP.x - SHIP.z * 1.45 && abs(middle - SHIP.y) < SHIP.z * 1.2) {
+                across = box.x + unit * (1.6 + 3.8 * float(id));
+                middle = box.y - unit * 1.4;
+            }
+            centre = vec2(across, middle) + vec2(0.0, sin(t * 0.90059 + n * 1.3)) * unit * 0.1;
             unit *= smoothstep(0.0, 1.0, f.kinds[i].y);
         }
+        // Never over the figures: at large text they reach down to where the formation flies.
+        if (found <= id && f.clock.w > 0.0) centre.y = max(centre.y, (f.clock.y + f.clock.w) * f.screen.y + unit * 1.3);
         if (id == 5) {
             float k = f.own[12].x;
             centre = SHIP.xy + FORM[1] * SHIP.z + vec2(-k * k * 1.2, -k * k * 2.6 - k * 0.3) * f.screen.x * 0.5;
