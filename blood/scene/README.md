@@ -467,6 +467,12 @@ wind, music playing, its slow phase; `tune` = the artwork's colour (linear, lumi
 eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
 what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
 
+Cast in rain: beads and runs on the figures' glass that refract what is behind them (only on the glass), a colder window,
+a darker wine, rain seen where the window's light falls, and a wet floor with rings and a long broken mirror. In music:
+the liquid turns amber whatever the artwork's colour, a slow long wave runs through the figures, caustics cross the glass
+and floor, and what is asked stays red. With reduced motion the music changes colour only. The floor stays dark under the
+words.
+
 Cast uses all of them, Inside the music alone. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
 
 | Look | Rain | Snow, cloud, fog, sun | Music |
