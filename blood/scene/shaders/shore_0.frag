@@ -255,14 +255,15 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
 // Foam: a lace of white that rides the wash's front, thick and full of bubbles at its beach edge and opening into thin
 // threads with dark water between them behind it. The net is in the wave tile's third channel; the bubbles are the path
 // traced ones (tools/shore_scene.py), seen as the camera saw them with the front at rest.
-vec4 foam(vec2 g, float s, float shift, float light) {
+vec4 foam(vec2 g, float s, float lies, float shift, float light) {
     if (s < -0.02) return vec4(0.0);
     float y = FOAM_REST + s;
     float row = HORIZON + FOCAL * EYE / y;
     vec4 t = vec4(0.5);
     if (row > FOAM_ROWS.x + 1.0 && row < FOAM_ROWS.y - 1.0)
         t = at(vec2(folded(540.0 + FOCAL * (g.x + shift) / y), FOAM_Y + row - FOAM_ROWS.x));
-    vec2 w = vec2(g.x + shift, s);
+    // the lace lies by the wash's own front, so that the minute's tongue does not drag it out of shape
+    vec2 w = vec2(g.x + shift, lies);
     float d = tile(WAVE_AT, w * vec2(170.0, 66.0) + vec2(5.0 * (noise(w * vec2(6.0, 3.0)) - 0.5), 0.0)).b;
     d += 0.07 * (noise(w * vec2(10.0, 7.0)) - 0.5) + 0.05 * (noise(w * vec2(38.0, 26.0)) - 0.5);
     float patchy = noise(w * vec2(2.1, 2.6) + 5.0);
@@ -525,7 +526,7 @@ void main() {
         }
         {
             float cyc = floor(TIME / CYCLE);
-            vec4 fo = foam(g, g.y - front, 0.9 * (hash(vec2(mod(cyc, 97.0), 2.0)) - 0.5), light);
+            vec4 fo = foam(g, g.y - front, g.y - edge, 0.9 * (hash(vec2(mod(cyc, 97.0), 2.0)) - 0.5), light);
             c = mix(c, fo.rgb, fo.a * (1.0 - pooled));
         }
         // the sea's far edge takes the air's colour

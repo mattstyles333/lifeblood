@@ -35,6 +35,12 @@ fn Shore.advance(mut s: Shore, state: State, b: Boards, dt: f32) {
     s.age = std.num.min(s.age + dt, SHORE_MINUTE)
 }
 
+/// After a rest the time stands there as it is: no wave for minutes nobody watched.
+fn Shore.wake(mut s: Shore) {
+    s.now = -1.0
+    s.age = SHORE_MINUTE
+}
+
 /// The still picture for calm, and the state to be shown again from.
 fn Shore.settle(mut s: Shore, state: State, b: Boards) {
     s = Shore.new()
