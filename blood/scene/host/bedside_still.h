@@ -45,6 +45,12 @@ static const OpagentBedside OPAGENT_BEDSIDES[] = {
         0.200f, 0.454f, 0.232f, 0.370f, 0.432f, 0.052f, 0.885f },
     { SCENE_VOYAGE, 0.039f, 0.085f, 0.922f, 0.155f, 0.000f, 0.055f, 1.000f, 0.248f,
         0.065f, 0.246f, 0.082f, 0.233f, 0.295f, 0.052f, 0.885f },
+    { SCENE_CITY, 0.030f, 0.050f, 0.940f, 0.550f, 0.000f, 0.110f, 1.000f, 0.420f,
+        0.120f, 0.418f, 0.171f, 0.323f, 0.396f, 0.052f, 0.885f },
+    { SCENE_HIVE, 0.030f, 0.030f, 0.940f, 0.545f, 0.000f, 0.120f, 1.000f, 0.500f,
+        0.135f, 0.500f, 0.206f, 0.406f, 0.478f, 0.052f, 0.885f },
+    { SCENE_SHORE, 0.030f, 0.295f, 0.940f, 0.210f, 0.000f, 0.270f, 1.000f, 0.540f,
+        0.278f, 0.540f, 0.323f, 0.466f, 0.518f, 0.052f, 0.885f },
 };
 
 // The row for `kind`, or NULL: such a look has no picture of this sort.
@@ -186,7 +192,8 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
     const int brightest = bedside_top(figure), top = b->kind == SCENE_NIXIE ? brightest * 11 / 20
         : b->kind == SCENE_ICE ? brightest * 7 / 10 : brightest;
     // Desert's night sky would stand behind its figures as a slab: more of it is taken for black.
-    const float black = b->kind == SCENE_DESERT ? 0.22f : BEDSIDE_BLACK;
+    // Honeycomb keeps only a hint of its empty comb the same way.
+    const float black = b->kind == SCENE_DESERT ? 0.22f : b->kind == SCENE_HIVE ? 0.24f : BEDSIDE_BLACK;
     // The black point: over the haze, and as much higher as it takes to leave the window dark.
     int floor_at = 255;
     for (size_t lit = 0; floor_at > (int)((float)top * black) && floor_at > 8
@@ -203,8 +210,9 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
     }
     // Nixie's cages are left dim, not lifted.
     const float gamma = b->kind == SCENE_NIXIE ? 1.15f : BEDSIDE_GAMMA;
-    // and its glow over the mesh is not a filled figure.
-    const float fill = b->kind == SCENE_NIXIE ? 1.0f : BEDSIDE_FILL;
+    // and its glow over the mesh is not a filled figure. Honey, water and lamps have no lit edge: they stay filled.
+    const float fill = b->kind == SCENE_NIXIE ? 1.0f
+        : b->kind == SCENE_HIVE || b->kind == SCENE_SHORE || b->kind == SCENE_CITY ? 0.75f : BEDSIDE_FILL;
     uint8_t curve[256];
     for (int i = 0; i < 256; i++) {
         const float t = fmaxf(((float)i - (float)floor_at) / fmaxf((float)(top - floor_at), 1.0f), 0.0f);

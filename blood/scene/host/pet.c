@@ -75,6 +75,7 @@ static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, co
     const bool ok = modules[0] && modules[1]
         && g->CreateGraphicsPipelines(g->device, g->cache, 1, &info, NULL, &made) == VK_SUCCESS;
     if (ok) *out = made;
+    if (ok) g->built = true; // the cache is written again, however late in the app's life this came
     for (uint32_t i = 0; i < 2; i++)
         if (modules[i]) g->DestroyShaderModule(g->device, modules[i], NULL);
     return ok;

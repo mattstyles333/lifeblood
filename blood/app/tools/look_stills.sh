@@ -13,7 +13,7 @@
 #
 # look is a wire name in kit/themes.blood (or voyage-seat); none named means all the seven first ones. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
-# always this tree's. With none named it also makes auto.webp ("Day and night"): Cast's picture.
+# always this tree's. "Day and night" shows cast.webp.
 set -eu
 # Voyage's sky goes by the date and the second: one moment, so that a remake comes out the same.
 export VOYAGE_AT=64000
@@ -78,6 +78,10 @@ if [ "${1:-}" = --lock ]; then
     shot shore 11 0.587 0 0.527 "night=1 clock=0.03,0.55,0.94,0.20" 0.918 0.058
     shot city 20 0.917 0 0.4645 "night=1 clock=0.03,0.05,0.94,0.55" 0.872 0.037
     shot hive 21 0.917 0 0.452 "night=1" 0.915 0.050
+    # The same picture twice is kept once: LockLook.kt reads the plain look's where a variant's is not there.
+    for same in voyage-seat:voyage voyage-seat-bloody:voyage-bloody cast-night:cast; do
+        if cmp -s "$out/${same%:*}.webp" "$out/${same#*:}.webp"; then rm "$out/${same%:*}.webp"; fi
+    done
     du -cb "$out"/*.webp | tail -1
     exit 0
 fi
@@ -111,6 +115,3 @@ open(sys.argv[2], "wb").write(data.getvalue())
 print(f"{sys.argv[2].rsplit('/', 1)[1]}: {data.tell()} bytes, quality {quality}")
 PY
 done
-[ -n "$looks" ] && exit 0
-# "Day and night" wears Cast by day and by night until Strand has a dark side.
-cp "$out/cast.webp" "$out/auto.webp"

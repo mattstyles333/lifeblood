@@ -13,7 +13,7 @@ fun pipelineCache(context: Context) = File(context.cacheDir, "scene.pipelines")
  * shows. Both last until the owner taps Try again there or installs another build. A start this same process left open is no death:
  * Android may create the next activity before it stops the last one.
  *
- * Any death also throws away the scene's pipeline cache: one that passes its checksum can still crash the driver.
+ * A death of this build also throws away the scene's pipeline cache: one that passes its checksum can still crash the driver.
  *
  * Opagent's own ledger (`safemode/StartLedger.kt`) covers what this can't: a death before any activity.
  */
@@ -27,7 +27,8 @@ class StartLedger(context: Context) {
     /** What to try this time. Call once per activity start. */
     fun next(): Start {
         // Before a new build clears the marks, and before any scene opens.
-        if (prefs.getLong(OPENED, 0) != 0L && holder == null) cache.delete()
+        // Not after an update: installing kills a home on screen, and the cache still holds what the shaders built.
+        if (prefs.getLong(OPENED, 0) != 0L && holder == null && prefs.getLong(BUILD, 0) == build) cache.delete()
         if (prefs.getLong(BUILD, 0) != build) prefs.edit().clear().putLong(BUILD, build).commit()
         val openedAt = prefs.getLong(OPENED, 0)
         if (openedAt != 0L && holder == null) {

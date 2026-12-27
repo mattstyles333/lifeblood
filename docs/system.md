@@ -166,8 +166,9 @@ Outside safe mode `MainActivity` draws classic or Blood. Blood is the home when 
 - A hang in giving the scene's surface up is an ANR with the marker still set, so it counts: Android destroys the
   surface in `Activity.performStop` before `onStop` clears the marker (not on a relaunch that keeps the window).
 - The scene keeps its built GPU pipelines in `cache/scene.pipelines`, and one can crash the driver. `FaceLedger` deletes
-  the file at a start that finds the marker still set (before any scene opens), in `silentFailure` and in `choose`; an ordinary
-  start keeps it.
+  the file at a start that counts a new death or falls back (before any scene opens), in `silentFailure` and in `choose`. An
+  update, a reboot or a stop by the owner keeps it. Land's mesh is kept beside it (`scene.pipelines.land`), told apart by the
+  installed file it was worked out by.
 - The "Classic home" shortcut on Lifeblood's icon is the way back that needs nothing drawn. It saves Classic as the
   owner's choice if the phone can save it, and ends the process if Blood is loaded in it.
 - Known gap: a home that draws frames but ignores touch passes every watch. Only the shortcut gets out for good: a force stop starts the same home again.

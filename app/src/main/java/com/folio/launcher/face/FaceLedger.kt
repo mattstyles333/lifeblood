@@ -51,11 +51,12 @@ internal class FaceLedger(context: Context) {
         val exits = exits()
         // Not [read]: values that can't be read are Classic, not a first install's Blood.
         val saved = stored()
-        // A marker nothing cleared: the last start died with Blood up, and a pipeline cache can be why.
-        if (saved.open != null) dropPipelines()
         val judged = judgeStart(saved, versionCode, System.currentTimeMillis(), exits.orEmpty(), crashMarked)
             // Exits that couldn't be read aren't passed on as none: safe mode then asks for itself.
             .copy(seen = exits)
+        // A pipeline cache can be why Blood died, but only a death that counts: an update, a reboot or a stop by the
+        // owner leaves the marker too, and dropping the cache then costs a slow opening for nothing.
+        if (judged.state.deaths.any { it !in saved.deaths } || (judged.state.fallback && !saved.fallback)) dropPipelines()
         if (write(judged.state)) {
             face = chooseFace(judged.state, vulkan())
             judged
