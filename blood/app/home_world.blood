@@ -325,8 +325,6 @@ priv fn plan<Msg>(mut v: ui.View<Msg>, c: next.Ctx, words: str, detail: str, row
         }
         let fits = std.num.max<f32>((wall(c, 0) - needed(how.size, 0, how.button, how.gap)) / ask_line(how.size), 1.0)
         how.lines = std.num.min<u64>(how.lines, fits.to_u64())
-        // Smaller before any word is cut off.
-        while how.size > 14.0 && takes(mut v, look, words, how.size, wide) > how.lines { how.size -= 1.0 }
     }
     let slack = wall(c, how.coming) - needed(how.size, how.lines, how.button, how.gap)
     how.detail = !detail.is_empty() && slack >= line_h(look, look.meta) + how.gap
