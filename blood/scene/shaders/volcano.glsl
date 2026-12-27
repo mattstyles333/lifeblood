@@ -38,10 +38,11 @@ vec4 under(vec2 p) {
 float height_at(vec2 p) { return under(p).r * 0.35 - 0.10; }
 
 // ---- the figures
-// The time on one line: a figure's cell is `wide` art pixels, figures stand 0.72 of that apart, the colon 0.35.
+// The time on one line: a figure's cell is `wide` art pixels and 1.25 of that tall, figures stand 0.75 of it apart.
 struct Line { float wide, tall, left, top; };
-// The gap the colon stands in, the colon's middle and the ink of the whole time, in figure cells.
-const float GAP = 0.45, DOTS = 1.805, SPAN = 3.42;
+// The gap the colon stands in, the colon's middle, the ink of the whole time and half a stroke, in figure cells.
+const float ADVANCE = 0.78, GAP = 0.40, DOTS = 1.855, SPAN = 3.50, HALF = 0.129;
+const int LAMPS = 5;
 Line time_box() {
     vec4 c = f.clock * f.screen.xyxy * art_scale();
     Line l;
@@ -51,17 +52,41 @@ Line time_box() {
     l.top = c.y + 0.5 * (c.w - l.tall);
     return l;
 }
-float cell_left(Line l, int i) { return l.left + l.wide * (0.72 * float(i) + (i > 1 ? GAP : 0.0)); }
+float cell_left(Line l, int i) { return l.left + l.wide * (ADVANCE * float(i) + (i > 1 ? GAP : 0.0)); }
 
-// Signed distance to figure `i` of `digits`, in art pixels, positive inside. Only near its own cell.
-float figure(Line l, int i, int digits, vec2 p) {
-    vec2 at = (p - vec2(cell_left(l, i), l.top)) / vec2(l.wide, l.tall);
-    if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) return -40.0;
-    return digit_distance((digits >> (12 - 4 * i)) & 15, at) * l.wide / CELL.x + 0.006 * l.wide;
+// A place in a figure: how far inside its opening (art pixels, negative outside), how far along its stroke and across.
+// `s2`, `t2` are the same along the next nearest stroke and `w` how much of them to take, so that the flow has no seam
+// where two strokes meet.
+struct Cut { float d, s, t, s2, t2, w; };
+const Cut NOWHERE = Cut(-60.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+
+Cut figure(Line l, int i, int digits, vec2 p) {
+    vec2 at = (p - vec2(cell_left(l, i), l.top)) / l.wide;
+    if (at.x < -0.02 || at.x > 1.02 || at.y < -0.12 || at.y > 1.37) return NOWHERE;
+    int digit = (digits >> (12 - 4 * i)) & 15;
+    if (digit > 9) return NOWHERE;
+    float best = 1e9, along = 0.0, across = 0.0, next = 1e9, along2 = 0.0, across2 = 0.0;
+    for (int k = FIRST[digit]; k < FIRST[digit + 1]; k++) {
+        vec4 g = SEGMENT[k];
+        vec2 ab = g.zw - g.xy, q = at - g.xy;
+        float u = clamp(dot(q, ab) / dot(ab, ab), 0.0, 1.0);
+        vec2 off = q - ab * u;
+        // A little square at the ends, as rock breaks.
+        float d = mix(length(off), max(abs(off.x), abs(off.y)), 0.55);
+        float a_s = ALONG[k] + u * length(ab), a_t = (ab.x * q.y - ab.y * q.x) / length(ab);
+        if (d < best) {
+            next = best, along2 = along, across2 = across;
+            best = d, along = a_s, across = a_t;
+        } else if (d < next) next = d, along2 = a_s, across2 = a_t;
+    }
+    // Each figure's own stretch of the flow.
+    float w = 0.5 * smoothstep(0.025, 0.0, next - best);
+    float from = 631.0 * float(i);
+    return Cut((HALF - best) * l.wide, along * l.wide + from, across * l.wide, along2 * l.wide + from, across2 * l.wide, w);
 }
-float colon(Line l, vec2 p) {
+Cut colon(Line l, vec2 p) {
     float x = l.left + l.wide * DOTS;
-    float a = length((p - vec2(x, l.top + 0.385 * l.tall)) * vec2(1.0, 0.92));
-    float b = length((p - vec2(x + 0.01 * l.wide, l.top + 0.635 * l.tall)) * vec2(0.95, 1.0));
-    return l.wide * 0.088 - min(a, b);
+    vec2 a = p - vec2(x - 0.008 * l.wide, l.top + 0.37 * l.tall), b = p - vec2(x + 0.008 * l.wide, l.top + 0.66 * l.tall);
+    vec2 q = dot(a, a) < dot(b, b) ? a : b;
+    return Cut(l.wide * 0.125 - mix(length(q), max(abs(q.x), abs(q.y)), 0.4), q.y + 2600.0, q.x, 0.0, 0.0, 0.0);
 }

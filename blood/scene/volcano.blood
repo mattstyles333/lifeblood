@@ -48,6 +48,7 @@ fn Volcano.touch(mut k: Volcano, aspect: f32, x: f32, y: f32) {}
 fn volcano_plan(mut p: Plan) {
     p.samples = 1
     p.half_pipe = 2
+    p.pipe[0] = Pipe { blend: BLEND_OVER }
     p.tex_w = VOLCANO_TEX_W
     p.tex_h = VOLCANO_TEX_H
 }
@@ -67,4 +68,6 @@ fn Volcano.frame(k: Volcano, state: State, b: Boards, pet: Actor, mut out: Stage
     out.clear = rgb(0x000000, 1.0)
     out.half = Draw { pipe: 1, first: 0, count: 3, instances: 1 }
     out.add(0, 0, 3, 1)
+    out.add(0, 3, 3, 1)
+    out.after = 1
 }

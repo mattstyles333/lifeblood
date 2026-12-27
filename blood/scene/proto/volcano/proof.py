@@ -30,11 +30,6 @@ def swap(path, old, new):
 
 
 host = scratch / 'host' / 'stage.c'
-swap(host, '#include "digits_cast.h"\n', '''#include "digits_cast.h"
-#include "digits_volcano.h"
-''')
-swap(host, '{ SHADERS_CAST, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H },\n    { SHADERS_WORKSHOP',
-     '{ SHADERS_CAST, DIGITS_VOLCANO, DIGITS_VOLCANO_W, DIGITS_VOLCANO_H },\n    { SHADERS_WORKSHOP')
 swap(host, '// What the three share', '''// The loader of tools/clockwork_pack.py's format, as Clockwork's host has it.
 #include <zlib.h>
 #pragma clang diagnostic ignored "-Wc23-extensions"

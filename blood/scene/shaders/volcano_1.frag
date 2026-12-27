@@ -15,9 +15,9 @@ void lamp(vec3 P, vec2 p, vec2 at, float power) {
     if (dot(away, away) > 520.0 * 520.0) return;
     vec3 L = world_at(at, 0.0) + vec3(0.0, 0.0, 0.055) - P;
     float d2 = dot(L, L);
-    float e = power / (d2 + 0.0016);
+    float e = power / (d2 + 0.010);
     // Far off, the crust's own swells swallow it.
-    e *= exp(-d2 * 16.0) + 0.05 * exp(-d2 * 2.5);
+    e *= exp(-d2 * 8.0);
     toward += e * normalize(L);
     sum += e;
 }
@@ -34,15 +34,15 @@ void main() {
         int a = (now >> (12 - 4 * i)) & 15, b = (before >> (12 - 4 * i)) & 15;
         // A figure that changes hands its light from the old lamps to the new.
         float in_new = a == b ? 1.0 : smoothstep(0.15, 0.95, turn);
-        for (int k = 0; k < 6; k++) {
-            vec2 corner = vec2(cell_left(l, i), l.top), size = vec2(l.wide, l.tall);
-            if (a <= 9 && in_new > 0.0) lamp(P, p, corner + LAMP_AT[a * 6 + k] * size, in_new);
-            if (b <= 9 && in_new < 1.0) lamp(P, p, corner + LAMP_AT[b * 6 + k] * size, 1.0 - in_new);
+        vec2 corner = vec2(cell_left(l, i), l.top);
+        for (int k = 0; k < LAMPS; k++) {
+            if (a <= 9 && in_new > 0.0) lamp(P, p, corner + LAMP_AT[a * LAMPS + k] * l.wide, in_new);
+            if (b <= 9 && in_new < 1.0) lamp(P, p, corner + LAMP_AT[b * LAMPS + k] * l.wide, 1.0 - in_new);
         }
     }
     float x = l.left + l.wide * DOTS;
-    lamp(P, p, vec2(x, l.top + 0.385 * l.tall), 0.7);
-    lamp(P, p, vec2(x, l.top + 0.635 * l.tall), 0.7);
+    lamp(P, p, vec2(x, l.top + 0.37 * l.tall), 0.8);
+    lamp(P, p, vec2(x, l.top + 0.66 * l.tall), 0.8);
     if (sum <= 1e-4) { colour = vec4(0.5, 0.5, 1.0, 0.0); return; }
     vec3 dir = toward / sum;
     if (sum < 0.15) { colour = vec4(dir.xy * 0.5 + 0.5, clamp(dir.z, 0.0, 1.0), sqrt(sum / 400.0)); return; }

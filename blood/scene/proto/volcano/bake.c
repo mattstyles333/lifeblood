@@ -260,61 +260,110 @@ static void slabs(float x, float y, float rx, float ry, int count, float size, i
     }
 }
 
+// A rope of folded skin: a round bead along y = y0 + bend (x - mid)^2 + slope (x - mid), `half` wide and as good as that
+// tall, swelling and thinning, fading out at its ends.
+typedef struct Rope { float x0, x1, y0, mid, bend, slope, half; } Rope;
+static void rope(const Rope *r, int seed) {
+    int i0 = (int)((r->x0 - X0) / CELL), i1 = (int)((r->x1 - X0) / CELL);
+    if (i0 < 0) i0 = 0; if (i1 >= GW) i1 = GW - 1;
+    float soft[GW];
+    for (int i = i0; i <= i1; i++) {
+        float x = X0 + i * CELL, dx = x - r->mid;
+        float y = r->y0 + r->bend * dx * dx + r->slope * dx + 0.035f * fbm(x * 4.0f, (float)seed, seed, 3);
+        int j = (int)((y - Y0) / CELL);
+        soft[i] = j >= 0 && j < GH ? SOFT[(size_t)j * GW + i] : 0;
+    }
+    // What it rests on, with the small shapes taken out.
+    float level[GW];
+    for (int i = i0; i <= i1; i++) {
+        float sum = 0; int n = 0;
+        for (int k = i - 60; k <= i + 60; k += 4) if (k >= i0 && k <= i1) { sum += soft[k]; n++; }
+        level[i] = sum / n;
+    }
+    #pragma omp parallel for
+    for (int i = i0; i <= i1; i++) {
+        float x = X0 + i * CELL, dx = x - r->mid;
+        float yc = r->y0 + r->bend * dx * dx + r->slope * dx + 0.035f * fbm(x * 4.0f, (float)seed, seed, 3);
+        float dyc = 2 * r->bend * dx + r->slope, lean = 1.0f / sqrtf(1 + dyc * dyc);
+        float end = step3(0, 0.22f, x - r->x0) * step3(0, 0.22f, r->x1 - x);
+        float w = r->half * (0.70f + 0.62f * noise(x * 4.3f, (float)seed * 1.7f, seed + 1)) * (0.25f + 0.75f * end);
+        int j0 = (int)((yc - 2.5f * w / lean - Y0) / CELL), j1 = (int)((yc + 2.5f * w / lean - Y0) / CELL);
+        for (int j = j0 < 0 ? 0 : j0; j <= j1 && j < GH; j++) {
+            float y = Y0 + j * CELL;
+            float d = (y - yc) * lean + w * 0.12f * fbm(x * 11.0f, y * 11.0f, seed + 2, 3);
+            float q = d / w;
+            if (q <= -1.25f || q >= 1.25f) continue;
+            // Round, the near face steeper, with a soft foot.
+            float round = q > -1 && q < 1 ? powf(1.0f - q * q, 0.55f) : 0;
+            // Fine folds along it.
+            float fold = noise((d + 0.008f * fbm(x * 9.0f, y * 9.0f, seed + 3, 3)) * 150.0f, x * 7.0f, seed + 4);
+            float z = level[i] + w * 0.86f * round * end + 0.0016f * (1 - fabsf(2 * fold - 1)) * round
+                - 0.004f * (1.0f - step3(0.0f, 0.25f, 1.25f - fabsf(q)));
+            size_t c = (size_t)j * GW + i;
+            if (round > 0 && z > H[c]) { H[c] = z; GLOSS[c] = 0.78f + 0.3f * noise(x * 7.0f, y * 7.0f, seed + 5); CRACK[c] = 0; }
+        }
+    }
+}
+
 static void build(int seed) {
     #pragma omp parallel for
     for (int j = 0; j < GH; j++)
         for (int i = 0; i < GW; i++) {
             size_t c = (size_t)j * GW + i;
             float x = X0 + i * CELL, y = Y0 + j * CELL;
-            H[c] = 0.035f * fbm(x * 2.2f, y * 2.2f, seed, 3);
-            GLOSS[c] = 0.4f; CRACK[c] = 0;
+            H[c] = 0.030f * fbm(x * 2.2f, y * 2.2f, seed, 3);
+            GLOSS[c] = 0.55f; CRACK[c] = 0;
         }
     int s = seed * 100 + 1;
-    // Old ground everywhere: overlapping sheets, some roped, some smooth.
+    // The ground under the ropes: smooth swollen toes.
     rng_state = (uint32_t)seed * 7919u | 1u;
-    Lobe old[70];
-    for (int k = 0; k < 70; k++)
-        old[k] = (Lobe){ range(-1.1f, 1.1f), range(-1.0f, 1.9f), -1.57f + range(-0.9f, 0.9f), range(0.16f, 0.40f),
-            range(0.14f, 0.34f), range(0.008f, 0.020f), k % 3 != 0, range(0.022f, 0.042f), range(0.3f, 1.1f),
-            range(0.3f, 0.75f), s + k * 31 };
-    for (int k = 0; k < 70; k++) lay(&old[k]);
-    // The composition (the camera's anchor is at y 0, where the time stands). Behind it: long ropes across.
-    const Lobe set[] = {
-        // far swells
-        { -0.55f, 1.12f, -1.45f, 0.30f, 0.62f, 0.040f, 1, 0.070f, 0.55f, 0.6f, 5003 },
-        { 0.75f, 1.45f, -2.00f, 0.34f, 0.45f, 0.055f, 0, 0.045f, 0.5f, 0.4f, 5011 },
-        { 0.10f, 0.72f, -1.75f, 0.24f, 0.66f, 0.035f, 1, 0.062f, 0.9f, 0.85f, 5023 },
-        // behind the figures
-        { -0.30f, 0.34f, -1.30f, 0.20f, 0.45f, 0.028f, 1, 0.042f, 0.8f, 0.8f, 5037 },
-        { 0.42f, 0.28f, -1.95f, 0.18f, 0.36f, 0.026f, 1, 0.036f, 1.0f, 0.7f, 5041 },
-        // before them: the big fold of ropes, running to the lower right
-        { 0.14f, -0.34f, -1.02f, 0.32f, 0.56f, 0.030f, 1, 0.060f, 1.25f, 0.95f, 5059 },
-        { -0.46f, -0.52f, -2.10f, 0.28f, 0.30f, 0.036f, 1, 0.044f, 1.5f, 0.75f, 5077 },
-        { 0.50f, -0.46f, -1.50f, 0.17f, 0.22f, 0.030f, 0, 0.030f, 0.6f, 0.9f, 5081 },
-        { -0.08f, -0.70f, -1.55f, 0.22f, 0.48f, 0.026f, 1, 0.052f, 1.0f, 0.8f, 5099 },
-    };
-    for (unsigned k = 0; k < sizeof set / sizeof set[0]; k++) lay(&set[k]);
+    Lobe old[46];
+    for (int k = 0; k < 46; k++)
+        old[k] = (Lobe){ range(-1.1f, 1.1f), range(-1.0f, 1.9f), -1.57f + range(-0.9f, 0.9f), range(0.14f, 0.30f),
+            range(0.10f, 0.24f), range(0.014f, 0.030f), 0, 0.04f, 0.5f, range(0.5f, 0.8f), s + k * 31 };
+    for (int k = 0; k < 46; k++) lay(&old[k]);
+    memcpy(SOFT, H, sizeof(float) * GW * GH);
+    rng_state = (uint32_t)seed * 104729u | 1u;
+    Rope all[128];
+    int n = 0;
+    // Before the figures: one great sheet of folds, bellying toward us, thick and few.
+    for (float y = -0.235f; y > -0.95f && n < 60; ) {
+        float half = range(0.019f, 0.037f);
+        all[n++] = (Rope){ range(-1.2f, -0.55f), range(0.55f, 1.2f), y, range(0.0f, 0.16f), range(0.42f, 0.70f), range(-0.10f, 0.02f), half };
+        y -= half * range(1.55f, 2.3f);
+    }
+    // Under the time: the folds run on behind it.
+    for (float y = -0.20f; y < 0.27f && n < 96; ) {
+        float half = range(0.016f, 0.030f);
+        all[n++] = (Rope){ range(-1.2f, -0.6f), range(0.6f, 1.2f), y, range(-0.3f, 0.3f), range(0.02f, 0.30f), range(-0.10f, 0.10f), half };
+        y += half * range(1.6f, 2.4f);
+    }
+    // Behind them: folds sweeping the other way, finer the further off.
+    for (float y = 0.27f; y < 1.75f && n < 90; ) {
+        float far = clampf((y - 0.27f) / 0.9f, 0, 1);
+        float half = range(0.017f, 0.033f) * (1.0f - 0.55f * far);
+        float from = range(-1.2f, -0.3f);
+        all[n++] = (Rope){ from, from + range(0.9f, 2.0f), y, range(-0.35f, 0.35f), range(-0.34f, -0.08f), range(-0.14f, 0.14f), half };
+        y += half * range(1.5f, 2.6f);
+    }
+    // At the sides of the time, where the folds are pushed up.
+    for (int k = 0; k < 5 && n < 96; k++) {
+        all[n++] = (Rope){ -1.2f, -0.46f, 0.19f - 0.085f * k, -0.75f, -0.5f, -0.22f, range(0.017f, 0.028f) };
+    }
+    // The one he stands behind.
+    if (n < 120) all[n++] = (Rope){ -0.15f, 0.95f, -0.52f, 0.32f, 0.25f, -0.03f, 0.036f };
+    for (int k = 0; k < n; k++) rope(&all[k], 700 + k);
     slabs(0.62f, 1.20f, 0.20f, 0.22f, 40, 0.060f, 71);
-    slabs(-0.62f, 0.62f, 0.06f, 0.16f, 14, 0.035f, 73);
-    slabs(-0.50f, -0.22f, 0.04f, 0.05f, 7, 0.028f, 79);
-    slabs(0.50f, -0.20f, 0.06f, 0.04f, 9, 0.022f, 83);
-    // The finest skin: tiny blisters and grain all over, and small spines where the glass chilled.
+    // Small gas holes in the glass, in patches.
     #pragma omp parallel for
     for (int j = 0; j < GH; j++)
         for (int i = 0; i < GW; i++) {
             size_t c = (size_t)j * GW + i;
             float x = X0 + i * CELL, y = Y0 + j * CELL;
-            float grain = noise(x * 260.0f, y * 260.0f, 201);
-            float pit = step3(0.72f, 0.92f, noise(x * 130.0f, y * 130.0f, 202)) * step3(0.45f, 0.7f, noise(x * 11.0f, y * 11.0f, 203));
-            H[c] += 0.0009f * (grain - 0.5f) - 0.0022f * pit + 0.006f * fbm(x * 17.0f, y * 17.0f, 204, 3);
-            // Silvery glass in patches, matte where the skin has weathered or spalled.
-            float m = noise(x * 8.0f, y * 8.0f, 205) + 0.5f * noise(x * 27.0f, y * 27.0f, 206);
-            GLOSS[c] *= 0.45f + 0.75f * step3(0.45f, 1.0f, m);
-            GLOSS[c] *= 1.0f - 0.7f * pit;
-            float ve, id;
-            voronoi(x * 34.0f, y * 34.0f, 207, &ve, &id, NULL, NULL);
-            float hair = (1.0f - step3(0.0f, 0.05f, ve)) * step3(0.55f, 0.72f, noise(x * 10.0f, y * 10.0f, 208));
-            H[c] -= 0.0008f * hair;
+            float pit = step3(0.80f, 0.93f, noise(x * 170.0f, y * 170.0f, 202)) * step3(0.55f, 0.75f, noise(x * 11.0f, y * 11.0f, 203));
+            H[c] += 0.004f * fbm(x * 13.0f, y * 13.0f, 204, 3) - 0.0018f * pit;
+            float m = noise(x * 6.0f, y * 6.0f, 205);
+            GLOSS[c] *= (0.80f + 0.35f * step3(0.3f, 0.8f, m)) * (1.0f - 0.6f * pit);
         }
 }
 

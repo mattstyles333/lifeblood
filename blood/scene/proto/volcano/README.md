@@ -12,7 +12,7 @@ Black ropy lava at night; the time is where the crust has broken open. Not wired
 
 ```sh
 proto/volcano/proof.sh /tmp/volcano && cd /tmp/volcano/scene
-KIND=4 STAGE="clock=0.035,0.25,0.93,0.135 digits=1405 night=1" PET=0,0,0,0,0,0,0 PET_AT=0.502,0.091,0,0.855 build/render still.png
+KIND=4 STAGE="clock=0.035,0.25,0.93,0.135 digits=1405 night=1" PET=0,0,0,0,0,0,0 PET_AT=0.502,0.05,0,0.855 build/render still.png
 ```
 
 ## Sources
