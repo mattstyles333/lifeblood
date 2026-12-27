@@ -405,6 +405,54 @@ def candles(m, layers):
                 ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 3.0) * m.U)
                 layers[k].append(ob)
 
+def hive(m, layers):
+    """Warm beeswax: plates of it with a soft pale lip, and capped cells in a honeycomb over each, no two alike."""
+    wax = m.principled("beeswax", base=(0.070, 0.034, 0.008), rough=0.36, coat=0.35)
+    lip = m.principled("waxlip", base=(0.30, 0.16, 0.035), rough=0.28, coat=0.5, emit=(1.0, 0.45, 0.05), strength=0.006)
+    caps = [m.principled(f"cap{i}", base=c, rough=0.34, coat=0.4) for i, c in
+            enumerate(((0.085, 0.040, 0.008), (0.120, 0.060, 0.012), (0.060, 0.026, 0.006), (0.150, 0.080, 0.018)))]
+    for mat, scale, deep_ in [(wax, 22.0, 0.04), (lip, 30.0, 0.03)] + [(c, 26.0, 0.035) for c in caps]:
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 4.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.7
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def soft(a, _r):
+        return 1.1 * math.sin(a * 17.0 + 0.7) * math.sin(a * 5.0) + 0.4 * math.sin(a * 53.0)
+
+    zt = heights()
+    rng = random.Random(21)
+    cell = 17.0  # a cell's corner radius, points
+    for k in range(4):
+        layers[k].append(m.revolve(f"comb{k}", m.slab(RADII[k], zt[k], 14.0, 3.5, dome=0.6, dome_wide=16.0), zt[k], wax, steps=1400))
+        layers[k].append(m.revolve(f"waxlip{k}", m.slab(RADII[k], zt[k] + 3.0, 6.0, 2.8, inner=RADII[k] - 8.0, dome_wide=0.0),
+                                   zt[k] + 3.0, lip, steps=1400, wave=soft))
+        inner = RADII[k - 1] if k else 0.0
+        row = 0
+        y = 0.0
+        while y < RADII[k]:
+            x = -RADII[k] - (row % 2) * cell * 0.866
+            while x < cell:
+                r = math.hypot(x, y)
+                if inner + cell * 0.3 < r < RADII[k] - 8.0 - cell * 0.8:
+                    size = cell * rng.uniform(0.86, 0.93)
+                    high = rng.uniform(1.6, 3.0)
+                    profile = [(size, 0.0), (size * 0.93, high * 0.55), (size * 0.70, high * 0.85), (size * 0.36, high), (0.0, high * 0.94)]
+                    ob = m.revolve(f"cell{k}_{row}_{int(x)}", [(0.0, 0.0)] + profile, 0.0, caps[rng.randrange(4)], a0=30.0, a1=390.0, steps=6)
+                    ob.location = (x * m.U, y * m.U, zt[k] * m.U)
+                    layers[k].append(ob)
+                x += cell * 1.732
+            y += cell * 1.5
+            row += 1
+
+
 def nixie(m, layers):
     """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
     paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
@@ -607,6 +655,10 @@ THEMES = {
                                             (163, 31, 8, 9, (1.0, 0.52, 0.14), 20, True), (105, 50, 30, 16, (1.0, 0.60, 0.30), 1.8, False),
                                             (135, 80, 60, 10, (0.80, 0.82, 0.92), 0.3, False), (135, -30, 55, 10, (1.0, 0.50, 0.14), 1.2, False)],
                 "gleam": (255, 196, 112)},
+    "hive": {"build": hive, "lights": [(137, 40, 34, 14, (1.0, 0.66, 0.26), 6.0, False), (139, 33, 9, 8, (1.0, 0.74, 0.34), 30, True),
+                                      (163, 31, 8, 9, (1.0, 0.54, 0.12), 18, True), (105, 50, 30, 16, (1.0, 0.68, 0.36), 2.4, False),
+                                      (135, 80, 60, 10, (0.85, 0.82, 0.88), 0.4, False), (135, -30, 55, 10, (1.0, 0.54, 0.10), 1.2, False)],
+             "gleam": (255, 204, 112)},
     "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
                                          (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
                                          (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
@@ -642,6 +694,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "filings": {"face": 0.34, "band": 20.0, "dim": 0.6, "hub": 0.3},
                   "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
                   "candles": {"face": 0.36, "band": 20.0, "dim": 0.34, "hub": 0.3},
+                  "hive": {"face": 0.55, "band": 20.0, "dim": 0.45, "hub": 0.45},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
