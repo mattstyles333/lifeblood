@@ -521,9 +521,10 @@ Cast uses all of them, Inside the music alone. The others don't yet. What each s
 
 ## City (kind 20)
 
-A night flight: through a worn window a coast and its city, the time as four lit districts. All of it is generated
-here, no map data: `tools/city_land.py` (streets, lamps, figures), `tools/city_scene.py` (Blender: frame and sill),
-`tools/city_pack.py` (packs both, adds the pane's scratches). Bake order: scene, land, pack, then `tools/shaders.sh city`.
+A night flight: through a worn window a coast and its city, the time as four lit districts. The land and figures are
+NASA ISS night photographs (`docs/sources.md`): `tools/city_land.py` lays them in perspective and cuts each figure from
+Istanbul's dense streets. `tools/city_scene.py` (Blender) makes the frame and sill, `tools/city_pack.py` packs both and
+adds the pane's scratches. Bake order: scene, land, pack, then `tools/shaders.sh city`.
 `own[0]` art place, [1] lean and time, [2] [3] figures now and before, [4] seconds since the change, agents, beacon, dim,
 [5] the outer suburbs' share by battery
 (also dims the land far from the figures). A change of minute takes 1.2 s; a jump, wake or open shows the time at once.
