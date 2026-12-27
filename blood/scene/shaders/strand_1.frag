@@ -10,6 +10,11 @@ precision highp int;
 layout(location = 0) in vec2 place;
 layout(location = 1) in vec4 cross_;
 layout(location = 2) in vec3 way;
+layout(location = 3) in vec4 along; // worked out at the strip's points (strand_1.vert)
+layout(location = 4) in vec4 runs;
+layout(location = 5) in vec3 thread_at;
+layout(location = 6) in vec3 thread_on;
+layout(location = 7) in vec2 rim_on;
 layout(location = 0) out vec4 colour; // premultiplied
 
 const float FLAT = 0.28; // thickness to width
@@ -23,11 +28,12 @@ float lamp(vec3 r, vec3 square_to, vec3 toward, float thin, float from) {
 
 void main() {
     float d = cross_.x, a = cross_.y, turn = cross_.z, s = cross_.w, day = daylight();
-    float c = cos(turn), sn = sin(turn), b = a * FLAT;
+    float c = along.w, sn = runs.w, b = a * FLAT;
     float wide = sqrt(a * a * c * c + b * b * sn * sn);
     if (way.z > 0.5) {
         float soft = 0.022 + 0.01 * clamp(place.y / HIGH, 0.0, 1.0);
         float in_ = 1.0 - smoothstep(-soft, soft, abs(d) - wide);
+        if (in_ <= 0.0) discard;
         float ink = ink_at(place, PIXEL) * f.views.x;
         float alpha = day * (0.52 + 0.20 * window_light(place)) * in_ * (1.0 - ink) * smoothstep(0.0, 0.4, s) * (1.0 - smoothstep(8.6, 9.0, s));
         colour = vec4(vec3(0.02, 0.0, 0.004) * alpha, alpha);
@@ -49,23 +55,23 @@ void main() {
     vec2 across = vec2(-way.y, way.x);
     float t = TIME;
     // It was poured: slow swells along it, so that no light in it is a ruled line.
-    float swell = sin(s * 4.3 + 1.3 * sin(s * 2.1) - t * 0.45);
+    float swell = along.x;
     n2 = normalize(n2 + vec2(0.05 * swell * n2.y, 0.0));
-    vec3 n = normalize(vec3(across * n2.x, max(n2.y, 0.02)) + vec3(way.xy * 0.05 * cos(s * 6.0 - t * 0.5), 0.0));
+    vec3 n = normalize(vec3(across * n2.x, max(n2.y, 0.02)) + vec3(way.xy * 0.05 * along.y, 0.0));
     vec3 r = normalize(vec3(2.0 * n.z * n.xy, 2.0 * n.z * n.z - 1.0) + vec3(f.mood.zw * 0.25, 0.0));
     float edge = clamp(1.0 - n.z, 0.0, 1.0);
 
     // Body: black red to the heart, the light that got through burning only where there is little to cross.
     float thin = exp(-through_ / 0.012);
-    float lit_run = 0.5 + 0.5 * sin(s * 2.6 - t * 0.22 + 1.7 * sin(s * 1.1 + 0.8));
+    float lit_run = along.z;
     vec3 key = normalize(mix(vec3(-0.70, -0.35, 0.62), vec3(0.72, -0.45, 0.52), day));
     float wrap = clamp(dot(n, key), 0.0, 1.0);
     float other = clamp(dot(n, normalize(vec3(-key.x, -key.y * 0.3, 0.30))), 0.0, 1.0);
     vec3 col = vec3(0.0026, 0.0, 0.0003);
-    col += vec3(0.022, 0.0002, 0.0010) * pow(wrap, 3.0) * (0.2 + 0.8 * lit_run);
+    col += vec3(0.022, 0.0002, 0.0010) * (wrap * wrap * wrap) * (0.2 + 0.8 * lit_run);
     col += vec3(0.40, 0.0020, 0.006) * thin * (0.06 + 0.94 * lit_run * lit_run);
-    col += vec3(0.20, 0.0012, 0.005) * pow(other, 8.0) * lit_run;
-    col += vec3(0.16, 0.0008, 0.003) * pow(edge, 3.0) * (0.25 + 0.75 * lit_run);
+    col += vec3(0.20, 0.0012, 0.005) * sq(sq(sq(other))) * lit_run;
+    col += vec3(0.16, 0.0008, 0.003) * (edge * edge * edge) * (0.25 + 0.75 * lit_run);
     // By day the sun is in it: the side toward the window glows red all the way.
     col += day * (vec3(0.055, 0.0003, 0.0016) + vec3(0.30, 0.0028, 0.005) * sq(wrap) + vec3(0.14, 0.001, 0.003) * thin);
 
@@ -84,32 +90,34 @@ void main() {
         normalize(mix(vec3(0.82, -0.10, 0.25), vec3(-0.55, 0.45, 0.45), day)),
         normalize(mix(vec3(0.15, -0.75, 0.55), vec3(0.95, 0.05, 0.20), day)));
     for (int l = 0; l < 3; l++) {
-        vec3 h = normalize(lamps[l] + vec3(0.0, 0.0, 1.0));
-        float psi = atan(h.z, dot(h.xy, across) + 0.03 * swell) - turn;
-        float cu = cos(psi), su = sin(psi);
+        // cos and sin of atan(h.z, x) - turn, without the angle: only their ratio counts below
+        vec3 h = lamps[l] + vec3(0.0, 0.0, 1.0);
+        float hx = dot(h.xy, across) + 0.03 * swell * length(h);
+        float cu = hx * c + h.z * sn, su = h.z * c - hx * sn;
         vec2 at = vec2(a * a * cu, b * b * su) / sqrt(a * a * cu * cu + b * b * su * su);
         float lateral = c * at.x - sn * at.y;
         float from = d - lateral;
-        float phase = s * (4.3 + 1.1 * float(l)) + float(l) * 2.3;
-        float run = smoothstep(l == 0 ? 0.20 : 0.55, l == 0 ? 0.75 : 0.90, 0.5 + 0.5 * sin(phase - t * 0.30 + 1.9 * sin(phase * 0.43 + 1.0)));
+        float run = smoothstep(l == 0 ? 0.20 : 0.55, l == 0 ? 0.75 : 0.90, runs[l]);
         float thick = PIXEL * (0.7 + 3.2 * run) * big * (l == 0 ? 1.0 : 0.7);
-        float hair = exp(-sq(from / max(thick, PIXEL * 0.6))) * smoothstep(0.02, 0.30, run);
-        float halo_ = exp(-sq(from / (0.16 * wide + 2.0 * PIXEL)));
-        col += vec3(0.20, 0.0013, 0.005) * halo_ * (0.08 + 0.92 * run * run) * (l == 0 ? 1.0 : 0.6) * big;
-        col = mix(col, white * (l == 0 ? 0.95 : 0.55), hair * big);
+        // past four widths a gaussian adds nothing
+        float spread = 0.16 * wide + 2.0 * PIXEL;
+        if (abs(from) < 4.0 * spread)
+            col += vec3(0.20, 0.0013, 0.005) * exp(-sq(from / spread)) * (0.08 + 0.92 * run * run) * (l == 0 ? 1.0 : 0.6) * big;
+        if (abs(from) < 4.0 * max(thick, PIXEL * 0.6))
+            col = mix(col, white * (l == 0 ? 0.95 : 0.55), exp(-sq(from / max(thick, PIXEL * 0.6))) * smoothstep(0.02, 0.30, run) * big);
     }
     // Threads drawn out in the pour: fine lines of the light inside, each at its own place across the face.
     float u_face = u / a;
     for (int i = 0; i < 3; i++) {
-        float fi = float(i);
-        float at = -0.62 + 0.55 * fi + 0.12 * sin(s * 2.2 + fi * 2.0);
-        float on = smoothstep(0.30, 0.95, 0.5 + 0.5 * sin(s * (2.3 + 0.7 * fi) + fi * 4.1 - t * 0.2));
-        col += vec3(0.16, 0.0010, 0.004) * exp(-sq((u_face - at) / 0.045)) * on * big;
+        float at = thread_at[i];
+        if (abs(u_face - at) > 0.18) continue; // exp(-16): nothing
+        col += vec3(0.16, 0.0010, 0.004) * exp(-sq((u_face - at) / 0.045)) * thread_on[i] * big;
     }
     // The rims of the flat face catch a red line each; they cross where it turns over.
     for (float e = -1.0; e < 2.0; e += 2.0) {
         float from = d - e * a * c * 0.94, front = e * sn;
-        float on = smoothstep(0.20, 0.85, 0.5 + 0.5 * sin(s * 3.1 + e * 1.9 - t * 0.26 + sin(s * 6.3)));
+        if (abs(from) > 4.0 * (PIXEL * 1.6 + a * 0.025)) continue;
+        float on = rim_on[int(e * 0.5 + 0.5)];
         col += vec3(front > -0.1 ? 0.60 : 0.20, 0.0028, 0.008) * exp(-sq(from / (PIXEL * 1.6 + a * 0.025))) * on * big;
     }
 

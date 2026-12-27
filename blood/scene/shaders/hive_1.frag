@@ -18,7 +18,9 @@ vec4 full_patch(int k) { return art(vec2(float(k % 18), 0.0) * PATCH.x + vec2(0.
 
 vec4 half_patch(int k) {
     vec2 in_half = clamp(at * HALF_PATCH / PATCH, vec2(0.5), HALF_PATCH - 0.5);
-    return art(vec2(float(k % 36) * HALF_PATCH.x, HALF_Y + float(k / 36) * HALF_PATCH.y) + in_half);
+    vec2 from = k < HALF_MOST ? HALF_AT + vec2(float(k % HALF_ROW), float(k / HALF_ROW)) * HALF_PATCH
+        : HALF_REST_AT + vec2(float(k - HALF_MOST) * HALF_PATCH.x, 0.0);
+    return art(from + in_half);
 }
 
 // Honey in figure `k` when the figure is `t` of the way through draining or filling: 0 and 1 are the ends. Each cell

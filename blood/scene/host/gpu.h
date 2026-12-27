@@ -249,6 +249,7 @@ typedef struct StageGpu {
     Image seat;              // Voyage's cockpit, only while the view from the pilot's seat is on
     bool half_kept;          // Cast: the half size picture still shows `half_of`
     float half_of[HALF_INPUTS];
+    bool quiet_failed;       // its quiet variant could not be made: not tried again
 } StageGpu;
 
 typedef struct Gpu {
@@ -355,6 +356,7 @@ bool stage_maps_pending(const Gpu *gpu);          // Voyage's maps are still bei
 bool stage_maps_land(Gpu *gpu);                   // and are put on the GPU once they are: the picture has changed
 void stage_forget_passes(Gpu *gpu);
 void stage_close(Gpu *gpu);
+int stage_quiet_step(Gpu *gpu, uint32_t kind);   // the quiet variant: 1 tried, 0 nothing to do
 bool stage_targets(Gpu *gpu, uint32_t kind);     // the half size picture, and the textures bound to it
 void stage_half(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame);
 // The frame's draws: those under the pet, or with `over` its last `after`, which may follow `pet_lay`.

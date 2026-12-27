@@ -145,6 +145,26 @@ static const struct {
     BAKED(SCENE_HIVE, SHADERS_HIVE, CAST, HIVE_ART),
 };
 
+// A kind may have a quiet variant: its first pipeline with fragment constant 0 (`QUIET`) set, kept in the pass after the
+// stage's own. A frame the condition calls quiet is drawn with it once the idle step has made it (`stage_quiet_step`),
+// and until then, or should it fail, with the full one: the two give the same picture.
+enum { QUIET_PIPE = STAGE_PIPES };
+
+// What `signals` in shaders/inside_0.frag returns early on: nothing charges, runs low, plays or works (own[3] and [4]),
+// and no signal is under way (own[5..15], a slot in use has a strength above 0).
+static bool inside_quiet(const StageFrame *frame) {
+    enum { OWN = 64 }; // shaders/stage.glsl, in vec4s
+    const float *own = frame->block + 4 * OWN;
+    if (!(own[4 * 3] <= 0.0f && own[4 * 3 + 2] <= 0.0f && own[4 * 4] <= 0.0f && own[4 * 4 + 1] <= 0.0f)) return false;
+    for (uint32_t at = 5; at < 16; at++)
+        if (own[4 * at + 2] > 0.0f) return false;
+    return true;
+}
+
+typedef bool Quiet(const StageFrame *frame);
+
+static Quiet *quiet_of(uint32_t kind) { return kind == SCENE_INSIDE ? inside_quiet : NULL; }
+
 // What the three share: the layout of their textures, and the pool of their sets.
 static bool open_layouts(Gpu *g) {
     if (g->stage_descriptors) return true;
@@ -596,7 +616,7 @@ static bool open_half_pass(Gpu *g, StageGpu *s) {
     return true;
 }
 
-static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, VkPipeline *out) {
+static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, const VkSpecializationInfo *fixed, VkPipeline *out) {
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
     const StageShader *shader = &KINDS[kind - SCENE_STRAND].shaders[at];
     const StagePipe *pipe = &s->plan.pipe[at];
@@ -610,7 +630,8 @@ static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, VkPipeline *out) {
         const VkShaderModuleCreateInfo module = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
             .codeSize = sizes[made], .pCode = code[made] };
         stages[made] = (VkPipelineShaderStageCreateInfo){
-            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = stage[made], .pName = "main" };
+            .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = stage[made], .pName = "main",
+            .pSpecializationInfo = stage[made] == VK_SHADER_STAGE_FRAGMENT_BIT ? fixed : NULL };
         if (g->CreateShaderModule(g->device, &module, NULL, &stages[made].module) != VK_SUCCESS) break;
     }
     const uint32_t attributes = pipe->mesh ? s->plan.vertex_floats / 4 : 0;
@@ -684,11 +705,24 @@ bool stage_step(Gpu *g, uint32_t kind) {
     }
     for (uint32_t at = 0; at < STAGE_PIPES; at++) {
         if (!wanted[at] || p->draw[at]) continue;
-        if (!open_pipeline(g, kind, at, &p->draw[at])) return false;
+        if (!open_pipeline(g, kind, at, NULL, &p->draw[at])) return false;
         break;
     }
     p->whole = left <= 1;
     return true;
+}
+
+int stage_quiet_step(Gpu *g, uint32_t kind) {
+    if (kind < SCENE_STRAND || kind >= SCENE_STRAND + STAGE_KINDS || !quiet_of(kind)) return 0;
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    Pass *p = &g->passes[kind];
+    if (!p->whole || p->draw[QUIET_PIPE] || s->quiet_failed) return 0;
+    const VkBool32 yes = VK_TRUE;
+    const VkSpecializationMapEntry at = { 0, 0, sizeof(yes) };
+    const VkSpecializationInfo fixed = { 1, &at, sizeof(yes), &yes };
+    // A failure costs nothing but the gain: the full pipeline goes on drawing.
+    if (!open_pipeline(g, kind, 0, &fixed, &p->draw[QUIET_PIPE])) s->quiet_failed = true;
+    return 1;
 }
 
 bool stage_targets(Gpu *g, uint32_t kind) {
@@ -704,7 +738,7 @@ bool stage_targets(Gpu *g, uint32_t kind) {
 }
 
 // The draws of `list` with the pipelines of `kind`. One that asks for more than the kind has is left out.
-static void draw(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageDraw *d) {
+static void draw(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageDraw *d, bool quiet) {
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (d->pipe >= STAGE_PIPES || !g->passes[kind].draw[d->pipe] || !d->count || !d->instances) return;
     const bool mesh = s->plan.pipe[d->pipe].mesh;
@@ -713,7 +747,9 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageDraw *d) {
         const uint32_t all = indexed ? s->plan.index_count : s->plan.vertex_count;
         if (d->first > all || d->count > all - d->first) return;
     }
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[kind].draw[d->pipe]);
+    const VkPipeline *made = g->passes[kind].draw;
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        quiet && d->pipe == 0 && made[QUIET_PIPE] ? made[QUIET_PIPE] : made[d->pipe]);
     if (mesh) {
         const VkDeviceSize start = 0;
         g->CmdBindVertexBuffers(c, 0, 1, &s->vertices.buffer, &start);
@@ -792,7 +828,7 @@ void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind,
     g->CmdSetScissor(c, 0, 1, &all);
     const VkDescriptorSet sets[] = { block, s->sets[0] };
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 0, 2, sets, 0, NULL);
-    if (frame->half.pipe + 1 == s->plan.half_pipe) draw(g, c, kind, &frame->half);
+    if (frame->half.pipe + 1 == s->plan.half_pipe) draw(g, c, kind, &frame->half, false);
     g->CmdEndRenderPass(c);
 }
 
@@ -804,8 +840,10 @@ void stage_record(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kin
     // Both sets each time: the pet's pictures are laid with a layout of their own.
     const VkDescriptorSet sets[] = { block, s->sets[1] };
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 0, 2, sets, 0, NULL);
+    Quiet *const condition = quiet_of(kind);
+    const bool quiet = condition && condition(frame);
     for (uint32_t i = over ? under : 0; i < (over ? draws : under); i++) {
-        if (frame->draw[i].pipe + 1 != s->plan.half_pipe) draw(g, c, kind, &frame->draw[i]);
+        if (frame->draw[i].pipe + 1 != s->plan.half_pipe) draw(g, c, kind, &frame->draw[i], quiet);
     }
 }
 

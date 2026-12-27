@@ -36,6 +36,9 @@ LOOPS = {
     # interface's marks, both none on the desk
     "cast_0.frag": [0.3, 0.0, 0.0],
     "sky.frag": [5.0],
+    # the figures' loop (5 turns, entered only inside the figures' boxes: 15 % of the pixels), the thin lace's noises
+    # (only while a minute turns) and the boats' lamps (no agents on the desk)
+    "shore_0.frag": [0.76, 0.0, 0.0],
 }
 
 

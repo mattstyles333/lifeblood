@@ -1015,7 +1015,8 @@ uint32_t scene_host_prepare(OpagentScene *s) {
         else if (him < 0) {
             pet_failed(s);
             more = 1;
-        } else if (i == 3) gpu_cache_save(&s->gpu);
+        } else if (i == 3 && stage_quiet_step(&s->gpu, on)) more = 1; // last: it only makes the look cheaper
+        else if (i == 3) gpu_cache_save(&s->gpu);
         else if (gpu_pass_step(&s->gpu, likely[i])) more = 1;
         else { // half made is never kept
             gpu_close(&s->gpu);

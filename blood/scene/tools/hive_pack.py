@@ -18,14 +18,16 @@ import hive_layout as L  # noqa: E402
 SRC = Path(sys.argv[1])
 STEP = int(sys.argv[2]) if len(sys.argv) > 2 else 4
 ROOT = Path(__file__).resolve().parent.parent
-ATLAS_W, ATLAS_H = 4096, 2960
+ATLAS_W, ATLAS_H = 4096, 2440   # no more rows: the art is kept decoded only up to 40 MiB (host/baked.c)
 PATCH_W, PATCH_H = 223, L.PATCH_H
 HALF_W, HALF_H = 112, 260
 DIGITS = (range(3), range(10), range(6), range(10))   # which figures each slot can show
 LEFT = [int(x - PATCH_W / 2 + 0.5) for x in L.SLOTS]
-FILLED_Y, HALF_Y = 1400, 2440
+FILLED_Y = 1400
+# The half-size patches lie in the room the rest leaves: 26 a row right of the comb, the last six after the full ones.
+HALF_AT, HALF_ROW, HALF_REST_AT, HALF_MOST = (1088, 760), 26, (2460, 1920), 52
 BEE, BEE_X = 192, 1080
-ASK_AT, BATTERY_AT, DROP_AT = (1080, 600), (1200, 600), (1080, 730)
+ASK_AT, BATTERY_AT, DROP_AT = (1080, 600), (1200, 600), (2640, 580)
 
 
 def load(name):
@@ -70,11 +72,14 @@ def aux(slot, digit, filled, empty):
 atlas = np.zeros((ATLAS_H, ATLAS_W, 4), np.uint8)
 
 
-def put(x, y, part):
+def put(x, y, part, premultiply=True):
     part = np.clip(part * 255 + 0.5, 0, 255).astype(np.uint8)
     # Nothing is stored where nothing shows, and the near black is black: both pack to nothing.
     part[part[..., 3] == 0] = 0
     part[..., :3][part[..., :3].max(2) < 5] = 0
+    # Colour is stored premultiplied, so a sample between texels never fringes. The half-size patches stay as they are.
+    if premultiply:
+        part[..., :3] = (part[..., :3].astype(np.uint16) * part[..., 3:4] + 127) // 255
     h, w = part.shape[:2]
     atlas[y:y + h, x:x + w] = part
 
@@ -91,7 +96,10 @@ for slot, digits in enumerate(DIGITS):
         f, e = filled[d][:PATCH_H, cut], empties[d][:PATCH_H, cut]
         put((at % 18) * PATCH_W, FILLED_Y + (at // 18) * PATCH_H, feather(f))
         for k, part in ((at, half(feather(e))), (at + 29, half(aux(slot, d, f, e)))):
-            put((k % 36) * HALF_W, HALF_Y + (k // 36) * HALF_H, part)
+            if k < HALF_MOST:
+                put(HALF_AT[0] + (k % HALF_ROW) * HALF_W, HALF_AT[1] + (k // HALF_ROW) * HALF_H, part, False)
+            else:
+                put(HALF_REST_AT[0] + (k - HALF_MOST) * HALF_W, HALF_REST_AT[1], part, False)
         at += 1
 assert at == 29
 
@@ -144,9 +152,6 @@ put(ASK_AT[0], ASK_AT[1], part)
 drop = load('drop')
 put(DROP_AT[0], DROP_AT[1], drop[:160, :60])
 
-# Colour is stored premultiplied, so a sample between texels never fringes.
-colour = atlas[:HALF_Y, :, :3].astype(np.uint16)
-atlas[:HALF_Y, :, :3] = (colour * atlas[:HALF_Y, :, 3:4] + 127) // 255
 size = baked.pack([(baked.BOTH, 0, atlas)], ROOT / 'host' / 'hive_art.bin', step=STEP)
 print('hive_art.bin %.2f MB' % (size / 1e6))
 
@@ -160,7 +165,9 @@ def vec2s(name, points):
     'const vec2 ART_SIZE = vec2(%d.0, %d.0);' % (ATLAS_W, ATLAS_H),
     'const vec2 BG_SIZE = vec2(%d.0, %d.0);' % (L.W, L.H),
     'const vec2 PATCH = vec2(%d.0, %d.0), HALF_PATCH = vec2(%d.0, %d.0);' % (PATCH_W, PATCH_H, HALF_W, HALF_H),
-    'const float PATCH_TOP = %d.0, FILLED_Y = %d.0, HALF_Y = %d.0;' % (L.PATCH_TOP, FILLED_Y, HALF_Y),
+    'const float PATCH_TOP = %d.0, FILLED_Y = %d.0;' % (L.PATCH_TOP, FILLED_Y),
+    'const vec2 HALF_AT = vec2(%d.0, %d.0), HALF_REST_AT = vec2(%d.0, %d.0);' % (*HALF_AT, *HALF_REST_AT),
+    'const int HALF_ROW = %d, HALF_MOST = %d;' % (HALF_ROW, HALF_MOST),
     'const float LEFT[4] = float[](%s);' % ', '.join('%d.0' % x for x in LEFT),
     'const int FIRST[4] = int[](0, 3, 13, 19);',
     'const int FIGURES[4] = int[](3, 10, 6, 10);',
