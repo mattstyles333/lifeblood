@@ -108,7 +108,8 @@ internal class LockLook private constructor(private val app: FolioApp) {
         }
         if (prefs.getInt(OURS, 0) == 0) prefs.edit { putString(PRIOR, save()).remove(TAKEN) }
         val note = if (prefs.getString(PRIOR, null) == UNREADABLE) LOST else ""
-        val shown = "$name ${pet.wire}"
+        // The build is in it: an update may have redrawn the picture behind the same name.
+        val shown = "$name ${pet.wire} ${BuildConfig.VERSION_CODE}"
         if (prefs.getString(SHOWN, null) == shown) return note
         val today = LocalDate.now().toEpochDay()
         val sets = if (prefs.getLong(DAY, 0) == today) prefs.getInt(SETS, 0) else 0

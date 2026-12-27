@@ -6,7 +6,7 @@
 // so they turn under highlights that stay where the lamps are. Over all of it the black plate, with the time cut out of
 // it. Places are art pixels, 1080 wide, y down (tools/clockwork_train.py).
 // own[0]: beat, how far through it 0..1, seconds since it, day. own[1]: the clock's box in window fractions.
-// own[2].x: how far the winding wheels have turned.
+// own[2]: how far the winding wheels have turned, how many movers, how bright behind a page.
 layout(location = 0) out vec4 colour;
 
 const float PI = 3.14159265, TAU = 6.2831853;
@@ -176,8 +176,8 @@ void mainspring(inout vec3 c, vec2 p, float lit) {
     if (r < 40.0 || r > 196.0) return;
     float s = (r - 40.0) / 156.0, a = atan(q.y, q.x);
     // turns as a function of radius: open near the arbor, packed at the wall
-    float turns = 9.0 * s + 9.0 * s * s * s - a / TAU;
-    float pitch = 156.0 / (9.0 + 27.0 * s * s);
+    float turns = 12.0 * s + 12.0 * s * s * s - a / TAU;
+    float pitch = 156.0 / (12.0 + 36.0 * s * s);
     float d = (fract(turns + 0.5) - 0.5) * pitch;
     c *= 0.25; // the dark of the drum
     strip(c, d, pitch * 0.34, q / r, vec3(0.34, 0.28, 0.20), max(lit, 0.7), p);
@@ -481,6 +481,9 @@ void main() {
         top.rgb *= 0.78 + 0.44 * smoothstep(0.0, 0.7, band) * smoothstep(1.0, 0.85, band);
     }
     c = mix(c, top.rgb, top.a);
+    // Red is for what needs the owner: at rest every stone is a dark smoky one.
+    float ruby = smoothstep(1.6, 2.6, c.r / max(c.g, 0.02)) * smoothstep(0.06, 0.16, c.r);
+    c = mix(c, vec3(dot(c, vec3(0.30, 0.55, 0.15))) * vec3(1.05, 0.95, 0.82), ruby);
     if (f.mood.x > 0.004) {
         float r = length(p - drift - BAL);
         float breathe = f.counts.z > 0.5 ? 1.0 : 0.8 + 0.2 * sin(f.screen.z * 2.6);
@@ -506,6 +509,7 @@ void main() {
         foot -= vec2(0.10, 0.0);
         c *= 1.0 - 0.75 * f.pet.w * exp(-dot(foot * vec2(2.2, 12.0), foot * vec2(2.2, 12.0)));
     }
+    c *= f.own[2].z;
     // a dither, so that the long falls into black don't band
     c += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0 * step(0.004, c);
     colour = vec4(c, 1.0);

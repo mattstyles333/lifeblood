@@ -2,7 +2,7 @@
 /// and lit in `shaders/clockwork_0.frag`; here are only the train's motion and where the art hangs.
 ///
 /// `own`: [0] beats into the train's long cycle (whole, part), seconds of the balance, day; [1] the clock's box;
-/// [2] the winding wheels' angle.
+/// [2] the winding wheels' angle, the movers, how bright the watch is behind a page.
 namespace scene
 
 /// Beats a second: 2.5 Hz, two beats a swing.
@@ -36,7 +36,7 @@ fn Clockwork.advance(mut k: Clockwork, state: State, b: Boards, dt: f32) {
     k.since -= whole / BEATS
     k.beat = (k.beat + whole.to_u32()) % CYCLE
     // A click a beat's length apart would read as the train: it is turned smoothly, as a crown is.
-    if state.agents > 0 { k.wound += std.num.min(dt, 0.1) * 0.6 }
+    k.wound += std.num.min(dt, 0.1) * 0.55 * std.num.min(state.agents, 3u32).to_f32()
     // Both wheels are whole there (36 and 24 teeth).
     if k.wound >= std.f32.TAU * 2.0 { k.wound -= std.f32.TAU * 2.0 }
 }
@@ -51,8 +51,8 @@ fn Clockwork.settle(mut k: Clockwork, state: State, b: Boards) {
 /// Bloody's place while Home shows the time: on the big blued screw at the lower right, under the figures. Art units
 /// (`cut` in `shaders/clockwork_0.frag`): where his feet are, and how tall he is as a part of a figure's height.
 priv const SEAT_X: f32 = 905.0
-priv const SEAT_Y: f32 = 1112.0
-priv const SEAT_TALL: f32 = 0.265
+priv const SEAT_Y: f32 = 1140.0
+priv const SEAT_TALL: f32 = 0.212
 /// The art's clock: its middle. The art is as wide as the window.
 priv const ART_CLOCK_X: f32 = 540.0
 priv const ART_CLOCK_Y: f32 = 800.0
@@ -86,7 +86,9 @@ fn Clockwork.frame(k: Clockwork, state: State, b: Boards, pet: Actor, mut out: S
     let day: f32 = if out.shared.who.w > 0.5 { 0.0 } else { 1.0 }
     out.own[0] = V4 { x: k.beat.to_f32(), y: k.since * BEATS, z: k.since, w: day }
     out.own[1] = k.box
-    out.own[2] = V4 { x: k.wound, y: PARTS }
+    // Behind a page's words the watch stands back.
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[2] = V4 { x: k.wound, y: PARTS, z: 1.0 - 0.9 * away }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
 }

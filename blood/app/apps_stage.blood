@@ -82,31 +82,35 @@ pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) -> b
         v.col("top", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 4.0 } }) { mut v =>
             if s.gone is .Some(g) { next.apps.undo_bar(mut v, c, g.label, .Undo, .Keep) }
         }
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                next.apps.head(mut v, c, "most", next.apps.MOST_WORDS, next.apps.lead(c))
-                v.spacer("above", .Fill, .Fixed { pt: next.apps.row_top(c, from) - next.apps.lead(c) })
-                for r in from..to {
-                    if r == next.apps.top_rows(c) { next.apps.head(mut v, c, "rest", next.apps.REST_WORDS, next.apps.head_high(c)) }
-                    v.stack_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: at.high } }) { mut v =>
-                        if at.floor_h > 0.0 {
-                            let inset = at.side * 0.5
-                            v.col("floor", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: inset, top: at.floor, right: inset } }) { mut v =>
-                                v.decorative()
-                                v.spacer("mark_floor", .Fill, .Fixed { pt: at.floor_h })
+        v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            next.apps.recent(s, c, mut v, next.apps.near_stand(c))
+            v.col("list", next.apps.list_box(c)) { mut v =>
+                v.scroll("grid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        next.apps.head(mut v, c, "rest", next.apps.REST_WORDS, next.apps.lead(c))
+                        v.spacer("above", .Fill, .Fixed { pt: next.apps.row_top(c, from) - next.apps.lead(c) })
+                        for r in from..to {
+                            v.stack_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: at.high } }) { mut v =>
+                                if at.floor_h > 0.0 {
+                                    let inset = at.side * 0.5
+                                    v.col("floor", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: inset, top: at.floor, right: inset } }) { mut v =>
+                                        v.decorative()
+                                        v.spacer("mark_floor", .Fill, .Fixed { pt: at.floor_h })
+                                    }
+                                }
+                                let (first, end) = next.apps.row_apps(c, r)
+                                for i in first..end {
+                                    let app = apps[shown[i]]
+                                    v.stack(app.key, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: at.side + (i - first).to_f32() * wide } }) { mut v =>
+                                        let stand = next.apps.Stand { on: true, top: at.top, gap: at.gap, shadow: c.look.stage is .Strand }
+                                        next.apps.cell(s, c, mut v, i, app, wide, at.icon, stand)
+                                    }
+                                }
                             }
                         }
-                        let (first, end) = next.apps.row_apps(c, r)
-                        for i in first..end {
-                            let app = apps[shown[i]]
-                            v.stack(app.key, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: at.side + (i - first).to_f32() * wide } }) { mut v =>
-                                let stand = next.apps.Stand { on: true, top: at.top, gap: at.gap, shadow: c.look.stage is .Strand }
-                                next.apps.cell(s, c, mut v, i, app, wide, at.icon, stand)
-                            }
-                        }
+                        v.spacer("below", .Fill, .Fixed { pt: next.apps.row_top(c, rows) - next.apps.row_top(c, to) })
                     }
                 }
-                v.spacer("below", .Fill, .Fixed { pt: next.apps.row_top(c, rows) - next.apps.row_top(c, to) })
             }
         }
         next.apps.letter_line(mut v, c, .Keep)

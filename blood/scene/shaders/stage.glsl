@@ -15,6 +15,11 @@ layout(set = 0, binding = 0, std140) uniform StageBlock {
     vec4 colours[4];
     vec4 boxes[12]; // the marks: x, y, w, h
     vec4 kinds[12]; // their kind (1 ask, 2 working, 3 coming, 4 done, 5 button, 6 floor) and weight
+    vec4 power;     // the battery 0..1 (0 not known), charging 0..1 eased
+    // ambience.blood: all nothing with no weather known and no music.
+    layout(offset = 976) vec4 sky; // rain, snow, cloud, fog
+    vec4 air;       // sun, wind, music playing, its slow phase
+    vec4 tune;      // the music's colour (linear), how much of it
     layout(offset = 1024) vec4 own[16];
 } f;
 

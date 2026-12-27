@@ -72,7 +72,12 @@ priv fn handle(c: next.Ctx, mut v: ui.View<Msg>) {
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let none = ui.Color.clear()
     let grip = v.style(ui.Style { bg: .Some(none), pressed_bg: .Some(none), hover_bg: .Some(none), color: .Some(none), pressed_color: .Some(none), hover_color: .Some(none) })
-    v.col("dock", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    // Over a place the ground comes up under the icons, as much as its row asks.
+    let under = if c.look.stage is .Place {
+        let full = c.look.ground.with_alpha(c.look.at.dock_dark)
+        v.style(ui.Style { gradient: .Some(ui.Gradient { from: full.with_alpha(0.0), to: full, vertical: true }) })
+    } else { v.style(ui.Style {}) }
+    v.col("dock", ui.Box { w: .Fill, h: .Fill, style: under }) { mut v =>
         v.stack("top", ui.Box { w: .Fill, h: .Fixed { pt: GRIP } }) { mut v =>
             v.button_box("all", "All apps", .Fill, .Fill, grip, .All)
             handle(c, mut v)

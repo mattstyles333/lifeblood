@@ -867,10 +867,10 @@ def layer(name, mode):
             light = light + spot[..., None] * np.array([1.1, 1.0, 0.9])
             sink = np.exp(-((rr - 1.17) / 0.06) ** 2) * (0.12 + 0.75 * np.clip(u * 0.66 + v * 0.75, 0, 1) + 0.4 * toward_lamp)
             out += sink[..., None] * np.array([0.62, 0.52, 0.40])
-            out += light * solid[..., None] * float(np.clip(1.55 - math.hypot(px - 40, py - 420) / 1500, 0.8, 1.3))
-            if (px, py) == SEAT_SCREW:
-                blue = np.exp(-((u * 0.5 + v * 0.6 + 0.15) / 0.55) ** 2) * solid
-                out += blue[..., None] * np.array([0.03, 0.10, 0.34])
+            if (px, py) == SEAT_SCREW:  # the screw Bloody stands on is painted whole, below
+                out = blued(out, u, v, rr, sr)
+            else:
+                out += light * solid[..., None] * float(np.clip(1.55 - math.hypot(px - 40, py - 420) / 1500, 0.8, 1.3))
             out *= (1.0 - 0.75 * np.clip((0.15 - across) * sr / 1.5, 0, 1) * (np.hypot(u, v) < 0.93))[..., None]
     out = dust(np.random.default_rng(41 + len(name)), out, a, mode, {'back': 250, 'front': 200, 'plate': 700}[name])
     fade = 1 - np.clip((yy - (1105 if name == 'plate' else 1050)) / 170, 0, 1) ** 1.3  # into true black above the words
@@ -883,6 +883,24 @@ def layer(name, mode):
         out *= a[..., None]
         a = np.ones_like(a)
     byte(np.dstack([out, a])).tofile(os.path.join(OUT, f'{name}_{mode}.rgba'))
+
+
+def blued(out, u, v, rr, sr):
+    """Heat-blued steel: dark blue, running to violet and brown at the edge where the heat stayed longer, a slow fall
+    of light across the dome and one sharp highlight."""
+    def ramp(a, b, x):
+        t = np.clip((x - a) / (b - a), 0, 1)
+        return t * t * (3 - 2 * t)
+
+    violet, brown = ramp(0.50, 0.80, rr)[..., None], ramp(0.76, 0.96, rr)[..., None]
+    face = np.array([0.035, 0.085, 0.270]) * (1 - violet) + np.array([0.175, 0.090, 0.225]) * violet
+    face = face * (1 - brown) + np.array([0.260, 0.140, 0.090]) * brown
+    lean = u * 0.66 + v * 0.75  # towards the lamp is negative
+    face = face * np.clip(1.05 - 0.75 * lean, 0.35, 1.8)[..., None]
+    face += (np.exp(-((lean + 0.42) / 0.30) ** 2) * (1 - rr * rr).clip(0))[..., None] * np.array([0.05, 0.13, 0.36])
+    face += np.exp(-((u + 0.62) ** 2 + (v - 0.06) ** 2) / 0.006)[..., None] * np.array([0.95, 0.93, 0.90])
+    on = np.clip((0.97 - rr) * sr / 1.5, 0, 1)[..., None]
+    return out * (1 - on) + face * on
 
 
 def emit_override(kind):

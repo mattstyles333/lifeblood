@@ -17,20 +17,29 @@ typedef struct StageShader {
 } StageShader;
 
 #include "cast_spv.h"
-#include "clockwork_spv.h"
 #include "baked.h"
-#include "digits_clockwork.h"
+#include "clockwork_spv.h"
 #include "digits_cast.h"
+#include "digits_clockwork.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
 #include "workshop_spv.h"
 
-// A theme's baked picture, as its packer wrote it (host/baked.h).
+// The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
+// with. A kind without a row has no scene yet and is never built.
+#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0 }
+// The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
+#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art) }
+
 #pragma clang diagnostic ignored "-Wc23-extensions"
 static const uint8_t CLOCKWORK_ART[] = {
 #embed "clockwork_art.bin"
+};
+static const uint8_t INSIDE_ART[] = {
+#embed "inside_art.bin"
 };
 
 static const struct {
@@ -40,12 +49,15 @@ static const struct {
     const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
     size_t art_size;
 } KINDS[STAGE_KINDS] = {
-    { SHADERS_STRAND, DIGITS_STRAND, DIGITS_STRAND_W, DIGITS_STRAND_H, NULL, 0 },
-    { SHADERS_CAST, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H, NULL, 0 },
-    { SHADERS_WORKSHOP, DIGITS_WORKSHOP, DIGITS_WORKSHOP_W, DIGITS_WORKSHOP_H, NULL, 0 },
+    ROW(SCENE_STRAND, SHADERS_STRAND, STRAND),
+    ROW(SCENE_CAST, SHADERS_CAST, CAST),
+    ROW(SCENE_WORLD, SHADERS_WORKSHOP, WORKSHOP),
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
-    { SHADERS_VOYAGE, DIGITS_CAST, DIGITS_CAST_W, DIGITS_CAST_H, NULL, 0 },
-    { SHADERS_CLOCKWORK, DIGITS_CLOCKWORK, DIGITS_CLOCKWORK_W, DIGITS_CLOCKWORK_H, CLOCKWORK_ART, sizeof(CLOCKWORK_ART) },
+    ROW(SCENE_VOYAGE, SHADERS_VOYAGE, CAST),
+    // Clockwork's figures are its own, milled.
+    BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
+    // Inside's figures are its own, in its picture.
+    BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -299,6 +311,7 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
 }
 
 bool stage_things(Gpu *g, uint32_t kind) {
+    if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (s->ready) return true;
     return s->staging.buffer ? stage_upload(g, kind) : stage_bake(g, kind);
@@ -421,6 +434,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, uint32_t at, VkPipeline *out) {
 }
 
 bool stage_step(Gpu *g, uint32_t kind) {
+    if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     Pass *p = &g->passes[kind];
     if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;

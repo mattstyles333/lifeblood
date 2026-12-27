@@ -55,6 +55,8 @@ pub const SLIP: i32 = 42
 pub const SHORTCUTS: i32 = 41
 /// Opagent went out of sight: another app, or the screen went off. Empty.
 pub const STOPPED: i32 = 43
+/// While you were away (`away.blood`).
+pub const AWAY: i32 = 45
 
 priv fn sixteenths(points: f32) -> u64 { std.num.clamp(points * 16.0, 0.0, 32767.0).to_u64() }
 
@@ -109,6 +111,8 @@ pub enum Command {
     Field { name: str }
     /// A status for a screen reader to say: fixed words only, never a title, note or question.
     Say { text: str }
+    /// The beads of "while you were away" are on screen.
+    AwayShown
     Copy { text: str }
     Classic { screen: str }
     /// The looks whose pictures are wanted, by wire name with a space between; none lets them all go.
@@ -231,6 +235,7 @@ pub fn Command.json(c: Command) -> str {
         .Page { name } => "{\"do\":\"page\",\"name\":${quoted(name)}}"
         .Screen { name } => "{\"do\":\"screen\",\"name\":${quoted(name)}}"
         .Drawn { lines, quote, notice } => "{\"do\":\"drawn\",\"lines\":[${strings(lines)}],\"quote\":${quote},\"notice\":${notice}}"
+        .AwayShown => "{\"do\":\"away\"}"
         .Say { text } => "{\"do\":\"say\",\"text\":${quoted(text)}}"
         .Buzz { kind } => "{\"do\":\"buzz\",\"kind\":${quoted(kind)}}"
         .Field { name } => "{\"do\":\"field\",\"name\":${quoted(name)}}"

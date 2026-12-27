@@ -22,7 +22,7 @@ const DATE_SIZE: f32 = 22.0
 const DATE_TALL: f32 = 30.0
 /// The one left edge of the words, and the same room at the right.
 const LEFT: f32 = 32.0
-/// His height and where his feet go, as parts of the window's height (pet.blood's PET_TALL is the same).
+/// His height and where his feet go, as parts of the window's height (the floor was laid out for this; he is drawn `PET_HOME_SIZE` of it).
 const TALL: f32 = 0.14
 const FEET: f32 = 0.49
 /// The unseen ringer node's room while no controls show, and the controls' and charge's rooms (playback.blood).
@@ -105,8 +105,8 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
         _ => c.model.line.clone()
     }
     v.stack("home", ui.Box { w: .Fill, h: .Fixed { pt: head_h(c) } }) { mut v =>
-        // Where he stands across (pet.blood): the middle, behind the scene's desk.
-        v.rect("him", ui.Box { w: .Fill, h: .Fill })
+        // Where he stands across (pet.blood): behind the scene's desk, a little left so the laptop leaves his face.
+        v.rect("him", ui.Box { w: .Fixed { pt: c.width * 0.89 }, h: .Fill })
         v.col("front", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
             v.rect("mark_floor", ui.Box { w: .Fill, h: .Fixed { pt: date_h(c) } })
             v.decorative()

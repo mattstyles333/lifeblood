@@ -43,7 +43,12 @@ struct Told {
     marks: [Mark; 12] = [Mark {}; 12]
     weather: u32 = 0
     night: u32 = 0
+    charge: f32 = 0.0
+    charging: u32 = 0
 }
+
+/// The change of light, a few seconds long.
+priv const DUSK_GO: motion.Spring = motion.Spring { duration: 3.0, bounce: 0.0 }
 
 /// The interface, sprung: what the stages read. Positions and weights move towards what was last told.
 @repr(C)
@@ -57,6 +62,8 @@ struct Boards {
     /// Home, Sessions, app sheet, anything else.
     views: [Follow; 4]
     needs: Follow
+    /// The battery's level and whether it charges.
+    power: [Follow; 2]
     marks: [Mark; 12]
     /// The time shown, the one it is leaving, and how far between, 0..1.
     digits: u32
@@ -70,6 +77,8 @@ struct Boards {
     age: f32
     /// 0 until the interface has said something.
     heard: u32
+    /// Day 0 to night 1, going there slowly: dusk is no flash.
+    dusk: Follow
 }
 
 fn Boards.new() -> Boards {
@@ -78,6 +87,7 @@ fn Boards.new() -> Boards {
         clock: [Follow {}; 4], stood: [Follow {}; 4]
         views: [Follow { x: 1.0 }, Follow {}, Follow {}, Follow {}]
         needs: Follow {}
+        power: [Follow {}; 2]
         marks: [Mark {}; 12]
         digits: 0xffffu32
         before: 0xffffu32
@@ -87,6 +97,7 @@ fn Boards.new() -> Boards {
         touch_y: 0.5
         age: 100.0
         heard: 0
+        dusk: Follow { x: 1.0 }
     }
 }
 
@@ -103,6 +114,9 @@ fn Boards.rests(b: Boards) -> bool {
 /// The clock is switched off: no box is sent though Home is there to hold one. No time stands anywhere then.
 fn Boards.unclocked(b: Boards) -> bool { !(b.told.clock_w > 0.0) && !b.keeps_clock() }
 
+/// What `told.night` asks of the light: 0 by day, 1 otherwise.
+fn Boards.night(b: Boards) -> f32 { if b.told.night == 0 { 0.0 } else { 1.0 } }
+
 /// Everything where it is going, at once.
 fn Boards.snap(mut b: Boards) {
     let t = b.told
@@ -111,7 +125,9 @@ fn Boards.snap(mut b: Boards) {
     else if b.unclocked() { b.stood = [Follow {}; 4] }
     b.views = [Follow { x: t.home }, Follow { x: t.sessions }, Follow { x: t.sheet }, Follow { x: t.other }]
     b.needs = Follow { x: if t.needs != 0 { 1.0 } else { 0.0 } }
+    b.power = [Follow { x: t.charge }, Follow { x: if t.charging != 0 { 1.0 } else { 0.0 } }]
     b.marks = t.marks
+    b.dusk = Follow { x: b.night() }
     for i in t.mark_count.to_u64()..STAGE_MARKS { b.marks[i].weight = 0.0 }
     b.digits = t.digits
     b.before = t.digits
@@ -148,6 +164,10 @@ fn Boards.advance(mut b: Boards, state: State, dt: f32) {
     let views = [t.home, t.sessions, t.sheet, t.other]
     for i in 0..4u64 { b.views[i] = b.views[i].toward(FOLLOW, views[i], dt) }
     b.needs = b.needs.toward(FOLLOW, if t.needs != 0 { 1.0 } else { 0.0 }, dt)
+    b.dusk = b.dusk.toward(DUSK_GO, b.night(), dt)
+    // A first level is taken as it is: the battery doesn't fill from empty on each start.
+    b.power[0] = if b.power[0].x > 0.0 { b.power[0].toward(FOLLOW, t.charge, dt) } else { Follow { x: t.charge } }
+    b.power[1] = b.power[1].toward(FOLLOW, if t.charging != 0 { 1.0 } else { 0.0 }, dt)
     let near = 1.0 - (-(dt * 12.0)).exp()
     for i in 0..STAGE_MARKS {
         let aim = t.marks[i]
@@ -247,13 +267,20 @@ struct Shared {
     boxes: [V4; 12]
     /// Kind, weight.
     kinds: [V4; 12]
+    /// The battery 0..1 (0 not known), charging 0..1.
+    power: V4
 }
 
 /// Mirrors `StageFrame` in `host/world.h`.
 @repr(C)
 struct StageFrame {
     shared: Shared
-    room: [V4; 22]
+    room: [V4; 18]
+    /// `ambience.blood`, at the end of the shared part: rain, snow, cloud, fog; sun, wind, playing, phase; the music's
+    /// colour and how much of it.
+    sky: V4
+    air: V4
+    tune: V4
     own: [V4; 16]
     clear: V4
     draws: u32
@@ -324,7 +351,7 @@ fn share(w: World, width: f32, height: f32, pet: Actor, mut s: Shared) {
     s.mood = V4 { x: b.needs.x, y: w.page.x, z: w.pointer_x.x, w: w.pointer_y.x }
     s.pet = V4 { x: pet.feet, y: pet.tall, z: pet.busy, w: if pet.shown != 0 { 1.0 } else { 0.0 } }
     let weather = if pet.shown != 0 { pet.weather } else { b.told.weather }
-    s.who = V4 { x: pet.kind.to_f32(), y: pet.state.to_f32(), z: weather.to_f32(), w: b.told.night.to_f32() }
+    s.who = V4 { x: pet.kind.to_f32(), y: pet.state.to_f32(), z: weather.to_f32(), w: if b.told.night == BEDSIDE { b.told.night.to_f32() } else { b.dusk.x } }
     s.counts = V4 {
         x: b.told.mark_count.to_f32()
         y: state.agents.to_f32()
@@ -333,6 +360,7 @@ fn share(w: World, width: f32, height: f32, pet: Actor, mut s: Shared) {
         w: if pet.shown != 0 || pet.x > 0.0 { pet.x } else { 0.5 }
     }
     let t = state.theme
+    s.power = V4 { x: b.power[0].x, y: b.power[1].x, z: 0.0, w: 0.0 }
     s.colours = [rgb(t.sky, t.strength), rgb(t.horizon, t.strength), rgb(t.ground, t.strength), rgb(t.accent, t.strength)]
     for i in 0..STAGE_MARKS {
         let m = b.marks[i]
@@ -354,6 +382,7 @@ pub fn world_stage_set(mut w: World, told: Told) -> u32 {
     t.sheet = sane(t.sheet, 0.0, 1.0)
     t.other = sane(t.other, 0.0, 1.0)
     t.text = sane(t.text, 0.5, 3.0)
+    t.charge = sane(t.charge, 0.0, 1.0)
     t.mark_count = std.num.min(t.mark_count, STAGE_MARKS.to_u32())
     for i in 0..STAGE_MARKS {
         let m = t.marks[i]
@@ -377,13 +406,7 @@ pub fn world_stage_set(mut w: World, told: Told) -> u32 {
 @export("scene_world_stage_plan")
 pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {
     out = Plan {}
-    match kind {
-        STRAND => strand_plan(mut out)
-        CAST => cast_plan(mut out)
-        VOYAGE => voyage_plan(mut out)
-        CLOCKWORK => clockwork_plan(mut out)
-        _ => workshop_plan(mut out)
-    }
+    if !theme_plan(kind, mut out) { return 0 }
     bedside_plan(kind, mut out)
     1
 }
@@ -391,26 +414,14 @@ pub fn world_stage_plan(kind: u32, mut out: Plan) -> u32 {
 /// Fills the mesh: `vertex_count * vertex_floats` floats and `index_count` indices, as the plan says.
 @export("scene_world_stage_mesh")
 pub fn world_stage_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) -> u32 {
-    match kind {
-        STRAND => strand_mesh(seed, mut vertices, mut indices)
-        CAST => cast_mesh(seed, mut vertices, mut indices)
-        VOYAGE => voyage_mesh(seed, mut vertices, mut indices)
-        CLOCKWORK => {}
-        _ => workshop_mesh(seed, mut vertices, mut indices)
-    }
+    theme_mesh(kind, seed, mut vertices, mut indices)
     1
 }
 
 /// Fills the baked texture: `tex_w * tex_h * 4` bytes, the top row first.
 @export("scene_world_stage_bake")
 pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
-    match kind {
-        STRAND => strand_bake(seed, mut rgba)
-        CAST => cast_bake(seed, mut rgba)
-        VOYAGE => voyage_bake(seed, mut rgba)
-        CLOCKWORK => {} // the host unpacks its art itself
-        _ => workshop_bake(seed, mut rgba)
-    }
+    theme_bake(kind, seed, mut rgba)
     1
 }
 
@@ -419,19 +430,19 @@ pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
 pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: Actor, mut out: StageFrame) -> u32 {
     if width == 0 || height == 0 { return 0 }
     share(w, width.to_f32(), height.to_f32(), pet, mut out.shared)
+    let a = w.air
+    if a.told.indoors != 0 { out.shared.who.z = 0.0 }
+    out.sky = V4 { x: a.rain, y: a.snow, z: a.cloud, w: a.fog }
+    out.air = V4 { x: a.sun, y: a.wind, z: a.play, w: a.phase }
+    out.tune = V4 { x: a.red, y: a.green, z: a.blue, w: a.tint }
     out.own = [V4 {}; 16]
     out.clear = V4 { w: 1.0 }
     out.draws = 0
     out.after = 0
     out.hides = 0
     out.half = Draw {}
-    match kind {
-        STRAND => w.strand.frame(w.state, w.boards, pet, mut out)
-        CAST => w.cast.frame(w.state, w.boards, pet, mut out)
-        VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
-        CLOCKWORK => w.clockwork.frame(w.state, w.boards, pet, mut out)
-        _ => w.workshop.frame(w.state, w.boards, pet, mut out)
-    }
+    theme_frame(mut w, kind, pet, mut out)
     if w.boards.told.night == BEDSIDE { bedside_frame(kind, mut out) }
+    else { year_stage(kind, w.state.year, mut out) }
     1
 }

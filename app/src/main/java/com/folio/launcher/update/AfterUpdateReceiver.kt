@@ -1,11 +1,13 @@
 package com.folio.launcher.update
 
+import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import com.folio.launcher.MainActivity
 import com.folio.launcher.data.RingerController
+import java.lang.ref.WeakReference
 
 /**
  * Installing force-stops Opagent and takes its home task away. With the screen on the system starts
@@ -14,8 +16,8 @@ import com.folio.launcher.data.RingerController
  * `MY_PACKAGE_REPLACED`, only while this app is the default Home app and the screen is off, starts
  * Opagent's own [MainActivity] — the platform always allows a home app to start an activity, though
  * whether it is honoured while asleep is the device's to say, so a refused start changes nothing
- * and is never retried. The extra and [repairPending] mark that one instance, and [MainActivity]
- * retires it when the system creates a proper home instance (a non-home task must not linger).
+ * and is never retried. The extra and [repairPending] mark that one instance, and it is
+ * retired when the system creates a proper home instance (a non-home task must not linger).
  */
 class AfterUpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -44,7 +46,7 @@ class AfterUpdateReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        /** Marks the instance this repair started; [MainActivity] retires it once a proper one exists. */
+        /** Marks the instance this repair started; it is retired once a proper one exists. */
         const val EXTRA_AFTER_UPDATE = "com.folio.launcher.update.AFTER_UPDATE"
 
         /**
@@ -58,7 +60,43 @@ class AfterUpdateReceiver : BroadcastReceiver() {
             repairPending = true
         }
 
-        /** True for exactly one create after [markRepairPending]. */
-        internal fun consumeRepairPending(): Boolean = repairPending.also { repairPending = false }
+        /**
+         * The one repair instance of this process (main thread only): a later ordinary create
+         * finishes it, so the phone never keeps a non-home task beside the real home one.
+         */
+        private var repairInstance: WeakReference<Activity>? = null
+
+        /**
+         * Every create of the home, `MainActivity` or the bare one. The after-update repair's instance is an ordinary
+         * task (an app can't make a Home one). Decided once, at this create: the extra on the launching intent, the
+         * receiver's one-shot flag (consumed here), and no saved state — a re-create from the recorded intent is an
+         * ordinary instance. The repair instance then lives like any home until a proper one is created.
+         */
+        internal fun homeCreated(home: Activity, restored: Boolean) {
+            val pending = repairPending.also { repairPending = false }
+            val repair = pending && !restored && home.intent?.getBooleanExtra(EXTRA_AFTER_UPDATE, false) == true
+            // Never two: a second repair start replaces the first, and a proper one retires it.
+            runCatching { repairInstance?.get()?.finishAndRemoveTask() }
+            repairInstance = if (repair) WeakReference(home) else null
+        }
+
+        /**
+         * The system's own Home start routed to the repair instance (singleTask): it is home now, so it must never
+         * be retired as the repair one. A repair broadcast that reaches it again carries the extra and changes
+         * nothing.
+         */
+        internal fun homeStartedAgain(home: Activity, intent: Intent) {
+            if (repairInstance?.get() === home &&
+                !intent.getBooleanExtra(EXTRA_AFTER_UPDATE, false) &&
+                intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
+            ) {
+                repairInstance = null
+            }
+        }
+
+        /** This instance is gone: never point a later create at a dead one. */
+        internal fun homeDestroyed(home: Activity) {
+            if (repairInstance?.get() === home) repairInstance = null
+        }
     }
 }

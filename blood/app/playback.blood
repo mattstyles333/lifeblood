@@ -37,7 +37,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let slim = false
     match look.stage {
         // In Cast the time takes what the controls don't: their room closes up with them, and so does the empty foot.
-        .Cast => {
+        .Cast | .Place => {
             room = 8.0 + (ROOM - 8.0) * open
             if !home.charging && !low {
                 gap = 0.0

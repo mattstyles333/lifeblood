@@ -16,7 +16,8 @@ pub fn Look.mix(a: Look, b: Look, t: f32) -> Look {
     // The composition changes with the faces.
     if u < 0.5 {
         l.stage = a.stage
-        l.light = a.light
+        l.days = a.days
+        l.at = a.at
     }
     l.corner_panel = lerp(a.corner_panel, b.corner_panel, u)
     l.corner_control = lerp(a.corner_control, b.corner_control, u)
