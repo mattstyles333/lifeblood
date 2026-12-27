@@ -5,8 +5,8 @@ namespace next
 /// So icons arrive as one batch, unchanged ones are left alone, and a batch that is too big is halved in size.
 const BUDGET: u64 = 15 * 1024 * 1024
 const MOST: u64 = 1000
-/// Bigger than any icon or look's still the shell should send.
-const SIDE: u64 = 640
+/// Bigger than any icon or still the shell should send; the widest is a picture of Settings > Extras.
+const SIDE: u64 = 660
 
 priv struct Kept { image: ui.ImageId, mark: u64 }
 

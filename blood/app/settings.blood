@@ -139,7 +139,7 @@ const AUTO_TILE: bool = false
 priv fn auto_offered() -> bool { AUTO_TILE && kit.auto_ready() }
 
 priv fn theme_name(c: next.Ctx) -> str {
-    if c.model.look.chosen == "auto" && auto_offered() { return "Day and night" }
+    if c.model.look.chosen == "auto" && auto_offered() { return "Chosen for you" }
     theme_label(next.theme_of(c.model.look.theme))
 }
 
@@ -233,7 +233,7 @@ priv fn grouped() -> bool {
 }
 
 priv fn film_name(i: u64) -> str {
-    if tile(i) is .Some(t) { theme_label(t) } else { "Day and night" }
+    if tile(i) is .Some(t) { theme_label(t) } else { "Chosen for you" }
 }
 
 priv fn film_about(i: u64) -> str {
