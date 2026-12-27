@@ -4,6 +4,7 @@
 strength, broken). The quarter on screen runs from 90 (the top, at the right edge) to 180 (the left). `build` makes the
 four layers; `name` is the theme's wire name."""
 import math
+import random
 
 # `arcs.blood`'s rims: the hub, then three plates outward.
 RADII = [186, 318, 440, 552]
@@ -238,6 +239,37 @@ def desert(m, layers):
         layers[k].append(m.revolve(f"lip{k}", m.slab(RADII[k] - 2.0, zt[k] + 0.9, 2.0, 0.9, inner=RADII[k] - 4.6, dome_wide=0.0), zt[k] + 0.9, lip, steps=1400, wave=worn))
 
 
+def ice(m, layers):
+    """Plates of clear black ice: broken round their rims, frozen bubbles just under the face."""
+    clear = m.principled("ice", base=(0.030, 0.070, 0.105), rough=0.07, coat=0.6, emit=(0.10, 0.22, 0.34), strength=0.10)
+    milk = m.principled("frozen", base=(0.34, 0.40, 0.46), rough=0.45, emit=(0.45, 0.60, 0.75), strength=0.34)
+    broken = m.principled("broken", base=(0.40, 0.50, 0.58), rough=0.22, emit=(0.55, 0.74, 0.90), strength=0.40)
+
+    # (flakes off the edge: flat chords and sharp steps, no smooth wave)
+    def chipped(a, _r):
+        saw = abs((a * 23.0 + math.sin(a * 7.0)) % 2.0 - 1.0)
+        fine = abs((a * 89.0) % 2.0 - 1.0)
+        return 5.5 * saw * saw * (0.5 + 0.5 * math.sin(a * 5.0 + 2.0)) + 1.6 * fine - 2.0
+
+    zt = heights()
+    for k in range(4):
+        layers[k].append(m.revolve(f"sheet{k}", m.slab(RADII[k], zt[k], 14.0, 2.5, dome=1.0, dome_wide=16.0), zt[k], clear, steps=1400, wave=chipped))
+        layers[k].append(m.revolve(f"break{k}", m.slab(RADII[k] - 0.8, zt[k] + 0.7, 1.6, 0.6, inner=RADII[k] - 3.0, dome_wide=0.0), zt[k] + 0.7, broken, steps=1400, wave=chipped))
+
+    # Bubbles frozen in just under each rim: flat pale discs in loose strings, few and of many sizes.
+    rng = random.Random(15)
+    for k in range(4):
+        for _ in range(64):
+            at = math.radians(rng.uniform(88.0, 182.0))
+            r = RADII[k] - rng.uniform(8.0, 30.0)
+            size = 1.4 + 5.5 * rng.random() ** 2.5
+            for i in range(rng.choice((1, 1, 2, 3))):
+                a, s = at + i * size * 1.5 / r, size * (1.0 - 0.22 * i)
+                layers[k].append(m.revolve(f"bubble{k}_{_}_{i}", [(0.0, 0.0), (s, 0.0), (s * 0.6, s * 0.3), (0.0, s * 0.4)], 0.0,
+                                           milk, a0=0.0, a1=360.0, steps=16))
+                ob = layers[k][-1]
+                ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 0.2) * m.U)
+
 def deep(m, layers):
     """Deep's ledge turned on a lathe: dark basalt, wet, its edges worn and uneven."""
     stone = m.principled("basalt", rough=0.2, coat=0.7)
@@ -385,6 +417,10 @@ THEMES = {
     "desert": {"build": desert, "lights": [(140, 34, 34, 14, (1.0, 0.66, 0.36), 7.0, False), (168, 28, 12, 10, (1.0, 0.58, 0.28), 12, True),
                                            (105, 48, 30, 18, (1.0, 0.70, 0.44), 2.2, False), (135, 80, 60, 10, (0.80, 0.82, 0.90), 0.3, False)],
                "suns": [((-0.75, 0.35, 0.55), (1.0, 0.64, 0.34), 1.1, 8)], "gleam": (255, 204, 146)},
+    "ice": {"build": ice, "lights": [(140, 36, 26, 10, (0.80, 0.90, 1.0), 14, True), (163, 30, 9, 9, (0.85, 0.93, 1.0), 60, True),
+                                     (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
+                                     (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
+            "gleam": (222, 240, 255)},
     "jungle": {"build": jungle, "lights": [(135, 40, 34, 14, (0.82, 0.95, 0.70), 8.0, False), (150, 30, 12, 10, (0.90, 1.0, 0.75), 16, True),
                                            (105, 55, 34, 16, (0.62, 0.85, 0.55), 2.4, False), (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False),
                                            (135, -30, 55, 10, (0.70, 0.90, 0.60), 1.0, False)], "gleam": (206, 238, 176)},
@@ -413,6 +449,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
+                  "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
                   "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},

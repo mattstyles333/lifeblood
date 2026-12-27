@@ -106,6 +106,7 @@ pub struct World {
     desert: Desert
     deep: Deep
     window: Window
+    ice: Ice
     jungle: Jungle
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
@@ -324,6 +325,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         desert: Desert.new()
         deep: Deep.new()
         window: Window.new()
+        ice: Ice.new()
         jungle: Jungle.new()
         air: Air.new()
         tempo: 1.0
@@ -369,6 +371,8 @@ priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs 
 @export("scene_world_pace")
 pub fn world_pace(w: World) -> u32 {
     let a = w.air
+    // Snow is the only weather on the ice, and nothing in it quickens for an ask or music.
+    if w.state.kind == BLACK_ICE && a.snow <= 0.02 && w.hand.from == NONE { return theme_pace(w) }
     // The desert draws no weather, and nothing in it quickens for an ask or music.
     if w.state.kind == DESERT && w.hand.from == NONE { return theme_pace(w) }
     // Nothing in the jungle quickens for an ask or music; only rain falls fast.
