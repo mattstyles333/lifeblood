@@ -56,3 +56,8 @@ them with the rock.
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file
 says both at its end).
+
+## Desert
+- Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).
+- Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
+- Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).

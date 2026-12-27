@@ -113,6 +113,9 @@ void main() {
             // a soft contact shadow in the moss, and the moss's faint green given back
             dark = min(1.15 * dark, 0.92);
             back = vec3(0.001, 0.006, 0.001) * exp(-dot(p * vec2(1.1, 1.8), p * vec2(1.1, 1.8))) * (1.0 - 0.7 * f.scene.y);
+        } else if (scene == 12) {
+            // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
+            back = vec3(0.0);
         } else {
             back = (scene == DEEP ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
@@ -228,6 +231,8 @@ void main() {
     if (scene == JUNGLE && ink.r > 4.0 * ink.g)
         c = vec3(0.30, 0.0035, 0.006) * (0.16 + 0.62 * wrap + 0.2 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open) * (1.0 - 0.4 * f.scene.y)
             + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
+    // Desert: his red stays deep and matt whatever the hour lays on the sand.
+    if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);

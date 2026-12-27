@@ -72,10 +72,10 @@ It differs from Kotlin only in characters that app names hardly use:
 
 ## Check it
 
-Uses Blood v0.0.23, by its own path:
+Uses Blood v0.0.24, by its own path:
 
 ```sh
 cd blood/core
-~/.blood/toolchains/v0.0.23/blood check .
-~/.blood/toolchains/v0.0.23/blood lint
+~/.blood/toolchains/v0.0.24/blood check .
+~/.blood/toolchains/v0.0.24/blood lint
 ```

@@ -3,8 +3,8 @@
 // keeps it. The render thread sets the flag and the main thread reads it.
 // Two more answers for the shell cross between the same two threads, so they are kept here too.
 //
-// It also puts itself between BloodView and three of the host's calls: each frame is timed against its vsync for the
-// meter and for Android's performance hint, which is closed with the surface.
+// It also puts itself between BloodView and the host's event call: each drawn frame is timed against its vsync for the
+// meter. The performance hint for this thread is BloodView's own.
 #define blood_ui_present_frame next_host_present_frame
 #define blood_android_register_view next_host_register_view
 #include "android/host/native_activity.c"
@@ -38,7 +38,6 @@ void next_meter_read(int64_t out[METERS * 3]) {
 }
 
 static _Thread_local uint64_t handed_ns; // when this tick's frame was handed over, or 0
-static _Thread_local Hint ui_hint;
 
 // The display's frame time: the shortest of the last few steps between ticks. 120 Hz until two have been seen.
 static uint64_t frame_period(uint64_t vsync) {
@@ -55,27 +54,14 @@ static uint64_t frame_period(uint64_t vsync) {
 static jint next_view_event(JNIEnv *env, jclass cls, jlong token, jint kind, jint mods, jint a, jint b, jlong time_ns,
                             jbyteArray text, jbooleanArray live, jboolean reduced) {
     if (kind != BLOOD_ANDROID_EV_TICK) return view_event(env, cls, token, kind, mods, a, b, time_ns, text, live, reduced);
-    const uint64_t vsync = (uint64_t)time_ns, start = clock_ns(), period = frame_period(vsync);
+    const uint64_t vsync = (uint64_t)time_ns, period = frame_period(vsync);
     handed_ns = 0;
     const jint flags = view_event(env, cls, token, kind, mods, a, b, time_ns, text, live, reduced);
     if (handed_ns > vsync) {
         const uint64_t took = handed_ns - vsync;
         next_meter_add(0, took > period, (uint32_t)(took / 1000));
-        hint_report(&ui_hint, period, handed_ns - start);
     }
     return flags;
-}
-
-static jboolean next_view_window(JNIEnv *env, jclass cls, jlong token, jobject surface, jint width, jint height,
-                                 jfloat density) {
-    const jboolean shown = view_window(env, cls, token, surface, width, height, density);
-    if (!shown) hint_close(&ui_hint);
-    return shown;
-}
-
-static void next_view_close(JNIEnv *env, jclass cls, jlong token) {
-    hint_close(&ui_hint);
-    view_close(env, cls, token);
 }
 
 int32_t blood_android_register_view(uint64_t java_vm) {
@@ -84,13 +70,9 @@ int32_t blood_android_register_view(uint64_t java_vm) {
     JNIEnv *env = NULL;
     if (answer != JNI_VERSION_1_6 || (*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return answer;
     jclass type = (*env)->FindClass(env, "org/bloodlang/ui/BloodView");
-    static const JNINativeMethod methods[] = {
-        { "close", "(J)V", (void *)next_view_close },
-        { "window", "(JLandroid/view/Surface;IIF)Z", (void *)next_view_window },
-        { "event", "(JIIIIJ[B[ZZ)I", (void *)next_view_event },
-    };
-    // Without these the host's own stay, and only the meter and the hints are missing.
-    if (type) (*env)->RegisterNatives(env, type, methods, sizeof(methods) / sizeof(methods[0]));
+    static const JNINativeMethod methods[] = { { "event", "(JIIIIJ[B[ZZ)I", (void *)next_view_event } };
+    // Without it the host's own stays, and only the meter is missing.
+    if (type) (*env)->RegisterNatives(env, type, methods, 1);
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     if (type) (*env)->DeleteLocalRef(env, type);
     return answer;

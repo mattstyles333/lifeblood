@@ -74,11 +74,11 @@ pub struct Look {
     meta: Type
     number: Type
     // Motion.
-    press: ui.motion.Token
-    r#move: ui.motion.Token
-    sheet: ui.motion.Token
-    enter: ui.motion.Token
-    exit: ui.motion.Token
+    press: motion.Token
+    r#move: motion.Token
+    sheet: motion.Token
+    enter: motion.Token
+    exit: motion.Token
     /// Between one arrival and the next.
     stagger_ms: f32
     // Character: how the material behaves, as amounts a part multiplies by.
@@ -135,6 +135,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Voyage => voyage()
         .Clockwork => clockwork(theme_info(theme), day)
         .Inside => inside(theme_info(theme), day)
+        .Desert => desert(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
@@ -206,10 +207,10 @@ priv fn day_hour(hour: f32) -> f32 {
 priv fn rgb(hex: u32, a: f32 = 1.0) -> ui.Color { ui.Color.from_rgb(hex, a) }
 
 @budget(max_heap_allocs: 0)
-priv fn token(enter_s: f32, enter_bounce: f32, exit_s: f32, exit_bounce: f32) -> ui.motion.Token {
-    ui.motion.Token {
-        enter: ui.motion.Spring { duration: enter_s, bounce: enter_bounce }
-        exit: ui.motion.Spring { duration: exit_s, bounce: exit_bounce }
+priv fn token(enter_s: f32, enter_bounce: f32, exit_s: f32, exit_bounce: f32) -> motion.Token {
+    motion.Token {
+        enter: motion.Spring { duration: enter_s, bounce: enter_bounce }
+        exit: motion.Spring { duration: exit_s, bounce: exit_bounce }
     }
 }
 
@@ -363,6 +364,31 @@ priv fn inside(of: ThemeRow, day: bool) -> Look {
     l.stagger_ms = 30.0
     l.grow = 0.0
     l.rise = 6.0
+    l
+}
+
+/// Dry stone and sand at night: panels of dark umber, a warm lit edge, sand-pale words. Things slide and come to rest
+/// without a bounce. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn desert(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF6ECDD)
+    l.soft = rgb(0xC4B099)
+    l.live = l.ink
+    l.panel = if day { rgb(0x2A180D, 0.97) } else { rgb(0x150D08, 0.97) }
+    l.edge = rgb(0xF0B678, 0.20)
+    l.corner_panel = 10.0
+    l.corner_control = 8.0
+    l.underline = 0.0
+    l.press = token(0.20, 0.0, 0.30, 0.0)
+    l.r#move = token(0.46, 0.0, 0.36, 0.0)
+    l.sheet = token(0.50, 0.0, 0.38, 0.0)
+    l.enter = token(0.52, 0.0, 0.34, 0.0)
+    l.exit = token(0.30, 0.0, 0.24, 0.0)
+    l.stagger_ms = 40.0
+    l.press_scale = 0.018
+    l.grow = 0.0
+    l.rise = 8.0
     l
 }
 

@@ -823,9 +823,9 @@ pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
     if !s.arriving { return }
     s.arriving = false
     let id = if s.at is .Top { top } else { group_id(s) }
-    w.motion.animate(id, .Alpha, ui.motion.Pose { x: 0.01, v: 0.0 }, 1.0, w.now_ns, .Curve(c.look.enter.enter))
+    w.motion.animate(id, .Alpha, motion.Pose { x: 0.01, v: 0.0 }, 1.0, w.now_ns, .Curve(c.look.enter.enter))
     if !c.look.calm && !(s.at is .Top) {
-        w.motion.animate(id, .Y, ui.motion.Pose { x: 24.0, v: 0.0 }, 0.0, w.now_ns, .Curve(c.look.enter.enter))
+        w.motion.animate(id, .Y, motion.Pose { x: 24.0, v: 0.0 }, 0.0, w.now_ns, .Curve(c.look.enter.enter))
     }
     w.pending = w.pending.join(.Paint)
 }
