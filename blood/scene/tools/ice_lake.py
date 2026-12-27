@@ -275,7 +275,7 @@ def sheets():
                                                                math_('MULTIPLY', cloud, 0.34))))
         body = math_('MULTIPLY', body, math_('MULTIPLY_ADD' if False else 'ADD', 0.25, math_('MULTIPLY', present, 0.9)))
         # where it breaks the surface: a thin line, bright in places only
-        line = math_('MULTIPLY', math_('LESS_THAN', down, 0.035), math_('ADD', 0.12, tex(14.0, 0.01, 4, 0.7, 0.40, 0.68)))
+        line = math_('MULTIPLY', math_('LESS_THAN', down, 0.035), math_('ADD', 0.02, math_('MULTIPLY', tex(14.0, 0.01, 4, 0.7, 0.46, 0.72), 0.6)))
         # and its far edge, faint, where it stops in the dark
         cover = math_('MINIMUM', math_('MULTIPLY', math_('ADD', body, math_('MULTIPLY', line, 0.75)), strength), 0.95)
         ends = math_('MINIMUM', math_('MULTIPLY', along, 14.0), math_('MULTIPLY', math_('SUBTRACT', 1.0, along), 14.0))

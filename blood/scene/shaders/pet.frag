@@ -231,7 +231,7 @@ void main() {
         alpha = 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y);
         // (on the watch: only what the screw under him is wide enough to hold)
         // on the ice: dim, and lost the farther it falls
-        if (scene == 15) alpha = 0.55 * exp(at.y * 2.6) * (0.8 + 0.4 * noise(at.xy * vec2(9.0, 60.0)));
+        if (scene == 15) alpha = 0.85 * exp(at.y * 1.7) * (0.8 + 0.4 * noise(at.xy * vec2(9.0, 60.0)));
         if (scene == WATCH) alpha = 0.20 * smoothstep(-0.55, -0.02, at.y) * smoothstep(1.1, 0.5, abs(at.x));
         if (alpha < 0.004) discard;
     }

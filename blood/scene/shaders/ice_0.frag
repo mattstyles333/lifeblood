@@ -22,10 +22,11 @@ void main() {
         float cos_in = down / sqrt(down * down + FOCAL * FOCAL);
         float mirror = 0.012 + 0.9 * pow(1.0 - cos_in, 7.0);
         // where the ice froze rough it is matt, elsewhere polished flat
-        float matt = smoothstep(0.52, 0.70, noise2(g * vec2(0.8, 0.22) + 4.0) * 0.6 + noise2(g * vec2(2.9, 0.9)) * 0.4);
-        float grain = noise2(vec2(g.x * 26.0, away * 15.0)) - 0.5;
+        float matt = smoothstep(0.52, 0.70, noise2(g * vec2(0.9, 0.5) + 4.0 + 0.5 * noise2(g * 1.7)) * 0.6 + noise2(g * vec2(2.6, 1.6)) * 0.4);
+        // (the grain dies away with distance, or it bands like ripples)
+        float grain = (noise2(vec2(g.x * 26.0, away * 15.0)) - 0.5) * smoothstep(40.0, 420.0, down);
         // the shore in it: smeared down the ice, the more so the nearer, never a looking glass
-        vec2 m = vec2(p.x + grain * (3.0 + matt * 10.0), 2.0 * HORIZON - p.y);
+        vec2 m = vec2(p.x + grain * (1.0 + matt * 6.0), 2.0 * HORIZON - p.y);
         float smear = 3.0 + down * 0.10 + matt * 22.0;
         vec3 seen = vec3(0.0);
         for (int k = 0; k < 6; k++) {
@@ -54,27 +55,28 @@ void main() {
         float light_x = mix(SUN_X, MOON_X, MOON);
         float wide = 7.0 + down * 0.13;
         float road = exp(-pow((p.x - light_x - lean.x * 30.0) / wide, 2.0));
-        float broken = (1.0 - 0.85 * matt) * (0.55 + 0.9 * smoothstep(-0.2, 0.35, noise2(vec2(g.x * 7.0, away * 9.0) + lean * 2.0) - 0.45));
+        float broken = (1.0 - 0.85 * matt) * (0.75 + 0.5 * noise2(g * vec2(3.0, 1.2) + lean * 2.0))
+                       * (0.85 + 0.3 * hash2(floor(p / 2.0)));
         c += road * broken * exp(-down / 150.0) * (1.0 - smoothstep(170.0, 290.0, down))
              * pick(vec3(255, 162, 76), vec3(96, 120, 170), vec3(226, 222, 204)) * 1.15;
         c += exp(-pow((down - 4.0) / 3.5, 2.0)) * exp(-abs(p.x - SUN_X) / 380.0)
              * pick(vec3(255, 176, 100), vec3(30, 44, 74), vec3(130, 138, 134));
 
-        // long hairline cracks, the edges of a few very large plates
-        // drawn out aslant, so that they run long rather than close into tiles
-        vec2 w = vec2(g.x * 0.55 + log(away) * 0.9, log(away) * 2.1 - g.x * 0.12) + vec2(noise2(g * 2.0), noise2(g * 2.0 + 5.0)) * 0.10
-                 + vec2(noise2(g * 9.0), noise2(g * 9.0 + 3.0)) * 0.025;
-        vec2 cell = floor(w);
-        float one = 8.0, two = 8.0;
-        for (int i = 0; i < 9; i++) {
-            vec2 q = cell + vec2(float(i % 3 - 1), float(i / 3 - 1));
-            float d = length(q + vec2(hash2(q), hash2(q + 17.0)) - w);
-            if (d < one) { two = one; one = d; } else if (d < two) two = d;
+        // long hairline cracks: a few, each one unbroken line that wanders, forks of the plates far off
+        for (int k = 0; k < 7; k++) {
+            float n = float(k);
+            float base = HORIZON + 14.0 + 640.0 * pow((n + hash2(vec2(n, 3.0))) / 7.0, 1.7);
+            float near = (base - HORIZON) / 640.0;
+            float run = (p.x - 540.0) / (90.0 + 260.0 * near);
+            float at = base + (k % 2 == 0 ? 1.0 : -1.0) * (0.04 + 0.22 * hash2(vec2(n, 9.0))) * (0.4 + near) * (p.x - 540.0)
+                       + (noise2(vec2(run + n * 13.0, n)) - 0.5) * 70.0 * near
+                       + (noise2(vec2(run * 5.0, n + 4.0)) - 0.5) * 17.0 * near;
+            float d = abs(p.y - at) / max(fwidth(p.y - at), 1e-4);
+            float there = smoothstep(0.32, 0.6, noise2(vec2(p.x / 330.0 + n * 7.0, n)));
+            float line = (1.0 - smoothstep(0.1, 1.2, d)) + 0.10 * exp(-max(d - 1.0, 0.0) / 5.0);
+            c += line * there * pick(vec3(70, 80, 90), vec3(40, 52, 78), vec3(100, 116, 128)) * (0.25 + 0.3 * near) * (0.35 + 1.1 * noise2(vec2(p.x / 45.0, n)))
+                 * (1.0 - 0.85 * smoothstep(760.0, 830.0, p.y) * (1.0 - smoothstep(1100.0, 1170.0, p.y)));
         }
-        float edge = two - one;
-        float line = 1.0 - smoothstep(0.2, 1.1, edge / max(fwidth(edge), 1e-4));
-        float there = smoothstep(0.52, 0.80, noise2(w * 1.3 + 8.0)) * (0.5 + noise2(w * 9.0));
-        c += line * there * pick(vec3(80, 86, 94), vec3(44, 56, 82), vec3(108, 122, 132)) * smoothstep(2.0, 20.0, down);
 
         // thin snow the wind has laid along the cracks and in a few long tongues
         float seam = 0.0;
@@ -84,6 +86,8 @@ void main() {
         float tongue = smoothstep(0.64, 0.84, noise2(g * vec2(0.55, 1.5) + vec2(2.0, 0.0) + 0.4 * noise2(g * 1.4)) );
         float blown = max(tongue * near_fade * 0.75, smoothstep(0.03, 0.3, seam) * 0.6);
         float fine = smoothstep(0.38, 0.8, noise2(vec2(g.x * 34.0 + away * 3.0, away * 21.0)) * 0.55 + noise2(vec2(g.x * 110.0, away * 60.0)) * 0.45);
+        // far off the grains run into a soft drift
+        fine = mix(0.32, fine, smoothstep(30.0, 420.0, down));
         c = mix(c, snow, blown * fine * (1.0 - smoothstep(300.0, 520.0, down) * 0.7));
         float gust = smoothstep(0.55, 0.9, sin(time * 0.11 + 1.0));
         vec2 q = vec2(g.x * 1.5 - time * 0.22, away * 5.0 + sin(g.x * 2.0) * 0.6);
@@ -91,11 +95,11 @@ void main() {
         c += wisp * fine * gust * (1.0 - f.own[1].w) * 0.16 * snow * smoothstep(0.0, 40.0, down);
 
         // needs you: something red far down in the ice, left of Bloody
-        vec2 spot = vec2((f.counts.w - 0.24) * f.screen.x, (f.pet.x + 0.028) * f.screen.y);
-        vec2 red = (px - spot - lean * vec2(40.0, 26.0)) / (f.screen.x * vec2(0.13, 0.07));
+        vec2 spot = vec2((f.counts.w - 0.23) * f.screen.x, (f.pet.x - 0.014) * f.screen.y);
+        vec2 red = (px - spot - lean * vec2(40.0, 26.0)) / (f.screen.x * vec2(0.12, 0.055));
         float throb = 0.85 + 0.15 * sin(time * 1.7);
         float murk = 0.4 + 1.3 * noise2(p * 0.02 + lean) * noise2(p * 0.06);
-        c += f.own[1].y * throb * murk * exp(-dot(red, red) * 1.6) * vec3(0.5, 0.02, 0.012);
+        c += f.own[1].y * throb * murk * exp(-dot(red, red) * 1.6) * vec3(0.8, 0.03, 0.018);
     }
     c *= words_fade(p) * f.own[2].w;
     c += (hash2(px) - 0.5) / 255.0;

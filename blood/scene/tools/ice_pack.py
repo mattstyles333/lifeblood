@@ -32,13 +32,15 @@ def figure_bubbles(n):
     front = face(n)
     # below it, columns: the same seep let go a bubble at a time, out of its lower strokes
     deep = []
-    seeds = scatter(rng, sdf, ((-100.0, 100.0), (top * 0.45, top)), 5 if n == 10 else 16, 7.0, 17.0, [], 1.15, 0.8)
+    seeds = scatter(rng, sdf, ((-100.0, 100.0), (top * 0.45, top)), 3 if n == 10 else 9, 6.0, 18.0, [], 1.3, 0.8)
     for x, y, r in seeds:
         d, most = rng.uniform(0.2, 0.36), rng.uniform(0.45, 1.0)
         while d < most and len(deep) < DEEP:
-            r = float(np.clip(r * rng.uniform(0.82, 1.12), 3.0, 19.0))
-            deep.append((x + rng.normal(0, 1.8), y, r, rng.uniform(0.35, 0.85), d))
-            d += rng.uniform(0.04, 0.085)
+            # they wander, and lie on one another in bunches with gaps between
+            x += rng.normal(0, 3.2)
+            r = float(np.clip(r * rng.lognormal(-0.03, 0.34), 2.2, 20.0))
+            deep.append((x + rng.normal(0, 2.0), y, r, rng.uniform(0.2, 0.8), d))
+            d += rng.uniform(0.12, 0.2) if rng.random() < 0.12 else r * rng.uniform(0.35, 1.0) / FALL
     deep.sort(key=lambda b: -b[4])
     cells = [None] * EACH
     for k, (x, y, r, bright, _) in enumerate(deep):
@@ -62,19 +64,21 @@ def open_field(seed):
     def near(y):
         return float(np.clip((y - 560.0) / 640.0, 0.12, 1.5))
 
-    for _ in range(64):
+    for _ in range(30):
         x = rng.uniform(-40, 1120)
         y = rng.uniform(1160, 1480) if rng.random() < 0.8 else rng.uniform(690, 770)
         big = near(y) * rng.uniform(5.0, 22.0)
         d = rng.uniform(0.02, 0.2)
         fall = near(y)
-        for _ in range(rng.integers(2, 10)):
+        for _ in range(rng.integers(3, 14)):
+            x += rng.normal(0, 0.12 * big + 1.0)
             if d > 1.0:
                 break
             yy = y + FALL * fall * d
             if not clear(x, yy):
-                got.append((x + rng.normal(0, 1.5), yy, max(big * rng.uniform(0.75, 1.15), 1.6), rng.uniform(0.4, 0.8), d))
-            d += rng.uniform(0.07, 0.14)
+                size = max(big * rng.lognormal(-0.05, 0.36), 1.6)
+                got.append((x + rng.normal(0, 2.0), yy, size, rng.uniform(0.25, 0.75), d))
+            d += max(big * rng.uniform(0.3, 0.9) / (FALL * fall), 0.012) + (0.12 if rng.random() < 0.1 else 0.0)
     centres = [(rng.uniform(0, 1080), rng.uniform(660, 1550)) for _ in range(26)]
     while len(got) < FIELD:
         if rng.random() < 0.6:
@@ -93,6 +97,28 @@ def open_field(seed):
 tex = np.zeros((H, W, 4), np.uint8)
 
 
+def bodied(n, face_png):
+    """The figure's discs over a soft clouded body of finer air, thickest in the stroke's middle."""
+    rng = np.random.default_rng(500 + n)
+    d = np.array([[inside(n, i - FACE_W / 2 + 0.5, j - FACE_H / 2 + 0.5) for i in range(FACE_W)] for j in range(FACE_H)])
+
+    def noise(cell):
+        small = rng.random((FACE_H // cell + 2, FACE_W // cell + 2)).astype(np.float32)
+        big = Image.fromarray(small).resize((small.shape[1] * cell, small.shape[0] * cell), Image.BICUBIC)
+        return np.asarray(big)[:FACE_H, :FACE_W]
+
+    t = np.clip((d + 1.0) / 17.0, 0.0, 1.0)
+    haze = t * t * (3 - 2 * t) * np.clip(0.62 + 0.7 * (noise(11) - 0.5) + 0.4 * (noise(4) - 0.5), 0.0, 0.85)
+    f = face_png.astype(np.float32) / 255.0
+    a = f[..., 3]
+    out = np.zeros_like(f)
+    out[..., 3] = a + haze * (1 - a)
+    k = np.maximum(out[..., 3], 1e-4)
+    out[..., 0] = (f[..., 0] * a + 0.6 * haze * (1 - a)) / k
+    out[..., 1] = f[..., 1] * a / k
+    return (np.clip(out, 0, 1) * 255 + 0.5).astype(np.uint8)
+
+
 def texels(row, cells, with_depth=False):
     t = tex[DATA_Y + row]
     for i, c in enumerate(cells):
@@ -105,7 +131,7 @@ def texels(row, cells, with_depth=False):
 for n in range(11):
     texels(n, figure_bubbles(n))
     at_x, at_y = n % 10 * FACE_W, FACE_Y + n // 10 * FACE_H
-    tex[at_y:at_y + FACE_H, at_x:at_x + FACE_W] = np.asarray(Image.open(bake / f'face_{n}.png').convert('RGBA'))
+    tex[at_y:at_y + FACE_H, at_x:at_x + FACE_W] = bodied(n, np.asarray(Image.open(bake / f'face_{n}.png').convert('RGBA')))
 texels(11, open_field(7), True)
 
 # ---- the lone discs

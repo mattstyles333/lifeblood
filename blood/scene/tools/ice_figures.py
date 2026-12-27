@@ -80,13 +80,13 @@ def material():
         L(b, n.inputs[1])
         return n.outputs[0]
 
-    L(times(times(sep.outputs['Red'], tex(0.09, 0.86, 1.12)), tex(0.45, 0.93, 1.07)), col.inputs[0])
+    L(times(times(sep.outputs['Red'], tex(0.09, 0.78, 1.18)), tex(0.33, 0.82, 1.16)), col.inputs[0])
     L(sep.outputs['Green'], col.inputs[1])
     em = N('ShaderNodeEmission')
     L(col.outputs[0], em.inputs['Color'])
     clear = N('ShaderNodeBsdfTransparent')
     mix = N('ShaderNodeMixShader')
-    L(times(sep.outputs['Blue'], tex(0.16, 0.82, 1.1)), mix.inputs[0])
+    L(times(sep.outputs['Blue'], tex(0.11, 0.62, 1.15)), mix.inputs[0])
     L(clear.outputs[0], mix.inputs[1])
     L(em.outputs[0], mix.inputs[2])
     out = N('ShaderNodeOutputMaterial')
@@ -98,12 +98,12 @@ def disc(s, mat, name, x, y, z, r, milky, seed, squash=SQUASH):
     """A flat irregular disc at screen (x, y up); sometimes two or three run together."""
     rng = random.Random(seed)
     lobes = [(0.0, 0.0, 1.0)]
-    if rng.random() < 0.28 and r > 5:
+    if rng.random() < (0.75 if name[0] == 'd' else 0.3) and r > 5:
         for _ in range(rng.choice((1, 1, 2))):
             a, d = rng.uniform(0, math.tau), rng.uniform(0.5, 0.75)
             lobes.append((math.cos(a) * d, math.sin(a) * d, rng.uniform(0.45, 0.65)))
     off = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
-    wobble = rng.uniform(0.02, 0.07)
+    wobble = rng.uniform(0.04, 0.13 if name[0] == 'd' else 0.07)
 
     def edge(th):
         c, q = math.cos(th), math.sin(th)
