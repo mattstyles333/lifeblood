@@ -49,8 +49,13 @@ def drum(figure):
     rng = np.random.default_rng(int(figure) + 11)
     soft = np.array(Image.fromarray((rng.random((H // 9, W // 9)) * 255).astype(np.uint8)).resize((W, H), Image.BICUBIC),
                     np.float32) / 255
-    speck = (rng.random((H // 3, W // 3)) > 0.975).astype(np.uint8) * 255
-    pits = np.array(Image.fromarray(speck).resize((W, H), Image.BICUBIC), np.float32) / 255
+    # A few chips, each where and as big as chance has it: nothing of a grid.
+    pits = Image.new("L", (W * SS, H * SS), 0)
+    dot = ImageDraw.Draw(pits)
+    for x, y, rx, ry in zip(*(rng.random(34) * n for n in (W * SS, H * SS, 1.0, 1.0))):
+        big = SS * (0.5 + 2.6 * rx * rx)
+        dot.ellipse([x - big, y - big * (0.5 + ry), x + big, y + big * (0.5 + ry)], fill=255)
+    pits = np.array(pits.resize((W, H), Image.LANCZOS), np.float32) / 255
     a *= 0.84 + 0.16 * soft
-    a *= 1 - 0.22 * pits
+    a *= 1 - 0.26 * np.clip(pits, 0, 1)
     return Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8))

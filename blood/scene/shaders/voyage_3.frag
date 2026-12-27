@@ -114,6 +114,10 @@ void main() {
     lin *= 1.0 - night * smoothstep(1400.0, 1570.0, art.y);
     // And the wall away from the window goes out altogether.
     lin *= 1.0 - night * smoothstep(525.0, 665.0, length(art - SEAT_PANE)) * (1.0 - smoothstep(1330.0, 1420.0, art.y));
+    // By day too the console is turned down where the words stand.
+    lin *= 1.0 - 0.82 * (1.0 - night) * smoothstep(1450.0, 1580.0, art.y);
+    // Drawn narrower than the screen, its sides end in black instead of smearing.
+    if (seat_scale() * 1140.0 < f.screen.x - 8.0) lin *= smoothstep(0.0, 90.0, min(art.x, 1140.0 - art.x));
     vec3 rgb = developed(lin) * a.a;
     if (quad == 2) {
         colour = vec4(rgb, a.a) * front;

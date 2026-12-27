@@ -69,6 +69,7 @@ struct OpagentScene {
     Wishes wishes;
     atomic_uint voyage_view; // 1: from the pilot's seat
     bool seated;             // and its art is up
+    bool view_told;          // the view the last tick took
     pthread_mutex_t lock;
     atomic_uint callers;    // waiting for the lock, other than tick
     SceneWorld world;
@@ -1002,6 +1003,12 @@ static void take_wishes(OpagentScene *s) {
         scene_world_ambience_set(&s->world, &w->ambience);
         s->news = true;
         w->has_ambience = false;
+    }
+    const bool view = atomic_load(&s->voyage_view);
+    if (view != s->view_told) { // another view is another picture, under a panel and at rest too
+        s->view_told = view;
+        s->news = s->stirred = true;
+        if (s->world.state.calm) s->world.stale = 1;
     }
     if (w->has_stir) s->stirred = true;
     w->has_stir = false;

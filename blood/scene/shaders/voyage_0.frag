@@ -222,6 +222,16 @@ vec3 soft_chart(vec4 m, vec2 p, float by, int n) {
     return sum / float(n * n);
 }
 
+// Far magnified, a square of readings leaves the map's own grid: these lie on a spiral, and no two in line.
+float soft_round(vec4 m, vec2 p, float by) {
+    float sum = 0.0;
+    for (int k = 0; k < 24; k++) {
+        float r = sqrt((float(k) + 0.5) / 24.0) * by * 0.6, a = float(k) * 2.39996;
+        sum += dot(chart(m, p + vec2(cos(a), sin(a)) * r / m.zw).rgb, LUMA);
+    }
+    return sum / 24.0;
+}
+
 // The sun's light going out: no edge where day ends.
 float dusk_light(float ndl) {
     float x = max(ndl + 0.16, 0.0) / 1.16;
@@ -247,7 +257,7 @@ vec4 seat_world(int i) {
     float thick = 0.0, diffuse, gloss = 0.0;
     if (kind == 4) { // Mars in its own colours: rust to ochre, the dark country grey-brown
         vec2 at = uv + vec2(0.93, 0.0);
-        float t = dot(soft_chart(RUSTS, at, 6.0, 5), LUMA), broad = dot(soft_chart(RUSTS, at, 22.0, 5), LUMA);
+        float t = soft_round(RUSTS, at, 7.0), broad = soft_round(RUSTS, at, 22.0);
         t = broad + (t - broad) * 0.5;
         vec3 c = mix(vec3(0.25, 0.175, 0.14), vec3(0.54, 0.33, 0.20), smoothstep(0.24, 0.39, t));
         c = mix(c, vec3(0.70, 0.50, 0.31), smoothstep(0.39, 0.50, t));
@@ -294,6 +304,11 @@ vec4 seat_world(int i) {
     }
     if (gloss > 0.0) lin += sun * gloss * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0) * 0.16;
     lin = lin * (1.0 + lin * 0.22) / (1.0 + lin * 0.55);
+    // Rust burns out to a flat orange where the sun strikes it: a long shoulder instead.
+    if (kind == 4) {
+        vec3 over = max(lin - 0.22, 0.0);
+        lin += over / (1.0 + 2.2 * over) - over;
+    }
     // A grain as a camera has it.
     vec3 rgb = shown(lin) + (hash1(dot(floor(gl_FragCoord.xy), vec2(0.131, 0.217))) - 0.5) * 0.022 * smoothstep(0.0, 0.08, dot(lin, LUMA));
     vec4 out_colour = vec4(max(rgb, 0.0), 1.0) * disc;
