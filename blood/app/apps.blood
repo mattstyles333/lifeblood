@@ -5,7 +5,7 @@ namespace next.apps
 
 /// A message names its app by `ui.key` of the app's key: a message has to be a plain value.
 @derive(Copy)
-pub enum Msg { Launch { app: ui.Id, at: u64 }, Undo, Keep }
+pub enum Msg { Launch { app: ui.Id, at: u64 }, Undo, Keep, All, Search }
 
 /// An icon following a finger to the right, to be hidden. `at` is its place in the grid: an app can stand in it twice,
 /// and only the one touched moves.
@@ -19,6 +19,29 @@ pub struct State {
     pub gone: Option<Swipe> = .None
     /// When something was last launched, so two quick taps start one.
     pub launched_ns: u64 = 0
+    /// The plain list was asked for, in place of the arcs.
+    pub list: bool = false
+    /// The wheel of the arcs, in pages, and what runs or holds it (`arcs.blood`).
+    pub turn: f32 = 0.0
+    pub flick: Option<next.arcs.Flick> = .None
+    pub speed: f32 = 0.0
+    pub grab: next.arcs.Grab = .None
+    pub rim: Option<u64> = .None
+    /// How far an app has been drawn out of the wheel.
+    pub out_x: f32 = 0.0
+    pub out_y: f32 = 0.0
+}
+
+/// The sheet is shut: it opens on the arcs and the latest apps again. True if that changes what is built.
+pub fn State.shut(mut s: State) -> bool {
+    let changed = s.list || s.turn != 0.0
+    s.list = false
+    s.turn = 0.0
+    s.flick = .None
+    s.grab = .None
+    s.rim = .None
+    s.speed = 0.0
+    changed
 }
 
 priv fn columns(c: next.Ctx) -> u64 { next.apps_stage.row(c).columns }
@@ -32,7 +55,7 @@ pub fn row_height(c: next.Ctx) -> f32 { next.apps_stage.row(c).high }
 pub const AGAIN_NS: u64 = 600000000
 
 pub const HIDE: str = "Hide from home"
-const SHORTCUTS: str = "Shortcuts"
+pub const SHORTCUTS: str = "Shortcuts"
 
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
@@ -55,7 +78,7 @@ pub struct Stand { pub on: bool = false, pub top: f32 = 0.0, pub gap: f32 = 6.0,
 /// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack. A press takes
 /// the theme's character: the edge lights, the icon gives way, or both. None of it builds the tree again: the engine
 /// paints the light and `Frame.note_press` shrinks the picture.
-pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg, stand: Stand = Stand {}) {
+pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, named: bool, move press: Msg, stand: Stand = Stand {}, shown: str = "") {
     let clear = ui.Color.clear()
     let go = v.style(ui.Style {
         color: .Some(clear), pressed_color: .Some(clear), radius: c.look.corner_control,
@@ -103,7 +126,7 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
             v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0), align: .Center }) { mut v =>
                 v.decorative()
                 let name = v.style(ui.Style { color: .Some(ink), font })
-                v.text_box("name", app.label, if tall > font.line_height { .Hug } else { .Fill }, .Fixed { pt: tall }, name)
+                v.text_box("name", if shown == "" { app.label.clone() } else { shown.clone() }, if tall > font.line_height { .Hug } else { .Fill }, .Fixed { pt: tall }, name)
             }
         }
     }
@@ -454,6 +477,10 @@ pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Op
 pub fn list_box(c: next.Ctx) -> ui.Box { ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: group_high(c) } } }
 
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
+    if next.arcs.on(s, c) {
+        next.arcs.draw(s, c, mut v)
+        return
+    }
     if !(c.look.stage is .Plain) && next.apps_stage.draw(s, c, mut v) { return }
     let apps = c.model.apps
     let shown = c.model.grid
@@ -496,7 +523,7 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
     match m {
         .Launch { app: asked, at } => {
             if c.now_ns >= s.launched_ns && c.now_ns - s.launched_ns < AGAIN_NS && s.launched_ns != 0 { return }
-            if find(c, asked, at) is .Some((id, app)) {
+            if find(s, c, asked, at) is .Some((id, app)) {
                 s.launched_ns = c.now_ns
                 out.launch(app.key, picture_id(c, id, app))
             }
@@ -506,6 +533,13 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
             s.gone = .None
         }
         .Keep => { s.gone = .None }
+        .All => {
+            s.list = true
+            // The sheet rests lower over the dock with the list on it.
+            out.go(.Sheet { open: true })
+            redraw(mut out)
+        }
+        .Search => out.go(.Open { layer: .Search })
     }
 }
 
@@ -519,13 +553,13 @@ priv fn box_id(c: next.Ctx, at: u64, key: str) -> ui.Id {
 priv fn button_id(c: next.Ctx, at: u64, key: str) -> ui.Id { box_id(c, at, key).child("go") }
 
 /// The box and the app that was tapped at place `at`; where the list has changed since, wherever `asked` is now.
-priv fn find(c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)> {
+priv fn find(s: State, c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)> {
     let n = c.model.grid.len()
     for i in 0..n + 1 {
         let place = if i == 0 { at } else { i - 1 }
         if place >= n { continue }
         let app = c.model.apps[c.model.grid[place]]
-        if ui.key(app.key) == asked { return .Some((box_id(c, place, app.key), app.clone())) }
+        if ui.key(app.key) == asked { return .Some((if next.arcs.on(s, c) { next.arcs.box_id(place, app.key) } else { box_id(c, place, app.key) }, app.clone())) }
     }
     .None
 }
@@ -540,20 +574,31 @@ priv fn under(c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
 }
 
 /// The picture inside the button `id`, if that is an app's in the grid.
-pub fn pressed_picture(c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
+pub fn pressed_picture(s: State, c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
+    if next.arcs.on(s, c) {
+        let .Some((at, app)) = next.arcs.under(s, c, id) else { return .None }
+        return .Some(picture_id(c, next.arcs.box_id(at, app.key), app))
+    }
     let .Some((at, app)) = under(c, id) else { return .None }
     .Some(picture_id(c, box_id(c, at, app.key), app))
 }
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(_s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
-    axis is .Sideways && under(c, id).is_some()
+pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
+    // On the arcs the direction from the corner says it, not the axis: `arcs.claims`.
+    !next.arcs.on(s, c) && axis is .Sideways && under(c, id).is_some()
 }
 
 /// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
-pub fn holds(_s: State, c: next.Ctx, id: ui.Id) -> bool { under(c, id).is_some() }
+pub fn holds(s: State, c: next.Ctx, id: ui.Id) -> bool {
+    if next.arcs.on(s, c) { id == next.arcs.search_id() || next.arcs.under(s, c, id).is_some() } else { under(c, id).is_some() }
+}
 
 pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if next.arcs.on(s, c) {
+        arcs_touch(mut s, c, t, mut out)
+        return
+    }
     match t.phase {
         // The menu has its own layer; the finger that opened it does nothing more.
         .Hold => {
@@ -598,6 +643,36 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
     }
 }
 
+priv fn arcs_touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    let found = next.arcs.under(s, c, t.id)
+    match t.phase {
+        .Hold => {
+            s.held = true
+            if t.id == next.arcs.search_id() { out.go(.Open { layer: .Ask }) }
+            else if found is .Some((_, app)) { menu(app.key, mut out) }
+        }
+        .Act => {
+            if c.action == next.arcs.NEXT_APPS { next.arcs.step(mut s, c, 1.0); redraw(mut out) }
+            else if c.action == next.arcs.LAST_APPS { next.arcs.step(mut s, c, -1.0); redraw(mut out) }
+            else if c.action == next.arcs.ASK { out.go(.Open { layer: .Ask }) }
+            else if found is .Some((_, app)) {
+                if c.action == SHORTCUTS { menu(app.key, mut out) }
+                else if c.action == HIDE {
+                    out.send(.Hide { key: app.key.clone() })
+                    s.gone = .Some(Swipe { key: app.key.clone(), label: app.label.clone() })
+                    redraw(mut out)
+                }
+            }
+        }
+        .Move => { if !s.held { next.arcs.drag(mut s, c, t, mut out) } }
+        .End | .Cancel => {
+            s.held = false
+            next.arcs.release(mut s, c, t, mut out)
+        }
+        _ => ()
+    }
+}
+
 /// Opens an app's menu and asks the shell for its shortcuts.
 priv fn menu(key: str, mut out: next.Out) {
     out.send(.Buzz { kind: "hold" })
@@ -611,7 +686,11 @@ priv fn offer(c: next.Ctx, at: u64, mut list: Vec<ui.android.ReaderAction>) {
     list.push(ui.android.ReaderAction { id, label: HIDE })
 }
 
-pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    if next.arcs.on(s, c) {
+        next.arcs.actions(s, c, mut list)
+        return
+    }
     list.push(ui.android.ReaderAction { id: letters_id(), label: NEXT_LETTER })
     list.push(ui.android.ReaderAction { id: letters_id(), label: LAST_LETTER })
     for at in 0..near_count(c) { offer(c, at, mut list) }
