@@ -367,8 +367,8 @@ priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs 
 @export("scene_world_pace")
 pub fn world_pace(w: World) -> u32 {
     let a = w.air
-    // The ice draws no weather.
-    if w.state.kind == BLACK_ICE && w.hand.from == NONE { return theme_pace(w) }
+    // Snow is the only weather on the ice, and nothing in it quickens for an ask or music.
+    if w.state.kind == BLACK_ICE && a.snow <= 0.02 && w.hand.from == NONE { return theme_pace(w) }
     // The desert draws no weather, and nothing in it quickens for an ask or music.
     if w.state.kind == DESERT && w.hand.from == NONE { return theme_pace(w) }
     // Under water there is no weather, and an ask's line of light runs slowly.

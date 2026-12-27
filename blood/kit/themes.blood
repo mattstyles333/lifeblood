@@ -48,7 +48,7 @@ pub const THEMES: [ThemeRow; 16] = [
     ThemeRow { theme: .Desert, wire: "desert", kind: 12, still: 22, title: "Desert", about: "Dunes under an open sky", group: .Places, stage: .Place, ready: true, days: true, ground: 0x000000, day_ground: 0x1C0F09, at: Place { clock_top: 0.25, clock_foot: 0.605, pet_across: 0.885, pet_feet: 0.53, pet_size: 0.30, large_top: 0.18, large_foot: 0.535, large_feet: 0.47, large_words: 0.48 } },
     ThemeRow { theme: .Jungle, wire: "jungle", kind: 13, still: 23, title: "Jungle", about: "Deep leaves, with things that glow", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x07110A, at: PLACE },
     ThemeRow { theme: .Volcano, wire: "volcano", kind: 14, still: 24, title: "Volcano", about: "Cooling crust with fire in the cracks", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x120A0A, at: PLACE },
-    ThemeRow { theme: .Ice, wire: "ice", kind: 15, still: 25, title: "Ice", about: "Black ice, lit from below", group: .Places, stage: .Place, ready: false, days: true, ground: 0x000000, day_ground: 0x0A121A, at: PLACE }
+    ThemeRow { theme: .Ice, wire: "ice", kind: 15, still: 25, title: "Black ice", about: "A frozen lake under a low sun", group: .Places, stage: .Place, ready: true, days: true, ground: 0x000000, day_ground: 0x0A121A, at: PLACE }
 ]
 
 /// The row of `theme`. Every theme has one.

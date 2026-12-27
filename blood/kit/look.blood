@@ -136,6 +136,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Clockwork => clockwork(theme_info(theme), day)
         .Inside => inside(theme_info(theme), day)
         .Desert => desert(theme_info(theme), day)
+        .Ice => ice(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
@@ -389,6 +390,32 @@ priv fn desert(of: ThemeRow, day: bool) -> Look {
     l.press_scale = 0.018
     l.grow = 0.0
     l.rise = 8.0
+    l
+}
+
+/// Clear black ice: panels of dark blue-black, small hard corners, a thin frost-white edge, cold white words. Things
+/// arrive at once and stop dead. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn ice(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEFF5F8)
+    l.soft = rgb(0xA8B8C6)
+    l.live = l.ink
+    l.panel = if day { rgb(0x0C1C28, 0.96) } else { rgb(0x070C11, 0.96) }
+    l.edge = rgb(0xD6ECFA, 0.26)
+    l.corner_panel = 6.0
+    l.corner_control = 4.0
+    l.underline = 1.0
+    l.press = token(0.06, 0.0, 0.14, 0.0)
+    l.r#move = token(0.24, 0.0, 0.18, 0.0)
+    l.sheet = token(0.30, 0.0, 0.22, 0.0)
+    l.enter = token(0.26, 0.0, 0.18, 0.0)
+    l.exit = token(0.14, 0.0, 0.12, 0.0)
+    l.stagger_ms = 24.0
+    l.press_scale = 0.012
+    l.press_edge = 1.0
+    l.grow = 0.0
+    l.rise = 4.0
     l
 }
 

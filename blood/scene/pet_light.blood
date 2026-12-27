@@ -28,6 +28,8 @@ priv const DEEP_KIND: u32 = 10
 priv const CLOCKWORK_KIND: u32 = 7
 /// `SCENE_DESERT` of host/scene.h.
 priv const DESERT_KIND: u32 = 12
+/// `SCENE_ICE` of host/scene.h.
+priv const ICE_KIND: u32 = 15
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -146,6 +148,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             key_colour: pet_vec(math.Vec3.new(0.74, 0.88, 1.0).scale(2.3 - 0.3 * night))
             rim_colour: none
             sky: pet_vec(math.Vec3.new(0.050, 0.075, 0.100)), ground: pet_vec(math.Vec3.new(0.012, 0.016, 0.022))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == ICE_KIND {
+        // The low sun on the left, the moon by night, under a cold sky; the ice gives a little blue back.
+        let sun_on = math.Vec3.new(1.0, 0.76, 0.54).lerp(math.Vec3.new(0.44, 0.58, 0.94), night)
+        PetLight {
+            key: key, rim: rim
+            key_colour: pet_vec(sun_on.scale(1.6 - 0.8 * night))
+            rim_colour: pet_vec(sun_on.scale(0.8 - 0.35 * night))
+            sky: pet_vec(math.Vec3.new(0.045, 0.065, 0.100).scale(1.0 - 0.5 * night))
+            ground: pet_vec(math.Vec3.new(0.020, 0.032, 0.048).scale(1.0 - 0.5 * night))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == DESERT_KIND {

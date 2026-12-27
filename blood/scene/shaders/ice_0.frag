@@ -16,6 +16,7 @@ void main() {
         return;
     }
     vec3 c;
+    float snowing = f.sky.y;     // snow outside: it drifts past, and more of it lies on the ice
     if (p.y < HORIZON) {
         c = sky_at(p);
         vec4 rock = range_at(p + lean * vec2(4.0, 0.0));
@@ -77,6 +78,8 @@ void main() {
                 seam = max(seam, textureLod(baked, (p + vec2(1080.0 + float(k) * 7.0, float(k - 1) * 5.0)) / ATLAS, 0.0).a);
         float tongue = smoothstep(0.64, 0.84, noise2(g * vec2(0.55, 1.5) + vec2(2.0, 0.0) + 0.4 * noise2(g * 1.4)) );
         float blown = max(tongue * near_fade * 0.75, smoothstep(0.1, 0.6, seam) * 0.25);
+        if (snowing > 0.0)
+            blown = max(blown, snowing * smoothstep(0.30, 0.75, noise2(g * vec2(1.3, 2.2) + 5.0)) * 0.7);
         float fine = smoothstep(0.38, 0.8, noise2(vec2(g.x * 34.0 + away * 3.0, away * 21.0)) * 0.55 + noise2(vec2(g.x * 110.0, away * 60.0)) * 0.45);
         // far off the grains run into a soft drift
         fine = mix(0.32, fine, smoothstep(30.0, 420.0, down));
@@ -92,6 +95,21 @@ void main() {
         float throb = 0.85 + 0.15 * sin(time * 1.7);
         float murk = 0.4 + 1.3 * noise2(p * 0.02 + lean) * noise2(p * 0.06);
         c += f.own[1].y * throb * murk * exp(-dot(red, red) * 1.6) * vec3(0.8, 0.03, 0.018);
+    }
+    if (snowing > 0.0) {
+        // flakes drifting across, the nearer the larger and quicker; still when calm
+        float t = f.own[1].x * (1.0 - f.own[1].w);
+        float flakes = 0.0;
+        for (int k = 0; k < 3; k++) {
+            float size = 34.0 + 26.0 * float(k);
+            vec2 q = (p + lean * (10.0 + 16.0 * float(k))
+                      + vec2(sin(t * 0.6 + p.y * 0.01 + float(k)) * 12.0 - t * (9.0 + 6.0 * float(k)),
+                             -t * (26.0 + 16.0 * float(k)))) / size;
+            vec2 cell = floor(q) + float(k) * 19.0;
+            vec2 at = vec2(hash2(cell), hash2(cell + 3.0)) * 0.6 + 0.2;
+            flakes += step(0.72, hash2(cell + 9.0)) * smoothstep(1.0, 0.3, length(fract(q) - at) * size / (1.6 + float(k)));
+        }
+        c += flakes * snowing * pick(vec3(128, 140, 160), vec3(70, 84, 116), vec3(170, 184, 200));
     }
     c *= words_fade(p) * f.own[2].w;
     c += (hash2(px) - 0.5) / 255.0;

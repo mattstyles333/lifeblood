@@ -117,7 +117,7 @@ fn theme_pace(w: World) -> u32 {
         DESERT => 20
         // Slow water: nothing in it moves faster than this shows.
         DEEP => 20
-        // Snow dust, bubbles rising from below: slow things.
+        // Snow dust, bubbles rising from below: slow things. (Falling snow is quicker: world.blood.)
         BLACK_ICE => 20
         _ => 30
     }
