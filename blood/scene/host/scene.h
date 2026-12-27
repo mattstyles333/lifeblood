@@ -41,7 +41,7 @@ typedef struct OpagentSceneState {
     uint32_t calm;              // not 0: one still frame, then rest
     uint32_t sky, horizon, ground, accent;
     float theme_strength;       // 0 natural colours, 1 all theme
-    uint32_t kind;              // one of SCENE_LAND to SCENE_FILINGS. A change hands over in 900 ms from the last
+    uint32_t kind;              // one of SCENE_LAND to SCENE_CANDLES. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
     uint32_t year;              // the season and the day, as ../year.blood reads it; 0 is a plain day
