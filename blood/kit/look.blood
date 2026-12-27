@@ -137,6 +137,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Inside => inside(theme_info(theme), day)
         .Desert => desert(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
+        .Jungle => jungle(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
 }
@@ -387,6 +388,32 @@ priv fn desert(of: ThemeRow, day: bool) -> Look {
     l.exit = token(0.30, 0.0, 0.24, 0.0)
     l.stagger_ms = 40.0
     l.press_scale = 0.018
+    l.grow = 0.0
+    l.rise = 8.0
+    l
+}
+
+/// Wet leaves in the dark: soft round panels of deep green-black, a damp green edge, pale words. Things give and
+/// settle slowly, with no bounce. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn jungle(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    let moss = rgb(0x9CC46A)
+    l.ink = rgb(0xEFF2E4)
+    l.soft = rgb(0xAEBB9F)
+    l.live = l.ink
+    l.panel = if day { rgb(0x122016, 0.97) } else { rgb(0x0A130C, 0.97) }
+    l.edge = moss.with_alpha(0.18)
+    l.corner_panel = 22.0
+    l.corner_control = 16.0
+    l.underline = 0.0
+    l.press = token(0.18, 0.0, 0.30, 0.0)
+    l.r#move = token(0.44, 0.0, 0.34, 0.0)
+    l.sheet = token(0.48, 0.0, 0.36, 0.0)
+    l.enter = token(0.50, 0.0, 0.32, 0.0)
+    l.exit = token(0.28, 0.0, 0.22, 0.0)
+    l.stagger_ms = 40.0
+    l.press_scale = 0.022
     l.grow = 0.0
     l.rise = 8.0
     l
