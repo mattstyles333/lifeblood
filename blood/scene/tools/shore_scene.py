@@ -150,7 +150,7 @@ def pebbles(mat):
         big = rng.random() ** 6
         r = 0.005 + 0.018 * big
         # none where the figures are pressed
-        if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) * S.FOCAL / y < 470:
+        if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) * S.FOCAL / y < 500:
             continue
         ob = bpy.data.objects.new('p', mesh)
         ob.location = (x, y, float(S.sand(np.float32(x), np.float32(y))) + r * 0.15)

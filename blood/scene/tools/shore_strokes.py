@@ -7,12 +7,12 @@ import numpy as np
 
 W, H = 1080, 1560          # the art the camera sees, design px (the screen is 1080 x 2340)
 FOCAL, HORIZON, EYE = 1500.0, 380.0, 1.5
-TOP, FOOT = 904.0, 1159.0  # the art rows of a figure's top and foot strokes
-HALF = 68.0                # half the width between a figure's outer strokes, px
-CENTRE = -10.0             # the clock stands a little left of the middle, clear of Bloody
-PLACES = (-354.0, -149.0, 149.0, 354.0)   # px from the clock's middle
-DOTS = (989.0, 1089.0)     # the colon's two
-STROKE = 23.0              # half the pressed channel, px
+TOP, FOOT = 900.0, 1168.0  # the art rows of a figure's top and foot strokes
+HALF = 72.0                # half the width between a figure's outer strokes, px
+CENTRE = 0.0               # the clock's middle from the screen's
+PLACES = (-376.0, -158.0, 158.0, 376.0)   # px from the clock's middle
+DOTS = (986.0, 1094.0)     # the colon's two
+STROKE = 24.0              # half the pressed channel, px
 FAR, NEAR = FOCAL * EYE / (TOP - STROKE - HORIZON), FOCAL * EYE / (FOOT + STROKE - HORIZON)
 RX = 0.041                 # the channel's edge, in the metres `distance` answers
 LIP = 0.030                # the rim outside the channel, in x metres
@@ -132,10 +132,12 @@ def carved(base, x, y, d):
     edge = d - RX + 0.0035 * crumb + 0.002 * (value_noise(x, y, 0.006, 8) - 0.5)
     wall = smooth(-0.011, 0.008, edge)
     floor = -0.031 + 0.0015 * (value_noise(x, y, 0.01, 9) - 0.5)
-    lip = np.exp(-((edge - 0.016) / (LIP * 0.45)) ** 2) * (0.0100 + 0.006 * crumb)
+    lip = np.exp(-((edge - 0.016) / (LIP * 0.45)) ** 2) * (0.0150 + 0.009 * crumb)
     # loose crumbs thrown up along the rim: the moon behind catches their tops
     grain = np.maximum(value_noise(x, y, 0.0085, 11) - 0.52, 0) + 0.7 * np.maximum(value_noise(x, y, 0.0045, 12) - 0.6, 0)
     lip += np.exp(-((edge - 0.020) / 0.020) ** 2) * grain * 0.040
+    clod = np.maximum(value_noise(x, y, 0.019, 13) - 0.55, 0)
+    lip += np.exp(-((edge - 0.024) / 0.018) ** 2) * clod * 0.030
     return (floor * (1 - wall) + (base * smooth(0.0, 0.05, edge) + lip) * wall).astype(np.float32)
 
 
