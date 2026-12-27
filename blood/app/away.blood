@@ -53,6 +53,22 @@ priv fn between(room: Room, x: f32, wide: f32, top: f32, tall: f32) -> (f32, f32
 /// Where the content and its touch box go: the content's top, and the box's top and height.
 struct Fit { top: f32, hit: f32, tall: f32 }
 
+/// The left edge and width of a touch box round something `wide` at `x`, at least a finger where there is room: it
+/// never reaches sideways into a line that shares its rows, or out of the window.
+priv fn beside(c: next.Ctx, x: f32, wide: f32, top: f32, tall: f32) -> (f32, f32) {
+    let room = c.away_room
+    let (lo, hi): (f32, f32) = (0.0, c.width)
+    let middle = x + wide * 0.5
+    for i in 0..room.n {
+        let r = room.rects[i]
+        if r.y >= top + tall || r.y + r.h <= top { continue }
+        if r.x + r.w * 0.5 < middle { lo = std.num.max<f32>(lo, std.num.min<f32>(r.x + r.w, x)) }
+        else { hi = std.num.min<f32>(hi, std.num.max<f32>(r.x, x + wide)) }
+    }
+    let across = std.num.max<f32>(std.num.min<f32>(std.num.max<f32>(wide, kit.TOUCH), hi - lo), wide)
+    (std.num.clamp(middle - across * 0.5, lo, std.num.max<f32>(hi - across, lo)), across)
+}
+
 /// The content where it was meant to go, or up to `NUDGE` from there, clear of every line, the page marks and the dock.
 /// The box is a finger's height where the lines leave one.
 priv fn fit(c: next.Ctx, x: f32, wide: f32, meant: f32, tall: f32, in_marks_row: bool) -> Option<Fit> {
@@ -202,26 +218,28 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
         .Plain | .Voyage | .Place => (h.across + h.tall * 0.62, feet - 24.0)
     }
     let right = c.width - 8.0
+    // Nothing stands left of the page's words.
+    let left = next.home.edge(c.look)
     // Over the page marks, which nothing covers.
     let low = c.height - c.bottom - next.dock.HEIGHT - 46.0
     // Large text takes his room on the plain looks: one row then, under the lines.
     if look_is_plain(c) && c.model.pet.on && c.pet.top <= 0.0 {
-        return At { x: std.num.max<f32>((c.width - side) * 0.5, 10.0), y: low, under: false }
+        return At { x: std.num.max<f32>((c.width - side) * 0.5, left), y: low, under: false }
     }
     match c.look.stage {
         .Strand => {
-            let x = std.num.clamp(x, 10.0, std.num.max<f32>(right - side, 10.0))
+            let x = std.num.clamp(x, left, std.num.max<f32>(right - side, left))
             At { x, y, under: false }
         }
         .Cast => {
-            if x >= 10.0 { At { x, y, under: false } }
-            else { At { x: 10.0, y: y - BEAD - 6.0, under: true } }
+            if x >= left { At { x, y, under: false } }
+            else { At { x: left, y: y - BEAD - 6.0, under: true } }
         }
-        .World => At { x: std.num.clamp(x, 10.0, std.num.max<f32>(right - side, 10.0)), y, under: false }
+        .World => At { x: std.num.clamp(x, left, std.num.max<f32>(right - side, left)), y, under: false }
         .Plain | .Voyage | .Place => {
             if x + side <= right { At { x, y, under: false } }
             else { let below = std.num.min<f32>(y - 8.0, low + 16.0)
-                At { x: std.num.max<f32>(std.num.min<f32>(x, right - std.num.max<f32>(beads, label)), 10.0), y: below, under: true } }
+                At { x: std.num.max<f32>(std.num.min<f32>(x, right - std.num.max<f32>(beads, label)), left), y: below, under: true } }
         }
     }
 }
@@ -230,6 +248,8 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
 /// face, never over it.
 priv fn hand(c: next.Ctx) -> (f32, f32) {
     let h = him(c)
+    // In the Workshop he sits behind the desk: the bead is held up by his cheek, clear of the desk's edge.
+    if c.look.stage is .World { return (h.across - h.tall * 0.55, h.top + h.tall * 0.4) }
     (h.across - h.tall * 0.55, h.top + h.tall * 0.65)
 }
 
@@ -277,23 +297,24 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         if !c.away_room.known { return }
         let at = place(c, beads, label)
         let roll = gone * c.width
+        // A screen reader stops once: the first box built with the words takes the sentence, the others none.
+        let name = "${sentence(a)} Opens Sessions."
+        let up: Option<(f32, f32, f32)> = .None
         if held && him_on {
             let size = std.num.clamp(him(c).tall * 0.34, 14.0, HELD)
             let (x, y) = hand(c)
             // Not over a line's words.
             let (lo, hi) = between(c.away_room, x - size * 0.5, size, y - size * 0.5, size)
-            if lo <= y - size * 0.5 && hi >= y + size * 0.5 {
-                v.col("held", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - size * 0.5 + roll, top: y - size * 0.5 } }) { mut v =>
-                    held_bead(mut v, size)
-                }
-                // A finger's box round it: it opens Sessions as the words do, whether or not they found room.
-                let box = kit.TOUCH
-                v.col("take", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: std.num.max<f32>(x - box * 0.5, 0.0) + roll, top: std.num.max<f32>(y - box * 0.5, 0.0) } }) { mut v =>
-                    v.stack("hold", ui.Box { w: .Fixed { pt: box }, h: .Fixed { pt: box } }) { mut v => press(mut v, look, "${sentence(a)} Opens Sessions.") }
-                }
+            if lo <= y - size * 0.5 && hi >= y + size * 0.5 { up = .Some((x, y, size)) }
+        }
+        // The bead itself goes under the words; its box comes after them.
+        if up is .Some((x, y, size)) {
+            v.col("held", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: x - size * 0.5 + roll, top: y - size * 0.5 } }) { mut v =>
+                held_bead(mut v, size)
             }
         }
-        if n == 0 { return }
+        let named = false
+        let taken = false
         let wide = if at.under { std.num.max<f32>(beads, label) } else { beads + (if label > 0.0 && beads > 0.0 { WORDS_GAP } else { 0.0 }) + label }
         let line = if said.is_empty() { 0.0 } else { font.line_height }
         let row = std.num.max<f32>(BEAD + 3.0, line)
@@ -303,32 +324,76 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let before = !at.under && look.stage is .Cast
         // On Cast's floor there is nothing but the figures and the pet above the meant place: pushed up, the words would
         // be on them, so they go beside the page marks instead.
-        let found = fit(c, std.num.max<f32>(at.x, 0.0), wide, meant, tall, false)
+        let found: Option<Fit> = if n == 0 { .None } else { fit(c, std.num.max<f32>(at.x, 0.0), wide, meant, tall, false) }
         if found is .Some(f) { if look.stage is .Cast && f.top < meant - 4.0 { found = .None } }
         // In the Workshop and on the Voyage the place beside him is his desk or his ship: the beads may lie there, and
         // their words go beside the page marks.
         let apart = !said.is_empty() && look.stage is .World | .Voyage
+        let worded = false
         if found is .Some(f) {
             if !apart {
-                group(mut v, look, a, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
-                return
+                group(mut v, c, a, said, name, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
+                named = true
+                taken = true
+                worded = true
             }
-            if n > 0 {
-                v.stack("laid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    group(mut v, look, a, "", f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
+        }
+        // No room, or apart: only the words, left of the page marks on the page's own edge, as small as that takes, on
+        // two rows where one would be too small to read.
+        let edge = next.home.edge(look)
+        if !worded && !said.is_empty() {
+            let free = c.width * 0.5 - c.away_room.mark_half - edge
+            let text = said.clone()
+            let one = label - 4.0
+            let across = one
+            let rows: f32 = 1.0
+            if font.size_pt * (free - 5.0) / std.num.max<f32>(one, 1.0) < LEAST_WORDS && a.failed > 0 {
+                let split = said.replace(", ", ",\n")
+                across = 0.0
+                for part in split.lines() { across = std.num.max<f32>(across, v.measure_text(part, font)) }
+                text = split
+                rows = 2.0
+            }
+            let size = std.num.min<f32>(font.size_pt, font.size_pt * (free - 5.0) / std.num.max<f32>(across, 1.0))
+            if size >= LEAST_WORDS {
+                let small = ui.Font { size_pt: size, line_height: size * 1.3, ..font }
+                let short = across * size / font.size_pt + 4.0
+                let high = small.line_height * rows
+                let mid = c.height - c.bottom - c.away_room.mark_up
+                if fit(c, edge, short, mid - high * 0.5, high, true) is .Some(f) {
+                    group(mut v, c, a, text, name, f, edge, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
+                    named = true
+                    taken = true
                 }
             }
         }
-        // No room: the beads leave and only the words stay, left of the page marks, as small as that takes.
-        if said.is_empty() { return }
-        let free = c.width * 0.5 - c.away_room.mark_half - 14.0
-        let size = std.num.min<f32>(font.size_pt, font.size_pt * (free - 4.0) / std.num.max<f32>(label - 4.0, 1.0))
-        if size < LEAST_WORDS { return }
-        let small = ui.Font { size_pt: size, line_height: size * 1.3, ..font }
-        let short = v.measure_text(said, small) + 4.0
-        let mid = c.height - c.bottom - c.away_room.mark_up
-        if fit(c, 10.0, short, mid - small.line_height * 0.5, small.line_height, true) is .Some(f) {
-            group(mut v, look, a, said, f, 10.0, roll, short, Shown { n: 0, red_down: 0, beads: 0.0, label: short, font: small, before: false, under: false })
+        // Apart, the beads stay beside him, over or under the words in the tree.
+        if apart && n > 0 {
+            if found is .Some(f) {
+                v.stack("laid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    group(mut v, c, a, "", if named { "" } else { name.clone() }, f, std.num.max<f32>(at.x, 0.0), roll, beads, Shown { n, red_down, beads, label: 0.0, font, before: false, under: false })
+                }
+                named = true
+                taken = true
+            }
+        }
+        if up is .Some((x, y, size)) {
+            // A finger's box round it: it opens Sessions as the words do, whether or not they found room.
+            let (left, across) = beside(c, x - size * 0.5, size, y - size * 0.5, size)
+            let (lo, hi) = between(c.away_room, left, across, y - size * 0.5, size)
+            let high = std.num.max<f32>(std.num.min<f32>(kit.TOUCH, hi - lo), size)
+            let top = std.num.clamp(y - high * 0.5, lo, std.num.max<f32>(hi - high, lo))
+            v.col("take", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: left + roll, top } }) { mut v =>
+                v.stack("hold", ui.Box { w: .Fixed { pt: across }, h: .Fixed { pt: high } }) { mut v => press(mut v, look, if named { "" } else { name.clone() }) }
+            }
+            taken = true
+        }
+        // Nothing found a place: one bead left of the page marks, on the page's edge, in a finger's box.
+        if !taken {
+            let mid = c.height - c.bottom - c.away_room.mark_up
+            let f = Fit { top: mid - (BEAD + 3.0) * 0.5, hit: mid - kit.TOUCH * 0.5, tall: kit.TOUCH }
+            let red = held && !him_on || a.finished == 0
+            group(mut v, c, a, "", name, f, edge, roll, BEAD, Shown { n: 1, red_down: if red { 1 } else { 0 }, beads: BEAD, label: 0.0, font, before: false, under: false })
         }
     }
 }
@@ -346,13 +411,14 @@ priv fn press(mut v: ui.View<next.lines.Msg>, look: kit.Look, label: str) {
     v.button_box("go", label, .Fill, .Fill, st, .Away)
 }
 
-/// The beads and their words in their touch box, at least a finger wide. Beads alone say the whole sentence.
-priv fn group(mut v: ui.View<next.lines.Msg>, look: kit.Look, a: Slice, said: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
-    let across = std.num.max<f32>(wide, kit.TOUCH)
-    let left = std.num.max<f32>(x - (across - wide) * 0.5, 0.0)
+/// The beads and their words in their touch box, at least a finger wide where no line is in the way. `name` is what a
+/// screen reader hears; "" leaves the box to a finger alone.
+priv fn group(mut v: ui.View<next.lines.Msg>, c: next.Ctx, a: Slice, said: str, name: str, f: Fit, x: f32, roll: f32, wide: f32, s: Shown) {
+    let look = c.look
+    let (left, across) = beside(c, x, wide, f.hit, f.tall)
     v.col("group", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: left + roll, top: f.hit } }) { mut v =>
         v.stack("hold", ui.Box { w: .Fixed { pt: across }, h: .Fixed { pt: f.tall } }) { mut v =>
-            press(mut v, look, if said.is_empty() { "${sentence(a)} Opens Sessions." } else { "$said. Opens Sessions" })
+            press(mut v, look, name)
             v.col("seen", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: x - left, top: std.num.max<f32>(f.top - f.hit, 0.0) }, gap: 4.0 }) { mut v =>
                 v.row("line", ui.Box { w: .Fill, h: .Hug, gap: WORDS_GAP, align: .Center }) { mut v =>
                     if s.before && !said.is_empty() { word(mut v, look, said, s.font, s.label) }

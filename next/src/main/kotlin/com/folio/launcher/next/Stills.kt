@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.sqrt
 
 /**
  * The pictures Settings asks for, decoded only while it does: the looks' Homes (`blood/app/tools/look_stills.sh` makes
@@ -25,8 +26,15 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
 
     private fun batch(names: String): ByteArray {
         val wanted = names.split(' ')
-        // The host keeps them beside the icons in 16 MiB: many looks are decoded smaller.
-        val width = if (wanted.size > 8) SMALL_WIDTH else WIDTH
+        // The host keeps them beside the icons in 16 MiB, and the interface says what is left (`room=`): the looks are
+        // decoded as large as all of them fit, up to the size of the files.
+        val room = wanted.firstNotNullOfOrNull { it.substringAfter("room=", "").toLongOrNull() }
+        val looks = wanted.count { !it.startsWith("room=") && !it.startsWith("extra_") }
+        val width = if (room == null || looks == 0) {
+            SMALL_WIDTH
+        } else {
+            sqrt(room.toDouble() / looks * WIDTH / (4 * HEIGHT)).toInt().coerceIn(SMALL_WIDTH, FILE_WIDTH)
+        }
         val height = width * HEIGHT / WIDTH
         val found = wanted.mapNotNull { name ->
             val extra = name.removePrefix("extra_").takeIf { it != name }
@@ -63,7 +71,8 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
         const val EXTRA_WIDTH = 660
         const val EXTRA_HEIGHT = 240
 
-        /** Eight of these fit in what the icons leave of the host's 16 MiB, and sixteen of the small. */
+        /** The files' width, the shape of a look's picture, and the least it is decoded to. */
+        const val FILE_WIDTH = 360
         const val WIDTH = 250
         const val HEIGHT = 542
         const val SMALL_WIDTH = 180
