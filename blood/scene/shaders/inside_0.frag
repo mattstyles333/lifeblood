@@ -1,7 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
 #include "stage.glsl"
-#include "inside_paths.glsl"
 
 // Inside: the phone's own mainboard. The still board is path-traced (board.py, bake.py) with its lights apart, so here
 // they are tinted and moved; the time is its plating, the signals are light under the solder mask, and both throw light
@@ -10,7 +9,10 @@
 // own[1].w: a clock is shown. own[2]: lamp a, lamp b, where the light pools (art px). own[3].w: how bright the board
 // is behind a page. own[3..15]: the signals, as inside.blood says.
 layout(location = 0) out vec4 colour;
-layout(location = 0) flat in vec2 heads[11]; // where each signal's head is, from inside.vert
+// For own[5..15], from inside_0.vert: no table of routes is read per pixel.
+layout(location = 0) flat in vec4 route_head[11];  // the head's place, the route's length, its number
+layout(location = 11) flat in vec4 route_ends[11]; // the pad it starts at, the pad it ends at
+layout(location = 22) flat in uvec4 route_reach[6]; // two signals each: where its head's light can fall
 
 const vec2 ATLAS = vec2(2160.0, 4720.0);
 const float DAY_Y = 3280.0; // the day's own light; the rest of the atlas is shared
@@ -166,9 +168,9 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
     for (int i = 5; i < 16; i++) {
         vec4 pulse = f.own[i];
         if (pulse.z <= 0.0) continue;
-        int g = int(pulse.x);
-        float long_ = ROUTE_LONG[g], head = pulse.y * long_, back = pulse.w < 0.0 ? -1.0 : 1.0, tail = abs(pulse.w);
-        if (g == group) {
+        vec4 route = route_head[i - 5];
+        float long_ = route.z, head = pulse.y * long_, back = pulse.w < 0.0 ? -1.0 : 1.0, tail = abs(pulse.w);
+        if (int(route.w) == group) {
             float behind = (head - along) * back;
             float run = behind >= 0.0 ? exp(-behind / tail) : exp(behind / 7.0);
             amber += pulse.z * run;
@@ -176,16 +178,23 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
         }
         // it starts at one pad and ends at another: each flares as it leaves and as it arrives
         float left = back > 0.0 ? head : long_ - head, gone = left - long_;
-        vec2 first = ROUTE[ROUTE_FIRST[g]], last = ROUTE[ROUTE_FIRST[g + 1] - 1];
-        vec2 ends[2] = vec2[](back > 0.0 ? first : last, back > 0.0 ? last : first);
-        float flare[2] = float[](left > -20.0 ? exp(-max(left, 0.0) / 60.0) : 0.0, gone > -15.0 ? exp(-max(gone, 0.0) / 120.0) : 0.0);
-        for (int e = 0; e < 2; e++) {
-            float d2 = dot(p - ends[e], p - ends[e]);
-            if (flare[e] > 0.01 && d2 < 3600.0) spill += AMBER * pulse.z * flare[e] * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
+        vec4 ends = route_ends[i - 5];
+        vec2 from = p - ends.xy, to_end = p - ends.zw;
+        float d2 = dot(from, from);
+        if (d2 < 3600.0 && left > -20.0) {
+            float flare = exp(-max(left, 0.0) / 60.0);
+            if (flare > 0.01) spill += AMBER * pulse.z * flare * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
         }
-        vec4 reach = ROUTE_BOX[g];
-        if (left < 0.0 || gone > 30.0 || any(lessThan(p, reach.xy)) || any(greaterThan(p, reach.zw))) continue;
-        vec2 at = heads[i - 5];
+        d2 = dot(to_end, to_end);
+        if (d2 < 3600.0 && gone > -15.0) {
+            float flare = exp(-max(gone, 0.0) / 120.0);
+            if (flare > 0.01) spill += AMBER * pulse.z * flare * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
+        }
+        uvec4 two = route_reach[(i - 5) / 2];
+        uvec2 packed_box = (i & 1) == 1 ? two.xy : two.zw;
+        vec4 reach = vec4(unpackUnorm2x16(packed_box.x), unpackUnorm2x16(packed_box.y)) * 4096.0 - 1024.0;
+        if (any(lessThan(p, reach.xy)) || any(greaterThan(p, reach.zw))) continue;
+        vec2 at = route.xy;
         vec3 to = vec3(at - p, 14.0 - height);
         float far = dot(to, to);
         if (far > 150.0 * 150.0) continue;
@@ -241,8 +250,21 @@ void main() {
         }
         q = p - lean * h * RISE;
     }
-    vec4 albedo_at = layer(vec2(0.0), q);
     vec4 geo = layer(vec2(1080.0, 0.0), q);
+    // Where the light has ended and nothing below adds any back, the pixel is black.
+    float edge = 0.0;
+    if (DAY == 0) {
+        if (geo.a <= 0.0) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
+        if (p.y > 690.0) {
+            edge = 940.0 + 80.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
+                 + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + geo.r * 4.0 * 30.0 * 0.7;
+            if (p.y >= edge + 130.0 && pool(p, PERCH, vec2(130.0, 90.0)) < 1e-5) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
+        }
+    } else if (p.y >= 1190.0) {
+        colour = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    vec4 albedo_at = layer(vec2(0.0), q);
     vec3 albedo = albedo_at.rgb * albedo_at.rgb;
     float height = geo.r * 4.0 * 30.0; // art px
     vec3 n = vec3(geo.gb * 2.0 - 1.0, 0.0);
@@ -343,8 +365,6 @@ void main() {
     if (DAY != 0) {
         fade = pow(1.0 - smoothstep(800.0, 1190.0, p.y), 1.6);
     } else if (p.y > 690.0) {
-        float edge = 940.0 + 80.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
-                   + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + height * 0.7;
         fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
         float glint = 1.0 - smoothstep(edge + 10.0, edge + 130.0, p.y);
         fade = mix(fade, glint, 0.30 * smoothstep(0.10, 0.45, dot(c, LUMA)));
