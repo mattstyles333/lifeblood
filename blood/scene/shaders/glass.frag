@@ -183,7 +183,12 @@ void main() {
             float ahead = dot(p, d);
             float len = -ahead + sqrt(max(ahead * ahead - dot(p, p) + f.reach * f.reach, 0.0));
             len = max(min(len, hull(p, d, 0.0).y), 0.0);
-            for (int k = 0; k < LEAVE; k++) len = max(len - form(p + d * len, n) / max(dot(n, d), 0.05), 0.0);
+            for (int k = 0; k < LEAVE; k++) {
+                float step_back = form(p + d * len, n) / max(dot(n, d), 0.05);
+                len = max(len - step_back, 0.0);
+                // There already, as on the broad faces the first step is: another would move nothing that shows.
+                if (abs(step_back) < 1e-4) break;
+            }
             // The agents' lights are seen once each, not again in every reflection.
             if (i == 0) c += through * carried(p, d, len);
             p += d * len;
