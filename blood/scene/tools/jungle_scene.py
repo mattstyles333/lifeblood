@@ -335,15 +335,24 @@ def leaf_material(sh, strip, tone=1.0, through=0.3, sheen=0.0, matt=False):
     t.links.new(pr.outputs[0], mx.inputs[1])
     t.links.new(tr.outputs[0], mx.inputs[2])
     end = mx.outputs[0]
-    if sheen:  # the sky lying broad and soft on the water along the ribs
+    if sheen:  # the sky lying broad and soft on the water: brightest where the blade turns to it, along the ribs
         sa = t.nodes.new('ShaderNodeAttribute')
         sa.attribute_name = 'sheen'
-        patchy = ramp(t, noise_tex(t, pos, 4.5, 3.0), [(0.44, (0, 0, 0)), (0.68, (1, 1, 1))])
-        broken = ramp(t, noise_tex(t, pos, 60.0, 2.0), [(0.35, (0.55,) * 3), (0.65, (1.0,) * 3)])
-        k = math_node(t, 'MULTIPLY', math_node(t, 'MULTIPLY', sa.outputs['Fac'], patchy), math_node(t, 'MULTIPLY', broken, sheen))
-        k = math_node(t, 'MULTIPLY', k, math_node(t, 'ADD', 0.55, math_node(t, 'MULTIPLY', cell, 0.9)))
+        turn = t.nodes.new('ShaderNodeVectorMath')
+        turn.operation = 'DOT_PRODUCT'
+        turn.inputs[1].default_value = Vector((0.30, -0.78, 0.55)).normalized()
+        t.links.new(bump.outputs[0], turn.inputs[0])
+        k = math_node(t, 'POWER', math_node(t, 'MAXIMUM', turn.outputs['Value'], 0.0), 9.0)
+        k = math_node(t, 'MULTIPLY', k, math_node(t, 'ADD', 0.12, sa.outputs['Fac']))
+        k = math_node(t, 'MULTIPLY', k, math_node(t, 'ADD', 0.75, math_node(t, 'MULTIPLY', cell, 0.5)))
+        k = math_node(t, 'MULTIPLY', k, sheen)
+        if sheen > 0.1:
+            pr.inputs['Specular IOR Level'].default_value = 0.08
+            for l in list(pr.inputs['Coat Weight'].links):
+                t.links.remove(l)
+            pr.inputs['Coat Weight'].default_value = 0.0
         em = t.nodes.new('ShaderNodeEmission')
-        em.inputs['Color'].default_value = (0.55, 0.66, 0.68, 1)
+        em.inputs['Color'].default_value = (0.24, 0.46, 0.34, 1)
         t.links.new(k, em.inputs['Strength'])
         add = t.nodes.new('ShaderNodeAddShader')
         t.links.new(end, add.inputs[0])
@@ -355,12 +364,12 @@ def leaf_material(sh, strip, tone=1.0, through=0.3, sheen=0.0, matt=False):
 
 
 def leaf(base, tip, width, strip, kind='ovate', variant=0, fold=0.14, curl=0.10, wave=0.05, twist=0.0, seed=0, drops=14,
-         tipdrop=True, stalk=0, step=0.0065, glow=0.0, rim=0.0, tone=1.0, through=0.16, slits=0, holes=0, sheen=0.0, droop=0.0, matt=False):
+         tipdrop=True, stalk=0, step=0.0065, glow=0.0, rim=0.0, tone=1.0, through=0.16, slits=0, holes=0, sheen=0.0, droop=0.0, matt=False, uneven=False):
     """One leaf from base (px, py, d) to tip; `width` px across at its widest.
 
     `glow` is light from behind: a number for the whole blade, or (side, strength) for one margin."""
     rng = random.Random(seed)
-    sh = shape(kind, variant, slits=slits, holes=holes)
+    sh = shape(kind, variant, slits=slits, holes=holes, uneven=uneven)
     b, e = P(*base), P(*tip)
     axis = e - b
     L = axis.length
@@ -422,7 +431,7 @@ def leaf(base, tip, width, strip, kind='ovate', variant=0, fold=0.14, curl=0.10,
         where, amount = glow
         if where == 'shaft':  # only along the edge that faces the light
             where = 1 if side.dot(P(640, 250, base[2]) - (b + e) / 2) > 0 else -1
-            lit = amount * np.clip((where * y / h - 0.35) / 0.55, 0, 1) * np.exp(-f / 0.09)
+            lit = amount * np.clip((where * y / h - 0.35) / 0.4, 0, 1) * np.exp(-f / 0.022)
         elif where:  # one margin
             lit = amount * np.clip((where * y / h - 0.1) / 0.7, 0, 1) ** 1.4
         else:  # all round, strongest at the margin
@@ -431,7 +440,7 @@ def leaf(base, tip, width, strip, kind='ovate', variant=0, fold=0.14, curl=0.10,
         lit = np.full(n, float(glow)) * (0.55 + 0.45 * np.clip(x * 1.3, 0, 1))
     me.attributes.new('glow', 'FLOAT', 'POINT').data.foreach_set('value', lit[src].astype(np.float32))
     if sheen:
-        broad = np.exp(-(sh.rib(x, y) / 0.045) ** 2) * np.clip(f / 0.04, 0, 1)
+        broad = np.exp(-(sh.rib(x, y) / 0.03) ** 2) * np.clip(f / 0.04, 0, 1)
         me.attributes.new('sheen', 'FLOAT', 'POINT').data.foreach_set('value', broad[src].astype(np.float32))
     me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
     me.materials.append(leaf_material(sh, strip, tone, through, sheen, matt))
@@ -744,17 +753,17 @@ for i in range(40):
 # -- in front: the frame, one great monstera on the left and one plain leaf on the right, dark between them
 layer('top_l', depth=-0.6, pivot=(-120, -40), sway=1.0, drip=True)
 leaf((-30, -30, -0.55), (415, 405, -0.7), 560, STRIP[0], kind='monstera', variant=8, slits=9, holes=5, seed=21, curl=0.11,
-     fold=0.16, wave=0.07, twist=0.25, drops=90, stalk=120, rim=1.0, glow=('shaft', 2.2), step=0.0055, tone=0.24,
-     through=0.05, sheen=0.22, droop=1.0)
+     fold=0.16, wave=0.07, twist=0.25, drops=90, stalk=120, rim=1.0, glow=('shaft', 6.0), step=0.0055, tone=0.2,
+     through=0.03, sheen=0.3, droop=1.0)
 layer('top_r', depth=-0.65, pivot=(1150, -40), sway=1.0, drip=True)
 leaf((1185, -10, -0.5), (750, 415, -0.8), 390, STRIP[4], variant=4, seed=24, curl=0.13, fold=0.2, wave=0.08, drops=80, stalk=120,
-     glow=('shaft', 2.2), step=0.0055, tone=0.24, through=0.05, sheen=0.22)
+     glow=('shaft', 6.0), step=0.0055, tone=0.2, through=0.03, sheen=0.3)
 
 layer('left', depth=-1.3, pivot=(-140, 1150), sway=0.8, drip=True)
 leaf((-120, 1350, -1.4), (70, 850, -1.5), 280, STRIP[6], variant=5, seed=31, curl=0.15, drops=30, tone=0.6)
 
 layer('low_l', depth=-0.6, pivot=(-100, 1000), sway=0.8, drip=True)
-leaf((-40, 1020, -0.45), (450, 1420, -0.75), 420, STRIP[0], kind='monstera', variant=6, slits=9, holes=4, seed=32, curl=0.1,
+leaf((-40, 1020, -0.45), (450, 1420, -0.75), 420, STRIP[0], kind='monstera', variant=6, uneven=True, slits=7, holes=4, seed=32, curl=0.1,
      fold=0.14, drops=90, stalk=160, rim=1.0, tone=0.6, step=0.0055, droop=1.0, sheen=0.04)
 
 layer('fern', depth=-0.45, pivot=(-80, 800), sway=1.4)
@@ -766,13 +775,18 @@ vine = [(560, -200), (601, 80), (573, 275), (606, 390), (592, 465), (599, 545), 
 bine = bpy.data.materials.new('bine')
 bine.use_nodes = True
 t = bine.node_tree
-p = t.nodes['Principled BSDF']
-pos = t.nodes.new('ShaderNodeNewGeometry').outputs['Position']
-t.links.new(ramp(t, noise_tex(t, pos, 26.0), [(0.36, (0.028, 0.016, 0.005)), (0.52, (0.022, 0.030, 0.006)), (0.66, (0.055, 0.052, 0.012))]), p.inputs['Base Color'])
-p.inputs['Roughness'].default_value = 0.42
-bump = node(t, 'ShaderNodeBump', Strength=0.6, Distance=0.006)
-t.links.new(noise_tex(t, pos, 130.0), bump.inputs['Height'])
-t.links.new(bump.outputs[0], p.inputs['Normal'])
+t.nodes.clear()
+out_ = t.nodes.new('ShaderNodeOutputMaterial')
+geo = t.nodes.new('ShaderNodeNewGeometry')
+bark_ = ramp(t, noise_tex(t, geo.outputs['Position'], 26.0), [(0.36, (0.030, 0.021, 0.007)), (0.52, (0.022, 0.031, 0.008)), (0.66, (0.048, 0.046, 0.012))])
+face = t.nodes.new('ShaderNodeVectorMath')
+face.operation = 'DOT_PRODUCT'
+face.inputs[1].default_value = Vector((0.90, -0.25, 0.35)).normalized()
+t.links.new(geo.outputs['Normal'], face.inputs[0])
+rim_ = ramp(t, face.outputs['Value'], [(0.55, (1, 1, 1)), (0.95, (4.5, 4.5, 3.0))])
+em_ = t.nodes.new('ShaderNodeEmission')
+t.links.new(mix_rgb(t, 'MULTIPLY', 1.0, bark_, rim_), em_.inputs['Color'])
+t.links.new(em_.outputs[0], out_.inputs[0])
 green = bine
 vrng = random.Random(3)
 

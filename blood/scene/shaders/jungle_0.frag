@@ -11,7 +11,7 @@
 layout(location = 0) out vec4 colour;
 
 const float BOTTOM = 1600.0;
-const float SLOT[4] = float[](166.0, 362.0, 718.0, 924.0);
+const float SLOT[4] = float[](140.0, 370.0, 715.0, 945.0);
 const float BASE = 710.0;
 
 #define MOON f.own[2].x
@@ -170,13 +170,33 @@ vec3 falling(vec3 c, vec2 p) {
     return c;
 }
 
+// Rain: short streaks falling in uneven lanes, two depths of them.
+vec3 rain(vec2 p) {
+    float much = smoothstep(0.05, 0.5, RAIN);
+    if (much <= 0.0 || p.y > 1450.0) return vec3(0.0);
+    float lit_ = 0.0;
+    for (int k = 0; k < 2; k++) {
+        float wide = k == 0 ? 47.0 : 29.0;
+        float lane = floor(p.x / wide);
+        float h = hash(vec2(lane, 41.0 + float(k)));
+        float x = (lane + 0.2 + 0.6 * hash(vec2(lane, 43.0 + float(k)))) * wide;
+        float run = TIME * (1050.0 - 300.0 * float(k) + 340.0 * h) + h * 5000.0;
+        float turn = floor((p.y - run) / (520.0 + 260.0 * h));
+        float u = mod(p.y - run, 520.0 + 260.0 * h) / (60.0 + 50.0 * h - 20.0 * float(k));
+        if (u > 1.0 || hash(vec2(lane, turn)) < 0.15) continue;
+        float thick = k == 0 ? 2.2 : 1.5;
+        lit_ += smoothstep(thick, 0.3, abs(p.x - x)) * u * u * (k == 0 ? 0.5 : 0.3);
+    }
+    return mix(vec3(0.72, 0.80, 0.70), vec3(0.55, 0.66, 0.90), MOON) * lit_ * much * smoothstep(1450.0, 1050.0, p.y);
+}
+
 // Two or three, far back behind the leaves, only while agents work: each in its own part of the forest, with its own
 // size and breathing, so that no two ever read as a pair of eyes.
 vec3 fireflies(vec2 p) {
     int n = int(f.own[3].x + 0.5);
     if (n == 0) return vec3(0.0);
-    const vec2 HOME[3] = vec2[](vec2(712.0, 235.0), vec2(868.0, 775.0), vec2(566.0, 1175.0));
-    const float SIZE[3] = float[](5.0, 3.6, 2.8);
+    const vec2 HOME[3] = vec2[](vec2(874.0, 402.0), vec2(862.0, 778.0), vec2(622.0, 1105.0));
+    const float SIZE[3] = float[](7.5, 6.0, 5.0);
     vec3 glow = vec3(0.0);
     for (int i = 0; i < max(n, 2); i++) {
         float s = float(i);
@@ -184,8 +204,8 @@ vec3 fireflies(vec2 p) {
             30.0 * sin(TIME * (0.17 - 0.02 * s) + 2.0 * s));
         float d = length(p - at);
         if (d > 60.0) continue;
-        float breath = 0.18 + 0.82 * smoothstep(-0.2, 0.9, sin(TIME * (0.9 + 0.23 * s) + 2.1 * s));
-        glow += vec3(0.72, 0.86, 0.30) * breath * (smoothstep(SIZE[i], SIZE[i] * 0.3, d) * 0.75 + exp(-d * d / 420.0) * 0.14);
+        float breath = 0.45 + 0.55 * smoothstep(-0.2, 0.9, sin(TIME * (0.9 + 0.23 * s) + 2.1 * s));
+        glow += vec3(0.72, 0.86, 0.30) * breath * (smoothstep(SIZE[i], SIZE[i] * 0.3, d) * 0.95 + exp(-d * d / 700.0) * 0.32);
     }
     return glow;
 }
@@ -202,20 +222,21 @@ void main() {
     vec2 far_at = clamp(abs(hung(p) - lean * vec2(3.0, 2.0)), vec2(1.0), vec2(1078.0, 1698.0));
     vec3 c = texel(far_at * 0.5).rgb;
     float shaft = texel(clamp(abs(hung(p) - lean * vec2(5.0, 2.0)), vec2(1.0), vec2(1078.0, 1698.0)) * 0.5).a;
-    shaft *= (1.0 - 0.68 * RAIN) * mix(1.0, 0.55, MOON) * mix(1.0, 1.35, day);
+    shaft *= (1.0 - 0.82 * RAIN) * mix(1.0, 0.55, MOON) * mix(1.0, 1.35, day);
     float mist = 0.6 * noise2((p + vec2(TIME * 7.0, -TIME * 2.5)) * vec2(1.0, 2.2) / 190.0)
         + 0.4 * noise2((p + vec2(-TIME * 4.0, -TIME * 5.0)) * vec2(1.0, 2.0) / 70.0);
     vec3 beam = shaft * mix(vec3(0.92, 0.93, 0.74), vec3(0.60, 0.74, 1.0), MOON);
     c = screen_over(c, beam * 0.62);
     c += smoothstep(1500.0, 1000.0, p.y) * smoothstep(500.0, 1100.0, p.y) * mist * (0.018 + 0.02 * RAIN) * vec3(0.6, 0.85, 0.6);
-    c += fireflies(p - lean * vec2(4.0, 2.0));
 
     // ---- the leaves behind the time, the time, the leaves before it
     vec2 mid_at = hung(p) - lean * vec2(-3.0, -1.5);
     mid_at.x += 2.0 * sin(TIME * 0.5 + p.y / 320.0) * (1.0 - f.own[1].w);
     vec4 mid = texel(clamp(abs(mid_at), vec2(1.0), vec2(1078.0, 1698.0)) * 0.5 + vec2(540.0, 0.0));
     c = mid.rgb + c * (1.0 - mid.a);
+    c *= 1.0 - 0.22 * RAIN;
     c = screen_over(c, beam * (0.16 + 0.22 * mist));
+    c += fireflies(p - lean * vec2(4.0, 2.0));
 
     float ink = time_ink(p);
     if (ink > 0.0) {
@@ -231,12 +252,13 @@ void main() {
     }
 
     vec4 front = vec4(0.0); // nearest first, so what is hidden is not read
-    for (int i = LAYERS - 1; i >= 0 && front.a < 0.995; i--) front += leaf(i, p) * (1.0 - front.a);
+    for (int i = LAYERS - 1; i >= 0 && front.a < 0.995; i--)
+        front += leaf(i, p) * (1.0 - front.a) * (i == 0 ? 1.0 - ink : 1.0); // the vine passes behind the time
     // the figures keep their own light under the moon's and the sun's grade below
     float lit = ink * (1.0 - front.a);
     c = front.rgb + c * (1.0 - front.a);
     c = screen_over(c, beam * (0.05 + 0.08 * mist));
-    c = falling(c, p);
+    c = mix(falling(c, p) + rain(p), c, lit);
 
     // ---- the hour
     float grey = dot(c, vec3(0.27, 0.62, 0.11));

@@ -110,7 +110,7 @@ boxes = [probe.getbbox(str(d), anchor='ls') for d in range(10)]
 top, bottom = min(b[1] for b in boxes), max(b[3] for b in boxes)
 wide = max(b[2] - b[0] for b in boxes)
 em = int(1000 * min((512 - 96) / wide, (640 - 96) / (bottom - top)))
-per = 368 / (em / 4)  # art px per cell texel
+per = 350 / (em / 4)  # art px per cell texel
 base = ((640 - (bottom - top) * em / 1000) / 2 - top * em / 1000) / 4
 
 lines = ['// Made by tools/jungle_pack.py. Do not edit.', f'const float PER_TEXEL = {per:.4f}, BASELINE = {base:.3f};',
@@ -134,7 +134,7 @@ lines.append(f'const float SWING[{len(FRONT)}] = float[](' + ', '.join(f'{t:.5f}
 (ROOT / 'shaders/jungle_atlas.glsl').write_text('\n'.join(lines) + '\n')
 
 # the time rule, sway included: every figure at every place under every leaf, each leaf grown by all it can move
-font = ImageFont.truetype(FONT, 368 * 2)
+font = ImageFont.truetype(FONT, 350 * 2)
 font.set_variation_by_axes([700])
 cover = np.zeros((TALL, W), np.float32)
 for n in FRONT:
@@ -142,7 +142,7 @@ for n in FRONT:
     reach = int(np.ceil(swing + abs(lean)))  # spring and breeze together stay inside the swing
     grown = Image.fromarray((alpha[n] * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(2 * reach + 1))
     cover = 1 - (1 - cover) * (1 - np.asarray(grown, np.float32) / 255)
-for place, x in enumerate((166, 362, 718, 924)):
+for place, x in enumerate((140, 370, 715, 945)):
     worst = (0.0, 0)
     for d in range(10):
         m = Image.new('L', (W * 2, TALL * 2))

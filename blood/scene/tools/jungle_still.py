@@ -38,10 +38,10 @@ def layer(n):
 for n in ('deep','mid_l','mid_r','mid_c'): layer(n)
 c=screen(c,shaft*(0.16+0.22*mist)[...,None])
 # the time: drawn four times larger and brought down, so no edge is stepped
-font=ImageFont.truetype(str(Path(__file__).resolve().parents[3]/'next/src/main/assets/fonts/cast.ttf'),368*4)
+font=ImageFont.truetype(str(Path(__file__).resolve().parents[3]/'next/src/main/assets/fonts/cast.ttf'),350*4)
 font.set_variation_by_axes([700])
 TEXT=sys.argv[3] if len(sys.argv)>3 else '1405'
-PLACES=(166,362,718,924)
+PLACES=(140,370,715,945)
 def figures(text, places):
     m=Image.new('L',(W*4,H*4),0); d=ImageDraw.Draw(m)
     for ch,x in zip(text,places): d.text((x*4,710*4),ch,255,font,anchor='ms')

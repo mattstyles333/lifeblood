@@ -41,9 +41,10 @@ PROFILES = {
 class Shape:
     """One species of leaf drawn once: outline, veins, slits and holes, and the maps the shader reads."""
 
-    def __init__(self, kind, seed=0, slits=0, holes=0, lop=0.06):
+    def __init__(self, kind, seed=0, slits=0, holes=0, lop=0.06, uneven=False):
         rng = random.Random(seed)
         self.kind, self.seed = kind, seed
+        self.uneven = uneven
         self.h = curve(PROFILES[kind])
         self.lop = (1 + rng.uniform(-lop, lop), 1 + rng.uniform(-lop, lop))
         self.xmin = PROFILES[kind][0][0]
@@ -103,12 +104,17 @@ class Shape:
         for sign, i in chosen:
             line = between(sign, i)
             inner = rng.choice((0.2, 0.34, 0.45, 0.6, 0.72)) + rng.uniform(-0.07, 0.07)
+            if self.uneven:  # some slits bite to the midrib's side, some only nick the margin
+                inner = (0.14, 0.82, 0.45, 0.9, 0.25, 0.68, 0.55)[len(deep) % 7]
             deep[(sign, i)] = inner
             line = line[int((len(line) - 1) * inner):]
             d = line[-1] - line[max(len(line) - 5, 0)]
             d = d / max(np.linalg.norm(d), 1e-6)
             line = np.vstack([line, line[-1] + d * 0.08 + [0.015, 0], line[-1] + d * 0.2 + [0.05, 0]])
-            self.cuts.append(('slit', line, rng.uniform(0.002, 0.007), rng.uniform(0.018, 0.052)))
+            ends = rng.uniform(0.002, 0.007), rng.uniform(0.018, 0.052)
+            if self.uneven:
+                ends = ends[0], (0.022, 0.07, 0.008, 0.035, 0.085, 0.012, 0.05)[(len(deep) - 1) % 7]
+            self.cuts.append(('slit', line, *ends))
             self.slit[sign].append(line)
         rng.shuffle(gaps)
         made = 0
