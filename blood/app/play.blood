@@ -55,8 +55,9 @@ pub fn Frame.toy_step(mut f: Frame, mut w: ui.Scene<Msg>) {
         if w.motion.is_pinned(low, .Alpha) { next.home.move_to(mut w, low, .Alpha, 1.0) }
         return
     }
-    // Gone from in front of the eye: he is simply home.
-    if !f.toy_there(w) && !held {
+    // Gone from in front of the eye, or something laid over him while held: the finger lets go and he is simply home.
+    if !f.toy_there(w) {
+        if held { f.drop_finger(mut w) }
         f.toy.settle()
         w.pending = w.pending.join(.Paint)
         return
