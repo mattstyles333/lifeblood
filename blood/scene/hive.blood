@@ -193,7 +193,7 @@ fn Hive.frame(h: Hive, state: State, b: Boards, pet: Actor, mut out: StageFrame)
         w: cold
     }
     out.own[7] = hive_bee(110.0, 350.0, 372.0, 23.0, 0.05, t)
-    out.own[8] = hive_bee(590.0, 860.0, 1012.0, 29.0, 0.40, t)
+    out.own[8] = hive_bee(440.0, 690.0, 1012.0, 29.0, 0.40, t)
     out.own[9] = hive_bee(630.0, 900.0, 420.0, 19.0, 0.62, t)
     out.own[10] = hive_bee(130.0, 420.0, 1020.0, 31.0, 0.80, t)
     out.own[11] = hive_bee(380.0, 560.0, 330.0, 26.0, 0.22, t)

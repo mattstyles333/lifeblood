@@ -24,7 +24,8 @@ void main() {
             vec2 q = p - BATTERY_ON[i];
             if (any(lessThan(q, vec2(0.5))) || any(greaterThan(q, vec2(119.5)))) continue;
             float share = clamp(full - float(i), 0.0, 1.0);
-            c = over(c, art(BATTERY_AT + vec2(120.0 * float(i), 0.0) + q), share);
+            vec4 store = art(BATTERY_AT + vec2(120.0 * float(i), 0.0) + q);
+            c = over(c, vec4(store.rgb * vec3(0.55, 0.42, 0.40), store.a), share);
         }
         vec2 q = p - ASK_ON;
         if (f.own[5].y > 0.0 && all(greaterThan(q, vec2(0.5))) && all(lessThan(q, vec2(119.5))))

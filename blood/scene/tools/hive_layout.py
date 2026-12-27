@@ -174,7 +174,7 @@ OUTLINE = [(-60, -30), (70, -20), (150, 40), (262, 66), (298, 142), (430, 196), 
 # Where Bloody's feet are, and where drops hang.
 FEET = (988.0, 1050.0)
 DRIP = (566.0, 1150.0)
-# Cells at the comb's edge that fill with the battery, the emptiest first.
-BATTERY = [(62, 250), (122, 300), (64, 356), (122, 404), (62, 460), (64, 960), (130, 1000), (195, 990), (255, 1010),
-           (325, 1000), (385, 1030), (450, 1012)]
+# Cells under the comb's upper edge that fill with the battery, a row from the left: never a column, which reads as a
+# figure.
+BATTERY = [(96 + 55 * k, y) for k, y in enumerate((96, 120, 140, 162, 206, 248, 282, 290, 292, 330, 372, 404))]
 ASK = (800, 1012)

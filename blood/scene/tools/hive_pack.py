@@ -82,7 +82,7 @@ def put(x, y, part):
 bg = load('bg')[:L.H, :L.W]
 put(0, 0, bg)
 
-filled = {d: load('patches-%d' % d) for d in range(10)}
+filled = {d: load('patches-%d' % d)[:PATCH_H] for d in range(10)}
 empties = {d: load('empties-%d' % d) for d in range(10)}
 at = 0
 for slot, digits in enumerate(DIGITS):
@@ -106,6 +106,7 @@ under = load('bg')
 
 def overlay(name, seed):
     part = load(name)
+    part = np.pad(part, ((0, 1), (0, 1), (0, 0)), mode='edge')[:120, :120]  # a border rounds to 119..121
     x, y = int(seed[0]) - 60, int(seed[1]) - 60
     base = under[y:y + 120, x:x + 120]
     differ = np.abs(part[..., :3] - base[..., :3]).max(2)
@@ -136,7 +137,7 @@ for k, p in enumerate(L.BATTERY):
 part, ask = overlay('ask', nearest(L.ASK))
 put(ASK_AT[0], ASK_AT[1], part)
 drop = load('drop')
-put(DROP_AT[0], DROP_AT[1], drop)
+put(DROP_AT[0], DROP_AT[1], drop[:160, :60])
 
 # Colour is stored premultiplied, so a sample between texels never fringes.
 colour = atlas[:HALF_Y, :, :3].astype(np.uint16)

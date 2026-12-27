@@ -19,7 +19,7 @@ ONE = len(args) > 2
 os.makedirs(OUT, exist_ok=True)
 
 SIZE = 192            # a sprite, art px
-PX_MM = 10.4          # art px per millimetre
+PX_MM = 11.4          # art px per millimetre
 HEADINGS, STEPS = 8, 4
 rng = random.Random(12)
 
@@ -275,7 +275,7 @@ def bee(step, wing_beat):
 
 def area(at, to, size, power, colour):
     d = bpy.data.lights.new('a', 'AREA')
-    d.size, d.energy, d.color = size, power, colour
+    d.size, d.energy, d.color = size, power * 2.2, colour
     ob = bpy.data.objects.new('a', d)
     ob.location = at
     ob.rotation_euler = (Vector(to) - Vector(at)).to_track_quat('-Z', 'Y').to_euler()
