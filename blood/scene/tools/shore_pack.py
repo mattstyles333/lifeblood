@@ -126,6 +126,9 @@ def blur(a, r):
 
 # the clouds' own relief, with the sun's glare divided out
 relief = np.clip(bright / np.maximum(blur(bright, 28), 1e-3) - 0.72, 0, 0.8) / 0.8
+# smooth enough that no block of the source shows when the sky is drawn large
+cloud = blur(blur(cloud, 5), 5)
+relief = blur(blur(relief, 3), 3)
 sky_tex = tex[ROCK_ROWS:ROCK_ROWS + SKY_ROWS, S.W:]
 sky_tex[..., 0], sky_tex[..., 1], sky_tex[..., 3] = byte(cloud), byte(relief), 255
 
@@ -183,8 +186,8 @@ def lace(cells, seed):
     pts = (np.stack(np.meshgrid(np.arange(cells), np.arange(cells)), -1) + r.random((cells, cells, 2))) * step
     yy, xx = np.mgrid[0:WT, 0:WT].astype(np.float32)
     ph = r.random(4) * 6.3
-    xx = xx + 0.22 * step * np.sin(yy / WT * 2 * np.pi * (cells - 2) + ph[0]) + 0.10 * step * np.sin(yy / WT * 2 * np.pi * 3 * cells + ph[1])
-    yy = yy + 0.22 * step * np.sin(xx / WT * 2 * np.pi * (cells - 3) + ph[2]) + 0.10 * step * np.sin(xx / WT * 2 * np.pi * 2 * cells + ph[3])
+    xx = xx + 0.07 * step * np.sin(yy / WT * 2 * np.pi * (cells - 2) + ph[0]) + 0.04 * step * np.sin(yy / WT * 2 * np.pi * 3 * cells + ph[1])
+    yy = yy + 0.07 * step * np.sin(xx / WT * 2 * np.pi * (cells - 3) + ph[2]) + 0.04 * step * np.sin(xx / WT * 2 * np.pi * 2 * cells + ph[3])
     one = np.full((WT, WT), 9e9, np.float32)
     two = one.copy()
     for x, y in pts.reshape(-1, 2):
@@ -207,7 +210,7 @@ def clumps(far, gy, water, seed):
     h, w_ = far.shape
     yy, xx = np.mgrid[0:h, 0:w_].astype(np.float32)
     wide = 8.0 + 22.0 * S.smooth(0.25, 0.8, S.value_noise(xx, yy, 34.0, seed))
-    n = 9000
+    n = 30000
     cx, cy = r.uniform(3, w_ - 4, n), r.uniform(3, h - 4, n)
     ix, iy = cx.astype(int), cy.astype(int)
     at, wd = px[iy, ix], wide[iy, ix]
@@ -220,7 +223,7 @@ def clumps(far, gy, water, seed):
     moon_from /= np.linalg.norm(moon_from)
     grain = S.value_noise(xx, yy, 2.2, seed + 1)
     for k in np.argsort(cy):
-        rad = 1.8 + 8.5 * r.random() ** 3.2 * (0.35 + 0.65 * heap[k])
+        rad = 1.1 + 4.2 * r.random() ** 3.2 * (0.35 + 0.65 * heap[k])
         rx, ry = rad * r.uniform(0.9, 1.3), rad * r.uniform(0.62, 0.95)
         x0, x1 = max(int(cx[k] - rx * 1.4), 0), min(int(cx[k] + rx * 1.4) + 2, w_)
         y0, y1 = max(int(cy[k] - ry * 1.4), 0), min(int(cy[k] + ry * 1.4) + 2, h)
@@ -232,9 +235,9 @@ def clumps(far, gy, water, seed):
         g = grain[y0:y1, x0:x1] - 0.5
         lam = np.clip(dx * moon_from[0] + dy * moon_from[1] + nz * moon_from[2] + g * 0.7, 0, 1)
         high = heap[k] * r.uniform(0.35, 1.0)
-        v = 0.008 + lam ** 3 * (0.08 + 0.75 * high * high)
-        if r.random() < 0.16:
-            v = v + np.clip(lam - 0.78, 0, 1) * 6  # a wet face that flashes
+        v = 0.005 + lam ** 3 * (0.055 + 0.56 * high * high)
+        if r.random() < 0.09:
+            v = v + np.clip(lam - 0.76, 0, 1) * 7  # a wet face that flashes
         part, c = light[y0:y1, x0:x1], cover[y0:y1, x0:x1]
         # the one behind is shaded round the one in front
         shade = 1 - 0.75 * np.clip((1.35 - d) * 2.5, 0, 1) * (1 - a)
