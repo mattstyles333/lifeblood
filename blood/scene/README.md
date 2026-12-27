@@ -122,6 +122,15 @@ blue column in light mode. Agents at work make the figures fuller and quicker; o
 bell. The arms and rock are a picture made off the phone (`tools/deep_bake.py`, `tools/deep_pack.py`, `host/deep_art.bin`),
 unpacked under the rows `deep_bake` fills. It runs at 20 frames a second.
 
+## Desert
+
+`desert.blood`, kind 12: the time cut from sandstone, standing on a dune's crest. The sun goes over with the hour and the
+figures' shadows go the other way, long when it is low; the moon takes the night, and light mode stays by day. A lantern
+walks far off for each agent at work, up to four; an ask adds no red to the scene. On a new minute sand takes the old
+stone and uncovers the new, and its shadow turns with it. The dune and stones are a picture made off the phone
+(`tools/desert_dune.py`, `tools/desert_stones.py`, `tools/desert_pack.py`, `host/desert_art.bin`). It runs at 20 frames
+a second.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`

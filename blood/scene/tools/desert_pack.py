@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from baked import pack
+from baked import BOTH, pack
 import desert_scene as S
 
 bake, out = Path(sys.argv[1]), Path(sys.argv[2])
@@ -57,4 +57,4 @@ for n, name in enumerate('0123456789ab'):
         lum = a[..., :3] @ np.array((0.3, 0.55, 0.15)) / np.maximum(a[..., 3], 1e-3)
         cell[..., i] = byte(np.where(a[..., 3] > 0.004, lum, 0), STONE_MOST, 4 if i == 2 else 2)
     cell[..., 3] = np.clip(west[..., 3] * 255 + 0.5, 0, 255)
-print('packed', pack(tex, out), 'bytes')
+print('packed', pack([(BOTH, 0, tex)], out), 'bytes')
