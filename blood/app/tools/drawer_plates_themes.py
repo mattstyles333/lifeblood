@@ -177,6 +177,16 @@ def land(m, layers):
         layers[k].append(m.revolve(f"rock{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=3.0, dome_wide=30.0), zt[k], stone, steps=1400, wave=rough_edge))
 
 
+def inside(m, layers):
+    """The board's own stuff: matt black solder mask, its cut edge, and one thin gold trace just inside each rim."""
+    mask = m.principled("mask", base=(0.006, 0.0065, 0.006), rough=0.55)
+    gold = m.principled("trace", base=(0.83, 0.58, 0.22), rough=0.28, metal=1.0, emit=(0.45, 0.27, 0.07), strength=0.10)
+    zt = heights()
+    plates(m, layers, [mask] * 4, thick=12.0, bevel=2.0, dome=0.0, dome_wide=0.0)
+    for k in range(4):
+        ring(m, layers[k], RADII[k] - 7, zt[k] + 0.7, 2.6, 1.4, gold, round_=0.6)
+
+
 def lights(warm=1.0, warm_colour=WARM, ember=RED, red=1.0):
     """Gleams on the upper left, red toward the thumb's end, and a faint second line along each plate's side."""
     return [
@@ -207,6 +217,9 @@ THEMES = {
               "prism": 5.0, "gleam": (214, 232, 255)},
     "signal": {"build": signal, "lights": [(135, 46, 28, 16, (0.82, 0.87, 0.92), 3.6, False), (100, 40, 16, 16, (0.82, 0.87, 0.92), 1.4, False),
                                            (130, 84, 50, 9, (0.8, 0.85, 0.9), 0.35, False)], "gleam": (222, 236, 244)},
+    "inside": {"build": inside, "lights": [(135, 45, 45, 26, WARM, 3.2, False), (138, 32, 16, 9, WARM, 12, False), (100, 55, 30, 20, (1.0, 0.72, 0.45), 1.5, False),
+                                           (135, 80, 70, 10, (0.85, 0.88, 0.92), 0.5, False), (135, -30, 60, 12, WARM, 1.2, False)],
+               "gleam": (255, 214, 140)},
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
                                        (135, 80, 60, 10, (0.75, 0.82, 0.85), 0.5, False)], "gleam": (222, 232, 214)},
 }
@@ -225,7 +238,8 @@ SPOTS = [
 FINISH = {"face": 0.09, "lamp": 0.0, "band": 9.0, "dim": 0.22, "hub": 0.8}
 for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {"face": 0.05, "lamp": 0.32, "band": 14.0, "dim": 0.22, "hub": 0.2},
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
-                  "land": {"face": 0.3, "dim": 0.3, "hub": 0.3}}.items():
+                  "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
+                  "inside": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3}}.items():
     THEMES[name]["finish"] = own
 for theme in THEMES.values():
     theme["finish"] = {**FINISH, **theme.get("finish", {})}
