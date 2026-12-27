@@ -157,7 +157,8 @@ vec3 falling(vec3 c, vec2 p) {
     for (int k = 0; k < DROPS; k++) {
         vec4 at = v_drop[k];
         float x = v_x[k >> 2][k & 3];
-        if (abs(p.x - x) > at.y + 1.5) continue;
+        // as before: nothing above the unshifted tip's reach, even where the art hangs lower
+        if (abs(p.x - x) > at.y + 1.5 || p.y < TIP[k].y - 40.0) continue;
         c = mix(c, drop(c, (p - vec2(x, at.x)) / vec2(1.0, at.z), at.y), at.w);
     }
     return c;
