@@ -147,7 +147,10 @@ cathodes, each at its own depth, drawn from their distances (`host/digits_nixie.
 glows and lights the mesh, glass, wires and metal about it. A new minute lets the old figure die as the new one strikes;
 a new hour runs through all ten in 1.5 s, but not from 22:00 to 07:00. Only the next minute, seen as it
 comes by a scene that has been drawing for 1.5 s with Home up, is shown as a change: on opening, a return, a rest, a
-theme switch or a jump in time the right time stands there at once. Amber lamps are agents (up to five), the red jewel
+theme switch or a jump in time the right time stands there at once. On Home
+they stand on the bar at the right end and are sized with the instrument (`seat` in `app/home_place.blood`, which
+repeats the placing of `nixie.blood`: change both). Behind Sessions and the other pages the scene is black; behind the
+app sheet it stays at 14 %. Amber lamps are agents (up to five), the red jewel
 is an ask, the meter is the battery and trembles on the charger. Music makes the neon breathe, rain leaves drops on the
 glass, tilt and page drags shift the layers. The instrument and tubes are path traced off the phone
 (`tools/nixie_scene.py`, `tools/nixie_pack.py`, `host/nixie_art.bin`, `tools/nixie_layout.py` for the places). It rests

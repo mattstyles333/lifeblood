@@ -154,6 +154,10 @@ def stills():
     # Voyage's two views, from `settings_extras.FIRST_VIEW`.
     found += [(40 + i, Image.open(p).convert("RGBA").resize((180, 390))) for i, k in enumerate(["voyage", "voyage-seat"])
               if (p := REPO / f"next/src/main/assets/looks/{k}.webp").exists()]
+    # The looks' own pictures, under each row's `still` in kit/themes.blood.
+    rows = re.findall(r'wire: "(\w+)", kind: \d+, still: (\d+)', (REPO / "blood/kit/themes.blood").read_text())
+    found += [(int(n), Image.open(p).convert("RGBA").resize((180, 390))) for k, n in rows
+              if (p := REPO / f"next/src/main/assets/looks/{k}.webp").exists()]
     data = len(found).to_bytes(4, "little")
     for n, im in found:
         data += n.to_bytes(4, "little") + im.width.to_bytes(2, "little") + im.height.to_bytes(2, "little") + im.tobytes()
@@ -209,6 +213,9 @@ def slices(o):
         env["DESK_STILLS"] = str(WORK / "stills.bin")
         env["DESK_S_SETTINGS"] = {"extras": {"ready": ready.split()},
                                   "sounds": {"quiet": True, "from": "23:00", "until": "7:00"}}
+    elif o.group == "look":
+        stills()
+        env["DESK_STILLS"] = str(WORK / "stills.bin")
     elif o.ready is not None:
         env["DESK_S_SETTINGS"] = {"extras": {"ready": o.ready.split()}}
     for path in o.slice or []:

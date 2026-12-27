@@ -447,7 +447,7 @@ priv fn ice(of: ThemeRow, day: bool) -> Look {
     l
 }
 
-/// The bench instrument: panels of black crackle paint, small machined corners, a worn aluminium edge and button, warm
+/// The bench instrument: panels of black crackle paint, small machined corners, a worn aluminium edge, warm
 /// ivory words with fixed-width figures, the tubes' orange for what is live. Parts switch like a relay. Red is for what
 /// needs the owner and nothing else.
 @budget(max_heap_allocs: 0)
@@ -455,9 +455,6 @@ priv fn nixie(of: ThemeRow, day: bool) -> Look {
     let l = place(of, day)
     l.ink = rgb(0xF2E9DC)
     l.soft = rgb(0xB3A797)
-    l.accent = rgb(0xFF4A55)
-    l.fill = rgb(0xC9B89E)
-    l.on_fill = rgb(0x14100B)
     l.live = rgb(0xFF9A3D)
     l.meta.face = SIGNAL_PLAIN
     l.number.face = SIGNAL_PLAIN

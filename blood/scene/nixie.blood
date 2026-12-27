@@ -148,12 +148,14 @@ fn Nixie.frame(n: Nixie, state: State, b: Boards, pet: Actor, mut out: StageFram
     }
     let ask = std.num.clamp(out.shared.mood.x, 0.0, 1.0)
     let throb: f32 = if calm { 1.0 } else { 0.84 + 0.16 * std.f32.sin(t * 2.6) }
-    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    // Behind the app sheet the instrument stays, dim; the other pages are true black.
+    let sheet = std.num.clamp(out.shared.views.z, 0.0, 1.0)
+    let pages = std.num.clamp(out.shared.views.y + out.shared.views.w, 0.0, 1.0)
     out.own[6] = V4 {
         x: std.num.min(state.agents, 5u32).to_f32()
         y: ask * throb
         z: (level - 0.5) * 2.0 * SWING + tremble
-        w: 1.0 - 0.86 * away
+        w: (1.0 - 0.86 * sheet) * (1.0 - pages)
     }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
