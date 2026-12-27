@@ -82,16 +82,16 @@ void main() {
     // belly that takes the water's cyan.
     float nv = clamp(s / max(body, 0.25), -1.0, 1.0);
     float own = hash(rnd * 17.0);
-    vec3 flank = vec3(0.60, 0.65, 0.66) * (0.34 + 1.05 * own * own);
+    vec3 flank = vec3(0.60, 0.65, 0.66) * (0.54 + 1.05 * own * own);
     vec3 col = mix(flank, vec3(0.24, 0.36, 0.42), smoothstep(-0.45, -0.95, nv));
-    col = mix(col, vec3(0.055, 0.095, 0.125), smoothstep(0.02, 0.50, nv));
+    col = mix(col, vec3(0.11, 0.17, 0.21), smoothstep(0.02, 0.50, nv));
     col *= 0.55 + 0.45 * sqrt(max(1.0 - nv * nv * 0.85, 0.0));
     float glint = exp(-pow((nv + 0.08) * 4.6, 2.0)) * smoothstep(0.05, 0.3, u) * smoothstep(0.82, 0.5, u);
     col += glint * (0.08 + 0.85 * step(0.82, hash(rnd * 3.0)) + 0.55 * flash);
     col += flash * 0.18 * smoothstep(0.55, 0.0, nv);
     if (u > 0.82) col = vec3(0.20, 0.25, 0.28) + 0.25 * flash;
     // The far ones sink into the water: dim and blue green.
-    col *= mix(vec3(0.42, 0.56, 0.62), vec3(1.16), smoothstep(0.0, 0.70, rnd));
+    col *= mix(vec3(0.62, 0.76, 0.84), vec3(1.22), smoothstep(0.0, 0.70, rnd));
     // The near ones have an eye.
     col *= 1.0 - 0.85 * step(0.93, rnd) * smoothstep(0.34, 0.20, length(vec2((u - 0.11) * 8.0, s - 0.10)));
     colour = vec4(min(col, vec3(1.0)) * cover * f.own[15].x, cover);

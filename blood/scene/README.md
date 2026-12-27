@@ -115,6 +115,13 @@ No multisampling, no mesh, no baked texture. Not measured on a phone.
 The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
 the same measure.
 
+## Deep
+
+`deep.blood`, kind 10: the time in sardines, a sea nettle over it, Bloody on a basalt ledge, black water by night and a
+blue column in light mode. Agents at work make the figures fuller and quicker; only an ask draws the red line on the
+bell. The arms and rock are a picture made off the phone (`tools/deep_bake.py`, `tools/deep_pack.py`, `host/deep_art.bin`),
+unpacked under the rows `deep_bake` fills. It runs at 20 frames a second.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
