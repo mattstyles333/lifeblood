@@ -67,6 +67,9 @@ fn Voyage.advance(mut k: Voyage, state: State, b: Boards, dt: f32) {
     k.peel = std.num.min(k.peel + dt / VOYAGE_PEEL, 1.0)
 }
 
+/// No escort is leaving and no tap's hop is running.
+fn Voyage.idle(k: Voyage) -> bool { k.peel >= 1.0 && k.nudge <= 0.0 }
+
 fn Voyage.settle(mut k: Voyage, state: State, b: Boards) {
     k.time = 0.0
     k.page = state.page

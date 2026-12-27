@@ -328,7 +328,7 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
 - **Measured** (desk, llvmpipe, 1080 x 2340, very busy machine): 59.1 MB of GPU memory (limit 60), first frame 0.47 to
   0.77 s, median 0.57 (limit 0.6), a frame 0.75 to 1.0 times Cast's run back to back (limit 1.6), 2.2 MB of art in the
   library.
-- **Worlds by the words.** One small world, beside the next coming line. Weather, music, the season and the suit do not
+- **Pace.** 20 frames a second at rest, 30 while an escort peels off or a tapped ship hops.\n- **Worlds by the words.** One small world, beside the next coming line. Weather, music, the season and the suit do not
   change Voyage yet.
 - **Moment.** `VOYAGE_AT=<local seconds>` picks the desk's world, side and size; the stills use 64000.
 - **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
