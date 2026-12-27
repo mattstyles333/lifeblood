@@ -109,8 +109,8 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
         if image.is_none() {
             // In a niche of His world it is a solid thing that stands there, not a grey film over it.
             let tile = v.style(ui.Style {
-                radius: corner, bg: .Some(if stand.on && c.look.stage is .World { c.look.panel.with_alpha(1.0) } else { c.look.ink.with_alpha(0.14) }),
-                border_w: c.look.edge_w, border: .Some(c.look.edge), opacity: fade,
+                radius: corner, bg: .Some(if stand.on && c.look.stage is .World { c.look.panel.with_alpha(1.0) } else if c.look.stage is .Voyage { ui.Color.clear() } else { c.look.ink.with_alpha(0.14) }),
+                border_w: if c.look.stage is .Voyage { 0.0 } else { c.look.edge_w }, border: .Some(c.look.edge), opacity: fade,
             })
             v.col("letter", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, align: .Center, justify: .Center, style: tile }) { mut v =>
                 // Sized by the tile, not by the owner's text size: it stands for a picture.

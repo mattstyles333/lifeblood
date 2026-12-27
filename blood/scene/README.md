@@ -251,7 +251,7 @@ LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each
 ```
 
 Needs Blood 0.0.23 at `~/.local/opt/blood-0.0.23` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
-clang 16 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
+clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
 
 ## What a frame of the land costs
 
@@ -313,10 +313,24 @@ phone with lazily allocated memory need not back. Not measured on a phone.
 ## Voyage (kind 6)
 
 A ship on its way past worlds, the time on one line of moon rock (never two rows, at any size). `voyage.blood` lays the
-journey out from the date and the second; `voyage_bake.blood` makes the maps (2048 x 2048, one texture).
+journey out from the date and the second. The one great world at the foot takes turns: a ringed gas giant, a rust
+world, an ocean world, a cratered grey one; its evening lies low on the left, under the words.
 
-- **First frame.** The maps are made on a thread and kept beside the pipeline cache (`<cache>.voyage`); until they land
-  the shaders draw flat tones. A desk makes them at once unless `VOYAGE_COLD=1`.
+- **One texture, 3072 x 2064.** NASA maps and the rock figures are JPEG inside the library (`host/art/`, unpacked by
+  `host/art.c` with the vendored public-domain `host/stb_image.h`); `voyage_bake.blood` adds noise and the sun's face.
+  The shaders light the maps live. The places in it are said in `art.c`, `voyage_bake.blood` and `voyage.glsl`.
+- **First frame.** The texture is made on a thread; until it lands the shaders draw flat tones. A desk makes it at once
+  unless `VOYAGE_COLD=1`. Nothing is kept on disk (an older `<cache>.voyage` is removed).
+- **Pictures, all NASA.** Jupiter and the rings (Cassini), Earth (Blue Marble), Mars (Viking) and the Moon (LRO): links,
+  credits and licence in [docs/sources.md](docs/sources.md). No other downloaded picture ships.
+- **Making them.** `python3 tools/voyage_art.py <sources>` for the maps; `blender -b -noaudio -P tools/voyage_rock.py --
+  <sources>` path traces the ten figures. The script headers name the source files.
+- **Measured** (desk, llvmpipe, 1080 x 2340, very busy machine): 59.1 MB of GPU memory (limit 60), first frame 0.47 to
+  0.77 s, median 0.57 (limit 0.6), a frame 0.75 to 1.0 times Cast's run back to back (limit 1.6), 2.2 MB of art in the
+  library.
+- **Pace.** 20 frames a second at rest, 30 while an escort peels off or a tapped ship hops.
+- **Worlds by the words.** One small world, beside the next coming line. Weather, music, the season and the suit do not
+  change Voyage yet.
 - **Moment.** `VOYAGE_AT=<local seconds>` picks the desk's world, side and size; the stills use 64000.
 - **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
