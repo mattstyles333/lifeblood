@@ -56,4 +56,4 @@ for n in range(CUTS):
 strips.append((BOTH, CUT_TOP, cuts))
 
 out = Path(__file__).resolve().parent.parent / 'host' / 'clockwork_art.bin'
-print(out, pack(strips, out, step=3))
+print(out, pack(strips, out, step=5))

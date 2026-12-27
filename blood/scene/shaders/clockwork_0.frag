@@ -147,14 +147,17 @@ void part(inout vec3 c, vec3 sprite, vec2 p, vec2 centre, float angle, float lit
     n = normalize(n + vec3(out_from, 0.0) * (mix(h.x, h.y, k - i) - 0.5) * 0.11 * aniso);
     vec3 lin = metal(one.rgb * one.rgb, n, vec3(-out_from.y, out_from.x, 0.0), rough, aniso, two.z * two.z, lit);
     // the flank and tip of a tooth stand toward the eye's side and catch the lamp: that edge is what reads
-    lin *= (1.0 + 1.6 * smoothstep(0.30, 0.75, length(nl))) * vec3(1.08, 0.96, 0.74);
+    lin *= (1.0 + 1.6 * smoothstep(0.30, 0.75, length(nl))) * vec3(1.14, 0.90, 0.58);
+    // a face brushed in rings shows the lamp as two bright wedges that stay put while it turns
+    float along_lamp = dot(out_from, vec2(-0.75, 0.66));
+    lin *= mix(1.0, 0.45 + 1.5 * pow(along_lamp * along_lamp, 3.0), aniso * (1.0 - smoothstep(0.2, 0.5, length(nl))));
     // every edge turned to the lamp is a hair of light, the one turned away a line of black: teeth read one by one
     vec2 toward_lamp = normalize(vec2(L[0].x, -L[0].y));
     float open_to = clamp(one.a - tex(sprite.xy + turned(p + toward_lamp * 3.0, centre, angle, sprite.z)).a, 0.0, 1.0);
     float open_from = clamp(one.a - tex(sprite.xy + turned(p - toward_lamp * 3.0, centre, angle, sprite.z)).a, 0.0, 1.0);
     lin += E[0] * one.rgb * one.rgb * 0.30 * open_to * lit;
     lin *= 1.0 - 0.75 * open_from;
-    c = c * (1.0 - one.a) + tone(lin * max(pool(p), 0.75 * step(p.y, 1050.0)) * (DAY == 1 ? 2.2 : 3.5) * depth) * one.a;
+    c = c * (1.0 - one.a) + tone(lin * max(pool(p), 0.75 * step(p.y, 1050.0)) * (DAY == 1 ? 2.0 : 2.8) * depth) * one.a;
 }
 
 // A strip `half_width` wide at signed distance `d` from its middle, rounded across `side` (the way out from the coil).
@@ -367,7 +370,11 @@ float found(vec2 p) {
 // What the openings show of the movement, lit from within: brightest where the lamp finds a wheel or a stone.
 vec3 deep(vec3 c, vec2 p) {
     float light = found(p);
-    c *= mix(DAY == 0 ? 0.95 : 1.1, 1.75, light);
+    // a stone is deep red, not a lamp
+    float red = smoothstep(1.6, 2.8, c.r / max(c.g, 0.02)) * smoothstep(0.08, 0.20, c.r);
+    c = mix(c, c * c.r * vec3(1.0, 0.45, 0.7), red);
+    c = mix(c, c * c * (3.0 - 2.0 * min(c, 1.0)), 0.55); // dark between, bright where lit
+    c *= mix(DAY == 0 ? 1.15 : 1.35, 2.0, light);
     float top = max(max(c.r, c.g), max(c.b, 1e-4));
     const float FROM = 0.55, MOST = 0.92;
     float held = top <= FROM ? top : FROM + (MOST - FROM) * (1.0 - exp((FROM - top) / (MOST - FROM)));

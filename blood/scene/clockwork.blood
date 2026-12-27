@@ -51,8 +51,8 @@ fn Clockwork.settle(mut k: Clockwork, state: State, b: Boards) {
 /// Bloody's place while Home shows the time: on the big blued screw at the lower right, under the figures. Art units
 /// (`cut` in `shaders/clockwork_0.frag`): where his feet are, and how tall he is as a part of a figure's height.
 priv const SEAT_X: f32 = 905.0
-priv const SEAT_Y: f32 = 1180.0
-priv const SEAT_TALL: f32 = 0.35
+priv const SEAT_Y: f32 = 1160.0
+priv const SEAT_TALL: f32 = 0.235
 /// The art's clock: its middle. The art is as wide as the window.
 priv const ART_CLOCK_X: f32 = 540.0
 priv const ART_CLOCK_Y: f32 = 800.0

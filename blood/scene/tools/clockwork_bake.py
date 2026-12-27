@@ -51,7 +51,7 @@ def reset():
     s.cycles.use_denoising = True
     s.cycles.sample_clamp_indirect = 4.0
     s.render.threads_mode = 'FIXED'
-    s.render.threads = 16
+    s.render.threads = 24
     s.render.film_transparent = True
     s.world = bpy.data.worlds.new('w')
     s.world.use_nodes = True
@@ -223,12 +223,12 @@ def ruby():
     m = bpy.data.materials.new('ruby')
     m.use_nodes = True
     p = m.node_tree.nodes['Principled BSDF']
-    p.inputs['Base Color'].default_value = (0.24, 0.001, 0.028, 1)
+    p.inputs['Base Color'].default_value = (0.11, 0.0, 0.014, 1)
     p.inputs['Roughness'].default_value = 0.03
     p.inputs['IOR'].default_value = 1.77
     p.inputs['Transmission Weight'].default_value = 0.85
     p.inputs['Emission Color'].default_value = (0.36, 0.0, 0.035, 1)
-    p.inputs['Emission Strength'].default_value = 0.16
+    p.inputs['Emission Strength'].default_value = 0.012
     return m
 
 
@@ -257,7 +257,7 @@ def materials(rng):
         'mirror': metal('mirror', (0.46, 0.43, 0.38), 0.08, grain=marks, strength=0.3, vary=0.1),
         # heat-blued steel: nearly black, blue only where a lamp is mirrored
         'blued': metal('blued', (0.012, 0.015, 0.032), 0.20, grain=marks, strength=0.5, vary=0.06),
-        'bridge': metal('bridge', (0.40, 0.30, 0.19), 0.24, grain=stripes, vary=0.08, tarnish=0.35),
+        'bridge': metal('bridge', (0.25, 0.225, 0.19), 0.26, grain=stripes, strength=1.3, vary=0.14, tarnish=0.45, tone_scale=4.0),
         'angle': metal('angle', (0.90, 0.78, 0.58), 0.09, grain=marks, strength=0.25, vary=0.05),
         'dark': metal('dark', (0.030, 0.022, 0.015), 0.5),
         'ruby': ruby(),
@@ -647,7 +647,7 @@ def build_plate(m, rng):
         screw(at(px, py), sr / 100, 1.55, slot, m)
 
 
-STILL = {'back': (build_back, 0.8), 'front': (build_front, 0.0), 'plate': (build_plate, 0.0)}
+STILL = {'back': (build_back, 0.35), 'front': (build_front, 0.0), 'plate': (build_plate, 0.0)}
 PARTS = {'barrel': part_barrel, 'centre': part_centre, 'third': part_third, 'fourth': part_fourth, 'escape': part_escape,
          'pallet': part_pallet, 'wind36': part_wind36, 'wind24': part_wind24, 'big': part_big}
 
@@ -812,7 +812,7 @@ def steel_plate(rgb, xx, yy):
         top = rows[ri, ci] * (1 - fc) + rows[ri, ci + 1] * fc
         low = rows[ri + 1, ci] * (1 - fc) + rows[ri + 1, ci + 1] * fc
         return top * (1 - fr) + low * fr
-    brush = (lines(1.4, 90) - 0.5) * 0.9 + (lines(3.5, 260) - 0.5) * 0.7 + (lines(11, 500) - 0.5) * 0.22
+    brush = (lines(1.2, 11) - 0.5) * 0.55 + (lines(2.2, 27) - 0.5) * 0.30 + (noise_field(np.random.default_rng(10), 2) - 0.5) * 0.22
     soft = lambda d: np.clip(0.5 - d / 130.0, 0, 1)
     # the window, mirrored: two panes, a glazing bar between them, leaning with the sun
     u = (xx - 330) * 0.93 + (yy - 420) * 0.36
@@ -820,10 +820,10 @@ def steel_plate(rgb, xx, yy):
     pane = lambda c: soft(np.abs(u - c) - 105) * soft(np.abs(v) - 330)
     window = pane(-150) + pane(130) * 0.75
     streak = np.exp(-((across - 560) / 150.0) ** 2) * np.exp(-((along - 300) / 520.0) ** 2)
-    level = 0.014 + 0.070 * window + 0.022 * streak
+    level = 0.016 + 0.070 * window + 0.022 * streak
     level *= np.clip(1.0 + 1.25 * brush, 0.25, 2.0)
     level += strokes(np.random.default_rng(12), 500, 60, 1, (0.2, 1.0), math.atan2(0.3, 0.9)) * (0.004 + 0.07 * window)
-    tint = np.array([0.93, 0.95, 1.0], np.float32) * (1 - window[..., None]) + np.array([1.0, 0.94, 0.84], np.float32) * window[..., None]
+    tint = np.array([0.99, 0.95, 0.90], np.float32) * (1 - window[..., None]) + np.array([1.0, 0.82, 0.58], np.float32) * window[..., None]
     plate = level[..., None] * tint
     return rgb * (1.0 + 0.8 * window[..., None]) * (1 - bare[..., None]) + plate * bare[..., None]
 
@@ -868,10 +868,15 @@ def layer(name, mode):
             sink = np.exp(-((rr - 1.17) / 0.06) ** 2) * (0.12 + 0.75 * np.clip(u * 0.66 + v * 0.75, 0, 1) + 0.4 * toward_lamp)
             out += sink[..., None] * np.array([0.62, 0.52, 0.40])
             out += light * solid[..., None] * float(np.clip(1.55 - math.hypot(px - 40, py - 420) / 1500, 0.8, 1.3))
+            if (px, py) == SEAT_SCREW:
+                blue = np.exp(-((u * 0.5 + v * 0.6 + 0.15) / 0.55) ** 2) * solid
+                out += blue[..., None] * np.array([0.03, 0.10, 0.34])
             out *= (1.0 - 0.75 * np.clip((0.15 - across) * sr / 1.5, 0, 1) * (np.hypot(u, v) < 0.93))[..., None]
     out = dust(np.random.default_rng(41 + len(name)), out, a, mode, {'back': 250, 'front': 200, 'plate': 700}[name])
     fade = 1 - np.clip((yy - (1105 if name == 'plate' else 1050)) / 170, 0, 1) ** 1.3  # into true black above the words
     fade *= np.clip((yy - 20) / 130, 0, 1)
+    if name == 'plate':
+        fade = np.maximum(fade, np.clip((SEAT_R * 1.35 - np.hypot(xx - SEAT_SCREW[0], yy - SEAT_SCREW[1])) / 10, 0, 1))
     out = np.clip(out, 0, 1) * fade[..., None]
     out[a < 0.004] = 0
     if name == 'back':
