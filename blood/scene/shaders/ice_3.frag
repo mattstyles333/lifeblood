@@ -14,10 +14,12 @@ void main() {
     if (p.y < HORIZON) discard;
     // the ask's light comes up through the whole sheet, bubbles and all, so it is added here, over them
     float seen = words_fade(p) * f.own[2].w;
+    if (seen <= 0.0) discard; // under the words: everything below is times this
     vec3 red = ask_glow(px, p, 1.0) * 0.30 * seen;
     bool crack = q.x >= 0.5 && q.x <= 1079.5 && q.y <= 1749.5;
     vec4 t = crack ? textureLod(baked, (q + vec2(1080.0, 0.0)) / ATLAS, 0.0) : vec4(0.0);
     if (t.a <= 0.004) {
+        if (red.r <= 0.0) discard; // nothing to add: nothing to blend
         colour = vec4(red + (hash2(px) - 0.5) / 255.0 * step(0.002, red.r), 0.0);
         return;
     }
