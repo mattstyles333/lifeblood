@@ -82,3 +82,8 @@ says both at its end).
 - Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).
 - Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).
+
+## Nixie
+- Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
+  outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
+- Reference photos of real tubes for judging only, not shipped or committed.
