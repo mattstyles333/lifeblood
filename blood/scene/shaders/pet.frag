@@ -78,6 +78,8 @@ vec3 ground_air(vec3 c) {
 void main() {
     float dim = f.pose.z;
     int scene = int(f.scene.x);
+    const int DEEP = 10; // Deep: black water, where red means "needs you" alone and nothing stands below him
+    if (scene == DEEP && mirrored > 0.5) discard;
     const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
     if (kind == GROUND) {
         vec2 p = at.xz;
@@ -107,7 +109,7 @@ void main() {
             // Inside (kind 8): red is the board's needs-you colour, so only a plain shadow and a faint warm bounce.
             back = vec3(0.010, 0.006, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         } else {
-            back = vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
+            back = (scene == DEEP ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
         vec3 lit = srgb(back) * inside;
         if (dark < 0.006 && lit.g + lit.r < 0.008) discard;
@@ -159,6 +161,12 @@ void main() {
         return;
     }
     vec3 base = ink.rgb;
+    // In Deep his soft skin is matte and finely grained, with a few pale flecks, as anything living down there.
+    bool skin = scene == DEEP && ink.w <= 0.55 && ink.r > 4.0 * ink.g;
+    if (skin) {
+        vec2 q = at.xy * 34.0 + at.z * vec2(19.0, 27.0);
+        base *= 0.84 + 0.22 * noise(q * 0.5) + 0.18 * noise(q * 1.3);
+    }
     float sky_open = kind == CAP ? 1.0 : open_sky;
     float wrap = clamp((dot(n, f.key.xyz) + 0.30) / 1.30, 0.0, 1.0);
     wrap *= wrap;
@@ -191,7 +199,7 @@ void main() {
         c += (f.key_colour.rgb * pow(shine, 90.0) * 0.5 + pow(catches, 160.0) * 1.6 + f.sky.rgb * edge * 0.5) * ink.w;
     } else {
         float s2 = shine * shine, s8 = s2 * s2 * s2 * s2;
-        c += f.key_colour.rgb * s8 * s8 * s2 * s2 * 0.22 * ink.w; // broad and faint
+        c += f.key_colour.rgb * s8 * s8 * s2 * s2 * (skin ? 0.0 : 0.22) * ink.w; // broad and faint
     }
     // Never orange or amber on him or a prop. The dusk sun is both, so only his reds (his skin, his cheeks) take
     // it as it is: elsewhere blue keeps up with it, which leaves a rose, and on white so does green, which leaves cream.
@@ -199,6 +207,11 @@ void main() {
         float white = smoothstep(0.5, 0.7, min(ink.r, min(ink.g, ink.b)));
         c.g = mix(c.g, max(c.g, 0.86 * c.r), white);
         c.b = max(c.b, 0.95 * min(c.r, c.g));
+    }
+    if (skin) { // the flecks: small round dots, one in a few of the cells of a fine lattice through him
+        vec3 cell = floor(at * 15.0), off = fract(at * 15.0) - 0.5;
+        float one = hash(cell.xy + cell.z * 37.0);
+        c += vec3(0.30, 0.34, 0.38) * step(0.86, one) * smoothstep(0.24, 0.08, length(off)) * (0.15 + wrap);
     }
     if (scene == WATCH && ink.w <= 0.55) {
         // Matt, with a fine grain, under the plate's one lamp.

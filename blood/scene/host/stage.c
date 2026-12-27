@@ -23,6 +23,7 @@ typedef struct StageShader {
 #include "digits_clockwork.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "deep_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
@@ -30,9 +31,11 @@ typedef struct StageShader {
 
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
 // with. A kind without a row has no scene yet and is never built.
-#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0 }
+#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0, 0 }
 // The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
-#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art) }
+#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), 0 }
+// The same, where the picture lies under `top` rows that the kind fills itself.
+#define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), top }
 
 #pragma clang diagnostic ignored "-Wc23-extensions"
 static const uint8_t CLOCKWORK_ART[] = {
@@ -41,6 +44,9 @@ static const uint8_t CLOCKWORK_ART[] = {
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
 };
+static const uint8_t DEEP_ART[] = {
+#embed "deep_art.bin"
+};
 
 static const struct {
     const StageShader *shaders;
@@ -48,6 +54,7 @@ static const struct {
     uint32_t digits_w, digits_h;
     const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
     size_t art_size;
+    uint32_t art_top; // rows above the art that `<kind>_bake` fills
 } KINDS[STAGE_KINDS] = {
     ROW(SCENE_STRAND, SHADERS_STRAND, STRAND),
     ROW(SCENE_CAST, SHADERS_CAST, CAST),
@@ -58,6 +65,8 @@ static const struct {
     BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
+    // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
+    UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -250,10 +259,15 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
-    if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the whole picture
+    const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
+    if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
         s->set = g->daylight;
-        return baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, s->set, to + offsets[1],
-            plan->tex_w, plan->tex_h);
+        if (top > plan->tex_h || !baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, s->set,
+                to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top))
+            return false;
+        if (!top) return true;
+        memset(to + offsets[1], 0, (size_t)top * plan->tex_w * 4);
+        return scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
     }
     memset(to + offsets[1], 0, baked);
     if (!plan->tex_w || maps_late(g, kind)) return true;
