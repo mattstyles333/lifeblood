@@ -370,12 +370,22 @@ struct Strand {
     /// Where the sun is cut off above the words, and how much of that cut there is.
     cut_top: Follow
     cut: Follow
+    /// The two paths as last worked out, before any easing or breathing, and what each was worked out from. They change
+    /// with the minute, the words and his place, not from frame to frame, and are most of the frame's sums.
+    home_key: [f32; 10]
+    home_made: [math.Vec4; 10]
+    list_key: [f32; 4]
+    list_marks: [Mark; 12]
+    list_made: [math.Vec4; 10]
 }
 
 fn Strand.new() -> Strand {
     Strand {
         time: 0.0, x: -9.0, y: -9.0, age: 9.0, push_x: Follow {}, push_y: Follow {}
         step: 0.0, high: 0.0, fresh: 1, path: [Follow {}; 40], cut_top: Follow {}, cut: Follow {}
+        // No page is 0 high, so nothing matches before the first picture.
+        home_key: [0.0; 10], home_made: [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 10]
+        list_key: [0.0; 4], list_marks: [Mark {}; 12], list_made: [math.Vec4.new(0.0, 0.0, 0.0, 0.0); 10]
     }
 }
 
@@ -450,9 +460,16 @@ fn Strand.frame(mut k: Strand, state: State, b: Boards, pet: Actor, mut out: Sta
         if box.kind == 6 && box.weight > 0.001 { floor = box.y * high }
     }
     // The same path with him and without: he stands on it, and it does not change for him.
-    let home = home_spine(px, feet, high, floor)
-    keep_left(mut home, b, high)
-    clear_time(mut home, b, high)
+    let words = words_top(b, high)
+    let from = [px, feet, high, floor, words, b.stood[0].x, b.stood[1].x, b.stood[2].x, b.stood[3].x, b.digits.to_f32()]
+    if from != k.home_key {
+        let made = home_spine(px, feet, high, floor)
+        keep_left(mut made, b, high)
+        clear_time(mut made, b, high)
+        k.home_made = made
+        k.home_key = from
+    }
+    let home = k.home_made
     // The path never jumps: it goes to its new place, except where there is nothing on screen to go from.
     let snap = k.fresh != 0 || state.calm != 0 || (high - k.high).abs() > 0.01
     for i in 0..STRAND_POINTS {
@@ -469,7 +486,6 @@ fn Strand.frame(mut k: Strand, state: State, b: Boards, pet: Actor, mut out: Sta
         )
     }
     // The sun's cut behind the words: it fades in and out, and moves with them.
-    let words = words_top(b, high)
     let any = words < 9.0
     if any {
         k.cut_top = if snap || k.cut.x < 0.01 { Follow { x: words } } else { k.cut_top.toward(STRAND_EASE, words, k.step) }
@@ -483,14 +499,22 @@ fn Strand.frame(mut k: Strand, state: State, b: Boards, pet: Actor, mut out: Sta
     let list = sessions_spine(px, mid, high, room)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
     if v.y > 0.001 {
-        clear_of(mut list, b, high)
-        // Where the rows squeeze it anywhere, the whole of it is that slim: one even width.
-        let width: f32 = 0.050
-        for i in 0..STRAND_POINTS { width = std.num.min(width, list[i].z) }
-        for i in 0..STRAND_POINTS {
-            let p = list[i]
-            p.z = width
-            list[i] = p
+        let at = [px, mid, high, room]
+        if at != k.list_key || b.marks != k.list_marks {
+            clear_of(mut list, b, high)
+            // Where the rows squeeze it anywhere, the whole of it is that slim: one even width.
+            let width: f32 = 0.050
+            for i in 0..STRAND_POINTS { width = std.num.min(width, list[i].z) }
+            for i in 0..STRAND_POINTS {
+                let p = list[i]
+                p.z = width
+                list[i] = p
+            }
+            k.list_made = list
+            k.list_key = at
+            k.list_marks = b.marks
+        } else {
+            list = k.list_made
         }
     }
     let sheet = sheet_spine(high)

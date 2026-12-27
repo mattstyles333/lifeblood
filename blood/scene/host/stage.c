@@ -1,7 +1,9 @@
 // What only Strand, Cast and World need: their mesh and textures, pipelines made from the kind's plan, and the earlier
 // pass at half size. Nothing here knows one of the three from another; the kind's own Blood and shaders say what it is.
+#define _GNU_SOURCE // pthread_setname_np
 #include "gpu.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -21,6 +23,7 @@ typedef struct StageShader {
 #include "cast_spv.h"
 #include "baked.h"
 #include "desert_spv.h"
+#include "shore_spv.h"
 #include "clockwork_spv.h"
 #include "digits_cast.h"
 #include "digits_clockwork.h"
@@ -29,11 +32,13 @@ typedef struct StageShader {
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "filings_spv.h"
+#include "hive_spv.h"
 #include "deep_spv.h"
 #include "candles_spv.h"
 #include "digits_nixie.h"
 #include "ice_spv.h"
 #include "nixie_spv.h"
+#include "city_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
@@ -72,14 +77,23 @@ static const uint8_t CANDLES_ART[] = {
 static const uint8_t NIXIE_ART[] = {
 #embed "nixie_art.bin"
 };
+static const uint8_t CITY_ART[] = {
+#embed "city_art.bin"
+};
 static const uint8_t JUNGLE_ART[] = {
 #embed "jungle_art.bin"
 };
 static const uint8_t DESERT_ART[] = {
 #embed "desert_art.bin"
 };
+static const uint8_t SHORE_ART[] = {
+#embed "shore_art.bin"
+};
 static const uint8_t FILINGS_ART[] = {
 #embed "filings_art.bin"
+};
+static const uint8_t HIVE_ART[] = {
+#embed "hive_art.bin"
 };
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
@@ -114,15 +128,21 @@ static const struct {
     BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
     // Candles' figures are candles, in its picture.
     BAKED(SCENE_CANDLES, SHADERS_CANDLES, CAST, CANDLES_ART),
+    // City's figures are its own districts, in its picture.
+    BAKED(SCENE_CITY, SHADERS_CITY, CAST, CITY_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
+    // The Shore's figures are pressed in its sand, in its picture.
+    BAKED(SCENE_SHORE, SHADERS_SHORE, CAST, SHORE_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
     // Dew web's figures are its own drops.
     BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
     // Filings' figures are its own, grain by grain, in its picture.
     BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
+    // Honeycomb's figures are its own cells of honey, in its picture.
+    BAKED(SCENE_HIVE, SHADERS_HIVE, CAST, HIVE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -249,6 +269,7 @@ static bool maps_fill(uint8_t *rgba, size_t bytes) {
 
 static void *maps_make(void *arg) {
     Maps *m = arg;
+    pthread_setname_np(pthread_self(), "scene-maps");
     memset(m->rgba, 0, m->bytes);
     maps_fill(m->rgba, m->bytes);
     atomic_store(&m->done, true);
@@ -367,7 +388,7 @@ static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_
 
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
 // written: on a phone it is slow to read.
-static bool stage_bake(Gpu *g, uint32_t kind) {
+static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!open_layouts(g) || !scene_world_stage_plan(kind, &s->plan)) return false;
     const StagePlan *plan = &s->plan;
@@ -384,21 +405,29 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     VkDeviceSize offsets[2];
     stage_extents(kind, plan, extents, offsets);
     const VkDeviceSize baked = (VkDeviceSize)extents[1].width * extents[1].height * 4;
-    if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
+    if (!s->staging.buffer) {
+        s->strips = 0;
+        if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
+    }
     uint8_t *to = s->staging.mapped;
-    if (!digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to, extents[0].width,
-            extents[0].height))
+    if (!s->strips && !digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to,
+            extents[0].width, extents[0].height))
         return false;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
     if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
         s->set = g->daylight;
-        if (top > plan->tex_h || !baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, s->set,
-                to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top))
+        bool whole = false;
+        if (top > plan->tex_h || !baked_load_part(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
+                s->set, to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top, &s->strips,
+                yields && !g->offscreen ? &scene_hurry : NULL, &whole))
             return false;
+        if (!whole) return true; // stopped: goes on from here
+        s->baked_whole = true;
         if (!top) return true;
         memset(to + offsets[1], 0, (size_t)top * plan->tex_w * 4);
         return scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
     }
+    s->baked_whole = true; // all below is one piece
     memset(to + offsets[1], 0, baked);
     if (!plan->tex_w || maps_late(g, kind)) return true;
     return kind == SCENE_VOYAGE ? maps_fill(to + offsets[1], baked)
@@ -418,6 +447,8 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
     const Image *const images[2] = { &s->digits, &s->baked };
     ok = ok && upload(g, &s->staging, 2, images, extents, offsets);
     gpu_buffer_close(g, &s->staging);
+    s->baked_whole = false;
+    s->strips = 0;
     if (!ok) return false;
     if (!s->sets[0]) { // the sets outlive the textures, which can be dropped and made again
         const VkDescriptorSetLayout layouts[2] = { g->stage_layout, g->stage_layout };
@@ -437,11 +468,11 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
     return true;
 }
 
-bool stage_things(Gpu *g, uint32_t kind) {
+bool stage_things(Gpu *g, uint32_t kind, bool yields) {
     if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (s->ready) return true;
-    return s->staging.buffer ? stage_upload(g, kind) : stage_bake(g, kind);
+    return s->baked_whole ? stage_upload(g, kind) : stage_bake(g, kind, yields);
 }
 
 void stage_drop(Gpu *g, uint32_t kind) {
@@ -453,7 +484,24 @@ void stage_drop(Gpu *g, uint32_t kind) {
     gpu_image_close(g, &s->seat);
     maps_release(s->maps);
     s->maps = NULL;
-    s->ready = false;
+    s->ready = s->baked_whole = false;
+    s->strips = 0;
+}
+
+// Art that was packed off the phone comes back when asked, so only the kind on show keeps it, and for a while the one left
+// last, so that going back to it waits for nothing. Voyage's maps take far longer and stay. The GPU must be done with what
+// goes: `idle` is at least SLOTS, or the device is idle.
+void stage_drop_unused(Gpu *g, uint32_t kind, uint32_t idle, uint64_t keep_ns) {
+    uint32_t left = 0; // the one left last
+    uint64_t last = 0;
+    for (uint32_t at = SCENE_STRAND; keep_ns && at < SCENE_KINDS; at++) {
+        const StageGpu *s = &g->stages[at - SCENE_STRAND];
+        if (at != kind && KINDS[at - SCENE_STRAND].art && s->ready && s->used_ns > last) last = s->used_ns, left = at;
+    }
+    if (keep_ns - last >= KEEP_NS || g->bytes > KEEP_BYTES) left = 0;
+    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++)
+        if (at != kind && at != left && KINDS[at - SCENE_STRAND].art && g->stages[at - SCENE_STRAND].idle >= idle)
+            stage_drop(g, at);
 }
 
 // Loads the rows of `kind`'s picture that differ between day and dark over the ones it wears, and waits. The rest of the
@@ -592,10 +640,11 @@ bool stage_step(Gpu *g, uint32_t kind) {
     if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
     const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
     uint32_t left = 0;
-    // A bedside scene builds only the pipe `spare` names, every other scene all but that one.
+    // A bedside scene builds only the pipe `spare` names, every other scene all but that one. A kind without one
+    // (`spare` 0) is its own bedside picture.
     bool wanted[STAGE_PIPES];
     for (uint32_t at = 0; at < STAGE_PIPES; at++) {
-        wanted[at] = shaders[at].vertex && (s->plan.spare == at + 1) == g->bedside;
+        wanted[at] = shaders[at].vertex && (s->plan.spare == at + 1) == (g->bedside && s->plan.spare);
         left += wanted[at] && !p->draw[at];
     }
     for (uint32_t at = 0; at < STAGE_PIPES; at++) {
@@ -613,6 +662,7 @@ bool stage_targets(Gpu *g, uint32_t kind) {
     Texture *t = &g->targets.halves[kind - SCENE_STRAND];
     if (t->framebuffer) return true;
     if (!stage_texture(g, t, s->half_pass)) return false;
+    s->half_kept = false;
     // No frame in flight reads this set: the picture it named before is gone, and those frames with it.
     bind_texture(g, s->sets[1], 2, t->image.view);
     return true;
@@ -641,9 +691,60 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageDraw *d) {
     }
 }
 
+enum { TILT_AT = 137 };
+
+// Everything cast_1.frag reads of the block, in a still room: false with a weather or music that moves it by the clock.
+// Places are in the block's vec4s (shaders/stage.glsl). A shader that starts reading another has to be listed here.
+static bool half_inputs(const StageFrame *frame, float out[HALF_INPUTS]) {
+    enum { SCREEN = 5, CLOCK = 8, DIGITS = 9, PET = 11, COUNTS = 13, BOXES = 18, SKY = 61, AIR = 62, OWN = 64 };
+    const float *b = frame->block;
+    const float *sky = b + 4 * SKY, *air = b + 4 * AIR;
+    // Rain, snow, overcast, fog and the music are all drawn moving.
+    if (sky[0] > 0.0f || sky[1] > 0.0f || sky[2] > 0.0f || sky[3] > 0.0f || air[2] > 0.0f) return false;
+    uint32_t n = 0;
+#define TAKE(at, count) (memcpy(out + n, b + (at), (count) * sizeof(float)), n += (count))
+    TAKE(4 * SCREEN, 2);
+    TAKE(4 * CLOCK + 2, 1);
+    TAKE(4 * DIGITS, 3);
+    TAKE(4 * PET, 4);
+    TAKE(4 * COUNTS, 4);
+    TAKE(4 * BOXES, 96);               // the marks' boxes and kinds
+    TAKE(4 * SKY, 6);                  // sky, sun and wind: not the music's phase
+    TAKE(4 * OWN, 20);                 // the digits and their levels
+    TAKE(4 * (OWN + 5) + 3, 1);        // the floor
+    TAKE(4 * (OWN + 6), 4);            // tilt, night, cloud: TILT_AT says where the tilt lands
+    TAKE(4 * (OWN + 7) + 1, 1);        // the pulse
+    TAKE(4 * (OWN + 8), 12);           // the boxes and how far the page has gone
+    TAKE(4 * (OWN + 14), 8);           // the season's light and the colon
+#undef TAKE
+    _Static_assert(HALF_INPUTS == 162, "count the TAKEs again, and TILT_AT");
+    return n == HALF_INPUTS;
+}
+
+// Whether the half size picture already shows this frame, so its pass can be left out; if not, notes what it will show.
+static bool half_still(StageGpu *s, const StageFrame *frame) {
+    float now[HALF_INPUTS];
+    if (!half_inputs(frame, now)) return s->half_kept = false;
+    bool same = s->half_kept;
+    for (uint32_t i = 0; same && i < HALF_INPUTS; i++) {
+        // The window's light leans 0.012 of the window's width for a whole tilt: a sensor's tremble is not seen.
+        const float slack = i == TILT_AT || i == TILT_AT + 1 ? 0.01f : 0.0f;
+        same = fabsf(now[i] - s->half_of[i]) <= slack;
+    }
+    if (!same) memcpy(s->half_of, now, sizeof(now));
+    s->half_kept = true;
+    return same;
+}
+
 void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind, const StageFrame *frame) {
-    const StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!s->plan.half_pipe) return;
+    // Only a pass that really draws is worth keeping: before its pipeline is built, or in a frame without it, it clears.
+    if (kind == SCENE_CAST) {
+        if (!frame->half.count || frame->half.pipe + 1 != s->plan.half_pipe || !g->passes[kind].draw[frame->half.pipe])
+            s->half_kept = false;
+        else if (half_still(s, frame)) return;
+    }
     const Texture *t = &g->targets.halves[kind - SCENE_STRAND];
     const VkClearValue clear = { 0 };
     const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = s->half_pass,

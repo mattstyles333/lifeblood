@@ -13,6 +13,7 @@
 // that was only half built, or twice.
 #ifndef SCENE_GPU_H
 #define SCENE_GPU_H
+#include <stdatomic.h>
 
 #ifdef __ANDROID__
 #define VK_USE_PLATFORM_ANDROID_KHR
@@ -25,6 +26,11 @@
 #define SLOTS 2u       // frames the CPU may be ahead of the GPU
 #define MAX_IMAGES 8u
 #define KEEP_FRAMES 30u  // at least SLOTS, so the GPU has finished with what goes
+#define KEEP_NS 30000000000ull          // how long the theme just left keeps its art
+#define KEEP_BYTES (125u * 1000000u)    // and only while all on the GPU is within this
+
+// Set while a thread waits for the scene to let go of its window: whatever is being built stops after its piece.
+extern atomic_uint scene_hurry;
 #define GPU_WAIT_NS 1000000000ull    // a GPU silent for this long counts as lost
 #define DISPLAY_WAIT_NS 50000000ull  // for a display buffer; then give the vsync up
 
@@ -208,6 +214,7 @@ typedef struct PetGpu {
     VkPipelineLayout layout, over_layout;
     VkDescriptorPool descriptors;
     VkPipeline pipeline;
+    VkPipeline body[SCENE_KINDS];           // his body alone, made for that scene once idle
     VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
     Buffer indices[2][4];                   // the grids, full and cheap
     Buffer blocks[SLOTS];
@@ -221,9 +228,15 @@ typedef struct PetGpu {
     MechGpu mech;                           // empty until the suit is first worn (mech.c)
 } PetGpu;
 
+// What of a frame Cast's half size pass reads (`half_inputs` in stage.c).
+enum { HALF_INPUTS = 162 };
+
 // What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.
 typedef struct StageGpu {
     StagePlan plan;
+    bool baked_whole;        // `staging` is complete
+    uint64_t strips;         // the art's strips already in `staging`, kept across a stop
+    uint64_t used_ns;        // when it was last on show
     Buffer vertices, indices;
     Image digits, baked;
     VkRenderPass half_pass;
@@ -234,6 +247,8 @@ typedef struct StageGpu {
     uint32_t idle;           // frames since it was last drawn
     struct Maps *maps;       // Voyage's, still being made
     Image seat;              // Voyage's cockpit, only while the view from the pilot's seat is on
+    bool half_kept;          // Cast: the half size picture still shows `half_of`
+    float half_of[HALF_INPUTS];
 } StageGpu;
 
 typedef struct Gpu {
@@ -271,6 +286,7 @@ typedef struct Gpu {
     VkPipelineCache cache;
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
+    uint64_t now_ns;         // of the tick being drawn
     bool bedside;              // the screen saver's still: see bedside.blood
     bool daylight; // past the middle of the ease to day: which set of baked art a stage wears
     bool built;              // a kind has become whole and the file has not been written since
@@ -308,6 +324,10 @@ void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
 bool gpu_pass_step(Gpu *gpu, uint32_t kind); // the next piece of that alone: its mesh, or one pipeline
+// A desk picture has no window to let go of, so it is never stopped.
+static inline bool gpu_hurried(const Gpu *gpu) { return !gpu->offscreen && atomic_load(&scene_hurry); }
+// All that `kinds` still lack, in this one call. Entries past FLAT are skipped. False as `gpu_pass`.
+bool gpu_passes(Gpu *gpu, const uint32_t *kinds, uint32_t count);
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);
 void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
@@ -316,7 +336,12 @@ void gpu_image_close(Gpu *gpu, Image *image);
 
 // stage.c: what only Strand, Cast and World need.
 bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
-bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
+// The art of every kind but `kind` idle this long. With `keep_ns`, the one left last stays for KEEP_NS from when it was on
+// show, while all the GPU holds is within KEEP_BYTES. 0 keeps none.
+void stage_drop_unused(Gpu *gpu, uint32_t kind, uint32_t idle, uint64_t keep_ns);
+// The next piece of its mesh and textures, until `ready`. With `yields`, gives up between strips when hurried, which is no
+// failure: what was made is kept.
+bool stage_things(Gpu *gpu, uint32_t kind, bool yields);
 void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; the GPU must be done with them
 void stage_follow_light(Gpu *gpu);               // loads over what differs between the art of day and dark
 bool voyage_art(uint8_t *rgba, size_t bytes);   // host/art.c

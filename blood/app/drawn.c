@@ -11,6 +11,7 @@
 #undef blood_ui_present_frame
 #undef blood_android_register_view
 
+#include "android/host/vulkan_android.h"
 #include "hint.h"
 
 #include <stdatomic.h>
@@ -102,13 +103,16 @@ BLOOD_ANDROID_EXPORT uint64_t blood_ui_present_frame(
     const uint8_t *text, uint64_t text_len, const StrokeInst *strokes, uint64_t strokes_len,
     const ImageInst *images, uint64_t images_len, const ClipRect *clips, uint64_t clips_len,
     uint64_t flags, uint64_t sidebar_w_milli) {
-    // Microseconds spent, or 0 when nothing was shown.
+    // Microseconds spent, or 0 when nothing was shown. A repeat of what is on screen is not timed for the meter.
+    uint64_t before[3], after[3];
+    blood_android_vulkan_counts(before);
     uint64_t us = next_host_present_frame(host, quads, quads_len, tris, tris_len, icons, icons_len, runs,
                                           runs_len, text, text_len, strokes, strokes_len, images, images_len,
                                           clips, clips_len, flags, sidebar_w_milli);
     if (us != 0) {
         atomic_store(&drawn, 1);
-        handed_ns = clock_ns();
+        blood_android_vulkan_counts(after);
+        if (after[0] != before[0]) handed_ns = clock_ns();
     }
     return us;
 }

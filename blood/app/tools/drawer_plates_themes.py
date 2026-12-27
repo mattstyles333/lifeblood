@@ -199,6 +199,66 @@ def inside(m, layers):
         ring(m, layers[k], RADII[k] - 7, zt[k] + 0.7, 2.6, 1.4, gold, round_=0.6)
 
 
+def shore(m, layers):
+    """The beach itself: plates of wet black sand, rippled and grainy, a broken line of foam left along each rim and a
+    few pebbles and bits of sea glass washed up with it."""
+    sand = m.principled("wet_sand", base=(0.030, 0.026, 0.023), rough=0.30, coat=0.35)
+    n, links = m.nodes_of(sand)
+    geo = n.new("ShaderNodeNewGeometry")
+    wave = n.new("ShaderNodeTexWave")
+    wave.bands_direction = "DIAGONAL"
+    wave.inputs["Scale"].default_value = 3.4
+    wave.inputs["Distortion"].default_value = 5.0
+    wave.inputs["Detail"].default_value = 2.0
+    links.new(geo.outputs["Position"], wave.inputs["Vector"])
+    ripple = n.new("ShaderNodeBump")
+    ripple.inputs["Strength"].default_value = 1.0
+    ripple.inputs["Distance"].default_value = 0.07
+    links.new(wave.outputs["Fac"], ripple.inputs["Height"])
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 55.0
+    noise.inputs["Detail"].default_value = 2.0
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    grain = n.new("ShaderNodeBump")
+    grain.inputs["Strength"].default_value = 1.0
+    grain.inputs["Distance"].default_value = 0.03
+    links.new(noise.outputs["Fac"], grain.inputs["Height"])
+    links.new(ripple.outputs["Normal"], grain.inputs["Normal"])
+    links.new(grain.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+    foam = m.principled("foam", base=(0.45, 0.50, 0.55), rough=0.35, emit=(0.60, 0.68, 0.75), strength=0.30)
+    glass = m.principled("glass_sea", base=(0.10, 0.30, 0.26), rough=0.42, coat=0.3, emit=(0.14, 0.42, 0.36), strength=0.09)
+    stone = m.principled("pebble", base=(0.050, 0.046, 0.042), rough=0.24, coat=0.5)
+
+    def washed(a, _r):
+        return 2.2 * math.sin(a * 9.0 + 0.6) + 1.3 * math.sin(a * 23.0 + 2.0) + 0.6 * math.sin(a * 71.0)
+
+    zt = heights()
+    rng = random.Random(11)
+
+    def lump(k, name, r, at, size, flat, mat):
+        profile = [(size * math.cos(t), size * flat * math.sin(t)) for t in (q * math.pi / 8.0 for q in range(5))]
+        ob = m.revolve(name, [(0.0, 0.0)] + profile, 0.0, mat, a0=0.0, a1=360.0, steps=10)
+        ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 0.4) * m.U)
+        layers[k].append(ob)
+
+    for k in range(4):
+        layers[k].append(m.revolve(f"sand{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=2.2, dome_wide=26.0), zt[k], sand, steps=1400, wave=washed))
+        # The foam: bubbles of many sizes strung along the rim, thick in places, gone in others.
+        for i in range(900):
+            a = math.radians(rng.uniform(88.0, 182.0))
+            deg = math.degrees(a)
+            thick = 0.5 + 0.5 * math.sin(deg * 0.31 + k * 2.1) * math.sin(deg * 0.83 + k)
+            if rng.random() > 0.25 + 0.75 * thick:
+                continue
+            back = abs(rng.gauss(0.0, 1.0)) * (1.5 + 4.5 * thick)
+            r = RADII[k] - 3.0 - back + washed(a, 0.0)
+            lump(k, f"foam{k}_{i}", r, a, 0.5 + 1.7 * rng.random() ** 3, 0.55, foam)
+        for i in range(12):
+            a = math.radians(rng.uniform(88.0, 182.0))
+            size = 2.4 + 4.0 * rng.random() ** 2.0
+            lump(k, f"washed{k}_{i}", RADII[k] - rng.uniform(12.0, 30.0), a, size, 0.45, glass if rng.random() < 0.35 else stone)
+
+
 def desert(m, layers):
     """Weathered sandstone: bedded in thin strata, pitted, its edges worn uneven."""
     stone = m.principled("sandstone", rough=0.62)
@@ -405,6 +465,113 @@ def candles(m, layers):
                 ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 3.0) * m.U)
                 layers[k].append(ob)
 
+def city(m, layers):
+    """The cabin window: a dark scratched pane in a frame of worn aluminium with its rivets, the city's lamps behind."""
+    pane = m.principled("pane", base=(0.004, 0.005, 0.007), rough=0.07, coat=0.5)
+    alu = m.principled("alu", base=(0.42, 0.40, 0.37), rough=0.38, metal=1.0)
+    scratch = m.principled("scratch", base=(0.20, 0.20, 0.20), rough=0.5)
+    lamps = [m.principled(f"lamp{i}", base=(0.01, 0.006, 0.002), emit=c, strength=e)
+             for i, (c, e) in enumerate([((1.0, 0.46, 0.08), 1.1), ((1.0, 0.64, 0.24), 1.8), ((0.85, 0.90, 1.0), 0.8)])]
+    n, links = m.nodes_of(alu)
+    geo = n.new("ShaderNodeNewGeometry")
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 24.0
+    noise.inputs["Detail"].default_value = 9.0
+    noise.inputs["Roughness"].default_value = 0.75
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.9
+    bump.inputs["Distance"].default_value = 0.035
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 0.45 * math.sin(a * 37.0 + 2.0) * math.sin(a * 11.0) + 0.25 * math.sin(a * 151.0)
+
+    def flat(name, r, deg, long_, wide, z, mat, layer):
+        """A short stroke on a face, at radius r, `long_` points long."""
+        span = math.degrees(long_ / r)
+        layer.append(m.revolve(name, [(r - wide, z), (r, z), (r, z + 0.25), (r - wide, z + 0.25)], z, mat, a0=deg, a1=deg + span, steps=3))
+
+    zt = heights()
+    rng = random.Random(20)
+    for k in range(4):
+        layers[k].append(m.revolve(f"pane{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=1.4, dome_wide=40.0), zt[k], pane, steps=1400))
+        layers[k].append(m.revolve(f"frame{k}", m.slab(RADII[k], zt[k] + 3.0, 6.0, 2.8, inner=RADII[k] - 12.0, dome_wide=0.0),
+                                   zt[k] + 3.0, alu, steps=1400, wave=worn))
+        # The seal between the frame and the pane: a second, finer lip.
+        ring(m, layers[k], RADII[k] - 16.0, zt[k] + 0.9, 1.6, 1.2, alu, round_=0.6)
+        for i in range(7):
+            a = math.radians(93.0 + 13.0 * i + 3.0 * k)
+            r = RADII[k] - 6.0
+            head = m.revolve(f"rivet{k}_{i}", [(0.0, 0.0), (3.6, 0.0), (3.0, 1.6), (1.6, 2.3), (0.0, 2.5)], zt[k] + 2.8, alu, a0=0.0, a1=360.0, steps=24)
+            head.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 2.8) * m.U)
+            layers[k].append(head)
+        inner = RADII[k - 1] if k else 70.0
+        # Lamps below the glass, gathered along a few streets.
+        for street in range(5):
+            at, out = rng.uniform(95.0, 175.0), rng.uniform(inner + 16.0, RADII[k] - 30.0)
+            turn = rng.uniform(-0.5, 0.5)
+            for i in range(16):
+                a = math.radians(at + i * 0.9 * 320.0 / RADII[k])
+                r = min(max(out + turn * i * 5.0 + rng.uniform(-2.0, 2.0), inner + 12.0), RADII[k] - 22.0)
+                size = rng.uniform(0.6, 1.5)
+                dot = m.revolve(f"lamp{k}_{street}_{i}", [(0.0, 0.0), (size, 0.0), (0.0, 0.4)], zt[k] + 1.6, lamps[rng.choice((0, 0, 0, 1, 2))], a0=0.0, a1=360.0, steps=8)
+                dot.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 1.6) * m.U)
+                layers[k].append(dot)
+        # Hair scratches, nearly all one way, as a pane is wiped.
+        for i in range(60):
+            flat(f"scratch{k}_{i}", rng.uniform(inner + 10.0, RADII[k] - 22.0), rng.uniform(92.0, 176.0), rng.uniform(3.0, 22.0), rng.uniform(0.15, 0.35), zt[k] + 1.7, scratch, layers[k])
+
+
+def hive(m, layers):
+    """Warm beeswax: plates of it with a soft pale lip, and capped cells in a honeycomb over each, no two alike."""
+    wax = m.principled("beeswax", base=(0.070, 0.034, 0.008), rough=0.36, coat=0.35)
+    lip = m.principled("waxlip", base=(0.30, 0.16, 0.035), rough=0.28, coat=0.5, emit=(1.0, 0.45, 0.05), strength=0.006)
+    caps = [m.principled(f"cap{i}", base=c, rough=0.34, coat=0.4) for i, c in
+            enumerate(((0.085, 0.040, 0.008), (0.120, 0.060, 0.012), (0.060, 0.026, 0.006), (0.150, 0.080, 0.018)))]
+    for mat, scale, deep_ in [(wax, 22.0, 0.04), (lip, 30.0, 0.03)] + [(c, 26.0, 0.035) for c in caps]:
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 4.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.7
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def soft(a, _r):
+        return 1.1 * math.sin(a * 17.0 + 0.7) * math.sin(a * 5.0) + 0.4 * math.sin(a * 53.0)
+
+    zt = heights()
+    rng = random.Random(21)
+    cell = 17.0  # a cell's corner radius, points
+    for k in range(4):
+        layers[k].append(m.revolve(f"comb{k}", m.slab(RADII[k], zt[k], 14.0, 3.5, dome=0.6, dome_wide=16.0), zt[k], wax, steps=1400))
+        layers[k].append(m.revolve(f"waxlip{k}", m.slab(RADII[k], zt[k] + 3.0, 6.0, 2.8, inner=RADII[k] - 8.0, dome_wide=0.0),
+                                   zt[k] + 3.0, lip, steps=1400, wave=soft))
+        inner = RADII[k - 1] if k else 0.0
+        row = 0
+        y = 0.0
+        while y < RADII[k]:
+            x = -RADII[k] - (row % 2) * cell * 0.866
+            while x < cell:
+                r = math.hypot(x, y)
+                if inner + cell * 0.3 < r < RADII[k] - 8.0 - cell * 0.8:
+                    size = cell * rng.uniform(0.86, 0.93)
+                    high = rng.uniform(1.6, 3.0)
+                    profile = [(size, 0.0), (size * 0.93, high * 0.55), (size * 0.70, high * 0.85), (size * 0.36, high), (0.0, high * 0.94)]
+                    ob = m.revolve(f"cell{k}_{row}_{int(x)}", [(0.0, 0.0)] + profile, 0.0, caps[rng.randrange(4)], a0=30.0, a1=390.0, steps=6)
+                    ob.location = (x * m.U, y * m.U, zt[k] * m.U)
+                    layers[k].append(ob)
+                x += cell * 1.732
+            y += cell * 1.5
+            row += 1
+
+
 def nixie(m, layers):
     """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
     paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
@@ -591,6 +758,10 @@ THEMES = {
     "desert": {"build": desert, "lights": [(140, 34, 34, 14, (1.0, 0.66, 0.36), 7.0, False), (168, 28, 12, 10, (1.0, 0.58, 0.28), 12, True),
                                            (105, 48, 30, 18, (1.0, 0.70, 0.44), 2.2, False), (135, 80, 60, 10, (0.80, 0.82, 0.90), 0.3, False)],
                "suns": [((-0.75, 0.35, 0.55), (1.0, 0.64, 0.34), 1.1, 8)], "gleam": (255, 204, 146)},
+    "shore": {"build": shore, "lights": [(137, 40, 34, 13, (0.78, 0.86, 1.0), 6.5, False), (139, 33, 9, 8, (0.86, 0.92, 1.0), 44, True),
+                                         (163, 31, 8, 9, (0.80, 0.90, 1.0), 26, True), (105, 50, 30, 16, (0.60, 0.72, 1.0), 1.8, False),
+                                         (135, 80, 60, 10, (0.75, 0.82, 0.95), 0.4, False), (135, -30, 55, 10, (1.0, 0.72, 0.46), 0.7, False)],
+              "gleam": (214, 230, 255)},
     "ice": {"build": ice, "lights": [(140, 36, 26, 10, (0.80, 0.90, 1.0), 14, True), (163, 30, 9, 9, (0.85, 0.93, 1.0), 60, True),
                                      (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
                                      (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
@@ -607,6 +778,14 @@ THEMES = {
                                             (163, 31, 8, 9, (1.0, 0.52, 0.14), 20, True), (105, 50, 30, 16, (1.0, 0.60, 0.30), 1.8, False),
                                             (135, 80, 60, 10, (0.80, 0.82, 0.92), 0.3, False), (135, -30, 55, 10, (1.0, 0.50, 0.14), 1.2, False)],
                 "gleam": (255, 196, 112)},
+    "city": {"build": city, "lights": [(137, 40, 34, 14, (1.0, 0.78, 0.52), 5.0, False), (139, 33, 9, 8, (1.0, 0.80, 0.55), 32, True),
+                                       (105, 52, 30, 16, (0.62, 0.74, 1.0), 2.2, False), (163, 31, 8, 9, (0.70, 0.80, 1.0), 18, True),
+                                       (135, 80, 60, 10, (0.80, 0.84, 0.95), 0.4, False), (135, -30, 55, 10, (1.0, 0.66, 0.30), 1.0, False)],
+             "gleam": (255, 224, 180)},
+    "hive": {"build": hive, "lights": [(137, 40, 34, 14, (1.0, 0.66, 0.26), 6.0, False), (139, 33, 9, 8, (1.0, 0.74, 0.34), 30, True),
+                                      (163, 31, 8, 9, (1.0, 0.54, 0.12), 18, True), (105, 50, 30, 16, (1.0, 0.68, 0.36), 2.4, False),
+                                      (135, 80, 60, 10, (0.85, 0.82, 0.88), 0.4, False), (135, -30, 55, 10, (1.0, 0.54, 0.10), 1.2, False)],
+             "gleam": (255, 204, 112)},
     "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
                                          (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
                                          (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
@@ -642,8 +821,11 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "filings": {"face": 0.34, "band": 20.0, "dim": 0.6, "hub": 0.3},
                   "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
                   "candles": {"face": 0.36, "band": 20.0, "dim": 0.34, "hub": 0.3},
+                  "city": {"face": 0.5, "band": 20.0, "dim": 0.5, "hub": 0.4},
+                  "hive": {"face": 0.55, "band": 20.0, "dim": 0.45, "hub": 0.45},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
+                  "shore": {"face": 0.75, "band": 20.0, "dim": 0.6, "hub": 0.45},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
                   "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},

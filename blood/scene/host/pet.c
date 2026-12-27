@@ -32,13 +32,13 @@ static VkShaderModule module_of(Gpu *g, const uint32_t *code, size_t size) {
 // Premultiplied over whatever is there. `solid` draws with depth; without it the picture is only laid down.
 static bool open_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment,
     size_t fragment_size, bool solid, VkSampleCountFlagBits samples, VkPipelineLayout layout, VkRenderPass pass,
-    VkPipeline *out, const VkPipelineVertexInputStateCreateInfo *vertices) {
+    VkPipeline *out, const VkPipelineVertexInputStateCreateInfo *vertices, const VkSpecializationInfo *fixed) {
     const VkShaderModule modules[2] = { module_of(g, vertex, vertex_size), module_of(g, fragment, fragment_size) };
     const VkPipelineShaderStageCreateInfo stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
           .module = modules[0], .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-          .module = modules[1], .pName = "main" } };
+          .module = modules[1], .pName = "main", .pSpecializationInfo = fixed } };
     const VkPipelineVertexInputStateCreateInfo input = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
     const VkPipelineInputAssemblyStateCreateInfo assembly = {
@@ -178,19 +178,28 @@ static bool open_base(Gpu *g) {
 
 static bool open_him(Gpu *g) {
     return open_pipeline(g, SPV_PET_VERT, sizeof(SPV_PET_VERT), SPV_PET_FRAG, sizeof(SPV_PET_FRAG), true,
-        g->most_samples, g->pet.layout, g->pet.pass, &g->pet.pipeline, NULL);
+        g->most_samples, g->pet.layout, g->pet.pass, &g->pet.pipeline, NULL, NULL);
 }
 
 bool pet_pipeline(Gpu *g, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment, size_t fragment_size,
     const VkPipelineVertexInputStateCreateInfo *input, bool solid, VkPipeline *out) {
     return open_pipeline(g, vertex, vertex_size, fragment, fragment_size, solid, g->most_samples, g->pet.layout,
-        g->pet.pass, out, input);
+        g->pet.pass, out, input, NULL);
+}
+
+// The shader's constants 0 and 1: the scene, and that only his body is drawn with it.
+static bool open_body(Gpu *g, uint32_t kind) {
+    const int32_t fixed[2] = { (int32_t)kind, VK_TRUE };
+    const VkSpecializationMapEntry at[2] = { { 0, 0, sizeof(int32_t) }, { 1, sizeof(int32_t), sizeof(int32_t) } };
+    const VkSpecializationInfo info = { 2, at, sizeof(fixed), fixed };
+    return open_pipeline(g, SPV_PET_VERT, sizeof(SPV_PET_VERT), SPV_PET_FRAG, sizeof(SPV_PET_FRAG), true,
+        g->most_samples, g->pet.layout, g->pet.pass, &g->pet.body[kind], NULL, &info);
 }
 
 bool pet_over(Gpu *g, uint32_t kind) {
     if (!g->pet.pipeline || g->pet.over[kind] || !g->passes[kind].shown) return true;
     return open_pipeline(g, SPV_OVER_VERT, sizeof(SPV_OVER_VERT), SPV_OVER_FRAG, sizeof(SPV_OVER_FRAG), false,
-        g->passes[kind].samples, g->pet.over_layout, g->passes[kind].shown, &g->pet.over[kind], NULL);
+        g->passes[kind].samples, g->pet.over_layout, g->passes[kind].shown, &g->pet.over[kind], NULL, NULL);
 }
 
 int pet_prepare(Gpu *g, uint32_t shown) {
@@ -202,6 +211,12 @@ int pet_prepare(Gpu *g, uint32_t shown) {
         const uint32_t kind = (shown + i) % SCENE_KINDS;
         if (p->over[kind] || !g->passes[kind].shown) continue;
         return pet_over(g, kind) ? 1 : -1;
+    }
+    // Only now his body's own pipelines: each is as dear to compile as the whole shader, so no first picture waits for
+    // one. Until it is made the whole shader draws him, the same to the eye.
+    for (uint32_t i = 0; i < SCENE_KINDS; i++) {
+        const uint32_t kind = (shown + i) % SCENE_KINDS;
+        if (p->over[kind] && !p->body[kind]) return open_body(g, kind) ? 1 : -1;
     }
     return 0;
 }
@@ -329,12 +344,15 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t detail, uint32_t grid, uint
     g->pet.triangles += cells[0] * cells[1] * 2 * count;
 }
 
+// The pipeline made for his body in this scene, once there is one (`pet_prepare`).
+static VkPipeline body_of(const Gpu *g, uint32_t kind) { return g->pet.body[kind] ? g->pet.body[kind] : g->pet.pipeline; }
+
 // His body alone: the egg and what is on it, no shadow, floor or likeness.
 static void himself(Gpu *g, VkCommandBuffer c, const PetShot *shot, const PetFrame *f, uint32_t kind, VkDescriptorSet block) {
     const uint32_t ground = kind == SCENE_LAND ? 2 : 0;
     const uint32_t egg = 1 + ground, eggs = f->eggs - ground, beans = egg + eggs, tubes = beans + f->beans;
     const uint32_t detail = shot->cheap ? 1u : 0u;
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.pipeline);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, body_of(g, kind));
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.layout, 0, 1, &block, 0, NULL);
     draw(g, c, detail, 1, egg, eggs, false);
     draw(g, c, detail, 2, beans, f->beans, false);
@@ -390,6 +408,8 @@ void pet_record(Gpu *g, VkCommandBuffer c, const PetShot *shot) {
         if (kind != SCENE_LAND || toyed > 0.0f) draw(g, c, shot->cheap, 0, 0, 1, false);
         for (uint32_t i = f->mirror ? 0 : 1; i < 2; i++) {
             const bool mirrored = i == 0;
+            // His likeness in the floor is drawn by the whole shader; he himself by the one made for this scene, if made.
+            if (!mirrored) g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, body_of(g, kind));
             draw(g, c, detail, 1, egg, eggs, mirrored);
             draw(g, c, detail, 2, beans, f->beans, mirrored);
             draw(g, c, detail, 3, tubes, f->tubes, mirrored);
@@ -464,6 +484,8 @@ void pet_close(Gpu *g) {
     pet_forget_passes(g);
     mech_close(g);
     if (p->pipeline) g->DestroyPipeline(g->device, p->pipeline, NULL);
+    for (uint32_t kind = 0; kind < SCENE_KINDS; kind++)
+        if (p->body[kind]) g->DestroyPipeline(g->device, p->body[kind], NULL);
     if (p->descriptors) g->DestroyDescriptorPool(g->device, p->descriptors, NULL);
     if (p->layout) g->DestroyPipelineLayout(g->device, p->layout, NULL);
     if (p->over_layout) g->DestroyPipelineLayout(g->device, p->over_layout, NULL);

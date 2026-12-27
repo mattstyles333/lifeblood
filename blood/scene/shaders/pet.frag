@@ -11,6 +11,11 @@ layout(location = 4) flat in int kind;
 layout(location = 5) flat in float mirrored;
 layout(location = 6) in vec2 strip;
 layout(location = 0) out vec4 colour;
+// The host makes a pipeline of his body for each scene (../host/pet.c): the scene's number is then fixed, and all of
+// the shadow, the ground and the likeness is left out, with their discards, so depth is tested before he is shaded.
+// As they stand, one shader draws everything.
+layout(constant_id = 0) const int SCENE = -1;
+layout(constant_id = 1) const bool BODY = false;
 
 vec3 encode(vec3 c) {
     // Holds the hue as it gets bright, so his red never turns orange.
@@ -77,12 +82,14 @@ vec3 ground_air(vec3 c) {
 
 void main() {
     float dim = f.pose.z;
-    int scene = int(f.scene.x);
+    int scene = SCENE < 0 ? int(f.scene.x) : SCENE;
+    bool likeness = !BODY && mirrored > 0.5;
     const int DEEP = 10; // Deep: black water, where red means "needs you" alone and nothing stands below him
     const int JUNGLE = 13; // Jungle: matt on the moss
-    if ((scene == DEEP || scene == JUNGLE) && mirrored > 0.5) discard;
+    const int SHORE = 11; // The Shore: matt on wet sand, which shore_0.frag shades and mirrors
+    if ((scene == DEEP || scene == JUNGLE || scene == SHORE) && likeness) discard;
     const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
-    if (kind == GROUND) {
+    if (!BODY && kind == GROUND) {
         vec2 p = at.xz;
         float inside = (1.0 - smoothstep(0.55, 1.0, length(p / vec2(1.9, 1.0))));
         float dark = contact_shadow(p) * inside;
@@ -114,7 +121,7 @@ void main() {
             // a soft contact shadow in the moss, and the moss's faint green given back
             dark = min(1.15 * dark, 0.92);
             back = vec3(0.001, 0.006, 0.001) * exp(-dot(p * vec2(1.1, 1.8), p * vec2(1.1, 1.8))) * (1.0 - 0.7 * f.scene.y);
-        } else if (scene == 12) {
+        } else if (scene == 12 || scene == SHORE) {
             // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
             back = vec3(0.0);
         } else {
@@ -125,7 +132,7 @@ void main() {
         colour = vec4(lit, dark);
         return;
     }
-    if (kind == KNOLL) {
+    if (!BODY && kind == KNOLL) {
         vec3 n = normalize(normal);
         vec2 q = vec2(at.x + 0.3 * at.z, at.y * 1.3 - 0.6 * at.z);
         mat2 swirl = mat2(0.80, 0.60, -0.60, 0.80);
@@ -153,7 +160,7 @@ void main() {
         colour = vec4(ground_air(as_land(c)) + (grit - 0.5) / 255.0, 1.0);
         return;
     }
-    if (kind == TUFT) {
+    if (!BODY && kind == TUFT) {
         if (any(greaterThan(abs(strip - round(strip)), vec2(0.001)))) discard; // between two blades
         float shade = hash(strip + 3.0);
         vec3 base = f.right.rgb * mix(vec3(0.55, 0.70, 0.8), vec3(0.95, 0.94, 0.78), shade) * (0.40 + 0.50 * open_sky);
@@ -165,7 +172,7 @@ void main() {
     }
     vec3 n = normalize(normal);
     if (ink.w > 1.5) { // gives its own light
-        float a = mirrored > 0.5 ? 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y) : 1.0; // no brighter in the floor than the rest of him
+        float a = likeness ? 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y) : 1.0; // no brighter in the floor than the rest of him
         colour = vec4(encode(ink.rgb * (0.75 + 0.25 * n.z)) * (1.0 - 0.3 * dim) * a, a);
         return;
     }
@@ -238,6 +245,16 @@ void main() {
             + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
     // Desert: his red stays deep and matt whatever the hour lays on the sand.
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    // The Shore: deep matt red under the moon, no magenta in it.
+    if (scene == SHORE && ink.r > 4.0 * ink.g) {
+        // the moon ahead and to the right: a lit side, a dark one, and its cold edge
+        float moon = clamp((dot(n, vec3(0.70, 0.55, 0.45)) + 0.25) / 1.25, 0.0, 1.0);
+        float limb = edge * edge * clamp(n.x * 0.8 + n.y * 0.6 + 0.2, 0.0, 1.0);
+        c = vec3(0.46, 0.0042, 0.0022) * (0.07 + 1.05 * moon * moon) * (0.5 + 0.5 * open) + vec3(0.36, 0.14, 0.13) * limb * open;
+    }
+    // His eyes and mouth are black there, with one small glint.
+    if (scene == SHORE && max(ink.r, max(ink.g, ink.b)) < 0.20)
+        c = vec3(0.0006) + (ink.w > 0.55 ? vec3(0.8) * pow(max(dot(n, vec3(0.45, 0.50, 0.74)), 0.0), 220.0) : vec3(0.0));
     // Candles: matt deep red, lit from the candles at their left, the far side all but gone into the room.
     if (scene == 19 && ink.r > 4.0 * ink.g) {
         float side = clamp(0.34 - 0.84 * n.x + 0.24 * n.z + 0.1 * n.y, 0.0, 1.0);
@@ -260,7 +277,7 @@ void main() {
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
     float alpha = 1.0;
-    if (mirrored > 0.5) { // the floor's soft, fading likeness of him, over before the page marks
+    if (likeness) { // the floor's soft, fading likeness of him, over before the page marks
         alpha = 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y);
         // (on the watch: only what the screw under him is wide enough to hold)
         // on the ice: dim, and lost the farther it falls

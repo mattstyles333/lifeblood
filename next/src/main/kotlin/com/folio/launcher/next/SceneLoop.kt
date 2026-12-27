@@ -4,6 +4,7 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Debug
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -149,6 +150,12 @@ class SceneLoop(
     private val showNs = LongArray(SceneFigures.KINDS)
     private var sinceNs = 0L
     private val told = Array(SceneFigures.KINDS) { LongArray(3) }
+    // Per kind since it was last reported: this thread's CPU time in ticks that drew, how many did, how many of those
+    // came late, and the vsyncs woken for nothing.
+    private val cpuNs = LongArray(SceneFigures.KINDS)
+    private val cpuFrames = LongArray(SceneFigures.KINDS)
+    private val lateFrames = LongArray(SceneFigures.KINDS)
+    private val waits = LongArray(SceneFigures.KINDS)
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -202,8 +209,10 @@ class SceneLoop(
         going = true
         gone++
         val done = CountDownLatch(1)
+        ifThere { Scene.hurry(true) } // the thread may be in a tick that builds
         handler.post {
             stop()
+            ifThere { Scene.hurry(false) }
             if (scene != 0L) Scene.surface(scene, null, 0, 0)
             surface = null
             synchronized(saying) { blank = true }
@@ -545,17 +554,26 @@ class SceneLoop(
         if (going || hiding || !canDraw()) return@FrameCallback
         if (drewNs == 0L) drewNs = ns // counts a wait for the very first picture too
         sendWishes(ns)
+        val cpu = Debug.threadCpuTimeNanos()
         when (Scene.tick(scene, ns)) {
             Scene.DREW -> {
+                if (kind in cpuNs.indices) {
+                    cpuNs[kind] += Debug.threadCpuTimeNanos() - cpu
+                    cpuFrames[kind]++
+                }
                 resting = calm
                 arrive(ns)
                 drewNs = ns
                 count(ns)
                 drawn.run()
                 // Under 60 a second, sleep through the vsyncs between: ask for the one the next picture is due on.
-                ask(if (sentFps >= FPS) 0L else 1000L / paceOr(WINDING_FPS) - SLACK_MS)
+                // Counted from this vsync, not from now: however long the tick took, the wake comes just ahead of it.
+                ask(if (sentFps >= FPS) 0L else (ns + SECOND_NS / paceOr(WINDING_FPS) - SLACK_NS - System.nanoTime()) / 1_000_000)
             }
-            Scene.WAIT -> ask()
+            Scene.WAIT -> {
+                if (kind in waits.indices) waits[kind]++
+                ask()
+            }
             Scene.LOST -> {
                 stop()
                 lost = true
@@ -684,16 +702,38 @@ class SceneLoop(
 
     /** What each kind has cost since the last time it was hidden: numbers only. */
     private fun report() {
+        // The interface's frames presented, repeats skipped and draw calls since the last event, whichever scene it is about.
+        val ui = LongArray(9)
+        ifThere { Scene.meter(ui) }
         measured().forEach { figures ->
             val at = figures.getValue("kind").toInt()
             val now = longArrayOf(showNs[at] / SECOND_NS, figures.getValue("frames"), figures.getValue("gpu_ms"))
             if (now[0] == told[at][0] && now[1] == told[at][1]) return@forEach
             Telemetry.event(
                 "scene.smoothness",
-                figures + mapOf("seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2]),
+                figures + why(at) + mapOf(
+                    "seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2],
+                    "cpu_us" to cpuNs[at] / maxOf(cpuFrames[at], 1L) / 1000, "late" to lateFrames[at], "waits" to waits[at],
+                    "ui_frames" to ui[6] - toldUi[0], "ui_repeats" to ui[7] - toldUi[1], "ui_draws" to ui[8] - toldUi[2],
+                ),
             )
+            cpuNs[at] = 0
+            cpuFrames[at] = 0
+            lateFrames[at] = 0
+            waits[at] = 0
+            ui.copyInto(toldUi, 0, 6, 9)
             now.copyInto(told[at])
         }
+    }
+
+    /** Why a scale below the most stays: as 8 to 10 of `scene_host_figure`. */
+    private fun why(at: Int): Map<String, Long> = try {
+        mapOf(
+            "room" to SceneFigures.read(scene, at, 8), "judged" to SceneFigures.read(scene, at, 9),
+            "held_s" to SceneFigures.read(scene, at, 10),
+        )
+    } catch (_: UnsatisfiedLinkError) {
+        emptyMap()
     }
 
     private fun canDraw() = scene != 0L && surface != null && shown && !lost
@@ -832,7 +872,9 @@ class SceneLoop(
         // Late: half a frame or more past its time.
         if (lastNs != 0L && sentFps > 0) {
             val gap = ns - lastNs
-            ifThere { Scene.counted(gap > SECOND_NS * 3 / (2 * sentFps), (gap / 1000).toInt()) }
+            val missed = gap > SECOND_NS * 3 / (2 * sentFps)
+            if (missed && kind in lateFrames.indices) lateFrames[kind]++
+            ifThere { Scene.counted(missed, (gap / 1000).toInt()) }
         }
         if (secondNs == 0L) {
             secondNs = ns
@@ -872,6 +914,9 @@ class SceneLoop(
     }
 
     internal companion object {
+        /** The interface counts already reported: they are the process's, so this is too. */
+        private val toldUi = LongArray(3)
+
         /** [drew] before the first picture, during a change of kind and once the scene is lost. */
         const val NO_PICTURE = -1
         private const val CROSSING_NS = 950_000_000L
@@ -903,8 +948,8 @@ class SceneLoop(
         const val LOW_FPS = 30
         /** The library's own pace while it runs down. */
         const val WINDING_FPS = 30
-        /** A delayed frame callback lands on the first vsync after it: ask this much early. */
-        const val SLACK_MS = 9L
+        /** A delayed frame callback lands on the first vsync after it: ask this much early, under a vsync at 120 Hz. */
+        const val SLACK_NS = 6_000_000L
         /** m/s² of change over the three axes that says a hand has the phone. */
         const val PICKED_UP = 1.5f
         /** `scene_host_figure`: the look's own pace. */

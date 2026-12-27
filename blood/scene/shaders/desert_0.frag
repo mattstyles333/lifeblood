@@ -102,16 +102,20 @@ float stars(vec2 p, float time) {
 
 // Sand blown off the far crest: a soft wide cloud that leaves the edge and climbs downwind, lit from behind.
 float veil(vec2 p, float time) {
+    // (the crest keeps between rows 540 and 960)
+    if (p.y > 994.0 || p.y < 120.0) return 0.0;
     float crest = crest_row(p.x);
     float up = crest - p.y;
     if (up < -34.0 || up > 420.0) return 0.0;
     // the wind carries it left and up
     vec2 q = vec2(p.x + time * 46.0, up - (760.0 - p.x) * 0.17);
     float roll = fbm(vec2(q.x / 250.0, q.y / 150.0 - time * 0.07));
-    float puff = fbm(vec2(q.x / 150.0 + 1.3 * roll, q.y / 66.0 + 4.0));
     float tall = 55.0 + 190.0 * roll * (1.0 - smoothstep(250.0, 960.0, p.x));
     float body = up > 0.0 ? exp(-up * up / (tall * tall)) : exp(-up * up / 200.0);
     float along = smoothstep(-80.0, 220.0, p.x) * (1.0 - smoothstep(560.0, 1000.0, p.x));
+    // under a quarter of a step of the screen whatever the puff: don't make it
+    if (body * along < 1.0 / 4096.0) return 0.0;
+    float puff = fbm(vec2(q.x / 150.0 + 1.3 * roll, q.y / 66.0 + 4.0));
     return body * along * smoothstep(0.22, 0.85, puff * 0.65 + roll * 0.35) * (0.55 + 0.45 * exp(-max(up, 0.0) / 60.0));
 }
 
@@ -227,24 +231,32 @@ void main() {
     if (p.y > BOTTOM || fade <= 0.0) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
 
-    // ---- sky
-    vec2 sky_at = p - lean * vec2(5.0, 3.0);
-    vec3 c = sky_colour(sky_at);
-    if (sky_at.y < 640.0) {
-        float s = stars(sky_at + vec2(time * 0.35, 0.0), time) * (1.0 - smoothstep(260.0, 600.0, sky_at.y)) * (1.0 - DAY);
-        c += s * mix(vec3(0.62, 0.58, 0.54), vec3(0.72, 0.8, 0.95), MOON);
-    }
-
-    // ---- the ground
+    // ---- what the ground covers
     float cover = 0.0, depth = 1.0;
     float near = 0.0;
     vec2 at = p - lean * vec2(2.0, 1.0);
-    if (at.y > TOP + 0.5 && at.y < BOTTOM - 0.5) {
-        vec2 uv = vec2(clamp(at.x, 0.5, 1079.5), at.y - TOP);
+    bool ground = at.y > TOP + 0.5 && at.y < BOTTOM - 0.5;
+    vec2 uv = vec2(clamp(at.x, 0.5, 1079.5), at.y - TOP);
+    if (ground) {
         vec2 where = textureLod(baked, (uv + vec2(1080.0, 0.0)) / ATLAS, 0.0).rg;
         cover = where.r;
         depth = where.g / max(cover, 0.004);
         depth *= depth; // kept as a square root
+    }
+
+    // ---- sky, where any of it shows
+    vec3 c = vec3(0.0);
+    if (cover < 1.0) {
+        vec2 sky_at = p - lean * vec2(5.0, 3.0);
+        c = sky_colour(sky_at);
+        if (sky_at.y < 640.0) {
+            float s = stars(sky_at + vec2(time * 0.35, 0.0), time) * (1.0 - smoothstep(260.0, 600.0, sky_at.y)) * (1.0 - DAY);
+            c += s * mix(vec3(0.62, 0.58, 0.54), vec3(0.72, 0.8, 0.95), MOON);
+        }
+    }
+
+    // ---- the ground
+    if (ground) {
         if (cover > 0.0) {
             vec4 v = textureLod(baked, uv / ATLAS, 0.0);
             v = v * v * 0.5;
@@ -266,11 +278,12 @@ void main() {
             sand += glint * 0.28 * glow_colour();
             // the air between: the far dune stands back in it, most where the ground is low
             float far = smoothstep(23.0, 34.0, away);
-            float low = smoothstep(crest_row(at.x) - 40.0, ridge_row(at.x), at.y);
+            float crest = crest_row(at.x);
+            float low = smoothstep(crest - 40.0, ridge_row(at.x), at.y);
             far = max(far, (1.0 - near) * (1.0 - smoothstep(300.0, 900.0, at.x)) * smoothstep(700.0, 760.0, at.y));
             sand = mix(sand, haze_colour(), far * (0.18 + 0.55 * low));
             // the edge of the far crest catches the sun from behind
-            float edge = exp(-abs(at.y - crest_row(at.x) - 3.0) / 4.0) * (1.0 - smoothstep(330.0, 720.0, at.x)) * (1.0 - near);
+            float edge = exp(-abs(at.y - crest - 3.0) / 4.0) * (1.0 - smoothstep(330.0, 720.0, at.x)) * (1.0 - near);
             sand += edge * 0.45 * glow_colour();
             c = mix(c, sand, cover);
         }
@@ -278,11 +291,13 @@ void main() {
 
     // ---- dust hanging behind the figures, and the plume off the far crest
     float behind = 1.0 - near * cover;
-    float hang = exp(-pow((p.y - ridge_row(p.x) + 110.0) / 120.0, 2.0));
-    if (hang > 0.02) hang *= 0.35 + 0.9 * fbm(vec2((p.x + time * 24.0) / 260.0, p.y / 80.0));
-    float toward = exp(-pow((p.x - 600.0 + 700.0 * f.own[2].x) / 560.0, 2.0));
-    vec3 dust_light = mix(haze_colour() * 1.45, glow_colour() * mix(0.78, 0.72, MOON), 0.35 + 0.4 * toward);
-    c = mix(c, dust_light, clamp(hang * behind * (0.62 + 0.3 * toward), 0.0, 0.88));
+    if (behind > 0.0) {
+        float hang = exp(-pow((p.y - ridge_row(p.x) + 110.0) / 120.0, 2.0));
+        if (hang > 0.02) hang *= 0.35 + 0.9 * fbm(vec2((p.x + time * 24.0) / 260.0, p.y / 80.0));
+        float toward = exp(-pow((p.x - 600.0 + 700.0 * f.own[2].x) / 560.0, 2.0));
+        vec3 dust_light = mix(haze_colour() * 1.45, glow_colour() * mix(0.78, 0.72, MOON), 0.35 + 0.4 * toward);
+        c = mix(c, dust_light, clamp(hang * behind * (0.62 + 0.3 * toward), 0.0, 0.88));
+    }
     c += veil(p - lean * vec2(4.0, 2.0), time) * glow_colour() * mix(0.85, 0.48, MOON) * mix(1.0, 0.72, DAY);
 
     // ---- the caravan: a lantern far off for each agent at work, in an uneven line along the far dune's foot
@@ -384,7 +399,7 @@ void main() {
     if (creep > 0.0) creep *= smoothstep(0.45, 0.8, fbm(vec2((p.x + time * 130.0) / 240.0, p.y / 90.0)));
     c += creep * on * glow_colour() * 0.55 * (1.0 - smoothstep(1100.0, 1500.0, p.y));
     float lip = p.y - ridge_row(p.x) - 30.0 - 0.0016 * pow(max(p.x - 40.0, 0.0), 1.9);
-    float blown = exp(-pow((lip + 14.0) / 22.0, 2.0)) * (1.0 - smoothstep(120.0, 470.0, p.x));
+    float blown = p.x < 470.0 ? exp(-pow((lip + 14.0) / 22.0, 2.0)) * (1.0 - smoothstep(120.0, 470.0, p.x)) : 0.0;
     if (blown > 0.02) blown *= clamp(fbm(vec2((p.x + time * 150.0) / 60.0, (p.y + p.x * 0.3) / 9.0)) * 2.4 - 1.0, 0.0, 1.0);
     c += blown * glow_colour() * 0.45;
 

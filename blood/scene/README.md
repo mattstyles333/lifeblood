@@ -131,6 +131,16 @@ stone and uncovers the new, and its shadow turns with it. The dune and stones ar
 (`tools/desert_dune.py`, `tools/desert_stones.py`, `tools/desert_pack.py`, `host/desert_art.bin`). It runs at 20 frames
 a second.
 
+## The Shore
+
+Kind 11 (`shore`): a black beach under the moon, the time pressed into the sand and standing full of water. Baked
+(`tools/shore_scene.py`, `shore_strokes.py`, `shore_pack.py`, `host/shore_art.bin`): the sand, the figures, the rocks and
+headland, the cloud and the moon's face, the moon's light and the sky's in separate channels. Live
+(`shaders/shore_0.frag`): the sea, its swells and glitter, lace foam with two tongues, wet sand and the moon's path on
+it, rippled water in the figures, the moon's oval in the one nearest it, boats for agents at work and a red one when you
+are asked. The app calls it "Beach". Bloody stands on the wet sand at the right and it holds their red. A new minute runs
+a thin sheet over the changing figure and back (1.8 s). The drawer's plates: `app/tools/drawer_plates.py shore`.
+
 ## Black ice
 
 `ice.blood`, kind 15: a frozen lake under a low sun, the time in air trapped in the ice. The sun goes by the hour, the
@@ -185,6 +195,12 @@ a stump). Wind and music move the flames; rain is left out, as the tray stands i
 Bake and pack: `blender -b --factory-startup -t 32 -P tools/candles_scene.py -- OUT`, then
 `python3 -P tools/candles_pack.py OUT` and `tools/shaders.sh candles`. `CANDLES_SAMPLES=14` bakes a quick rough one.
 
+`hive.blood`, kind 21 ("Honeycomb", not ready): the time as cells full of honey in a torn piece of wild comb, lit
+from behind. The art is path traced (`tools/hive_layout.py`, `hive_scene.py`, `hive_bee.py`, `hive_pack.py`,
+`host/hive_art.bin`). Only a watched change to the next minute drains and fills; on opening, waking or a jump the right
+time stands. Each agent at work is a bee on the comb, never on a figure; an ask is one red cell; the battery fills
+the outer cells. It rests at 20 frames a second. `own`: said at the top of `hive.blood`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
@@ -214,7 +230,8 @@ below is the wire name. Paths are under `blood/`.
    `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
    5 MB. A file packed before the lossless WebP form (a branch begun earlier) still loads; `python3 -P
    scene/tools/repack.py scene/host/<kind>_art.bin` writes it in the new form in place, having checked every pixel
-   ("Packed pictures"). A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
+   ("Packed pictures"). `python3 -P scene/tools/round.py scene/host/<kind>_art.bin [dark|day]` rounds
+   a fresh pack by at most 2 a byte; it is lossy, so keep it only if the stills pass the limits in its header. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
@@ -366,12 +383,12 @@ clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa
 
 ## What a frame of the land costs
 
-One pass and one draw of 30,720 triangles: 19,200 of ground, 1,920 of trees, the rest empty. Trees, river and rock need no
+One pass and one draw of 21,120 triangles: 19,200 of ground and 1,920 of trees. Trees, river and rock need no
 pass, texture or blending of their own, and the sky is drawn last, only where no land is. The noise is worked out per
 pixel: about twelve lookups on grass, thirteen on rock, up to 25 in the sky, just above the far ranges. Small patterns fade
 out before they get smaller than two pixels, so nothing sparkles far away.
 
-`stream` in `terrain.blood` is copied in `shaders/ground.frag`, and everything there has to repeat every `LOOP` units of z.
+`stream` in `terrain.blood` is copied in `shaders/common.glsl`, and everything there has to repeat every `LOOP` units of z.
 
 ## What a frame of Signal costs
 
@@ -391,8 +408,10 @@ plain pet's (Strand, the most: 33 ms to 63 ms). Desk figures, not a phone's. Wit
 - Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
   five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
-  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed, and goes
-  back up where two steps don't shorten them.
+  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed. It goes
+  back up when 95 % of 600 frames at 60 a second or faster would fit a swipe at the larger scale, ten minutes or more
+  after the last step, or at once where two steps don't shorten frames. Nothing is stored: a new process starts at the
+  most.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
 
@@ -417,7 +436,7 @@ The niches are behind the marked rows, which ride the sheet; with no row marked,
 Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
 half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view
 under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices, the light map (0.9 MB), the shared
-digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
+digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 2.5 MB of source. The desk
 build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
 phone with lazily allocated memory need not back. Not measured on a phone.
 
@@ -534,3 +553,13 @@ Cast uses all of them, Inside the music alone. The others don't yet. What each s
 | Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
 | Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
 | Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |
+
+## City (kind 20)
+
+A night flight: through a worn window a coast and its city, the time as four lit districts. The land and figures are
+NASA ISS night photographs (`docs/sources.md`): `tools/city_land.py` lays them in perspective and cuts each figure from
+Istanbul's dense streets. `tools/city_scene.py` (Blender) makes the frame and sill, `tools/city_pack.py` packs both and
+adds the pane's scratches. Bake order: scene, land, pack, then `tools/shaders.sh city`.
+`own[0]` art place, [1] lean and time, [2] [3] figures now and before, [4] seconds since the change, agents, beacon, dim,
+[5] the outer suburbs' share by battery
+(also dims the land far from the figures). A change of minute takes 1.2 s; a jump, wake or open shows the time at once.

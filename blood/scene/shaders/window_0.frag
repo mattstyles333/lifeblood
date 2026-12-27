@@ -4,6 +4,7 @@
 
 // The pane, pixel by pixel: the fog with its droplets, the figures wiped through it, the street behind, the sill.
 
+layout(location = 1) flat in vec4 passing;    // the car (window_0.vert)
 layout(location = 0) out vec4 colour;
 
 // Where the five wiped places stand: four figures and the colon, their cells' middles.
@@ -54,6 +55,7 @@ void figure(inout Wipe w, int n, vec2 q, float drawn, float held) {
 Wipe wipes(vec2 art) {
     Wipe w = Wipe(-20.0, 0.0, 0.5, 0.0, 0.0, vec2(0.0), 0.0);
     float turned = f.own[1].z;
+    if (abs(art.y - MIDDLE) > 0.5 * CELL_PX.y) return w; // above or below every figure
     for (int i = 0; i < 5; i++) {
         vec2 q = art - vec2(ACROSS[i], MIDDLE) + 0.5 * CELL_PX;
         if (any(lessThan(q, vec2(0.0))) || any(greaterThan(q, CELL_PX))) continue;
@@ -115,7 +117,7 @@ void main() {
         sill = fetch(vec2(clamp(art.x, 0.5, PANE.x - 0.5), SILL_Y + art.y - SILL_TOP));
     }
 
-    Car c = car();
+    Car c = Car(passing.xy, passing.z, passing.w);
     Wipe w = wipes(art);
 
     // the fog's own water, mirrored above the top of its map
@@ -130,9 +132,10 @@ void main() {
 
     // what light stands behind the pane here
     vec3 lamps = car_light(c, art, 14.0) * 0.55 + car_light(c, art, 110.0) * 3.0 + working(art, 16.0) + red_light(art, 22.0);
-    vec3 soft = blurred(SOFT, art);
-    vec3 wide = blurred(WIDE, art);
+    // the street out of focus is worked out only where something shows it
     vec3 pool = pools(art);
+    bool shows = DAY > 0.0 || f.sky.y > 0.0 || w.tip > 0.0 || cover > 0.004 || w.cover > 0.004;
+    vec3 soft = shows ? blurred(SOFT, art) : vec3(0.0);
     float battery = f.own[3].y;
     float top = smoothstep(-60.0, 420.0, art.y);
     // by night the mist is all but black but for what the lamps give it
@@ -141,36 +144,40 @@ void main() {
     vec3 day = mix(vec3(0.068, 0.093, 0.133), vec3(0.020, 0.032, 0.058), smoothstep(0.0, 1.02, art.y / 1060.0)) + soft * 0.045;
     vec3 fogged = mix(night, day, DAY);
     // fog is grain, never a flat grey: each speck carries the light a little differently
-    float grain = noise2(art / 1.5) - 0.5, speck = noise2(art / 2.6 + 31.0), coarse = noise2(art / vec2(90.0, 130.0)) - 0.5;
+    float grain = noise2(art / 1.5) - 0.5, coarse = noise2(art / vec2(90.0, 130.0)) - 0.5;
     fogged *= 1.0 + grain * mix(0.95, 0.55, DAY) + coarse * 0.30;
-    fogged += pool * 1.3 * smoothstep(0.68, 0.95, speck) * (1.0 - DAY);
+    if (DAY < 1.0) fogged += pool * 1.3 * smoothstep(0.68, 0.95, noise2(art / 2.6 + 31.0)) * (1.0 - DAY);
     fogged += lamps * 0.8;
-    // through a stroke the glass is clear: the dark street and its lights out of focus
-    vec3 sharp = sharp_street(art) + working(art, 3.0) + car_light(c, art, 6.0) + red_light(art, 2.0);
     // weather behind the glass
+    float flakes = 0.0;
     if (f.sky.y > 0.0) {
-        float flakes = snow(art) * f.sky.y;
-        sharp += flakes * (soft * 3.0 + vec3(0.14, 0.16, 0.19));
+        flakes = snow(art) * f.sky.y;
         fogged += flakes * (soft + vec3(0.05, 0.056, 0.066));
     }
-    fogged += wide * 0.25 * f.sky.w;
-    vec3 through = sharp;
-    through /= 1.0 + 0.8 * max(lum(through) - 0.25, 0.0);
-    // the finest films the fingertip left: they show only where light passes behind them
-    through *= 1.0 + (w.streak - 0.5) * mix(0.14, 0.10, DAY);
-    through += lum(through) * mix(0.05, 0.03, DAY) * smoothstep(0.66, 0.92, w.streak);
-    // towards a stroke's edge the bent glass gathers less light: no lamp behind it breaks a figure's shape
-    through *= min(1.0, mix(mix(0.016, 1.0, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
-    // by day the street shows in its own soft shapes, its lightest still well under the mist beside the stroke
-    if (DAY > 0.0) {
-        float seen = max(lum(through), 1e-4);
-        float held = 0.40 * lum(day) * mix(0.06, 1.0, pow(clamp(seen / 0.32, 0.0, 1.0), 0.7));
-        through *= mix(1.0, held / seen, DAY);
+    if (f.sky.w > 0.0) fogged += blurred(WIDE, art) * 0.25 * f.sky.w;
+    vec3 col = fogged;
+    // Most of the pane is wholly misted and unwiped: what lies behind it shows nowhere there, and is not worked out.
+    if (w.wiped > 0.0 || misted < 1.0) {
+        // through a stroke the glass is clear: the dark street and its lights out of focus
+        vec3 sharp = sharp_street(art) + working(art, 3.0) + car_light(c, art, 6.0) + red_light(art, 2.0);
+        sharp += flakes * (soft * 3.0 + vec3(0.14, 0.16, 0.19));
+        vec3 through = sharp;
+        through /= 1.0 + 0.8 * max(lum(through) - 0.25, 0.0);
+        // the finest films the fingertip left: they show only where light passes behind them
+        through *= 1.0 + (w.streak - 0.5) * mix(0.14, 0.10, DAY);
+        through += lum(through) * mix(0.05, 0.03, DAY) * smoothstep(0.66, 0.92, w.streak);
+        // towards a stroke's edge the bent glass gathers less light: no lamp behind it breaks a figure's shape
+        through *= min(1.0, mix(mix(0.016, 1.0, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
+        // by day the street shows in its own soft shapes, its lightest still well under the mist beside the stroke
+        if (DAY > 0.0) {
+            float seen = max(lum(through), 1e-4);
+            float held = 0.40 * lum(day) * mix(0.06, 1.0, pow(clamp(seen / 0.32, 0.0, 1.0), 0.7));
+            through *= mix(1.0, held / seen, DAY);
+        }
+        // the colon's two presses are dark dots: no lamp behind them fills one
+        if (abs(art.x - 540.0) < 45.0) through *= min(1.0, mix(0.0035, 0.030, DAY) / max(lum(through), 1e-4));
+        col = mix(mix(sharp * 0.72, fogged, misted), through, w.wiped);
     }
-    // the colon's two presses are dark dots: no lamp behind them fills one
-    if (abs(art.x - 540.0) < 45.0) through *= min(1.0, mix(0.0035, 0.030, DAY) / max(lum(through), 1e-4));
-    vec3 base = mix(sharp * 0.72, fogged, misted);
-    vec3 col = mix(base, through, w.wiped);
     col += (lum(soft) * 0.2 + 0.006) * w.tip;
 
     // drops: each a little lens. A dark body, and a sharp point of the lamp on the side away from it.

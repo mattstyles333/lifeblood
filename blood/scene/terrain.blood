@@ -15,6 +15,8 @@ priv const GROUND: u32 = 61
 priv const TREES: u32 = 6
 /// A tree is two flat triangles, one behind the other, facing the camera.
 priv const TREE_POINTS: u32 = 6
+/// The indices of one row: its ground, then its trees. `host/world.h` has the same.
+pub const ROW_INDICES: u32 = (GROUND - 1) * 6 + TREES * TREE_POINTS
 priv const HALF_WIDTH: f32 = 250.0
 /// How much of the columns' width is spread evenly; the rest crowds them towards the camera's line.
 priv const EVEN: f32 = 0.30
@@ -219,14 +221,12 @@ fn fill_vertices(seed: u32, mut out: [Vertex]) {
     }
 }
 
-/// The triangles of one row after another, so a range of rows is one range of indices: its ground, then its trees. What
-/// is left of the row's share is empty triangles.
+/// The triangles of one row after another, so a range of rows is one range of indices: its ground, then its trees.
 fn fill_indices(mut out: [u16]) {
-    let share = ((COLS - 1) * 6).to_u64()
+    let share = ROW_INDICES.to_u64()
     for row in 0..ROWS - 1 {
         let start = row * COLS
         let at = row.to_u64() * share
-        let end = at + share
         for col in 0..GROUND - 1 {
             let a = (start + col).to_u16()
             let b = a + 1
@@ -239,10 +239,6 @@ fn fill_indices(mut out: [u16]) {
         }
         for point in 0..TREES * TREE_POINTS {
             out[at] = (start + GROUND + point).to_u16()
-            at += 1
-        }
-        while at < end {
-            out[at] = start.to_u16()
             at += 1
         }
     }
