@@ -184,14 +184,14 @@ class RingerController(private val context: Context) {
         }
     }
 
-    /** An inexact alarm on the next quarter hour: nobody says when the sleep window or a DND will end. */
+    /** An inexact alarm on the next quarter hour that never wakes the phone: nobody says when the sleep window or a DND will end. */
     private fun tryLater() {
         val at = (System.currentTimeMillis() / RETRY_MS + 1) * RETRY_MS
         val intent = PendingIntent.getBroadcast(
             context, 0, Intent(context, HeldCapReceiver::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
         runCatching {
-            context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+            context.getSystemService(AlarmManager::class.java).setAndAllowWhileIdle(AlarmManager.RTC, at, intent)
         }
     }
 
