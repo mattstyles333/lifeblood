@@ -9,7 +9,7 @@
 // PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall[,head[,x]] places him, PET_CHEAP=1
 // is him on a warm phone, PET_TOUCH=seconds taps him that long before the end.
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop, 6 Voyage), as words apart:
-//   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 mark=kind,x,y,w,h[,weight]
+//   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 charge=0.6 charging=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
 // AMBIENCE=rain,snow,cloud,fog,sun,wind[,playing,rrggbb,indoors] is the weather and the music (`OpagentAmbience`).
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
@@ -114,7 +114,8 @@ static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint
         if (sscanf(word, "then=%f,%7s", then_left, digits) == 2) { *then_digits = digits_of(digits); continue; }
         if (sscanf(word, "views=%f,%f,%f,%f", &s->home, &s->sessions, &s->sheet, &s->other) == 4) continue;
         if (sscanf(word, "text=%f", &s->text) == 1 || sscanf(word, "needs=%u", &s->needs) == 1
-            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1) continue;
+            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1
+            || sscanf(word, "charge=%f", &s->charge) == 1 || sscanf(word, "charging=%u", &s->charging) == 1) continue;
         if (sscanf(word, "mark=%u,%f,%f,%f,%f,%f", &m.kind, &m.x, &m.y, &m.w, &m.h, &m.weight) >= 5
             && s->mark_count < STAGE_MARKS) { s->marks[s->mark_count++] = m; continue; }
         fprintf(stderr, "STAGE: what is %s?\n", word);

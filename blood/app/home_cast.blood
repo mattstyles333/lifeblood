@@ -145,21 +145,30 @@ priv fn playback(c: next.Ctx) -> f32 {
 
 priv fn needs(c: next.Ctx, shown: Vec<u64>) -> bool { shown.len() > 0 && c.model.home.lines[shown[0]].kind == "session" }
 
-/// Room for "+N" is kept only when a line is left out. What is left out hangs on the room, so it is planned without
-/// first; with it the ask only grows, so a line left out stays out.
-priv fn plan<Msg>(mut v: ui.View<Msg>, s: next.lines.State, c: next.Ctx, shown: Vec<u64>) -> Plan {
-    let p = sums(mut v, c, shown, 0.0)
-    if next.lines.more(s, c, shown.slice(0, std.num.min<u64>(p.lines, shown.len()))) == 0 { return p }
-    let tail = v.measure_text("+9", c.look.font(.Meta)) + APART
-    sums(mut v, c, shown, tail)
+/// What a stage gives the sums: the room over the date that isn't the time's box, the box's least and most height,
+/// and what the box must still have to spare before the quote is let in.
+@derive(Copy)
+pub struct Shape { pub above: f32, pub least: f32, pub floor: f32, pub quoted: f32 }
+
+priv fn shape(c: next.Ctx) -> Shape {
+    Shape { above: TOP + fore(c), least: LEAST * c.height, floor: FLOOR * c.height - c.top - TOP, quoted: (QUOTED - LEAST) * c.height }
 }
 
-priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32) -> Plan {
+/// Room for "+N" is kept only when a line is left out. What is left out hangs on the room, so it is planned without
+/// first; with it the ask only grows, so a line left out stays out.
+priv fn plan<Msg>(mut v: ui.View<Msg>, s: next.lines.State, c: next.Ctx, shown: Vec<u64>, of: Shape) -> Plan {
+    let p = sums(mut v, c, shown, 0.0, of)
+    if next.lines.more(s, c, shown.slice(0, std.num.min<u64>(p.lines, shown.len()))) == 0 { return p }
+    let tail = v.measure_text("+9", c.look.font(.Meta)) + APART
+    sums(mut v, c, shown, tail, of)
+}
+
+priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32, of: Shape) -> Plan {
     let look = c.look
     let room = c.height - c.top - c.bottom - next.dock.HEIGHT
     let date = date_font(look)
     let meta = look.font(.Meta)
-    let above = TOP + fore(c) + 8.0 + date.line_height + (if c.counting { look.gap + meta.line_height } else { 0.0 })
+    let above = of.above + 8.0 + date.line_height + (if c.counting { look.gap + meta.line_height } else { 0.0 })
     let under = playback(c)
     // On a short window at large text the box gives up what the ask lacks: two rows of words over its button, where
     // one row would not hold them.
@@ -170,7 +179,7 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32) 
         let one = v.measure_text(c.model.home.lines[shown[0]].text, font) <= wide(c) - button_wide(mut v, look) - tail - APART
         short = if one { 4.0 + std.num.max<f32>(ask_high(font), high) } else { 8.0 + 2.0 * ask_high(font) + high }
     }
-    let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, LEAST * c.height)
+    let least = std.num.clamp(room - above - under - short, SHORTEST * c.height, of.least)
     let free = room - above - under - least
     let p = Plan { clock: least, gap: 0.0, lines: 0, tall: 0, ask: 1, long: false, beside: false, detail: false, under: false, quote: false, tail }
     let used: f32 = 0.0
@@ -248,12 +257,12 @@ priv fn sums<Msg>(mut v: ui.View<Msg>, c: next.Ctx, shown: Vec<u64>, tail: f32) 
     let spare = free - used
     if !needs(c, shown) && !c.model.home.quote.is_empty() && (shown.is_empty() || !large(c)) {
         let high = quote_high(mut v, c)
-        if spare >= high + (QUOTED - LEAST) * c.height {
+        if spare >= high + of.quoted {
             spare -= high
             p.quote = true
         }
     }
-    p.clock = std.num.clamp(least + spare, least, std.num.max<f32>(FLOOR * c.height - c.top - TOP, least))
+    p.clock = std.num.clamp(least + spare, least, std.num.max<f32>(of.floor, least))
     p.gap = std.num.max<f32>(least + spare - p.clock, 0.0)
     p
 }
@@ -270,6 +279,12 @@ priv fn quote_high<Msg>(mut v: ui.View<Msg>, c: next.Ctx) -> f32 {
     let long = v.measure_text("“${c.model.home.quote}”", body)
     let author = if c.model.home.author.is_empty() { 0.0 } else { c.look.font(.Meta).line_height + c.look.gap }
     kit.VEIL_TOP * 0.6 + std.num.min<u64>(wraps(long, wide(c)), 4).to_f32() * body.line_height + author
+}
+
+/// The time's box and what is left over under it, for a stage's `Shape`.
+pub fn box_high<Msg>(mut v: ui.View<Msg>, c: next.Ctx, of: Shape) -> (f32, f32) {
+    let p = plan(mut v, next.lines.State {}, c, next.lines.order(next.lines.State {}, c), of)
+    (p.clock, p.gap)
 }
 
 /// The time in a box `box` wide and `high` tall, as `blood/scene/cast.blood` lays it out.
@@ -306,33 +321,38 @@ priv fn stands(c: next.Ctx, high: f32) -> f32 {
 /// Draws the time's box and the date and says true. While it says false, today's Home is drawn.
 pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
     let look = c.look
-    let p = plan(mut v, next.lines.State {}, c, next.lines.order(next.lines.State {}, c))
+    let p = plan(mut v, next.lines.State {}, c, next.lines.order(next.lines.State {}, c), shape(c))
     v.col("home", ui.Box { w: .Fill, h: .Hug, align: .End }) { mut v =>
         // Nothing to see: its middle is where he stands (`pet_holder`).
         let him = 2.0 * (c.width - stands(c, p.clock))
         v.stack("him", ui.Box { w: .Fixed { pt: him }, h: .Fixed { pt: 0.0 } }) { mut v => v.decorative() }
         v.col("words", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.top + TOP } }) { mut v =>
-            time(mut v, c, p.clock)
-            let silent = c.model.home.ringer == "silent"
-            let date = date(c)
-            let font = date_fit(mut v, c, date)
-            let pad = ui.Insets { left: next.home.edge(look), top: fore(c) + 8.0 + p.gap, right: look.page_pad }
-            v.col("date", ui.Box { w: .Fill, h: .Hug, pad, gap: look.gap }) { mut v =>
-                let ink = if silent { look.soft } else { look.ink }
-                v.text_box("words", date, .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font }))
-                if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
-            }
+            time(mut v, c, p.clock, ui.Insets { left: SIDE, right: SIDE + beside(c) })
+            dated(mut v, c, ui.Insets { left: next.home.edge(look), top: fore(c) + 8.0 + p.gap, right: look.page_pad })
         }
     }
     true
 }
 
+/// The date and the ringer's word under the time.
+pub fn dated(mut v: ui.View<next.home.Msg>, c: next.Ctx, pad: ui.Insets) {
+    let look = c.look
+    let silent = c.model.home.ringer == "silent"
+    let date = date(c)
+    let font = date_fit(mut v, c, date)
+    v.col("date", ui.Box { w: .Fill, h: .Hug, pad, gap: look.gap }) { mut v =>
+        let ink = if silent { look.soft } else { look.ink }
+        v.text_box("words", date, .Fill, .Hug, v.style(ui.Style { color: .Some(ink), font }))
+        if c.counting { kit.text(mut v, look, "numbers", .Meta, c.model.numbers, .Soft) }
+    }
+}
+
 /// The box where the scene draws the time, with the unseen words TalkBack reads and a hold counts on. With the clock
 /// off the box stays, as his room, and a hold on it opens Settings.
-priv fn time(mut v: ui.View<next.home.Msg>, c: next.Ctx, high: f32) {
+pub fn time(mut v: ui.View<next.home.Msg>, c: next.Ctx, high: f32, pad: ui.Insets) {
     let look = c.look
     let none = ui.Color.clear()
-    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad: ui.Insets { left: SIDE, right: SIDE + beside(c) } }) { mut v =>
+    v.stack("clock", ui.Box { w: .Fill, h: .Fixed { pt: high }, pad }) { mut v =>
         v.stack("stage_clock", ui.Box { w: .Fill, h: .Fill }) { mut v => v.decorative() }
         let unseen = v.style(ui.Style { color: .Some(none), font: look.font(.Display) })
         v.text_box("time", c.model.clock, .Fill, .Fill, unseen)
@@ -356,13 +376,18 @@ pub fn feet<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<f32> {
 
 /// The lines under the date and the quote, in lines.blood's own nodes, so that its taps, swipes and dismissals hold.
 pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
+    column(s, c, mut v, shape(c), ui.Insets {})
+}
+
+/// The lines for a stage's `Shape`, in a column `pad` in from the page's sides; `c.width` is the column's.
+pub fn column(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>, of: Shape, pad: ui.Insets) {
     let look = c.look
     let all = c.model.home.lines
     let shown = next.lines.order(s, c)
-    let p = plan(mut v, s, c, shown)
+    let p = plan(mut v, s, c, shown, of)
     let lead = needs(c, shown)
     let open = v.spring("in", if shown.len() > 0 { 1.0 } else { 0.0 }, look.enter)
-    v.col("page", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+    v.col("page", ui.Box { w: .Fill, h: .Fill, pad }) { mut v =>
         if next.lines.shows(c) {
             v.stack("top", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                 v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
