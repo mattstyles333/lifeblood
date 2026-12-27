@@ -1,6 +1,6 @@
 #!/bin/sh
 # proof.sh OUT_DIR   packs OUT_DIR/bake (bake.py) and builds the desk with Inside in Cast's place. After it:
-#   cd OUT_DIR/scene && INSIDE_ATLAS=OUT_DIR/pack/dark.rgba KIND=4 STAGE="night=1 clock=0.06,0.25,0.88,0.13 digits=1405" build/render a.png
+#   cd OUT_DIR/scene && INSIDE_ATLAS=OUT_DIR/pack/art.rgba KIND=4 STAGE="night=1 clock=0.06,0.25,0.88,0.13 digits=1405" build/render a.png
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"

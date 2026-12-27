@@ -10,7 +10,8 @@
 // own[2]: lamp a, lamp b, where the light pools (art px). own[3..15]: the signals, as frame.blood says.
 layout(location = 0) out vec4 colour;
 
-const vec2 ATLAS = vec2(2160.0, 3280.0);
+const vec2 ATLAS = vec2(2160.0, 4720.0);
+const float DAY_Y = 3280.0; // the day's own light; the rest of the atlas is shared
 const vec2 ART = vec2(1080.0, 1440.0);
 const float GOLD_Y0 = 580.0;
 const float ZOOM = 1.2;
@@ -251,7 +252,7 @@ void main() {
     n.y = -n.y; // into the art's y down
     vec3 chroma = min(albedo / max(dot(albedo, LUMA), 0.0005), vec3(2.6));
     chroma = mix(vec3(1.0), chroma, clamp(dot(albedo, LUMA) * 25.0 + 0.25, 0.0, 1.0));
-    vec3 c = chroma * lit(layer(vec2(0.0, 1440.0), q).rgb, p);
+    vec3 c = chroma * lit(layer(vec2(0.0, DAY == 0 ? 1440.0 : DAY_Y), q).rgb, p);
 
     // metal that stands up catches a strip of the room, which slides over it as the view leans
     float bright = dot(albedo, LUMA), mm = height / 30.0;
@@ -277,7 +278,7 @@ void main() {
             vec2 slope = vec2(plating(q + vec2(1.5, 0.0)).x - plating(q - vec2(1.5, 0.0)).x,
                               plating(q + vec2(0.0, 1.5)).x - plating(q - vec2(0.0, 1.5)).x);
             vec2 outward = -slope / max(length(slope), 0.001);
-            vec2 gold_at = vec2(0.0, 2880.0) + texel(q) - vec2(0.0, GOLD_Y0 * 1.0);
+            vec2 gold_at = (DAY == 0 ? vec2(0.0, 2880.0) : vec2(1080.0, DAY_Y)) + texel(q) - vec2(0.0, GOLD_Y0);
             vec3 l = vec3(0.0);
             for (int k = 0; k < 4; k++) {
                 vec2 tap = vec2(k < 2 ? -9.0 : 9.0, (k & 1) == 0 ? -9.0 : 9.0);

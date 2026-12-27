@@ -1,9 +1,11 @@
 """Packs bake.py's layers into one texture for each mode and writes what the shader needs to know of the traces.
 
-    python3 -P pack.py BAKE_DIR OUT_DIR     OUT_DIR/dark.rgba, day.rgba (2160 x 3280 RGBA8) and inside_paths.glsl
+    python3 -P pack.py BAKE_DIR OUT_DIR     OUT_DIR/art.rgba (2160 x 4720 RGBA8), inside_art.bin (tools/baked.py's
+                                            form, the one the app embeds) and inside_paths.glsl
 
 Layout: albedo (0,0), geo (1080,0), light (0,1440), signals (1080,1440), plating's light (0,2880) 1080 x 400,
-the figures' distance field (1080,2880) 540 x 306 in red.
+the figures' distance field (1080,2880) 540 x 306 in red,
+the day's light (0,3280) and the day plating's light (1080,3280).
 A light texel is three lights as sqrt(linear / 4): the room, lamp a, lamp b. Albedo is sqrt(linear).
 """
 import json
@@ -14,10 +16,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
+import baked  # noqa: E402
 import glyphs  # noqa: E402
 
 W, H = 1080, 1440
-ATLAS_W, ATLAS_H = 2160, 3280
+ATLAS_W, ATLAS_H = 2160, 4720
+DAY_Y = 3280  # where the day's own light starts: everything else the two modes share
 GOLD_Y0, GOLD_Y1 = 580, 980
 ZOOM, WIN = 1.2, np.array((90, 70), np.float32)  # board.py's
 GROUPS = ['antenna', 'mem1', 'mem2', 'mem3', 'power', 'audio', 'feed0', 'feed1', 'feed2', 'feed3']
@@ -36,10 +41,6 @@ def straight(a):
 
 def byte(a):
     return np.clip(a * 255 + 0.5, 0, 255).astype(np.uint8)
-
-
-def lum(a):
-    return a[..., :3] @ np.array([0.2126, 0.7152, 0.0722], np.float32)
 
 
 def soften(a, y0=0):
@@ -111,24 +112,40 @@ geo_rgb = straight(geo)
 geo_rgb[geo[..., 3] < 0.01] = (0, 0.5, 0.5)
 sig, longest = signals()
 glsl(longest)
-for mode in ('dark', 'day'):
+tex = np.zeros((ATLAS_H, ATLAS_W, 4), np.uint8)
+tex[:H, :W, :3] = byte(np.sqrt(np.clip(albedo, 0, 1)))
+tex[:H, :W, 3] = byte(load('albedo')[..., 3])
+tex[:H, W:, :3] = byte(geo_rgb)
+tex[:H, W:, 3] = byte(geo[..., 3])  # the board's own cover: by day a bench lies round it
+tex[H:2 * H, W:] = sig
+field = glyphs.field()
+tex[2 * H:2 * H + field.shape[0], W:W + field.shape[1], 0] = field
+rows = GOLD_Y1 - GOLD_Y0
+for mode, light_y, gold_x, gold_y in (('dark', H, 0, 2 * H), ('day', DAY_Y, W, DAY_Y)):
     if not (bake / f'{mode}_base.npy').exists():
+        print('no', mode, 'bake: left black')
         continue
-    tex = np.zeros((ATLAS_H, ATLAS_W, 4), np.uint8)
-    tex[:H, :W, :3] = byte(np.sqrt(np.clip(albedo, 0, 1)))
-    tex[:H, :W, 3] = byte(load('albedo')[..., 3])
-    tex[:H, W:, :3] = byte(geo_rgb)
-    tex[:H, W:, 3] = byte(geo[..., 3])  # the board's own cover: by day a bench lies round it
-    field = glyphs.field()
-    tex[2 * H:2 * H + field.shape[0], W:W + field.shape[1], 0] = field
     for i, part in enumerate(('base', 'a', 'b')):
         a = load(f'{mode}_{part}')
-        tex[H:2 * H, :W, i] = byte(np.sqrt(np.clip(soften(straight(a))[..., :] @ (0.2126, 0.7152, 0.0722) / 4, 0, 1)) *
-                                   (a[..., 3] > 0.01))
-        gold = bake / f'gold_{mode}_{part}.npy'
-        if gold.exists():
-            g = load(f'gold_{mode}_{part}')
-            tex[2 * H:, :W, i] = byte(np.sqrt(np.clip(soften(straight(g), GOLD_Y0) @ (0.2126, 0.7152, 0.0722) / 4, 0, 1)))
-    tex[H:2 * H, W:] = sig
-    tex.tofile(out / f'{mode}.rgba')
-    print(out / f'{mode}.rgba')
+        tex[light_y:light_y + H, :W, i] = byte(np.sqrt(np.clip(soften(straight(a)) @ (0.2126, 0.7152, 0.0722) / 4, 0, 1)) *
+                                               (a[..., 3] > 0.01))
+        g = load(f'gold_{mode}_{part}')
+        tex[gold_y:gold_y + rows, gold_x:gold_x + W, i] = byte(np.sqrt(np.clip(
+            soften(straight(g), GOLD_Y0) @ (0.2126, 0.7152, 0.0722) / 4, 0, 1)))
+# Colour, light and normals round to even steps so they pack under the size limit; height and the runs stay exact.
+def coarse(part, step):
+    part[...] = np.minimum((part.astype(np.int16) + step // 2) // step * step, 255).astype(np.uint8)
+
+
+coarse(tex[:H, :W, :3], 2)
+coarse(tex[:H, W:, 1:3], 2)
+coarse(tex[H:2 * H, :W, :3], 2)
+coarse(tex[DAY_Y:, :, :3], 4)
+# The foot (texture rows, 1.2 to an art pixel) shows only as dim glints under the fade: it can be far coarser.
+FOOT = 1300
+coarse(tex[FOOT:H, :W, :3], 8)
+coarse(tex[FOOT:H, W:, 1:3], 8)
+coarse(tex[H + FOOT:2 * H, :W, :3], 8)
+coarse(tex[DAY_Y + FOOT:DAY_Y + H, :W, :3], 8)
+tex.tofile(out / 'art.rgba')
+print('packed', baked.pack(tex, out / 'inside_art.bin'), 'bytes of', tex.nbytes)

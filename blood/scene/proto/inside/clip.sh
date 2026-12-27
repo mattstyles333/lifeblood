@@ -1,23 +1,28 @@
 #!/bin/sh
-# clip.sh OUT_DIR: the 6 s proof, after proof.sh OUT_DIR. Two agents work, a message runs in, the view sweeps (standing
-# in for a page swipe), the minute changes at 4 s and something needs you from 4.8 s. Frames go through a pipe.
+# clip.sh OUT_DIR: 19 s of every signal in turn, each named on screen, after proof.sh OUT_DIR. Frames go through a pipe.
 set -eu
+here=$(cd "$(dirname "$0")" && pwd)
 out=$(cd "$1" && pwd -P)
-cp "$out/scene/cast.blood" "$out/cast.kept"
-sed -i 's/out.shared.mood.z + 0.25/out.shared.mood.z + 0.8 * std.f32.sin(t * 1.25) + 0.25/' "$out/scene/cast.blood"
-export PATH="$HOME/.local/opt/blood-0.0.23:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
-"$out/scene/tools/build.sh" desk >/dev/null
-for needs in 0 1; do
-    rm -f "$out/pipe" && mkfifo "$out/pipe"
-    nice -n 10 ffmpeg -v error -y -f rawvideo -pix_fmt rgba -s 1080x2340 -r 60 -i "$out/pipe" \
-        -vf fps=30,scale=540:1170:flags=lanczos -c:v libx264 -crf 19 -pix_fmt yuv420p "$out/part$needs.mp4" &
-    (cd "$out/scene" && AGENTS=2 FRAMES=1 INSIDE_ATLAS="$out/pack/dark.rgba" KIND=4 \
-        STAGE="night=1 clock=0.06,0.234,0.88,0.13 digits=1405 needs=$needs then=2,1406" \
-        PET=0,0,0,0,0,0,0 PET_AT=0.415,0.04,1,0.915 build/render "$out/pipe" 0.5 0 0 0 1080x2340 6)
-    wait
-done
-ffmpeg -v error -y -i "$out/part0.mp4" -i "$out/part1.mp4" -filter_complex \
-    "[0]trim=0:4.8,setpts=PTS-STARTPTS[a];[1]trim=4.8:6,setpts=PTS-STARTPTS[b];[a][b]concat=n=2" \
-    -c:v libx264 -crf 20 -pix_fmt yuv420p -movflags +faststart "$out/inside-live.mp4"
-rm -f "$out/pipe" "$out/part0.mp4" "$out/part1.mp4"
-cp "$out/cast.kept" "$out/scene/cast.blood"
+"$here/demo.sh" "$out" \
+    'working=if t < 3.0 { 0.0 } else if t < 5.0 { 1.0 } else if t < 7.0 { 3.0 } else { 0.0 }' \
+    'message=if t >= 7.3 && t < 9.0 { t - 7.3 } else { -1.0 }' \
+    'playing=std.num.clamp(4.0 * (t - 9.0), 0.0, 1.0) * std.num.clamp(4.0 * (11.0 - t), 0.0, 1.0)' \
+    'charging=std.num.clamp(3.0 * (t - 11.0), 0.0, 1.0) * std.num.clamp(3.0 * (13.0 - t), 0.0, 1.0)' \
+    'charge=if t < 13.0 { 0.8 } else { 0.1 }' \
+    'need=std.num.clamp(3.0 * (t - 14.5), 0.0, 1.0)' \
+    'turn=if t > 16.0 { std.f32.sin((t - 16.0) * 2.1) } else { 0.0 }'
+name() { # text from to
+    printf "drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='%s':fontcolor=0xd8cbb4:fontsize=34:x=(w-tw)/2:y=850:enable='between(t,%s,%s)'" "$1" "$2" "$3"
+}
+rm -f "$out/pipe" && mkfifo "$out/pipe"
+nice -n 10 ffmpeg -v error -y -f rawvideo -pix_fmt rgba -s 1080x2340 -r 60 -i "$out/pipe" -vf "fps=30,scale=540:1170:flags=lanczos,\
+$(name 'idle - one lonely pulse' 0 3),$(name '1 agent working' 3 5),$(name '3 agents working' 5 7),\
+$(name 'a message arrives' 7 9),$(name 'music playing' 9 11),$(name 'charging' 11 13),$(name 'battery low' 13 14.5),\
+$(name 'needs you - the minute changes' 14.5 16),$(name 'page swipe - depth' 16 19)" \
+    -c:v libx264 -crf 21 -pix_fmt yuv420p -movflags +faststart "$out/inside-signals.mp4" &
+(cd "$out/scene" && FRAMES=1 INSIDE_ATLAS="$out/pack/art.rgba" KIND=4 \
+    STAGE="night=1 clock=0.06,0.234,0.88,0.13 digits=1405 then=4,1406" PET=0,0,0,0,0,0,0 PET_AT=0.438,0.04,1,0.91 \
+    nice -n 10 build/render "$out/pipe" 0.5 0 0 0 1080x2340 19)
+wait
+rm -f "$out/pipe"
+"$here/demo.sh" "$out"

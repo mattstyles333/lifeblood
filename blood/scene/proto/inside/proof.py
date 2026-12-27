@@ -40,7 +40,7 @@ cast = scratch / 'cast.blood'
 swap(cast, 'fn cast_plan(mut p: Plan) {', '/// Nothing to fill', '''fn cast_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 2160
-    p.tex_h = 3280
+    p.tex_h = 4720
 }
 
 ''')
