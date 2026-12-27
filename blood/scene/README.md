@@ -320,14 +320,15 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
   The shaders light the maps live. The places in it are said in `art.c`, `voyage_bake.blood` and `voyage.glsl`.
 - **First frame.** The texture is made on a thread; until it lands the shaders draw flat tones. A desk makes it at once
   unless `VOYAGE_COLD=1`. Nothing is kept on disk (an older `<cache>.voyage` is removed).
-- **Pictures, all NASA and in the public domain.** Jupiter: Cassini PIA07782. Rings: Cassini PIA08389. Earth: Blue
-  Marble Next Generation (December) and the Blue Marble cloud map. Mars: Viking MDIM 2.1 colour mosaic (NASA/USGS, NASA
-  Trek tiles). Moon: LRO WAC mosaic (NASA Trek tiles) and the LOLA height preview (SVS 4720). No other downloaded
-  picture ships.
+- **Pictures, all NASA.** Jupiter and the rings (Cassini), Earth (Blue Marble), Mars (Viking) and the Moon (LRO): links,
+  credits and licence in [docs/sources.md](docs/sources.md). No other downloaded picture ships.
 - **Making them.** `python3 tools/voyage_art.py <sources>` for the maps; `blender -b -noaudio -P tools/voyage_rock.py --
   <sources>` path traces the ten figures. The script headers name the source files.
-- **Measured** (desk, llvmpipe, 1080 x 2340, busy machine): 56.1 MB of GPU memory (before 47.5), first frame about
-  420 ms (before 446), 2.2 MB more in the compressed arm64 library.
+- **Measured** (desk, llvmpipe, 1080 x 2340, very busy machine): 59.1 MB of GPU memory (limit 60), first frame 0.47 to
+  0.77 s, median 0.57 (limit 0.6), a frame 0.75 to 1.0 times Cast's run back to back (limit 1.6), 2.2 MB of art in the
+  library.
+- **Worlds by the words.** One small world, beside the next coming line. Weather, music, the season and the suit do not
+  change Voyage yet.
 - **Moment.** `VOYAGE_AT=<local seconds>` picks the desk's world, side and size; the stills use 64000.
 - **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.

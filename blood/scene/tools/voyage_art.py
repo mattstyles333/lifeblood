@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes Voyage's maps in host/art/ from NASA public-domain pictures: voyage_art.py <folder of sources>.
 
-The sources and where they come from are listed in ../README.md (Voyage). The folder holds jupiter.jpg (PIA07782),
+The sources and where they come from are listed in ../docs/sources.md. The folder holds jupiter.jpg (PIA07782),
 rings.jpg (PIA08389), earth.jpg (Blue Marble Next Generation, December), clouds.jpg (Blue Marble clouds), dem.tif (the
 LOLA height map's preview), and mars/<row>_<col>.jpg and moon/<row>_<col>.jpg (level 3 tiles of NASA Trek). Needs
 numpy and Pillow. rock.jpg and rock_a.jpg are made by voyage_rock.py.
