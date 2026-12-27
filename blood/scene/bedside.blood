@@ -6,7 +6,8 @@ namespace scene
 /// `Told.night` of the screen saver; 0 and 1 are the interface's day and night.
 pub const BEDSIDE: u32 = 2
 
-/// The stages that have a night of their own here; the others are never the screen saver's.
+/// The stages that have a night of their own here. The others are drawn as they stand at night, and the screen saver
+/// frames and dims that still (`host/bedside_still.h`).
 fn bedside_has(kind: u32) -> bool { kind == STRAND || kind == CAST || kind == WORKSHOP }
 
 fn bedside_pipe(kind: u32) -> u32 { if kind == CAST { 2u32 } else { 3u32 } }
@@ -36,8 +37,7 @@ fn bedside_frame(kind: u32, mut out: StageFrame) {
 /// over his head. Only the still picture comes here; by day his light is `pet_light`'s.
 @export("scene_world_bedside_pet")
 pub fn bedside_pet(kind: u32, mut out: PetFrame) -> u32 {
-    if !bedside_has(kind) { return 0 }
-    // The letters are the only plain white beans (kind 1) that give their own light (gloss 2).
+    // In every look: the letters are the only plain white beans (kind 1) that give their own light (gloss 2).
     for i in 0..64u64 {
         if out.parts[i].kind == 1.0 && out.parts[i].gloss == 2.0 && out.parts[i].r == 0.80 {
             out.parts[i].ar = 0.0
@@ -48,7 +48,7 @@ pub fn bedside_pet(kind: u32, mut out: PetFrame) -> u32 {
     // stands up on the left, in Cast and Strand it is high on the right.
     let from: f32 = if kind == WORKSHOP { -0.90 } else { 0.90 }
     let lamp = math.Vec3.new(1.0, 0.56, 0.30)
-    let bright: f32 = if kind == WORKSHOP { 1.00 } else if kind == CAST { 0.55 } else { 0.34 }
+    let bright: f32 = if kind == WORKSHOP { 1.00 } else if kind == STRAND { 0.34 } else { 0.55 }
     let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     out.light = PetLight {
         key: pet_toward(from, 0.62, 0.30)

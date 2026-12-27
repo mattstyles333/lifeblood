@@ -214,7 +214,8 @@ below is the wire name. Paths are under `blood/`.
    `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
    5 MB. A file packed before the lossless WebP form (a branch begun earlier) still loads; `python3 -P
    scene/tools/repack.py scene/host/<kind>_art.bin` writes it in the new form in place, having checked every pixel
-   ("Packed pictures"). A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
+   ("Packed pictures"). `python3 -P scene/tools/round.py scene/host/<kind>_art.bin [dark|day]` rounds
+   a fresh pack by at most 2 a byte; it is lossy, so keep it only if the stills pass the limits in its header. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
@@ -391,8 +392,10 @@ plain pet's (Strand, the most: 33 ms to 63 ms). Desk figures, not a phone's. Wit
 - Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
   five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
-  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed, and goes
-  back up where two steps don't shorten them.
+  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed. It goes
+  back up when 95 % of 600 frames at 60 a second or faster would fit a swipe at the larger scale, ten minutes or more
+  after the last step, or at once where two steps don't shorten frames. Nothing is stored: a new process starts at the
+  most.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
 
@@ -534,3 +537,13 @@ Cast uses all of them, Inside the music alone. The others don't yet. What each s
 | Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
 | Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
 | Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |
+
+## City (kind 20)
+
+A night flight: through a worn window a coast and its city, the time as four lit districts. The land and figures are
+NASA ISS night photographs (`docs/sources.md`): `tools/city_land.py` lays them in perspective and cuts each figure from
+Istanbul's dense streets. `tools/city_scene.py` (Blender) makes the frame and sill, `tools/city_pack.py` packs both and
+adds the pane's scratches. Bake order: scene, land, pack, then `tools/shaders.sh city`.
+`own[0]` art place, [1] lean and time, [2] [3] figures now and before, [4] seconds since the change, agents, beacon, dim,
+[5] the outer suburbs' share by battery
+(also dims the land far from the figures). A change of minute takes 1.2 s; a jump, wake or open shows the time at once.

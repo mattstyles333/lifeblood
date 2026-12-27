@@ -21,7 +21,7 @@ priv const STAGE_AWAY: f32 = 2.4
 
 /// Mirrors `OpagentMark` in `host/scene.h`.
 @repr(C)
-@derive(Copy)
+@derive(Eq, Copy)
 struct Mark { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0, kind: u32 = 0, weight: f32 = 0.0 }
 
 /// Mirrors `OpagentStage` in `host/scene.h`.

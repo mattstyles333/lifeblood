@@ -1,5 +1,5 @@
 // Finds the GPU and builds what doesn't depend on the window: mesh, frame slots, render pass and pipelines.
-#define _DEFAULT_SOURCE // fileno, fsync
+#define _GNU_SOURCE // fileno, fsync, pthread_setname_np
 #include "gpu.h"
 
 #include <dlfcn.h>
@@ -462,12 +462,10 @@ static bool has_mesh(const Gpu *g, uint32_t kind) {
     return kind != SCENE_LAND || (g->vertices.mapped != NULL && g->indices.mapped != NULL);
 }
 
-// A failure leaves the pass half made: it ends the device.
-bool gpu_pass_step(Gpu *g, uint32_t kind) {
+// The render passes of a kind, at the samples it is drawn with.
+static bool open_passes(Gpu *g, uint32_t kind) {
     Pass *p = &g->passes[kind];
-    if (p->whole) return true;
     const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
-    if (!staged && !has_mesh(g, kind)) return open_mesh(g, kind);
     // Signal's points are soft already, and finished pictures have no edges to smooth.
     bool one = kind == SCENE_SIGNAL || kind == FLAT || (kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES);
     if (staged) {
@@ -476,9 +474,18 @@ bool gpu_pass_step(Gpu *g, uint32_t kind) {
         one = plan->samples <= 1;
     }
     p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
-    // The render passes compile nothing, so they go with the first pipeline.
     if (!p->shown && !open_render_pass(g, kind, false, &p->shown)) return false;
-    if (!p->kept && !open_render_pass(g, kind, true, &p->kept)) return false;
+    return p->kept || open_render_pass(g, kind, true, &p->kept);
+}
+
+// A failure leaves the pass half made: it ends the device.
+bool gpu_pass_step(Gpu *g, uint32_t kind) {
+    Pass *p = &g->passes[kind];
+    if (p->whole) return true;
+    const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+    if (!staged && !has_mesh(g, kind)) return open_mesh(g, kind);
+    // The render passes compile nothing, so they go with the first pipeline.
+    if (!open_passes(g, kind)) return false;
     if (staged) {
         if (!stage_step(g, kind)) return false;
         if (p->whole) g->built = true;
@@ -495,6 +502,23 @@ bool gpu_pass_step(Gpu *g, uint32_t kind) {
 bool gpu_pass(Gpu *g, uint32_t kind) {
     while (!g->passes[kind].whole)
         if (!gpu_pass_step(g, kind)) return false;
+    return true;
+}
+
+// One after another: threads for them cost system calls, and no gain in time was measured. A stop is heeded before each
+// piece, and a kind is whole only once nothing of it lacks.
+bool gpu_passes(Gpu *g, const uint32_t *kinds, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t kind = kinds[i];
+        if (kind > FLAT) continue;
+        const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+        if (staged) { // its mesh and art; `ready_stage` uploads
+            const StageGpu *s = &g->stages[kind - SCENE_STRAND];
+            if (!s->ready && !s->baked_whole && !gpu_hurried(g) && !stage_things(g, kind, true)) return false;
+        }
+        while (!g->passes[kind].whole && !gpu_hurried(g))
+            if (!gpu_pass_step(g, kind)) return false;
+    }
     return true;
 }
 
@@ -572,6 +596,7 @@ static atomic_bool writing; // one at a time: they share the file beside
 // Written beside the file and then moved over it, so the file is always whole.
 static void *cache_write(void *given) {
     CacheWrite *w = given;
+    pthread_setname_np(pthread_self(), "scene-cache");
     char beside[520];
     snprintf(beside, sizeof(beside), "%s.new", w->path);
     w->header.sum = checksum(w->data, w->header.size);
