@@ -35,7 +35,7 @@ void main() {
     way = normalize(way + vec2(0.001, 0.0));
     vec2 corner = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1) * 2.0 - 1.0;
     float len = 4.0 + 6.0 * k, thick = 1.3 + 1.5 * m;
-    vec2 art = vec2(PLACES[which] - 0.5 * CELL_ART.x, CELL_TOP) + at + way * corner.y * len
+    vec2 art = vec2(PLACES[which], CELL_TOP) + (at - vec2(0.5 * CELL_ART.x, 0.0)) * vec2(SQUEEZE, 1.0) + way * corner.y * len
         + vec2(-way.y, way.x) * corner.x * thick;
     vec2 pixel = art / f.own[0].z + f.own[0].xy;
     along = vec3(corner, pow(hash(seed + 13.0), 6.0));

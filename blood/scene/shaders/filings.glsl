@@ -33,6 +33,16 @@ vec3 iron(float l) {
     return l * mix(vec3(1.22, 0.95, 0.68), vec3(1.05, 0.98, 0.88), smoothstep(0.08, 0.7, l));
 }
 
+// The lamp is warm and low at the left: what is near it is amber and bright, and its light dies across the sheet.
+// `x` is an art column.
+vec3 warmth(float x) {
+    float far = smoothstep(60.0, 900.0, x);
+    return mix(vec3(1.30, 0.98, 0.66), vec3(0.86, 0.90, 0.96), far) * mix(1.25, 0.55, far);
+}
+
+// A figure's cell is drawn this much narrower than it was baked, so that neighbours stand clear.
+const float SQUEEZE = 0.90;
+
 // By daylight from the same side: cooler, flatter, and the iron dark against the sheet.
 // near black, with only the clean facets catching the window
 vec3 iron_day(float l) { return vec3(0.004, 0.0042, 0.0046) + (l * 0.07 + 0.35 * max(l - 0.45, 0.0)) * vec3(0.95, 0.98, 1.04); }

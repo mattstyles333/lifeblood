@@ -49,12 +49,14 @@ void main() {
     float reach = f.own[5].z;
     bool in_line = line >= 1 && line <= 9;
     float gone = in_line ? smoothstep(reach - 0.10, reach + 0.04, along) : 0.0;
-    l *= 1.0 - 0.82 * gone;
+    l *= 1.0 - 0.82 * gone * min(cover * 2.0, 1.0);
     cover *= 1.0 - gone;
 
+    // bare paper keeps little of the lamp: the light is seen on the iron, and dies to black
+    l *= 1.0 - 0.62 * smoothstep(930.0, 1180.0, p.y) * (1.0 - min(cover * 2.0, 1.0)) * (1.0 - magnet);
     // the magnet's worn face takes the lamp
-    l *= 1.0 + 2.0 * magnet * (1.0 - min(cover, 1.0));
-    vec3 c = iron(l);
+    l *= 1.0 + 1.6 * magnet * (1.0 - min(cover, 1.0));
+    vec3 c = iron(l) * warmth(p.x);
     if (day > 0.0) {
         // a grey sheet under a window high on the left: deep, grained, dimmer to the right and towards the foot
         vec2 at = p / 1080.0;
@@ -70,13 +72,18 @@ void main() {
 
     // ---- an agent each: a slow light that runs out along one line, again and again
     int agents = int(f.own[5].x + 0.5);
-    if (line >= 1 && line <= 8 && line <= agents) {
-        float head = calm > 0.5 ? 0.22 : fract(time * 0.30 + 0.37 * float(line)) * 1.25 - 0.10;
-        float lit = min(cover * 3.0, 1.0) * (1.0 - gone);
+    // the baked glow reaches a few px round an agent's line, and `id` carries its number and length out as far
+    if (line >= 1 && line <= agents) {
+        float glow = textureLod(baked, ground_at(p) + vec2(1080.0 / ART_SIZE.x, 0.0), 0.0).g;
+        // head of the pulse, as a share of the line that the battery leaves
+        float head = calm > 0.5 ? 0.45 : fract(time * 0.28 + 0.37 * float(line)) * 1.30 - 0.10;
+        head *= min(reach, 1.0);
+        float kept = 1.0 - smoothstep(reach - 0.10, reach + 0.04, along);
         float d = along - head;
-        float pulse = exp(-pow(d / (d > 0.0 ? 0.040 : 0.20), 2.0));
+        float pulse = exp(-pow(d / (d > 0.0 ? 0.045 : 0.24), 2.0));
+        float grain = min(cover * 3.0, 1.0) * smoothstep(0.20, 0.75, glow);
         // the whole line stands out a little, so that it is seen between pulses
-        c += vec3(1.0, 0.70, 0.30) * (0.10 + 1.4 * pulse) * lit;
+        c += vec3(1.0, 0.58, 0.19) * kept * (grain * (0.14 + 1.7 * pulse) + glow * (0.02 + 0.42 * pulse));
     }
     // ---- the ask: the tufts heat through, the only red
     float ask = f.own[5].y;

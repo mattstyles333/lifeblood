@@ -92,14 +92,45 @@ for px in (*L.PLACES, L.COLON):
     there = there * np.where(cover > 0.35, 1.0 - 0.3 * near, (1.0 - 0.85 * near) * (1.0 - 0.45 * far))
 ground_most = most
 ground = tex[ROWS:ROWS + GH, :1080]
+
+
+def soften(x):
+    """The further down the sheet from the feet, the softer: the eye is on the figures."""
+    def blur(y, n):
+        for _ in range(n):
+            y = (2 * y + np.roll(y, 1, 0) + np.roll(y, -1, 0)) / 4
+            y = (2 * y + np.roll(y, 1, 1) + np.roll(y, -1, 1)) / 4
+        return y
+    one, two = blur(x, 2), blur(x, 6)
+    near, far = ramp(1010, 1150, v), ramp(1150, 1330, v)
+    return (x * (1 - near) + one * near) * (1 - far) + two * far
+
+
 for k, src in enumerate((a, b)):
-    lum = np.maximum(src[..., :3] @ LUMA - 0.0016, 0) * there
-    ground[..., k] = byte(np.sqrt(np.clip(lum / ground_most, 0, 1)), 4)
+    lum = soften(np.maximum(src[..., :3] @ LUMA - 0.0016, 0)) * there
+    ground[..., k] = byte(np.sqrt(np.clip(lum / ground_most, 0, 1)), 2)
 # the data pass is taken a sample in two for the numbers (no blending of one line's number into another's)
 kept = t[..., 3] > 0.5
 ground[..., 2] = byte(np.where(kept, t[..., 0] / np.maximum(t[..., 3], 1e-3), 0), 8)
 ground[..., 3] = np.where(kept, np.round(t[..., 1] / np.maximum(t[..., 3], 1e-3) * 255), 0).astype(np.uint8)
-tex[ROWS:ROWS + GH, 1080:2160, 0] = byte(np.clip(cover, 0, 1) * grains_there, 8)
+tex[ROWS:ROWS + GH, 1080:2160, 0] = byte(np.clip(soften(cover), 0, 1) * grains_there, 8)
+# A soft glow round each agent's line, for its pulse: the line's number and length are carried out into the bare paper
+# round it, as far as the glow goes.
+glow = np.zeros((GH, 1080), np.float32)
+ids, along = ground[..., 3].copy(), ground[..., 2].copy()
+taken = (ids >= 1) & (ids <= 8)
+for _ in range(7):
+    for axis, by in ((0, 1), (0, -1), (1, 1), (1, -1)):
+        near, far = np.roll(ids, by, axis), np.roll(along, by, axis)
+        new = ~taken & (ids != 255) & (near >= 1) & (near <= 8)
+        ids[new], along[new] = near[new], far[new]
+        taken |= new
+mask = (((ground[..., 3] >= 1) & (ground[..., 3] <= 8)) * 1.0).astype(np.float32)
+for _ in range(14):
+    mask = (2 * mask + np.roll(mask, 1, 0) + np.roll(mask, -1, 0)) / 4
+    mask = (2 * mask + np.roll(mask, 1, 1) + np.roll(mask, -1, 1)) / 4
+ground[..., 3], ground[..., 2] = ids, along
+tex[ROWS:ROWS + GH, 1080:2160, 1] = byte(np.clip(mask * 3.5, 0, 1) * grains_there, 8)
 tex[TEX_H - 10:TEX_H, 1080:] = points
 
 (HERE.parent / 'shaders' / 'filings_art.glsl').write_text(f"""// Made by tools/filings_pack.py. Do not edit.

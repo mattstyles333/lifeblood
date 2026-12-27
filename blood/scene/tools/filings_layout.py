@@ -11,15 +11,15 @@ CELL_W, CELL_H, CELL_TOP = 280, 540, 420
 GROUND_TOP, GROUND_H = 640, 1040
 
 # Where the four figures and the colon stand across, art px.
-PLACES = (130.0, 326.0, 604.0, 800.0)
-COLON = 465.0
+PLACES = (126.0, 322.0, 604.0, 800.0)
+COLON = 463.0
 FEET = tuple((x - 540.0) / 100.0 for x in PLACES)
 
 DISC = ((988.0 - 540.0) / 100.0 * 0.975, -0.75, 0.62, 0.48)     # x, y, radius, height
 TUFTS = ((1.55, -5.6, 0.50), (2.55, -4.9, 0.62), (3.35, -6.4, 0.36))
 
 CORE = 0.182            # a stroke's dense body, radius
-WIDE, TALL = 1.45, 3.55  # a figure's strokes' box; its foot stands at z FOOT
+WIDE, TALL = 1.30, 3.55  # a figure's strokes' box; its foot stands at z FOOT
 FOOT = 0.28
 
 

@@ -166,38 +166,66 @@ def paper():
 
 
 def disc_metal():
-    """The magnet: worn steel, scratched, its edge knocked about."""
+    """The magnet: old steel, dull in patches, scratched every way."""
     m, nodes, links = nodes_of('disc')
     bsdf = nodes['Principled BSDF']
-    bsdf.inputs['Metallic'].default_value = 1.0
+    bsdf.inputs['Metallic'].default_value = 0.9
     coord = nodes.new('ShaderNodeTexCoord')
-    noise = nodes.new('ShaderNodeTexNoise')
-    noise.inputs['Scale'].default_value = 3.0
-    noise.inputs['Detail'].default_value = 9.0
-    noise.inputs['Roughness'].default_value = 0.7
-    links.new(coord.outputs['Object'], noise.inputs['Vector'])
-    colour = nodes.new('ShaderNodeValToRGB')
-    e = colour.color_ramp.elements
-    e[0].position, e[0].color = 0.35, (0.22, 0.17, 0.13, 1)
-    e[1].position, e[1].color = 0.68, (0.68, 0.64, 0.58, 1)
-    links.new(noise.outputs['Fac'], colour.inputs['Fac'])
-    links.new(colour.outputs['Color'], bsdf.inputs['Base Color'])
+
+    def noise(scale, stretch=(1.0, 1.0, 1.0), turn=0.0, detail=8.0):
+        at = nodes.new('ShaderNodeMapping')
+        at.inputs['Rotation'].default_value = (turn * 0.7, turn, turn * 1.3)
+        at.inputs['Scale'].default_value = stretch
+        links.new(coord.outputs['Object'], at.inputs['Vector'])
+        n = nodes.new('ShaderNodeTexNoise')
+        n.inputs['Scale'].default_value = scale
+        n.inputs['Detail'].default_value = detail
+        n.inputs['Roughness'].default_value = 0.7
+        links.new(at.outputs['Vector'], n.inputs['Vector'])
+        return n.outputs['Fac']
+
+    def ramp(source, *stops):
+        c = nodes.new('ShaderNodeValToRGB')
+        e = c.color_ramp.elements
+        e[0].position, e[0].color = stops[0]
+        e[1].position, e[1].color = stops[1]
+        for at, col in stops[2:]:
+            e.new(at).color = col
+        links.new(source, c.inputs['Fac'])
+        return c.outputs['Color']
+
+    def add(a, b):
+        n = nodes.new('ShaderNodeMath')
+        n.operation = 'MAXIMUM'
+        links.new(a, n.inputs[0])
+        links.new(b, n.inputs[1])
+        return n.outputs['Value']
+
+    patches = noise(2.6)
+    colour = ramp(patches, (0.38, (0.035, 0.025, 0.018, 1)), (0.50, (0.16, 0.13, 0.10, 1)),
+                  (0.66, (0.40, 0.36, 0.31, 1)))
+    # thin bright scratches: the middle of a stretched noise, three ways round
+    lines = None
+    for turn in (0.2, 1.25, 2.3):
+        one = ramp(noise(3.0, (1.0, 22.0, 22.0), turn, 1.0), (0.485, (0, 0, 0, 1)), (0.5, (1, 1, 1, 1)),
+                   (0.515, (0, 0, 0, 1)))
+        lines = one if lines is None else add(lines, one)
+    mix = nodes.new('ShaderNodeMixRGB')
+    links.new(lines, mix.inputs['Fac'])
+    links.new(colour, mix.inputs['Color1'])
+    mix.inputs['Color2'].default_value = (0.62, 0.58, 0.52, 1)
+    links.new(mix.outputs['Color'], bsdf.inputs['Base Color'])
     rough = nodes.new('ShaderNodeMapRange')
-    rough.inputs['To Min'].default_value = 0.55
-    rough.inputs['To Max'].default_value = 0.22
-    links.new(noise.outputs['Fac'], rough.inputs['Value'])
+    rough.inputs['From Min'].default_value = 0.35
+    rough.inputs['From Max'].default_value = 0.65
+    rough.inputs['To Min'].default_value = 0.78
+    rough.inputs['To Max'].default_value = 0.42
+    links.new(patches, rough.inputs['Value'])
     links.new(rough.outputs['Result'], bsdf.inputs['Roughness'])
-    scratch = nodes.new('ShaderNodeTexNoise')
-    scratch.inputs['Scale'].default_value = 4.0
-    scratch.inputs['Detail'].default_value = 4.0
-    stretch = nodes.new('ShaderNodeMapping')
-    stretch.inputs['Scale'].default_value = (1.0, 14.0, 14.0)
-    links.new(coord.outputs['Object'], stretch.inputs['Vector'])
-    links.new(stretch.outputs['Vector'], scratch.inputs['Vector'])
     bump = nodes.new('ShaderNodeBump')
-    bump.inputs['Strength'].default_value = 0.25
+    bump.inputs['Strength'].default_value = 0.5
     bump.inputs['Distance'].default_value = 0.03
-    links.new(scratch.outputs['Fac'], bump.inputs['Height'])
+    links.new(noise(9.0), bump.inputs['Height'])
     links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
     return m
 
@@ -408,27 +436,50 @@ def trail_lines(rng):
     return lines
 
 
-def pulse_order(lines):
-    """Eight long lines spread over the front, first: the ones an agent's pulse runs along."""
-    def reach(line):
-        return float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum())
+def runners(rng):
+    """The long lines: out of each foot's front and on over the paper, turning all the while down and to the right."""
+    lines = []
+    for x in L.FEET:
+        for k in range(19):
+            a = math.pi * (1.02 + 0.96 * (k + rng.uniform(0.15, 0.85)) / 19.0)
+            p = np.array((x + 0.42 * math.cos(a), 0.3 * math.sin(a)))
+            start = a - math.tau
+            end = math.radians(-46.0 + 40.0 * k / 19.0 + rng.uniform(-5.0, 5.0))
+            line = [p.copy()]
+            gone, long = 0.0, rng.uniform(3.5, 12.5)
+            while gone < long:
+                turn = start + (end - start) * (1.0 - math.exp(-gone / 2.8))
+                turn += 0.05 * math.sin(gone * 1.3 + p[0] * 2.0)
+                p = p + 0.06 * np.array((math.cos(turn), math.sin(turn)))
+                gone += 0.06
+                if p[1] < -11.0 or abs(p[0]) > 6.5 or (abs(p[0] - L.DISC[0]) < 0.8 and abs(p[1] - L.DISC[1]) < 0.7):
+                    break
+                line.append(p.copy())
+            if len(line) > 40:
+                lines.append(np.array(line))
+    return lines
 
+
+def pulse_order(shorts, longs):
+    """Eight long lines spread over the front, first: the ones an agent's pulse runs along. The first is the most
+    central one, so that a single agent is seen."""
     chosen = []
-    for want in (-3.6, 1.3, -1.2, 3.1, -2.4, 0.2, 2.2, -4.4):
-        best = min((i for i in range(len(lines)) if i not in chosen),
-                   key=lambda i: abs(lines[i][min(len(lines[i]) - 1, 45), 0] - want) - 0.12 * min(reach(lines[i]), 9.0))
+    for want in (-0.3, -2.4, 1.7, -1.3, 0.7, -3.4, 2.7, -1.9):
+        best = min((i for i in range(len(longs)) if i not in chosen),
+                   key=lambda i: abs(longs[i][min(len(longs[i]) - 1, 70), 0] - want) - 0.08 * min(len(longs[i]) * 0.06, 9.0))
         chosen.append(best)
-    return [lines[i] for i in chosen] + [line for i, line in enumerate(lines) if i not in chosen]
+    return ([longs[i] for i in chosen], [line for i, line in enumerate(longs) if i not in chosen], shorts)
 
 
 def paper_grains(rng):
     g = Grains()
-    lines = pulse_order(trail_lines(rng))
-    for n, line in enumerate(lines):
+    picked, longs, shorts = pulse_order(trail_lines(rng), runners(rng))
+    for n, (line, run) in enumerate([(x, True) for x in picked + longs] + [(x, False) for x in shorts]):
         total = max(float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum()), 0.1)
         gone = 0.0
-        mark = float(n + 1) / 255.0 if n < 8 else 9.0 / 255.0
-        strength = 1.0 if n < 8 else rng.uniform(0.1, 0.85)
+        mine = n < len(picked)
+        mark = float(n + 1) / 255.0 if mine else 9.0 / 255.0
+        strength = 1.0 if mine else rng.uniform(0.15, 0.75) if run else rng.uniform(0.1, 0.85)
         # single grains in a row, with gaps: close at the feet, breaking up further out
         for a, b in zip(line, line[1:]):
             long = float(np.linalg.norm(b - a))
@@ -436,8 +487,12 @@ def paper_grains(rng):
             across = np.array((-t[1], t[0]))
             s = gone / total
             here = strength * (1.5 + 2.2 * math.exp(-gone / 1.0))
-            here *= max(0.0, 0.8 + 0.7 * math.sin(gone * 7.3 + n * 2.1) * math.sin(gone * 2.9 + n))
-            for _ in range(rng.poisson(here * 2.1)):
+            if run:
+                # thinner and more broken the further it has run
+                here = strength * (1.3 * math.exp(-gone / (14.0 if mine else 6.0)) + 2.0 * math.exp(-gone / 1.0))
+            gaps = 0.7 + (0.5 * min(gone / 6.0, 1.0) if run and not mine else 0.0)
+            here *= max(0.0, 0.8 + gaps * math.sin(gone * 7.3 + n * 2.1) * math.sin(gone * 2.9 + n))
+            for _ in range(rng.poisson(here * 2.1 * long / 0.05)):
                 q = a + (b - a) * rng.random() + across * rng.normal(0, 0.005 + 0.006 * here)
                 r = rng.uniform(0.008, 0.018) * (1.0 + 0.3 * math.exp(-gone / 0.8))
                 up = max(rng.normal(0.02, 0.08), 0.0) * math.exp(-gone / 0.6)
@@ -500,10 +555,10 @@ def disc():
     for link in list(rim.node_tree.links):
         if link.to_node == b and link.to_socket.name in ('Base Color', 'Roughness'):
             rim.node_tree.links.remove(link)
-    b.inputs['Base Color'].default_value = (0.85, 0.80, 0.72, 1)
-    b.inputs['Roughness'].default_value = 0.22
+    b.inputs['Base Color'].default_value = (0.42, 0.37, 0.31, 1)
+    b.inputs['Roughness'].default_value = 0.45
     b.inputs['Emission Color'].default_value = (0.9, 0.7, 0.5, 1)
-    b.inputs['Emission Strength'].default_value = 0.09
+    b.inputs['Emission Strength'].default_value = 0.025
     me.materials.append(rim)
     for i, face in enumerate(me.polygons):
         # the profile's third step from each end: the chamfers
