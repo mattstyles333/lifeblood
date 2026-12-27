@@ -10,9 +10,8 @@
 // is behind a page. own[3..15]: the signals, as inside.blood says.
 layout(location = 0) out vec4 colour;
 // For own[5..15], from inside_0.vert: no table of routes is read per pixel.
-layout(location = 0) flat in vec4 route_head[11];  // the head's place, the route's length, its number
-layout(location = 11) flat in vec4 route_ends[11]; // the pad it starts at, the pad it ends at
-layout(location = 22) flat in uvec4 route_reach[6]; // two signals each: where its head's light can fall
+layout(location = 0) flat in uvec4 route[11];     // the head's place, the route's length, the pads it starts and ends at
+layout(location = 11) flat in uvec4 route_box[3];  // a signal a component: where its head's light can fall
 
 const vec2 ATLAS = vec2(2160.0, 4720.0);
 const float DAY_Y = 3280.0; // the day's own light; the rest of the atlas is shared
@@ -168,9 +167,9 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
     for (int i = 5; i < 16; i++) {
         vec4 pulse = f.own[i];
         if (pulse.z <= 0.0) continue;
-        vec4 route = route_head[i - 5];
-        float long_ = route.z, head = pulse.y * long_, back = pulse.w < 0.0 ? -1.0 : 1.0, tail = abs(pulse.w);
-        if (int(route.w) == group) {
+        uvec4 way = route[i - 5];
+        float long_ = uintBitsToFloat(way.y), head = pulse.y * long_, back = pulse.w < 0.0 ? -1.0 : 1.0, tail = abs(pulse.w);
+        if (int(pulse.x) == group) {
             float behind = (head - along) * back;
             float run = behind >= 0.0 ? exp(-behind / tail) : exp(behind / 7.0);
             amber += pulse.z * run;
@@ -178,7 +177,7 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
         }
         // it starts at one pad and ends at another: each flares as it leaves and as it arrives
         float left = back > 0.0 ? head : long_ - head, gone = left - long_;
-        vec4 ends = route_ends[i - 5];
+        vec4 ends = vec4(way.z & 0xffffu, way.z >> 16, way.w & 0xffffu, way.w >> 16) / 10.0 - 1024.0;
         vec2 from = p - ends.xy, to_end = p - ends.zw;
         float d2 = dot(from, from);
         if (d2 < 3600.0 && left > -20.0) {
@@ -190,11 +189,9 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
             float flare = exp(-max(gone, 0.0) / 120.0);
             if (flare > 0.01) spill += AMBER * pulse.z * flare * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
         }
-        uvec4 two = route_reach[(i - 5) / 2];
-        uvec2 packed_box = (i & 1) == 1 ? two.xy : two.zw;
-        vec4 reach = vec4(unpackUnorm2x16(packed_box.x), unpackUnorm2x16(packed_box.y)) * 4096.0 - 1024.0;
+        vec4 reach = unpackUnorm4x8(route_box[(i - 5) / 4][(i - 5) % 4]) * 4096.0 - 1024.0;
         if (any(lessThan(p, reach.xy)) || any(greaterThan(p, reach.zw))) continue;
-        vec2 at = route.xy;
+        vec2 at = unpackUnorm2x16(way.x) * 4096.0 - 1024.0;
         vec3 to = vec3(at - p, 14.0 - height);
         float far = dot(to, to);
         if (far > 150.0 * 150.0) continue;
