@@ -3,10 +3,12 @@
 /// are Cast's (`home_cast.blood`).
 namespace next.home_place
 
-/// The row's place, with its large-text numbers taken where it gives them and the text is large.
+/// The row's place, with its higher numbers taken where it gives them and the words need the room: the text is large,
+/// or the playing controls show.
 pub fn at(c: next.Ctx) -> kit.Place {
     let a = c.look.at
-    if a.large_top <= 0.0 || c.look.pt(15.0) <= 15.0 * 1.3 { return a }
+    let playing = c.model.home.music || c.model.home.media || c.transport
+    if a.large_top <= 0.0 || (c.look.pt(15.0) <= 15.0 * 1.3 && !playing) { return a }
     kit.Place { clock_top: a.large_top, clock_foot: a.large_foot, pet_feet: a.large_feet, ..a }
 }
 

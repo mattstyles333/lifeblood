@@ -81,6 +81,7 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys
                     feed(mut f, PET, said("DESK_S_PET"))
                     feed(mut f, AWAY, said("DESK_S_AWAY"))
                     feed(mut f, PAGES, said("DESK_S_PAGES"))
+                    feed(mut f, GYM, said("DESK_S_GYM"))
                     feed(mut f, SETTINGS, said("DESK_S_SETTINGS"))
                     feed(mut f, SEARCH, said("DESK_S_SEARCH"))
                     // The pictures Settings asks for, as the shell would send them (page_sheet.py packs them).
@@ -112,6 +113,10 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys
                         f.open_layer(mut scene, .Search)
                         f.settle(mut scene)
                     }
+                }
+                // As after a layout on the phone: Settings scrolled to what it was opened for.
+                if draws == 3 && !said("DESK_GROUP").is_empty() && next.settings.show_control(mut f.screens.settings, f.c, mut scene) {
+                    scene.invalidate()
                 }
                 // A finger held on a row, or on the docket's head, this far up: as the frame and the screens would have it.
                 if draws == 3 && page == "sessions" && !said("DESK_HELD").is_empty() && said("DESK_S_PEEK").is_empty() {
