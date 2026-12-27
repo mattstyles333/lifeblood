@@ -97,3 +97,9 @@ or generated pictures ship. To rebuild:
     blender -b --factory-startup -P tools/web_grass.py -- OUT --samples 32
     blender -b --factory-startup -P tools/web_drops.py -- DROPS
     python3 -P tools/web_pack.py OUT DROPS && tools/shaders.sh web      (OUT may be an earlier host/web_art.bin)
+
+## Filings
+
+Nothing from outside. Every grain, the paper, the magnet and the drawer plates are our own geometry and procedural
+materials, path traced in Blender (`tools/filings_scene.py`, `tools/filings_layout.py`, `tools/filings_pack.py`,
+`../app/tools/drawer_plates_themes.py`). No scans, photos or generated pictures ship.

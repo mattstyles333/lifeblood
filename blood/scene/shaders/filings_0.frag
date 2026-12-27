@@ -64,7 +64,7 @@ void main() {
         float sheet = 0.075 * exp(-dot(from, from)) + 0.050;
         sheet *= 0.90 + 0.20 * noise2(p / 3.0) + 0.06 * (noise2(p * vec2(0.012, 0.6)) - 0.5);
         // the sheet rises behind the figures, so that dark iron stands against grey; it is deepest at head and foot
-        sheet *= smoothstep(150.0, 640.0, p.y) * (1.0 - smoothstep(1100.0, 1750.0, p.y)) * 0.88 + 0.12;
+        sheet *= smoothstep(150.0, 640.0, p.y) * 0.88 + 0.12;
         vec3 sheet_day = mix(vec3(sheet * 0.97, sheet, sheet * 1.05) + l * 0.12, iron_day(l * 0.8), min(cover * 1.5, 1.0));
         vec3 by_day = mix(sheet_day, vec3(0.02) + l * vec3(0.8, 0.82, 0.86), magnet);
         c = mix(c, by_day, day);
@@ -105,6 +105,12 @@ void main() {
         vec2 d = (p - feet - vec2(0.10 * tall, -1.0)) / (tall * vec2(0.42, 0.10));
         c *= 1.0 - 0.70 * exp(-dot(d, d));
     }
+
+    // the words begin under the time's box: nothing of the sheet stays behind them, by day only its deepest grey
+    float fade = 1.0 - smoothstep(f.own[6].x - 290.0, f.own[6].x - 10.0, p.y);
+    // in a window too low for the whole sheet its sides end inside the window: they sink into the ground there
+    if (f.own[0].x > 1.0) fade *= smoothstep(0.0, 110.0, p.x) * (1.0 - smoothstep(970.0, 1080.0, p.x));
+    c = mix(mix(vec3(0.0), vec3(0.006, 0.0065, 0.0072), day), c, fade);
 
     colour = sRGB(c * f.own[5].w, 1.0, gl_FragCoord.xy);
 }

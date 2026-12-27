@@ -3,7 +3,7 @@
 ///
 /// `own`: [0] where art (0, 0) stands (px), art px per screen px, calm; [1] lean x, y, seconds, music's shiver;
 /// [2] each figure's digit; [3] the digit before; [4] how far each is through its change, 1 done; [5] agents, the
-/// ask's red, how far the trails reach, what shows behind a page.
+/// ask's red, how far the trails reach, what shows behind a page; [6] the art row the words begin at.
 namespace scene
 
 /// Seconds a figure takes to slump and the new one to stand.
@@ -149,6 +149,9 @@ fn Filings.frame(k: Filings, state: State, b: Boards, pet: Actor, mut out: Stage
         z: reach
         w: (1.0 - 0.86 * sheet) * (1.0 - pages)
     }
+    // The art row where the words begin, under the time's box: the sheet is black by then.
+    let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.58 * high }
+    out.own[6] = V4 { x: (foot - top) / scale, y: 0.0, z: 0.0, w: 0.0 }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
     out.add(1, 0, 4, 5)

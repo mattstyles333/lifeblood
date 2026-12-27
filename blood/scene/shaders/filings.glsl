@@ -2,6 +2,7 @@
 // own[0]: where art (0, 0) stands on screen (px), art px per screen px, calm. own[1]: lean x, y, seconds, whether anything may shiver.
 // own[2]: each figure's digit now (15: none). own[3]: before. own[4]: how far each is through its change, 1 done.
 // own[5]: agents, how red the tufts are, the trails' reach (battery), what shows behind a page.
+// own[6]: x the art row the words begin at.
 #include "stage.glsl"
 #include "filings_art.glsl"
 

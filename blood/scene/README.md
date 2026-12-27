@@ -162,6 +162,12 @@ threads (`tools/web_layout.py`, `tools/web_pack.py`, `host/web_art.bin`; drop pi
 right time stands. A window wider than it is tall keeps the figures and drops the grass. It rests at 20 frames a
 second. `own`: said above the frame function in `web.blood`.
 
+`filings.blood`, kind 18 ("Filings"): the time as standing bristles of iron filings on black paper, held by magnets.
+The art is path traced (`tools/filings_layout.py`, `filings_scene.py`, `filings_pack.py`, `host/filings_art.bin`). Only
+a watched change to the next minute slumps and stands; on opening, waking or a jump the right time stands. The sheet
+ends above the words, and Bloody stands on the magnet at the right (`app/home_place.blood`). It rests at 20 frames a
+second. `own`: said at the top of `filings.blood`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`

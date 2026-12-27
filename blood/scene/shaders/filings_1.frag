@@ -16,7 +16,8 @@ const float SHARE[5] = float[](2.5, 1.9, 1.55, 1.45, 1.7);
 void main() {
     float day = day_share();
     float time = f.own[1].z;
-    int digit = which == 4 ? 10 : int(f.own[2][which]);
+    // no time, no colon (the lock screen's picture)
+    int digit = which == 4 ? (f.own[2][3] > 9.0 ? 15 : 10) : int(f.own[2][which]);
     float through = which == 4 ? 1.0 : f.own[4][which];
     float limp = 0.0, stand = 1.0;
     if (through < 1.0) {
