@@ -4,9 +4,11 @@ namespace next
 /// A second tap within this makes him jump.
 const AGAIN_NS: u64 = 450000000
 
-/// His own page is at rest in front, with nothing over it, and he is not in the suit.
+/// His own page is at rest in front, with nothing over it, and he stands there: not in the suit, and not in Voyage,
+/// which draws him in his ship's seat.
 pub fn Frame.toy_there(f: Frame, w: ui.Scene<Msg>) -> bool {
     f.pages[f.page] is .Pet && f.sheet == 0.0 && f.top_layer() is .None && !f.c.model.pet.suit
+        && !(kit.theme_info(theme_of(f.c.model.look.theme)).stage is .Voyage)
         && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002
 }
 
