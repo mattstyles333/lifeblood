@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-W, H, S = 52.0, 100.0, 17.0  # a figure's width, height and stroke, in its own units
+W, H, S = 52.0, 100.0, 20.0  # a figure's width, height and stroke, in its own units
 CELL_W, CELL_H, TALL = 128, 160, 134  # the cell the shader knows, and the figure's height in it
 TWICE, FINE = 2, 4  # atlas texels to a cell texel, and samples to an atlas texel each way
 REACH = 8  # cell texels
@@ -59,7 +59,7 @@ def figures():
 
     f = {}
     o, i = bowl(m, H - m, r)
-    f[0] = ([o], [i])
+    f[0] = ([o], [])  # open right through: the train is what fills it
     f[1] = ([box(20, 0, 20 + S, H), [(20, 0), (20 + S * 0.3, 0), (20 + S * 0.3, 17), (4, 32), (4, 16)]], [])
     # the slope leaves the turn along its tangent and lands square in the foot
     foot = (9.0, 93.0)

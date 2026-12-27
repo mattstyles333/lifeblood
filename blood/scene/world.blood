@@ -101,6 +101,7 @@ pub struct World {
     cast: Cast
     workshop: Workshop
     voyage: Voyage
+    clockwork: Clockwork
     inside: Inside
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
@@ -314,6 +315,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         cast: Cast.new()
         workshop: Workshop.new()
         voyage: Voyage.new()
+        clockwork: Clockwork.new()
         inside: Inside.new()
         air: Air.new()
         tempo: 1.0
