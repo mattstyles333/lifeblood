@@ -43,20 +43,23 @@ void main() {
         float mark = pig.r, freckle = pig.g, canal = pig.b;
         float lit = 0.60 + 0.50 * clamp(dot(n, SUN), 0.0, 1.0);
         float crown = exp(-v * v * 4.0);
-        float stripe = smoothstep(0.10, 0.75, mark);
+        float stripe = smoothstep(0.0, 0.85, mark);
+        // The rays are soft, and grainy with the same pigment that is scattered between them.
+        stripe = clamp(stripe * (0.82 + 0.45 * freckle), 0.0, 1.0);
+        freckle *= 0.62 + 0.38 * smoothstep(0.0, 0.35, mark);
         float thin = front ? 1.0 : 0.62;
         // Milky jelly, clear in the middle of each pane, with rust pigment laid in it.
         vec3 tissue = mix(vec3(0.74, 0.69, 0.74), vec3(1.0, 0.84, 0.68), clamp(crown + 0.5 * (1.0 - v), 0.0, 1.0));
-        vec3 rust = mix(vec3(0.24, 0.028, 0.018), vec3(0.60, 0.115, 0.022), smoothstep(0.4, 1.0, mark));
-        col = mix(tissue, rust, max(stripe, freckle * 0.75)) * lit;
-        alpha = 0.11 + 0.24 * rim + 0.12 * crown + 0.04 * canal + 0.20 * freckle;
-        alpha = mix(alpha, 0.86, stripe);
+        vec3 rust = mix(vec3(0.46, 0.10, 0.012), vec3(0.55, 0.095, 0.010), smoothstep(0.4, 1.0, mark));
+        col = mix(tissue, rust, max(stripe, freckle * 0.85)) * lit;
+        alpha = 0.11 + 0.24 * rim + 0.12 * crown + 0.04 * canal + 0.48 * freckle;
+        alpha = mix(alpha, 0.80, stripe);
         float rib = pow(0.5 + 0.5 * cos(u * TAU * 32.0), 3.0) * smoothstep(0.35, 0.8, v);
         alpha += rib * 0.07;
         if (!front) alpha *= 0.62;
         // Lit warm from inside: it shows through the panes, and least through the pigment.
         float lamp = exp(-v * v * 5.5);
-        float pane = 1.0 - 0.72 * stripe - 0.30 * freckle;
+        float pane = 1.0 - 0.82 * stripe - 0.55 * freckle;
         shine = vec3(0.50, 0.27, 0.11) * lamp * pane * (0.35 + 0.65 * face) * thin;
         shine += vec3(0.16, 0.085, 0.045) * exp(-pow((v - 0.55) * 2.6, 2.0)) * pane * thin;
         // The margin is gathered into ribs, one to a lappet, each catching the light on one side.

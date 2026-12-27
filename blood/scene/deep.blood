@@ -537,7 +537,7 @@ priv fn deep_bake_skin(seed: u32, mut rgba: [u8]) {
             let sector = u * 16.0 + warp * 0.10
             let off = (sector - std.f32.floor(sector) - 0.5).abs()
             let thick = 0.035 + 0.115 * v
-            let ray = std.num.clamp((thick - off) / 0.055 + 0.5, 0.0, 1.0)
+            let ray = std.num.clamp((thick - off + (broken - 0.5) * 0.04) / 0.17 + 0.5, 0.0, 1.0)
             let long = ray * smoothstep(0.10, 0.30, v) * (1.0 - smoothstep(0.82, 0.93, v))
             let short = std.num.clamp((0.09 - (0.5 - off)) / 0.05 + 0.5, 0.0, 1.0) * smoothstep(0.55, 0.75, v)
                 * (1.0 - smoothstep(0.84, 0.91, v)) * 0.6
@@ -547,7 +547,7 @@ priv fn deep_bake_skin(seed: u32, mut rgba: [u8]) {
             let dot = smoothstep(0.30, 0.16, std.f32.sqrt(lap * lap + (v - 0.93) * (v - 0.93) * 140.0)) * (0.5 + 0.4 * broken)
             let mark = std.num.max(body, dot)
 
-            let freckle = smoothstep(0.66, 0.84, speck) * smoothstep(0.08, 0.3, v)
+            let freckle = smoothstep(0.60, 0.76, speck) * smoothstep(0.08, 0.3, v)
             // Fine canals running out from the middle.
             let line = u * 128.0 + warp * 2.0
             let canal = std.num.max(1.0 - (line - std.f32.floor(line) - 0.5).abs() * 4.0, 0.0) * smoothstep(0.45, 0.95, v)
