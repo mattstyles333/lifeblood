@@ -22,8 +22,12 @@ if [ ! -f "$out/bake/night.png" ] || [ "$here/render.py" -nt "$out/bake/night.pn
         "$SCANS" "$out/bake" day,height,light0,light1,light2,light3,light4,night --samples 48 >/dev/null
     rm -f "$out/bake/art.bin"
 fi
-if [ ! -f "$out/bake/art.bin" ] || [ "$here/pack.py" -nt "$out/bake/art.bin" ] || [ "$here/glyphs.py" -nt "$out/bake/art.bin" ]; then
-    python3 -P "$here/pack.py" "$out/bake" "$out/bake/art.bin"
+if [ ! -f "$out/bake/figures.npz" ] || [ "$here/figures.py" -nt "$out/bake/figures.npz" ]; then
+    OMP_NUM_THREADS=8 nice -n 10 python3 -P "$here/figures.py" "$out/bake/figures.npz"
+    rm -f "$out/bake/art.bin"
+fi
+if [ ! -f "$out/bake/art.bin" ] || [ "$here/pack.py" -nt "$out/bake/art.bin" ]; then
+    python3 -P "$here/pack.py" "$out/bake" "$out/bake/figures.npz" "$out/bake/art.bin"
 fi
 python3 -P "$here/proof.py" "$here/../.." "$out/scene" "$out/bake/art.bin"
 export PATH="$HOME/.local/opt/blood-0.0.23:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"

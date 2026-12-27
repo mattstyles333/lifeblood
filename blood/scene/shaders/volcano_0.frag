@@ -18,91 +18,74 @@ float noise(vec2 p) {
 float fbm(vec2 p) {
     return 0.57 * noise(p) + 0.29 * noise(mat2(1.6, 1.2, -1.2, 1.6) * p) + 0.14 * noise(mat2(1.2, -2.9, 2.9, 1.2) * p);
 }
-// Distance to the border between the two nearest points, and the number of the nearest one's cell.
-vec2 plates(vec2 p) {
-    vec2 i = floor(p), u = fract(p);
-    float a = 8.0, b = 8.0, id = 0.0;
-    for (int y = -1; y <= 1; y++)
-        for (int x = -1; x <= 1; x++) {
-            vec2 g = vec2(x, y), at = g + vec2(hash(i + g), hash(i + g + 19.7)) - u;
-            float d = dot(at, at);
-            if (d < a) { b = a; a = d; id = hash(i + g + 5.3); } else if (d < b) b = d;
-        }
-    return vec2(sqrt(b) - sqrt(a), id);
-}
-
-// A black body's colour as a camera sees it, exposed for the melt: nothing below 750 K, dull red, orange, yellow-white.
+// The melt's colour at a temperature, as a film holds it: deep red at 900 K, yellow (never white) at 1450 K. Screen space.
 vec3 glow(float kelvin) {
-    float t = clamp((kelvin - 800.0) / 700.0, 0.0, 1.15);
-    float r = 2.6 * pow(t, 2.2);
-    return vec3(r, r * clamp(0.02 + 0.62 * pow(t, 3.0), 0.0, 0.75), r * 0.30 * pow(t, 8.0));
+    vec3 c = vec3(0.0);
+    c = mix(c, vec3(0.118, 0.012, 0.012), smoothstep(700.0, 800.0, kelvin));
+    c = mix(c, vec3(0.282, 0.035, 0.035), clamp((kelvin - 800.0) / 100.0, 0.0, 1.0));
+    c = mix(c, vec3(0.502, 0.078, 0.047), clamp((kelvin - 900.0) / 100.0, 0.0, 1.0));
+    c = mix(c, vec3(0.784, 0.180, 0.031), clamp((kelvin - 1000.0) / 100.0, 0.0, 1.0));
+    c = mix(c, vec3(0.953, 0.337, 0.031), clamp((kelvin - 1100.0) / 80.0, 0.0, 1.0));
+    c = mix(c, vec3(1.000, 0.502, 0.063), clamp((kelvin - 1180.0) / 80.0, 0.0, 1.0));
+    c = mix(c, vec3(1.000, 0.675, 0.141), clamp((kelvin - 1260.0) / 80.0, 0.0, 1.0));
+    c = mix(c, vec3(1.000, 0.831, 0.314), clamp((kelvin - 1340.0) / 80.0, 0.0, 1.0));
+    c = mix(c, vec3(1.000, 0.925, 0.549), clamp((kelvin - 1420.0) / 80.0, 0.0, 1.0));
+    return c;
 }
+vec3 linear(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(2.2)); }
 
-// The skin over the melt at `s` along the stroke and `t` across it: how torn, its wrinkles, its clumping.
-vec3 skin_at(float s, float t) {
-    vec2 at = vec2(fract(s / 1080.0) * 1079.0 + 0.5, 2400.5 + mod(t + 128.0, 255.0));
-    return textureLod(baked, at / TEX, 0.0).rgb;
-}
-
-// The melt at `c_s` along a stroke, `c_t` across it, `d` art pixels in from its bank: the temperature seen through the
-// skin, in kelvin. The skin creeps by two blended phases of the flow, faster down the middle.
-float melt_along(float c_s, float c_t, float d) {
+// The melt in a figure: the baked skin carried along the baked flow in two overlapping turns, each unseen when it starts
+// again, so it creeps without a jump; its openings brighten and close. Kelvin, and the sky's sheen on the skin.
+vec2 melt(Cut c, vec2 p) {
     float clock = f.own[0].w;
-    float mid = smoothstep(2.0, 31.0, d);
-    float speed = 13.0 + 17.0 * mid;
-    float one = fract(clock / 7.0), two = fract(clock / 7.0 + 0.5);
+    vec2 v = flow_at(c.digit, c.at);
+    float one = fract(clock / 6.0), two = fract(clock / 6.0 + 0.5);
     float w = abs(2.0 * one - 1.0);
-    float s = c_s + 26.0 * (c_t / 36.0) * (c_t / 36.0);
-    vec3 skin = mix(skin_at(s - speed * one, c_t), skin_at(s - speed * two + 431.0, c_t + 97.0), w);
+    vec4 still = cell_at(c.digit, c.at);
+    vec4 a = cell_at(c.digit, c.at - v * 38.0 * (one - 0.5));
+    vec4 b = cell_at(c.digit, c.at - v * 38.0 * (two - 0.5));
+    // Nothing is carried in from the rock.
+    if (a.a < 0.49) a = still;
+    if (b.a < 0.49) b = still;
+    vec2 skin = mix(a.rg, b.rg, w);
     // Blending two skins greys them: give the contrast back.
     float same = sqrt(w * w + (1.0 - w) * (1.0 - w));
-    skin.r = clamp(0.2 + (skin.r - 0.2) / same, 0.0, 1.0);
-    float swell = noise(vec2((c_s - clock * 9.0) / 120.0, c_t / 50.0));
-    float heat = mid * (0.5 + 1.5 * swell * swell) * (0.55 + 1.0 * skin.b);
-    float dark = 925.0 + 210.0 * heat - 150.0 * skin.g * (1.0 - 0.3 * mid);
-    float bright = 1120.0 + 215.0 * min(heat, 1.15) + 130.0 * skin.r;
-    float open = smoothstep(0.52 - 0.34 * min(heat, 1.0), 1.12 - 0.34 * min(heat, 1.0), skin.r);
-    return mix(dark, bright, open) + 40.0 * (f.own[1].x - 0.5) + 7.0 * min(f.own[1].y, 5.0);
-}
-float melt(Cut c) {
-    return melt_along(c.s, c.t, c.d);
+    float t = clamp(0.58 + (skin.r - 0.58) / mix(1.0, same, 0.8), 0.0, 1.0);
+    float live = noise(p / 27.0 + vec2(0.0, clock * 0.22)) - noise(p / 41.0 + vec2(clock * 0.13, 7.0));
+    float kelvin = 832.0 + 710.0 * t + 110.0 * live * t + 40.0 * (f.own[1].x - 0.5) + 7.0 * min(f.own[1].y, 5.0);
+    return vec2(kelvin, skin.g);
 }
 
-// The crust round a figure breaks into pieces: how far this pixel's piece stands in or out (art pixels), the thickness of
-// its edge, and its number.
-vec3 piece(vec2 p) {
-    float id = noise(p / 61.0 + 4.0);
-    return vec3(5.0 * (noise(p / 23.0) - 0.5) + 3.5 * (noise(p / 7.5) - 0.5), 4.0 + 8.0 * noise(p / 31.0), id);
-}
+// The crust round a figure as it changes: how far each piece opens ahead, and its number.
+float piece(vec2 p) { return noise(p / 61.0 + 4.0); }
 
-// The nearest opening at an art pixel, with the piece's edge already broken off: how far inside, how cooled over (0
-// live), and which figure in which cell (cell 4 the colon).
-struct Hole { float d, cooled; int i, digit; };
-Hole opening(Line l, vec2 p, vec3 rock) {
-    Hole best = Hole(-60.0, 0.0, 4, 0);
+// The nearest opening at an art pixel: how far inside, how cooled over (0 live), and in which figure.
+struct Hole { Cut c; float d, cooled; };
+Hole opening(Line l, vec2 p) {
+    Hole best = Hole(NOWHERE, -48.0, 0.0);
     // Above and below the time there is nothing to cut.
-    if (p.y < l.top - 40.0 || p.y > l.top + l.tall + 40.0) return best;
+    if (p.y < l.top - 0.1 * l.wide || p.y > l.top + 1.36 * l.wide) return best;
     int now = int(f.own[0].x), before = int(f.own[0].y);
     float turn = f.own[0].z;
     for (int i = 0; i < 4; i++) {
-        float across = p.x - cell_left(l, i);
-        if (across < -0.09 * l.wide || across > 1.09 * l.wide) continue;
+        float left = cell_left(l, i), across = p.x - left;
+        if (across < -0.125 * l.wide || across > 1.125 * l.wide) continue;
         int a = (now >> (12 - 4 * i)) & 15, b = (before >> (12 - 4 * i)) & 15;
-        int digit = a;
-        float d = inside(l, i, a, p), cooled = 0.0;
+        Cut c = figure(l, left, a > 9 ? 11 : a, p);
+        float d = c.d, cooled = 0.0;
         if (a != b && turn < 1.0) {
             // The new figure cracks open from its middle out, piece by piece; the old one skins over and closes.
-            float open = smoothstep(0.0, 1.0, turn * 1.45 - 0.35 * rock.z);
+            float jag = piece(p);
+            float open = smoothstep(0.0, 1.0, turn * 1.45 - 0.35 * jag);
             d -= 46.0 * (1.0 - open) + (turn < 0.02 ? 60.0 : 0.0);
-            float old = inside(l, i, b, p);
-            old -= 46.0 * smoothstep(0.35, 1.0, turn + 0.3 * (rock.z - 0.5)) + (turn > 0.98 ? 60.0 : 0.0);
-            if (old > d) { d = old; digit = b; cooled = smoothstep(0.0, 0.65, turn); }
+            Cut old = figure(l, left, b > 9 ? 11 : b, p);
+            float od = old.d - 46.0 * smoothstep(0.35, 1.0, turn + 0.3 * (jag - 0.5)) - (turn > 0.98 ? 60.0 : 0.0);
+            if (od > d) { d = od; c = old; cooled = smoothstep(0.0, 0.65, turn); }
         }
-        if (d > best.d) best = Hole(d, cooled, i, digit);
+        if (d > best.d) best = Hole(c, d, cooled);
     }
-    float dots = colon(l, p).d;
-    if (dots > best.d) best = Hole(dots, 0.0, 4, 0);
-    best.d += rock.x;
+    Cut dots = colon(l, p);
+    if (dots.d > best.d) best = Hole(dots, dots.d, 0.0);
     return best;
 }
 
@@ -130,8 +113,6 @@ float crack_in(Line l, vec2 p) {
     return -40.0;
 }
 
-vec3 filmic(vec3 x) { return clamp((x * (2.3 * x + 0.04)) / (x * (2.2 * x + 0.62) + 0.13), 0.0, 1.0); }
-
 // How much light figure `i`'s opening throws now: it dims as its crust skins over, and rises as the new one tears.
 float slot_heat(int i) {
     int a = (int(f.own[0].x) >> (12 - 4 * i)) & 15, b = (int(f.own[0].y) >> (12 - 4 * i)) & 15;
@@ -157,6 +138,13 @@ void main() {
         float facing = dot(q, vec2(-0.72, -0.69));
         float dark = body * 0.55 * smoothstep(0.5, -0.8, facing);
         vec3 warm = vec3(0.55, 0.24, 0.045) * body * smoothstep(0.1, 1.0, facing);
+        // Under his feet the rock is his shadow, not his colour: red is for what needs the owner. A little of the
+        // melt's light lies beside it.
+        vec2 g = (from_feet - vec2(0.05, 0.11)) / vec2(0.62, 0.17);
+        float under = exp(-dot(g, g) * 1.6) * smoothstep(-0.04, 0.05, from_feet.y);
+        float lit_ground = exp(-dot(g - vec2(-0.9, 0.0), g - vec2(-0.9, 0.0)) * 1.3);
+        dark = max(dark, 0.93 * under);
+        warm += vec3(0.20, 0.085, 0.012) * lit_ground * smoothstep(-0.02, 0.08, from_feet.y) * (1.0 - body);
         colour = vec4(warm, dark);
         return;
     }
@@ -182,27 +170,15 @@ void main() {
     }
     vec3 map = rock_at(ap);
 
-    bool near_time = has_time && p.y > l.top - 60.0 && p.y < l.top + l.tall + 60.0;
-    vec3 broke = near_time ? piece(p) : vec3(0.0, 9.0, 0.5);
-    // The break follows the rock: a fold that stands proud carries the lip out over the melt.
-    if (near_time) {
-        float round_ = 0.25 * (rock_at(p + vec2(14.0, 0.0)).b + rock_at(p - vec2(14.0, 0.0)).b
-            + rock_at(p + vec2(0.0, 14.0)).b + rock_at(p - vec2(0.0, 14.0)).b);
-        broke.x -= clamp((map.b - round_) * 80.0, -2.5, 3.0);
-    }
-    Hole hole = Hole(-60.0, 0.0, 4, 0);
-    if (has_time) hole = opening(l, p, broke);
+    Hole hole = Hole(NOWHERE, -48.0, 0.0);
+    if (has_time) hole = opening(l, p);
     float thin = has_time ? crack_in(l, p) : -40.0;
-    float e = max(hole.d, thin);
-    bool cracked = thin > hole.d;
-    float cooled = cracked ? 0.0 : hole.cooled;
-    // Small broken pieces lying along the lip.
-    if (near_time && !cracked && e > -10.0 && e < 8.0)
-        e = mix(e, min(e, -2.0), smoothstep(0.73, 0.80, noise(p / 8.0 + 11.0)) * smoothstep(8.0, 4.0, e));
 
     // ---- the rock, as it was path-traced, and the melt's light raking it
     float base = pow(day ? map.g : map.r, 2.2);
-    vec3 rock = day ? base * vec3(0.74, 0.98, 1.55) * 1.15 : base * vec3(0.80, 0.98, 1.35) * 0.95;
+    // By night the backs of the folds are lifted, so that the moon shows silver on them; the deep stays black.
+    vec3 rock = day ? base * vec3(0.74, 0.98, 1.55) * 1.15
+        : base * vec3(0.80, 0.98, 1.35) * (1.0 + 1.7 * smoothstep(0.05, 0.30, map.r));
     vec4 four = textureLod(baked, (clamp(ap * 0.5, vec2(0.5), vec2(539.5, 799.5)) + vec2(0.0, ART_H)) / TEX, 0.0);
     float dots = textureLod(baked, (clamp(ap * 0.5, vec2(0.5), vec2(539.5, 799.5)) + vec2(540.0, ART_H)) / TEX, 0.0).r;
     float light = 0.0;
@@ -211,47 +187,40 @@ void main() {
         light = four.x * slot_heat(0) + four.y * slot_heat(1) + four.z * slot_heat(2) + four.w * slot_heat(3)
             + pow(dots, 2.2);
     }
-    float power = (0.8 + 0.4 * f.own[1].x + 0.04 * f.own[1].y) * (day ? 0.7 : 1.0);
+    float power = (0.85 + 0.3 * f.own[1].x + 0.04 * f.own[1].y) * (day ? 0.75 : 1.0);
     // Orange where it falls strongly, deeper red as it dies away.
     light *= smoothstep(0.0, 0.3, light) * 0.6 + 0.4;
-    rock += light * power * vec3(1.0, 0.19 + 0.22 * light, 0.02 + 0.05 * light) * 2.1;
-    // The lip itself: what faces the melt, a few finger widths from it.
-    float grain = day ? map.g : map.r * 2.2;
-    if (e <= 0.0 && e > -34.0)
-        rock += glow(1130.0 - cooled * 260.0) * exp(e / 7.0) * grain * grain * 2.6 * power;
+    // It catches on the ridges nearest the figures.
+    float ridge = smoothstep(0.04, 0.42, day ? map.g * 0.7 : map.r);
+    rock += light * power * vec3(1.0, 0.22 + 0.24 * light, 0.02 + 0.06 * light) * (1.6 + 9.0 * ridge);
+    // Warm glints where the moon's silver is, near the time.
+    rock += vec3(1.0, 0.42, 0.08) * smoothstep(0.0, 0.25, light) * smoothstep(0.16, 0.5, day ? 0.0 : map.r) * 0.22 * power;
     vec3 lit = rock;
 
-    // ---- the melt, seen down in the opening
-    if (e > -1.2) {
-        vec3 in_hole;
-        // The crust's own thickness: the far side of the opening shows a broken wall.
-        float thick = cracked ? 5.0 : broke.y + 4.0;
-        float under_far = cracked ? 1.0 : opening(l, p - vec2(0.0, thick * 1.5), broke).d;
-        float under_side = cracked ? 1.0 : opening(l, p - vec2(thick * 0.55, 0.0), broke).d;
-        // How much of this pixel is wall, soft at its foot so no step shows.
-        float wall = 1.0 - smoothstep(-2.0, 2.0, min(under_far, under_side));
-        Cut flow = Cut(thin, p.y * 1.3, 0.0, 0.0, 0.0, 0.0);
-        if (!cracked) {
-            // Where two strokes meet, their skins tear into one another along a ragged seam.
-            vec2 ragged = p + 8.0 * (vec2(noise(p / 26.0), noise(p / 26.0 + 8.0)) - 0.5);
-            flow = hole.i == 4 ? colon(l, p) : figure(l, hole.i, hole.digit, ragged);
-            flow.d = hole.d;
+    // ---- the broken lip, and the melt down in the opening
+    if (hole.c.digit >= 0) {
+        vec4 cell = cell_at(hole.c.digit, hole.c.at);
+        // Rock slabs standing round it: the sky on their backs, the melt on the faces turned to it.
+        float cover = (hole.c.d < -3.0 ? cell.r : 1.0) * smoothstep(-47.0, -34.0, hole.d) * (1.0 - hole.cooled);
+        if (hole.d < 1.0 && hole.c.d < 0.0 && cover > 0.0) {
+            vec3 stone = cell.g * (day ? vec3(0.40, 0.45, 0.62) : vec3(0.24, 0.27, 0.34))
+                + cell.b * power * vec3(1.05, 0.40, 0.05);
+            lit = mix(lit, linear(stone), cover);
         }
-        float t = melt(flow);
-        // It lies below, in the shade of the wall just here.
-        if (!cracked) t -= 60.0 * (1.0 - smoothstep(0.0, 9.0, min(under_far, under_side)));
-        in_hole = filmic(glow(t - cooled * 520.0));
-        float bank = 1.0 - smoothstep(1.0, 17.0, hole.d);
-        if (!cracked) in_hole += vec3(0.022, 0.018, 0.020) * bank * skin_at(flow.s - f.own[0].w * 60.0, flow.t).g;
-        if (wall > 0.0) {
-            // Rough broken rock, grained like the crust: hot toward the melt, dark under the lip.
-            float foot = clamp(e / (thick * 1.3), 0.0, 1.0);
-            float grain = noise(p / vec2(5.0, 3.5)) * 0.6 + noise(p / vec2(13.0, 8.0) + 3.0) * 0.4;
-            float hot = 900.0 + 250.0 * foot * foot + 180.0 * (grain - 0.5);
-            vec3 face = filmic(glow(hot - cooled * 420.0)) + vec3(0.016, 0.010, 0.008) * grain * grain;
-            in_hole = mix(in_hole, face, wall);
+        if (hole.d > -1.0) {
+            vec2 m = melt(hole.c, p);
+            vec3 in_hole = linear(glow(m.x - hole.cooled * 620.0) + m.y * vec3(0.30, 0.20, 0.22));
+            lit = mix(lit, in_hole, smoothstep(-1.0, 1.0, hole.d));
         }
-        lit = mix(rock, in_hole, smoothstep(-1.2, 1.2, e));
+        // The only glow: a little of the melt's light in the air just off the edge.
+        lit += vec3(0.16, 0.030, 0.0) * exp(min(hole.d, 0.0) / 5.0) * (1.0 - smoothstep(-1.0, 1.0, hole.d)) * power
+            * (1.0 - hole.cooled);
+    }
+    if (thin > -1.2) {
+        // Question waiting: the crack, its melt running down it.
+        float run = noise(vec2(p.x / 5.0, (p.y - clock * 13.0) / 17.0));
+        float kelvin = 960.0 + 330.0 * run * smoothstep(0.0, 3.0, thin) + 60.0 * smoothstep(1.0, 6.0, thin);
+        lit = mix(lit, linear(glow(kelvin)), smoothstep(-1.2, 1.2, thin));
     }
 
     // ---- rare sparks: now and then two or three spit up from one place, and are gone within a second
@@ -262,9 +231,9 @@ void main() {
             for (int k = 0; k < 3; k++) {
                 vec2 v = vec2((hash(vec2(turn, float(k))) - 0.5) * 260.0, -260.0 - 200.0 * hash(vec2(turn, float(k) + 4.0)));
                 vec2 q = p - from - v * age - vec2(0.0, 0.5 * 320.0 * age * age);
-                vec2 tail = (v + vec2(0.0, 320.0 * age)) * 0.045;
+                vec2 tail = (v + vec2(0.0, 320.0 * age)) * 0.032;
                 float along = clamp(dot(q, -tail) / max(dot(tail, tail), 1.0), 0.0, 1.0);
-                lit += glow(1500.0 - 350.0 * age) * 1.5 * smoothstep(3.0, 0.8, length(q + tail * along))
+                lit += glow(1500.0 - 350.0 * age) * 1.5 * smoothstep(2.4, 0.6, length(q + tail * along))
                     * (1.0 - age) * (1.0 - 0.6 * along);
             }
         }
@@ -286,7 +255,7 @@ void main() {
     }
     vec3 out_colour = pow(clamp(lit * clear, 0.0, 1.0), vec3(1.0 / 2.2));
     // A toe, so that the deep shade between folds is the screen's own black.
-    out_colour = max(out_colour - (day ? 0.012 : 0.030), 0.0) / (day ? 0.988 : 0.970);
+    out_colour = max(out_colour - (day ? 0.012 : 0.022), 0.0) / (day ? 0.988 : 0.978);
     // Dithered, but black stays black.
     float dither = (hash(screen_p) - 0.5) / 255.0;
     colour = vec4(out_colour + dither * step(vec3(0.004), out_colour), 1.0);
