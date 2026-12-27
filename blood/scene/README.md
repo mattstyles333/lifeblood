@@ -137,7 +137,9 @@ Kind 11 (`shore`): a black beach under the moon, the time pressed into the sand 
 (`tools/shore_scene.py`, `shore_strokes.py`, `shore_pack.py`, `host/shore_art.bin`): the sand, the figures, the rocks and
 headland, the cloud and the moon's face, the moon's light and the sky's in separate channels. Live
 (`shaders/shore_0.frag`): the sea, its swells and glitter, lace foam with two tongues, wet sand and the moon's path on
-it, rippled water in the figures, boats for agents at work and a red one when you are asked.
+it, rippled water in the figures, the moon's oval in the one nearest it, boats for agents at work and a red one when you
+are asked. The app calls it "Beach". Bloody stands on the wet sand at the right and it holds their red. A new minute runs
+a thin sheet over the changing figure and back (1.8 s). The drawer's plates: `app/tools/drawer_plates.py shore`.
 
 ## Black ice
 

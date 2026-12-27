@@ -73,11 +73,12 @@ fn Shore.frame(s: Shore, state: State, b: Boards, pet: Actor, mut out: StageFram
     // The moon goes over the sea from the right, highest at one in the morning.
     let gone = std.num.clamp((if hour < 12.0 { hour + 24.0 } else { hour } - 18.0) / 14.0, 0.0, 1.0)
     let moon_x = 985.0 - 200.0 * gone
-    let moon_y = 235.0 - 60.0 * std.f32.sin(gone * 3.14159)
     let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
     let box = out.shared.clock
     let tall = out.shared.screen.y * each
-    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 1062.0, -150.0, 140.0) } else { 0.0 }
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 1062.0, -300.0, 140.0) } else { 0.0 }
+    // Where the time stands high for large words, the moon stays in the sky that is left.
+    let moon_y = std.num.min(std.num.max(235.0 - 60.0 * std.f32.sin(gone * 3.14159), 110.0 - shift), 345.0)
     let words: f32 = if box.z > 0.0 { std.num.max((box.y + box.w) * tall - shift + 70.0, 1300.0) } else { 1340.0 }
     let lean_x = std.num.clamp(s.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)

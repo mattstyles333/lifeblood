@@ -199,6 +199,49 @@ def inside(m, layers):
         ring(m, layers[k], RADII[k] - 7, zt[k] + 0.7, 2.6, 1.4, gold, round_=0.6)
 
 
+def shore(m, layers):
+    """The beach itself: plates of wet black sand, grainy and shining, with worn sea glass and small pebbles washed up
+    along each rim."""
+    sand = m.principled("wet_sand", base=(0.010, 0.008, 0.007), rough=0.22, coat=0.4)
+    n, links = m.nodes_of(sand)
+    geo = n.new("ShaderNodeNewGeometry")
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 38.0
+    noise.inputs["Detail"].default_value = 3.0
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = 0.035
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+    glasses = [m.principled("glass_sea", base=(0.10, 0.30, 0.26), rough=0.42, coat=0.3, emit=(0.14, 0.42, 0.36), strength=0.09),
+               m.principled("glass_pale", base=(0.34, 0.40, 0.42), rough=0.46, coat=0.3, emit=(0.42, 0.52, 0.58), strength=0.07),
+               m.principled("glass_deep", base=(0.04, 0.12, 0.22), rough=0.38, coat=0.3, emit=(0.08, 0.22, 0.42), strength=0.09)]
+    stones = [m.principled("pebble", base=(0.035, 0.032, 0.030), rough=0.24, coat=0.5),
+              m.principled("pebble_pale", base=(0.20, 0.17, 0.13), rough=0.36, coat=0.3)]
+
+    def washed(a, _r):
+        return 2.2 * math.sin(a * 9.0 + 0.6) + 1.3 * math.sin(a * 23.0 + 2.0) + 0.6 * math.sin(a * 71.0)
+
+    zt = heights()
+    rng = random.Random(11)
+    for k in range(4):
+        layers[k].append(m.revolve(f"sand{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=2.2, dome_wide=26.0), zt[k], sand, steps=1400, wave=washed))
+        for i in range(34):
+            at = math.radians(rng.uniform(88.0, 182.0))
+            glass = rng.random() < 0.45
+            size = 2.4 + 7.0 * rng.random() ** 2.2
+            r = RADII[k] - rng.uniform(4.0, 9.0 if size > 5.0 else 24.0) - size * 0.5
+            flat = 0.34 if glass else 0.55
+            profile = [(size * math.cos(t), size * flat * math.sin(t)) for t in (q * math.pi / 16.0 for q in range(9))]
+            p, q_ = rng.random() * 6.0, rng.random() * 6.0
+            ob = m.revolve(f"washed{k}_{i}", [(0.0, 0.0)] + profile, 0.0, rng.choice(glasses) if glass else rng.choice(stones),
+                           a0=0.0, a1=360.0, steps=28,
+                           wave=lambda t, _r, s=size, p=p, q_=q_: s * (0.20 * math.sin(t * 2.0 + p) + 0.11 * math.sin(t * 3.0 + q_)))
+            ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 0.3) * m.U)
+            layers[k].append(ob)
+
+
 def desert(m, layers):
     """Weathered sandstone: bedded in thin strata, pitted, its edges worn uneven."""
     stone = m.principled("sandstone", rough=0.62)
@@ -591,6 +634,10 @@ THEMES = {
     "desert": {"build": desert, "lights": [(140, 34, 34, 14, (1.0, 0.66, 0.36), 7.0, False), (168, 28, 12, 10, (1.0, 0.58, 0.28), 12, True),
                                            (105, 48, 30, 18, (1.0, 0.70, 0.44), 2.2, False), (135, 80, 60, 10, (0.80, 0.82, 0.90), 0.3, False)],
                "suns": [((-0.75, 0.35, 0.55), (1.0, 0.64, 0.34), 1.1, 8)], "gleam": (255, 204, 146)},
+    "shore": {"build": shore, "lights": [(137, 40, 34, 13, (0.78, 0.86, 1.0), 6.5, False), (139, 33, 9, 8, (0.86, 0.92, 1.0), 44, True),
+                                         (163, 31, 8, 9, (0.80, 0.90, 1.0), 26, True), (105, 50, 30, 16, (0.60, 0.72, 1.0), 1.8, False),
+                                         (135, 80, 60, 10, (0.75, 0.82, 0.95), 0.4, False), (135, -30, 55, 10, (1.0, 0.72, 0.46), 0.7, False)],
+              "gleam": (214, 230, 255)},
     "ice": {"build": ice, "lights": [(140, 36, 26, 10, (0.80, 0.90, 1.0), 14, True), (163, 30, 9, 9, (0.85, 0.93, 1.0), 60, True),
                                      (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
                                      (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
@@ -644,6 +691,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "candles": {"face": 0.36, "band": 20.0, "dim": 0.34, "hub": 0.3},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
+                  "shore": {"face": 0.34, "band": 20.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
                   "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
