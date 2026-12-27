@@ -8,7 +8,8 @@
 // For own[5..15]: what the pixels need of each signal's route, so that none of them reads the tables. Packed, as a device
 // need only pass 64 components (tools/varyings.py).
 layout(location = 0) flat out uvec4 route[11];    // the head's place, the route's length, the two pads
-layout(location = 11) flat out uvec4 route_box[3]; // a signal a component: where its head's light can fall
+layout(location = 11) flat out uvec4 route_box[3]; // a signal a component: where its head's light can fall; the
+                                                  // last: how many of the slots are in use
 
 // The tables' places have one decimal: kept in tenths they come back as written.
 uint tenths(vec2 at) {
@@ -26,8 +27,10 @@ vec2 route_at(int g, float s) {
 }
 
 void main() {
+    uint used = 0u;
     for (int i = 0; i < 11; i++) {
         vec4 pulse = f.own[5 + i];
+        if (pulse.z > 0.0) used = uint(i + 1);
         int g = int(pulse.x);
         float back = pulse.w < 0.0 ? -1.0 : 1.0;
         float long_ = ROUTE_LONG[g], head = pulse.y * long_;
@@ -42,5 +45,6 @@ void main() {
         reach = (reach + 1024.0) / 4096.0 * 255.0;
         route_box[i / 4][i % 4] = packUnorm4x8(vec4(floor(reach.xy), ceil(reach.zw)) / 255.0);
     }
+    route_box[2].w = used;
     gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0);
 }

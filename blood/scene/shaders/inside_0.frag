@@ -153,6 +153,9 @@ float box_in(vec2 p, vec4 box) { // distance inside a box, below zero outside
 // What the signals give at a texel: xyz the light under the mask (seen through it along the run), and what it throws
 // on whatever stands there.
 void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
+    // most frames nothing runs, charges, plays or works: then the board has no light of its own to add
+    int used = int(route_box[2].w);
+    if (used == 0 && f.own[3].x <= 0.0 && f.own[3].z <= 0.0 && f.own[4].x <= 0.0 && f.own[4].y <= 0.0) return;
     vec4 way = texelFetch(baked, ivec2(vec2(1080.0, 1440.0) + clamp(texel(q), vec2(0.0), ART - 1.0)), 0);
     int group = int(way.r * 255.0 + 0.5) - 1;
     float along = floor(way.g * 255.0 + 0.5) * 256.0 + floor(way.b * 255.0 + 0.5);
@@ -164,10 +167,10 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
     float gold = smoothstep(0.04, 0.30, albedo.r - albedo.b);
     float amber = 0.0, hot = 0.0;
     vec3 spill = vec3(0.0);
-    for (int i = 5; i < 16; i++) {
-        vec4 pulse = f.own[i];
+    for (int i = 0; i < used; i++) {
+        vec4 pulse = f.own[5 + i];
         if (pulse.z <= 0.0) continue;
-        uvec4 way = route[i - 5];
+        uvec4 way = route[i];
         float long_ = uintBitsToFloat(way.y), head = pulse.y * long_, back = pulse.w < 0.0 ? -1.0 : 1.0, tail = abs(pulse.w);
         if (int(pulse.x) == group) {
             float behind = (head - along) * back;
@@ -189,7 +192,7 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
             float flare = exp(-max(gone, 0.0) / 120.0);
             if (flare > 0.01) spill += AMBER * pulse.z * flare * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
         }
-        vec4 reach = unpackUnorm4x8(route_box[(i - 5) / 4][(i - 5) % 4]) * 4096.0 - 1024.0;
+        vec4 reach = unpackUnorm4x8(route_box[i / 4][i % 4]) * 4096.0 - 1024.0;
         if (any(lessThan(p, reach.xy)) || any(greaterThan(p, reach.zw))) continue;
         vec2 at = unpackUnorm2x16(way.x) * 4096.0 - 1024.0;
         vec3 to = vec3(at - p, 14.0 - height);
@@ -200,7 +203,7 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
         spill += AMBER * near * (facing / (1.0 + far / 260.0) * (albedo * 3.2 + 0.02) + gold * albedo * 2.2 * exp(-far / 2500.0));
     }
     // the supply: a slow stream of soft swells from the foot to the battery's connector; low, a faint steady glow
-    if (group == 4) {
+    if (group == 4 && (f.own[3].x > 0.0 || f.own[3].z > 0.0)) {
         float swell = pow(0.5 + 0.5 * cos((along - f.own[3].y) * 0.035), 4.0);
         amber += f.own[3].x * (0.22 + 0.95 * swell) + f.own[3].z * 0.26;
         hot += f.own[3].x * pow(swell, 4.0) * 0.45;
@@ -226,6 +229,10 @@ void main() {
     vec2 screen = gl_FragCoord.xy / scale;
     vec2 p = vec2(540.0, 720.0) + (screen - vec2(540.0, f.own[0].y)) / ZOOM;
     if (p.y >= WIN.y + ART.y / ZOOM) {
+        colour = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    if (DAY != 0 && p.y >= 1190.0) { // by day the board has fallen into black
         colour = vec4(0.0, 0.0, 0.0, 1.0);
         return;
     }
@@ -257,9 +264,6 @@ void main() {
                  + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + geo.r * 4.0 * 30.0 * 0.7;
             if (p.y >= edge + 130.0 && pool(p, PERCH, vec2(130.0, 90.0)) < 1e-5) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
         }
-    } else if (p.y >= 1190.0) {
-        colour = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
     }
     vec4 albedo_at = layer(vec2(0.0), q);
     vec3 albedo = albedo_at.rgb * albedo_at.rgb;
