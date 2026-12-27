@@ -9,6 +9,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import baked  # noqa: E402
 import nixie_layout as L  # noqa: E402
 
 xs = np.arange(L.CELL_W) + 0.5 - L.CELL_W / 2
@@ -25,8 +26,5 @@ for digit in range(10):
     atlas[:, digit * L.CELL_W:(digit + 1) * L.CELL_W] = np.clip(np.sqrt(best / L.DIST_MOST) * 255 + 0.5, 0, 255)
 
 out = HERE.parent / 'host' / 'digits_nixie.h'
-rows = [','.join(map(str, atlas.ravel()[i:i + 64])) + ',' for i in range(0, atlas.size, 64)]
-out.write_text('\n'.join(['// Made by tools/nixie_digits.py. Do not edit.', '#include <stdint.h>',
-                          f'#define DIGITS_NIXIE_W {atlas.shape[1]}', f'#define DIGITS_NIXIE_H {atlas.shape[0]}',
-                          'static const uint8_t DIGITS_NIXIE[] = {', *rows, '};', '']))
+baked.digits(out, 'nixie', atlas, 'tools/nixie_digits.py')
 print(out, atlas.shape)
