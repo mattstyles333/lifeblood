@@ -39,8 +39,8 @@ def bedside(work):
     """The screen saver's own still in Cast: the places are `plan` in Bedside.kt, the mode is BEDSIDE."""
     page(work, "build", "cast")  # builds the desk render
     out = work / "bedside.png"
-    env = dict(os.environ, KIND="4", PET="0,0,0,0,0,0,0", PET_AT="0.652,0.106,0,0.80",
-               STAGE="night=2 digits=0705 clock=0.09,0.21,0.76,0.435 mark=0,0.80,0.652,0.106,0.106")
+    env = dict(os.environ, KIND="4", PET="0,0,0,0,0,0,0", PET_AT="0.728,0.069,0,0.82",
+               STAGE="night=2 digits=0705 clock=0.09,0.21,0.76,0.435 mark=0,0.82,0.728,0.069,0.069")
     subprocess.run([str(SCENE / "build/render"), str(out), "0.02", "0", "0", "1", "1080x2340", "2"], check=True,
                    env=env, cwd=SCENE, stdout=subprocess.DEVNULL)
     # The ground is black, so the piece can be wider than the render: time and pet whole.
@@ -62,12 +62,15 @@ def away(work):
 
 
 def seasons(work):
-    """Land in summer, autumn and winter, side by side."""
+    """Land in spring, autumn and winter: one view from one place, in three equal parts with black between them."""
+    gap = 6
     sheet = Image.new("RGB", SIZE)
-    for i, year in enumerate(["0,0,0", "0,1,0", "0,0,1"]):
-        shot = page(work, f"season{i}", "land", ["--hour", "17.2", "--pet", "none", "--lines", "0", "--no-quote"], env={"YEAR": year}, scene_only=True)
-        left, right = i * SIZE[0] // 3, (i + 1) * SIZE[0] // 3
-        sheet.paste(cut(shot, 0, 1150, 1080).crop((left, 0, right, SIZE[1])), (left, 0))
+    each = (SIZE[0] - 2 * gap) // 3
+    for i, year in enumerate(["1,0,0", "0,1,0", "0,0,1"]):
+        shot = page(work, f"season{i}", "land", ["--hour", "14.0", "--pet", "none", "--lines", "0", "--no-quote"], env={"YEAR": year}, scene_only=True)
+        # The same middle of the same view, so only the season differs.
+        left = (SIZE[0] - each) // 2
+        sheet.paste(cut(shot, 0, 1150, 1080).crop((left, 0, left + each, SIZE[1])), (i * (each + gap), 0))
     return sheet
 
 
