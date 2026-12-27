@@ -81,10 +81,14 @@ vec3 lamps(vec3 d, vec3 n, vec3 bends, vec3 turn, float blur) {
     for (int i = 0; i < 6; i++) {
         Lamp l = f.lamps[i];
         vec3 z = bends * dot(d, l.toward) + turn * dot(n, l.toward);
+        if (max(z.r, max(z.g, z.b)) < 0.05) continue; // behind
         vec3 x = abs(bends * dot(d, l.across) + turn * dot(n, l.across) + z * l.fringe * vec3(-1.0, 0.0, 1.0)); // colours a little apart
         vec3 y = abs(bends * dot(d, l.rise) + turn * dot(n, l.rise));
         vec3 by = 1.0 / max(z, 0.05);
         float soft = l.soft + blur;
+        // Behind, or wide of the lamp in all three colours: it adds nothing.
+        if (all(bvec3(z.r < 0.05 || x.r * by.r >= l.half_width + soft, z.g < 0.05 || x.g * by.g >= l.half_width + soft,
+                z.b < 0.05 || x.b * by.b >= l.half_width + soft))) continue;
         vec3 in_x = 1.0 - smoothstep(l.half_width - soft, l.half_width + soft, x * by);
         vec3 in_y = 1.0 - smoothstep(l.half_height * 0.3, l.half_height, y * by);
         c += l.colour * in_x * in_y * step(0.05, z) * l.half_width / (l.half_width + blur);
@@ -92,9 +96,11 @@ vec3 lamps(vec3 d, vec3 n, vec3 bends, vec3 turn, float blur) {
     // A thin hoop of light all the way round, well off to the side of the view: every rounded edge finds it, which draws
     // the edges as fine bright lines. Its colour goes round with it.
     vec3 z = bends * dot(d, ahead) + turn * dot(n, ahead);
+    vec3 off = (z - 0.66) / (0.045 + 0.5 * blur);
+    // The hoop is thin: more than this far from it, it is under a step of 8-bit colour.
+    if (min(abs(off.r), min(abs(off.g), abs(off.b))) >= 3.6) return c;
     vec3 x = bends * dot(d, right) + turn * dot(n, right);
     vec3 y = bends * dot(d, up) + turn * dot(n, up);
-    vec3 off = (z - 0.66) / (0.045 + 0.5 * blur);
     vec3 hoop = exp(-off * off) * 0.045 / (0.045 + 0.5 * blur) * 1.35;
     c += 0.95 * hoop * around(x, y);
     return c;
@@ -134,6 +140,9 @@ void main() {
         float slope = dot(n, d);
         if (slope >= 0.0 && away > 0.0) { past = t; past_slope = slope; t -= 0.5 * away; continue; }
         if (abs(away) < 0.0004) break;
+        // Past the glass, on the way down to the place closest to it: the convex `form` can fall no further than its
+        // slope times what is left to where it rose again.
+        if (away > 0.0 && slope * (t - past) < (away > 8.0 * f.pixel * t ? max(0.001, 0.02 * away) : 2e-4)) break;
         float next = t - away / min(slope, -0.02);
         t = next < past ? next : mix(t, past, clamp(-slope / (past_slope - slope), 0.1, 0.9));
     }
@@ -159,11 +168,12 @@ void main() {
         // The outline mirrors what stands just behind it.
         float outline = 1.0 - smoothstep(0.0, 0.34, facing);
         float corner = smoothstep(0.72, 1.05, length(p.xy));
-        c += outline * outline * (4.5 + 7.0 * corner) * around(vec3(dot(n, right)), vec3(dot(n, up)));
+        if (outline > 0.0) c += outline * outline * (4.5 + 7.0 * corner) * around(vec3(dot(n, right)), vec3(dot(n, up)));
         // A sweep of light shows where the glass is rounded, not on its broad faces.
         float rounded = 1.0 - smoothstep(0.35, 0.95, max(dot(n, f.faces[0].xyz), dot(n, f.faces[1].xyz)));
-        float angle = atan(p.y, p.x);
+        float angle = f.sweeps[0].z + f.sweeps[1].z > 0.0 ? atan(p.y, p.x) : 0.0;
         for (int i = 0; i < 2; i++) {
+            if (f.sweeps[i].z <= 0.0) continue;
             float round_to = abs(mod(angle - f.sweeps[i].x + 9.42477796, 6.28318531) - 3.14159265);
             float off = (round_to - f.sweeps[i].y) / f.sweeps[i].w;
             c += f.sweeps[i].z * exp(-off * off) * (0.22 * rounded + 5.0 * outline * outline) * mix(f.amber, vec3(1.0), 0.45);
@@ -176,7 +186,12 @@ void main() {
             float ahead = dot(p, d);
             float len = -ahead + sqrt(max(ahead * ahead - dot(p, p) + f.reach * f.reach, 0.0));
             len = max(min(len, hull(p, d, 0.0).y), 0.0);
-            for (int k = 0; k < LEAVE; k++) len = max(len - form(p + d * len, n) / max(dot(n, d), 0.05), 0.0);
+            for (int k = 0; k < LEAVE; k++) {
+                float step_back = form(p + d * len, n) / max(dot(n, d), 0.05);
+                len = max(len - step_back, 0.0);
+                // There already, as on the broad faces the first step is: another would move nothing that shows.
+                if (abs(step_back) < 1e-4) break;
+            }
             // The agents' lights are seen once each, not again in every reflection.
             if (i == 0) c += through * carried(p, d, len);
             p += d * len;
@@ -201,5 +216,5 @@ void main() {
     c *= mix(1.0, 1.0 / (1.0 + light / 0.16), text);
     // Covered after the bright light has rolled off, or the edge of a bright rim would be a hard step.
     vec3 inside = cover > 0.0 ? shown(c, gl_FragCoord.xy) * cover : vec3(0.0);
-    colour = vec4(inside + shown(air, gl_FragCoord.xy) * (1.0 - cover), cover);
+    colour = vec4(inside + (cover < 1.0 ? shown(air, gl_FragCoord.xy) * (1.0 - cover) : vec3(0.0)), cover);
 }

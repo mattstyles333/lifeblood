@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "stage.glsl"
 #include "nixie_art.glsl"
+#include "nixie_near.glsl"
 
 // Nixie: the time in four tubes on an old bench instrument. The instrument and the tubes' glass, mesh and innards are
 // path traced offline (tools/nixie_scene.py, nixie_pack.py); here the ten cathodes of each tube are drawn from their
@@ -46,6 +47,14 @@ float wire(int d, vec2 q) {
     if (d > 9 || any(lessThan(in_cell, vec2(0.5))) || any(greaterThan(in_cell, ATLAS_CELL - 0.5))) return DIST_MOST;
     float v = textureLod(atlas, vec2((float(d) * ATLAS_CELL.x + in_cell.x) / (10.0 * ATLAS_CELL.x), in_cell.y / ATLAS_CELL.y), 0.0).r;
     return v * v * DIST_MOST;
+}
+
+// The figures whose wire can show at `from` a tube's middle (nixie_near.glsl), a bit each.
+uint figures_near(vec2 from) {
+    ivec2 cell = ivec2(floor((from - NEAR_FROM) / NEAR_CELL));
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, NEAR_SIZE))) return 0u;
+    int at = cell.y * NEAR_SIZE.x + cell.x;
+    return (NEAR[at / 3] >> uint(10 * (at % 3))) & 1023u;
 }
 
 // The glow about a lit wire: a hot thread, the orange sheath three or four wires wide, and a little further.
@@ -202,13 +211,14 @@ void main() {
         c += vec3(1.0, 0.16, 0.01) * in_cup * (0.010 * glow + 0.030 * close);
 
         // the ten cathodes, back to front
+        uint near = figures_near(p - home);
         for (int k = 0; k < 10; k++) {
             int d = STACK[k];
+            float level = (d == now ? i_now : 0.0) + (d == before ? i_before : 0.0);
+            // A cold wire shows only as wire: skip it unread where it can't.
+            if (level <= 0.0 && (near & (1u << uint(d))) == 0u) continue;
             float y = -40.0 + 8.6 * float(9 - k);
             vec2 q = p - vec2(cx, DIGIT_V - y * TILT_SIN) + lean * vec2(y * 0.075, y * 0.05);
-            float level = (d == now ? i_now : 0.0) + (d == before ? i_before : 0.0);
-            // A cold wire shows only as wire, and no figure's reaches past this (the atlas, within 2.3 art px).
-            if (level <= 0.0 && (abs(q.x) > 71.0 || abs(q.y) > 161.0)) continue;
             float dist = wire(d, q);
             if (dist >= DIST_MOST - 0.5) continue;
             float cover = 1.0 - smoothstep(0.9, 2.3, dist);
