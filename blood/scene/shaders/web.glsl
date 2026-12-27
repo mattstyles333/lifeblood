@@ -3,6 +3,8 @@
 #include "web_data.glsl"
 
 #define SHIFT f.own[0].x
+// The art's shift across, art px: a window too low for it holds it in the middle.
+#define ACROSS f.own[5].x
 #define EACH f.own[0].y
 #define LEAN f.own[0].zw
 #define SECONDS f.own[1].x
@@ -29,7 +31,11 @@ void record(int at, int i, out vec4 a, out vec4 b) {
 }
 
 // The status bar's strip stays quiet.
-float quiet(float y) { return 0.12 + 0.88 * smoothstep(0.035, 0.085, (y + SHIFT) / EACH / f.screen.y); }
+float quiet(float y) {
+    float at = (y + SHIFT) / EACH / f.screen.y;
+    // In a window too low for the grass the web stops under the figures, above the words.
+    return (0.12 + 0.88 * smoothstep(0.035, 0.085, at)) * (1.0 - smoothstep(f.own[5].y, f.own[5].y + 0.05, at));
+}
 
 // The figures' light comes from the left and falls softly away to the right.
 float fall(float x) { return mix(1.14, 0.72, smoothstep(100.0, 1000.0, x)); }
@@ -55,12 +61,14 @@ float bend(float y) {
 }
 
 vec4 lands(vec2 art) {
-    vec2 screen = (art + vec2(0.0, SHIFT)) / EACH / f.screen.xy;
+    vec2 screen = (art + vec2(ACROSS, SHIFT)) / EACH / f.screen.xy;
     // the stages are drawn y up
     return vec4(screen.x * 2.0 - 1.0, 1.0 - screen.y * 2.0, 0.0, 1.0);
 }
 
-#define here() (gl_FragCoord.xy * EACH - vec2(0.0, SHIFT))
+#define here() (gl_FragCoord.xy * EACH - vec2(ACROSS, SHIFT))
+// The baked grass ends at the art's sides; where those are inside the window it sinks into the dark there.
+float sides(float x) { return ACROSS > 0.0 ? smoothstep(0.0, 90.0, x) * (1.0 - smoothstep(990.0, 1080.0, x)) : 1.0; }
 
 // How much of the low sun a place in the web gets: most from the upper right, none under the grass.
 float sunlit(vec2 p) {

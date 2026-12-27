@@ -141,6 +141,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Ice => ice(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
         .Nixie => nixie(theme_info(theme), day)
+        .Web => web(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
         .Window => window(theme_info(theme), day)
         _ => place(theme_info(theme), day)
@@ -494,6 +495,33 @@ priv fn nixie(of: ThemeRow, day: bool) -> Look {
     l.stagger_ms = 28.0
     l.grow = 0.0
     l.rise = 5.0
+    l
+}
+
+/// Dew: round, clear controls like drops, panels of near black with the green of a wet night in them, a thin bright
+/// edge where the light runs round, warm ivory words. Parts give like water under its skin and settle once. Red is for
+/// what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn web(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF4EFE2)
+    l.soft = rgb(0xB4B7A6)
+    l.live = l.ink
+    l.panel = if day { rgb(0x151F18, 0.97) } else { rgb(0x080B09, 0.97) }
+    l.edge = rgb(0xEAF3E6, 0.24)
+    l.corner_panel = 28.0
+    l.corner_control = 24.0
+    l.underline = 0.0
+    l.press = token(0.16, 0.0, 0.26, 0.0)
+    l.r#move = token(0.40, 0.18, 0.30, 0.0)
+    l.sheet = token(0.44, 0.0, 0.32, 0.0)
+    l.enter = token(0.46, 0.14, 0.28, 0.0)
+    l.exit = token(0.22, 0.0, 0.18, 0.0)
+    l.stagger_ms = 34.0
+    l.press_scale = 0.03
+    l.press_edge = 1.0
+    l.grow = 0.04
+    l.rise = 6.0
     l
 }
 

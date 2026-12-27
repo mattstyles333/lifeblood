@@ -28,7 +28,7 @@ void main() {
     vec2 q = p + vec2(bend(p.y) * 0.4 + LEAN.x * 26.0, -LEAN.y * 8.0);
     if (q.y > 0.0 && q.y < LAYER_TALL - 1.0) {
         vec4 far = texture(baked, vec2(clamp(q.x, 0.5, 1079.5), float(BACK_AT) + q.y) / vec2(1080.0, TEX_TALL));
-        col = col * (1.0 - far.a * mix(1.0, 0.75, DAY)) + far.rgb;
+        col = mix(col, col * (1.0 - far.a * mix(1.0, 0.75, DAY)) + far.rgb, sides(q.x) * (1.0 - smoothstep(f.own[5].y, f.own[5].y + 0.05, (p.y + SHIFT) / EACH / f.screen.y)));
     }
-    colour = vec4(col * SHOWN, 1.0);
+    colour = vec4(min(col, vec3(1.0)) * SHOWN, 1.0);
 }

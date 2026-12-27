@@ -142,7 +142,7 @@ for k, y in enumerate(lay.COLON[1]):
     drops.append((lay.COLON[0] + (k * 2 - 1) * 2, y, 25.0 - k, 1.4, 1, 254, 0, 0))
     for j, (ox, oy, r) in enumerate(((-4, -34, 6.0), (3, 33, 5.0), (1, 46, 3.5))):
         drops.append((lay.COLON[0] + ox, y + oy, r, 1.57, 2, 254, 0, 0))
-threads.append((lay.COLON[0] - 3, 440, lay.COLON[0] + 4, 790, 0.9, 150, 0, 16))
+threads.append((lay.COLON[0] - 3, 440, lay.COLON[0] + 4, 790, 0.9, 150, 0, 100 + 254))
 web_threads_colon = len(threads) - 1
 
 

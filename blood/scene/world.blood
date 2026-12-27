@@ -421,6 +421,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.due_ns = now_ns + period
         w.stale = 1
         w.nixie.wake()
+        w.web.wake()
         return DRAW
     }
     if now_ns < w.last_ns {
@@ -436,7 +437,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     // By a frame's time at most: after a rest `dt` is the whole rest.
     let turn = std.num.min(dt, 0.05)
     // A scene that stood still doesn't show the time changing.
-    if dt > BREAK { w.nixie.wake() }
+    if dt > BREAK { w.nixie.wake(); w.web.wake() }
     w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
     if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
     let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)

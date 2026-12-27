@@ -24,5 +24,5 @@ void main() {
         col += vec3(1.0, 0.72, 0.34) * lit.x * (cover * 2.6 + 0.55 * exp(-across.x * across.x / 18.0))
             + vec3(1.0, 0.86, 0.6) * lit.y * quiet(run.y * 0.0 + HUB.y + 200.0);
     }
-    colour = vec4(col * SHOWN, alpha * SHOWN);
+    colour = vec4(min(col, vec3(1.0)) * SHOWN, alpha * SHOWN);
 }

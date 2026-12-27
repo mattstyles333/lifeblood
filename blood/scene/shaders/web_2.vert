@@ -19,7 +19,8 @@ void main() {
     float show = 1.0, extra = 0.0, drift = 0.0;
 
     if (kind == 1 || kind == 2) {
-        if (tag == 254) { // the colon
+        if (tag == 254) { // the colon, only between figures
+            if ((int(f.own[2].x) & 15) == 15) show = 0.0;
         } else {
             int place_ = tag / 16, digit = tag % 16, shift = 12 - 4 * place_;
             int now = (int(f.own[2].x) >> shift) & 15, was = (int(f.own[2].y) >> shift) & 15;

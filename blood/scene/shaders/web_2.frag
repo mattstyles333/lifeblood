@@ -34,7 +34,7 @@ void main() {
         float disc = clamp((R - length(place)) / (0.35 * R), 0.0, 1.0);
         float ring = 0.75 + 0.25 * smoothstep(0.55, 0.9, length(place) / R);
         float a = disc * ring * show * clamp(3.0 * r * r / (R * R) + 0.03, 0.0, 0.35) * (0.3 + 0.8 * light) * hush;
-        colour = vec4(sunny * a * 0.8 * SHOWN, a * 0.2 * SHOWN);
+        colour = vec4(min(sunny * a * 0.8, vec3(1.0)) * SHOWN, a * 0.2 * SHOWN);
         return;
     }
     vec3 col = vec3(0.0);
@@ -111,5 +111,5 @@ void main() {
             + vec3(1.0, 0.52, 0.14) * exp(-dot(g, g) * 3.0) * 0.7 * fade;
     }
     if (kind == 1 || kind == 2) col *= fall(world.x);
-    colour = vec4(col * show * SHOWN * hush, alpha * show * SHOWN * hush);
+    colour = vec4(min(col * show, vec3(1.0)) * SHOWN * hush, alpha * show * SHOWN * hush);
 }

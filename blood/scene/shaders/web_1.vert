@@ -14,7 +14,10 @@ void main() {
     float width = b.x, light = b.y / 256.0, s = b.z, group = b.w;
     float run_group = group;
     float fade = 1.0;
-    if (group >= 99.5) {
+    if (group >= 353.5) { // the colon's thread
+        fade = (int(f.own[2].x) & 15) == 15 ? 0.0 : 1.0;
+        group = 16.0;
+    } else if (group >= 99.5) {
         int tag = int(group + 0.5) - 100, place = tag / 16, digit = tag % 16;
         int shift = 12 - 4 * place;
         int now = (int(f.own[2].x) >> shift) & 15, was = (int(f.own[2].y) >> shift) & 15;
