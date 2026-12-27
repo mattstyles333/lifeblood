@@ -207,6 +207,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             ground: pet_vec(math.Vec3.new(0.085, 0.052, 0.024).scale(dim_inside))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
+    } else if kind == 9 {
+        // Window: one warm lamp from up and left, next to nothing from elsewhere, and no red light on or under him: he
+        // is a matt deep red in every light. By day the grey morning from the pane, soft and white.
+        PetLight {
+            key: pet_toward(-0.97, 0.20, 0.04 + 0.40 * (1.0 - night)), rim: pet_toward(0.7, 0.6, -0.5)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.66, 0.34).scale(1.6).lerp(math.Vec3.new(0.58, 0.58, 0.58), 1.0 - night))
+            rim_colour: none
+            sky: pet_vec(math.Vec3.new(0.012, 0.012, 0.015).lerp(math.Vec3.new(0.26, 0.26, 0.27), 1.0 - night))
+            ground: pet_vec(math.Vec3.new(0.016, 0.012, 0.010)), left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
     } else if kind == CAST {
         // A dim room: the window's warm light from up and left, the liquid's soft red from below and behind, and a side
         // left dark. At night a little less of each.

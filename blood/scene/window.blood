@@ -1,0 +1,211 @@
+/// Window: you stand indoors at night before a fogged pane, the time wiped into the condensation with a finger, the wet
+/// street seen through the strokes. The street and the sill are path traced offline and the water is made with them
+/// (tools/window_*.py); `shaders/window_0.*` put the pane together and `window_1.*` draw the runs of water. Here the
+/// minute is timed, and the runs are moved: a drop grows where it hangs until it is too heavy for the glass to hold,
+/// creeps, leaves water behind, stops, takes another into itself and rushes down.
+///
+/// Places are art pixels, 1080 across, y down, the sill's back edge at 1084.
+///
+/// `own`: [0] the art's shift down, art px per screen px, lean x, lean y; [1] seconds, needs you, the change 0..1, calm;
+/// [2] the time now, the one before (0xHHMM), light look, lit rooms; [3] shown (dim behind pages), battery, charging,
+/// his feet across; [4..15] the runs, two to a row: (head, start) and (seed, radius, how much is left).
+namespace scene
+
+priv const RUNS: u64 = 24
+/// Seconds the pane takes to mist over a figure and be written again.
+priv const WINDOW_MINUTE: f32 = 1.4
+/// The row a run is lost at: the pane's foot.
+priv const WINDOW_FOOT: f32 = 1076.0
+/// The row the figures' middles stand on in the art.
+priv const WINDOW_TIME: f32 = 618.0
+
+@repr(C)
+@derive(Copy)
+struct Run {
+    seed: u32 = 0
+    start: f32 = 0.0
+    head: f32 = 0.0
+    speed: f32 = 0.0
+    /// Its radius: what it weighs.
+    size: f32 = 0.0
+    /// 1 while it is water; a spent run's track mists over.
+    left: f32 = 0.0
+}
+
+@repr(C)
+struct Window {
+    runs: [Run; 24]
+    dice: u32
+    /// The time shown, the one it is leaving, and how far between.
+    seen: u32
+    was: u32
+    turned: f32
+    rooms: f32
+    turn: f32
+    page: f32
+    started: u32
+}
+
+priv fn window_rand(seed: u32) -> f32 {
+    let y = (seed.wrapping_mul(2654435761u32) ^ (seed >> 7)).wrapping_mul(2769453197u32)
+    let z = (y ^ (y >> 15)).wrapping_mul(1274126177u32)
+    ((z ^ (z >> 16)) >> 8).to_f32() / 16777216.0
+}
+
+fn Window.roll(mut w: Window) -> f32 {
+    w.dice = w.dice.wrapping_add(1)
+    window_rand(w.dice)
+}
+
+/// Where a run's track crosses a row; `window_1.vert` walks the same line.
+priv fn run_x(seed: u32, y: f32) -> f32 {
+    let s = seed.to_f32()
+    let at = s * 0.61803399
+    (at - std.f32.floor(at)) * 1080.0 + 5.0 * std.f32.sin(y * 0.031 + s * 1.7) + 2.6 * std.f32.sin(y * 0.087 + s * 3.1)
+}
+
+fn Window.born(mut w: Window, anywhere: bool) -> Run {
+    let seed = (w.roll() * 4095.0).to_u32()
+    let start = if anywhere { 60.0 + 900.0 * w.roll() } else { 40.0 + 640.0 * w.roll() }
+    let tail = if anywhere { 30.0 + 240.0 * w.roll() } else { 0.0 }
+    Run {
+        seed: seed, start: start, head: std.num.min(start + tail, WINDOW_FOOT - 8.0), speed: 0.0
+        size: 2.6 + 2.2 * w.roll(), left: 1.0
+    }
+}
+
+fn Window.new() -> Window {
+    let w = Window {
+        runs: [Run {}; 24], dice: 41, seen: 0xffffu32, was: 0xffffu32, turned: 1.0, rooms: 0.0, turn: 0.0, page: 0.0
+        started: 0
+    }
+    for i in 0..RUNS { w.runs[i] = w.born(true) }
+    w
+}
+
+/// The one water of the pane, moved on by `dt`. `wet` 0..1 is rain: more water, sooner heavy.
+fn Window.flow(mut w: Window, wet: f32, dt: f32) {
+    for i in 0..RUNS {
+        let r = w.runs[i]
+        if r.left < 1.0 {
+            r.left -= dt / 7.0
+            w.runs[i] = if r.left <= 0.0 { w.born(false) } else { r }
+            continue
+        }
+        // The glass holds more in some places than in others.
+        let grip = 4.3 + 2.4 * window_rand(r.seed.wrapping_add((r.head / 46.0).to_u32().wrapping_mul(8191u32)))
+        if r.speed <= 0.0 {
+            r.size += dt * (0.015 + 0.09 * window_rand(r.seed)) * (1.0 + 7.0 * wet)
+            if r.size > grip { r.speed = 3.0 }
+        } else {
+            // Gravity against the hold of the glass: a light drop creeps, a heavy one rushes.
+            let pull = 340.0 * (r.size - 0.82 * grip) / r.size
+            r.speed = std.num.max(r.speed + (pull - 1.9 * r.speed) * dt, 0.0)
+            let way = r.speed * dt
+            r.head += way
+            // it leaves water along its track and gathers what stood there
+            r.size = std.num.max(r.size - way * 0.011 + way * 0.0085 * w.roll(), 1.0)
+            if r.size < 0.84 * grip && r.speed < 9.0 { r.speed = 0.0 }
+        }
+        if r.head >= WINDOW_FOOT { r.head = WINDOW_FOOT; r.left = 0.99; r.speed = 0.0 }
+        w.runs[i] = r
+    }
+    // Two that touch are one, heavier, and go.
+    for i in 0..RUNS {
+        let a = w.runs[i]
+        if a.left < 1.0 || a.speed <= 0.0 { continue }
+        for j in 0..RUNS {
+            let b = w.runs[j]
+            if i == j || b.left < 1.0 { continue }
+            let dy = b.head - a.head
+            if dy < -4.0 || dy > a.size + b.size { continue }
+            if std.f32.abs(run_x(a.seed, a.head) - run_x(b.seed, b.head)) > 1.2 * (a.size + b.size) { continue }
+            a.size = std.num.min(std.f32.sqrt(a.size * a.size + b.size * b.size), 11.0)
+            a.speed += 70.0
+            b.left = 0.99
+            w.runs[j] = b
+        }
+        w.runs[i] = a
+    }
+}
+
+fn Window.advance(mut w: Window, state: State, b: Boards, dt: f32) {
+    w.turn = std.num.clamp(w.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - w.page), -1.0, 1.0)
+    w.page = state.page
+    if b.digits != w.seen {
+        w.was = w.seen
+        w.seen = b.digits
+        // the first time is simply there
+        w.turned = if w.was == 0xffffu32 || w.started == 0 { 1.0 } else { 0.0 }
+        w.started = 1
+    }
+    w.turned = std.num.min(w.turned + dt / WINDOW_MINUTE, 1.0)
+    let rooms = std.num.min(state.agents, 8u32).to_f32()
+    w.rooms += (rooms - w.rooms) * std.num.min(dt * 2.0, 1.0)
+    w.flow(if b.told.weather == PET_RAIN { 1.0 } else { 0.0 }, std.num.min(dt, 0.1))
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Window.settle(mut w: Window, state: State, b: Boards) {
+    w.seen = b.digits
+    w.was = b.digits
+    w.turned = 1.0
+    w.started = 1
+    w.page = state.page
+    w.turn = 0.0
+    w.rooms = std.num.min(state.agents, 8u32).to_f32()
+}
+
+fn Window.touch(mut w: Window, aspect: f32, x: f32, y: f32) {}
+
+fn window_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 2240
+    p.tex_h = 4057
+    p.pipe[1] = Pipe { blend: BLEND_OVER }
+}
+
+/// Nothing to fill: the host unpacks the baked picture, and the shaders make their own corners.
+fn window_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn window_bake(seed: u32, mut rgba: [u8]) {}
+
+fn Window.frame(w: Window, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let day = 1.0 - std.num.clamp(out.shared.who.w, 0.0, 1.0)
+    // Art px per screen px, and the art hung so that the time stands in the row's clock box.
+    let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
+    let box = out.shared.clock
+    let tall = out.shared.screen.y * each
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - WINDOW_TIME, -200.0, 240.0) } else { 0.0 }
+    let lean_x = std.num.clamp(w.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[0] = V4 { x: shift, y: each, z: lean_x, w: lean_y }
+    out.own[1] = V4 { x: t, y: out.shared.mood.x, z: if calm { 1.0 } else { w.turned }, w: if calm { 1.0 } else { 0.0 } }
+    out.own[2] = V4 { x: w.seen.to_f32(), y: w.was.to_f32(), z: day, w: w.rooms }
+    out.own[3] = V4 {
+        x: 1.0 - 0.87 * away, y: out.shared.power.x, z: out.shared.power.y
+        w: if out.shared.pet.w > 0.0 { out.shared.counts.w } else { -1.0 }
+    }
+    for i in 0..RUNS / 2 {
+        let a = w.runs[2 * i]
+        let c = w.runs[2 * i + 1]
+        out.own[4 + i] = V4 { x: run_ends(a), y: run_body(a), z: run_ends(c), w: run_body(c) }
+    }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, 6, RUNS.to_u32())
+}
+
+/// A run's two rows in one number, to half a pixel.
+priv fn run_ends(r: Run) -> f32 {
+    std.f32.floor(r.head * 2.0) * 4096.0 + std.f32.floor(r.start * 2.0)
+}
+
+/// Its track, radius (quarter pixels) and what is left of it (64 steps) in one number.
+priv fn run_body(r: Run) -> f32 {
+    r.seed.to_f32() * 4096.0 + std.f32.floor(std.num.min(r.size * 4.0, 63.0)) * 64.0
+        + std.f32.floor(std.num.clamp(r.left, 0.0, 1.0) * 63.0)
+}

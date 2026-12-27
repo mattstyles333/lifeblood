@@ -32,6 +32,7 @@ typedef struct StageShader {
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
+#include "window_spv.h"
 #include "workshop_spv.h"
 
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
@@ -48,6 +49,9 @@ static const uint8_t CLOCKWORK_ART[] = {
 };
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
+};
+static const uint8_t WINDOW_ART[] = {
+#embed "window_art.bin"
 };
 static const uint8_t ICE_ART[] = {
 #embed "ice_art.bin"
@@ -79,6 +83,8 @@ static const struct {
     BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
+    // Window's figures are wiped into its own picture.
+    BAKED(SCENE_WINDOW, SHADERS_WINDOW, CAST, WINDOW_ART),
     // Black ice's figures are bubbles, placed by its packer.
     BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
