@@ -18,7 +18,9 @@ picture ships.
 | `moon.jpg`, `moon_small.jpg` | LRO WAC mosaic, level 3 tiles, and the LOLA height preview | [NASA Moon Trek](https://trek.nasa.gov/moon/), [SVS 4720](https://svs.gsfc.nasa.gov/4720) | NASA/GSFC/Arizona State University, NASA's Scientific Visualization Studio |
 | `rock.jpg`, `rock_a.jpg` | path traced by `tools/voyage_rock.py` from our own letter shapes (`tools/voyage_glyphs.json`); the tone is the LRO mosaic above | as above | as above |
 
-The sun, the stars and the ships are drawn by the code.
+The sun, the stars and the ships are drawn by the code. The pilot's seat's cockpit, its wear and its lettering are our own model,
+path traced by `tools/seat_scene.py`: no scan, photograph, downloaded texture or AI picture. NASA cabin photographs were
+looked at for comparison only and do not ship.
 
 ## Inside
 

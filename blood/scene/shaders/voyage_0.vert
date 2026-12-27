@@ -26,6 +26,11 @@ void main() {
         float side = clamp(SUN.x * 5.0, -1.0, 1.0);
         centre = vec2(0.5 + 0.56 * side, 0.0) * f.screen.xy + vec2(0.0, -f.screen.x * (0.01 + 0.30 * (1.0 - abs(side)) + 0.05 * step(side, 0.0)));
         r = f.screen.x * 0.64;
+        // From the pilot's seat it stands in the window, high on the side the console's shadows say.
+        if (f.own[13].x > 0.5) {
+            centre = seat_px(vec2(790.0 - 90.0 * clamp(-SUN.x * 3.0, 0.0, 1.0), 590.0));
+            r = f.screen.x * 0.34;
+        }
     } else if (id < 87) {
         vec4 b = f.own[(id - 81) * 2], m = f.own[(id - 81) * 2 + 1];
         centre = b.xy;
