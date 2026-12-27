@@ -48,7 +48,7 @@ fn Shore.busy(s: Shore) -> bool { s.age < SHORE_MINUTE }
 fn shore_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 2160
-    p.tex_h = 5320
+    p.tex_h = 4020
 }
 
 /// Nothing to fill: one triangle, and the host unpacks the baked picture.
@@ -62,8 +62,8 @@ fn Shore.frame(s: Shore, state: State, b: Boards, pet: Actor, mut out: StageFram
     let t: f32 = if calm { 5.0 } else { out.shared.screen.z }
     let light = 1.0 - std.num.clamp(out.shared.who.w, 0.0, 1.0)
     let hour = state.time_of_day * 24.0
-    // By day a low winter light comes through: from seven, gone by six in the evening.
-    let sun = (1.0 - light) * std.num.clamp(std.num.min(hour - 7.0, 18.0 - hour) / 1.5, 0.0, 1.0)
+    // By day a little of a low winter light comes through, from seven to six: the moonlit night stays.
+    let sun = 0.25 * (1.0 - light) * std.num.clamp(std.num.min(hour - 7.0, 18.0 - hour) / 1.5, 0.0, 1.0)
     // The moon goes over the sea from the right, highest at one in the morning.
     let gone = std.num.clamp((if hour < 12.0 { hour + 24.0 } else { hour } - 18.0) / 14.0, 0.0, 1.0)
     let moon_x = 985.0 - 200.0 * gone

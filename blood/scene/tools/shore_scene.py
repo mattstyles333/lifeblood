@@ -19,8 +19,12 @@ import shore_strokes as S  # noqa: E402
 
 args = sys.argv[sys.argv.index('--') + 1:]
 SRC, OUT = os.path.abspath(args[0]), os.path.abspath(args[1])
-ONLY = args[args.index('--only') + 1].split(',') if '--only' in args else ['rocks', 'sand', 'figures']
+ONLY = args[args.index('--only') + 1].split(',') if '--only' in args else ['rocks', 'sand', 'figures', 'foam']
 DIGITS = [int(v) for v in args[args.index('--digits') + 1].split(',')] if '--digits' in args else list(range(10))
+SAND_BOX = (0, 580, 1080, 980)
+if '--box' in args:
+    SAND_BOX = tuple(int(v) for v in args[args.index('--box') + 1].split(','))
+PLACES = [int(v) for v in args[args.index('--places') + 1].split(',')] if '--places' in args else list(range(5))
 SAMPLES = int(args[args.index('--samples') + 1]) if '--samples' in args else 48
 os.makedirs(OUT, exist_ok=True)
 
@@ -110,7 +114,126 @@ def sand_material():
     nt.links.new(vor.outputs['Distance'], bump.inputs['Height'])
     bump.invert = True
     nt.links.new(bump.outputs[0], bsdf.inputs['Normal'])
+    # a coat of water lies on the sand, thick by the sea and gone in patches nearer us; it follows the ripples,
+    # not each grain
+    def math_node(op, a, b=None):
+        n = nt.nodes.new('ShaderNodeMath')
+        n.operation = op
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                nt.links.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    xyz = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(pos.outputs['Position'], xyz.inputs[0])
+    patch = nt.nodes.new('ShaderNodeTexNoise')
+    patch.inputs['Scale'].default_value = 2.6
+    nt.links.new(pos.outputs['Position'], patch.inputs['Vector'])
+    wet = math_node('ADD', math_node('MULTIPLY', math_node('SUBTRACT', xyz.outputs[1], 3.3), 0.55),
+                    math_node('MULTIPLY', math_node('SUBTRACT', patch.outputs[0], 0.5), 3.0))
+    wet = math_node('MINIMUM', math_node('MAXIMUM', wet, 0.0), 1.0)
+    nt.links.new(math_node('ADD', math_node('MULTIPLY', wet, 0.7), 0.3), bsdf.inputs['Coat Weight'])
+    nt.links.new(math_node('ADD', math_node('MULTIPLY', wet, -0.11), 0.17), bsdf.inputs['Coat Roughness'])
+    bsdf.inputs['Coat IOR'].default_value = 1.33
+    fine = nt.nodes.new('ShaderNodeTexNoise')
+    fine.inputs['Scale'].default_value = 55.0
+    nt.links.new(pos.outputs['Position'], fine.inputs['Vector'])
+    film = nt.nodes.new('ShaderNodeBump')
+    film.inputs['Strength'].default_value = 0.5
+    film.inputs['Distance'].default_value = 0.006
+    nt.links.new(fine.outputs[0], film.inputs['Height'])
+    nt.links.new(film.outputs[0], bsdf.inputs['Coat Normal'])
     return m
+
+
+def sheen_light():
+    """What the wet sand mirrors along the moon's way: a tall soft glow standing where its reflections look, seen by
+    nothing but glossy rays. Blue, so that it has a channel of its own."""
+    m = bpy.data.materials.new('sheen')
+    m.use_nodes = True
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = nt.nodes.new('ShaderNodeOutputMaterial')
+    em = nt.nodes.new('ShaderNodeEmission')
+    att = nt.nodes.new('ShaderNodeAttribute')
+    att.attribute_name = 'glow'
+    em.inputs[0].default_value = (0, 0, 1, 1)
+    nt.links.new(att.outputs['Fac'], em.inputs[1])
+    em.inputs[1].default_value = 1.0
+    nt.links.new(em.outputs[0], out.inputs[0])
+    rows = np.linspace(560.0, 1900.0, 90)
+    cols = np.linspace(-300.0, 1500.0, 140)
+    c, r = np.meshgrid(cols, rows)
+    y = S.rows_to_y(r)
+    ground = np.stack([(c - S.W / 2) / S.FOCAL * y, y, np.zeros_like(y)], -1)
+    ray = ground - (0, 0, S.EYE)
+    ray[..., 2] *= -1
+    ray /= np.linalg.norm(ray, axis=-1, keepdims=True)
+    verts = (ground + ray * 30.0).reshape(-1, 3)
+    path = 985.0 - 0.04 * (r - S.HORIZON)
+    wide = 55.0 + 0.11 * (r - S.HORIZON)
+    fall = np.interp(r, [560, 700, 850, 1000, 1150, 1350, 1900], [1.6, 1.4, 1.0, 0.55, 0.36, 0.16, 0.04])
+    glow = (5.0 * fall * (np.exp(-((c - path) / wide) ** 2) + 0.035)).ravel()
+    n, k = r.shape
+    i = np.arange(n * k).reshape(n, k)[:-1, :-1].ravel()
+    ob = mesh_from('sheen', verts, np.stack([i, i + k, i + k + 1, i + 1], -1), m)
+    ob.data.attributes.new('glow', 'FLOAT', 'POINT').data.foreach_set('value', glow.astype(np.float32))
+    ob.visible_camera = ob.visible_diffuse = ob.visible_shadow = ob.visible_transmission = False
+    return ob
+
+
+def grain_mesh(name, mat, sub, rough, seed):
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub, radius=1)
+    proto = bpy.context.object
+    me = proto.data
+    bpy.data.objects.remove(proto)
+    v = np.empty(len(me.vertices) * 3, np.float32)
+    me.vertices.foreach_get('co', v)
+    v = v.reshape(-1, 3)
+    v *= np.random.default_rng(seed).uniform(1 - rough, 1 + rough, len(v))[:, None].astype(np.float32)
+    me.vertices.foreach_set('co', v.ravel())
+    me.materials.append(mat)
+    return me
+
+
+def scatter(meshes, at, size, rng, name='grains', turn=True):
+    """Instances at `at` (n x 3) of one of `meshes`, each of radii `size` (n x 3)."""
+    made = []
+    for p, s in zip(at.tolist(), size.tolist()):
+        ob = bpy.data.objects.new(name, meshes[int(rng.integers(len(meshes)))])
+        ob.location, ob.scale = p, s
+        if turn:
+            ob.rotation_euler = tuple(rng.uniform(0, 6.3, 3))
+        scene.collection.objects.link(ob)
+        made.append(ob)
+    return made
+
+
+def rim_grains(meshes, lines, place, dot, rng):
+    """Loose wet sand heaped along a figure's edge: thick in places, a thin scatter in others, some slumped into the
+    channel, crumbs flung out."""
+    x0, y0 = S.box(place)
+    n = 60000
+    sx = rng.uniform(x0, x0 + S.SPRITE[0], n)
+    y = S.rows_to_y(rng.uniform(y0 + 4, y0 + S.SPRITE[1] - 4, n))
+    x = (sx - S.W / 2) / S.FOCAL * y
+    edge = S.distance(lines, x.astype(np.float32), y.astype(np.float32), dot) - S.RX
+    heap = S.heaped(x, y)
+    near = np.exp(-((edge - 0.022) / 0.020) ** 2) * (0.25 + 0.75 * heap)
+    out = 0.012 * np.exp(-((edge - 0.04) / 0.022) ** 2) * (edge > 0)
+    slump = 0.25 * np.exp(-((edge + 0.006) / 0.006) ** 2) * (S.value_noise(x, y, 0.05, 41) > 0.68)
+    keep = rng.random(n) < near * 0.55 + out + slump
+    x, y, edge, heap = x[keep], y[keep], edge[keep], heap[keep]
+    big = rng.random(len(x)) ** 3
+    r = 0.0042 + 0.0105 * big * (0.45 + 0.55 * heap)
+    pile = rng.random(len(x)) ** 2 * (0.3 + 0.7 * heap) * 0.022 * np.exp(-((edge - 0.022) / 0.016) ** 2)
+    z = S.carved(S.sand(x.astype(np.float32), y.astype(np.float32)), x, y, edge + S.RX) + r * 0.4 + pile
+    size = r[:, None] * rng.uniform((0.8, 0.8, 0.55), (1.4, 1.3, 1.0), (len(x), 3))
+    return scatter(meshes, np.stack([x, y, z], -1), size, rng)
 
 
 def grid(rows, cols, name, mat, z_of):
@@ -143,12 +266,12 @@ def pebbles(mat):
     proto.data.materials.append(stone)
     mesh = proto.data
     bpy.data.objects.remove(proto)
-    for k in range(520):
+    for k in range(260):
         row = rng.uniform(640, 1560)
         y = S.rows_to_y(row)
         x = (rng.uniform(-20, 1100) - S.W / 2) / S.FOCAL * y
         big = rng.random() ** 6
-        r = 0.005 + 0.018 * big
+        r = 0.004 + 0.008 * big
         # none where the figures are pressed
         if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) * S.FOCAL / y < 500:
             continue
@@ -189,6 +312,11 @@ if 'sand' in ONLY or 'figures' in ONLY:
     ob, gx, gy = grid(rows, cols, 'sand', SAND, S.sand)
     base = S.sand(gx, gy)
     pebbles(SAND)
+    sheen_light()
+    rng = np.random.default_rng(5)
+    # on the sand the moon stands higher and to the right, so that grains and heaps are round and not their own shadow
+    moon.rotation_euler = Vector((0.55, -0.10, 0.83)).normalized().to_track_quat('Z', 'Y').to_euler()
+    grain = [grain_mesh(f'grain{i}', SAND, 1, 0.45, i) for i in range(5)]
 
     def shape(z):
         co = np.stack([gx, gy, z], -1).astype(np.float32).ravel()
@@ -196,9 +324,9 @@ if 'sand' in ONLY or 'figures' in ONLY:
         ob.data.update()
 
     if 'sand' in ONLY:
-        render('sand')
+        render('sand', SAND_BOX)
     if 'figures' in ONLY:
-        for place in range(5):
+        for place in PLACES:
             x0, y0 = S.box(place)
             sx = S.W / 2 + S.FOCAL * gx / gy
             sy = S.HORIZON + S.FOCAL * S.EYE / gy
@@ -209,13 +337,99 @@ if 'sand' in ONLY or 'figures' in ONLY:
                 dist = S.distance(lines, gx[near], gy[near], d == 10)
                 z[near] = S.carved(base[near], gx[near], gy[near], dist)
                 shape(z)
+                loose = rim_grains(grain, lines, place, d == 10, rng)
                 render(f'fig{place}_{d}', (x0, y0, *S.SPRITE))
+                bpy.data.batch_remove(loose)
                 np.save(f'{OUT}/water{place}_{d}.npy', S.water(lines, place, d == 10))
             shape(base)
-    for o in list(scene.collection.objects):
-        if o.type == 'MESH':
-            bpy.data.objects.remove(o)
+    bpy.data.batch_remove([o for o in scene.collection.objects if o.type == 'MESH'])
+    moon.rotation_euler = MOON.to_track_quat('Z', 'Y').to_euler()
 
+
+# ---- the foam: real bubbles
+def plain(name, colour, rough, ior=1.45, through=0.0):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    b = m.node_tree.nodes['Principled BSDF']
+    b.inputs['Base Color'].default_value = (colour, colour, colour, 1)
+    b.inputs['Roughness'].default_value = rough
+    b.inputs['IOR'].default_value = ior
+    b.inputs['Transmission Weight'].default_value = through
+    return m
+
+
+def cells(x, y, size, seed):
+    """For points on the water: how far from the wall between their two nearest cell centres, in cells."""
+    u, v = x / size, y / size
+    iu, iv = np.floor(u).astype(np.int64), np.floor(v).astype(np.int64)
+    one = np.full(x.shape, 9.0)
+    two = one.copy()
+    for dv in (-2, -1, 0, 1, 2):
+        for du in (-2, -1, 0, 1, 2):
+            i, j = iu + du, iv + dv
+            h = (i * 374761393 + j * 668265263 + seed * 982451653) & 0xffffffff
+            h = ((h ^ (h >> 13)) * 1274126177) & 0xffffffff
+            a = ((h ^ (h >> 16)) & 0xffff) / 65535.0
+            h = (h * 2654435761) & 0xffffffff
+            b = ((h >> 11) & 0xffff) / 65535.0
+            d = np.hypot(i + a - u, j + b - v)
+            nearer = d < one
+            two = np.where(nearer, one, np.minimum(two, d))
+            one = np.minimum(one, d)
+    return two - one
+
+
+def foam_front(x):
+    """The sheet's own ragged front, in metres seaward of the wash's line."""
+    return 0.13 * (S.value_noise(x, x * 0, 0.34, 51) - 0.5) + 0.07 * (S.value_noise(x, x * 0, 0.11, 52) - 0.5)
+
+
+def lace(x, s):
+    """How thick the foam lies at x metres across and s metres behind its front, 0..1."""
+    n = lambda cell, seed: S.value_noise(x, s, cell, seed) - 0.5
+    wx = x + 0.34 * n(0.42, 53) + 0.11 * n(0.13, 54)
+    ws = s + 0.34 * n(0.42, 55) + 0.11 * n(0.13, 56)
+    patch = S.value_noise(x, s, 0.62, 57)
+    thick = S.smooth(0.25, 0.8, patch)
+    big = cells(wx, ws * 0.8, 0.36, 58)
+    mid = cells(wx, ws * 0.85, 0.15, 59)
+    little = cells(wx, ws, 0.062, 60)
+    far = S.smooth(0.0, 2.6, s)
+    width = (0.34 - 0.26 * far) * (0.25 + 1.5 * thick)
+    net = 1 - S.smooth(width * 0.45, width + 0.03, big)
+    net = np.maximum(net, (1 - S.smooth(width * 0.35, width * 0.9 + 0.02, mid)) * S.smooth(0.45, 0.7, S.value_noise(x, s, 0.3, 61)))
+    net *= 1 - 0.75 * (1 - S.smooth(0.05, 0.3, little)) * S.smooth(0.4, 0.75, S.value_noise(x, s, 0.19, 62))
+    net *= 1 - S.smooth(2.2, 3.9, s + 1.6 * n(0.8, 63))
+    # the front: a heaped, broken roll of foam, wide in places and a thread in others
+    deep = 0.025 + 0.30 * S.smooth(0.3, 0.85, S.value_noise(x, x * 0, 0.45, 64)) ** 2
+    front = np.exp(-np.maximum(s, 0) / deep) * (0.55 + 0.45 * S.smooth(0.03, 0.22, little + 0.3 * thick))
+    return np.where(s < 0, 0.0, np.maximum(net, front * 1.15)).clip(0, 1)
+
+
+def bubbles(x, y, z, much, rng, meshes, scale=1.0):
+    big = rng.random(len(x)) ** 6
+    r = (0.0032 + 0.014 * big * much) * scale
+    lift = z + r * 0.25 + rng.random(len(x)) * 0.016 * much ** 3
+    size = r[:, None] * rng.uniform((0.85, 0.85, 0.55), (1.25, 1.25, 0.9), (len(x), 3))
+    return scatter(meshes, np.stack([x, y, lift], -1), size, rng, 'bubble', False)
+
+
+def clear_scene():
+    bpy.data.batch_remove([o for o in scene.collection.objects if o.type == 'MESH'])
+
+
+if 'foam' in ONLY:
+    rng = np.random.default_rng(31)
+    froth = [grain_mesh(f'bubble{i}', plain(f'froth{i}', 0.55 + 0.12 * i, 0.12, 1.33, 0.25), 2, 0.04, i) for i in range(3)]
+    n = 1_100_000
+    y = np.sqrt(rng.uniform(4.9 ** 2, 9.6 ** 2, n))
+    x = rng.uniform(-0.40, 0.40, n) * y
+    s = y - S.FOAM_REST - foam_front(x)
+    much = lace(x, s)
+    keep = rng.random(n) < much ** 1.6 * 0.62 + 0.004 * ((s > 0) & (s < 2.5))
+    bubbles(x[keep], y[keep], 0.0, much[keep], rng, froth)
+    render('foam', (0, S.FOAM_ROWS[0], S.W, S.FOAM_ROWS[1] - S.FOAM_ROWS[0]))
+    clear_scene()
 
 # ---- the rocks
 def rock_material(src, name):

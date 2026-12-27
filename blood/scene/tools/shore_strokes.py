@@ -12,12 +12,14 @@ HALF = 72.0                # half the width between a figure's outer strokes, px
 CENTRE = 0.0               # the clock's middle from the screen's
 PLACES = (-376.0, -158.0, 158.0, 376.0)   # px from the clock's middle
 DOTS = (986.0, 1094.0)     # the colon's two
-STROKE = 24.0              # half the pressed channel, px
+STROKE = 27.0              # half the pressed channel, px
 FAR, NEAR = FOCAL * EYE / (TOP - STROKE - HORIZON), FOCAL * EYE / (FOOT + STROKE - HORIZON)
 RX = 0.041                 # the channel's edge, in the metres `distance` answers
 LIP = 0.030                # the rim outside the channel, in x metres
 LOW = 0.017                # the water lies this far under the sand
 SPRITE = (264, 380)        # one figure's picture, design px
+FOAM_REST = 5.35           # metres: where the wash's edge rests (shore_0.frag's REST), the foam's front in its bake
+FOAM_ROWS = (600, 850)     # the art rows the foam's bake covers
 
 
 def arc(cu, cv, ru, rv, a, b, n=28):
@@ -121,9 +123,18 @@ def smooth(a, b, v):
 def sand(x, y):
     """The bare beach's height: long low swells, the last wash's soft ridges, and grain."""
     z = 0.016 * (value_noise(x, y, 0.55, 1) - 0.5) + 0.006 * (value_noise(x, y * 1.6, 0.13, 2) - 0.5)
-    z += 0.0035 * (value_noise(x, y, 0.035, 3) - 0.5) + 0.0028 * (value_noise(x, y, 0.011, 4) - 0.5)
-    z += 0.0022 * (value_noise(x, y, 0.0045, 5) - 0.5)
+    z += 0.0030 * (value_noise(x, y, 0.035, 3) - 0.5) + 0.0014 * (value_noise(x, y, 0.011, 4) - 0.5)
+    z += 0.0009 * (value_noise(x, y, 0.0045, 5) - 0.5)
+    # ripple marks left by the last water: crosswise ridges that wander, fork and die out in patches
+    bend = y + 0.22 * value_noise(x, y, 0.21, 21) + 0.09 * value_noise(x, y, 0.07, 22)
+    patch = smooth(0.35, 0.8, value_noise(x, y * 1.4, 0.45, 23))
+    z += 0.0052 * patch * (1 - np.abs(np.sin(bend * np.pi / 0.105))) ** 1.5
     return z.astype(np.float32)
+
+
+def heaped(x, y):
+    """How much sand the finger pushed up here, 0..1: heaps, bare stretches and slumps."""
+    return smooth(0.25, 0.75, 0.65 * value_noise(x, y, 0.075, 31) + 0.35 * value_noise(x, y, 0.028, 32))
 
 
 def carved(base, x, y, d):
@@ -132,12 +143,10 @@ def carved(base, x, y, d):
     edge = d - RX + 0.0035 * crumb + 0.002 * (value_noise(x, y, 0.006, 8) - 0.5)
     wall = smooth(-0.011, 0.008, edge)
     floor = -0.031 + 0.0015 * (value_noise(x, y, 0.01, 9) - 0.5)
-    lip = np.exp(-((edge - 0.016) / (LIP * 0.45)) ** 2) * (0.0150 + 0.009 * crumb)
-    # loose crumbs thrown up along the rim: the moon behind catches their tops
-    grain = np.maximum(value_noise(x, y, 0.0085, 11) - 0.52, 0) + 0.7 * np.maximum(value_noise(x, y, 0.0045, 12) - 0.6, 0)
-    lip += np.exp(-((edge - 0.020) / 0.020) ** 2) * grain * 0.040
+    heap = heaped(x, y)
+    lip = np.exp(-((edge - 0.022) / (LIP * 0.72)) ** 2) * (0.010 + 0.030 * heap + 0.010 * crumb)
     clod = np.maximum(value_noise(x, y, 0.019, 13) - 0.55, 0)
-    lip += np.exp(-((edge - 0.024) / 0.018) ** 2) * clod * 0.030
+    lip += np.exp(-((edge - 0.022) / 0.018) ** 2) * clod * 0.040 * heap
     return (floor * (1 - wall) + (base * smooth(0.0, 0.05, edge) + lip) * wall).astype(np.float32)
 
 

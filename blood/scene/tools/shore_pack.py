@@ -3,8 +3,8 @@
     python3 -P tools/shore_pack.py BAKE SRC host/shore_art.bin
 
 BAKE is shore_scene.py's output. SRC holds Poly Haven's `kloofendal_38d_partly_cloudy_puresky.npy` (the 4k HDRI as a
-float array, top row first). The moon is host/art/moon.jpg (NASA LRO). The foam's net and the water's slopes are worked
-out here; both tiles wrap."""
+float array, top row first). The moon is host/art/moon.jpg (NASA LRO). The water's slopes are worked out here, in a tile that
+wraps; the pools' mirror is the HDRI's cloud."""
 import sys
 from pathlib import Path
 
@@ -17,11 +17,11 @@ import shore_strokes as S  # noqa: E402
 
 BAKE, SRC, OUT = (Path(p) for p in sys.argv[1:4])
 HERE = Path(__file__).resolve().parent.parent
-WIDE, TALL = 2160, 5320
-SAND_TOP, ROCK_ROWS, SKY_ROWS = 560, 660, 400
+WIDE, TALL = 2160, 4020
+SAND_TOP, ROCK_ROWS, SKY_ROWS = 580, 660, 400
 MOON = 76
-FIGS, LIGHTS = 2120, 4400
-LOW = (158, 228)          # a figure's light, at three fifths: its grain comes back from the beach's
+FIGS = 1740
+POOL_TOP, POOL_ROWS = 870, 340
 tex = np.zeros((TALL, WIDE, 4), np.uint8)
 
 
@@ -50,11 +50,30 @@ def soften(a):
     return a
 
 
-# ---- the beach
-sand = load('sand')[SAND_TOP:]
-moon, sky = light(sand)
+def strip(name, top, rows):
+    """A render of the whole width, or of a narrower box for a trial, at its place on the art."""
+    a = load(name)
+    out = np.zeros((rows, S.W, 4), np.float32)
+    at = (600, 0) if a.shape[1] < S.W else (0, 0)
+    out[at[1]:at[1] + a.shape[0], at[0]:at[0] + a.shape[1]] = a[:rows]
+    return out
+
+
+def channel(a, k):
+    return a[..., k] / np.maximum(a[..., 3], 1e-4)
+
+
+# ---- the beach: the moon's light, the sky's, and what the wet of it mirrors
+sand = strip('sand', SAND_TOP, S.H - SAND_TOP)
 n = tex[0:S.H - SAND_TOP, 0:S.W]
-n[..., 0], n[..., 1], n[..., 3] = root(moon, 1.0), root(soften(sky), 0.25), byte(sand[..., 3])
+n[..., 0], n[..., 1] = root(channel(sand, 0), 1.0), root(soften(channel(sand, 1)), 0.25)
+n[..., 2], n[..., 3] = root(channel(sand, 2), 1.0), byte(sand[..., 3])
+
+# ---- the foam: it covers what lies under it by the fourth channel
+for name, at, rows in (('foam', 1060, S.FOAM_ROWS),):
+    a = strip(name, rows[0], rows[1] - rows[0])
+    n = tex[at:at + rows[1] - rows[0], 0:S.W]
+    n[..., 0], n[..., 1], n[..., 3] = root(channel(a, 0), 1.0), root(soften(channel(a, 1)), 0.25), byte(a[..., 3])
 
 # ---- the rocks and the headland
 rock = load('rocks')[:ROCK_ROWS]
@@ -122,58 +141,25 @@ v = (0.5 - lat / np.pi) * (face.shape[0] - 2)
 disc = sample(face, u, v)
 disc = np.clip((disc - 0.1) * 1.35 + 0.1, 0, 1) * (0.55 + 0.45 * zz ** 0.35)
 edge = np.clip((1 - np.sqrt(r2)) * MOON / 2.12 + 0.5, 0, 1)
-m = tex[1002:1002 + MOON, 2:2 + MOON]
+m = tex[1060:1060 + MOON, 1600:1600 + MOON]
 m[..., 0], m[..., 3] = byte(disc * edge), byte(edge)
 
-# ---- the foam's net and the water's slopes, two tiles of 1024
-T, FT, WT = 1024, 768, 512
+# ---- what a still pool mirrors: the same photographed deck of small clouds, a patch of it laid over the figures' band,
+# thick middles a little grey, edges toward the light silver
+T, WT = 1024, 512
 rng = np.random.default_rng(7)
-
-
-def tile_noise(cell, seed):
-    n = FT // cell
-    g = np.random.default_rng(seed).random((n, n)).astype(np.float32)
-    t = np.arange(FT, dtype=np.float32) / cell
-    i = t.astype(int) % n
-    f = t - np.floor(t)
-    f = f * f * (3 - 2 * f)
-    a = g[i][:, i] * (1 - f) + g[i][:, (i + 1) % n] * f
-    b = g[(i + 1) % n][:, i] * (1 - f) + g[(i + 1) % n][:, (i + 1) % n] * f
-    return a * (1 - f[:, None]) + b * f[:, None]
-
-
-def worley(cell, seed, wx, wy):
-    """Distance to the border between a point's two nearest seeds, and to the nearest, in cells; wraps."""
-    n = FT // cell
-    pts = np.random.default_rng(seed).random((n, n, 2)).astype(np.float32)
-    yy, xx = np.mgrid[0:FT, 0:FT].astype(np.float32)
-    x, y = (xx + wx) / cell, (yy + wy) / cell
-    ix, iy = np.floor(x).astype(int), np.floor(y).astype(int)
-    one = np.full((FT, FT), 9, np.float32)
-    two = one.copy()
-    for dy in (-2, -1, 0, 1, 2):
-        for dx in (-2, -1, 0, 1, 2):
-            p = pts[(iy + dy) % n, (ix + dx) % n]
-            d = np.hypot(ix + dx + p[..., 0] - x, iy + dy + p[..., 1] - y).astype(np.float32)
-            nearer = d < one
-            two = np.where(nearer, one, np.minimum(two, d))
-            one = np.minimum(one, d)
-    return two - one, one
-
-
-warp_x = (tile_noise(64, 1) - 0.5) * 46 + (tile_noise(16, 2) - 0.5) * 12
-warp_y = (tile_noise(64, 3) - 0.5) * 46 + (tile_noise(16, 4) - 0.5) * 12
-big, _ = worley(128, 5, warp_x, warp_y)
-mid, _ = worley(32, 6, warp_x * 0.7, warp_y * 0.7)
-small, _ = worley(16, 8, warp_x * 0.4, warp_y * 0.4)
-# how far into a hole: 0 on a strand. Big holes, with finer nets in some of them and in the strands.
-net = np.minimum(big * 1.05, mid * 1.5 + 0.55 * np.clip(tile_noise(64, 9) * 2 - 0.6, 0, 1))
-net = np.minimum(net, small * 1.9 + 0.75 * np.clip(tile_noise(32, 10) * 2.4 - 0.8, 0, 1))
-holes, near = worley(8, 11, warp_x * 0.2, warp_y * 0.2)
-bubbles = np.clip(1.15 - holes * 3.2, 0, 1) * 0.6 + np.clip((near - 0.16) * 2.4, 0, 1) * 0.4
-foam = tex[1080:1080 + FT, 0:FT]
-foam[..., 0], foam[..., 1], foam[..., 2], foam[..., 3] = byte(net), byte(bubbles), byte(tile_noise(8, 12) * 0.5
-                                                                                   + tile_noise(32, 13) * 0.5), 255
+yy, xx = np.mgrid[0:POOL_ROWS, 0:S.W].astype(np.float32)
+hx = 2500 + xx * 1.05
+hy = 190 + yy * 1.05
+body = np.clip((sample(white, hx, hy) - 0.10) / 0.45, 0, 1)
+body = body * body * (3 - 2 * body)
+glow = sample(lum, hx, hy)
+detail = np.clip(glow / np.maximum(blur(glow, 9), 1e-3) - 0.88, 0, 0.3) / 0.3
+thick = blur(body, 11)
+edge = np.clip((body - thick) * 2.4, 0, 1)
+deck = np.clip(0.22 + body * (0.72 - 0.34 * np.clip(thick * 1.5 - 0.55, 0, 1) + 0.30 * detail) + 0.45 * edge * body, 0, 1)
+pool = tex[1390:1390 + POOL_ROWS, 0:S.W]
+pool[..., 0], pool[..., 3] = byte(deck), 255
 
 # slopes of a wrapping sea: a sum of waves, most of them running towards the shore
 ky, kx = np.meshgrid(np.fft.fftfreq(WT) * WT, np.fft.fftfreq(WT) * WT, indexing='ij')
@@ -185,7 +171,7 @@ slope_y = np.real(np.fft.ifft2(spec * 1j * ky))
 scale = 0.25 / np.sqrt(np.mean(slope_x ** 2 + slope_y ** 2))
 height = np.real(np.fft.ifft2(spec))
 height = 0.5 + 0.22 * height / height.std()
-w = tex[1080:1080 + WT, 1040:1040 + WT]
+w = tex[1060:1060 + WT, 1080:1080 + WT]
 w[..., 0], w[..., 1] = byte(0.5 + slope_x * scale * 0.7), byte(0.5 + slope_y * scale * 0.7)
 w[..., 2], w[..., 3] = byte(height), 255
 
@@ -203,34 +189,34 @@ for slot in range(5):
             continue
         lines = S.dots() if d == 10 else S.strokes(slot, d)
         far = S.distance(lines, gx, gy, d == 10) - S.RX
-        alpha = 1 - S.smooth(0.030, 0.065, far)
+        alpha = 1 - S.smooth(0.045, 0.085, far)
         a = load(f'fig{slot}_{d}')
         moon, sky = light(a)
+        # the heaped grains take more of the moon than the flat sand round them, or they read as a shadow
+        band = S.smooth(-0.004, 0.008, far) * (1 - S.smooth(0.045, 0.068, far))
+        moon = moon * (1 + 5.0 * band) + 0.012 * band * np.clip(sky / 0.08, 0, 1) ** 3
         water = np.load(BAKE / f'water{slot}_{d}.npy').astype(np.float32)
         at = 40 if slot == 4 else slot * 10 + d
         n = tex[FIGS + at // 8 * sh:FIGS + at // 8 * sh + sh, at % 8 * sw:at % 8 * sw + sw]
         n[..., 2], n[..., 3] = byte(water), byte(alpha)
-        keep = alpha > 0
-
-        def small(v):
-            return np.asarray(Image.fromarray(np.where(keep, v, 0).astype(np.float32)).resize(LOW, Image.BOX))
-
-        share = np.maximum(small(np.ones_like(moon)), 1e-3)
-        top, left = LIGHTS + at // 13 * LOW[1], at % 13 * LOW[0]
-        n = tex[top:top + LOW[1], left:left + LOW[0]]
-        n[..., 0], n[..., 1] = root(small(moon) / share, 1.0), root(soften(small(sky) / share), 0.25)
+        # where water stands nothing of the sand is seen
+        keep = (alpha > 0) & (water < 0.999)
+        n[..., 0] = np.where(keep, root(moon, 1.0), 0)
+        n[..., 1] = np.where(keep, root(soften(soften(sky)), 0.25), 0)
         have.append((slot, d))
 
-size = baked.pack([(baked.BOTH, 0, tex)], OUT, step=7)
+size = baked.pack([(baked.BOTH, 0, tex)], OUT, step=9)
 boxes = ', '.join(f'vec2({x}.0, {y}.0)' for x, y in (S.box(i) for i in range(5)))
 (HERE / 'shaders/shore_atlas.glsl').write_text(f"""// Written by tools/shore_pack.py: where things lie in host/shore_art.bin.
 const vec2 ATLAS = vec2({WIDE}.0, {TALL}.0);
 const float SAND_TOP = {SAND_TOP}.0, ART_ROWS = {S.H}.0, ROCK_ROWS = {ROCK_ROWS}.0, SKY_ROWS = {SKY_ROWS}.0;
 const vec2 ROCK_AT = vec2({S.W}.0, 0.0), SKY_AT = vec2({S.W}.0, {ROCK_ROWS}.0);
-const vec4 MOON_AT = vec4(2.0, 1002.0, {MOON}.0, {MOON}.0);
-const vec2 FOAM_AT = vec2(0.0, 1080.0), WAVE_AT = vec2(1040.0, 1080.0);
-const float FOAM_TILE = {FT}.0, WAVE_TILE = {WT}.0, FIGS = {FIGS}.0, LIGHTS = {LIGHTS}.0;
-const vec2 LOW = vec2({LOW[0]}.0, {LOW[1]}.0);
+const vec4 MOON_AT = vec4(1600.0, 1060.0, {MOON}.0, {MOON}.0);
+const vec2 WAVE_AT = vec2({S.W}.0, 1060.0);
+const float WAVE_TILE = {WT}.0, FIGS = {FIGS}.0;
+const float FOAM_Y = 1060.0, POOL_Y = 1390.0, POOL_TOP = {POOL_TOP}.0, POOL_ROWS = {POOL_ROWS}.0;
+const float FOAM_REST = {S.FOAM_REST};
+const vec2 FOAM_ROWS = vec2({S.FOAM_ROWS[0]}.0, {S.FOAM_ROWS[1]}.0);
 const vec2 SPRITE = vec2({sw}.0, {sh}.0);
 const vec2 BOXES[5] = vec2[]({boxes});
 const float FOCAL = {S.FOCAL}, HORIZON = {S.HORIZON}, EYE = {S.EYE};
