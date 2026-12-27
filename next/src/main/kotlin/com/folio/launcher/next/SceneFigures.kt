@@ -5,7 +5,7 @@ package com.folio.launcher.next
  * UnsatisfiedLinkError where there is no such library. Scene thread, with a scene that is open.
  */
 object SceneFigures {
-    const val KINDS = 6
+    const val KINDS = 7
 
     init {
         try {

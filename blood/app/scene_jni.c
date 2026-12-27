@@ -352,7 +352,7 @@ static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat
 
 static void scene_quality(JNIEnv *env, jclass type, jlong handle, jfloat scale, jint fps) {
     (void)env, (void)type;
-    scene_target_ns = fps > 0 ? 1000000000ull / (uint64_t)fps : 0;
+    scene_target_ns = 1000000000ull / (uint64_t)(fps > 0 ? fps : 30); // 0: coming to rest, at 30
     api.set_quality(scene_of(handle), scale, (uint32_t)fps);
 }
 
