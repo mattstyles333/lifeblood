@@ -12,11 +12,12 @@
 #include "perf_count.h"
 
 // A loaded host can leave the last picture unfinished: asked again until this one is drawn.
-static bool drawn(OpagentScene *scene, uint64_t now) {
+static bool drawn(OpagentScene *scene, uint64_t *now) {
     for (int i = 0; i < 2000; i++) {
-        const uint32_t answer = opagent_scene_tick(scene, now);
+        const uint32_t answer = opagent_scene_tick(scene, *now);
         if (answer != SCENE_WAIT) return answer == SCENE_DREW;
         usleep(5000);
+        *now += 16666667ull; // its own wait before trying again is by this clock
     }
     return false;
 }
@@ -42,11 +43,11 @@ int main(int argc, char **argv) {
     opagent_scene_set_quality(scene, 1.0f, 60);
     opagent_scene_set_stage(scene, &stage);
     opagent_scene_set_pet(scene, &pet);
-    if (!drawn(scene, now)) return 3;
+    if (!drawn(scene, &now)) return 3;
     if (first) perf_end();
     uint32_t drew = first ? 1 : 0;
     if (!first) {
-        if (!drawn(scene, now += 16666667ull)) return 3;
+        if (!drawn(scene, (now += 16666667ull, &now))) return 3;
         perf_begin();
         for (uint32_t i = 0; i < frames; i++) {
             if (moving) { // a swipe between pages with a finger on the glass
@@ -57,7 +58,7 @@ int main(int argc, char **argv) {
                 opagent_scene_set_state(scene, &state);
                 opagent_scene_set_stage(scene, &stage);
             }
-            if (!drawn(scene, now += 16666667ull)) return 3;
+            if (!drawn(scene, (now += 16666667ull, &now))) return 3;
             drew++;
         }
         perf_end();

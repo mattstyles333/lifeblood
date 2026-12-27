@@ -2,9 +2,11 @@
 """Lifeblood's performance table. See perf.sh --help.
 
 Counts that don't move with the host's load: user-space instructions (perf stat), allocations and their bytes (malloc
-wrapped), syscalls (strace), GPU bytes, draw calls, uploaded bytes. Wall time is only printed beside them as rough.
+wrapped), syscalls (strace), GPU bytes, draw calls, uploaded bytes. `run wall ms` is the whole process (startup, warm-up,
+other measurements beside it): rough. `idle` is a full redraw of an unchanged page. Not seen: the Android renderer, the
+phone's GPU and compiler, Kotlin and Java, the GPU's own memory beyond what the scene allocates.
 """
-import argparse, concurrent.futures, hashlib, itertools, json, os, pathlib, re, shutil, statistics, subprocess, sys, time, types, zipfile
+import argparse, concurrent.futures, fcntl, hashlib, itertools, json, os, pathlib, re, shutil, statistics, subprocess, sys, time, types, zipfile
 
 TREE = pathlib.Path(__file__).resolve().parents[2]
 HOME = pathlib.Path.home()
@@ -27,6 +29,10 @@ UI_CASES = {
     "search typing": ("search", 'f.c.fields.write("search", perf_word(k))\n'
                       ' next.search.touch(mut f.screens.search, f.c, next.Touch {{ phase: .Edit, id: ui.Id.none() }}, mut f.out)'),
 }
+
+
+def short(path):
+    return hashlib.sha1(str(path).encode()).hexdigest()[:10]
 
 
 def sh(args, **kw):
@@ -121,7 +127,8 @@ def page_sheet(tree, work):
     (here / "desk/stubs.c").write_text("#define _GNU_SOURCE\n#include <stdint.h>\n" + count
                                        + (tree / "blood/app/tools/desk/stubs.c").read_text()
                                        + (TREE / "blood/app/tools/perf_stubs.c").read_text())
-    mod.HERE, mod.WORK = here, work / "ui"
+    # Its compiler wrapper in the shared desk kit is named after this folder: one name per work folder.
+    mod.HERE, mod.WORK = here, work / f"ui-{short(work)}"
     mod.WORK.mkdir(parents=True, exist_ok=True)
     return mod
 
@@ -143,7 +150,10 @@ def build_ui(tree, work):
         viewer, _ = mod.build(tree / "blood/scene")
     finally:
         pathlib.Path.write_text = real_write
-    return mod, viewer, mod.fonts()
+    conf = mod.fonts()
+    # The font cache made now, or the first run of `start` would count the making of it.
+    sh(["fc-cache"], env=dict(os.environ, FONTCONFIG_FILE=str(conf)))
+    return mod, viewer, conf
 
 
 def counted(args, env, work, tag, syscalls):
@@ -171,8 +181,10 @@ def counted(args, env, work, tag, syscalls):
     got["wall"] = wall
     if syscalls:
         trace = log / f"{tag}.strace"
-        subprocess.run(["strace", "-f", "-qq", "-o", str(trace), *map(str, args)], env=dict(env, PERF_MARK="1"),
-                       capture_output=True, timeout=1800)
+        traced = subprocess.run(["strace", "-f", "-qq", "-o", str(trace), *map(str, args)], env=dict(env, PERF_MARK="1"),
+                                capture_output=True, timeout=1800)
+        if traced.returncode:
+            sys.exit(f"{tag}: strace run failed ({traced.returncode})")
         n, on = 0, False
         with open(trace, errors="replace") as f:
             for line in f:
@@ -181,7 +193,7 @@ def counted(args, env, work, tag, syscalls):
                 elif 'write(-7, "PE"' in line:
                     got["syscalls"] = n
                     break
-                elif on and " resumed>" not in line and "futex(" not in line and " --- " not in line:
+                elif on and " resumed>" not in line and "futex(" not in line and " --- " not in line and " +++ " not in line:
                     n += 1
         trace.unlink()
     stat.unlink()
@@ -192,6 +204,10 @@ class Tree:
     def __init__(self, tree, work, parts):
         self.tree, self.work = tree, work
         work.mkdir(parents=True, exist_ok=True)
+        # One run at a time in a work folder, from the build to the last row: they share every file in it.
+        self.lock = open(work / "lock", "w")
+        print(f"waiting for {work}…", file=sys.stderr, flush=True)
+        fcntl.flock(self.lock, fcntl.LOCK_EX)
         print(f"building {tree}…", file=sys.stderr, flush=True)
         self.themes = themes(tree)
         self.scene = build_scene(tree, work) if "scene" in parts else None
@@ -200,10 +216,14 @@ class Tree:
     def scene_row(self, wire, mode, size, syscalls):
         kind, top, foot = self.themes[wire]
         args = [self.scene, kind, mode, FRAMES, size, top, foot]
-        got = counted(args, scene_env(), self.work, f"{wire}-{mode}-{size}", syscalls)
+        try:
+            got = counted(args, scene_env(), self.work, f"{wire}-{mode}-{size}", syscalls)
+        except SystemExit as why: # a theme this tree can't draw: its cells stay empty
+            print(why, file=sys.stderr)
+            return {}
         per = 1 if mode == "first" else FRAMES
         out = {"instructions": got["instructions"] / per, "allocs": got["allocs"] / per, "alloc bytes": got["bytes"] / per,
-               "gpu bytes": got["gpu"], "wall ms": got["wall"] * 1000}
+               "gpu bytes": got["gpu"], "run wall ms": got["wall"] * 1000}
         if mode == "first":
             out["peak rss"] = got["peak_kb"] * 1024
         if "syscalls" in got:
@@ -226,7 +246,7 @@ class Tree:
         per = 1 if case == "start" else UI_FRAMES
         out = {"instructions": got["instructions"] / per, "allocs": got["allocs"] / per, "alloc bytes": got["bytes"] / per,
                "draws": got["draws"] / per, "instances": got["instances"] / per, "upload bytes": got["upload"] / per,
-               "wall ms": got["wall"] * 1000}
+               "run wall ms": got["wall"] * 1000}
         if "syscalls" in got:
             out["syscalls"] = got["syscalls"] / per
         return out
@@ -297,7 +317,7 @@ def table(title, rows, columns):
     print("| row | " + " | ".join(columns) + " | noise (instr) |")
     print("|---" * (len(columns) + 2) + "|")
     for name, (runs, base) in rows.items():
-        cells = [cell(runs, base, c) + (" rough" if c == "wall ms" else "") for c in columns]
+        cells = [cell(runs, base, c) + (" rough" if c == "run wall ms" else "") for c in columns]
         print(f"| {name} | " + " | ".join(cells) + f" | {noise(runs)} |")
 
 
@@ -316,7 +336,7 @@ def main():
     p.add_argument("--apk", help="sizes of this APK too")
     p.add_argument("--base-apk")
     o = p.parse_args()
-    where = lambda tree: pathlib.Path("/tmp/opencode/perf") / hashlib.sha1(str(tree).encode()).hexdigest()[:10]
+    where = lambda tree: pathlib.Path("/tmp/opencode/perf") / short(tree)
     tree = pathlib.Path(o.tree).resolve()
     trees = [(tree, pathlib.Path(o.work or where(tree)).resolve(), o.apk)]
     if o.base:
@@ -327,10 +347,14 @@ def main():
     unknown = [a for a in o.only if a not in names and a not in UI_CASES and a not in ("scene", "ui", "size")]
     if unknown:
         p.error(f"unknown: {', '.join(unknown)}")
-    looks = [a for a in o.only if a in names] or (list(names) if not o.only or "scene" in o.only else [])
+    # A theme that isn't ready has no scene to draw: measured only when named.
+    ready = re.findall(r'wire: "(\w+)".*?ready: true', (tree / "blood/kit/themes.blood").read_text())
+    looks = [a for a in o.only if a in names] or (ready if not o.only or "scene" in o.only else [])
     cases = [a for a in o.only if a in UI_CASES] or (list(UI_CASES) if not o.only or "ui" in o.only else [])
     size_too = not o.only or "size" in o.only
     parts = (["scene"] if looks else []) + (["ui"] if cases else [])
+    if len({work for _, work, _ in trees}) != len(trees):
+        p.error("--work and --base-work must differ")
     built = [Tree(tree, work, parts) for tree, work, _ in trees]
     calls = not o.no_syscalls
 
@@ -359,8 +383,8 @@ def main():
     print(f"tree {sh(['git', '-C', tree, 'describe', '--always', '--dirty', '--tags']).strip()}"
           + (f", before {o.base}" if o.base else "") + f"; repeats {o.repeat}")
     if looks:
-        heads = {"first": ("First frame", ["instructions", "peak rss", "gpu bytes", "allocs", "alloc bytes", "syscalls", "wall ms"]),
-                 "moving": ("Moving frame (per frame)", ["instructions", "allocs", "alloc bytes", "syscalls", "wall ms"]),
+        heads = {"first": ("First frame", ["instructions", "peak rss", "gpu bytes", "allocs", "alloc bytes", "syscalls", "run wall ms"]),
+                 "moving": ("Moving frame (per frame)", ["instructions", "allocs", "alloc bytes", "syscalls", "run wall ms"]),
                  "rest": ("Frame at rest (per frame)", ["instructions", "allocs", "alloc bytes", "syscalls"]),
                  "dark": ("Dark, at rest (per frame)", ["instructions", "allocs", "alloc bytes", "syscalls"]),
                  "small": (f"Moving frame at {o.small}, near the CPU's share (per frame)", ["instructions"])}
