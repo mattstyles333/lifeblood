@@ -62,7 +62,7 @@ object Scene {
     /** One picture for the meter: whether it was late, and the time since the one before. */
     @JvmStatic external fun counted(late: Boolean, us: Int)
 
-    /** Six numbers, for the theme on screen: frames, late ones and the worst in µs, for the interface and then the scene. */
+    /** Six numbers, for the theme on screen: frames, late ones and the worst in µs, for the interface and then the scene. Room for nine adds interface counts. */
     @JvmStatic external fun meter(out: LongArray)
 
     /** Three numbers in bytes: GPU memory asked for, then of the lazily allocated part the committed and the asked for. */
