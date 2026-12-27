@@ -86,7 +86,7 @@ uint32_t scene_world_stage_set(SceneWorld *world, const OpagentStage *stage);
 uint32_t scene_world_stage_plan(uint32_t kind, StagePlan *out);
 uint32_t scene_world_stage_mesh(uint32_t kind, uint32_t seed, float *vertices, size_t floats, uint32_t *indices, size_t count);
 uint32_t scene_world_stage_bake(uint32_t kind, uint32_t seed, uint8_t *rgba, size_t len);
-uint32_t scene_world_stage_frame(const SceneWorld *world, uint32_t kind, uint32_t width, uint32_t height,
+uint32_t scene_world_stage_frame(SceneWorld *world, uint32_t kind, uint32_t width, uint32_t height,
     const StagePet *pet, StageFrame *out);
 
 _Static_assert(sizeof(OpagentStage) == 344 && sizeof(StagePlan) == 112 && sizeof(StageFrame) == 1536 && sizeof(StagePet) == 48,

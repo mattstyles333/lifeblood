@@ -130,7 +130,7 @@ priv fn w4(a: math.Vec3, w: f32) -> V4 { V4 { x: a.x, y: a.y, z: a.z, w } }
 /// are wired for their dark looks, which don't read them yet (README.md, The year). Each kind reads them as its own:
 /// 13 a colour low in Workshop's window and how much of it; 14 a change of the light (or of Strand's paper) and, in w,
 /// snow (Workshop) or a gold edge (Strand); 15 a change of the material: Strand's lacquer, Workshop's
-/// leaves.
+/// leaves. Strand's 13 is its own.
 fn year_stage(kind: u32, word: u32, mut out: StageFrame) {
     if word == 0 { return }
     let y = year_of(word)
@@ -210,6 +210,7 @@ fn year_stage(kind: u32, word: u32, mut out: StageFrame) {
     out.own[14] = w4(light, extra)
     // Cast's other slots are its own: the time's colon is in 15.
     if kind == CAST { return }
-    out.own[13] = w4(low, much)
+    // Strand's 13 holds his feet, room and kind, and its sun's cut.
+    if kind == WORKSHOP { out.own[13] = w4(low, much) }
     out.own[15] = w4(stuff, 0.0)
 }
