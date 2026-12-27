@@ -336,7 +336,7 @@ journey out from the date and the second; `voyage_bake.blood` makes the maps (20
 The phone's own mainboard, the time in raised gold plate on it. `inside.blood` turns the phone's state into the picture,
 `shaders/inside_0.*` light and draw it; `tools/inside/` models and bakes the board.
 
-- **State**: each working agent sends words to memory and back; a message (an ask, or a new line on Home) runs one
+- **State**: each working agent sends words to memory and back; a message (an ask, or one more line showing on Home, which a shorter ask can also cause) runs one
   bright pulse from the antenna; an ask lights the one red LED; charging streams in from the foot, a low battery glows
   there; music lights the codec; a new minute's figures fill from their feeds; idle, one pulse every 10 to 20 s. No
   weather.
