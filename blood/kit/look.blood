@@ -3,7 +3,7 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Filings }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
@@ -137,6 +137,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Inside => inside(theme_info(theme), day)
         .Desert => desert(theme_info(theme), day)
         .Ice => ice(theme_info(theme), day)
+        .Filings => filings(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
         .Window => window(theme_info(theme), day)
@@ -365,6 +366,31 @@ priv fn inside(of: ThemeRow, day: bool) -> Look {
     l.sheet = token(0.38, 0.0, 0.30, 0.0)
     l.enter = token(0.34, 0.0, 0.22, 0.0)
     l.stagger_ms = 30.0
+    l.grow = 0.0
+    l.rise = 6.0
+    l
+}
+
+/// Black paper and iron: panels near black with a thin steel edge, lamp-warm words. Things snap into place as a
+/// filing does to a magnet. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn filings(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF3E9D8)
+    l.soft = rgb(0xAFA392)
+    l.live = l.ink
+    l.panel = if day { rgb(0x222325, 0.97) } else { rgb(0x0D0C0B, 0.97) }
+    l.edge = rgb(0xC9BFAE, 0.20)
+    l.corner_panel = 8.0
+    l.corner_control = 6.0
+    l.underline = 0.0
+    l.press = token(0.16, 0.0, 0.30, 0.0)
+    l.r#move = token(0.34, 0.0, 0.30, 0.0)
+    l.sheet = token(0.42, 0.0, 0.32, 0.0)
+    l.enter = token(0.40, 0.0, 0.30, 0.0)
+    l.exit = token(0.24, 0.0, 0.20, 0.0)
+    l.stagger_ms = 30.0
+    l.press_scale = 0.022
     l.grow = 0.0
     l.rise = 6.0
     l

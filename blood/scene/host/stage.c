@@ -27,6 +27,7 @@ typedef struct StageShader {
 #include "jungle_spv.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "filings_spv.h"
 #include "deep_spv.h"
 #include "ice_spv.h"
 #include "inside_spv.h"
@@ -65,6 +66,9 @@ static const uint8_t JUNGLE_ART[] = {
 static const uint8_t DESERT_ART[] = {
 #embed "desert_art.bin"
 };
+static const uint8_t FILINGS_ART[] = {
+#embed "filings_art.bin"
+};
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
 };
@@ -95,6 +99,8 @@ static const struct {
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
+    // Filings' figures are its own, grain by grain, in its picture.
+    BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
