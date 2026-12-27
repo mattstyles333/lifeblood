@@ -25,7 +25,7 @@ float lamp(vec2 rg) {
     float l = mix(rg.x * rg.x, rg.y * rg.y, turn);
     l *= LIGHT_MOST;
     // the clean facets flare: hard sparks on a few grains, the rest left dark
-    return l * (0.9 + 2.2 * smoothstep(0.16, 0.75, l));
+    return l * (1.25 + 2.4 * smoothstep(0.16, 0.75, l));
 }
 
 // Iron under a warm low lamp: brown in the dim, near white only in a glint.

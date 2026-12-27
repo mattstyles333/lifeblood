@@ -76,12 +76,20 @@ a, b, t = load('ground_a'), load('ground_b'), load('ground_t')
 v = np.arange(GH, dtype=np.float32)[:, None] + L.GROUND_TOP
 u = np.arange(1080, dtype=np.float32)[None, :] + 0.5
 x, r = L.DISC[0] * 100 / 0.975 + 540.0, L.DISC[2] * 103
-magnet = ((np.abs(u - x) < r) & (v > 850) & (v < 1000)).astype(np.float32)
+magnet = (((u - x) / (r + 4)) ** 2 + ((v - 899) / 40.0) ** 2 < 1.0).astype(np.float32)
 cover = t[..., 3]
 # The sheet goes to black behind the figures, towards the words and away from the lamp: true black, not a dim grey.
-grains_there = ramp(770, 890, v) * ramp(1560, 1330, v)
-sheet_there = ramp(830, 990, v) * ramp(1450, 1150, v) * (1.0 - 0.55 * ramp(350, 1080, u))
+# no straight edge: the far end of the sheet comes and goes unevenly
+wave = 26.0 * np.sin(u / 97.0) + 17.0 * np.sin(u / 41.0 + 2.0)
+grains_there = ramp(815, 945, v + wave) * ramp(1560, 1330, v)
+sheet_there = ramp(850, 990, v + wave) * ramp(1450, 1150, v) * (1.0 - 0.55 * ramp(350, 1080, u))
 there = np.where((cover > 0.2) | (magnet > 0), grains_there, sheet_there)
+# the figures' contact with the paper: a soft dark under each foot, thrown away from the lamp
+for px in (*L.PLACES, L.COLON):
+    wide, deep = (30.0, 9.0) if px == L.COLON else (58.0, 13.0)
+    near = np.exp(-(((u - px - 14) / wide) ** 2 + ((v - 911) / deep) ** 2) ** 1.0)
+    far = np.exp(-(((u - px - 60) / (wide * 2.0)) ** 2 + ((v - 920) / (deep * 2.4)) ** 2))
+    there = there * np.where(cover > 0.35, 1.0 - 0.3 * near, (1.0 - 0.85 * near) * (1.0 - 0.45 * far))
 ground_most = most
 ground = tex[ROWS:ROWS + GH, :1080]
 for k, src in enumerate((a, b)):

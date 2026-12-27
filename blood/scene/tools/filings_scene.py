@@ -114,17 +114,17 @@ def steel():
     colour = nodes.new('ShaderNodeValToRGB')
     colour.color_ramp.interpolation = 'LINEAR'
     e = colour.color_ramp.elements
-    e[0].position, e[0].color = 0.0, (0.020, 0.017, 0.015, 1)
-    e[1].position, e[1].color = 0.6, (0.11, 0.104, 0.098, 1)
-    for at, c in ((0.93, (0.55, 0.52, 0.48, 1)), (0.975, (0.9, 0.89, 0.86, 1))):
+    e[0].position, e[0].color = 0.0, (0.018, 0.016, 0.0145, 1)
+    e[1].position, e[1].color = 0.6, (0.085, 0.080, 0.076, 1)
+    for at, c in ((0.94, (0.34, 0.32, 0.30, 1)), (0.985, (0.95, 0.93, 0.90, 1))):
         k = e.new(at)
         k.color = c
     links.new(rnd, colour.inputs['Fac'])
     links.new(colour.outputs['Color'], bsdf.inputs['Base Color'])
     rough = nodes.new('ShaderNodeMapRange')
-    rough.inputs['From Min'].default_value = 0.9
+    rough.inputs['From Min'].default_value = 0.93
     rough.inputs['From Max'].default_value = 1.0
-    rough.inputs['To Min'].default_value = 0.46
+    rough.inputs['To Min'].default_value = 0.52
     rough.inputs['To Max'].default_value = 0.14
     links.new(rnd, rough.inputs['Value'])
     links.new(rough.outputs['Result'], bsdf.inputs['Roughness'])
@@ -274,47 +274,82 @@ def figure(lines, core, rng, ball=False):
     def order(z, out):
         return float(np.clip(0.70 * z / top + 0.30 * out + rng.uniform(-0.04, 0.04), 0.01, 1.0))
 
+    def unit(v):
+        return v / (np.linalg.norm(v) + 1e-9)
+
+    def needle(base, way, to, long, thick, out0, sag):
+        """A chain of slivers end to end: it leaves `base` along `way` and bends to `to`, thinning to a point."""
+        p, d, gone = base.copy(), way.copy(), 0.0
+        broken = rng.random() < 0.10
+        snap = rng.uniform(0.45, 0.75)
+        while gone < long:
+            out = gone / long
+            r = thick * (1.0 - 0.68 * out) * rng.uniform(0.72, 1.3)
+            aspect = rng.uniform(1.9, 3.4)
+            keep(p + noise3(rng) * r * 0.7, unit(d + noise3(rng) * 0.38), r, aspect, order(p[2], out0 + (1 - out0) * out))
+            # a crumb caught on the needle's side
+            if rng.random() < 0.10:
+                keep(p + noise3(rng) * r * 2.6, noise3(rng), r * rng.uniform(0.45, 0.8), 1.3, order(p[2], out0))
+            step = r * aspect * 1.25
+            d = unit(d * 0.86 + to * 0.14 + noise3(rng) * 0.075 + np.array((0, 0, -sag * out)))
+            p = p + d * step
+            gone += step
+            if broken and out > snap:
+                broken = False
+                p = p + noise3(rng) * 0.03
+                d = unit(d + noise3(rng) * 0.9)
+
     length = len(pts) * 0.02 if not ball else 1.25 * len(lines)
-    # the dense body: grains packed round the stroke, most near its skin
-    for _ in range(int(length * 2100)):
+    skin = core * 0.72
+    # the body: fine crumbs packed round the stroke, so that it reads whole from far off
+    for _ in range(int(length * 2300)):
         i = rng.integers(len(pts))
         n = outward(i)
-        deep = rng.random() ** 0.35
-        p = pts[i] + n * core * deep + noise3(rng) * 0.02
-        d = n * 0.6 + field(p, charges) * 0.8 + noise3(rng) * 0.6
-        keep(p, d, rng.uniform(0.014, 0.027), rng.uniform(1.0, 2.6), order(p[2], 0.2 * deep))
-    # the bristles: spikes of several chains from one place, leaving the skin and drawn together along the field
-    for _ in range(int(length * 90)):
+        deep = rng.random() ** 0.45
+        p = pts[i] + n * skin * deep + noise3(rng) * 0.018
+        d = n * 0.5 + field(p, charges) * 0.9 + noise3(rng) * 0.5
+        keep(p, d, rng.uniform(0.008, 0.017), rng.uniform(1.2, 2.8), order(p[2], 0.2 * deep))
+    # the needles: spikes of a few chains from around one root that close to a point, and single hairs splayed off them
+    for _ in range(int(length * 34)):
         i = rng.integers(len(pts))
         n = outward(i)
-        base = pts[i] + n * core * rng.uniform(0.65, 0.92)
+        base = pts[i] + n * skin * rng.uniform(0.65, 0.95)
         b = field(base, charges)
         b = b if np.dot(b, n) > 0 else -b
-        lean = n * 1.0 + b * 0.6 + np.array((0, 0, 0.55)) + noise3(rng) * 0.22
-        lean /= np.linalg.norm(lean)
-        reach = 0.07 + 0.24 * rng.random() ** 1.8 + (0.18 if rng.random() < 0.04 else 0.0)
-        reach *= 1.0 + 0.35 * np.clip((base[2] - 2.6) / 1.2, 0.0, 1.0)
-        reach *= 0.6 if ball else 1.0
-        # at the foot they lie out along the paper
+        lean = unit(n * 0.9 + b * 0.7 + np.array((0, 0, 0.35)) + noise3(rng) * 0.28)
+        reach = 0.10 + 0.42 * rng.random() ** 1.6
+        reach *= 1.0 + 0.25 * np.clip((base[2] - 2.6) / 1.2, 0.0, 1.0)
+        reach *= 0.7 if ball else 1.0
         low = np.clip((0.55 - base[2]) / 0.55, 0.0, 1.0)
-        reach *= 1.0 + 0.6 * low
-        tip = base + lean * reach
-        for _ in range(int(rng.integers(2, 6))):
-            p = base + noise3(rng) * 0.045
-            long = reach * rng.uniform(0.6, 1.08)
-            gone = 0.0
-            thick = rng.uniform(0.013, 0.021)
-            d = lean.copy()
-            while gone < long:
-                out = gone / long
-                r = thick * (1.0 - 0.6 * out) * rng.uniform(0.75, 1.25)
-                keep(p.copy(), d + noise3(rng) * 0.25, r, rng.uniform(1.8, 3.4), order(p[2], 0.35 + 0.65 * out))
-                step = r * 2.4
-                to = tip - p
-                d = d * 0.7 + to / (np.linalg.norm(to) + 1e-9) * 0.3 + noise3(rng) * 0.13 + np.array((0, 0, -0.30 * low))
-                d /= np.linalg.norm(d)
-                p = p + d * step
-                gone += step
+        reach *= 1.0 + 0.5 * low
+        tip = base + unit(lean + b * 0.45) * reach
+        for k in range(int(rng.integers(2, 6))):
+            root = base + noise3(rng) * 0.048
+            to = unit(tip - root)
+            needle(root, unit(to + noise3(rng) * 0.30), to, reach * (1.0 if k == 0 else rng.uniform(0.45, 0.9)),
+                   rng.uniform(0.0105, 0.0150) * (1.0 if k == 0 else 0.8), 0.35, 0.02 + 0.28 * low)
+    for _ in range(int(length * 75)):
+        i = rng.integers(len(pts))
+        n = outward(i)
+        base = pts[i] + n * skin * rng.uniform(0.8, 1.1)
+        b = field(base, charges)
+        b = b if np.dot(b, n) > 0 else -b
+        way = unit(n + b * 0.6 + noise3(rng) * 0.5)
+        needle(base, way, unit(way + b * 0.7), 0.05 + 0.19 * rng.random() ** 2, rng.uniform(0.0065, 0.0095), 0.3, 0.03)
+    # some have fallen and lie slanting on the rest
+    for _ in range(int(length * 34)):
+        i = rng.integers(len(pts))
+        n = outward(i)
+        base = pts[i] + n * skin * rng.uniform(0.9, 1.25)
+        way = np.cross(n, noise3(rng))
+        way = unit(way + np.array((0, 0, -0.5)))
+        needle(base, way, way, rng.uniform(0.06, 0.17), rng.uniform(0.008, 0.012), 0.2, 0.05)
+    # loose dust between the needles
+    for _ in range(int(length * 300)):
+        i = rng.integers(len(pts))
+        n = outward(i)
+        p = pts[i] + n * (skin + abs(rng.normal(0, 0.085))) + noise3(rng) * 0.02
+        keep(p, noise3(rng), rng.uniform(0.0035, 0.0075), rng.uniform(1.0, 2.0), order(p[2], 0.6))
     # the heap at each foot, running out onto the paper
     feet = []
     for line in lines:
@@ -322,13 +357,20 @@ def figure(lines, core, rng, ball=False):
             if z < 0.55 and all(abs(x - f) > 0.45 for f in feet):
                 feet.append(x)
     for x in feet:
-        for _ in range(1300):
+        for _ in range(2600):
             a = rng.uniform(0, math.tau)
-            far = abs(rng.normal(0, 0.24))
-            high = abs(rng.normal(0, 0.16)) * math.exp(-far * far / 0.12) * 1.6
-            p = np.array((x + math.cos(a) * far * 1.15, math.sin(a) * far * 0.8, high + 0.02))
-            d = np.array((math.cos(a), math.sin(a), 0.25 + 2.0 * high)) + noise3(rng) * 0.5
-            keep(p, d, rng.uniform(0.012, 0.024), rng.uniform(1.2, 2.8), float(rng.uniform(0.01, 0.08)))
+            far = abs(rng.normal(0, 0.22))
+            high = abs(rng.normal(0, 0.13)) * math.exp(-far * far / 0.12) * 1.6
+            p = np.array((x + math.cos(a) * far * 1.1, math.sin(a) * far * 0.8, high + 0.012))
+            d = np.array((math.cos(a), math.sin(a), 0.2 + 2.0 * high)) + noise3(rng) * 0.5
+            keep(p, d, rng.uniform(0.007, 0.015), rng.uniform(1.2, 2.8), float(rng.uniform(0.01, 0.08)))
+        for _ in range(110):
+            a = rng.uniform(0, math.tau)
+            out = np.array((math.cos(a), math.sin(a) * 0.8, 0.0))
+            base = np.array((x, 0.0, 0.03)) + out * rng.uniform(0.04, 0.24)
+            way = unit(out + np.array((0, 0, rng.uniform(0.05, 1.1))))
+            needle(base, way, unit(out + np.array((0, 0, 0.1))), rng.uniform(0.06, 0.28), rng.uniform(0.008, 0.012),
+                   0.02, 0.22)
     return g
 
 
@@ -336,7 +378,7 @@ def figure(lines, core, rng, ball=False):
 
 def trail_lines(rng):
     """Field lines over the paper from each figure's foot, as polylines of (x, y): y negative towards the eye."""
-    charges = [(np.array((x, 0.0)), 1.0) for x in L.FEET]
+    charges = [(np.array((x, 0.0)), 1.0 if i % 2 == 0 else -1.0) for i, x in enumerate(L.FEET)]
     charges += [(np.array((L.DISC[0], L.DISC[1])), -0.8)]
 
     def flow(p):
@@ -347,17 +389,18 @@ def trail_lines(rng):
         return b / (np.linalg.norm(b) + 1e-9)
 
     lines = []
-    for x in L.FEET:
-        for k in range(21):
-            a = math.pi * (0.98 + 1.04 * (k + rng.uniform(0.1, 0.9)) / 21.0)
-            p = np.array((x + 0.45 * math.cos(a), 0.3 * math.sin(a)))
+    for i, x in enumerate(L.FEET):
+        sense = 1.0 if i % 2 == 0 else -1.0
+        for k in range(48):
+            a = math.pi * (0.94 + 1.12 * (k + rng.uniform(0.1, 0.9)) / 48.0)
+            p = np.array((x + 0.42 * math.cos(a), 0.3 * math.sin(a)))
             line = [p.copy()]
-            long = int(rng.uniform(40, 200))
+            long = int(rng.uniform(25, 130))
             for n in range(long):
-                v = flow(p)
-                v = v + np.array((0.62, -0.42)) * min(n / 45.0, 1.0)
+                v = flow(p) * sense
+                v = v + np.array((0.34 * math.cos(a) + 0.34 * math.sin(n * 0.045 + i), -0.30)) * min(n / 55.0, 1.0)
                 p = p + 0.05 * v / np.linalg.norm(v)
-                if p[1] > 0.15 or p[1] < -11.0 or abs(p[0]) > 6.5:
+                if p[1] > 0.15 or p[1] < -11.0 or abs(p[0]) > 6.5 or min(abs(p - c).sum() for c, _ in charges[:4]) < 0.2:
                     break
                 line.append(p.copy())
             if len(line) > 14:
@@ -385,48 +428,54 @@ def paper_grains(rng):
         total = max(float(np.linalg.norm(np.diff(line, axis=0), axis=1).sum()), 0.1)
         gone = 0.0
         mark = float(n + 1) / 255.0 if n < 8 else 9.0 / 255.0
-        strength = 0.9 if n < 8 else rng.uniform(0.15, 0.7)
+        strength = 1.0 if n < 8 else rng.uniform(0.1, 0.85)
+        # single grains in a row, with gaps: close at the feet, breaking up further out
         for a, b in zip(line, line[1:]):
-            t = (b - a) / (np.linalg.norm(b - a) + 1e-9)
+            long = float(np.linalg.norm(b - a))
+            t = (b - a) / (long + 1e-9)
             across = np.array((-t[1], t[0]))
             s = gone / total
-            # heaped near the foot, thinning and breaking up further out
-            here = strength * (0.35 + 2.4 * math.exp(-gone / 1.3))
-            here *= 0.75 + 0.25 * math.sin(gone * 4.3 + n * 2.1) * math.sin(gone * 1.9 + n)
-            for _ in range(rng.poisson(here * 6.0)):
-                q = a + (b - a) * rng.random() + across * rng.normal(0, 0.007 + 0.010 * here)
-                r = rng.uniform(0.008, 0.015) * (1.0 + 0.6 * math.exp(-gone / 0.8))
-                up = max(rng.normal(0.05, 0.12), 0.0) * math.exp(-gone / 0.7)
-                d = (t[0] + rng.normal(0, 0.10), t[1] + rng.normal(0, 0.10), up * 4.0)
-                g.add((q[0], q[1], r * 0.7 + up * 0.5), d, r, rng.uniform(3.5, 7.0), min(s, 1.0), mark)
-            gone += float(np.linalg.norm(b - a))
-    # strays all over the sheet
-    for _ in range(11000):
-        x, y = rng.uniform(-6.0, 6.0), -11.0 * rng.random() ** 1.7 + 0.6
+            here = strength * (1.5 + 2.2 * math.exp(-gone / 1.0))
+            here *= max(0.0, 0.8 + 0.7 * math.sin(gone * 7.3 + n * 2.1) * math.sin(gone * 2.9 + n))
+            for _ in range(rng.poisson(here * 2.1)):
+                q = a + (b - a) * rng.random() + across * rng.normal(0, 0.005 + 0.006 * here)
+                r = rng.uniform(0.008, 0.018) * (1.0 + 0.3 * math.exp(-gone / 0.8))
+                up = max(rng.normal(0.02, 0.08), 0.0) * math.exp(-gone / 0.6)
+                d = (t[0] + rng.normal(0, 0.18), t[1] + rng.normal(0, 0.18), up * 4.0)
+                g.add((q[0], q[1], r * 0.7 + up * 0.5), d, r, rng.uniform(1.6, 3.6), min(s, 1.0), mark)
+            gone += long
+    # behind the figures the dust thins away unevenly, so the sheet has no far edge
+    for _ in range(5000):
+        x, y = rng.uniform(-6.0, 6.0), abs(rng.normal(0, 0.9))
         r = rng.uniform(0.004, 0.011)
+        g.add((x, y, r), (rng.normal(), rng.normal(), 0.0), r, rng.uniform(1.0, 2.6), 0.0, 10.0 / 255.0)
+    # strays all over the sheet
+    for _ in range(4500):
+        x, y = rng.uniform(-6.0, 6.0), -11.0 * rng.random() ** 1.5 + 0.1
+        r = rng.uniform(0.003, 0.0085)
         g.add((x, y, r), (rng.normal(), rng.normal(), 0.0), r, rng.uniform(1.0, 3.0), 0.0, 10.0 / 255.0)
     # the three small tufts, each on a magnet of its own under the sheet: the ones that glow for an ask
     for x, y, size in L.TUFTS:
-        for _ in range(int(200 * size / 0.3)):
+        for _ in range(int(340 * size / 0.3)):
             a = rng.uniform(0, math.tau)
             up = rng.random()
             d = np.array((math.cos(a) * (1.0 - 0.6 * up), math.sin(a) * (1.0 - 0.6 * up), up * 1.3 + 0.15))
             d /= np.linalg.norm(d)
             p = np.array((x, y, 0.02)) + np.array((d[0], d[1], 0)) * size * 0.15
-            long = size * rng.uniform(0.45, 1.0)
+            long = size * rng.uniform(0.2, 1.0)
             gone = 0.0
             while gone < long:
-                r = 0.030 * (1.0 - 0.65 * gone / long)
-                g.add(p.copy(), d + noise3(rng) * 0.3, r, rng.uniform(1.6, 2.8), 0.0, 1.0)
-                p = p + d * r * 2.2
-                gone += r * 2.2
+                r = 0.021 * (1.0 - 0.65 * gone / long)
+                g.add(p.copy(), d + noise3(rng) * 0.3, r, rng.uniform(2.0, 3.2), 0.0, 1.0)
+                p = p + d * r * 3.0
+                gone += r * 3.0
     return g
 
 
 def disc():
     """The worn disc magnet Bloody stands on."""
     x, y, radius, high = L.DISC
-    bev = 0.07
+    bev = 0.075
     profile = [(0.001, 0.0), (radius - bev, 0.0), (radius, bev), (radius, high - bev), (radius - bev, high),
                (radius * 0.55, high + 0.005), (0.001, high)]
     n = 96
@@ -445,6 +494,21 @@ def disc():
     me = bpy.data.meshes.new('disc')
     me.from_pydata(verts, [], faces)
     me.materials.append(disc_metal())
+    rim = disc_metal()
+    rim.name = 'rim'
+    b = rim.node_tree.nodes['Principled BSDF']
+    for link in list(rim.node_tree.links):
+        if link.to_node == b and link.to_socket.name in ('Base Color', 'Roughness'):
+            rim.node_tree.links.remove(link)
+    b.inputs['Base Color'].default_value = (0.85, 0.80, 0.72, 1)
+    b.inputs['Roughness'].default_value = 0.22
+    b.inputs['Emission Color'].default_value = (0.9, 0.7, 0.5, 1)
+    b.inputs['Emission Strength'].default_value = 0.09
+    me.materials.append(rim)
+    for i, face in enumerate(me.polygons):
+        # the profile's third step from each end: the chamfers
+        if i % (m - 1) == 3:
+            face.material_index = 1
     ob = bpy.data.objects.new('disc', me)
     scene.collection.objects.link(ob)
     return ob
@@ -553,7 +617,7 @@ def shoot_figure(name, lines, ball):
     clear()
     rng = np.random.default_rng(100 + (10 if ball else int(name[1:])))
     ob = figure(lines, L.CORE * (1.3 if ball else 1.0), rng, ball).build(name, rng, STEEL)
-    frame(540 - L.CELL_W / 2, L.CELL_TOP, L.CELL_W, L.CELL_H, L.STOP)
+    frame(540 - L.CELL_W / 2, L.CELL_TOP, L.CELL_W, L.CELL_H, L.STOP * 0.6)
     catch = floor(paper(), True)
     background.inputs['Strength'].default_value = 0.06
     fill = sun('fill', (0.15, -1.0, 0.45), (0.85, 0.86, 0.9), 0.35, 30)
@@ -576,11 +640,11 @@ def shoot_ground():
     grains = paper_grains(rng).build('paper_grains', rng, STEEL)
     sheet = floor(paper(), False)
     magnet = disc()
-    frame(0, L.GROUND_TOP, 1080, L.GROUND_H, L.STOP * 0.28)
+    frame(0, L.GROUND_TOP, 1080, L.GROUND_H, L.STOP * 0.24)
     background.inputs['Strength'].default_value = 0.01
-    sun('rim', (0.5, 0.8, 0.45), (0.82, 0.86, 1.0), 0.25, 8)
+    sun('rim', (0.55, 0.75, 0.40), (0.95, 0.90, 0.85), 0.7, 6)
     for tag, at in (('a', (-7.5, -1.6, 2.4)), ('b', (-7.0, -4.6, 3.2))):
-        key = area('key', at, (-0.6, -2.4, 0.0), 1.1, WARM, 1900.0)
+        key = area('key', at, (-0.6, -2.4, 0.0), 1.1, WARM, 2600.0)
         fill = area('soft', (-3.5, -9.0, 6.0), (0.0, -2.5, 0.0), 6.0, (1.0, 0.86, 0.72), 190.0)
         render(f'ground_{tag}')
         bpy.data.objects.remove(key)
