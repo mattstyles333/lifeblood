@@ -49,7 +49,7 @@ void main() {
         float rim = smoothstep(0.35, 0.95, rr) * pow(max(dot(n / max(rr, 1e-4), normalize(vec2(-0.7, 0.5))), 0.0), 2.0);
         vec2 g = n - vec2(-0.38 + 0.25 * t, -0.40);
         col = sunny * (0.10 + 0.55 * rim) + vec3(1.0, 0.9, 0.72) * exp(-dot(g, g) / 0.10) * 0.9;
-        col *= cover * (0.25 + 0.75 * light) * (kind == 1 || kind == 2 ? 1.3 : 0.75);
+        col *= cover * (0.45 + 0.75 * light) * (kind == 1 || kind == 2 ? 1.3 : 1.05);
         alpha = cover * 0.3;
     } else {
         vec2 uv = place / (2.6 * r) + 0.5;
@@ -66,7 +66,7 @@ void main() {
             if (DAY > 0.0) body = mix(body, cell(1, v, uv, wide_px), DAY);
             float sun = dot(cell(2, v, uv, wide_px).rgb, tilt);
             bool figure = kind == 1 || kind == 2 || kind == 5;
-            float gain = (figure ? 1.22 : 0.55 + 0.5 * light) * (0.82 + 0.3 * fract(own * 5.0));
+            float gain = (figure ? 1.32 : 0.55 + 0.5 * light) * (0.82 + 0.3 * fract(own * 5.0));
             // each holds its own amber: a third nearly clear, half as much in half, a third full; figures hold the best
             float kin = fract(own * 31.0);
             float amber = kin < 0.34 ? 0.18 : kin < 0.67 ? 0.5 : 1.0;
@@ -75,13 +75,21 @@ void main() {
             if (figure && kin > 0.93) col *= 1.3;
             col += mix(SUN, vec3(1.0, 0.95, 0.84), smoothstep(0.45, 0.95, sun)) * sun * (figure ? 1.1 : 0.5 + 0.5 * light) * mix(1.0, 0.8, DAY);
             alpha = body.a * (figure ? 0.92 : 0.8);
+            vec2 n = place / r;
+            float rr = length(n);
+            float clear_ = 1.0 - DAY * 0.55 * (1.0 - smoothstep(0.35, 0.95, rr));
+            col *= clear_;
+            alpha *= clear_;
+            // past the water only a trace of the thread: the web draws its own
+            float out_ = 1.0 - 0.85 * smoothstep(1.02, 1.18, rr);
+            col *= out_;
+            alpha *= out_;
             if (figure) {
-                // the rim the whole chain reads by, on the sun's side and under it
-                vec2 n = place / r;
-                float rr = length(n);
-                float rim = smoothstep(0.62, 0.88, rr) * (1.0 - smoothstep(0.93, 1.04, rr));
-                float side = 0.25 + 0.75 * max(dot(n / max(rr, 1e-4), normalize(vec2(-0.72, 0.62))), 0.0);
-                col += sunny * rim * side * 0.42 * body.a;
+                // the rim the whole chain reads by, on the sun's side, and the light gathered along the foot
+                float rim = smoothstep(0.66, 0.90, rr) * (1.0 - smoothstep(0.92, 1.03, rr));
+                vec2 dir = n / max(rr, 1e-4);
+                float side = 0.2 + 0.8 * pow(max(dot(dir, normalize(vec2(-0.72, 0.62))), 0.0), 2.0) + 0.7 * pow(max(dir.y, 0.0), 3.0);
+                col += mix(sunny, vec3(1.0, 0.9, 0.72), max(dir.y, 0.0)) * rim * side * 0.6 * body.a;
             }
             if (kind == 5 && lay.w > 0.0) {
                 float beat = CALM > 0.5 ? 1.0 : 0.82 + 0.18 * sin(SECONDS * 3.0);
@@ -92,14 +100,15 @@ void main() {
         }
     }
     // the brightest star, as through a lens
-    if ((kind == 1 || kind == 5) && r > 15.0 && fract(own * 13.0) > 0.86) {
+    if ((kind == 1 || kind == 5) && r > 13.0 && fract(own * 13.0) > 0.86) {
         vec2 g = place / r - vec2(-0.38 + 0.12 * t, -0.44);
         vec2 g45 = vec2(g.x + g.y, g.x - g.y) * 0.707;
         float rays = exp(-abs(g.x) * 30.0 - abs(g.y) * 2.6) + exp(-abs(g.y) * 30.0 - abs(g.x) * 2.6)
             + 0.45 * (exp(-abs(g45.x) * 30.0 - abs(g45.y) * 4.0) + exp(-abs(g45.y) * 30.0 - abs(g45.x) * 4.0));
         float fade = clamp((1.3 - length(place) / r) * 3.0, 0.0, 1.0);
         vec3 tint = kind == 5 && lay.w > 0.0 ? vec3(0.8, 0.02, 0.01) : mix(sunny, vec3(1.0), 0.4);
-        col += tint * (exp(-dot(g, g) * 18.0) * 0.45 + rays * 0.8) * fade;
+        col += tint * (exp(-dot(g, g) * 14.0) * 0.9 + rays * 1.2) * fade
+            + vec3(1.0, 0.52, 0.14) * exp(-dot(g, g) * 3.0) * 0.7 * fade;
     }
     colour = vec4(col * show * SHOWN * hush, alpha * show * SHOWN * hush);
 }
