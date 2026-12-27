@@ -386,6 +386,35 @@ static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_
     return ok;
 }
 
+// Where the art of the theme in use is kept decoded: beside the pipelines.
+static bool art_key(const Gpu *g, uint32_t kind, uint32_t set, char *path, size_t room, BakedKey *key) {
+    const StagePlan *plan = &g->stages[kind - SCENE_STRAND].plan;
+    const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
+    *key = (BakedKey){ .kind = kind, .set = set, .w = plan->tex_w, .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
+    return g->cache_path && g->cache_path[0] && gpu_build(key->build)
+        && (size_t)snprintf(path, room, "%s.art", g->cache_path) < room;
+}
+
+void stage_keep(Gpu *g, uint32_t kind) {
+    if (g->bedside || kind >= SCENE_KINDS) return; // the screen saver may wear another theme: the home's is the one kept
+    const bool staged = kind >= SCENE_STRAND && KINDS[kind - SCENE_STRAND].art;
+    if (staged && !g->stages[kind - SCENE_STRAND].ready) return;
+    const uint32_t set = staged ? g->stages[kind - SCENE_STRAND].set : 0;
+    const uint32_t now = 1 + kind * 2 + set;
+    if (g->kept == now) return;
+    char path[600];
+    BakedKey key = { 0 };
+    if (staged) {
+        if (!art_key(g, kind, set, path, sizeof(path), &key)) return;
+        baked_keep(path, &key, KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size);
+    } else { // nothing of this theme is kept, and the last one's goes
+        if (!g->cache_path || !g->cache_path[0] || (size_t)snprintf(path, sizeof(path), "%s.art", g->cache_path) >= sizeof(path))
+            return;
+        baked_keep(path, &key, NULL, 0);
+    }
+    g->kept = now;
+}
+
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
 // written: on a phone it is slow to read.
 static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
@@ -417,9 +446,15 @@ static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
     if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
         s->set = g->daylight;
         bool whole = false;
-        if (top > plan->tex_h || !baked_load_part(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
+        char path[600];
+        BakedKey key;
+        if (!s->strips && art_key(g, kind, s->set, path, sizeof(path), &key)) {
+            whole = baked_kept_read(path, &key, to + offsets[1] + (size_t)top * plan->tex_w * 4);
+            if (!whole) g->kept = 0; // gone, cleared or another's: written again
+        }
+        if (top > plan->tex_h || (!whole && !baked_load_part(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
                 s->set, to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top, &s->strips,
-                yields && !g->offscreen ? &scene_hurry : NULL, &whole))
+                yields && !g->offscreen ? &scene_hurry : NULL, &whole)))
             return false;
         if (!whole) return true; // stopped: goes on from here
         s->baked_whole = true;

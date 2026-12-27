@@ -3,10 +3,17 @@
 // each byte less the one four before it, is read as well: it has no mark in front.
 #define _GNU_SOURCE // pthread_setname_np
 #include "baked.h"
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <time.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -95,26 +102,34 @@ static void *helper(void *arg) {
     return work(arg);
 }
 
-static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t first, uint32_t h,
-    bool alone, uint64_t *done, const atomic_uint *stop, bool *whole) {
+// The strips of `set` among the rows from `first` to `h`, their tops counted from `first`.
+static bool strips_of(const uint8_t *packed, size_t size, uint32_t set, uint32_t first, uint32_t h, bool alone, Job *job) {
     Table t;
     if (!table_of(packed, size, &t)) return false;
     size_t at = t.start + (size_t)t.count * t.step;
-    Job job = { .w = w, .to = to, .webp = t.webp };
-    atomic_init(&job.next, 0);
-    atomic_init(&job.failed, false);
-    job.stop = stop;
-    atomic_init(&job.done, done ? *done : 0);
+    job->webp = t.webp;
+    job->count = 0;
     for (uint32_t i = 0; i < t.count; i++) {
         uint32_t head[5] = { 0 };
         memcpy(head, packed + t.start + (size_t)i * t.step, t.step);
         if (head[3] > size - at) return false;
         if (head[0] == set || (head[0] == BOTH && !alone)) {
             if (head[1] < first || head[1] > h || head[2] > h - head[1]) return false;
-            job.strips[job.count++] = (Strip){ packed + at, head[0], head[1] - first, head[2], head[3], head[4] };
+            job->strips[job->count++] = (Strip){ packed + at, head[0], head[1] - first, head[2], head[3], head[4] };
         }
         at += head[3];
     }
+    return true;
+}
+
+static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t first, uint32_t h,
+    bool alone, uint64_t *done, const atomic_uint *stop, bool *whole) {
+    Job job = { .w = w, .to = to };
+    if (!strips_of(packed, size, set, first, h, alone, &job)) return false;
+    atomic_init(&job.next, 0);
+    atomic_init(&job.failed, false);
+    job.stop = stop;
+    atomic_init(&job.done, done ? *done : 0);
     const long cores = sysconf(_SC_NPROCESSORS_ONLN);
     pthread_t others[MOST_THREADS - 1];
     uint32_t started = 0;
@@ -153,4 +168,166 @@ uint32_t baked_differs(const uint8_t *packed, size_t size, uint32_t *top) {
         if (head[1] + head[2] > end) end = head[1] + head[2];
     }
     return end;
+}
+
+#define KEPT_MARK 0x3141504fu    // "OPA1"
+#define KEPT_MOST (40u << 20)    // bytes of art a file may hold
+#define KEPT_ROOM (512ull << 20) // free space below which nothing is written
+enum { KEPT_AFTER_MS = 3000, KEPT_PATH = 600 };
+
+typedef struct KeptHead {
+    uint32_t mark;
+    BakedKey key;
+} KeptHead;
+
+static size_t kept_bytes(const BakedKey *key) { return (size_t)key->w * key->rows * 4; }
+
+// The file, open and at its first byte of art, when it is whole and holds `key`'s art; else -1.
+static int kept_open(const char *path, const BakedKey *key) {
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    const KeptHead want = { KEPT_MARK, *key };
+    KeptHead got;
+    struct stat file;
+    if (fstat(fd, &file) == 0 && (uint64_t)file.st_size == sizeof(got) + (uint64_t)kept_bytes(key)
+        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got) && memcmp(&got, &want, sizeof(got)) == 0) return fd;
+    close(fd);
+    return -1;
+}
+
+bool baked_kept_read(const char *path, const BakedKey *key, uint8_t *to) {
+    const int fd = kept_open(path, key);
+    if (fd < 0) return false;
+    posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+    size_t left = kept_bytes(key);
+    while (left) {
+        const ssize_t got = read(fd, to, left);
+        if (got <= 0) break;
+        to += got;
+        left -= (size_t)got;
+    }
+    close(fd);
+    return !left;
+}
+
+// What is wanted of the file now. One writer at a time takes it up.
+static struct {
+    pthread_mutex_t lock;
+    char path[KEPT_PATH];
+    BakedKey key;
+    const uint8_t *packed;
+    size_t size;
+    atomic_uint turn; // goes up with each wish
+    bool writing;
+} wish = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+static bool put(int fd, const void *from, size_t size, size_t at) {
+    const uint8_t *p = from;
+    while (size) {
+        const ssize_t done = pwrite(fd, p, size, (off_t)at);
+        if (done <= 0) return false;
+        p += done;
+        at += (size_t)done;
+        size -= (size_t)done;
+    }
+    return true;
+}
+
+// The art, unpacked anew a strip at a time, so that no second copy of it is ever held.
+static bool kept_fill(int fd, const BakedKey *key, const uint8_t *packed, size_t size, uint32_t turn) {
+    Job job = { 0 };
+    if (!strips_of(packed, size, key->set, 0, key->rows, false, &job) || !job.webp) return false;
+    const KeptHead head = { KEPT_MARK, *key };
+    if (!put(fd, &head, sizeof(head), 0)) return false;
+    const size_t row = (size_t)key->w * 4;
+    uint32_t rows = 0;
+    for (uint32_t i = 0; i < job.count; i++) {
+        if (atomic_load(&wish.turn) != turn) return false;
+        Strip s = job.strips[i];
+        const size_t at = sizeof(head) + s.top * row;
+        s.top = 0;
+        uint8_t *strip = malloc(s.rows * row);
+        const bool ok = strip && unpack(&s, strip, key->w) && put(fd, strip, s.rows * row, at);
+        free(strip);
+        if (!ok) return false;
+        rows += s.rows;
+    }
+    return rows == key->rows;
+}
+
+// Written beside the file and moved over it once it is on flash, so the file is never half written. The lock on the one
+// beside keeps two processes from writing it at once.
+static void kept_write(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint32_t turn) {
+    char beside[KEPT_PATH + 8];
+    snprintf(beside, sizeof(beside), "%s.new", path);
+    if (!packed || !kept_bytes(key) || kept_bytes(key) > KEPT_MOST) {
+        unlink(path);
+        unlink(beside);
+        return;
+    }
+    const int fd = open(beside, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    struct stat held, named;
+    // Another writer has it, or it was moved over the file between the open and the lock.
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0 || fstat(fd, &held) != 0 || stat(beside, &named) != 0
+        || held.st_ino != named.st_ino) {
+        close(fd);
+        return;
+    }
+    const int there = kept_open(path, key);
+    if (there >= 0) {
+        close(there);
+        unlink(beside);
+        close(fd);
+        return;
+    }
+    unlink(path); // another theme's: never two on flash
+    struct statvfs room;
+    const bool ok = ftruncate(fd, 0) == 0 && fstatvfs(fd, &room) == 0
+        && (uint64_t)room.f_bavail * room.f_frsize >= KEPT_ROOM + kept_bytes(key)
+        && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
+    if (!ok || rename(beside, path) != 0) unlink(beside);
+    close(fd);
+}
+
+static void *kept_work(void *unused) {
+    (void)unused;
+    pthread_setname_np(pthread_self(), "scene-keep");
+    setpriority(PRIO_PROCESS, (id_t)gettid(), 10);
+    for (;;) {
+        const uint32_t turn = atomic_load(&wish.turn);
+        // Looking through the themes writes nothing: only one that stays is kept.
+        for (int ms = 0; ms < KEPT_AFTER_MS && atomic_load(&wish.turn) == turn; ms += 100)
+            nanosleep(&(struct timespec){ .tv_nsec = 100000000 }, NULL);
+        char path[KEPT_PATH];
+        pthread_mutex_lock(&wish.lock);
+        const bool stands = atomic_load(&wish.turn) == turn;
+        const BakedKey key = wish.key;
+        const uint8_t *packed = wish.packed;
+        const size_t size = wish.size;
+        memcpy(path, wish.path, sizeof(path));
+        pthread_mutex_unlock(&wish.lock);
+        if (stands) kept_write(path, &key, packed, size, turn);
+        pthread_mutex_lock(&wish.lock);
+        const bool done = atomic_load(&wish.turn) == turn;
+        if (done) wish.writing = false;
+        pthread_mutex_unlock(&wish.lock);
+        if (done) return NULL;
+    }
+}
+
+void baked_keep(const char *path, const BakedKey *key, const uint8_t *packed, size_t size) {
+    if (strlen(path) >= sizeof(wish.path)) return;
+    pthread_mutex_lock(&wish.lock);
+    strcpy(wish.path, path);
+    wish.key = *key;
+    wish.packed = packed;
+    wish.size = size;
+    atomic_fetch_add(&wish.turn, 1);
+    pthread_t thread;
+    if (!wish.writing && pthread_create(&thread, NULL, kept_work, NULL) == 0) {
+        pthread_detach(thread);
+        wish.writing = true;
+    }
+    pthread_mutex_unlock(&wish.lock);
 }

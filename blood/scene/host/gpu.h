@@ -284,6 +284,7 @@ typedef struct Gpu {
     Pass passes[FLAT + 1];
 
     VkPipelineCache cache;
+    uint32_t kept;           // what the art file was last asked to hold; 0: nothing asked
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
     uint64_t now_ns;         // of the tick being drawn
@@ -338,6 +339,10 @@ void gpu_image_close(Gpu *gpu, Image *image);
 bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
 // The art of every kind but `kind` idle this long. With `keep_ns`, the one left last stays for KEEP_NS from when it was on
 // show, while all the GPU holds is within KEEP_BYTES. 0 keeps none.
+// Has the art of the theme on show kept decoded for a later start (baked.h), and nothing else of its kind.
+void stage_keep(Gpu *gpu, uint32_t kind);
+// What tells this install of the library from another. False when it can't be told.
+bool gpu_build(uint32_t out[3]);
 void stage_drop_unused(Gpu *gpu, uint32_t kind, uint32_t idle, uint64_t keep_ns);
 // The next piece of its mesh and textures, until `ready`. With `yields`, gives up between strips when hurried, which is no
 // failure: what was made is kept.

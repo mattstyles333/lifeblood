@@ -45,16 +45,17 @@ vec4 art(vec2 texel) { return textureLod(baked, texel / ART_SIZE, 0.0); }
 float wire(int d, vec2 q) {
     vec2 in_cell = q + 0.5 * ATLAS_CELL;
     if (d > 9 || any(lessThan(in_cell, vec2(0.5))) || any(greaterThan(in_cell, ATLAS_CELL - 0.5))) return DIST_MOST;
-    float v = textureLod(atlas, vec2((float(d) * ATLAS_CELL.x + in_cell.x) / (10.0 * ATLAS_CELL.x), in_cell.y / ATLAS_CELL.y), 0.0).r;
+    float v = textureLod(atlas, vec2((float(d) * ATLAS_CELL.x + in_cell.x) / (10.0 * ATLAS_CELL.x), in_cell.y / NEAR_ATLAS.y), 0.0).r;
     return v * v * DIST_MOST;
 }
 
-// The figures whose wire can show at `from` a tube's middle (nixie_near.glsl), a bit each.
+// The figures whose wire can show at `from` a tube's middle (nixie_near.glsl), a bit each by place in STACK.
 uint figures_near(vec2 from) {
     ivec2 cell = ivec2(floor((from - NEAR_FROM) / NEAR_CELL));
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, NEAR_SIZE))) return 0u;
-    int at = cell.y * NEAR_SIZE.x + cell.x;
-    return (NEAR[at / 12][(at / 3) % 4] >> uint(10 * (at % 3))) & 1023u;
+    // one gather between the texel and its right-hand neighbour: .w the low byte, .x the high bits under it
+    vec4 four = textureGather(atlas, vec2(float(cell.y * NEAR_SIZE.x + cell.x) + 1.0, NEAR_ATLAS.y - 1.0) / NEAR_ATLAS);
+    return uint(four.w * 255.0 + 0.5) | uint(four.x * 255.0 + 0.5) << 8;
 }
 
 // The glow about a lit wire: a hot thread, the orange sheath three or four wires wide, and a little further.
@@ -211,12 +212,15 @@ void main() {
         c += vec3(1.0, 0.16, 0.01) * in_cup * (0.010 * glow + 0.030 * close);
 
         // the ten cathodes, back to front
-        uint near = figures_near(p - home);
+        uint shown = figures_near(p - home);
+        for (int k = 0; k < 10; k++)
+            if ((STACK[k] == now && i_now > 0.0) || (STACK[k] == before && i_before > 0.0)) shown |= 1u << uint(k);
+        // only the lit ones and those whose wire can show here, back to front (bit k is STACK[k])
         for (int k = 0; k < 10; k++) {
+            if ((shown >> uint(k)) == 0u) break;
+            k += findLSB(shown >> uint(k));
             int d = STACK[k];
             float level = (d == now ? i_now : 0.0) + (d == before ? i_before : 0.0);
-            // A cold wire shows only as wire: skip it unread where it can't.
-            if (level <= 0.0 && (near & (1u << uint(d))) == 0u) continue;
             float y = -40.0 + 8.6 * float(9 - k);
             vec2 q = p - vec2(cx, DIGIT_V - y * TILT_SIN) + lean * vec2(y * 0.075, y * 0.05);
             float dist = wire(d, q);

@@ -11,7 +11,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <zlib.h>
 
 #include "glass.h"
 #include "flat_spv.h"
@@ -644,20 +643,27 @@ static bool cache_hand(const char *path, CacheHeader header, uint8_t *data, size
 // pipelines. It is told apart by the file this code was loaded from, which every install replaces.
 #define LAND_MAGIC 0x314D504Fu // "OPM1"
 
-static bool land_header(const Gpu *g, CacheHeader *h) {
+bool gpu_build(uint32_t out[3]) {
     Dl_info self;
     struct stat file;
     char from[512];
-    if (!dladdr((const void *)&land_header, &self) || self.dli_fname == NULL || strlen(self.dli_fname) >= sizeof(from))
+    if (!dladdr((const void *)&gpu_build, &self) || self.dli_fname == NULL || strlen(self.dli_fname) >= sizeof(from))
         return false;
     strcpy(from, self.dli_fname);
     char *inside = strstr(from, "!/"); // a library loaded straight out of its APK
     if (inside) *inside = '\0';
     if (stat(from, &file) != 0) return false;
-    *h = (CacheHeader){ .magic = LAND_MAGIC, .vendor = g->seed, .device = (uint32_t)file.st_mtime,
-        .driver = (uint32_t)file.st_size };
-    const uint32_t named = checksum((const uint8_t *)self.dli_fname, strlen(self.dli_fname));
-    memcpy(h->uuid, &named, sizeof(named));
+    out[0] = (uint32_t)file.st_mtime;
+    out[1] = (uint32_t)file.st_size;
+    out[2] = checksum((const uint8_t *)self.dli_fname, strlen(self.dli_fname));
+    return true;
+}
+
+static bool land_header(const Gpu *g, CacheHeader *h) {
+    uint32_t build[3];
+    if (!gpu_build(build)) return false;
+    *h = (CacheHeader){ .magic = LAND_MAGIC, .vendor = g->seed, .device = build[0], .driver = build[1] };
+    memcpy(h->uuid, &build[2], sizeof(build[2]));
     return true;
 }
 
