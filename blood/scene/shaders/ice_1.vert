@@ -40,9 +40,9 @@ void main() {
         float life = fract(float(n) / 40.0 + time * 0.035 + 0.37 * float(k));
         vec2 top = vec2(k == 0 ? 250.0 : k == 1 ? 640.0 : k == 2 ? 90.0 : 470.0, 1190.0 + 70.0 * float(k % 2));
         u.depth = 1.0 - life;
-        u.r = (2.5 + 7.0 * life * life + 3.0 * seed) * smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.93, 1.0, life));
+        u.r = (4.0 + 12.0 * life * life + 4.0 * seed) * smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.93, 1.0, life));
         u.variant = int(seed * 48.0);
-        u.bright = 0.35 + 0.5 * seed;
+        u.bright = 0.75 + 0.25 * seed;
         at = top + vec2(sin(life * 23.0 + float(k)) * 7.0 + (seed - 0.5) * 9.0, FALL * 1.4 * u.depth);
     } else if (group == 0) {
         u = bubble(11, i);

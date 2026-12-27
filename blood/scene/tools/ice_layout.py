@@ -68,9 +68,9 @@ def face(n):
     got = []
     # many small ones make the body; medium ones over them; a few large ones, five to eight times a small one
     for want, lo, hi, over, edge, mid, a, b in (
-            (520, 3.0, 6.0, 0.55, 0.45, 16.0, 0.42, 0.75),
-            (90, 8.0, 14.0, 0.62, 0.75, 20.0, 0.42, 0.72),
-            (7, 19.0, 27.0, 0.90, 0.72, 0.0, 0.50, 0.70),
+            (330, 2.6, 5.5, 0.62, 0.45, 16.0, 0.40, 0.70),
+            (55, 8.0, 14.0, 0.72, 0.75, 20.0, 0.55, 0.82),
+            (11, 18.0, 27.0, 0.80, 0.70, 0.0, 0.66, 0.90),
             (200, 1.4, 2.8, 0.8, 0.2, 0.0, 0.4, 0.9)):
         for x, y, r in scatter(rng, sdf, box, max(int(want * few), 1), lo, hi, [], over, edge, mid):
             got.append((x, y, r, rng.uniform(a, b)))

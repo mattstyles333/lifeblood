@@ -32,7 +32,7 @@ def figure_bubbles(n):
     front = face(n)
     # below it, columns: the same seep let go a bubble at a time, out of its lower strokes
     deep = []
-    seeds = scatter(rng, sdf, ((-100.0, 100.0), (top * 0.45, top)), 3 if n == 10 else 9, 6.0, 18.0, [], 1.3, 0.8)
+    seeds = scatter(rng, sdf, ((-100.0, 100.0), (top * 0.45, top)), 0 if n == 10 else 9, 6.0, 18.0, [], 1.3, 0.8)
     for x, y, r in seeds:
         d, most = rng.uniform(0.2, 0.36), rng.uniform(0.45, 1.0)
         while d < most and len(deep) < DEEP:

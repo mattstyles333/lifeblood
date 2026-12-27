@@ -80,13 +80,13 @@ def material():
         L(b, n.inputs[1])
         return n.outputs[0]
 
-    L(times(times(sep.outputs['Red'], tex(0.09, 0.78, 1.18)), tex(0.33, 0.82, 1.16)), col.inputs[0])
+    L(times(times(sep.outputs['Red'], tex(0.07, 0.88, 1.1)), tex(0.55, 0.9, 1.09)), col.inputs[0])
     L(sep.outputs['Green'], col.inputs[1])
     em = N('ShaderNodeEmission')
     L(col.outputs[0], em.inputs['Color'])
     clear = N('ShaderNodeBsdfTransparent')
     mix = N('ShaderNodeMixShader')
-    L(times(sep.outputs['Blue'], tex(0.11, 0.62, 1.15)), mix.inputs[0])
+    L(times(sep.outputs['Blue'], tex(0.07, 0.82, 1.14)), mix.inputs[0])
     L(clear.outputs[0], mix.inputs[1])
     L(em.outputs[0], mix.inputs[2])
     out = N('ShaderNodeOutputMaterial')
@@ -103,7 +103,7 @@ def disc(s, mat, name, x, y, z, r, milky, seed, squash=SQUASH):
             a, d = rng.uniform(0, math.tau), rng.uniform(0.5, 0.75)
             lobes.append((math.cos(a) * d, math.sin(a) * d, rng.uniform(0.45, 0.65)))
     off = Vector((rng.uniform(-50, 50), rng.uniform(-50, 50), 0))
-    wobble = rng.uniform(0.04, 0.13 if name[0] == 'd' else 0.07)
+    wobble = rng.uniform(0.02, 0.06 if name[0] == 'd' else 0.03)
 
     def edge(th):
         c, q = math.cos(th), math.sin(th)
@@ -117,19 +117,19 @@ def disc(s, mat, name, x, y, z, r, milky, seed, squash=SQUASH):
 
     rings = (0.0, 0.45, 0.72, 0.84, 0.91, 0.96, 1.0)
     # across the disc: (white, cover), then the rim on the sun's side and the thin far edge
-    body = {0.0: (0.66, 0.92), 0.45: (0.68, 0.95), 0.72: (0.72, 1.0), 0.84: (0.76, 1.0), 0.91: (0.82, 1.0),
-            0.96: (0.82, 0.85), 1.0: (0.7, 0.0)}
+    body = {0.0: (0.80, 1.0), 0.45: (0.80, 1.0), 0.72: (0.79, 1.0), 0.84: (0.78, 1.0), 0.91: (0.77, 1.0),
+            0.96: (0.80, 0.96), 1.0: (0.74, 0.0)}
     hl = rng.uniform(0, math.tau)
-    n = 56
+    n = 64
     verts, faces, lit = [(x, y, z)], [], []
 
     def shade(rho, th):
         white, cover = body[rho]
         toward = math.cos(th) * SUN.x + math.sin(th) * SUN.y
         rim = max(toward, 0.0) ** 2 if rho >= 0.84 else 0.0
-        white *= 1.0 + 0.10 * toward * rho + 0.07 * math.cos(th - hl) * rho
+        white *= 1.0 + 0.05 * toward * rho + 0.03 * math.cos(th - hl) * rho
         if rho >= 0.91:
-            white += 0.28 * rim + 0.05 * max(-toward, 0.0)
+            white += 0.2 * rim
         return (min(white * (0.82 + 0.28 * milky), 1.0), rim * (0.9 if rho >= 0.91 else 0.35),
                 min(cover * (milky + 0.25 * rim), 1.0), 1.0)
 
