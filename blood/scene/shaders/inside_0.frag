@@ -335,15 +335,19 @@ void main() {
               + vec3(0.004, 0.012, 0.010) * coat + vec3(0.010, 0.004, 0.014) * smoothstep(0.9, 0.3, r) * (1.0 - coat)) * edge;
     }
 
-    // out into true black where the lamp's light ends: further down under the lamp and on what stands up, never level
+    // out into true black where the lamp's light ends: further down under the lamp and on what stands up, never level.
+    // By day the parts are lit too evenly for that (it cuts them into patches): one long smooth fall instead, over
+    // before the baked window ends.
     float board = geo.a;
     float fade = 1.0;
-    if (p.y > 690.0) {
-    float edge = 940.0 + 80.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
-               + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + height * 0.7;
-    fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
-    float glint = 1.0 - smoothstep(edge + 10.0, edge + 130.0, p.y);
-    fade = mix(fade, glint, 0.30 * smoothstep(0.10, 0.45, dot(c, LUMA)));
+    if (DAY != 0) {
+        fade = pow(1.0 - smoothstep(800.0, 1190.0, p.y), 1.6);
+    } else if (p.y > 690.0) {
+        float edge = 940.0 + 80.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
+                   + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + height * 0.7;
+        fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
+        float glint = 1.0 - smoothstep(edge + 10.0, edge + 130.0, p.y);
+        fade = mix(fade, glint, 0.30 * smoothstep(0.10, 0.45, dot(c, LUMA)));
     }
     if (DAY == 0) {
         // one lamp: the light dies away toward the right (the plating keeps more)
@@ -359,7 +363,8 @@ void main() {
         vec3 wood = vec3(0.060, 0.032, 0.016) * (0.55 + 0.8 * ray) * (1.4 - p.x / 1100.0);
         c = mix(wood, c, board);
     }
-    c *= fade * f.own[3].w;
+    // Behind a page's rows the time sinks further than the board, so its figures never compete with the words.
+    c *= fade * f.own[3].w * (1.0 - 0.75 * kept * (1.0 - f.own[3].w));
     vec3 shown = tone(c * (DAY == 0 ? 1.45 : 1.35));
     shown += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0;
     // what is next to black is black: the panel's pixels off

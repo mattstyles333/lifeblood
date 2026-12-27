@@ -19,10 +19,9 @@ internal class Plates(private val assets: AssetManager, private val scope: Corou
     /** [theme] is a wire name; an empty one lets the tiles go at once, to make room. The last asked for wins. */
     fun want(theme: String) {
         job?.cancel()
-        if (theme.isEmpty()) {
-            post(Bridge.PLATES, IconBook.write(emptyList(), emptyList()))
-            return
-        }
+        // The old look's tiles go before the new ones are even decoded.
+        post(Bridge.PLATES, IconBook.write(emptyList(), emptyList()))
+        if (theme.isEmpty()) return
         job = scope.launch { post(Bridge.PLATES, withContext(Dispatchers.Default) { batch(theme) }) }
     }
 
