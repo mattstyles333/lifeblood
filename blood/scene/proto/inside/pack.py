@@ -103,6 +103,11 @@ def glsl(longest):
     lines.append(f'const vec2 ROUTE[{len(points)}] = vec2[](' + ', '.join(f'vec2({x:.1f}, {y:.1f})' for x, y in points) + ');')
     lines.append(f'const int ROUTE_FIRST[{len(first)}] = int[](' + ', '.join(map(str, first)) + ');')
     lines.append(f'const float ROUTE_LONG[{len(GROUPS)}] = float[](' + ', '.join(f'{v:.1f}' for v in lengths) + ');')
+    boxes = []
+    for i in range(len(GROUPS)):  # where a run's light can be thrown: nothing outside looks for it
+        xs, ys = zip(*points[first[i]:first[i + 1]])
+        boxes.append(f'vec4({min(xs) - 150:.0f}, {min(ys) - 150:.0f}, {max(xs) + 150:.0f}, {max(ys) + 150:.0f})')
+    lines.append(f'const vec4 ROUTE_BOX[{len(GROUPS)}] = vec4[](' + ', '.join(boxes) + ');')
     (out / 'inside_paths.glsl').write_text('\n'.join(lines) + '\n')
 
 

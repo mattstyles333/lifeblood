@@ -10,6 +10,7 @@ cast="$out/scene/cast.blood"
 for pair in "$@"; do
     name=${pair%%=*}
     value=${pair#*=}
+    value=$(printf '%s' "$value" | sed 's/[&|\\]/\\&/g') # they mean something to sed
     grep -q "// proof:$name\b" "$cast" || { echo "demo.sh: no input $name" >&2; exit 2; }
     sed -i "s|let $name: f32 = .*// proof:$name\b.*|let $name: f32 = $value // proof:$name|" "$cast"
 done

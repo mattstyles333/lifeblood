@@ -9,6 +9,7 @@
 // own[0]: day, the art's shift down, lean x, lean y. own[1]: seconds, needs you 0..1, the minute's change 0..1 (1 done).
 // own[2]: lamp a, lamp b, where the light pools (art px). own[3..15]: the signals, as frame.blood says.
 layout(location = 0) out vec4 colour;
+layout(location = 0) flat in vec2 heads[11]; // where each signal's head is, from inside.vert
 
 const vec2 ATLAS = vec2(2160.0, 4720.0);
 const float DAY_Y = 3280.0; // the day's own light; the rest of the atlas is shared
@@ -141,15 +142,6 @@ vec3 plate(vec2 q, float d, vec2 outward, vec2 lean, float light) {
 const vec3 AMBER = vec3(1.0, 0.50, 0.14);
 const vec3 WARM = vec3(1.0, 0.86, 0.60);
 
-vec2 route_at(int g, float s) {
-    for (int i = ROUTE_FIRST[g]; i < ROUTE_FIRST[g + 1] - 1; i++) {
-        float l = distance(ROUTE[i], ROUTE[i + 1]);
-        if (s <= l) return mix(ROUTE[i], ROUTE[i + 1], s / max(l, 0.01));
-        s -= l;
-    }
-    return ROUTE[ROUTE_FIRST[g + 1] - 1];
-}
-
 float box_in(vec2 p, vec4 box) { // distance inside a box, below zero outside
     vec2 d = min(p - box.xy, box.zw - p);
     return min(d.x, d.y);
@@ -182,14 +174,16 @@ void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
         }
         // it starts at one pad and ends at another: each flares as it leaves and as it arrives
         float left = back > 0.0 ? head : long_ - head, gone = left - long_;
-        vec2 ends[2] = vec2[](route_at(g, back > 0.0 ? 0.0 : long_), route_at(g, back > 0.0 ? long_ : 0.0));
+        vec2 first = ROUTE[ROUTE_FIRST[g]], last = ROUTE[ROUTE_FIRST[g + 1] - 1];
+        vec2 ends[2] = vec2[](back > 0.0 ? first : last, back > 0.0 ? last : first);
         float flare[2] = float[](left > -20.0 ? exp(-max(left, 0.0) / 60.0) : 0.0, gone > -15.0 ? exp(-max(gone, 0.0) / 120.0) : 0.0);
         for (int e = 0; e < 2; e++) {
             float d2 = dot(p - ends[e], p - ends[e]);
             if (flare[e] > 0.01 && d2 < 3600.0) spill += AMBER * pulse.z * flare[e] * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
         }
-        if (left < 0.0 || gone > 30.0) continue;
-        vec2 at = route_at(g, clamp(head - 6.0 * back, 0.0, long_));
+        vec4 reach = ROUTE_BOX[g];
+        if (left < 0.0 || gone > 30.0 || any(lessThan(p, reach.xy)) || any(greaterThan(p, reach.zw))) continue;
+        vec2 at = heads[i - 5];
         vec3 to = vec3(at - p, 14.0 - height);
         float far = dot(to, to);
         if (far > 150.0 * 150.0) continue;
@@ -230,16 +224,18 @@ void main() {
     // what stands higher moves further as the view leans
     vec2 lean = f.own[0].zw;
     vec2 q = p;
-    if (dot(lean, lean) > 0.0004) {
-        float h = 2.6, over = 0.0;
-        for (int i = 0; i < 13; i++) {
-            float under = layer(vec2(1080.0, 0.0), p - lean * h * RISE).r * 4.0 - h;
+    float sway = length(lean);
+    if (sway * 2.6 * RISE > 1.0) {
+        int steps = int(clamp(sway * 9.0, 2.0, 8.0));
+        float step_ = 2.6 / float(steps), h = 2.6, over = -1.0;
+        for (int i = 0; i <= steps; i++) {
+            float under = textureLod(baked, (vec2(1080.0, 0.0) + clamp(texel(p - lean * h * RISE), vec2(0.5), ART - 0.5)) / ATLAS, 0.0).r * 4.0 - h;
             if (under >= 0.0) {
-                if (i > 0) h += 0.2 * under / max(under - over, 0.001);
+                if (i > 0) h += step_ * under / max(under - over, 0.001);
                 break;
             }
             over = under;
-            h = max(h - 0.2, 0.0);
+            h = max(h - step_, 0.0);
         }
         q = p - lean * h * RISE;
     }
@@ -339,11 +335,14 @@ void main() {
 
     // out into true black where the lamp's light ends: further down under the lamp and on what stands up, never level
     float board = geo.a;
+    float fade = 1.0;
+    if (p.y > 690.0) {
     float edge = 975.0 + 105.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
                + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + height * 0.7;
-    float fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
+    fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
     float glint = 1.0 - smoothstep(edge + 30.0, edge + 180.0, p.y);
     fade = mix(fade, glint, 0.30 * smoothstep(0.10, 0.45, dot(c, LUMA)));
+    }
     if (DAY == 0) {
         // one lamp: the light dies away toward the right (the plating keeps more)
         vec2 far = (p - WIN) / (ART / ZOOM);

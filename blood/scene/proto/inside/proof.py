@@ -25,6 +25,7 @@ shaders = scratch / 'shaders'
 for name in ('cast_1.vert', 'cast_1.frag'):
     (shaders / name).unlink()
 shutil.copy(here / 'inside.frag', shaders / 'cast_0.frag')
+shutil.copy(here / 'inside.vert', shaders / 'cast_0.vert')
 shutil.copy(packed / 'inside_paths.glsl', shaders / 'inside_paths.glsl')
 
 # the pet's floor knows Inside as kind 8; here it stands in Cast's 4
