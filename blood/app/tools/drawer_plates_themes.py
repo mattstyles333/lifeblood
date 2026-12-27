@@ -301,6 +301,49 @@ def deep(m, layers):
         layers[k].append(m.revolve(f"basalt{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=3.0, dome_wide=30.0), zt[k], stone, steps=1400, wave=worn))
 
 
+def jungle(m, layers):
+    """Wet bark with moss on it: furrowed along the round, its edges uneven, cushions of moss along each rim."""
+    bark = m.principled("bark", rough=0.28, coat=0.6)
+    moss = m.principled("moss", rough=0.75)
+    for mat, stretch, scale, low, high, deep_ in ((bark, (2.6, 0.7, 1.0), 5.0, (0.004, 0.0025, 0.001, 1), (0.040, 0.026, 0.010, 1), 0.07),
+                                                  (moss, (1.0, 1.0, 1.0), 26.0, (0.004, 0.010, 0.0012, 1), (0.060, 0.135, 0.012, 1), 0.06)):
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        along = n.new("ShaderNodeVectorMath")
+        along.operation = "MULTIPLY"
+        along.inputs[1].default_value = stretch
+        links.new(geo.outputs["Position"], along.inputs[0])
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 9.0
+        noise.inputs["Roughness"].default_value = 0.68
+        links.new(along.outputs[0], noise.inputs["Vector"])
+        ramp = n.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.40
+        ramp.color_ramp.elements[0].color = low
+        ramp.color_ramp.elements[1].position = 0.70
+        ramp.color_ramp.elements[1].color = high
+        links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+        links.new(ramp.outputs["Color"], n["Principled BSDF"].inputs["Base Color"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 1.0
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def gnarled(a, _r):
+        return 1.3 * math.sin(a * 13.0) + 0.9 * math.sin(a * 37.0 + 2.0) + 0.5 * math.sin(a * 101.0)
+
+    def tufted(a, _r):
+        clump = max(0.0, math.sin(a * 7.0 + 1.3) + 0.6 * math.sin(a * 17.0))
+        return clump * (2.2 + 1.2 * math.sin(a * 89.0) + 0.8 * math.sin(a * 211.0)) - 0.6
+
+    zt = heights()
+    for k in range(4):
+        layers[k].append(m.revolve(f"bark{k}", m.slab(RADII[k], zt[k], 14.0, 6.0, dome=3.5, dome_wide=30.0), zt[k], bark, steps=1400, wave=gnarled))
+        layers[k].append(m.revolve(f"moss{k}", m.slab(RADII[k] - 3, zt[k] + 1.2, 3.2, 1.6, inner=RADII[k] - 11, dome_wide=0.0), zt[k] + 1.2, moss, steps=1400, wave=tufted))
+
+
 def lights(warm=1.0, warm_colour=WARM, ember=RED, red=1.0):
     """Gleams on the upper left, red toward the thumb's end, and a faint second line along each plate's side."""
     return [
@@ -344,6 +387,9 @@ THEMES = {
                                      (105, 48, 30, 14, (0.66, 0.80, 1.0), 2.4, False), (135, 80, 60, 10, (0.75, 0.84, 1.0), 0.35, False),
                                      (135, -30, 55, 9, (0.80, 0.90, 1.0), 2.0, True), (96, 32, 8, 8, (1.0, 0.70, 0.44), 14, False)],
             "gleam": (222, 240, 255)},
+    "jungle": {"build": jungle, "lights": [(135, 40, 34, 14, (0.82, 0.95, 0.70), 8.0, False), (150, 30, 12, 10, (0.90, 1.0, 0.75), 16, True),
+                                           (105, 55, 34, 16, (0.62, 0.85, 0.55), 2.4, False), (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False),
+                                           (135, -30, 55, 10, (0.70, 0.90, 0.60), 1.0, False)], "gleam": (206, 238, 176)},
     "deep": {"build": deep, "lights": [(112, 58, 34, 14, (0.55, 0.74, 0.90), 7.0, True), (135, 40, 22, 12, (0.55, 0.74, 0.90), 9.0, True),
                                        (100, 75, 50, 10, (0.45, 0.66, 0.85), 0.9, False)], "gleam": (188, 218, 238)},
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
@@ -367,6 +413,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
+                  "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
                   "clockwork": {"face": 0.2, "band": 17.0, "dim": 0.4, "hub": 0.3},
                   "inside": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3}}.items():

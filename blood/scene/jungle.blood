@@ -1,0 +1,59 @@
+/// Jungle: deep leaves in a shaft of light, the time among them. The leaves are rendered off the phone
+/// (tools/jungle_*.py); `shaders/jungle_0.frag` lays them over each other and moves them.
+///
+/// `own`: [0] the art's shift down, art px per screen px, lean x, lean y; [1] seconds, spare, the minute's change,
+/// calm; [2] moon, dark look, rain, how much shows behind a page; [3] working agents.
+namespace scene
+
+@repr(C)
+struct Jungle {
+    /// How a page swipe turns the view, and where the pager was.
+    turn: f32
+    page: f32
+}
+
+fn Jungle.new() -> Jungle { Jungle { turn: 0.0, page: 0.0 } }
+
+fn Jungle.advance(mut j: Jungle, state: State, b: Boards, dt: f32) {
+    j.turn = std.num.clamp(j.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - j.page), -1.0, 1.0)
+    j.page = state.page
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Jungle.settle(mut j: Jungle, state: State, b: Boards) {
+    j = Jungle.new()
+    j.page = state.page
+}
+
+fn jungle_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 2048
+    p.tex_h = 2048
+}
+
+fn Jungle.frame(j: Jungle, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let dark = std.num.clamp(out.shared.who.w, 0.0, 1.0)
+    let hour = state.time_of_day * 24.0
+    // Night is the moon's, from dusk to dawn; the light look keeps the sun.
+    let moon = dark * std.num.clamp(std.num.max(6.5 - hour, hour - 19.0), 0.0, 1.0)
+    // Art px per screen px, and the art hung so that the figures stand in the clock's box.
+    let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
+    let box = out.shared.clock
+    let tall = out.shared.screen.y * each
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 580.0, -160.0, 300.0) } else { 0.0 }
+    let lean_x = std.num.clamp(j.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    out.own[0] = V4 { x: shift, y: each, z: lean_x, w: lean_y }
+    // A still picture holds one moment of the breeze.
+    out.own[1] = V4 {
+        x: if calm { 4.0 } else { out.shared.screen.z }
+        z: if calm { 1.0 } else { out.shared.digits.z }
+        w: if calm { 1.0 } else { 0.0 }
+    }
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[2] = V4 { x: moon, y: dark, z: std.num.clamp(out.sky.x, 0.0, 1.0), w: 1.0 - 0.85 * away }
+    out.own[3] = V4 { x: std.num.min(state.agents, 3u32).to_f32() }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+}

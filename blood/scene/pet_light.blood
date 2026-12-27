@@ -30,6 +30,8 @@ priv const CLOCKWORK_KIND: u32 = 7
 priv const DESERT_KIND: u32 = 12
 /// `SCENE_ICE` of host/scene.h.
 priv const ICE_KIND: u32 = 15
+/// `SCENE_JUNGLE` of host/scene.h.
+priv const JUNGLE_KIND: u32 = 13
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -170,6 +172,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             rim_colour: pet_vec(sun_on.scale(0.7 - 0.3 * night))
             sky: pet_vec(math.Vec3.new(0.060, 0.050, 0.060).scale(1.0 - 0.5 * night))
             ground: pet_vec(math.Vec3.new(0.140, 0.062, 0.024).scale(1.0 - 0.7 * night))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == JUNGLE_KIND {
+        // The shaft through the leaves from the upper right, the moon's by night; the moss gives a little green back.
+        let shaft = math.Vec3.new(0.96, 1.0, 0.82).lerp(math.Vec3.new(0.52, 0.66, 0.95), night)
+        PetLight {
+            key: pet_toward(0.55, 0.70, 0.46), rim: pet_toward(0.7, 0.4, -0.6)
+            key_colour: pet_vec(shaft.scale(1.9 - 0.8 * night))
+            rim_colour: pet_vec(shaft.scale(0.45 - 0.2 * night))
+            sky: pet_vec(math.Vec3.new(0.040, 0.066, 0.048).scale(1.0 - 0.4 * night))
+            ground: pet_vec(math.Vec3.new(0.018, 0.055, 0.012).scale(1.0 - 0.6 * night))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CLOCKWORK_KIND {

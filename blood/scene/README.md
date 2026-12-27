@@ -175,6 +175,19 @@ It is told everything in "What a theme is told" above; calm holds it still (`set
 and no frame may allocate. `days: true` means you draw a day version: the same place by day, ground still under 25 %
 luminance, ivory words. Splash: `next/.../Services.kt` keeps the manifest's dark one unless you add a case.
 
+## Jungle
+
+Deep leaves in a shaft of light, the time among them (kind 13). The leaves are rendered with
+Blender (`tools/jungle_scene.py`, `jungle_leaf.py`; `tools/jungle_still.py` is the picture aimed at), and
+`tools/jungle_pack.py LAYERS` packs them into `host/jungle_art.bin` (1.5 MB) and `shaders/jungle_atlas.glsl`, and prints
+how much of each figure a leaf can cover (keep it under 10 %). One triangle: `shaders/jungle_0.vert` turns the seven near leaves,
+`jungle_0.frag` lays them over the forest. `own`: [0] art shift, art px per screen px, lean x, y; [1] seconds, spare,
+the minute's change, calm; [2] moon, dark look, rain, dimming behind a page; [3] working agents (fireflies).
+Bloody stands on the moss: the row in `kit/themes.blood` puts them there (`at`), and moves with the clock box, so change
+`clock_top`, `clock_foot` and `pet_feet` together (feet = (1250 + the art's shift) / 2340 on a 1080 x 2340 window). The box
+must stay at least 0.2 of the window high (`SHORTEST` in `home_cast.blood`). The lock screen's pair is `app/tools/look_stills.sh --lock jungle jungle-bloody`;
+bedside wears Cast's.
+
 ## Cast time
 
 The time on one line, four hollow digits of thick glass with two drops of it for the colon, part filled with red liquid, on a dark floor under one window.

@@ -14,6 +14,7 @@ fn theme_plan(kind: u32, mut out: Plan) -> bool {
         DESERT => desert_plan(mut out)
         DEEP => deep_plan(mut out)
         BLACK_ICE => ice_plan(mut out)
+        JUNGLE => jungle_plan(mut out)
         _ => return false
     }
     true
@@ -30,6 +31,7 @@ fn theme_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) {
         DESERT => desert_mesh(seed, mut vertices, mut indices)
         DEEP => deep_mesh(seed, mut vertices, mut indices)
         BLACK_ICE => ice_mesh(seed, mut vertices, mut indices)
+        JUNGLE => ()
         _ => ()
     }
 }
@@ -45,6 +47,7 @@ fn theme_bake(kind: u32, seed: u32, mut rgba: [u8]) {
         DESERT => desert_bake(seed, mut rgba)
         DEEP => deep_bake(seed, mut rgba)
         BLACK_ICE => ice_bake(seed, mut rgba)
+        JUNGLE => ()
         _ => ()
     }
 }
@@ -60,6 +63,7 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
         DESERT => w.desert.frame(w.state, w.boards, pet, mut out)
         DEEP => w.deep.frame(w.state, w.boards, pet, mut out)
         BLACK_ICE => w.ice.frame(w.state, w.boards, pet, mut out)
+        JUNGLE => w.jungle.frame(w.state, w.boards, pet, mut out)
         _ => ()
     }
 }
@@ -80,6 +84,7 @@ fn theme_advance(mut w: World, dt: f32) {
     if w.hand.shows(DESERT) { w.desert.advance(s, w.boards, dt) }
     if w.hand.shows(DEEP) { w.deep.advance(s, w.boards, dt) }
     if w.hand.shows(BLACK_ICE) { w.ice.advance(s, w.boards, dt) }
+    if w.hand.shows(JUNGLE) { w.jungle.advance(s, w.boards, dt) }
 }
 
 /// The still picture for calm, and a theme about to be shown.
@@ -95,6 +100,7 @@ fn theme_settle(mut w: World, kind: u32) {
         DESERT => w.desert.settle(w.state, w.boards)
         DEEP => w.deep.settle(w.state, w.boards)
         BLACK_ICE => w.ice.settle(w.state, w.boards)
+        JUNGLE => w.jungle.settle(w.state, w.boards)
         _ => ()
     }
 }
@@ -115,6 +121,8 @@ fn theme_pace(w: World) -> u32 {
         INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
         // Sand creeps and lanterns walk: nothing moves faster than this shows.
         DESERT => 20
+        // Leaves sway and fireflies drift: nothing moves faster than this shows.
+        JUNGLE => 20
         // Slow water: nothing in it moves faster than this shows.
         DEEP => 20
         // Snow dust, bubbles rising from below: slow things. (Falling snow is quicker: world.blood.)
@@ -136,6 +144,7 @@ fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
         DESERT => w.desert.touch(wide, across, down)
         DEEP => w.deep.touch(wide, across, down)
         BLACK_ICE => w.ice.touch(wide, across, down)
+        JUNGLE => ()
         _ => ()
     }
 }
