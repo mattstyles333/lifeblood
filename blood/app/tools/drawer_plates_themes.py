@@ -200,46 +200,63 @@ def inside(m, layers):
 
 
 def shore(m, layers):
-    """The beach itself: plates of wet black sand, grainy and shining, with worn sea glass and small pebbles washed up
-    along each rim."""
-    sand = m.principled("wet_sand", base=(0.010, 0.008, 0.007), rough=0.22, coat=0.4)
+    """The beach itself: plates of wet black sand, rippled and grainy, a broken line of foam left along each rim and a
+    few pebbles and bits of sea glass washed up with it."""
+    sand = m.principled("wet_sand", base=(0.030, 0.026, 0.023), rough=0.30, coat=0.35)
     n, links = m.nodes_of(sand)
     geo = n.new("ShaderNodeNewGeometry")
+    wave = n.new("ShaderNodeTexWave")
+    wave.bands_direction = "DIAGONAL"
+    wave.inputs["Scale"].default_value = 3.4
+    wave.inputs["Distortion"].default_value = 5.0
+    wave.inputs["Detail"].default_value = 2.0
+    links.new(geo.outputs["Position"], wave.inputs["Vector"])
+    ripple = n.new("ShaderNodeBump")
+    ripple.inputs["Strength"].default_value = 1.0
+    ripple.inputs["Distance"].default_value = 0.07
+    links.new(wave.outputs["Fac"], ripple.inputs["Height"])
     noise = n.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 38.0
-    noise.inputs["Detail"].default_value = 3.0
+    noise.inputs["Scale"].default_value = 55.0
+    noise.inputs["Detail"].default_value = 2.0
     links.new(geo.outputs["Position"], noise.inputs["Vector"])
-    bump = n.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 1.0
-    bump.inputs["Distance"].default_value = 0.035
-    links.new(noise.outputs["Fac"], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
-    glasses = [m.principled("glass_sea", base=(0.10, 0.30, 0.26), rough=0.42, coat=0.3, emit=(0.14, 0.42, 0.36), strength=0.09),
-               m.principled("glass_pale", base=(0.34, 0.40, 0.42), rough=0.46, coat=0.3, emit=(0.42, 0.52, 0.58), strength=0.07),
-               m.principled("glass_deep", base=(0.04, 0.12, 0.22), rough=0.38, coat=0.3, emit=(0.08, 0.22, 0.42), strength=0.09)]
-    stones = [m.principled("pebble", base=(0.035, 0.032, 0.030), rough=0.24, coat=0.5),
-              m.principled("pebble_pale", base=(0.20, 0.17, 0.13), rough=0.36, coat=0.3)]
+    grain = n.new("ShaderNodeBump")
+    grain.inputs["Strength"].default_value = 1.0
+    grain.inputs["Distance"].default_value = 0.03
+    links.new(noise.outputs["Fac"], grain.inputs["Height"])
+    links.new(ripple.outputs["Normal"], grain.inputs["Normal"])
+    links.new(grain.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+    foam = m.principled("foam", base=(0.45, 0.50, 0.55), rough=0.35, emit=(0.60, 0.68, 0.75), strength=0.30)
+    glass = m.principled("glass_sea", base=(0.10, 0.30, 0.26), rough=0.42, coat=0.3, emit=(0.14, 0.42, 0.36), strength=0.09)
+    stone = m.principled("pebble", base=(0.050, 0.046, 0.042), rough=0.24, coat=0.5)
 
     def washed(a, _r):
         return 2.2 * math.sin(a * 9.0 + 0.6) + 1.3 * math.sin(a * 23.0 + 2.0) + 0.6 * math.sin(a * 71.0)
 
     zt = heights()
     rng = random.Random(11)
+
+    def lump(k, name, r, at, size, flat, mat):
+        profile = [(size * math.cos(t), size * flat * math.sin(t)) for t in (q * math.pi / 8.0 for q in range(5))]
+        ob = m.revolve(name, [(0.0, 0.0)] + profile, 0.0, mat, a0=0.0, a1=360.0, steps=10)
+        ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 0.4) * m.U)
+        layers[k].append(ob)
+
     for k in range(4):
         layers[k].append(m.revolve(f"sand{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=2.2, dome_wide=26.0), zt[k], sand, steps=1400, wave=washed))
-        for i in range(34):
-            at = math.radians(rng.uniform(88.0, 182.0))
-            glass = rng.random() < 0.45
-            size = 2.4 + 7.0 * rng.random() ** 2.2
-            r = RADII[k] - rng.uniform(4.0, 9.0 if size > 5.0 else 24.0) - size * 0.5
-            flat = 0.34 if glass else 0.55
-            profile = [(size * math.cos(t), size * flat * math.sin(t)) for t in (q * math.pi / 16.0 for q in range(9))]
-            p, q_ = rng.random() * 6.0, rng.random() * 6.0
-            ob = m.revolve(f"washed{k}_{i}", [(0.0, 0.0)] + profile, 0.0, rng.choice(glasses) if glass else rng.choice(stones),
-                           a0=0.0, a1=360.0, steps=28,
-                           wave=lambda t, _r, s=size, p=p, q_=q_: s * (0.20 * math.sin(t * 2.0 + p) + 0.11 * math.sin(t * 3.0 + q_)))
-            ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 0.3) * m.U)
-            layers[k].append(ob)
+        # The foam: bubbles of many sizes strung along the rim, thick in places, gone in others.
+        for i in range(900):
+            a = math.radians(rng.uniform(88.0, 182.0))
+            deg = math.degrees(a)
+            thick = 0.5 + 0.5 * math.sin(deg * 0.31 + k * 2.1) * math.sin(deg * 0.83 + k)
+            if rng.random() > 0.25 + 0.75 * thick:
+                continue
+            back = abs(rng.gauss(0.0, 1.0)) * (1.5 + 4.5 * thick)
+            r = RADII[k] - 3.0 - back + washed(a, 0.0)
+            lump(k, f"foam{k}_{i}", r, a, 0.5 + 1.7 * rng.random() ** 3, 0.55, foam)
+        for i in range(12):
+            a = math.radians(rng.uniform(88.0, 182.0))
+            size = 2.4 + 4.0 * rng.random() ** 2.0
+            lump(k, f"washed{k}_{i}", RADII[k] - rng.uniform(12.0, 30.0), a, size, 0.45, glass if rng.random() < 0.35 else stone)
 
 
 def desert(m, layers):
@@ -691,7 +708,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "candles": {"face": 0.36, "band": 20.0, "dim": 0.34, "hub": 0.3},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
-                  "shore": {"face": 0.34, "band": 20.0, "dim": 0.5, "hub": 0.3},
+                  "shore": {"face": 0.75, "band": 20.0, "dim": 0.6, "hub": 0.45},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
                   "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
