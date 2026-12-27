@@ -154,7 +154,8 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Stdio } {
     out.push("\nDESK_TOLD panels")
     let told = if f.told_panels > 48 { 0u64 } else { f.told_panels }
     for i in 0u64..told { out.push(" ${f.panels[i]}") }
-    out.push("\nDESK_TOLD pet ${if f.pet_away() { 0.0 } else { f.c.pet.top }} ${f.c.pet.tall} ${f.c.height} ${f.c.pet.across} ${f.c.width}")
+    out.push("\nDESK_TOLD pet ${if f.pet_away() { 0.0 } else { f.c.pet.top }} ${f.c.pet.tall} ${f.c.height} ${f.c.pet.across} ${f.c.width} ${f.c.pet.suit}")
+    out.push("\nDESK_PLACE ${f.c.pet.told}")
     out.push("\n")
     try { std.sys.Stdio.write_out(out)? } catch { _ => return 9u8 }
     0u8

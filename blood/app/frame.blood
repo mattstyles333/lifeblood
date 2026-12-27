@@ -1240,7 +1240,9 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
         let top = r.y + r.h - PET_PAGE_FOOT * h - tall
         if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
-            now = "{\"do\":\"pet_place\",\"shown\":true,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
+            // In the suit he is as large as his page has room for.
+            let suit = if f.c.model.pet.suit { std.num.min<f32>(r.h * 0.95, f.c.width * 0.74) / tall } else { 0.0 }
+            now = "{\"do\":\"pet_place\",\"shown\":true,\"suit\":$suit,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
             shown = true
         }
     }

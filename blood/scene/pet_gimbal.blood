@@ -7,7 +7,7 @@ priv const GIMBAL_MID: f32 = 1.22
 
 /// The arcs' light in each scene: cool, and never orange or amber, which mean "needs you".
 fn gimbal_light(kind: u32) -> math.Vec3 {
-    if kind == LAND { v3(0.070, 0.27, 0.36) } else if kind == SIGNAL { v3(0.035, 0.32, 0.23) } else { v3(0.19, 0.13, 0.60) }
+    if kind == LAND { v3(0.070, 0.27, 0.36) } else if kind == SIGNAL { v3(0.035, 0.32, 0.23) } else if kind == CAST { v3(0.17, 0.22, 0.34) } else { v3(0.19, 0.13, 0.60) }
 }
 
 /// An arc of radius `radius` about `at` in the plane facing us, from `from` to `to` turns of angle, tipped towards us
