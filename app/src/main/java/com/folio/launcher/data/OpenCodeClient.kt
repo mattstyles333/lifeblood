@@ -3,7 +3,6 @@ package com.folio.launcher.data
 import com.folio.launcher.telemetry.Telemetry
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
