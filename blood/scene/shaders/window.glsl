@@ -58,7 +58,7 @@ const vec3 LAMP_TINT[3] = vec3[](vec3(1.0, 0.56, 0.22), vec3(0.80, 0.70, 0.56), 
 vec3 pools(vec2 art) {
     // the street's lamps are turned down in the small hours (screen.w: the time of day, 0..1)
     float hour = f.screen.w * 24.0;
-    float late = 1.0 - 0.3 * smoothstep(0.5, 2.0, hour) * smoothstep(6.5, 5.0, hour);
+    float late = 1.0 - 0.3 * smoothstep(0.5, 2.0, hour) * (1.0 - smoothstep(5.0, 6.5, hour));
     // the mist is thicker here and thinner there: no lamp's light is round
     vec2 bent = art + (vec2(noise2(art / 170.0 + 3.0), noise2(art / 190.0 + 11.0)) - 0.5) * 120.0;
     vec2 a = (bent - LAMP_AT[0].xy) / vec2(360.0, 250.0), b = (bent - LAMP_AT[1].xy) / vec2(330.0, 270.0);
@@ -100,7 +100,7 @@ Car car() {
 
 // A light seen out of focus: a disc of radius r, soft over `soft` pixels more.
 float bokeh(vec2 d, float r, float soft) {
-    return smoothstep(r + soft, r - 0.5 * soft - 1.5, length(d)) * r * r / ((r + 0.5 * soft) * (r + 0.5 * soft));
+    return (1.0 - smoothstep(r - 0.5 * soft - 1.5, r + soft, length(d))) * r * r / ((r + 0.5 * soft) * (r + 0.5 * soft));
 }
 
 // Its lamps: two white ones ahead, a low amber one behind. Nothing red: red is for an ask.

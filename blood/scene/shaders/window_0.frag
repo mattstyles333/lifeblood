@@ -78,7 +78,7 @@ void outside_drops(vec2 art, inout vec2 n, inout float cover) {
         vec2 c = at + vec2(0.0, float(j));
         float life = fract(TIME * (0.03 + 0.05 * hash(c + 5.0)) + hash(c + 9.0));
         if (hash(c) > 0.7 * f.sky.x) continue;
-        float r = (5.0 + 11.0 * pow(hash(c + 2.0), 2.0)) * smoothstep(0.0, 0.02, life) * smoothstep(1.0, 0.7, life);
+        float r = (5.0 + 11.0 * pow(hash(c + 2.0), 2.0)) * smoothstep(0.0, 0.02, life) * (1.0 - smoothstep(0.7, 1.0, life));
         vec2 mid = (c + 0.2 + 0.6 * vec2(hash(c + 3.0), hash(c + 4.0))) * size;
         vec2 u = (art - mid) / max(r, 0.01);
         u.y /= 1.25;
@@ -99,7 +99,7 @@ float snow(vec2 art) {
         vec2 c = floor(p / size);
         vec2 mid = (c + 0.2 + 0.6 * vec2(hash(c + far), hash(c + 7.0 + far))) * size;
         float r = (9.0 - 2.4 * far) * (0.6 + 0.8 * hash(c + 3.0));
-        sum += smoothstep(r, r * 0.25, length(p - mid)) * (0.85 - 0.22 * far) * step(hash(c + 11.0), 0.75);
+        sum += (1.0 - smoothstep(r * 0.25, r, length(p - mid))) * (0.85 - 0.22 * far) * step(hash(c + 11.0), 0.75);
     }
     return sum;
 }
@@ -184,7 +184,7 @@ void main() {
         lit *= 1.0 - 0.75 * smoothstep(0.45, 1.0, rr);
         vec2 p = n + way * 0.46;
         float spark = exp(-dot(p, p) / 0.042);
-        float crescent = smoothstep(0.35, 0.95, dot(n, -way)) * smoothstep(1.0, 0.68, sqrt(rr)) * smoothstep(0.25, 0.6, sqrt(rr));
+        float crescent = smoothstep(0.35, 0.95, dot(n, -way)) * (1.0 - smoothstep(0.68, 1.0, sqrt(rr))) * smoothstep(0.25, 0.6, sqrt(rr));
         float own = 0.35 + 1.3 * pow(noise2(art / 11.0 + 3.0), 2.0);
         // a passing car sweeps over the drops
         if (c.on > 0.5) {
@@ -215,7 +215,7 @@ void main() {
         float own = 0.35 + 1.5 * pow(noise2(art / 9.0 + 41.0), 2.0);
         vec2 p = s + way * 0.42;
         float spark = exp(-dot(p, p) / 0.018);
-        float crescent = smoothstep(0.55, 0.95, dot(s / max(m, 1e-3), -way)) * smoothstep(0.42, 0.66, m) * smoothstep(0.98, 0.80, m);
+        float crescent = smoothstep(0.55, 0.95, dot(s / max(m, 1e-3), -way)) * smoothstep(0.42, 0.66, m) * (1.0 - smoothstep(0.80, 0.98, m));
         lit += lamp * own * (spark * mix(6.5, 2.6, DAY) + crescent * mix(2.2, 0.9, DAY));
         col = mix(col, lit, w.cover);
     }
@@ -231,13 +231,13 @@ void main() {
         // the water standing along the back of the board is as long as the battery is full
         if (battery > 0.0) {
             float row = art.y - 1102.0 - 2.5 * noise2(vec2(art.x / 37.0, 1.0));
-            float along = smoothstep(battery + 0.006, battery - 0.03, x * 0.98 + 0.01);
+            float along = 1.0 - smoothstep(battery - 0.03, battery + 0.006, x * 0.98 + 0.01);
             float creep = 1.0 + f.own[3].z * 0.6 * sin(art.x / 22.0 - TIME * 2.2);
             wood += (blurred(MID, vec2(art.x, 640.0)) * 0.4 + vec3(0.075, 0.048, 0.022)) * exp(-row * row / 3.0) * along * creep
                 * (0.55 + 0.45 * noise2(vec2(art.x / 9.0, 4.0)));
         }
         wood += vec3(1.0, 0.012, 0.006) * NEEDS * 0.03 * exp(-pow((art.x - red_at().x) / 16.0, 2.0))
-            * smoothstep(1092.0, 1104.0, art.y) * smoothstep(1160.0, 1110.0, art.y);
+            * smoothstep(1092.0, 1104.0, art.y) * (1.0 - smoothstep(1110.0, 1160.0, art.y));
         if (c.on > 0.5 && art.y < 1150.0)
             wood += vec3(0.05, 0.045, 0.034) * exp(-pow((art.x - c.at.x) / 90.0, 2.0)) * noise2(art / vec2(21.0, 3.0))
                 * smoothstep(1090.0, 1104.0, art.y);
@@ -252,10 +252,10 @@ void main() {
             wood *= 1.0 - 0.75 * exp(-dot(under, under) * 1.4) * f.pet.w;
             // dim in the damp wood below him, his own shape: two feet, then his round body, foreshortened
             vec2 q = vec2((across + (ripple - 0.5) * 7.0) / tall, (art.y - feet) / (0.62 * tall));
-            float body = smoothstep(1.06, 0.86, length((q - vec2(0.0, 0.56)) / vec2(0.43, 0.40)));
-            float legs = smoothstep(1.2, 0.8, length((vec2(abs(q.x) - 0.17, q.y - 0.09)) / vec2(0.09, 0.12)));
+            float body = 1.0 - smoothstep(0.86, 1.06, length((q - vec2(0.0, 0.56)) / vec2(0.43, 0.40)));
+            float legs = 1.0 - smoothstep(0.8, 1.2, length((vec2(abs(q.x) - 0.17, q.y - 0.09)) / vec2(0.09, 0.12)));
             // the wood ends at the board's front edge: nothing of him is mirrored past it
-            float board = smoothstep(1198.0, 1176.0, art.y);
+            float board = 1.0 - smoothstep(1176.0, 1198.0, art.y);
             float like = max(body, legs) * step(0.0, q.y) * board * (0.6 + 0.6 * ripple) * (1.0 - 0.5 * q.y);
             // lit from the lamp's side only, as he is
             float side = mix(1.7, 0.45, smoothstep(-0.30, 0.25, q.x));
@@ -265,7 +265,7 @@ void main() {
         col = mix(col, wood, sill.a);
     }
     // below the board's front the wall takes nothing
-    col *= smoothstep(SILL_TOP + SILL_H - 30.0, SILL_TOP + SILL_H - 58.0, art.y);
+    col *= 1.0 - smoothstep(SILL_TOP + SILL_H - 58.0, SILL_TOP + SILL_H - 30.0, art.y);
     // the top of the pane is out of reach of the lamps
     col *= mix(mix(0.25, 1.0, smoothstep(-80.0, 330.0, art.y)), 1.0, DAY);
 
