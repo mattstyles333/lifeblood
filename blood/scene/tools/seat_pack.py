@@ -66,7 +66,7 @@ for d in range(10):
     tex[2740:3032, d * 188:(d + 1) * 188, 3] = 255
 
 out = HERE.parent / "host" / "voyage_seat_art.bin"
-print(out.name, baked.pack([(baked.BOTH, 0, tex)], out, step=3, rows=128), "bytes")
+print(out.name, baked.pack([(baked.BOTH, 0, tex)], out, step=3), "bytes")
 
 # Where the lamps' lenses come to lie in the picture, for the shader: the console leans 30 degrees towards the eye.
 DIST, LEAN = 3.2, math.radians(30)
