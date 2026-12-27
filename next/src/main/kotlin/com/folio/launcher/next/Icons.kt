@@ -8,7 +8,7 @@ import com.folio.launcher.data.LaunchableApp
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
-import kotlin.streams.toList
+import java.util.stream.Collectors
 
 /** One icon of a batch. Two are equal when they are the same art under the same id. */
 internal data class Icon(val id: Int, val art: AppArt)
@@ -42,7 +42,7 @@ internal class IconBook {
         fun batch(icons: List<Icon>): ByteArray {
             val side = minOf(SIDE, sqrt(BUDGET / 4.0 / icons.size.coerceAtLeast(1)).toInt())
             // A new interface needs them all, and they may have been let go: drawn again side by side.
-            val drawn = icons.parallelStream().map { fit(it.art.image().asAndroidBitmap(), side) }.toList()
+            val drawn = icons.parallelStream().map { fit(it.art.image().asAndroidBitmap(), side) }.collect(Collectors.toList())
             val out = write(icons.map { it.id }, drawn)
             // The renderer has its own copy from here on.
             icons.forEach { it.art.release() }

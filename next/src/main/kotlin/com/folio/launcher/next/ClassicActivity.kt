@@ -8,6 +8,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.View
+import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -62,6 +64,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val PRINT_WAIT_MS = 500L
+
 /**
  * Opagent's Compose screens, for what Blood does not draw yet: [open] takes "connect", "onboarding", a picker or a
  * page's wire name. Settings are not among them: Blood draws all of them.
@@ -87,6 +91,7 @@ class ClassicActivity : ComponentActivity() {
         val model = Services.viewModel(this)
         model.showsPrint(true)
         setContent { FolioTheme { Classic(model, screen) } }
+        awaitPrint(model)
     }
 
     override fun onStart() {
@@ -106,6 +111,23 @@ class ClassicActivity : ComponentActivity() {
         if (!BuildConfig.TRIAL) runCatching { (application as FolioApp).updates.onResume() }
         Services.viewModel(this).refreshSystemState()
         Services.viewModel(this).ensureTodaysPrint()
+    }
+
+    /**
+     * The print isn't held under Blood's home: the first frame waits for it, the home still showing, so that it never
+     * pops in. Not for longer than [PRINT_WAIT_MS].
+     */
+    private fun awaitPrint(model: HomeViewModel) {
+        if (!(application as FolioApp).wallpaper.exists()) return
+        val until = SystemClock.uptimeMillis() + PRINT_WAIT_MS
+        val view = findViewById<View>(android.R.id.content)
+        view.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (model.state.value.wallpaper == null && SystemClock.uptimeMillis() < until) return false
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                return true
+            }
+        })
     }
 
     override fun onDestroy() {

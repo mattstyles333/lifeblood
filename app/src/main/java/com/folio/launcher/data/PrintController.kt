@@ -89,6 +89,9 @@ class PrintController(
     /** The screens that draw the print. With none, its pixels aren't kept. Main thread only. */
     private var viewers = 0
 
+    /** One decode at a time, so that two asking at once don't read the print twice. */
+    private val loading = Mutex()
+
     /** folio-off-3: when the last automatic daily Bing fetch failed with a network, or null. */
     private var dailyFailedAt: Long? = null
 
@@ -453,9 +456,13 @@ class PrintController(
     }
 
     /** [fresh]: the print changed, so it is read for its accent even when nobody draws it. */
-    private suspend fun load(fresh: Boolean = true) {
+    private suspend fun load(fresh: Boolean = true) = loading.withLock {
+        read(fresh)
+    }
+
+    private suspend fun read(fresh: Boolean) {
         val hasPrevious = repo.prevExists()
-        if (!fresh && viewers == 0) {
+        if (!fresh && (viewers == 0 || _state.value.photo != null)) {
             // The stored accent stands in ([Prefs.accent]).
             _state.update { it.copy(hasPrevious = hasPrevious) }
             return
