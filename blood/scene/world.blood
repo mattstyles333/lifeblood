@@ -101,8 +101,10 @@ pub struct World {
     cast: Cast
     workshop: Workshop
     voyage: Voyage
+    clockwork: Clockwork
     inside: Inside
     desert: Desert
+    deep: Deep
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
     tempo: f32
@@ -315,8 +317,10 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         cast: Cast.new()
         workshop: Workshop.new()
         voyage: Voyage.new()
+        clockwork: Clockwork.new()
         inside: Inside.new()
         desert: Desert.new()
+        deep: Deep.new()
         air: Air.new()
         tempo: 1.0
     }
@@ -363,6 +367,8 @@ pub fn world_pace(w: World) -> u32 {
     let a = w.air
     // The desert draws no weather, and nothing in it quickens for an ask or music.
     if w.state.kind == DESERT && w.hand.from == NONE { return theme_pace(w) }
+    // Under water there is no weather, and an ask's line of light runs slowly.
+    if w.state.kind == DEEP && w.hand.from == NONE { return theme_pace(w) }
     // Falling drops, music and a waiting ask are quick enough to need it all.
     if a.rain > 0.02 || a.snow > 0.02 || a.play > 0.02 || a.wind > 0.3 || asked(w) || w.hand.from != NONE {
         return 30

@@ -28,6 +28,15 @@ The sun, the stars and the ships are drawn by the code.
 - **Reference pictures** of real boards were looked at for material and light only. None is in the repo or the app.
 - Nothing needs a licence or a credit.
 
+## Deep
+
+| Art | Used in | Source | Licence |
+| --- | --- | --- | --- |
+| Dark Rock, 1k colour and OpenGL normal | `host/deep_art.bin` (Deep's ledge), 512 square | https://polyhaven.com/a/dark_rock | CC0, https://polyhaven.com/license |
+
+Deep's oral arms are our own: `tools/deep_bake.py` models and renders them in Blender 5.3, `tools/deep_pack.py` packs
+them with the rock.
+
 ## Vendored code
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file

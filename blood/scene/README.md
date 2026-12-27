@@ -115,6 +115,13 @@ No multisampling, no mesh, no baked texture. Not measured on a phone.
 The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
 the same measure.
 
+## Deep
+
+`deep.blood`, kind 10: the time in sardines, a sea nettle over it, Bloody on a basalt ledge, black water by night and a
+blue column in light mode. Agents at work make the figures fuller and quicker; only an ask draws the red line on the
+bell. The arms and rock are a picture made off the phone (`tools/deep_bake.py`, `tools/deep_pack.py`, `host/deep_art.bin`),
+unpacked under the rows `deep_bake` fills. It runs at 20 frames a second.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
@@ -344,6 +351,21 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
 - **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
+
+## Clockwork (kind 7)
+
+A watch movement with the time cut through its plate. `clockwork.blood` turns the phone's state into the picture,
+`shaders/clockwork_0.*` light and draw it; `tools/clockwork_*.py` model, bake and pack it.
+
+- **State**: the balance beats at rest; each working agent (up to three) adds to the winding wheels' speed; an ask
+  lights the balance's one ruby, the only red (every other stone is dark). No weather, no music yet.
+- **Rates**: 15 frames a second at rest, 30 while wheels wind or a minute changes.
+- **Views**: behind Sessions, the drawer and other pages the watch dims to a tenth.
+- **Bloody** stands matt on the heat-blued screw under the figures.
+- **Remake the art**: `blender -b --factory-startup -P tools/clockwork_bake.py -- BAKE --samples 48` (both modes); the
+  figures' edges with `python3 -P tools/clockwork_field.py CUTS`, then `blender -b -P tools/clockwork_rims.py -- CUTS`;
+  then `python3 -P tools/clockwork_pack.py BAKE CUTS` and `tools/shaders.sh clockwork`. The drawer's plates:
+  `app/tools/drawer_plates.py clockwork`.
 
 ## Inside (kind 8)
 

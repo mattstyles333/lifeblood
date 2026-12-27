@@ -177,6 +177,17 @@ def land(m, layers):
         layers[k].append(m.revolve(f"rock{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=3.0, dome_wide=30.0), zt[k], stone, steps=1400, wave=rough_edge))
 
 
+def clockwork(m, layers):
+    """A watch's own steel: blackened plates with a polished brass bead at each rim and a fine second line inside it."""
+    black = m.principled("blackened", base=(0.030, 0.022, 0.016), rough=0.34, metal=1.0)
+    brass = m.principled("bead", base=(0.80, 0.52, 0.23), rough=0.14, metal=1.0, emit=(0.30, 0.19, 0.07), strength=0.06)
+    zt = heights()
+    plates(m, layers, [black] * 4, thick=14.0, bevel=3.0, dome=1.2, dome_wide=26.0)
+    for k in range(4):
+        ring(m, layers[k], RADII[k] - 3, zt[k] + 0.8, 4.2, 2.6, brass, round_=1.2)
+        ring(m, layers[k], RADII[k] - 14, zt[k] + 0.4, 1.2, 1.0, brass, round_=0.45)
+
+
 def inside(m, layers):
     """The board's own stuff: matt black solder mask, its cut edge, and one thin gold trace just inside each rim."""
     mask = m.principled("mask", base=(0.006, 0.0065, 0.006), rough=0.55)
@@ -227,6 +238,37 @@ def desert(m, layers):
         layers[k].append(m.revolve(f"lip{k}", m.slab(RADII[k] - 2.0, zt[k] + 0.9, 2.0, 0.9, inner=RADII[k] - 4.6, dome_wide=0.0), zt[k] + 0.9, lip, steps=1400, wave=worn))
 
 
+def deep(m, layers):
+    """Deep's ledge turned on a lathe: dark basalt, wet, its edges worn and uneven."""
+    stone = m.principled("basalt", rough=0.2, coat=0.7)
+    n, links = m.nodes_of(stone)
+    geo = n.new("ShaderNodeNewGeometry")
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 4.5
+    noise.inputs["Detail"].default_value = 10.0
+    noise.inputs["Roughness"].default_value = 0.7
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    ramp = n.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.40
+    ramp.color_ramp.elements[0].color = (0.0018, 0.0024, 0.0032, 1)
+    ramp.color_ramp.elements[1].position = 0.72
+    ramp.color_ramp.elements[1].color = (0.016, 0.021, 0.027, 1)
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], n["Principled BSDF"].inputs["Base Color"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 1.0
+    bump.inputs["Distance"].default_value = 0.05
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 1.0 * math.sin(a * 19.0) + 0.7 * math.sin(a * 53.0 + 1.0) + 0.45 * math.sin(a * 131.0)
+
+    zt = heights()
+    for k in range(4):
+        layers[k].append(m.revolve(f"basalt{k}", m.slab(RADII[k], zt[k], 14.0, 5.0, dome=3.0, dome_wide=30.0), zt[k], stone, steps=1400, wave=worn))
+
+
 def lights(warm=1.0, warm_colour=WARM, ember=RED, red=1.0):
     """Gleams on the upper left, red toward the thumb's end, and a faint second line along each plate's side."""
     return [
@@ -257,12 +299,17 @@ THEMES = {
               "prism": 5.0, "gleam": (214, 232, 255)},
     "signal": {"build": signal, "lights": [(135, 46, 28, 16, (0.82, 0.87, 0.92), 3.6, False), (100, 40, 16, 16, (0.82, 0.87, 0.92), 1.4, False),
                                            (130, 84, 50, 9, (0.8, 0.85, 0.9), 0.35, False)], "gleam": (222, 236, 244)},
+    "clockwork": {"build": clockwork, "lights": [(137, 40, 36, 14, WARM, 5.0, False), (139, 33, 12, 8, WARM, 60, True), (117, 33, 5, 8, WARM, 30, False),
+                                                 (163, 31, 7, 9, WARM, 30, True), (135, 80, 60, 10, (0.85, 0.88, 0.92), 0.4, False),
+                                                 (135, -30, 55, 10, WARM, 1.4, False)], "gleam": (255, 222, 160)},
     "inside": {"build": inside, "lights": [(135, 45, 45, 26, WARM, 3.2, False), (138, 32, 16, 9, WARM, 12, False), (100, 55, 30, 20, (1.0, 0.72, 0.45), 1.5, False),
                                            (135, 80, 70, 10, (0.85, 0.88, 0.92), 0.5, False), (135, -30, 60, 12, WARM, 1.2, False)],
                "gleam": (255, 214, 140)},
     "desert": {"build": desert, "lights": [(140, 34, 34, 14, (1.0, 0.66, 0.36), 7.0, False), (168, 28, 12, 10, (1.0, 0.58, 0.28), 12, True),
                                            (105, 48, 30, 18, (1.0, 0.70, 0.44), 2.2, False), (135, 80, 60, 10, (0.80, 0.82, 0.90), 0.3, False)],
                "suns": [((-0.75, 0.35, 0.55), (1.0, 0.64, 0.34), 1.1, 8)], "gleam": (255, 204, 146)},
+    "deep": {"build": deep, "lights": [(112, 58, 34, 14, (0.55, 0.74, 0.90), 7.0, True), (135, 40, 22, 12, (0.55, 0.74, 0.90), 9.0, True),
+                                       (100, 75, 50, 10, (0.45, 0.66, 0.85), 0.9, False)], "gleam": (188, 218, 238)},
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
                                        (135, 80, 60, 10, (0.75, 0.82, 0.85), 0.5, False)], "gleam": (222, 232, 214)},
 }
@@ -283,6 +330,8 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
+                  "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
+                  "clockwork": {"face": 0.2, "band": 17.0, "dim": 0.4, "hub": 0.3},
                   "inside": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3}}.items():
     THEMES[name]["finish"] = own
 for theme in THEMES.values():

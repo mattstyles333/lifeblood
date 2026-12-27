@@ -133,8 +133,10 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Cast => cast()
         .World => world()
         .Voyage => voyage()
+        .Clockwork => clockwork(theme_info(theme), day)
         .Inside => inside(theme_info(theme), day)
         .Desert => desert(theme_info(theme), day)
+        .Deep => deep(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
 }
@@ -309,6 +311,34 @@ priv fn place(of: ThemeRow, day: bool) -> Look {
     l
 }
 
+/// A watch's own steel: panels of blackened plate, the one button polished brass, ivory words. Parts click home like a
+/// jumper spring. Red is for what needs the owner and nothing else.
+@budget(max_heap_allocs: 0)
+priv fn clockwork(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    let brass = rgb(0xD9B273)
+    l.ink = rgb(0xF3EDE0)
+    l.soft = rgb(0xBCB3A4)
+    l.accent = rgb(0xFF4A55)
+    l.fill = brass
+    l.on_fill = rgb(0x140F06)
+    l.live = l.ink
+    l.panel = if day { rgb(0x1A1A1C, 0.97) } else { rgb(0x100F0E, 0.97) }
+    l.edge = brass.with_alpha(0.24)
+    l.edge_w = 0.0
+    l.corner_panel = 10.0
+    l.corner_control = 6.0
+    l.underline = 1.0
+    l.press = token(0.07, 0.0, 0.16, 0.0)
+    l.r#move = token(0.30, 0.0, 0.22, 0.0)
+    l.sheet = token(0.38, 0.0, 0.30, 0.0)
+    l.enter = token(0.32, 0.0, 0.20, 0.0)
+    l.stagger_ms = 30.0
+    l.grow = 0.0
+    l.rise = 6.0
+    l
+}
+
 /// The phone's own board: panels of dark solder mask with square corners, the one button a gold contact, ivory words.
 /// Parts seat and stop. Red is for what needs the owner and nothing else.
 @budget(max_heap_allocs: 0)
@@ -359,6 +389,31 @@ priv fn desert(of: ThemeRow, day: bool) -> Look {
     l.press_scale = 0.018
     l.grow = 0.0
     l.rise = 8.0
+    l
+}
+
+/// Black water: panels of deep sea blue, round as worn stone, pale words. Everything gives and settles as things do
+/// under water, slowly and with no bounce. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn deep(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEEF2F0)
+    l.soft = rgb(0xA9BAC2)
+    l.live = l.ink
+    l.panel = if day { rgb(0x072232, 0.96) } else { rgb(0x06121A, 0.96) }
+    l.edge = rgb(0x9FD4E6, 0.16)
+    l.corner_panel = 24.0
+    l.corner_control = 22.0
+    l.underline = 0.0
+    l.press = token(0.30, 0.0, 0.55, 0.0)
+    l.r#move = token(0.62, 0.0, 0.52, 0.0)
+    l.sheet = token(0.66, 0.0, 0.52, 0.0)
+    l.enter = token(0.70, 0.0, 0.46, 0.0)
+    l.exit = token(0.42, 0.0, 0.34, 0.0)
+    l.stagger_ms = 56.0
+    l.press_scale = 0.022
+    l.grow = 0.0
+    l.rise = 10.0
     l
 }
 
