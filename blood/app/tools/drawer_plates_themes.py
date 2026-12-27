@@ -306,6 +306,64 @@ def web(m, layers):
             ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 3.0) * m.U)
             layers[k].append(ob)
 
+def filings(m, layers):
+    """Plates of worn steel, black paper on each face's middle, and iron filings standing along the rims."""
+    paper = m.principled("paper", base=(0.006, 0.0055, 0.005), rough=0.78)
+    steel = m.principled("worn", base=(0.17, 0.16, 0.145), rough=0.42, metal=1.0)
+    iron = m.principled("iron", base=(0.30, 0.27, 0.23), rough=0.30, metal=1.0)
+    for mat, scale, strength, deep_ in ((paper, 55.0, 1.0, 0.03), (steel, 70.0, 0.6, 0.02)):
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 6.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = strength
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 0.45 * math.sin(a * 47.0 + 1.0) * math.sin(a * 11.0) + 0.3 * math.sin(a * 191.0)
+
+    zt = heights()
+    rng = random.Random(18)
+    for k in range(4):
+        layers[k].append(m.revolve(f"sheet{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=0.3, dome_wide=10.0), zt[k], paper, steps=1400))
+        layers[k].append(m.revolve(f"edge{k}", m.slab(RADII[k], zt[k] + 1.6, 3.8, 1.4, inner=RADII[k] - 7.0, dome_wide=0.0),
+                                   zt[k] + 1.6, steel, steps=1400, wave=worn))
+        # Each sliver is a thin spike of three sides. They point out from the plate, as the field would set them, and
+        # gather in clumps with bare steel between.
+        verts, faces = [], []
+        clumps = [(rng.uniform(88.0, 182.0), rng.uniform(0.6, 2.6)) for _ in range(34)]
+        for i in range(2600):
+            if i % 4:
+                at, wide = clumps[rng.randrange(len(clumps))]
+                deg = rng.gauss(at, wide)
+            else:
+                deg = rng.uniform(88.0, 182.0)
+            a = math.radians(deg)
+            r = RADII[k] - abs(rng.gauss(2.0, 4.5))
+            x, y, z = r * math.cos(a), r * math.sin(a), zt[k] + 2.6
+            lean = a + rng.gauss(0.0, 0.45)
+            long_, thick = 1.6 + 6.0 * rng.random() ** 2.0, rng.uniform(0.35, 0.8)
+            tip = (x + long_ * math.cos(lean), y + long_ * math.sin(lean), z + long_ * rng.uniform(0.1, 0.8))
+            base = len(verts)
+            for j in range(3):
+                t = j * math.tau / 3.0 + rng.random()
+                verts.append(((x - thick * math.sin(lean) * math.cos(t)) * m.U, (y + thick * math.cos(lean) * math.cos(t)) * m.U,
+                              (z + thick * math.sin(t)) * m.U))
+            verts.append(tuple(v * m.U for v in tip))
+            faces += [(base, base + 1, base + 3), (base + 1, base + 2, base + 3), (base + 2, base, base + 3), (base, base + 2, base + 1)]
+        mesh = m.bpy.data.meshes.new(f"grains{k}")
+        mesh.from_pydata(verts, [], faces)
+        mesh.materials.append(iron)
+        ob = m.bpy.data.objects.new(f"grains{k}", mesh)
+        m.scene.collection.objects.link(ob)
+        layers[k].append(ob)
+
+
 def nixie(m, layers):
     """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
     paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
@@ -500,6 +558,10 @@ THEMES = {
                                      (105, 52, 30, 16, (0.70, 0.84, 0.72), 2.0, False), (163, 31, 8, 9, (1.0, 0.70, 0.36), 26, True),
                                      (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False), (135, -30, 55, 10, (1.0, 0.66, 0.30), 1.0, False)],
             "gleam": (255, 224, 164)},
+    "filings": {"build": filings, "lights": [(137, 40, 34, 14, (1.0, 0.78, 0.55), 6.0, False), (139, 33, 9, 8, (1.0, 0.82, 0.60), 34, True),
+                                             (105, 52, 30, 16, (0.78, 0.82, 0.92), 2.2, False), (163, 31, 8, 9, (1.0, 0.72, 0.46), 24, True),
+                                             (135, 80, 60, 10, (0.80, 0.83, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.70, 0.45), 1.0, False)],
+                "gleam": (255, 226, 196)},
     "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
                                          (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
                                          (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
@@ -532,6 +594,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
+                  "filings": {"face": 0.34, "band": 20.0, "dim": 0.6, "hub": 0.3},
                   "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},

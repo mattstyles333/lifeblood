@@ -1,0 +1,159 @@
+/// Filings: the time as standing bristles of iron filings, held by magnets under black paper. The art is path traced
+/// (tools/filings_*.py), `shaders/filings_*` put it together; here a new minute becomes bristles that slump and stand.
+///
+/// `own`: [0] where art (0, 0) stands (px), art px per screen px, calm; [1] lean x, y, seconds, music's shiver;
+/// [2] each figure's digit; [3] the digit before; [4] how far each is through its change, 1 done; [5] agents, the
+/// ask's red, how far the trails reach, what shows behind a page; [6] the art row the words begin at.
+namespace scene
+
+/// Seconds a figure takes to slump and the new one to stand.
+priv const CHANGE: f32 = 1.2
+/// Seconds of drawing without a break before a change of minute may be shown as one: a time that arrives just after
+/// opening or waking is the right time, not a new minute.
+priv const AWAKE_FIRST: f32 = 1.5
+
+@repr(C)
+struct Filings {
+    /// The figures on show, and those before; 0xffff_ffff until the first.
+    now: u32
+    before: u32
+    /// Seconds since they changed.
+    since: f32
+    /// How a page swipe turns the view, and where the pager was.
+    turn: f32
+    page: f32
+    /// Seconds drawn without a break; 0 after opening, a rest, a return or a change of look.
+    awake: f32
+}
+
+fn Filings.new() -> Filings {
+    Filings { now: 0xffffffffu32, before: 0xffffffffu32, since: 10.0, turn: 0.0, page: 0.0, awake: 0.0 }
+}
+
+/// The scene stopped drawing, or is about to start.
+fn Filings.wake(mut k: Filings) {
+    k.awake = 0.0
+    k.since = 10.0
+}
+
+/// Minutes since midnight (or twelve) of 0xHHMM, 0xF for no first figure; `None` while there is no time.
+priv fn filings_minutes(digits: u32) -> Option<u32> {
+    let tens = (digits >> 12) & 15
+    let ones = (digits >> 8) & 15
+    let ten = (digits >> 4) & 15
+    let one = digits & 15
+    if (digits >> 16) != 0 || (tens > 2 && tens != 15) || ones > 9 || ten > 5 || one > 9 { return .None }
+    .Some(((if tens == 15 { 0u32 } else { tens }) * 10 + ones) * 60 + ten * 10 + one)
+}
+
+/// Whether `now` is the minute right after `before`, on a clock of 24 hours or of 12.
+priv fn filings_follows(before: u32, now: u32) -> bool {
+    let .Some(a) = filings_minutes(before) else { return false }
+    let .Some(b) = filings_minutes(now) else { return false }
+    b == (a + 1) % 1440 || (a == 12 * 60 + 59 && b == 60)
+}
+
+fn Filings.advance(mut k: Filings, state: State, b: Boards, dt: f32) {
+    k.turn = std.num.clamp(k.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - k.page), -1.0, 1.0)
+    k.page = state.page
+    k.since = std.num.min(k.since + dt, 10.0)
+    let awake = k.awake >= AWAKE_FIRST
+    k.awake = std.num.min(k.awake + dt, 10.0)
+    if b.digits == k.now { return }
+    // Only the next minute, watched as it comes, is a change. Any other time simply stands there.
+    let next = awake && state.calm == 0 && b.views[0].x > 0.99 && filings_follows(k.now, b.digits)
+    k.before = if next { k.now } else { b.digits }
+    k.now = b.digits
+    k.since = if next { 0.0 } else { 10.0 }
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Filings.settle(mut k: Filings, state: State, b: Boards) {
+    k = Filings.new()
+    k.page = state.page
+    k.now = b.digits
+    k.before = b.digits
+}
+
+fn Filings.touch(mut k: Filings, aspect: f32, x: f32, y: f32) {}
+
+/// Whether filings are on the move: the frame rate asks.
+fn Filings.busy(k: Filings) -> bool { k.since < CHANGE }
+
+fn filings_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 2240
+    p.tex_h = 2120
+    p.pipe[1] = Pipe { blend: BLEND_OVER, strip: 1 }
+    p.pipe[2] = Pipe { blend: BLEND_OVER, strip: 1 }
+}
+
+/// Nothing to fill: everything is made in the shaders, and the host unpacks the baked picture.
+fn filings_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn filings_bake(seed: u32, mut rgba: [u8]) {}
+
+priv fn filings_figure(digits: u32, i: u32) -> f32 { std.num.min((digits >> (12u32 - 4u32 * i)) & 15u32, 15u32).to_f32() }
+
+priv fn filings_four(digits: u32) -> V4 {
+    V4 {
+        x: filings_figure(digits, 0)
+        y: filings_figure(digits, 1)
+        z: filings_figure(digits, 2)
+        w: filings_figure(digits, 3)
+    }
+}
+
+priv fn filings_through(k: Filings, i: u32, still: bool) -> f32 {
+    if still || filings_figure(k.now, i) == filings_figure(k.before, i) { return 1.0 }
+    std.num.min(k.since / CHANGE, 1.0)
+}
+
+fn Filings.frame(k: Filings, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let width = std.num.max(out.shared.screen.x, 1.0)
+    let high = out.shared.screen.y
+    // As wide as the window, or as much as fits above the foot of the clock's box; the figures (art row 720) stand at
+    // the box's middle.
+    let box = out.shared.clock
+    let scale = std.num.clamp(std.num.min(width / 1080.0, high / 2000.0), 0.2, 4.0)
+    let middle: f32 = if box.z > 0.0 { (box.y + 0.5 * box.w) * high } else { 0.32 * high }
+    let top = std.num.clamp(middle - 720.0 * scale, -200.0 * scale, 420.0 * scale)
+    out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: top, z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
+    let lean_x = std.num.clamp(k.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    out.own[1] = V4 { x: lean_x, y: lean_y, z: t, w: if calm { 0.0 } else { 1.0 } }
+    // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.
+    let asleep = k.awake <= 0.0
+    let now = if asleep { b.told.digits } else { k.now }
+    out.own[2] = filings_four(now)
+    out.own[3] = filings_four(if asleep { now } else { k.before })
+    let still = calm || asleep
+    out.own[4] = V4 {
+        x: filings_through(k, 0, still)
+        y: filings_through(k, 1, still)
+        z: filings_through(k, 2, still)
+        w: filings_through(k, 3, still)
+    }
+    let level = std.num.clamp(b.power[0].x, 0.0, 1.0)
+    let reach: f32 = if level <= 0.0 { 1.1 } else { 0.30 + 0.80 * level }
+    let ask = std.num.clamp(out.shared.mood.x, 0.0, 1.0)
+    let throb: f32 = if calm { 1.0 } else { 0.82 + 0.18 * std.f32.sin(t * 2.4) }
+    // Behind the app sheet the filings stay, dim; the other pages are true black.
+    let sheet = std.num.clamp(out.shared.views.z, 0.0, 1.0)
+    let pages = std.num.clamp(out.shared.views.y + out.shared.views.w, 0.0, 1.0)
+    out.own[5] = V4 {
+        x: std.num.min(state.agents, 8u32).to_f32()
+        y: ask * throb
+        z: reach
+        w: (1.0 - 0.86 * sheet) * (1.0 - pages)
+    }
+    // The art row where the words begin, under the time's box: the sheet is black by then.
+    let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.58 * high }
+    out.own[6] = V4 { x: (foot - top) / scale, y: 0.0, z: 0.0, w: 0.0 }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+    out.add(1, 0, 4, 5)
+    if !still && k.since < CHANGE { out.add(2, 0, 4, 1024) }
+}

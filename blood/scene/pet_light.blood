@@ -32,6 +32,8 @@ priv const DESERT_KIND: u32 = 12
 priv const NIXIE_KIND: u32 = 16
 /// `SCENE_ICE` of host/scene.h.
 priv const ICE_KIND: u32 = 15
+/// `SCENE_FILINGS` of host/scene.h.
+priv const FILINGS_KIND: u32 = 18
 /// `SCENE_JUNGLE` of host/scene.h.
 priv const JUNGLE_KIND: u32 = 13
 /// `SCENE_WEB` of host/scene.h.
@@ -177,6 +179,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             rim_colour: pet_vec(math.Vec3.new(1.0, 0.36, 0.04).scale(1.8))
             sky: pet_vec(math.Vec3.new(0.010, 0.008, 0.007).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
             ground: pet_vec(math.Vec3.new(0.060, 0.022, 0.006))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == FILINGS_KIND {
+        // The one low warm lamp at the left, a faint cool edge behind, and black all round; by day a window.
+        let day = 1.0 - night
+        PetLight {
+            key: pet_toward(-0.92, 0.30, 0.24), rim: pet_toward(0.60, 0.55, -0.55)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.76, 0.52).scale(2.0).lerp(math.Vec3.new(1.3, 1.4, 1.55), day))
+            rim_colour: pet_vec(math.Vec3.new(0.80, 0.84, 1.0).scale(0.5))
+            sky: pet_vec(math.Vec3.new(0.012, 0.010, 0.009).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
+            ground: pet_vec(math.Vec3.new(0.014, 0.012, 0.010))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == DESERT_KIND {
