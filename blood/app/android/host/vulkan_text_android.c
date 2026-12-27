@@ -456,10 +456,10 @@ BLOOD_VK_INTERNAL BloodVkText *blood_vk_text_create(
     if (vt == NULL) return NULL;
     vt->vk = *vk;
     vt->dim = dim;
-    vt->mask.height = dim;
+    vt->mask.height = dim > BLOOD_ANDROID_ATLAS_MASK_HEIGHT ? BLOOD_ANDROID_ATLAS_MASK_HEIGHT : dim;
     vt->mask.pending_x0 = dim;
     vt->mask.pending_x1 = 0u;
-    vt->mask.pending_y0 = dim;
+    vt->mask.pending_y0 = vt->mask.height;
     vt->mask.pending_y1 = 0u;
 
     vt->measure_scale = vk->encoded ? scale : 1.0f;
