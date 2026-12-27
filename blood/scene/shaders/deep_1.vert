@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "deep.glsl"
 
-// The jellyfish. Every vertex says its part (2 bell, 3 the folds inside, 4 and 5 the two curtains of an arm, 6 tentacle),
+// The jellyfish. Every vertex says its part (2 bell, 3 the folds inside, 4 an arm, 6 tentacle),
 // which one, and where on it.
 layout(location = 0) in vec4 a0;
 layout(location = 1) in vec4 a1;
@@ -57,25 +57,13 @@ vec3 arm_path(float k, float s) {
     float phi = k * TAU / 4.0 + 0.7;
     vec3 out_ = out_at(phi);
     vec3 root = P + S * (A * 0.24 + out_ * 0.10);
-    float reach = 0.90 - 0.13 * k;
-    vec3 drift = vec3(sin(s * 8.0 - T * 0.85 + k * 2.1), cos(s * 6.5 - T * 0.72 + k * 1.3), sin(s * 5.0 + T * 0.55 + k * 3.0));
-    return root + trail(s * reach) * 1.08 - A * S * 0.62 * s * (1.0 - s) + out_ * S * 0.55 * sin(min(s * 1.8, 1.0) * 1.5708) * (1.0 - 0.55 * s)
-        + drift * S * 0.34 * s + vec3(0.0, -0.01 * k * s, 0.0)
-        + vec3(0.25, 0.9, 0.0) * S * 0.42 * sin(s * 13.0 - T * 0.9 + k * 2.6) * smoothstep(0.12, 0.45, s);
-}
-// One frilled curtain: s from the mouth to the tip, w -1..1 across, about its path in the frame given.
-vec3 frill(float k, float curtain, float s, float w, vec3 along, vec3 side, vec3 across) {
-    float twist = s * 3.2 + k * 1.7 + curtain * 1.9 + sin(T * 0.31 + k) * 0.8;
-    vec3 lie = side * cos(twist) + across * sin(twist);
-    vec3 lift = cross(along, lie);
-    float wide = S * 0.44 * smoothstep(0.0, 0.08, s) * pow(1.0 - s * 0.90, 0.8) * (1.0 + 0.60 * exp(-s * 4.0))
-        * (1.0 + 0.22 * sin(s * 19.0 + k * 3.0 + curtain)) * (curtain > 0.5 ? 0.70 : 1.0);
-    float edge = w * w;
-    // A soft membrane that waves slowly, gathered into many small ruffles towards both hems.
-    float slow = sin(s * 21.0 + k * 2.3 + curtain * 2.0 - T * 1.1 + w * 1.2);
-    float ruffle = sin(s * 80.0 + 2.4 * sin(s * 23.0 + k) + w * 1.6 + curtain * 3.0 - T * 2.0) * (0.65 + 0.35 * sin(s * 37.0 + k + w * 2.0));
-    return lie * wide * (w + 0.13 * w * edge * cos(s * 80.0 + 2.4 * sin(s * 23.0 + k) + curtain * 3.0 - T * 2.0))
-        + lift * wide * smoothstep(0.01, 0.12, s) * (0.34 * slow * abs(w) + 0.40 * ruffle * edge);
+    float reach = 0.94 - 0.11 * k;
+    vec3 drift = vec3(sin(s * 6.0 - T * 0.85 + k * 2.1), cos(s * 5.0 - T * 0.72 + k * 1.3), sin(s * 4.0 + T * 0.55 + k * 3.0));
+    // They leave the mouth together and part on the way down, so there is black water between them.
+    float part_ = (k - 1.5) * smoothstep(0.08, 0.60, s);
+    return root + trail(s * reach) * 1.10 - A * S * 0.55 * s * (1.0 - s) + out_ * S * 0.40 * sin(min(s * 1.8, 1.0) * 1.5708) * (1.0 - 0.55 * s)
+        + vec3(-0.40, 1.05, 0.0) * S * part_ + drift * S * 0.22 * s
+        + vec3(0.25, 0.9, 0.0) * S * 0.38 * sin(s * 9.0 - T * 0.9 + k * 2.6) * smoothstep(0.12, 0.45, s);
 }
 
 vec3 ROOT;
@@ -118,18 +106,15 @@ void main() {
         p = P + S * (out_at(phi) * r + A * y);
         n = normalize(A + out_at(phi) * (0.3 + 0.9 * sin(u * 43.0 + v * 9.0)));
     } else if (part < 5.5) {
-        float curtain = part - 4.0, w = v * 2.0 - 1.0;
+        // An arm: its baked picture (1 tall for 4 long) on a strip turned to the eye and bent along its path.
         float s = u;
         vec3 path = arm_path(which, s);
-        vec3 step_ = arm_path(which, s + 0.012) - path;
-        vec3 along = normalize(step_);
-        vec3 side = normalize(cross(along, vec3(0.25, 0.3, 1.0)));
-        vec3 across = cross(along, side);
-        vec3 off = frill(which, curtain, s, w, along, side, across);
-        p = path + off;
-        vec3 ds = step_ / 3.0 + frill(which, curtain, s + 0.004, w, along, side, across) - off;
-        vec3 dw = frill(which, curtain, s, w + 0.06, along, side, across) - off;
-        n = normalize(cross(ds, dw));
+        vec3 along = arm_path(which, s + 0.02) - path;
+        // Across the arm on the screen; near the mouth, where the path may turn back, across the bell's trail.
+        vec2 lie = normalize(mix(trail(0.3).xy, along.xy, smoothstep(0.05, 0.3, s)) + vec2(-1e-4, 0.0));
+        vec3 side = vec3(-lie.y, lie.x, 0.0);
+        p = path + side * (v * 2.0 - 1.0) * S * (0.66 - 0.07 * which) * (1.0 + 0.04 * sin(s * 17.0 - T * 1.6 + which));
+        n = vec3(0.0, 0.0, 1.0);
     } else {
         float s = u;
         float at = (floor(which / 3.5) + 0.5) / 8.0 - 0.0099 + (hash(which + 21.0) - 0.5) * 0.085;

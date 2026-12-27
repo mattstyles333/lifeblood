@@ -27,7 +27,11 @@ pub const DEEP_SLOTS: u64 = 768
 
 // The baked texture: stroke points in the top rows, then each glyph's fish, then noise and the bell's pigment.
 pub const DEEP_TEX_W: u64 = 1024
-pub const DEEP_TEX_H: u64 = 576
+/// The rows `deep_bake` fills; under them the host unpacks `deep_art.bin` (tools/deep_pack.py): four arms of
+/// 1024 x 256, then the rock's colour and normal, and the arms
+/// out of focus.
+pub const DEEP_ART_ROW: u64 = 576
+pub const DEEP_TEX_H: u64 = 2176
 priv const DEEP_POINTS: u64 = 48
 priv const DEEP_STROKES: u64 = 3
 priv const DEEP_GLYPHS: u64 = 11
@@ -40,9 +44,8 @@ priv const BELL_V: u32 = 28
 priv const FOLD_U: u32 = 28
 priv const FOLD_V: u32 = 6
 priv const ARMS: u32 = 4
-priv const CURTAINS: u32 = 2
-priv const ARM_S: u32 = 156
-priv const ARM_W: u32 = 8
+priv const ARM_S: u32 = 96
+priv const ARM_W: u32 = 2
 priv const TENTACLES: u32 = 28
 priv const TENT_S: u32 = 36
 priv const ROCK_U: u32 = 72
@@ -54,7 +57,7 @@ priv fn grid_indices(u: u32, v: u32) -> u32 { u * v * 6 }
 
 priv fn deep_jelly_indices() -> u32 {
     // The bell's far wall, its insides, the arms, the near wall, then the tentacles.
-    2 * grid_indices(BELL_U, BELL_V) + 4 * grid_indices(FOLD_U, FOLD_V) + ARMS * CURTAINS * grid_indices(ARM_S, ARM_W)
+    2 * grid_indices(BELL_U, BELL_V) + 4 * grid_indices(FOLD_U, FOLD_V) + ARMS * grid_indices(ARM_S, ARM_W)
         + TENTACLES * grid_indices(TENT_S, 1)
 }
 
@@ -245,7 +248,7 @@ fn deep_plan(mut p: Plan) {
     p.tex_h = DEEP_TEX_H.to_u32()
     p.index_count = grid_indices(FISH_S, 1) + grid_indices(ROCK_U, ROCK_V) + deep_jelly_indices()
     p.vertex_count = grid_vertices(FISH_S, 1) + grid_vertices(ROCK_U, ROCK_V) + 2 * grid_vertices(BELL_U, BELL_V)
-        + 4 * grid_vertices(FOLD_U, FOLD_V) + ARMS * CURTAINS * grid_vertices(ARM_S, ARM_W)
+        + 4 * grid_vertices(FOLD_U, FOLD_V) + ARMS * grid_vertices(ARM_S, ARM_W)
         + TENTACLES * grid_vertices(TENT_S, 1)
     p.pipe[0] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_WRITE }
     p.pipe[1] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_TEST }
@@ -361,9 +364,7 @@ fn deep_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
     // Back to front as the eye usually has them.
     deep_sheet(mut vertices, mut indices, mut at, 2.0, 0.0, BELL_U, BELL_V)
     for f in 0..4u32 { deep_sheet(mut vertices, mut indices, mut at, 3.0, f.to_f32(), FOLD_U, FOLD_V) }
-    for arm in 0..ARMS {
-        for c in 0..CURTAINS { deep_sheet(mut vertices, mut indices, mut at, 4.0 + c.to_f32(), arm.to_f32(), ARM_S, ARM_W) }
-    }
+    for arm in 0..ARMS { deep_sheet(mut vertices, mut indices, mut at, 4.0, arm.to_f32(), ARM_S, ARM_W) }
     deep_sheet(mut vertices, mut indices, mut at, 2.0, 1.0, BELL_U, BELL_V)
     for t in 0..TENTACLES { deep_sheet(mut vertices, mut indices, mut at, 6.0, t.to_f32(), TENT_S, 1) }
 }

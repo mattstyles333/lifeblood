@@ -13,6 +13,18 @@ vec4 skin(float u, float v) {
     return textureLod(baked, (at + vec2(512.0, float(PICTURE_ROW))) / vec2(textureSize(baked, 0)), 0.0);
 }
 
+// Arm `k`'s baked picture, premultiplied, `s` from the root and `w` across.
+vec4 arm(int k, float s, float w) {
+    vec2 at = vec2(clamp(s, 0.0, 1.0) * 1023.0, float(k * 256) + clamp(w, 0.0, 1.0) * 255.0) + 0.5;
+    return textureLod(baked, (at + vec2(0.0, float(ART_ROW))) / vec2(textureSize(baked, 0)), 0.0);
+}
+
+// The same out of focus.
+vec4 arm_soft(int k, float s, float w) {
+    vec2 at = vec2(float(k * 256) + clamp(s, 0.0, 1.0) * 255.0, 1536.0 + clamp(w, 0.0, 1.0) * 63.0) + 0.5;
+    return textureLod(baked, (at + vec2(0.0, float(ART_ROW))) / vec2(textureSize(baked, 0)), 0.0);
+}
+
 void main() {
     float u = v_uv.x, v = v_uv.y, part = v_uv.z, which = v_uv.w;
     vec3 view = normalize(f.eye.xyz - v_world);
@@ -72,41 +84,36 @@ void main() {
             red = line * run * need * thin;
         }
     } else if (part < 3.5) {
-        vec3 n = normalize(v_normal);
-        vec4 g = grain(vec2(u * 3.0 + which, v));
-        float lit = 0.45 + 0.6 * abs(dot(n, SUN));
-        vec4 h4 = grain(vec2(u * 8.0 + which * 0.37, v * 2.0 + u));
-        col = mix(vec3(0.95, 0.42, 0.18), vec3(1.0, 0.80, 0.55), h4.g) * lit * 0.82;
-        float soft = sin(clamp(u + (h4.r - 0.5) * 0.3, 0.0, 1.0) * 3.14159265);
-        alpha = (0.14 + 0.72 * h4.b * h4.g) * soft * sin(clamp(v + (h4.g - 0.5) * 0.4, 0.0, 1.0) * 3.14159265);
-        col += vec3(0.11, 0.035, 0.005) * soft;
+        // The flesh under the crown is the arms' own tissue, lit warm from the middle of the bell.
+        float soft = sin(clamp(u, 0.0, 1.0) * 3.14159265);
+        // Seen through jelly, so out of focus.
+        vec4 t4 = arm_soft(int(which + 0.5), 0.05 + 0.13 * u, 0.2 + 0.6 * v);
+        float a4 = t4.a * soft * soft * (1.0 - smoothstep(0.65, 1.0, v));
+        vec3 baked_ = t4.rgb / max(t4.a, 1e-3);
+        col = vec3(0.92, 0.50, 0.30) * (0.45 + 0.55 * baked_.r + 0.25 * baked_.g);
+        shine = vec3(0.0);
+        alpha = 0.62 * a4;
     } else if (part < 5.5) {
-        vec3 n = normalize(v_normal);
-        if (dot(n, view) < 0.0) n = -n;
-        float face = clamp(dot(n, view), 0.0, 1.0);
-        float w = v * 2.0 - 1.0, aw = abs(w);
-        vec4 fine = grain(vec2(u * 4.0 + which * 0.3, w * 0.22 + part * 0.37));
-        // Small wrinkles, finer than the mesh can fold, fanning out to the hems.
-        float ph = u * 175.0 + 4.0 * sin(u * 37.0 + w * 5.0 + which) + w * 9.0 + which * 2.0 + part * 3.0 + 3.0 * (fine.g - 0.5);
-        float crinkle = sin(ph) * (0.20 + 0.80 * w * w);
-        float fade = 1.0 - smoothstep(0.55, 1.0, u);
-        float dense = 1.0 - smoothstep(0.10, 0.62, u);
-        float hem = smoothstep(0.62, 0.92, aw);
-        col = mix(vec3(0.80, 0.68, 0.76), vec3(1.0, 0.85, 0.70), dense);
-        col = mix(col, vec3(1.0, 0.66, 0.36), (1.0 - smoothstep(0.0, 0.26, u)) * 0.75);
-        // Light soaks through: both sides are lit, and no face is ever dark.
-        float soak = abs(dot(n, normalize(vec3(-0.25, 0.75, 0.62))));
-        col *= (0.50 + 0.36 * soak + 0.17 * crinkle + 0.12 * (fine.r - 0.5)) * (1.0 - 0.16 * exp(-u * 4.0));
-        alpha = mix(0.085 + 0.26 * (1.0 - face) * (1.0 - face), 0.42, dense) + 0.20 * hem + 0.07 * crinkle;
-        alpha *= (0.45 + 0.55 * fade) * smoothstep(1.0, 0.82, u);
-        // A ragged, frilled hem.
-        alpha *= 1.0 - smoothstep(0.90, 1.0, aw + 0.07 * sin(ph * 0.55) + 0.05 * (fine.b - 0.5));
-        col = mix(col, vec3(0.70, 0.27, 0.17), exp(-w * w * 45.0) * 0.45);
-        float line = exp(-pow((aw - 0.84 - 0.07 * sin(ph * 0.55)) * 14.0, 2.0))
-            + 0.45 * exp(-pow((aw - 0.52 - 0.12 * sin(ph * 0.31 + u * 23.0)) * 12.0, 2.0));
-        alpha += 0.16 * line * fade;
-        shine = mix(vec3(0.34, 0.28, 0.34), vec3(0.50, 0.34, 0.22), dense) * line * (0.7 + 0.3 * sin(ph)) * 1.45 * fade;
-        shine += vec3(0.16, 0.065, 0.015) * exp(-u * 5.5) * (0.6 + 0.4 * crinkle);
+        // Tissue over black, lit from the bell: peach and dense at the root, lilac and thin towards the end. The bake
+        // says how much light each point lets through, how much the water gives it, and where the thick frill is.
+        vec4 t4 = arm(int(which + 0.5), u, v);
+        // By the mouth the arm is inside the bell, seen through jelly: out of focus.
+        float near_ = 0.58 * (1.0 - smoothstep(0.08, 0.30, u));
+        if (near_ > 0.0) t4 = mix(t4, arm_soft(int(which + 0.5), u, v), near_);
+        float dense = 1.0 - smoothstep(0.08, 0.62, u);
+        float root = exp(-u * 5.0);
+        vec3 tint = mix(vec3(0.80, 0.72, 0.94), vec3(1.0, 0.84, 0.70), dense);
+        tint = mix(tint, vec3(1.0, 0.64, 0.38), root);
+        vec3 baked_ = t4.rgb / max(t4.a, 1e-3);
+        float lamp = 0.85 + 0.55 * exp(-u * 2.4);
+        // Thin tissue still has a body of its own, so a curtain reads between its hems.
+        col = tint * (0.10 + 0.14 * dense) + baked_.r * tint * 1.05 * lamp + baked_.g * mix(vec3(0.34, 0.34, 0.50), vec3(0.50, 0.34, 0.28), dense) * 0.62
+            + baked_.b * mix(vec3(0.82, 0.78, 0.96), vec3(1.0, 0.87, 0.74), dense) * (0.55 - 0.30 * root) * lamp;
+        // Never brighter than its own cover: nothing here glows.
+        col = min(col, vec3(0.98));
+        shine = vec3(0.0);
+        float thick = 1.25 + 1.3 * dense;
+        alpha = (1.0 - pow(1.0 - min(t4.a, 0.995), thick)) * mix(0.90, 1.0, dense) * smoothstep(0.0, 0.17, u);
     } else {
         float w = abs(v * 2.0 - 1.0);
         float thin = v_normal.x;
@@ -115,7 +122,7 @@ void main() {
         // Stinging cells sit in beads along it.
         col *= 0.9 + 0.2 * grain(vec2(u * 40.0, which * 0.11)).g;
 
-        alpha = (1.0 - smoothstep(0.35, 1.0, w)) * (0.92 - 0.55 * u)
+        alpha = (1.0 - smoothstep(0.35, 1.0, w)) * (0.78 - 0.50 * u)
 
  * (0.35 + 0.65 * thin) * smoothstep(1.0, 0.8, u);
     }

@@ -5,7 +5,7 @@
 #include "stage.glsl"
 
 const float TAU = 6.28318531;
-const int SLOT_ROW = 40, PICTURE_ROW = 64;
+const int SLOT_ROW = 40, PICTURE_ROW = 64, ART_ROW = 576;
 const vec3 SUN = normalize(vec3(0.45, 0.80, 0.42));
 
 float hash(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
