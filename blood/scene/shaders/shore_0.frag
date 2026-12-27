@@ -374,7 +374,7 @@ void lamp(inout vec3 c, vec2 p, float x, vec3 hue, float much) {
 void main() {
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].x;
-    float fade = 1.0 - smoothstep(words - 90.0, words + 110.0, p.y);
+    float fade = 1.0 - smoothstep(words - 150.0, words + 20.0, p.y);
     if (fade <= 0.0 || p.y > ART_ROWS) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
     float rain = f.sky.x, snow = f.sky.y;
