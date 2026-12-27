@@ -52,7 +52,7 @@ vec2 melt(Cut c, vec2 p) {
     float same = sqrt(w * w + (1.0 - w) * (1.0 - w));
     float t = clamp(0.58 + (skin.r - 0.58) / mix(1.0, same, 0.8), 0.0, 1.0);
     float live = noise(p / 27.0 + vec2(0.0, clock * 0.22)) - noise(p / 41.0 + vec2(clock * 0.13, 7.0));
-    float kelvin = 832.0 + 710.0 * t + 110.0 * live * t + 40.0 * (f.own[1].x - 0.5) + 7.0 * min(f.own[1].y, 5.0);
+    float kelvin = 808.0 + 710.0 * t + 110.0 * live * t + 40.0 * (f.own[1].x - 0.5) + 7.0 * min(f.own[1].y, 5.0);
     return vec2(kelvin, skin.g);
 }
 
@@ -136,15 +136,17 @@ void main() {
         vec2 q = (from_feet - vec2(0.0, -0.52)) / vec2(0.46, 0.46);
         float body = smoothstep(1.12, 0.88, length(q));
         float facing = dot(q, vec2(-0.72, -0.69));
-        float dark = body * 0.55 * smoothstep(0.5, -0.8, facing);
-        vec3 warm = vec3(0.55, 0.24, 0.045) * body * smoothstep(0.1, 1.0, facing);
+        float dark = body * 0.30 * smoothstep(0.5, -0.8, facing);
+        vec3 warm = vec3(0.16, 0.070, 0.012) * body * smoothstep(0.1, 1.0, facing);
         // Under his feet the rock is his shadow, not his colour: red is for what needs the owner. A little of the
         // melt's light lies beside it.
         vec2 g = (from_feet - vec2(0.05, 0.11)) / vec2(0.62, 0.17);
         float under = exp(-dot(g, g) * 1.6) * smoothstep(-0.04, 0.05, from_feet.y);
         float lit_ground = exp(-dot(g - vec2(-0.9, 0.0), g - vec2(-0.9, 0.0)) * 1.3);
-        dark = max(dark, 0.93 * under);
-        warm += vec3(0.20, 0.085, 0.012) * lit_ground * smoothstep(-0.02, 0.08, from_feet.y) * (1.0 - body);
+        // Gone before the edge of what is drawn for him.
+        float inside = smoothstep(0.30, 0.16, from_feet.y) * smoothstep(0.90, 0.62, abs(from_feet.x));
+        dark = max(dark, 0.85 * under * inside);
+        warm += vec3(0.11, 0.046, 0.007) * lit_ground * inside * smoothstep(-0.02, 0.08, from_feet.y) * (1.0 - body);
         colour = vec4(warm, dark);
         return;
     }
@@ -183,9 +185,9 @@ void main() {
     float dots = textureLod(baked, (clamp(ap * 0.5, vec2(0.5), vec2(539.5, 799.5)) + vec2(540.0, ART_H)) / TEX, 0.0).r;
     float light = 0.0;
     if (has_time) {
-        four = pow(four, vec4(2.2));
+        four = pow(four, vec4(1.6));
         light = four.x * slot_heat(0) + four.y * slot_heat(1) + four.z * slot_heat(2) + four.w * slot_heat(3)
-            + pow(dots, 2.2);
+            + pow(dots, 1.6);
     }
     float power = (0.85 + 0.3 * f.own[1].x + 0.04 * f.own[1].y) * (day ? 0.75 : 1.0);
     // Orange where it falls strongly, deeper red as it dies away.
@@ -209,12 +211,14 @@ void main() {
         }
         if (hole.d > -1.0) {
             vec2 m = melt(hole.c, p);
-            vec3 in_hole = linear(glow(m.x - hole.cooled * 620.0) + m.y * vec3(0.30, 0.20, 0.22));
+            // It lies in the rock: the broken edge above throws its shade down onto it, deeper here than there.
+            // Shaded is cooler, not dimmed: yellow dimmed is olive.
+            float over_it = cell_at(hole.c.digit, hole.c.at - vec2(3.0, 6.0 + 9.0 * noise(p / 31.0))).a;
+            float open_above = smoothstep(0.43, 0.58, over_it);
+            vec3 in_hole = linear(glow(m.x - hole.cooled * 620.0 - 330.0 * (1.0 - open_above)) * mix(0.6, 1.0, open_above)
+                + m.y * vec3(0.30, 0.20, 0.22));
             lit = mix(lit, in_hole, smoothstep(-1.0, 1.0, hole.d));
         }
-        // The only glow: a little of the melt's light in the air just off the edge.
-        lit += vec3(0.16, 0.030, 0.0) * exp(min(hole.d, 0.0) / 5.0) * (1.0 - smoothstep(-1.0, 1.0, hole.d)) * power
-            * (1.0 - hole.cooled);
     }
     if (thin > -1.2) {
         // Question waiting: the crack, its melt running down it.

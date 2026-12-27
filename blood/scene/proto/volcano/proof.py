@@ -12,9 +12,10 @@ scene, scratch, art = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]).re
 shutil.copytree(scene, scratch, ignore=shutil.ignore_patterns('build', 'proto'), dirs_exist_ok=True)
 
 text = (scene / 'volcano.blood').read_text()
-text = re.sub(r'\bVolcano\b', 'Cast', text).replace('volcano_', 'cast_').replace('VOLCANO_', 'VOLCANO_PROOF_')
+text = re.sub(r'\bVolcano\b', 'Cast', text).replace('volcano_', 'cast_').replace('cast_pet_light', 'volcano_pet_light').replace('VOLCANO_', 'VOLCANO_PROOF_')
 # What the rest of the scene says of Cast besides the hooks.
 (scratch / 'cast.blood').write_text(text)
+(scratch / 'volcano.blood').unlink()
 
 shaders = scratch / 'shaders'
 for n in (0, 1):
@@ -28,6 +29,8 @@ def swap(path, old, new):
     assert text.count(old) == 1, (path, old)
     path.write_text(text.replace(old, new))
 
+
+swap(scratch / 'pet_light.blood', '    } else if kind == CAST {\n', '    } else if kind == CAST {\n        volcano_pet_light(night, tag)\n    } else if kind == 255 {\n')
 
 host = scratch / 'host' / 'stage.c'
 swap(host, '// What the three share', '''// The loader of tools/clockwork_pack.py's format, as Clockwork's host has it.

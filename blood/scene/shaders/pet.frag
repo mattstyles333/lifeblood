@@ -85,6 +85,8 @@ vec3 ground_air(vec3 c) {
 void main() {
     float dim = f.pose.z;
     int scene = int(f.scene.x);
+    // Matt, for a scene that says so in the spare number: no red under him, no likeness, no catchlights.
+    bool matt = scene != LAND && f.scene.w > 1.5;
     if (kind == GROUND) {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
@@ -112,7 +114,7 @@ void main() {
             // Gimbal's pool of light; Oxide gives none.
             back = ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
             if (ink.w < 1.5) dark *= 0.6;
-        } else {
+        } else if (!matt) {
             back = vec3(0.07, 0.003, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
         vec3 lit = srgb(back) * inside;
@@ -159,6 +161,7 @@ void main() {
         return;
     }
     vec3 n = normalize(normal);
+    if (matt && (mirrored > 0.5 || (ink.w > 1.5 && min(ink.r, ink.g) > 0.5))) discard;
     if (kind == DISC) { // light only: nothing is covered
         if (mirrored > 0.5) discard;
         float fall = 1.0 - strip.x;
@@ -207,7 +210,10 @@ void main() {
     if (scene != LAND) c += (f.left.rgb * l * l * l + f.right.rgb * r * r * r * clamp(0.6 - n.y, 0.0, 1.0)) * (base * 1.3 + 0.025);
     vec3 half_way = normalize(f.key.xyz + vec3(0.0, 0.0, 1.0));
     float shine = max(dot(n, half_way), 0.0);
-    if (ink.w > 0.55) { // glossy: beads and glass, with one small catchlight that never leaves them
+    if (matt) { // fine grain in the skin; what would be glossy is black
+        if (ink.w > 0.55) c = vec3(0.0015);
+        else c *= 0.80 + 0.26 * noise(at.xy * 70.0 + at.z * 37.0) + 0.14 * noise(at.yz * 33.0);
+    } else if (ink.w > 0.55) { // glossy: beads and glass, with one small catchlight that never leaves them
         float catches = max(dot(n, vec3(-0.40, 0.52, 0.755)), 0.0);
         c += (f.key_colour.rgb * pow(shine, 90.0) * 0.5 + pow(catches, 160.0) * 1.6 + f.sky.rgb * edge * 0.5) * ink.w;
     } else {

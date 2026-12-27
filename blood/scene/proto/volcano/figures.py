@@ -318,21 +318,16 @@ def openings(rng, d, vx, vy, crest, ss):
                 r = half * np.sqrt(np.clip(1 - along * along * 0.9, 0.05, 1))
                 best = np.minimum(best, np.hypot(gx - ax - t * ex, gy - ay - t * ey) / r)
             soft = np.clip((1 - best) * half / (1.3 * ss) + 0.5, 0, 1)
-            # A thread of skin stays between an opening and its neighbours.
-            rim = np.clip(1 - np.abs((best - 1) * half - 1.1 * ss) / (1.1 * ss), 0, 1) * (1 - 0.55 * c)
             s = rng.uniform(*strength) * (0.55 + 0.45 * c)
             win = np.s_[lo[1]:hi[1], lo[0]:hi[0]]
-            torn[win] *= 1 - 0.75 * rim
-            heat[win] *= 1 - 0.75 * rim
             torn[win] = np.maximum(torn[win], soft * s)
             # Hotter in its middle than at its rim.
             heat[win] = np.maximum(heat[win], soft * s * np.clip(1.25 - 0.6 * best, 0, 1))
 
     area = (d > 4 * ss).sum() / ss ** 2 / 30000.0
-    stamp(int(14 * area), (28, 55), (0.12, 0.19), (0.8, 1.0), 3.0)
-    stamp(int(120 * area), (14, 30), (0.16, 0.25), (0.65, 1.0), 1.4)
-    stamp(int(520 * area), (7, 13), (0.17, 0.27), (0.5, 0.95), 0.9)
-    stamp(int(850 * area), (3.5, 7), (0.22, 0.34), (0.35, 0.8), 0.6)
+    stamp(int(9 * area), (50, 100), (0.09, 0.15), (0.7, 1.0), 3.0)
+    stamp(int(40 * area), (24, 50), (0.11, 0.18), (0.6, 1.0), 1.5)
+    stamp(int(90 * area), (12, 24), (0.14, 0.24), (0.4, 0.85), 1.0)
     return torn, heat
 
 
@@ -385,8 +380,13 @@ def lip(rng, d, x, y, seed, ss):
     g = np.hypot(gx_, gy_) + 1e-6
     face = np.clip(nx * gx_ / g * 0.85 + ny * gy_ / g * 0.85 + nz * 0.30, 0, 1)
     catch = face * np.exp(-out / 15.0) * (0.25 + 0.75 * crack) * (0.5 + 1.0 * fbm(px / 4.5, py / 4.5, seed + 11))
-    # The broken inner edge itself glows.
-    catch = catch * (0.3 + 1.7 * np.mod(who * 9.1, 1.0)) + 0.8 * np.exp(-np.abs(out - 2.0) / 3.4) * smooth(0.50, 0.75, fbm(px / 13, py / 13, seed + 12))
+    # Lit from below only in places; elsewhere the edge stands black, to a width that comes and goes.
+    place = smooth(0.42, 0.70, fbm(px / 34, py / 34, seed + 12))
+    catch = catch * (0.12 + 1.9 * place) * (0.4 + 1.2 * np.mod(who * 9.1, 1.0))
+    black = smooth(0.0, 1.5, out) * (1 - smooth(2.0, 11.0, out - 13 * (noise(px / 19, py / 19, seed + 13) - 0.4)))
+    catch = catch * (1 - 0.9 * black * (1 - 0.6 * place))
+    tone = tone * (1 - 0.8 * black)
+    cover = np.maximum(cover, black)
     return cover.astype(np.float32), np.clip(tone, 0, 1).astype(np.float32), np.clip(catch, 0, 1).astype(np.float32)
 
 
@@ -408,50 +408,54 @@ def figure(n):
     px, py = xs / ss, ys / ss
     ix, iy = xs - 0.5, ys - 0.5
 
-    def lic(cell, length, seed_, way=(vx, vy)):
-        src = noise(px / cell, py / cell, seed_)
-        return stretched(streak(src, way[0], way[1], 14, length * ss / 28, ix, iy)).astype(np.float32)
+    # The skin's own coordinates, swirled a little, so that folds wander as they run.
+    wx = px + (fbm(px / 42, py / 42, seed + 20) - 0.5) * 26 + (fbm(px / 15, py / 15, seed + 21) - 0.5) * 7
+    wy = py + (fbm(px / 42, py / 42, seed + 22) - 0.5) * 26 + (fbm(px / 15, py / 15, seed + 23) - 0.5) * 7
 
-    # The bulge: a rounded swelling across the stroke, one side of it fuller than the other.
+    def lic(cell, length, seed_, way=(vx, vy)):
+        src = noise(wx / cell, wy / cell, seed_)
+        return stretched(streak(src, way[0], way[1], 16, length * ss / 32, ix, iy)).astype(np.float32)
+
     deep = np.clip(d / 30.0, 0, 1)
     bulge = np.sqrt(np.clip(deep * (2 - deep), 0, 1))
-    bands = lic(17.0, 90, seed + 1)
-    swell = smooth(0.30, 0.72, fbm(px / 75, py / 75, seed + 2))
-    crest = np.clip(bulge ** 1.6 * (0.15 + 0.75 * swell + 0.75 * (bands - 0.45)), 0, 1).astype(np.float32)
+    swell = smooth(0.30, 0.72, fbm(wx / 80, wy / 80, seed + 2))
+    broad = lic(30.0, 150, seed + 1)
+    folds = lic(13.0, 90, seed + 3)
+    small = lic(6.0, 46, seed + 6)
+    # Slow bowed wrinkles across the flow, faint.
+    across = lic(6.0, 34, seed + 5, (-vy, vx))
+    crest = np.clip(bulge * (0.25 + 0.65 * swell + 0.9 * (broad - 0.45)), 0, 1).astype(np.float32)
     torn, core = openings(rng, d * ss, vx, vy, crest, ss)
-    fine = lic(2.2, 14, seed + 3)
-    grain = noise(px / 1.7, py / 1.7, seed + 4)
-    # Wrinkles lie across the flow: short bowed ridges, each its own length.
-    across = lic(1.5, 20, seed + 5, (-vy, vx))
-    broken = smooth(0.3, 0.7, lic(5.0, 8, seed + 12))
-    crease = np.clip(0.5 + (across - 0.5) * (0.5 + 1.4 * broken), 0, 1)
-    # Merged: where it bulges most the openings run together into bright bands.
-    merged = smooth(0.74, 1.08, crest + 0.55 * (lic(6.0, 50, seed + 6) - 0.5) + 0.20 * (fine - 0.5))
+    torn, core = blur(torn, 2 * ss), blur(core, 2 * ss)
 
-    skin = 920 + 165 * bulge * (0.3 + 0.7 * swell) + 80 * (bands - 0.5) + 60 * (fine - 0.5) - 60 * (crease - 0.45)
-    hot = 1095 + 135 * crest + 220 * core + 30 * (fine - 0.5)
-    T = skin + (hot - skin) * smooth(0.12, 0.55, torn)
-    molten = 1225 + 190 * merged + 70 * (fine - 0.5) - 120 * (crease - 0.5) + 110 * core - 90 * (grain - 0.4)
-    T = T + (np.maximum(molten, T) - T) * merged * 0.92
-    # Cooler and darker under the banks, but for a thread of light where the skin parts from the rock.
-    edge = 1 - smooth(0.0, 13.0, d)
-    T = T - 190 * edge * (0.6 + 0.8 * noise(px / 19, py / 19, seed + 8))
-    thread = np.exp(-((d - 2.5) / 2.4) ** 2) * smooth(0.55, 0.8, fbm(px / 16, py / 16, seed + 9))
-    T = T + (1330 - T) * thread * 0.8
+    T = (985 + 120 * bulge + 90 * swell * bulge + 250 * (broad - 0.5) + 270 * (folds - 0.5) + 110 * (small - 0.5)
+         - 70 * (across - 0.5))
+    # Bright seams where two folds part, and the openings, hotter in their middles.
+    seam = smooth(0.66, 0.90, folds) * (0.3 + 0.7 * bulge)
+    T = T + 120 * seam
+    T = T + (1230 + 130 * crest + 120 * core - T) * smooth(0.10, 0.70, torn) * 0.75
+    # A few dark plates of set skin, riding by the banks.
+    plate = smooth(0.60, 0.66, fbm(wx / 24, wy / 34, seed + 7)) * (1 - smooth(8.0, 30.0, d + 14 * (small - 0.5)))
+    T = T + (945 + 80 * (across - 0.5) - T) * plate
+    # Cooler and darker under the banks.
+    edge = 1 - smooth(0.0, 15.0, d)
+    T = T - 170 * edge * (0.3 + 1.2 * noise(px / 23, py / 23, seed + 8))
+    T = blur(T.astype(np.float32), ss)
 
-    # Relief: the bulge, the wrinkles standing up, the openings sunk; and the sky's sheen on the skin.
-    relief = 20 * bulge + 3.4 * (crease - 0.5) + 1.2 * (fine - 0.5) + 0.7 * (grain - 0.5) - 3.2 * torn
-    relief = blur(relief.astype(np.float32), 1)
+    # Relief: the bulge and the folds standing up, and the sky's sheen on the darker skin.
+    relief = blur((20 * bulge + 7 * (folds - 0.5) + 3 * (small - 0.5) + 2 * (across - 0.5) + 5 * plate).astype(np.float32), ss)
     hy, hx = np.gradient(relief)
     hx, hy = hx * ss, hy * ss
     m = np.sqrt(hx * hx + hy * hy + 1)
     half = np.array([-0.35, -0.55, 0.76])
     half = half / np.linalg.norm(half)
-    spec = np.clip((-hx * half[0] - hy * half[1] + half[2]) / m, 0, 1) ** 9
-    sheen = (0.10 * np.clip(0.5 - hx * 0.6 - hy, 0, 1) + spec) * (1 - smooth(0.05, 0.6, torn)) * (1 - 0.8 * merged) * (0.45 + 1.1 * grain) * smooth(0, 5, d)
+    spec = np.clip((-hx * half[0] - hy * half[1] + half[2]) / m, 0, 1) ** 7
+    sheen = 0.75 * spec * (1 - smooth(1060.0, 1220.0, T)) * smooth(0, 6, d)
 
     cover, tone, catch = lip(rng, d, x, y, seed, ss)
 
+    # The colon's two pools are small: they run a little hotter, to be seen.
+    T = T + (70 if n == 10 else 0)
     T = np.clip((T - 800) / 700, 0, 1)
     out = d < -3
     r = np.where(out, cover, T)
