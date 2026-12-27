@@ -34,6 +34,10 @@ jobs:
       # The APK carries the Blood home's two libraries, so it needs Blood and the NDK.
       - uses: ./.github/actions/blood
 
+      # Vulkan promises 64 components between the vertex and the fragment stage: the committed shaders must keep to it.
+      - name: Shader varyings
+        run: python3 -I blood/scene/tools/varyings.py
+
       # The phone updates in place, so a new versionName must come with a higher versionCode.
       - name: Version bump
         if: github.event_name == 'pull_request'
