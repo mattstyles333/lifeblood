@@ -29,7 +29,7 @@ void main() {
         float soft = 0.022 + 0.01 * clamp(place.y / HIGH, 0.0, 1.0);
         float in_ = 1.0 - smoothstep(-soft, soft, abs(d) - wide);
         float ink = ink_at(place, PIXEL) * f.views.x;
-        float alpha = day * (0.52 + 0.20 * window_light(place)) * in_ * (1.0 - ink) * smoothstep(0.0, 0.4, s) * smoothstep(9.0, 8.6, s);
+        float alpha = day * (0.52 + 0.20 * window_light(place)) * in_ * (1.0 - ink) * smoothstep(0.0, 0.4, s) * (1.0 - smoothstep(8.6, 9.0, s));
         colour = vec4(vec3(0.02, 0.0, 0.004) * alpha, alpha);
         return;
     }
@@ -113,7 +113,7 @@ void main() {
         col += vec3(front > -0.1 ? 0.60 : 0.20, 0.0028, 0.008) * exp(-sq(from / (PIXEL * 1.6 + a * 0.025))) * on * big;
     }
 
-    // Below the page marks it is dark: nothing bright runs between the things there.
+    // Low on the page, from a little under his shelf, it is dark: nothing bright runs between the things there.
     col *= 1.0 - 0.82 * smoothstep(f.own[13].z * HIGH - 0.02, f.own[13].z * HIGH + 0.08, place.y) * f.views.x;
 
     // Under his feet: the shadow of his weight, and himself red in the gloss.
