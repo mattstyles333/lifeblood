@@ -37,7 +37,10 @@ const SHORTCUTS: str = "Shortcuts"
 pub fn read(mut _s: State, _code: i32, _data: [u8]) -> bool { false }
 
 /// The grid that scrolls. At its top a pull down takes the sheet along.
-pub fn grid_id() -> ui.Id { next.within(.Apps).child("sheet").child("grid") }
+pub fn grid_id() -> ui.Id { body_id().child("list").child("grid") }
+
+/// The group and the list under one box: the group is first in the tree, so TalkBack reads it first, and lies at its foot.
+priv fn body_id() -> ui.Id { next.within(.Apps).child("sheet").child("body") }
 
 priv fn cell_id(row: u64, key: str) -> ui.Id { grid_id().child("rows").index(row).child(key) }
 
@@ -47,7 +50,7 @@ pub fn redraw(mut out: next.Out) { out.go(.Write { field: "", text: "" }) }
 
 /// How an icon stands in a stage: at a set height in its cell, on the scene. Off: centred, as Signal, Land and Glass have it.
 @derive(Copy)
-pub struct Stand { pub on: bool = false, pub top: f32 = 0.0, pub gap: f32 = 6.0, pub shadow: bool = false }
+pub struct Stand { pub on: bool = false, pub top: f32 = 0.0, pub gap: f32 = 6.0, pub shadow: bool = false, pub near: bool = false }
 
 /// An app's icon, with its name under it if asked. The button under them carries the name for TalkBack. A press takes
 /// the theme's character: the edge lights, the icon gives way, or both. None of it builds the tree again: the engine
@@ -94,8 +97,8 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, c: next.Ctx, app: next.AppRow, size: f32, 
         }
         if named {
             // On the scene a paused name stays solid: it has no ground to be faint on.
-            let ink = if !app.paused { c.look.ink } else if stand.on { c.look.soft } else { c.look.soft.with_alpha(if c.look.light { 0.9 } else { 0.6 }) }
-            let font = next.apps_stage.name_font(c)
+            let ink = if !app.paused { c.look.ink } else if stand.on { c.look.soft } else { c.look.soft.with_alpha(0.6) }
+            let font = if stand.near { near_font(c) } else { next.apps_stage.name_font(c) }
             let tall = font.line_height * next.apps_stage.row(c).lines.to_f32()
             v.col("under", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets.xy(3.0, 0.0), align: .Center }) { mut v =>
                 v.decorative()
@@ -146,41 +149,104 @@ pub const FOLLOW: ui.motion.Token = ui.motion.Token {
     exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
 }
 
-/// The rows of the most used part, which ends with its row: A to Z starts a new one.
-pub fn top_rows(c: next.Ctx) -> u64 { (c.model.top + columns(c) - 1) / columns(c) }
+/// The group at the foot: four across, the first at the right, the next to its left, then the row above.
+const ACROSS: u64 = 4
+/// The air over an icon of the group, between it and its name, and under the name.
+const NEAR: f32 = 4.0
 
-pub fn row_count(c: next.Ctx) -> u64 { top_rows(c) + (c.model.grid.len() - c.model.top + columns(c) - 1) / columns(c) }
+/// Four across leave a name less room than the list's three at large text, so there the group's names stop growing
+/// sooner.
+priv fn near_font(c: next.Ctx) -> ui.Font {
+    let font = next.apps_stage.name_font(c)
+    let size = if next.apps_stage.row(c).columns < ACROSS { std.num.min<f32>(font.size_pt, 16.0) } else { font.size_pt }
+    ui.Font { size_pt: size, line_height: size * 1.3, ..font }
+}
 
-/// The places in the grid that row `r` holds, from the first to past the last.
+/// Left free at each side of the group.
+priv fn near_side(c: next.Ctx) -> f32 { let at = next.apps_stage.row(c); if at.columns < ACROSS { 2.0 } else { at.side } }
+
+/// The height of one row of the group.
+priv fn near_high(c: next.Ctx) -> f32 {
+    let at = next.apps_stage.row(c)
+    3.0 * NEAR + at.icon + near_font(c).line_height * at.lines.to_f32()
+}
+
+/// Two rows of four where three whole rows of the list still show above them; else one, as at large text.
+pub fn near_rows(c: next.Ctx) -> u64 {
+    if c.model.top == 0 { return 0 }
+    let at = next.apps_stage.row(c)
+    // The list and the group share the window less the lid, the undo bar's air and the letter line.
+    let room = c.height - next.dock.HEIGHT - c.bottom - c.top - 16.0
+    let whole = 2.0 * at.high + at.icon + at.gap + next.apps_stage.name_font(c).line_height * at.lines.to_f32()
+    if at.columns < ACROSS || room - head_high(c) - 2.0 * near_high(c) < whole { 1 } else { 2 }
+}
+
+/// How many apps the group shows: the first places of the grid.
+pub fn near_count(c: next.Ctx) -> u64 { std.num.min<u64>(near_rows(c) * ACROSS, c.model.top) }
+
+priv fn group_high(c: next.Ctx) -> f32 { if c.model.top == 0 { 0.0 } else { head_high(c) + near_rows(c).to_f32() * near_high(c) } }
+
+pub fn row_count(c: next.Ctx) -> u64 { (c.model.grid.len() - c.model.top + columns(c) - 1) / columns(c) }
+
+/// The places in the grid that row `r` of the list holds, from the first to past the last.
 pub fn row_apps(c: next.Ctx, r: u64) -> (u64, u64) {
     let cols = columns(c)
-    let (from, end) = if r < top_rows(c) { (r * cols, c.model.top) } else { (c.model.top + (r - top_rows(c)) * cols, c.model.grid.len()) }
-    let from_at = std.num.min<u64>(from, end)
-    (from_at, std.num.min<u64>(from_at + cols, end))
+    let end = c.model.grid.len()
+    let from = std.num.min<u64>(c.model.top + r * cols, end)
+    (from, std.num.min<u64>(from + cols, end))
 }
 
-/// The row that holds place `at` of the grid.
-pub fn row_of(c: next.Ctx, at: u64) -> u64 {
-    if at < c.model.top { at / columns(c) } else { top_rows(c) + (at - c.model.top) / columns(c) }
-}
+/// The row of the list that holds place `at` of the grid, one past the group's.
+pub fn row_of(c: next.Ctx, at: u64) -> u64 { (at - std.num.min<u64>(at, c.model.top)) / columns(c) }
 
 /// The words over each of the two parts, and the room they take.
-pub const MOST_WORDS: str = "Most used"
+pub const RECENT_WORDS: str = "Recent"
 pub const REST_WORDS: str = "A to Z"
 pub fn head_high(c: next.Ctx) -> f32 { if c.model.top == 0 { 0.0 } else { std.num.min<f32>(c.look.pt(13.0), 22.0) * 1.4 + 10.0 } }
 
 /// Where row `r` starts in the list.
-pub fn row_top(c: next.Ctx, r: u64) -> f32 {
-    let between = if c.model.top > 0 && r >= top_rows(c) { head_high(c) } else { 0.0 }
-    lead(c) + between + r.to_f32() * row_height(c)
-}
+pub fn row_top(c: next.Ctx, r: u64) -> f32 { lead(c) + r.to_f32() * row_height(c) }
 
-/// The air over the first row at rest, the first words in it. Strand's ribbon lies along the top, so there the list
-/// starts under it, and the room scrolls away with the list.
-pub fn lead(c: next.Ctx) -> f32 {
+/// The top of the window that is left to the scene while the list is at rest, as a share of its height.
+const SCENE: f32 = 0.25
+
+/// The air over the first row at rest, the list's words at its foot. It scrolls away with the list, which starts low
+/// enough for the thumb.
+pub fn lead(c: next.Ctx) -> f32 { std.num.max<f32>(clear_top(c), c.height * SCENE - c.top - 16.0) }
+
+/// The least air a row needs over it. Strand's ribbon lies along the top, so there a row stands under it.
+priv fn clear_top(c: next.Ctx) -> f32 {
     if c.look.stage is .Strand { std.num.max<f32>(12.0, c.height * RIBBON - c.top + std.num.max<f32>(12.0, head_high(c))) }
     else { std.num.max<f32>(12.0, head_high(c)) }
 }
+
+/// The group at the foot of the sheet, over the letter line: it is no part of the scroll.
+pub fn recent(s: State, c: next.Ctx, mut v: ui.View<Msg>, stand: Stand) {
+    let n = near_count(c)
+    if n == 0 { return }
+    let at = next.apps_stage.row(c)
+    let wide = std.num.max<f32>(48.0, (c.width - 2.0 * near_side(c)) / ACROSS.to_f32())
+    let rows = near_rows(c)
+    v.col("recent", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
+        v.col("of", ui.Box { w: .Fill, h: .Fixed { pt: group_high(c) } }) { mut v =>
+            head(mut v, c, "head", RECENT_WORDS, head_high(c))
+            v.stack("rows", ui.Box { w: .Fill, h: .Fixed { pt: rows.to_f32() * near_high(c) } }) { mut v =>
+                // In the tree from the first, so that it is read in that order.
+                for i in 0..n {
+                    let app = c.model.apps[c.model.grid[i]]
+                    let left = near_side(c) + (ACROSS - 1 - i % ACROSS).to_f32() * wide
+                    let top = (rows - 1 - i / ACROSS).to_f32() * near_high(c)
+                    v.stack(app.key, ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left, top, bottom: (i / ACROSS).to_f32() * near_high(c) } }) { mut v =>
+                        cell(s, c, mut v, i, app, wide, at.icon, stand)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Where the group's cells stand.
+pub fn near_stand(c: next.Ctx) -> Stand { Stand { on: true, top: NEAR, gap: NEAR, shadow: c.look.stage is .Strand, near: true } }
 
 /// The words over one part of the list, a heading to TalkBack.
 pub fn head<Msg>(mut v: ui.View<Msg>, c: next.Ctx, key: str, words: str, high: f32) {
@@ -226,9 +292,11 @@ pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, pull: f32) {
         if w.rect_of(next.within(.Apps).child("sheet")) is .Some(s) { view = std.num.min<f32>(view, pull - c.top - 8.0 - (r.y - s.y)) }
     }
     let first = (std.num.max<f32>(offset, 0.0) / std.num.max<f32>(high, 1.0)).to_u64()
+    // While the sheet is on its way the list rides high in it, over the room it leaves to the scene at rest.
+    let ride = (1.0 - ui.clamp01(p)) * (lead(c) - clear_top(c))
     for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
         let i = std.num.min<u64>(if r > first { r - first } else { 0u64 }, STAGGERED).to_f32()
-        let held = (1.0 - ui.clamp01(p)) * i * STAGGER
+        let held = (1.0 - ui.clamp01(p)) * i * STAGGER - ride
         let top = row_top(c, r) + at.top - offset + held
         let inside = std.num.min<f32>(top + body, view) - std.num.max<f32>(top, 0.0)
         let seen = ui.clamp01((inside / body - GONE) / (1.0 - GONE))
@@ -245,17 +313,13 @@ pub fn follow<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, pull: f32) {
     }
     if c.model.top == 0 { return }
     let tall = head_high(c)
-    for (key, r) in [("most", 0u64), ("rest", top_rows(c))] {
-        let i = std.num.min<u64>(if r > first { r - first } else { 0u64 }, STAGGERED).to_f32()
-        let held = (1.0 - ui.clamp01(p)) * i * STAGGER
-        let top = row_top(c, r) - tall - offset + held
-        let edge = if c.look.stage is .Strand { under } else { 0.0 }
-        // Under the ribbon it is the words that count: they stand at the foot of their box, `HEAD_AIR` down it.
-        let seen = if c.look.stage is .Strand { ui.clamp01((top + HEAD_AIR - edge) / HEAD_AIR) } else { ui.clamp01(top / (tall * 0.5) + 1.0) }
-        let id = grid_id().child("rows").child(key)
-        next.home.move_to(mut w, id, .Alpha, seen * ui.clamp01((p - i * 0.05) / 0.45) * if top + tall <= view { 1.0 } else { 0.0 })
-        next.home.move_to(mut w, id, .Y, held)
-    }
+    let top = row_top(c, 0) - tall - offset - ride
+    let edge = if c.look.stage is .Strand { under } else { 0.0 }
+    // Under the ribbon it is the words that count: they stand at the foot of their box, `HEAD_AIR` down it.
+    let seen = if c.look.stage is .Strand { ui.clamp01((top + HEAD_AIR - edge) / HEAD_AIR) } else { ui.clamp01(top / (tall * 0.5) + 1.0) }
+    let id = grid_id().child("rows").child("rest")
+    next.home.move_to(mut w, id, .Alpha, seen * ui.clamp01(p / 0.45) * if top + tall <= view { 1.0 } else { 0.0 })
+    next.home.move_to(mut w, id, .Y, -ride)
 }
 
 /// The height of the letter line at the foot of the open sheet. It is the dock's grip, which the line takes over.
@@ -284,9 +348,9 @@ pub fn letter_at(c: next.Ctx, x: f32) -> Option<u64> {
 pub fn letter_offset(c: next.Ctx, at: u64) -> f32 {
     if at >= c.model.letters.len() { return 0.0 }
     let r = row_of(c, c.model.letters[at].at)
-    // Under Strand's ribbon a row stands where the first one rests. The first row of A to Z keeps its words over it.
-    let clear = if c.look.stage is .Strand { lead(c) } else { 8.0 }
-    let room = if r == top_rows(c) { std.num.max<f32>(clear, head_high(c) + 8.0) } else { clear }
+    // Under Strand's ribbon a row stands clear of it. The first row of A to Z keeps its words over it.
+    let clear = if c.look.stage is .Strand { clear_top(c) } else { 8.0 }
+    let room = if r == 0 { std.num.max<f32>(clear, head_high(c) + 8.0) } else { clear }
     std.num.max<f32>(0.0, row_top(c, r) - room)
 }
 
@@ -342,10 +406,10 @@ pub fn letter_line<Msg>(mut v: ui.View<Msg>, c: next.Ctx, move none: Msg) {
     }
 }
 
-/// The letter of the grid's top row at scroll `offset`: none while the most used apps are there.
+/// The letter of the list's top row at scroll `offset`: the first one while the list is at rest.
 pub fn letter_here(c: next.Ctx, offset: f32) -> Option<u64> {
     let n = c.model.letters.len()
-    if n == 0 || offset + 8.0 < letter_offset(c, 0) { return .None }
+    if n == 0 { return .None }
     let here: u64 = 0
     for i in 1..n { if letter_offset(c, i) <= offset + 8.0 && letter_offset(c, i) > letter_offset(c, here) { here = i } }
     .Some(here)
@@ -360,15 +424,14 @@ pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Op
     next.home.move_to(mut w, line, .Alpha, ui.clamp01((p - 0.6) / 0.4))
     let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
     let scrolled = w.eph.scroll_at(grid_id(), w.now_ns).x
-    next.home.move_to(mut w, line.child("low"), .Y, -VEIL)
-    if w.rect_of(grid_id()) is .Some(g) { next.home.move_to(mut w, line.child("high"), .Y, -g.h) }
+    let group = group_high(c)
+    next.home.move_to(mut w, line.child("low"), .Y, -VEIL - group)
+    if w.rect_of(grid_id()) is .Some(g) { next.home.move_to(mut w, line.child("high"), .Y, -g.h - group) }
     next.home.move_to(mut w, line.child("high"), .Alpha, ui.clamp01(scrolled / VEIL))
     let on: Option<u64> = if finger is .Some(x) { letter_at(c, x) } else { .None }
     // The first letter of the last row that has reached the top.
     let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
     let here: u64 = if letter_here(c, offset) is .Some(i) { i } else { 0u64 }
-    // Over the first letter are the most used apps, which have none.
-    next.home.move_to(mut w, line.child("at").child("here"), .Alpha, if letter_here(c, offset) is .Some(_) { 1.0 } else { 0.0 })
     next.home.move_to(mut w, line.child("at").child("here"), .X, LETTER_SIDE + (here.to_f32() + 0.5) * each - MARK * 0.5)
     for i in 0..n {
         let mid = LETTER_SIDE + (i.to_f32() + 0.5) * each
@@ -387,6 +450,9 @@ pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Op
     }
 }
 
+/// The list ends where the group starts.
+pub fn list_box(c: next.Ctx) -> ui.Box { ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { bottom: group_high(c) } } }
+
 pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     if !(c.look.stage is .Plain) && next.apps_stage.draw(s, c, mut v) { return }
     let apps = c.model.apps
@@ -400,23 +466,26 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             // Search is in the dock, just above.
             if s.gone is .Some(g) { undo_bar(mut v, c, g.label, .Undo, .Keep) }
         }
-        v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 0.0 } }) { mut v =>
-            v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
-                // At rest the first row starts below the fade.
-                head(mut v, c, "most", MOST_WORDS, lead(c))
-                v.spacer("above", .Fill, .Fixed { pt: row_top(c, from) - lead(c) })
-                for r in from..to {
-                    if r == top_rows(c) { head(mut v, c, "rest", REST_WORDS, head_high(c)) }
-                    v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
-                        let (first, end) = row_apps(c, r)
-                        for at in first..end {
-                            let app = apps[shown[at]]
-                            v.stack(app.key, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v => cell(s, c, mut v, at, app, wide, next.apps_stage.row(c).icon) }
+        v.stack("body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            recent(s, c, mut v, Stand { near: true })
+            v.col("list", list_box(c)) { mut v =>
+                v.scroll("grid", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 0.0 } }) { mut v =>
+                    v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        // The rows out of view are only their room, so the grid is as long and scrolls as far as ever.
+                        head(mut v, c, "rest", REST_WORDS, lead(c))
+                        v.spacer("above", .Fill, .Fixed { pt: row_top(c, from) - lead(c) })
+                        for r in from..to {
+                            v.row_ix(r, ui.Box { w: .Fill, h: .Fixed { pt: row_height(c) } }) { mut v =>
+                                let (first, end) = row_apps(c, r)
+                                for at in first..end {
+                                    let app = apps[shown[at]]
+                                    v.stack(app.key, ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v => cell(s, c, mut v, at, app, wide, next.apps_stage.row(c).icon) }
+                                }
+                            }
                         }
+                        v.spacer("below", .Fill, .Fixed { pt: row_top(c, rows) - row_top(c, to) })
                     }
                 }
-                v.spacer("below", .Fill, .Fixed { pt: row_top(c, rows) - row_top(c, to) })
             }
         }
         letter_line(mut v, c, .Keep)
@@ -440,8 +509,14 @@ pub fn on(mut s: State, c: next.Ctx, m: Msg, mut _cmds: ui.Cmds<Msg>, mut out: n
     }
 }
 
+/// The box of the app at place `at`: in the group, or in the list. A place the group leaves out has none that is drawn.
+priv fn box_id(c: next.Ctx, at: u64, key: str) -> ui.Id {
+    let cell = if at < c.model.top { body_id().child("recent").child("of").child("rows").child(key) } else { cell_id(row_of(c, at), key) }
+    cell.child("shift").child("cell")
+}
+
 /// The button of the app at place `at`.
-priv fn button_id(c: next.Ctx, at: u64, key: str) -> ui.Id { cell_id(row_of(c, at), key).child("shift").child("cell").child("go") }
+priv fn button_id(c: next.Ctx, at: u64, key: str) -> ui.Id { box_id(c, at, key).child("go") }
 
 /// The box and the app that was tapped at place `at`; where the list has changed since, wherever `asked` is now.
 priv fn find(c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)> {
@@ -450,7 +525,7 @@ priv fn find(c: next.Ctx, asked: ui.Id, at: u64) -> Option<(ui.Id, next.AppRow)>
         let place = if i == 0 { at } else { i - 1 }
         if place >= n { continue }
         let app = c.model.apps[c.model.grid[place]]
-        if ui.key(app.key) == asked { return .Some((cell_id(row_of(c, place), app.key).child("shift").child("cell"), app.clone())) }
+        if ui.key(app.key) == asked { return .Some((box_id(c, place, app.key), app.clone())) }
     }
     .None
 }
@@ -467,7 +542,7 @@ priv fn under(c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
 /// The picture inside the button `id`, if that is an app's in the grid.
 pub fn pressed_picture(c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
     let .Some((at, app)) = under(c, id) else { return .None }
-    .Some(picture_id(c, cell_id(row_of(c, at), app.key).child("shift").child("cell"), app))
+    .Some(picture_id(c, box_id(c, at, app.key), app))
 }
 
 /// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
@@ -530,15 +605,18 @@ priv fn menu(key: str, mut out: next.Out) {
     out.go(.Open { layer: .Menu })
 }
 
+priv fn offer(c: next.Ctx, at: u64, mut list: Vec<ui.android.ReaderAction>) {
+    let id = button_id(c, at, c.model.apps[c.model.grid[at]].key)
+    list.push(ui.android.ReaderAction { id, label: SHORTCUTS })
+    list.push(ui.android.ReaderAction { id, label: HIDE })
+}
+
 pub fn actions(_s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
     list.push(ui.android.ReaderAction { id: letters_id(), label: NEXT_LETTER })
     list.push(ui.android.ReaderAction { id: letters_id(), label: LAST_LETTER })
+    for at in 0..near_count(c) { offer(c, at, mut list) }
     for r in c.rows_from..std.num.min<u64>(c.rows_to, row_count(c)) {
         let (first, end) = row_apps(c, r)
-        for at in first..end {
-            let id = button_id(c, at, c.model.apps[c.model.grid[at]].key)
-            list.push(ui.android.ReaderAction { id, label: SHORTCUTS })
-            list.push(ui.android.ReaderAction { id, label: HIDE })
-        }
+        for at in first..end { offer(c, at, mut list) }
     }
 }

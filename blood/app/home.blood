@@ -45,7 +45,7 @@ pub fn panel_margin(look: kit.Look) -> f32 { edge(look) - look.gap - 4.0 }
 /// text keeps 4.5:1 over cloud at midday.
 pub fn ground<Msg>(mut v: ui.View<Msg>, look: kit.Look, fade: bool) {
     // Dark words on a light ground need it nearly solid.
-    let dense = look.panel.with_alpha(if look.light { 0.92 } else { 0.45 + 0.36 * ui.clamp01(look.mist / 26.0) })
+    let dense = look.panel.with_alpha(0.45 + 0.36 * ui.clamp01(look.mist / 26.0))
     v.col("ground", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.rect("solid", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(dense) }) })
         if fade {

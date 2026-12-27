@@ -36,6 +36,16 @@ pub fn text<Msg>(mut v: ui.View<Msg>, look: Look, key: str, role: Role, words: s
     if role is .Title { v.describe_heading() }
 }
 
+/// A `.Title` that may wrap on a card. Its line is whole points and no tighter than 1.3 of the size: at large text a
+/// tighter one silently loses every line after the first.
+pub fn card_title<Msg>(mut v: ui.View<Msg>, look: Look, key: str, words: str) {
+    let font = look.font(.Title)
+    let line = std.f32.ceil(std.num.max<f32>(font.line_height, font.size_pt * 1.3))
+    let st = v.style(ui.Style { color: .Some(faded(look, look.ink)), font: ui.Font { line_height: line, ..font } })
+    v.text_box(key, words, .Fill, .Hug, st)
+    v.describe_heading()
+}
+
 /// Where every page's heading starts, below the status bar.
 pub const HEAD_TOP: f32 = 24.0
 
@@ -317,7 +327,7 @@ priv fn fill_of(l: Look, weight: Weight, press: f32) -> Fill {
     match weight {
         .Filled => Fill {
             // White words keep their contrast only if a held fill goes darker.
-            bg: ui.Color.mix_srgb(l.fill, if l.on_fill.r > 0.5 && !l.light { l.ground } else { l.ink }, 0.22 * p), ink: l.on_fill
+            bg: ui.Color.mix_srgb(l.fill, if l.on_fill.r > 0.5 { l.ground } else { l.ink }, 0.22 * p), ink: l.on_fill
             edge: ui.Color.mix_srgb(l.fill, l.ink, 0.35), edge_w: l.edge_w, words: 1.0
         }
         .Quiet => Fill {

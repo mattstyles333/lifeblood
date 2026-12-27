@@ -40,6 +40,7 @@ typedef struct OpagentSceneState {
     uint32_t kind;              // one of SCENE_LAND to SCENE_VOYAGE. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
+    uint32_t year;              // the season and the day, as ../year.blood reads it; 0 is a plain day
 } OpagentSceneState;
 
 // A panel of the interface, in fractions of the window from its top left; `corner` is a radius in fractions of the width.
@@ -73,6 +74,15 @@ typedef struct OpagentStage {
     uint32_t weather;                         // as `OpagentPet.weather`, for when no pet is shown
     uint32_t night;                           // not 0 while the interface wears its night colours
 } OpagentStage;
+
+// The weather and the music, for every look, with a pet or without (../ambience.blood mirrors it). Amounts 0..1, eased by
+// the scene; all nothing changes no picture.
+typedef struct OpagentAmbience {
+    float rain, snow, cloud, fog, sun, wind;
+    uint32_t playing;  // not 0 while music plays
+    uint32_t colour;   // the artwork's, 0xRRGGBB; 0 for none
+    uint32_t indoors;  // not 0: the owner wants no weather in the scene
+} OpagentAmbience;
 
 typedef struct OpagentSceneStats {
     uint64_t frames;       // shown since create
@@ -123,6 +133,8 @@ void opagent_scene_set_panels(OpagentScene *scene, const OpagentPanel *panels, u
 // What the interface has on screen, for the stages. Like set_panels: any thread, never waits; the next tick takes it up,
 // and the scene springs towards it. NULL is ignored.
 void opagent_scene_set_stage(OpagentScene *scene, const OpagentStage *stage);
+// As set_stage: any thread, never waits; the next tick takes it up. NULL is ignored.
+void opagent_scene_set_ambience(OpagentScene *scene, const OpagentAmbience *ambience);
 // `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 30, 60 or 120.
 void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.

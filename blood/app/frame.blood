@@ -106,8 +106,7 @@ const SPARE: f32 = 200.0
 /// The pet on his own page: how near the pager is before he comes in, and his height, most and least, as parts of the
 /// window's.
 const PET_PAGE_NEAR: f32 = 0.25
-const PET_PAGE_TALL: f32 = 0.2
-const PET_PAGE_NARROW_TALL: f32 = 0.25
+const PET_PAGE_TALL: f32 = 0.25
 /// How far his feet are above the foot of his room, as part of the window's height.
 const PET_PAGE_FOOT: f32 = 0.03
 const PET_PAGE_LEAST: f32 = 0.08
@@ -228,6 +227,9 @@ impl ui.App<Msg> for Frame {
             }
             v.stack("shelf", ui.Box { w: .Fill, h: .Fill, style: still }) { mut v => if !bare { draw_sheet(f, mut v) } }
             if !bare && f.c.pet.read { draw_pet(f, mut v) }
+            if !bare && f.page == f.home && f.sheet == 0.0 && f.top_layer() is .None && c.model.away.id != 0 {
+                v.scope("away", |move m: next.lines.Msg| -> Msg { .Lines(move m) }, |mut v| { next.away.draw(c, mut v) })
+            }
             // Over the dock they stand on, under every layer. They take no touches.
             if !bare { draw_marks(f, mut v) }
             for rank in 0..LAYERS { if rank != Layer.Ringer.rank() { draw_layer(f, rank, mut v) } }
@@ -290,7 +292,7 @@ priv fn draw_marks(f: Frame, mut v: ui.View<Msg>) {
 
 /// The edge that sets a mark off from what is under it: dark, or the ground itself where the ground is light.
 priv fn shade(look: kit.Look) -> ui.Color {
-    if look.light { look.ground.with_alpha(0.55) } else { ui.Color.from_rgb(0x000000, 0.55) }
+    ui.Color.from_rgb(0x000000, 0.55)
 }
 
 /// One shape in the middle of its place, edged so that it shows over a bright sky.
@@ -550,6 +552,7 @@ pub fn Frame.open_layer(mut f: Frame, mut w: ui.Scene<Msg>, layer: Layer) {
     }
     f.open[rank] = true
     f.drawn[rank] = true
+    if layer is .Docket { f.screens.docket.risen = w.now_ns }
     // Search is the bar lifted: it is all there at once and moves itself (search.follow), both ways.
     if layer is .Search {
         hold_at(mut w, layer_id(rank), .Alpha, 1.0)
@@ -798,6 +801,31 @@ pub fn Frame.searched(f: Frame, w: ui.Scene<Msg>) -> f32 {
 }
 
 /// Once a frame, before the tree is painted: what follows from where things are now.
+/// The beads of "while you were away" go with Home's page and give way to the app sheet. The first time they are on
+/// screen the shell is told, and a screen reader hears them once.
+priv fn Frame.follow_away(mut f: Frame, mut w: ui.Scene<Msg>, pull: f32) {
+    let a = f.c.model.away
+    if a.id == 0 { return }
+    // Where the lines are now; the beads are placed again when that has moved. Only on Home at rest.
+    if a.on && f.page == f.home && pull < 0.5 && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 {
+        let room = next.away.Room { known: true, mark_half: MARK_APART * f.pages.len().to_f32() * 0.5, mark_up: MARK_DOCKED }
+        next.lines.taken(f.screens.lines, f.c, w, mut room)
+        if !next.away.same(room, f.c.away_room) {
+            f.c.away_room = room
+            w.invalidate()
+        }
+    }
+    let id = next.away.node()
+    if w.rect_of(id).is_none() { return }
+    next.home.move_to(mut w, id, .X, (f.home.to_f32() - f.at(w)) * f.c.width)
+    next.home.move_to(mut w, id, .Alpha, 1.0 - ui.clamp01(pull / 160.0))
+    if a.on && f.c.model.away_told != a.id && pull < 1.0 {
+        f.c.model.away_told = a.id
+        f.out.send(.AwayShown)
+        f.out.send(.Say { text: next.away.sentence(a) })
+    }
+}
+
 pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     let pull = f.pull(w)
     let p = ui.clamp01(pull / std.num.max<f32>(f.most(), 1.0))
@@ -847,11 +875,15 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     // A closed sheet keeps its place until it is out of sight.
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet {
         let _ = w.eph.scroll_by(next.apps.grid_id(), -1000000.0, 0.0, w.now_ns)
+        if f.c.model.release() { w.invalidate() }
+    } else {
+        f.c.model.held = true
     }
     f.glide_on(mut w)
     next.apps.follow(f.c, mut w, p, pull)
     next.apps.follow_letters(f.c, mut w, p, f.on_line)
     next.lines.follow(mut f.screens.lines, f.c, mut w, pull)
+    f.follow_away(mut w, pull)
     next.settings.follow(mut f.screens.settings, f.c, mut w)
     f.follow_marks(mut w)
     let _ = f.window_rows(mut w)
@@ -1090,7 +1122,7 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
     }
     if !f.themed {
         f.themed = true
-        f.shift = kit.Shift.new(theme, hour)
+        f.shift = kit.Shift.new(theme, hour, f.c.model.look.day)
         f.turning = true
         return
     }
@@ -1098,8 +1130,8 @@ pub fn Frame.heard_look(mut f: Frame, was: f32, now_ns: u64) {
         // If this is refused, `retint` asks again.
         f.shift.go(theme, hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
         f.turning = true
-    } else if hour != was && !f.shift.moving(now_ns) {
-        f.shift.hour(hour, now_ns)
+    } else if (hour != was || f.c.model.look.day != f.shift.day) && !f.shift.moving(now_ns) {
+        f.shift.hour(hour, f.c.model.look.day, now_ns)
         f.turning = true
     }
 }
@@ -1118,7 +1150,7 @@ pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
         f.shift.go(named, f.c.model.look.hour, f.c.width * 0.5, f.c.height * 0.5, now_ns, f.c.look.calm)
     }
     // An hour that changed while the theme did is taken up once it rests.
-    f.shift.hour(f.c.model.look.hour, now_ns)
+    f.shift.hour(f.c.model.look.hour, f.c.model.look.day, now_ns)
     let look = f.shift.look(now_ns)
     look.held = f.c.look.held
     look.calm = f.c.look.calm
@@ -1188,7 +1220,7 @@ pub fn Frame.find_panels(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         // Search's layer is all there at once. Its panel rises with it, and at rest is told once and covers the window.
         let shown = if rank == Layer.Search.rank() { f.searched(w) } else { std.num.clamp(w.motion.at(layer_id(rank), .Alpha, w.now_ns).x, 0.0, 1.0) }
         // A light look takes as little as still tells the scene it is covered (half or more): the panel darkens as it softens.
-        let strength: f32 = if rank == Layer.Search.rank() && f.c.look.light { 0.52 } else { 0.7 }
+        let strength: f32 = 0.7
         f.put(mut out, mut n, ui.Rect { x: 0.0, y: 0.0, w: f.c.width, h: f.c.height }, 0.0, strength * shown)
     }
     let same = n == f.told_panels
@@ -1233,13 +1265,11 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     let shown = false
     let h = f.c.height
     if h > 0.0 && f.sheet == 0.0 && w.rect_of(within(.Pet).child("page").child("him")) is .Some(r) {
-        // Oxide is the widest of them, so it stands lower than the other two; all three have their feet on one line.
-        let wide = f.c.model.pet.name == "Oxide"
-        let most = if wide { PET_PAGE_TALL * h } else { PET_PAGE_NARROW_TALL * h }
-        let held = if wide { r.h * 0.6 } else { r.h * 0.75 }
-        let tall = std.num.min<f32>(std.num.min<f32>(most, held), f.c.width / (if wide { 2.3 } else { 1.8 }))
+        // As large as the box and the window allow, then `PET_PAGE_SIZE` of that on the same feet.
+        let room = std.num.min<f32>(std.num.min<f32>(PET_PAGE_TALL * h, r.h * 0.75), f.c.width / 1.8)
+        let tall = room * next.PET_PAGE_SIZE
         let top = r.y + r.h - PET_PAGE_FOOT * h - tall
-        if tall >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
+        if room >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
             // In the suit he is as large as his page has room for.
             let suit = if f.c.model.pet.suit { std.num.min<f32>(r.h * 0.95, f.c.width * 0.74) / tall } else { 0.0 }
             now = "{\"do\":\"pet_place\",\"shown\":true,\"suit\":$suit,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
@@ -1349,7 +1379,7 @@ pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
     let pages = f.pages.len()
     let (themes, count) = f.warm_themes()
     let theme = themes[std.num.min<u64>(n / pages, count - 1)]
-    let other = kit.Look.of(theme, f.c.model.look.hour)
+    let other = kit.Look.of(theme, f.c.model.look.hour, f.c.model.look.day)
     other.curve = f.c.look.curve
     f.unstage(mut other)
     f.warm = .Some(n % pages)

@@ -33,6 +33,8 @@ pub struct Finger {
     pub who: Screen = .Home
     /// It stopped something that moved, so letting go is never a tap.
     pub caught: bool = false
+    /// When it came down.
+    pub began: u64 = 0
     /// It came down on the letter line: a tap or a slide along it is the line's, a drag up or down the sheet's.
     pub line: bool = false
     /// Every move comes from the shell, not only what is left after its own slop.
@@ -102,12 +104,15 @@ pub fn Frame.is_leaving(f: Frame, who: Option<Screen>) -> bool {
 /// A finger came down. `stopped` says that it stopped a list that coasted. True when it wants every move from the shell.
 pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_ns: u64, stopped: bool) -> bool {
     // A second press must not swallow the first one's end: a held recording waits for it.
-    if f.finger.mode is .Given { f.tell(.Cancel, 0.0, 0.0) }
+    if f.finger.mode is .Given {
+        f.tell(.Cancel, 0.0, 0.0)
+        f.lift(mut w, true)
+    }
     let taps = f.finger.taps
     if w.pressed() != ui.Id.none() && f.is_leaving(owner(w, w.pressed())) { f.take_press(mut w) }
     let id = w.pressed()
     let who = if owner(w, id) is .Some(s) { s } else { f.under(w, x, y) }
-    f.finger = Finger { mode: .Watch, x, y, id, who, taps }
+    f.finger = Finger { mode: .Watch, x, y, id, who, taps, began: t_ns }
     f.finger.track.add(x, y, t_ns)
     // A finger stops the grid that runs on, and then taps nothing.
     // A run-on too slow to see swallows no tap.
@@ -242,7 +247,9 @@ priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
     }
     // A drag to the left off an app icon or a line turns the page: only to the right hides.
     let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
-    if !leftward && f.screens.grabs(f.finger.who, f.c, f.finger.id, axis) {
+    let head = axis is .Upright && f.top_layer() == .Some(Layer.Docket.rank())
+        && f.finger.who == .Docket && next.docket.claims(mut f.screens.docket, f.c, w, f.finger.x, f.finger.y, f.finger.began)
+    if !leftward && f.screens.grabs(f.finger.who, f.c, f.finger.id, axis) || head {
         f.finger.mode = .Given
         return
     }
@@ -298,7 +305,10 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
                 f.out.send(.Shade)
             }
         }
-        .Given => f.tell(.Move, 0.0, 0.0)
+        .Given => {
+            f.tell(.Move, 0.0, 0.0)
+            f.lift(mut w, false)
+        }
         .List => return true
         _ => ()
     }
@@ -395,7 +405,10 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
             f.on_line = .None
             w.pending = w.pending.join(.Paint)
         }
-        .Given => f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
+        .Given => {
+            f.tell(if cancelled { .Cancel } else { .End }, fast_x, fast_y)
+            f.lift(mut w, true)
+        }
         .Watch if g.line => {
             f.finger.taps.forget()
             if !cancelled && next.apps.letter_at(f.c, g.x) is .Some(at) { f.to_letter(mut w, at) }
@@ -477,6 +490,13 @@ pub fn Frame.finger_held(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.finger.taps.forget()
     f.finger.mode = .Given
     f.tell(.Hold, 0.0, 0.0)
+    f.lift(mut w, false)
+}
+
+/// What a held finger lifts towards the OpenCode app follows it: the peek card, or the docket.
+priv fn Frame.lift(mut f: Frame, mut w: ui.Scene<Msg>, released: bool) {
+    if f.finger.who == .Sessions { next.sessions.follow(f.screens.sessions, f.c, mut w) }
+    else if f.finger.who == .Docket { next.docket.follow_lift(f.screens.docket, f.c, mut w, released) }
 }
 
 /// Once a frame: a double tap is one only when no third has come. On the empty home page it is the next theme.

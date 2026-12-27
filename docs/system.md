@@ -7,7 +7,7 @@ guard, and the diagnostics that carry names and codes only.
 
 | Area | Where |
 |---|---|
-| Safe mode | `safemode/` — `StartLedger` (the start ledger: its own `folio_safe_mode` SharedPreferences, `commit()`, independent of DataStore, read and written first in `FolioApp.onCreate`), `decideStart` (the pure decision), `SafeModeHome` (the bare home) and `BareApps` (its own `LauncherApps`/`PackageManager` query). |
+| Safe mode | `safemode/` — `StartFactory` (the app's `AppComponentFactory`) and `BareActivity`, `StartLedger` (the start ledger: its own `folio_safe_mode` SharedPreferences, `commit()`, independent of DataStore, read and written first in `FolioApp.onCreate`), `decideStart` (the pure decision), `SafeModeHome` (the bare home) and `BareApps` (its own `LauncherApps`/`PackageManager` query). |
 | Home face | `face/` — `FaceDecision` (pure: the judgement and the choice) and `FaceLedger` (the `folio_face` SharedPreferences, `commit()`, run in `FolioApp.onCreate` before `StartLedger`). |
 | Diagnostics | `app/src/main/java/com/folio/launcher/telemetry/`, installed first in `FolioApp.onCreate` as service `folio`. Endpoint = release `BuildConfig.DIAGNOSTICS_URL` (from the release CI variable `FOLIO_DIAGNOSTICS_URL`; `""` in debug and local builds) unless Settings › Advanced › Diagnostics (`Prefs.diagnostics`, on by default) is off; `FolioApp.diagnosticsEndpoint`. Bare mode uses the Settings › Advanced › Diagnostics copy the last healthy start left in the safe-mode ledger. Events: `home.start` (start_ms), `safe_mode.enter` (failures), `bing.fetch_failed` (what + http_status), `jev.error` (call + http_status/type), `opencode.error` (call + http_status/type), `opencode.answer` (kind + result + http_status), `opencode.ask` (result + http_status; never the text or a project), `prefs.corrupt` / `usage.corrupt` (type: a store file that couldn't be parsed started over empty), `prefs.decode_failed` (type), crashes and previous exits (ANR, native). Reports carry event names, codes and stack traces, tagged with app version, phone model, Android version and a random install ID; local and debug builds have no endpoint and send nothing. Names and codes only — never typed text, answers, prompts, keys or URLs. |
 
@@ -109,7 +109,17 @@ disturb and calls are checked by hand. Nothing is logged or sent.
   update. When Lifeblood crashes, Android also clears it as the phone's default Home app, so the next
   Home press may ask which Home app to use — pick Lifeblood again; after two failed starts it opens
   in safe mode.
-- Bare mode composes `SafeModeHome` instead of the normal tree and touches no ViewModel or prefs;
+- The bare home does not depend on `MainActivity`. `StartFactory` is asked for every activity before it exists: for
+  `MainActivity`'s component it builds `BareActivity` in safe mode, and also when building `MainActivity` throws
+  anything (`LinkageError` included). That second case needs no earlier crash: the failure is reported
+  (`home.construct_failed`, with the exception's type and frames) and marked in the ledger for the next start to count,
+  and the healthy timer stops. If `MainActivity` is built later in the same process (an activity recreate), its
+  `onCreate` takes that mark back and the timer runs as on any start. A restart Lifeblood asks for itself (the
+  hand-over's) sets the count of earlier failures to 0, as it does on any start outside safe mode, but keeps the mark,
+  so this failure still counts. Later starts try `MainActivity` again until two in a row make safe mode.
+  A throw in `onCreate` or later still ends the process and is counted as above. A home Blood crashed is judged by the
+  face ledger first: it gives Classic, and only Classic's crashes then count here.
+- Bare mode composes `SafeModeHome` (in `BareActivity`) instead of the normal tree and touches no ViewModel or prefs;
   `FolioApp` starts only Telemetry, `RingerController`'s restore of the user's own DND policy and
   the updater (which checks and downloads there, and whose "Update Lifeblood" button — an explicit ask,
   whatever the mode — checks, downloads, verifies and installs a fixed release), so a crash loop can

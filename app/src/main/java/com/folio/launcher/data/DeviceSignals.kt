@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.media.MediaMetadata
 import android.net.Uri
 import android.media.AudioManager
 import android.media.session.MediaController
@@ -18,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import androidx.core.app.NotificationManagerCompat
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +45,15 @@ class DeviceSignals(private val context: Context) {
     private val _musicPresent = MutableStateFlow(false)
     val musicPresent: StateFlow<Boolean> = _musicPresent.asStateFlow()
 
+    /** The playing artwork's colour as 0xRRGGBB, 0 for none. Held in memory only: never logged, stored or sent. */
+    private val _musicColour = MutableStateFlow(0)
+    val musicColour: StateFlow<Int> = _musicColour.asStateFlow()
+    private val artwork = Executors.newSingleThreadExecutor { Thread(it, "artwork").apply { isDaemon = true } }
+
+    /** Counts the artworks asked about, so a late answer for an old one is dropped. */
+    @Volatile
+    private var artworkAsked = 0
+
     private val sessions = app.getSystemService(MediaSessionManager::class.java)
     private val audio = app.getSystemService(AudioManager::class.java)
     private val listenerName = ComponentName(app, FolioSessionListener::class.java)
@@ -50,6 +61,7 @@ class DeviceSignals(private val context: Context) {
     private var controller: MediaController? = null
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publish()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = colourOf(metadata)
         override fun onSessionDestroyed() {
             bind(null)
             refreshSessions()
@@ -237,7 +249,25 @@ class DeviceSignals(private val context: Context) {
         current?.unregisterCallback(controllerCallback)
         controller = next
         next?.registerCallback(controllerCallback, main)
+        colourOf(runCatching { next?.metadata }.getOrNull())
         publish()
+    }
+
+    private fun colourOf(metadata: MediaMetadata?) {
+        val asked = ++artworkAsked
+        val art = metadata?.run {
+            getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        }
+        if (art == null) {
+            _musicColour.value = 0
+            return
+        }
+        artwork.execute {
+            val colour = runCatching { ArtworkColour.of(art) }.getOrDefault(0)
+            main.post { if (asked == artworkAsked) _musicColour.value = colour }
+        }
     }
 
     private fun publish() {
