@@ -46,7 +46,7 @@ priv const TENTACLES: u32 = 28
 priv const TENT_S: u32 = 70
 priv const ROCK_U: u32 = 72
 priv const ROCK_V: u32 = 40
-priv const FISH_S: u32 = 9
+priv const FISH_S: u32 = 6
 
 priv fn grid_vertices(u: u32, v: u32) -> u32 { (u + 1) * (v + 1) }
 priv fn grid_indices(u: u32, v: u32) -> u32 { u * v * 6 }

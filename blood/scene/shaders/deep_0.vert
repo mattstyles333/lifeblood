@@ -22,8 +22,8 @@ vec2 along(int row, float s) {
 }
 vec2 turn(vec2 v) { return vec2(-v.y, v.x); }
 
-// Where the fish of slot `j` is in glyph `g`, in cell units (0.62 wide, 1 high).
-vec2 in_glyph(int g, int j, float t, float speed, float half_width) {
+// Where the fish of slot `j` is in glyph `g`, in cell units (0.62 wide, 1 high), and which way it is going.
+vec4 in_glyph(int g, int j, float t, float speed, float half_width) {
     vec4 slot = cell_at(j, SLOT_ROW + g);
     int stroke = int(slot.r * 255.0 + 0.5);
     float phase = slot.g + hash(float(j) * 7.1) / 255.0, r = slot.b, rnd = slot.a;
@@ -49,8 +49,9 @@ vec2 in_glyph(int g, int j, float t, float speed, float half_width) {
     vec2 d = along(row, s + 0.03) - along(row, s - 0.03);
     vec2 tangent = d / max(length(d), 1e-5);
     vec2 n = turn(tangent);
+    vec2 dir = angle < 0.0 ? (side < 0.0 && meta.y < 0.5 ? -tangent : tangent) : end * (tangent * cos(angle) - n * sin(angle));
     p += angle < 0.0 ? n * side : end * lane * (n * cos(angle) + tangent * sin(angle));
-    return p + 0.011 * vec2(sin(t * 2.3 + rnd * 40.0), cos(t * 1.9 + r * 40.0));
+    return vec4(p + 0.011 * vec2(sin(t * 2.3 + rnd * 40.0), cos(t * 1.9 + r * 40.0)), dir);
 }
 
 void main() {
@@ -90,12 +91,15 @@ void main() {
 
     vec2 at[2];
     float fade = 1.0;
-    for (int k = 0; k < 2; k++) {
+    // A milling fish heads along its stroke; only one that is changing figure or fleeing needs a second look.
+    bool moving = (now != before && turned < 1.0) || f.own[3].z < 2.5;
+    vec2 milling = vec2(1.0, 0.0);
+    for (int k = 0; k < (moving ? 2 : 1); k++) {
         float later = float(k) * 0.07;
         float e = now == before ? 1.0 : smoothstep(0.0, 1.0, (turned + later * 0.6 - delay) / 0.66);
         vec2 p = vec2(0.31, 0.5);
-        if (e > 0.0 && now <= 10) p = in_glyph(now, j, t + later, speed, half_width);
-        if (e < 1.0 && before <= 10) p = mix(in_glyph(before, j, t + later, speed, half_width), p, e);
+        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, t + later, speed, half_width); p = g.xy; milling = g.zw; }
+        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, t + later, speed, half_width); p = mix(g.xy, p, e); }
         // The old figure breaks, streams round and gathers into the new one.
         float swirl = sin(3.14159265 * e);
         vec2 from = p - vec2(0.31, 0.5);
@@ -110,7 +114,8 @@ void main() {
         pixel.x -= f.own[3].w * high * (0.5 + rnd);
         at[k] = pixel;
     }
-    vec2 heading = at[1] - at[0];
+    vec2 heading = moving ? at[1] - at[0] : milling;
+
     heading = heading / max(length(heading), 1e-4);
     vec2 up = turn(heading);
     if (up.y > 0.0) up = -up; // the back is uppermost

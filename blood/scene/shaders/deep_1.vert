@@ -62,12 +62,8 @@ vec3 arm_path(float k, float s) {
     return root + trail(s * reach) * 1.08 - A * S * 0.62 * s * (1.0 - s) + out_ * S * 0.55 * sin(min(s * 1.8, 1.0) * 1.5708) * (1.0 - 0.55 * s)
         + drift * S * 0.34 * s + vec3(0.0, -0.01 * k * s, 0.0);
 }
-// One frilled curtain: s from the mouth to the tip, w -1..1 across.
-vec3 arm(float k, float curtain, float s, float w) {
-    vec3 p = arm_path(k, s);
-    vec3 along = normalize(arm_path(k, s + 0.012) - arm_path(k, s - 0.012));
-    vec3 side = normalize(cross(along, vec3(0.25, 0.3, 1.0)));
-    vec3 across = cross(along, side);
+// One frilled curtain: s from the mouth to the tip, w -1..1 across, about its path in the frame given.
+vec3 frill(float k, float curtain, float s, float w, vec3 along, vec3 side, vec3 across) {
     float twist = s * 5.0 + k * 1.7 + curtain * 1.9 + sin(T * 0.31 + k) * 0.8;
     vec3 lie = side * cos(twist) + across * sin(twist);
     vec3 lift = cross(along, lie);
@@ -76,22 +72,22 @@ vec3 arm(float k, float curtain, float s, float w) {
         * (curtain > 0.5 ? 0.62 : 1.0);
     float edge = w * w;
     float fold = sin(s * 78.0 + 2.2 * sin(s * 17.0 + k) + k * 2.3 + curtain * 2.0 - T * 1.5 + w * 1.6) * (0.7 + 0.4 * sin(s * 23.0 + w * 3.0 + k));
-    return p + lie * (w * wide + 0.14 * wide * sin(s * 57.0 + w * 4.0 + curtain) * edge) + lift * wide * (0.42 * fold * edge
+    return lie * (w * wide + 0.14 * wide * sin(s * 57.0 + w * 4.0 + curtain) * edge) + lift * wide * (0.42 * fold * edge
         + 0.24 * sin(s * 31.0 + k + w * 2.0) * abs(w));
 }
 
+vec3 ROOT;
 vec3 tentacle(float k, float s) {
     // Eight bunches in the clefts, as they grow.
     float group = floor(k / 3.5);
     float u = (group + 0.5) / 8.0 - 0.0099 + (hash(k + 21.0) - 0.5) * 0.085;
-    vec3 root = bell(u, 0.95);
     vec3 out_ = out_at(u * TAU);
     float reach = 0.22 + 0.78 * hash(k + 3.0);
     vec3 drift = vec3(sin(s * (7.0 + 3.0 * hash(k)) - T * 0.9 + k), cos(s * 5.5 - T * 0.7 + k * 2.3),
         sin(s * 6.0 + T * 0.6 + k * 3.7));
     float spread = (0.20 + 0.50 * hash(k + 31.0)) * sin(min(s * 2.6, 1.0) * 1.5708) - 0.50 * s * s;
     drift += 0.30 * vec3(sin(s * 19.0 + k * 5.0 - T * 1.4), cos(s * 23.0 + k * 3.0 - T * 1.2), 0.0) * (0.3 + hash(k + 41.0));
-    return root + trail(s * reach) * (1.0 + 0.10 * hash(k + 9.0)) + out_ * S * spread + drift * S * 0.42 * s * (0.4 + hash(k + 5.0))
+    return ROOT + trail(s * reach) * (1.0 + 0.10 * hash(k + 9.0)) + out_ * S * spread + drift * S * 0.42 * s * (0.4 + hash(k + 5.0))
         - A * S * 0.30 * sin(min(s * 3.0, 1.0) * 1.5708) + vec3(0.0, -0.085 * s * s * (hash(k + 7.0) - 0.2), 0.0) * S;
 }
 
@@ -122,13 +118,22 @@ void main() {
     } else if (part < 5.5) {
         float curtain = part - 4.0, w = v * 2.0 - 1.0;
         float s = u;
-        p = arm(which, curtain, s, w);
-        vec3 ds = arm(which, curtain, s + 0.004, w) - p, dw = arm(which, curtain, s, w + 0.06) - p;
+        vec3 path = arm_path(which, s);
+        vec3 step_ = arm_path(which, s + 0.012) - path;
+        vec3 along = normalize(step_);
+        vec3 side = normalize(cross(along, vec3(0.25, 0.3, 1.0)));
+        vec3 across = cross(along, side);
+        vec3 off = frill(which, curtain, s, w, along, side, across);
+        p = path + off;
+        vec3 ds = step_ / 3.0 + frill(which, curtain, s + 0.004, w, along, side, across) - off;
+        vec3 dw = frill(which, curtain, s, w + 0.06, along, side, across) - off;
         n = normalize(cross(ds, dw));
     } else {
         float s = u;
+        float at = (floor(which / 3.5) + 0.5) / 8.0 - 0.0099 + (hash(which + 21.0) - 0.5) * 0.085;
+        ROOT = bell(at, 0.95);
         p = tentacle(which, s);
-        vec3 along = tentacle(which, s + 0.01) - tentacle(which, s - 0.01);
+        vec3 along = tentacle(which, s + 0.01) - p;
         vec3 side = normalize(cross(along, f.eye.xyz - p));
         float wide = S * 0.0115 * (1.0 - 0.6 * s) * (0.35 + 1.3 * hash(which + 1.0) * hash(which + 2.0)) + near * 0.007;
 
