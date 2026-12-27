@@ -76,7 +76,7 @@ void main() {
     vec2 k = CORNERS[gl_VertexIndex];
     // a heavy drop hangs; a falling one draws out
     vec2 axis = vec2(cos(angle), sin(angle));
-    float reach = r * (kind == 1 || kind == 5 ? 1.75 : 1.3) + 1.5 * EACH + blur;
+    float reach = r * (kind == 1 || kind == 5 ? 1.32 : 1.3) + 1.5 * EACH + blur;
     if (drift > 0.0) reach *= 1.0 + drift;
     vec2 off = k * reach;
     place = off;

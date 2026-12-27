@@ -32,6 +32,8 @@ priv const DESERT_KIND: u32 = 12
 priv const ICE_KIND: u32 = 15
 /// `SCENE_JUNGLE` of host/scene.h.
 priv const JUNGLE_KIND: u32 = 13
+/// `SCENE_WEB` of host/scene.h.
+priv const WEB_KIND: u32 = 17
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -184,6 +186,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: pet_vec(math.Vec3.new(0.040, 0.066, 0.048).scale(1.0 - 0.4 * night))
             ground: pet_vec(math.Vec3.new(0.018, 0.055, 0.012).scale(1.0 - 0.6 * night))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == WEB_KIND {
+        // The low sun behind and to the left draws their edge; in front only what the dark field gives back, so they
+        // stay a matt deep red. By day the mist, soft and grey.
+        PetLight {
+            key: pet_toward(-0.80, 0.45, 0.40), rim: pet_toward(-0.80, 0.34, -0.50)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.72, 0.44).scale(0.85).lerp(math.Vec3.new(0.56, 0.60, 0.56), 1.0 - night))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.62, 0.26).scale(2.2 - 0.9 * (1.0 - night)))
+            sky: pet_vec(math.Vec3.new(0.016, 0.018, 0.022).lerp(math.Vec3.new(0.22, 0.26, 0.23), 1.0 - night))
+            ground: pet_vec(math.Vec3.new(0.060, 0.030, 0.008)), left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CLOCKWORK_KIND {
         // The watch's one warm lamp, hard from the upper left; hardly anything from elsewhere.

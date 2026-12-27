@@ -1,9 +1,10 @@
-"""Packs Dew web into host/web_art.bin: the threads and drops as numbers, the little picture the drops look through,
+"""Packs Dew web into host/web_art.bin: the threads and drops as numbers, the path traced drops,
 and the two grass layers web_grass.py rendered. Also writes shaders/web_data.glsl and web_data.blood.
-python3 -P tools/web_pack.py GRASS        (GRASS holds front.png and back.png)"""
+python3 -P tools/web_pack.py GRASS DROPS  (GRASS holds front.png and back.png, or is an earlier web_art.bin; DROPS web_drops.py's sheets)"""
 import math
 import random
 import sys
+import zlib
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +16,7 @@ import baked  # noqa: E402
 import web_layout as lay  # noqa: E402
 
 GRASS = Path(sys.argv[1])
-ENV = 256
+DROPS_DIR = Path(sys.argv[2])
 rng = random.Random(3)
 
 
@@ -46,6 +47,12 @@ for pts, width, light, group in threads_web:
         s += ln
 
 for x, y, r, angle, rank, blur in drops_web:
+    # out of focus toward the edges; almost nothing behind the figures
+    edge = max(abs(x - 560) / 520.0, abs(y - 560) / 620.0)
+    if 420 < y < 800 and 50 < x < 1030 and rng.random() < 0.88:
+        continue
+    if not blur and edge > 0.86 and rng.random() < (edge - 0.86) * 4:
+        blur = 2.0 + 9.0 * (edge - 0.86)
     drops.append((x, y, r, angle, 4 if blur else 0, 255, rank * 256, blur))
 # the radii that carry an agent's light are beaded all the way
 for pts, width, light, group in threads_web:
@@ -57,9 +64,9 @@ for pts, width, light, group in threads_web:
             x, y = np.interp(s, d, run[:, 0]), np.interp(s, d, run[:, 1])
             if 0 < x < 1080 and 0 < y < 1150:
                 drops.append((x, y, rng.uniform(1.4, 3.0), 0.0, 0, 255, 0, 0))
-            s += rng.uniform(30, 55)
+            s += rng.uniform(60, 150)
 # rain's own, heavier
-for x, y, r, angle, rank, blur in rng.sample([d for d in drops_web if not d[5]], 230):
+for x, y, r, angle, rank, blur in rng.sample([d for d in drops_web if not d[5]], 190):
     drops.append((x + rng.uniform(-3, 3), y + 3, rng.uniform(5.0, 10.0), angle, 6, 255, 0, 0))
 
 # dew on the grass
@@ -105,8 +112,7 @@ for place in range(4):
         # silk that hangs the figure in the web: from its outermost points out and away
         every = np.vstack(runs)
         for pick, out in ((every[:, 1].argmin(), (-30, -92)), (every[:, 1].argmin(), (64, -70)),
-                          (every[:, 1].argmax(), (-58, 78)), (every[:, 1].argmax(), (40, 96)),
-                          (every[:, 0].argmin(), (-52, 14)), (every[:, 0].argmax(), (54, -20))):
+                          (every[:, 1].argmax(), (-58, 78)), (every[:, 1].argmax(), (40, 96))):
             a = every[pick]
             b = (a[0] + out[0] + jitter.uniform(-14, 14), a[1] + out[1] + jitter.uniform(-14, 14))
             threads.append((a[0] + dx, a[1], b[0] + dx, b[1], 0.8, 110, 0, 100 + tag))
@@ -123,61 +129,36 @@ threads.append((lay.COLON[0] - 3, 440, lay.COLON[0] + 4, 790, 0.9, 150, 0, 16))
 web_threads_colon = len(threads) - 1
 
 
-# ---- what the drops see: the whole sphere round them, straight ahead (behind the web) in the middle ----------------
+# ---- the drops themselves: web_drops.py's sheets, premultiplied, at two sizes -------------------------------------
 
-def environment():
-    n = ENV
-    v, u = np.mgrid[0:n, 0:n]
-    x = (u + 0.5) / n * 2 - 1
-    y = 1 - (v + 0.5) / n * 2
-    r = np.sqrt(x * x + y * y)
-    theta = np.clip(r, 0, 1) * math.pi
-    dx = np.where(r > 0, x / np.maximum(r, 1e-6), 0) * np.sin(theta)
-    dy = np.where(r > 0, y / np.maximum(r, 1e-6), 0) * np.sin(theta)
-    dz = np.cos(theta)
+def sheet(name):
+    a = np.array(Image.open(DROPS_DIR / f'{name}.png').convert('RGBA'), float) / 255.0
+    return a
 
-    def noise(scale, seed):
-        g = np.random.default_rng(seed).random((scale, scale)).astype(np.float32)
-        return np.array(Image.fromarray(g).resize((n, n), Image.BICUBIC))
 
-    cloud = noise(17, 1) * 0.6 + noise(41, 2) * 0.4
+def shrink(a, k):
+    return np.dstack([np.array(Image.fromarray(a[..., i].astype(np.float32)).resize(
+        (a.shape[1] // k, a.shape[0] // k), Image.LANCZOS)) for i in range(a.shape[2])]).clip(0, 1)
 
-    def band(lo, hi, v):
-        t = np.clip((v - lo) / (hi - lo), 0, 1)
-        return t * t * (3 - 2 * t)
 
-    env = np.ones((n, n, 3)) * (np.array([0.012, 0.007, 0.003]) + np.array([0.09, 0.048, 0.016]) * band(0.50, 0.85, noise(34, 8))[..., None])
-    # the open sky, pale and broken by leaves: it stands in the foot of every drop
-    cap = band(0.22, 0.72, dy + (cloud - 0.5) * 0.7) * band(-0.45, 0.35, dz)
-    env += cap[..., None] * np.array([0.80, 0.88, 1.0]) * (0.25 + 2.2 * band(0.35, 0.75, cloud))[..., None]
-    # everything else is small: specks of lit straw, far dew, twigs
-    im = Image.new('RGB', (n * 2, n * 2), 0)
-    d = ImageDraw.Draw(im)
-    g = random.Random(9)
-    tones = [(255, 150, 45), (255, 196, 110), (230, 225, 215), (170, 95, 30)]
-    for k in range(420):
-        x0, y0 = g.gauss(256, 70), g.gauss(262, 62)
-        a, ln = g.uniform(0, math.pi), g.uniform(3, 26)
-        tone = g.choice(tones)
-        dim = g.random()
-        d.line([(x0, y0), (x0 + math.cos(a) * ln, y0 + math.sin(a) * ln)], fill=tuple(int(c * dim) for c in tone),
-               width=g.choice([2, 2, 3, 4]))
-    for k in range(60):
-        x0, y0, rad = g.gauss(256, 90), g.gauss(270, 80), g.uniform(2, 6)
-        d.ellipse([x0 - rad, y0 - rad, x0 + rad, y0 + rad], fill=g.choice(tones[1:3]))
-    for k in range(34):
-        x0, y0 = g.uniform(100, 412), g.uniform(240, 440)
-        d.line([(x0, y0), (x0 + g.uniform(-40, 40), y0 - g.uniform(30, 100))], fill=(0, 0, 0), width=g.choice([5, 9, 14]))
-    env += (np.array(im.resize((n, n), Image.LANCZOS), float) / 255.0) ** 1.4 * 1.8
-    # the low sun, behind and up to the right
-    sun = np.array([0.66, 0.50, 0.56])
-    sun /= np.linalg.norm(sun)
-    ang = np.arccos(np.clip(dx * sun[0] + dy * sun[1] + dz * sun[2], -1, 1))
-    env += np.exp(-(ang / 0.09) ** 2)[..., None] * np.array([14.0, 8.5, 3.0])
-    env += np.exp(-(ang / 0.30) ** 2)[..., None] * np.array([0.20, 0.09, 0.02])
-    out = np.zeros((n, 1080, 4), np.uint8)
-    out[:, :n, :3] = np.clip(np.sqrt(np.clip(env / 8.0, 0, 1)) * 255 + 0.5, 0, 255)
-    out[..., 3] = 255
+def atlas():
+    body, day = sheet('body'), sheet('body_day')
+    glint = np.zeros_like(body)
+    for i in range(3):
+        g = sheet(f'glint{i}')
+        v = g[..., :3].max(-1) * g[..., 3]
+        # the path tracer's grain: keep what is there in the pixel's neighbourhood too, and nothing faint
+        im = Image.fromarray(np.round(v * 255).astype(np.uint8))
+        med = np.array(im.filter(ImageFilter.MedianFilter(5)).filter(ImageFilter.GaussianBlur(0.8)), float) / 255.0
+        glint[..., i] = np.clip((np.minimum(v, med * 1.6 + 0.02) - 0.07) / 0.93, 0, 1)
+    glint[..., 3] = 1.0
+    out = np.zeros((384, 1080, 4), np.uint8)
+    pre = [np.dstack([x[..., :3] * x[..., 3:], x[..., 3]]) for x in (body, day)] + [glint]
+    near = [shrink(x, 2) for x in pre]
+    far = [shrink(x, 4) for x in pre]
+    for tex, x, y in ((near[0], 0, 0), (near[1], 512, 0), (near[2], 0, 192), (far[0], 512, 192),
+                      (far[1], 768, 192), (far[2], 512, 288)):
+        out[y:y + tex.shape[0], x:x + tex.shape[1]] = np.round(tex * 63).astype(np.uint16) * 255 // 63
     return out
 
 
@@ -199,12 +180,35 @@ def grass(name, gain, soft=0.0):
     return out
 
 
-front = grass('front', 2.1)
-back = grass('back', 0.9, 2.0)
+def kept(path, tall=1440):
+    """The two grass layers of an art file already packed, so the grass need not be rendered again."""
+    data = path.read_bytes()
+    count = int.from_bytes(data[:4], 'little')
+    at = 4 + 16 * count
+    rows = {}
+    for k in range(count):
+        _, top, high, size = (int.from_bytes(data[4 + 16 * k + 4 * i:8 + 16 * k + 4 * i], 'little') for i in range(4))
+        part = np.frombuffer(zlib.decompress(data[at:at + size]), np.uint8).reshape(high, 1080, 4).copy()
+        for x in range(1, 1080):
+            part[:, x] += part[:, x - 1]
+        at += size
+        for y in range(high):
+            rows[top + y] = part[y]
+    # its last two layers
+    total = max(rows) + 1
+    tex = np.stack([rows[y] for y in range(total)])
+    return tex[total - 2 * tall:total - tall], tex[total - tall:]
+
+
+if GRASS.suffix == '.bin':
+    front, back = kept(GRASS)
+else:
+    front = grass('front', 2.1)
+    back = grass('back', 0.9, 2.0)
 tex_drops, tex_threads = records(drops), records(threads)
-env = environment()
+drop_atlas = atlas()
 parts, top, at = [], 0, {}
-for name, tex in (('DROPS', tex_drops), ('THREADS', tex_threads), ('ENV', env), ('FRONT', front), ('BACK', back)):
+for name, tex in (('DROPS', tex_drops), ('THREADS', tex_threads), ('ATLAS', drop_atlas), ('FRONT', front), ('BACK', back)):
     at[name] = top
     parts.append((baked.BOTH, top, tex))
     top += tex.shape[0]
@@ -214,7 +218,7 @@ size = baked.pack(parts, HERE.parent / 'host/web_art.bin')
     '// Made by tools/web_pack.py. Do not edit.\n'
     + ''.join(f'const int {k}_AT = {v};\n' for k, v in at.items())
     + f'const float TEX_TALL = {top}.0;\nconst float LAYER_TALL = {front.shape[0]}.0;\n'
-    + f'const float ENV_SIDE = {ENV}.0;\nconst vec2 HUB = vec2({lay.HUB[0]}, {lay.HUB[1]});\n'
+    + f'const vec2 HUB = vec2({lay.HUB[0]}, {lay.HUB[1]});\n'
     + f'const vec4 CELLS = vec4({", ".join(str(c) for c in lay.CELL_X)});\n'
     + f'const float CELL_W = {lay.CELL_W};\n')
 (HERE.parent / 'web_data.blood').write_text(

@@ -6,10 +6,10 @@ import random
 import numpy as np
 
 WIDE, FOOT = 1080, 1360
-HUB = (604.0, 205.0)
+HUB = (742.0, 168.0)
 # The figures' cells: left edge, then one size for all.
-CELL_X = (78.0, 282.0, 626.0, 830.0)
-CELL_W, CELL_H, CELL_TOP = 172.0, 322.0, 448.0
+CELL_X = (80.0, 286.0, 634.0, 840.0)
+CELL_W, CELL_H, CELL_TOP = 160.0, 322.0, 448.0
 COLON = (540.0, (548.0, 672.0))
 # The stalk Bloody stands on, left to right: (x, y, radius).
 BRANCH = [(150, 1350, 2.0), (300, 1268, 4.0), (470, 1205, 5.5), (660, 1150, 7.0), (850, 1114, 8.0), (990, 1102, 8.5),
@@ -96,46 +96,54 @@ def _resample(run, step=2.0):
 
 
 def figure_drops(digit):
-    """Big drops along the strokes at regular but unequal distances, tiny ones between: (x, y, radius, angle)."""
+    """Each stroke as a closed chain of touching drops, large and small in no order, and a few beads in the corners
+    between: (big, small), each (x, y, radius, thread angle). The stroke comes out about a ninth of the height."""
     rng = random.Random(100 + digit)
-    runs = [_resample(r) for r in figure_runs(digit)]
+    runs = [_resample(r, 1.0) for r in figure_runs(digit)]
     big = []
 
-    def free(p, r):
-        return all(math.hypot(p[0] - q[0], p[1] - q[1]) > 0.86 * (r + q[2]) for q in big)
+    def clear(p, r, share=0.72):
+        return all(math.hypot(p[0] - q[0], p[1] - q[1]) > share * (r + q[2]) for q in big)
 
     def tangent(run, i):
-        t = run[min(i + 3, len(run) - 1)] - run[max(i - 3, 0)]
+        t = run[min(i + 6, len(run) - 1)] - run[max(i - 6, 0)]
         return math.atan2(t[1], t[0])
+
+    def put(run, i, r):
+        big.append((run[i][0], run[i][1], r, tangent(run, i)))
 
     # first the ends and corners of the strokes, so every figure keeps its shape
     for run in runs:
         closed = np.linalg.norm(run[0] - run[-1]) < 3
         for i in ([] if closed else [0, len(run) - 1]):
-            r = rng.uniform(17.0, 21.0)
-            if free(run[i], r):
-                big.append((run[i][0], run[i][1], r, tangent(run, i)))
+            r = rng.uniform(19.0, 21.5)
+            if clear(run[i], r, 0.6):
+                put(run, i, r)
     for run in runs:
-        length = np.linalg.norm(np.diff(run, axis=0), axis=1).sum()
-        n = max(int(round(length / 29.0)), 1)
-        for k in range(n + 1):
-            share = (k + rng.uniform(-0.13, 0.13) * (0 < k < n)) / n
-            i = int(round(share * (len(run) - 1)))
-            r = rng.choice([11.0, 13.0, 15.5, 18.0, 19.0, 21.0, 24.0]) * rng.uniform(0.93, 1.07)
-            if free(run[i], r):
-                big.append((run[i][0], run[i][1], r, tangent(run, i)))
+        d = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))]
+        s, last = 0.0, 0.0
+        while s <= d[-1]:
+            r = rng.choice([13.0, 14.5, 17.0, 18.5, 20.0, 21.5]) * rng.uniform(0.95, 1.05)
+            at = s + (last + r) * 0.9 if last else 0.0
+            if at > d[-1]:
+                break
+            i = int(np.searchsorted(d, at))
+            i = min(i, len(run) - 1)
+            if clear(run[i], r, 0.66):
+                put(run, i, r)
+                s, last = at, r
+            else:
+                s, last = at + 2.0, 0.01
     small = []
-    # beads of every smaller size crowd the gaps, a little off the line
-    for tries in range(2):
-        for run in runs:
-            for i in range(0, len(run), 2):
-                t = tangent(run, i)
-                off = rng.uniform(-9, 9) * tries
-                p = run[i] + np.array([-math.sin(t), math.cos(t)]) * off
-                near = min((math.hypot(p[0] - q[0], p[1] - q[1]) - q[2] for q in big + small), default=99.0)
-                r = min(near + 0.5, rng.uniform(3.5, 9.5))
-                if r > 3.0:
-                    small.append((p[0], p[1], r, t))
+    for run in runs:
+        for i in range(0, len(run), 3):
+            t = tangent(run, i)
+            off = rng.choice([-1, 1]) * rng.uniform(4, 15)
+            p = run[i] + np.array([-math.sin(t), math.cos(t)]) * off
+            near = min((math.hypot(p[0] - q[0], p[1] - q[1]) - q[2] for q in big + small), default=99.0)
+            r = min(near + 2.0, rng.uniform(5.0, 10.5))
+            if r > 4.5 and near > -2.0:
+                small.append((p[0], p[1], r, t))
     return big, small
 
 
@@ -151,7 +159,7 @@ def web(seed=7):
     a = 0.07
     while a < 2 * math.pi - 0.12:
         angles.append(a)
-        a += rng.uniform(0.19, 0.46)
+        a += rng.uniform(0.17, 0.66)
     # where each radius ends: on an uneven frame
     frame = [(-90, -60), (330, -190), (900, -150), (1190, 130), (1150, 760), (1000, 990), (640, 1215), (180, 1010),
              (-120, 620)]
@@ -189,7 +197,7 @@ def web(seed=7):
     def bead(points, spacing, size, rank, chance=1.0, blur=0.0):
         run = np.array(points, float)
         d = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))]
-        s = rng.uniform(0, spacing)
+        s = rng.uniform(0, spacing * 2)
         while s < d[-1]:
             x, y = np.interp(s, d, run[:, 0]), np.interp(s, d, run[:, 1])
             i = min(int(np.searchsorted(d, s)), len(run) - 1)
@@ -197,12 +205,12 @@ def web(seed=7):
             r = size * rng.choice([0.5, 0.7, 0.9, 1.1, 1.35, 1.7])
             if rng.random() < 0.045:
                 r = size * rng.uniform(2.1, 3.0)
-            if rng.random() < chance and -10 < x < 1090 and -10 < y < 1220:
+            if rng.random() < chance * 0.62 and -10 < x < 1090 and -10 < y < 1220:
                 drops.append((x, y, r, math.atan2(t[1], t[0]), rank, blur))
-            s += spacing * rng.uniform(0.82, 1.2)
+            s += spacing * rng.choice([0.6, 0.9, 1.3, 2.0, 3.2])
             if rng.random() < 0.5:
                 mid = s - spacing * 0.5
-                if mid < d[-1] and rng.random() < chance and blur == 0:
+                if mid < d[-1] and rng.random() < chance * 0.3 and blur == 0:
                     mx, my = np.interp(mid, d, run[:, 0]), np.interp(mid, d, run[:, 1])
                     if -10 < mx < 1090 and -10 < my < 1220:
                         drops.append((mx, my, size * 0.42, 0.0, rank, 0.0))
@@ -226,7 +234,7 @@ def web(seed=7):
             if rng.random() < 0.4:
                 bead(p, 16, 1.4, 0.0)
         rad += 13
-    torn = [(3, 5, 175, 300), (15, 17, 330, 420), (8, 9, 520, 640), (22, 24, 130, 215)]
+    torn = [(2, 4, 190, 330), (11, 13, 300, 470), (7, 8, 120, 230)]
     rad, turn = 96.0, 0
     n = len(angles)
     here = [rad + rng.uniform(-6, 6) for _ in range(n + 1)]
@@ -252,6 +260,8 @@ def web(seed=7):
             span = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
             level = abs(p1[0] - p0[0]) / max(span, 1)
             sag = min(span * span * 0.00075, 22.0) * (0.25 + 0.75 * level) * rng.uniform(0.5, 1.5)
+            if rng.random() < 0.035:
+                sag = sag * 3.0 + 16.0  # a slack one
             pts = chain(p0, p1, sag, 6)
             threads.append((pts, 0.9, rng.uniform(0.35, 1.0), 16))
             bead(pts, rng.uniform(21, 40), rng.uniform(1.7, 2.8), rank, 0.88)

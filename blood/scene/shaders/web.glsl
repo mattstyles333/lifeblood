@@ -28,6 +28,9 @@ void record(int at, int i, out vec4 a, out vec4 b) {
     b = vec4(dot(t2.rg, W), dot(t2.ba, W), dot(t3.rg, W), dot(t3.ba, W)) - 1024.0;
 }
 
+// The status bar's strip stays quiet.
+float quiet(float y) { return 0.12 + 0.88 * smoothstep(0.035, 0.085, (y + SHIFT) / EACH / f.screen.y); }
+
 float chance(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 
 // The web as one membrane, held at its frame.

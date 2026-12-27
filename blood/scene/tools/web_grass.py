@@ -259,7 +259,7 @@ scene.render.resolution_percentage = int(SCALE * 100)
 scene.render.image_settings.color_mode = 'RGBA'
 scene.view_settings.view_transform = 'Standard'
 scene.render.threads_mode = 'FIXED'
-scene.render.threads = 20
+scene.render.threads = 16
 
 for name, coll, other in (('front', front, back), ('back', back, front)):
     coll.hide_render = False

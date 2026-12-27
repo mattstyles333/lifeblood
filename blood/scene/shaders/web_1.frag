@@ -11,6 +11,11 @@ void main() {
     // a hair far finer than a pixel: its light is spread over the pixel it crosses
     float wide = max(look.x, 0.55 * EACH);
     float cover = clamp((wide - abs(across.x)) / EACH + 0.5, 0.0, 1.0) * min(look.x / wide * 1.15, 1.0);
+    // out of focus: the same light over a wider line
+    if (look.z > 0.0) {
+        float spread = wide + 3.0 * look.z;
+        cover = exp(-pow(across.x / spread * 1.6, 2.0)) * min(look.x * 1.6 / spread, 1.0);
+    }
     vec3 silk = mix(SUN, vec3(0.86, 0.90, 0.86), DAY * 0.7);
     vec3 col = silk * cover * look.y * mix(0.62, 0.8, DAY);
     float alpha = cover * look.y * DAY * 0.3;

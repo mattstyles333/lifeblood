@@ -12,6 +12,7 @@ void main() {
     vec4 a, b;
     record(THREADS_AT, gl_InstanceIndex, a, b);
     float width = b.x, light = b.y / 256.0, s = b.z, group = b.w;
+    float run_group = group;
     float fade = 1.0;
     if (group >= 99.5) {
         int tag = int(group + 0.5) - 100, place = tag / 16, digit = tag % 16;
@@ -33,17 +34,23 @@ void main() {
     // silk shows where it lies across the sun's way, in patches
     vec2 sun = normalize(vec2(0.62, -0.45) + LEAN * 0.5);
     float glint = pow(abs(along.x * sun.y - along.y * sun.x), 3.0);
-    float patchy = 0.55 + 0.45 * sin(s * 0.031 + a.x * 0.013) * sin(a.y * 0.017 + 1.7);
-    float bright = light * (0.10 + 0.75 * glint * patchy + 0.25 * patchy) * (0.35 + 0.9 * sunlit(0.5 * (p0 + p1)));
+    float patchy = 0.5 + 0.5 * sin(s * 0.017 + a.x * 0.013) * sin(a.y * 0.017 + 1.7);
+    vec2 middle = 0.5 * (p0 + p1);
+    // seen only where the sun catches it
+    float bright = light * (0.035 + 0.55 * glint * smoothstep(0.35, 0.95, patchy) + 0.05 * patchy) * (0.2 + 1.0 * sunlit(middle));
+    bool figure = run_group >= 99.5;
+    float behind = figure ? 1.0 : 1.0 - 0.75 * (1.0 - smoothstep(0.0, 90.0, max(abs(middle.y - 610.0) - 170.0, abs(middle.x - 540.0) - 470.0)));
+    bright *= behind * (figure ? 1.4 : 1.0) * quiet(middle.y);
+    float soft = smoothstep(0.8, 1.35, max(abs(middle.x - 560.0) / 520.0, abs(middle.y - 560.0) / 620.0));
     float hub = length(a.xy - HUB);
     const vec2 CORNERS[6] = vec2[](vec2(0, -1), vec2(1, -1), vec2(0, 1), vec2(0, 1), vec2(1, -1), vec2(1, 1));
     vec2 k = CORNERS[gl_VertexIndex];
     float half_wide = 0.5 * width;
-    float reach = half_wide + 1.5 * EACH;
+    float reach = half_wide + 1.5 * EACH + 6.0 * soft;
     if (group < 15.5 && AGENTS > 0.0) reach += 4.0;
     vec2 at = p0 + along * k.x * len + side * k.y * reach;
     across = vec2(k.y * reach, k.x * len);
-    look = vec4(half_wide, bright * fade, fade, len);
+    look = vec4(half_wide, bright * fade, soft, len);
     run = vec2(group, hub - s * 0.0);
     gl_Position = lands(at);
 }
