@@ -5,12 +5,12 @@ layout(set = 0, binding = 0, std140) uniform FrameBlock {
     vec3 right;   float loop_length;
     vec3 up;      float lamps;       // how many are lit
     vec3 ahead;   float spare_b;
-    vec3 toward;  float stars;
-    vec3 glow;    float sun;
-    vec3 zenith;  float haze;
-    vec3 horizon; float snow;       // winter, autumn and spring (year.blood), 0 on a plain day
-    vec3 low;     float turn;
-    vec3 high;    float fresh;
+    vec3 toward;  mediump float stars;
+    mediump vec3 glow;    mediump float sun;
+    mediump vec3 zenith;  float haze;
+    mediump vec3 horizon; mediump float snow; // winter, autumn and spring (year.blood), 0 on a plain day
+    mediump vec3 low;     mediump float turn;
+    mediump vec3 high;    mediump float fresh;
     uint first_row, spare_f, spare_g, spare_h;
     vec4 gusts[4];                   // x, z, radius of the front, power
 } f;
@@ -78,18 +78,19 @@ vec3 askew(vec2 p, float laps) {
 vec2 drift(float size) { return size * vec2(cos(0.1 * f.ripple), sin(0.1 * f.ripple)); }
 
 // The horizon without its red: that stays low in the sky and out of the shade.
-vec3 cool() { return min(f.horizon, f.horizon.b * vec3(0.66, 0.84, 1.0)); }
+// Colours are worked out in half floats (mediump). Positions, directions, noise and high powers stay full.
+mediump vec3 cool() { return min(f.horizon, f.horizon.b * vec3(0.66, 0.84, 1.0)); }
 
 // The colour of air in the shade: the light of the whole sky, more blue than the horizon alone.
-vec3 shade_air() {
-    vec3 c = mix(f.zenith * 1.25, cool(), 0.42);
+mediump vec3 shade_air() {
+    mediump vec3 c = mix(f.zenith * 1.25, cool(), 0.42);
     return mix(c, vec3(dot(c, vec3(0.25, 0.60, 0.15))), 0.25);
 }
 
 // The sky without its sun, moon, clouds and stars.
-vec3 sky(vec3 ray) {
+mediump vec3 sky(vec3 ray) {
     float h = max(ray.y, 0.0);
-    vec3 c = mix(f.zenith, cool(), exp(-h * 9.0));
+    mediump vec3 c = mix(f.zenith, cool(), exp(-h * 9.0));
     c = mix(c, f.horizon, exp(-h * 16.0));
     float near_light = max(dot(ray, f.toward), 0.0);
     float close = near_light * near_light;
@@ -99,21 +100,21 @@ vec3 sky(vec3 ray) {
 }
 
 // What far things fade to: that air, gold towards the sun.
-vec3 hazy(vec3 ray) {
+mediump vec3 hazy(vec3 ray) {
     float near_light = max(dot(ray, f.toward), 0.0);
     near_light *= near_light; near_light *= near_light; near_light *= near_light;
     return shade_air() * 0.86 + f.glow * (0.012 + 0.085 * near_light * near_light * near_light);
 }
 
 // The far hills themselves, under all that air.
-vec3 far_hill() {
-    vec3 c = f.zenith * 0.50 + f.horizon * 0.06 + f.low * f.glow * 0.05;
+mediump vec3 far_hill() {
+    mediump vec3 c = f.zenith * 0.50 + f.horizon * 0.06 + f.low * f.glow * 0.05;
     if (f.snow > 0.0) c = mix(c, shade_air() * 0.95 + f.glow * 0.07, 0.30 * f.snow);
     return c;
 }
 
 // Filmic curve, sRGB, and just enough noise to hide the steps of 8-bit colour.
-vec4 finish(vec3 c, vec2 pixel) {
+vec4 finish(mediump vec3 c, vec2 pixel) {
     c *= 0.62;
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
     c = mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
