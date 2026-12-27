@@ -95,9 +95,8 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
 /// Moves on every staged theme on show, and first what they all read.
 fn theme_advance(mut w: World, dt: f32) {
     let s = w.state
-    let staged = false
-    for kind in STRAND..CANDLES + 1 { if w.hand.shows(kind) { staged = true } }
-    if !staged { return }
+    let to = w.hand.to >= STRAND && w.hand.to <= CANDLES
+    if !to && !(w.hand.from >= STRAND && w.hand.from <= CANDLES) { return }
     w.boards.advance(s, dt)
     if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
     if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
