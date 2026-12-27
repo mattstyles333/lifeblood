@@ -65,8 +65,8 @@ vec3 sky_at(vec2 p, float soft) {
     body = max(body, f.sky.z * 0.8);
     // dark bellies, silver only near the moon, from behind
     float near = exp(-from / 125.0);
-    vec3 lit_cloud = sky_low() * (0.10 + 0.20 * cl.g) * mix(1.0, 4.0, DAY) + key_colour() * (cl.g * (0.012 * glow + 0.03 * DAY)
-        + 0.20 * near * (1.0 - cl.r * 0.65));
+    vec3 lit_cloud = c * mix(0.45, 0.9, DAY) + sky_low() * (0.08 + 0.3 * cl.g) * mix(1.0, 3.0, DAY)
+        + key_colour() * (cl.g * (0.030 * glow + 0.03 * DAY) + 0.34 * exp(-from / 165.0) * (0.15 + cl.g) * (1.0 - cl.r * 0.55));
     return mix(c, lit_cloud, body);
 }
 
@@ -261,18 +261,18 @@ vec3 pool(vec2 p, vec2 g) {
     vec2 two = tile(WAVE_AT, vec2(g.x * 260.0, g.y * 700.0) - TIME * vec2(2.9, 1.3) + 137.0).rg - 0.5;
     vec2 slope = (one * 0.75 + two * 0.35) * (1.0 + 2.0 * f.air.y);
     // where the reflected ray meets the deck
-    vec2 u = vec2(g.x, g.y) / EYE + vec2(slope.x * 0.16, slope.y * 0.75) + f.own[0].zw * vec2(0.05, 0.03)
+    vec2 u = vec2(g.x, g.y) / EYE + vec2(slope.x * 0.07, slope.y * 0.22) + f.own[0].zw * vec2(0.05, 0.03)
         + vec2(TIME * 0.006, 0.0);
     vec2 warp = vec2(noise(u * 3.1), noise(u * 3.1 + 41.0)) - 0.5;
-    float thick = billow(u * vec2(4.6, 3.4) + warp * 1.4);
-    float cloud = smoothstep(0.27, 0.56, thick);
-    float core = smoothstep(0.55, 0.82, thick);
+    float thick = billow(u * vec2(6.2, 3.3) + warp * 1.7);
+    float cloud = smoothstep(0.34, 0.60, thick);
+    float core = smoothstep(0.58, 0.82, thick);
     float side = exp(-pow((p.x - path_x(p.y)) / 330.0, 2.0));
     // thin cloud blazes, its thick middle is a little grayer, the gaps are night sky
-    vec3 c = mix(sky_fill() * 1.6 + key_colour() * 0.035, key_colour() * (0.40 + 0.42 * side) * (1.0 - 0.30 * core), cloud);
+    vec3 c = mix(sky_fill() * 1.6 + key_colour() * (0.045 + 0.05 * side), key_colour() * (0.46 + 0.50 * side) * (1.0 - 0.45 * core), cloud);
     c += key_colour() * 0.10 * smoothstep(0.55, 0.95, billow(u * 11.0 + 3.0)) * cloud;
     // the ripples lean towards the light or away from it
-    c *= clamp(1.0 + 1.6 * slope.y + 0.6 * slope.x, 0.45, 1.7);
+    c *= clamp(1.0 + 0.9 * slope.y + 0.3 * slope.x, 0.6, 1.45);
     // the moon itself, in the pool that lies under it
     vec2 m = vec2(p.x - path_x(1010.0) - 12.0 - f.own[0].z * 26.0 + slope.x * 60.0, p.y - 1012.0 - f.own[0].w * 14.0 + slope.y * 150.0) / vec2(19.0, 23.0);
     float d2 = dot(m, m);
@@ -314,21 +314,25 @@ void figure(inout vec3 c, vec2 p, vec2 g, int slot, int n, float kept) {
         pooled = max(pooled, wet * s.a * kept);
     }
     float below = max(at(from + q + vec2(0.0, 7.0)).b, max(at(from + q + vec2(0.0, 13.0)).b, at(from + q + vec2(0.0, 19.0)).b));
-    ground *= 1.0 - 0.35 * clamp(below - s.b, 0.0, 1.0);
+    ground *= 1.0 - 0.15 * clamp(below - s.b, 0.0, 1.0);
     // the wet edge: a dark hair of soaked sand round the water
     float round_it = max(max(at(from + q + vec2(5.0, 0.0)).b, at(from + q - vec2(5.0, 0.0)).b),
         max(at(from + q + vec2(0.0, 4.0)).b, at(from + q - vec2(0.0, 4.0)).b));
     float ring = clamp(round_it - s.b, 0.0, 1.0);
-    ground *= 1.0 - 0.25 * ring;
+    float out_far = max(max(at(from + q + vec2(12.0, 0.0)).b, at(from + q - vec2(12.0, 0.0)).b),
+        max(at(from + q + vec2(0.0, 10.0)).b, at(from + q - vec2(0.0, 10.0)).b));
     // fine crumbs round the rim, some catching the light behind them on their tops
     vec2 gp = p + 4.0 * vec2(noise(p / 9.0 + 5.0), noise(p / 9.0 + 13.0));
     float crumb = noise(gp / vec2(3.6, 2.8)), over_it = noise((gp - vec2(0.0, 2.2)) / vec2(3.6, 2.8));
-    float crown = max(crumb - over_it - 0.05, 0.0) * smoothstep(0.35, 0.85, noise(p / 13.0 + 3.0));
+    float crown = max(crumb - over_it, 0.0) * smoothstep(0.2, 0.75, noise(p / 13.0 + 3.0));
     float band = max(ring, clamp(max(at(from + q + vec2(9.0, 0.0)).b, at(from + q - vec2(9.0, 0.0)).b) - s.b, 0.0, 1.0));
-    ground += key_colour() * band * crown * (0.05 + 1.1 * L) * (1.0 - wet);
+    float heap = clamp(max(ring, out_far - s.b), 0.0, 1.0);
+    // the pushed-up sand catches the light along its crest, grain by grain
+    ground += key_colour() * heap * (0.012 + 0.05 * L) * (0.3 + 1.4 * crumb) * (1.0 - wet);
+    ground += key_colour() * max(band, heap) * crown * (0.22 + 1.5 * L) * (1.0 - wet);
     // wet grains on the rim's side towards the moon
-    float bead = smoothstep(0.74, 0.92, noise(p / 2.7 + 11.0)) * smoothstep(0.4, 0.7, noise(p / 8.0));
-    ground += key_colour() * band * bead * t.r * (0.15 + 2.6 * L) * (1.0 - wet);
+    float bead = smoothstep(0.70, 0.90, noise(p / 2.7 + 11.0)) * smoothstep(0.35, 0.65, noise(p / 8.0));
+    ground += key_colour() * max(band, heap) * bead * (0.3 + t.r) * (0.20 + 2.2 * L) * (1.0 - wet);
     c = mix(c, ground, s.a * kept);
 }
 
@@ -349,7 +353,8 @@ void lamp(inout vec3 c, vec2 p, float x, vec3 hue, float much) {
 void main() {
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].x;
-    float fade = 1.0 - smoothstep(words - 75.0, words - 4.0, p.y + 0.02 * (540.0 - p.x));
+    float by_him = f.pet.w > 0.5 ? 150.0 * exp(-pow((p.x - (f.counts.w - 0.5) * f.screen.x * f.own[0].y - 540.0) / 170.0, 2.0)) : 0.0;
+    float fade = 1.0 - smoothstep(words - 75.0, words - 4.0, p.y - by_him + 0.02 * (540.0 - p.x));
     if (fade <= 0.0 || p.y > ART_ROWS) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
     float rain = f.sky.x, snow = f.sky.y;
