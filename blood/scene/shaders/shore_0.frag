@@ -212,7 +212,7 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     float spread_far = exp(-pow((p.x - path_x(p.y)) / (130.0 + 0.2 * (p.y - HORIZON)), 2.0));
     envelope = max(envelope, spread_far * 0.62 * exp(-(p.y - HORIZON) / 60.0));
     float fl = flakes(p, envelope);
-    spec += fl * (0.05 + 3.2 * envelope * envelope) * (1.0 - 0.75 * near) * (0.45 + 0.9 * clamp(0.5 + 2.5 * s.y, 0.0, 1.0));
+    spec += fl * (0.05 + 9.0 * envelope * envelope) * (1.0 - 0.75 * near) * (0.45 + 0.9 * clamp(0.5 + 2.5 * s.y, 0.0, 1.0));
     // the water between the flashes still glows under the moon
     c += key_colour() * (0.10 * envelope * envelope + 0.012 * envelope) * clamp(0.6 - 3.0 * s.y, 0.1, 1.6);
     spec *= 1.0 - 0.85 * SUN;
@@ -240,9 +240,9 @@ vec4 foam(vec2 g, float s, float carried, float light) {
     float loose = smoothstep(0.55, 0.9, b.g) * (1.0 - smoothstep(wide, wide + 0.3, a.r)) * exp(-s / 1.4) * patchy;
     float cover = clamp(lace + 0.7 * loose, 0.0, 1.0);
     float bead = 0.62 + 0.55 * b.g + 0.25 * (a.b - 0.5) + 0.25 * exp(-s / 0.07);
-    vec3 c = (key_colour() * (0.045 + 1.45 * light * light + 0.20 * light) + sky_fill() * 0.9) * bead * mix(1.0, 0.45, smoothstep(0.1, 1.0, s));
+    vec3 c = (key_colour() * (0.045 + 2.6 * light * light * light * light + 1.2 * light * light + 0.20 * light) + sky_fill() * 0.9) * bead * mix(1.0, 0.45, smoothstep(0.1, 1.0, s));
     float rim = exp(-pow((s - 0.030) / 0.026, 2.0));
-    c += key_colour() * rim * (0.16 + 4.0 * light * light + 0.4 * light) * (0.6 + 0.6 * b.g);
+    c += key_colour() * rim * (0.16 + 8.0 * light * light + 0.4 * light) * (0.6 + 0.6 * b.g);
     cover = max(cover, rim * 0.95);
     return vec4(c, cover * 0.94);
 }
@@ -326,13 +326,19 @@ void figure(inout vec3 c, vec2 p, vec2 g, int slot, int n, float kept) {
     float crumb = noise(gp / vec2(3.6, 2.8)), over_it = noise((gp - vec2(0.0, 2.2)) / vec2(3.6, 2.8));
     float crown = max(crumb - over_it, 0.0) * smoothstep(0.2, 0.75, noise(p / 13.0 + 3.0));
     float band = max(ring, clamp(max(at(from + q + vec2(9.0, 0.0)).b, at(from + q - vec2(9.0, 0.0)).b) - s.b, 0.0, 1.0));
-    float heap = clamp(max(ring, out_far - s.b), 0.0, 1.0);
+    // uneven: heaped in places, nearly flat in others, brighter where it faces the moon up and to the right
+    float lumps = smoothstep(0.28, 0.80, noise(p / 19.0 + 23.0) * 0.65 + noise(p / 7.0 + 2.0) * 0.35);
+    float facing = 0.45 + 0.9 * clamp(at(from + q + vec2(-11.0, 9.0)).b - s.b, 0.0, 1.0);
+    float heap = clamp(max(ring, out_far - s.b), 0.0, 1.0) * mix(0.12, 1.25, lumps) * facing;
     // the pushed-up sand catches the light along its crest, grain by grain
     ground += key_colour() * heap * (0.012 + 0.05 * L) * (0.3 + 1.4 * crumb) * (1.0 - wet);
-    ground += key_colour() * max(band, heap) * crown * (0.22 + 1.5 * L) * (1.0 - wet);
+    ground += key_colour() * max(band * lumps * facing, heap) * crown * (0.22 + 1.7 * L) * (1.0 - wet);
     // wet grains on the rim's side towards the moon
     float bead = smoothstep(0.70, 0.90, noise(p / 2.7 + 11.0)) * smoothstep(0.35, 0.65, noise(p / 8.0));
-    ground += key_colour() * max(band, heap) * bead * (0.3 + t.r) * (0.20 + 2.2 * L) * (1.0 - wet);
+    ground += key_colour() * max(band * facing, heap) * bead * (0.3 + t.r) * (0.20 + 2.4 * L) * (1.0 - wet);
+    // clods and grains flung a little way out
+    float far_out = clamp(max(at(from + q + vec2(20.0, 0.0)).b, at(from + q - vec2(20.0, 0.0)).b) - s.b - out_far, 0.0, 1.0);
+    ground += key_colour() * far_out * smoothstep(0.72, 0.9, noise(p / 4.0 + 61.0)) * (0.08 + 0.8 * L) * (1.0 - wet);
     c = mix(c, ground, s.a * kept);
 }
 
@@ -353,8 +359,8 @@ void lamp(inout vec3 c, vec2 p, float x, vec3 hue, float much) {
 void main() {
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].x;
-    float by_him = f.pet.w > 0.5 ? 150.0 * exp(-pow((p.x - (f.counts.w - 0.5) * f.screen.x * f.own[0].y - 540.0) / 170.0, 2.0)) : 0.0;
-    float fade = 1.0 - smoothstep(words - 75.0, words - 4.0, p.y - by_him + 0.02 * (540.0 - p.x));
+    float by_him = f.pet.w > 0.5 ? 175.0 * smoothstep(470.0, 90.0, abs(p.x - (f.counts.w - 0.5) * f.screen.x * f.own[0].y - 540.0)) : 0.0;
+    float fade = 1.0 - smoothstep(words - 160.0, words - 68.0, p.y - by_him + 0.02 * (540.0 - p.x));
     if (fade <= 0.0 || p.y > ART_ROWS) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
     float rain = f.sky.x, snow = f.sky.y;
@@ -446,7 +452,7 @@ void main() {
                 float dash = smoothstep(need, need + 0.16, tilt);
                 float grain = clamp(0.3 + 3.0 * b.r * b.r, 0.0, 1.5);
                 float pin = smoothstep(0.80, 0.95, noise(q / 2.6 + vec2(0.0, TIME * 0.3))) * smoothstep(0.55, 0.85, noise(q / 11.0));
-                c += key_colour() * (dash * (0.10 + 2.6 * env) * grain + pin * env * 1.6 + 0.035 * env * env)
+                c += key_colour() * (dash * (0.10 + 7.0 * env) * grain + pin * env * 4.0 + 0.035 * env * env)
                     * (1.0 - pooled) * (1.0 - 0.85 * SUN) * (1.0 - 0.75 * DAY);
             }
             // the film's lip just ahead of the foam: a thin dark line, then a bright one
