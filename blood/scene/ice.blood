@@ -1,0 +1,72 @@
+/// Black ice: a frozen lake at low sun, the time made of air trapped in the ice. The bubbles are path traced
+/// (tools/ice_bubbles.py) and packed into the figures' shapes off the phone (tools/ice_pack.py); `shaders/ice_1.*`
+/// lays each one at its own depth, so that a tilt looks into the ice.
+///
+/// `own`: [0] the art's shift down, art px per screen px, lean; [1] seconds, needs you, the minute's change, calm;
+/// [2] moon, light look, the row the words start at, what shows behind a page; [3] working agents.
+namespace scene
+
+/// Bubbles of one figure, as `shaders/ice.glsl` and tools/ice_pack.py say.
+priv const ICE_EACH: u32 = 1080
+
+@repr(C)
+struct Ice {
+    /// How a page swipe turns the view, and where the pager was.
+    turn: f32
+    page: f32
+}
+
+fn Ice.new() -> Ice { Ice { turn: 0.0, page: 0.0 } }
+
+fn Ice.advance(mut d: Ice, state: State, b: Boards, dt: f32) {
+    d.turn = std.num.clamp(d.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - d.page), -1.0, 1.0)
+    d.page = state.page
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Ice.settle(mut d: Ice, state: State, b: Boards) {
+    d = Ice.new()
+    d.page = state.page
+}
+
+fn Ice.touch(mut d: Ice, aspect: f32, x: f32, y: f32) {}
+
+fn ice_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 2160
+    p.tex_h = 2344
+    p.pipe[1] = Pipe { blend: BLEND_OVER }
+    p.pipe[2] = Pipe { blend: BLEND_OVER }
+}
+
+/// Nothing to fill: the bubbles lie in the baked picture.
+fn ice_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn ice_bake(seed: u32, mut rgba: [u8]) {}
+
+fn Ice.frame(d: Ice, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let day = 1.0 - std.num.clamp(out.shared.who.w, 0.0, 1.0)
+    let hour = state.time_of_day * 24.0
+    let moon = (1.0 - day) * std.num.clamp(std.num.max(6.5 - hour, hour - 19.0), 0.0, 1.0)
+    // Art px per screen px, and the art hung so that the time stands in the row's clock box.
+    let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
+    let box = out.shared.clock
+    let tall = out.shared.screen.y * each
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 850.0, -220.0, 260.0) } else { 0.0 }
+    let words: f32 = if box.z > 0.0 { (box.y + box.w) * tall - shift + 200.0 } else { 1650.0 }
+    let lean_x = std.num.clamp(d.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    out.own[0] = V4 { x: shift, y: each, z: lean_x, w: lean_y }
+    out.own[1] = V4 { x: t, y: out.shared.mood.x, z: if calm { 1.0 } else { out.shared.digits.z }, w: if calm { 1.0 } else { 0.0 } }
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[2] = V4 { x: moon, y: day, z: words, w: 1.0 - 0.87 * away }
+    out.own[3] = V4 { x: std.num.min(state.agents, 4u32).to_f32() }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+    // the field round about, the four figures and the colon, then what rises for the agents at work
+    out.add(1, 0, 6, ICE_EACH * 6 + (std.num.min(state.agents, 4u32) * 40))
+    // the fracture sheets pass in front of the figures
+    out.add(2, 0, 3, 1)
+}

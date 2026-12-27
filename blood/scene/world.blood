@@ -104,6 +104,7 @@ pub struct World {
     clockwork: Clockwork
     inside: Inside
     deep: Deep
+    ice: Ice
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
     tempo: f32
@@ -319,6 +320,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         clockwork: Clockwork.new()
         inside: Inside.new()
         deep: Deep.new()
+        ice: Ice.new()
         air: Air.new()
         tempo: 1.0
     }
@@ -363,6 +365,8 @@ priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs 
 @export("scene_world_pace")
 pub fn world_pace(w: World) -> u32 {
     let a = w.air
+    // The ice draws no weather.
+    if w.state.kind == BLACK_ICE && w.hand.from == NONE { return theme_pace(w) }
     // Under water there is no weather, and an ask's line of light runs slowly.
     if w.state.kind == DEEP && w.hand.from == NONE { return theme_pace(w) }
     // Falling drops, music and a waiting ask are quick enough to need it all.
