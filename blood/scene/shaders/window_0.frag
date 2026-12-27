@@ -245,9 +245,15 @@ void main() {
         if (f.own[3].w >= 0.0) {
             float feet = f.pet.x * f.screen.y * EACH - SHIFT;
             float tall = f.pet.y * f.screen.y * EACH;
-            vec2 d = vec2((art.x - f.own[3].w * 1080.0) / (0.40 * tall), (art.y - feet - 0.20 * tall) / (0.24 * tall));
+            float across = art.x - f.own[3].w * 1080.0;
+            vec2 d = vec2(across / (0.36 * tall), (art.y - feet - 0.08 * tall) / (0.13 * tall));
             float ripple = 0.7 + 0.3 * noise2(art / vec2(12.0, 2.5));
-            wood += vec3(0.050, 0.004, 0.002) * exp(-dot(d, d) * 1.6) * step(feet - 3.0, art.y) * ripple * f.pet.w;
+            // the wood ends at the board's front edge: nothing of him is mirrored past it
+            float board = smoothstep(1162.0, 1150.0, art.y);
+            // the soft shadow he stands in, and dim in the damp wood below it, himself
+            vec2 under = vec2(across / (0.34 * tall), (art.y - feet) / (0.07 * tall));
+            wood *= 1.0 - 0.7 * exp(-dot(under, under) * 1.4) * f.pet.w;
+            wood += vec3(0.040, 0.003, 0.002) * exp(-dot(d, d) * 1.6) * step(feet - 1.0, art.y) * board * ripple * f.pet.w;
         }
         col = mix(col, wood, sill.a);
     }
