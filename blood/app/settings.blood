@@ -293,7 +293,7 @@ priv fn looks(mut v: ui.View<Msg>, c: next.Ctx) {
                                 kit.look_window(mut v, own_look(c, shown, c.model.look.hour), c.stills.image(still), "tile", film_said(i, on), on, w, h, pick(i))
                                 // Read with the picture above.
                                 v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                                    kit.text(mut v, c.look, "name", .Body, film_name(i))
+                                    tile_name(mut v, c, film_name(i), w)
                                     if on { kit.text(mut v, c.look, "used", .Meta, "In use", .Soft) }
                                     v.decorative()
                                 }
@@ -305,6 +305,35 @@ priv fn looks(mut v: ui.View<Msg>, c: next.Ctx) {
             }
         }
     }
+}
+
+/// A tile's name. Large text never breaks a word of it: the name is set as much smaller as its longest word needs.
+priv fn tile_name<Msg>(mut v: ui.View<Msg>, c: next.Ctx, name: str, w: f32) {
+    let font = c.look.font(.Body)
+    let longest: f32 = 0.0
+    let start: u64 = 0
+    for i in 0..name.len() + 1u64 {
+        if i < name.len() && name.byte(i) != ' ' { continue }
+        longest = std.num.max<f32>(longest, v.measure_text(name[start..i], font))
+        start = i + 1u64
+    }
+    let by = std.num.min<f32>((w - 4.0) / std.num.max<f32>(longest, 1.0), 1.0)
+    let fitted = ui.Font { size_pt: font.size_pt * by, line_height: font.line_height * by, letter_spacing: font.letter_spacing * by, ..font }
+    v.text_box("name", name, .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.ink), font: fitted }))
+}
+
+/// Which looks have a day version of their own, from the rows.
+priv fn day_said() -> str {
+    let names = ""
+    let many = false
+    for r in kit.THEMES {
+        if !r.ready || !r.days { continue }
+        if !names.is_empty() { names.push(", "); many = true }
+        names.push(r.title)
+    }
+    if names.is_empty() { return "No look has a day version yet." }
+    let has = if many { "have" } else { "has" }
+    "For now $names $has a day version. Land's sky follows the hour, and the others stay dark."
 }
 
 priv fn pick(i: u64) -> Msg {
@@ -486,7 +515,7 @@ priv fn sky_at(wire: str) -> u64 { if wire == "dark" { 1u64 } else if wire == "l
 priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     looks(mut v, c)
     if c.model.look.sky != "" {
-        kit.section(mut v, c.look, "sky_head", "Light and dark")
+        kit.section(mut v, c.look, "sky_head", "Light and dark", day_said())
         // A row each, not tabs: "With the sun" doesn't fit a third of the width at large text.
         let at = sky_at(c.model.look.sky)
         for i in 0..SKY_NAMES.len() {
