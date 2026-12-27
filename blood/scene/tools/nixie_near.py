@@ -50,13 +50,15 @@ for digit in range(10):
                     grid[j * COLS + i] |= 1 << digit
 
 words = [sum(grid[i + k] << (10 * k) for k in range(3) if i + k < len(grid)) for i in range(0, len(grid), 3)]
-body = ',\n'.join('    ' + ', '.join(f'{w}u' for w in words[i:i + 8]) for i in range(0, len(words), 8))
+# Four words a vector: Turnip compiles 67 vectors for less than 266 words.
+words += [0] * (-len(words) % 4)
+body = ',\n'.join(f'    uvec4({", ".join(f"{w}u" for w in words[i:i + 4])})' for i in range(0, len(words), 4))
 (HERE / 'shaders/nixie_near.glsl').write_text(f'''// Made by tools/nixie_near.py. Do not edit.
 const ivec2 NEAR_SIZE = ivec2({COLS}, {ROWS});
 const vec2 NEAR_FROM = vec2({LEFT}.0, {TOP}.0);
 const float NEAR_CELL = {CELL}.0;
-// three cells a word, ten bits each: the figures whose wire can show there
-uint NEAR[{len(words)}] = uint[](
+// three cells a word, ten bits each, four words a vector: the figures whose wire can show there
+uvec4 NEAR[{len(words) // 4}] = uvec4[](
 {body});
 ''')
 print(sum(bin(g).count('1') for g in grid) / len(grid), 'figures a cell on average')
