@@ -38,7 +38,7 @@ float noise2(vec2 p) {
 // How far the words' black has come up at art row y.
 float words_fade(vec2 p) {
     float words = f.own[2].z;
-    return 1.0 - smoothstep(words - mix(260.0, 190.0, DAY), words + mix(0.0, 120.0, DAY), p.y + 0.03 * (540.0 - p.x));
+    return 1.0 - smoothstep(words - mix(210.0, 180.0, DAY), words + mix(0.0, 120.0, DAY), p.y + 0.03 * (540.0 - p.x));
 }
 
 

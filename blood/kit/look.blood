@@ -401,7 +401,7 @@ priv fn ice(of: ThemeRow, day: bool) -> Look {
     l.ink = rgb(0xEFF5F8)
     l.soft = rgb(0xA8B8C6)
     l.live = l.ink
-    l.panel = if day { rgb(0x0C1C28, 0.96) } else { rgb(0x070C11, 0.96) }
+    l.panel = if day { rgb(0x0C1C28, 0.96) } else { rgb(0x000000, 0.96) }
     l.edge = rgb(0xD6ECFA, 0.26)
     l.corner_panel = 6.0
     l.corner_control = 4.0
