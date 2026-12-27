@@ -706,7 +706,7 @@ class SceneLoop(
             if (now[0] == told[at][0] && now[1] == told[at][1]) return@forEach
             Telemetry.event(
                 "scene.smoothness",
-                figures + mapOf(
+                figures + why(at) + mapOf(
                     "seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2],
                     "cpu_us" to cpuNs[at] / maxOf(cpuFrames[at], 1L) / 1000, "late" to lateFrames[at], "waits" to waits[at],
                 ),
@@ -717,6 +717,16 @@ class SceneLoop(
             waits[at] = 0
             now.copyInto(told[at])
         }
+    }
+
+    /** Why a scale below the most stays: as 8 to 10 of `scene_host_figure`. */
+    private fun why(at: Int): Map<String, Long> = try {
+        mapOf(
+            "room" to SceneFigures.read(scene, at, 8), "judged" to SceneFigures.read(scene, at, 9),
+            "held_s" to SceneFigures.read(scene, at, 10),
+        )
+    } catch (_: UnsatisfiedLinkError) {
+        emptyMap()
     }
 
     private fun canDraw() = scene != 0L && surface != null && shown && !lost
