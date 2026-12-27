@@ -1,21 +1,23 @@
 """Black ice's solid things: the mountains over the far shore, and the fracture sheets standing in the ice.
 
-    nice -n 10 blender -b --factory-startup -t 24 -P tools/ice_lake.py -- BAKE
+    nice -n 10 blender -b --factory-startup -t 24 -P tools/ice_lake.py -- BAKE N52E106.hgt.gz
 
 One camera: 1 unit over the ice, looking level, the horizon on row HORIZON of a 1080 x 1750 picture.
-BAKE/surface.png: red open-sky light, green low sun, blue snow, alpha where rock stands.
+BAKE/range.png: red open-sky light, green low sun, blue distance, alpha where land stands.
 BAKE/cracks.png: red the sheet's own light, green where it can flash, blue how far along a growing crack (0: does not
 grow), alpha cover."""
+import gzip
 import math
 import random
 import sys
 
 import bpy
+import numpy as np
 from mathutils import Vector, noise
 
 args = sys.argv[sys.argv.index('--') + 1:]
-BAKE = args[0]
-ONLY = args[1] if len(args) > 1 else 'both'
+BAKE, DEM = args[0], args[1]
+ONLY = args[2] if len(args) > 2 else 'both'
 W, H, HORIZON, FOCAL, EYE = 1080, 1750, 560.0, 1800.0, 1.0
 
 
@@ -65,110 +67,124 @@ def obj(s, name, verts, faces, uvs=None, mat=None, smooth=False):
     return o
 
 
-# ---------------------------------------------------------------- mountains
-
-def skyline(x):
-    """The row the range reaches at screen column x."""
-    pts = [(-200, 540), (60, 548), (200, 530), (330, 488), (430, 500), (560, 452), (660, 470), (760, 400), (850, 420),
-           (940, 345), (1010, 372), (1100, 330), (1300, 380)]
-    for (a, ya), (b, yb) in zip(pts, pts[1:]):
-        if x <= b:
-            t = max(0.0, (x - a) / (b - a))
-            return ya + (yb - ya) * t
-    return 380
-
-
-def ridged(p):
-    total, amp, freq = 0.0, 1.0, 1.0
-    for _ in range(5):
-        n = 1.0 - abs(noise.noise(p * freq))
-        total += amp * n * n
-        amp *= 0.52
-        freq *= 2.1
-    return total
+# ---------------------------------------------------------------- the far shore
+# Real ground: the Primorsky range over Lake Baikal's north-west shore, SRTM heights (docs/sources.md), tile N52E106.
+LAKE, LIFT = 455.0, 1.25
+VIEW = (220, 280, 330.0)   # where the eye stands, in 601ths of the tile, and its compass bearing
 
 
 def mountains():
     s = fresh()
-    mat = bpy.data.materials.new('rock')
+    a = np.frombuffer(gzip.open(DEM).read(), '>i2').reshape(3601, 3601).astype(np.float32)
+    a = np.maximum(a, LAKE)
+    lat_m = 111200.0
+    lon_m = lat_m * math.cos(math.radians(52.5))
+    e0, n0 = VIEW[0] / 601 * lon_m, (1 - VIEW[1] / 601) * lat_m
+    az = math.radians(VIEW[2])
+    # a fan of ground before the eye: a column for every screen column or so, rows ever farther apart
+    cols = 1400
+    dist = [500.0]
+    while dist[-1] < 46000:
+        dist.append(dist[-1] + max(25.0, dist[-1] * 0.0035))
+    d = np.array(dist)
+    screen = np.linspace(-80, 1160, cols)
+    th = np.arctan((screen - 540) / FOCAL)
+    D, TH = np.meshgrid(d, th, indexing='ij')
+    ahead, side = D, D * np.tan(TH)
+    e = e0 + ahead * math.sin(az) + side * math.cos(az)
+    n = n0 + ahead * math.cos(az) - side * math.sin(az)
+    fx = np.clip(e / lon_m * 3600, 0, 3599.0)
+    fy = np.clip((1 - n / lat_m) * 3600, 0, 3599.0)
+    ix, iy = fx.astype(int), fy.astype(int)
+    ax, ay = fx - ix, fy - iy
+    h = (a[iy, ix] * (1 - ax) * (1 - ay) + a[iy, ix + 1] * ax * (1 - ay)
+         + a[iy + 1, ix] * (1 - ax) * ay + a[iy + 1, ix + 1] * ax * ay) - LAKE
+    # the shore on the sun's side lies lower, so that the sun stands clear over it
+    left = np.clip((np.tan(TH) * FOCAL + 540 - 60) / 420.0, 0.28, 1.0)
+    z = h * LIFT * left - D * D / (2 * 6371000.0) * 0.87
+    z[h < 1.0] -= 6.0
+    # metres, but 1 unit = 1 eye height above the ice; the eye 3 m up
+    k = 1.0 / 3.0
+    verts = np.stack([side * k, ahead * k, z * k], -1).reshape(-1, 3)
+    R, C = D.shape
+    idx = np.arange(R * C).reshape(R, C)
+    faces = np.stack([idx[:-1, :-1], idx[:-1, 1:], idx[1:, 1:], idx[1:, :-1]], -1).reshape(-1, 4)
+
+    mat = bpy.data.materials.new('land')
     mat.use_nodes = True
     t = mat.node_tree
     t.nodes.clear()
     N, L = t.nodes.new, t.links.new
     geo = N('ShaderNodeNewGeometry')
-    sep = N('ShaderNodeSeparateXYZ')
-    L(geo.outputs['Normal'], sep.inputs[0])
-    nz = N('ShaderNodeTexNoise')
-    nz.inputs['Scale'].default_value = 0.09
-    nz.inputs['Detail'].default_value = 5
-    nz.inputs['Roughness'].default_value = 0.55
-    L(geo.outputs['Position'], nz.inputs['Vector'])
-    add = N('ShaderNodeMath')
-    add.operation = 'ADD'
-    L(sep.outputs['Z'], add.inputs[0])
-    wide = N('ShaderNodeMapRange')
-    L(nz.outputs['Fac'], wide.inputs['Value'])
-    wide.inputs['From Min'].default_value = 0.35
-    wide.inputs['From Max'].default_value = 0.65
-    wide.inputs['To Min'].default_value = -0.5
-    wide.inputs['To Max'].default_value = 0.35
-    L(wide.outputs[0], add.inputs[1])
-    snow = N('ShaderNodeMapRange')
-    snow.clamp = True
-    L(add.outputs[0], snow.inputs['Value'])
-    snow.inputs['From Min'].default_value = 0.78
-    snow.inputs['From Max'].default_value = 0.92
-    colour = N('ShaderNodeMix')
-    colour.data_type = 'RGBA'
-    L(snow.outputs[0], colour.inputs[0])
-    colour.inputs[6].default_value = (0.045, 0.045, 0.045, 1)
-    colour.inputs[7].default_value = (0.7, 0.7, 0.7, 1)
-    b = N('ShaderNodeBsdfDiffuse')
-    L(colour.outputs[2], b.inputs['Color'])
+    cam = N('ShaderNodeCameraData')
+
+    def math_(op, x, y=None):
+        m = N('ShaderNodeMath')
+        m.operation = op
+        for j, v in enumerate((x, y)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                m.inputs[j].default_value = v
+            else:
+                L(v, m.inputs[j])
+        return m.outputs[0]
+
+    def ramp(v, lo, hi, x=0.0, y=1.0):
+        m = N('ShaderNodeMapRange')
+        m.clamp = True
+        m.interpolation_type = 'SMOOTHSTEP'
+        L(v, m.inputs['Value'])
+        m.inputs['From Min'].default_value = lo
+        m.inputs['From Max'].default_value = hi
+        m.inputs['To Min'].default_value = x
+        m.inputs['To Max'].default_value = y
+        return m.outputs['Result']
+
+    def tex(scale, detail):
+        m = N('ShaderNodeTexNoise')
+        m.inputs['Scale'].default_value = scale
+        m.inputs['Detail'].default_value = detail
+        L(geo.outputs['Position'], m.inputs['Vector'])
+        return m.outputs['Fac']
+
+    nsep = N('ShaderNodeSeparateXYZ')
+    L(geo.outputs['True Normal'], nsep.inputs[0])
+    psep = N('ShaderNodeSeparateXYZ')
+    L(geo.outputs['Position'], psep.inputs[0])
+    # snow lies on gentle ground and more of it higher up; forest breaks it lower down
+    lie = math_('ADD', ramp(nsep.outputs['Z'], 0.86, 0.97), ramp(psep.outputs['Z'], 60.0, 260.0, -0.25, 0.3))
+    lie = math_('ADD', lie, ramp(tex(0.02, 8), 0.35, 0.65, -0.35, 0.3))
+    snow = ramp(lie, 0.45, 1.05)
+    dot = N('ShaderNodeVectorMath')
+    dot.operation = 'DOT_PRODUCT'
+    L(geo.outputs['True Normal'], dot.inputs[0])
+    dot.inputs[1].default_value = Vector((-0.92, -0.2, 0.33)).normalized()
+    facing = math_('MAXIMUM', dot.outputs['Value'], 0.0)
+    sky = math_('ADD', 0.05, math_('MULTIPLY', snow, 0.55))
+    sky = math_('MULTIPLY', sky, ramp(nsep.outputs['Z'], 0.5, 1.0, 0.6, 1.0))
+    sun = math_('MULTIPLY', facing, math_('ADD', 0.12, math_('MULTIPLY', snow, 0.85)))
+    far = ramp(cam.outputs['View Distance'], 500.0, 14000.0)
+    col = N('ShaderNodeCombineColor')
+    L(sky, col.inputs[0])
+    L(sun, col.inputs[1])
+    L(far, col.inputs[2])
+    em = N('ShaderNodeEmission')
+    L(col.outputs[0], em.inputs['Color'])
     out = N('ShaderNodeOutputMaterial')
-    L(b.outputs[0], out.inputs['Surface'])
-
-    far = 600.0
-    nx, ny = 900, 120
-    x0, x1 = -260.0, 260.0
-    verts, faces = [], []
-    for j in range(ny + 1):
-        v = j / ny
-        y = far - 90 + 180 * v
-        for i in range(nx + 1):
-            x = x0 + (x1 - x0) * i / nx
-            column = 540 + x * FOCAL / far
-            top = (HORIZON - skyline(column)) * far / FOCAL * 0.80
-            r = ridged(Vector((x / 62.0, y / 130.0, 0.37)))
-            rise = max(0.0, 1.0 - abs(v - 0.55) / 0.5) ** 0.8
-            z = max(0.0, top * rise * (0.34 + 0.50 * r)) - 0.3
-            # the shore: a low dark band of trees and rock all along
-            z = max(z, (1.6 + 1.5 * noise.noise(Vector((x / 3.1, y / 5.0, 2.0)))) * (1.0 if v < 0.12 else 0.0))
-            verts.append((x, y, z))
-    for j in range(ny):
-        for i in range(nx):
-            a = j * (nx + 1) + i
-            faces.append((a, a + 1, a + nx + 2, a + nx + 1))
-    obj(s, 'range', verts, faces, mat=mat)
-
-    s.cycles.samples = 24
+    L(em.outputs[0], out.inputs['Surface'])
+    me = bpy.data.meshes.new('land')
+    me.from_pydata(verts.tolist(), [], faces.tolist())
+    me.materials.append(mat)
+    o = bpy.data.objects.new('land', me)
+    s.collection.objects.link(o)
+    s.camera.location = (0, 0, 1.0)
+    s.camera.data.clip_end = 100000
+    s.cycles.samples = 32
     s.cycles.use_denoising = False
-    s.cycles.max_bounces = 2
-    bg = s.world
-    bg.use_nodes = True
-    node = bg.node_tree.nodes['Background']
-    sun_data = bpy.data.lights.new('sun', 'SUN')
-    sun_data.angle = math.radians(1)
-    sun = bpy.data.objects.new('sun', sun_data)
-    to = Vector((-0.93, -0.22, 0.26)).normalized()
-    sun.rotation_euler = to.to_track_quat('Z', 'Y').to_euler()
-    s.collection.objects.link(sun)
-    got = {}
-    for name in ('sky', 'sun'):
-        node.inputs['Color'].default_value = (0.5, 0.5, 0.5, 1) if name == 'sky' else (0, 0, 0, 1)
-        sun_data.energy = 0.0 if name == 'sky' else 4.0
-        s.render.filepath = f'{BAKE}/range_{name}.png'
-        bpy.ops.render.render(write_still=True)
+    s.render.dither_intensity = 0.0
+    s.render.filepath = f'{BAKE}/range.png'
+    bpy.ops.render.render(write_still=True)
 
 
 # ---------------------------------------------------------------- fracture sheets
@@ -181,15 +197,15 @@ def ground(px, py):
 
 # each: screen points of where it meets the surface, how deep it goes (screen px at its place), how strong, grows
 CRACKS = [
-    ([(-80, 1470), (130, 1360), (300, 1300), (430, 1215), (640, 1190), (800, 1140), (960, 1140), (1160, 1040)], 85, 1.0,
-     False),
-    ([(-60, 732), (190, 712), (380, 668), (600, 672), (790, 630), (1140, 622)], 22, 0.8, False),
-    ([(640, 668), (760, 735), (905, 775), (965, 880), (1130, 945)], 46, 0.85, False),
-    ([(-60, 910), (60, 842), (230, 800), (330, 735), (455, 672)], 30, 0.55, False),
-    ([(430, 1215), (380, 1340), (455, 1480), (420, 1640), (470, 1760)], 70, 0.6, False),
-    ([(800, 1140), (905, 1260), (890, 1390), (1010, 1500), (1140, 1530)], 55, 0.45, False),
-    ([(640, 1190), (668, 1270), (742, 1320), (765, 1405), (838, 1445)], 36, 0.8, True),
-    ([(150, 640), (330, 622), (520, 600), (760, 596), (1000, 585)], 7, 0.6, False),
+    ([(-90, 1500), (120, 1385), (330, 1330), (520, 1265), (760, 1235), (930, 1150), (1170, 1120)], 190, 1.0, False),
+    ([(-80, 800), (170, 790), (360, 735), (560, 730), (760, 690), (1150, 640)], 62, 0.85, False),
+    ([(760, 1235), (820, 1340), (980, 1390), (1040, 1500), (1180, 1560)], 120, 0.75, False),
+    ([(360, 735), (300, 660), (330, 600), (260, 570)], 3, 0.5, False),
+    ([(560, 730), (700, 790), (900, 775), (1120, 830)], 3, 0.45, False),
+    ([(-60, 1010), (60, 930), (30, 860), (90, 800)], 3, 0.35, False),
+    ([(520, 1265), (560, 1350), (640, 1385), (660, 1470), (750, 1520)], 45, 0.8, True),
+    ([(120, 1385), (90, 1480), (160, 1600)], 3, 0.5, False),
+    ([(150, 640), (330, 622), (520, 600), (760, 596), (1000, 585)], 2, 0.5, False),
 ]
 
 
@@ -243,6 +259,18 @@ def sheets():
         cloud = tex(6.0, 2.6, 6, 0.6, 0.38, 0.70)
         present = tex(2.6, 0.01, 3, 0.5, 0.30, 0.62)
         fade = math_('POWER', math_('SUBTRACT', 1.0, down), 1.7)
+        # conchoidal ribs: arcs about points along the top, broken and uneven, as a brittle face parts
+        def arcs(cx, spacing):
+            dx = math_('SUBTRACT', math_('FRACT', math_('MULTIPLY', along, cx)), 0.5)
+            dx = math_('MULTIPLY', dx, 420.0 / cx)
+            dy = math_('MULTIPLY', down, 170.0)
+            rr = math_('SQRT', math_('ADD', math_('MULTIPLY', dx, dx), math_('MULTIPLY', dy, dy)))
+            rr = math_('ADD', rr, math_('MULTIPLY', tex(9.0, 3.0, 3, 0.5, 0.3, 0.7), 26.0))
+            wave = math_('SINE', math_('MULTIPLY', rr, math.tau / spacing))
+            return math_('POWER', math_('MAXIMUM', wave, 0.0), 5.0)
+
+        ribs = math_('MULTIPLY', math_('ADD', arcs(2.3, 13.0), arcs(5.1, 7.0)), tex(5.0, 2.0, 3, 0.5, 0.40, 0.66))
+        feather = math_('ADD', feather, math_('MULTIPLY', ribs, 1.1))
         body = math_('MULTIPLY', fade, math_('ADD', 0.05, math_('ADD', math_('MULTIPLY', feather, 0.42),
                                                                math_('MULTIPLY', cloud, 0.34))))
         body = math_('MULTIPLY', body, math_('MULTIPLY_ADD' if False else 'ADD', 0.25, math_('MULTIPLY', present, 0.9)))

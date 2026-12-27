@@ -2,32 +2,20 @@
 #extension GL_GOOGLE_include_directive : require
 #include "ice.glsl"
 
-// Fracture planes standing in the ice, over the bubbles: they catch the light along the edge, the sun glints travel
-// along them as the phone tilts, and one of them creeps a little further now and then.
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec2 art;
+layout(location = 2) flat in float fade;
 layout(location = 0) out vec4 colour;
 
 void main() {
-    vec2 px = gl_FragCoord.xy;
-    vec2 p = vec2((px.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, px.y * f.own[0].y - f.own[0].x);
-    vec2 lean = f.own[0].zw;
-    vec2 q = p + lean * vec2(16.0, 10.0);
-    if (p.y < HORIZON || q.x < 0.5 || q.x > 1079.5 || q.y > 1749.5) discard;
-    vec4 t = textureLod(baked, (q + vec2(1080.0, 0.0)) / ATLAS, 0.0);
-    if (t.a <= 0.004) discard;
-    float along = t.b;
-    if (along > 0.001) {
-        // a hand's width at a time, a minute and a half apart, held where it stops
-        float step_at = mod(floor(f.own[1].x / 97.0), 6.0);
-        float grow = 0.45 + 0.09 * (step_at + smoothstep(0.0, 0.02, fract(f.own[1].x / 97.0)));
-        if (along > grow) discard;
-    }
-    float warm = max(exp(-max(p.x - SUN_X, 0.0) / 520.0), 0.55 * exp(-abs(p.x - 420.0 - lean.x * 260.0) / 130.0));
-    vec3 cold = pick(vec3(140, 164, 184), vec3(92, 118, 170), vec3(196, 220, 232));
-    vec3 sun = pick(vec3(255, 184, 108), vec3(170, 190, 232), vec3(255, 246, 228));
-    float run = 0.5 + 0.5 * sin(q.x * 0.011 + q.y * 0.007 - lean.x * 7.0 - lean.y * 3.0);
-    float glint = t.g * pow(run, 4.0);
-    vec3 c = (0.25 + 1.3 * t.r) * mix(cold, sun, warm * 0.75) + glint * sun * (0.5 + 1.4 * warm);
-    float a = min(t.a * 2.1 + glint * t.a, 0.88);
-    float fade = words_fade(p) * f.own[2].w * smoothstep(HORIZON, HORIZON + 30.0, p.y);
-    colour = vec4(c * a, a) * fade;
+    vec4 s = textureLod(baked, uv, 0.0);
+    if (s.a <= 0.004) discard;
+    vec3 milk = pick(vec3(204, 213, 222), vec3(146, 162, 192), vec3(220, 232, 240));
+    vec3 sun = pick(vec3(255, 182, 112), vec3(170, 192, 232), vec3(255, 244, 226));
+    float warm = exp(-max(art.x - 40.0, 0.0) / 380.0);
+    vec3 c = s.r * milk * 1.14 + s.g * sun * (0.14 + 0.8 * warm);
+    // the ice over them is not even: faint cold clouds lie across
+    c *= 0.9 + 0.2 * noise2(art * 0.022 + 3.0);
+    float a = min(s.a * 1.08, 1.0) * fade;
+    colour = vec4(c * a, a) * words_fade(art) * f.own[2].w;
 }
