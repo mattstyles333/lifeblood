@@ -28,6 +28,15 @@ void main() {
     float bright = (0.20 + 0.60 * pow(hash(id + 5.0), 3.0))
  * lit / (1.0 + soft * 9.0) * (0.75 + 0.5 * f.own[3].y);
     vec3 p = vec3(x, y, z) + vec3(c * size, 0.0);
-    v_at = vec4(c, bright * smoothstep(-0.34, -0.05, y + 0.1 * h4), 0.0);
+    bright *= smoothstep(-0.34, -0.05, y + 0.1 * h4);
+    float kind = 0.0;
+    if (gl_InstanceIndex < 12) { // near the eye and far out of focus: large, faint, round
+        kind = 0.25;
+        size = 0.006 + 0.012 * h4 * h4;
+        y = 0.04 + 0.42 * fract(h2 * 7.0 - t * 0.0016 * (0.5 + h1));
+        bright = 0.030 + 0.045 * hash(id + 9.0);
+        p = vec3(x, y, z) + vec3(c * size, 0.0);
+    }
+    v_at = vec4(c, bright, kind);
     gl_Position = f.clip * vec4(p, 1.0);
 }

@@ -2,7 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "deep.glsl"
 
-// The shoal and the rock. A fish is nine slices of a ribbon; where it is comes by closed form from its slot, the strokes
+// The shoal and the rock. A fish is a card of two triangles, shaded by the pixel; where it is comes by closed form from its slot, the strokes
 // of its figure and the time, so nothing is kept for it between frames.
 layout(location = 0) in vec4 a0;
 layout(location = 1) in vec4 a1;
@@ -22,42 +22,46 @@ vec2 along(int row, float s) {
 }
 vec2 turn(vec2 v) { return vec2(-v.y, v.x); }
 
-// Where the fish of slot `j` is in glyph `g`, in cell units (0.62 wide, 1 high), and which way it is going.
-vec4 in_glyph(int g, int j, float t, float speed, float half_width) {
+// How far a band of fish reaches to each side of its stroke, in cell units.
+const float HALF = 0.108;
+
+// Where the fish of slot `j` is in glyph `g`, in cell units (0.62 wide, 1 high), which way it is going, and in `seen`
+// how much of it shows.
+vec4 in_glyph(int g, int j, float t, float speed, out float seen) {
     vec4 slot = cell_at(j, SLOT_ROW + g);
     int stroke = int(slot.r * 255.0 + 0.5);
     float phase = slot.g + hash(float(j) * 7.1) / 255.0, r = slot.b, rnd = slot.a;
     int row = g * 3 + stroke;
-    if (g == 10) { // a colon dot: a small tight ball, each fish on its own little orbit
-        float a = 6.28318 * slot.g + t * (1.1 + 0.7 * rnd) + float(j);
+    seen = 1.0;
+    if (g == 10) { // a colon dot: a tight ball, every fish circling its own shell the same way round
+        float ring = sqrt(hash(float(j) * 5.3 + 1.7));
+        float a = 6.28318 * slot.g + t * (0.75 + 0.25 * rnd);
         vec2 ball = 0.5 * (along(row, 0.0) + along(row, 0.5));
-        return vec4(ball + 0.050 * sqrt(fract(float(j) * 0.618)) * vec2(cos(a), sin(a)), -sin(a), cos(a));
+        // Those deep inside cross over more than they circle.
+        float lean = (1.0 - ring) * 2.0 * (r - 0.5);
+        return vec4(ball + 0.105 * ring * vec2(cos(a), sin(a)), -sin(a + lean), cos(a + lean));
     }
     vec2 meta = pair(cell_at(48, row));
     float len = meta.x * 4.0;
-    float wide = half_width * (rnd > 0.975 ? 2.2 : 1.0);
-    float sp = speed * (0.93 + 0.14 * hash(rnd * 91.0));
-    float s, side = 0.0, angle = -1.0, end = 0.0;
-    // Three lanes, so black shows between them.
-    float lane = wide * (0.18 + 0.38 * floor(r * 2.999) + 0.06 * fract(r * 17.0));
-    if (meta.y > 0.5) { // round: all one way, spread across the stroke
-        s = fract(phase + t * sp / len);
-        side = (floor(r * 2.999) - 1.0) * 0.72 * wide + (fract(r * 17.0) - 0.5) * 0.012;
-    } else {            // open: down one side, round, and back up the other
-        float arc = 3.14159265 * lane, total = 2.0 * (len + arc);
-        float u = fract(phase * 0.5 + (hash(float(j) * 3.7) > 0.5 ? 0.5 : 0.0) + t * sp / total) * total;
-        if (u < len) { s = u / len; side = lane; }
-        else if (u < len + arc) { s = 1.0; angle = (u - len) / lane; end = 1.0; }
-        else if (u < 2.0 * len + arc) { s = 1.0 - (u - len - arc) / len; side = -lane; }
-        else { s = 0.0; angle = (u - 2.0 * len - arc) / lane; end = -1.0; }
+    // All one way along the stroke, each at nearly the same pace.
+    float s = fract(phase + t * speed * (0.96 + 0.08 * hash(rnd * 91.0)) / len);
+    float side = ((r * 2.0 - 1.0) * 0.86 + (fract(rnd * 13.7) - 0.5) * 0.28) * HALF;
+    if (fract(rnd * 31.3) > 0.965) side *= 1.9 + fract(r * 57.0); // a straggler
+    if (meta.y < 0.5) { // an open stroke: in at one end, out at the other, unevenly
+        float soft = (0.020 + 0.045 * fract(rnd * 5.3)) / len;
+        seen = smoothstep(0.0, soft, s) * smoothstep(1.0, 1.0 - soft, s);
     }
+    float over = (fract(r * 23.0 + rnd) - 0.5) * 0.05;
     vec2 p = along(row, s);
     vec2 d = along(row, s + 0.03) - along(row, s - 0.03);
     vec2 tangent = d / max(length(d), 1e-5);
     vec2 n = turn(tangent);
-    vec2 dir = angle < 0.0 ? (side < 0.0 && meta.y < 0.5 ? -tangent : tangent) : end * (tangent * cos(angle) - n * sin(angle));
-    p += angle < 0.0 ? n * side : end * lane * (n * cos(angle) + tangent * sin(angle));
-    return vec4(p + 0.006 * vec2(sin(t * 2.3 + rnd * 40.0), cos(t * 1.9 + r * 40.0)), dir);
+    // Where the stroke ends the band runs a little past it, ragged.
+    if (meta.y < 0.5) p += tangent * over * (smoothstep(0.12, 0.0, s) + smoothstep(0.88, 1.0, s));
+    p += n * (side + 0.007 * sin(s * len * 21.0 + float(row) * 2.0 - t * 0.7));
+    float a = (hash(rnd * 47.0 + r) - 0.5) * 0.46 + 0.13 * sin(t * 1.7 + rnd * 40.0);
+    vec2 dir = tangent * cos(a) + n * sin(a);
+    return vec4(p + 0.005 * vec2(sin(t * 2.3 + rnd * 40.0), cos(t * 1.9 + r * 40.0)), dir);
 }
 
 void main() {
@@ -90,13 +94,12 @@ void main() {
     int shift = 12 - 4 * place;
     int now = colon ? 10 : (int(f.own[14].x) >> shift) & 15, before = colon ? 10 : (int(f.own[14].y) >> shift) & 15;
     vec2 corner = colon ? vec2(1.19, place == 0 ? -0.17 : 0.17) : vec2(LEFT[place], 0.0);
-    float half_width = colon ? 0.018 : 0.080;
-    float t = f.own[2].x, speed = 0.085 * (1.0 + 0.8 * f.own[2].y) * (colon ? 0.6 : 1.0);
+    float t = f.own[2].x, speed = 0.060 * (1.0 + 0.8 * f.own[2].y);
     float delay = rnd2 * 0.34;
     float turned = f.own[3].x;
 
     vec2 at[2];
-    float fade = 1.0;
+    float fade = 1.0, seen = 1.0, shown = 1.0;
     // A milling fish heads along its stroke; only one that is changing figure or fleeing needs a second look.
     bool moving = (now != before && turned < 1.0) || f.own[3].z < 2.5;
     vec2 milling = vec2(1.0, 0.0);
@@ -104,9 +107,10 @@ void main() {
         float later = float(k) * 0.07;
         float e = now == before ? 1.0 : smoothstep(0.0, 1.0, (turned + later * 0.6 - delay) / 0.66);
         vec2 p = vec2(0.31, 0.5);
-        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, t + later + (colon ? 3.7 * float(place) : 0.0), speed, half_width); p = g.xy; milling = g.zw; }
-        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, t + later + (colon ? 3.7 * float(place) : 0.0), speed, half_width); p = mix
-(g.xy, p, e); }
+        float tk = t + later + (colon ? 3.7 * float(place) : 0.0), a_seen = 1.0, b_seen = 1.0;
+        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, tk, speed, a_seen); p = g.xy; milling = g.zw; }
+        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, tk, speed, b_seen); p = mix(g.xy, p, e); if (e <= 0.0) milling = g.zw; }
+        if (k == 0) seen = mix(b_seen, a_seen, e);
         // The old figure breaks, streams round and gathers into the new one.
         float swirl = sin(3.14159265 * e);
         vec2 from = p - vec2(0.31, 0.5);
@@ -127,20 +131,29 @@ void main() {
     vec2 up = turn(heading);
     if (up.y > 0.0) up = -up; // the back is uppermost
 
-    float len = high * 0.160 * (0.78 + 0.50 * rnd2 * rnd2) * (colon ? 0.58 : 1.0);
-    float deep_half = len * 0.118;
+    // A figure with less stroke to fill shows fewer fish, so that every figure is as thick as the next.
+    if (!colon) {
+        float a = pair(cell_at(49, min(now, 9) * 3)).x, b = pair(cell_at(49, min(before, 9) * 3)).x;
+        float total = 4.0 * mix(before <= 9 ? b : a, now <= 9 ? a : b, smoothstep(0.0, 1.0, turned));
+        shown = step(float(j), float(per) * clamp(total / 2.55, 0.46, 1.0));
+    }
+    // The few nearest are larger.
+    float near = step(0.93, rnd);
+    float len = high * 0.084 * (0.80 + 0.42 * rnd2 * rnd2) * (1.0 + 0.32 * near) * (colon ? 0.86 : 1.0);
+    float deep_half = len * 0.135;
     float u = a0.z, side = a0.w * 2.0 - 1.0;
     // A card a little wider than the fish: its bend, shape and colours are drawn by the pixel.
     float beat = t * (9.0 + 5.0 * rnd) + rnd * 40.0;
-    vec2 pixel = at[0] + heading * (0.5 - u) * len + up * side * deep_half * 1.7;
+    vec2 pixel = at[0] + heading * (0.5 - u) * len + up * side * deep_half * 1.45;
     float z = (float(iid) / float(total) - 0.5) * 0.05;
     vec3 world = vec3((pixel.x / screen.x - 0.5) * aspect(), 0.5 - pixel.y / screen.y, z);
     // The camera stands off the window: what is off the glass is scaled so it lands where it was meant to.
     world.xy = mix(world.xy, f.eye.xy, z / f.eye.z);
-    // The shoal turns in a wave that crosses the whole time, and flanks flash as it passes.
-    float roll = sin(at[0].x / high * 2.6 + at[0].y / high * 1.3 - t * 2.1 + rnd * 1.3);
-    v_at = vec4(u, side * 1.7, rnd, colon ? 0.75 + 0.25 * sin(t * 1.7 + float(iid)) : roll);
+    // One narrow bright wave runs through the whole time; between its passes every flank is the same even silver.
+    float wave = fract((at[0].x * 0.30 + at[0].y * 0.14) / high - t * 0.17 + rnd * 0.05);
+    v_at = vec4(u, side * 1.45, rnd, exp(-pow((wave - 0.5) * 13.0, 2.0)));
 
-    v_head = vec4(heading, beat, fade);
+    v_head = vec4(heading, beat, fade * seen);
     gl_Position = f.clip * vec4(world, 1.0);
+    if (shown * fade * seen < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 }

@@ -18,10 +18,11 @@ priv const DEEP_PUSH: f32 = 0.085
 priv const DEEP_DRAG: f32 = 1.15
 /// Seconds one minute takes to become the next.
 priv const DEEP_MINUTE: f32 = 1.5
-/// Fish in one figure, at rest and with every agent working; in one dot of the colon; strays.
-priv const DEEP_FISH: u32 = 170
+/// Fish in the longest figure, at rest and with every agent working (a shorter one shows fewer, so all are as dense);
+/// and in one dot of the colon.
+priv const DEEP_FISH: u32 = 540
 priv const DEEP_FISH_MORE: u32 = 50
-priv const DEEP_DOT: u32 = 10
+priv const DEEP_DOT: u32 = 90
 pub const DEEP_SLOTS: u64 = 768
 
 // The baked texture: stroke points in the top rows, then each glyph's fish, then noise and the bell's pigment.
@@ -40,7 +41,7 @@ priv const FOLD_U: u32 = 28
 priv const FOLD_V: u32 = 6
 priv const ARMS: u32 = 4
 priv const CURTAINS: u32 = 2
-priv const ARM_S: u32 = 96
+priv const ARM_S: u32 = 156
 priv const ARM_W: u32 = 8
 priv const TENTACLES: u32 = 28
 priv const TENT_S: u32 = 36
@@ -319,14 +320,16 @@ priv fn deep_rock(u: f32, v: f32) -> math.Vec3 {
     let x = s * std.f32.cos(around)
     let y = std.f32.cos(down)
     let z = s * std.f32.sin(around)
-    let rough = deep_noise(x * 2.1 + 7.0, y * 2.1, z * 2.1) - 0.5
+    let rough = deep_noise(x * 1.5 + 7.0, y * 1.5, z * 1.5) - 0.5
+    // Creased where the noise turns over: rounded boulders with deep joints between.
+    let joint = (deep_noise(x * 2.8, y * 2.8 + 3.0, z * 2.8) - 0.5).abs()
     let fine = deep_noise(x * 6.5, y * 6.5 + 3.0, z * 6.5) - 0.5
-    let grit = deep_noise(x * 17.0, y * 17.0, z * 17.0 + 5.0) - 0.5
-    let r = 1.0 + 0.95 * rough + 0.34 * fine + 0.04 * grit
+    let knob = (deep_noise(x * 11.0 + 2.0, y * 11.0, z * 11.0) - 0.5).abs()
+    let r = 0.80 + 0.85 * rough + 1.0 * joint + 0.16 * fine + 0.24 * knob
     let px = 1.15 + x * r * 2.45
     let py = -1.75 + y * r * 1.95
     // The top is worn flat where he stands, and climbs away to the right.
-    let top = 0.0 + std.num.max(px - 0.55, 0.0) * 0.55 + 0.22 * fine + 0.04 * grit - std.num.max(-0.5 - px, 0.0) * 0.55
+    let top = 0.0 + std.num.max(px - 0.55, 0.0) * 0.55 + 0.34 * joint + 0.16 * fine + 0.36 * knob - 0.14 - std.num.max(-0.5 - px, 0.0) * 0.55
     math.Vec3.new(px, std.num.min(py, top), z * r * 1.1)
 }
 
@@ -473,6 +476,7 @@ priv fn deep_bake_strokes(seed: u32, mut rgba: [u8]) {
             deep_pair(mut rgba, DEEP_POINTS, g * DEEP_STROKES + s, length / 4.0, if round { 1.0 } else { 0.0 })
         }
         let total = lengths[0] + lengths[1] + lengths[2]
+        deep_pair(mut rgba, DEEP_POINTS + 1, g * DEEP_STROKES, total / 4.0, 0.0)
         for j in 0..DEEP_SLOTS {
             // Spread by the golden ratio, so any first part of the slots covers every stroke evenly.
             let w = j.to_f32() * 0.61803399
@@ -523,17 +527,19 @@ priv fn deep_bake_skin(seed: u32, mut rgba: [u8]) {
             let warp = deep_tile(seed + 4u32, u * 48.0, v * 10.0, 48) - 0.5
             let broken = deep_tile(seed + 5u32, u * 96.0, v * 28.0, 96)
             let speck = deep_tile(seed + 6u32, u * 256.0, v * 110.0, 256)
-            // Sixteen brown rays, broad wedges that widen and split towards the margin, as a compass jellyfish wears them.
-            let sector = u * 16.0 + warp * 0.20
+            // Sixteen clear rays from the crown, widening to a point short of the margin, and a short one between
+            // each pair, as a compass jellyfish wears them.
+            let sector = u * 16.0 + warp * 0.10
             let off = (sector - std.f32.floor(sector) - 0.5).abs()
-            let open = std.num.max(v - 0.55, 0.0) * 0.42
-            let thick = 0.030 + 0.24 * v * v
-            let ray = std.num.clamp(1.0 - (off - open).abs() / thick, 0.0, 1.0)
-            let grain = std.num.clamp(0.75 + 0.6 * broken, 0.0, 1.0)
-            let body = std.num.min(ray * 2.6, 1.0) * grain * smoothstep(0.16, 0.38, v) * (1.0 - smoothstep(0.84, 0.92, v))
+            let thick = 0.035 + 0.115 * v
+            let ray = std.num.clamp((thick - off) / 0.055 + 0.5, 0.0, 1.0)
+            let long = ray * smoothstep(0.10, 0.30, v) * (1.0 - smoothstep(0.82, 0.93, v))
+            let short = std.num.clamp((0.09 - (0.5 - off)) / 0.05 + 0.5, 0.0, 1.0) * smoothstep(0.55, 0.75, v)
+                * (1.0 - smoothstep(0.84, 0.91, v)) * 0.6
+            let body = std.num.max(long, short) * std.num.clamp(0.82 + 0.4 * broken, 0.0, 1.0)
             // And a dark spot on every other lappet of the margin.
             let lap = u * 32.0 - std.f32.floor(u * 32.0) - 0.5
-            let dot = smoothstep(0.34, 0.20, std.f32.sqrt(lap * lap + (v - 0.945) * (v - 0.945) * 90.0)) * (0.6 + 0.4 * broken)
+            let dot = smoothstep(0.30, 0.16, std.f32.sqrt(lap * lap + (v - 0.93) * (v - 0.93) * 140.0)) * (0.5 + 0.4 * broken)
             let mark = std.num.max(body, dot)
 
             let freckle = smoothstep(0.66, 0.84, speck) * smoothstep(0.08, 0.3, v)

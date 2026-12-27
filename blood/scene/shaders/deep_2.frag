@@ -12,5 +12,7 @@ void main() {
     vec3 lit = mix(vec3(0.34, 0.50, 0.72), vec3(0.74, 0.86, 1.0), up);
     lit = mix(lit, vec3(1.0, 0.98, 0.82), warm);
     float edge = 1.0 - smoothstep(0.72, 1.0, max(abs(v_at.x), abs(v_at.y)));
+    // Never over the time above him.
+    if (f.clock.z > 0.0) edge *= smoothstep(0.0, 0.03, gl_FragCoord.y / f.screen.y - f.clock.y - f.clock.w);
     colour = vec4(mix(vec3(1.0), lit, edge), 1.0);
 }

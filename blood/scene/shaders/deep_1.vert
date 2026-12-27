@@ -60,21 +60,22 @@ vec3 arm_path(float k, float s) {
     float reach = 0.90 - 0.13 * k;
     vec3 drift = vec3(sin(s * 8.0 - T * 0.85 + k * 2.1), cos(s * 6.5 - T * 0.72 + k * 1.3), sin(s * 5.0 + T * 0.55 + k * 3.0));
     return root + trail(s * reach) * 1.08 - A * S * 0.62 * s * (1.0 - s) + out_ * S * 0.55 * sin(min(s * 1.8, 1.0) * 1.5708) * (1.0 - 0.55 * s)
-        + drift * S * 0.34 * s + vec3(0.0, -0.01 * k * s, 0.0);
+        + drift * S * 0.34 * s + vec3(0.0, -0.01 * k * s, 0.0)
+        + vec3(0.25, 0.9, 0.0) * S * 0.42 * sin(s * 13.0 - T * 0.9 + k * 2.6) * smoothstep(0.12, 0.45, s);
 }
 // One frilled curtain: s from the mouth to the tip, w -1..1 across, about its path in the frame given.
 vec3 frill(float k, float curtain, float s, float w, vec3 along, vec3 side, vec3 across) {
-    float twist = s * 5.0 + k * 1.7 + curtain * 1.9 + sin(T * 0.31 + k) * 0.8;
+    float twist = s * 3.2 + k * 1.7 + curtain * 1.9 + sin(T * 0.31 + k) * 0.8;
     vec3 lie = side * cos(twist) + across * sin(twist);
     vec3 lift = cross(along, lie);
-    float wide = S * 0.38 * smoothstep(0.0, 0.08, s) * pow(1.0 - s * 0.90, 0.8) * (1.0 + 0.60 * exp(-s * 4.0))
- * (1.0 + 0.30 * sin(s * 19.0 + k * 3.0 + curtain))
-        * (curtain > 0.5 ? 0.62 : 1.0);
+    float wide = S * 0.44 * smoothstep(0.0, 0.08, s) * pow(1.0 - s * 0.90, 0.8) * (1.0 + 0.60 * exp(-s * 4.0))
+        * (1.0 + 0.22 * sin(s * 19.0 + k * 3.0 + curtain)) * (curtain > 0.5 ? 0.70 : 1.0);
     float edge = w * w;
-    float fold = sin(s * 52.0 + 2.2 * sin(s * 17.0 + k) + k * 2.3 + curtain * 2.0 - T * 1.5 + w * 1.6) * (0.7 + 0.4 * sin(s * 23.0 + w * 3.0 + k));
-    return lie * (w * wide + 0.14 * wide * sin(s * 57.0 + w * 4.0 + curtain) * edge) + lift * wide * smoothstep(0.02, 0.20, s) * (
-0.62 * fold * (0.25 + 0.75 * edge)
-        + 0.28 * sin(s * 31.0 + k + w * 2.0) * abs(w));
+    // A soft membrane that waves slowly, gathered into many small ruffles towards both hems.
+    float slow = sin(s * 21.0 + k * 2.3 + curtain * 2.0 - T * 1.1 + w * 1.2);
+    float ruffle = sin(s * 80.0 + 2.4 * sin(s * 23.0 + k) + w * 1.6 + curtain * 3.0 - T * 2.0) * (0.65 + 0.35 * sin(s * 37.0 + k + w * 2.0));
+    return lie * wide * (w + 0.13 * w * edge * cos(s * 80.0 + 2.4 * sin(s * 23.0 + k) + curtain * 3.0 - T * 2.0))
+        + lift * wide * smoothstep(0.01, 0.12, s) * (0.34 * slow * abs(w) + 0.40 * ruffle * edge);
 }
 
 vec3 ROOT;

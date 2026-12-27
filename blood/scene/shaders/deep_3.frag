@@ -6,6 +6,11 @@ layout(location = 0) in vec4 v_at;
 layout(location = 0) out vec4 colour;
 
 void main() {
+    if (v_at.w > 0.1 && v_at.w < 0.5) {
+        float d = length(v_at.xy);
+        colour = vec4(vec3(0.62, 0.74, 0.80) * v_at.z * (1.0 - smoothstep(0.55, 1.0, d)) * (0.75 + 0.5 * d * d), 0.0);
+        return;
+    }
     if (v_at.w < 0.5) {
         float d = length(v_at.xy);
         colour = vec4(vec3(0.62, 0.74, 0.80) * v_at.z * (1.0 - smoothstep(0.35, 1.0, d)), 0.0);
