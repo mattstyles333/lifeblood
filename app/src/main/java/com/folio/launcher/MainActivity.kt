@@ -85,6 +85,9 @@ class MainActivity : BloodActivity() {
     /** This instance draws the Blood home. Never true for Classic: everything of [BloodActivity]'s then does nothing. */
     private var blood = false
 
+    /** The classic home has asked for the print. */
+    private var showsPrint = false
+
     /** Home was pressed on this home, or to come back to it: a frame must follow. */
     private var homePressed = false
 
@@ -648,6 +651,11 @@ class MainActivity : BloodActivity() {
             up.add(this)
         } else {
             viewModel.onStarted(true)
+            // Held until destroyed, so that coming back never shows a home without its print.
+            if (!showsPrint) {
+                showsPrint = true
+                viewModel.showsPrint(true)
+            }
         }
     }
 
@@ -675,6 +683,8 @@ class MainActivity : BloodActivity() {
 
     override fun onDestroy() {
         AfterUpdateReceiver.homeDestroyed(this)
+        if (showsPrint) viewModel.showsPrint(false)
+        showsPrint = false
         super.onDestroy()
         closeBlood()
     }

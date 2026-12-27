@@ -9,6 +9,7 @@ import com.folio.launcher.handover.take.TakeEngine
 import com.folio.launcher.handover.take.TakeSource
 import com.folio.launcher.next.pages.Import
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -308,6 +309,17 @@ class FolioApp : Application(), Configuration.Provider {
         }
         ready = true
         StartParts.appMade()
+    }
+
+    /**
+     * The one place the app gives memory back. Hidden or worse: the icons Compose screens drew again. Blood's home has its
+     * own copy and asks for none on the way back; the classic home draws these, so it keeps them. The rest goes by itself:
+     * the renderer with its surface, the scene's targets and textures in the scene's own thread, the print with its screens.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || safeMode || !::appRepository.isInitialized) return
+        if (BuildConfig.TRIAL || face?.face == Face.BLOOD) appRepository.releaseIcons()
     }
 
     /** The healthy tick: an activity create has been alive for the start window, in normal mode (rule C'). */

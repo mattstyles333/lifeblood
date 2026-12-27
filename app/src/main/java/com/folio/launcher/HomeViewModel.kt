@@ -660,6 +660,9 @@ class HomeViewModel(
 
     fun ensureTodaysPrint() = print.ensureToday()
 
+    /** A screen that draws the print was made (true) or destroyed. */
+    fun showsPrint(on: Boolean) = print.shows(on)
+
     /**
      * The first frame's state, from the board on disk alone (brief fl-1): its rows, its style, its
      * read clock, and the presence that board decides. The link is Checking — an address and
