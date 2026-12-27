@@ -147,13 +147,15 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     }
 
     protected fun showHome(withScene: Boolean) {
+        StartParts.homeAsked()
         if (!opened()) return
         try {
-            System.loadLibrary("next")
+            NativeLibraries.load()
         } catch (e: LinkageError) {
             failed(e.javaClass.simpleName)
             return
         }
+        NativeLibraries.worked(this)
         val view = BloodView(this, BloodView.Blending.SRGB, BloodView.SurfaceMode.TRANSLUCENT)
         view.id = R.id.blood
         home = view
@@ -277,6 +279,10 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             override fun onViewDetachedFromWindow(v: View) = sender.stop()
         })
         scope.launch { themes.worn.collect(::dress) }
+        scope.launch {
+            ground.drawn.first { it != SceneLoop.NO_PICTURE }
+            StartParts.firstScene()
+        }
         // The lock screen's picture follows the look, set only with Home in front (and as the screen goes off).
         val lock = LockLook.of(app)
         scope.launch {
@@ -456,6 +462,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     override fun onStop() {
         super.onStop()
         visible = false
+        StartParts.send(leaving = true)
         following?.cancel()
         if (home != null) away.left()
         commands?.away()

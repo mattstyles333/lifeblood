@@ -169,9 +169,10 @@ void main() {
     }
     c = shown(c);
     // On the other pages the building's back wall becomes the plain one, so that no edge of it shows as it leaves.
-    if (material == 0 && kind_of == 0) {
+    float left = smoothstep(0.0, 0.4, f.views.y + f.views.z + f.views.w);
+    if (material == 0 && kind_of == 0 && left > 0.0) { // at Home the wall is the building's own: no plain one is worked out
         vec2 p = vec2(gl_FragCoord.x, f.screen.y - gl_FragCoord.y) / f.screen.x;
-        c = mix(c, porcelain(p), smoothstep(0.0, 0.4, f.views.y + f.views.z + f.views.w));
+        c = mix(c, porcelain(p), left);
     }
     colour = vec4(c + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
 }

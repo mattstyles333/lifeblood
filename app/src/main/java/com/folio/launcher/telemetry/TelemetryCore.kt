@@ -36,7 +36,7 @@ class TelemetryCore(
     private val store: PendingStore,
     private val resource: Map<String, String>,
     private val endpoint: () -> HttpUrl?,
-    private val client: OkHttpClient,
+    private val client: Lazy<OkHttpClient>,
     private val exits: ExitSource? = null,
     private val marks: ExitMarks? = null,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -123,7 +123,7 @@ class TelemetryCore(
         val body = Otlp.payload(resource, records, clock()).toString().toRequestBody(JSON)
         val request = Request.Builder().url(url).post(body).build()
         return try {
-            client.newCall(request).execute().use { response ->
+            client.value.newCall(request).execute().use { response ->
                 if (response.isSuccessful) FlushResult.Sent(response.code, records.size) else FlushResult.Failed(response.code, "HTTP ${response.code}")
             }
         } catch (e: Exception) {

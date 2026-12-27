@@ -198,7 +198,6 @@ static bool open_body(Gpu *g, uint32_t kind) {
 
 bool pet_over(Gpu *g, uint32_t kind) {
     if (!g->pet.pipeline || g->pet.over[kind] || !g->passes[kind].shown) return true;
-    if (!g->pet.body[kind] && !open_body(g, kind)) return false;
     return open_pipeline(g, SPV_OVER_VERT, sizeof(SPV_OVER_VERT), SPV_OVER_FRAG, sizeof(SPV_OVER_FRAG), false,
         g->passes[kind].samples, g->pet.over_layout, g->passes[kind].shown, &g->pet.over[kind], NULL, NULL);
 }
@@ -211,19 +210,23 @@ int pet_prepare(Gpu *g, uint32_t shown) {
     for (uint32_t i = 0; i < SCENE_KINDS; i++) {
         const uint32_t kind = (shown + i) % SCENE_KINDS;
         if (p->over[kind] || !g->passes[kind].shown) continue;
-        if (!p->body[kind]) return open_body(g, kind) ? 1 : -1;
         return pet_over(g, kind) ? 1 : -1;
+    }
+    // Only now his body's own pipelines: each is as dear to compile as the whole shader, so no first picture waits for
+    // one. Until it is made the whole shader draws him, the same to the eye.
+    for (uint32_t i = 0; i < SCENE_KINDS; i++) {
+        const uint32_t kind = (shown + i) % SCENE_KINDS;
+        if (p->over[kind] && !p->body[kind]) return open_body(g, kind) ? 1 : -1;
     }
     return 0;
 }
 
-bool pet_ready(const Gpu *g, uint32_t kind) { return g->pet.pipeline && g->pet.body[kind] && g->pet.over[kind]; }
+bool pet_ready(const Gpu *g, uint32_t kind) { return g->pet.pipeline && g->pet.over[kind]; }
 
 int pet_piece(Gpu *g, uint32_t kind) {
     if (!g->pet.pass) return open_base(g) ? 1 : -1;
     if (!g->pet.pipeline) return open_him(g) ? 1 : -1;
     if (!g->passes[kind].shown) return gpu_pass(g, kind) ? 1 : PET_NO_PASS;
-    if (!g->pet.body[kind]) return open_body(g, kind) ? 1 : -1;
     if (!g->pet.over[kind]) return pet_over(g, kind) ? 1 : -1;
     return 0;
 }
@@ -341,12 +344,15 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t detail, uint32_t grid, uint
     g->pet.triangles += cells[0] * cells[1] * 2 * count;
 }
 
+// The pipeline made for his body in this scene, once there is one (`pet_prepare`).
+static VkPipeline body_of(const Gpu *g, uint32_t kind) { return g->pet.body[kind] ? g->pet.body[kind] : g->pet.pipeline; }
+
 // His body alone: the egg and what is on it, no shadow, floor or likeness.
 static void himself(Gpu *g, VkCommandBuffer c, const PetShot *shot, const PetFrame *f, uint32_t kind, VkDescriptorSet block) {
     const uint32_t ground = kind == SCENE_LAND ? 2 : 0;
     const uint32_t egg = 1 + ground, eggs = f->eggs - ground, beans = egg + eggs, tubes = beans + f->beans;
     const uint32_t detail = shot->cheap ? 1u : 0u;
-    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.body[kind]);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, body_of(g, kind));
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.layout, 0, 1, &block, 0, NULL);
     draw(g, c, detail, 1, egg, eggs, false);
     draw(g, c, detail, 2, beans, f->beans, false);
@@ -402,8 +408,8 @@ void pet_record(Gpu *g, VkCommandBuffer c, const PetShot *shot) {
         if (kind != SCENE_LAND || toyed > 0.0f) draw(g, c, shot->cheap, 0, 0, 1, false);
         for (uint32_t i = f->mirror ? 0 : 1; i < 2; i++) {
             const bool mirrored = i == 0;
-            // His likeness in the floor is drawn by the whole shader; he himself by the one made for this scene.
-            if (!mirrored) g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.body[kind]);
+            // His likeness in the floor is drawn by the whole shader; he himself by the one made for this scene, if made.
+            if (!mirrored) g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, body_of(g, kind));
             draw(g, c, detail, 1, egg, eggs, mirrored);
             draw(g, c, detail, 2, beans, f->beans, mirrored);
             draw(g, c, detail, 3, tubes, f->tubes, mirrored);

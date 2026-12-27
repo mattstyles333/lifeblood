@@ -86,6 +86,14 @@ says both at its end).
 - Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).
 
+## The Shore
+- Rocks: Poly Haven, CC0 (https://polyhaven.com/license): `namaqualand_boulder_02`, `namaqualand_boulder_03`,
+  `namaqualand_boulder_05`, `boulder_01` (2k); the headland: `namaqualand_cliff_02` and `coastal_cliff_04` (2k).
+- Cloud shapes: Poly Haven HDRI `kloofendal_38d_partly_cloudy_puresky` (4k), CC0.
+- The moon's face: `host/art/moon.jpg` (NASA LRO, above).
+- Sand, stones, figures, foam net and water: our own, `tools/shore_*.py` and `shaders/shore_0.frag`; no font.
+- Reference photos for judging only, not shipped or committed (Wikimedia Commons, CC0 / CC BY / CC BY-SA beaches).
+
 ## Nixie
 - Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
   outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
@@ -111,3 +119,25 @@ materials, path traced in Blender (`tools/filings_scene.py`, `tools/filings_layo
 - Tray, candles, wax, glass lamps: our own geometry and procedural materials, `tools/candles_*.py`; flames drawn in our
   own shader. No outside textures, models or pictures.
 - Reference photos of real candles for judging only, not shipped or committed.
+
+## City
+
+The land and the figures are photographs of real cities by night, taken by NASA astronaut crews on the International
+Space Station (US public domain, credit NASA / Johnson Space Center; no photographer is named on these three, no
+partner agency, no logo). The window, pane, sill and beacon are our own (`tools/city_*.py`).
+
+- `iss069e091732`, Baku: the near land, its bay and coast. https://images.nasa.gov/details/iss069e091732
+- `iss032e017547`, Istanbul: the far shore, the near streets, the figures and the colon. https://images.nasa.gov/details/iss032e017547
+- `iss030e099324`, Dubai: the highway over the water. https://images.nasa.gov/details/iss030e099324
+
+`tools/city_land.py` fetches `https://images-assets.nasa.gov/image/<id>/<id>~orig.jpg` and pins each file's sha256. It
+smooths the colour noise, takes the sensor's floor to black, removes red lamps (red belongs to the ask), lays the
+pictures in perspective and cuts the figures' streets from them.
+
+The lock and picker pictures are renders of the scene, so they carry the same photographs. The drawer's plates
+(`app/tools/drawer_plates.py city`) are our own models. The credit also ships in `next/src/main/assets/licences/nasa.txt`.
+
+## Honeycomb
+- Comb, honey, drip, bees and drawer plates: our own geometry and procedural materials, path traced in Blender
+  (`tools/hive_*.py`, `../app/tools/drawer_plates_themes.py`). No outside textures, models or pictures.
+- Reference photos of real comb and bees for judging only, not shipped or committed.

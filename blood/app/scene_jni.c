@@ -1,7 +1,9 @@
 // Scene.kt's way into libopagent_scene.so. The scene is its own library, opened here by name: without it the interface
 // still loads and `open` answers 0. This file and Scene.kt are all that know the scene's C interface.
+#include "../scene/host/bedside_still.h"
 #include "../scene/host/scene.h"
 
+#include "android/host/vulkan_android.h"
 #include "hint.h"
 
 #include <android/native_window_jni.h>
@@ -9,6 +11,7 @@
 #include <jni.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 void next_meter_add(uint32_t which, bool late, uint32_t us); // drawn.c
@@ -29,6 +32,8 @@ static struct {
 
 // What only a newer scene has: Glass and panels. The engine takes six numbers a panel, in the order the shell sends them.
 static void (*set_panels)(OpagentScene *, const float *, uint32_t);
+// Found by the scene's thread as it loads, called by the main one.
+static void (*_Atomic hurry)(uint32_t);
 static __typeof__(&opagent_scene_set_cache) set_cache;
 static __typeof__(&opagent_scene_prepare) prepare;
 static __typeof__(&opagent_scene_set_pet) set_pet;
@@ -53,6 +58,7 @@ static bool load_scene(void) {
     else {
         set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
         set_cache = (__typeof__(set_cache))dlsym(library, "opagent_scene_set_cache");
+        atomic_store(&hurry, (void (*)(uint32_t))dlsym(library, "opagent_scene_hurry"));
         prepare = (__typeof__(prepare))dlsym(library, "opagent_scene_prepare");
         set_pet = (__typeof__(set_pet))dlsym(library, "opagent_scene_set_pet");
         stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
@@ -290,9 +296,14 @@ static void scene_meter(JNIEnv *env, jclass type, jlongArray out) {
     (void)type;
     int64_t values[6];
     next_meter_read(values);
-    jlong copy[6];
+    jlong copy[9];
     for (int i = 0; i < 6; i++) copy[i] = values[i];
-    (*env)->SetLongArrayRegion(env, out, 0, 6, copy);
+    // With room for them: the interface's frames presented, repeats skipped and draw calls, since the process began.
+    uint64_t counts[3];
+    blood_android_vulkan_counts(counts);
+    copy[6] = (jlong)counts[0], copy[7] = (jlong)counts[1], copy[8] = (jlong)counts[2];
+    jsize len = (*env)->GetArrayLength(env, out);
+    (*env)->SetLongArrayRegion(env, out, 0, len < 9 ? 6 : 9, copy);
 }
 
 static void scene_cache(JNIEnv *env, jclass type, jlong handle, jstring path) {
@@ -374,6 +385,12 @@ static jint scene_tick(JNIEnv *env, jclass type, jlong handle, jlong ns) {
     return (jint)answer;
 }
 
+static void scene_hurry(JNIEnv *env, jclass type, jboolean on) {
+    (void)env, (void)type;
+    void (*const say)(uint32_t) = atomic_load(&hurry);
+    if (say) say(on == JNI_TRUE);
+}
+
 static void scene_shown(JNIEnv *env, jclass type, jlong handle, jboolean shown) {
     (void)env, (void)type;
     if (shown) api.resume(scene_of(handle));
@@ -433,15 +450,16 @@ static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint w
         .text = 1.0f, .night = STAGE_BEDSIDE, .mark_count = 1,
     };
     stage.marks[0] = (OpagentMark){ .x = v[9], .y = v[7], .h = v[8], .kind = MARK_FLOOR, .weight = 1.0f };
+    OpagentPet pet = { .state = 1, .calm = 1, .feet = v[7], .tall = v[8], .shown = 1, .kind = (uint32_t)v[6], .x = v[9] };
+    // A look without a night of its own is drawn upright at its own size, whichever way the phone lies, then framed.
+    const OpagentBedside *framed = opagent_bedside_place(now.kind, &stage, &pet);
+    const int draw_w = framed ? BEDSIDE_WIDTH : width, draw_h = framed ? BEDSIDE_HEIGHT : height;
+    const size_t draw_length = (size_t)draw_w * (size_t)draw_h * 4;
     set_state(scene, &now);
-    set_offscreen(scene, (uint32_t)width, (uint32_t)height);
+    set_offscreen(scene, (uint32_t)draw_w, (uint32_t)draw_h);
     set_quality(scene, 1.0f, 30);
     set_stage(scene, &stage);
-    if (v[6] >= 0.0f) {
-        const OpagentPet pet = { .state = 1, .calm = 1, .feet = v[7], .tall = v[8], .shown = 1, .kind = (uint32_t)v[6],
-            .x = v[9] };
-        set_pet(scene, &pet);
-    }
+    if (v[6] >= 0.0f) set_pet(scene, &pet);
     uint64_t at = clock_ns();
     uint32_t answer = SCENE_WAIT;
     bool drew = false;
@@ -450,8 +468,14 @@ static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint w
         answer = tick(scene, at);
         drew = drew || answer == SCENE_DREW;
     }
-    const bool ok = drew && answer != SCENE_LOST && read(scene, out, length);
+    uint8_t *drawn = framed ? malloc(draw_length) : out;
+    bool ok = drawn && drew && answer != SCENE_LOST && read(scene, drawn, framed ? draw_length : length);
+    // The GPU memory goes before the framing, which needs none.
     destroy(scene);
+    if (framed) {
+        ok = ok && opagent_bedside_compose(framed, drawn, draw_w, draw_h, out, width, height);
+        free(drawn);
+    }
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -480,6 +504,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "quality", "(JFI)V", (void *)scene_quality },
         { "tick", "(JJ)I", (void *)scene_tick },
         { "shown", "(JZ)V", (void *)scene_shown },
+        { "hurry", "(Z)V", (void *)scene_hurry },
         { "size", "(J)J", (void *)scene_size },
     };
     jclass type = (*env)->FindClass(env, "com/folio/launcher/next/Scene");

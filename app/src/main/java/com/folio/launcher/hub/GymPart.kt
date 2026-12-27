@@ -5,7 +5,8 @@ import com.folio.launcher.gym.GymStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-internal class GymPart(private val store: GymStore) : HubSyncPart {
+internal class GymPart(made: Lazy<GymStore>) : HubSyncPart {
+    private val store by made
     override val name = "gym"
     override fun requestFields(fresh: Boolean) =
         mapOf("gym_version" to JsonPrimitive(if (fresh || Handover.returnPending() || store.hasPending()) null else store.state.value?.version))

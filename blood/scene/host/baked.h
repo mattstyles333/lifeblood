@@ -1,11 +1,16 @@
 // A stage's picture that was baked off the phone and is carried in the library (tools/baked.py writes it).
 #pragma once
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 // Unpacks the strips of `set` (0 dark, 1 day) and those of both into `to`, `w` by `h` RGBA8, on several threads. `to`
 // may be slow to read: it is only written. False when the data is not exactly that.
+// With `done` (a bit a strip, 0 at first) it stops between strips once `*stop` is above 0, and a later call with the same
+// `done` and `to` goes on: true then means "nothing wrong", and `*whole` says whether all are there.
+bool baked_load_part(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t h, uint64_t *done,
+    const atomic_uint *stop, bool *whole);
 bool baked_load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t h);
 
 // The rows that differ from set to set: `*top` to the returned end, 0 when both sets wear the same picture.

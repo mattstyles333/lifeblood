@@ -18,15 +18,25 @@ def framed(name, path):
         moved = Image.new("RGB", picture.size)
         moved.paste(picture, (0, 300))
         return moved
-    if name in ("inside", "deep"):
+    if name in ("inside", "deep", "city"):
         # The board and the jellyfish hang where the clock goes: move them down, coming up out of black at the top.
-        down, soft = (780, 480) if name == "inside" else (600, 260)
+        down, soft = {"inside": (780, 480), "deep": (600, 260), "city": (600, 300)}[name]
         shade = Image.new("L", picture.size, 255)
         shade.paste(Image.linear_gradient("L").resize((wide, soft)), (0, 0))
         moved = Image.new("RGB", picture.size)
         moved.paste(Image.composite(picture, moved, shade), (0, down))
         # The board's darkest grain, too faint to see, goes to true black.
         return moved.point(lambda v: max(0, v - 3)) if name == "inside" else moved
+    if name == "hive":
+        # The colon is baked into the comb: dark comb from the first figure's place covers it, so no part of a clock
+        # stands on the lock screen. The comb comes down, clear of the phone's clock.
+        patch = picture.crop((64, 629, 224, 869))
+        soft = Image.new("L", patch.size, 0)
+        ImageDraw.Draw(soft).rounded_rectangle((18, 18, 142, 222), 56, fill=255)
+        picture.paste(patch, (460, 631), soft.filter(ImageFilter.GaussianBlur(9)))
+        moved = Image.new("RGB", picture.size)
+        moved.paste(picture, (0, 420))
+        return moved
     if name == "world":
         return picture.crop((0, tall - 2340, 1080, tall))
     return picture

@@ -52,7 +52,13 @@ internal class IconBook {
                 picture.getPixels(row, 0, picture.width, 0, 0, picture.width, picture.height)
                 out.putInt(ids[at]).putShort(picture.width.toShort()).putShort(picture.height.toShort())
                 // 0xAARRGGBB to the bytes R, G, B, A.
-                for (c in row) out.putInt((c and 0xFF00FF00.toInt()) or ((c shr 16) and 0xFF) or ((c and 0xFF) shl 16))
+                for (i in row.indices) {
+                    val c = row[i]
+                    row[i] = (c and 0xFF00FF00.toInt()) or ((c shr 16) and 0xFF) or ((c and 0xFF) shl 16)
+                }
+                // One copy of the whole picture, not a bounds-checked put for each of its pixels.
+                out.asIntBuffer().put(row)
+                out.position(out.position() + row.size * 4)
             }
             return out.array()
         }

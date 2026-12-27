@@ -54,6 +54,9 @@ object Scene {
 
     @JvmStatic external fun shown(scene: Long, shown: Boolean)
 
+    /** True before waiting for the scene's thread to drop a surface, false once it has: a long build stops early. */
+    @JvmStatic external fun hurry(on: Boolean)
+
     // The rest came later and is registered one by one, as [kind] is.
 
     /** When something last moved on screen, on the clock of [System.nanoTime]; 0 for never. [now] is that clock now. */
@@ -62,7 +65,7 @@ object Scene {
     /** One picture for the meter: whether it was late, and the time since the one before. */
     @JvmStatic external fun counted(late: Boolean, us: Int)
 
-    /** Six numbers, for the theme on screen: frames, late ones and the worst in µs, for the interface and then the scene. */
+    /** Six numbers, for the theme on screen: frames, late ones and the worst in µs, for the interface and then the scene. Room for nine adds interface counts. */
     @JvmStatic external fun meter(out: LongArray)
 
     /** Three numbers in bytes: GPU memory asked for, then of the lazily allocated part the committed and the asked for. */
