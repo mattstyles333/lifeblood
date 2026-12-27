@@ -762,7 +762,7 @@ class SceneLoop(
             calm -> FPS
             (low || (!always && !charging)) && now >= restNs -> 0 // the library runs time down, then answers REST
             moving -> FAST_FPS
-            now - maxOf(stirred, tickNs) < AWAKE_NS -> FPS
+            now - stirred < AWAKE_NS -> FPS
             else -> pace().let { if (covered) minOf(it, COVERED_FPS) else it }
         }
         if (low && !calm) wanted = minOf(wanted, LOW_FPS)
@@ -873,7 +873,7 @@ class SceneLoop(
         const val REST_NS = 30 * SECOND_NS
         const val REST_LOW_NS = 10 * SECOND_NS
         /** What the minute or a change on show wakes a resting scene for. */
-        const val TICK_NS = 4 * SECOND_NS
+        const val TICK_NS = 2 * SECOND_NS
         const val LOW = 20
         const val LOW_FPS = 30
         /** The library's own pace while it runs down. */
