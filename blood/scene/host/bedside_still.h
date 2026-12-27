@@ -23,8 +23,8 @@ typedef struct OpagentBedside {
 } OpagentBedside;
 
 static const OpagentBedside OPAGENT_BEDSIDES[] = {
-    { SCENE_NIXIE, 0.030f, 0.050f, 0.940f, 0.500f, 0.030f, 0.090f, 0.970f, 0.400f,
-        0.126f, 0.388f, 0.141f, 0.274f, 0.366f, 0.052f, 0.895f },
+    { SCENE_NIXIE, 0.030f, 0.050f, 0.940f, 0.500f, 0.030f, 0.040f, 0.970f, 0.400f,
+        0.045f, 0.388f, 0.141f, 0.274f, 0.366f, 0.052f, 0.895f },
     { SCENE_CANDLES, 0.030f, 0.050f, 0.940f, 0.500f, 0.000f, 0.070f, 1.000f, 0.450f,
         0.110f, 0.439f, 0.155f, 0.355f, 0.417f, 0.052f, 0.885f },
     { SCENE_FILINGS, 0.030f, 0.060f, 0.940f, 0.490f, 0.000f, 0.170f, 1.000f, 0.480f,
@@ -56,12 +56,12 @@ static const OpagentBedside *opagent_bedside_of(uint32_t kind) {
 
 // How bright the framed picture is. The time is the brightest thing in it: the screen saver's lines and Bloody are
 // written and drawn under it.
-#define BEDSIDE_PEAK 140.0f  // what the brightest two hundredth of the figures becomes
+#define BEDSIDE_PEAK 150.0f  // what the brightest two hundredth of the figures becomes
 #define BEDSIDE_LIT 0.125f   // at most this much of the window is not black
 #define BEDSIDE_BLACK 0.10f  // and nothing under this part of the figures' brightest is lit at all
 #define BEDSIDE_GAMMA 0.62f  // under 1: what is dim in the look stays to be seen
 #define BEDSIDE_FILL 0.42f   // the inside of a filled figure, against its lit edge
-#define BEDSIDE_ROUND 0.80f  // the floor and what stands round the figures, against the figures
+#define BEDSIDE_ROUND 0.70f  // the floor and what stands round the figures, against the figures
 #define BEDSIDE_HIM 0.42f    // how much of his own red Bloody keeps
 
 // The size a row's parts are measured in, and the still is drawn at before it is framed.
@@ -111,7 +111,7 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
     const float figures = (b->low - b->high) * (float)sh;
     float scale;
     // Standing: as wide as on Home. Lying: the time about as wide as Cast's.
-    if (lying) scale = fminf(fminf(0.52f * (float)h / figures, 0.74f * (float)w / cw), 0.80f * (float)h / ch);
+    if (lying) scale = fminf(fminf(0.52f * (float)h / figures, 0.68f * (float)w / cw), 0.80f * (float)h / ch);
     else scale = fminf((float)w / cw, 0.66f * (float)h / ch);
     const float middle = ((b->high + b->low) * 0.5f - top_part) * (float)sh;
     const float out_w = cw * scale, out_h = ch * scale;
@@ -167,9 +167,14 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
                 continue;
             }
             // No blue-white or green-grey light beside the bed: grey becomes a warm grey, the rest amber.
-            c[0] = fmaxf(c[0], fmaxf(c[1], c[2]));
-            c[1] = fminf(c[1], 0.84f * c[0]);
-            c[2] = fminf(c[2], 0.66f * c[0]);
+            if (c[0] < c[1] || c[0] < c[2]) {
+                c[0] = fmaxf(c[0], fmaxf(c[1], c[2]));
+                c[1] = 0.82f * c[0];
+                c[2] = 0.63f * c[0];
+            } else {
+                c[1] = fminf(c[1], 0.84f * c[0]);
+                c[2] = fminf(c[2], 0.66f * c[0]);
+            }
             const float edge = round * bedside_ease(fminf(lx, out_w - lx) / soft_x);
             for (int i = 0; i < 3; i++) p[i] = (uint8_t)(c[i] * edge + 0.5f);
             const int light = bedside_light(p);
@@ -177,12 +182,17 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
             if (beside > 0.5f) figure[light]++;
         }
     }
-    const int top = bedside_top(figure);
+    // Nixie's thin glowing wire and Ice's frost lie far under their own glints: they are mapped from lower down.
+    const int brightest = bedside_top(figure), top = b->kind == SCENE_NIXIE ? brightest * 11 / 20
+        : b->kind == SCENE_ICE ? brightest * 7 / 10 : brightest;
+    // Desert's night sky would stand behind its figures as a slab: more of it is taken for black.
+    const float black = b->kind == SCENE_DESERT ? 0.22f : BEDSIDE_BLACK;
     // The black point: over the haze, and as much higher as it takes to leave the window dark.
     int floor_at = 255;
-    for (size_t lit = 0; floor_at > (int)((float)top * BEDSIDE_BLACK) && floor_at > 8
+    for (size_t lit = 0; floor_at > (int)((float)top * black) && floor_at > 8
             && lit + count[floor_at] <= (size_t)(BEDSIDE_LIT * (float)area); floor_at--)
         lit += count[floor_at];
+    if (floor_at < (int)((float)top * black)) floor_at = (int)((float)top * black);
     floor_at = floor_at > top * 2 / 5 ? top * 2 / 5 : floor_at;
     for (int y = 0; y <= h; y++) {
         uint32_t run = 0;
@@ -191,10 +201,14 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
             sums[(size_t)y * (w + 1) + x] = y > 0 && x > 0 ? sums[(size_t)(y - 1) * (w + 1) + x] + run : 0;
         }
     }
+    // Nixie's cages are left dim, not lifted.
+    const float gamma = b->kind == SCENE_NIXIE ? 1.15f : BEDSIDE_GAMMA;
+    // and its glow over the mesh is not a filled figure.
+    const float fill = b->kind == SCENE_NIXIE ? 1.0f : BEDSIDE_FILL;
     uint8_t curve[256];
     for (int i = 0; i < 256; i++) {
         const float t = fmaxf(((float)i - (float)floor_at) / fmaxf((float)(top - floor_at), 1.0f), 0.0f);
-        curve[i] = (uint8_t)(BEDSIDE_PEAK * (t <= 1.0f ? powf(t, BEDSIDE_GAMMA) : 1.0f + 0.15f * (1.0f - 1.0f / t)) + 0.5f);
+        curve[i] = (uint8_t)(BEDSIDE_PEAK * (t <= 1.0f ? powf(t, gamma) : 1.0f + 0.15f * (1.0f - 1.0f / t)) + 0.5f);
     }
     const int r = (int)(0.035f * figures * scale) + 2;
     for (int y = 0; y < h; y++) {
@@ -211,7 +225,7 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
                     // A thin figure never fills its surroundings; a filled one does, and darkens towards its middle.
                     const float part = (float)full / (float)((xb - xa) * (yb - ya));
                     by = (float)curve[light] / (float)light
-                        * (1.0f - (1.0f - BEDSIDE_FILL) * bedside_ease((part - 0.62f) / 0.36f));
+                        * (1.0f - (1.0f - fill) * bedside_ease((part - 0.62f) / 0.36f));
                 }
                 for (int i = 0; i < 3; i++) p[i] = (uint8_t)fminf((float)p[i] * by + 0.5f, 255.0f);
             }

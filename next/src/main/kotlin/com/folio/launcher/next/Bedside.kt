@@ -142,7 +142,7 @@ private val NONE = floatArrayOf(0f, 0f, 0f, 0f)
 private const val INK = 0xFFA38D6F.toInt()
 
 /** The lines under a framed picture: dimmer, so that the time in it stays the brightest thing. */
-private const val INK_UNDER = 0xFF75634E.toInt()
+private const val INK_UNDER = 0xFF6E5D49.toInt()
 
 /** The lines' size in sp, before the owner's font size, and a line's height in parts of it. */
 private const val WORDS_SP = 20f
