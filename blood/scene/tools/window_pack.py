@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """python3 -P tools/window_pack.py RENDERS
 
-Packs Window's one texture into host/window_art.bin from tools/window_street.py's and tools/window_sill.py's renders
-and the water of tools/window_glass.py, and writes where things are into shaders/window_art.glsl. NumPy only.
+Packs Window's one texture into host/window_art.bin from tools/window_sill.py's renders,
+the street of tools/window_bokeh.py and the water of tools/window_glass.py, and writes where things are into shaders/window_art.glsl. NumPy only.
 
 The texture, ART_W x ART_H:
 - the figures and the colon, CELL cells eight to a row: cells 0..10 the wiped shape (distance to the edge, when the
@@ -11,7 +11,6 @@ The texture, ART_W x ART_H:
 - then, once for the night and once for the day (baked.c loads one): the street's far and near layers as a lens sees them
   from the sill, the same street more and more out of focus for the drops and the mist, and the sill.
 Linear light l is stored as (l / (1 + l)) ^ (1 / 2.2)."""
-import json
 import sys
 from pathlib import Path
 
@@ -19,6 +18,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
 import baked
+import window_bokeh
 import window_glass as G
 
 SCENE = Path(__file__).resolve().parent.parent
@@ -124,18 +124,16 @@ def pane(tex):
 
 def street(tex, renders, sky):
     rng = np.random.default_rng(2)
-    far = np.load(renders / f'{sky}_far.npy')[..., :3]
-    near = np.load(renders / f'{sky}_near.npy')
+    far, near = window_bokeh.street(sky, LEFT, TOP, WIDE, HIGH, WIDE // 2, HIGH // 2)
     both = near[..., :3] + far * (1 - near[..., 3:4])
-    # as a lens focused on the glass sees it: the street a touch soft, its lamps small discs
-    sharp_far = resize(lens(far, 2.6), SHARP_W, SHARP_H)
-    sharp_near = resize(lens(near, 2.2), SHARP_W, SHARP_H)
+    sharp_far = resize(lens(far, 1.6), SHARP_W, SHARP_H)
+    sharp_near = resize(near, SHARP_W, SHARP_H)
     top = STREET_Y
     tex[top:top + SHARP_H, :SHARP_W] = np.dstack([stored(sharp_far, rng), np.full((SHARP_H, SHARP_W), 255, np.uint8)])
     alpha = sharp_near[..., 3:4].clip(0, 1)
     colour = sharp_near[..., :3] / np.maximum(alpha, 1e-3)
     tex[top:top + SHARP_H, SHARP_W:2 * SHARP_W] = np.dstack([stored(colour * (alpha > 0.004), rng), unit(alpha)])
-    for (x, y, w, h), img in ((MID, lens(both, 9)), (SOFT, lens(both, 38, True)), (WIDE_MAP, lens(both, 130, True))):
+    for (x, y, w, h), img in ((MID, lens(both, 5)), (SOFT, lens(both, 19, True)), (WIDE_MAP, lens(both, 65, True))):
         small = resize(img, w, h)
         tex[top + y:top + y + h, x:x + w] = np.dstack([stored(small, rng), np.full((h, w), 255, np.uint8)])
     sill = np.load(renders / f'{sky}_sill.npy')[:, -LEFT:-LEFT + PANE_W]
@@ -156,11 +154,7 @@ def main():
     night, day = sheets
     size = baked.pack([(baked.BOTH, 0, night[:STREET_Y]), (baked.DARK, STREET_Y, night[STREET_Y:]),
                        (baked.DAY, STREET_Y, day[STREET_Y:])], SCENE / 'host' / 'window_art.bin', step=3)
-    rooms = json.loads((renders / 'windows.json').read_text())
-    # the eight that show best round the figures, spread across
-    rooms = sorted(sorted(rooms, key=lambda r: abs(r[1] - 560))[:8], key=lambda r: (r[0] * 7919) % 1080)
-    rows = ',\n'.join('    vec4(%.1f, %.1f, %.1f, %.1f)' % tuple(r) for r in rooms)
-    (SCENE / 'shaders' / 'window_art.glsl').write_text(f"""// Written by tools/window_pack.py: where things are in Window's texture, and the dark rooms across the street.
+    (SCENE / 'shaders' / 'window_art.glsl').write_text(f"""// Written by tools/window_pack.py: where things are in Window's texture.
 const vec2 ART = vec2({ART_W}.0, {ART_H}.0);
 const vec2 CELL_PX = vec2({G.CELL_W}.0, {G.CELL_H}.0);
 const float PANE_Y = {DIGITS_H}.0, STREET_Y = {STREET_Y}.0, SILL_Y = {SILL_Y}.0;
@@ -170,8 +164,6 @@ const vec4 SOFT = vec4({SOFT[0]}.0, {SOFT[1]}.0, {SOFT[2]}.0, {SOFT[3]}.0);
 const vec4 WIDE = vec4({WIDE_MAP[0]}.0, {WIDE_MAP[1]}.0, {WIDE_MAP[2]}.0, {WIDE_MAP[3]}.0);
 const vec2 STREET_FROM = vec2({LEFT}.0, {TOP}.0), STREET_SIZE = vec2({WIDE}.0, {HIGH}.0);
 const float SILL_TOP = {SILL_TOP}.0, SILL_H = {SILL_H}.0;
-const vec4 ROOMS[{len(rooms)}] = vec4[](
-{rows});
 """)
     print(f'window_art.bin {size / 1e6:.2f} MB, texture {ART_W}x{ART_H}')
 

@@ -12,6 +12,7 @@ const float MIDDLE = 618.0;
 
 struct Wipe {
     float sd;      // inside the stroke, pixels
+    float near;    // how close outside one, 0..1
     float wiped;   // how clear the finger has made the glass here
     float streak;
     float tip;     // the water a moving finger pushes before it
@@ -44,6 +45,7 @@ void figure(inout Wipe w, int n, vec2 q, float drawn, float held) {
     float wiped = smoothstep(-1.3, 1.3, sd) * there * held;
     if (wiped > w.wiped) { w.wiped = wiped; w.streak = shape.b; }
     if (there > 0.5 && held > 0.5) w.sd = max(w.sd, sd);
+    w.near = max(w.near, smoothstep(-13.0, -3.0, sd) * there * held);
     w.tip = max(w.tip, tip);
     vec4 bead = cell(11 + n, q);
     float cover = bead.b * there * held;
@@ -51,7 +53,7 @@ void figure(inout Wipe w, int n, vec2 q, float drawn, float held) {
 }
 
 Wipe wipes(vec2 art) {
-    Wipe w = Wipe(-20.0, 0.0, 0.5, 0.0, 0.0, vec2(0.0));
+    Wipe w = Wipe(-20.0, 0.0, 0.0, 0.5, 0.0, 0.0, vec2(0.0));
     float turned = f.own[1].z;
     for (int i = 0; i < 5; i++) {
         vec2 q = art - vec2(ACROSS[i], MIDDLE) + 0.5 * CELL_PX;
@@ -144,81 +146,89 @@ void main() {
     if (f.sky.x > 0.0) outside_drops(art, n, cover);
 
     // what light stands behind the pane here
-    vec3 lamps = car_light(c, art, 34.0) * 0.55 + rooms_glow(art) + red_light(art, 34.0);
-    vec3 soft = blurred(SOFT, art) + lamps;
-    vec3 wide = blurred(WIDE, art) + lamps * 0.35;
+    vec3 lamps = car_light(c, art, 40.0) * 0.30 + working(art, 16.0) + red_light(art, 22.0);
+    vec3 soft = blurred(SOFT, art);
+    vec3 wide = blurred(WIDE, art);
+    vec3 pool = pools(art);
     float battery = f.own[3].y;
-    // Droplets scatter the lamps: a bloom round each, nearly nothing far from them.
-    float glow = exp(-(pow((art.x - 540.0) / 640.0, 2.0) + pow((art.y - 640.0) / 390.0, 2.0)));
-    float edge = smoothstep(0.0, 150.0, art.x) * smoothstep(1080.0, 930.0, art.x) * 0.5 + 0.5;
     float top = smoothstep(-60.0, 420.0, art.y);
-    vec3 night = soft * 0.62 + wide * 0.55;
-    night = night * 0.68 + lum(night) * 0.32 * vec3(0.96, 0.99, 1.06);
-    night += vec3(0.0118, 0.0120, 0.0126) * glow * edge * top;
-    vec3 day = soft * 0.45 + wide * 0.45 + vec3(0.070, 0.098, 0.140) * (0.45 + 0.55 * top);
+    // by night the mist is all but black away from the lamps; a thin lift lies behind the time
+    float band = exp(-(pow((art.x - 540.0) / 590.0, 4.0) + pow((art.y - MIDDLE) / 250.0, 4.0)));
+    vec3 night = vec3(0.0021, 0.0024, 0.0030) * top + vec3(0.0065, 0.0074, 0.0090) * band + pool;
+    vec3 day = vec3(0.262, 0.320, 0.390) * (0.80 + 0.45 * (1.0 - top)) + soft * 0.5;
     vec3 fogged = mix(night, day, DAY);
     // fog is grain, never a flat grey: each speck carries the light a little differently
-    float grain = noise2(art / 1.5) - 0.5, coarse = noise2(art / vec2(90.0, 130.0)) - 0.5;
-    fogged *= 1.0 + grain * 0.55 + coarse * 0.35;
+    float grain = noise2(art / 1.5) - 0.5, speck = noise2(art / 2.6 + 31.0), coarse = noise2(art / vec2(90.0, 130.0)) - 0.5;
+    fogged *= 1.0 + grain * 0.75 + coarse * 0.30;
+    fogged += pool * 0.9 * smoothstep(0.70, 0.95, speck) * (1.0 - DAY);
+    fogged += lamps * 0.8;
+    // each lamp itself, a soft bright heart to its pool
+    for (int i = 0; i < 3; i++)
+        fogged += mix(LAMP_TINT[i], vec3(1.0, 0.86, 0.62), 0.6) * LAMP_AT[i].z * 2.2 * bokeh(art - LAMP_AT[i].xy, 13.0, 14.0) * (1.0 + grain) * (1.0 - DAY);
 
-    vec3 sharp = sharp_street(art) + rooms_sharp(art) + car_light(c, art, 1.0) + red_light(art, 0.0);
+    // through a stroke the glass is clear: the dark street and its lights out of focus
+    vec3 sharp = sharp_street(art) + working(art, 3.0) + car_light(c, art, 6.0) + red_light(art, 2.0);
     // weather behind the glass
     if (f.sky.y > 0.0) {
         float flakes = snow(art) * f.sky.y;
-        sharp += flakes * (wide * 4.0 + vec3(0.16, 0.18, 0.21));
-        fogged += flakes * (wide * 1.5 + vec3(0.11, 0.12, 0.14));
+        sharp += flakes * (soft * 3.0 + vec3(0.14, 0.16, 0.19));
+        fogged += flakes * (soft + vec3(0.05, 0.056, 0.066));
     }
-    fogged += wide * 0.3 * f.sky.w;
+    fogged += wide * 0.25 * f.sky.w;
+    vec3 through = sharp;
+    through /= 1.0 + 0.8 * max(lum(through) - 0.25, 0.0);
+    // the finest films the fingertip left: they show only where light passes behind them
+    through *= 1.0 + (w.streak - 0.5) * mix(0.30, 0.12, DAY);
+    through += lum(through) * mix(0.14, 0.04, DAY) * smoothstep(0.66, 0.92, w.streak);
 
-    // through a stroke: the street, its brightest rolled off so that no stroke is half light and half dark
-    vec3 through = sharp * mix(1.25, 1.9, DAY);
-    through /= 1.0 + 3.5 * lum(through) * DAY;
-    through /= 1.0 + 1.9 * max(lum(through) - 0.12, 0.0) * (1.0 - step(0.5, NEEDS) * step(through.g * 8.0, through.r));
-    // the films the fingertip left catch the fog's light
-    float film = smoothstep(0.56, 0.86, w.streak);
-    through = through * (1.0 - 0.13 * film) + fogged * 0.13 * film + lum(soft) * 0.025 * max(w.streak - 0.55, 0.0);
     vec3 base = mix(sharp * 0.72, fogged, misted);
-    // lit rooms and the lamp bloom in the mist itself, where they can be told apart
-    base += rooms_glow(art) * misted;
+    // water standing along the finger's edge lights the mist just outside it, unevenly, more below
+    float uneven = smoothstep(0.2, 0.8, noise2(art / 29.0)) * 1.5 + 0.2 + 0.35 * smoothstep(0.55, 0.9, noise2(art / 6.0));
+    float rim_fog = w.near * (1.0 - w.wiped) * uneven;
+    base += mix(vec3(0.084, 0.096, 0.116), vec3(0.05, 0.058, 0.070), DAY) * rim_fog * (0.8 + grain * 1.2);
     vec3 col = mix(base, through, w.wiped);
-    col += red_light(art, 16.0) * (1.6 - w.wiped);
-    // the passing car's lamps swim through the mist
-    col += car_light(c, art, 7.0) * 0.45 * (1.0 - w.wiped);
-    // the edge of a wipe stands proud of the glass: a shade over it, a thin light under it
-    float rim = exp(-pow((w.sd - 1.6) / 1.8, 2.0));
+    // the edge of a wipe stands proud of the glass: a shade just inside it, a thin broken light along it
+    float rim = exp(-pow((w.sd - 0.4) / 1.6, 2.0));
     if (rim > 0.01) {
         // which way the edge faces, from the figure's own distances a few pixels below
         Wipe below = wipes(art + vec2(0.0, 3.0));
         float falls = (below.sd - w.sd) / 3.0;
-        col *= 1.0 - 0.25 * rim * smoothstep(0.0, 0.9, falls);
-        col += (lum(soft) * 0.55 + lum(wide) * 0.5 + 0.009) * rim * smoothstep(0.2, 1.0, -falls) * 0.9
+        float broken = smoothstep(0.24, 0.62, noise2(art / 8.0 + 5.0));
+        float lit = 0.25 + 0.75 * smoothstep(0.1, 0.9, -falls);
+        col += (mix(vec3(0.24, 0.27, 0.32), vec3(0.24, 0.28, 0.33), DAY) + pool) * rim * broken * lit
             * step(0.5, below.wiped + w.wiped);
     }
-    col += (lum(soft) * 0.35 + 0.004) * w.tip;
+    col += (lum(soft) * 0.2 + 0.006) * w.tip;
 
     if (f.sky.y > 0.0) {
         float ice = frost(art) * f.sky.y;
-        col = mix(col, soft * 0.9 + wide * 0.5 + mix(vec3(0.17, 0.21, 0.28), vec3(0.55, 0.64, 0.75), DAY), ice * 0.85);
+        col = mix(col, soft * 0.9 + pool + mix(vec3(0.13, 0.17, 0.23), vec3(0.55, 0.64, 0.75), DAY), ice * 0.85);
         cover *= 1.0 - ice;
     }
 
-    // drops: each a little lens, showing the street upside down
+    // drops: each a little lens. A dark body, and a sharp point of the lamp on the side away from it.
     if (cover > 0.004) {
         float rr = clamp(dot(n, n), 0.0, 1.0);
-        vec2 seen = art - n * vec2(150.0, 190.0);
-        vec3 lit = blurred(MID, seen) + car_light(c, seen, 9.0) + red_light(seen, 9.0) + rooms_glow(seen) * 2.0;
-        lit *= (0.9 + 0.5 * smoothstep(-0.1, 0.9, n.y)) * (1.0 - 0.85 * smoothstep(0.5, 1.0, rr));
-        // the light gathers low in the drop, and the lamp leaves a point high on it
-        float crescent = smoothstep(0.35, 0.75, n.y) * smoothstep(0.95, 0.7, sqrt(rr));
-        float spark = exp(-(pow((n.x + 0.3) / 0.16, 2.0) + pow((n.y + 0.42) / 0.14, 2.0)));
-        vec3 gleam = blurred(WIDE, art - vec2(0.0, 60.0)) + soft * 0.3 + lum(soft) * 0.3 + mix(0.0035, 0.02, DAY);
+        vec2 way = lamp_way(art);
+        vec2 seen = art - n * vec2(120.0, 150.0);
+        vec3 lamp = pool * 2.4 + soft * 0.4 + vec3(0.050, 0.056, 0.068);
+        vec3 lit = blurred(MID, seen) * 0.8 + car_light(c, seen, 12.0) + red_light(seen, 12.0) * 1.4
+            + working(seen, 8.0) + pools(seen) * 0.5 + fogged * mix(0.45, 0.62, DAY);
+        lit *= 1.0 - 0.75 * smoothstep(0.45, 1.0, rr);
+        vec2 p = n + way * 0.46;
+        float spark = exp(-dot(p, p) / 0.042);
+        float crescent = smoothstep(0.35, 0.95, dot(n, -way)) * smoothstep(1.0, 0.68, sqrt(rr)) * smoothstep(0.25, 0.6, sqrt(rr));
+        float own = 0.35 + 1.3 * pow(noise2(art / 11.0 + 3.0), 2.0);
         // a passing car sweeps over the drops
         if (c.on > 0.5) {
-            vec2 d = art - c.at;
-            gleam += vec3(0.10, 0.09, 0.07) * exp(-dot(d * vec2(1.0, 0.6), d * vec2(1.0, 0.6)) / 52000.0);
+            vec2 d = (art - c.at) * vec2(1.0, 0.6);
+            lamp += vec3(0.16, 0.14, 0.11) * exp(-dot(d, d) / 46000.0);
         }
-        vec3 tint = mix(vec3(1.0, 0.86, 0.66), vec3(0.85, 0.93, 1.0), DAY);
-        lit += gleam * tint * (crescent * 1.5 + spark * 3.0) * (1.0 + 1.6 * bead);
+        lamp += red_light(art - way * 30.0, 40.0) * 0.6;
+        vec3 gleam = mix(lamp, vec3(0.45, 0.55, 0.68) + soft, DAY);
+        // the beads a finger left are the heaviest water on the pane, and glint the most
+        lit += gleam * own * (spark * mix(4.0, 1.4, DAY) + crescent * 0.9) * (1.0 + 2.2 * bead);
+        lit += mix(vec3(0.10, 0.115, 0.14), vec3(0.25, 0.30, 0.36), DAY) * bead * (spark * 3.0 + crescent * 0.8);
         col = mix(col, lit, cover);
     }
 
@@ -227,6 +237,8 @@ void main() {
         // the lamps in the wet wood stay dimmer than the lamps themselves
         vec3 wood = linear(sill.rgb);
         wood /= 1.0 + 3.0 * lum(wood);
+        // the lamps stand high and far to the sides: the board holds them only dimly
+        wood *= mix(0.55, 0.8, DAY);
         float x = art.x / 1080.0;
         // the water standing along the back of the board is as long as the battery is full
         if (battery > 0.0) {
@@ -236,7 +248,7 @@ void main() {
             wood += (blurred(MID, vec2(art.x, 640.0)) * 0.9 + 0.004) * exp(-row * row / 3.0) * along * creep
                 * (0.55 + 0.45 * noise2(vec2(art.x / 9.0, 4.0)));
         }
-        wood += vec3(1.0, 0.012, 0.006) * NEEDS * 0.05 * exp(-pow((art.x - red_at().x) / 46.0, 2.0))
+        wood += vec3(1.0, 0.012, 0.006) * NEEDS * 0.03 * exp(-pow((art.x - red_at().x) / 16.0, 2.0))
             * smoothstep(1092.0, 1104.0, art.y) * smoothstep(1160.0, 1110.0, art.y);
         if (c.on > 0.5 && art.y < 1150.0)
             wood += vec3(0.05, 0.045, 0.034) * exp(-pow((art.x - c.at.x) / 90.0, 2.0)) * noise2(art / vec2(21.0, 3.0))
@@ -246,14 +258,18 @@ void main() {
             float feet = f.pet.x * f.screen.y * EACH - SHIFT;
             float tall = f.pet.y * f.screen.y * EACH;
             float across = art.x - f.own[3].w * 1080.0;
-            vec2 d = vec2(across / (0.36 * tall), (art.y - feet - 0.08 * tall) / (0.13 * tall));
-            float ripple = 0.7 + 0.3 * noise2(art / vec2(12.0, 2.5));
+            float ripple = noise2(art / vec2(14.0, 2.5));
+            // the soft shadow he stands in
+            vec2 under = vec2(across / (0.40 * tall), (art.y - feet) / (0.08 * tall));
+            wood *= 1.0 - 0.75 * exp(-dot(under, under) * 1.4) * f.pet.w;
+            // dim in the damp wood below him, his own shape: two feet, then his round body, foreshortened
+            vec2 q = vec2((across + (ripple - 0.5) * 7.0) / tall, (art.y - feet) / (0.62 * tall));
+            float body = smoothstep(1.06, 0.86, length((q - vec2(0.0, 0.56)) / vec2(0.43, 0.40)));
+            float legs = smoothstep(1.2, 0.8, length((vec2(abs(q.x) - 0.17, q.y - 0.09)) / vec2(0.09, 0.12)));
             // the wood ends at the board's front edge: nothing of him is mirrored past it
-            float board = smoothstep(1162.0, 1150.0, art.y);
-            // the soft shadow he stands in, and dim in the damp wood below it, himself
-            vec2 under = vec2(across / (0.34 * tall), (art.y - feet) / (0.07 * tall));
-            wood *= 1.0 - 0.7 * exp(-dot(under, under) * 1.4) * f.pet.w;
-            wood += vec3(0.040, 0.003, 0.002) * exp(-dot(d, d) * 1.6) * step(feet - 1.0, art.y) * board * ripple * f.pet.w;
+            float board = smoothstep(1166.0, 1150.0, art.y);
+            float like = max(body, legs) * step(0.0, q.y) * board * (0.6 + 0.6 * ripple) * (1.0 - 0.5 * q.y);
+            wood = mix(wood, mix(vec3(0.050, 0.0040, 0.0030), vec3(0.080, 0.007, 0.005), DAY), clamp(like, 0.0, 1.0) * 0.85 * f.pet.w);
         }
         col = mix(col, wood, sill.a);
     }

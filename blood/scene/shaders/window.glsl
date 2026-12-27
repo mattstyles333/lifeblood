@@ -1,5 +1,5 @@
 // Window's shared sums: the street as it shows sharp, out of focus and in a drop, and what lives in it (a passing car,
-// lit rooms, the red lamp). Places are art pixels, 1080 across, y down (window.blood). own: see window.blood.
+// lit windows, the red lamp). Places are art pixels, 1080 across, y down (window.blood). own: see window.blood.
 #include "stage.glsl"
 #include "window_art.glsl"
 
@@ -49,6 +49,31 @@ vec3 sharp_street(vec2 art) {
     return mix(far, linear(near.rgb), near.a);
 }
 
+// ---- the three lamps that light the mist (tools/window_bokeh.py has the same places): tight pools that fall off fast
+
+const vec3 LAMP_AT[3] = vec3[](vec3(128.0, 226.0, 1.0), vec3(968.0, 318.0, 0.55), vec3(318.0, 934.0, 0.60));
+const vec3 LAMP_TINT[3] = vec3[](vec3(1.0, 0.55, 0.19), vec3(1.0, 0.40, 0.07), vec3(1.0, 0.58, 0.23));
+
+vec3 pools(vec2 art) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+        vec2 d = (art - LAMP_AT[i].xy) * vec2(1.0, 0.86);
+        float r2 = dot(d, d);
+        sum += LAMP_TINT[i] * LAMP_AT[i].z * (0.30 * exp(-r2 / 4200.0) + 0.045 * exp(-r2 / 24000.0));
+    }
+    return sum;
+}
+
+// Towards the lamp that lights a point most.
+vec2 lamp_way(vec2 art) {
+    vec2 way = vec2(0.0);
+    for (int i = 0; i < 3; i++) {
+        vec2 d = LAMP_AT[i].xy - art;
+        way += d * LAMP_AT[i].z / (dot(d, d) * sqrt(dot(d, d)) + 1.0) * 1e4;
+    }
+    return way / max(length(way), 1e-6);
+}
+
 // ---- the car: now and then one passes along the road, its lamps first
 
 struct Car { vec2 at; float way; float on; };
@@ -62,81 +87,58 @@ Car car() {
     if (u < 0.0 || u > lasts) return c;
     c.way = hash(vec2(turn, 11.0)) < 0.5 ? 1.0 : -1.0;
     float x = mix(-320.0, 1400.0, u / lasts);
-    c.at = vec2(c.way > 0.0 ? x : 1080.0 - x, 800.0);
+    // below the figures
+    c.at = vec2(c.way > 0.0 ? x : 1080.0 - x, 884.0);
     c.on = 1.0;
     return c;
 }
 
-// Its lamps as the street shows them, `soft` pixels out of focus: two white ones ahead, a low amber one behind, and
-// their light drawn down the wet road. Nothing red: red is for an ask.
+// A light seen out of focus: a disc of radius r, soft over `soft` pixels more.
+float bokeh(vec2 d, float r, float soft) {
+    return smoothstep(r + soft, r - 0.5 * soft - 1.5, length(d)) * r * r / ((r + 0.5 * soft) * (r + 0.5 * soft));
+}
+
+// Its lamps: two white ones ahead, a low amber one behind. Nothing red: red is for an ask.
 vec3 car_light(Car c, vec2 art, float soft) {
     if (c.on < 0.5) return vec3(0.0);
     vec3 sum = vec3(0.0);
     for (int i = 0; i < 3; i++) {
-        vec2 at = c.at + vec2(c.way * (i == 0 ? 46.0 : i == 1 ? 84.0 : -96.0), i == 2 ? 6.0 : 0.0);
-        vec3 tint = i == 2 ? vec3(0.45, 0.17, 0.02) : vec3(3.4, 3.0, 2.3);
-        float r = i == 2 ? 6.0 : 9.0;
-        vec2 d = art - at;
-        float disc = clamp((r + soft - length(d)) / (1.0 + soft * 1.6), 0.0, 1.0) * r * r / ((r + soft) * (r + soft));
-        // fading in below the lamp, so that it has no edge
-        float road = smoothstep(16.0, 90.0, d.y) * exp(-pow(d.x / (9.0 + soft + 0.08 * max(d.y, 0.0)), 2.0))
-            * exp(-max(d.y - 34.0, 0.0) / 110.0) * (0.3 + 0.7 * noise2(vec2(art.x / 17.0, (art.y - TIME * 4.0) / 9.0))) * 0.028;
-        sum += tint * (disc + road);
+        vec2 at = c.at + vec2(c.way * (i == 0 ? 40.0 : i == 1 ? 92.0 : -110.0), i == 2 ? 8.0 : 0.0);
+        vec3 tint = i == 2 ? vec3(0.34, 0.13, 0.015) : vec3(0.95, 0.86, 0.68);
+        sum += tint * bokeh(art - at, i == 2 ? 13.0 : 19.0, soft);
     }
     return sum;
 }
 
-// ---- rooms lit across the street, one for each working agent
+// ---- a small warm light far up the street for each working agent, five at most, no two in a row or a pair
 
-vec3 rooms_sharp(vec2 art) {
+const vec2 WORKING[5] = vec2[](vec2(244.0, 362.0), vec2(706.0, 196.0), vec2(468.0, 262.0), vec2(866.0, 404.0), vec2(330.0, 132.0));
+
+vec3 working(vec2 art, float soft) {
     vec3 sum = vec3(0.0);
     vec2 p = art + vec2(f.own[0].z * 9.0, f.own[0].w * 5.0);
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 5; i++) {
         float lit = clamp(ROOMS_LIT - float(i), 0.0, 1.0);
         if (lit <= 0.0) continue;
-        vec4 r = ROOMS[i];
-        vec2 q = (p - r.xy) / r.zw;
-        if (any(lessThan(q, vec2(-0.08))) || any(greaterThan(q, vec2(1.08)))) continue;
-        vec2 e = smoothstep(vec2(-0.06), vec2(0.06), q) * smoothstep(vec2(1.06), vec2(0.94), q);
-        float bars = 1.0 - 0.7 * max(smoothstep(0.07, 0.03, abs(q.x - 0.5)), smoothstep(0.05, 0.02, abs(q.y - 0.34)));
-        float curtain = 1.0 - 0.6 * smoothstep(0.34, 0.2, q.x + 0.05 * sin(q.y * 21.0));
-        sum += vec3(0.50, 0.29, 0.10) * (0.6 + 0.6 * noise2(q * vec2(3.0, 4.0) + float(i))) * e.x * e.y * bars * curtain * lit;
+        vec2 d = p - WORKING[i];
+        sum += vec3(1.0, 0.56, 0.18) * lit * (0.55 * bokeh(d, 10.0, soft) + 0.035 * exp(-dot(d, d) / 700.0));
     }
     return sum;
 }
 
-vec3 rooms_glow(vec2 art) {
-    vec3 sum = vec3(0.0);
-    for (int i = 0; i < 8; i++) {
-        float lit = clamp(ROOMS_LIT - float(i), 0.0, 1.0);
-        if (lit <= 0.0) continue;
-        vec2 d = art - ROOMS[i].xy - 0.5 * ROOMS[i].zw;
-        // a warm window reads through the mist as its own small square of light in a bloom
-        vec2 box = max(abs(d) - 0.5 * ROOMS[i].zw, vec2(0.0));
-        sum += (vec3(0.26, 0.14, 0.040) * exp(-dot(box, box) / 130.0) + vec3(0.075, 0.042, 0.013) * exp(-dot(d, d) / 4200.0)) * lit;
-    }
-    return sum;
-}
+// ---- the one red: a steady small lamp behind the glass, out of focus like the others, below the figures
 
-// ---- the one red: a steady lamp behind the glass, near him
-
-vec2 red_at() {
-    float him = f.own[3].w < 0.0 ? 0.86 : f.own[3].w;
-    return vec2(him * 1080.0 - 156.0, 962.0);
-}
+vec2 red_at() { return vec2(590.0, 868.0); }
 
 vec3 red_light(vec2 art, float soft) {
     if (NEEDS <= 0.0) return vec3(0.0);
     vec2 d = art - red_at();
-    float r = 24.0;
-    float disc = clamp((r + soft - length(d)) / (1.5 + soft * 1.6), 0.0, 1.0) * r * r / ((r + soft) * (r + soft));
-    float halo = exp(-dot(d, d) / 900.0) * 0.45 + exp(-dot(d, d) / 9000.0) * 0.10;
-    return vec3(1.0, 0.012, 0.006) * (disc * 1.6 + halo) * NEEDS;
+    return vec3(1.0, 0.010, 0.006) * (1.1 * bokeh(d, 12.0, soft) + 0.022 * exp(-dot(d, d) / 700.0)) * NEEDS;
 }
 
 vec3 shown(vec3 c) {
     c = c / (1.0 + c * 0.55) * 1.25;
-    c = mix(max(c - 0.00035, vec3(0.0)), c, DAY);
+    c = mix(max(c - 0.0007, vec3(0.0)), c, DAY);
     c = clamp(c, 0.0, 1.0);
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031, c));
 }

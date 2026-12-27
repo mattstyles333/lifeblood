@@ -214,8 +214,8 @@ def figure(n, variant=0):
     rel = np.stack([xx - pts[which, 0], yy - pts[which, 1]], -1)
     across = tangent[which, 0] * rel[..., 1] - tangent[which, 1] * rel[..., 0]
     along = (which * 1.6 + rel[..., 0] * tangent[which, 0] + rel[..., 1] * tangent[which, 1])
-    table = value_noise(rng, 1024, 96, 46, 4.5)
-    fine = value_noise(rng, 1024, 96, 17, 1.6)
+    table = value_noise(rng, 1024, 96, 60, 2.2)
+    fine = value_noise(rng, 1024, 96, 23, 1.1)
     # a fingertip is soft: its tracks wander a little as it goes
     across = across + (value_noise(rng, CELL_W, CELL_H, 34, 34) - 0.5) * 9.0
     ai = np.clip((across + 48).astype(int), 0, 95)
@@ -229,30 +229,47 @@ def figure(n, variant=0):
     ring = np.argwhere(np.abs(sd) < 0.9)
     rng.shuffle(ring)
     broken = value_noise(rng, CELL_W, CELL_H, 30, 30)
+    heavy = value_noise(rng, CELL_W, CELL_H, 22, 22)
     taken = []
     for y, x in ring:
         g = np.hypot(gx[y, x], gy[y, x]) + 1e-6
         out = np.array([-gx[y, x], -gy[y, x]]) / g   # pointing out of the stroke
         low = max(out[1], 0.0)
-        if broken[y, x] < 0.47 - 0.3 * low:
+        if broken[y, x] < 0.52 - 0.34 * low:
             continue
-        r = 0.9 + 2.6 * rng.random() ** 2.2 + low * 4.2 * rng.random() ** 1.6
-        if rng.random() > 0.34 + 0.4 * low:
+        # beads gather: fat in one place, a mere wet line in the next
+        swell = 0.35 + 1.7 * np.clip((heavy[y, x] - 0.3) * 2.0, 0, 1)
+        r = (1.0 + 3.4 * rng.random() ** 2.2 + low * 4.2 * rng.random() ** 1.4) * swell
+        if rng.random() > 0.7 + 0.3 * low:
             continue
-        cx, cy = x + out[0] * r * 0.55, y + out[1] * r * 0.55
-        if any((cx - a) ** 2 + (cy - b) ** 2 < (0.82 * (r + c)) ** 2 for a, b, c in taken):
+        stray = rng.uniform(0.3, 1.0)
+        cx, cy = x + out[0] * r * stray, y + out[1] * r * stray
+        if any((cx - a) ** 2 + (cy - b) ** 2 < (0.9 * (r + c)) ** 2 for a, b, c in taken):
             continue
         taken.append((cx, cy, r))
         water.drop(rng, cx, cy, r, tall=1.0 + 0.3 * low * rng.random(), dry=1.25)
-    # the heaviest hang from the lowest beads, and one or two have started to run
+    # where the finger stopped, what it pushed stands thickest
+    ends = np.cumsum([0] + [1 for _ in pts[1:]])[-1]
+    stops = [i for i in range(len(pts) - 1) if np.hypot(*(pts[i + 1] - pts[i])) > 6.0] + [int(ends)]
+    for i in stops:
+        way = pts[i] - pts[max(i - 8, 0)]
+        way = way / (np.linalg.norm(way) + 1e-6)
+        for turn in (-0.8, 0.05, 0.85):
+            a = np.arctan2(way[1], way[0]) + turn + rng.uniform(-0.2, 0.2)
+            r = rng.uniform(3.6, 6.8) * (1.2 if np.sin(a) > 0.3 else 0.8)
+            cx, cy = pts[i] + np.array([np.cos(a), np.sin(a)]) * (half[i] + r * 0.35)
+            if 0 <= int(cy) < CELL_H and 0 <= int(cx) < CELL_W and sd[int(cy), int(cx)] < 3:
+                taken.append((cx, cy, r))
+                water.drop(rng, cx, cy, r, tall=1.0 + 0.3 * rng.random(), dry=1.2)
+    # the heaviest hang from the lowest beads, and three or four have started to run
     lows = sorted((b for b in taken if b[2] > 3.0), key=lambda b: -b[1])
     hung = []
     for x, y, r in lows:
-        if len(hung) == 3 or any(abs(x - a) < 34 for a in hung):
+        if len(hung) == 5 or any(abs(x - a) < 34 for a in hung):
             continue
         hung.append(x)
-        big = rng.uniform(6.0, 8.5) if len(hung) < 3 else 5.0
-        run = rng.uniform(26, 84) if len(hung) < 3 else 0
+        big = rng.uniform(6.5, 9.0) if len(hung) < 5 else 5.5
+        run = rng.uniform(28, 92) if len(hung) < 5 else 0
         x2 = x
         if run:
             drift = 0.0

@@ -23,7 +23,9 @@ void main() {
     vec3 through = sharp_street(place + vec2(dx * -2.5, 0.0)) * mix(0.78, 0.62, DAY);
     // its walls catch a little light
     vec3 near = blurred(SOFT, place);
-    through += near * 0.35 * smoothstep(0.45, 1.0, abs(dx) / max(half_wide, 0.5));
+    float wall = smoothstep(0.45, 1.0, abs(dx) / max(half_wide, 0.5));
+    // one wall of the track faces the lamp and catches a thread of it
+    through += (near * 0.35 + mix(0.016, 0.05, DAY) * step(dx, 0.0) * (0.4 + noise2(vec2(seed, place.y / 9.0)))) * wall;
     float alpha = clear * 0.85;
     vec3 col = through;
 
