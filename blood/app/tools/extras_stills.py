@@ -43,10 +43,10 @@ def bedside(work):
                STAGE="night=2 digits=0705 clock=0.09,0.21,0.76,0.435 mark=0,0.82,0.728,0.069,0.069")
     subprocess.run([str(SCENE / "build/render"), str(out), "0.02", "0", "0", "1", "1080x2340", "2"], check=True,
                    env=env, cwd=SCENE, stdout=subprocess.DEVNULL)
-    # The ground is black, so the piece can be wider than the render: time and pet whole.
-    wide = Image.new("RGB", (1240, 2340))
-    wide.paste(Image.open(out).convert("RGB"), (80, 0))
-    return cut(wide, 0, 1095, 1240)
+    # The ground is black, so the piece can be wider than the render: time and pet both whole.
+    wide = Image.new("RGB", (1600, 2340))
+    wide.paste(Image.open(out).convert("RGB"), (260, 0))
+    return cut(wide, 0, 1140, 1600)
 
 
 def mech(work):
@@ -58,19 +58,19 @@ def away(work):
     """Back after a break: the pet holds up a red bead, and three finished."""
     said = work / "away.json"
     said.write_text(json.dumps({"id": 7, "finished": 3, "asks": 1, "on": True}))
-    return cut(page(work, "away", "cast", ["--slice", f"away={said}", "--lines", "1", "--calm-lines", "--no-quote"]), 400, 1000, 680)
+    return cut(page(work, "away", "cast", ["--slice", f"away={said}", "--pet-state", "3", "--lines", "1", "--calm-lines", "--no-quote"]), 400, 1000, 680)
 
 
 def seasons(work):
     """Land in spring, autumn and winter: one view from one place, in three equal parts with black between them."""
-    gap = 6
+    gap = 8
     sheet = Image.new("RGB", SIZE)
     each = (SIZE[0] - 2 * gap) // 3
     for i, year in enumerate(["1,0,0", "0,1,0", "0,0,1"]):
         shot = page(work, f"season{i}", "land", ["--hour", "14.0", "--pet", "none", "--lines", "0", "--no-quote"], env={"YEAR": year}, scene_only=True)
-        # The same middle of the same view, so only the season differs.
-        left = (SIZE[0] - each) // 2
-        sheet.paste(cut(shot, 0, 1150, 1080).crop((left, 0, left + each, SIZE[1])), (i * (each + gap), 0))
+        # The same near piece of the valley, where the seasons differ most, so only the season differs.
+        near = shot.crop((540, 1740, 1080, 1740 + round(540 * SIZE[1] / each)))
+        sheet.paste(near.resize((each, SIZE[1]), Image.LANCZOS), (i * (each + gap), 0))
     return sheet
 
 

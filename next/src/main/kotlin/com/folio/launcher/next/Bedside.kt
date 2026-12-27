@@ -114,9 +114,9 @@ private class Plan(
 
 private fun plan(look: Theme, wide: Boolean): Plan = when (look) {
     Theme.STRAND ->
-        if (wide) Plan(0.70f, 0.324f, 0.70f, NONE, 0.40f, 0.52f) else Plan(0.69f, 0.133f, 0.62f, NONE, 0.22f, 0.285f)
+        if (wide) Plan(0.70f, 0.21f, 0.70f, NONE, 0.40f, 0.52f) else Plan(0.69f, 0.086f, 0.62f, NONE, 0.22f, 0.285f)
     Theme.WORLD ->
-        if (wide) Plan(0.70f, 0.28f, 0.68f, NONE, 0.40f, 0.52f) else Plan(0.685f, 0.127f, 0.51f, NONE, 0.26f, 0.775f)
+        if (wide) Plan(0.70f, 0.18f, 0.68f, NONE, 0.40f, 0.52f) else Plan(0.685f, 0.083f, 0.51f, NONE, 0.26f, 0.775f)
     else ->
         // Small, and below and right of the time: he covers none of the figures.
         if (wide) Plan(0.755f, 0.15f, 0.86f, floatArrayOf(0.08f, 0.25f, 0.69f, 0.47f), 0.45f, 0.775f)

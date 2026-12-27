@@ -226,19 +226,25 @@ priv fn place(c: next.Ctx, beads: f32, label: f32) -> At {
     }
 }
 
-/// Where his hand holds the bead: beside him and below his face, never over it. At the screen's right edge it is the
-/// other hand.
-priv fn hand(c: next.Ctx, size: f32) -> (f32, f32) {
+/// Where the bead lies in his hand: the low one, on his left as you look (the other waves), below and beside his
+/// face, never over it.
+priv fn hand(c: next.Ctx) -> (f32, f32) {
     let h = him(c)
-    let out = h.tall * 0.55 + size * 0.3
-    let x = if h.across + out + size * 0.5 <= c.width - 4.0 { h.across + out } else { h.across - out }
-    (x, h.top + h.tall * 0.74)
+    (h.across - h.tall * 0.55, h.top + h.tall * 0.65)
 }
 
-/// The held bead is lit as his body is: matt, with a soft shine and no bright edge.
+/// The held bead is lit as his body is: matt and round, darker towards its foot, with no ring and no bright edge.
 priv fn held_bead<Msg>(mut v: ui.View<Msg>, size: f32) {
-    let m = Made { rim: rgb(0x6E080C, 1.0), top: rgb(0xD23A35, 1.0), foot: rgb(0x7C0B12, 1.0), shine: rgb(0xFFD9CF, 0.45) }
-    painted(mut v, "bead", size, m, false)
+    v.stack("bead", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size } }) { mut v =>
+        disc(mut v, "body", 0.0, 0.0, size, size, ui.Style {
+            gradient: .Some(ui.Gradient { from: rgb(0xD8201E, 1.0), to: rgb(0x5C0509, 1.0), vertical: true }), radius: size * 0.5
+        })
+        disc(mut v, "lit", size * 0.1, size * 0.05, size * 0.72, size * 0.64, ui.Style {
+            gradient: .Some(ui.Gradient { from: rgb(0xEE3A30, 0.95), to: rgb(0xC8151A, 0.0), vertical: true }), radius: size * 0.32
+        })
+        disc(mut v, "shine", size * 0.26, size * 0.15, size * 0.24, size * 0.16, ui.Style { bg: .Some(rgb(0xFFC9BE, 0.4)), radius: size * 0.08 })
+        v.decorative()
+    }
 }
 
 priv fn label_font(look: kit.Look) -> ui.Font {
@@ -273,7 +279,7 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let roll = gone * c.width
         if held && him_on {
             let size = std.num.clamp(him(c).tall * 0.34, 14.0, HELD)
-            let (x, y) = hand(c, size)
+            let (x, y) = hand(c)
             // Not over a line's words.
             let (lo, hi) = between(c.away_room, x - size * 0.5, size, y - size * 0.5, size)
             if lo <= y - size * 0.5 && hi >= y + size * 0.5 {
