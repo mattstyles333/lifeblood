@@ -420,13 +420,12 @@ void main() {
     vec4 plate = still(2, p);
     float round_window = WINDOW_R - distance(p, BAL);
     if (d > -20.0 && high > 0.0) {
-        vec2 grad = vec2(cut(p + vec2(3.0, 0.0), box) - cut(p - vec2(3.0, 0.0), box),
-            cut(p + vec2(0.0, 3.0), box) - cut(p - vec2(0.0, 3.0), box));
+        // the way in comes from how `d` changes across the pixels: the cutter is costly to ask again
+        vec2 grad = vec2(dFdx(d), dFdy(d));
         vec2 in_way = normalize(vec2(grad.x, -grad.y) + 1e-5); // toward the middle of the cut, y up
         if (d > -1.0) {
             // in the cut: the plate's shadow on what lies below, and the dark under its edge
-            float blocked = 0.0;
-            for (int i = 0; i < 4; i++) blocked += 0.25 * clamp(0.5 - cut(p + to_key * 52.0 + 4.0 * SOFT[i], box) / 3.0, 0.0, 1.0);
+            float blocked = clamp(0.5 - cut(p + to_key * 52.0, box) / 9.0, 0.0, 1.0);
             c *= (1.0 - 0.6 * blocked) * mix(0.55, 1.15, smoothstep(0.0, 18.0, d));
             // the wall of the cut: the plate is thick, and the eye stands a little below the time
             float wall = clamp(0.5 - cut(p + vec2(f.mood.z * 9.0, -18.0), box), 0.0, 1.0);

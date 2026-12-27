@@ -36,4 +36,4 @@ for name, (x, y) in MOVERS.items():
     put(name, x, y, 2 * SPRITE[name], SPRITE[name])
 
 out = Path(__file__).resolve().parent.parent / 'host' / 'clockwork_art.bin'
-print(out, pack(tex, out))
+print(out, pack(tex, out, step=3))
