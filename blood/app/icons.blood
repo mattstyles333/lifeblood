@@ -4,11 +4,18 @@ namespace next
 /// The host keeps at most this many bytes of images, and copies all of them for each frame in flight after any change.
 /// So icons arrive as one batch, unchanged ones are left alone, and a batch that is too big is halved in size.
 const BUDGET: u64 = 15 * 1024 * 1024
+/// The host's cap on every picture together (`android/host/image_store.h`): icons, plates and Settings' pictures.
+pub const HOST: u64 = 16 * 1024 * 1024
 const MOST: u64 = 1000
-/// Bigger than any icon or look's still the shell should send.
-const SIDE: u64 = 640
+/// Bigger than any icon or still the shell should send; the widest is a picture of Settings > Extras.
+const SIDE: u64 = 660
 
-priv struct Kept { image: ui.ImageId, mark: u64 }
+/// `bytes`: what the host holds of it, none if it was refused.
+priv struct Kept { image: ui.ImageId, mark: u64, w: u64, h: u64, bytes: u64 }
+
+/// One picture of a batch, at the size it was sent.
+@derive(Copy)
+pub struct Tile { pub id: u32, pub image: ui.ImageId, pub w: f32, pub h: f32 }
 
 pub struct Icons {
     priv known: std.Map<u32, Kept> = std.Map.new()
@@ -19,6 +26,49 @@ pub struct Icons {
 /// The image for an icon id. `.is_none()` until it has arrived.
 pub fn Icons.image(s: Icons, id: u32) -> ui.ImageId {
     if s.known.get_view(id) is .Some(h) { h.image } else { ui.ImageId.none() }
+}
+
+/// Whether any picture is held now. `rev` also counts releases, so it can't say.
+pub fn Icons.any(s: Icons) -> bool {
+    for (_, kept) in s.known.entries() {
+        if !kept.image.is_none() { return true }
+    }
+    false
+}
+
+/// What the host holds for these.
+pub fn Icons.held(s: Icons) -> u64 {
+    let total: u64 = 0
+    for (_, kept) in s.known.entries() { total += kept.bytes }
+    total
+}
+
+/// Whether a picture of the last batch was refused.
+pub fn Icons.holed(s: Icons) -> bool {
+    for (_, kept) in s.known.entries() {
+        if kept.image.is_none() { return true }
+    }
+    false
+}
+
+/// Lets every picture go. True if there was one.
+pub fn Icons.drop(mut s: Icons, host: u64) -> bool needs { ui.WindowHost } {
+    if s.known.len() == 0 { return false }
+    for (_, kept) in s.known.entries() {
+        if !kept.image.is_none() { let _ = ui.WindowHost.release_image(host, kept.image.raw.to_u64()) }
+    }
+    s.known = std.Map.new()
+    s.rev += 1
+    true
+}
+
+/// Every picture that arrived, in no order.
+pub fn Icons.tiles(s: Icons) -> Vec<Tile> {
+    let list: Vec<Tile> = []
+    for (id, kept) in s.known.entries() {
+        if !kept.image.is_none() { list.push(Tile { id, image: kept.image, w: kept.w.to_f32(), h: kept.h.to_f32() }) }
+    }
+    list
 }
 
 @derive(Copy)
@@ -45,6 +95,26 @@ priv fn entries(data: [u8]) -> Option<Vec<Entry>> {
     .Some(found)
 }
 
+/// Whether a batch is halved to fit in `room`.
+priv fn shrinks(list: Vec<Entry>, room: u64) -> bool {
+    let total: u64 = 0
+    for e in list { total += e.w * e.h * 4 }
+    total > std.num.min<u64>(BUDGET, room)
+}
+
+priv fn size_of(e: Entry, shrink: bool) -> u64 {
+    if shrink && e.w >= 64 && e.h >= 64 { (e.w / 2) * (e.h / 2) * 4 } else { e.w * e.h * 4 }
+}
+
+/// What the host would hold of this batch, loaded into `room`.
+pub fn cost(data: [u8], room: u64) -> u64 {
+    let .Some(list) = entries(data) else { return 0 }
+    let shrink = shrinks(list, room)
+    let total: u64 = 0
+    for e in list { total += size_of(e, shrink) }
+    total
+}
+
 /// Half the size each way, four pixels to one, weighed by alpha so that edges don't darken.
 priv fn halve(px: [u8], w: u64, h: u64) -> Vec<u8> {
     let out: Vec<u8> = []
@@ -68,10 +138,13 @@ priv fn halve(px: [u8], w: u64, h: u64) -> Vec<u8> {
 
 /// Takes a whole batch. Ids it doesn't list are released. True if any image changed.
 pub fn Icons.read(mut s: Icons, host: u64, data: [u8]) -> bool needs { ui.WindowHost } {
+    s.load(host, data, BUDGET)
+}
+
+/// `read`, with no more than `room` bytes to take.
+pub fn Icons.load(mut s: Icons, host: u64, data: [u8], room: u64) -> bool needs { ui.WindowHost } {
     let .Some(list) = entries(data) else { return false }
-    let total: u64 = 0
-    for e in list { total += e.w * e.h * 4 }
-    let shrink = total > BUDGET
+    let shrink = shrinks(list, room)
     let next: std.Map<u32, Kept> = std.Map.new()
     let changed = false
     // Those that left go first, to make room.
@@ -100,7 +173,8 @@ pub fn Icons.read(mut s: Icons, host: u64, data: [u8]) -> bool needs { ui.Window
         }
         if raw == 0 && was != 0 { let _ = ui.WindowHost.release_image(host, was) }
         // A refused icon keeps no image; the screens draw a letter instead.
-        next.insert(e.id, Kept { image: ui.ImageId { raw: raw.to_u32() }, mark })
+        let bytes = if raw == 0 { 0u64 } else { size_of(e, shrink) }
+        next.insert(e.id, Kept { image: ui.ImageId { raw: raw.to_u32() }, mark, w: e.w, h: e.h, bytes })
         changed = true
     }
     s.known = move next

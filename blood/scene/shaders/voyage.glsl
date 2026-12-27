@@ -1,7 +1,7 @@
 // Voyage: what its three passes share. `f.own`, filled by `Voyage.frame` in ../voyage.blood, pixels from the top left:
 //   0..11  up to six bodies, far first: (centre, radius, kind) then (seed, tilt, ringed, presence)
 //   12     the peeling escort 0..1 (1: gone), escorts in formation, where the road of coming worlds ends
-//   13     the light the worlds stand in, how much road there is
+//   13     unused three, then how much road there is
 //   14     towards the sun (x right, y up, z to the eye), how dim the sky is behind the interface
 //   15     the ship: centre, pixels a model unit, roll
 #include "stage.glsl"
@@ -10,7 +10,6 @@ precision highp float;
 precision highp int;
 
 #define SUN normalize(f.own[14].xyz)
-#define LIGHT normalize(f.own[13].xyz)
 #define DIM f.own[14].w
 #define SHIP f.own[15]
 #define CLOUDY (f.who.z == float(PET_CLOUD) || f.who.z == float(PET_FOG))
@@ -25,12 +24,13 @@ float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.5453); }
 vec4 to_clip(vec2 px) { return vec4(px.x / f.screen.x * 2.0 - 1.0, 1.0 - px.y / f.screen.y * 2.0, 0.0, 1.0); }
 
 // The maps of the one texture, as `../voyage_bake.blood` lays them: a place in pixels and a size.
-const vec2 VTEX = vec2(2048.0, 2048.0);
-const vec4 GIANT = vec4(0.0, 0.0, 1536.0, 768.0), MOONS = vec4(0.0, 1536.0, 1024.0, 512.0), OCEANS = vec4(1024.0, 1536.0, 1024.0, 512.0);
-const vec4 NOISES = vec4(1536.0, 0.0, 512.0, 512.0), SUNS = vec4(1536.0, 512.0, 256.0, 256.0), RINGS = vec4(0.0, 1520.0, 1024.0, 16.0);
-const vec4 MOON_SMALL = vec4(1792.0, 640.0, 256.0, 128.0), OCEAN_SMALL = vec4(1792.0, 512.0, 256.0, 128.0);
+const vec2 VTEX = vec2(3072.0, 2064.0);
+// The moon's tone lies in the giant's fourth channel.
+const vec4 GIANT = vec4(0.0, 0.0, 1536.0, 768.0), RUSTS = vec4(1536.0, 0.0, 1536.0, 768.0), OCEANS = vec4(0.0, 768.0, 1536.0, 768.0);
+const vec4 MOON_SMALL = vec4(512.0, 1536.0, 1024.0, 512.0), NOISES = vec4(0.0, 1536.0, 512.0, 512.0), SUNS = vec4(1536.0, 1536.0, 256.0, 256.0);
+const vec4 OCEAN_SMALL = vec4(1792.0, 1536.0, 256.0, 128.0), RUST_SMALL = vec4(1792.0, 1664.0, 256.0, 128.0), RINGS = vec4(0.0, 2048.0, 1024.0, 16.0);
 // The host shows the first frames before the maps are made; until then this texel is black.
-#define MAPS (texelFetch(baked, ivec2(1100, 1528), 0).a > 0.5)
+#define MAPS (texelFetch(baked, ivec2(2600, 2056), 0).a > 0.5)
 
 // Map `m` at `uv`, which goes round.
 vec4 chart(vec4 m, vec2 uv) {
@@ -39,6 +39,11 @@ vec4 chart(vec4 m, vec2 uv) {
 }
 // R cloud noise, G fine noise, B the noise drawn out by itself, A grain. It tiles.
 vec4 land(vec2 uv) { return chart(NOISES, uv); }
+
+// One sun, top right of the picture: this way across the screen (y up) from anything in it. `z` says how far round
+// towards our own side it lights a thing.
+const vec2 SUNWARD = vec2(0.52, 0.854);
+vec3 key(float z) { return vec3(SUNWARD * sqrt(1.0 - z * z), z); }
 
 // The sun's colour: gold when it stands low, pale when it is behind us, cold behind the worlds.
 vec3 sunlight() {
@@ -50,9 +55,7 @@ vec3 sunlight() {
 
 // How far `px` lies in the ship's shadow, thrown onto whatever it passes.
 float ship_shadow(vec2 px) {
-    vec3 l = SUN;
-    float side = l.x >= 0.0 ? 1.0 : -1.0;
-    vec2 c = SHIP.xy + vec2(-side * 1.35, -0.70) * SHIP.z; // up and away from the sun, on the rock behind
+    vec2 c = SHIP.xy + vec2(-SUNWARD.x, SUNWARD.y) * 1.7 * SHIP.z; // away from the sun
     vec2 e = (px - c) / SHIP.z;
     float hull = length(e / vec2(1.10, 0.44)), dome = length((e - vec2(-0.1, -0.46)) / vec2(0.50));
     return smoothstep(1.14, 0.88, min(hull, dome)) * f.views.x;

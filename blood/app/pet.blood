@@ -19,15 +19,15 @@ const SUIT_LEAST: f32 = 1.3 / PET_HOME_SIZE
 /// Under a quote, a smaller suit than that is still better than none.
 const SUIT_LEAST_UNDER: f32 = 1.5
 /// Strand has him at the left of a column of words, so the suit is only as wide as the room left of it.
-const SUIT_STRAND: f32 = 1.25 / PET_HOME_SIZE
-/// In the Workshop he sits, and fits the niche under the machines.
-const SUIT_WORLD: f32 = 1.75 / PET_HOME_SIZE
+const SUIT_STRAND: f32 = 1.15 / PET_HOME_SIZE
+/// In the Workshop he sits, and is small enough that the room and the machines above him still show.
+const SUIT_WORLD: f32 = 1.4 / PET_HOME_SIZE
 /// Cast's time gives up a strip at its right for him.
 pub const SUIT_CAST: f32 = 1.55 / PET_HOME_SIZE
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
 /// His feet stay this far above the middle of the page marks.
-const PET_OVER_MARKS: f32 = 8.0
+const PET_OVER_MARKS: f32 = 16.0
 /// How far into a swipe off Home he starts to leave, in pages.
 const PET_AWAY: f32 = 0.25
 const PET_HIDDEN: str = "{\"do\":\"pet_place\",\"shown\":false}"
