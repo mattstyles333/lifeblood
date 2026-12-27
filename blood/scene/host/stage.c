@@ -23,6 +23,7 @@ typedef struct StageShader {
 #include "cast_spv.h"
 #include "baked.h"
 #include "desert_spv.h"
+#include "shore_spv.h"
 #include "clockwork_spv.h"
 #include "digits_cast.h"
 #include "digits_clockwork.h"
@@ -31,6 +32,7 @@ typedef struct StageShader {
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "filings_spv.h"
+#include "hive_spv.h"
 #include "deep_spv.h"
 #include "candles_spv.h"
 #include "digits_nixie.h"
@@ -84,8 +86,14 @@ static const uint8_t JUNGLE_ART[] = {
 static const uint8_t DESERT_ART[] = {
 #embed "desert_art.bin"
 };
+static const uint8_t SHORE_ART[] = {
+#embed "shore_art.bin"
+};
 static const uint8_t FILINGS_ART[] = {
 #embed "filings_art.bin"
+};
+static const uint8_t HIVE_ART[] = {
+#embed "hive_art.bin"
 };
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
@@ -125,12 +133,16 @@ static const struct {
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
+    // The Shore's figures are pressed in its sand, in its picture.
+    BAKED(SCENE_SHORE, SHADERS_SHORE, CAST, SHORE_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
     // Dew web's figures are its own drops.
     BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
     // Filings' figures are its own, grain by grain, in its picture.
     BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
+    // Honeycomb's figures are its own cells of honey, in its picture.
+    BAKED(SCENE_HIVE, SHADERS_HIVE, CAST, HIVE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.

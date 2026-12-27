@@ -52,7 +52,7 @@ object Telemetry {
                 store = PendingStore(File(app.filesDir, "telemetry/pending")),
                 resource = resource(service, version, installId),
                 endpoint = { DiagnosticsEndpoint.logsUrl(endpoint()) },
-                client = client(),
+                client = lazy { client() },
                 exits = AndroidExitSource(app),
                 marks = PrefsExitMarks(prefs),
             )

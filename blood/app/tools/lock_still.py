@@ -27,6 +27,16 @@ def framed(name, path):
         moved.paste(Image.composite(picture, moved, shade), (0, down))
         # The board's darkest grain, too faint to see, goes to true black.
         return moved.point(lambda v: max(0, v - 3)) if name == "inside" else moved
+    if name == "hive":
+        # The colon is baked into the comb: dark comb from the first figure's place covers it, so no part of a clock
+        # stands on the lock screen. The comb comes down, clear of the phone's clock.
+        patch = picture.crop((64, 629, 224, 869))
+        soft = Image.new("L", patch.size, 0)
+        ImageDraw.Draw(soft).rounded_rectangle((18, 18, 142, 222), 56, fill=255)
+        picture.paste(patch, (460, 631), soft.filter(ImageFilter.GaussianBlur(9)))
+        moved = Image.new("RGB", picture.size)
+        moved.paste(picture, (0, 420))
+        return moved
     if name == "world":
         return picture.crop((0, tall - 2340, 1080, tall))
     return picture
