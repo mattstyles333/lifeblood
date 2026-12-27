@@ -88,6 +88,8 @@ pub struct LookSlice {
     pub explored: bool = false
     /// The scene's picture of `theme` is on screen. Until it is, a stage look shows its own ground over the scene.
     pub drawn: bool = true
+    /// Voyage is seen from the pilot's seat.
+    pub seat: bool = false
 }
 
 /// One fact of the owner's day; a tap on it opens `to`: "health" or "limit".

@@ -68,7 +68,7 @@ priv fn short(line: str) -> str {
     out
 }
 
-priv fn date_words(c: next.Ctx) -> str {
+pub fn date_words(c: next.Ctx) -> str {
     let said = short(c.model.line)
     match c.model.home.ringer {
         "vibrate" => "${said} · Vibrate"

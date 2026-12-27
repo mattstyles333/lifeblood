@@ -135,6 +135,8 @@ internal data class LookSlice(
     val explored: Boolean = false,
     /** The scene's picture of [theme] is on screen. A stage look shows its own ground until it is. */
     val drawn: Boolean = false,
+    /** Voyage is seen from the pilot's seat. */
+    val seat: Boolean = false,
 )
 
 @Serializable
