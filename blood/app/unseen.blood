@@ -5,9 +5,13 @@
 namespace next
 
 /// Run before a tick asks std.ui what it needs, and again once the tick's frame is laid out.
-fn hold_unseen(mut w: ui.Scene<Msg>, finger: bool) {
-    let still = !finger && !w.motion.busy(w.now_ns) && !w.eph.scroll_busy(w.now_ns) && !w.slab.v.springs.moving
+fn hold_unseen(mut w: ui.Scene<Msg>, finger: bool, mut scrolls: u64) {
+    // A frame that something has asked for, or a list that has been scrolled, is drawn with every stroke moving, so
+    // that a line coming into view is already at its place in that frame.
+    let still = !finger && w.pending is .Idle && w.eph.scroll_clock == scrolls
+        && !w.motion.busy(w.now_ns) && !w.eph.scroll_busy(w.now_ns) && !w.slab.v.springs.moving
         && w.slab.shown.lives.len() == w.slab.v.decl.canvases.len()
+    scrolls = w.eph.scroll_clock
     for i in 0..w.slab.v.decl.canvases.len() {
         let rec = w.slab.v.decl.canvases[i]
         let drifts = false
