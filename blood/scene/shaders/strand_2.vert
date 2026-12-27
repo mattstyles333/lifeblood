@@ -1,6 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#include "strand_shape.glsl"
+#include "strand.glsl"
 // Fine rain lying on the page beside it: small still drops, a few of them new now and then.
 layout(location = 0) out vec3 at; // across the drop -1..1, how much of it there is
 
@@ -11,13 +11,10 @@ void main() {
     float i = float(gl_InstanceIndex);
     float age = TIME * (0.05 + 0.03 * dice(i)) + dice(i + 7.0);
     float born = floor(age);
-    float u = 0.3 + 7.4 * dice(i * 3.1 + born * 1.7);
+    float u = 0.3 + 8.4 * dice(i * 3.1 + born * 1.7);
     int k = int(u);
-    vec3 a, b, c;
-    strand_piece(k, a, b, c);
-    float t = u - float(k), v = 1.0 - t;
-    vec3 p = v * v * a + 2.0 * v * t * b + t * t * c;
-    vec2 d = v * (b.xy - a.xy) + t * (c.xy - b.xy);
+    vec4 dv, ddv, p = strand_at(k, u - float(k), dv, ddv);
+    vec2 d = dv.xy;
     vec2 side = normalize(vec2(d.y, -d.x));
     float way = dice(i * 5.3 + born) > 0.5 ? 1.0 : -1.0;
     vec2 q = p.xy + side * way * (p.z * 1.15 + 0.008 + 0.075 * pow(dice(i * 9.7 + born), 2.0));

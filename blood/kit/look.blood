@@ -3,31 +3,28 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
-pub enum Stage { Plain, Strand, Cast, World, Voyage }
+pub enum Stage { Plain, Strand, Cast, World, Voyage, Place }
 
-/// The themes Settings, double tap and `auto` may use, in the order double tap goes round. A theme joins in the merge
-/// that finishes it, here and in `READY` in the shell's `Services.kt`: change both together.
-pub const READY: [Theme; 7] = [.Strand, .Cast, .World, .Voyage, .Glass, .Signal, .Land]
-
-pub fn is_ready(theme: Theme) -> bool {
-    for t in READY { if t == theme { return true } }
-    false
-}
+/// Whether Settings, double tap and `auto` may use `theme`: its row in themes.blood says.
+pub fn is_ready(theme: Theme) -> bool { theme_info(theme).ready }
 
 /// "Day and night" is offered once both of its halves are ready.
 pub fn auto_ready() -> bool { is_ready(.Strand) && is_ready(.Cast) }
 
 /// The next ready theme after `theme`; the first one when `theme` is not ready.
 pub fn next_ready(theme: Theme) -> Theme {
-    let found: Theme = READY[0u64]
+    let found: Theme = .Strand
+    let first = true
     let take = false
-    for t in READY {
-        if take { return t }
-        if t == theme { take = true }
+    for r in THEMES {
+        if !r.ready { continue }
+        if take { return r.theme }
+        if first { found = r.theme; first = false }
+        if r.theme == theme { take = true }
     }
     found
 }
@@ -59,9 +56,12 @@ pub struct Look {
     /// The one filled button, and the words on it. `accent` is for words and marks on the ground.
     fill: ui.Color
     on_fill: ui.Color
-    /// The composition, and whether the ground is light.
+    /// The composition. Every look's words are light on a dark ground, by day too.
     stage: Stage = .Plain
-    light: bool = false
+    /// It has a day version of its own: the scene is then told the day (`ThemeRow.days`).
+    days: bool = false
+    /// Where a `.Place` stage puts things.
+    at: Place = Place {}
     // Shape and space, in points.
     corner_panel: f32
     corner_control: f32
@@ -124,23 +124,17 @@ pub struct Look {
 
 /// The look of `theme` at `hour`, 0 to 24. Land takes its colours from the hour, Glass its accent.
 @budget(max_heap_allocs: 0)
-pub fn Look.of(theme: Theme, hour: f32) -> Look {
+pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
     match theme {
         .Signal => signal()
         .Land => land(day_hour(hour))
         .Glass => glass(day_hour(hour))
-        .Strand => strand()
+        .Strand => strand(day)
         .Cast => cast()
-        .World => world(night(hour))
+        .World => world()
         .Voyage => voyage()
+        _ => place(theme_info(theme), day)
     }
-}
-
-/// Whether the Workshop wears its lamp-lit colours: 19:00 to 07:00.
-@budget(max_heap_allocs: 0)
-pub fn night(hour: f32) -> bool {
-    let h = day_hour(hour)
-    h < 7.0 || h >= 19.0
 }
 
 /// Takes Android's text size curve, as `EV_TEXT_SCALE` brings it. Anything else leaves sizes as they are.
@@ -276,14 +270,18 @@ priv fn glass(hour: f32) -> Look {
     }
 }
 
-/// One red strand on paper: viscous and heavy, it never bounces.
+/// One red strand of poured resin on black: viscous and heavy, it never bounces. By `day` the same place with daylight
+/// in it, its ground a deep oxblood; the words stay ivory.
 @budget(max_heap_allocs: 0)
-priv fn strand() -> Look {
+priv fn strand(day: bool) -> Look {
+    let ink = rgb(0xFBF2E0)
+    let ground = if day { rgb(0x17070A) } else { rgb(0x000000) }
     Look {
-        ground: rgb(0xF3F1EC), ink: rgb(0x111010), soft: rgb(0x5F5A54)
-        accent: rgb(0xD20F26), fill: rgb(0xD20F26), on_fill: rgb(0xFFFFFF), live: rgb(0x111010), fail: rgb(0x8A4B00)
-        panel: rgb(0xF3F1EC, 0.97), edge: rgb(0x111010, 0.14)
-        stage: .Strand, light: true
+        ground, ink, soft: rgb(0xC4B6A6)
+        accent: rgb(0xFF4A55), fill: rgb(0xD10F1D), on_fill: rgb(0xFFF6E8), live: ink, fail: rgb(0xFFB454)
+        panel: if day { rgb(0x200B0E, 0.97) } else { rgb(0x0E0909, 0.97) }, edge: ink.with_alpha(0.14)
+        stage: .Strand
+        days: true
         corner_panel: 20.0, corner_control: 14.0, gap: 14.0, page_pad: 24.0
         display: Type { face: STRAND_STRONG, size: 88.0, line: 1.0, tracking: -0.04 }
         title: Type { face: STRAND_STRONG, size: 24.0, line: 1.2, tracking: -0.015 }
@@ -295,6 +293,18 @@ priv fn strand() -> Look {
         edge_w: 0.34, edge_top: 0.0, mist: 0.0, wash: 0.060, dots: 0.0, rule: 1.0, underline: 1.0
         press_scale: 0.022, press_edge: 0.5, sweep: 0.0, give: 0.0, rise: 14.0, grow: 0.0, from_touch: 1.0
     }
+}
+
+/// A theme without colours of its own: Cast's words and motion on its row's ground, which by day is the day's where it
+/// has a day version.
+@budget(max_heap_allocs: 0)
+priv fn place(of: ThemeRow, day: bool) -> Look {
+    let l = cast()
+    l.ground = rgb(if day && of.days { of.day_ground } else { of.ground })
+    l.stage = of.stage
+    l.days = of.days
+    l.at = of.at
+    l
 }
 
 /// A red sculpture in a dark room: slow and weighty, with a small settle.
@@ -318,16 +328,16 @@ priv fn cast() -> Look {
     }
 }
 
-/// Bloody's workshop, porcelain by day and lamp-lit by night: mechanical and exact, with a soft stop.
+/// Bloody's workshop in its lamp-lit colours, by day too: mechanical and exact, with a soft stop.
 @budget(max_heap_allocs: 0)
-priv fn world(dark: bool) -> Look {
-    let ink = if dark { rgb(0xF4EFE8) } else { rgb(0x171514) }
+priv fn world() -> Look {
+    let ink = rgb(0xF4EFE8)
     Look {
-        ground: if dark { rgb(0x1A1715) } else { rgb(0xE9E6E0) }, ink, soft: if dark { rgb(0xB8AFA6) } else { rgb(0x5E5852) }
-        accent: if dark { rgb(0xFF4A5C) } else { rgb(0xB80D21) }, fill: rgb(0xE1122B), on_fill: rgb(0xFFFFFF)
-        live: ink, fail: if dark { rgb(0xFFB454) } else { rgb(0x8A4B00) }
-        panel: if dark { rgb(0x221E1B, 0.96) } else { rgb(0xF4F2EE, 0.97) }, edge: ink.with_alpha(0.14)
-        stage: .World, light: !dark
+        ground: rgb(0x1A1715), ink, soft: rgb(0xB8AFA6)
+        accent: rgb(0xFF4A5C), fill: rgb(0xE1122B), on_fill: rgb(0xFFFFFF)
+        live: ink, fail: rgb(0xFFB454)
+        panel: rgb(0x221E1B, 0.96), edge: ink.with_alpha(0.14)
+        stage: .World
         corner_panel: 16.0, corner_control: 12.0, gap: 12.0, page_pad: 22.0
         display: Type { face: WORLD_STRONG, size: 84.0, line: 1.0, tracking: -0.02 }
         title: Type { face: WORLD_STRONG, size: 23.0, line: 1.25, tracking: -0.005 }

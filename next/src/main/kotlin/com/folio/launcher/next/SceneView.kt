@@ -30,11 +30,13 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var day = 0.5f
     private var calm = true
     private var kind = 1
-    private var ground = Theme.SIGNAL.ground(night = false)
+    private var ground = Theme.SIGNAL.ground(day = false)
     private var panels = FloatArray(0)
     private var agents = 0
+    private var year = 0
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
+    private var ambience: FloatArray? = null
 
     /** Between the activity's onStart and onStop, with the screen on. */
     var onScreen = false
@@ -64,7 +66,9 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
             it.kind(kind, ground)
             it.panels(panels)
             it.agents(agents)
+            it.year(year)
             it.pet(petInput, petPlace)
+            ambience?.let(it::ambience)
             it.state(day, calm)
         }
         context.getSystemService(PowerManager::class.java)?.addThermalStatusListener(context.mainExecutor, thermal)
@@ -124,10 +128,15 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         loop?.state(day, calm)
     }
 
-    fun show(theme: Theme, night: Boolean) {
+    fun show(theme: Theme, day: Boolean) {
         kind = theme.scene
-        ground = theme.ground(night)
+        ground = theme.ground(day)
         loop?.kind(kind, ground)
+    }
+
+    fun year(word: Int) {
+        year = word
+        loop?.year(word)
     }
 
     fun agents(count: Int) {
@@ -139,6 +148,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
         petInput = input
         petPlace = place
         loop?.pet(input, place)
+    }
+
+    fun ambience(values: FloatArray) {
+        ambience = values
+        loop?.ambience(values)
     }
 
     fun panels(values: FloatArray) {

@@ -211,6 +211,12 @@ fn inks_for(t: Theme) -> Inks {
     }
 }
 
+fn inks_of(state: State) -> Inks {
+    let k = inks_for(state.theme)
+    year_inks(mut k, state.year)
+    k
+}
+
 fn Inks.toward(a: Inks, b: Inks, t: f32) -> Inks {
     Inks {
         night: a.night.lerp(b.night, t)
@@ -229,7 +235,7 @@ fn Signal.advance(mut s: Signal, state: State, dt: f32) {
         s.phases[at] += speed * dt
         if s.phases[at] >= std.f32.TAU { s.phases[at] -= std.f32.TAU }
     }
-    s.inks = s.inks.toward(inks_for(state.theme), 1.0 - (-(dt * 3.0)).exp())
+    s.inks = s.inks.toward(inks_of(state), 1.0 - (-(dt * 3.0)).exp())
     for ring in mut s.rings {
         if ring.size > 0.0 {
             ring.age += dt
@@ -261,7 +267,7 @@ fn Signal.advance(mut s: Signal, state: State, dt: f32) {
 
 /// Signal is about to be shown again after another scene.
 fn Signal.enter(mut s: Signal, state: State) {
-    s.inks = inks_for(state.theme)
+    s.inks = inks_of(state)
     s.rings = [Ring {}; 4]
 }
 
@@ -270,7 +276,7 @@ fn Signal.settle(mut s: Signal, state: State) {
     let fresh = Signal.new()
     s.phases = fresh.phases
     s.rings = fresh.rings
-    s.inks = inks_for(state.theme)
+    s.inks = inks_of(state)
     for i in 0..PULSES {
         let on = i < state.agents
         s.pulses[i.to_u64()] = Pulse {

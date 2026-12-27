@@ -82,7 +82,6 @@ typedef struct PetShot {
     bool suit; // the suit is worn: `mech` has it, and `him` is the pet as he stands outside it while climbing in
     bool cheap;
     bool roams; // shown at a place where his feet move: his ground is made for the whole window
-    bool crab; // Oxide has many parts, so they and his shell are drawn on coarser grids
     bool on[SCENE_KINDS];
     VkRect2D box[SCENE_KINDS];
     VkRect2D ground_box;          // only with `on[SCENE_LAND]`
@@ -209,7 +208,7 @@ typedef struct PetGpu {
     VkDescriptorPool descriptors;
     VkPipeline pipeline;
     VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
-    Buffer indices[4][4];                   // the grids, full and cheap; then Oxide's
+    Buffer indices[2][4];                   // the grids, full and cheap
     Buffer blocks[SLOTS];
     VkDescriptorSet sets[SLOTS][PET_PICTURES];
     VkDescriptorSet pictures[PET_PICTURES];

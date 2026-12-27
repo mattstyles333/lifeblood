@@ -13,9 +13,9 @@ Opagent's living wallpaper: a 3D scene with its own surface, meant to sit under 
 - Blood owns the world: mesh, points, camera, light, motion, the hand-over (`handover.blood`), and whether a frame is due.
   `world.blood` calls the file of each scene. It is functions over a `World` that the host keeps, with no globals and no allocation.
 - `library.blood` exports the C interface and passes each call to the host.
-- `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws the pet: Bloody, Gimbal (`pet_gimbal.blood`) or Oxide (`pet_oxide.blood`), by `PetInput.kind`; a number with no shape draws nothing.
+- `host/` is C and Vulkan. `scene.c` holds the lock, the window and recovery; `device.c` and `targets.c` draw, and `pet.c` draws the pet, Bloody (`pet.blood`, `pet_body.blood`); a `PetInput.kind` other than 0 draws nothing. His size on screen is set in `../app/pet.blood`.
   `PetInput.feel` colours idle, work and done: 1 dizzy, 2 sleepy, 3 lively, 4 trained (`pet_feel` in `pet.blood`); needing
-  you, offline and asleep win over it. The sweatband gives way to the December hat and to snow.
+  you, offline and asleep win over it. The sweatband gives way to snow.
 - `shaders/` is GLSL. `host/<kind>_spv.h` is made from it and committed, so a build needs no shader compiler.
 
 To change Signal, edit `signal.blood` (waves, camera, paths of the pulses, colours) and `shaders/signal.*`, `pulse.*`. For
@@ -36,6 +36,25 @@ sixteenth, blurred there, and drawn back through each panel's rounded shape, sof
 as bright. Over a light picture (`StageFrame.paper`: Strand, and Workshop by day, mixed along a hand-over)
 it does not darken, which would give grey: the picture is softened and drawn in towards its ground, a colour the scene gives (`StageFrame.ground`).
 Only the part under the panels is blurred. Without panels a frame goes straight to the window as before.
+
+## What a theme is told
+
+All of it is in the shared block (`shaders/stage.glsl`, `Shared` in `stage.blood`) and in `Boards`, sprung, so no kind
+tracks anything itself. A calm still takes each value at once.
+
+| Word | Shader | Blood (`Boards`, `State`) |
+|---|---|---|
+| Battery level 0..1, 0 while not known | `f.power.x` | `b.power[0].x` |
+| Charging 0..1, eased | `f.power.y` | `b.power[1].x` |
+| Agents working, 0 to 8 | `f.counts.y` | `state.agents` (each working thing on screen is also a mark of kind 2) |
+| Something needs you 0..1 | `f.mood.x` | `b.needs.x` |
+| Light or dark: day 0 to night 1 | `f.who.w` (2 is the screen saver) | `b.dusk.x` |
+| Home page position | `f.mood.y` | `state.page` |
+| Tilt or finger, -1..1 | `f.mood.zw` | `state.pointer_x`, `pointer_y` |
+| The minute's change | `f.digits`: now, before, progress 0..1; `time_distance` blends | `b.digits`, `b.before`, `b.blend` |
+
+`f.who.w` follows "Light and dark" only for a look whose row has `days: true` (`../kit/themes.blood`); every other look is
+told night.
 
 ## The stages: Strand, Cast and Workshop
 
@@ -73,32 +92,60 @@ field of it (see `tools/render.c`), and `tools/look_sheet.sh <kind>` draws one s
 
 ### Strand
 
-One liquid, not a mesh. `strand.blood` decides where the ribbon runs: ten control points per view (eight quadratic
-pieces), kept off the marks' boxes by solving for the path that bends least (the coming lines as one box, so they make
-one bend), then blended between views and breathed. On Home it runs from under the pet in one wide curve to the left and
-out through the left edge between 0.60 and 0.80 of the height; that lower half is not moved for words, which have the right side. It
-never ends in view, and nothing grows from it. A coming line, and a question where the pet doesn't ask, has one loose drop
-of 28 pt, 28 pt before its words (`drop_of`). Gimbal and Oxide stand on it as Bloody does, without the swell. On Sessions
-it has one width. When the pet is told to hide, the host keeps his last place and eases his room away over 0.6 s
-(`StagePet.room`, `at_*`). The shaders draw it in two passes:
+One poured ribbon, not a mesh. `strand.blood` says where it runs, how wide its flat face is and how it turns: ten points
+per view, made into the twelve control points of a cubic B-spline (nine pieces) with no bend tighter than the ribbon is
+wide, blended between views and breathed. On Home it comes in at the top right, crosses the end of the time's last
+figure, bends out and back, and makes a shelf under the pet's feet; with a dock it leaves at the left edge above the page
+marks, without one it runs out at the foot. It stays left of the column of words. On Sessions it keeps off the rows at one
+even width, with one loose drop before each coming line or question (`drop_of`). It never ends in view.
 
-- `strand_1`, half size: tiles (12 × 26, only those near a piece) write the signed distance to the liquid (16 bits over two
-  bytes) and its thickness. The strand and the swell round the pet are joined by a smooth minimum, so there are no seams.
-- `strand_0`, full size: outline, round cross-section, coat, beads, shadow, red bounce, and the time (dimmed and bent where
-  it passes behind). The field is filtered by hand with `textureGather`: hardware filtering rounds each byte and makes the
-  highlights ripple.
+**The Home path never jumps.** When the figures, the words or the dock change, each point goes to its new place on a slow
+spring kept in `Strand` (`STRAND_EASE`, 0.7 s, no overshoot). The two points he stands on are eased from his feet, so the
+shelf goes with him. The first picture, a return from another look, a resize and calm mode take the path where it is
+going at once. The sun's cut behind the words fades and moves the same way (`own[13].zw`). The shaders draw it:
+
+- `strand_0`: the page (black by night; oxblood with a window's sun by day) and, on Sessions, the loose drops.
+- `strand_1`: one strip about the curve, drawn twice: its shadow on the wall, then the resin, with the time dimmed where
+  it passes behind, and the pet's shadow and red reflection.
 - `strand_2`: rain drops, only when it rains.
+- `strand_3`: the bedside screen saver (`bedside.blood`).
 
-Cost at 1080 × 2340: the half pass shades at most 540 × 1170 pixels, each against the pieces its tile names. The full
-pass reads 4 gathers for bare page, 8 where the shadow can fall, and 12 on the lacquer (4 more atlas samples over the
-time). No multisampling, no mesh, no baked texture. Not measured on a phone.
+No multisampling, no mesh, no baked texture. Not measured on a phone.
 
 The figures are Bricolage Grotesque at `wght=800 opsz=12 wdth=84`: the full width makes them shorter than the design at
 the same measure.
 
+## How to add a theme
+
+The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
+below is the wire name. Paths are under `blood/`.
+
+1. **Row**, `kit/themes.blood`: check `title`, `about`, `group`, `ground` and `day_ground`. `stage: .Place` wears the
+   shared Home (`app/home_place.blood`); move things with `at: Place { clock_foot: 0.4 }` in the row. A new row also needs
+   an arm in `enum Theme` (`kit/look.blood`), a longer `THEMES` and `TILES` (`app/settings.blood`), its `SCENE_` constant
+   (`scene/host/scene.h`) and its constant in `scene/world.blood` (with the top kind in `world.blood` and `themes.blood`).
+   Keep one row on one line: the Kotlin list is made from it, and a row it can't read fails the build.
+2. **Scene**, `scene/<kind>.blood`: a struct with `new()`, `advance`, `settle`, `touch`, `frame`, and `<kind>_plan`,
+   `_mesh`, `_bake` (table above).
+3. **Dispatch**: its state as a field of `World` (`scene/world.blood`), then one arm in each function of
+   `scene/themes.blood`. Nothing else in `world.blood` or `stage.blood`.
+4. **Shaders**: `scene/shaders/<kind>_0.vert` and `.frag` (up to `_3`), including `stage.glsl`; then
+   `scene/tools/shaders.sh <kind>`. Never edit `host/<kind>_spv.h`.
+5. **Digits**: `scene/tools/digits.py FONT <kind>` writes `scene/host/digits_<kind>.h`; keep the font's licence in
+   `shaders/<kind>-OFL.txt`.
+6. **Host row**, `scene/host/stage.c`: include both headers and add `ROW(SCENE_<KIND>, SHADERS_<KIND>, <KIND>),`. A kind
+   without a row is never built. Baked art: there is no shared loader yet (Clockwork's `host/baked.c` comes with it).
+7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
+   build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
+8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
+
+It is told everything in "What a theme is told" above; calm holds it still (`settle` must draw a whole still picture),
+and no frame may allocate. `days: true` means you draw a day version: the same place by day, ground still under 25 %
+luminance, ivory words. Splash: `next/.../Services.kt` keeps the manifest's dark one unless you add a case.
+
 ## Cast time
 
-The time as four hollow digits of thick glass in two rows, part filled with red liquid, on a dark floor under one window.
+The time on one line, four hollow digits of thick glass with two drops of it for the colon, part filled with red liquid, on a dark floor under one window.
 `cast.blood` moves and lays it out; `shaders/cast.glsl` (places, the bake), `cast_1.frag` (the room) and `cast_0.frag`
 (glass and liquid) draw it. No mesh, no ray march at run time: each digit, and a capsule, is rendered once as a hollow
 round-section glass solid, and the shader reads back what a ray through it did (mirrored window and rim light at two
@@ -129,6 +176,66 @@ wall once and, under the surface, the bake once more; a changing digit doubles t
 before it, and the GPU holds 58 MB (was 42; budget 60). The stripped arm64 library grew from 0.48 to 1.60 MB
 gzipped. **Not measured on a phone.**
 
+## The year
+
+`OpagentSceneState.year` is one word made from the date alone (`next/Season.kt`): how far into spring, autumn and winter
+(blended over 14 days; summer is the remainder and changes nothing), and the day. `year.blood` turns it into changes to
+each look's own light, so 0 is the plain look to the byte and weather can be laid on top. No new pass, nothing on the pet.
+
+| Look | What the seasons move | Special days that show |
+| --- | --- | --- |
+| Land | the ground, woods, water and far tops; sun, sky and mist | Halloween: thick mist |
+| Signal | the colour of the field's points | each day has its own colour |
+| Glass | the three lamps round the glass | each day has its own lamps |
+| Cast | the light through the window, nothing else | Bonfire Night: orange firelight in the window |
+| Strand | wired (`own[14..15]`), not drawn | none drawn |
+| Workshop | wired, not drawn yet | none drawn |
+| Voyage | none | none |
+
+Land (`year_land` for light and air; `shaders/ground.frag` and `sky.frag` for the rest, from `Light.snow`, `turn`,
+`fresh`):
+
+- Winter: snow lies on what faces up, thin on steep ground, on ledges and drifts on rock; woods stand dark out of it,
+  the river is near black, the far tops are patched white. A low pale sun from the side; blue only in shadow.
+- Autumn: only the woods and patches of bracken turn; grass dries to straw. A low sun from the side, long shadows.
+- Spring: new green in the valley bottom only; higher up is still last year's.
+- Christmas, New Year, Easter, Bonfire Night and birthdays are left out of Land: none can be told from its season
+  without a colour filter.
+
+Cast's liquid is red on every day (red means "needs you") and its glass clear. Its other days are left out for the same
+reason. Frost on the glass was tried and left out: over the liquid it read as scum.
+
+For the dark looks of Strand and Workshop (`own[14].rgb` the light's change, `own[15].rgb` the material's, never a
+lifted black):
+
+- Strand: spring a brighter crimson under a faintly green light; autumn a russet lacquer in amber light; winter a wine
+  lacquer in cold light; Christmas and birthdays a thin gold thread along the edge (`own[14].w`).
+- Strand's other days: Halloween near-black plum, New Year old gold, Bonfire Night ember orange, Easter rose.
+- Workshop: spring fresh leaves; autumn turned leaves and a long dusk low in the window (`own[13]`); winter dull leaves
+  and snow banked in the window's corners (`own[14].w`); Halloween and Bonfire Night an orange glow low in the window.
+
+`build/render` takes `YEAR=spring,autumn,winter[,day]`.
+
+### Who owns which `own[]` slot
+
+Each stage's 256 bytes (`own[0..15]`) are its own. Only the year writes over another file's kind (`year_stage`,
+`year.blood`), after the kind's `frame`; weather and music reach the shaders in the shared block, and the suit
+(`mech.c`) has its own block. A kind that wants a slot takes a free one and adds it here.
+
+| slot | Strand (3) | Cast (4) | Workshop (5) | Voyage (6) |
+|---|---|---|---|---|
+| 0..3 | control points | the time's figures | anchors (0..2), machines shown (3) | planets, in pairs |
+| 4..6 | control points; `.w` his feet, height, room | 4 liquid levels, 5 liquid and floor, 6 finger, night, cloud | 4 run, 5 turned, 6 button and him | planets, in pairs |
+| 7 | control point | sky (`.x`), pulse, wet, bead rise | his feet and height | planets, in pairs |
+| 8..9 | control points | 8 the time's box, 9 Sessions' mark | free | planets, in pairs |
+| 10 | control points | views, there, unit | free | planets, in pairs |
+| 11 | control point | free | free | planets, in pairs |
+| 12 | time, his place across, feet, height | free | free | peel, working, road |
+| 13 | his room, who, the sun's cut and how much | free | **year** (window's low colour) | light, road |
+| 14 | **year** (paper's light, gold edge; not drawn) | **year** (window's light) | **year** (window's light, snow) | sun, dim |
+| 15 | **year** (lacquer; not drawn) | the colon | **year** (leaves) | the ship |
+
+
 ## Build
 
 ```sh
@@ -136,7 +243,7 @@ tools/build.sh android   # build/libopagent_scene.so, arm64
 tools/build.sh desk      # the same code for this machine, and build/render
 tools/shaders.sh         # after editing shaders/
 tools/pet.sh shaders     # after editing shaders/pet* or over*
-PET=2,0,0,0,1,0,0 build/render out.png   # with Bloody, busy (PET_WHO=1 Gimbal, 2 Oxide); see the top of tools/render.c
+PET=2,0,0,0,1,0,0 build/render out.png   # with Bloody, busy; see the top of tools/render.c
 build/render out.png 0.75 0.55   # time of day, where along the valley
 AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS, KIND, TO, PANELS, TOUCH, TILT, FRAMES and SWITCH
 LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley
@@ -225,3 +332,22 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
 - **Ship.** Ray marched, only where the ray meets a box round the hull; the pass in front of the pilot draws only the
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
+
+## Weather and music
+
+`opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
+or without. A shader reads them from the shared block (`shaders/stage.glsl`): `sky` = rain, snow, cloud, fog; `air` = sun,
+wind, music playing, its slow phase; `tune` = the artwork's colour (linear, luminance bounded) and how much of it. All are
+eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
+what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
+
+Cast uses all of them. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
+
+| Look | Rain | Snow, cloud, fog, sun | Music |
+| --- | --- | --- | --- |
+| Strand | beads strung on the strands, a drip at each sag | rime on top edges; light dimming in passes; far strands lost in mist; one hard rim light | the strands take the colour and carry a slow standing wave |
+| Workshop | wet sheen on the metal, runs down the window light | snow on ledges; passing shade; haze only in the lamp's beam; a hard bar of sun | the lamp takes the colour; slow parts turn at the tempo |
+| Glass | drops that stand and run on the sheets | frosted edges; dimmed light; misted lower sheets; a sharp caustic | the light inside the sheets takes the colour and travels slowly |
+| Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
+| Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
+| Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |

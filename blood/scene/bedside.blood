@@ -32,28 +32,6 @@ fn bedside_frame(kind: u32, mut out: StageFrame) {
     out.after = 1
 }
 
-/// Gimbal asleep lies flat and stacked, which in a still picture is a plain disc: here its arcs rest half tipped, each
-/// its own way, and it floats high enough to show over Workshop's bench and Strand's bowl.
-fn bedside_gimbal(kind: u32, mut out: PetFrame) {
-    let tip: [f32; 4] = [0.62, -0.50, 0.85, -0.40]
-    let turn: [f32; 4] = [-0.45, 0.30, -0.20, 0.45]
-    let arc: u64 = 0
-    for i in 0..64u64 {
-        if out.parts[i].kind == PET_ARC + 10.0 && arc < 4 && out.parts[i].br >= 0.04 {
-            out.parts[i].bz = tip[arc]
-            out.parts[i].sx = turn[arc]
-            arc += 1
-        }
-        // The lights on the middle arc's ends would now hang in the air.
-        if out.parts[i].kind == PET_BEAN + 10.0 && out.parts[i].gloss == 2.0 && out.parts[i].b > out.parts[i].r {
-            out.parts[i].ar = 0.0
-            out.parts[i].br = 0.0
-        }
-    }
-    let up: f32 = if kind == WORKSHOP { 0.80 } else if kind == STRAND { 0.30 } else { 0.0 }
-    out.ay += out.sy * up
-}
-
 /// Bloody's frame for the screen saver: the same pose, lit by the night of the look he sleeps in, and with no letters
 /// over his head. Only the still picture comes here; by day his light is `pet_light`'s.
 @export("scene_world_bedside_pet")
@@ -66,8 +44,6 @@ pub fn bedside_pet(kind: u32, mut out: PetFrame) -> u32 {
             out.parts[i].br = 0.0
         }
     }
-    // Only Gimbal has nothing on the egg's grid.
-    if out.eggs == 0 { bedside_gimbal(kind, mut out) }
     // One warm lamp from the side and next to no sky, so that he has a lit side and a dark one: in Workshop the lamp
     // stands up on the left, in Cast and Strand it is high on the right.
     let from: f32 = if kind == WORKSHOP { -0.90 } else { 0.90 }
