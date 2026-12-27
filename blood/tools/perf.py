@@ -5,6 +5,10 @@ Counts that don't move with the host's load: user-space instructions (perf stat)
 wrapped), syscalls (strace), GPU bytes, draw calls, uploaded bytes. `run wall ms` is the whole process (startup, warm-up,
 other measurements beside it): rough. `idle` is a full redraw of an unchanged page. Not seen: the Android renderer, the
 phone's GPU and compiler, Kotlin and Java, the GPU's own memory beyond what the scene allocates.
+
+Scene frames are measured after the idle step a phone runs while nothing moves (not in `first`). A row is the mean of
+--frames frames: work spread over many (Cast's kept picture, work done in slices) needs more than the default to show
+its share. With more frames the moving swipe is slower.
 """
 import argparse, concurrent.futures, fcntl, hashlib, itertools, json, os, pathlib, re, shutil, statistics, subprocess, sys, time, types, zipfile
 
@@ -12,7 +16,7 @@ TREE = pathlib.Path(__file__).resolve().parents[2]
 HOME = pathlib.Path.home()
 CLANG = os.environ.get("BLOOD_CC", str(HOME / ".local/opt/llvm-20/bin/clang"))
 LVP = "/usr/share/vulkan/icd.d/lvp_icd.json"
-FRAMES = 4          # scene frames measured
+FRAMES = 4          # scene frames measured, without --frames
 RUN = itertools.count()
 UI_FRAMES = 24      # interface frames measured
 SETTLE = 150        # interface draws before the measured ones
@@ -201,7 +205,8 @@ def counted(args, env, work, tag, syscalls):
 
 
 class Tree:
-    def __init__(self, tree, work, parts):
+    def __init__(self, tree, work, parts, frames):
+        self.frames = frames
         self.tree, self.work = tree, work
         work.mkdir(parents=True, exist_ok=True)
         # One run at a time in a work folder, from the build to the last row: they share every file in it.
@@ -215,13 +220,13 @@ class Tree:
 
     def scene_row(self, wire, mode, size, syscalls):
         kind, top, foot = self.themes[wire]
-        args = [self.scene, kind, mode, FRAMES, size, top, foot]
+        args = [self.scene, kind, mode, self.frames, size, top, foot]
         try:
             got = counted(args, scene_env(), self.work, f"{wire}-{mode}-{size}", syscalls)
         except SystemExit as why: # a theme this tree can't draw: its cells stay empty
             print(why, file=sys.stderr)
             return {}
-        per = 1 if mode == "first" else FRAMES
+        per = 1 if mode == "first" else self.frames
         out = {"instructions": got["instructions"] / per, "allocs": got["allocs"] / per, "alloc bytes": got["bytes"] / per,
                "gpu bytes": got["gpu"], "run wall ms": got["wall"] * 1000}
         if mode == "first":
@@ -328,6 +333,7 @@ def main():
     p.add_argument("--base", help="another tree to measure as `before`")
     p.add_argument("--work", help="where this tree's desk builds go (default /tmp/opencode/perf/<hash of the tree>)")
     p.add_argument("--base-work", help="the same for --base")
+    p.add_argument("--frames", type=int, default=FRAMES, help=f"scene frames measured in each row (default {FRAMES})")
     p.add_argument("--repeat", type=int, default=1, help="runs of each row; medians, and their spread as noise")
     p.add_argument("--jobs", type=int, default=8, help="measurements at once: instructions don't care")
     p.add_argument("--look", default="strand", help="the theme the interface rows wear")
@@ -336,6 +342,8 @@ def main():
     p.add_argument("--apk", help="sizes of this APK too")
     p.add_argument("--base-apk")
     o = p.parse_args()
+    if o.frames < 1:
+        p.error("--frames must be at least 1")
     where = lambda tree: pathlib.Path("/tmp/opencode/perf") / short(tree)
     tree = pathlib.Path(o.tree).resolve()
     trees = [(tree, pathlib.Path(o.work or where(tree)).resolve(), o.apk)]
@@ -355,7 +363,7 @@ def main():
     parts = (["scene"] if looks else []) + (["ui"] if cases else [])
     if len({work for _, work, _ in trees}) != len(trees):
         p.error("--work and --base-work must differ")
-    built = [Tree(tree, work, parts) for tree, work, _ in trees]
+    built = [Tree(tree, work, parts, o.frames) for tree, work, _ in trees]
     calls = not o.no_syscalls
 
     jobs = []
@@ -381,7 +389,7 @@ def main():
     last = len(built) - 1
     pair = lambda *key: (got.get((last, *key), []), got.get((0, *key), []) if o.base else None)
     print(f"tree {sh(['git', '-C', tree, 'describe', '--always', '--dirty', '--tags']).strip()}"
-          + (f", before {o.base}" if o.base else "") + f"; repeats {o.repeat}")
+          + (f", before {o.base}" if o.base else "") + f"; repeats {o.repeat}" + (f"; scene frames {o.frames}" if looks else ""))
     if looks:
         heads = {"first": ("First frame", ["instructions", "peak rss", "gpu bytes", "allocs", "alloc bytes", "syscalls", "run wall ms"]),
                  "moving": ("Moving frame (per frame)", ["instructions", "allocs", "alloc bytes", "syscalls", "run wall ms"]),
