@@ -95,6 +95,7 @@ vec3 sky_at(vec2 p) {
 vec4 range_at(vec2 p) {
     if (p.x < 0.0 || p.x > 1080.0 || p.y < 0.0 || p.y > HORIZON + 3.0) return vec4(0.0);
     vec4 t = textureLod(baked, p / ATLAS, 0.0);
+    if (t.a <= 0.0) return vec4(0.0); // clear sky: the air before nothing is not worked out
     vec3 c = t.r * pick(vec3(46, 58, 84), vec3(24, 34, 58), vec3(128, 150, 178))
            + t.g * pick(vec3(150, 84, 56), vec3(30, 42, 68), vec3(180, 178, 170));
     float haze = clamp(t.b * 1.5 + 0.08 + 0.45 * exp(-abs(p.x - SUN_X) / 300.0), 0.0, 0.82);

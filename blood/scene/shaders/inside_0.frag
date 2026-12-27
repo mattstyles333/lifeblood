@@ -13,6 +13,10 @@ layout(location = 0) out vec4 colour;
 layout(location = 0) flat in uvec4 route[11];     // the head's place, the route's length, the pads it starts and ends at
 layout(location = 11) flat in uvec4 route_box[3];  // a signal a component: where its head's light can fall
 
+// True in the pipeline the host draws with while the board is quiet (`inside_quiet` in host/stage.c, the same test as
+// `signals` returns early on): the signals are compiled out, and with them most of the registers.
+layout(constant_id = 0) const bool QUIET = false;
+
 const vec2 ATLAS = vec2(2160.0, 4720.0);
 const float DAY_Y = 3280.0; // the day's own light; the rest of the atlas is shared
 const vec2 ART = vec2(1080.0, 1440.0);
@@ -154,6 +158,7 @@ float box_in(vec2 p, vec4 box) { // distance inside a box, below zero outside
 // on whatever stands there.
 void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
     // most frames nothing runs, charges, plays or works: then the board has no light of its own to add
+    if (QUIET) return;
     int used = int(route_box[2].w);
     if (used == 0 && f.own[3].x <= 0.0 && f.own[3].z <= 0.0 && f.own[4].x <= 0.0 && f.own[4].y <= 0.0) return;
     vec4 way = texelFetch(baked, ivec2(vec2(1080.0, 1440.0) + clamp(texel(q), vec2(0.0), ART - 1.0)), 0);

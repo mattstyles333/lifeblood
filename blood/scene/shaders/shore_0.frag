@@ -1,5 +1,6 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_control_flow_attributes : require
 #include "stage.glsl"
 #include "shore_atlas.glsl"
 
@@ -31,6 +32,13 @@ float noise(vec2 p) {
     vec2 i = floor(p), k = fract(p);
     k = k * k * (3.0 - 2.0 * k);
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), k.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), k.x), k.y);
+}
+
+// noise(vec2(x, row)) for a whole row: the same value from the two hashes that count.
+float noise_row(float x, float row) {
+    float i = floor(x), k = fract(x);
+    k = k * k * (3.0 - 2.0 * k);
+    return mix(hash(vec2(i, row)), hash(vec2(i + 1.0, row)), k);
 }
 
 vec4 at(vec2 px) { return textureLod(baked, px / ATLAS, 0.0); }
@@ -144,15 +152,15 @@ float cycle_start(float n) { return n * CYCLE + 3.2 * hash(vec2(mod(n, 225.0), 5
 
 float lobes(float x, float n) {
     float k = mod(n, 225.0) * 17.3;
-    return 1.1 * (noise(vec2(x * 1.15 + k, 3.0)) - 0.5) + 0.45 * (noise(vec2(x * 3.3 + k, 9.0)) - 0.5)
-        + 0.13 * (noise(vec2(x * 11.0 + k, 1.0)) - 0.5);
+    return 1.1 * (noise_row(x * 1.15 + k, 3.0) - 0.5) + 0.45 * (noise_row(x * 3.3 + k, 9.0) - 0.5)
+        + 0.13 * (noise_row(x * 11.0 + k, 1.0) - 0.5);
 }
 
 float reach(float n) { return 4.80 + 0.40 * hash(vec2(mod(n, 225.0), 11.0)); }
 
 // The edge's distance at x (the beach is nearer than it), and the nearest it has been lately (the wet sand's edge).
 void wash(float x, out float edge, out float wet, out float dry_in) {
-    float t = TIME + 0.35 * noise(vec2(x * 0.8, 2.0));
+    float t = TIME + 0.35 * noise_row(x * 0.8, 2.0);
     float n = floor(t / CYCLE);
     if (t < cycle_start(n)) n -= 1.0;
     float u = (t - cycle_start(n)) / (cycle_start(n + 1.0) - cycle_start(n));
@@ -160,7 +168,7 @@ void wash(float x, out float edge, out float wet, out float dry_in) {
     float up = clamp(u / 0.30, 0.0, 1.0), back = clamp((u - 0.30) / 0.70, 0.0, 1.0);
     float to = reach(n);
     float line = u < 0.30 ? mix(REST, to, 1.0 - (1.0 - up) * (1.0 - up)) : mix(to, REST, pow(back, 1.3));
-    edge = max(line + shape * 0.62, 4.72 + 0.12 * noise(vec2(x * 4.0, 6.0))); // never over the figures
+    edge = max(line + shape * 0.62, 4.72 + 0.12 * noise_row(x * 4.0, 6.0)); // never over the figures
     float last = reach(n - 1.0) + lobes(x, n - 1.0) * 0.75;
     wet = u < 0.30 ? min(edge, mix(last, REST, u / 0.30 * 0.6)) : min(to + shape * 0.75, REST);
     dry_in = u < 0.30 ? 1.0 : 1.0 - 0.6 * back;
@@ -185,7 +193,7 @@ float tongue(vec2 g) {
     if (over <= 0.0) return 99.0;
     float run = age < 0.38 ? 1.0 - pow(1.0 - age / 0.38, 2.0) : 1.0 - smoothstep(0.48, 1.0, age);
     float tip = REST - (REST - 2.62) * run * (0.35 + 0.65 * sqrt(over));
-    return tip + 0.22 * (noise(vec2(g.x * 7.0, floor(f.own[4].x))) - 0.5) + 0.09 * (noise(vec2(g.x * 23.0, 4.0)) - 0.5);
+    return tip + 0.22 * (noise(vec2(g.x * 7.0, floor(f.own[4].x))) - 0.5) + 0.09 * (noise_row(g.x * 23.0, 4.0) - 0.5);
 }
 
 // ---- what is drawn
@@ -233,7 +241,7 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     float fl = flakes(p, envelope);
     spec += fl * (0.05 + 9.0 * envelope * envelope) * (1.0 - 0.75 * near) * (0.45 + 0.9 * clamp(0.5 + 2.5 * s.y, 0.0, 1.0));
     // long swells roll in: their faces are black, their backs take the light
-    float bend = 1.6 * noise(vec2(g.x * 0.23, g.y * 0.11)) + 0.5 * noise(vec2(g.x * 0.9, 4.0));
+    float bend = 1.6 * noise(vec2(g.x * 0.23, g.y * 0.11)) + 0.5 * noise_row(g.x * 0.9, 4.0);
     float swell = 0.62 * sin(g.y * 1.55 + 4.0 * bend + TIME * 0.55) + 0.38 * sin(g.y * 0.62 + g.x * 0.22 + 2.0 * bend + TIME * 0.31);
     float rough = noise(vec2(g.x * 2.2, g.y * 3.0 - TIME * 0.9)) - 0.5;
     float back = smoothstep(0.05, 0.75, swell + 0.9 * rough), far = fall(18.0, 34.0, g.y);
@@ -244,8 +252,8 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     spec += flakes(p * vec2(1.0, 1.7), 0.20) * back * back * 0.30 * far * (1.0 - 0.8 * max(DAY, SUN));
     c += vec3(0.86, 0.92, 1.02) * flakes(p * vec2(1.3, 2.1) + 57.0, 0.16) * back * back * 0.10 * far;
     // a crest that has broken, here and there along one swell
-    float crest = g.y - (10.2 + 1.3 * noise(vec2(g.x * 0.45, 2.0)) + 0.5 * noise(vec2(g.x * 1.9, 9.0)));
-    float broken = smoothstep(0.38, 0.62, noise(vec2(g.x * 0.62, 31.0)));
+    float crest = g.y - (10.2 + 1.3 * noise_row(g.x * 0.45, 2.0) + 0.5 * noise_row(g.x * 1.9, 9.0));
+    float broken = smoothstep(0.38, 0.62, noise_row(g.x * 0.62, 31.0));
     float white = smoothstep(-0.55, -0.02, crest) * fall(0.0, 0.10, crest) * broken
         * smoothstep(0.30, 0.75, noise(g * vec2(9.0, 5.0)) * 0.65 + noise(g * vec2(27.0, 11.0)) * 0.35);
     c = mix(c, key_colour() * (0.20 + 0.75 * lane(p.x, p.y)), white);
@@ -297,10 +305,13 @@ vec4 foam(vec2 g, float s, float lies, float shift, float light) {
 // Drawn in the picture's own pixels, so that it does not streak where the ground comes near.
 vec4 thin_lace(vec2 q, vec2 g, float s, float light) {
     float age = f.own[1].z;
-    vec2 w = q * vec2(1.6, 2.7) + 14.0 * (vec2(noise(q / 23.0), noise(q / 19.0 + 40.0)) - 0.5) + vec2(0.0, -60.0 * age);
-    float net = (1.0 - smoothstep(0.015, 0.11, tile(WAVE_AT, w).b)) * (0.30 + 0.70 * noise(q / 31.0));
-    float fine = (1.0 - smoothstep(0.01, 0.07, tile(WAVE_AT, w * 2.1 + 77.0).b)) * 0.45 * smoothstep(0.45, 0.8, noise(q / 53.0));
-    float lip = (1.0 - smoothstep(0.012, 0.06, s + 0.05 * (noise(g * vec2(17.0, 9.0)) - 0.5))) * (0.55 + 0.45 * noise(q / 6.0));
+    vec2 spots[6] = vec2[](q / 23.0, q / 19.0 + 40.0, q / 31.0, q / 53.0, g * vec2(17.0, 9.0), q / 6.0);
+    float n[6];
+    [[dont_unroll]] for (int i = 0; i < 6; i++) n[i] = noise(spots[i]);
+    vec2 w = q * vec2(1.6, 2.7) + 14.0 * (vec2(n[0], n[1]) - 0.5) + vec2(0.0, -60.0 * age);
+    float net = (1.0 - smoothstep(0.015, 0.11, tile(WAVE_AT, w).b)) * (0.30 + 0.70 * n[2]);
+    float fine = (1.0 - smoothstep(0.01, 0.07, tile(WAVE_AT, w * 2.1 + 77.0).b)) * 0.45 * smoothstep(0.45, 0.8, n[3]);
+    float lip = (1.0 - smoothstep(0.012, 0.06, s + 0.05 * (n[4] - 0.5))) * (0.55 + 0.45 * n[5]);
     float a = max(max(net, fine) * 0.78, lip * 0.9) * smoothstep(-0.02, 0.03, s) * (1.0 - 0.65 * smoothstep(0.52, 1.0, age));
     vec3 c = key_colour() * (0.42 + 0.45 * lip) * mix(0.30 + 1.50 * light, 1.0, max(DAY, SUN)) + sky_fill() * 1.2;
     return vec4(c, a);
@@ -461,7 +472,7 @@ void main() {
         float ax = g.x * FOCAL / g.y;
         float reached = ax + 60.0 * (noise(g * vec2(3.0, 1.0)) - 0.5);
         edge -= 0.62 * exp(-pow((reached - 505.0) / 105.0, 2.0)) + 0.30 * exp(-pow((reached + 300.0) / 75.0, 2.0))
-            + 0.07 * (noise(vec2(g.x * 6.0, 13.0)) - 0.5) - 0.04;
+            + 0.07 * (noise_row(g.x * 6.0, 13.0) - 0.5) - 0.04;
         float front = min(edge, minute);
 
         // ---- the beach
@@ -476,14 +487,20 @@ void main() {
             if (h > 0.985) c += key_colour() * smoothstep(0.985, 1.0, h) * (0.03 + 0.55 * L * L)
                 * (0.6 + 0.4 * sin(TIME * 1.7 + h * 900.0)) * (1.0 - 0.7 * DAY);
             // the figures and the colon; a changing one is smoothed away under its wave and pressed anew behind it
-            for (int i = 0; i < 4; i++) {
-                if (turning(i)) {
-                    bool after = f.own[1].z > 0.46;
-                    float gone = after ? 1.0 : 1.0 - smoothstep(0.22, 0.44, f.own[1].z);
-                    figure(c, q, i, digit_of(after ? f.own[4].x : f.own[4].y, i), gone);
-                } else figure(c, q, i, digit_of(f.own[4].x, i), 1.0);
+            // the figures and the colon; a changing one is smoothed away under its wave and pressed anew behind it. One
+            // call in a loop kept as a loop: unrolled, the compiler builds the figure nine times over.
+            if (q.y > BOXES[0].y && q.y < BOXES[0].y + SPRITE.y && q.x > BOXES[0].x && q.x < BOXES[3].x + SPRITE.x)
+            [[dont_unroll]] for (int i = 0; i < 5; i++) {
+                vec2 in_box = q - BOXES[i];
+                if (any(lessThan(in_box, vec2(0.5))) || any(greaterThan(in_box, SPRITE - 0.5))) continue;
+                float told = f.own[4].x, gone = 1.0;
+                if (turning(i) && f.own[1].z <= 0.46) {
+                    told = f.own[4].y;
+                    gone = 1.0 - smoothstep(0.22, 0.44, f.own[1].z);
+                }
+                int n = i < 4 ? digit_of(told, i) : digit_of(told, 0) < 0 && digit_of(told, 1) < 0 ? -1 : 0;
+                figure(c, q, i, n, gone);
             }
-            figure(c, q, 4, digit_of(f.own[4].x, 0) < 0 && digit_of(f.own[4].x, 1) < 0 ? -1 : 0, 1.0);
 
             // the moon on the wet sand: the path tracer's ripples and grains under a moon at 985, moved with the moon,
             // and nearer us a way of broken light on the water lying in the ripples
@@ -515,7 +532,7 @@ void main() {
             }
             float soaked = max(just, after) * (1.0 - pooled);
             // a thin sheet of water runs ahead of the foam: a mirror of the sky with a lobed, bright rim
-            float reach_on = 0.20 + 0.22 * noise(vec2(g.x * 2.3, 8.0 + floor(TIME / CYCLE))) + 0.07 * noise(vec2(g.x * 9.0, 2.0));
+            float reach_on = 0.20 + 0.22 * noise(vec2(g.x * 2.3, 8.0 + floor(TIME / CYCLE))) + 0.07 * noise_row(g.x * 9.0, 2.0);
             float ahead = front - g.y;
             float film = fall(reach_on - 0.04, reach_on, ahead);
             float wetted = max(soaked, film * (1.0 - pooled));
