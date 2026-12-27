@@ -1,12 +1,12 @@
 /// Volcano: black ropy lava at night, the time where the crust has broken open and the melt shows. This keeps the flow's
-/// clock and the minute's change; the look is `shaders/volcano*`, the crust is baked by `proto/volcano/bake.c`.
+/// clock and the minute's change; the look is `shaders/volcano*`, the crust is path-traced by `proto/volcano`.
 namespace scene
 
 /// Seconds for one minute to skin over and the next to break open.
 priv const VOLCANO_CHANGE: f32 = 1.5
-/// The baked maps: proto/volcano/bake.c writes them.
+/// The baked atlas: proto/volcano/pack.py writes it.
 priv const VOLCANO_TEX_W: u32 = 1080
-priv const VOLCANO_TEX_H: u32 = 2400
+priv const VOLCANO_TEX_H: u32 = 2656
 
 @repr(C)
 struct Volcano {
@@ -44,10 +44,9 @@ fn Volcano.settle(mut k: Volcano, state: State, b: Boards) {
 
 fn Volcano.touch(mut k: Volcano, aspect: f32, x: f32, y: f32) {}
 
-/// Pipeline 1 finds the melt's light at half size, pipeline 0 draws the picture.
+/// One draw over the picture and a small one over the pet.
 fn volcano_plan(mut p: Plan) {
     p.samples = 1
-    p.half_pipe = 2
     p.pipe[0] = Pipe { blend: BLEND_OVER }
     p.tex_w = VOLCANO_TEX_W
     p.tex_h = VOLCANO_TEX_H
@@ -66,7 +65,6 @@ fn Volcano.frame(k: Volcano, state: State, b: Boards, pet: Actor, mut out: Stage
     // Heat from the charge: the interface does not say it yet.
     out.own[1] = V4 { x: 0.5, y: std.num.min(state.agents, 5).to_f32(), z: calm }
     out.clear = rgb(0x000000, 1.0)
-    out.half = Draw { pipe: 1, first: 0, count: 3, instances: 1 }
     out.add(0, 0, 3, 1)
     out.add(0, 3, 3, 1)
     out.after = 1

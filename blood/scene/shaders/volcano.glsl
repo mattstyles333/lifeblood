@@ -1,41 +1,19 @@
-// Shared by Volcano's two passes: where the figures are cut in the crust, and where a pixel of the baked crust is in
-// space (the camera of proto/volcano/bake.c). Window places are in pixels of a 1080 wide picture ("art pixels").
+// Where the figures are cut in the crust, and what the baked atlas holds. Window places are in pixels of a 1080 wide picture ("art pixels").
 // own[0]: digits now, digits before (0xHHMM as numbers), how far the minute's change is (1.5 s), flow clock in seconds.
 // own[1]: heat 0..1 (charge), working agents, calm, spare.
 #include "stage.glsl"
 #include "volcano_glyphs.glsl"
 
-const float PITCH = 0.80, AWAY = 2.25, FOCAL = 2250.0, ANCHOR = 760.0;
 const float ART_H = 1600.0;
-const vec2 TEX = vec2(1080.0, 2400.0);
+const vec2 TEX = vec2(1080.0, 2656.0);
 
 float art_scale() { return 1080.0 / f.screen.x; }
 
-// ---- the camera
-vec3 cam_from() { return vec3(0.0, -AWAY * cos(PITCH), AWAY * sin(PITCH)); }
-// The ray of art pixel `p`, not of unit length.
-vec3 cam_ray(vec2 p) {
-    float a = (p.x - 540.0) / FOCAL, b = (p.y - ANCHOR) / FOCAL, c = cos(PITCH), s = sin(PITCH);
-    return vec3(a, c - s * b, -s - c * b);
+// ---- the baked atlas (proto/volcano/pack.py)
+// (night, blue hour, height) at an art pixel.
+vec3 rock_at(vec2 p) {
+    return textureLod(baked, clamp(p, vec2(0.5), vec2(1079.5, ART_H - 0.5)) / TEX, 0.0).rgb;
 }
-// Where the ray of `p` is at height `z`.
-vec3 world_at(vec2 p, float z) {
-    vec3 o = cam_from(), d = cam_ray(p);
-    return o + d * ((z - o.z) / d.z);
-}
-vec2 art_of(vec3 w) {
-    vec3 q = w - cam_from();
-    float c = cos(PITCH), s = sin(PITCH), along = q.y * c - q.z * s;
-    return vec2(540.0 + q.x / along * FOCAL, ANCHOR - (q.y * s + q.z * c) / along * FOCAL);
-}
-
-// ---- the baked maps
-// (height, plate number, big plate number, joint) at an art pixel.
-vec4 under(vec2 p) {
-    vec2 at = clamp(p * 0.5, vec2(0.5), vec2(539.5, ART_H * 0.5 - 0.5));
-    return textureLod(baked, (at + vec2(0.0, ART_H)) / TEX, 0.0);
-}
-float height_at(vec2 p) { return under(p).r * 0.35 - 0.10; }
 
 // ---- the figures
 // The time on one line: a figure's cell is `wide` art pixels and 1.25 of that tall, figures stand 0.75 of it apart.
@@ -66,7 +44,7 @@ float inside(Line l, int i, int digit, vec2 p) {
     if (digit > 9 || at.x < -0.09 || at.x > 1.09 || at.y < -0.14 || at.y > 1.39) return -60.0;
     vec2 cell = (at + vec2(0.1, 0.15)) / vec2(1.2, 1.55) * vec2(135.0, 200.0);
     vec2 texel = vec2(540.0, ART_H) + vec2(135.0, 200.0) * vec2(digit % 4, digit / 4) + cell;
-    return (textureLod(baked, texel / TEX, 0.0).r - 0.75) * 0.6 * l.wide;
+    return (textureLod(baked, texel / TEX, 0.0).g - 0.75) * 0.6 * l.wide;
 }
 Cut figure(Line l, int i, int digit, vec2 p) {
     vec2 at = (p - vec2(cell_left(l, i), l.top)) / l.wide;
