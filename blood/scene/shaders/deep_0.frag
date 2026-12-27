@@ -15,7 +15,8 @@ vec3 scan(int map, vec2 at) {
 
 vec4 rock() {
     vec3 p = v_at.xyz / 1.33; // in the pet's own heights of the other themes
-    if (p.y < -2.6) discard; // lost in the dark below
+    float deep = f.own[15].y > 0.5 ? 0.6 : 2.6; // a thin ledge under large words
+    if (p.y < -deep) discard; // lost in the dark below
     vec3 n = normalize(v_head.xyz);
     vec3 w = pow(abs(n), vec3(3.0));
     w /= w.x + w.y + w.z;
@@ -54,7 +55,7 @@ vec4 rock() {
     // His contact shadow.
     vec2 foot = vec2(p.x * 2.0, (p.y - 0.01) * 7.0);
     col *= 1.0 - 0.80 * exp(-dot(foot, foot));
-    col *= smoothstep(-2.6, -0.9, p.y);
+    col *= smoothstep(-deep, -0.35 * deep, p.y);
     // In focus where he stands; away from him the edges melt into the water.
     float near_ = exp(-dot(p.xz * vec2(0.8, 0.8), p.xz * vec2(0.8, 0.8)));
     float a = mix(smoothstep(-0.05, 0.45, dot(n, view)), 1.0, near_);

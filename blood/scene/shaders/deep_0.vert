@@ -98,7 +98,7 @@ void main() {
     int shift = 12 - 4 * place;
     int now = colon ? 10 : (int(f.own[14].x) >> shift) & 15, before = colon ? 10 : (int(f.own[14].y) >> shift) & 15;
     vec2 corner = colon ? vec2(1.23, place == 0 ? -0.17 : 0.17) : vec2(LEFT[place], 0.0);
-    float t = f.own[2].x, speed = 0.060 * (1.0 + 0.8 * f.own[2].y);
+    float t = f.own[15].z, speed = 0.060; // own[15].z runs faster with agents at work, so no fish jumps
     float delay = rnd2 * 0.34;
     float turned = f.own[3].x;
 

@@ -3,6 +3,7 @@
 //   own[2]  time, agents 0..1, needs you, how near the glass      own[3]  minute 0..1, daylight, touch age, swipe
 //   own[4..13] the chain behind the bell  own[14] time shown, time left, fish a figure, fish a dot
 //   own[15].x how much of it shows: less behind a page's words
+//   own[15].y 1 at large text  own[15].z how far the shoal has swum
 #include "stage.glsl"
 
 const float TAU = 6.28318531;

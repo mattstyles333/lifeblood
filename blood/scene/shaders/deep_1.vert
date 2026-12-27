@@ -140,4 +140,6 @@ void main() {
     v_uv = vec4(u, v, part, which);
     v_near = near;
     gl_Position = f.clip * vec4(p, 1.0);
+    // At large text the time stands higher: the nettle draws up, smaller, into the top of the screen.
+    if (f.own[15].y > 0.5) gl_Position.xy = (gl_Position.xy - vec2(0.4, 1.0) * gl_Position.w) * 0.55 + vec2(0.4, 1.0) * gl_Position.w;
 }
