@@ -49,6 +49,8 @@ private val MATERIALS = mapOf(
     "nixie" to Material(TICK, CLICK, Hit(LOW, 0.5f, 28), 0.85f, 70),
     // Ice: hard and short, a glassy tick that rings once, right away.
     "ice" to Material(TICK, CLICK, Hit(TICK, 0.45f, 9), 0.85f, 60),
+    // Iron onto a magnet: a small click and the second contact all but on top of it.
+    "filings" to Material(TICK, CLICK, Hit(TICK, 0.6f, 6), 0.85f, 55),
     // A drop taken and let go: a light tick and the soft swing after it.
     "web" to Material(TICK, LOW, Hit(LOW, 0.3f, 40), 0.6f, 80),
     // Damp moss and wet leaf: a soft give with nothing hard in it.

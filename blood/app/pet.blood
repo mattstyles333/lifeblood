@@ -168,12 +168,10 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             .Place => {
                 tall = f.c.look.at.pet_size * PET_TALL * f.c.height
                 top = next.home_place.at(f.c).pet_feet * f.c.height - tall
-                // On Nixie and Candles they stand on the instrument, which is as large as the time's box lets it be.
-                if next.home_place.seated(f.c.model.look.theme) {
-                    if next.home_place.seat(f.c, w) is .Some(seat) {
-                        tall = seat.tall
-                        top = seat.feet - tall
-                    }
+                // On Nixie's bar and Filings' magnet they stand on the picture, wherever the time's box puts it.
+                if next.home_place.seat(f.c, w) is .Some(seat) {
+                    tall = seat.tall
+                    top = seat.feet - tall
                 }
                 limit = foot.y
             }
@@ -218,7 +216,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     if f.c.model.pet.on && f.sheet == 0.0 && !f.travelling(w) && w.rect_of(within(.Home).child("home")) is .Some(_) {
         let at = f.c.width * 0.5
         if w.rect_of(pet_holder()) is .Some(r) { at = r.x + r.w * 0.5 }
-        if next.home_place.seated(f.c.model.look.theme) && f.c.look.stage is .Place {
+        if f.c.look.stage is .Place {
             if next.home_place.seat(f.c, w) is .Some(seat) { at = seat.across }
         }
         across = pet_inside(f.c, at, tall)
