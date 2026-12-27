@@ -100,7 +100,7 @@ class BedsideDream : DreamService() {
 /** One line under the time: an event's title may be cut short, what follows it never. */
 private class Line(val rest: String, val title: String = "", val drop: Int = 0)
 
-private class Words(val time: String, val lines: List<Line>)
+private class Words(val time: String, val lines: List<Line>, val look: Theme)
 
 /** Where things stand, as parts of the window: the pet's feet, height and x; the clock's box; the words' corners. */
 private class Plan(
@@ -160,8 +160,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     // The worker's own: what the picture it last drew was drawn from.
     private var drawnFrom = ""
 
-    /** A still that could not be drawn is not tried again until the screen saver next starts. */
-    private var failed = false
+    /** A look whose still could not be drawn is not tried again until the screen saver next starts. */
+    private val failed = HashSet<Theme>()
     private var drawn: Bitmap? = null
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
     private val faces = HashMap<Theme, Faces>()
@@ -199,8 +199,15 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     fun stop() {
         val running = thread ?: return
         thread = null
-        worker?.removeCallbacksAndMessages(null)
+        val on = worker
+        on?.removeCallbacksAndMessages(null)
         worker = null
+        // The pictures go now, not with the view: a few tens of megabytes.
+        on?.post {
+            drawn = null
+            drawnFrom = ""
+        }
+        picture = null
         running.quitSafely()
         context.unregisterReceiver(clock)
         if (whole) power.removeThermalStatusListener(heat)
@@ -219,8 +226,11 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             val now = System.currentTimeMillis()
             val time = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
             // Asked again each time: a hand-over may begin while this shows.
-            val next = if (whole && Handover.mayWork()) read(time, w, h) else Words(time, emptyList()) to null
+            val next = if (whole && Handover.mayWork()) read(time, w, h)
+            else Words(time, emptyList(), Theme.CAST) to null
             post {
+                // Left while this was drawn.
+                if (worker !== on) return@post
                 words = next.first
                 picture = next.second?.takeIf { it.width == width && it.height == height }
                 invalidate()
@@ -234,7 +244,6 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             "theme" -> ThemeStore(context) { daylight(context.applicationContext as FolioApp) }.worn.value.theme
             else -> Theme.of(chosen)
         }.takeIf { it == Theme.STRAND || it == Theme.WORLD || it.scene in FRAMED } ?: Theme.CAST
-        this.look = look
         val lines = buildList {
             if (extras.bedsideNext) nextEvent()?.let(::add)
             if (extras.bedsideAlarm) nextAlarm()?.let { add(Line(it, drop = 2)) }
@@ -245,11 +254,13 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             }
             Services.waiting().takeIf { it > 0 }?.let { add(Line("$it waiting", drop = 1)) }
         }
-        return Words(time, lines) to still(look, time, w, h)
+        val own = still(look, time, w, h)
+        // A look whose picture can't be made (damaged or missing art) gives way to Cast.
+        if (own == null && look != Theme.CAST && look in failed) {
+            return Words(time, lines, Theme.CAST) to still(Theme.CAST, time, w, h)
+        }
+        return Words(time, lines, look) to own
     }
-
-    @Volatile
-    private var look = Theme.CAST
 
     /** The scene's still, or null where it can't or mustn't be drawn: a warm phone, or two deaths while drawing it. */
     private fun still(look: Theme, time: String, w: Int, h: Int): Bitmap? {
@@ -258,11 +269,14 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val digits = if (timed(look)) digits(time) else 0
         val from = "$look $pet $digits $w $h"
         if (from == drawnFrom) return drawn
-        if (failed) return null
+        if (look in failed) return null
         val prefs = context.getSharedPreferences("bedside", Context.MODE_PRIVATE)
-        val deaths = "drawing_${BuildConfig.VERSION_CODE}"
+        val deaths = "drawing_${BuildConfig.VERSION_CODE}_$look"
         val before = prefs.getInt(deaths, 0)
-        if (before >= 2) return null
+        if (before >= 2) {
+            failed += look
+            return null
+        }
         val at = plan(look, w > h)
         val values = floatArrayOf(
             look.scene.toFloat(), at.clock[0], at.clock[1], at.clock[2], at.clock[3], digits.toFloat(),
@@ -277,7 +291,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         }
         prefs.edit(commit = true) { putInt(deaths, 0) }
         return made.getOrElse { if (it is LinkageError || it is Exception || it is OutOfMemoryError) null else throw it }
-            .also { failed = it == null }
+            .also { if (it == null) failed += look }
             ?.also {
                 drawn = it
                 drawnFrom = from
@@ -331,6 +345,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         // A few pixels on each minute, so that nothing burns in.
         val minute = System.currentTimeMillis() / 60_000
         canvas.translate((minute * 7 % 13 - 6).toFloat(), (minute * 5 % 11 - 5).toFloat())
+        val look = say.look
         val wide = width > height
         val short = minOf(width, height).toFloat()
         val at = plan(look, wide)
