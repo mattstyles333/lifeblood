@@ -198,6 +198,46 @@ def inside(m, layers):
         ring(m, layers[k], RADII[k] - 7, zt[k] + 0.7, 2.6, 1.4, gold, round_=0.6)
 
 
+def desert(m, layers):
+    """Weathered sandstone: bedded in thin strata, pitted, its edges worn uneven."""
+    stone = m.principled("sandstone", rough=0.62)
+    n, links = m.nodes_of(stone)
+    tree = stone.node_tree
+    geo = n.new("ShaderNodeNewGeometry")
+    stretch = n.new("ShaderNodeVectorMath")
+    stretch.operation = "MULTIPLY"
+    stretch.inputs[1].default_value = (0.7, 2.2, 1.0)
+    links.new(geo.outputs["Position"], stretch.inputs[0])
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 7.0
+    noise.inputs["Detail"].default_value = 11.0
+    noise.inputs["Roughness"].default_value = 0.76
+    links.new(stretch.outputs[0], noise.inputs["Vector"])
+    ramp = n.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.38
+    ramp.color_ramp.elements[0].color = (0.020, 0.008, 0.003, 1)
+    ramp.color_ramp.elements[1].position = 0.66
+    ramp.color_ramp.elements[1].color = (0.150, 0.066, 0.026, 1)
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    p = n["Principled BSDF"]
+    links.new(ramp.outputs["Color"], p.inputs["Base Color"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.9
+    bump.inputs["Distance"].default_value = 0.07
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], p.inputs["Normal"])
+
+    def worn(a, _r):
+        return 1.4 * math.sin(a * 17.0 + 1.0) + 0.9 * math.sin(a * 47.0) + 0.5 * math.sin(a * 131.0 + 3.0)
+
+    zt = heights()
+    # The worn lip the low sun catches, a thread just inside each rim.
+    lip = m.principled("lip", base=(0.30, 0.13, 0.05), rough=0.7, emit=(0.55, 0.24, 0.08), strength=0.22)
+    for k in range(4):
+        layers[k].append(m.revolve(f"stone{k}", m.slab(RADII[k], zt[k], 15.0, 4.0, dome=1.6, dome_wide=20.0), zt[k], stone, steps=1400, wave=worn))
+        layers[k].append(m.revolve(f"lip{k}", m.slab(RADII[k] - 2.0, zt[k] + 0.9, 2.0, 0.9, inner=RADII[k] - 4.6, dome_wide=0.0), zt[k] + 0.9, lip, steps=1400, wave=worn))
+
+
 def deep(m, layers):
     """Deep's ledge turned on a lathe: dark basalt, wet, its edges worn and uneven."""
     stone = m.principled("basalt", rough=0.2, coat=0.7)
@@ -265,6 +305,9 @@ THEMES = {
     "inside": {"build": inside, "lights": [(135, 45, 45, 26, WARM, 3.2, False), (138, 32, 16, 9, WARM, 12, False), (100, 55, 30, 20, (1.0, 0.72, 0.45), 1.5, False),
                                            (135, 80, 70, 10, (0.85, 0.88, 0.92), 0.5, False), (135, -30, 60, 12, WARM, 1.2, False)],
                "gleam": (255, 214, 140)},
+    "desert": {"build": desert, "lights": [(140, 34, 34, 14, (1.0, 0.66, 0.36), 7.0, False), (168, 28, 12, 10, (1.0, 0.58, 0.28), 12, True),
+                                           (105, 48, 30, 18, (1.0, 0.70, 0.44), 2.2, False), (135, 80, 60, 10, (0.80, 0.82, 0.90), 0.3, False)],
+               "suns": [((-0.75, 0.35, 0.55), (1.0, 0.64, 0.34), 1.1, 8)], "gleam": (255, 204, 146)},
     "deep": {"build": deep, "lights": [(112, 58, 34, 14, (0.55, 0.74, 0.90), 7.0, True), (135, 40, 22, 12, (0.55, 0.74, 0.90), 9.0, True),
                                        (100, 75, 50, 10, (0.45, 0.66, 0.85), 0.9, False)], "gleam": (188, 218, 238)},
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
@@ -286,6 +329,7 @@ FINISH = {"face": 0.09, "lamp": 0.0, "band": 9.0, "dim": 0.22, "hub": 0.8}
 for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {"face": 0.05, "lamp": 0.32, "band": 14.0, "dim": 0.22, "hub": 0.2},
                   "voyage": {"face": 1.0, "band": 14.0, "hub": 1.0}, "glass": {"hub": 0.1}, "signal": {"face": 0.2, "band": 22.0, "hub": 0.2},
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
+                  "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
                   "clockwork": {"face": 0.2, "band": 17.0, "dim": 0.4, "hub": 0.3},
                   "inside": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3}}.items():

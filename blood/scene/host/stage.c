@@ -16,8 +16,10 @@ typedef struct StageShader {
     size_t fragment_size;
 } StageShader;
 
+#include "baked.h"
 #include "cast_spv.h"
 #include "baked.h"
+#include "desert_spv.h"
 #include "clockwork_spv.h"
 #include "digits_cast.h"
 #include "digits_clockwork.h"
@@ -48,6 +50,9 @@ static const uint8_t INSIDE_ART[] = {
 static const uint8_t ICE_ART[] = {
 #embed "ice_art.bin"
 };
+static const uint8_t DESERT_ART[] = {
+#embed "desert_art.bin"
+};
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
 };
@@ -71,6 +76,8 @@ static const struct {
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
     // Black ice's figures are bubbles, placed by its packer.
     BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
+    // Desert's figures are its own stones, in its picture.
+    BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
 };

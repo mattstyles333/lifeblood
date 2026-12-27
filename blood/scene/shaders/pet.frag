@@ -108,6 +108,9 @@ void main() {
         } else if (scene == 8) {
             // Inside (kind 8): red is the board's needs-you colour, so only a plain shadow and a faint warm bounce.
             back = vec3(0.010, 0.006, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
+        } else if (scene == 12) {
+            // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
+            back = vec3(0.0);
         } else {
             back = (scene == DEEP || scene == 15 ? 0.0 : 1.0) * vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
@@ -223,6 +226,8 @@ void main() {
     if (scene == ICE && ink.w <= 0.55 && ink.r > 4.0 * ink.g)
         c = vec3(0.19, 0.006, 0.004) * (0.22 + 1.05 * wrap) * (0.55 + 0.45 * clamp(sky_open, 0.0, 1.0))
             * (0.92 + 0.16 * noise(at.xy * 29.0 + at.z * 13.0));
+    // Desert: his red stays deep and matt whatever the hour lays on the sand.
+    if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);

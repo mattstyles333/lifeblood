@@ -103,6 +103,7 @@ pub struct World {
     voyage: Voyage
     clockwork: Clockwork
     inside: Inside
+    desert: Desert
     deep: Deep
     ice: Ice
     air: Air
@@ -319,6 +320,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         voyage: Voyage.new()
         clockwork: Clockwork.new()
         inside: Inside.new()
+        desert: Desert.new()
         deep: Deep.new()
         ice: Ice.new()
         air: Air.new()
@@ -367,6 +369,8 @@ pub fn world_pace(w: World) -> u32 {
     let a = w.air
     // The ice draws no weather.
     if w.state.kind == BLACK_ICE && w.hand.from == NONE { return theme_pace(w) }
+    // The desert draws no weather, and nothing in it quickens for an ask or music.
+    if w.state.kind == DESERT && w.hand.from == NONE { return theme_pace(w) }
     // Under water there is no weather, and an ask's line of light runs slowly.
     if w.state.kind == DEEP && w.hand.from == NONE { return theme_pace(w) }
     // Falling drops, music and a waiting ask are quick enough to need it all.
