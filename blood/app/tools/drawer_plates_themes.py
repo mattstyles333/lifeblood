@@ -306,6 +306,47 @@ def web(m, layers):
             ob.location = (r * math.cos(at) * m.U, r * math.sin(at) * m.U, (zt[k] + 3.0) * m.U)
             layers[k].append(ob)
 
+def candles(m, layers):
+    """The tray's own iron: dark hammered plates with a turned lip, and old wax run and set on them."""
+    iron = m.principled("iron", base=(0.016, 0.012, 0.010), rough=0.46, metal=0.85)
+    lip = m.principled("lip", base=(0.060, 0.040, 0.026), rough=0.34, metal=1.0)
+    wax = m.principled("wax", base=(0.20, 0.105, 0.032), rough=0.22, coat=0.5, emit=(1.0, 0.36, 0.05), strength=0.004)
+    for mat, scale, deep_ in ((iron, 16.0, 0.09), (lip, 40.0, 0.03), (wax, 9.0, 0.02)):
+        n, links = m.nodes_of(mat)
+        geo = n.new("ShaderNodeNewGeometry")
+        noise = n.new("ShaderNodeTexNoise")
+        noise.inputs["Scale"].default_value = scale
+        noise.inputs["Detail"].default_value = 4.0
+        links.new(geo.outputs["Position"], noise.inputs["Vector"])
+        bump = n.new("ShaderNodeBump")
+        bump.inputs["Strength"].default_value = 0.8
+        bump.inputs["Distance"].default_value = deep_
+        links.new(noise.outputs["Fac"], bump.inputs["Height"])
+        links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def forged(a, _r):
+        return 0.7 * math.sin(a * 23.0 + 1.3) * math.sin(a * 7.0) + 0.35 * math.sin(a * 97.0)
+
+    zt = heights()
+    rng = random.Random(19)
+    for k in range(4):
+        layers[k].append(m.revolve(f"tray{k}", m.slab(RADII[k], zt[k], 14.0, 3.5, dome=0.6, dome_wide=16.0), zt[k], iron, steps=1400))
+        layers[k].append(m.revolve(f"lip{k}", m.slab(RADII[k], zt[k] + 3.0, 6.0, 2.6, inner=RADII[k] - 8.0, dome_wide=0.0),
+                                   zt[k] + 3.0, lip, steps=1400, wave=forged))
+        # Wax that ran over the lip and set: a few low pools, each with smaller drops beside it.
+        for i in range(3):
+            at = rng.uniform(94.0 + 28.0 * i, 116.0 + 28.0 * i)
+            for j in range(5):
+                big = j == 0
+                size = rng.uniform(8.0, 12.0) if big else rng.uniform(1.8, 4.5)
+                a = math.radians(at + (0.0 if big else rng.uniform(-6.0, 6.0) * 320.0 / RADII[k]))
+                r = RADII[k] - (7.0 if big else rng.uniform(3.0, 22.0))
+                profile = [(size * math.cos(t), size * 0.20 * math.sin(t)) for t in (q * math.pi / 16.0 for q in range(9))]
+                ob = m.revolve(f"wax{k}_{i}_{j}", [(0.0, 0.0)] + profile, 0.0, wax, a0=0.0, a1=360.0, steps=28,
+                               wave=lambda t, _r, s=size, p=rng.random() * 6.0: s * (0.24 * math.sin(t * 2.0 + p) + 0.14 * math.sin(t * 5.0 + p * 2.0)))
+                ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 3.0) * m.U)
+                layers[k].append(ob)
+
 def nixie(m, layers):
     """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
     paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
@@ -500,6 +541,10 @@ THEMES = {
                                      (105, 52, 30, 16, (0.70, 0.84, 0.72), 2.0, False), (163, 31, 8, 9, (1.0, 0.70, 0.36), 26, True),
                                      (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False), (135, -30, 55, 10, (1.0, 0.66, 0.30), 1.0, False)],
             "gleam": (255, 224, 164)},
+    "candles": {"build": candles, "lights": [(137, 40, 34, 14, (1.0, 0.62, 0.24), 6.0, False), (139, 33, 9, 8, (1.0, 0.66, 0.28), 36, True),
+                                            (163, 31, 8, 9, (1.0, 0.52, 0.14), 34, True), (105, 50, 30, 16, (1.0, 0.60, 0.30), 1.8, False),
+                                            (135, 80, 60, 10, (0.80, 0.82, 0.92), 0.3, False), (135, -30, 55, 10, (1.0, 0.50, 0.14), 1.2, False)],
+                "gleam": (255, 196, 112)},
     "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
                                          (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
                                          (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
@@ -533,6 +578,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "land": {"face": 0.3, "dim": 0.3, "hub": 0.3},
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
                   "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
+                  "candles": {"face": 0.36, "band": 20.0, "dim": 0.55, "hub": 0.3},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},

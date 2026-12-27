@@ -15,10 +15,11 @@ float wander(float x) {
 
 float seconds() { return f.own[0].w > 0.5 ? 3.0 : f.own[1].z; }
 
-// Which of the colon's four heights the battery asks for: full, two thirds, a third, a stump.
+// Which of the colon's baked heights the battery asks for: full, a third, a stump. The tallest one baked is left out:
+// at that height each pair reads as a stroke, and the two no longer as a colon.
 int colon_step() {
     float b = f.own[4].z;
-    return b > 0.7 ? 3 : b > 0.4 ? 2 : b > 0.2 ? 1 : 0;
+    return b > 0.6 ? 2 : b > 0.25 ? 1 : 0;
 }
 
 // How bright group g of place p burns: irregular, and no two in step.

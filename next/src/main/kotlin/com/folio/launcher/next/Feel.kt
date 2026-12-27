@@ -44,6 +44,8 @@ private val MATERIALS = mapOf(
     // Dry sand under a finger: a soft grain and another after it.
     "desert" to Material(TICK, LOW, Hit(TICK, 0.3f, 22), 0.7f, 90),
     // A bench instrument's relay: a small dry click and the contact settling after it.
+    // Old iron and warm wax: a soft, short knock with almost nothing after it.
+    "candles" to Material(TICK, LOW, Hit(TICK, 0.25f, 18), 0.6f, 70),
     "nixie" to Material(TICK, CLICK, Hit(LOW, 0.5f, 28), 0.85f, 70),
     // Ice: hard and short, a glassy tick that rings once, right away.
     "ice" to Material(TICK, CLICK, Hit(TICK, 0.45f, 9), 0.85f, 60),
