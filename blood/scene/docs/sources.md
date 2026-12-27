@@ -46,7 +46,8 @@ says both at its end).
 
 - **The street** is computed as out-of-focus lights by `tools/window_bokeh.py`; **the sill** is modelled and path
   traced by `tools/window_sill.py` (Blender, Cycles). No scan, photograph, texture or third-party model goes into either.
-- **The water, the fog and the ten wiped figures** are computed by `tools/window_glass.py`; no font.
+- **The water, the fog and the ten wiped figures** are computed by `tools/window_glass.py`
+  and `tools/window_water.py`; no font.
 - **Reference photographs** of misted and rain-wet windows were looked at for material and light only. None is in the
   repo or the app.
 - Nothing needs a licence or a credit.

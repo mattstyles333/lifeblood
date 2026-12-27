@@ -390,7 +390,8 @@ moves 24 runs of water (grow, creep, stop, merge, rush); `shaders/window_0.*` pu
 draw the runs, one instanced quad each. `own[4..15]` carries the runs, two to a row.
 
 The street is out-of-focus light computed by `tools/window_bokeh.py` (its three lamps are also in
-`shaders/window.glsl`). The sill is baked at a desk: `tools/window_sill.py` (Blender) into a scratch directory, then
+`shaders/window.glsl`). The water a finger leaves along each figure's edge is solved as surface-tension caps in numpy by
+`tools/window_water.py` (run in Blender, which gives the normals) and written to the same scratch directory. The sill is baked at a desk: `tools/window_sill.py` (Blender) into a scratch directory, then
 `tools/window_pack.py <that directory>` writes `host/window_art.bin` and `shaders/window_art.glsl`.
 
 It is told: minute (the fog comes back over the old figure, the new one is written), agents (a small warm light far up
