@@ -13,8 +13,3 @@ HSPLkotlinx/coroutines/**->**(**)**
 Lkotlinx/coroutines/**;
 HSPLkotlin/**->**(**)**
 Lkotlin/**;
-# Coroutines and the standard library run on every start and no library profile covers them.
-HSPLkotlinx/coroutines/**->**(**)**
-Lkotlinx/coroutines/**;
-HSPLkotlin/**->**(**)**
-Lkotlin/**;
