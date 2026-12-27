@@ -54,7 +54,7 @@ uint figures_near(vec2 from) {
     ivec2 cell = ivec2(floor((from - NEAR_FROM) / NEAR_CELL));
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, NEAR_SIZE))) return 0u;
     int at = cell.y * NEAR_SIZE.x + cell.x;
-    return (NEAR[at / 3] >> uint(10 * (at % 3))) & 1023u;
+    return (NEAR[at / 12][(at / 3) % 4] >> uint(10 * (at % 3))) & 1023u;
 }
 
 // The glow about a lit wire: a hot thread, the orange sheath three or four wires wide, and a little further.
