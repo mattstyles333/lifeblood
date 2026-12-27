@@ -5,11 +5,30 @@
 // The pilot's seat: quad 0 the cockpit, 1 the time's counter, 2 what of the cockpit is before the pilot.
 layout(location = 0) out vec2 art;          // art pixels of the cockpit, or of the counter
 layout(location = 1) flat out int quad;
+// The lights, the same for every pixel: the sun's colour, the world's, the three traced suns' share of it, and the
+// art's size on the glass.
+layout(location = 2) flat out vec3 sun_colour;
+layout(location = 3) flat out vec3 world_colour;
+layout(location = 4) flat out vec4 suns_and_scale;
+
+// What the world outside throws back in, by its kind (own[13].y).
+vec3 worldlight() {
+    int k = int(f.own[13].y + 0.5);
+    if (k == 4) return vec3(1.00, 0.62, 0.42);
+    if (k == 3) return vec3(0.62, 0.78, 1.00);
+    if (k == 1) return vec3(0.78, 0.88, 1.00);
+    return vec3(1.00, 0.84, 0.62);
+}
 
 void main() {
     int id = gl_VertexIndex / 6;
     vec2 c = corner() * 0.5 + 0.5;
     quad = id;
+    // The three suns as they were traced, high right to low left of the window.
+    float x = clamp(SUN.x * 1.8, -1.0, 1.0);
+    sun_colour = sunlight();
+    world_colour = worldlight();
+    suns_and_scale = vec4(max(x, 0.0), 1.0 - abs(x), max(-x, 0.0), seat_scale());
     if (id != 1) {
         vec2 from = vec2(0.0), to = f.screen.xy;
         if (id == 2) { // only the corner the seat and the lever are in
