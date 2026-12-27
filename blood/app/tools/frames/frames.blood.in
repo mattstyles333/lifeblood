@@ -31,6 +31,13 @@ struct Bench {
     instr: u64 = 0
     allocs: u64 = 0
     bytes: u64 = 0
+    /// The dearest single dispatch and its allocations.
+    peak: u64 = 0
+    peak_allocs: u64 = 0
+    /// The ticks in which something moves, and what they cost.
+    moving: u64 = 0
+    moving_instr: u64 = 0
+    finger: bool = false
     wanted: bool = false
 }
 
@@ -48,6 +55,10 @@ priv fn Bench.send(mut b: Bench, kind: u32, mods: u32, a: i32, c: i32, data: [u8
         b.allocs += std.perf.heap_allocs() - allocs
         b.bytes += std.perf.heap_bytes() - bytes
         b.events += 1
+        if after - before > b.peak {
+            b.peak = after - before
+            b.peak_allocs = std.perf.heap_allocs() - allocs
+        }
     }
     b.wanted = (got & ui.android.REQ_WANTS_FRAME) != 0
     got
@@ -55,8 +66,17 @@ priv fn Bench.send(mut b: Bench, kind: u32, mods: u32, a: i32, c: i32, data: [u8
 
 priv fn Bench.tick(mut b: Bench) needs { Host, Wall, Meter, ui.WindowHost } {
     b.now += 8_333_333
+    let w = b.app.surface.inner.window
+    let moves = b.finger || w.motion.busy(b.now) || w.eph.scroll_busy(b.now) || w.slab.v.springs.moving
+    let before = b.instr
     let _ = b.send(ui.engine.EV_TICK, 0u32, 0i32, 0i32, [])
-    if b.on { b.frames += 1 }
+    if b.on {
+        b.frames += 1
+        if moves {
+            b.moving += 1
+            b.moving_instr += b.instr - before
+        }
+    }
 }
 
 /// Ticks until nothing asks for another, at most `most`.
@@ -74,6 +94,7 @@ priv fn Bench.slice(mut b: Bench, code: i32, data: str) needs { Host, Wall, Mete
 }
 
 priv fn Bench.point(mut b: Bench, kind: u32, x: f32, y: f32) needs { Host, Wall, Meter, ui.WindowHost } {
+    if kind == ui.engine.EV_DOWN { b.finger = true }
     let _ = b.send(kind, 0u32, std.f32.round(x * 16.0).to_i32(), std.f32.round(y * 16.0).to_i32(), [])
 }
 
@@ -86,6 +107,7 @@ priv fn Bench.scroll(mut b: Bench, phase: u32, dx: f32, dy: f32, vx: f32, vy: f3
             for i in 0u32..4u32 { data.push(((bits >> (i * 8u32)) & 255u32).to_u8()) }
         }
     }
+    b.finger = phase != 5
     let shift: u32 = if coasting { 19 } else { 16 }
     let _ = b.send(ui.engine.EV_SCROLL, (1u32 << 22) | (phase << shift), std.f32.round(dx * 16.0).to_i32(), std.f32.round(dy * 16.0).to_i32(), data.view_of())
 }
@@ -104,13 +126,18 @@ priv fn Bench.swipe(mut b: Bench, x: f32, y: f32, n: u64, dx: f32, dy: f32) need
 
 priv fn Bench.report(mut b: Bench, name: str) needs { std.sys.Stdio } {
     let n = if b.frames == 0 { 1u64 } else { b.frames }
-    let line = "METER\t$name\t${b.frames}\t${b.instr / n}\t${b.allocs / n}\t${b.bytes / n}\n"
+    let m = if b.moving == 0 { 1u64 } else { b.moving }
+    let line = "METER\t$name\t${b.frames}\t${b.instr / n}\t${b.allocs / n}\t${b.bytes / n}\t${b.instr}\t${b.moving}\t${b.moving_instr / m}\t${b.peak}\t${b.peak_allocs}\n"
     try { std.sys.Stdio.write_out(line)? } catch { _ => () }
     b.frames = 0
     b.events = 0
     b.instr = 0
     b.allocs = 0
     b.bytes = 0
+    b.peak = 0
+    b.peak_allocs = 0
+    b.moving = 0
+    b.moving_instr = 0
     b.on = false
 }
 
@@ -152,6 +179,45 @@ priv fn run() -> u8 needs { ui.WindowHost, Meter, Host, Wall, std.sys.Env, std.s
     b.settle(50)
 
     let only = said("DESK_ONLY")
+    if only == "pull" || only == "tap" {
+        for _ in 0..50 { b.tick() }
+        for turn in ["first", "later"] {
+            let x: f32 = 180.0
+            let y: f32 = 560.0
+            if only == "tap" {
+                let all = next.within(.Dock).child("dock").child("top").child("all")
+                if b.app.surface.inner.window.rect_of(all) is .Some(r) {
+                    x = r.x + r.w * 0.5
+                    y = r.y + r.h * 0.5
+                }
+            }
+            b.on = true
+            b.point(ui.engine.EV_DOWN, x, y)
+            b.tick()
+            b.report("$turn $only press")
+            b.on = true
+            if only == "pull" {
+                for i in 0..24 {
+                    b.scroll(if i == 0 { 2u32 } else { 3u32 }, 0.0, -14.0, 0.0, 0.0, false)
+                    b.tick()
+                }
+                b.scroll(5u32, 0.0, 0.0, 0.0, 5040.0, false)
+            } else {
+                b.point(ui.engine.EV_UP, x, y)
+            }
+            b.settle(200)
+            b.report("$turn $only")
+            let line = "DBG $turn $only pull ${b.app.frame.pull(b.app.surface.inner.window)}\n"
+            try { std.sys.Stdio.write_out(line)? } catch { _ => () }
+            let _ = b.send(ui.android.EV_BACK, BACK_DONE, 0i32, 0i32, [])
+            b.settle(300)
+        }
+        return 0u8
+    }
+    if only == "state" {
+        state(mut b)
+        return 0u8
+    }
     if only.starts_with("shot") {
         shot(mut b, only.clone())
         return 0u8
@@ -275,6 +341,15 @@ priv fn shot(mut b: Bench, name: str) needs { Host, Wall, Meter, ui.WindowHost, 
             b.swipe(180.0, 600.0, 8, 0.0, -30.0)
             b.settle(400)
         }
+    } else if name == "shot-first" || name == "shot-early" {
+        b.point(ui.engine.EV_DOWN, 180.0, 560.0)
+        b.tick()
+        let want: f32 = if name == "shot-first" { 0.5 } else { 120.0 }
+        for i in 0..24 {
+            b.scroll(if i == 0 { 2u32 } else { 3u32 }, 0.0, -14.0, 0.0, 0.0, false)
+            b.tick()
+            if b.app.frame.pull(b.app.surface.inner.window) >= want { break }
+        }
     } else if name.starts_with("shot-strip") {
         let n: u64 = if name == "shot-strip1" { 4u64 } else if name == "shot-strip2" { 8u64 } else if name == "shot-strip3" { 12u64 } else if name == "shot-strip4" { 16u64 } else { 20u64 }
         b.point(ui.engine.EV_DOWN, 300.0, 400.0)
@@ -294,6 +369,80 @@ priv fn shot(mut b: Bench, name: str) needs { Host, Wall, Meter, ui.WindowHost, 
         try { std.sys.Stdio.write_out(line)? } catch { _ => () }
         b.settle(200)
     }
+}
+
+priv fn Bench.where(b: Bench, what: str) needs { std.sys.Stdio } {
+    let w = b.app.surface.inner.window
+    let line = "DBG $what pull ${b.app.frame.pull(w)} sheet ${b.app.frame.sheet} turn ${b.app.frame.screens.apps.turn} scroll ${w.eph.scroll_at(next.apps.grid_id(), b.now).x}\n"
+    try { std.sys.Stdio.write_out(line)? } catch { _ => () }
+}
+
+/// Finger steps of `dy`, a line after each.
+priv fn Bench.drag(mut b: Bench, what: str, x: f32, y: f32, n: u64, dx: f32, dy: f32) needs { Host, Wall, Meter, ui.WindowHost, std.sys.Stdio } {
+    b.point(ui.engine.EV_DOWN, x, y)
+    b.tick()
+    for i in 0..n {
+        b.scroll(if i == 0 { 2u32 } else { 3u32 }, dx, dy, 0.0, 0.0, false)
+        b.tick()
+        b.where(what)
+    }
+    b.scroll(5u32, 0.0, 0.0, -dx * 360.0, -dy * 360.0, false)
+}
+
+priv fn Bench.shut_and_open(mut b: Bench, what: str) needs { Host, Wall, Meter, ui.WindowHost, std.sys.Stdio } {
+    let _ = b.send(ui.android.EV_BACK, BACK_DONE, 0i32, 0i32, [])
+    b.settle(300)
+    b.where("$what shut")
+    b.app.frame.out.go(.Sheet { open: true })
+    b.settle(300)
+    b.where("$what open again")
+}
+
+priv fn Bench.values(mut b: Bench, what: str) needs { std.sys.Stdio } {
+    let w = b.app.surface.inner.window
+    let set = w.eph.scroll_at(next.settings.group_id(b.app.frame.screens.settings), b.now).x
+    let line = "DBG $what page ${b.app.frame.at(w)} pull ${b.app.frame.pull(w)} turn ${b.app.frame.screens.apps.turn} grid ${w.eph.scroll_at(next.apps.grid_id(), b.now).x} settings $set toy ${b.app.frame.toy.x} ${b.app.frame.toy.y} busy ${b.app.frame.toy.busy()}\n"
+    try { std.sys.Stdio.write_out(line)? } catch { _ => () }
+}
+
+/// Ticks as a phone would, only while the app asks, then 300 more.
+priv fn Bench.glides(mut b: Bench, what: str) needs { Host, Wall, Meter, ui.WindowHost, std.sys.Stdio } {
+    for i in 0..600 {
+        b.tick()
+        if !b.wanted && i > 2 { break }
+    }
+    b.values("$what stop")
+    for _ in 0..300 { b.tick() }
+    b.values("$what later")
+}
+
+priv fn state(mut b: Bench) needs { Host, Wall, Meter, ui.WindowHost, std.sys.Stdio } {
+    for _ in 0..50 { b.tick() }
+    b.drag("x", 300.0, 400.0, 8, -13.0, 0.0)
+    b.glides("page-snap")
+    b.app.frame.go(mut b.app.surface.inner.window, "settings")
+    b.glides("to-settings")
+    b.drag("x", 180.0, 600.0, 8, 0.0, -20.0)
+    b.glides("settings-fling")
+    b.app.frame.go(mut b.app.surface.inner.window, "pet")
+    b.glides("to-pet")
+    let x = b.app.frame.toy.home_x
+    let y = b.app.frame.toy.home_y - b.app.frame.toy.tall * 0.5
+    b.drag("x", x, y, 10, -5.0, -14.0)
+    b.glides("pet-throw")
+    b.app.frame.go(mut b.app.surface.inner.window, "home")
+    b.glides("to-home")
+    b.drag("x", 180.0, 560.0, 10, 0.0, -14.0)
+    b.glides("sheet-snap")
+    b.drag("x", 250.0, 470.0, 14, -9.0, 9.0)
+    b.glides("wheel")
+    b.app.frame.screens.apps.list = true
+    b.app.surface.inner.window.invalidate()
+    b.glides("list-on")
+    b.drag("x", 180.0, 600.0, 8, 0.0, -20.0)
+    b.glides("list-fling")
+    b.app.frame.to_letter(mut b.app.surface.inner.window, 12)
+    b.glides("letter-glide")
 }
 
 const BACK_DONE: u32 = 5u32

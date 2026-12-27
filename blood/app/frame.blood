@@ -82,10 +82,9 @@ pub struct Frame {
     /// The control under the finger as `note_press` last saw it, and the picture it shrank.
     pressed: ui.Id = ui.NO_KEY
     shrunk: ui.Id = ui.NO_KEY
-    /// The sheet's contents are in the tree: only while it can be seen, so that no frame pays for them while it is shut.
-    /// `apps_new` is true from the frame that puts them in until they have been laid out once.
+    /// The sheet's contents are in the tree: only while it can be seen or a finger that may open it is down, so that no
+    /// other frame pays for them.
     apps_in: bool = false
-    apps_new: bool = false
     /// Set only while one page is built out of sight, to warm its text: its place among the pages.
     warm: Option<u64> = .None
     /// How many times the tree has been declared, and which of those `asks` is from.
@@ -266,6 +265,10 @@ impl ui.App<Msg> for Frame {
 /// One page alone, at its own width: what a warming step lays out, and nothing shows.
 priv fn draw_warm(f: Frame, i: u64, mut v: ui.View<Msg>) {
     let c = f.c
+    if i == f.pages.len() {
+        v.col("warm", ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v => f.screens.draw(.Apps, c, mut v) }
+        return
+    }
     let page = f.pages[i]
     v.col("warm", ui.Box { w: .Fixed { pt: c.width }, h: .Fill }) { mut v =>
         if page is .Home {
@@ -897,10 +900,9 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         }
     }
     if f.finger.mode is .Idle && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002 { f.keep(mut w, f.page, f.page) }
-    let seen = f.sheet > 0.0 || pull >= 0.5 || f.finger.mode is .Sheet
+    let seen = f.sheet > 0.0 || pull >= 0.5 || f.finger.mode is .Sheet || f.may_open()
     if seen != f.apps_in {
         f.apps_in = seen
-        f.apps_new = seen
         w.invalidate()
     }
     // A closed sheet keeps its place until it is out of sight.
@@ -1192,6 +1194,16 @@ priv fn Frame.unstage(f: Frame, mut look: kit.Look) {
     if !f.c.model.look.scene { look.stage = .Plain }
 }
 
+/// What runs on by itself after the finger has left it, moved by `follow` or `toy_step` and by no spring: each tick of
+/// it has to ask for the next, or it stops between two places.
+pub fn Frame.gliding(f: Frame) -> bool {
+    f.toy.busy() || f.sheet > 0.0 && (f.glide is .Some(_) || f.arcs() && f.screens.apps.flick is .Some(_))
+}
+
+/// A finger is down where it may yet pull the sheet up or tap it open, and what it does is not clear. The sheet's
+/// contents go into the tree in this frame, which moves nothing, and not in the first one that does.
+pub fn Frame.may_open(f: Frame) -> bool { f.finger.mode is .Watch && f.finger.all && f.top_layer() is .None }
+
 /// Before a frame is drawn: the look as it is now. The whole tree is drawn again only while the theme is on the move.
 pub fn Frame.retint(mut f: Frame, mut w: ui.Scene<Msg>, now_ns: u64) {
     if !f.turning { return }
@@ -1424,16 +1436,17 @@ pub fn Frame.warm_set(f: Frame) -> u32 {
     set
 }
 
-/// How many warming steps there are: each page in each of those themes.
+/// How many warming steps there are: each page and the app sheet, whose words are not built while it is shut, in each
+/// of those themes.
 pub fn Frame.warm_steps(f: Frame) -> u64 {
     let (_, count) = f.warm_themes()
-    f.pages.len() * count
+    (f.pages.len() + 1) * count
 }
 
 /// Sets up warming step `n`: the next tree built is that page alone in that theme, at this text size. Gives back the
 /// look that is on, for `warm_end`.
 pub fn Frame.warm_begin(mut f: Frame, n: u64) -> kit.Look {
-    let pages = f.pages.len()
+    let pages = f.pages.len() + 1
     let (themes, count) = f.warm_themes()
     let theme = themes[std.num.min<u64>(n / pages, count - 1)]
     let other = kit.Look.of(theme, f.c.model.look.hour, f.c.model.look.day)

@@ -88,7 +88,7 @@ WAKES = {
 def main():
     p = argparse.ArgumentParser(prog="ui_frames.py", description=__doc__)
     p.add_argument("--look", default="signal")
-    p.add_argument("--only", default="", help="idle, clock, swipe, drawer, settings, sessions, notebook, search")
+    p.add_argument("--only", default="", help="idle, clock, swipe, drawer, settings, sessions, notebook, search, pull, tap, state, shot-NAME")
     p.add_argument("--text", type=float, default=1.0)
     p.add_argument("--big", action="store_true", help="200 apps, 40 sessions")
     p.add_argument("--perf", help="run under perf record into this file")
@@ -100,11 +100,16 @@ def main():
         home = json.loads(slices(o)["DESK_S_HOME"])
         home.update(WAKES[o.only[5:]])
         os.environ["DESK_WAKE"] = json.dumps(home)
+    if o.only == "state":
+        os.environ["DESK_S_PAGES"] = json.dumps({"order": ["notebook", "sessions", "home", "settings", "pet"], "home": 2})
+        os.environ["DESK_S_PET"] = json.dumps({"on": True, "name": "Bloody", "state": "Resting", "suit": False})
     viewer = build(o.symbols or bool(o.perf))
     conf = ps.fonts()
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_HOUR="17.7", DESK_ONLY=o.only,
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", FONTCONFIG_FILE=str(conf),
-               VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json", LP_NUM_THREADS="1")
+               VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json", LP_NUM_THREADS="8")
+    if o.only == "state":
+        env["DESK_S_PAGES"] = os.environ["DESK_S_PAGES"]
     args = [str(viewer), "--headless-render", str(WORK / "x.png")]
     if o.perf:
         ctl = WORK / "perf.ctl"
@@ -121,8 +126,9 @@ def main():
             if line.startswith("DBG"):
                 print(line.strip(), flush=True)
             if line.startswith("METER\t"):
-                _, name, frames, instr, allocs, size = line.strip().split("\t")
-                print(f"{name:34} frames {frames:>5}  instr/frame {int(instr):>11,}  allocs/frame {int(allocs):>6,}  bytes/frame {int(size):>10,}  total {int(frames) * int(instr):>14,}", flush=True)
+                _, name, frames, instr, allocs, size, total, moving, per, peak, peak_allocs = line.strip().split("\t")
+                print(f"{name:34} frames {frames:>5}  instr/frame {int(instr):>11,}  allocs/frame {int(allocs):>6,}  bytes/frame {int(size):>10,}  "
+                      f"total {int(total):>14,}  moving {moving:>4} @ {int(per):>11,}  dearest {int(peak):>11,} ({peak_allocs} allocs)", flush=True)
         r.wait()
     if r.returncode:
         sys.exit(f"exit {r.returncode}\n{out.read_text()[-3000:]}")
