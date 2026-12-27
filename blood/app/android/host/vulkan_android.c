@@ -2263,7 +2263,7 @@ static uint64_t blood_vk_present(
         r->dropped_frames++;
     }
     r->presents++;
-    r->last_valid = !need_redraw;
+    r->last_valid = !need_redraw && !tprep.color_blanked;
 
     struct timespec t1 = { 0 };
     return (have_t0 && clock_gettime(CLOCK_MONOTONIC, &t1) == 0) ? vk_elapsed_us(t0, t1) : 1uLL;

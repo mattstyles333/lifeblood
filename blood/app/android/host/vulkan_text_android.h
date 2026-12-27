@@ -81,6 +81,7 @@ typedef struct VkTextQuadGpu {
 typedef struct BloodVkTextFramePrep {
     VkTextQuadGpu *vertices;
     uint64_t mask_generation, color_generation;
+    bool color_blanked; // a colour run was drawn clear because its plane was not ready
     uint32_t total_quads;
     uint32_t band_counts[BLOOD_VK_TEXT_BUCKETS];
     uint32_t upload_y0;
