@@ -2,6 +2,9 @@
 #include "common.glsl"
 layout(location = 0) in vec4 at_open;      // open to the sky, 0..1; below 0 on a tree
 layout(location = 1) in vec3 normal_lit;   // x and z of the normal, and how far the light clears the skyline
+// Noise too broad to change between two points of the mesh, worked out at them: the wind, the big patches and the woods.
+layout(location = 2) in vec2 air_wood;
+layout(location = 3) in vec3 broad;
 layout(location = 0) out vec4 colour;
 
 // Mirrors `stream` in terrain.blood.
@@ -36,7 +39,6 @@ void main() {
     float lit = smoothstep(0.0, 1.0, normal_lit.z);
 
     // The wind: long slow waves of it always, and a front where a finger came down.
-    vec3 air = noised(p / 32.0 + drift(1.6), LOOP / 32.0);
     float gust = 0.0;
     vec2 push = vec2(0.0);
     for (int i = 0; i < 4; i++) {
@@ -68,7 +70,7 @@ void main() {
         c = needles * (fill * 0.75 + f.glow * lit * (0.30 + 0.55 * rim)) * -at_open.w * 1.3;
     } else {
         float open = at_open.w;
-        vec3 big = noised(p / 16.0 + 40.0, LOOP / 16.0);
+        vec3 big = broad;
         // Height goes in too, or small patterns would smear down steep slopes.
         vec2 on = vec2(p.x, p.y + at.y);
         vec3 mid = askew(on / 5.12, LOOP / 5.12);
@@ -83,7 +85,7 @@ void main() {
         // Rock breaks through where it is steep, and in outcrops along the crests.
         float rocky = smoothstep(0.34, 0.44, steep * 0.80 + (big.x - 0.5) * 0.55 + (mid.x - 0.5) * 0.30 + (open - 0.72) * 0.75);
         // Woods lie on the damp lower slopes, with ragged edges.
-        float wood = smoothstep(0.46, 0.55, noise(p / 32.0 + 7.3, LOOP / 32.0) * 0.75 + mid.x * 0.22 + (0.72 - open) * 0.5 + steep * 0.15);
+        float wood = smoothstep(0.46, 0.55, air_wood.y * 0.75 + mid.x * 0.22 + (0.72 - open) * 0.5 + steep * 0.15);
         wood *= (1.0 - rocky) * smoothstep(WATER + 1.0, WATER + 5.0, at.y);
 
         vec3 grass = f.low * mix(vec3(0.70, 0.78, 0.8), vec3(1.45, 1.22, 0.9), big.x * 0.6 + mid.x * 0.4);
@@ -132,8 +134,7 @@ void main() {
             base = mix(base, vec3(0.078, 0.165, 0.012) * (0.45 + 0.60 * fine.x + 0.50 * blades), open_grass * low_down);
         }
         // Grass bends away from the wind and shows its paler side.
-        float sway = (0.35 * smoothstep(0.55, 0.85, air.x) + 2.0 * gust) * (1.0 - rocky) * (1.0 - 0.6 * wood);
-        float streak = 0.55 + 0.9 * (blade_seen > 0.0 ? mix(0.5, noise(vec2(p.x * 2.0, p.y * 0.75) - push * 1.2 + drift(4.0), LOOP * 0.75), blade_seen) : 0.5);
+        float sway = (0.35 * smoothstep(0.55, 0.85, air_wood.x) + 2.0 * gust) * (1.0 - rocky) * (1.0 - 0.6 * wood);
         n = normalize(n - vec3(bump.x, 0.0, bump.y) + vec3(push.x, 0.0, push.y) * 0.18 * (1.0 - rocky));
 
         float facing = dot(n, f.toward);
@@ -141,7 +142,10 @@ void main() {
         // Light through the blades, looking towards it.
         float through = (1.0 - rocky) * (1.0 - 0.7 * wood) * pow(max(dot(ray, f.toward), 0.0), 6.0) * smoothstep(-0.35, 0.25, facing);
         c = base * (f.glow * lit * (direct * 1.5 + through * vec3(1.0, 0.85, 0.30)) + fill * open * (1.30 + 0.80 * facing));
-        c += (grass * 1.2 + f.low * 0.35) * (fill + f.glow * lit * 0.7) * sway * streak;
+        if (sway > 0.0) {
+            float streak = 0.55 + 0.9 * (blade_seen > 0.0 ? mix(0.5, noise(vec2(p.x * 2.0, p.y * 0.75) - push * 1.2 + drift(4.0), LOOP * 0.75), blade_seen) : 0.5);
+            c += (grass * 1.2 + f.low * 0.35) * (fill + f.glow * lit * 0.7) * sway * streak;
+        }
 
         // Winter: snow lies on what faces up. Where it is steep it is thin, so grass and rock come through, and the
         // woods stand dark out of it.
