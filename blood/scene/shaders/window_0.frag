@@ -183,7 +183,7 @@ void main() {
     vec3 col = mix(base, through, w.wiped);
     col += red_light(art, 16.0) * (1.6 - w.wiped);
     // the passing car's lamps swim through the mist
-    col += car_light(c, art, 20.0) * 0.9 * (1.0 - w.wiped);
+    col += car_light(c, art, 7.0) * 0.45 * (1.0 - w.wiped);
     // the edge of a wipe stands proud of the glass: a shade over it, a thin light under it
     float rim = exp(-pow((w.sd - 1.6) / 1.8, 2.0));
     if (rim > 0.01) {
@@ -194,7 +194,7 @@ void main() {
         col += (lum(soft) * 0.55 + lum(wide) * 0.5 + 0.009) * rim * smoothstep(0.2, 1.0, -falls) * 0.9
             * step(0.5, below.wiped + w.wiped);
     }
-    col += (lum(soft) + 0.02) * 1.4 * w.tip;
+    col += (lum(soft) * 0.35 + 0.004) * w.tip;
 
     if (f.sky.y > 0.0) {
         float ice = frost(art) * f.sky.y;

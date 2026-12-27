@@ -80,7 +80,7 @@ vec3 car_light(Car c, vec2 art, float soft) {
         float disc = clamp((r + soft - length(d)) / (1.0 + soft * 1.6), 0.0, 1.0) * r * r / ((r + soft) * (r + soft));
         // fading in below the lamp, so that it has no edge
         float road = smoothstep(16.0, 90.0, d.y) * exp(-pow(d.x / (9.0 + soft + 0.08 * max(d.y, 0.0)), 2.0))
-            * exp(-max(d.y - 34.0, 0.0) / 110.0) * (0.3 + 0.7 * noise2(vec2(art.x / 17.0, (art.y - TIME * 4.0) / 9.0))) * 0.07;
+            * exp(-max(d.y - 34.0, 0.0) / 110.0) * (0.3 + 0.7 * noise2(vec2(art.x / 17.0, (art.y - TIME * 4.0) / 9.0))) * 0.028;
         sum += tint * (disc + road);
     }
     return sum;
