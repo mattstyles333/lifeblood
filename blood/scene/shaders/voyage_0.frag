@@ -242,7 +242,24 @@ vec4 sun_disc() {
     return face * there;
 }
 
+// The sun as an eye behind a window has it: a small blinding disc, its glare, and six faint spokes off the pane.
+vec4 glare(vec2 p) {
+    float d = length(p), turn = atan(p.y, p.x);
+    float disc = smoothstep(0.135, 0.115, d);
+    float spokes = pow(abs(cos(turn * 3.0 + 0.4)), 90.0) * exp(-d * 3.6) * 0.30;
+    float bloom = max(exp(-d * 9.0) * 0.9 + 0.018 / (d * d + 0.05) + spokes - 0.03, 0.0);
+    vec3 warm = sunlight();
+    vec3 c = mix(warm * vec3(1.0, 0.92, 0.80), vec3(1.0, 0.99, 0.95), disc) * max(disc, min(bloom, 1.0));
+    return vec4(c * smoothstep(1.0, 0.6, d), disc);
+}
+
 void main() {
+    // From the pilot's seat only what the window shows is ever seen.
+    if (f.own[13].x > 0.5 && distance(seat_art(gl_FragCoord.xy), SEAT_PANE) > 515.0) discard;
+    if (quad == 80 && f.own[13].x > 0.5) {
+        colour = glare(at);
+        return;
+    }
     // Home's words stand on the night side by the worlds' own light; only the lists of Sessions have them quieter.
     float low = 1.0 - 0.45 * f.views.y * smoothstep(0.10, 0.40, gl_FragCoord.xy.y / f.screen.y);
     if (quad < 80) {

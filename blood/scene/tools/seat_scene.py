@@ -118,7 +118,7 @@ def material(name, base, rough, metal=0.0, warm=0.5, front=0.0, wear=0.0, chips=
     # Mottle: hands, fluids, age.
     big = noise(nt, co, 7, 8, 0.68)
     fine = noise(nt, co, 420, 3, 0.6)
-    tone = math_(nt, "ADD", math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", big, 0.5, False), grain * 4, False),
+    tone = math_(nt, "ADD", math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", big, 0.5, False), grain * 5.5, False),
                  math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", fine, 0.5, False), grain * 1.5, False), False)
     tone = math_(nt, "ADD", tone, 1.0, False)
     mul = node(nt, "ShaderNodeVectorMath", operation="SCALE")
