@@ -49,7 +49,7 @@ void main() {
         if (found <= id && f.clock.w > 0.0) centre.y = max(centre.y, (f.clock.y + f.clock.w) * f.screen.y + unit * 1.3);
         if (id == 5) {
             float k = f.own[12].x;
-            centre = SHIP.xy + FORM[1] * SHIP.z + vec2(-k * k * 1.2, -k * k * 2.6 - k * 0.3) * f.screen.x * 0.5;
+            centre = SHIP.xy + FORM[1] * SHIP.z * 0.86 + vec2(-k * k * 1.2, -k * k * 2.6 - k * 0.3) * f.screen.x * 0.5;
             yaw = -0.30 + k * 1.2;
             roll = -0.7 * k;
         }

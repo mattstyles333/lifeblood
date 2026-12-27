@@ -143,7 +143,7 @@ LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each
 ```
 
 Needs Blood 0.0.23 at `~/.local/opt/blood-0.0.23` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
-clang 16 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
+clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
 
 ## What a frame of the land costs
 
