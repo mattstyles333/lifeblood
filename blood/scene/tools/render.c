@@ -9,6 +9,7 @@
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
 // PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall[,head[,x]] places him, PET_CHEAP=1
 // is him on a warm phone, PET_TOUCH=seconds taps him that long before the end.
+// BEDSIDE=WxH frames the still as the screen saver does (../host/bedside_still.h).
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop, 6 Voyage), as words apart:
 //   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 charge=0.6 charging=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
@@ -21,6 +22,7 @@
 #include <time.h>
 
 #include "../host/scene.h"
+#include "../host/bedside_still.h"
 
 static uint32_t crc_table[256];
 
@@ -203,6 +205,15 @@ int main(int argc, char **argv) {
         if (sscanf(second, "%f%n", &later_left, &skip) != 1 || !read_stage(second + skip, &later, &ignored_left, &ignored_digits))
             return 2;
     }
+    // BEDSIDE=WxH writes the screen saver's framing of the picture at that size instead; give 1080x2340 as WxH.
+    unsigned bed_w = 0, bed_h = 0;
+    const OpagentBedside *framed = NULL;
+    if (getenv("BEDSIDE")) {
+        if (sscanf(getenv("BEDSIDE"), "%ux%u", &bed_w, &bed_h) != 2) return 2;
+        framed = opagent_bedside_place(state.kind, &stage, &pet);
+        if (!framed) { fprintf(stderr, "no screen saver framing for kind %u\n", state.kind); return 2; }
+        later = stage;
+    }
     size_t size = (size_t)w * h * 4;
     uint8_t *rgba = malloc(size);
     FILE *film = getenv("FRAMES") ? fopen(argv[1], "wb") : NULL;
@@ -309,7 +320,13 @@ int main(int argc, char **argv) {
     OpagentSceneStats stats;
     opagent_scene_stats(scene, &stats);
     bool ok = film ? fclose(film) == 0
-        : rgba && opagent_scene_read(scene, rgba, size) && write_png(argv[1], rgba, w, h);
+        : rgba && opagent_scene_read(scene, rgba, size) && !framed && write_png(argv[1], rgba, w, h);
+    if (!film && framed && rgba) {
+        uint8_t *to = malloc((size_t)bed_w * bed_h * 4);
+        ok = to && opagent_bedside_compose(framed, rgba, (int)w, (int)h, to, (int)bed_w, (int)bed_h)
+            && write_png(argv[1], to, bed_w, bed_h);
+        free(to);
+    }
     printf("%s: %s, %ux%u, %u triangles, %llu frames, first %.0f ms, then %.1f ms each, %.1f MB, %u recoveries, last answer %u\n",
         ok ? argv[1] : "FAILED", stats.device, stats.width, stats.height, stats.triangles,
         (unsigned long long)stats.frames, first, each, (double)stats.gpu_bytes / 1e6, stats.recoveries, answer);

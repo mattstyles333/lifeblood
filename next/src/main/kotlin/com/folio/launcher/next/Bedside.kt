@@ -117,11 +117,24 @@ private fun plan(look: Theme, wide: Boolean): Plan = when (look) {
         if (wide) Plan(0.70f, 0.21f, 0.70f, NONE, 0.40f, 0.52f) else Plan(0.69f, 0.086f, 0.62f, NONE, 0.22f, 0.285f)
     Theme.WORLD ->
         if (wide) Plan(0.70f, 0.18f, 0.68f, NONE, 0.40f, 0.52f) else Plan(0.685f, 0.083f, 0.51f, NONE, 0.26f, 0.775f)
-    else ->
+    else -> if (look.scene in FRAMED) {
+        // The picture places itself (`host/bedside_still.h`); the words stand under it.
+        Plan(0f, 0f, 0f, NONE, if (wide) 0.45f else 0.30f, if (wide) 0.775f else 0.755f)
+    } else {
         // Small, and below and right of the time: he covers none of the figures.
         if (wide) Plan(0.755f, 0.15f, 0.86f, floatArrayOf(0.08f, 0.25f, 0.69f, 0.47f), 0.45f, 0.775f)
         else Plan(0.728f, 0.069f, 0.82f, floatArrayOf(0.09f, 0.21f, 0.76f, 0.435f), 0.30f, 0.755f)
+    }
 }
+
+/**
+ * The kinds with a row in `host/bedside_still.h`: looks with figures of their own, whose Home still is framed and
+ * dimmed. Clockwork, Filings, Dew, Ice, Deep, Desert, Jungle, Inside, Voyage, Nixie and Candles.
+ */
+private val FRAMED = setOf(6, 7, 8, 10, 12, 13, 15, 16, 17, 18, 19)
+
+/** The time is in these looks' picture. */
+private fun timed(look: Theme) = look == Theme.CAST || look.scene in FRAMED
 
 private val NONE = floatArrayOf(0f, 0f, 0f, 0f)
 
@@ -217,7 +230,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val look = when (val chosen = extras.bedsideLook) {
             "theme" -> ThemeStore(context) { daylight(context.applicationContext as FolioApp) }.worn.value.theme
             else -> Theme.of(chosen)
-        }.takeIf { it == Theme.STRAND || it == Theme.WORLD } ?: Theme.CAST
+        }.takeIf { it == Theme.STRAND || it == Theme.WORLD || it.scene in FRAMED } ?: Theme.CAST
         this.look = look
         val lines = buildList {
             if (extras.bedsideNext) nextEvent()?.let(::add)
@@ -239,8 +252,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     private fun still(look: Theme, time: String, w: Int, h: Int): Bitmap? {
         if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return null
         val pet = PetStore(context).pet.value
-        // Only Cast's picture has the time in it.
-        val digits = if (look == Theme.CAST) digits(time) else 0
+        val digits = if (timed(look)) digits(time) else 0
         val from = "$look $pet $digits $w $h"
         if (from == drawnFrom) return drawn
         if (failed) return null
@@ -323,8 +335,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val still = picture
         if (still != null) canvas.drawBitmap(still, 0f, 0f, null)
         val face = faces.getOrPut(look) { facesOf(look) }
-        // Cast's time is in its picture; without one, and in the other two, it is written.
-        if (still == null || look != Theme.CAST) {
+        // A time that isn't in the picture, or has no picture to be in, is written.
+        if (still == null || !timed(look)) {
             ink.typeface = face.numerals
             ink.textSize = short * if (look == Theme.WORLD) 0.11f else 0.17f
             canvas.drawText(say.time, left, height * at.timeY, ink)
@@ -332,14 +344,18 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         ink.typeface = face.words
         // Strand's words stand above the pet, the others below the picture.
         val bottom = height * if (!wide && look == Theme.STRAND) 0.49f else 0.93f
-        words(canvas, say.lines, left, height * at.linesY, bottom, row = wide && look == Theme.CAST)
+        // Lying, the row stands this far down or lower: under Cast's digits, or under a framed picture.
+        val under = if (look.scene in FRAMED) 0.82f else 0.72f
+        words(canvas, say.lines, left, height * at.linesY, bottom, row = wide && timed(look), under)
     }
 
     /**
-     * The lines from `top` down, or in Cast's lying picture beside each other, at the owner's font size. What doesn't
+     * The lines from `top` down, or in a lying picture with the time in it beside each other, from `under` down, at the owner's font size. What doesn't
      * fit between the margins and `bottom` is first left out, down to two lines, and then written smaller.
      */
-    private fun words(canvas: Canvas, all: List<Line>, left: Float, top: Float, bottom: Float, row: Boolean) {
+    private fun words(
+        canvas: Canvas, all: List<Line>, left: Float, top: Float, bottom: Float, row: Boolean, under: Float,
+    ) {
         val room = width - 2 * left
         val shown = all.toMutableList()
         var size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, WORDS_SP, resources.displayMetrics)
@@ -354,8 +370,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
                     .toString() + line.rest
             }
             val wide = texts.map(ink::measureText)
-            // Lying, Cast's row stands under its digits however tall its letters are.
-            baseline = if (row) maxOf(top, height * 0.72f - ink.ascent()) else top
+            // Lying, the row stands under the digits however tall its letters are.
+            baseline = if (row) maxOf(top, height * under - ink.ascent()) else top
             val fits = if (row) {
                 wide.sum() + size * 2 * (texts.size - 1) <= room
             } else {
