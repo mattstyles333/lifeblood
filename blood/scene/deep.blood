@@ -19,9 +19,9 @@ priv const DEEP_DRAG: f32 = 1.15
 /// Seconds one minute takes to become the next.
 priv const DEEP_MINUTE: f32 = 1.5
 /// Fish in one figure, at rest and with every agent working; in one dot of the colon; strays.
-priv const DEEP_FISH: u32 = 540
-priv const DEEP_FISH_MORE: u32 = 150
-priv const DEEP_DOT: u32 = 80
+priv const DEEP_FISH: u32 = 170
+priv const DEEP_FISH_MORE: u32 = 50
+priv const DEEP_DOT: u32 = 10
 pub const DEEP_SLOTS: u64 = 768
 
 // The baked texture: stroke points in the top rows, then each glyph's fish, then noise and the bell's pigment.
@@ -34,19 +34,19 @@ priv const DEEP_SLOT_ROW: u64 = 40
 priv const DEEP_PICTURE_ROW: u64 = 64
 
 // The meshes: cells along and across of each part.
-priv const BELL_U: u32 = 160
-priv const BELL_V: u32 = 44
-priv const FOLD_U: u32 = 40
-priv const FOLD_V: u32 = 8
+priv const BELL_U: u32 = 112
+priv const BELL_V: u32 = 28
+priv const FOLD_U: u32 = 28
+priv const FOLD_V: u32 = 6
 priv const ARMS: u32 = 4
 priv const CURTAINS: u32 = 2
-priv const ARM_S: u32 = 150
+priv const ARM_S: u32 = 96
 priv const ARM_W: u32 = 8
 priv const TENTACLES: u32 = 28
-priv const TENT_S: u32 = 70
+priv const TENT_S: u32 = 36
 priv const ROCK_U: u32 = 72
 priv const ROCK_V: u32 = 40
-priv const FISH_S: u32 = 6
+priv const FISH_S: u32 = 1
 
 priv fn grid_vertices(u: u32, v: u32) -> u32 { (u + 1) * (v + 1) }
 priv fn grid_indices(u: u32, v: u32) -> u32 { u * v * 6 }
@@ -71,8 +71,6 @@ struct Deep {
     chain: [f32; 30]
     seed: u32
     size: f32
-    /// Where it is heading, before the slow wander.
-    course: f32
     age: f32
     /// The time shown, the one it is leaving, and how far between.
     seen: u32
@@ -87,7 +85,7 @@ fn Deep.new() -> Deep {
     let k = Deep {
         px: 0.0, py: 0.0, pz: 0.0, ax: 0.0, ay: 1.0, az: 0.0, speed: 0.0, phase: 0.6
         chain: [0.0f32; 30]
-        seed: 1, size: 1.0, course: 0.0, age: 0.0
+        seed: 1, size: 1.0, age: 0.0
         seen: 0xffffu32, was: 0xffffu32, turned: 1.0, stir: 0.0, page: 0.0, started: 0
     }
     k.pose()
@@ -103,16 +101,8 @@ priv fn deep_rand(seed: u32, i: u32) -> f32 {
 
 /// The picture: the bell up and to the right, everything it trails down and to the left.
 fn Deep.pose(mut k: Deep) {
-    k.px = 0.068
-    k.py = 0.272
-
-    k.pz = 0.0
-    let a = math.Vec3.new(0.50, 0.62, 0.55).normalize_or_zero()
-    k.ax = a.x
-    k.ay = a.y
-    k.az = a.z
+    k.place(0.0)
     k.size = 1.0
-    k.course = 0.78
     k.speed = 0.02
     k.phase = 0.55
     k.age = 0.0
@@ -154,55 +144,35 @@ priv fn deep_squeeze(p: f32) -> f32 {
     1.0 - t * t * (3.0 - 2.0 * t)
 }
 
-/// Another jellyfish comes in from outside, its own size and depth; now and then close past the glass.
-fn Deep.arrive(mut k: Deep) {
-    if k.seed < 0xfffffff0u32 { k.seed += 1 }
-    let a = deep_rand(k.seed, 1)
-    let near = deep_rand(k.seed, 2) < 0.2 && k.pz < 0.5
-    k.size = 0.8 + 0.4 * deep_rand(k.seed, 3)
-    k.pz = if near { 0.9 + 0.25 * a } else { -0.55 + 0.7 * deep_rand(k.seed, 4) }
-    let from_left = deep_rand(k.seed, 5) < 0.6
-    k.course = if from_left { 0.25 + 0.7 * a } else { 2.3 + 0.6 * a }
-    let wide = 0.33 - 0.10 * std.num.max(k.pz, 0.0)
-    k.px = if from_left { -wide - 0.04 } else { wide + 0.04 }
-    k.py = 0.10 + 0.25 * deep_rand(k.seed, 6)
-    k.ax = std.f32.cos(k.course)
-    k.ay = std.f32.sin(k.course)
-    k.az = 0.2
-    k.speed = 0.03
-    k.age = 0.0
-    k.hang()
+/// Where it is at `t`: a slow round in the upper third, the bell never more than a little past an edge.
+fn Deep.place(mut k: Deep, t: f32) {
+    let a = t * 0.16
+    k.px = 0.012 + 0.062 * std.f32.cos(a) + 0.014 * std.f32.sin(t * 0.071)
+    k.py = 0.318 + 0.030 * std.f32.sin(a) + 0.008 * std.f32.sin(t * 0.113)
+    k.pz = 0.05 * std.f32.sin(t * 0.093)
+    // It turns as it goes round, showing its flank, its crown and its other side.
+    let axis = math.Vec3.new(0.20 + 0.52 * std.f32.cos(a * 0.9), 0.66 + 0.10 * std.f32.sin(t * 0.13),
+        0.46 + 0.26 * std.f32.sin(t * 0.21)).normalize_or_zero()
+    k.ax = axis.x
+    k.ay = axis.y
+    k.az = axis.z
 }
 
 fn Deep.swim(mut k: Deep, time: f32, dt: f32) {
-    let before = deep_squeeze(k.phase)
     // Each beat takes a slightly different time, so no two look the same.
-    let pace = 1.0 + 0.16 * std.f32.sin(time * 0.21 + k.seed.to_f32()) + 0.09 * std.f32.sin(time * 0.57)
+    let pace = 1.0 + 0.16 * std.f32.sin(time * 0.21) + 0.09 * std.f32.sin(time * 0.57)
+    let before = deep_squeeze(k.phase)
     k.phase += dt * pace / DEEP_BEAT
     if k.phase >= 1.0 { k.phase -= 1.0 }
     let after = deep_squeeze(k.phase)
     if after > before { k.speed += (after - before) * DEEP_PUSH }
     k.speed *= std.f32.exp(-dt * DEEP_DRAG)
-    // It wanders: a slow turn of the head and a little lean towards and away from the eye.
-    let turn = k.course + 0.55 * std.f32.sin(time * 0.093 + k.seed.to_f32() * 2.1) + 0.25 * std.f32.sin(time * 0.237)
-    let aim = math.Vec3.new(std.f32.cos(turn), std.f32.sin(turn) + 0.12 + std.num.clamp((0.25 - k.py) * 7.0, -1.4, 0.6), 0.28 * std.f32.sin(time * 0.131 + 1.0))
-        .normalize_or_zero()
-    let slow = 1.0 - std.f32.exp(-dt * 0.55)
-
-    let axis = math.Vec3.new(k.ax, k.ay, k.az).lerp(aim, slow).normalize_or_zero()
-    k.ax = axis.x
-    k.ay = axis.y
-    k.az = axis.z
-    let go = (k.speed + 0.006) * k.size * dt
-    k.px += axis.x * go
-    k.py += axis.y * go - 0.0025 * dt
-    k.pz += axis.z * go * 0.3
     k.age += dt
-    let wide = 0.36 + 0.06 * k.size
-    if k.age > 6.0 && (k.px.abs() > wide || k.py > 0.62 || k.py < -0.02) {
-        k.arrive()
-        return
-    }
+    k.place(k.age)
+    // Each beat lifts it a little along its axis.
+    let surge = (k.speed - 0.025) * 0.35
+    k.px += k.ax * surge
+    k.py += k.ay * surge
     // The chain: each node drifts with the water and is then drawn along by the one before it.
     let x = k.px - k.ax * 0.025 * k.size
     let y = k.py - k.ay * 0.025 * k.size
@@ -278,6 +248,7 @@ fn deep_plan(mut p: Plan) {
         + TENTACLES * grid_vertices(TENT_S, 1)
     p.pipe[0] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_WRITE }
     p.pipe[1] = Pipe { blend: BLEND_OVER, mesh: 1, depth: DEPTH_TEST }
+    p.pipe[2] = Pipe { blend: BLEND_MULTIPLY, depth: DEPTH_NONE }
     p.pipe[3] = Pipe { blend: BLEND_ADD, depth: DEPTH_TEST }
 }
 
@@ -351,11 +322,11 @@ priv fn deep_rock(u: f32, v: f32) -> math.Vec3 {
     let rough = deep_noise(x * 2.1 + 7.0, y * 2.1, z * 2.1) - 0.5
     let fine = deep_noise(x * 6.5, y * 6.5 + 3.0, z * 6.5) - 0.5
     let grit = deep_noise(x * 17.0, y * 17.0, z * 17.0 + 5.0) - 0.5
-    let r = 1.0 + 0.62 * rough + 0.30 * fine + 0.10 * grit
+    let r = 1.0 + 0.95 * rough + 0.34 * fine + 0.04 * grit
     let px = 1.15 + x * r * 2.45
     let py = -1.75 + y * r * 1.95
     // The top is worn flat where he stands, and climbs away to the right.
-    let top = 0.0 + std.num.max(px - 0.55, 0.0) * 0.55 + 0.16 * fine + 0.10 * grit - std.num.max(-0.5 - px, 0.0) * 0.55
+    let top = 0.0 + std.num.max(px - 0.55, 0.0) * 0.55 + 0.22 * fine + 0.04 * grit - std.num.max(-0.5 - px, 0.0) * 0.55
     math.Vec3.new(px, std.num.min(py, top), z * r * 1.1)
 }
 
@@ -589,7 +560,7 @@ priv fn deep_day(time_of_day: f32, night: f32) -> f32 {
 fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let calm = state.calm != 0
     let near = smoothstep(0.45, 1.0, k.pz)
-    out.own[0] = V4 { x: k.px, y: k.py, z: k.pz, w: 0.118 * k.size
+    out.own[0] = V4 { x: k.px, y: k.py, z: k.pz, w: 0.096 * k.size
  }
     out.own[1] = V4 { x: k.ax, y: k.ay, z: k.az, w: k.phase }
     let energy = std.num.min(state.agents.to_f32() / 4.0, 1.0)
@@ -611,6 +582,11 @@ fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     if out.shared.clock.z > 0.0 { out.add(0, 0, fish_indices, 4 * fish + 2 * DEEP_DOT) }
     out.add(1, fish_indices + rock_indices, deep_jelly_indices(), 1)
     // Snow, then by day the light from above.
+    // Bloody takes the water's cool light and a little of the jellyfish's warmth: the one draw that goes over him.
     out.add(3, 0, 6, 520)
     if out.own[3].y > 0.01 { out.add(3, 6, 6, 1) }
+    if pet.shown != 0 {
+        out.add(2, 0, 6, 1)
+        out.after = 1
+    }
 }

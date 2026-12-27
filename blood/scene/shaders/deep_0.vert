@@ -28,15 +28,21 @@ vec4 in_glyph(int g, int j, float t, float speed, float half_width) {
     int stroke = int(slot.r * 255.0 + 0.5);
     float phase = slot.g + hash(float(j) * 7.1) / 255.0, r = slot.b, rnd = slot.a;
     int row = g * 3 + stroke;
+    if (g == 10) { // a colon dot: a small tight ball, each fish on its own little orbit
+        float a = 6.28318 * slot.g + t * (1.1 + 0.7 * rnd) + float(j);
+        vec2 ball = 0.5 * (along(row, 0.0) + along(row, 0.5));
+        return vec4(ball + 0.050 * sqrt(fract(float(j) * 0.618)) * vec2(cos(a), sin(a)), -sin(a), cos(a));
+    }
     vec2 meta = pair(cell_at(48, row));
     float len = meta.x * 4.0;
-    float wide = half_width * (rnd > 0.972 ? 2.4 : 1.0);
-    float sp = speed * (0.75 + 0.5 * hash(rnd * 91.0));
+    float wide = half_width * (rnd > 0.975 ? 2.2 : 1.0);
+    float sp = speed * (0.93 + 0.14 * hash(rnd * 91.0));
     float s, side = 0.0, angle = -1.0, end = 0.0;
-    float lane = wide * (0.10 + 0.90 * r);
+    // Three lanes, so black shows between them.
+    float lane = wide * (0.18 + 0.38 * floor(r * 2.999) + 0.06 * fract(r * 17.0));
     if (meta.y > 0.5) { // round: all one way, spread across the stroke
         s = fract(phase + t * sp / len);
-        side = (r - 0.5) * 2.0 * wide;
+        side = (floor(r * 2.999) - 1.0) * 0.72 * wide + (fract(r * 17.0) - 0.5) * 0.012;
     } else {            // open: down one side, round, and back up the other
         float arc = 3.14159265 * lane, total = 2.0 * (len + arc);
         float u = fract(phase * 0.5 + (hash(float(j) * 3.7) > 0.5 ? 0.5 : 0.0) + t * sp / total) * total;
@@ -51,7 +57,7 @@ vec4 in_glyph(int g, int j, float t, float speed, float half_width) {
     vec2 n = turn(tangent);
     vec2 dir = angle < 0.0 ? (side < 0.0 && meta.y < 0.5 ? -tangent : tangent) : end * (tangent * cos(angle) - n * sin(angle));
     p += angle < 0.0 ? n * side : end * lane * (n * cos(angle) + tangent * sin(angle));
-    return vec4(p + 0.011 * vec2(sin(t * 2.3 + rnd * 40.0), cos(t * 1.9 + r * 40.0)), dir);
+    return vec4(p + 0.006 * vec2(sin(t * 2.3 + rnd * 40.0), cos(t * 1.9 + r * 40.0)), dir);
 }
 
 void main() {
@@ -84,7 +90,7 @@ void main() {
     int shift = 12 - 4 * place;
     int now = colon ? 10 : (int(f.own[14].x) >> shift) & 15, before = colon ? 10 : (int(f.own[14].y) >> shift) & 15;
     vec2 corner = colon ? vec2(1.19, place == 0 ? -0.17 : 0.17) : vec2(LEFT[place], 0.0);
-    float half_width = colon ? 0.022 : 0.078;
+    float half_width = colon ? 0.018 : 0.080;
     float t = f.own[2].x, speed = 0.085 * (1.0 + 0.8 * f.own[2].y) * (colon ? 0.6 : 1.0);
     float delay = rnd2 * 0.34;
     float turned = f.own[3].x;
@@ -98,8 +104,9 @@ void main() {
         float later = float(k) * 0.07;
         float e = now == before ? 1.0 : smoothstep(0.0, 1.0, (turned + later * 0.6 - delay) / 0.66);
         vec2 p = vec2(0.31, 0.5);
-        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, t + later, speed, half_width); p = g.xy; milling = g.zw; }
-        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, t + later, speed, half_width); p = mix(g.xy, p, e); }
+        if (e > 0.0 && now <= 10) { vec4 g = in_glyph(now, j, t + later + (colon ? 3.7 * float(place) : 0.0), speed, half_width); p = g.xy; milling = g.zw; }
+        if (e < 1.0 && before <= 10) { vec4 g = in_glyph(before, j, t + later + (colon ? 3.7 * float(place) : 0.0), speed, half_width); p = mix
+(g.xy, p, e); }
         // The old figure breaks, streams round and gathers into the new one.
         float swirl = sin(3.14159265 * e);
         vec2 from = p - vec2(0.31, 0.5);
@@ -120,17 +127,20 @@ void main() {
     vec2 up = turn(heading);
     if (up.y > 0.0) up = -up; // the back is uppermost
 
-    float len = high * 0.150 * (0.72 + 0.55 * rnd2 * rnd2) * (colon ? 0.62 : 1.0);
-    float deep_half = len * 0.135;
+    float len = high * 0.160 * (0.78 + 0.50 * rnd2 * rnd2) * (colon ? 0.58 : 1.0);
+    float deep_half = len * 0.118;
     float u = a0.z, side = a0.w * 2.0 - 1.0;
-    float beat = t * (9.0 + 5.0 * rnd) + rnd * 40.0 - u * 5.2;
-    float wave = sin(beat) * u * u * len * 0.065;
-    vec2 pixel = at[0] + heading * (0.5 - u) * len + up * (side * deep_half * 1.2 + wave);
+    // A card a little wider than the fish: its bend, shape and colours are drawn by the pixel.
+    float beat = t * (9.0 + 5.0 * rnd) + rnd * 40.0;
+    vec2 pixel = at[0] + heading * (0.5 - u) * len + up * side * deep_half * 1.7;
     float z = (float(iid) / float(total) - 0.5) * 0.05;
     vec3 world = vec3((pixel.x / screen.x - 0.5) * aspect(), 0.5 - pixel.y / screen.y, z);
     // The camera stands off the window: what is off the glass is scaled so it lands where it was meant to.
     world.xy = mix(world.xy, f.eye.xy, z / f.eye.z);
-    v_at = vec4(u, side * 1.2, rnd, sin(t * (0.7 + rnd) + rnd2 * 30.0));
-    v_head = vec4(heading, cos(beat) * u, fade);
+    // The shoal turns in a wave that crosses the whole time, and flanks flash as it passes.
+    float roll = sin(at[0].x / high * 2.6 + at[0].y / high * 1.3 - t * 2.1 + rnd * 1.3);
+    v_at = vec4(u, side * 1.7, rnd, colon ? 0.75 + 0.25 * sin(t * 1.7 + float(iid)) : roll);
+
+    v_head = vec4(heading, beat, fade);
     gl_Position = f.clip * vec4(world, 1.0);
 }

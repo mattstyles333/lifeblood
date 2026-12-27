@@ -17,6 +17,7 @@ for n in 0 1 2 3; do
         if [ -f "$here/shaders/deep_$n.$e" ]; then cp "$here/shaders/deep_$n.$e" "$dir/shaders/cast_$n.$e"; fi
     done
 done
+sed -i "s/kind == STRAND || kind == CAST || kind == WORKSHOP/kind == STRAND || kind == WORKSHOP/" "$dir/bedside.blood"
 cd "$dir"
 export PATH="$HOME/.local/opt/blood-0.0.23:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
 nice -n 10 tools/shaders.sh cast

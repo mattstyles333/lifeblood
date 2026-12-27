@@ -22,7 +22,7 @@ vec3 out_at(float phi) { return B * cos(phi) + C * sin(phi); }
 
 // The bell: u round, v from the apex to the margin. The wave of a beat runs down it, the lappets lag last.
 vec3 bell(float u, float v) {
-    float phi = u * TAU;
+    float phi = u * TAU + T * 0.035;
     float c = squeeze(PHASE - 0.11 * v);
     float theta = v * 1.66;
     float lip = smoothstep(0.84, 1.0, v);
@@ -67,13 +67,14 @@ vec3 frill(float k, float curtain, float s, float w, vec3 along, vec3 side, vec3
     float twist = s * 5.0 + k * 1.7 + curtain * 1.9 + sin(T * 0.31 + k) * 0.8;
     vec3 lie = side * cos(twist) + across * sin(twist);
     vec3 lift = cross(along, lie);
-    float wide = S * 0.30 * smoothstep(0.0, 0.10, s) * pow(1.0 - s * 0.90, 0.8) * (1.0 + 0.55 * exp(-s * 5.0))
+    float wide = S * 0.38 * smoothstep(0.0, 0.08, s) * pow(1.0 - s * 0.90, 0.8) * (1.0 + 0.60 * exp(-s * 4.0))
  * (1.0 + 0.30 * sin(s * 19.0 + k * 3.0 + curtain))
         * (curtain > 0.5 ? 0.62 : 1.0);
     float edge = w * w;
-    float fold = sin(s * 78.0 + 2.2 * sin(s * 17.0 + k) + k * 2.3 + curtain * 2.0 - T * 1.5 + w * 1.6) * (0.7 + 0.4 * sin(s * 23.0 + w * 3.0 + k));
-    return lie * (w * wide + 0.14 * wide * sin(s * 57.0 + w * 4.0 + curtain) * edge) + lift * wide * (0.42 * fold * edge
-        + 0.24 * sin(s * 31.0 + k + w * 2.0) * abs(w));
+    float fold = sin(s * 52.0 + 2.2 * sin(s * 17.0 + k) + k * 2.3 + curtain * 2.0 - T * 1.5 + w * 1.6) * (0.7 + 0.4 * sin(s * 23.0 + w * 3.0 + k));
+    return lie * (w * wide + 0.14 * wide * sin(s * 57.0 + w * 4.0 + curtain) * edge) + lift * wide * smoothstep(0.02, 0.20, s) * (
+0.62 * fold * (0.25 + 0.75 * edge)
+        + 0.28 * sin(s * 31.0 + k + w * 2.0) * abs(w));
 }
 
 vec3 ROOT;
@@ -140,6 +141,12 @@ void main() {
         float px = 1.15 / f.screen.y; // never thinner than the picture can hold
         p += side * (v * 2.0 - 1.0) * max(wide, px);
         n = vec3(min(wide / px, 1.0));
+    }
+    if (part > 3.5 && f.clock.z > 0.0) {
+        float floor_ = 0.5 - f.clock.y + 0.016 + 0.035 * hash(which * 3.1 + part) * (part > 5.5 ? 1.0 : 0.3);
+        float d = p.y - floor_;
+        float soft = part > 5.5 ? 0.05 : 0.07;
+        p.y = floor_ + 0.5 * (d + sqrt(d * d + soft * soft));
     }
     v_world = p;
     v_normal = n;

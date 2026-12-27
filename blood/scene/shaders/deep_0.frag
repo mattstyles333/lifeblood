@@ -14,16 +14,31 @@ vec3 rock() {
     vec4 g = grain(p.zy * 0.23) * w.x + grain(p.xz * 0.23) * w.y + grain(p.xy * 0.23) * w.z;
     vec4 fine = grain(p.zy * 0.9 + 0.3) * w.x + grain(p.xz * 0.9) * w.y + grain(p.xy * 0.9 + 0.7) * w.z;
     // Bumps from the grain.
-    vec3 bent = normalize(n + 1.5 * (vec3(fine.g, fine.b, g.b) - 0.5) + 1.1 * (vec3(g.g, fine.a, fine.g) - 0.5));
+    vec3 bent = normalize(n + 1.2 * (vec3(fine.g, fine.b, g.b) - 0.5) + 0.6 * (vec3(g.g, g.r, fine.g) - 0.5));
     vec3 albedo = mix(vec3(0.075, 0.070, 0.062), vec3(0.20, 0.17, 0.13), smoothstep(0.35, 0.75, g.r * 0.6 + g.g * 0.4));
     albedo = mix(albedo, vec3(0.42, 0.24, 0.12), smoothstep(0.70, 0.82, g.b) * smoothstep(0.45, 0.7, g.r));
     albedo += smoothstep(0.84, 0.95, fine.b) * smoothstep(0.55, 0.75, g.a) * vec3(0.16, 0.17, 0.15);
-    albedo *= 0.45 + 1.1 * fine.r * (0.5 + fine.a);
+    albedo = mix(albedo, vec3(0.075, 0.066, 0.055), 0.45) * (0.60 + 0.8 * fine.r);
+    // Sponges and anemones: x, y of the ledge and how large.
+    const vec3 GROWTH[5] = vec3[5](vec3(0.05, -0.55, 0.34), vec3(0.62, -0.92, 0.22), vec3(2.05, -0.25, 0.42),
+        vec3(1.55, -1.05, 0.26), vec3(-0.55, -1.00, 0.24));
+    for (int i = 0; i < 5; i++) {
+        vec2 off = p.xy - GROWTH[i].xy;
+        float a = atan(off.y, off.x);
+        float d = length(off) / (GROWTH[i].z * (1.0 + 0.22 * sin(a * (i < 2 ? 13.0 : 5.0) + float(i)) + 0.3 * (g.a - 0.5)));
+        if (d > 1.0 || n.z < 0.0) continue;
+        vec3 flesh = i < 2 ? vec3(0.34, 0.09, 0.10) : i == 3 ? vec3(0.13, 0.08, 0.22) : vec3(0.36, 0.19, 0.05);
+        float form = i < 2 ? 0.35 + 0.75 * (0.5 + 0.5 * sin(a * 13.0 + float(i))) * smoothstep(0.15, 0.7, d) + 0.5 * step(d, 0.2)
+                           : 0.45 + 0.8 * smoothstep(0.45, 0.75, fine.g) * (1.0 - d * 0.5);
+        albedo = mix(flesh * form, albedo, smoothstep(0.72, 1.0, d));
+    }
     float lit = pow(clamp(dot(bent, normalize(vec3(-0.25, 0.85, 0.5))), 0.0, 1.0), 1.3);
 
     float top = smoothstep(-1.9, 0.0, p.y);
     vec3 col = albedo * (lit * vec3(4.6, 4.7, 4.8) + 0.16) * (0.08 + 0.92 * top * top);
     // The pet's own soft shadow on the ledge.
+    // Wet: small sharp glints on the tops.
+    col += vec3(0.35, 0.42, 0.48) * pow(clamp(dot(bent, normalize(vec3(-0.2, 0.55, 0.81))), 0.0, 1.0), 40.0) * top * smoothstep(0.35, 0.65, g.g);
     col *= 1.0 - 0.7 * exp(-dot(p.xz * vec2(1.6, 2.2), p.xz * vec2(1.6, 2.2))) * step(-0.3, p.y);
     return col * smoothstep(-1.9, -0.5, p.y);
 
@@ -34,47 +49,36 @@ void main() {
         colour = vec4(rock(), 1.0);
         return;
     }
-    float u = v_at.x, s = v_at.y, rnd = v_at.z;
+    float u = v_at.x, rnd = v_at.z;
+    float s = v_at.y - sin(v_head.z - u * 5.2) * u * u * 0.55;
     float du = fwidth(u), ds = fwidth(s);
-    // The shape: a blunt snout, a deep shoulder, a thin wrist and a deeply forked tail.
-    float body = pow(max(sin(clamp(u / 0.93, 0.0, 1.0) * 2.95 + 0.10), 0.0), 0.72) * (1.0 - 0.22 * smoothstep(0.35, 0.8, u));
-    body = mix(body, 0.16, smoothstep(0.66, 0.82, u));
+    // A slim sardine: pointed snout, shallow shoulder, thin wrist, forked tail.
+    float body = pow(max(sin(clamp(u / 0.90, 0.0, 1.0) * 2.90 + 0.12), 0.0), 0.80);
+    body = mix(body, 0.14, smoothstep(0.64, 0.82, u));
     float tail = smoothstep(0.80, 1.0, u);
-    float outer = u < 0.81 ? body : 0.16 + tail * 0.92;
+    float outer = u < 0.81 ? body : 0.14 + tail * 1.12;
     float inside = clamp((outer - abs(s)) / max(ds, 1e-4) + 0.5, 0.0, 1.0);
-    float notch = (u - 0.855) / 0.145 * 0.80;
-    if (u > 0.855) inside *= clamp((abs(s) - notch) / max(ds, 1e-4) + 0.5, 0.0, 1.0);
+    if (u > 0.84) inside *= clamp((abs(s) - (u - 0.84) / 0.16 * 0.95) / max(ds, 1e-4) + 0.5, 0.0, 1.0);
     inside *= clamp(u / max(du, 1e-4), 0.0, 1.0) * clamp((1.0 - u) / max(du, 1e-4), 0.0, 1.0);
-    // Small fins on the back and belly.
-    float fin = max(0.0, 1.0 - abs(u - 0.45) / 0.08) * 0.28;
-    float fins = s > 0.0 ? clamp((body + fin - s) / max(ds, 1e-4) + 0.5, 0.0, 1.0) * 0.55 : 0.0;
-    float cover = max(inside, fins * step(body, abs(s))) * v_head.w;
+    float cover = inside * v_head.w;
     if (cover < 0.02) discard;
 
     float nv = clamp(s / max(body, 0.2), -1.0, 1.0);
-    vec2 heading = v_head.xy * vec2(1.0, -1.0), up = vec2(-heading.y, heading.x);
-    if (up.y < 0.0) up = -up;
-    // A round body, rolling a little and bent by its own wave.
-    float roll = v_at.w * 0.55;
-    float across = clamp(nv * 0.92 + roll * sqrt(max(1.0 - nv * nv, 0.0)), -1.0, 1.0);
-    vec3 n = normalize(vec3(up * across - heading * v_head.z * 0.55, sqrt(max(1.0 - across * across, 0.0)) + 0.05));
-    vec3 view = vec3(0.0, 0.0, 1.0);
-    vec3 r = reflect(-view, n);
-    // What a mirror sees down here: dim water below, the pale surface above.
-    float sky = smoothstep(-0.55, 0.95, r.y);
-    vec3 env = mix(vec3(0.03, 0.055, 0.07), vec3(0.78, 0.90, 0.95), sky * sky) + vec3(0.22, 0.26, 0.29);
-    float glint = pow(max(dot(r, normalize(vec3(0.25, 0.60, 0.75))), 0.0), 18.0);
-    float scales = 0.82 + 0.36 * grain(vec2(u * 0.55, s * 0.16) + rnd).a;
-    vec3 col = env * scales * (0.70 + 0.65 * hash(rnd * 17.0)) + vec3(1.0, 1.05, 1.08) * glint * scales * 0.95;
-    // The back is dark steel blue, with a sharp edge along the flank.
-    float back = smoothstep(0.34, 0.62, nv);
-    col = mix(col, vec3(0.015, 0.055, 0.072) + vec3(0.10, 0.19, 0.22) * pow(max(dot(n, SUN), 0.0), 6.0), back * 0.92);
-    col += vec3(0.10, 0.22, 0.20) * exp(-pow((nv - 0.22) * 9.0, 2.0)) * 0.5;
-    if (u > 0.80 || abs(s) > body) col = col * 0.45 + vec3(0.03, 0.05, 0.055);
-    // Gill and eye.
-    col *= 1.0 - 0.45 * exp(-pow((u - 0.215 - 0.04 * s * s) * 70.0, 2.0));
-    float eye = length(vec2((u - 0.095) * 7.4, s - 0.18));
-    col = mix(col, vec3(0.75, 0.78, 0.76), clamp((0.34 - eye) * 9.0, 0.0, 1.0));
-    col = mix(col, vec3(0.005), clamp((0.21 - eye) * 11.0, 0.0, 1.0));
+    float roll = v_at.w;
+    float flash = pow(max(roll, 0.0), 3.0);
+    // Dark blue-green back, silver flank, pale belly.
+    vec3 back = vec3(0.012, 0.085, 0.115) + vec3(0.02, 0.07, 0.08) * flash;
+    vec3 flank = vec3(0.34, 0.44, 0.50) * (0.80 + 0.35 * hash(rnd * 17.0)) + vec3(0.60, 0.64, 0.64) * flash;
+    vec3 belly = vec3(0.56, 0.60, 0.62) + vec3(0.25) * flash;
+    float line = 0.16 + 0.34 * roll;
+    vec3 col = mix(flank, belly, smoothstep(-0.25, -0.75, nv));
+    col = mix(col, back, smoothstep(line - 0.12, line + 0.14, nv));
+    col += vec3(0.10, 0.28, 0.22) * exp(-pow((nv - line + 0.14) * 8.0, 2.0)) * 0.5;
+    col *= 0.62 + 0.38 * sqrt(max(1.0 - nv * nv * 0.85, 0.0));
+    if (u > 0.80) col = vec3(0.14, 0.20, 0.23) * (1.0 + flash);
+    col *= 1.0 - 0.35 * exp(-pow((u - 0.22 - 0.04 * s * s) * 60.0, 2.0));
+    float eye = length(vec2((u - 0.10) * 8.0, s - 0.12));
+    col = mix(col, vec3(0.80, 0.83, 0.80), clamp((0.52 - eye) * 6.0, 0.0, 1.0));
+    col = mix(col, vec3(0.004), clamp((0.32 - eye) * 8.0, 0.0, 1.0));
     colour = vec4(col * cover, cover);
 }
