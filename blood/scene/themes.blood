@@ -77,6 +77,8 @@ fn theme_pace(w: World) -> u32 {
         CAST => 20
         // At rest only clouds, stars and a slow sway move; a machine at work needs the full rate.
         WORKSHOP => if w.state.agents == 0 && w.workshop.idle() { 15 } else { 30 }
+        // The ship's swell is under half a pixel a frame; an escort leaving and a tapped hop are quicker.
+        VOYAGE => if w.voyage.idle() { 20 } else { 30 }
         _ => 30
     }
 }

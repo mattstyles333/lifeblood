@@ -130,16 +130,14 @@ static void stage_extents(uint32_t kind, const StagePlan *plan, VkExtent2D exten
     offsets[1] = ((VkDeviceSize)extents[0].width * extents[0].height + 3) & ~(VkDeviceSize)3;
 }
 
-// Voyage's maps take seconds to make, too long for a first frame: it is shown without them, and a thread reads them
-// from beside the pipeline cache, or makes them and keeps them there. A desk makes them at once unless VOYAGE_COLD is
-// set. The same seed on every start, so what was kept still fits; the key is the build, so a new app makes them anew.
+// Voyage's maps take too long for a first frame: it is shown without them, and a thread makes them. A desk makes them
+// at once unless VOYAGE_COLD is set. Nothing is kept on disk; the same seed on every start makes the same maps.
 #define MAPS_SEED 7u
 
 typedef struct Maps {
     atomic_int refs; // the thread and the stage; the last one frees
     atomic_bool done;
     size_t bytes;
-    char path[600];  // empty: nothing is kept
     uint8_t rgba[];
 } Maps;
 
@@ -147,35 +145,15 @@ static void maps_release(Maps *m) {
     if (m && atomic_fetch_sub(&m->refs, 1) == 1) free(m);
 }
 
-static uint64_t maps_key(void) {
-    uint64_t key = 1469598103934665603ull;
-    for (const char *c = __DATE__ " " __TIME__; *c; c++) key = (key ^ (uint8_t)*c) * 1099511628211ull;
-    return key;
+// Noise and the sun's face are made in Blood, the worlds, ring and figures are unpacked from the library.
+static bool maps_fill(uint8_t *rgba, size_t bytes) {
+    return scene_world_stage_bake(SCENE_VOYAGE, MAPS_SEED, rgba, bytes) == 1 && voyage_art(rgba, bytes);
 }
 
 static void *maps_make(void *arg) {
     Maps *m = arg;
-    const uint64_t key = maps_key();
-    bool have = false;
-    FILE *f = m->path[0] ? fopen(m->path, "rb") : NULL;
-    if (f) {
-        uint64_t kept = 0;
-        have = fread(&kept, sizeof(kept), 1, f) == 1 && kept == key && fread(m->rgba, 1, m->bytes, f) == m->bytes;
-        fclose(f);
-    }
-    if (!have) {
-        memset(m->rgba, 0, m->bytes);
-        const bool made = scene_world_stage_bake(SCENE_VOYAGE, MAPS_SEED, m->rgba, m->bytes) == 1;
-        // Each thread writes its own file: two may be at it when Voyage is left and come back to.
-        char half[680];
-        snprintf(half, sizeof(half), "%s.%d.%p", m->path, (int)getpid(), (void *)m);
-        f = made && m->path[0] ? fopen(half, "wb") : NULL;
-        if (f) {
-            bool ok = fwrite(&key, sizeof(key), 1, f) == 1 && fwrite(m->rgba, 1, m->bytes, f) == m->bytes;
-            ok = fclose(f) == 0 && ok;
-            if (!ok || rename(half, m->path) != 0) remove(half);
-        }
-    }
+    memset(m->rgba, 0, m->bytes);
+    maps_fill(m->rgba, m->bytes);
     atomic_store(&m->done, true);
     maps_release(m);
     return NULL;
@@ -183,13 +161,17 @@ static void *maps_make(void *arg) {
 
 // Without memory or a thread the flat first picture stays.
 static void maps_start(Gpu *g, StageGpu *s, size_t bytes) {
+    // Once they were kept in a file: it is not read any more.
+    if (!g->offscreen && g->cache_path && g->cache_path[0]) {
+        char old[600];
+        snprintf(old, sizeof(old), "%s.voyage", g->cache_path);
+        remove(old);
+    }
     Maps *m = malloc(sizeof(*m) + bytes);
     if (!m) return;
     atomic_init(&m->refs, 2);
     atomic_init(&m->done, false);
     m->bytes = bytes;
-    m->path[0] = '\0';
-    if (!g->offscreen && g->cache_path && g->cache_path[0]) snprintf(m->path, sizeof(m->path), "%s.voyage", g->cache_path);
     pthread_t thread;
     if (pthread_create(&thread, NULL, maps_make, m) != 0) {
         free(m);
@@ -249,8 +231,9 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
     memset(to + offsets[1], 0, baked);
-    return !plan->tex_w || maps_late(g, kind)
-        || scene_world_stage_bake(kind, kind == SCENE_VOYAGE ? MAPS_SEED : g->seed, to + offsets[1], baked);
+    if (!plan->tex_w || maps_late(g, kind)) return true;
+    return kind == SCENE_VOYAGE ? maps_fill(to + offsets[1], baked)
+        : scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
 }
 
 // The second: the images, the upload and the sets.
