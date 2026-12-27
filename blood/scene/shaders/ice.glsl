@@ -21,31 +21,6 @@ vec3 pick(vec3 dusk, vec3 moon, vec3 day) {
     return mix(mix(dusk, moon, MOON), day, DAY) / 255.0;
 }
 
-
-// The lake's colours, which only the moon and the light look change. The lake's own shaders work them out once, at the
-// triangle's points, and hand them down flat; the others work one out where they use it.
-#define P0 vec3(98, 84, 88), vec3(17, 24, 38), vec3(108, 132, 158)
-#define P1 vec3(22, 32, 52), vec3(4, 7, 14), vec3(46, 72, 108)
-#define P2 vec3(255, 138, 50), vec3(0), vec3(34, 30, 20)
-#define P3 vec3(120, 68, 32), vec3(10, 16, 28), vec3(30, 32, 30)
-#define P4 vec3(255, 220, 160), vec3(0), vec3(255, 248, 232)
-#define P5 vec3(46, 58, 84), vec3(24, 34, 58), vec3(128, 150, 178)
-#define P6 vec3(150, 84, 56), vec3(30, 42, 68), vec3(180, 178, 170)
-#define P7 vec3(8, 12, 16), vec3(5, 8, 13), vec3(10, 19, 27)
-#define P8 vec3(170, 186, 200), vec3(100, 124, 170), vec3(200, 224, 232)
-#define P9 vec3(92, 106, 132), vec3(40, 54, 86), vec3(150, 168, 188)
-#define P10 vec3(116, 66, 32), vec3(0), vec3(16, 14, 10)
-#define P11 vec3(255, 162, 76), vec3(96, 120, 170), vec3(226, 222, 204)
-#define P12 vec3(255, 176, 100), vec3(30, 44, 74), vec3(130, 138, 134)
-#define P13 vec3(128, 140, 160), vec3(70, 84, 116), vec3(170, 184, 200)
-#define PALETTE 14
-#if defined(LAKE_FRAG)
-layout(location = 0) flat in vec3 palette[PALETTE];
-#define PAL(name, at) palette[at]
-#else
-#define PAL(name, at) pick(name)
-#endif
-
 float hash(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 
 float hash2(vec2 p) {
@@ -85,25 +60,25 @@ const float FOCAL = 1800.0, SUN_X = 92.0, MOON_X = 330.0;
 // The open sky's colour alone.
 vec3 sky_tone(vec2 p) {
     float up = clamp((HORIZON - p.y) / 200.0, 0.0, 1.0);
-    vec3 c = mix(PAL(P0, 0),
-                 PAL(P1, 1), smoothstep(0.0, 0.85, up));
+    vec3 c = mix(pick(vec3(98, 84, 88), vec3(17, 24, 38), vec3(108, 132, 158)),
+                 pick(vec3(22, 32, 52), vec3(4, 7, 14), vec3(46, 72, 108)), smoothstep(0.0, 0.85, up));
     float warm = exp(-abs(p.x - SUN_X) / 280.0) * exp(-(HORIZON - p.y) / 75.0);
-    c += PAL(P2, 2) * warm * 0.9;
+    c += pick(vec3(255, 138, 50), vec3(0), vec3(34, 30, 20)) * warm * 0.9;
     float low = exp(-max(HORIZON - p.y, 0.0) / 30.0) * exp(-abs(p.x - SUN_X) / 700.0);
-    return c + PAL(P3, 3) * low;
+    return c + pick(vec3(120, 68, 32), vec3(10, 16, 28), vec3(30, 32, 30)) * low;
 }
 
 // The sky towards art point p (above the horizon), with the sun, and by night the moon and stars.
 vec3 sky_at(vec2 p) {
     float up = clamp((HORIZON - p.y) / 200.0, 0.0, 1.0);
-    vec3 c = mix(PAL(P0, 0),
-                 PAL(P1, 1), smoothstep(0.0, 0.85, up));
+    vec3 c = mix(pick(vec3(98, 84, 88), vec3(17, 24, 38), vec3(108, 132, 158)),
+                 pick(vec3(22, 32, 52), vec3(4, 7, 14), vec3(46, 72, 108)), smoothstep(0.0, 0.85, up));
     float warm = exp(-abs(p.x - SUN_X) / 280.0) * exp(-(HORIZON - p.y) / 75.0);
-    c += PAL(P2, 2) * warm * 0.9;
+    c += pick(vec3(255, 138, 50), vec3(0), vec3(34, 30, 20)) * warm * 0.9;
     float low = exp(-max(HORIZON - p.y, 0.0) / 30.0) * exp(-abs(p.x - SUN_X) / 700.0);
-    c += PAL(P3, 3) * low;
+    c += pick(vec3(120, 68, 32), vec3(10, 16, 28), vec3(30, 32, 30)) * low;
     float d = length((p - vec2(SUN_X, HORIZON - 14.0)) * vec2(1.0, 1.15));
-    c += PAL(P4, 4) * (1.0 - smoothstep(8.0, 11.0, d) + 0.5 * exp(-d / 15.0));
+    c += pick(vec3(255, 220, 160), vec3(0), vec3(255, 248, 232)) * (1.0 - smoothstep(8.0, 11.0, d) + 0.5 * exp(-d / 15.0));
     if (MOON > 0.0) {
         vec2 cell = floor(p / 6.0), in_cell = fract(p / 6.0) - 0.5;
         float s = hash2(cell);
@@ -121,8 +96,8 @@ vec4 range_at(vec2 p) {
     if (p.x < 0.0 || p.x > 1080.0 || p.y < 0.0 || p.y > HORIZON + 3.0) return vec4(0.0);
     vec4 t = textureLod(baked, p / ATLAS, 0.0);
     if (t.a <= 0.0) return vec4(0.0); // clear sky: the air before nothing is not worked out
-    vec3 c = t.r * PAL(P5, 5)
-           + t.g * PAL(P6, 6);
+    vec3 c = t.r * pick(vec3(46, 58, 84), vec3(24, 34, 58), vec3(128, 150, 178))
+           + t.g * pick(vec3(150, 84, 56), vec3(30, 42, 68), vec3(180, 178, 170));
     float haze = clamp(t.b * 1.5 + 0.08 + 0.45 * exp(-abs(p.x - SUN_X) / 300.0), 0.0, 0.82);
     vec3 air = sky_tone(vec2(max(p.x, 260.0), HORIZON - 40.0)) * 0.85 + sky_tone(vec2(p.x, HORIZON - 40.0)) * 0.15;
     return vec4(mix(c, air, haze), t.a);

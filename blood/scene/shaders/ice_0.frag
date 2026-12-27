@@ -1,6 +1,5 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#define LAKE_FRAG
 #include "ice.glsl"
 
 // The lake: sky and far shore, then the ice, which mirrors them more the flatter it is seen and is black underfoot.
@@ -59,18 +58,18 @@ void main() {
             seen /= 3.0;
         }
         float cloud = noise2(g * vec2(1.1, 0.7) + lean * 0.12) * noise2(g * 3.7 + lean * 0.3) * 0.5;
-        vec3 body = PAL(P7, 7) * (0.55 + 1.3 * cloud);
+        vec3 body = pick(vec3(8, 12, 16), vec3(5, 8, 13), vec3(10, 19, 27)) * (0.55 + 1.3 * cloud);
         for (int k = 0; k < 2; k++) {
             float deep = k == 0 ? 0.25 : 0.7;
             vec2 q = (p + lean * vec2(56.0, 36.0) * deep) / (k == 0 ? 6.0 : 4.0);
             float s = hash2(floor(q) + float(k) * 37.0);
             if (s >= 0.995)
                 body += (1.0 - smoothstep(0.1, 0.42, length(fract(q) - 0.5))) * (k == 0 ? 0.14 : 0.06)
-                        * PAL(P8, 8);
+                        * pick(vec3(170, 186, 200), vec3(100, 124, 170), vec3(200, 224, 232));
         }
         c = body + seen * mirror * (1.0 - 0.6 * matt);
-        vec3 snow = PAL(P9, 9)
-                    + PAL(P10, 10) * exp(-abs(p.x - SUN_X) / 330.0);
+        vec3 snow = pick(vec3(92, 106, 132), vec3(40, 54, 86), vec3(150, 168, 188))
+                    + pick(vec3(116, 66, 32), vec3(0), vec3(16, 14, 10)) * exp(-abs(p.x - SUN_X) / 330.0);
         float near_fade = smoothstep(1.4, 4.5, away);
         c += matt * snow * (0.07 + 0.10 * near_fade) * (0.7 + 1.2 * max(grain, 0.0));
 
@@ -83,11 +82,11 @@ void main() {
         if (down < 290.0 && road > 0.001) {
             float broken = mix(0.9 + 0.2 * noise2(patchy * 2.0 + lean), 0.22 + 0.2 * hash2(floor(p / 2.0)), matt);
             c += road * broken * exp(-down / 150.0) * (1.0 - smoothstep(170.0, 290.0, down))
-                 * PAL(P11, 11) * 1.15;
+                 * pick(vec3(255, 162, 76), vec3(96, 120, 170), vec3(226, 222, 204)) * 1.15;
         }
         if (down < 25.0) // the far shore's glint: nothing further down
             c += exp(-pow((down - 4.0) / 3.5, 2.0)) * exp(-abs(p.x - SUN_X) / 380.0)
-                 * PAL(P12, 12);
+                 * pick(vec3(255, 176, 100), vec3(30, 44, 74), vec3(130, 138, 134));
 
         // thin snow the wind has laid along the cracks and in a few long tongues
         float seam = 0.0;
@@ -127,7 +126,7 @@ void main() {
             vec2 at = vec2(hash2(cell), hash2(cell + 3.0)) * 0.6 + 0.2;
             flakes += step(0.72, hash2(cell + 9.0)) * (1.0 - smoothstep(0.3, 1.0, length(fract(q) - at) * size / (1.6 + float(k))));
         }
-        c += flakes * snowing * PAL(P13, 13);
+        c += flakes * snowing * pick(vec3(128, 140, 160), vec3(70, 84, 116), vec3(170, 184, 200));
     }
     c *= words_fade(p) * f.own[2].w;
     c += (hash2(px) - 0.5) / 255.0;
