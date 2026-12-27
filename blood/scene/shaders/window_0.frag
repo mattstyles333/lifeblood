@@ -145,32 +145,36 @@ void main() {
     fogged *= 1.0 + grain * mix(0.95, 0.55, DAY) + coarse * 0.30;
     fogged += pool * 1.3 * smoothstep(0.68, 0.95, speck) * (1.0 - DAY);
     fogged += lamps * 0.8;
-    // through a stroke the glass is clear: the dark street and its lights out of focus
-    vec3 sharp = sharp_street(art) + working(art, 3.0) + car_light(c, art, 6.0) + red_light(art, 2.0);
     // weather behind the glass
+    float flakes = 0.0;
     if (f.sky.y > 0.0) {
-        float flakes = snow(art) * f.sky.y;
-        sharp += flakes * (soft * 3.0 + vec3(0.14, 0.16, 0.19));
+        flakes = snow(art) * f.sky.y;
         fogged += flakes * (soft + vec3(0.05, 0.056, 0.066));
     }
     fogged += wide * 0.25 * f.sky.w;
-    vec3 through = sharp;
-    through /= 1.0 + 0.8 * max(lum(through) - 0.25, 0.0);
-    // the finest films the fingertip left: they show only where light passes behind them
-    through *= 1.0 + (w.streak - 0.5) * mix(0.14, 0.10, DAY);
-    through += lum(through) * mix(0.05, 0.03, DAY) * smoothstep(0.66, 0.92, w.streak);
-    // towards a stroke's edge the bent glass gathers less light: no lamp behind it breaks a figure's shape
-    through *= min(1.0, mix(mix(0.016, 1.0, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
-    // by day the street shows in its own soft shapes, its lightest still well under the mist beside the stroke
-    if (DAY > 0.0) {
-        float seen = max(lum(through), 1e-4);
-        float held = 0.40 * lum(day) * mix(0.06, 1.0, pow(clamp(seen / 0.32, 0.0, 1.0), 0.7));
-        through *= mix(1.0, held / seen, DAY);
+    vec3 col = fogged;
+    // Most of the pane is wholly misted and unwiped: what lies behind it shows nowhere there, and is not worked out.
+    if (w.wiped > 0.0 || misted < 1.0) {
+        // through a stroke the glass is clear: the dark street and its lights out of focus
+        vec3 sharp = sharp_street(art) + working(art, 3.0) + car_light(c, art, 6.0) + red_light(art, 2.0);
+        sharp += flakes * (soft * 3.0 + vec3(0.14, 0.16, 0.19));
+        vec3 through = sharp;
+        through /= 1.0 + 0.8 * max(lum(through) - 0.25, 0.0);
+        // the finest films the fingertip left: they show only where light passes behind them
+        through *= 1.0 + (w.streak - 0.5) * mix(0.14, 0.10, DAY);
+        through += lum(through) * mix(0.05, 0.03, DAY) * smoothstep(0.66, 0.92, w.streak);
+        // towards a stroke's edge the bent glass gathers less light: no lamp behind it breaks a figure's shape
+        through *= min(1.0, mix(mix(0.016, 1.0, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
+        // by day the street shows in its own soft shapes, its lightest still well under the mist beside the stroke
+        if (DAY > 0.0) {
+            float seen = max(lum(through), 1e-4);
+            float held = 0.40 * lum(day) * mix(0.06, 1.0, pow(clamp(seen / 0.32, 0.0, 1.0), 0.7));
+            through *= mix(1.0, held / seen, DAY);
+        }
+        // the colon's two presses are dark dots: no lamp behind them fills one
+        if (abs(art.x - 540.0) < 45.0) through *= min(1.0, mix(0.0035, 0.030, DAY) / max(lum(through), 1e-4));
+        col = mix(mix(sharp * 0.72, fogged, misted), through, w.wiped);
     }
-    // the colon's two presses are dark dots: no lamp behind them fills one
-    if (abs(art.x - 540.0) < 45.0) through *= min(1.0, mix(0.0035, 0.030, DAY) / max(lum(through), 1e-4));
-    vec3 base = mix(sharp * 0.72, fogged, misted);
-    vec3 col = mix(base, through, w.wiped);
     col += (lum(soft) * 0.2 + 0.006) * w.tip;
 
     // drops: each a little lens. A dark body, and a sharp point of the lamp on the side away from it.
