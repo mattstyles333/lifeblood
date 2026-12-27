@@ -117,12 +117,12 @@ void main() {
     // Needs you: a comb of deep red light runs out along it.
     if (need > 0.01) {
         float at = fract(t * 0.42) * 1.45 - 0.15;
-        float comb = exp(-pow((along - at) / 0.09, 2.0)) + 0.55 * exp(-pow((along - at + 0.2) / 0.05, 2.0));
+        float comb = exp(-pow((along - at) / 0.035, 2.0));
         float teeth = 0.55 + 0.45 * sin((part < 2.5 ? u * TAU * 16.0 : along * 160.0));
         float red = clamp(comb * need, 0.0, 1.0);
-        col = mix(col, vec3(0.80, 0.0, 0.015), red * 0.95);
-        shine = mix(shine, vec3(0.75, 0.0, 0.02) * (0.3 + 0.7 * teeth), red * 0.8);
-        alpha = max(alpha, red * 0.42 * step(0.01, alpha));
+        col = mix(col, vec3(0.45, 0.0, 0.012) * (0.4 + 0.6 * teeth), red * 0.9);
+        shine = mix(shine, vec3(0.28, 0.0, 0.008) * teeth, red * 0.7);
+
     }
     colour = vec4(col * alpha + shine * smoothstep(0.0, 0.1, alpha), alpha);
 }
