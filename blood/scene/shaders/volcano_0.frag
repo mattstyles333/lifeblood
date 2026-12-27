@@ -49,7 +49,7 @@ vec3 skin_at(float s, float t) {
 float melt_along(float c_s, float c_t, float d) {
     float clock = f.own[0].w;
     float mid = smoothstep(2.0, 31.0, d);
-    float speed = 60.0 + 50.0 * mid;
+    float speed = 13.0 + 17.0 * mid;
     float one = fract(clock / 7.0), two = fract(clock / 7.0 + 0.5);
     float w = abs(2.0 * one - 1.0);
     float s = c_s + 26.0 * (c_t / 36.0) * (c_t / 36.0);
@@ -58,7 +58,7 @@ float melt_along(float c_s, float c_t, float d) {
     float same = sqrt(w * w + (1.0 - w) * (1.0 - w));
     skin.r = clamp(0.2 + (skin.r - 0.2) / same, 0.0, 1.0);
     float swell = noise(vec2((c_s - clock * 9.0) / 120.0, c_t / 50.0));
-    float heat = mid * (0.2 + 1.6 * swell * swell) * (0.45 + 1.1 * skin.b);
+    float heat = mid * (0.5 + 1.5 * swell * swell) * (0.55 + 1.0 * skin.b);
     float dark = 925.0 + 210.0 * heat - 150.0 * skin.g * (1.0 - 0.3 * mid);
     float bright = 1120.0 + 215.0 * min(heat, 1.15) + 130.0 * skin.r;
     float open = smoothstep(0.52 - 0.34 * min(heat, 1.0), 1.12 - 0.34 * min(heat, 1.0), skin.r);
