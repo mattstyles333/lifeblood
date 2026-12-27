@@ -5,7 +5,7 @@
 ///
 /// Places are art pixels, 1080 across, y down, the grass ends at 1360.
 ///
-/// `own`: [0] the art's shift down, art px per screen px, lean x, lean y; [5] its shift across, and the screen fraction below which the grass is cut; [1] seconds, needs you, the change 0..1, calm;
+/// `own`: [0] the art's shift down, art px per screen px, lean x, lean y; [5] its shift across, the screen fraction below which the grass is cut, the one the words start at; [1] seconds, needs you, the change 0..1, calm;
 /// [2] the time now, the one before (0xHHMM), daylight, agents; [3] shown (dim behind pages), battery, rain, wind;
 /// [4] the sway: membrane x, y, the second mode, music's trembling.
 namespace scene
@@ -115,7 +115,8 @@ fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let seen = if asleep { b.told.digits } else { w.seen }
     let was = if asleep { b.told.digits } else { w.was }
     out.own[2] = V4 { x: seen.to_f32(), y: was.to_f32(), z: day, w: w.agents }
-    out.own[3] = V4 { x: 1.0 - 0.9 * away, y: out.shared.power.x, z: out.sky.x, w: wind }
+    // Behind a page every word keeps 4.7:1 against the brightest thing here; by day the mist is under it too.
+    out.own[3] = V4 { x: 1.0 - (0.917 + 0.012 * day) * away, y: out.shared.power.x, z: out.sky.x, w: wind }
     // One slow breath of air, never twice the same: the whole membrane, then its halves against each other.
     let still: f32 = if calm { 0.0 } else { 1.0 + 2.2 * wind }
     let gust = 0.65 + 0.35 * std.f32.sin(t * 0.23) * std.f32.sin(t * 0.071 + 1.3)
@@ -125,7 +126,7 @@ fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
         z: still * gust * 1.8 * std.f32.sin(t * 1.9 + 0.4)
         w: music * (if calm { 0.0 } else { 1.0 })
     }
-    out.own[5] = V4 { x: across, y: if low { foot / std.num.max(high, 1.0) - 0.03 } else { 2.0 }, z: 0.0, w: 0.0 }
+    out.own[5] = V4 { x: across, y: if low { foot / std.num.max(high, 1.0) - 0.03 } else { 2.0 }, z: foot / std.num.max(high, 1.0), w: 0.0 }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
     out.add(1, 0, 6, WEB_THREADS)

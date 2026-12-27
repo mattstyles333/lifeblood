@@ -19,10 +19,19 @@ void main() {
     vec3 silk = mix(SUN, vec3(0.86, 0.90, 0.86), DAY * 0.7);
     vec3 col = silk * cover * look.y * mix(0.62, 0.8, DAY);
     float alpha = cover * look.y * DAY * 0.3;
+    // A low window's long threads end at the words, piece by piece.
+    float at = gl_FragCoord.y / f.screen.y;
+    if (LOW) {
+        float above = 1.0 - smoothstep(WORDS - 0.02, WORDS + 0.004, at);
+        col *= above;
+        alpha *= above;
+    }
     if (run.x < 15.5 && AGENTS > 0.0) {
         vec2 lit = carried(run.x, run.y + across.y, across.x);
-        col += vec3(1.0, 0.72, 0.34) * lit.x * (cover * 2.6 + 0.55 * exp(-across.x * across.x / 18.0))
-            + vec3(1.0, 0.86, 0.6) * lit.y * quiet(run.y * 0.0 + HUB.y + 200.0);
+        // an agent's light stays out of the status strip and ends above the words
+        float kept = quiet(here().y) * (1.0 - smoothstep(WORDS - 0.04, WORDS, at));
+        col += (vec3(1.0, 0.72, 0.34) * lit.x * (cover * 2.6 + 0.55 * exp(-across.x * across.x / 18.0))
+            + vec3(1.0, 0.86, 0.6) * lit.y) * kept;
     }
     colour = vec4(min(col, vec3(1.0)) * SHOWN, alpha * SHOWN);
 }
