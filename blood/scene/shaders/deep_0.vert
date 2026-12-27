@@ -49,7 +49,7 @@ vec4 in_glyph(int g, int j, float t, float speed, out float seen, out float fron
     if (fract(rnd * 31.3) > 0.965) side *= 1.9 + fract(r * 57.0); // a straggler
     if (meta.y < 0.5) { // an open stroke: in at one end, out at the other, unevenly
         float soft = (0.020 + 0.045 * fract(rnd * 5.3)) / len;
-        seen = smoothstep(0.0, soft, s) * smoothstep(1.0, 1.0 - soft, s);
+        seen = smoothstep(0.0, soft, s) * (1.0 - smoothstep(1.0 - soft, 1.0, s));
     }
     float over = (fract(r * 23.0 + rnd) - 0.5) * 0.05;
     vec2 p = along(row, s);
@@ -60,7 +60,7 @@ vec4 in_glyph(int g, int j, float t, float speed, out float seen, out float fron
     vec2 tangent = d / max(length(d), 1e-5);
     vec2 n = turn(tangent);
     // Where the stroke ends the band runs a little past it, ragged.
-    if (meta.y < 0.5) p += tangent * over * (smoothstep(0.12, 0.0, s) + smoothstep(0.88, 1.0, s));
+    if (meta.y < 0.5) p += tangent * over * (1.0 - smoothstep(0.0, 0.12, s) + smoothstep(0.88, 1.0, s));
     p += n * (side + 0.007 * sin(s * len * 21.0 + float(row) * 2.0 - t * 0.7));
     float a = (hash(rnd * 47.0 + r) - 0.5) * 0.46 + 0.13 * sin(t * 1.7 + rnd * 40.0);
     vec2 dir = tangent * cos(a) + n * sin(a);

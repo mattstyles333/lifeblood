@@ -53,7 +53,7 @@ vec3 around(vec3 d, vec3 sun) {
     vec3 c = vec3(0.012, 0.013, 0.018);
     float s = max(dot(d, key(0.45)), 0.0);
     c += sun * (pow(s, 40.0) * 1.6 + pow(s, 5.0) * 0.30);
-    c += vec3(0.34, 0.20, 0.10) * smoothstep(0.05, -0.75, d.y);
+    c += vec3(0.34, 0.20, 0.10) * (1.0 - smoothstep(-0.75, 0.05, d.y));
     c += vec3(0.60, 0.58, 0.55) * smoothstep(0.55, 0.98, dot(d, normalize(vec3(-0.35, 0.60, 0.72))));
     c += vec3(0.16, 0.15, 0.15) * smoothstep(-0.1, 0.5, d.y) * max(d.z, 0.0);
     return c;
@@ -89,7 +89,7 @@ void main() {
     float wide = 0.10 + 0.04 * clamp(s, 0.0, 1.0);
     float flame = s > -0.05 ? exp(-off * off / (wide * wide)) * exp(-max(s, 0.0) * 0.85 / (burn + 0.1)) * flicker * 1.3 : 0.0;
     float core = s > -0.05 ? exp(-off * off / (wide * wide * 0.30)) * exp(-max(s, 0.0) * 1.6 / (burn + 0.1)) * 1.4 : 0.0;
-    flame *= smoothstep(-0.05, 0.08, s) * smoothstep(1.9, 1.5, length(at));
+    flame *= smoothstep(-0.05, 0.08, s) * (1.0 - smoothstep(1.5, 1.9, length(at)));
 
     // March only what a ray can touch.
     float t = 1.2, nearest = 1e3;
@@ -132,10 +132,10 @@ void main() {
             vec3 albedo = vec3(0.86, 0.83, 0.71);
             // Panel seams with a lit lip, rivets standing along them, and the vent on the side.
             float seam = min(abs(p.x - 0.52), min(abs(p.x + 0.60), abs(p.y + 0.17)));
-            albedo *= 1.0 - 0.62 * smoothstep(0.010 + px * 0.6, 0.003, seam);
-            albedo *= 1.0 + 0.22 * smoothstep(px * 1.2, 0.0, abs(seam - 0.020));
+            albedo *= 1.0 - 0.62 * (1.0 - smoothstep(0.003, 0.010 + px * 0.6, seam));
+            albedo *= 1.0 + 0.22 * (1.0 - smoothstep(0.0, px * 1.2, abs(seam - 0.020)));
             vec2 rivet = vec2(abs(p.x - 0.52) - 0.060, mod(p.y, 0.13) - 0.065);
-            float stud = smoothstep(0.024, 0.018, length(rivet)) * step(abs(p.y), 0.32) * step(p.x, 0.75);
+            float stud = (1.0 - smoothstep(0.018, 0.024, length(rivet))) * step(abs(p.y), 0.32) * step(p.x, 0.75);
             albedo *= 1.0 + stud * clamp(-(rivet.x - rivet.y) * 34.0, -0.45, 0.45);
             vec2 vent = vec2(p.x - 0.10, p.y + 0.29);
             if (abs(vent.x) < 0.17 && abs(vent.y) < 0.085 && p.z > 0.0) albedo *= 0.12 + 0.88 * step(0.45, fract(vent.y * 17.0));
@@ -143,9 +143,9 @@ void main() {
             vec4 age = land(vec2(p.x * 0.55, p.y * 0.9 + p.z * 0.7) + 0.21);
             float streak = land(vec2(p.x * 0.22, (p.y + p.z) * 3.2)).b;
             albedo *= 0.88 + 0.22 * age.r;
-            albedo *= 1.0 - 0.22 * smoothstep(0.55, 0.85, streak) * smoothstep(0.55, 0.0, p.y + 0.1);
-            albedo *= 1.0 - 0.20 * smoothstep(0.09, 0.0, seam) * age.g;
-            float near_seam = smoothstep(0.075, 0.0, seam) + smoothstep(0.55, 0.95, abs(p.z) + max(-p.x - 0.6, 0.0));
+            albedo *= 1.0 - 0.22 * smoothstep(0.55, 0.85, streak) * (1.0 - smoothstep(0.0, 0.55, p.y + 0.1));
+            albedo *= 1.0 - 0.20 * (1.0 - smoothstep(0.0, 0.09, seam)) * age.g;
+            float near_seam = 1.0 - smoothstep(0.0, 0.075, seam) + smoothstep(0.55, 0.95, abs(p.z) + max(-p.x - 0.6, 0.0));
             float chip = smoothstep(0.70, 0.76, land(p.xy * 2.6 + p.z * 1.7).g * 0.75 + near_seam * 0.22);
             albedo = mix(albedo, vec3(0.20, 0.19, 0.18), chip);
             albedo *= 0.95 + 0.10 * age.a;
@@ -162,13 +162,13 @@ void main() {
             vec3 r = reflect(-v, normalize(n + (vec3(0.0, p.y + 0.05, p.z)) * (g.g - 0.5) * 0.35));
             lin = vec3(0.50, 0.49, 0.47) * (around(m * r, sun) * 1.35 + sun * diffuse * 0.25 + 0.015) * (0.80 + 0.40 * g.g) * open_to;
         } else if (what == 4) {
-            lin = mix(vec3(1.6, 0.62, 0.14), vec3(2.2, 1.9, 1.5), smoothstep(0.11, 0.0, length((p - vec3(-1.09, -0.04, 0.0)).yz))) * flicker * burn + 0.05;
+            lin = mix(vec3(1.6, 0.62, 0.14), vec3(2.2, 1.9, 1.5), 1.0 - smoothstep(0.0, 0.11, length((p - vec3(-1.09, -0.04, 0.0)).yz))) * flicker * burn + 0.05;
         } else {
             lin = vec3(0.004);
         }
         // A warm edge where the sun gets round it.
         lin += sun * rim * 0.75 * smoothstep(-0.25, 0.55, dot(n, l)) * open_to * (what == 4 ? 0.0 : 0.6);
-        lin += vec3(0.9, 0.35, 0.08) * smoothstep(-0.55, -1.15, p.x) * max(-n.x, 0.0) * burn;
+        lin += vec3(0.9, 0.35, 0.08) * (1.0 - smoothstep(-1.15, -0.55, p.x)) * max(-n.x, 0.0) * burn;
         out_colour = vec4(shown(lin), 1.0) * cover;
     }
     // The flame shows where the hull doesn't hide it.
@@ -189,9 +189,9 @@ void main() {
         float edge = smoothstep(0.78, 1.0, rr);
         // The window of light: a short thick arc near the top, on the sun's side.
         float turn = atan(q.x, q.y);
-        float shine = smoothstep(0.075, 0.015, abs(rr - 0.82)) * smoothstep(0.42, 0.10, abs(turn - 0.72));
+        float shine = (1.0 - smoothstep(0.015, 0.075, abs(rr - 0.82))) * (1.0 - smoothstep(0.10, 0.42, abs(turn - 0.72)));
         float lit = max(dot(normalize(q + 1e-4), SUNWARD), 0.0);
-        float a = clamp(edge * edge * (0.28 + 0.62 * lit) + smoothstep(0.030, 0.0, abs(rr - 0.975)) * 0.45 + shine * 0.85, 0.0, 0.92)
+        float a = clamp(edge * edge * (0.28 + 0.62 * lit) + (1.0 - smoothstep(0.0, 0.030, abs(rr - 0.975))) * 0.45 + shine * 0.85, 0.0, 0.92)
             * above * inside;
         vec3 tone = mix(vec3(0.62, 0.64, 0.68), sun, lit * edge);
         tone = mix(tone, vec3(1.0, 0.98, 0.95), shine);

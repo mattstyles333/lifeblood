@@ -332,14 +332,14 @@ priv fn access(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             // The list dissolves into the solid ground of the buttons, so that no row is seen cut through.
             if docked {
                 v.col("end", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
-                    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.panel.with_alpha(0.0), to: look.panel.with_alpha(1.0), vertical: true }) })
+                    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.under().with_alpha(0.0), to: look.under().with_alpha(1.0), vertical: true }) })
                     v.rect("fade", ui.Box { w: .Fill, h: .Fixed { pt: LIST_END }, style: fade })
                     v.decorative()
                 }
             }
         }
         if docked {
-            let solid = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
+            let solid = v.style(ui.Style { bg: .Some(look.under().with_alpha(1.0)) })
             v.col("dock", ui.Box { w: .Fill, h: .Hug, gap: look.gap, style: solid, pad: ui.Insets { left: pad, top: look.gap, right: pad, bottom: c.bottom + pad } }) { mut v => choices(s, c, mut v) }
         }
     }

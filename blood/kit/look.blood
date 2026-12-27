@@ -56,6 +56,8 @@ pub struct Look {
     /// The one filled button, and the words on it. `accent` is for words and marks on the ground.
     fill: ui.Color
     on_fill: ui.Color
+    /// What lies under words on the scene (`Look.under`). `Look.of` sets it.
+    foot: ui.Color = ui.Color.from_rgb(0x000000, 1.0)
     /// The composition. Every look's words are light on a dark ground, by day too.
     stage: Stage = .Plain
     /// It has a day version of its own: the scene is then told the day (`ThemeRow.days`).
@@ -125,7 +127,7 @@ pub struct Look {
 /// The look of `theme` at `hour`, 0 to 24. Land takes its colours from the hour, Glass its accent.
 @budget(max_heap_allocs: 0)
 pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
-    match theme {
+    let l = match theme {
         .Signal => signal()
         .Land => land(day_hour(hour))
         .Glass => glass(day_hour(hour))
@@ -141,6 +143,27 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Jungle => jungle(theme_info(theme), day)
         .Window => window(theme_info(theme), day)
         _ => place(theme_info(theme), day)
+    }
+    l.foot = foot(l, theme, day)
+    l
+}
+
+/// The colour that lies under words on the scene, as solid as a panel, so the page runs on from the foot of the scene:
+/// true black where that is black, the ground itself where the scene stands on it (the places, by day their day ground,
+/// and Signal), and elsewhere the panel.
+@budget(max_heap_allocs: 0)
+pub fn Look.under(l: Look) -> ui.Color { l.foot }
+
+@budget(max_heap_allocs: 0)
+priv fn foot(l: Look, theme: Theme, day: bool) -> ui.Color {
+    let black = ui.Color.from_rgb(0x000000, l.panel.a)
+    match theme {
+        .Cast => black
+        .Voyage => black
+        .Glass => black
+        .Strand => if day { l.panel } else { black }
+        .Signal => l.ground.with_alpha(l.panel.a)
+        _ => if l.stage is .Place { l.ground.with_alpha(l.panel.a) } else { l.panel }
     }
 }
 

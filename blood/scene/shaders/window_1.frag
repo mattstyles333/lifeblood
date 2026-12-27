@@ -47,7 +47,7 @@ void main() {
     if (cover > 0.0) {
         float rr = clamp(dot(n, n), 0.0, 1.0);
         vec3 lit = blurred(MID, place - n * vec2(150.0, 190.0)) * (1.0 - 0.85 * smoothstep(0.5, 1.0, rr));
-        float crescent = smoothstep(0.3, 0.75, n.y) * smoothstep(0.95, 0.65, sqrt(rr));
+        float crescent = smoothstep(0.3, 0.75, n.y) * (1.0 - smoothstep(0.65, 0.95, sqrt(rr)));
         float spark = exp(-(pow((n.x + 0.3) / 0.18, 2.0) + pow((n.y + 0.42) / 0.16, 2.0)));
         vec3 gleam = blurred(WIDE, place - vec2(0.0, 60.0)) + near * 0.5 + mix(0.004, 0.02, DAY);
         lit += gleam * mix(vec3(1.0, 0.86, 0.66), vec3(0.85, 0.93, 1.0), DAY) * (crescent * 3.0 + spark * 6.0);
@@ -55,7 +55,7 @@ void main() {
         alpha = max(alpha, cover);
     }
 
-    alpha *= left * smoothstep(1080.0, 1066.0, place.y);
+    alpha *= left * (1.0 - smoothstep(1066.0, 1080.0, place.y));
     col *= mix(mix(0.25, 1.0, smoothstep(-80.0, 330.0, place.y)), 1.0, DAY);
     colour = vec4(shown(col * SHOWN) * alpha, alpha);
 }

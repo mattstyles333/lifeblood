@@ -663,7 +663,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let p = s.at
     let words = says(s)
     // The colour every page stands on, made solid: the list must not show through.
-    let ground = v.style(ui.Style { bg: .Some(look.panel.with_alpha(1.0)) })
+    let ground = v.style(ui.Style { bg: .Some(look.under().with_alpha(1.0)) })
     let f = fit(s, c, mut v)
     v.col("sheet", ui.Box { w: .Fill, h: .Fill, style: ground, pad: ui.Insets { left: 8.0, top: c.top + above(c), right: 8.0, bottom: c.bottom + 8.0 } }) { mut v =>
         let solid = look
