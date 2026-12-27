@@ -69,6 +69,18 @@ fn theme_settle(mut w: World, kind: u32) {
     }
 }
 
+/// The frames a second the look on show needs at rest, when nothing quick is going on (`world_pace` in world.blood
+/// asks): the slowest at which it looks the same. A kind with no arm gets the full rate.
+fn theme_pace(w: World) -> u32 {
+    match w.state.kind {
+        // The liquid's swell and its bubbles.
+        CAST => 20
+        // At rest only clouds, stars and a slow sway move; a machine at work needs the full rate.
+        WORKSHOP => if w.state.agents == 0 && w.workshop.idle() { 15 } else { 30 }
+        _ => 30
+    }
+}
+
 /// A finger at `across`, `down` of a picture `wide` times as wide as it is high.
 fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
     w.boards.touch(across, down)

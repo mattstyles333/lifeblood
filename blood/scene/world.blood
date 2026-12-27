@@ -361,13 +361,7 @@ pub fn world_pace(w: World) -> u32 {
     if a.rain > 0.02 || a.snow > 0.02 || a.play > 0.02 || a.wind > 0.3 || asked(w) || w.hand.from != NONE {
         return 30
     }
-    match w.state.kind {
-        // The liquid's swell and its bubbles.
-        CAST => 20
-        // At rest only clouds, stars and a slow sway move; a machine at work needs the full rate.
-        WORKSHOP => if w.state.agents == 0 && w.workshop.idle() { 15 } else { 30 }
-        _ => 30
-    }
+    theme_pace(w)
 }
 
 /// Decides what to do with the vsync at `now_ns` and moves the world if a frame is due. `fps` is the frame limit; 0 asks
