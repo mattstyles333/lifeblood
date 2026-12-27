@@ -10,6 +10,11 @@ void main() {
     vec2 p = vec2((px.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, px.y * f.own[0].y - f.own[0].x);
     float time = f.own[1].x;
     vec2 lean = f.own[0].zw;
+    // under the words all is black: nothing to work out
+    if (words_fade(p) <= 0.0) {
+        colour = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     vec3 c;
     if (p.y < HORIZON) {
         c = sky_at(p);
@@ -29,13 +34,13 @@ void main() {
         vec2 m = vec2(p.x + grain * (1.0 + matt * 6.0), 2.0 * HORIZON - p.y);
         float smear = 3.0 + down * 0.10 + matt * 22.0;
         vec3 seen = vec3(0.0);
-        for (int k = 0; k < 6; k++) {
-            vec2 q = m + vec2((hash2(px + float(k)) - 0.5) * smear * 0.25, (float(k) + hash2(px * 1.3 + float(k)) - 3.0) * smear / 3.0);
+        for (int k = 0; k < 3; k++) {
+            vec2 q = m + vec2((hash2(px + float(k)) - 0.5) * smear * 0.25, (float(k) + hash2(px * 1.3 + float(k)) - 1.5) * smear / 1.5);
             q.y = min(q.y, HORIZON - 1.0);
-            vec4 rock = range_at(q);
-            seen += mix(sky_at(q), rock.rgb, rock.a);
+            vec4 rock = q.y > HORIZON - 110.0 ? range_at(q) : vec4(0.0);
+            seen += rock.a > 0.99 ? rock.rgb : mix(sky_tone(q), rock.rgb, rock.a);
         }
-        seen /= 6.0;
+        seen /= 3.0;
         float cloud = noise2(g * vec2(1.1, 0.7) + lean * 0.12) * noise2(g * 3.7 + lean * 0.3);
         vec3 body = pick(vec3(8, 12, 16), vec3(5, 8, 13), vec3(10, 19, 27)) * (0.55 + 1.3 * cloud);
         for (int k = 0; k < 2; k++) {
@@ -65,6 +70,7 @@ void main() {
         // long hairline cracks: a few, each one unbroken line that wanders, forks of the plates far off
         for (int k = 0; k < 7; k++) {
             float n = float(k);
+            if (abs(p.y - (HORIZON + 14.0 + 640.0 * pow((n + hash2(vec2(n, 3.0))) / 7.0, 1.7))) > 200.0) continue;
             float base = HORIZON + 14.0 + 640.0 * pow((n + hash2(vec2(n, 3.0))) / 7.0, 1.7);
             float near = (base - HORIZON) / 640.0;
             float run = (p.x - 540.0) / (90.0 + 260.0 * near);

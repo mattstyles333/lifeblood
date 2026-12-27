@@ -44,6 +44,17 @@ float words_fade(vec2 p) {
 
 const float FOCAL = 1800.0, SUN_X = 92.0, MOON_X = 330.0;
 
+// The open sky's colour alone.
+vec3 sky_tone(vec2 p) {
+    float up = clamp((HORIZON - p.y) / 200.0, 0.0, 1.0);
+    vec3 c = mix(pick(vec3(98, 84, 88), vec3(17, 24, 38), vec3(108, 132, 158)),
+                 pick(vec3(22, 32, 52), vec3(4, 7, 14), vec3(46, 72, 108)), smoothstep(0.0, 0.85, up));
+    float warm = exp(-abs(p.x - SUN_X) / 280.0) * exp(-(HORIZON - p.y) / 75.0);
+    c += pick(vec3(255, 138, 50), vec3(0), vec3(34, 30, 20)) * warm * 0.9;
+    float low = exp(-max(HORIZON - p.y, 0.0) / 30.0) * exp(-abs(p.x - SUN_X) / 700.0);
+    return c + pick(vec3(120, 68, 32), vec3(10, 16, 28), vec3(30, 32, 30)) * low;
+}
+
 // The sky towards art point p (above the horizon), with the sun, and by night the moon and stars.
 vec3 sky_at(vec2 p) {
     float up = clamp((HORIZON - p.y) / 200.0, 0.0, 1.0);
@@ -74,7 +85,6 @@ vec4 range_at(vec2 p) {
     vec3 c = t.r * pick(vec3(46, 58, 84), vec3(24, 34, 58), vec3(128, 150, 178))
            + t.g * pick(vec3(150, 84, 56), vec3(30, 42, 68), vec3(180, 178, 170));
     float haze = clamp(t.b * 1.5 + 0.08 + 0.45 * exp(-abs(p.x - SUN_X) / 300.0), 0.0, 0.82);
-    vec3 air = sky_at(vec2(max(p.x, 260.0), HORIZON - 40.0)) * 0.85
-             + sky_at(vec2(p.x, HORIZON - 40.0)) * 0.15;
+    vec3 air = sky_tone(vec2(max(p.x, 260.0), HORIZON - 40.0)) * 0.85 + sky_tone(vec2(p.x, HORIZON - 40.0)) * 0.15;
     return vec4(mix(c, air, haze), t.a);
 }
