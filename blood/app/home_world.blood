@@ -345,6 +345,10 @@ priv fn ask(c: next.Ctx, mut v: ui.View<next.lines.Msg>, line: next.Line, how: A
                 v.stack("ask", ui.Box { w: .Fill, h: .Hug }) { mut v =>
                     let font = ask_font(look, how.size)
                     let said = next.lines.fit(mut v, line.text, font, wide, how.lines)
+                    // Tracked words can measure as one line and be drawn wider than it, which cuts them: untracked
+                    // there, so that they wrap.
+                    let run = run_of(mut v, look, said, how.size)
+                    let font = if run > wide && v.measure_text(said, font) <= wide { ui.Font { letter_spacing: 0.0, ..font } } else { font }
                     let st = v.style(ui.Style { color: .Some(look.ink.scale_alpha(look.words)), font })
                     v.text_box("text", said, .Fill, .Hug, st)
                     mark(mut v, "at", "mark_ask")
