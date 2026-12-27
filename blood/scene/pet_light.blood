@@ -26,6 +26,8 @@ pub struct PetLight {
 priv const DEEP_KIND: u32 = 10
 /// `SCENE_CLOCKWORK` of host/scene.h.
 priv const CLOCKWORK_KIND: u32 = 7
+/// `SCENE_DESERT` of host/scene.h.
+priv const DESERT_KIND: u32 = 12
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -144,6 +146,17 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             key_colour: pet_vec(math.Vec3.new(0.74, 0.88, 1.0).scale(2.3 - 0.3 * night))
             rim_colour: none
             sky: pet_vec(math.Vec3.new(0.050, 0.075, 0.100)), ground: pet_vec(math.Vec3.new(0.012, 0.016, 0.022))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == DESERT_KIND {
+        // The low sun off the sand, the moon by night; the sand gives its warmth back from below.
+        let sun_on = math.Vec3.new(1.0, 0.72, 0.46).lerp(math.Vec3.new(0.46, 0.58, 0.92), night)
+        PetLight {
+            key: key, rim: rim
+            key_colour: pet_vec(sun_on.scale(2.0 - 1.1 * night))
+            rim_colour: pet_vec(sun_on.scale(0.7 - 0.3 * night))
+            sky: pet_vec(math.Vec3.new(0.060, 0.050, 0.060).scale(1.0 - 0.5 * night))
+            ground: pet_vec(math.Vec3.new(0.140, 0.062, 0.024).scale(1.0 - 0.7 * night))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CLOCKWORK_KIND {
