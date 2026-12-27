@@ -394,7 +394,7 @@ The street is out-of-focus light computed by `tools/window_bokeh.py` (its three 
 `tools/window_pack.py <that directory>` writes `host/window_art.bin` and `shaders/window_art.glsl`.
 
 It is told: minute (the fog comes back over the old figure, the new one is written), agents (a small warm light far up
-the street each, up to 5), needs (a red lamp behind the glass), rain (drops outside), snow (flakes and frost), lean and
+the street each, up to 5), needs (a red lamp behind the glass), rain (drops outside), snow (flakes), lean and
 page (street layers shift), battery (the water along the sill), light look (overcast morning). A car's lamps pass now
 and then. The kit's row stays `ready: false` until it is wired.
 

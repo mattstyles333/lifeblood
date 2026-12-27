@@ -104,21 +104,6 @@ float snow(vec2 art) {
     return sum;
 }
 
-// Frost in the pane's corners: needles that grow out of the edge, thinning inwards.
-float frost(vec2 art) {
-    vec2 corner = vec2(min(art.x, 1080.0 - art.x), 1084.0 - art.y);
-    float reach = length(corner * vec2(1.0, 1.1));
-    float top = length(vec2(corner.x, art.y + 40.0));
-    reach = min(reach, top * 1.2);
-    if (reach > 330.0) return 0.0;
-    vec2 p = art / 7.0 + 3.0 * vec2(noise2(art / 41.0), noise2(art / 37.0 + 9.0));
-    float a = 1.0 - abs(noise2(p * vec2(1.0, 0.28)) * 2.0 - 1.0);
-    float b = 1.0 - abs(noise2(p.yx * vec2(1.3, 0.3) + 17.0) * 2.0 - 1.0);
-    float needles = pow(max(a, b), 5.0);
-    float grow = smoothstep(330.0, 40.0, reach + 110.0 * noise2(art / 60.0));
-    return min(grow * 1.6, 1.0) * (0.25 + 0.75 * needles) * (0.6 + 0.4 * noise2(art / 3.0));
-}
-
 void main() {
     vec2 art = gl_FragCoord.xy * EACH - vec2(0.0, SHIFT);
     vec4 sill = vec4(0.0);
@@ -178,15 +163,11 @@ void main() {
     through *= min(1.0, mix(mix(0.016, 0.060, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
 
     through *= mix(1.0, 0.72, DAY);
+    // the colon's two presses are dark dots: no lamp behind them fills one
+    if (abs(art.x - 540.0) < 45.0) through *= min(1.0, mix(0.0035, 0.030, DAY) / max(lum(through), 1e-4));
     vec3 base = mix(sharp * 0.72, fogged, misted);
     vec3 col = mix(base, through, w.wiped);
     col += (lum(soft) * 0.2 + 0.006) * w.tip;
-
-    if (f.sky.y > 0.0) {
-        float ice = frost(art) * f.sky.y;
-        col = mix(col, soft * 0.9 + pool + mix(vec3(0.13, 0.17, 0.23), vec3(0.55, 0.64, 0.75), DAY), ice * 0.85);
-        cover *= 1.0 - ice;
-    }
 
     // drops: each a little lens. A dark body, and a sharp point of the lamp on the side away from it.
     if (cover > 0.004) {

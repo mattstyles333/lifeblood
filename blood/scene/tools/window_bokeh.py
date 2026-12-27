@@ -88,7 +88,8 @@ def street(sky, left, top, wide, high, out_w, out_h):
     if sky == 'night':
         far += 0.0012 * np.array((0.85, 0.95, 1.15), np.float32)
         for x, y, r, colour, light in FAR:
-            disc(far, xs, ys, x, y, r, colour, light * 0.55, 3.0 + r * 0.32)
+            big = r >= 24
+            disc(far, xs, ys, x, y, r, colour, light * (0.37 if big else 0.55), 3.0 + r * (0.75 if big else 0.32))
         for _ in range(90):   # pinpricks far off
             x, y = rng.uniform(-60, 1140), rng.uniform(150, 1000)
             disc(far, xs, ys, x, y, rng.uniform(4, 8), (WARM, AMBER, PALE)[rng.integers(3)], rng.uniform(.015, .06), 4.0)
