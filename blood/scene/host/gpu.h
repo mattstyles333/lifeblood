@@ -224,6 +224,7 @@ typedef struct PetGpu {
 // What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.
 typedef struct StageGpu {
     StagePlan plan;
+    bool planned;            // `plan` holds it
     Buffer vertices, indices;
     Image digits, baked;
     VkRenderPass half_pass;
@@ -308,6 +309,9 @@ void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
 bool gpu_pass_step(Gpu *gpu, uint32_t kind); // the next piece of that alone: its mesh, or one pipeline
+// All that `kinds` still lack, at once: the pipelines on threads of their own, meshes and art beside them on this one.
+// Entries past FLAT are skipped. False as `gpu_pass`.
+bool gpu_passes(Gpu *gpu, const uint32_t *kinds, uint32_t count);
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);
 void gpu_buffer_close(Gpu *gpu, Buffer *buffer);
 bool gpu_image(Gpu *gpu, VkExtent2D extent, VkFormat format, VkSampleCountFlagBits samples, VkImageUsageFlags usage,
@@ -316,6 +320,10 @@ void gpu_image_close(Gpu *gpu, Image *image);
 
 // stage.c: what only Strand, Cast and World need.
 bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
+bool stage_open(Gpu *gpu, uint32_t kind);        // what its pipelines are made with
+uint32_t stage_missing(const Gpu *gpu, uint32_t kind, uint32_t at[STAGE_PIPES]); // the pipelines it lacks
+bool stage_pipeline(Gpu *gpu, uint32_t kind, uint32_t at); // one of them; any thread, one for each `at`
+void stage_drop_unused(Gpu *gpu, uint32_t kind, uint32_t idle); // the art of every kind but `kind` idle this long
 bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
 void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; the GPU must be done with them
 void stage_follow_light(Gpu *gpu);               // loads over what differs between the art of day and dark

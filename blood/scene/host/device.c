@@ -1,5 +1,5 @@
 // Finds the GPU and builds what doesn't depend on the window: mesh, frame slots, render pass and pipelines.
-#define _DEFAULT_SOURCE // fileno, fsync
+#define _GNU_SOURCE // fileno, fsync, pthread_setname_np
 #include "gpu.h"
 
 #include <dlfcn.h>
@@ -462,12 +462,10 @@ static bool has_mesh(const Gpu *g, uint32_t kind) {
     return kind != SCENE_LAND || (g->vertices.mapped != NULL && g->indices.mapped != NULL);
 }
 
-// A failure leaves the pass half made: it ends the device.
-bool gpu_pass_step(Gpu *g, uint32_t kind) {
+// The render passes of a kind, at the samples it is drawn with.
+static bool open_passes(Gpu *g, uint32_t kind) {
     Pass *p = &g->passes[kind];
-    if (p->whole) return true;
     const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
-    if (!staged && !has_mesh(g, kind)) return open_mesh(g, kind);
     // Signal's points are soft already, and finished pictures have no edges to smooth.
     bool one = kind == SCENE_SIGNAL || kind == FLAT || (kind == SCENE_GLASS && !GLASS_SMOOTH_EDGES);
     if (staged) {
@@ -476,9 +474,18 @@ bool gpu_pass_step(Gpu *g, uint32_t kind) {
         one = plan->samples <= 1;
     }
     p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
-    // The render passes compile nothing, so they go with the first pipeline.
     if (!p->shown && !open_render_pass(g, kind, false, &p->shown)) return false;
-    if (!p->kept && !open_render_pass(g, kind, true, &p->kept)) return false;
+    return p->kept || open_render_pass(g, kind, true, &p->kept);
+}
+
+// A failure leaves the pass half made: it ends the device.
+bool gpu_pass_step(Gpu *g, uint32_t kind) {
+    Pass *p = &g->passes[kind];
+    if (p->whole) return true;
+    const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+    if (!staged && !has_mesh(g, kind)) return open_mesh(g, kind);
+    // The render passes compile nothing, so they go with the first pipeline.
+    if (!open_passes(g, kind)) return false;
     if (staged) {
         if (!stage_step(g, kind)) return false;
         if (p->whole) g->built = true;
@@ -495,6 +502,85 @@ bool gpu_pass_step(Gpu *g, uint32_t kind) {
 bool gpu_pass(Gpu *g, uint32_t kind) {
     while (!g->passes[kind].whole)
         if (!gpu_pass_step(g, kind)) return false;
+    return true;
+}
+
+// Pipelines of up to three kinds (the one on show, the one leaving, FLAT), and a thread for each core that may help.
+enum { MOST_BUILDS = 16, MOST_BUILDERS = 8 };
+typedef struct Builds {
+    Gpu *g;
+    struct { uint32_t kind, at; } job[MOST_BUILDS];
+    uint32_t count;
+    atomic_uint next;
+    atomic_bool failed;
+} Builds;
+
+// Vulkan lets threads share the device and the pipeline cache; each job writes its own `draw`, and reads only what was
+// made before the threads were.
+static void build(Builds *b) {
+    for (;;) {
+        const uint32_t i = atomic_fetch_add(&b->next, 1);
+        if (i >= b->count) return;
+        const uint32_t kind = b->job[i].kind, at = b->job[i].at;
+        const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+        if (!(staged ? stage_pipeline(b->g, kind, at) : open_nth(b->g, kind, at))) atomic_store(&b->failed, true);
+    }
+}
+
+static void *builder(void *arg) {
+    pthread_setname_np(pthread_self(), "scene-pipes");
+    build(arg);
+    return NULL;
+}
+
+bool gpu_passes(Gpu *g, const uint32_t *kinds, uint32_t count) {
+    Builds b = { .g = g };
+    atomic_init(&b.next, 0);
+    atomic_init(&b.failed, false);
+    bool fresh[FLAT + 1] = { false };
+    uint32_t beside = 0; // pieces of this thread's own
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t kind = kinds[i];
+        if (kind > FLAT || fresh[kind]) continue;
+        const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
+        if (staged && !g->stages[kind - SCENE_STRAND].ready && !g->stages[kind - SCENE_STRAND].staging.buffer) beside++;
+        if (g->passes[kind].whole) continue;
+        fresh[kind] = true;
+        if ((staged && !stage_open(g, kind)) || !open_passes(g, kind)) return false;
+        if (!staged) beside += !has_mesh(g, kind);
+        uint32_t at[FLAT_PANEL + 1], lacks = 0;
+        if (staged) lacks = stage_missing(g, kind, at);
+        else
+            for (uint32_t k = 0; k < PIPELINES[kind]; k++)
+                if (!g->passes[kind].draw[k]) at[lacks++] = k;
+        for (uint32_t k = 0; k < lacks && b.count < MOST_BUILDS; k++) {
+            b.job[b.count].kind = kind;
+            b.job[b.count++].at = at[k];
+        }
+    }
+    // This thread builds too, once its own pieces are done: with none it takes one thread fewer.
+    const long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    uint32_t wanted = b.count;
+    if (!beside && wanted) wanted--;
+    if (wanted > MOST_BUILDERS) wanted = MOST_BUILDERS;
+    if (cores > 0 && wanted > (uint32_t)cores) wanted = (uint32_t)cores;
+    pthread_t others[MOST_BUILDERS];
+    uint32_t started = 0;
+    while (started < wanted && pthread_create(&others[started], NULL, builder, &b) == 0) started++;
+    bool ok = true;
+    for (uint32_t i = 0; ok && i < count; i++) {
+        const uint32_t kind = kinds[i];
+        if (kind > FLAT) continue;
+        if (kind >= SCENE_STRAND && kind < SCENE_KINDS) {
+            const StageGpu *s = &g->stages[kind - SCENE_STRAND];
+            if (!s->ready && !s->staging.buffer) ok = stage_things(g, kind); // its mesh and art; `ready_stage` uploads
+        } else if (!has_mesh(g, kind)) ok = open_mesh(g, kind);
+    }
+    build(&b);
+    for (uint32_t i = 0; i < started; i++) pthread_join(others[i], NULL);
+    if (!ok || atomic_load(&b.failed)) return false;
+    for (uint32_t kind = 0; kind <= FLAT; kind++)
+        if (fresh[kind]) g->passes[kind].whole = g->built = true;
     return true;
 }
 
@@ -572,6 +658,7 @@ static atomic_bool writing; // one at a time: they share the file beside
 // Written beside the file and then moved over it, so the file is always whole.
 static void *cache_write(void *given) {
     CacheWrite *w = given;
+    pthread_setname_np(pthread_self(), "scene-cache");
     char beside[520];
     snprintf(beside, sizeof(beside), "%s.new", w->path);
     w->header.sum = checksum(w->data, w->header.size);

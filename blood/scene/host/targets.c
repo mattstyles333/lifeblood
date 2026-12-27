@@ -254,6 +254,7 @@ void targets_trim(Gpu *g, bool all) {
     g->DeviceWaitIdle(g->device);
     drop_idle(g, frames, 2);
     if (g->stages[SCENE_CAST - SCENE_STRAND].idle >= 2) stage_drop(g, SCENE_CAST);
+    stage_drop_unused(g, SCENE_NONE, 2);
 }
 
 // Keeping the surface also keeps the swapchain, for open_swapchain to hand over from.
@@ -519,6 +520,12 @@ Outcome targets_draw(Gpu *g, const Picture *picture) {
     // Never while it is on show: its pieces are made ahead of its first frame.
     if (picture->hand.to != SCENE_CAST && picture->hand.from != SCENE_CAST
             && cast->idle >= (g->bytes > GPU_BUDGET ? SLOTS : KEEP_FRAMES)) stage_drop(g, SCENE_CAST);
+    // The other kinds' art goes once a hand-over is long over.
+    for (uint32_t i = 0; i < 2; i++) {
+        const uint32_t kind = i ? picture->hand.from : picture->hand.to;
+        if (kind >= SCENE_STRAND && kind < SCENE_KINDS) g->stages[kind - SCENE_STRAND].idle = 0;
+    }
+    stage_drop_unused(g, picture->hand.to, KEEP_FRAMES);
     if (!ready(g, picture)) return NO_DEVICE;
 
     uint32_t image = 0;

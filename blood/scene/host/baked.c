@@ -1,6 +1,7 @@
 // The packed form is tools/baked.py's: strips of whole rows, each a lossless WebP picture of its own with the set it
 // belongs to and a sum of its bytes. Several threads take strips until none is left. The form before it, zlib streams of
 // each byte less the one four before it, is read as well: it has no mark in front.
+#define _GNU_SOURCE // pthread_setname_np
 #include "baked.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -84,6 +85,11 @@ static void *work(void *arg) {
     }
 }
 
+static void *helper(void *arg) {
+    pthread_setname_np(pthread_self(), "scene-art");
+    return work(arg);
+}
+
 static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t first, uint32_t h,
     bool alone) {
     Table t;
@@ -106,7 +112,7 @@ static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, 
     pthread_t others[MOST_THREADS - 1];
     uint32_t started = 0;
     while (started + 1 < MOST_THREADS && started + 1 < (uint32_t)(cores > 0 ? cores : 1)
-        && pthread_create(&others[started], NULL, work, &job) == 0) started++;
+        && pthread_create(&others[started], NULL, helper, &job) == 0) started++;
     work(&job);
     for (uint32_t i = 0; i < started; i++) pthread_join(others[i], NULL);
     return job.count && !atomic_load(&job.failed);
