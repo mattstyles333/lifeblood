@@ -100,7 +100,7 @@ class BedsideDream : DreamService() {
 /** One line under the time: an event's title may be cut short, what follows it never. */
 private class Line(val rest: String, val title: String = "", val drop: Int = 0)
 
-private class Words(val time: String, val lines: List<Line>)
+private class Words(val time: String, val lines: List<Line>, val look: Theme)
 
 /** Where things stand, as parts of the window: the pet's feet, height and x; the clock's box; the words' corners. */
 private class Plan(
@@ -117,16 +117,32 @@ private fun plan(look: Theme, wide: Boolean): Plan = when (look) {
         if (wide) Plan(0.70f, 0.21f, 0.70f, NONE, 0.40f, 0.52f) else Plan(0.69f, 0.086f, 0.62f, NONE, 0.22f, 0.285f)
     Theme.WORLD ->
         if (wide) Plan(0.70f, 0.18f, 0.68f, NONE, 0.40f, 0.52f) else Plan(0.685f, 0.083f, 0.51f, NONE, 0.26f, 0.775f)
-    else ->
+    else -> if (look.scene in FRAMED) {
+        // The picture places itself (`host/bedside_still.h`); the words stand under it.
+        Plan(0f, 0f, 0f, NONE, if (wide) 0.45f else 0.30f, if (wide) 0.775f else 0.755f)
+    } else {
         // Small, and below and right of the time: he covers none of the figures.
         if (wide) Plan(0.755f, 0.15f, 0.86f, floatArrayOf(0.08f, 0.25f, 0.69f, 0.47f), 0.45f, 0.775f)
         else Plan(0.728f, 0.069f, 0.82f, floatArrayOf(0.09f, 0.21f, 0.76f, 0.435f), 0.30f, 0.755f)
+    }
 }
+
+/**
+ * The kinds with a row in `host/bedside_still.h`: looks with figures of their own, whose Home still is framed and
+ * dimmed. Clockwork, Filings, Dew, Ice, Deep, Desert, Jungle, Inside, Voyage, Nixie and Candles.
+ */
+private val FRAMED = setOf(6, 7, 8, 10, 12, 13, 15, 16, 17, 18, 19)
+
+/** The time is in these looks' picture. */
+private fun timed(look: Theme) = look == Theme.CAST || look.scene in FRAMED
 
 private val NONE = floatArrayOf(0f, 0f, 0f, 0f)
 
 /** A calm warm grey-brown, 6.6:1 on black. */
 private const val INK = 0xFFA38D6F.toInt()
+
+/** The lines under a framed picture: dimmer, so that the time in it stays the brightest thing. */
+private const val INK_UNDER = 0xFF6E5D49.toInt()
 
 /** The lines' size in sp, before the owner's font size, and a line's height in parts of it. */
 private const val WORDS_SP = 20f
@@ -144,8 +160,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     // The worker's own: what the picture it last drew was drawn from.
     private var drawnFrom = ""
 
-    /** A still that could not be drawn is not tried again until the screen saver next starts. */
-    private var failed = false
+    /** A look whose still could not be drawn is not tried again until the screen saver next starts. */
+    private val failed = HashSet<Theme>()
     private var drawn: Bitmap? = null
     private val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
     private val faces = HashMap<Theme, Faces>()
@@ -183,8 +199,15 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
     fun stop() {
         val running = thread ?: return
         thread = null
-        worker?.removeCallbacksAndMessages(null)
+        val on = worker
+        on?.removeCallbacksAndMessages(null)
         worker = null
+        // The pictures go now, not with the view: a few tens of megabytes.
+        on?.post {
+            drawn = null
+            drawnFrom = ""
+        }
+        picture = null
         running.quitSafely()
         context.unregisterReceiver(clock)
         if (whole) power.removeThermalStatusListener(heat)
@@ -203,8 +226,11 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             val now = System.currentTimeMillis()
             val time = DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm", now).toString()
             // Asked again each time: a hand-over may begin while this shows.
-            val next = if (whole && Handover.mayWork()) read(time, w, h) else Words(time, emptyList()) to null
+            val next = if (whole && Handover.mayWork()) read(time, w, h)
+            else Words(time, emptyList(), Theme.CAST) to null
             post {
+                // Left while this was drawn.
+                if (worker !== on) return@post
                 words = next.first
                 picture = next.second?.takeIf { it.width == width && it.height == height }
                 invalidate()
@@ -217,8 +243,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val look = when (val chosen = extras.bedsideLook) {
             "theme" -> ThemeStore(context) { daylight(context.applicationContext as FolioApp) }.worn.value.theme
             else -> Theme.of(chosen)
-        }.takeIf { it == Theme.STRAND || it == Theme.WORLD } ?: Theme.CAST
-        this.look = look
+        }.takeIf { it == Theme.STRAND || it == Theme.WORLD || it.scene in FRAMED } ?: Theme.CAST
         val lines = buildList {
             if (extras.bedsideNext) nextEvent()?.let(::add)
             if (extras.bedsideAlarm) nextAlarm()?.let { add(Line(it, drop = 2)) }
@@ -229,25 +254,29 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
             }
             Services.waiting().takeIf { it > 0 }?.let { add(Line("$it waiting", drop = 1)) }
         }
-        return Words(time, lines) to still(look, time, w, h)
+        val own = still(look, time, w, h)
+        // A look whose picture can't be made (damaged or missing art) gives way to Cast.
+        if (own == null && look != Theme.CAST && look in failed) {
+            return Words(time, lines, Theme.CAST) to still(Theme.CAST, time, w, h)
+        }
+        return Words(time, lines, look) to own
     }
-
-    @Volatile
-    private var look = Theme.CAST
 
     /** The scene's still, or null where it can't or mustn't be drawn: a warm phone, or two deaths while drawing it. */
     private fun still(look: Theme, time: String, w: Int, h: Int): Bitmap? {
         if (power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) return null
         val pet = PetStore(context).pet.value
-        // Only Cast's picture has the time in it.
-        val digits = if (look == Theme.CAST) digits(time) else 0
+        val digits = if (timed(look)) digits(time) else 0
         val from = "$look $pet $digits $w $h"
         if (from == drawnFrom) return drawn
-        if (failed) return null
+        if (look in failed) return null
         val prefs = context.getSharedPreferences("bedside", Context.MODE_PRIVATE)
-        val deaths = "drawing_${BuildConfig.VERSION_CODE}"
+        val deaths = "drawing_${BuildConfig.VERSION_CODE}_$look"
         val before = prefs.getInt(deaths, 0)
-        if (before >= 2) return null
+        if (before >= 2) {
+            failed += look
+            return null
+        }
         val at = plan(look, w > h)
         val values = floatArrayOf(
             look.scene.toFloat(), at.clock[0], at.clock[1], at.clock[2], at.clock[3], digits.toFloat(),
@@ -262,7 +291,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         }
         prefs.edit(commit = true) { putInt(deaths, 0) }
         return made.getOrElse { if (it is LinkageError || it is Exception || it is OutOfMemoryError) null else throw it }
-            .also { failed = it == null }
+            .also { if (it == null) failed += look }
             ?.also {
                 drawn = it
                 drawnFrom = from
@@ -316,6 +345,7 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         // A few pixels on each minute, so that nothing burns in.
         val minute = System.currentTimeMillis() / 60_000
         canvas.translate((minute * 7 % 13 - 6).toFloat(), (minute * 5 % 11 - 5).toFloat())
+        val look = say.look
         val wide = width > height
         val short = minOf(width, height).toFloat()
         val at = plan(look, wide)
@@ -323,23 +353,29 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         val still = picture
         if (still != null) canvas.drawBitmap(still, 0f, 0f, null)
         val face = faces.getOrPut(look) { facesOf(look) }
-        // Cast's time is in its picture; without one, and in the other two, it is written.
-        if (still == null || look != Theme.CAST) {
+        // A time that isn't in the picture, or has no picture to be in, is written.
+        if (still == null || !timed(look)) {
             ink.typeface = face.numerals
+            ink.color = INK
             ink.textSize = short * if (look == Theme.WORLD) 0.11f else 0.17f
             canvas.drawText(say.time, left, height * at.timeY, ink)
         }
         ink.typeface = face.words
+        ink.color = if (still != null && look.scene in FRAMED) INK_UNDER else INK
         // Strand's words stand above the pet, the others below the picture.
         val bottom = height * if (!wide && look == Theme.STRAND) 0.49f else 0.93f
-        words(canvas, say.lines, left, height * at.linesY, bottom, row = wide && look == Theme.CAST)
+        // Lying, the row stands this far down or lower: under Cast's digits, or under a framed picture.
+        val under = if (look.scene in FRAMED) 0.82f else 0.72f
+        words(canvas, say.lines, left, height * at.linesY, bottom, row = wide && timed(look), under)
     }
 
     /**
-     * The lines from `top` down, or in Cast's lying picture beside each other, at the owner's font size. What doesn't
+     * The lines from `top` down, or in a lying picture with the time in it beside each other, from `under` down, at the owner's font size. What doesn't
      * fit between the margins and `bottom` is first left out, down to two lines, and then written smaller.
      */
-    private fun words(canvas: Canvas, all: List<Line>, left: Float, top: Float, bottom: Float, row: Boolean) {
+    private fun words(
+        canvas: Canvas, all: List<Line>, left: Float, top: Float, bottom: Float, row: Boolean, under: Float,
+    ) {
         val room = width - 2 * left
         val shown = all.toMutableList()
         var size = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, WORDS_SP, resources.displayMetrics)
@@ -354,8 +390,8 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
                     .toString() + line.rest
             }
             val wide = texts.map(ink::measureText)
-            // Lying, Cast's row stands under its digits however tall its letters are.
-            baseline = if (row) maxOf(top, height * 0.72f - ink.ascent()) else top
+            // Lying, the row stands under the digits however tall its letters are.
+            baseline = if (row) maxOf(top, height * under - ink.ascent()) else top
             val fits = if (row) {
                 wide.sum() + size * 2 * (texts.size - 1) <= room
             } else {
