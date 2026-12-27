@@ -1512,7 +1512,11 @@ public final class BloodView extends FrameLayout implements SurfaceHolder.Callba
         super.requestDisallowInterceptTouchEvent(disallowIntercept);
     }
 
+    // Opagent: a sideways drag in a focused field stays the field's, as before 0.0.24. See blood/app/README.md.
+    private static final boolean FIELD_GIVES_UP_DRAGS = false;
+
     @Override public boolean onInterceptTouchEvent(MotionEvent e) {
+        if (!FIELD_GIVES_UP_DRAGS) return false;
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             clearIntercept();

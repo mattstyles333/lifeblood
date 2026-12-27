@@ -21,8 +21,8 @@ Built into `libnext.so` for the Gradle modules `next/` and `app/`; the shell in 
 | one file a screen | `home lines playback dock apps`, `sessions notebook feed day health gym settings`, `search ask docket menu ringer onboarding` |
 | `command.c` | the call to `Bridge.command(byte[])` |
 | `scene_jni.c` | the shell's calls into `libopagent_scene.so` (`../scene`), registered for `Scene.kt`, and the place between the pages |
-| `hint.h` | Android's performance hints for the interface's thread and the scene's, from API 33 |
-| `drawn.c` | whether a frame has reached the screen since last asked, whether the numbers line shows, where the dock is and the smoothness meter; compiles `native_activity.c` with three of its calls wrapped |
+| `hint.h` | Android's performance hints for the scene's thread, from API 33 (`BloodView` has its own for the interface's) |
+| `drawn.c` | whether a frame has reached the screen since last asked, whether the numbers line shows, where the dock is and the smoothness meter; compiles `native_activity.c` with its event call wrapped |
 
 ## A screen
 
@@ -115,6 +115,11 @@ host, which a desk drawing uses, sets every wrapped line left: don't change the 
 Raising Blood means copying all of these again from the new tag, among other things: the steps are in
 `docs/build-and-release.md`, "Raising Blood".
 
-One line of Opagent's own is in the vendored `next/src/main/java/org/bloodlang/ui/BloodView.java`: the teardown that
-`onDetachedFromWindow` runs on the view's thread catches `RuntimeException`, so that a home being closed never ends the
-process. Keep it when the file is copied again.
+Two changes of Opagent's own are in the vendored `next/src/main/java/org/bloodlang/ui/BloodView.java`. Keep both when the
+file is copied again:
+
+- The teardown that `onDetachedFromWindow` runs on the view's thread catches `RuntimeException`, so that a home being
+  closed never ends the process.
+- `FIELD_GIVES_UP_DRAGS` is false, so `onInterceptTouchEvent` takes nothing. From 0.0.24 Blood takes a sideways drag
+  off a focused field once the field's text can't scroll that way, for its own sliders. No screen here has one under a
+  field, and the drag would no longer move the cursor, or anything else.

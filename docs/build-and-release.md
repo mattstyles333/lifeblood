@@ -51,15 +51,16 @@ git grep -l "${OLD//./\\.}" | xargs sed -i "s/${OLD//./\\.}/$NEW/g"
 (cd blood && $B rewrite --to $NEW --from $OLD --apply --allow-dirty)
 (cd blood/scene && $B rewrite --to $NEW --from $OLD --apply --allow-dirty)
 (cd blood && $B check .)
+(cd blood/scene && $B check .)
 ```
 
 - The `git grep` also finds this section and any history that names `OLD`: put those back.
 - `.github/actions/blood/action.yml`: set `BLOOD_SHA256` to the linux-x86_64 archive's, from the release's `SHA256SUMS.txt`.
-- The rewrite skips the local `pkg/*` members (`app`, `core`, `kit` are not such, so it does them); read its notes for
+- The rewrite skips local members under `pkg/`; this repo has none, so the two runs above cover it. Read its notes for
   what it can't change, such as a new variant in an exhaustive `match`.
 - Blood's own files (`blood/app/README.md`, "Blood's own files"): diff them between the two tags, copy all of them from
   `NEW`, put back the local lines that README lists, and set the tag and commit it names.
-- After merging another branch in later, run the two `rewrite` previews and `check` again: they are empty and `ok` when
+- After merging another branch in later, run the two `rewrite` previews and both `check`s again: they are empty and `ok` when
   nothing of the branch needs changing, and its new files are rewritten by the same `--apply` lines.
 - Before the PR: `check`, both libraries, `:app` and `:next` compile and lint, one `:app:assembleDebug`, and desk
   pictures (`blood/app/tools/page_sheet.sh`) of each look against the old compiler's (`OPAGENT_BLOOD`). Voyage's picture
