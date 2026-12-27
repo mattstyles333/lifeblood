@@ -115,7 +115,7 @@ fn Inside.frame(k: Inside, state: State, b: Boards, pet: Actor, mut out: StageFr
     let low: f32 = if charging < 0.5 && charge > 0.0 && charge < 0.2 { 0.7 + 0.3 * drift * std.f32.sin(t * 1.1) } else { 0.0 }
     // Behind a page's words the board stands back.
     let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
-    out.own[3] = V4 { x: charging, y: drift * t * 120.0, z: low, w: 1.0 - 0.9 * away }
+    out.own[3] = V4 { x: charging, y: drift * t * 120.0, z: low, w: 1.0 - 0.975 * away }
     out.own[4] = V4 {
         x: playing * (0.62 + 0.38 * drift * std.f32.sin(t * 2.6))
         y: agents.to_f32() / 3.0
