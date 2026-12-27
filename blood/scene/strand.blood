@@ -60,7 +60,7 @@ fn home_spine(px: f32, feet: f32, high: f32, floor: f32) -> [math.Vec4; 10] {
         p4(px - 0.205, on - 0.115, 0.052, -0.35)
         p4(px - 0.090, on + 0.012, 0.060, 0.05)
         p4(px + 0.075, on + 0.000, 0.066, 0.05)
-        p4(px + 0.135, on + 0.200, 0.038, 1.25)
+        p4(px + 0.070, on + 0.200, 0.036, 1.25)
         p4(0.440, high + 0.170, 0.042, 2.4)
     ]
 }
@@ -115,6 +115,58 @@ fn keep_left(mut spine: [math.Vec4; 10], b: Boards, high: f32) {
         let most = 0.430 - p.z
         if near > 0.0 && p.x > most {
             p.x = mix_f(p.x, most, near)
+            spine[i] = p
+        }
+    }
+}
+
+/// The atlas's ink widths of the figures (`shaders/strand_digits.glsl`).
+priv const FIGURE_WIDE: [f32; 10] = [89.0, 45.0, 84.0, 87.0, 96.0, 85.0, 89.0, 76.0, 89.0, 89.0]
+
+priv fn figure_wide(d: u32) -> f32 {
+    FIGURE_WIDE[(d % 10).to_u64()]
+}
+
+/// Pushes the top of the strand right until it crosses no more than the outer edge of the time's last figure, whatever
+/// the figures are.
+fn clear_time(mut spine: [math.Vec4; 10], b: Boards, high: f32) {
+    let w = b.stood[2].x
+    let h = b.stood[3].x * high
+    if !(w > 0.0 && h > 0.0) { return }
+    let texel = std.num.min(w / 388.0, h / 112.0)
+    // The colon, then each figure and the gap after it; none after the last.
+    let wide: f32 = 34.0 - 7.0
+    for k in 0..4u32 {
+        let d = (b.digits >> (12u32 - 4u32 * k)) & 15u32
+        if d <= 9u32 { wide += figure_wide(d) + 7.0 }
+    }
+    // A quarter of a stroke is 7 of the atlas's texels.
+    let edge = b.stood[0].x + texel * (wide - 7.0)
+    let top = b.stood[1].x * high
+    let bottom = top + h
+    for pass_ in 0..5u64 {
+        let c = controls_of(spine)
+        round_off(mut c)
+        let short: f32 = 0.0
+        for k in 0..9u64 {
+            for j in 0..12u64 {
+                let t = j.to_f32() / 12.0
+                let u = 1.0 - t
+                let at = c[k].scale(u * u * u / 6.0)
+                    .add(c[k + 1].scale((3.0 * t * t * t - 6.0 * t * t + 4.0) / 6.0))
+                    .add(c[k + 2].scale((-3.0 * t * t * t + 3.0 * t * t + 3.0 * t + 1.0) / 6.0))
+                    .add(c[k + 3].scale(t * t * t / 6.0))
+                if at.y < top || at.y > bottom + 0.008 { continue }
+                let flat = std.f32.cos(at.w)
+                let half_ = at.z * std.f32.sqrt(flat * flat + 0.0784 * (1.0 - flat * flat))
+                // A little over, for its slant and its breathing.
+                short = std.num.max(short, edge - (at.x - 1.15 * half_ - 0.006))
+            }
+        }
+        if short <= 0.001 { break }
+        for i in 0..3u64 {
+            let p = spine[i]
+            p.x += short * 1.2
             spine[i] = p
         }
     }
@@ -369,6 +421,7 @@ fn Strand.frame(k: Strand, state: State, b: Boards, pet: Actor, mut out: StageFr
     // The same path with him and without: he stands on it, and it does not change for him.
     let home = home_spine(px, feet, high, floor)
     keep_left(mut home, b, high)
+    clear_time(mut home, b, high)
     let list = sessions_spine(px, mid, high, room)
     let sum = std.num.max(v.x + v.y + v.z + v.w, 0.001)
     if v.y > 0.001 {

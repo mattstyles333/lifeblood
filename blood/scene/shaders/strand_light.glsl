@@ -20,6 +20,16 @@ float window_light(vec2 place) {
     return frame * cross_ * up;
 }
 
+// How much of the sun is left at `place`: none behind the column of words on the right, from a little above its first.
+float off_words(vec2 place) {
+    float top = 9.0;
+    for (int i = 0; i < MARKS; i++) {
+        if (int(f.kinds[i].x + 0.5) == 6 || f.kinds[i].y <= 0.001 || f.boxes[i].z <= 0.0 || f.boxes[i].x < 0.30) continue;
+        top = min(top, f.boxes[i].y * HIGH);
+    }
+    return 1.0 - smoothstep(top - 0.13, top - 0.01, place.y) * smoothstep(0.36, 0.47, place.x);
+}
+
 // The page at `place`, without the time on it, as display colours.
 vec3 page_at(vec2 place) {
     float day = daylight();
@@ -28,7 +38,7 @@ vec3 page_at(vec2 place) {
     vec2 from = (place - vec2(1.0, 0.10)) / vec2(0.85, 1.05);
     float near = exp(-dot(from, from));
     vec3 c = mix(vec3(17.0, 4.0, 6.0), vec3(46.0, 11.0, 11.0), near) / 255.0;
-    float lit = window_light(place);
+    float lit = window_light(place) * off_words(place);
     c = mix(c, mix(vec3(0.36, 0.11, 0.07), vec3(0.80, 0.47, 0.25), near), lit * (0.25 + 0.75 * near));
     float tooth = fract(sin(dot(floor(place * 420.0), vec2(12.9898, 78.233))) * 43758.547);
     c *= 1.0 + (tooth - 0.5) * (0.05 + 0.07 * lit);
