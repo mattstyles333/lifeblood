@@ -92,10 +92,23 @@ Skin skin(int kind, vec2 uv, float seed, float spin, float r) {
     return s;
 }
 
+// Where something is written over the great world, night has fallen on it: a wide, soft evening round each line.
+float word_light() {
+    float light = 1.0;
+    for (int i = 0; i < int(f.counts.x + 0.5); i++) {
+        int kind = int(f.kinds[i].x + 0.5);
+        if ((kind != 1 && kind != 3 && kind != 6) || f.boxes[i].z <= 0.0) continue;
+        vec4 box = f.boxes[i] * f.screen.xyxy;
+        vec2 out_by = max(max(box.xy - gl_FragCoord.xy, gl_FragCoord.xy - box.xy - box.zw), 0.0);
+        light *= 1.0 - 0.97 * f.kinds[i].y * f.views.x * (1.0 - smoothstep(0.0, f.screen.x * 0.24, length(out_by)));
+    }
+    return light;
+}
+
 // The great world's day wanes towards the foot of the page, where the dock's letters and Search stand.
 float foot_light() {
     vec2 uv = gl_FragCoord.xy / f.screen.xy;
-    return 1.0 - f.views.x * smoothstep(0.77, 0.91, uv.y) * mix(0.95, 0.50, smoothstep(0.28, 0.66, uv.x));
+    return 1.0 - f.views.x * smoothstep(0.66, 0.805, uv.y) * mix(0.98, 0.94, smoothstep(0.40, 0.90, uv.x));
 }
 
 vec4 world(int i) {
@@ -106,11 +119,8 @@ vec4 world(int i) {
     float spin = b.w - float(kind);
     bool great = b.z > f.screen.x * 0.5;
     bool coming = m.z < -0.5;
-    // The great world is lit from above, so that its own night lies low on the left where the words are; the sun's
-    // side still says which way it leans. A moon keeps its sun to one side, so that its craters throw shadows.
-    vec3 l = coming ? normalize(vec3(-0.55, 0.52, 0.40))
-        : great ? normalize(vec3(0.20 + 0.28 * SUN.x, 0.78, 0.52))
-        : normalize(vec3(b.x > f.screen.x * 0.5 ? -0.82 : 0.82, 0.30, 0.44));
+    // One sun for all of them. A coming world shows more of its day, so that it reads small.
+    vec3 l = key(coming ? 0.56 : great ? 0.42 : 0.36);
     vec3 sun = mix(vec3(1.0, 0.94, 0.86), sunlight(), great ? 0.45 : 0.3);
     vec4 out_colour = vec4(0.0);
     float disc = clamp((1.0 - d) / px * 0.8 + 0.5, 0.0, 1.0);
@@ -150,24 +160,25 @@ vec4 world(int i) {
             // sun just above the ring's plane would throw it.
             float thrown = 0.0;
             for (int j = 0; j < 3; j++) {
-                vec2 at = pr + vec2(-0.018, 0.070 + 0.022 * float(j));
+                vec2 at = pr + vec2(0.030, 0.070 + 0.022 * float(j));
                 thrown += ring(length(vec3(at, -dot(axis.xy, at) / axis.z))).a;
             }
             lit *= 1.0 - 0.31 * min(thrown * 1.4, 3.0);
         }
         // Its evening lies low on the left, under the question: a real line between day and night across the ball.
-        if (great) lit *= mix(0.02, 1.0, smoothstep(-0.34, 0.24, dot(p, vec2(0.72, 0.69)) + 0.24 * n.z + (s.albedo.r - 0.3) * 0.06));
+        if (great) lit *= mix(0.02, 1.0, smoothstep(-0.34, 0.24, dot(p, SUNWARD) + 0.24 * n.z + (s.albedo.r - 0.3) * 0.06));
         lit *= 1.0 - 0.6 * ship_shadow(gl_FragCoord.xy) * step(f.screen.x * 0.3, b.z);
-        if (great) lit *= foot_light();
+        float dusk = great ? foot_light() * word_light() : 1.0;
+        lit *= dusk;
         vec3 lin = s.albedo * (sun * lit * (air ? 2.7 : 3.4) + vec3(0.0003, 0.0004, 0.0007));
         if (air) {
             // The thin air: a soft veil towards the lit limb, reddened where day ends.
             float limb = pow(max(1.0 - n.z, 0.0), 2.6);
-            float day = smoothstep(-0.10, 0.60, round_ndl);
-            lin = mix(lin, s.air * sun * day * 0.62, clamp(limb * 0.90, 0.0, 0.80));
-            lin += s.air * vec3(0.06, 0.018, 0.004) * smoothstep(0.20, 0.0, abs(round_ndl - 0.05)) * (0.25 + limb);
+            float day = smoothstep(-0.10, 0.60, round_ndl) * dusk;
+            lin = mix(lin, s.air * sun * day * 0.62, clamp(limb * 0.90, 0.0, 0.80) * mix(0.3, 1.0, dusk));
+            lin += s.air * vec3(0.06, 0.018, 0.004) * smoothstep(0.20, 0.0, abs(round_ndl - 0.05)) * (0.25 + limb) * dusk;
         }
-        if (s.gloss > 0.0) lin += sun * s.gloss * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0) * 0.30;
+        if (s.gloss > 0.0) lin += dusk * sun * s.gloss * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0) * 0.30;
         // A shoulder, so that white cloud keeps its grain in full sun.
         lin = lin * (1.0 + lin * 0.22) / (1.0 + lin * 0.55);
         out_colour = vec4(shown(lin), 1.0) * disc;
@@ -175,7 +186,8 @@ vec4 world(int i) {
     // The bright thread of air just off the lit limb.
     if (d > 1.0 - px * 3.0 && d < 1.13 && kind != 5 && kind != 1) {
         vec3 air = kind == 3 ? vec3(0.34, 0.62, 1.0) : kind == 4 ? vec3(1.0, 0.56, 0.32) : vec3(1.0, 0.82, 0.58);
-        float day = smoothstep(-0.20, 0.70, dot(vec3(p / max(d, 1e-4), 0.0), l));
+        float day = smoothstep(0.05, 0.92, dot(p / max(d, 1e-4), SUNWARD));
+        if (great) day *= foot_light() * word_light();
         float thick = max(great ? 0.0032 : 0.008, px * 1.3);
         float glow = (exp(-abs(d - 1.0 + thick) / thick) * (great ? 1.5 : 0.8) + exp(-max(d - 1.0, 0.0) / 0.018) * 0.12) * day
             * smoothstep(1.13, 1.07, d);
@@ -192,7 +204,7 @@ vec4 world(int i) {
         c *= 0.92 + 0.16 * land(vec2(rr * 4.0, atan(rq.x, rq.z) * 1.3)).g;
         // It goes into the dark on the left, as the world does.
         vec3 lin = pow(c, vec3(1.35)) * sun * 2.5 * shade * mix(0.03, 1.0, smoothstep(-0.55, 0.25, dot(p, vec2(0.80, 0.30))))
-            * (1.0 - 0.6 * ship_shadow(gl_FragCoord.xy)) * foot_light();
+            * (1.0 - 0.6 * ship_shadow(gl_FragCoord.xy)) * foot_light() * word_light();
         float a = rg.a * 0.96;
         out_colour = vec4(shown(lin), 1.0) * a + out_colour * (1.0 - a);
     }
@@ -256,7 +268,7 @@ void main() {
         vec3 t = chart(MOON_SMALL, p * 0.07 + float(quad) * 0.173).rgb;
         n = normalize(n - vec3((t.gb - 0.5) / 0.34, 0.0) * 0.8);
         vec3 tint = quad == 89 ? vec3(0.9, 0.52, 0.30) : quad == 91 ? vec3(0.95, 0.80, 0.60) : vec3(0.75, 0.72, 0.68);
-        vec3 lin = tint * t.r * t.r * sunlight() * max(dot(n, normalize(vec3(-0.55, 0.52, 0.40))), 0.0) * 3.2 + 0.002;
+        vec3 lin = tint * t.r * t.r * sunlight() * max(dot(n, key(0.45)), 0.0) * 3.2 + 0.002;
         colour = vec4(shown(lin), 1.0) * cover * ball.w * DIM;
     }
 }

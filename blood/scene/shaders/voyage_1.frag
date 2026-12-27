@@ -21,10 +21,8 @@ vec4 carved(int d, vec2 q) {
 
 void main() {
     vec2 px = gl_FragCoord.xy;
-    vec3 l = SUN, sun = sunlight();
-    // The key stands on the sun's side, and always far enough round to the front for the faces to be read.
-    float side = clamp(l.x * 3.0, -1.0, 1.0);
-    vec3 key = normalize(vec3(side * 0.82, 0.50 + 0.25 * max(l.y, 0.0), 0.34));
+    vec3 sun = sunlight();
+    vec3 sun_key = key(0.64);
     // Gone under the drawer: its names have the page.
     float dim = 1.0 - smoothstep(0.05, 0.75, f.views.z);
     if (dim <= 0.0) discard;
@@ -35,7 +33,7 @@ void main() {
         vec3 n = vec3(p, sqrt(max(1.0 - d * d, 0.0)));
         vec3 t = chart(MOON_SMALL, p * vec2(0.09, 0.18) + place.w * 0.4 + 0.2).rgb;
         n = normalize(n - vec3((t.gb - 0.5) / 0.34, 0.0) * 0.9);
-        vec3 lin = vec3(1.0, 0.95, 0.86) * t.r * t.r * (sun * max(dot(n, key), 0.0) * 4.0 + 0.02);
+        vec3 lin = vec3(1.0, 0.95, 0.86) * t.r * t.r * (sun * max(dot(n, sun_key), 0.0) * 4.0 + 0.02);
         colour = vec4(shown(lin), 1.0) * cover * dim;
         return;
     }
@@ -63,7 +61,7 @@ void main() {
     vec4 out_colour = vec4(0.0);
     if (cover < 1.0) {
         // What the block throws on whatever lies behind: towards the side away from the light.
-        vec2 up = vec2(key.x, -key.y) * 1.0;
+        vec2 up = vec2(sun_key.x, -sun_key.y);
         float near = smoothstep(14.0, -6.0, carved(now, at + up * 30.0).w);
         float far = smoothstep(20.0, -12.0, carved(now, at + up * 68.0).w);
         float shade = max(near * 0.78, far * 0.52) * (1.0 - smoothstep(0.0, 4.0, -t.w));
@@ -73,18 +71,15 @@ void main() {
         vec2 nxy = t.xy * 2.0 - 1.0;
         nxy = sign(nxy) * max(abs(nxy) - 0.004, 0.0);
         vec3 n = normalize(vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.04))));
-        float face = smoothstep(0.55, 0.90, n.z);
-        float diffuse = max(dot(n, key), 0.0);
-        // Stone in hard sunlight: what the sun finds is pale, what it does not is nearly black.
+        float diffuse = max(dot(n, sun_key), 0.0);
+        // Rock in hard sunlight: what the sun finds is pale and bright, what it does not is black.
         vec2 whole = (px - f.clock.xy * f.screen.xy) / (f.clock.zw * f.screen.xy);
-        float fall = 1.18 - 0.42 * clamp(distance(whole, vec2(side > 0.0 ? 1.0 : 0.0, 0.0)) * 0.80, 0.0, 1.0);
-        vec3 albedo = vec3(1.02, 0.95, 0.84) * pow(t.z, 1.5);
-        vec3 lin = albedo * (mix(vec3(1.0), sun, 0.6) * pow(diffuse, 2.0) * 10.0 * fall + vec3(0.006, 0.007, 0.010));
-        // The faces keep enough to read at every hour.
-        lin = max(lin, albedo * 0.46 * face);
+        float fall = 1.10 - 0.25 * clamp(distance(whole, vec2(1.0, 0.0)) * 0.80, 0.0, 1.0);
+        vec3 albedo = vec3(1.02, 0.94, 0.82) * pow(t.z, 1.05);
+        vec3 lin = albedo * (mix(vec3(1.0), sun, 0.5) * pow(diffuse, 1.7) * 8.0 * fall + vec3(0.004, 0.005, 0.008));
         // The chipped edges that look at the sun catch it.
         float rim = smoothstep(7.0, 0.5, -t.w);
-        lin += sun * albedo * rim * pow(max(dot(normalize(n.xy + 1e-4), normalize(key.xy)), 0.0), 2.0) * 3.6 * fall;
+        lin += sun * albedo * rim * pow(max(dot(normalize(n.xy + 1e-4), SUNWARD), 0.0), 2.0) * 3.0 * fall;
         lin *= 1.0 - 0.6 * thrown;
         out_colour = vec4(shown(lin * (1.0 + lin * 0.2) / (1.0 + lin * 0.6)), 1.0) * cover + out_colour * (1.0 - cover);
     }
