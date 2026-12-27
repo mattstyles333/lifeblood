@@ -6,7 +6,7 @@ Writes OUT/<name>.npy (height x width x 4, linear, the top row first):
   bg_dark, bg_day      the empty tray, art rows 0..BG_H
   d<place>_<digit>     one digit of candles: r, g, b = the light its three flicker groups throw, each alone, as
                        luminance; a = where wax is
-  colon, batt<k>       the same for the colon's pairs and the battery's thick candle at four heights
+  colon<k>             the same for the colon's pairs at four heights: the battery
   agent<k>, ask        a lit glass cup in colour"""
 import math
 import os
@@ -136,8 +136,8 @@ wick_mat = new_material('wick', (0.006, 0.004, 0.003), rough=0.9, spec=0.2)
 iron = new_material('iron', (0.1, 0.06, 0.04), rough=0.3, metal=0.55)
 _b = iron.node_tree.nodes['Principled BSDF']
 _t = iron.node_tree
-_t.links.new(ramp(iron, noisy(iron, 46.0, 9.0), [(0.38, (0.035, 0.026, 0.022)), (0.5, (0.12, 0.075, 0.048)),
-                                              (0.63, (0.22, 0.12, 0.055))]), _b.inputs['Base Color'])
+_t.links.new(ramp(iron, noisy(iron, 46.0, 9.0), [(0.38, (0.022, 0.017, 0.015)), (0.5, (0.075, 0.047, 0.031)),
+                                              (0.63, (0.14, 0.078, 0.037))]), _b.inputs['Base Color'])
 _t.links.new(ramp(iron, noisy(iron, 95.0, 6.0), [(0.42, (0.11,) * 3), (0.62, (0.55,) * 3)]), _b.inputs['Roughness'])
 _t.links.new(bump(iron, noisy(iron, 5.0, 4.0), 1.6, 0.8, bump(iron, noisy(iron, 30.0, 2.0), 7.0, 0.7)).outputs['Normal'],
              _b.inputs['Normal'])
@@ -154,6 +154,22 @@ _t.links.new(bump(rust, noisy(rust, 3.2, 3.0), 1.4, 0.9, bump(rust, noisy(rust, 
 old_wax = new_material('oldwax', (0.55, 0.43, 0.27), rough=0.24)
 old_wax.node_tree.nodes['Principled BSDF'].inputs['Subsurface Weight'].default_value = 0.4
 old_wax.node_tree.nodes['Principled BSDF'].inputs['Subsurface Scale'].default_value = 5.0
+
+
+# the front rim and its lugs: dark forged iron, worn smooth on top
+rim_iron = new_material('rimiron', (0.07, 0.045, 0.032), rough=0.34, metal=0.8)
+_b = rim_iron.node_tree.nodes['Principled BSDF']
+_t = rim_iron.node_tree
+_t.links.new(ramp(rim_iron, noisy(rim_iron, 34.0, 8.0), [(0.4, (0.035, 0.024, 0.018)), (0.62, (0.17, 0.10, 0.052))]),
+             _b.inputs['Base Color'])
+_t.links.new(bump(rim_iron, noisy(rim_iron, 4.0, 3.0), 0.8, 0.6).outputs['Normal'], _b.inputs['Normal'])
+
+wax_pool = new_material('pool', (0.62, 0.45, 0.24), rough=0.1)
+_b = wax_pool.node_tree.nodes['Principled BSDF']
+_b.inputs['Transmission Weight'].default_value = 0.55
+_b.inputs['IOR'].default_value = 1.44
+_b.inputs['Emission Color'].default_value = (1.0, 0.45, 0.1, 1)
+_b.inputs['Emission Strength'].default_value = 0.012
 
 
 def mesh_object(name, bm, coll, mat, smooth=True):
@@ -341,50 +357,52 @@ def block(at, size, turn, mat, coll, bevel=3.0):
 
 TR = L.TRAY_R
 floor_disc()
-# the wall and its flat lip
-band([(TR - 6, -2), (TR - 2, 8), (TR, L.RIM_H - 7), (TR - 2, L.RIM_H), (TR + 6, L.RIM_H + 3), (TR + 34, L.RIM_H + 2),
-      (TR + 40, L.RIM_H - 4), (TR + 36, L.RIM_H - 16), (TR + 14, L.RIM_H - 24), (TR + 10, -40), (TR + 12, -90),
-      (TR + 24, -104), (TR + 18, -122), (TR - 4, -150), (TR - 40, -420)], rust)
-# posts round the rim
-for k in range(16):
-    th = math.tau * (k + 0.5) / 16 + 0.06 * (L.jitter(k) - 0.5)
-    at = (540 + (TR + 38) * math.cos(th), (TR + 38) * math.sin(th), L.RIM_H - 10)
-    block(at, (20, 30, 74), th, rust, tray, 4.0)
-    block((at[0], at[1], at[2] + 42), (25, 35, 9), th, rust, tray, 2.0)
-    for z in (-22, 8):
-        rivet = bmesh.new()
-        bmesh.ops.create_icosphere(rivet, subdivisions=2, radius=4.5)
-        ob = mesh_object('rivet', rivet, tray, rust)
-        ob.location = (at[0] + 11 * math.cos(th), at[1] + 11 * math.sin(th), at[2] + z)
+# the wall and its rounded lip
+band([(TR - 8, -2), (TR - 4, 10), (TR - 4, L.RIM_H - 10), (TR + 1, L.RIM_H + 3), (TR + 14, L.RIM_H + 8),
+      (TR + 34, L.RIM_H + 9), (TR + 52, L.RIM_H + 6), (TR + 62, L.RIM_H - 5), (TR + 58, L.RIM_H - 20),
+      (TR + 24, L.RIM_H - 28), (TR + 18, -76), (TR + 30, -86), (TR + 30, -112), (TR + 12, -122), (TR - 6, -190), (TR - 40, -420)],
+     rim_iron, lumpy=0.7)
+# lugs round the rim
+for k in range(14):
+    th = math.tau * (k + 0.5) / 14 + 0.05 * (L.jitter(k) - 0.5)
+    at = (540 + (TR + 56) * math.cos(th), (TR + 56) * math.sin(th), L.RIM_H - 24)
+    block(at, (26, 40, 76), th, rim_iron, tray, 5.0)
+    block((at[0], at[1], at[2] + 42), (33, 48, 11), th, rim_iron, tray, 3.0)
+    rivet = bmesh.new()
+    bmesh.ops.create_icosphere(rivet, subdivisions=2, radius=5.5)
+    ob = mesh_object('rivet', rivet, tray, rim_iron)
+    ob.location = (at[0] + 14 * math.cos(th), at[1] + 14 * math.sin(th), at[2] - 6)
 
 
-def clear_of_time(x, y):
-    """Whether a thing lying on the floor at x, y is out of the figures' way."""
-    if abs(y) > 262 or (abs(y) > 240 and abs(x - 540) < 130):
-        return True
-    return all(abs(x - p) > 112 for p in L.PLACES) and abs(x - 540) > 60
+def pool(x, y, reach, seed, high):
+    """Old wax: a thin rounded pool, half clear, its edge standing a little proud."""
+    off = Vector((seed * 3.1, seed * 1.7, 0))
+
+    def edge(th):
+        return reach * (1.0 + 0.3 * noise.noise(off + Vector((math.cos(th) * 1.1, math.sin(th) * 1.1, 0))))
+
+    rings = [(lambda th, t=t: edge(th) * t, lambda th, z=z: z * high, 0.0) for t, z in
+             ((1.0, -0.2), (0.985, 0.55), (0.95, 0.92), (0.89, 1.0), (0.8, 0.72), (0.62, 0.48), (0.35, 0.42),
+              (0.08, 0.45))]
+    mesh_object('pool', lathe(rings, 56, (x, y, 0)), tray, wax_pool)
 
 
-# old wax on the iron: drips, pools, burnt-out stubs
-n = 0
-while n < 150:
-    x, y = 540 + R.uniform(-TR, TR), R.uniform(-TR, TR)
-    if math.hypot(x - 540, y) > TR - 30:
-        continue
-    n += 1
-    if clear_of_time(x, y) and n < 30:
-        puddle(x, y, R.uniform(9, 24), tray, old_wax, n, high=R.uniform(2, 6))
-    else:
-        puddle(x, y, R.uniform(1.2, 4.0) if R.random() < 0.93 else R.uniform(5, 9), tray, old_wax, n,
-               high=R.uniform(0.8, 2.5))
-for k, (x, y) in enumerate(((40, -330), (1045, 300), (250, 405), (820, -400), (1060, -250), (30, 280), (610, 505),
-                            (400, -385))):
-    h = R.uniform(8, 30)
-    bm = lathe([(lambda th, rr=rr, k=k: rr * (1 + 0.2 * noise.noise(Vector((th * 2, k, 0)))), lambda th, z=z: z, 0.0)
-                for rr, z in ((13, 0), (11, h * 0.5), (10.5, h), (7, h + 1), (2, h - 3))], 24, (x, y, 0))
-    mesh_object('stub', bm, tray, old_wax)
-    tube([(x, y, h - 4), (x + 1, y, h + 6), (x + 4, y, h + 9)], [1.6, 1.4, 1.0], 6, tray, wick_mat)
-    puddle(x, y, R.uniform(17, 30), tray, old_wax, 300 + k, high=5)
+# old pools along the foot of the wall, a few with what is left of a candle in them
+for k, (deg, inset, reach) in enumerate(((193, 62, 34), (207, 120, 17), (232, 58, 22), (262, 74, 15), (288, 52, 27),
+                                         (322, 100, 14), (352, 58, 30), (14, 66, 19), (58, 60, 24), (121, 66, 28),
+                                         (158, 80, 16))):
+    th = math.radians(deg)
+    x, y = 540 + (TR - inset) * math.cos(th), (TR - inset) * math.sin(th)
+    pool(x, y, reach, k + 7, R.uniform(2.6, 3.8))
+    pool(x + reach * 0.8 * R.uniform(-1, 1), y + reach * 0.5 * R.uniform(-1, 1), reach * 0.45, k + 40, 2.4)
+    if k in (0, 4, 8):
+        h = R.uniform(10, 20)
+        bm = lathe([(lambda th, rr=rr: rr, lambda th, z=z: z, 0.0) for rr, z in
+                    ((13, 0), (10.5, h * 0.4), (10, h), (7.5, h + 1.5), (3, h - 2))], 32, (x, y, 0))
+        mesh_object('stub', bm, tray, old_wax)
+        tube([(x, y, h - 3), (x + 1, y, h + 6), (x + 6, y - 1, h + 8)], [1.5, 1.3, 0.9], 6, tray, wick_mat)
+    elif k in (6, 9):
+        tube([(x, y, 2), (x + 2, y, 9), (x + 9, y - 2, 11)], [1.5, 1.3, 1.0], 6, tray, wick_mat)
 
 # ---- camera ----
 cam_data = bpy.data.cameras.new('cam')
@@ -559,9 +577,9 @@ for p, px in enumerate(L.PLACES):
             cs.append((px + x, y, h, L.CANDLE_R * (0.93 + 0.14 * L.jitter(i + 50)), L.group(i), i + 1, True))
         lit_set(f'd{p}_{d}', cs, digit_box(px))
 
-if want('colon'):
-    lit_set('colon', [(x, y, 44.0 + 8 * (k % 3), L.CANDLE_R, k % 3, 60 + k, True) for k, (x, y) in enumerate(L.COLON)],
-            digit_box(L.COLON_X))
+def colon_box():
+    u, v, _ = L.screen(L.COLON_X, 0.0, 0.0)
+    return (int(round(u)) - L.SMALL_W // 2, int(round(v)) - 170, L.SMALL_W, L.SMALL_H)
 
 
 def small_box(x, y):
@@ -570,9 +588,9 @@ def small_box(x, y):
 
 
 for k in range(4):
-    if want(f'batt{k}'):
-        h = L.BATTERY_H[0] + (L.BATTERY_H[1] - L.BATTERY_H[0]) * k / 3
-        lit_set(f'batt{k}', [(L.BATTERY_AT[0], L.BATTERY_AT[1], h, L.BATTERY_R, 0, 90, True)], small_box(*L.BATTERY_AT))
+    if want(f'colon{k}'):
+        lit_set(f'colon{k}', [(x, y, L.colon_high(k, i), L.CANDLE_R, i % 3, 60 + i, True)
+                              for i, (x, y) in enumerate(L.COLON)], colon_box())
 
 
 def glass_material(name, tint):
@@ -629,11 +647,15 @@ for name, world in (('bg_dark', (0, 0, 0)), ('bg_day', (0.010, 0.013, 0.022))):
     coll = collection(name)
     # what the flames of the time throw on the rim and the iron round them
     for px in L.PLACES:
-        lamp('t', (px, -40, 150), 520000.0, (1.0, 0.50, 0.17), 60.0, coll)
-    lamp('front', (640, -260, 210), 260000.0, (1.0, 0.52, 0.2), 30.0, coll)
-    lamp('rimr', (1050, -200, 150), 360000.0, (1.0, 0.50, 0.18), 20.0, coll)
-    lamp('rimf', (420, -520, 250), 420000.0, (1.0, 0.52, 0.2), 16.0, coll)
-    lamp('riml', (20, -230, 190), 260000.0, (1.0, 0.50, 0.18), 16.0, coll)
+        lamp('t', (px, -40, 150), 360000.0, (1.0, 0.50, 0.17), 60.0, coll)
+    lamp('front', (640, -260, 210), 140000.0, (1.0, 0.52, 0.2), 30.0, coll)
+    lamp('rimr', (1050, -200, 150), 200000.0, (1.0, 0.50, 0.18), 20.0, coll)
+    lamp('riml', (20, -230, 190), 150000.0, (1.0, 0.50, 0.18), 16.0, coll)
+    for a in (-2.45, -2.0, -1.55, -1.1, -0.65):
+        lamp('lip', (540 + (TR - 70) * math.cos(a), (TR - 70) * math.sin(a), 165), 150000.0, (1.0, 0.54, 0.22), 14.0,
+             coll)
+    for x, y in ((140, -760), (540, -840), (940, -760)):
+        lamp('edge', (x, y, 210), 130000.0, (1.0, 0.52, 0.2), 40.0, coll)
     if name == 'bg_day':
         # dusk in a window high on the left, cool
         lamp('window', (-500, -500, 900), 2.6e7, (0.45, 0.58, 1.0), 260.0, coll)

@@ -156,6 +156,19 @@ glass, tilt and page drags shift the layers. The instrument and tubes are path t
 (`tools/nixie_scene.py`, `tools/nixie_pack.py`, `host/nixie_art.bin`, `tools/nixie_layout.py` for the places). It rests
 at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
 
+## Candles
+
+`candles.blood`, kind 19, wire `candles`, not ready yet: the time in wax candles on an iron tray. Only the candles of the
+figure stand lit, each figure a 5 x 7 face; the colon is two pairs. `tools/candles_scene.py` path traces the tray and each
+digit of each place with the light of three groups of flames kept apart; `shaders/candles_0.frag` weighs them as the
+flames flicker, and `candles_1` draws every flame, its mirror in the iron and the smoke of one gone out. A minute watched
+coming is shown as a change (1.2 s); any other time simply stands there. A glass lamp at the back burns for each working
+agent, one red lamp for an ask, the colon's candles are as tall as the battery is full. Wind and music move
+the flames; rain is left out, as the tray stands indoors.
+
+Bake and pack: `blender -b --factory-startup -t 24 -P tools/candles_scene.py -- OUT`, then
+`python3 -P tools/candles_pack.py OUT` and `tools/shaders.sh candles`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`

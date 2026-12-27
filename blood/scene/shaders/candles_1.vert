@@ -2,13 +2,13 @@
 #extension GL_GOOGLE_include_directive : require
 #include "candles.glsl"
 
-// One quad a flame: the places of the time, the colon's 4, the battery's, 5 agents and the ask. Then all of them again
+// One quad a flame: the places of the time, the colon's 4, 5 agents and the ask. Then all of them again
 // as what the iron mirrors of them.
 layout(location = 0) out vec2 place;              // art px from the wick, y up, at the flame's scale
 layout(location = 1) flat out vec4 flame;         // how much burns, its seed, smoke's age (< 0 none), kind
 layout(location = 2) flat out vec2 tip;           // how far the tip leans, how tall
 
-const int FLAMES = TIMES + 11;
+const int FLAMES = TIMES + 10;
 
 void main() {
     int id = gl_InstanceIndex % FLAMES;
@@ -37,18 +37,13 @@ void main() {
             if (age > 0.0 && since < 2.4) smoke = age;
         }
     } else if (id < TIMES + 4) {
-        wick = WICKS[id];
+        wick = COLON_WICK[colon_step() * 4 + id - TIMES];
         bool any_time = f.own[2].x < 10.0 || f.own[2].y < 10.0 || f.own[2].z < 10.0 || f.own[2].w < 10.0;
         level = any_time ? 1.0 : 0.0;
         group_place = 4;
         group = (id - TIMES) % 3;
-    } else if (id == TIMES + 4) {
-        wick = mix(BATT_WICK[0], BATT_WICK[1], clamp(f.own[4].z, 0.0, 1.0));
-        level = 1.0;
-        group_place = 5;
-        kind = 1.0;
     } else {
-        int k = id - TIMES - 5;
+        int k = id - TIMES - 4;
         wick = CUP_WICK[k];
         level = k == 5 ? f.own[4].y : (k < int(f.own[4].x + 0.5) ? 1.0 : 0.0);
         kind = k == 5 ? 3.0 : 2.0;
@@ -58,7 +53,7 @@ void main() {
     float seed = float(id) * 13.1 + 1.0;
     float draught = f.air.y;
     float burn = flicker(group_place, group);
-    float tall = 30.0 * (0.86 + 0.3 * hash1(seed)) * (kind == 1.0 ? 1.35 : kind > 1.5 ? 1.2 : 1.0);
+    float tall = 30.0 * (0.86 + 0.3 * hash1(seed)) * (kind > 1.5 ? 1.2 : 1.0);
     float lean = f.own[1].x * 0.35;
     if (f.own[0].w < 0.5) {
         tall *= (0.93 + 0.14 * wander(t * 3.3 + seed)) * mix(1.0, burn, 0.8);

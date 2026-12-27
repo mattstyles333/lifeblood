@@ -15,6 +15,9 @@ float wander(float x) {
 
 float seconds() { return f.own[0].w > 0.5 ? 3.0 : f.own[1].z; }
 
+// Which of the colon's four heights the battery asks for.
+int colon_step() { return int(clamp(f.own[4].z, 0.0, 1.0) * 3.0 + 0.5); }
+
 // How bright group g of place p burns: irregular, and no two in step.
 float flicker(int p, int g) {
     if (f.own[0].w > 0.5) return 1.0;

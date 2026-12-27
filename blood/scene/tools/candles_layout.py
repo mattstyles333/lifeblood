@@ -36,10 +36,15 @@ BG_H = 1300                    # the tray is baked for art rows 0..BG_H
 
 # The colon's two pairs, world (x, y).
 COLON = [(COLON_X - 17, 68.0), (COLON_X + 17, 68.0), (COLON_X - 17, -68.0), (COLON_X + 17, -68.0)]
-# The thick candle that is the battery, front left; its full and empty height.
-BATTERY_AT = (-455.0 + 540.0, -330.0)
-BATTERY_H = (38.0, 150.0)
-BATTERY_R = 26.0
+# The colon's candles are the battery: they stand this tall when empty and full, baked at four heights.
+COLON_H = (20.0, 56.0)
+
+
+def colon_high(k, i):
+    """The height of the colon's candle i in bake k of 0..3."""
+    return COLON_H[0] + (COLON_H[1] - COLON_H[0]) * k / 3 + (0.0, 4.0, 2.0, -3.0)[i]
+
+
 # The glass cups of working agents, on the far side of the tray, and the red one for an ask, near the front.
 AGENTS = [(540.0 + dx, y) for dx, y in ((0.0, 420.0), (-112.0, 405.0), (112.0, 405.0), (-224.0, 385.0), (224.0, 385.0))]
 ASK = (540.0, -392.0)

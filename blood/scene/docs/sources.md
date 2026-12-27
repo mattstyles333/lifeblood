@@ -87,3 +87,8 @@ says both at its end).
 - Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
   outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
 - Reference photos of real tubes for judging only, not shipped or committed.
+
+## Candles
+- Tray, candles, wax, glass lamps: our own geometry and procedural materials, `tools/candles_*.py`; flames drawn in our
+  own shader. No outside textures, models or pictures.
+- Reference photos of real candles for judging only, not shipped or committed.

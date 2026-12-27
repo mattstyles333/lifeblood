@@ -53,7 +53,7 @@ void main() {
         vec3 night = textureLod(baked, (vec2(0.0, BG_TOP) + at) / ART_SIZE, 0.0).rgb;
         vec3 dusk = textureLod(baked, (vec2(1080.0, BG_TOP) + at) / ART_SIZE, 0.0).rgb;
         vec3 room = mix(night * night, dusk * dusk, day) * BG_MOST * (0.55 + 0.45 * whole);
-        float there = 1.0 - smoothstep(1140.0, BG_H - 4.0, at.y);
+        float there = 1.0 - smoothstep(1195.0, BG_H - 4.0, at.y);
         c = mix(ground, room * 1.15, there);
     }
 
@@ -76,10 +76,8 @@ void main() {
     vec2 share = handover(f.own[1].w);
     float cell_y = turn.y - CELL_TOP;
     if (cell_y > 0.5 && cell_y < CELL_SIZE.y - 0.5) {
-        bool any_time = false;
-        for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < 4; i++) {
             int now = int(f.own[2][i]), before = int(f.own[3][i]);
-            any_time = any_time || now < 10;
             vec2 q = vec2(turn.x - CELL_LEFT[i], cell_y);
             if (q.x <= 0.5 || q.x >= CELL_SIZE.x - 0.5) continue;
             if (now == before) digit(i, now, q, 1.0);
@@ -88,21 +86,14 @@ void main() {
                 digit(i, now, q, share.y);
             }
         }
-        vec2 q = vec2(turn.x - CELL_LEFT[4], cell_y);
-        if (any_time && q.x > 0.5 && q.x < CELL_SIZE.x - 0.5)
-            cell(vec2(5.0, 5.0) * CELL_SIZE + q, vec3(flicker(4, 0), flicker(4, 1), flicker(4, 2)), 1.0);
     }
-    // the battery's thick candle
-    vec2 bq = turn - BATT_AT;
-    if (inside(bq, SMALL_SIZE)) {
-        float k = clamp(f.own[4].z, 0.0, 1.0) * 3.0;
-        int lo = min(int(k), 2);
-        for (int j = 0; j < 2; j++) {
-            int slot = 6 + lo + j;
-            float there = j == 0 ? 1.0 - (k - float(lo)) : k - float(lo);
-            cell(vec2(2160.0 + float(slot % 2) * SMALL_SIZE.x, BG_TOP + float(slot / 2) * SMALL_SIZE.y) + bq,
-                vec3(flicker(5, 0), 0.0, 0.0), there);
-        }
+    // the colon, burnt down as far as the battery is empty
+    bool timed = f.own[2].x < 10.0 || f.own[2].y < 10.0 || f.own[2].z < 10.0 || f.own[2].w < 10.0;
+    vec2 cq = turn - COLON_AT;
+    if (timed && inside(cq, SMALL_SIZE)) {
+        int slot = 6 + colon_step();
+        cell(vec2(2160.0 + float(slot % 2) * SMALL_SIZE.x, BG_TOP + float(slot / 2) * SMALL_SIZE.y) + cq,
+            vec3(flicker(4, 0), flicker(4, 1), flicker(4, 2)), 1.0);
     }
 
     // wax glows from inside: deep orange where the light is thin, pale where it is strong
