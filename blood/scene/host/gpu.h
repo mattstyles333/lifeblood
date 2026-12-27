@@ -214,7 +214,7 @@ typedef struct PetGpu {
     VkPipelineLayout layout, over_layout;
     VkDescriptorPool descriptors;
     VkPipeline pipeline;
-    VkPipeline body[SCENE_KINDS];           // his body alone, made for that scene
+    VkPipeline body[SCENE_KINDS];           // his body alone, made for that scene once idle
     VkPipeline over[SCENE_KINDS];           // lays a picture into that scene's pass
     Buffer indices[2][4];                   // the grids, full and cheap
     Buffer blocks[SLOTS];
