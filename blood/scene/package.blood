@@ -12,7 +12,7 @@ Package {
     ffi: Ffi {
         symbols: ["opagent_scene_*", "scene_host_*", "scene_world_*", "Java_com_folio_launcher_next_SceneFigures_*"]
         common: Link {
-            c_sources: ["host/scene.c", "host/device.c", "host/targets.c", "host/pet.c", "host/mech.c", "host/stage.c"]
+            c_sources: ["host/scene.c", "host/device.c", "host/targets.c", "host/pet.c", "host/mech.c", "host/stage.c", "host/baked.c"]
             c_flags: ["-std=c11", "-Wall", "-Wextra", "-Werror"]
             libs: ["dl", "m", "z"]
         }

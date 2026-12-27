@@ -2,16 +2,15 @@
 
     python3 -P clockwork_pack.py BAKE_DIR
 
-A mode that was not baked stays black. The bytes are delta-coded along each row (host/stage.c undoes it) and then
-zlib-compressed.
+A mode that was not baked stays black. The packed form is tools/baked.py's.
 """
 import sys
-import zlib
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from baked import pack  # noqa: E402
 from clockwork_train import *  # noqa: E402,F403
 
 bake = Path(sys.argv[1])
@@ -32,8 +31,5 @@ for i, mode in enumerate(('dark', 'day')):
 for name, (x, y) in MOVERS.items():
     put(name, x, y, 2 * SPRITE[name], SPRITE[name])
 
-delta = tex.copy()
-delta[:, 1:] -= tex[:, :-1]
 out = Path(__file__).resolve().parent.parent / 'host' / 'clockwork_art.bin'
-out.write_bytes(zlib.compress(delta.tobytes(), 9))
-print(out, out.stat().st_size)
+print(out, pack(tex, out))
