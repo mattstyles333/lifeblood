@@ -3,9 +3,11 @@
 #include "workshop.glsl"
 layout(location = 0) out vec4 colour;
 
-// How much cloud is at a place: broad heaps, their edges rounded into billows.
-float heap(vec2 q) {
+// How much cloud is at a place: broad heaps, their edges rounded into billows. Where even the fullest billows would
+// stay under `clear`, they are not worked out: no cloud is there.
+float heap(vec2 q, float clear) {
     float broad = noise(q) * 0.66 + noise(q * 2.1 + 5.0) * 0.34;
+    if (broad * 0.82 + 0.2242 - 0.08 <= clear) return -1.0; // the billows add at most 0.22 + 0.121 + 0.06655, times 0.55
     float billow = 0.0, part = 0.22;
     vec2 b = q * 3.6;
     for (int k = 0; k < 3; k++) {
@@ -53,24 +55,26 @@ void main() {
         // worse weather.
         float cover = weather == PET_CLOUD ? 0.68 : dull ? 0.80 : cold ? 0.28 : 0.47;
         vec2 cp = p * vec2(3.4, 4.6) + vec2(f.screen.z * 0.012, 0.0) - off * 2.0 + vec2(f.mood.z * 0.2, 0.0);
-        float dense = heap(cp);
+        float dense = heap(cp, 1.0 - cover);
         float cloud = smoothstep(1.0 - cover, 1.0 - cover + 0.07, dense);
-        float above = cloud > 0.0 ? heap(cp + vec2(-0.07, 0.20)) : dense; // only a cloud has a shade
+        float above = cloud > 0.0 ? heap(cp + vec2(-0.07, 0.20), -1e4) : dense; // only a cloud has a shade
         float shade = smoothstep(-0.10, 0.20, above - dense + 0.04);
         vec3 bright = dull ? vec3(0.78, 0.79, 0.82) : mix(vec3(0.99, 0.98, 0.97), vec3(1.0, 0.86, 0.76), low);
         vec3 under = dull ? vec3(0.30, 0.33, 0.39) : mix(vec3(0.60, 0.67, 0.78), vec3(0.62, 0.52, 0.64), low);
         vec3 body = mix(bright, under, shade);
         body = mix(body, mix(vec3(0.20, 0.23, 0.34), vec3(0.085, 0.10, 0.17), shade), night);
         sky = mix(sky, body, cloud * 0.94);
-        // The moon, over the ledge.
-        float moon = length(from / 0.39 - vec2(0.62, -0.18));
-        sky += night * (1.0 - cloud * 0.8) * (vec3(0.80, 0.84, 0.90) * (1.0 - smoothstep(0.072, 0.085, moon)) * (0.85 + 0.15 * noise(at * 30.0))
-            + vec3(0.10, 0.13, 0.22) * exp(-moon * moon * 14.0));
-        // Stars.
-        vec2 cell = floor(p * 55.0);
-        vec2 in_cell = fract(p * 55.0) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.6;
-        float star = step(0.93, hash(cell)) * (1.0 - smoothstep(0.03, 0.11, length(in_cell)));
-        sky += vec3(0.75, 0.76, 0.72) * star * night * (1.0 - cloud) * (0.75 + 0.25 * sin(f.screen.z * 1.3 + hash(cell) * 40.0));
+        if (night > 0.0) {
+            // The moon, over the ledge.
+            float moon = length(from / 0.39 - vec2(0.62, -0.18));
+            sky += night * (1.0 - cloud * 0.8) * (vec3(0.80, 0.84, 0.90) * (1.0 - smoothstep(0.072, 0.085, moon)) * (0.85 + 0.15 * noise(at * 30.0))
+                + vec3(0.10, 0.13, 0.22) * exp(-moon * moon * 14.0));
+            // Stars.
+            vec2 cell = floor(p * 55.0);
+            vec2 in_cell = fract(p * 55.0) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.6;
+            float star = step(0.93, hash(cell)) * (1.0 - smoothstep(0.03, 0.11, length(in_cell)));
+            sky += vec3(0.75, 0.76, 0.72) * star * night * (1.0 - cloud) * (0.75 + 0.25 * sin(f.screen.z * 1.3 + hash(cell) * 40.0));
+        }
         // Rain runs down the pane; snow falls beyond it.
         if (weather == PET_RAIN) {
             vec2 rp = vec2(p.x * 46.0, p.y * 9.0);
