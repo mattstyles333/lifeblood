@@ -74,7 +74,7 @@ fn Desert.frame(d: Desert, state: State, b: Boards, pet: Actor, mut out: StageFr
         w: std.num.clamp((13.0 - hour) * 0.5 + 0.5, 0.0, 1.0) * (1.0 - moon)
     }
     let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
-    out.own[3] = V4 { x: moon, y: day, z: words, w: 1.0 - 0.82 * away }
+    out.own[3] = V4 { x: moon, y: day, z: words, w: 1.0 - 0.87 * away }
     out.own[4] = V4 { x: std.num.min(state.agents, 4u32).to_f32() }
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)

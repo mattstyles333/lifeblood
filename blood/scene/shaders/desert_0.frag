@@ -222,7 +222,7 @@ void main() {
     float time = f.own[1].x;
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].z;
-    float fade = 1.0 - smoothstep(words - mix(220.0, 170.0, DAY), words + mix(0.0, 150.0, DAY), p.y + 0.02 * (540.0 - p.x));
+    float fade = 1.0 - smoothstep(words - mix(232.0, 170.0, DAY), words + mix(0.0, 150.0, DAY), p.y + 0.02 * (540.0 - p.x));
     if (p.y > BOTTOM || fade <= 0.0) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
 
