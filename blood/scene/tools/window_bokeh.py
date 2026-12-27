@@ -6,7 +6,7 @@ import numpy as np
 WARM, AMBER, PALE = (1.0, 0.78, 0.50), (1.0, 0.50, 0.14), (0.90, 0.93, 1.0)
 # far up the street: x, y, radius, colour, light. Sizes one to four, few alike, some over one another; three are
 # near lamps, really bright
-FAR = [(118, 486, 15, AMBER, .34), (196, 668, 44, WARM, .10), (148, 700, 17, WARM, .22), (146, 768, 12, PALE, .05),
+FAR = [(118, 486, 15, AMBER, .34), (232, 724, 40, WARM, .07), (148, 700, 17, WARM, .22), (146, 768, 12, PALE, .05),
        (352, 548, 30, WARM, .19), (384, 578, 13, AMBER, .55), (420, 700, 46, AMBER, .045), (354, 752, 12, PALE, .10),
        (534, 540, 21, WARM, .07), (566, 716, 16, AMBER, .14),
        (668, 500, 36, AMBER, .11), (728, 640, 13, WARM, .42), (690, 728, 24, WARM, .06),

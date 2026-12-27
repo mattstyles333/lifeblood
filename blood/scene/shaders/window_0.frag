@@ -144,7 +144,7 @@ void main() {
     if (f.sky.x > 0.0) outside_drops(art, n, cover);
 
     // what light stands behind the pane here
-    vec3 lamps = car_light(c, art, 40.0) * 0.30 + working(art, 16.0) + red_light(art, 22.0);
+    vec3 lamps = car_light(c, art, 14.0) * 0.55 + car_light(c, art, 110.0) * 3.0 + working(art, 16.0) + red_light(art, 22.0);
     vec3 soft = blurred(SOFT, art);
     vec3 wide = blurred(WIDE, art);
     vec3 pool = pools(art);
@@ -248,7 +248,7 @@ void main() {
             float row = art.y - 1102.0 - 2.5 * noise2(vec2(art.x / 37.0, 1.0));
             float along = smoothstep(battery + 0.006, battery - 0.03, x * 0.98 + 0.01);
             float creep = 1.0 + f.own[3].z * 0.6 * sin(art.x / 22.0 - TIME * 2.2);
-            wood += (blurred(MID, vec2(art.x, 640.0)) * 0.9 + 0.004) * exp(-row * row / 3.0) * along * creep
+            wood += (blurred(MID, vec2(art.x, 640.0)) * 0.4 + vec3(0.075, 0.048, 0.022)) * exp(-row * row / 3.0) * along * creep
                 * (0.55 + 0.45 * noise2(vec2(art.x / 9.0, 4.0)));
         }
         wood += vec3(1.0, 0.012, 0.006) * NEEDS * 0.03 * exp(-pow((art.x - red_at().x) / 16.0, 2.0))
