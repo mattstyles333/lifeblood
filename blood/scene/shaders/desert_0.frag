@@ -110,10 +110,12 @@ float veil(vec2 p, float time) {
     // the wind carries it left and up
     vec2 q = vec2(p.x + time * 46.0, up - (760.0 - p.x) * 0.17);
     float roll = fbm(vec2(q.x / 250.0, q.y / 150.0 - time * 0.07));
-    float puff = fbm(vec2(q.x / 150.0 + 1.3 * roll, q.y / 66.0 + 4.0));
     float tall = 55.0 + 190.0 * roll * (1.0 - smoothstep(250.0, 960.0, p.x));
     float body = up > 0.0 ? exp(-up * up / (tall * tall)) : exp(-up * up / 200.0);
     float along = smoothstep(-80.0, 220.0, p.x) * (1.0 - smoothstep(560.0, 1000.0, p.x));
+    // under a quarter of a step of the screen whatever the puff: don't make it
+    if (body * along < 1.0 / 4096.0) return 0.0;
+    float puff = fbm(vec2(q.x / 150.0 + 1.3 * roll, q.y / 66.0 + 4.0));
     return body * along * smoothstep(0.22, 0.85, puff * 0.65 + roll * 0.35) * (0.55 + 0.45 * exp(-max(up, 0.0) / 60.0));
 }
 
