@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from baked import BOTH, pack  # noqa: E402
+from baked import pack  # noqa: E402
 
 bake, rock = Path(sys.argv[1]), Path(sys.argv[2])
 tex = np.zeros((1600, 1024, 4), np.uint8)
@@ -38,4 +38,4 @@ for i, name in enumerate(('diff', 'nor_gl')):
     tex[1024:1536, i * 512:(i + 1) * 512, 3] = 255
 
 out = Path(__file__).resolve().parent.parent / 'host' / 'deep_art.bin'
-print(out, pack([(BOTH, 0, tex)], out))
+print(out, pack(tex, out))

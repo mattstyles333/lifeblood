@@ -7,6 +7,12 @@ namespace scene
 priv const CAST_LEFT: [f32; 10] = [-51.0, -42.0, -44.0, -45.0, -54.0, -43.0, -50.0, -46.0, -51.0, -50.0]
 priv const CAST_WIDE: [f32; 10] = [102.0, 71.0, 90.0, 89.0, 104.0, 89.0, 100.0, 92.0, 102.0, 100.0]
 priv const CAST_INK: f32 = 124.0
+/// Between two figures, the room the colon's two drops take between hours and minutes besides that, a drop's half
+/// width, and how much taller than wide the figures may stand.
+priv const CAST_GAP: f32 = 2.0
+priv const CAST_COLON: f32 = 38.0
+priv const CAST_DROP: f32 = 15.0
+priv const CAST_STRETCH: f32 = 1.55
 
 /// What the liquid remembers.
 @repr(C)
@@ -246,48 +252,43 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let bw = k.box.z * w
     let bh = k.box.w * h
     let floor = by + bh
-    // Two rows, the lower one standing on the floor, the upper on it; in a wide, low box one row, hours a step from
-    // minutes. The box's width and height stretch the digits a little. A digit's room changes with the minute's melt, so
-    // a row never jumps.
-    let rows: u64 = if bw > 1.6 * bh { 1 } else { 2 }
-    let across = 4u64 / rows
-    let gap = 3.0f32
-    let pairs: f32 = if rows == 1 { 36.0 } else { 0.0 }
+    // One row, standing on the floor: hours, two drops of glass, minutes. The box's width and height stretch the
+    // digits a little. A digit's room changes with the minute's melt, so the row never jumps.
     let turned = cast_ease(b.blend)
-    let need: f32 = 1.0
-    for row in 0..rows { need = std.num.max(need, cast_row(b.digits, b.before, turned, row * across, across, gap) + pairs) }
-    let tall = bh / (rows.to_f32() * (CAST_INK - 2.0) + 2.0)
+    let need = std.num.max(cast_row(b.digits, b.before, turned, 0, 4, CAST_GAP) + CAST_COLON, 1.0)
+    let tall = bh / (CAST_INK - 2.0)
     let sx = std.num.min(bw / need, tall * 1.45)
-    let sy = std.num.min(tall, sx * 1.4)
+    let sy = std.num.min(tall, sx * CAST_STRETCH)
     let level = cast_level(state.time_of_day)
     let levels = [floor; 4]
-    for row in 0..rows {
-        let x = bx + 0.5 * bw - 0.5 * (cast_row(b.digits, b.before, turned, row * across, across, gap) + pairs) * sx
-        let middle = floor - (rows - 1 - row).to_f32() * (CAST_INK - 2.0) * sy - 0.5 * CAST_INK * sy
-        for i in 0..across {
-            let at = row * across + i
-            if at == 2 { x += pairs * sx }
-            let now = cast_digit(b.digits, at)
-            let was = cast_digit(b.before, at)
-            if now > 9 && (was > 9 || turned >= 1.0) {
-                out.own[at] = V4 { x: -w, y: middle, z: sx, w: sy }
-                continue
-            }
-            let place = cast_place(now, was, turned)
-            out.own[at] = V4 { x: x - place.x * sx, y: middle, z: sx, w: sy }
-            levels[at] = middle + (0.5 - level) * CAST_INK * sy
-            x += (place.y + if place.y > 0.0 { gap } else { 0.0 }) * sx
+    let middle = floor - 0.5 * CAST_INK * sy
+    let x = bx + 0.5 * bw - 0.5 * (need - if need > 1.0 { 0.0 } else { 1.0 }) * sx
+    for at in 0..4u64 {
+        if at == 2 {
+            // None without a time.
+            let drop = if need > CAST_COLON { CAST_DROP * sx } else { 0.0 }
+            out.own[15] = V4 { x: x + 0.5 * (CAST_COLON - CAST_GAP) * sx, y: floor - 0.66 * CAST_INK * sy, z: floor - 0.30 * CAST_INK * sy, w: drop }
+            x += CAST_COLON * sx
         }
+        let now = cast_digit(b.digits, at)
+        let was = cast_digit(b.before, at)
+        if now > 9 && (was > 9 || turned >= 1.0) {
+            out.own[at] = V4 { x: -w, y: middle, z: sx, w: sy }
+            continue
+        }
+        let place = cast_place(now, was, turned)
+        out.own[at] = V4 { x: x - place.x * sx, y: middle, z: sx, w: sy }
+        levels[at] = middle + (0.5 - level) * CAST_INK * sy
+        x += (place.y + if place.y > 0.0 { CAST_GAP } else { 0.0 }) * sx
     }
     out.own[4] = V4 { x: levels[0], y: levels[1], z: levels[2], w: levels[3] }
     let unit = sy * 1.4
     out.own[5] = V4 { x: k.slope, y: k.wave * unit, z: k.phase, w: floor }
-    let weather = out.shared.who.z.to_u32()
-    let rain: f32 = if weather == PET_RAIN { 1.0 } else { 0.0 }
-    let cloud: f32 = if weather == PET_RAIN || weather == PET_SNOW || weather == PET_CLOUD || weather == PET_FOG { 1.0 } else { 0.0 }
+    // Any weather with a covered sky takes the sharpness off the window.
+    let cloud = std.num.max(std.num.max(out.sky.x, out.sky.y), std.num.max(out.sky.z, out.sky.w))
     out.own[6] = V4 { x: state.pointer_x, y: state.pointer_y, z: out.shared.who.w, w: cloud }
     let pulse = b.needs.x * (0.5 - 0.5 * std.f32.cos(k.beat / 2.4 * std.f32.TAU))
-    out.own[7] = V4 { x: rain, y: pulse, z: k.wet, w: k.rise }
+    out.own[7] = V4 { x: out.sky.x, y: pulse, z: k.wet, w: k.rise }
     out.own[8] = V4 { x: bx + 0.5 * bw, y: by + 0.5 * bh, z: 0.5 * bw, w: 0.5 * bh }
     // Where Sessions' glass stands (the heading's "mark_floor", which scrolls with the title): the floor lies under it.
     let high = 0.042 * h
@@ -300,7 +301,7 @@ fn Cast.frame(k: Cast, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     out.hides = (gone * 1000.0).to_u32()
     out.shared.pet.w *= 1.0 - gone
     out.own[10] = V4 { x: cast_ease(b.views[1].x), y: cast_ease(b.views[2].x), z: there, w: unit }
-    out.clear = rgb(0x0B0807, 1.0)
+    out.clear = rgb(0x000000, 1.0)
     out.half = Draw { pipe: 1, count: 3 }
     out.add(0, 0, 3, 1)
 }

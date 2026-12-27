@@ -82,6 +82,7 @@ internal class Commands(
     private val ears: Ears,
     private val tokens: AskTokens,
     private val numbers: () -> Unit,
+    private val awaySeen: () -> Unit,
     private val post: (Int, ByteArray) -> Unit,
 ) {
     private val state: HomeUiState get() = model.state.value
@@ -298,6 +299,7 @@ internal class Commands(
                 // Before the buzz that follows it, so that the change is felt in the new look.
                 feel.look = themes.worn.value.theme.wire
             }
+            "sky" -> themes.sky(c.text("to"))
             "pet" -> pets.choose(c.text("to"))
             "extra" -> ExtrasStore(activity).set(c.text("key"), c.text("value"))
             // A line of the pet's page: where its fact comes from.
@@ -315,6 +317,7 @@ internal class Commands(
             "feel_try" -> if (front) feel.play(Moment.YES)
             "field" -> keys.opened(c.text("name"))
             "say" -> say(c.text("text"))
+            "away" -> awaySeen()
             "copy" -> activity.getSystemService(android.content.ClipboardManager::class.java)
                 .setPrimaryClip(android.content.ClipData.newPlainText("Search", c.text("text")))
             // Settings is Blood's own page, whoever asks for it.

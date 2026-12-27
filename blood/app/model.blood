@@ -72,6 +72,10 @@ pub struct LookSlice {
     pub theme: str = "signal"
     /// What the owner picked: a theme's wire name or "auto". "" from a shell that doesn't say.
     pub chosen: str = ""
+    /// "Light and dark": "sun", "dark" or "light". "" from a shell that doesn't say.
+    pub sky: str = ""
+    /// What `sky` gives now: daylight in the look.
+    pub day: bool = false
     pub speed: f32 = 1.0
     pub calm: bool = false
     /// The time of day in hours, 0 to 24, which Land takes its colours from.
@@ -114,7 +118,7 @@ pub fn decode<T: std.Json>(data: [u8]) -> Option<T> {
     try { .Some(std.json.decode_bytes<T>(data)?) } catch { _ => .None }
 }
 
-/// How many of the most used apps lead the sheet.
+/// How many apps the sheet keeps at its foot: the shell puts the last opened first, then the most used.
 pub const MOST_USED: u64 = 8
 
 /// A letter of the sheet's A to Z part, and where its first app is in `grid`.
@@ -138,9 +142,16 @@ pub struct Model {
     pub pages: PagesSlice = PagesSlice {}
     pub look: LookSlice = LookSlice {}
     pub pet: PetSlice = PetSlice {}
+    pub away: next.away.Slice = next.away.Slice {}
+    /// The `away.id` whose beads have been seen and said.
+    pub away_told: u64 = 0
     /// The app sheet's order, by key: most used first, then A to Z; the dock's and hidden apps left out.
     pub sheet_order: Vec<str> = []
     ordered: bool = false
+    /// The sheet is up: its order stays as it was. `base` is that order, `latest` what the shell said last.
+    pub held: bool = false
+    base: Vec<str> = []
+    latest: Vec<str> = []
     /// Where each app is in `apps`, by key.
     pub by_key: std.Map<str, u64> = std.Map.new()
 }
@@ -186,7 +197,19 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
     }
     if code == GRID {
         let .Some(got) = decode<GridSlice>(data) else { return false }
-        m.sheet_order = move got.keys
+        m.latest = move got.keys
+        if !m.held || !m.ordered { m.base = m.latest.clone() }
+        // What left goes, what came is added at the end; an app hidden and brought back has its old place.
+        let order: Vec<str> = []
+        let now: std.Map<str, u64> = std.Map.new()
+        for i in 0..m.latest.len() { now.insert(m.latest[i].clone(), i) }
+        let was: std.Map<str, u64> = std.Map.new()
+        for i in 0..m.base.len() {
+            was.insert(m.base[i].clone(), i)
+            if now.get_cloned(m.base[i]).is_some() { order.push(m.base[i].clone()) }
+        }
+        for i in 0..m.latest.len() { if was.get_cloned(m.latest[i]).is_none() { order.push(m.latest[i].clone()) } }
+        m.sheet_order = move order
         m.ordered = true
         m.arrange_grid()
         return true
@@ -202,6 +225,11 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         m.pet = move got
         return true
     }
+    if code == AWAY {
+        let .Some(got) = decode<next.away.Slice>(data) else { return false }
+        m.away = move got
+        return true
+    }
     if code == LOOK {
         let .Some(got) = decode<LookSlice>(data) else { return false }
         m.look = move got
@@ -210,6 +238,18 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
         return true
     }
     false
+}
+
+/// The sheet is out of sight: it takes the shell's last order. True if that changed it.
+pub fn Model.release(mut m: Model) -> bool {
+    m.held = false
+    let same = m.sheet_order.len() == m.latest.len()
+    if same { for i in 0..m.latest.len() { if m.sheet_order[i] != m.latest[i] { same = false } } }
+    if same { return false }
+    m.base = m.latest.clone()
+    m.sheet_order = m.latest.clone()
+    m.arrange_grid()
+    true
 }
 
 /// `grid` is places in `apps`, so it is made again whenever either list changes.

@@ -1,0 +1,103 @@
+/// Each staged theme's calls, all in one place: a new theme adds one arm to each, its state a field of `World`
+/// (world.blood) with its `new()`. Land, Signal and Glass are older and stay in world.blood.
+namespace scene
+
+/// What `kind` needs built. False: no scene by that number.
+fn theme_plan(kind: u32, mut out: Plan) -> bool {
+    match kind {
+        STRAND => strand_plan(mut out)
+        CAST => cast_plan(mut out)
+        WORKSHOP => workshop_plan(mut out)
+        VOYAGE => voyage_plan(mut out)
+        INSIDE => inside_plan(mut out)
+        _ => return false
+    }
+    true
+}
+
+fn theme_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) {
+    match kind {
+        STRAND => strand_mesh(seed, mut vertices, mut indices)
+        CAST => cast_mesh(seed, mut vertices, mut indices)
+        WORKSHOP => workshop_mesh(seed, mut vertices, mut indices)
+        VOYAGE => voyage_mesh(seed, mut vertices, mut indices)
+        INSIDE => inside_mesh(seed, mut vertices, mut indices)
+        _ => ()
+    }
+}
+
+fn theme_bake(kind: u32, seed: u32, mut rgba: [u8]) {
+    match kind {
+        STRAND => strand_bake(seed, mut rgba)
+        CAST => cast_bake(seed, mut rgba)
+        WORKSHOP => workshop_bake(seed, mut rgba)
+        VOYAGE => voyage_bake(seed, mut rgba)
+        INSIDE => inside_bake(seed, mut rgba)
+        _ => ()
+    }
+}
+
+fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
+    match kind {
+        STRAND => w.strand.frame(w.state, w.boards, pet, mut out)
+        CAST => w.cast.frame(w.state, w.boards, pet, mut out)
+        WORKSHOP => w.workshop.frame(w.state, w.boards, pet, mut out)
+        VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
+        INSIDE => w.inside.frame(w.state, w.boards, pet, mut out)
+        _ => ()
+    }
+}
+
+/// Moves on every staged theme on show, and first what they all read.
+fn theme_advance(mut w: World, dt: f32) {
+    let s = w.state
+    let staged = false
+    for kind in STRAND..BLACK_ICE + 1 { if w.hand.shows(kind) { staged = true } }
+    if !staged { return }
+    w.boards.advance(s, dt)
+    if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
+    if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
+    if w.hand.shows(WORKSHOP) { w.workshop.advance(s, w.boards, dt) }
+    if w.hand.shows(VOYAGE) { w.voyage.advance(s, w.boards, dt) }
+    if w.hand.shows(INSIDE) { w.inside.advance(s, w.boards, dt) }
+}
+
+/// The still picture for calm, and a theme about to be shown.
+fn theme_settle(mut w: World, kind: u32) {
+    w.boards.settle(w.state)
+    match kind {
+        STRAND => w.strand.settle(w.state, w.boards)
+        CAST => w.cast.settle(w.state, w.boards)
+        WORKSHOP => w.workshop.settle(w.state, w.boards)
+        VOYAGE => w.voyage.settle(w.state, w.boards)
+        INSIDE => w.inside.settle(w.state, w.boards)
+        _ => ()
+    }
+}
+
+/// The frames a second the look on show needs at rest, when nothing quick is going on (`world_pace` in world.blood
+/// asks): the slowest at which it looks the same. A kind with no arm gets the full rate.
+fn theme_pace(w: World) -> u32 {
+    match w.state.kind {
+        // The liquid's swell and its bubbles.
+        CAST => 20
+        // At rest only clouds, stars and a slow sway move; a machine at work needs the full rate.
+        WORKSHOP => if w.state.agents == 0 && w.workshop.idle() { 15 } else { 30 }
+        // Signals run at the full rate; with none on the way only the lamps drift.
+        INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
+        _ => 30
+    }
+}
+
+/// A finger at `across`, `down` of a picture `wide` times as wide as it is high.
+fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
+    w.boards.touch(across, down)
+    match w.state.kind {
+        STRAND => w.strand.touch(wide, across, down)
+        CAST => w.cast.touch(wide, across, down)
+        WORKSHOP => w.workshop.touch(wide, across, down)
+        VOYAGE => w.voyage.touch(wide, across, down)
+        INSIDE => w.inside.touch(wide, across, down)
+        _ => ()
+    }
+}

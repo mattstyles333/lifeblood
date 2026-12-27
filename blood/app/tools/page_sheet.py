@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The real interface over the real scene, as one PNG at 1080x2340. See page_sheet.sh --help."""
-import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, shutil, subprocess, sys
+import argparse, concurrent.futures, fcntl, hashlib, json, os, pathlib, re, shutil, subprocess, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 BLOOD_DIR = HERE.parents[1]
@@ -9,9 +9,10 @@ HOME = pathlib.Path.home()
 BLOOD = os.environ.get("OPAGENT_BLOOD", str(HOME / ".local/opt/blood-0.0.23/blood"))
 KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
-KINDS = {"land": 0, "signal": 1, "glass": 2, "strand": 3, "cast": 4, "world": 5, "voyage": 6}
+# Each look and its scene's number, from the theme table.
+KINDS = {w: int(k) for w, k in re.findall(r'wire: "([a-z]+)", kind: (\d+)', (BLOOD_DIR / "kit/themes.blood").read_text())}
 PAGES = ["home", "sessions", "apps", "settings", "search", "day", "feed", "health", "pet"]
-PETS = {"none": -1, "bloody": 0, "gimbal": 1, "oxide": 2}
+PETS = ["none", "bloody"]
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
 FACES = [("signal", 300), ("signal", 400), ("signal", 500), ("land", 250), ("land", 400), ("land", 600),
          ("glass", 400), ("glass", 500), ("strand", 400), ("strand", 500), ("strand", 700), ("cast", 400),
@@ -170,14 +171,15 @@ def slices(o):
               "Rename old photos", "Plan the allotment", "Compare tariffs", "Index the recipes"]
     working = [row(i + 2, titles[i % 8]) for i in range(o.agents)]
     waiting = [row(1, "Release notes", ask="permission", print="git push origin notes", line="Wants to run git push")] if needs else []
-    board = {"link": "live", "waiting": waiting, "running": working,
+    board = {"link": "live", "app": True, "waiting": waiting, "running": working,
              "finished": [row(20, "Book the train", line="Done: two seats held")]}
     pet = {"on": o.pet != "none", "name": o.pet.title(), "state": "Resting", "suit": o.suit}
     order = ["sessions", "home", "settings"] + ([o.page] if o.page in ("day", "feed", "health") else [])
     hh = int(o.hour)
     env = {
         "DESK_CLOCK": f"{hh:02d}:{int((o.hour - hh) * 60) or 41:02d}\nSaturday 26 December",
-        "DESK_S_LOOK": {"theme": o.look, "chosen": o.look, "hour": o.hour},
+        "DESK_S_LOOK": {"theme": o.look, "chosen": o.look, "hour": o.hour, "sky": o.sky,
+                        "day": o.sky == "light" or (o.sky == "sun" and 7 <= o.hour < 17)},
         "DESK_S_HOME": home, "DESK_S_APPS": {"apps": apps},
         "DESK_S_DOCK": {"slots": [{"key": k, "pinned": True} for k in ["almanac", "beacon", "lantern", "meadow", "quill"]]},
         "DESK_S_SESSIONS": board, "DESK_S_PET": pet,
@@ -202,13 +204,25 @@ def render(o, viewer, scene_render, conf, out, tag):
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_PAGE=o.page, DESK_HOUR=str(float(o.hour)),
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", DESK_PULL=str(float(o.pull)) if o.pull else "",
                DESK_AT=str(float(o.at)) if o.at is not None else "", DESK_SCROLL=str(float(o.scroll)) if o.scroll else "",
-               DESK_NUMBERS=o.numbers, DESK_WORDS=o.words, DESK_GROUP=o.group, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
+               DESK_NUMBERS=o.numbers, DESK_HELD=str(float(o.held)) if o.held is not None else "", DESK_WORDS=o.words, DESK_GROUP=o.group, DESK_RISE=str(float(o.rise)) if o.rise is not None else "",
                FONTCONFIG_FILE=str(conf), VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json")
     told, place = {}, {}
     for light in ["0", "1"]:
         shot = work / f"ui{light}.png"
         shot.unlink(missing_ok=True)
-        got = run([viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames], env=dict(env, DESK_LIGHT=light))
+        args = [viewer, "--headless-render", shot, "--frames", max(int(o.frames), 150) if o.pull or o.page == "apps" else o.frames]
+        got = run(args, env=dict(env, DESK_LIGHT=light))
+        room = next((l.split()[2:] for l in got.splitlines() if l.startswith("DESK_TOLD pet ")), None)
+        if "DESK_S_AWAY" in env and room:
+            again = {}
+            if float(room[0]) > 0:
+                again.update(DESK_TOP=room[0], DESK_TALL=room[1], DESK_ACROSS=room[3])
+            taken = next((l.split()[2:] for l in got.splitlines() if l.startswith("DESK_TOLD room ")), None)
+            if taken:
+                again.update(DESK_ROOM=taken[0], DESK_ROOM_HALF=taken[1], DESK_ROOM_UP=taken[2])
+                for i, rect in enumerate(taken[3:]):
+                    again[f"DESK_ROOM{i // 4}{'XYWH'[i % 4]}"] = rect
+            got = run(args, env=dict(env, DESK_LIGHT=light, **again))
         if not shot.exists():
             sys.exit("no picture from the interface:\n" + got)
         for line in got.splitlines():
@@ -219,21 +233,21 @@ def render(o, viewer, scene_render, conf, out, tag):
                 told[what] = [float(v) for v in values]
     s = told["stage"]
     stage = (f"clock={s[0]},{s[1]},{s[2]},{s[3]} digits={digits(int(s[4]))} views={s[5]},{s[6]},{s[7]},{s[8]} "
-             f"text={s[9]} needs={int(s[10])} weather={int(s[12])} night={int(s[13])}")
+             f"text={s[9]} needs={int(s[10])} weather={int(s[12])} night={int(s[13])} charge={s[14]} charging={int(s[15])}")
     for i in range(int(s[11])):
-        x, y, w, h, weight, kind = s[14 + i * 6:20 + i * 6]
+        x, y, w, h, weight, kind = s[16 + i * 6:22 + i * 6]
         stage += f" mark={int(kind)},{x},{y},{w},{h},{weight}"
     p = told.get("panels", [])
     env = dict(os.environ, STAGE=stage, KIND=str(KINDS[o.look]), LAMPS=str(o.agents))
     if p:
         env["PANELS"] = " ".join(",".join(map(str, p[i:i + 6])) for i in range(0, len(p), 6))
     top, tall, high, across, wide, suit = told["pet"]
-    if PETS[o.pet] >= 0 and top > 0:
-        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{(across or wide / 2) / wide}", PET_WHO=str(PETS[o.pet]))
+    if o.pet != "none" and top > 0:
+        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{(top + tall) / high},{tall / high},0,{(across or wide / 2) / wide}")
         if suit > 0:
             env["PET_SUIT"] = str(suit)
-    if PETS[o.pet] >= 0 and o.page == "pet" and place.get("shown"):
-        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{place['feet']},{place['tall']},{place['head']},{place['x']}", PET_WHO=str(PETS[o.pet]), PET_SUIT=str(place["suit"]))
+    if o.pet != "none" and o.page == "pet" and place.get("shown"):
+        env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{place['feet']},{place['tall']},{place['head']},{place['x']}", PET_SUIT=str(place["suit"]))
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, "1080x2340", o.seconds], env=env, cwd=scene_render.parents[1])
@@ -322,12 +336,14 @@ def main():
     p.add_argument("--no-clock", action="store_true")
     p.add_argument("--ringer", default="sound", choices=["sound", "vibrate", "silent"])
     p.add_argument("--charging", action="store_true")
-    p.add_argument("--pet", default="bloody", choices=list(PETS))
+    p.add_argument("--pet", default="bloody", choices=PETS)
+    p.add_argument("--sky", choices=["sun", "dark", "light"], default="sun", help="Light and dark")
     p.add_argument("--suit", action="store_true", help="enough agents are at work: the pet in its suit")
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")
     p.add_argument("--rise", type=float, help="how far Search has come up, 0..1; risen without")
+    p.add_argument("--held", type=float, help="a finger this many points up: on sessions the peek card, with --slice peek= the docket")
     p.add_argument("--scroll", type=float, default=0.0, help="points every scroll is moved up by")
     p.add_argument("--numbers", default="", help="the smoothness numbers' line, shown when set")
     p.add_argument("--words", default="", help="what Search has typed")

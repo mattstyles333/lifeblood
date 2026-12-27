@@ -68,7 +68,11 @@ client-MCP phone socket and writes on a press.
 - Holding a Sessions row previews the session without marking it read or sending a POST. One set
   of three GETs shares the docket read lock, cached in memory for 15 seconds per session. Closing
   cancels the read. Offline or without an Ok link only saved row text appears. Release to close;
-  slide up 72 dp and release to open the docket. TalkBack keeps “Open in OpenCode”.
+  slide up 72 dp and release to open the session in the OpenCode app (marking a finished run seen),
+  or the docket with no such app. TalkBack keeps “Open in OpenCode”.
+- With the OpenCode app installed, the docket's head (grip, and title and state where they fit
+  above the scrolling text) drags: up 72 dp or a quick flick up, then release, opens the session in
+  the app; down closes. Not with the keyboard up, and not from a press in the first 350 ms.
 - In the docket, REPORT replaces LAST SAID when the newest assistant message contains a recognised Report: Your
   step, Done, Reach it and Deployed, when present, as plain text (up to 300 characters each).
   ASKS YOU shows numbered questions from a needs-owner message if no form is shown.

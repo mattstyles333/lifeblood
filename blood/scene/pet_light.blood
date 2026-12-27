@@ -136,6 +136,18 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: pet_vec(math.Vec3.new(0.050, 0.075, 0.100)), ground: pet_vec(math.Vec3.new(0.012, 0.016, 0.022))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
+    } else if kind == 8 {
+        // Inside (kind 8): the board's one warm lamp from up and left, a faint warm bounce off the chip, and no red light
+        // under him: red on the board means "needs you".
+        let dim_inside = 1.0 - 0.2 * night
+        PetLight {
+            key: pet_toward(-0.66, 0.58, 0.48), rim: pet_toward(0.78, 0.30, -0.45)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.82, 0.62).scale(1.75 * dim_inside))
+            rim_colour: pet_vec(math.Vec3.new(0.50, 0.30, 0.14).scale(dim_inside))
+            sky: pet_vec(math.Vec3.new(0.085, 0.076, 0.068).scale(dim_inside))
+            ground: pet_vec(math.Vec3.new(0.085, 0.052, 0.024).scale(dim_inside))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
     } else if kind == CAST {
         // A dim room: the window's warm light from up and left, the liquid's soft red from below and behind, and a side
         // left dark. At night a little less of each.

@@ -219,9 +219,12 @@ pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, key
             }
         }
         v.decorative()
-        let ring = v.style(ui.Style { border_w: 1.0, border: .Some(own.ink.with_alpha(0.20)), radius: corner })
-        v.rect("ring", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: ring })
-        v.decorative()
+        // Only the one in use is ringed.
+        if chosen {
+            let ring = v.style(ui.Style { border_w: 3.0, border: .Some(ui.Color.from_rgb(0xF4EFE4, 1.0)), radius: corner })
+            v.rect("ring", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: ring })
+            v.decorative()
+        }
     }
 }
 

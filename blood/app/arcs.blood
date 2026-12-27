@@ -1,0 +1,526 @@
+/// The drawer as three arcs round the corner under the right thumb: three of the latest apps, large and nearest, then
+/// four, then five. Dragging along an arc turns all three like one wheel, a page of twelve at a time, through the rest
+/// of the recents and then A to Z. "All apps" is the plain list of `apps.blood`, which large text also gets.
+///
+/// Turning builds nothing: the nodes of the page in view and the next are moved on tracks, and the tree is made again
+/// only when the wheel passes into another page.
+namespace next.arcs
+
+/// The corner the wheel is built round, in points of the screen. One place to mirror it.
+pub fn corner(c: next.Ctx) -> ui.canvas.Pt { ui.canvas.Pt.new(c.width, c.height - c.bottom) }
+
+/// The wheel's centre, this far in from the corner and below it.
+const IN: f32 = 20.0
+const BELOW: f32 = 70.0
+
+/// One arc: its radius, the angle its first place starts at and the angle all its places span, in radians from the
+/// left, and its icons.
+@derive(Copy)
+struct Arc { r: f32, from: f32, span: f32, n: u64, base: u64, icon: f32 }
+
+pub const ARCS: u64 = 3
+
+/// Text at 130 % and over.
+priv fn large(c: next.Ctx) -> bool { c.look.pt(16.0) >= 16.0 * 1.25 }
+
+/// Whether the arcs are what the drawer shows: not at 200 % text, on a short screen, or with the plain list asked for.
+pub fn on(s: next.apps.State, c: next.Ctx) -> bool {
+    !s.list && c.look.pt(16.0) < 16.0 * 1.6 && c.height >= 600.0 && !c.model.grid.is_empty()
+}
+
+priv fn scale(c: next.Ctx) -> f32 { std.num.min<f32>(1.0, std.num.min<f32>(c.width / 360.0, (c.height - c.top) / 700.0)) }
+
+priv fn arc_of(c: next.Ctx, r: u64) -> Arc {
+    let s = scale(c)
+    let big = large(c)
+    if r == 0 { Arc { r: 263.0 * s, from: 0.610, span: 1.050, n: 3, base: 0, icon: 60.0 * s } }
+    else if r == 1 { Arc { r: 384.0 * s, from: 0.692, span: 0.929, n: if big { 3u64 } else { 4u64 }, base: 3, icon: 54.0 * s } }
+    else { Arc { r: 495.0 * s, from: 0.831, span: 0.768, n: if big { 4u64 } else { 5u64 }, base: if big { 6u64 } else { 7u64 }, icon: 46.0 * s } }
+}
+
+/// How many apps one page holds.
+pub fn per(c: next.Ctx) -> u64 { if large(c) { 10u64 } else { 12u64 } }
+
+pub fn pages(c: next.Ctx) -> u64 { std.num.max<u64>(1, (c.model.grid.len() + per(c) - 1) / per(c)) }
+
+priv fn last(c: next.Ctx) -> f32 { (pages(c) - 1).to_f32() }
+
+/// The place in the grid of slot `k` of page `page` on arc `r`.
+priv fn place_of(c: next.Ctx, page: u64, r: u64, k: u64) -> u64 { page * per(c) + arc_of(c, r).base + k }
+
+priv fn centre(c: next.Ctx) -> ui.canvas.Pt {
+    let at = corner(c)
+    let s = scale(c)
+    ui.canvas.Pt.new(at.x - IN * s, at.y + BELOW * s)
+}
+
+/// Where a point of the screen is, seen from the centre: how far, and at what angle from the left.
+priv fn polar(c: next.Ctx, x: f32, y: f32) -> (f32, f32) {
+    let o = centre(c)
+    let d = o.x - x
+    let e = o.y - y
+    (std.f32.sqrt(d * d + e * e), std.f32.atan2(e, d))
+}
+
+priv fn root_id() -> ui.Id { next.within(.Apps).child("arcs") }
+
+/// The box of the app at place `at` of the grid: each stands on the wheel once.
+pub fn box_id(at: u64, key: str) -> ui.Id { root_id().child("wheel").index(at).child(key) }
+
+pub fn search_id() -> ui.Id { root_id().child("foot").child("of").child("search").child("go") }
+priv fn all_id() -> ui.Id { root_id().child("foot").child("of").child("all").child("go") }
+
+/// The page the tree is built from: it holds that one, the next, and one place beyond each.
+priv fn built(s: next.apps.State, c: next.Ctx) -> u64 {
+    std.num.clamp(std.f32.floor(s.turn), 0.0, last(c)).to_u64()
+}
+
+/// The grid places the tree holds, from the first to past the last.
+priv fn held(s: next.apps.State, c: next.Ctx) -> (u64, u64) {
+    let p = built(s, c)
+    let from = p * per(c)
+    let n = c.model.grid.len()
+    (std.num.min<u64>(from, n), std.num.min<u64>(from + 2 * per(c), n))
+}
+
+/// The places the tree holds nodes for, in the grid's order: the pages held, and one place beyond each end of every
+/// arc. What is built and what is moved are the same list.
+priv fn nodes(s: next.apps.State, c: next.Ctx) -> Vec<u64> {
+    let p = built(s, c)
+    let (from, to) = held(s, c)
+    let list: Vec<u64> = []
+    if p > 0 { for r in 0..ARCS { list.push(place_of(c, p - 1, r, arc_of(c, r).n - 1)) } }
+    for at in from..to { list.push(at) }
+    for r in 0..ARCS {
+        let at = place_of(c, p + 2, r, 0)
+        if at < c.model.grid.len() { list.push(at) }
+    }
+    list
+}
+
+/// The letter the page `page` starts in, or none while it starts among the recents.
+priv fn letter_of(c: next.Ctx, page: u64) -> Option<u64> {
+    let at = page * per(c)
+    if at < c.model.top { return .None }
+    let found: Option<u64> = .None
+    for i in 0..c.model.letters.len() { if c.model.letters[i].at <= at { found = .Some(i) } }
+    found
+}
+
+pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
+    let top = c.top + next.GAP
+    v.stack("arcs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        // His wall is lit too brightly for small words: it is dimmed behind the wheel.
+        if c.look.stage is .World {
+            v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0B0908, 0.86)) }) })
+        }
+        rims(c, mut v, top)
+        v.stack("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // In the order of the grid, so that TalkBack reads the recents first and then A to Z.
+            for at in nodes(s, c) { item(s, c, mut v, at) }
+        }
+        letters(c, mut v)
+        foot(c, mut v)
+        if s.gone is .Some(g) {
+            v.col("said", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: std.num.max<f32>(8.0, corner(c).y - top - 560.0 * scale(c)), right: 16.0 } }) { mut v =>
+                v.col("of", ui.Box { w: .Fill, h: .Hug }) { mut v => next.apps.undo_bar(mut v, c, g.label, .Undo, .Keep) }
+            }
+        }
+    }
+}
+
+/// The arc that place `at` of the grid stands on.
+priv fn arc_at(c: next.Ctx, at: u64) -> u64 {
+    let k = at % per(c)
+    if k < arc_of(c, 1).base { 0u64 } else if k < arc_of(c, 2).base { 1u64 } else { 2u64 }
+}
+
+priv fn item(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>, at: u64) {
+    if at >= c.model.grid.len() { return }
+    let app = c.model.apps[c.model.grid[at]]
+    let a = arc_of(c, arc_at(c, at))
+    let wide = wide_of(c, a)
+    let font = next.apps_stage.name_font(c)
+    let lines = next.apps_stage.row(c).lines
+    let high = a.icon + 4.0 + font.line_height * lines.to_f32()
+    v.stack_ix(at, ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        let name = next.lines.fit(mut v, app.label, font, wide - 4.0, lines)
+        v.stack(app.key, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high } }) { mut v =>
+            let stand = next.apps.Stand { on: true, top: 0.0, gap: 4.0, shadow: c.look.stage is .Strand }
+            next.apps.icon(mut v, c, app, a.icon, true, .Launch { app: ui.key(app.key), at }, stand, name)
+        }
+    }
+}
+
+/// How wide a name may be: what lies between two places of its arc, and no less than a finger needs.
+priv fn wide_of(c: next.Ctx, a: Arc) -> f32 {
+    std.num.clamp(a.r * a.span / a.n.to_f32() + 4.0, 64.0, 92.0)
+}
+
+/// The three tracks the icons run on, in each look's own material.
+priv fn rims(c: next.Ctx, mut v: ui.View<next.apps.Msg>, top: f32) {
+    let look = c.look
+    let o = centre(c)
+    let s = scale(c)
+    let at = ui.canvas.Pt.new(o.x, o.y - top)
+    let high = std.num.max<f32>(1.0, c.height - top)
+    // How far over the centre the words at the bottom left reach.
+    let words = BELOW * s + c.bottom + 115.0
+    v.canvas("rims", ui.Size { w: c.width, h: high }) { mut k, _t =>
+        let ink = look.ink
+        let a0: f32 = 3.1416 - 0.25
+        let a1: f32 = 4.7124 + 0.25
+        let radii: [f32; 4] = [186.0, 318.0, 440.0, 552.0]
+        for i: u64 in 0..4 {
+            let r = radii[i] * s
+            // A track that would run through them ends just above.
+            let across = if r > words { std.f32.sqrt(r * r - words * words) } else { 0.0 }
+            let from = if r > words && o.x - across < 170.0 { 3.1416 + std.f32.atan2(words, across) } else { a0 }
+            // The inner edge is lit warm from below, as the thumb's end of the wheel.
+            let warm = i == 0 && !(look.stage is .Plain | .Voyage | .Place)
+            let lit = if warm { look.accent } else { ink }
+            match look.stage {
+                // A pane of glass: a thin bright edge, brightest where the light falls on it, and a faint body under it.
+                .Cast | .Plain | .Place => {
+                    k.arc(at, r - 7.0, from, a1, ui.canvas.StrokeStyle { width: 13.0, ink: lit.with_alpha(if warm { 0.10 } else { 0.022 }) })
+                    k.arc(at, r - 2.0, from, a1, ui.canvas.StrokeStyle { width: 3.5, ink: lit.with_alpha(if warm { 0.20 } else { 0.06 }) })
+                    k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: lit.with_alpha(if warm { 0.75 } else { 0.22 }) })
+                    // The glint.
+                    k.arc(at, r, std.num.max<f32>(3.62, from), std.num.max<f32>(4.12, from + 0.4), ui.canvas.StrokeStyle { width: 1.6, ink: ink.with_alpha(0.55), caps: ui.CAP_ROUND })
+                    k.arc(at, r - 1.5, std.num.max<f32>(3.74, from + 0.12), std.num.max<f32>(3.98, from + 0.3), ui.canvas.StrokeStyle { width: 3.0, ink: ink.with_alpha(0.20), caps: ui.CAP_ROUND })
+                }
+                // Lacquer: a deep red band with one sharp shine.
+                .Strand => {
+                    let red = ui.Color.from_rgb(0xD10F1D, 1.0)
+                    k.arc(at, r - 7.0, from, a1, ui.canvas.StrokeStyle { width: 13.0, ink: red.with_alpha(if warm { 0.34 } else { 0.18 }) })
+                    k.arc(at, r - 2.0, from, a1, ui.canvas.StrokeStyle { width: 4.0, ink: red.with_alpha(if warm { 0.85 } else { 0.52 }) })
+                    k.arc(at, r - 1.0, from, a1, ui.canvas.StrokeStyle { width: 0.8, ink: ink.with_alpha(0.24) })
+                    k.arc(at, r - 2.0, std.num.max<f32>(3.60, from), std.num.max<f32>(4.20, from + 0.4), ui.canvas.StrokeStyle { width: 1.8, ink: ink.with_alpha(0.70), caps: ui.CAP_ROUND })
+                }
+                // Turned wood and a brass strip.
+                .World => {
+                    k.arc(at, r - 9.0, from, a1, ui.canvas.StrokeStyle { width: 18.0, ink: look.panel.with_alpha(0.85) })
+                    k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 2.2, ink: if warm { look.accent.with_alpha(0.8) } else { ui.Color.from_rgb(0xB98D52, 0.85) } })
+                    k.arc(at, r - 18.0, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: ui.Color.from_rgb(0xB98D52, 0.4) })
+                }
+                // Orbits.
+                .Voyage => {
+                    k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: ink.with_alpha(0.30) })
+                }
+            }
+        }
+    }
+}
+
+/// The large letter that shows while the wheel turns fast or the rim is dragged.
+priv fn letters(c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
+    let font = ui.Font { size_pt: 72.0, line_height: 90.0, letter_spacing: 0.0, ..c.look.font(.Title, .Center) }
+    v.stack("letters", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.decorative()
+        let ink = v.style(ui.Style { color: .Some(c.look.ink), font })
+        for i in 0..c.model.letters.len() {
+            v.col_ix(i, ui.Box { w: .Fixed { pt: 120.0 }, h: .Fixed { pt: 92.0 } }) { mut v =>
+                v.text_box("of", c.model.letters[i].of.clone(), .Fill, .Hug, ink)
+            }
+        }
+    }
+}
+
+/// "All apps" over Search, at the bottom left.
+priv fn foot(c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
+    let clear = ui.Color.clear()
+    let quiet = v.style(ui.Style { bg: .Some(clear), color: .Some(clear), pressed_color: .Some(clear), hover_color: .Some(clear), hover_bg: .Some(clear), pressed_bg: .Some(c.look.ink.with_alpha(c.look.wash * 2.0)), radius: c.look.corner_control })
+    v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { bottom: c.bottom + 6.0 } }) { mut v =>
+        v.col("of", ui.Box { w: .Fixed { pt: 164.0 }, h: .Hug }) { mut v =>
+            v.stack("all", ui.Box { w: .Fill, h: .Fixed { pt: 48.0 } }) { mut v =>
+                v.button_box("go", "All apps", .Fill, .Fill, quiet, .All)
+                v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(c.look.page_pad, 0.0) }) { mut v =>
+                    v.decorative()
+                    v.text_box("of", "All apps", .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) }))
+                }
+            }
+            v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 } }) { mut v =>
+                v.button_box("go", "Search", .Fill, .Fill, quiet, .Search)
+                next.apps_stage.words(c, mut v)
+            }
+        }
+    }
+}
+
+// Turning.
+
+/// What the finger that is down does on the wheel.
+@derive(Copy, Eq)
+pub enum Grab {
+    None
+    /// Turns the wheel by the arc it began on.
+    Turn { turn: f32, angle: f32, span: f32 }
+    /// Runs through the letters along the outer rim.
+    Rim { letter: u64, angle: f32 }
+    /// Draws an app out of the wheel, away from the corner, to hide it.
+    Out
+}
+
+/// What a drag from `(x, y)` that has gone `(dx, dy)` means: along an arc it turns, out from an icon it draws that
+/// app out. Anything else is the sheet's, so a pull toward the corner or above the wheel still closes.
+priv fn kind(c: next.Ctx, x: f32, y: f32, dx: f32, dy: f32, on_app: bool) -> u64 {
+    let (rho, _) = polar(c, x, y)
+    if rho < 1.0 { return 0 }
+    let o = centre(c)
+    let d = o.x - x
+    let e = o.y - y
+    let along = std.f32.abs(e * dx - d * dy) / rho
+    let out = (-d * dx - e * dy) / rho
+    let s = scale(c)
+    if on_app && out > std.f32.abs(along) { return 3 }
+    // Low on the left an arc stands nearly upright: a pull straight down there, off any app, is still the sheet's.
+    let (_, angle) = polar(c, x, y)
+    if !on_app && angle < 0.75 && dy > 2.0 * std.f32.abs(dx) { return 0 }
+    if along <= std.f32.abs(out) || rho < 150.0 * s || rho > 620.0 * s { return 0 }
+    if rho > 544.0 * s && !on_app && !c.model.letters.is_empty() { 2 } else { 1 }
+}
+
+/// Whether the wheel takes this drag, before the sheet may.
+pub fn claims(s: next.apps.State, c: next.Ctx, x: f32, y: f32, dx: f32, dy: f32, id: ui.Id) -> bool {
+    on(s, c) && kind(c, x, y, dx, dy, under(s, c, id).is_some()) != 0
+}
+
+/// The span of the arc nearest a point.
+priv fn span_at(c: next.Ctx, rho: f32) -> f32 {
+    let best = arc_of(c, 0)
+    for r in 1..ARCS {
+        let a = arc_of(c, r)
+        if std.f32.abs(a.r - rho) < std.f32.abs(best.r - rho) { best = a }
+    }
+    best.span
+}
+
+/// Past its ends the wheel gives this much of a page at most.
+const GIVE: f32 = 0.2
+
+priv fn band(at: f32, end: f32) -> f32 {
+    if at < 0.0 { at * GIVE / (GIVE - at) }
+    else if at > end { end + (at - end) * GIVE / (GIVE + at - end) }
+    else { at }
+}
+
+/// A finger moved on the wheel.
+pub fn drag(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    if s.grab is .None {
+        let what = kind(c, t.x, t.y, t.dx, t.dy, under(s, c, t.id).is_some())
+        let (rho, angle) = polar(c, t.x, t.y)
+        s.flick = .None
+        s.grab = if what == 1 { .Turn { turn: s.turn, angle, span: span_at(c, rho) } }
+            else if what == 2 { .Rim { letter: letter_of(c, built(s, c)).unwrap_or(0), angle } }
+            else if what == 3 { .Out }
+            else { .None }
+        if what == 3 {
+            if under(s, c, t.id) is .Some((at, app)) {
+                s.swipe = .Some(next.apps.Swipe { key: app.key.clone(), label: app.label.clone(), dx: 0.0, at })
+            }
+        }
+    }
+    let (_, now) = polar(c, t.x + t.dx, t.y + t.dy)
+    let was = std.f32.floor(s.turn + 0.5)
+    match s.grab {
+        .Turn { turn, angle, span } => { s.turn = band(turn - (now - angle) / span, last(c)) }
+        .Rim { letter, angle } => {
+            let n = c.model.letters.len()
+            if n == 0 { return }
+            let step = std.f32.floor((angle - now) / RIM_STEP + 0.5)
+            let to = std.num.clamp(letter.to_f32() + step, 0.0, (n - 1).to_f32()).to_u64()
+            if s.rim != .Some(to) { out.send(.Buzz { kind: "tick" }) }
+            s.rim = .Some(to)
+            s.turn = (c.model.letters[to].at / per(c)).to_f32()
+        }
+        .Out => {
+            if s.swipe is .Some(w) {
+                s.out_x = t.dx
+                s.out_y = t.dy
+                s.swipe = .Some(next.apps.Swipe { key: w.key.clone(), label: w.label.clone(), dx: 0.0, at: w.at })
+            }
+        }
+        .None => ()
+    }
+    if !(s.grab is .Rim | .None | .Out) && std.f32.floor(s.turn + 0.5) != was { out.send(.Buzz { kind: "tick" }) }
+}
+
+/// The angle along the rim that steps one letter.
+const RIM_STEP: f32 = 0.055
+/// A turn slower than this, in pages a second, is no flick.
+const FLICK: f32 = 0.7
+/// How far a finger draws an app out to hide it.
+const OUT_FAR: f32 = 56.0
+
+/// The finger left the wheel: it runs on with its speed, slows and settles on a page.
+pub fn release(mut s: next.apps.State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
+    let grab = std.mem.replace(mut s.grab, .None)
+    s.rim = .None
+    match grab {
+        .Turn { turn: from, angle: _, span } => {
+            let (rho, _) = polar(c, t.x + t.dx, t.y + t.dy)
+            let o = centre(c)
+            let d = o.x - (t.x + t.dx)
+            let e = o.y - (t.y + t.dy)
+            let speed: f32 = if rho < 1.0 || t.phase is .Cancel { 0.0 } else { -(e * t.vx - d * t.vy) / (rho * rho) / span }
+            let to = std.f32.floor(s.turn + speed * next.gesture.RUN + 0.5)
+            // A flick too short to carry half a page still turns one.
+            if std.f32.abs(speed) > FLICK && to == std.f32.floor(from + 0.5) { to += if speed > 0.0 { 1.0 } else { -1.0 } }
+            settle(mut s, c, std.num.clamp(to, 0.0, last(c)), speed)
+        }
+        .Rim { letter: _, angle: _ } => { s.turn = std.f32.floor(s.turn + 0.5) }
+        .Out => {
+            if std.mem.replace(mut s.swipe, .None) is .Some(w) {
+                let (rho, _) = polar(c, t.x, t.y)
+                let o = centre(c)
+                let went = if rho < 1.0 { 0.0 } else { (-(o.x - t.x) * t.dx - (o.y - t.y) * t.dy) / rho }
+                let fast = if rho < 1.0 { 0.0 } else { (-(o.x - t.x) * t.vx - (o.y - t.y) * t.vy) / rho }
+                if t.phase is .End && (went >= OUT_FAR || went > 24.0 && fast > next.gesture.HIDE_FAST) {
+                    out.send(.Hide { key: w.key.clone() })
+                    s.gone = .Some(w)
+                }
+            }
+            s.out_x = 0.0
+            s.out_y = 0.0
+            next.apps.redraw(mut out)
+        }
+        .None => ()
+    }
+}
+
+/// The wheel running to its rest: from where it was let go, at that speed, since `since`.
+@derive(Copy)
+pub struct Flick { from: f32 = 0.0, to: f32 = 0.0, speed: f32 = 0.0, since: u64 = 0 }
+
+priv fn settle(mut s: next.apps.State, c: next.Ctx, to: f32, speed: f32) {
+    // With animations removed there is no run-on: it is there.
+    if c.look.calm {
+        s.turn = to
+        s.flick = .None
+    } else {
+        s.flick = .Some(Flick { from: s.turn, to, speed, since: 0 })
+    }
+}
+
+/// A finger came down: a wheel still running stops there, and that press taps nothing.
+pub fn stop(mut s: next.apps.State) -> bool {
+    let .Some(f) = std.mem.replace(mut s.flick, .None) else { return false }
+    let left = std.f32.abs(f.to - s.turn)
+    if left < 0.04 { s.turn = f.to }
+    left >= 0.04
+}
+
+/// TalkBack's way round the wheel without the gesture.
+pub fn step(mut s: next.apps.State, c: next.Ctx, by: f32) {
+    s.flick = .None
+    s.turn = std.num.clamp(std.f32.floor(s.turn + 0.5) + by, 0.0, last(c))
+}
+
+/// One frame: the wheel runs on, and every node on it goes where the turn puts it. True when the tree has to be built
+/// again, the wheel having passed into another page.
+pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, down: bool) -> bool {
+    // With no finger on it, nothing holds the wheel: left between pages, or past the last one after an app went, it
+    // runs to the nearest.
+    if !down {
+        s.grab = .None
+        s.rim = .None
+        let rest = std.num.clamp(std.f32.floor(s.turn + 0.5), 0.0, last(c))
+        if s.flick is .None && std.f32.abs(s.turn - rest) > 0.001 {
+            settle(mut s, c, rest, 0.0)
+            w.pending = w.pending.join(.Paint)
+        }
+    }
+    if s.flick is .Some(f) {
+        let since = if f.since == 0 { w.now_ns } else { f.since }
+        let t = if w.now_ns > since { (w.now_ns - since).to_f32() / 1000000000.0 } else { 0.0 }
+        // A spring without bounce, slower for a longer way.
+        let wide = 6.2832 / (0.45 + 0.08 * std.num.min<f32>(std.f32.abs(f.to - f.from), 4.0))
+        let a = f.from - f.to
+        let b = f.speed + wide * a
+        let x = (a + b * t) * std.f32.exp(-wide * t)
+        if std.f32.abs(x) < 0.002 && t > 0.1 || t > 2.0 {
+            s.turn = f.to
+            s.flick = .None
+        } else {
+            s.turn = band(f.to + x, last(c))
+            s.flick = .Some(Flick { since, ..f })
+        }
+        // How fast it goes, for the letter.
+        s.speed = (b - wide * (a + b * t)) * std.f32.exp(-wide * t)
+        w.pending = w.pending.join(.Paint)
+    } else {
+        s.speed = 0.0
+    }
+    // The top of the sheet is bare, so on its way up the wheel rides high in it and is seen from the first of the pull.
+    let lift = std.num.max<f32>(0.0, corner(c).y - 300.0 * scale(c))
+    let ride = -(1.0 - ui.clamp01(p)) * lift
+    next.home.move_to(mut w, root_id().child("rims"), .Y, ride)
+    place(s, c, mut w, ride)
+    // Against what the tree was last made from: a drag turns the wheel before the frame does.
+    let page = built(s, c)
+    let changed = page != s.drawn
+    s.drawn = page
+    changed
+}
+
+priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, ride: f32) {
+    let o = centre(c)
+    let top = c.top + next.GAP
+    for at in nodes(s, c) {
+        let k = at % per(c)
+        let a = arc_of(c, arc_at(c, at))
+        let app = c.model.apps[c.model.grid[at]]
+        let n = a.n.to_f32()
+        let u = ((at / per(c)).to_f32() - s.turn) * n + (k - a.base).to_f32() + 0.5
+        let seen = ui.clamp01(std.num.min<f32>(u + 0.25, n + 0.25 - u) * 2.0)
+        let angle = a.from + u / n * a.span
+        let wide = wide_of(c, a)
+        let x = o.x - a.r * std.f32.cos(angle) - wide * 0.5
+        let y = o.y - a.r * std.f32.sin(angle) - a.icon * 0.5 - top
+        let dx: f32 = 0.0
+        let dy: f32 = 0.0
+        if s.swipe is .Some(q) { if q.at == at && q.key == app.key { dx = s.out_x; dy = s.out_y } }
+        let id = box_id(at, app.key)
+        // Out of view it is out of reach too.
+        next.home.move_to(mut w, id, .X, if seen > 0.0 { x + dx } else { -2000.0 })
+        next.home.move_to(mut w, id, .Y, y + dy + ride)
+        next.home.move_to(mut w, id, .Alpha, seen)
+    }
+    // The letter, while the wheel is run through or the rim is under the finger.
+    let shown: Option<u64> = if s.rim is .Some(i) { .Some(i) }
+        else if std.f32.abs(s.speed) > LETTER_FAST { letter_of(c, std.num.clamp(std.f32.floor(s.turn + 0.5), 0.0, last(c)).to_u64()) }
+        else { .None }
+    for i in 0..c.model.letters.len() {
+        let id = root_id().child("letters").index(i)
+        next.home.move_to(mut w, id, .X, c.width * 0.5 - 60.0)
+        next.home.move_to(mut w, id, .Y, std.num.max<f32>(16.0, corner(c).y - top - 640.0 * scale(c)))
+        next.home.move_to(mut w, id, .Alpha, if shown == .Some(i) { 1.0 } else { 0.0 })
+    }
+}
+
+const LETTER_FAST: f32 = 1.6
+
+/// The app whose button is `id`, and its place in the grid.
+pub fn under(s: next.apps.State, c: next.Ctx, id: ui.Id) -> Option<(u64, next.AppRow)> {
+    for at in nodes(s, c) {
+        let app = c.model.apps[c.model.grid[at]]
+        if box_id(at, app.key).child("go") == id { return .Some((at, app.clone())) }
+    }
+    .None
+}
+
+pub fn actions(s: next.apps.State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>) {
+    if built(s, c) + 1 < pages(c) { list.push(ui.android.ReaderAction { id: all_id(), label: NEXT_APPS }) }
+    if built(s, c) > 0 { list.push(ui.android.ReaderAction { id: all_id(), label: LAST_APPS }) }
+    list.push(ui.android.ReaderAction { id: search_id(), label: ASK })
+    let from = built(s, c) * per(c)
+    for at in from..std.num.min<u64>(from + per(c), c.model.grid.len()) {
+        let id = box_id(at, c.model.apps[c.model.grid[at]].key).child("go")
+        list.push(ui.android.ReaderAction { id, label: next.apps.SHORTCUTS })
+        list.push(ui.android.ReaderAction { id, label: next.apps.HIDE })
+    }
+}
+
+pub const NEXT_APPS: str = "Next apps"
+pub const LAST_APPS: str = "Previous apps"
+pub const ASK: str = "Ask"

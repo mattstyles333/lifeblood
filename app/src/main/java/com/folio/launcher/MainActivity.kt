@@ -67,12 +67,10 @@ import com.folio.launcher.notify.LineActions
 import com.folio.launcher.notify.NoticeOnce
 import com.folio.launcher.onboarding.AccessScreen
 import com.folio.launcher.phone.ScreenSource
-import com.folio.launcher.safemode.SafeModeHome
 import com.folio.launcher.settings.SettingsScreen
 import com.folio.launcher.ui.FolioTheme
 import com.folio.launcher.update.AfterUpdateReceiver
 import com.folio.launcher.update.HomeInFront
-import java.lang.ref.WeakReference
 import com.folio.launcher.routine.RoutineDay
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +82,7 @@ class MainActivity : BloodActivity() {
     /** Classic Home's state owner. A Blood home takes [Services]' instead, and never touches this one. */
     private val viewModel: HomeViewModel by viewModels()
 
-    /** This instance draws the Blood home. Never true for Classic or bare: everything of [BloodActivity]'s then does nothing. */
+    /** This instance draws the Blood home. Never true for Classic: everything of [BloodActivity]'s then does nothing. */
     private var blood = false
 
     /** Home was pressed on this home, or to come back to it: a frame must follow. */
@@ -130,37 +128,9 @@ class MainActivity : BloodActivity() {
         // healthy timer the process owns (FolioApp holds it, so it outlives and holds no activity,
         // and the countdown is not cancelled on stop: living on in the background is a healthy start).
         val app = application as FolioApp
-        // Bare mode: two starts in a row died before the home was up.
-        bare = app.safeMode
         app.armStart()
 
-        // The after-update repair's instance is an ordinary task (an app can't make a Home one).
-        // Decided once, at this create: the extra on the launching intent, the receiver's one-shot
-        // flag (consumed here), and no saved state — a re-create from the recorded intent is an
-        // ordinary instance. The repair instance then lives like any MainActivity until a proper
-        // one is created, which retires it below.
-        val repairPending = AfterUpdateReceiver.consumeRepairPending()
-        val repair = intent?.getBooleanExtra(AfterUpdateReceiver.EXTRA_AFTER_UPDATE, false) == true &&
-            savedInstanceState == null &&
-            repairPending
-        if (repair) {
-            // Never two: a second repair start replaces the first.
-            runCatching { repairInstance?.get()?.finishAndRemoveTask() }
-            repairInstance = WeakReference(this)
-        } else {
-            // A proper home instance exists now: the repair one has done its job.
-            runCatching { repairInstance?.get()?.finishAndRemoveTask() }
-            repairInstance = null
-        }
-
-        // Classic and safe mode are dark: a Blood home's splash must not stay with them. `showBlood` sets its own.
-        if (bare) splashScreen.setSplashScreenTheme(Resources.ID_NULL)
-
-        // Rule E: in bare mode the normal tree is never composed and the ViewModel is never touched.
-        if (bare) {
-            setContent { FolioTheme { SafeModeHome() } }
-            return
-        }
+        AfterUpdateReceiver.homeCreated(this, savedInstanceState != null)
 
         // A restored or recents launch brings the intent the activity was first started with: its notice has acted.
         NoticeOnce.admit(
@@ -168,7 +138,7 @@ class MainActivity : BloodActivity() {
             relaunch = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
         )
 
-        // Outside bare mode: the face this process was given, before anything native is loaded.
+        // The face this process was given, before anything native is loaded.
         if (app.face?.face == Face.BLOOD && !classicForProcess) {
             if (showBlood()) {
                 readNotice(intent)
@@ -644,16 +614,8 @@ class MainActivity : BloodActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (!bare) NoticeOnce.admit(this, intent, relaunch = false)
-        // The system's own Home start routed to this instance (singleTask): it is home now, so it
-        // must never be retired as the repair one. A repair broadcast that reaches it again carries
-        // the extra and changes nothing.
-        if (repairInstance?.get() === this &&
-            !intent.getBooleanExtra(AfterUpdateReceiver.EXTRA_AFTER_UPDATE, false) &&
-            intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)
-        ) {
-            repairInstance = null
-        }
+        NoticeOnce.admit(this, intent, relaunch = false)
+        AfterUpdateReceiver.homeStartedAgain(this, intent)
         if (blood) {
             // BloodActivity has closed every layer and gone to the home page.
             if (intent.hasCategory(Intent.CATEGORY_HOME)) {
@@ -667,7 +629,7 @@ class MainActivity : BloodActivity() {
                 }
             }
             readNotice(intent)
-        } else if (!bare) {
+        } else {
             viewModel.requestIdle()
         }
     }
@@ -676,12 +638,11 @@ class MainActivity : BloodActivity() {
         // Focus lost on the way out says nothing about this return: a hang before it comes back must still be judged.
         covered = false
         super.onStart()
-        // Visible again, in normal and bare mode alike: an update installed from here must never
+        // Visible again: an update installed from here must never
         // pull Opagent over the app in front (see AfterUpdateReceiver).
         HomeInFront.homeStarted = true
         HomeInFront.set(this, false)
-        ScreenSource.attach(this, if (bare) "safe_mode" else if (blood) "home" else null)
-        if (bare) return
+        ScreenSource.attach(this, if (blood) "home" else null)
         if (blood) {
             up.remove(this)
             up.add(this)
@@ -693,14 +654,14 @@ class MainActivity : BloodActivity() {
     override fun onStop() {
         ScreenSource.detach(this)
         // The display is sleeping on Opagent's own home: only then may an update installed asleep
-        // bring it back. Both modes, before any bare-mode return. A stop while the phone is in use
+        // bring it back. A stop while the phone is in use
         // means the user left for another app, so the in-memory half goes false too.
         if (isInteractive()) {
             HomeInFront.homeStarted = false
         } else {
             HomeInFront.set(this, true)
         }
-        if (!bare && !blood) viewModel.onStarted(false)
+        if (!blood) viewModel.onStarted(false)
         super.onStop()
         closeBlood()
     }
@@ -713,18 +674,16 @@ class MainActivity : BloodActivity() {
     }
 
     override fun onDestroy() {
-        // This instance is gone: never point a later create at a dead one.
-        if (repairInstance?.get() === this) repairInstance = null
+        AfterUpdateReceiver.homeDestroyed(this)
         super.onDestroy()
         closeBlood()
     }
 
     override fun onResume() {
         super.onResume()
-        // Both modes: today's check happens on the normal home, in Settings and in the bare home
+        // Today's check happens on every home, in Settings and in the bare one
         // (contract 3, 10). The controller is safe when the process was just rebuilt for a result.
         runCatching { (application as FolioApp).updates.onResume() }
-        if (bare) return
         (application as FolioApp).face?.takeNote()?.let { Toast.makeText(this, it, Toast.LENGTH_LONG).show() }
         if (!startReported) {
             startReported = true
@@ -754,12 +713,6 @@ class MainActivity : BloodActivity() {
 
         /** Once per process. */
         var startReported = false
-
-        /**
-         * The one repair instance of this process (main thread only): a later ordinary create
-         * finishes it, so the phone never keeps a non-home Opagent task beside the real home one.
-         */
-        var repairInstance: WeakReference<MainActivity>? = null
     }
 }
 

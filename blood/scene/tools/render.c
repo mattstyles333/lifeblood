@@ -2,14 +2,16 @@
 //   render OUT.png [time_of_day] [start] [page] [calm] [WxH] [seconds] [theme_strength sky horizon ground accent]
 // Signal is asked for with the environment: AGENTS=0..8 picks it, TOUCH=x,y,seconds sends a ring that long before the
 // end, FRAMES=1 writes every frame as raw RGBA to OUT instead of one PNG, SWITCH=n goes to the land and back n times. KIND=2 is Glass.
+// YEAR=spring,autumn,winter[,day] is the time of year, 0..1 each; day as ../year.blood numbers them.
 // TILT=x,y leans the view as a finger or the phone's tilt would, each -1..1. A calm still ignores it.
 // LAMPS=0..8 gives the land that many agents.
 // TO=kind,seconds hands over to another scene that long before the end, and again for each more of them after a space.
 // PET=state,weather,hat,touches,busy,look_x,look_y puts Bloody in (../pet.blood); PET_AT=feet,tall[,head[,x]] places him, PET_CHEAP=1
-// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end, PET_WHO=1 or 2 is Gimbal or Oxide.
+// is him on a warm phone, PET_TOUCH=seconds taps him that long before the end.
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop, 6 Voyage), as words apart:
-//   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 mark=kind,x,y,w,h[,weight]
+//   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 charge=0.6 charging=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
+// AMBIENCE=rain,snow,cloud,fog,sun,wind[,playing,rrggbb,indoors] is the weather and the music (`OpagentAmbience`).
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
 #include <stdlib.h>
@@ -112,7 +114,8 @@ static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint
         if (sscanf(word, "then=%f,%7s", then_left, digits) == 2) { *then_digits = digits_of(digits); continue; }
         if (sscanf(word, "views=%f,%f,%f,%f", &s->home, &s->sessions, &s->sheet, &s->other) == 4) continue;
         if (sscanf(word, "text=%f", &s->text) == 1 || sscanf(word, "needs=%u", &s->needs) == 1
-            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1) continue;
+            || sscanf(word, "weather=%u", &s->weather) == 1 || sscanf(word, "night=%u", &s->night) == 1
+            || sscanf(word, "charge=%f", &s->charge) == 1 || sscanf(word, "charging=%u", &s->charging) == 1) continue;
         if (sscanf(word, "mark=%u,%f,%f,%f,%f,%f", &m.kind, &m.x, &m.y, &m.w, &m.h, &m.weight) >= 5
             && s->mark_count < STAGE_MARKS) { s->marks[s->mark_count++] = m; continue; }
         fprintf(stderr, "STAGE: what is %s?\n", word);
@@ -155,6 +158,10 @@ int main(int argc, char **argv) {
     if (agents) { state.kind = SCENE_SIGNAL; state.agents = (uint32_t)strtoul(agents, NULL, 10); }
     if (getenv("LAMPS")) state.agents = (uint32_t)strtoul(getenv("LAMPS"), NULL, 10); // Land with agents
     if (getenv("KIND")) state.kind = (uint32_t)strtoul(getenv("KIND"), NULL, 10);
+    float spring, autumn, winter;
+    unsigned day = 0;
+    if (getenv("YEAR") && sscanf(getenv("YEAR"), "%f,%f,%f,%u", &spring, &autumn, &winter, &day) >= 3)
+        state.year = (uint32_t)(spring * 255.0f) | (uint32_t)(autumn * 255.0f) << 8 | (uint32_t)(winter * 255.0f) << 16 | day << 24;
     if (touch && sscanf(touch, "%f,%f,%f", &touch_x, &touch_y, &touch_left) != 3) return 2;
     OpagentPet pet = { .feet = 0.775f, .tall = 0.14f, .shown = 1, .cheap = getenv("PET_CHEAP") != NULL };
     const char *him = getenv("PET"), *tap = getenv("PET_TOUCH");
@@ -163,7 +170,6 @@ int main(int argc, char **argv) {
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
     pet.suit = getenv("PET_SUIT") ? strtof(getenv("PET_SUIT"), NULL) : 0.0f;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
-    if (getenv("PET_WHO")) pet.kind = (uint32_t)strtoul(getenv("PET_WHO"), NULL, 10);
     const float tap_left = tap ? strtof(tap, NULL) : -1.0f;
     OpagentStage stage = { .digits = 0x0941, .home = 1.0f, .text = 1.0f, .clock_x = 0.08f, .clock_y = 0.09f, .clock_w = 0.6f,
         .clock_h = 0.09f };
@@ -171,6 +177,17 @@ int main(int argc, char **argv) {
     float then_left = -1.0f;
     uint32_t then_digits = 0;
     if (told && !read_stage(told, &stage, &then_left, &then_digits)) return 2;
+    // STAGE_THEN="left words…": a whole other STAGE with `left` seconds to go, to see the page follow it.
+    OpagentStage later = stage;
+    float later_left = -1.0f, ignored_left;
+    uint32_t ignored_digits;
+    const char *second = getenv("STAGE_THEN");
+    int skip = 0;
+    if (second) {
+        later.mark_count = 0;
+        if (sscanf(second, "%f%n", &later_left, &skip) != 1 || !read_stage(second + skip, &later, &ignored_left, &ignored_digits))
+            return 2;
+    }
     size_t size = (size_t)w * h * 4;
     uint8_t *rgba = malloc(size);
     FILE *film = getenv("FRAMES") ? fopen(argv[1], "wb") : NULL;
@@ -180,6 +197,13 @@ int main(int argc, char **argv) {
     opagent_scene_set_quality(scene, 1.0f, 60);
     opagent_scene_set_panels(scene, panels, panel_count);
     opagent_scene_set_stage(scene, &stage);
+    const char *air = getenv("AMBIENCE");
+    if (air && *air) {
+        OpagentAmbience a = { 0 };
+        if (sscanf(air, "%f,%f,%f,%f,%f,%f,%u,%x,%u", &a.rain, &a.snow, &a.cloud, &a.fog, &a.sun, &a.wind, &a.playing,
+                &a.colour, &a.indoors) < 6) return 2;
+        opagent_scene_set_ambience(scene, &a);
+    }
     if (him) opagent_scene_set_pet(scene, &pet);
 
     uint64_t now = 1000000000ull;
@@ -195,6 +219,7 @@ int main(int argc, char **argv) {
             stage.digits = then_digits;
             opagent_scene_set_stage(scene, &stage);
         }
+        if (later_left >= 0.0f && frames == (uint32_t)((seconds - later_left) * 60.0f)) opagent_scene_set_stage(scene, &later);
         if (him && tap && frames == (uint32_t)((seconds - tap_left) * 60.0f)) {
             pet.touches++;
             opagent_scene_set_pet(scene, &pet);
