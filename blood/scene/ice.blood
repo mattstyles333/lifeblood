@@ -1,5 +1,5 @@
 /// Black ice: a frozen lake at low sun, the time made of air trapped in the ice. The bubbles are path traced
-/// (tools/ice_bubbles.py) and packed into the figures' shapes off the phone (tools/ice_pack.py); `shaders/ice_1.*`
+/// (tools/ice_figures.py) and packed into the figures' shapes off the phone (tools/ice_pack.py); `shaders/ice_1.*`
 /// lays each one at its own depth, so that a tilt looks into the ice.
 ///
 /// `own`: [0] the art's shift down, art px per screen px, lean; [1] seconds, needs you, the minute's change, calm;

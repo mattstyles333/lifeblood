@@ -37,7 +37,7 @@ The sun, the stars and the ships are drawn by the code.
 Deep's oral arms are our own: `tools/deep_bake.py` models and renders them in Blender 5.3, `tools/deep_pack.py` packs
 them with the rock.
 
-Black ice's bubbles and fracture sheets are our own (`tools/ice_figures.py`, `tools/ice_lake.py`, Blender 5.3;
+Black ice's bubbles and fractures are our own (`tools/ice_figures.py`, `tools/ice_cracks.py`, Blender 5.3;
 `tools/ice_pack.py` packs them). Its far shore is real ground: the Primorsky range over Lake Baikal, rendered by
 `tools/ice_lake.py` from SRTM elevation heights (NASA / USGS, public domain in the United States), tile
 `N52E106.hgt.gz` from the AWS Terrain Tiles open data set
