@@ -117,7 +117,13 @@ mediump vec3 far_hill() {
 vec4 finish(mediump vec3 c, vec2 pixel) {
     c *= 0.62;
     c = clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+#ifdef LAND_LOOK
+    // Land's sRGB curve: three square roots instead of a power, off by 0.13 of an 8-bit step at most.
+    mediump vec3 r2 = sqrt(c), r4 = sqrt(r2), r8 = sqrt(r4);
+    c = mix(12.92 * c, 0.654571 * r2 + 0.698447 * r4 - 0.331157 * r8 - 0.022370 * c, step(0.0031308, c));
+#else
     c = mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+#endif
     float grain = fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
     return vec4(c + (grain - 0.5) / 255.0, 1.0);
 }
