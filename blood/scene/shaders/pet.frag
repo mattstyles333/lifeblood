@@ -99,6 +99,9 @@ void main() {
             back = vec3(0.07, 0.60, 0.36) * speck * near * (0.15 + 0.85 * a * a) * 0.45 * (1.0 - 0.6 * dim);
             vec2 foot = vec2(abs(p.x) - 0.40, (p.y - 0.14) * 0.8);
             dark = 0.5 * exp(-dot(foot, foot) * 14.0) * clamp(1.0 - 8.0 * f.size.w, 0.0, 1.0);
+        } else if (scene == 8) {
+            // Inside (kind 8): red is the board's needs-you colour, so only a plain shadow and a faint warm bounce.
+            back = vec3(0.010, 0.006, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         } else {
             back = vec3(0.045, 0.002, 0.0013) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }

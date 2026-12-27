@@ -125,8 +125,12 @@ below is the wire name. Paths are under `blood/`.
    an arm in `enum Theme` (`kit/look.blood`), a longer `THEMES` and `TILES` (`app/settings.blood`), its `SCENE_` constant
    (`scene/host/scene.h`) and its constant in `scene/world.blood` (with the top kind in `world.blood` and `themes.blood`).
    Keep one row on one line: the Kotlin list is made from it, and a row it can't read fails the build.
+   On `.Place` the words start at `clock_foot`, so set it under your art; the scene is told the box, and may place
+   its time by the box's middle. A place theme wears Cast's colours, red button included, until it has an arm in
+   `Look.of` (`kit/look.blood`; `inside` there is the pattern). `accent` marks what needs the owner. Give it a feel in
+   `next/.../Feel.kt` (without one it is Signal's).
 2. **Scene**, `scene/<kind>.blood`: a struct with `new()`, `advance`, `settle`, `touch`, `frame`, and `<kind>_plan`,
-   `_mesh`, `_bake` (table above).
+   `_mesh`, `_bake` (table above). The struct is `@repr(C)`, or the desk and phone builds refuse the whole `World`.
 3. **Dispatch**: its state as a field of `World` (`scene/world.blood`), then one arm in each function of
    `scene/themes.blood`. Nothing else in `world.blood` or `stage.blood`. `theme_pace` needs an arm only if the look
    is the same at fewer than 30 frames a second.
@@ -135,7 +139,10 @@ below is the wire name. Paths are under `blood/`.
 5. **Digits**: `scene/tools/digits.py FONT <kind>` writes `scene/host/digits_<kind>.h`; keep the font's licence in
    `shaders/<kind>-OFL.txt`.
 6. **Host row**, `scene/host/stage.c`: include both headers and add `ROW(SCENE_<KIND>, SHADERS_<KIND>, <KIND>),`. A kind
-   without a row is never built. Baked art: there is no shared loader yet (Clockwork's `host/baked.c` comes with it).
+   without a row is never built. A picture baked off the phone is packed by
+   `tools/baked.py` into `scene/host/<kind>_art.bin`, embedded beside its row and named with `BAKED(...)` instead of
+   `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
+   5 MB. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
@@ -237,6 +244,8 @@ Each stage's 256 bytes (`own[0..15]`) are its own. Only the year writes over ano
 | 15 | **year** (lacquer; not drawn) | the colon | **year** (leaves) | the ship |
 
 
+Photo-real looks (baked parts, live light on what moves): [docs/photo-real.md](docs/photo-real.md).
+
 ## Build
 
 ```sh
@@ -336,6 +345,22 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
 
+## Inside (kind 8)
+
+The phone's own mainboard, the time in raised gold plate on it. `inside.blood` turns the phone's state into the picture,
+`shaders/inside_0.*` light and draw it; `tools/inside/` models and bakes the board.
+
+- **State**: each working agent sends words to memory and back; a message (an ask, or one more line showing on Home, which a shorter ask can also cause) runs one
+  bright pulse from the antenna; an ask lights the one red LED; charging streams in from the foot, a low battery glows
+  there; music lights the codec; a new minute's figures fill from their feeds; idle, one pulse every 10 to 20 s. No
+  weather.
+- **Rates**: 30 frames a second while something runs, 15 with only the lamps drifting. Calm draws one still picture.
+- **Views**: behind Sessions, the app sheet and other pages the board dims to a tenth.
+- **Remake the board** (Blender 5.3, about 10 min on a busy 96 cores), from `blood/scene`, into any scratch folder:
+  `blender -b --factory-startup -P tools/inside/bake.py -- BAKE`, then `python3 -P tools/inside/pack.py BAKE OUT`, then
+  copy `OUT/inside_art.bin` to `host/` and `OUT/inside_paths.glsl` to `shaders/`, and `tools/shaders.sh inside`.
+  Places the shader knows (lenses, LED, routes, Bloody's lid) are also in `board.py`: change both.
+
 ## Weather and music
 
 `opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
@@ -344,7 +369,7 @@ wind, music playing, its slow phase; `tune` = the artwork's colour (linear, lumi
 eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
 what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
 
-Cast uses all of them. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
+Cast uses all of them, Inside the music alone. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
 
 | Look | Rain | Snow, cloud, fog, sun | Music |
 | --- | --- | --- | --- |

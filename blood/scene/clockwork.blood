@@ -1,0 +1,63 @@
+/// Clockwork: a watch movement under a black plate with the time cut out of it. The art is baked (tools/clockwork_*.py)
+/// and lit in `shaders/clockwork_0.frag`; here are only the train's motion and where the art hangs.
+///
+/// `own`: [0] beats into the train's long cycle (whole, part), seconds of the balance, day; [1] the clock's box;
+/// [2] the winding wheels' angle.
+namespace scene
+
+/// Beats a second: 2.5 Hz, two beats a swing.
+priv const BEATS: f32 = 5.0
+/// Beats in 16 hours, after which every wheel stands where it began (the barrel turns once in 8).
+priv const CYCLE: u32 = 288000
+
+@repr(C)
+struct Clockwork {
+    beat: u32
+    /// Seconds since that beat.
+    since: f32
+    /// How far the winding wheels have turned, radians: they go while agents work.
+    wound: f32
+    /// The last clock box that had a width, window fractions: off Home the interface tells none.
+    box: V4
+}
+
+fn Clockwork.new() -> Clockwork { Clockwork { beat: 0, since: 0.0, wound: 0.0, box: V4 { x: 0.06, y: 0.12, z: 0.88, w: 0.17 } } }
+
+fn Clockwork.remember(mut k: Clockwork, b: Boards) {
+    if b.stood[2].x > 0.0 && b.stood[3].x > 0.0 { k.box = V4 { x: b.stood[0].x, y: b.stood[1].x, z: b.stood[2].x, w: b.stood[3].x } }
+}
+
+fn Clockwork.advance(mut k: Clockwork, state: State, b: Boards, dt: f32) {
+    k.remember(b)
+    k.since += std.num.min(dt, 1.0)
+    let whole = std.f32.floor(k.since * BEATS)
+    k.since -= whole / BEATS
+    k.beat = (k.beat + whole.to_u32()) % CYCLE
+    // A click a beat's length apart would read as the train: it is turned smoothly, as a crown is.
+    if state.agents > 0 { k.wound += std.num.min(dt, 0.1) * 0.6 }
+    // Both wheels are whole there (36 and 24 teeth).
+    if k.wound >= std.f32.TAU * 2.0 { k.wound -= std.f32.TAU * 2.0 }
+}
+
+fn Clockwork.settle(mut k: Clockwork, state: State, b: Boards) {
+    k.remember(b)
+    // Early in a beat, the balance going through its swing: a resting picture keeps its smear, as a photograph of a
+    // running watch does. (Calm stands it still in the shader.)
+    k.since = 0.04
+}
+
+fn clockwork_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 3240
+    p.tex_h = 3704
+    p.pipe[0] = Pipe {}
+}
+
+fn Clockwork.frame(k: Clockwork, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let day: f32 = if out.shared.who.w > 0.5 { 0.0 } else { 1.0 }
+    out.own[0] = V4 { x: k.beat.to_f32(), y: k.since * BEATS, z: k.since, w: day }
+    out.own[1] = k.box
+    out.own[2] = V4 { x: k.wound }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+}

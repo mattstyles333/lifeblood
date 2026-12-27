@@ -88,6 +88,16 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys
                         let pictures = try { std.sys.Fs.read(said("DESK_STILLS"))? } catch { _ => [] }
                         let _ = f.c.stills.read(sh.host_handle(), pictures.view_of())
                     }
+                    // Pictures as the shell sends them, made up by `drawer_sheet.py`.
+                    for kind in 0u64..2 {
+                        let path = said(if kind == 0 { "DESK_ICONS" } else { "DESK_PLATES" })
+                        if path.is_empty() { continue }
+                        let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError { .. } => Vec.new() }
+                        if !bytes.is_empty() {
+                            let host = sh.host_handle()
+                            let _ = if kind == 0 { f.take_icons(host, bytes.view_of()) } else { f.take_plates(host, bytes.view_of()) }
+                        }
+                    }
                     f.arrange(mut scene)
                     f.settle(mut scene)
                     let to = if page == "apps" || page == "search" { "home" } else { page }
@@ -122,6 +132,12 @@ priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys
                 if draws >= 5 && !said("DESK_HELD").is_empty() {
                     next.sessions.follow(f.screens.sessions, f.c, mut scene)
                     next.docket.follow_lift(f.screens.docket, f.c, mut scene, false)
+                }
+                // The wheel held part of the way round, for the gleam.
+                if draws > PULL_AT + 40 && !said("DESK_TURN").is_empty() {
+                    f.screens.apps.turn = number("DESK_TURN")
+                    f.screens.apps.flick = .None
+                    scene.invalidate()
                 }
                 if draws == SCROLL_AT && scroll > 0.0 {
                     for range in scene.routing.displayed.scrolls {

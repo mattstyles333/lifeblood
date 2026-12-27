@@ -9,6 +9,7 @@ fn theme_plan(kind: u32, mut out: Plan) -> bool {
         CAST => cast_plan(mut out)
         WORKSHOP => workshop_plan(mut out)
         VOYAGE => voyage_plan(mut out)
+        INSIDE => inside_plan(mut out)
         _ => return false
     }
     true
@@ -20,6 +21,7 @@ fn theme_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) {
         CAST => cast_mesh(seed, mut vertices, mut indices)
         WORKSHOP => workshop_mesh(seed, mut vertices, mut indices)
         VOYAGE => voyage_mesh(seed, mut vertices, mut indices)
+        INSIDE => inside_mesh(seed, mut vertices, mut indices)
         _ => ()
     }
 }
@@ -30,6 +32,7 @@ fn theme_bake(kind: u32, seed: u32, mut rgba: [u8]) {
         CAST => cast_bake(seed, mut rgba)
         WORKSHOP => workshop_bake(seed, mut rgba)
         VOYAGE => voyage_bake(seed, mut rgba)
+        INSIDE => inside_bake(seed, mut rgba)
         _ => ()
     }
 }
@@ -40,6 +43,7 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
         CAST => w.cast.frame(w.state, w.boards, pet, mut out)
         WORKSHOP => w.workshop.frame(w.state, w.boards, pet, mut out)
         VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
+        INSIDE => w.inside.frame(w.state, w.boards, pet, mut out)
         _ => ()
     }
 }
@@ -55,6 +59,7 @@ fn theme_advance(mut w: World, dt: f32) {
     if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
     if w.hand.shows(WORKSHOP) { w.workshop.advance(s, w.boards, dt) }
     if w.hand.shows(VOYAGE) { w.voyage.advance(s, w.boards, dt) }
+    if w.hand.shows(INSIDE) { w.inside.advance(s, w.boards, dt) }
 }
 
 /// The still picture for calm, and a theme about to be shown.
@@ -65,6 +70,7 @@ fn theme_settle(mut w: World, kind: u32) {
         CAST => w.cast.settle(w.state, w.boards)
         WORKSHOP => w.workshop.settle(w.state, w.boards)
         VOYAGE => w.voyage.settle(w.state, w.boards)
+        INSIDE => w.inside.settle(w.state, w.boards)
         _ => ()
     }
 }
@@ -79,6 +85,8 @@ fn theme_pace(w: World) -> u32 {
         WORKSHOP => if w.state.agents == 0 && w.workshop.idle() { 15 } else { 30 }
         // The ship's swell is under half a pixel a frame; an escort leaving and a tapped hop are quicker.
         VOYAGE => if w.voyage.idle() { 20 } else { 30 }
+        // Signals run at the full rate; with none on the way only the lamps drift.
+        INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
         _ => 30
     }
 }
@@ -91,6 +99,7 @@ fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
         CAST => w.cast.touch(wide, across, down)
         WORKSHOP => w.workshop.touch(wide, across, down)
         VOYAGE => w.voyage.touch(wide, across, down)
+        INSIDE => w.inside.touch(wide, across, down)
         _ => ()
     }
 }
