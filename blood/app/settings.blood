@@ -195,7 +195,7 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
 }
 
 /// The picker's tiles: 0 is "Day and night", then one for each row of `kit.THEMES`.
-const TILES: u64 = 17
+const TILES: u64 = 18
 
 /// From this many ready looks on, they stand under their groups; below it in one grid, Cast first.
 const GROUPED_FROM: u64 = 10
