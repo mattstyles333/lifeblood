@@ -48,6 +48,7 @@ import com.folio.launcher.safemode.START_WINDOW_MS
 import com.folio.launcher.safemode.StartDecision
 import com.folio.launcher.safemode.StartLedger
 import com.folio.launcher.update.UpdateController
+import androidx.work.Configuration
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +56,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class FolioApp : Application() {
+class FolioApp : Application(), Configuration.Provider {
+    /**
+     * WorkManager starts at its first use, not with every process on the main thread (the manifest drops its
+     * initialiser): the hub's own thread, or the system's job service. Opagent Next has no WorkManager, and
+     * asking for it there fails as it did.
+     */
+    override val workManagerConfiguration: Configuration
+        get() {
+            check(!BuildConfig.TRIAL) { "no WorkManager in the trial" }
+            return Configuration.Builder().build()
+        }
+
     /** Cached in memory from [StartLedger] + [prefsStore] so telemetry never blocks on DataStore. */
     @Volatile
     private var diagnosticsEnabled: Boolean = true
