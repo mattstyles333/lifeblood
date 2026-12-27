@@ -56,7 +56,14 @@ pub struct App {
     /// What `say` saw last: the surface on top and its status lines.
     spoken_at: str = ""
     spoken: Vec<str> = []
+    /// Full passes still owed before a tick may rest: two after anything but a quiet tick, so that what one pass
+    /// changed the next has seen.
+    owed: u32 = OWED
+    /// This event was a tick that found nothing to do.
+    rested: bool = false
 }
+
+const OWED: u32 = 2
 
 @export("JNI_OnLoad")
 pub fn load(vm: u64, _reserved: u64) -> i32 needs { Host } {
@@ -113,6 +120,9 @@ needs { Host, Wall, ui.WindowHost } {
     }
     // Either of these may rebuild Search's list under a finger that has just come down on a row.
     let rows = app.frame.screens.search.rows()
+    // Any event but a tick may have changed something that no layout tells of.
+    if ev.kind != ui.engine.EV_TICK { app.owed = OWED }
+    app.rested = false
     let more = app.take(handle, ev, text)
     app.frame.obey(mut app.surface.inner.window)
     if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
@@ -140,8 +150,11 @@ priv fn App.reply(app: App, more: u32) -> u32 {
 
 /// Each command and launch leaves the queue before it is sent, so nothing is sent twice.
 priv fn App.send(mut app: App) needs { Host } {
-    app.frame.tell_page()
-    app.say()
+    // At rest neither the page nor a status line can have changed.
+    if !app.rested {
+        app.frame.tell_page()
+        app.say()
+    }
     for command in app.frame.out.take_commands() { let _ = Host.command(std.bytes.of_str(command.json()).view_of()) }
     for (key, from) in app.frame.out.take_launches() {
         let at = if app.surface.inner.window.rect_of(from) is .Some(r) { r } else { ui.Rect.zero() }
@@ -223,6 +236,14 @@ priv fn App.warm(mut app: App, handle: u64, now_ns: u64) needs { ui.WindowHost }
     app.warmed += 1
     app.warm_after = now_ns + WARM_APART
     if app.warmed < app.frame.warm_steps() { app.scratch = .Some(move scratch) }
+}
+
+/// Nothing is moving, held, timed or waiting, and the passes owed have been made. A page with the pet on it never
+/// rests: his toy moves him without a layout.
+priv fn App.at_rest(app: App) -> bool {
+    app.owed == 0 && !app.surface.inner.window.wants_frame_now() && app.frame.finger.mode is .Idle && !app.frame.finger.taps.waiting()
+        && !app.frame.turning && !app.frame.busy && !app.ringing && app.frame.held.is_empty() && app.frame.glide is .None && !app.frame.c.pet.measuring
+        && !next.lines.waiting(app.frame.screens.lines) && !(app.frame.pages[app.frame.page] is .Pet) && !app.warming()
 }
 
 /// Handles one event. Answers the bits only it needs.
@@ -579,6 +600,12 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.obey(mut app.surface.inner.window)
     if rows != app.frame.screens.search.rows() { app.frame.forget_press(mut app.surface.inner.window) }
     app.frame.retint(mut app.surface.inner.window, ev.t_ns)
+    // All that follows only reads what the screen and the state now hold, so with neither changed it would tell
+    // everyone what they were last told.
+    if !again && !redraw && app.at_rest() {
+        app.rested = true
+        return
+    }
     if app.ringing {
         app.ringing = next.ringer.running(app.frame.screens.ringer, app.frame.c.now_ns)
         app.surface.inner.window.invalidate()
@@ -586,6 +613,7 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.follow(mut app.surface.inner.window)
     if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
     app.frame.note_press(mut app.surface.inner.window)
+    let painted = app.surface.inner.window.shown_ns
     app.surface.step(app.frame, handle)
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
@@ -616,6 +644,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.frame.find_stage(app.surface.inner.window) { Host.set_stage(app.frame.staged[0..88]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
+    // A layout that painted anything is owed another pass after it.
+    app.owed = if app.surface.inner.window.shown_ns != painted { OWED } else { app.owed.saturating_sub(1) }
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)
     // A press means what was on screen; with Search not drawn there is nothing of it to press.

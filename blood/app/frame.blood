@@ -1329,7 +1329,7 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     // Nothing here is measured, so no frame is asked for. A quote that arrives meanwhile is measured before it shows.
     f.c.pet.measuring = false
     let fitted = f.c.pet.fitted
-    if pet_words(f.c) != f.c.pet.said_of { f.c.pet.fitted = false }
+    if !next.same_words(f.c) { f.c.pet.fitted = false }
     f.pet_say(w, now, shown)
     read || fitted != f.c.pet.fitted
 }

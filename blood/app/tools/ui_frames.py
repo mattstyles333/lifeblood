@@ -12,9 +12,10 @@ HERE = ps.HERE
 WORK = ps.WORK.parent / f"{ps.WORK.name}-frames"
 
 
-def build(release=True):
+def build(symbols=False):
     cc = ps.kit()
-    src = WORK / "src"
+    work = WORK.parent / f"{WORK.name}-symbols" if symbols else WORK
+    src = work / "src"
     files = {}
     for part in ["app", "kit", "core"]:
         for f in (ps.BLOOD_DIR / part).rglob("*.blood"):
@@ -30,9 +31,9 @@ def build(release=True):
     files["app/perf.c"] = (HERE / "frames/perf.c").read_text()
     files["workspace.blood"] = (ps.BLOOD_DIR / "workspace.blood").read_text()
     files["app/package.blood"] = (ps.HERE / "frames/package.blood.in").read_text()
-    stamp = hashlib.sha1(json.dumps(sorted(files.items()) + [str(release)]).encode()).hexdigest()
-    out = WORK / "frames"
-    if not out.exists() or not (WORK / "stamp").exists() or (WORK / "stamp").read_text() != stamp:
+    stamp = hashlib.sha1(json.dumps(sorted(files.items()) + [str(symbols)]).encode()).hexdigest()
+    out = work / "frames"
+    if not out.exists() or not (work / "stamp").exists() or (work / "stamp").read_text() != stamp:
         for old in src.rglob("*.blood"):
             if str(old.relative_to(src)) not in files:
                 old.unlink()
@@ -41,8 +42,8 @@ def build(release=True):
             (src / rel).write_text(text)
         shutil.copy(ps.BLOOD_DIR / "package.lock", src / "package.lock")
         out.unlink(missing_ok=True)
-        ps.run([ps.BLOOD, "build", "next.main", "-o", out], cwd=src / "app", env=dict(os.environ, BLOOD_CC=str(cc)))
-        (WORK / "stamp").write_text(stamp)
+        ps.run([ps.BLOOD, "build", "next.main", "-o", out] + (["--symbols"] if symbols else []), cwd=src / "app", env=dict(os.environ, BLOOD_CC=str(cc)))
+        (work / "stamp").write_text(stamp)
     return out
 
 
@@ -81,10 +82,11 @@ def main():
     p.add_argument("--text", type=float, default=1.0)
     p.add_argument("--big", action="store_true", help="200 apps, 40 sessions")
     p.add_argument("--perf", help="run under perf record into this file")
+    p.add_argument("--symbols", action="store_true", help="build with symbols, for a profile")
     o = p.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     ps.WORK.mkdir(parents=True, exist_ok=True)
-    viewer = build()
+    viewer = build(o.symbols or bool(o.perf))
     conf = ps.fonts()
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_HOUR="17.7", DESK_ONLY=o.only,
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", FONTCONFIG_FILE=str(conf),
