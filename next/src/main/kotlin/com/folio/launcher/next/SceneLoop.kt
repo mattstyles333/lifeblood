@@ -156,7 +156,6 @@ class SceneLoop(
     private val cpuFrames = LongArray(SceneFigures.KINDS)
     private val lateFrames = LongArray(SceneFigures.KINDS)
     private val waits = LongArray(SceneFigures.KINDS)
-    private val toldUi = LongArray(3)
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -903,6 +902,9 @@ class SceneLoop(
     }
 
     internal companion object {
+        /** The interface counts already reported: they are the process's, so this is too. */
+        private val toldUi = LongArray(3)
+
         /** [drew] before the first picture, during a change of kind and once the scene is lost. */
         const val NO_PICTURE = -1
         private const val CROSSING_NS = 950_000_000L
