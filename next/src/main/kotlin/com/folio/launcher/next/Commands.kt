@@ -176,7 +176,7 @@ internal class Commands(
         opened = { route("", reset = true, sent = true) },
     )
 
-    private val stills = Stills(activity.assets, scope, post)
+    private val stills = Stills(activity.assets, scope, { ExtrasStore(activity.application).state.value.voyageView == "seat" }, post)
     private val plates = Plates(activity.assets, scope, post)
     private val settings = SettingsCommands(activity, model, scope) { ClassicActivity.open(activity, it) }
 

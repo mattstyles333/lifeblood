@@ -14,7 +14,7 @@ vec4 ring(float rr) {
     if (rr < 1.50 || rr > 1.96) return vec4(0.0);
     vec3 c = chart(RINGS, vec2((rr - 1.50) / 0.46, 0.5)).rgb;
     float there = smoothstep(0.015, 0.30, dot(c, vec3(0.30, 0.56, 0.14)));
-    return vec4(c, there * smoothstep(1.50, 1.515, rr) * smoothstep(1.96, 1.945, rr));
+    return vec4(c, there * smoothstep(1.50, 1.515, rr) * (1.0 - smoothstep(1.945, 1.96, rr)));
 }
 
 struct Skin { vec3 albedo; vec3 air; float gloss; vec2 slope; };
@@ -176,7 +176,7 @@ vec4 world(int i) {
             float limb = pow(max(1.0 - n.z, 0.0), 2.6);
             float day = smoothstep(-0.10, 0.60, round_ndl) * dusk;
             lin = mix(lin, s.air * sun * day * 0.62, clamp(limb * 0.90, 0.0, 0.80) * mix(0.3, 1.0, dusk));
-            lin += s.air * vec3(0.06, 0.018, 0.004) * smoothstep(0.20, 0.0, abs(round_ndl - 0.05)) * (0.25 + limb) * dusk;
+            lin += s.air * vec3(0.06, 0.018, 0.004) * (1.0 - smoothstep(0.0, 0.20, abs(round_ndl - 0.05))) * (0.25 + limb) * dusk;
         }
         if (s.gloss > 0.0) lin += dusk * sun * s.gloss * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0) * 0.30;
         // A shoulder, so that white cloud keeps its grain in full sun.
@@ -190,7 +190,7 @@ vec4 world(int i) {
         if (great) day *= foot_light() * word_light();
         float thick = max(great ? 0.0032 : 0.008, px * 1.3);
         float glow = (exp(-abs(d - 1.0 + thick) / thick) * (great ? 1.5 : 0.8) + exp(-max(d - 1.0, 0.0) / 0.018) * 0.12) * day
-            * smoothstep(1.13, 1.07, d);
+            * (1.0 - smoothstep(1.07, 1.13, d));
         out_colour.rgb += shown(air * sun * glow * 0.75) * (1.0 - out_colour.a * 0.35);
         out_colour.a = max(out_colour.a, min(glow, 1.0) * 0.5);
     }
@@ -207,6 +207,114 @@ vec4 world(int i) {
             * (1.0 - 0.6 * ship_shadow(gl_FragCoord.xy)) * foot_light() * word_light();
         float a = rg.a * 0.96;
         out_colour = vec4(shown(lin), 1.0) * a + out_colour * (1.0 - a);
+    }
+    return out_colour * clamp(m.w, 0.0, 1.0);
+}
+
+// ---- the great world as the pilot sees it ------------------------------------------------------------------------
+// A whole globe small enough that the maps have the detail for it, shown the way a camera in orbit shows one: soft,
+// lit by one sun, a thin haze of air at its limb and no line, no sharpening. `b.w`: kind + its turn.
+// `n` by `n` readings over `by` texels each way: a blur with no ghosts of its own.
+vec3 soft_chart(vec4 m, vec2 p, float by, int n) {
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) sum += chart(m, p + (vec2(x, y) / float(n - 1) - 0.5) * by / m.zw).rgb;
+    return sum / float(n * n);
+}
+
+// Far magnified, a square of readings leaves the map's own grid: these lie on a spiral, and no two in line.
+float soft_round(vec4 m, vec2 p, float by) {
+    float sum = 0.0;
+    for (int k = 0; k < 24; k++) {
+        float r = sqrt((float(k) + 0.5) / 24.0) * by * 0.6, a = float(k) * 2.39996;
+        sum += dot(chart(m, p + vec2(cos(a), sin(a)) * r / m.zw).rgb, LUMA);
+    }
+    return sum / 24.0;
+}
+
+// The sun's light going out: no edge where day ends.
+float dusk_light(float ndl) {
+    float x = max(ndl + 0.16, 0.0) / 1.16;
+    return x * smoothstep(-0.16, 0.44, ndl);
+}
+
+vec4 seat_world(int i) {
+    vec4 b = f.own[i * 2], m = f.own[i * 2 + 1];
+    vec2 p = (gl_FragCoord.xy - b.xy) / b.z * vec2(1.0, -1.0);
+    float px = 1.0 / b.z, d = length(p);
+    if (d > 1.09) return vec4(0.0);
+    int kind = int(b.w + 0.5);
+    float spin = b.w - float(kind);
+    // Towards the sun as the world has it: up and to the right, where it is seen, so that night lies to the lower left.
+    vec3 l = normalize(vec3(0.70 + 0.10 * clamp(SUN.x * 3.0, -1.0, 1.0), 0.66, 0.30));
+    vec3 n = normalize(vec3(p, sqrt(max(1.0 - d * d, 0.0))));
+    // Its axis leans, its near pole just out of sight.
+    vec3 q = vec3(0.940 * n.x - 0.342 * n.y, 0.342 * n.x + 0.940 * n.y, n.z);
+    q.yz = vec2(q.y * 0.956 + q.z * 0.292, q.z * 0.956 - q.y * 0.292);
+    vec2 uv = vec2(atan(q.x, q.z) * 0.1591549 + spin, 0.5 - asin(clamp(q.y, -1.0, 1.0)) * 0.3183099);
+    float ndl = dot(n, l);
+    vec3 albedo, haze = vec3(0.0);
+    float thick = 0.0, diffuse, gloss = 0.0;
+    if (kind == 4) { // Mars in its own colours: rust to ochre, the dark country grey-brown
+        vec2 at = uv + vec2(0.93, 0.0);
+        float t = soft_round(RUSTS, at, 7.0), broad = soft_round(RUSTS, at, 22.0);
+        t = broad + (t - broad) * 0.5;
+        vec3 c = mix(vec3(0.25, 0.175, 0.14), vec3(0.54, 0.33, 0.20), smoothstep(0.24, 0.39, t));
+        c = mix(c, vec3(0.70, 0.50, 0.31), smoothstep(0.39, 0.50, t));
+        c = mix(c, vec3(0.84, 0.76, 0.66), smoothstep(0.60, 0.86, t));
+        albedo = pow(c, vec3(2.2)) * 1.15;
+        haze = vec3(0.62, 0.36, 0.24); thick = 0.014;
+        diffuse = dusk_light(ndl);
+    } else if (kind == 3) {
+        vec2 at = uv + vec2(0.55, 0.0);
+        vec3 c = soft_chart(OCEANS, at, 1.2, 2);
+        albedo = pow(c, vec3(2.2));
+        gloss = smoothstep(0.02, 0.09, c.b - c.r) * (1.0 - smoothstep(0.30, 0.50, dot(c, LUMA)));
+        haze = vec3(0.20, 0.45, 0.95); thick = 0.022;
+        diffuse = dusk_light(ndl);
+    } else if (kind == 2 || kind == 6) {
+        vec2 stir = land(uv * vec2(4.0, 4.0)).rg - 0.5;
+        vec3 c = soft_chart(GIANT, vec2(uv.x + 0.62, 1.0 - uv.y) + stir * vec2(0.003, 0.004), 1.4, 2);
+        // The map is kept bright and strong; through a lens it is paler and calmer.
+        c = mix(vec3(dot(c, LUMA)), c, 0.66) * vec3(0.93, 0.90, 0.86);
+        albedo = pow(c, vec3(2.0));
+        haze = vec3(0.46, 0.42, 0.37); thick = 0.012;
+        diffuse = dusk_light(ndl) * pow(max(n.z, 0.0), 0.28);
+    } else { // bare rock: the Moon, or a grey world
+        vec2 at = uv + vec2(kind == 5 ? 0.0 : 0.62, 0.0);
+        // Seen very small, it is read over all a pixel covers, or its craters boil.
+        vec3 t = kind == 5 ? soft_chart(MOON_SMALL, at, MOON_SMALL.z * 0.2 / b.z, 5) : soft_chart(MOON_SMALL, at, 1.2, 2);
+        float tone = kind == 5 ? t.r : mix(chart(GIANT, at).a, t.r, 0.25);
+        vec2 sl = (t.gb - 0.5) / 0.34;
+        vec3 east = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0)), north = cross(n, east);
+        vec3 nn = normalize(n - (east * sl.x + north * sl.y) * 0.75);
+        float mu = max(dot(nn, l), 0.0);
+        albedo = vec3(pow(tone, 1.8)) * vec3(0.54, 0.52, 0.49);
+        // Dust sends the sun straight back: a full limb is as bright as the middle.
+        diffuse = mix(mu, 2.0 * mu / (mu + max(n.z, 0.05)), 0.6) * smoothstep(-0.03, 0.22, ndl);
+    }
+    vec3 sun = mix(vec3(1.0), sunlight(), 0.25);
+    float disc = clamp((1.0 - d) / px / 1.6 + 0.5, 0.0, 1.0);
+    vec3 lin = albedo * sun * diffuse * 2.7 + albedo * vec3(0.002, 0.003, 0.005);
+    float day = smoothstep(-0.22, 0.40, dot(n, l));
+    if (thick > 0.0) {
+        // Looking along the air at the limb: more of it, and bluer or paler than the ground.
+        float veil = exp(-max(n.z, 0.0) / (thick * 9.0));
+        lin = mix(lin, haze * sun * day * 0.55, veil * 0.62);
+    }
+    if (gloss > 0.0) lin += sun * gloss * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0) * 0.16;
+    lin = lin * (1.0 + lin * 0.22) / (1.0 + lin * 0.55);
+    // Rust burns out to a flat orange where the sun strikes it: a long shoulder instead.
+    if (kind == 4) {
+        vec3 over = max(lin - 0.22, 0.0);
+        lin += over / (1.0 + 2.2 * over) - over;
+    }
+    // A grain as a camera has it.
+    vec3 rgb = shown(lin) + (hash1(dot(floor(gl_FragCoord.xy), vec2(0.131, 0.217))) - 0.5) * 0.022 * smoothstep(0.0, 0.08, dot(lin, LUMA));
+    vec4 out_colour = vec4(max(rgb, 0.0), 1.0) * disc;
+    if (thick > 0.0 && d > 1.0 - px) {
+        float a = exp(-max(d - 1.0, 0.0) / (thick * 0.75)) * (1.0 - disc) * day;
+        out_colour += vec4(shown(haze * sun * day * 0.55) * a, a * 0.8);
     }
     return out_colour * clamp(m.w, 0.0, 1.0);
 }
@@ -236,18 +344,35 @@ vec4 sun_disc() {
     // A soft corona with a few reaching tongues, gone well before the quad's edge.
     float out_by = max(d - 1.0, 0.0);
     float tongue = chart(SUNS, vec2(atan(on.y, on.x) * 0.3183 * 2.0, d * 0.09 - f.screen.z / 3600.0 * 5.0)).b;
-    float glow = (exp(-out_by * 22.0) * 0.75 + exp(-out_by * 7.0) * (0.04 + 0.24 * smoothstep(0.45, 0.8, tongue))) * smoothstep(2.5, 1.3, d);
+    float glow = (exp(-out_by * 22.0) * 0.75 + exp(-out_by * 7.0) * (0.04 + 0.24 * smoothstep(0.45, 0.8, tongue))) * (1.0 - smoothstep(1.3, 2.5, d));
     vec3 halo = mix(vec3(1.0, 0.36, 0.05), vec3(1.0, 0.72, 0.30), exp(-out_by * 14.0));
     face += vec4(halo * glow, glow * 0.35) * (1.0 - face.a);
     return face * there;
 }
 
+// The sun as an eye behind a window has it: a small blinding disc, its glare, and six faint spokes off the pane.
+vec4 glare(vec2 p) {
+    float d = length(p), turn = atan(p.y, p.x);
+    float disc = 1.0 - smoothstep(0.115, 0.135, d);
+    float spokes = pow(abs(cos(turn * 3.0 + 0.4)), 90.0) * exp(-d * 3.6) * 0.30;
+    float bloom = max(exp(-d * 9.0) * 0.9 + 0.018 / (d * d + 0.05) + spokes - 0.03, 0.0);
+    vec3 warm = sunlight();
+    vec3 c = mix(warm * vec3(1.0, 0.92, 0.80), vec3(1.0, 0.99, 0.95), disc) * max(disc, min(bloom, 1.0));
+    return vec4(c * (1.0 - smoothstep(0.6, 1.0, d)), disc);
+}
+
 void main() {
+    // From the pilot's seat only what the window shows is ever seen.
+    if (f.own[13].x > 0.5 && distance(seat_art(gl_FragCoord.xy), SEAT_PANE) > 515.0) discard;
+    if (quad == 80 && f.own[13].x > 0.5) {
+        colour = glare(at) * vec4(vec3(DIM), DIM);
+        return;
+    }
     // Home's words stand on the night side by the worlds' own light; only the lists of Sessions have them quieter.
     float low = 1.0 - 0.45 * f.views.y * smoothstep(0.10, 0.40, gl_FragCoord.xy.y / f.screen.y);
     if (quad < 80) {
         float d = length(at);
-        float a = smoothstep(1.0, 0.55, d) * (0.40 + 0.6 * hash1(float(quad) + 13.0)) * DIM;
+        float a = (1.0 - smoothstep(0.55, 1.0, d)) * (0.40 + 0.6 * hash1(float(quad) + 13.0)) * DIM;
         vec3 tone = mix(vec3(1.0, 0.90, 0.78), vec3(0.82, 0.88, 1.0), hash1(float(quad) + 29.0));
         colour = vec4(tone * a, a);
     } else if (quad == 80) {
@@ -255,6 +380,12 @@ void main() {
         if (colour.a <= 0.0) discard;
     } else if (quad < 87) {
         int i = quad - 81;
+        if (f.own[13].x > 0.5) {
+            colour = seat_world(i);
+            colour.rgb *= DIM;
+            colour.a *= DIM;
+            return;
+        }
         colour = world(i);
         // A coming world keeps its light; the rest stand back behind lists and apps.
         bool coming = f.own[i * 2 + 1].z < -0.5;

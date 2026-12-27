@@ -59,6 +59,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -159,6 +160,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // Even without the scene its surface stays, plain: the interface's hole in the window needs something behind it.
         val ground = SceneView(this, allowed = withScene)
         scene = ground
+        ground.seat(ExtrasStore(application).state.value.voyageView == "seat")
         // Before the first frame, so that neither it nor the scene starts in another theme's colours.
         dress(themes.worn.value)
         holds = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -208,6 +210,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             LookSlice(worn.theme.wire, worn.chosen, state.motionSpeed.scale, calm, hour, alive, outside, worn.sky, worn.day)
         }.combine(explored()) { slice, explored -> slice.copy(explored = explored) }
             .combine(ground.drawn) { slice, kind -> slice.copy(drawn = Theme.of(slice.theme).scene == kind) }
+            // Home's composition and the scene change view together.
+            .combine(ExtrasStore(app).state.map { it.voyageView == "seat" }.onEach(ground::seat)) { slice, seat -> slice.copy(seat = seat) }
         scope.launch {
             ExtrasStore(app).state.map { it.moving }.distinctUntilChanged().collect(ground::moving)
         }

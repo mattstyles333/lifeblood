@@ -45,6 +45,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             }
         }
         // Strand has no room to spare: what is not there takes less.
+        // From the pilot's seat the words need every line: empty room closes up, as in Cast.
+        .Voyage if c.model.look.seat => {
+            slim = true
+            room = 8.0 + (ROOM - 8.0) * open
+            if !home.charging && !low {
+                gap = 0.0
+                foot = 0.0
+            }
+        }
         .Strand | .Voyage => {
             slim = true
             if !shown && open <= 0.01 { room = 28.0 }

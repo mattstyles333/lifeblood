@@ -53,6 +53,10 @@ mediump vec3 wall(vec2 px) {
     if (RAIN > 0.0) { strength = mix(strength, mix(0.62, 0.34, NIGHT), RAIN); base *= mix(vec3(1.0), vec3(0.55, 0.75, 1.0), RAIN); }
     if (SNOW > 0.0) { strength = mix(strength, mix(0.70, 0.36, NIGHT), SNOW); }
     if (SUN > 0.0) strength *= 1.0 + 0.85 * SUN;
+    // Rain: the window stands colder and clearer.
+    if (RAIN > 0.0) strength *= 1.0 + 0.9 * RAIN;
+    // With music the room is lit by the liquid, the window hardly at all.
+    if (PLAY > 0.0) strength *= 1.0 - 0.80 * PLAY;
     // Cloud passing over: the light on the wall swells and fades, slowly.
     if (OVERCAST > 0.0) strength *= 1.0 - OVERCAST * 0.55 * smoothstep(0.25, 0.75, noise(p * vec2(1.6, 2.6) + vec2(f.screen.z * 0.05, 0.0)));
     mediump vec3 c = base + tone * (beam * 0.070 + lit * 0.90 * exp(-along * 1.9)) * strength;
@@ -61,7 +65,15 @@ mediump vec3 wall(vec2 px) {
         float near = runs(p, 18.0, 3.0), far = runs(p, 46.0, 11.0);
         // On the pane's light they are shadow with a bright edge; over the rest of the wall they barely catch.
         c *= 1.0 - 0.75 * near * lit * fade;
-        c += tone * (near * (0.050 + 0.55 * lit * exp(-along * 1.6)) + far * (0.022 + 0.20 * lit)) * fade;
+        c += tone * (near * (0.020 + 0.50 * lit * exp(-along * 1.6)) + far * (0.008 + 0.18 * lit)) * fade;
+        // The rain in the air: seen only where the window's light falls through it.
+        float seen = clamp(beam + lit * 0.5, 0.0, 1.0) * RAIN;
+        if (seen > 0.004) {
+            float x = (px.x - px.y * (0.10 + 0.25 * WIND)) / (w * 0.011);
+            float n = floor(x), h = hash(vec2(n, 41.0));
+            float y = fract(px.y / (w * (0.20 + 0.15 * h)) - WET_CLOCK * (2.2 + h) + h * 7.0);
+            c += tone * bump(fract(x), 0.5, 0.16) * smoothstep(0.55, 1.0, y) * step(0.45, h) * seen * 0.075;
+        }
     }
     if (SNOW > 0.0) {
         // The shadows of flakes falling past the window, soft, on the light it throws.
@@ -76,13 +88,15 @@ mediump vec3 wall(vec2 px) {
             c += tone * flake * SNOW * (0.020 + 0.20 * lit) * exp(-p.y * 0.8);
         }
     }
-    if (f.tune.a > 0.0) {
-        // The music's colour: long shafts from the right, and a low glow that breathes behind the glass.
-        vec2 from = p - vec2(1.22, 0.30);
-        float turn = atan(from.y, -from.x);
-        float shaft = smoothstep(0.42, 0.95, noise(vec2(turn * 11.0 + sin(SWELL * 0.5) * 0.8, 2.0)));
-        c += f.tune.rgb * f.tune.a * shaft * 0.085 * exp(-sq(length(from) / 0.95)) * smoothstep(0.02, 0.3, length(from));
-        c += f.tune.rgb * f.tune.a * (0.010 + 0.004 * sin(SWELL)) * exp(-sq((p.x - 0.5) / 0.62) - sq((px.y - FLOOR_Y + w * 0.12) / (w * 0.42)));
+    if (PLAY > 0.0) {
+        // Music: warm light falling in from the upper right in two or three soft shafts, and the liquid's own glow
+        // behind the glass.
+        float side = p.x * 0.66 + (p.y - FLOOR_Y / w) * 0.75;
+        float run = p.x * 0.75 - p.y * 0.66;
+        float shafts = bump(side, 0.10, 0.060) + 0.6 * bump(side, -0.12, 0.030) + 0.45 * bump(side, 0.27, 0.022);
+        shafts *= 0.80 + 0.20 * noise(vec2(side * 40.0, run * 3.0 - SWELL * 0.3 * (1.0 - f.counts.z)));
+        c += vec3(1.0, 0.24, 0.015) * PLAY * shafts * 0.13 * smoothstep(0.02, 0.75, run + 0.35) * exp(-sq((px.y - FLOOR_Y) / (w * 0.85)));
+        c += AMBER * PLAY * (0.020 + 0.005 * sin(SWELL * (1.0 - f.counts.z))) * exp(-sq((p.x - 0.5) / 0.55) - sq((px.y - FLOOR_Y + w * 0.10) / (w * 0.30)));
     }
     if (FOG > 0.0) {
         // Seen only where light passes through it: the dark stays black.
@@ -105,6 +119,63 @@ float glass_near(vec2 px, float margin, out int which) {
     return sunk() <= 0.0 && max(past.x, past.y) > margin + UNIT * 32.0 ? 1e4 : sculpture(px, which);
 }
 
+// Rain striking the thin water on the floor: rings seen flat, opening and dying, smaller and closer further back.
+// Returns the water's tilt, towards the eye above 0.
+float ripples(vec2 at, float seed, float share) {
+    float n = floor(at.y);
+    at.x += hash(vec2(n, seed)) * 7.0;
+    vec2 cell = floor(at);
+    float h = hash(cell + seed);
+    if (h > share) return 0.0;
+    float age = fract(WET_CLOCK * (0.6 + 0.5 * fract(h * 7.0)) + h * 37.0);
+    vec2 d = fract(at) - 0.5 - (vec2(fract(h * 13.0), fract(h * 29.0)) - 0.5) * 0.12;
+    float r = length(d);
+    if (r > 0.5) return 0.0;
+    float off = r - (0.04 + 0.38 * age);
+    float wave = exp(-sq(off / 0.050)) * sin(off * 75.0) + 0.6 * exp(-sq((r - 0.20 * age) / 0.030)) * sin((r - 0.20 * age) * 100.0);
+    return wave * sq(1.0 - age) * (0.3 + 0.7 * d.y / max(r, 0.01)) * (1.0 - smoothstep(0.40, 0.50, r));
+}
+
+float wet_rings(vec2 px, float dy) {
+    float w = f.screen.x;
+    float share = 0.75 * RAIN;
+    // Perspective: rows pack together towards the wall.
+    float far = sqrt(max(dy, 0.0) / w) * 5.0;
+    return ripples(vec2(px.x / (w * 0.20), far * 3.2), 5.0, share) + ripples(vec2(px.x / (w * 0.115) + 0.37, far * 5.3 + 0.5), 17.0, share)
+        + 0.8 * ripples(vec2(px.x / (w * 0.065) + 0.71, far * 7.9 + 0.2), 29.0, share * 0.8);
+}
+
+// The figures in the water: their glass and what is in it, upside down, longer than they stand, broken sideways into
+// short strokes by the moving surface.
+mediump vec3 wet_mirror(mediump vec3 c, vec2 px, float floor_y, float tilt) {
+    float u = UNIT, w = f.screen.x, dy = px.y - floor_y;
+    float rough = 0.35 + dy / (u * 45.0);
+    float a = noise(vec2(px.x / (u * 13.0), dy / (u * 1.5) - WET_CLOCK * 1.1));
+    float b = noise(vec2(px.x / (u * 4.0), dy / (u * 0.9) + WET_CLOCK * 1.7));
+    vec2 m = vec2(px.x + ((a - 0.5) * 6.0 + (b - 0.5) * 2.5) * u * min(rough, 2.2), floor_y - dy * 0.68 - u * 1.0 + tilt * u * 7.0);
+    int i;
+    float d = glass_near(m, u * 8.0, i);
+    float fade = 1.0 - smoothstep(f.screen.y * 0.06, f.screen.y * 0.27, dy);
+    // Gaps where the stone stands out of the water, more of them the further from the foot.
+    float patch_ = smoothstep(0.30, 0.55, noise(vec2(px.x / (u * 30.0) + 7.0, dy / (u * 5.0))));
+    float held = mix(1.0, 0.25 + 0.75 * patch_, smoothstep(0.0, u * 30.0, dy)) * fade * (0.75 + 0.5 * a);
+    float ins = 1.0 - smoothstep(-u, u * 1.5, d);
+    if (ins > 0.0) {
+        int now, before;
+        float k, here;
+        glyphs(i, now, before, k, here);
+        vec4 at = digit_place(i);
+        Glass g = now <= 9 && d < u * 1.5 ? shape(now, (m - at.xy) / at.zw + CELL * 0.5, at.zw) : NOTHING;
+        float wet = smoothstep(-u, u, m.y - level_of(i)) * smoothstep(0.3, 2.0, g.depth);
+        mediump vec3 image = window_tone() * (g.window * 0.26 + g.rim * 0.34 + 0.010);
+        image += mix(RED * 0.20, RED_HOT * 0.36, exp(-g.depth * 0.3)) * wet * (1.0 + PULSE) + RED_HOT * g.rim * 0.35 * wet;
+        c = mix(c, image, ins * held * 0.92);
+    }
+    // The bright rim of each figure, drawn out in the water below it.
+    c += mix(window_tone() * 0.26, RED_HOT * 0.40, step(level_of(i), m.y)) * bump(d, -u * 2.0, u * 1.6) * held * (0.4 + 1.2 * b * b);
+    return c;
+}
+
 mediump vec3 floor_at(vec2 px) {
     float u = UNIT, w = f.screen.x, h = f.screen.y;
     float floor_y = floor_now();
@@ -117,26 +188,28 @@ mediump vec3 floor_at(vec2 px) {
     c += vec3(0.035, 0.012, 0.004) * NIGHT * exp(-sq(px.x / w - 0.9) * 8.0 - far * far);
     // Where stone meets wall the light lies along it.
     c += window_tone() * 0.034 * exp(-dy / (w * 0.10) - sq((px.x / w - 0.22) / 0.55)) * (1.0 - 0.5 * NIGHT);
-    float reach = h * (0.14 + 0.05 * RAIN);
+    float reach = h * (0.14 + 0.14 * RAIN);
     if (there <= 0.0 || dy > reach) return c;
     float fade = 1.0 - dy / reach;
     int i;
+    float tilt = 0.0;
+    if (RAIN > 0.0) tilt = wet_rings(px, dy);
     if (vessel_share() < 0.5) {
+        mediump vec3 dry = c;
         // The mirror image: polished stone holds it, blurring, for a seventh of the window; wet, for longer.
         vec2 m = vec2(px.x + (noise(px * vec2(0.02, 0.09)) - 0.5) * dy * 0.08, floor_y - dy * (1.0 - 0.2 * RAIN) - u * 1.0);
-        float blur = 1.5 + dy * (0.08 - 0.03 * RAIN);
-        // A wet floor breaks the image sideways.
-        if (RAIN > 0.0) m.x += RAIN * (noise(vec2(px.x / (u * 9.0), px.y / (u * 1.4) + WET_CLOCK * 0.8)) - 0.5) * u * 4.0;
+        float blur = 1.5 + dy * 0.08;
         float d = glass_near(m, 4.0 * (blur + u), i);
         float ins = 1.0 - smoothstep(-blur, blur, d);
         float wet = smoothstep(-blur, blur, m.y - level_of(i));
         float edge = bump(d, -u * 1.5, blur + u);
         mediump vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.34, wet) * (1.0 + 0.9 * PULSE * wet);
         float shown = sq(fade);
-        if (RAIN > 0.0) shown = mix(shown, fade * 0.75, RAIN * (1.0 - smoothstep(u * 20.0, u * 110.0, dy)));
-        shown *= 1.0 - 0.55 * f.tune.a * smoothstep(u * 4.0, u * 40.0, dy);
+        shown *= 1.0 - 0.72 * PLAY * smoothstep(u * 4.0, u * 40.0, dy);
         c = mix(c, image, ins * shown * 0.9);
-        c += mix(window_tone() * 0.20, RED_HOT * 0.30, wet) * edge * shown * (1.0 + 1.0 * RAIN);
+        c += mix(window_tone() * 0.20, RED_HOT * 0.30, wet) * edge * shown;
+        // Rain lays water on the stone, and the dry mirror gives way to it.
+        if (RAIN > 0.0) c = mix(c, wet_mirror(dry, px, floor_y, tilt) * (1.0 - (0.80 + 0.17 * PLAY) * smoothstep(f.screen.x * 0.04, f.screen.x * 0.18, dy)), smoothstep(0.0, 0.5, RAIN));
     }
     // Where the glass stands, and whether there is liquid low in it.
     float stand = glass_near(vec2(px.x, floor_y - u * 2.0), u * 9.0, i);
@@ -161,19 +234,6 @@ mediump vec3 floor_at(vec2 px) {
     return c;
 }
 
-// Rain striking the wet floor: flat rings that open and go, smaller and closer further back.
-float rings(vec2 at, float seed) {
-    float n = floor(at.y);
-    at.x += hash(vec2(n, seed)) * 7.0;
-    vec2 cell = floor(at);
-    float h = hash(cell + seed);
-    float age = fract(WET_CLOCK * (0.55 + 0.4 * h) + h * 9.0);
-    vec2 d = fract(at) - 0.5 - (vec2(fract(h * 13.0), fract(h * 29.0)) - 0.5) * 0.25;
-    d.x *= 1.25;
-    float r = length(d);
-    return (bump(r, 0.06 + 0.30 * age, 0.022) + 0.5 * bump(r, 0.02 + 0.18 * age, 0.018)) * sq(1.0 - age) * step(0.62, h);
-}
-
 // What the weather and the music leave on the floor, all the way down to the foot of the window.
 mediump vec3 floor_air(mediump vec3 c, vec2 px) {
     float u = UNIT, w = f.screen.x, floor_y = floor_now();
@@ -181,13 +241,32 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
     float there = f.own[10].z * (1.0 - sunk());
     // Words stand further down: what lies there is kept low.
     float words = 1.0 - 0.65 * smoothstep(w * 0.10, w * 0.32, dy);
+    // Rain and music together make the brightest water: it goes darker still under the words.
+    if (PLAY * RAIN > 0.0) words *= 1.0 - 0.75 * PLAY * RAIN * smoothstep(w * 0.06, w * 0.22, dy);
     if (RAIN > 0.0) {
         mediump vec3 tone = window_tone();
-        float gloss = noise(vec2(px.x / (u * 2.4), dy / (u * 34.0) + 3.0));
-        c += RAIN * tone * (0.004 + 0.055 * pow(gloss, 4.0)) * exp(-dy / (w * 0.34)) * words;
-        float near = 1.0 / (0.55 + dy / (w * 0.45));
-        float ring = rings(vec2(px.x / (w * 0.22), dy / (w * 0.060)), 5.0) + rings(vec2(px.x / (w * 0.13), dy / (w * 0.036) + 0.4), 17.0) * min(near, 1.0);
-        c += RAIN * mix(tone, RED_HOT, 0.18 * there) * ring * 0.20 * words;
+        // The window's light lying long in the water, from the upper left, in short broken strokes.
+        float stroke = noise(vec2(px.x / (u * 9.0), dy / (u * 1.2) - WET_CLOCK * 0.9));
+        float column = noise(vec2(px.x / (u * 6.0) + 3.0, dy / (u * 60.0)));
+        float window = 0.25 + exp(-sq((px.x / w - 0.20) / 0.26));
+        c += RAIN * tone * window * (0.002 + 0.085 * pow(column, 3.0) * smoothstep(0.35, 0.85, stroke)) * exp(-dy / (w * 0.42)) * words;
+        // The rings: the near side of each swell takes the window's light, the far side the dark.
+        float tilt = wet_rings(px, dy);
+        mediump vec3 lit = mix(tone, RED_HOT, 0.45 * there * exp(-dy / (w * 0.20)) * bump(px.x / w, 0.5, 0.45));
+        c *= 1.0 - 0.6 * clamp(-tilt, 0.0, 1.0) * RAIN;
+        c += lit * clamp(tilt, 0.0, 1.0) * (0.20 + 0.34 * window) * words * RAIN * smoothstep(0.0, u * 3.0, dy);
+        // A drop's little splash, here and there, a fleck of light.
+        vec2 q = vec2(px.x, dy * 3.0) / (u * 14.0);
+        float hs = hash(floor(q) + floor(WET_CLOCK * 5.0 + hash(floor(q)) * 5.0));
+        c += lit * step(0.965, hs) * (1.0 - smoothstep(0.05, 0.14, length((fract(q) - 0.5) * vec2(1.6, 1.0)))) * 0.30 * words * RAIN * exp(-dy / (w * 0.35));
+        if (f.pet.w > 0.0) {
+            // The pet in the water, broken as the figures are.
+            float tall = f.pet.y * f.screen.y;
+            float sway = (noise(vec2(px.x / (u * 5.0), dy / (u * 1.4) - WET_CLOCK)) - 0.5) * u * 7.0;
+            vec2 p = vec2(px.x + sway - f.screen.x * f.counts.w, px.y - f.pet.x * f.screen.y) / tall;
+            float body = (1.0 - smoothstep(0.7, 1.1, length(vec2(p.x / 0.46, (p.y - 0.55) / 0.55)))) * step(0.0, p.y);
+            c = mix(c, RED_ * 0.22, body * f.pet.w * RAIN * 0.85 * (1.0 - smoothstep(0.3, 1.2, p.y)));
+        }
     }
     if (SNOW > 0.0) {
         // It has settled: thick against the foot of the glass, thinning in drifts towards the front.
@@ -196,11 +275,19 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
         mediump vec3 white = vec3(0.120, 0.150, 0.215) * (1.0 - 0.45 * NIGHT) * (0.85 + 0.3 * drift);
         c = mix(c, white + RED * 0.05 * there * exp(-dy / (u * 9.0)), lie * words * smoothstep(0.0, u * 1.5, dy + u));
     }
-    if (f.tune.a > 0.0 && there > 0.0) {
-        // Light thrown through the liquid, fanning out over the stone and turning slowly.
-        float turn = atan(px.x - w * 0.5, dy + w * 0.30);
-        float ray = noise(vec2(turn * 17.0 + sin(SWELL * 0.5) * 1.3, 1.0)) * 0.7 + 0.3 * noise(vec2(turn * 47.0 - SWELL * 0.3, dy / (u * 30.0)));
-        c += f.tune.rgb * f.tune.a * there * pow(ray, 4.0) * 0.36 * exp(-dy / (w * 0.20)) * smoothstep(0.0, u * 6.0, dy) * words;
+    if (PLAY > 0.0 && there > 0.0) {
+        // Caustics: the light bent through the moving liquid lies on the stone in long bright folds, spreading
+        // towards the front.
+        float turn = SWELL * (1.0 - f.counts.z);
+        float spread = 1.0 + dy / (w * 0.16);
+        vec2 q = vec2((px.x - w * 0.5) / spread / (u * 15.0), dy / (u * 6.5) / sqrt(spread));
+        q.x -= q.y * 0.55;
+        q += 0.8 * vec2(sin(q.y * 0.9 + turn), sin(q.x * 0.7 - turn));
+        float a = max(1.0 - abs(sin(q.y * 1.5 + sin(q.x * 1.1 + turn) * 1.6)) * 1.5, 0.0);
+        float b = max(1.0 - abs(sin(q.x * 0.9 + q.y * 0.6 + sin(q.y * 1.3 - turn) + 2.0)) * 1.7, 0.0);
+        float light = a * a * (0.35 + 0.65 * b) + 0.45 * b * b * a;
+        float reach = exp(-dy / (w * 0.17)) * smoothstep(0.0, u * 5.0, dy) * exp(-sq((px.x / w - 0.5) / 0.55));
+        c += vec3(1.0, 0.27, 0.012) * PLAY * there * (light * 0.34 + 0.014) * (1.0 - 0.4 * RAIN) * reach * words;
     }
     if (FOG > 0.0) c = mix(c, window_tone() * mix(0.040, 0.016, NIGHT), FOG * exp(-dy / (w * 0.14)) * (0.5 + 0.5 * noise(vec2(px.x / (u * 30.0) + f.screen.z * 0.05, dy / (u * 12.0)))));
     if (SUN > 0.0) {
@@ -238,7 +325,7 @@ void main() {
         float s = glass_near(px - vec2(u * 9.0, u * 6.0), u * 8.0, i);
         c *= 1.0 - 0.45 * (1.0 - smoothstep(-u * 5.0, u * 8.0, s)) * there * (1.0 - sh);
     }
-    if ((RAIN > 0.0 || SNOW > 0.0 || FOG > 0.0 || SUN > 0.0 || f.tune.a > 0.0) && floored > 0.0 && px.y > floor_y - u)
+    if ((RAIN > 0.0 || SNOW > 0.0 || FOG > 0.0 || SUN > 0.0 || PLAY > 0.0) && floored > 0.0 && px.y > floor_y - u)
         c = mix(c, floor_air(c, px), floored);
     c = pet_light_on_floor(c, px);
     // What a mark stands on: a dark line, and its red thrown down.

@@ -8,6 +8,8 @@ mediump vec3 behind(vec2 px) { return unpack_light(textureLod(earlier, px / f.sc
 
 // The liquid at `px`, in a vessel whose surface is at `level` there: `deep` half the air inside (texels), `lower` how
 // much the wall is under this place, `u` pixels a texel. Returns its colour and how much of the pixel it takes.
+// Set while a small vessel is filled: too small for folds of light or a second wave.
+float ball = 0.0;
 vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u, float pulse, float wall) {
     // Seen from a little above, the surface is a thin ellipse as wide as the air is deep; it climbs the wall a little.
     float ys = level - 2.2 * u * exp(-deep * 0.45);
@@ -27,16 +29,24 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     c += RED * 0.75 * sq(smoothstep(0.45, 1.0, height)) * (0.35 + 0.65 * sqrt(thin));
     c += RED_HOT * exp(-deep * 0.55) * (0.30 + 0.45 * height);
     c += RED_HOT * bump(deep, 3.2, 1.1) * (0.06 + 0.30 * sq(height));
-    if (PLAY > 0.0) {
-        // Folds of brighter liquid turning over slowly in it.
-        float x = px.x / (u * 21.0), turn = SWELL;
-        float fold = height * 8.0 + 2.1 * sin(x + turn) + 1.1 * sin(x * 2.3 - turn * 2.0 + height * 5.0);
-        float wave = 0.5 + 0.5 * sin(fold), some = 0.35 + 0.65 * sin(x * 0.7 - turn) * sin(x * 0.7 - turn);
-        float silk = pow(wave, 6.0) * some, thread = pow(wave, 40.0) * some;
-        // The body goes deep between the folds, so they shine.
-        c *= 1.0 - 0.55 * PLAY * (1.0 - silk);
-        mediump vec3 hot = mix(RED_HOT, vec3(1.0, 0.85, 0.65) * max(RED_HOT.r, max(RED_HOT.g, RED_HOT.b)), 0.45);
-        c += (RED_HOT * silk * 0.65 + hot * thread * 0.8) * PLAY * (1.0 - 0.3 * height);
+    // Under a rain sky the wine stands darker.
+    if (RAIN > 0.0) c *= 1.0 - 0.24 * RAIN * tuned;
+    float warm = PLAY * tuned;
+    if (warm > 0.0) {
+        // Lit from within: deep amber, brightest under the surface and along the walls, and broad soft ribbons of
+        // light that lie with the waves and roll over slowly.
+        float x = px.x / u, s = below / u, turn = SWELL * (1.0 - f.counts.z);
+        float a = s - 17.0 - 9.0 * sin(x / 19.0 + turn) - 5.0 * sin(x / 8.5 - 2.0 * turn);
+        float b = s - 46.0 - 14.0 * sin(x / 27.0 - turn + 2.0) - 4.0 * sin(x / 11.0 + turn);
+        float ribbon = exp(-sq(a / (a > 0.0 ? 11.0 : 2.6))) + 0.7 * exp(-sq(b / (b > 0.0 ? 16.0 : 4.0)));
+        float thread = exp(-sq((a + 0.6) / 1.0)) + 0.6 * exp(-sq((b + 0.8) / 1.3));
+        float crest = exp(-max(s, 0.0) / 5.0);
+        mediump vec3 amber = mix(vec3(0.026, 0.0028, 0.0001), vec3(0.165, 0.022, 0.0004), thin);
+        ribbon *= 1.0 - ball;
+        thread *= 1.0 - ball;
+        amber += AMBER * (0.52 * ribbon + 0.60 * crest + 0.55 * lower * (0.25 + 0.75 * thin));
+        amber += vec3(1.0, 0.55, 0.12) * (0.62 * thread * (1.0 - 0.7 * height) + 0.55 * exp(-deep * 0.7) + 0.16 * bump(deep, 3.2, 1.1));
+        c = mix(c, amber, warm);
     }
     c *= breath;
     c += vec3(0.6, 0.02, 0.02) * wall * 0.35 * thin;
@@ -59,6 +69,17 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
     float fine = max(u * 0.34, 0.8);
     c += (RED_HOT * 0.90 + window_tone() * 0.14) * bump(below, half_e, fine) * (0.75 + 0.45 * exp(-deep * 0.2));
     c += (RED_HOT * 0.42 + window_tone() * 0.04) * bump(below, -half_e, fine * 0.8);
+    if (warm > 0.0 && ball < 0.5) {
+        // The far side of the same wave, seen through the glass above the near one: a thin sheet with a lit edge.
+        float x = px.x / u;
+        float lift = u * MOTION * max(10.0 * sin(x / 23.0 + SWELL + 2.2) + 4.0 * sin(x / 10.0 - 2.0 * SWELL), 0.0);
+        float back = smoothstep(-0.8, 0.8, below + lift) * inside * (1.0 - wet) * smoothstep(0.5, u * 1.5, lift);
+        if (back > 0.0) {
+            mediump vec3 film = AMBER * (0.09 + 0.95 * exp(-max(below + lift, 0.0) / (u * 2.0)));
+            float share = back * 0.8 * warm;
+            return vec4(mix(c, film, share / max(wet + share, 1e-3)), wet + share);
+        }
+    }
     return vec4(c, wet);
 }
 
@@ -66,7 +87,8 @@ vec4 liquid(vec2 px, float level, float deep, float lower, float height, float u
 float surface(float level, float centre, float x, float u) {
     // Music: two standing waves, their nodes still, swelling and sinking. Wind: a quick ripple.
     float a = (x - centre) / u;
-    if (PLAY > 0.0) level += PLAY * u * (9.5 * sin(a / 15.0 + 0.5) * cos(SWELL) + 4.5 * sin(a / 6.5 - 1.0) * cos(2.0 * SWELL + 1.3));
+    // One slow heavy wave runs through all the figures, with a shorter one against it.
+    if (MOTION > 0.0) level += MOTION * u * (15.0 * sin(x / (u * 22.0) - SWELL) + 5.5 * sin(x / (u * 11.5) + 2.0 * SWELL + 1.3) * sin(a / 30.0 + SWELL));
     if (WIND > 0.0) level += WIND * u * 0.9 * sin(a / 4.0 - f.screen.z * 3.0);
     return level + f.own[5].x * (x - centre)
         + f.own[5].y * (sin(x / (u * 22.0) + f.own[5].z) * 0.7 + 0.3 * sin(x / (u * 9.0) - f.own[5].z * 1.7));
@@ -92,40 +114,103 @@ float bubbles(vec2 px, float x, float ys, float u, float seed) {
 // How far from a cell's middle any digit's glass goes, atlas texels.
 const vec2 INK_REACH = vec2(57.0, 66.0);
 
-// Beads standing on the glass, one to a cell at most: x the light each gathers, y how much it darkens behind it.
-vec2 beads(vec2 px, float u, float size, float share) {
-    vec2 q = px / (u * size);
-    vec2 cell = floor(q);
-    float h = hash(cell + size);
-    if (h > share) return vec2(0.0);
-    vec2 d = q - cell - 0.5 - (vec2(fract(h * 37.0), fract(h * 91.0)) - 0.5) * 0.45;
-    d.y *= 0.85;
-    float r = 0.10 + 0.17 * fract(h * 53.0);
-    float l = length(d) / r;
-    if (l > 1.15) return vec2(0.0);
-    vec2 n = d / r;
-    // A drop turns the picture over: dark at its upper edge, bright low down, with one sharp glint.
-    float low = smoothstep(-0.15, 0.85, n.y) * (1.0 - smoothstep(0.6, 1.05, l));
-    float glint = 1.0 - smoothstep(0.06, 0.34, length(n - vec2(-0.32, -0.42)));
-    float rim = smoothstep(0.55, 0.95, l) * (1.0 - smoothstep(0.95, 1.15, l));
-    return vec2(low * 0.65 + glint * 1.4 + rim * 0.20 * step(n.y, 0.0), rim * step(n.y, 0.3) + 0.25 * (1.0 - smoothstep(0.4, 1.0, l)) * (1.0 - low));
+// Water on the glass. `bend`: where this pixel looks instead, pixels; `dark`: the rim that turns light away;
+// `light`: what a drop gathers, low down and in one glint; `cover`: how much is water.
+struct Water { vec2 bend; float dark, light, cover; };
+
+// One drop, `d` from its middle in its own half width. It turns over what is behind it: a dark rim above, the light
+// gathered in a crescent below, a sharp glint of the window up and to the left, its shadow just under it.
+void drop(vec2 d, float r, float share, inout Water w) {
+    float l = length(d);
+    if (l > 1.6 || share <= 0.0) return;
+    float soft = 1.3 / r;
+    float in_ = 1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, l);
+    float rim = smoothstep(0.50, 1.0, l) * in_;
+    float low = smoothstep(0.05, 0.75, d.y) * (1.0 - smoothstep(0.68, 0.98, l));
+    float glint = 1.0 - smoothstep(0.08, 0.20 + soft * 0.5, length(d - vec2(-0.34, -0.44)));
+    float shade = smoothstep(0.95, 1.1, l) * (1.0 - smoothstep(1.1, 1.6, l)) * smoothstep(0.1, 0.8, d.y);
+    w.bend -= d * r * 1.7 * in_ * share;
+    w.dark = max(w.dark, (rim * (0.75 - 0.35 * d.y) + shade * 0.6) * share);
+    w.light += (low * 0.75 + glint * 1.9 + rim * smoothstep(0.55, 1.0, d.y) * 0.5) * share;
+    w.cover = max(w.cover, in_ * share);
 }
 
-// Water on the glass itself.
-mediump vec3 wet_glass(mediump vec3 col, vec2 px, float u, float ink) {
-    vec2 b = beads(px, u, 6.5, 0.55 * RAIN) + beads(px + 17.0, u, 3.4, 0.45 * RAIN);
-    // A few run: a head sliding down, its trail drying behind it.
-    float x = px.x / (u * 9.0) + noise(vec2(px.x / (u * 9.0), px.y / (u * 11.0))) * 0.5;
+// Standing beads, one to a cell at most, `cell` pixels wide; `share` of the cells hold one.
+void beads(vec2 px, float cell, float share, float seed, inout Water w) {
+    vec2 q = px / cell + seed;
+    vec2 id = floor(q);
+    float h = hash(id + seed);
+    // Each comes and goes as the rain does: the first stay longest.
+    float there = smoothstep(h, h + 0.08, share);
+    if (there <= 0.0) return;
+    float k = fract(h * 53.0);
+    float r = cell * (0.10 + 0.24 * k * k);
+    vec2 d = (q - id - 0.5) * cell - (vec2(fract(h * 37.0), fract(h * 91.0)) - 0.5) * (cell - 2.4 * r);
+    // Not round: heavier below, and never two alike.
+    d.x *= 1.0 + 0.30 * (fract(h * 17.0) - 0.4) + 0.10 * d.y / r;
+    d.y *= 0.92 - 0.22 * fract(h * 29.0) * k;
+    drop(d / r, r, there, w);
+}
+
+Water water_on(vec2 px, float u) {
+    Water w = Water(vec2(0.0), 0.0, 0.0, 0.0);
+    float top = f.own[8].y - f.own[8].w, tall = 2.0 * f.own[8].w;
+    // A few run down, stopping and starting, along a crooked path they leave wet.
+    float wide = u * 14.0;
+    float x = px.x / wide;
     float n = floor(x), h = hash(vec2(n, 31.0));
-    float head = fract(WET_CLOCK * (0.035 + 0.07 * fract(h * 7.0)) + h) * 1.5 * f.screen.y - 0.2 * f.screen.y;
-    float across = (fract(x) - 0.5) * 9.0 + sin(px.y / (u * 7.0) + h * 40.0) * 0.45;
-    float up = (head - px.y) / u;
-    float trail = step(0.0, up) * exp(-up / 26.0) * bump(across, 0.0, 0.55) * step(0.35, h);
-    float drop = (1.0 - smoothstep(0.6, 1.25, length(vec2(across, up * 0.7)))) * step(0.35, h);
+    float wiped = 0.0;
+    float there = smoothstep(h, h + 0.1, 0.85 * RAIN);
+    if (there > 0.0) {
+        float t = fract(WET_CLOCK * (0.055 + 0.075 * fract(h * 7.0)) + h * 9.0);
+        t += 0.022 * sin(t * 75.0 + h * 30.0) + 0.010 * sin(t * 163.0);
+        float head = top - 0.15 * tall + t * 1.45 * tall;
+        float path = (fract(x) - 0.5) * wide - (fract(h * 13.0) - 0.5) * wide * 0.45
+            + u * (1.3 * sin(px.y / (u * 8.0) + h * 40.0) + 1.8 * (noise(vec2(px.y / (u * 5.0), n)) - 0.5));
+        float up = head - px.y;
+        float r = u * (1.9 + 0.9 * fract(h * 3.0));
+        drop(vec2(path, (px.y - head) * (up > 0.0 ? 0.55 : 0.85)) / r, r, there, w);
+        if (up > 0.0) {
+            float half_w = r * 0.42 * (0.65 + 0.6 * noise(vec2(px.y / (u * 2.6), n + 3.0)));
+            float old = exp(-up / (u * 55.0));
+            float a = path / half_w;
+            float in_ = (1.0 - smoothstep(0.65, 1.0, abs(a))) * old * there * smoothstep(0.0, r, up);
+            w.bend.x -= path * 2.2 * in_;
+            w.dark = max(w.dark, in_ * smoothstep(0.35, 0.95, a) * 0.75);
+            w.light += in_ * (bump(a, -0.55, 0.28) * 0.9 + 0.08);
+            w.cover = max(w.cover, in_);
+            wiped = in_;
+            // What it leaves behind: small beads along the path.
+            float step_ = u * 4.6, m = floor(px.y / step_), k = hash(vec2(n, m));
+            float rr = u * (0.35 + 0.75 * fract(k * 7.0));
+            if (k > 0.45) drop(vec2(path - (k - 0.72) * u * 4.0, px.y - (m + 0.5) * step_) / rr, rr, old * there, w);
+        }
+    }
+    if (wiped < 0.3) {
+        beads(px, u * 10.5, 0.42 * RAIN, 3.0, w);
+        beads(px, u * 5.2, 0.55 * RAIN, 11.0, w);
+        beads(px, u * 2.4, 0.50 * RAIN, 23.0, w);
+    }
+    return w;
+}
+
+// The water laid on the colour `col` that the glass shows there.
+mediump vec3 watered(mediump vec3 col, vec2 px, Water w, float ink) {
     mediump vec3 tone = window_tone();
-    col *= 1.0 - 0.45 * min(b.y, 1.0) * ink * RAIN;
-    col += tone * (b.x * 0.30 + trail * 0.13 + drop * 0.34) * ink * RAIN;
+    float side = 1.15 - 0.55 * smoothstep(0.05, 1.3, (px.x + px.y * 0.35) / f.screen.x);
+    col *= 1.0 - 0.68 * min(w.dark, 1.0) * ink;
+    // A drop gathers what is behind it, the red of the liquid with it.
+    col += (col * 0.9 * w.cover + tone * w.light * 0.42 * side) * ink;
     return col;
+}
+
+// Light bent through moving liquid: a soft net of bright lines.
+float caustic(vec2 p, float t) {
+    p += 0.7 * vec2(sin(p.y * 1.3 + t), sin(p.x * 1.1 - t));
+    float a = sin(p.x * 1.9 + sin(p.y * 1.4 + t));
+    float b = sin(p.y * 2.3 + sin(p.x * 1.7 - 2.0 * t) + 1.7);
+    float line = max(1.0 - abs(a + b) * 1.1, 0.0);
+    return line * line * line;
 }
 
 // What the glass `g` does to the picture `c`, holding `wine`.
@@ -144,15 +229,21 @@ mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back
     // Soft at their brightest, and rosy.
     float shone = g.window / (1.0 + 0.45 * g.window) * 1.12, lined = g.rim / (1.0 + 0.45 * g.rim) * 1.12;
     mediump vec3 shine_wet = vec3(0.62, 0.16, 0.12), line_wet = vec3(0.75, 0.07, 0.05);
-    if (f.tune.a * tuned > 0.0) {
-        shine_wet = mix(shine_wet, f.tune.rgb * 0.75 + 0.08, f.tune.a * tuned);
-        line_wet = mix(line_wet, f.tune.rgb * 0.85, f.tune.a * tuned);
+    float warm = PLAY * tuned;
+    if (warm > 0.0) {
+        shine_wet = mix(shine_wet, vec3(1.0, 0.43, 0.07), warm);
+        line_wet = mix(line_wet, vec3(0.95, 0.27, 0.012), warm);
     }
     col += mix(tone, vec3(1.0), 0.20) * shone * mix(1.0, 0.55, CLOUD) * mix(vec3(1.08, 0.86, 0.81), shine_wet, wet * 0.85) * side;
     col += tone * vec3(1.02, 0.83, 0.79) * side * lined * mix(vec3(0.82), line_wet, wet * 0.85);
     // Weather lifts the glass's own lines again, which a flat sky would otherwise lose.
     if (RAIN + SNOW > 0.0) col += tone * lined * (0.35 * RAIN + 0.30 * SNOW) * (1.0 - 0.6 * wet);
-    if (f.tune.a * tuned > 0.0) col += f.tune.rgb * (shone + lined) * 0.30 * f.tune.a * tuned;
+    if (warm > 0.0) {
+        // The liquid's light carried up through the walls: gold edges, and its caustics crossing the empty glass.
+        col += vec3(1.0, 0.36, 0.03) * (lined * 0.80 + shone * 0.30) * warm;
+        col += AMBER * (1.0 - g.through) * g.ink * 0.045 * warm;
+        col += vec3(1.0, 0.40, 0.06) * caustic(px / (UNIT * 17.0), SWELL * (1.0 - f.counts.z)) * g.ink * (0.07 + 0.30 * (1.0 - g.through)) * warm * (1.0 - wet);
+    }
     if (FOG > 0.0) {
         // Misted, most towards the foot, where a finger could write on it.
         float mist = FOG * g.ink * (0.35 + 0.65 * noise(px / (f.screen.x * 0.07))) * (0.30 + 0.70 * smoothstep(0.1, 0.6, px.y / f.screen.y));
@@ -161,12 +252,20 @@ mediump vec3 pane(mediump vec3 c, vec2 px, Glass g, vec4 wine, mediump vec3 back
     return col;
 }
 
-mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
+mediump vec3 digit_glass(vec2 at_px, int i, mediump vec3 c, Water rain, inout float inside) {
     int now, before;
     float k, here;
     glyphs(i, now, before, k, here);
     if (here <= 0.0) return c;
     vec4 at = digit_place(i);
+    // Water lies on the glass only: judged where this pixel is, not where the water makes it look.
+    if (RAIN > 0.0 && rain.cover + rain.dark + rain.light > 0.0) {
+        // Inside the drawn glass only, clear of its very edge.
+        float on = smoothstep(1.0, 3.0, shape(now, (at_px - at.xy) / at.zw + CELL * 0.5, at.zw).depth);
+        rain = Water(rain.bend * on, rain.dark * on, rain.light * on, rain.cover * on);
+    }
+    // Through water the glass is seen from somewhere else.
+    vec2 px = at_px + rain.bend;
     vec2 q = (px - at.xy) / at.zw + CELL * 0.5;
     // Only as far as the widest digit reaches: cells overlap their neighbours' by much more than the glass does.
     if (any(greaterThan(abs(q - CELL * 0.5), INK_REACH))) return c;
@@ -218,7 +317,13 @@ mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
         }
     }
     mediump vec3 col = pane(c, px, g, wine, back);
-    if (RAIN > 0.0) col = wet_glass(col, px, u, g.ink * (1.0 - smoothstep(0.25, 1.0, g.through * g.through * 0.6)));
+    if (RAIN > 0.0) {
+        float ink = clamp(g.ink * 1.6, 0.0, 1.0);
+        // A skin of water on the walls catches the window in broken upright lines.
+        float film = noise(vec2(px.x / (u * 1.7), px.y / (u * 26.0) - WET_CLOCK * 0.35));
+        col += window_tone() * pow(film, 5.0) * (0.04 + 0.30 * (1.0 - g.through)) * ink * RAIN;
+        col = watered(col, at_px, rain, ink);
+    }
     inside = max(inside, g.ink * here);
     return mix(c, col, here);
 }
@@ -237,11 +342,21 @@ mediump vec3 capsule_glass(vec2 px, vec4 m, mediump vec3 c, float fill, float pu
     if (fill >= 0.0 && g.depth > 0.2) {
         float level = m.y + m.w * (0.78 - 1.56 * fill);
         // A long shelf tips no further than a short vessel would.
-        level += clamp(surface(level, m.x, px.x, u) - level, -m.w * 0.22, m.w * 0.22) + waves * m.w * 0.09 * sin(px.x / (m.w * 0.75) + f.screen.z * 1.4 + m.y);
+        if (MOTION > 0.0) {
+            // The music's wave is far longer than the ball: one straight tilt, its height and slope at the middle.
+            float most = min(0.3, 0.2 * m.w / m.z);
+            float slope = (surface(level, m.x, m.x + m.w, u) - surface(level, m.x, m.x - m.w, u)) / (2.0 * m.w);
+            level += clamp(surface(level, m.x, m.x, u) - level, -m.w * 0.14, m.w * 0.14) + clamp(slope, -most, most) * (px.x - m.x);
+        } else {
+            level += clamp(surface(level, m.x, px.x, u) - level, -m.w * 0.22, m.w * 0.22);
+        }
+        level += waves * m.w * 0.09 * sin(px.x / (m.w * 0.75) + f.screen.z * 1.4 + m.y);
         float under = textureLod(baked, fields_uv(CAPSULE, q + vec2(0.0, 6.0)), 0.0).b * 255.0 / 16.0;
         float lower = clamp((g.depth - under) / max(g.depth, 1.0), 0.0, 1.0);
         float height = clamp((px.y - level) / max(m.y + m.w - level, 1.0), 0.0, 1.0);
+        ball = 1.0;
         wine = liquid(px, level, g.depth, lower, height, u, pulse, back.r);
+        ball = 0.0;
     }
     return mix(c, pane(c, px, g, wine, back), share);
 }
@@ -288,8 +403,10 @@ void main() {
     if (standing > 0.0) {
         float sharp = 1.0 - smoothstep(0.25, 0.75, sh);
         mediump vec3 d = c;
+        Water rain = Water(vec2(0.0), 0.0, 0.0, 0.0);
+        if (RAIN > 0.0 && sharp > 0.0 && all(lessThan(abs(px - f.own[8].xy), f.own[8].zw * 1.15))) rain = water_on(px, f.own[10].w);
         if (sharp > 0.0)
-            for (int i = 0; i < 4; i++) d = digit_glass(px, i, d, inside);
+            for (int i = 0; i < 4; i++) d = digit_glass(px, i, d, rain, inside);
         if (sharp < 1.0) {
             mediump vec3 soft = c;
             for (int i = 0; i < 4; i++) soft = sunk_digit(px, i, soft);

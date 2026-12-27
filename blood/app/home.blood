@@ -140,7 +140,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => next.home_strand.draw(c, mut v)
         .Cast => next.home_cast.draw(c, mut v)
         .World => next.home_world.draw(c, mut v)
-        .Voyage => next.home_voyage.draw(c, mut v)
+        .Voyage => if c.model.look.seat { next.home_voyage_seat.draw(c, mut v) } else { next.home_voyage.draw(c, mut v) }
         .Place => next.home_place.draw(c, mut v)
     }
     if staged { return }

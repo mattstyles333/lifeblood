@@ -45,6 +45,7 @@ internal class HubSnapshot(
     private val app: Context,
     private val healthSource: suspend (Boolean) -> JsonObject?,
     private val placeSource: () -> String? = { null },
+    private val placeChangedAtMs: () -> Long = { 0L },
 ) {
     private val statusTool = StatusTool(app)
     private val locationTool = LocationTool(app)
@@ -52,7 +53,7 @@ internal class HubSnapshot(
     private val notificationsTool = NotificationsTool(app)
     private val mediaTool = MediaTool(app)
 
-    suspend fun build(trigger: String, background: Boolean, nowMs: Long): JsonObject {
+    suspend fun build(trigger: String, background: Boolean, nowMs: Long, freshFix: Boolean): JsonObject {
         val body = LinkedHashMap<String, JsonElement>()
         body["at"] = JsonPrimitive(HubProtocol.iso(nowMs))
         body["trigger"] = JsonPrimitive(HubProtocol.trigger(trigger))
@@ -77,7 +78,8 @@ internal class HubSnapshot(
         placeSource()?.let { body["place"] = JsonPrimitive(it) }
 
         if (locationAllowed(background)) {
-            locationTool.call(EMPTY_ARGS).jsonObjectOrNull()?.let { loc ->
+            val reuseAgeS = if (freshFix) null else reuseAgeS(nowMs)
+            locationTool.readWithin(reuseAgeS).jsonObjectOrNull()?.let { loc ->
                 val lat = (loc["latitude"] as? JsonPrimitive)?.doubleOrNull
                 val lon = (loc["longitude"] as? JsonPrimitive)?.doubleOrNull
                 if (lat != null && lon != null) {
@@ -96,6 +98,13 @@ internal class HubSnapshot(
         healthSource(background)?.let { body["health"] = it }
         body["capabilities"] = capabilities(nowMs)
         return JsonObject(body)
+    }
+
+    /** Under 15 minutes, and not from before the place last changed (with slack for the fix that changed it). */
+    private fun reuseAgeS(nowMs: Long): Long {
+        val changed = placeChangedAtMs()
+        if (changed <= 0L) return REUSE_FIX_S
+        return minOf(REUSE_FIX_S, (nowMs - changed).coerceAtLeast(0L) / 1000L + CHANGE_FIX_SLACK_S)
     }
 
     /** The contract v2.3 snapshot part: switches, module states and every action with its needs. */
@@ -228,6 +237,8 @@ internal class HubSnapshot(
         val EMPTY_ARGS = JsonObject(emptyMap())
         val JSON = Json { ignoreUnknownKeys = true }
         const val MAX_CALENDAR = 10
+        const val REUSE_FIX_S = 15L * 60
+        const val CHANGE_FIX_SLACK_S = 2L * 60
         const val MAX_NOTIFICATIONS = 20
         const val MAX_CAPABILITY_ACTIONS = 100
         const val MAX_CAPABILITY_NEEDS = 8

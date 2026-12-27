@@ -78,6 +78,7 @@ internal class HubSync(
     private val tick: (String, Long) -> Unit,
     private val push: PushSetup,
     private val placeSource: () -> String? = { null },
+    private val placeChangedAtMs: () -> Long = { 0L },
     private val client: HubClient = HubClient(),
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
@@ -86,7 +87,7 @@ internal class HubSync(
     private val snapshot = HubSnapshot(app, { background ->
         val needsBackground = background || !foreground
         healthSource(needsBackground)?.takeIf { needsBackground || foreground }
-    }, placeSource)
+    }, placeSource, placeChangedAtMs)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Held by one sync, connect or disconnect at a time; the hand-over takes it to stop work. */
     internal val syncLock = Mutex()
@@ -129,6 +130,10 @@ internal class HubSync(
 
     @Volatile
     private var lastForegroundAtMs = 0L
+
+    /** The place in the last snapshot the hub accepted; unknown after a process start or a hub change. */
+    @Volatile
+    private var syncedPlace: Pair<String?, Boolean> = null to false
 
     /** Bumped on Disconnect: an in-flight sync started before it applies nothing afterwards. */
     @Volatile
@@ -211,7 +216,20 @@ internal class HubSync(
         val now = nowMs()
         eventsStore.enqueue(HubProtocol.phoneEvent(UUID.randomUUID().toString(), now, type, data))
         quoteTick.value = now
-        HubScheduler.enqueueNow(app, 0L, "place")
+        // A press, a text and a missed call go at once; the rest come in bursts and share one sync.
+        if (type in URGENT_EVENTS) HubScheduler.enqueueNow(app, 0L, "place") else HubScheduler.enqueueEvents(app)
+    }
+
+    /**
+     * Whether a sync for queued phone events has something to say: not when nothing is queued, nor when
+     * only place and line events are and the phone is back at the place the hub already has.
+     */
+    fun eventsNeedSync(): Boolean {
+        val pending = eventsStore.pending(Int.MAX_VALUE)
+        if (pending.isEmpty()) return false
+        val (place, known) = syncedPlace
+        if (!known || place != placeSource()) return true
+        return pending.any { (it["type"] as? JsonPrimitive)?.content !in setOf("place", "line_state") }
     }
 
     /** When Opagent comes to the front: one expedited sync, at most once every two minutes. */
@@ -225,7 +243,8 @@ internal class HubSync(
     private fun maybeEnqueueForeground() {
         val now = nowMs()
         val delta = now - lastForegroundAtMs
-        if (delta in 0 until FOREGROUND_GAP_MS) return
+        val gap = if (eventsStore.count() > 0) FOREGROUND_GAP_MS else IDLE_FOREGROUND_GAP_MS
+        if (delta in 0 until gap) return
         lastForegroundAtMs = now
         HubScheduler.enqueueNow(app, 0L, "unlock")
     }
@@ -394,6 +413,7 @@ internal class HubSync(
         forgetting = mine
         generation++
         configured = false
+        syncedPlace = null to false
         lastForegroundAtMs = 0L
         stopQuoteTicker()
         HubScheduler.cancel(app)
@@ -536,7 +556,7 @@ internal class HubSync(
     suspend fun sync(trigger: String, background: Boolean): HubSyncOutcome {
         if (BuildConfig.TRIAL) return HubSyncOutcome.NotConfigured
         val outcome = syncLock.withLock {
-            HubScheduler.onSyncStarted()
+            val pushAsked = HubScheduler.onSyncStarted()
             // Read before the pair: a Disconnect from here on makes this sync stale.
             val since = generation
             if (forgetting?.await() == false) return@withLock HubSyncOutcome.NotConfigured
@@ -553,6 +573,7 @@ internal class HubSync(
                 background = background,
                 fresh = false,
                 expectedGeneration = since,
+                pushAsked = pushAsked,
             )
         }
         // The lock is released: a `do` item that ran or resolved (or acks over budget) asks for one
@@ -573,6 +594,7 @@ internal class HubSync(
         fresh: Boolean,
         expectedGeneration: Long,
         connectAttempt: Long? = null,
+        pushAsked: Boolean = false,
     ): HubSyncOutcome {
         // Handed over or being copied: nothing is sent and nothing applied.
         if (!Handover.mayWork()) return HubSyncOutcome.NotConfigured
@@ -592,7 +614,10 @@ internal class HubSync(
             val version = runCatching { BuildConfig.VERSION_NAME }.getOrDefault("")
             destinationKey = HubProtocol.destinationKey(address)
             // An ack sync may omit the snapshot: the hub carries `capabilities` forward.
-            val currentSnapshot = if (trigger == "ack") null else snapshot.build(trigger, locationBackground, now)
+            // A push or a press asks for where the phone is now; other syncs may reuse a recent fix.
+            val freshFix = pushAsked || trigger == "push" || trigger == "manual"
+            val currentSnapshot =
+                if (trigger == "ack") null else snapshot.build(trigger, locationBackground, now, freshFix)
             val fields = withContext(Dispatchers.IO) {
                 buildMap<String, JsonElement> {
                     parts.eachPart { putAll(it.requestFields(fresh)) }
@@ -617,10 +642,12 @@ internal class HubSync(
                     pushToken = pushToken,
                 )
             var sentEvents = events
+            var sentSnapshot = currentSnapshot
             var request = buildRequest(currentSnapshot, sentEvents)
             // The 256 KB request limit counts acks and events as well as the snapshot: drop the
             // snapshot first, then keep only the oldest events that fit (the rest stay queued).
             if (!HubProtocol.requestSizeOk(request)) {
+                sentSnapshot = null
                 request = buildRequest(null, sentEvents)
             }
             while (!HubProtocol.requestSizeOk(request) && sentEvents.isNotEmpty()) {
@@ -655,6 +682,9 @@ internal class HubSync(
                         }
                     }
                     val outcome = applyResponse(parsed, sentEvents, now, trigger, fresh, pushToken)
+                    sentSnapshot?.let {
+                        syncedPlace = (it["place"] as? JsonPrimitive)?.content to true
+                    }
                     if (connectAttempt != null) {
                         if (!HubAttempt.isCurrent(connectAttempt)) return HubSyncOutcome.NotConfigured
                         try {
@@ -815,6 +845,8 @@ internal class HubSync(
 
     private companion object {
         const val FOREGROUND_GAP_MS = 2L * 60 * 1000
+        const val IDLE_FOREGROUND_GAP_MS = 5L * 60 * 1000
+        val URGENT_EVENTS = setOf("place_set", "sms", "call_missed")
         const val EVENT_SYNC_DELAY_MS = 10_000L
         const val MAX_EVENTS_PER_SYNC = 200
         const val MIN_TICK_MS = 250L
