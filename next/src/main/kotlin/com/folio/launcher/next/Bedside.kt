@@ -141,6 +141,9 @@ private val NONE = floatArrayOf(0f, 0f, 0f, 0f)
 /** A calm warm grey-brown, 6.6:1 on black. */
 private const val INK = 0xFFA38D6F.toInt()
 
+/** The lines under a framed picture: dimmer, so that the time in it stays the brightest thing. */
+private const val INK_UNDER = 0xFF75634E.toInt()
+
 /** The lines' size in sp, before the owner's font size, and a line's height in parts of it. */
 private const val WORDS_SP = 20f
 private const val LEADING = 1.6f
@@ -338,10 +341,12 @@ private class BedsideFace(context: Context, private val whole: Boolean) : View(c
         // A time that isn't in the picture, or has no picture to be in, is written.
         if (still == null || !timed(look)) {
             ink.typeface = face.numerals
+            ink.color = INK
             ink.textSize = short * if (look == Theme.WORLD) 0.11f else 0.17f
             canvas.drawText(say.time, left, height * at.timeY, ink)
         }
         ink.typeface = face.words
+        ink.color = if (still != null && look.scene in FRAMED) INK_UNDER else INK
         // Strand's words stand above the pet, the others below the picture.
         val bottom = height * if (!wide && look == Theme.STRAND) 0.49f else 0.93f
         // Lying, the row stands this far down or lower: under Cast's digits, or under a framed picture.
