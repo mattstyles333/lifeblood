@@ -93,7 +93,13 @@ pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, red
 needs { Host, Wall, ui.WindowHost } {
     let .Some(app) = std.hot.try_box_take<App>(handle) else { return 0 }
     defer { std.hot.box_put<App>(handle, move app) }
-    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    app.dispatch(handle, ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }, reduce_motion, text)
+}
+
+/// Everything one event does; `tools/ui_frames.py` calls it on a desk.
+fn App.dispatch(mut app: App, handle: u64, ev: ui.engine.HostEvent, reduce_motion: bool, text: [u8]) -> u32
+needs { Host, Wall, ui.WindowHost } {
+    let now_ns = ev.t_ns
     // No frame comes while nothing moves, so a press is timed by its own event: TalkBack's two taps are compared by it.
     // The 800 ms of a finger's hold run on a timer of the window's clock, which this leaves alone.
     app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, now_ns)
