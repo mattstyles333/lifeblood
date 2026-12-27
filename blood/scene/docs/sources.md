@@ -128,3 +128,8 @@ pictures in perspective and cuts the figures' streets from them.
 
 The lock and picker pictures are renders of the scene, so they carry the same photographs. The drawer's plates
 (`app/tools/drawer_plates.py city`) are our own models. The credit also ships in `next/src/main/assets/licences/nasa.txt`.
+
+## Honeycomb
+- Comb, honey, drip, bees and drawer plates: our own geometry and procedural materials, path traced in Blender
+  (`tools/hive_*.py`, `../app/tools/drawer_plates_themes.py`). No outside textures, models or pictures.
+- Reference photos of real comb and bees for judging only, not shipped or committed.

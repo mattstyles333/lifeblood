@@ -185,6 +185,12 @@ a stump). Wind and music move the flames; rain is left out, as the tray stands i
 Bake and pack: `blender -b --factory-startup -t 32 -P tools/candles_scene.py -- OUT`, then
 `python3 -P tools/candles_pack.py OUT` and `tools/shaders.sh candles`. `CANDLES_SAMPLES=14` bakes a quick rough one.
 
+`hive.blood`, kind 21 ("Honeycomb", not ready): the time as cells full of honey in a torn piece of wild comb, lit
+from behind. The art is path traced (`tools/hive_layout.py`, `hive_scene.py`, `hive_bee.py`, `hive_pack.py`,
+`host/hive_art.bin`). Only a watched change to the next minute drains and fills; on opening, waking or a jump the right
+time stands. Each agent at work is a bee on the comb, never on a figure; an ask is one red cell; the battery fills
+the outer cells. It rests at 20 frames a second. `own`: said at the top of `hive.blood`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
