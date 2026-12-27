@@ -114,6 +114,25 @@ priv fn no_clock(look: kit.Look, mut v: ui.View<Msg>, time: str) {
     }
 }
 
+/// The date as the page says it, with the ringer while it isn't ringing.
+priv fn dated(c: next.Ctx) -> str {
+    match c.model.home.ringer {
+        "vibrate" => "${c.model.line} · Vibrate"
+        "silent" => "${c.model.line} · Silent"
+        _ => c.model.line.clone()
+    }
+}
+
+/// How far down the clock and the date reach on a plain page with lines under them, for what has to fit below.
+pub fn foot<Msg>(c: next.Ctx, mut v: ui.View<Msg>) -> f32 {
+    let look = c.look
+    let wide = std.num.max<f32>(c.width - edge(look) - look.page_pad, 120.0)
+    let date = look.font(.Body)
+    let rows: f32 = if v.measure_text(dated(c), date) > wide { 2.0 } else { 1.0 }
+    let numbers = if c.counting { look.gap + look.font(.Meta).line_height } else { 0.0 }
+    c.top + TOP + face(look).line_height + rows * date.line_height + numbers + look.gap
+}
+
 pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let look = c.look
     let staged = match look.stage {
@@ -133,11 +152,7 @@ pub fn draw(_s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("words", ui.Box { w: .Fill, h: .Hug, pad: room }) { mut v =>
             // Silent dims the clock and the date; over the ground they stay readable at every hour.
             let silent = c.model.home.ringer == "silent"
-            let date = match c.model.home.ringer {
-                "vibrate" => "${c.model.line} · Vibrate"
-                "silent" => "${c.model.line} · Silent"
-                _ => c.model.line.clone()
-            }
+            let date = dated(c)
             if c.model.home.clock {
                 clock(mut v, look, c.model.clock, if silent { look.ink.with_alpha(0.72) } else { look.ink })
                 kit.text(mut v, look, "date", .Body, date, if silent { .Soft } else { .Ink })
