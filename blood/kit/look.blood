@@ -139,6 +139,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Ice => ice(theme_info(theme), day)
         .Deep => deep(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
+        .Window => window(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
 }
@@ -398,6 +399,31 @@ priv fn desert(of: ThemeRow, day: bool) -> Look {
     l.press_scale = 0.018
     l.grow = 0.0
     l.rise = 8.0
+    l
+}
+
+/// Wet glass at night: panels dark as the pane's unlit corner with a thin cold edge like standing water, pale words.
+/// Things give softly and stop at once, as a finger does on damp glass. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn window(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEEF1F4)
+    l.soft = rgb(0xA8B4C0)
+    l.live = l.ink
+    l.panel = if day { rgb(0x17212C, 0.97) } else { rgb(0x0B0F14, 0.97) }
+    l.edge = rgb(0xB8D0E4, 0.20)
+    l.corner_panel = 18.0
+    l.corner_control = 14.0
+    l.underline = 0.0
+    l.press = token(0.14, 0.0, 0.24, 0.0)
+    l.r#move = token(0.32, 0.0, 0.26, 0.0)
+    l.sheet = token(0.36, 0.0, 0.28, 0.0)
+    l.enter = token(0.36, 0.0, 0.24, 0.0)
+    l.exit = token(0.20, 0.0, 0.18, 0.0)
+    l.stagger_ms = 28.0
+    l.press_scale = 0.018
+    l.grow = 0.0
+    l.rise = 6.0
     l
 }
 

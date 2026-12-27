@@ -344,6 +344,40 @@ def jungle(m, layers):
         layers[k].append(m.revolve(f"moss{k}", m.slab(RADII[k] - 3, zt[k] + 1.2, 3.2, 1.6, inner=RADII[k] - 11, dome_wide=0.0), zt[k] + 1.2, moss, steps=1400, wave=tufted))
 
 
+def window(m, layers):
+    """Old dark window wood, worn and painted over, its rims rounded, with water standing on them in drops."""
+    import random
+
+    import bmesh
+    w = wood(m, "sash", (0.0012, 0.0011, 0.0010), (0.030, 0.022, 0.016))
+    water = m.principled("water", base=(0.80, 0.86, 0.92), rough=0.015, trans=1.0, ior=1.33, coat=0.5)
+    zt = heights()
+    plates(m, layers, [w] * 4, thick=14.0, bevel=5.5, dome=2.6, dome_wide=26.0)
+    rng = random.Random(9)
+    for k in range(4):
+        # the bead of the glazing just inside each rim
+        ring(m, layers[k], RADII[k] - 13, zt[k] + 1.6, 3.0, 3.0, w, round_=1.4)
+        a = 92.0
+        while a < 184.0:
+            big = rng.random() < 0.18
+            size = rng.uniform(3.4, 5.6) if big else rng.uniform(1.0, 2.8)
+            r = RADII[k] - rng.uniform(3.0, 11.0) - (rng.uniform(8.0, 30.0) if rng.random() < 0.2 else 0.0)
+            mesh = m.bpy.data.meshes.new("drop")
+            bm = bmesh.new()
+            bmesh.ops.create_icosphere(bm, subdivisions=4, radius=size * m.U)
+            bm.to_mesh(mesh)
+            bm.free()
+            mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+            mesh.materials.append(water)
+            ob = m.bpy.data.objects.new("drop", mesh)
+            turn = math.radians(a)
+            ob.location = (r * math.cos(turn) * m.U, r * math.sin(turn) * m.U, (zt[k] + size * 0.12) * m.U)
+            ob.scale = (1.0, 1.18 if big else 1.0, 0.55)
+            m.scene.collection.objects.link(ob)
+            layers[k].append(ob)
+            a += math.degrees((size * 2.0 + rng.uniform(1.0, 26.0)) / RADII[k])
+
+
 def lights(warm=1.0, warm_colour=WARM, ember=RED, red=1.0):
     """Gleams on the upper left, red toward the thumb's end, and a faint second line along each plate's side."""
     return [
@@ -390,6 +424,9 @@ THEMES = {
     "jungle": {"build": jungle, "lights": [(135, 40, 34, 14, (0.82, 0.95, 0.70), 8.0, False), (150, 30, 12, 10, (0.90, 1.0, 0.75), 16, True),
                                            (105, 55, 34, 16, (0.62, 0.85, 0.55), 2.4, False), (135, 80, 60, 10, (0.75, 0.85, 0.80), 0.4, False),
                                            (135, -30, 55, 10, (0.70, 0.90, 0.60), 1.0, False)], "gleam": (206, 238, 176)},
+    "window": {"build": window, "lights": [(137, 38, 30, 12, WARM, 6.0, False), (139, 33, 10, 8, WARM, 40, True), (100, 55, 34, 16, (0.70, 0.80, 0.95), 2.2, False),
+                                           (165, 32, 10, 9, (0.70, 0.80, 0.95), 14, True), (135, 80, 60, 10, (0.75, 0.82, 0.95), 0.4, False),
+                                           (135, -30, 55, 10, WARM, 1.0, False)], "gleam": (206, 222, 240)},
     "deep": {"build": deep, "lights": [(112, 58, 34, 14, (0.55, 0.74, 0.90), 7.0, True), (135, 40, 22, 12, (0.55, 0.74, 0.90), 9.0, True),
                                        (100, 75, 50, 10, (0.45, 0.66, 0.85), 0.9, False)], "gleam": (188, 218, 238)},
     "land": {"build": land, "lights": [(140, 38, 22, 14, (0.85, 0.90, 0.86), 12, True), (105, 50, 30, 18, (1.0, 0.72, 0.45), 2.6, False),
@@ -414,6 +451,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "desert": {"face": 0.22, "band": 10.0, "dim": 0.6, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
+                  "window": {"face": 0.3, "band": 16.0, "dim": 0.55, "hub": 0.3},
                   "deep": {"face": 0.4, "band": 14.0, "dim": 0.4, "hub": 0.3},
                   "clockwork": {"face": 0.2, "band": 17.0, "dim": 0.4, "hub": 0.3},
                   "inside": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3}}.items():

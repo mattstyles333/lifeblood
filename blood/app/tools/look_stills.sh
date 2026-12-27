@@ -61,6 +61,7 @@ if [ "${1:-}" = --lock ]; then
     shot world 5 0.55 0 0.882 "$floors" 0.696 0.068 1242x2691
     shot voyage 6 0.74 0 0.865 ""
     shot jungle 13 0.74 0 0.466 "" 0.855 0.058
+    shot window 9 0.917 0 0.478 "night=1" 0.83 0.042
     # Place themes by night, his feet and size as on Home. A clock box low down hangs Clockwork's and Desert's art clear
     # of the phone's clock; lock_still.py moves Inside and Deep down.
     shot clockwork 7 0.924 0 0.784 "night=1 clock=0.06,0.57,0.88,0.17" 0.838 0.059
@@ -81,7 +82,7 @@ done
 mkdir -p "$out"
 for look in ${looks:-signal land glass strand cast world voyage}; do
     # The hour each look is at its most itself.
-    case $look in strand | inside | deep) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
+    case $look in strand | inside | deep | window) hour=22 ;; clockwork) hour=22.17 ;; cast) hour=20.5 ;; signal) hour=22 ;; *) hour=17.7 ;; esac
     scene=$here/../../scene
     for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
     "$here/page_sheet.sh" "$look" home --hour "$hour" --slice "dock=$work/dock.json" --scene "$scene" -o "$work/$look.png" >/dev/null
