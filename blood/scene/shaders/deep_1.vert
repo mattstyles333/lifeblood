@@ -53,17 +53,18 @@ vec3 trail(float s) {
         - node(0);
 }
 
+// Three ribbons that leave the mouth together and trail in one stream, one over another, each swinging slowly: the
+// wave runs out along them, wider the further it has gone.
 vec3 arm_path(float k, float s) {
-    float phi = k * TAU / 4.0 + 0.7;
+    float phi = k * TAU / 3.0 + 0.7;
     vec3 out_ = out_at(phi);
     vec3 root = P + S * (A * 0.24 + out_ * 0.10);
-    float reach = 0.94 - 0.11 * k;
+    float reach = 0.98 - 0.13 * k;
+    float loose = smoothstep(0.05, 0.60, s);
     vec3 drift = vec3(sin(s * 6.0 - T * 0.85 + k * 2.1), cos(s * 5.0 - T * 0.72 + k * 1.3), sin(s * 4.0 + T * 0.55 + k * 3.0));
-    // They leave the mouth together and part on the way down, so there is black water between them.
-    float part_ = (k - 1.5) * smoothstep(0.08, 0.60, s);
-    return root + trail(s * reach) * 1.10 - A * S * 0.55 * s * (1.0 - s) + out_ * S * 0.40 * sin(min(s * 1.8, 1.0) * 1.5708) * (1.0 - 0.55 * s)
-        + vec3(-0.40, 1.05, 0.0) * S * part_ + drift * S * 0.22 * s
-        + vec3(0.25, 0.9, 0.0) * S * 0.38 * sin(s * 9.0 - T * 0.9 + k * 2.6) * smoothstep(0.12, 0.45, s);
+    float wave = sin(s * 10.0 - T * 0.95 + k * 1.7) + 0.35 * sin(s * 19.0 - T * 1.5 + k * 4.1);
+    return root + trail(s * reach) * 1.10 - A * S * 0.55 * s * (1.0 - s) + out_ * S * 0.22 * sin(min(s * 1.8, 1.0) * 1.5708) * (1.0 - 0.6 * s)
+        + vec3(-0.25, 0.95, 0.0) * S * ((k - 1.0) * 0.80 * loose + wave * 0.48 * loose) + drift * S * 0.16 * s;
 }
 
 vec3 ROOT;
@@ -113,7 +114,7 @@ void main() {
         // Across the arm on the screen; near the mouth, where the path may turn back, across the bell's trail.
         vec2 lie = normalize(mix(trail(0.3).xy, along.xy, smoothstep(0.05, 0.3, s)) + vec2(-1e-4, 0.0));
         vec3 side = vec3(-lie.y, lie.x, 0.0);
-        p = path + side * (v * 2.0 - 1.0) * S * (0.66 - 0.07 * which) * (1.0 + 0.04 * sin(s * 17.0 - T * 1.6 + which));
+        p = path + side * (v * 2.0 - 1.0) * S * (0.60 - 0.07 * which) * (1.0 + 0.04 * sin(s * 17.0 - T * 1.6 + which));
         n = vec3(0.0, 0.0, 1.0);
     } else {
         float s = u;

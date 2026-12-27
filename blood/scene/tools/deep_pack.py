@@ -25,7 +25,7 @@ for arm in range(4):
     a = a.reshape(256, 2, 1024, 2, 4).mean((1, 3))
     # Five bits of light and six of cover: nothing shows, and it packs to half.
     out = np.round(a * 255)
-    out[..., :3] = np.round(out[..., :3] / 6) * 6
+    out[..., :3] = np.round(out[..., :3] / 4) * 4
     out[..., 3] = np.round(out[..., 3] / 4) * 4
     tex[arm * 256:(arm + 1) * 256] = np.clip(out, 0, 255).astype(np.uint8)
     soft = Image.fromarray(tex[arm * 256:(arm + 1) * 256], 'RGBa').resize((256, 64), Image.BOX)

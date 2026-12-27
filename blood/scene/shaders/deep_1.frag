@@ -98,22 +98,22 @@ void main() {
         // says how much light each point lets through, how much the water gives it, and where the thick frill is.
         vec4 t4 = arm(int(which + 0.5), u, v);
         // By the mouth the arm is inside the bell, seen through jelly: out of focus.
-        float near_ = 0.58 * (1.0 - smoothstep(0.08, 0.30, u));
+        float near_ = 0.58 * (1.0 - smoothstep(0.06, 0.24, u));
         if (near_ > 0.0) t4 = mix(t4, arm_soft(int(which + 0.5), u, v), near_);
-        float dense = 1.0 - smoothstep(0.08, 0.62, u);
-        float root = exp(-u * 5.0);
-        vec3 tint = mix(vec3(0.80, 0.72, 0.94), vec3(1.0, 0.84, 0.70), dense);
-        tint = mix(tint, vec3(1.0, 0.64, 0.38), root);
+        // Warm orange-pink where the bell's light comes through, lilac further out, then into the dark.
+        float dense = 1.0 - smoothstep(0.05, 0.65, u);
+        float root = exp(-u * 4.0);
+        vec3 tint = mix(vec3(0.70, 0.62, 0.86), vec3(1.0, 0.74, 0.66), dense);
+        tint = mix(tint, vec3(1.0, 0.66, 0.38), root);
         vec3 baked_ = t4.rgb / max(t4.a, 1e-3);
-        float lamp = 0.85 + 0.55 * exp(-u * 2.4);
-        // Thin tissue still has a body of its own, so a curtain reads between its hems.
-        col = tint * (0.10 + 0.14 * dense) + baked_.r * tint * 1.05 * lamp + baked_.g * mix(vec3(0.34, 0.34, 0.50), vec3(0.50, 0.34, 0.28), dense) * 0.62
-            + baked_.b * mix(vec3(0.82, 0.78, 0.96), vec3(1.0, 0.87, 0.74), dense) * (0.55 - 0.30 * root) * lamp;
-        // Never brighter than its own cover: nothing here glows.
-        col = min(col, vec3(0.98));
+        col = tint * (0.07 + baked_.r * 1.45 * (1.0 + 0.45 * exp(-u * 3.0))) + baked_.g * vec3(0.55, 0.27, 0.13) * (0.25 + root)
+            + baked_.b * 0.16 * tint;
+        // Held to its own hue at the brightest: nothing here glows.
+        col *= min(1.0, 0.99 / max(max(col.r, col.g), max(col.b, 1e-3)));
+        col *= 1.0 - 0.35 * smoothstep(0.55, 1.0, u);
         shine = vec3(0.0);
-        float thick = 1.25 + 1.3 * dense;
-        alpha = (1.0 - pow(1.0 - min(t4.a, 0.995), thick)) * mix(0.90, 1.0, dense) * smoothstep(0.0, 0.17, u);
+        float thick = 1.15 + 0.7 * dense;
+        alpha = (1.0 - pow(1.0 - min(t4.a, 0.995), thick)) * smoothstep(0.0, 0.12, u);
     } else {
         float w = abs(v * 2.0 - 1.0);
         float thin = v_normal.x;
