@@ -30,8 +30,8 @@ priv fn feed(mut f: Frame, code: i32, data: str) {
 }
 
 priv fn desk_run() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    let wide: f32 = 360.0
-    let high: f32 = 780.0
+    let wide: f32 = if number("DESK_W") > 0.0 { number("DESK_W") } else { 360.0 }
+    let high: f32 = if number("DESK_H") > 0.0 { number("DESK_H") } else { 780.0 }
     let theme = theme_of(said("DESK_LOOK"))
     let hour = number("DESK_HOUR")
     let page = said("DESK_PAGE")

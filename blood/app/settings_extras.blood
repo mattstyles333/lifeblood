@@ -75,12 +75,13 @@ pub fn state(e: next.settings.Extras) -> str {
 
 pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
     let e = slice.extras
-    if ready(e, "bedside") { bedside(c, slice, mut v) }
+    // What changes Home first, then what has its own screen.
     if ready(e, "mech") { mech(c, e, mut v) }
-    if ready(e, "ambience") { ambience(c, e, mut v) }
     if ready(e, "away") { away(c, e, mut v) }
-    if ready(e, "feel") { feel(c, e, mut v) }
+    if ready(e, "ambience") { ambience(c, e, mut v) }
     if ready(e, "seasons") { seasons(c, e, mut v) }
+    if ready(e, "feel") { feel(c, e, mut v) }
+    if ready(e, "bedside") { bedside(c, slice, mut v) }
     if ready(e, "lock") { lock(s, c, e, mut v) }
     if ready(e, "voyage") { voyage(c, e, mut v) }
 }
@@ -148,7 +149,7 @@ priv fn choice(mut v: ui.View<Msg>, c: next.Ctx, key: str, label: str, names: [s
 priv fn bedside(c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Msg>) {
     let e = slice.extras
     section(mut v, c, "bedside") { mut v =>
-        kit.title_row(mut v, c.look, "Bedside", "A quiet clock by the bed while the phone charges.")
+        kit.title_row(mut v, c.look, "Bedside", "A dim clock by your bed while the phone charges.")
         if e.chosen {
             kit.text(mut v, c.look, "saver", .Body, "It is your phone's screen saver.")
             kit.wide_button(mut v, c.look, "open", "Screen saver settings", .Quiet, .Dream)
@@ -175,7 +176,7 @@ priv fn mech(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     let name = if has { "${pet.name}'s mech" } else { "The mech" }
     let who = if has { pet.name.clone() } else { "your pet" }
     section(mut v, c, "mech") { mut v =>
-        kit.title_switch(mut v, c.look, name, "When many agents work at once, $who climbs into a suit.", e.mech, .Set { key: "mech", value: "${!e.mech}" })
+        kit.title_switch(mut v, c.look, name, "When lots of agents are working, $who puts on a suit.", e.mech, .Set { key: "mech", value: "${!e.mech}" })
         if !has { kit.text(mut v, c.look, "none", .Meta, "You have no pet now. Choose one under Motion, clock and photo.", .Soft) }
         if e.mech { choice(mut v, c, "mechAt", "Suit up at", AGENT_NAMES, AGENTS, "${e.mech_at}") }
     }
@@ -183,14 +184,14 @@ priv fn mech(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
 
 priv fn away(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "away") { mut v =>
-        kit.title_switch(mut v, c.look, "While you were away", "Back after a break, Home shows what happened meanwhile.", e.away, .Set { key: "away", value: "${!e.away}" })
+        kit.title_switch(mut v, c.look, "While you were away", "After a break, Home shows what finished and what needs you.", e.away, .Set { key: "away", value: "${!e.away}" })
         if e.away { choice(mut v, c, "awayAfter", "After you've been away for", AWAY_NAMES, AWAYS, "${e.away_after}") }
     }
 }
 
 priv fn feel(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "feel") { mut v =>
-        kit.title_row(mut v, c.look, "Feel", "Each look answers your finger with its own touch.")
+        kit.title_row(mut v, c.look, "Feel", "A small buzz when you touch things, different in each look.")
         choice(mut v, c, "feel", "How much you feel it", FEEL_NAMES, FEELS, e.feel, e.feel != "off")
         if e.feel == "off" { kit.text(mut v, c.look, "still", .Meta, "No feel under your finger. A session that needs you still buzzes.", .Soft) }
     }
@@ -198,21 +199,21 @@ priv fn feel(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
 
 priv fn seasons(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "seasons") { mut v =>
-        kit.title_row(mut v, c.look, "Seasons and special days", "The looks change with the year and mark the days that matter.")
+        kit.title_row(mut v, c.look, "Seasons and special days", "Some looks change with the time of year.")
         v.col("shows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
             toggle(mut v, c, "seasons", "Seasons", "Spring, summer, autumn and winter.", e.seasons)
-            toggle(mut v, c, "specialDays", "Special days", "Holidays and the turn of the year.", e.special_days)
-            toggle(mut v, c, "birthdays", "Birthdays", "Signal and Glass turn warmer on a contact's birthday, with contacts access.", e.birthdays)
+            toggle(mut v, c, "specialDays", "Special days", "Some looks change for Halloween, Christmas and other days.", e.special_days)
+            toggle(mut v, c, "birthdays", "Birthdays", "Signal and Glass turn warmer on a contact's birthday. Needs access to contacts.", e.birthdays)
         }
     }
 }
 
 priv fn ambience(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "ambience") { mut v =>
-        kit.title_row(mut v, c.look, "Weather and music", "The scene changes with the weather outside and with what's playing.")
+        kit.title_row(mut v, c.look, "Weather and music", "The background follows the weather and your music.")
         v.col("shows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-            toggle(mut v, c, "weatherInScene", "Weather in the scene", "Rain, snow, fog, cloud and sun.", e.weather_in_scene)
-            toggle(mut v, c, "musicInScene", "Music in the scene", "The cover art's colour, moving slowly while it plays.", e.music_in_scene)
+            toggle(mut v, c, "weatherInScene", "Weather in the scene", "Shows rain, snow, fog, cloud and sun.", e.weather_in_scene)
+            toggle(mut v, c, "musicInScene", "Music in the scene", "Takes the colour of the album cover while music plays.", e.music_in_scene)
         }
     }
 }
@@ -220,7 +221,7 @@ priv fn ambience(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
 priv fn lock(s: State, c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "lock") { mut v =>
         let turn: Msg = if e.lock_screen { .Set { key: "lockScreen", value: "false" } } else if s.asking { .NoLock } else { .AskLock }
-        kit.title_switch(mut v, c.look, "Lock screen", "A still picture of your look. It replaces your own lock screen photo.", e.lock_screen, move turn)
+        kit.title_switch(mut v, c.look, "Lock screen", "Puts a picture of your look on the lock screen, in place of your photo.", e.lock_screen, move turn)
         if s.asking && !e.lock_screen {
             kit.confirm_block(mut v, c.look, "sure", "Replace your lock screen photo? Keep a copy of it if you want it back.", "Replace it", .Set { key: "lockScreen", value: "true" }, .NoLock)
         }
@@ -230,7 +231,7 @@ priv fn lock(s: State, c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>
 
 priv fn voyage(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "voyage") { mut v =>
-        kit.title_row(mut v, c.look, "Voyage", "A look set in space: the time in rock, your events as worlds.")
+        kit.title_row(mut v, c.look, "Voyage", "Choose what you see in the Voyage look.")
         choice(mut v, c, "voyageView", "Where you watch from", VIEW_NAMES, VIEWS, e.voyage_view)
     }
 }

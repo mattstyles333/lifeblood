@@ -277,7 +277,11 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let meant = std.num.max<f32>(at.y - BEAD * 0.5, 0.0)
         // Words first where the beads are next to him on the right.
         let before = !at.under && look.stage is .Cast
-        if fit(c, std.num.max<f32>(at.x, 0.0), wide, meant, tall, false) is .Some(f) {
+        // On Cast's floor there is nothing but the figures and the pet above the meant place: pushed up, the words would
+        // be on them, so they go beside the page marks instead.
+        let found = fit(c, std.num.max<f32>(at.x, 0.0), wide, meant, tall, false)
+        if found is .Some(f) { if look.stage is .Cast && f.top < meant - 4.0 { found = .None } }
+        if found is .Some(f) {
             group(mut v, look, said, f, std.num.max<f32>(at.x, 0.0), roll, wide, Shown { n, red_down, beads, label, font, before, under: at.under })
             return
         }

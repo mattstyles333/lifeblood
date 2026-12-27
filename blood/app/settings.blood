@@ -148,7 +148,7 @@ priv fn shown(s: State, g: Group) -> bool {
 }
 
 priv fn theme_name(c: next.Ctx) -> str {
-    if c.model.look.chosen == "auto" && kit.auto_ready() { return "Day and night" }
+    if c.model.look.chosen == "auto" && kit.auto_ready() { return "Chosen for you" }
     theme_label(next.theme_of(c.model.look.theme))
 }
 
@@ -214,11 +214,11 @@ priv fn offered(i: u64) -> bool {
 }
 
 priv fn film_name(i: u64) -> str {
-    if FILM[i] is .Some(t) { theme_label(t) } else { "Day and night" }
+    if FILM[i] is .Some(t) { theme_label(t) } else { "Chosen for you" }
 }
 
 priv fn film_about(i: u64) -> str {
-    let .Some(t) = FILM[i] else { return "Cast day and night, while Strand is light" }
+    let .Some(t) = FILM[i] else { return "For now always Cast" }
     match t {
         .Strand => "A red ribbon through your day"
         .Cast => "The time in glass, filling with red"
@@ -666,6 +666,7 @@ priv fn look_page(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     looks(s, mut v, c, true)
     if c.model.look.sky != "" {
         kit.section(mut v, c.look, "sky_head", "Light and dark")
+        kit.text(mut v, c.look, "sky_about", .Body, "For now only Strand looks different by day.", .Soft)
         // A row each, not tabs: "With the sun" doesn't fit a third of the width at large text.
         let at = sky_at(c.model.look.sky)
         for i in 0..SKY_NAMES.len() {
