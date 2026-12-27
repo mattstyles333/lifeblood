@@ -123,7 +123,6 @@ class HomeViewModel(
         ExtraState(
             isDefaultHome = RingerController.isDefaultHome(app),
             grants = access.grants(),
-            systemWallpaperReadable = app.wallpaper.systemWallpaperReadable(),
         ),
     )
 
@@ -268,6 +267,7 @@ class HomeViewModel(
 
     init {
         PhoneTools.bindHands(agentHands)
+        readSystemWallpaper()
         print.start()
         openCode.start()
         phone.start()
@@ -297,6 +297,14 @@ class HomeViewModel(
         _idleTick.tryEmit(Unit)
     }
 
+    /** A call into the system that may decode the wallpaper, so not on the main thread. */
+    private fun readSystemWallpaper() {
+        viewModelScope.launch {
+            val readable = withContext(Dispatchers.IO) { app.wallpaper.systemWallpaperReadable() }
+            extra.update { it.copy(systemWallpaperReadable = readable) }
+        }
+    }
+
     fun refreshSystemState() {
         ringer.refresh()
         if (!BuildConfig.TRIAL) app.places.resume()
@@ -311,8 +319,8 @@ class HomeViewModel(
         extra.value = extra.value.copy(
             isDefaultHome = RingerController.isDefaultHome(app),
             grants = grants,
-            systemWallpaperReadable = app.wallpaper.systemWallpaperReadable(),
         )
+        readSystemWallpaper()
         app.signals.refresh()
         // Each read makes the system parse every day of events it keeps, and Home resumes all day.
         val now = SystemClock.elapsedRealtime()
