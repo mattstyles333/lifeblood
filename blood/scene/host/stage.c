@@ -18,7 +18,9 @@ typedef struct StageShader {
 
 #include "cast_spv.h"
 #include "baked.h"
+#include "clockwork_spv.h"
 #include "digits_cast.h"
+#include "digits_clockwork.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "deep_spv.h"
@@ -36,6 +38,9 @@ typedef struct StageShader {
 #define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), top }
 
 #pragma clang diagnostic ignored "-Wc23-extensions"
+static const uint8_t CLOCKWORK_ART[] = {
+#embed "clockwork_art.bin"
+};
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
 };
@@ -56,6 +61,8 @@ static const struct {
     ROW(SCENE_WORLD, SHADERS_WORKSHOP, WORKSHOP),
     // Voyage's numerals are its own rock; it borrows Cast's atlas for their shapes.
     ROW(SCENE_VOYAGE, SHADERS_VOYAGE, CAST),
+    // Clockwork's figures are its own, milled.
+    BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
@@ -252,14 +259,17 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
     uint8_t *to = s->staging.mapped;
     memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
-    memset(to + offsets[1], 0, baked);
-    if (KINDS[kind - SCENE_STRAND].art) {
-        const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
-        if (top > plan->tex_h || !baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
+    const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
+    if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
+        s->set = g->daylight;
+        if (top > plan->tex_h || !baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, s->set,
                 to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top))
             return false;
         if (!top) return true;
+        memset(to + offsets[1], 0, (size_t)top * plan->tex_w * 4);
+        return scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
     }
+    memset(to + offsets[1], 0, baked);
     if (!plan->tex_w || maps_late(g, kind)) return true;
     return kind == SCENE_VOYAGE ? maps_fill(to + offsets[1], baked)
         : scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
@@ -313,6 +323,15 @@ void stage_drop(Gpu *g, uint32_t kind) {
     maps_release(s->maps);
     s->maps = NULL;
     s->ready = false;
+}
+
+void stage_follow_light(Gpu *g) {
+    for (uint32_t kind = SCENE_STRAND; kind < SCENE_STRAND + STAGE_KINDS; kind++) {
+        StageGpu *s = &g->stages[kind - SCENE_STRAND];
+        if (!KINDS[kind - SCENE_STRAND].art || (!s->ready && !s->staging.buffer) || s->set == (uint32_t)g->daylight) continue;
+        g->DeviceWaitIdle(g->device); // frames in flight read what goes
+        stage_drop(g, kind);
+    }
 }
 
 // The pass of the half size picture: cleared to nothing, then ready to be read.

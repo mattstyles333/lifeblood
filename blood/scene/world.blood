@@ -101,6 +101,7 @@ pub struct World {
     cast: Cast
     workshop: Workshop
     voyage: Voyage
+    clockwork: Clockwork
     inside: Inside
     deep: Deep
     air: Air
@@ -315,6 +316,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         cast: Cast.new()
         workshop: Workshop.new()
         voyage: Voyage.new()
+        clockwork: Clockwork.new()
         inside: Inside.new()
         deep: Deep.new()
         air: Air.new()

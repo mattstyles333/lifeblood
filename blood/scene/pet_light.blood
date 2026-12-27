@@ -24,6 +24,8 @@ pub struct PetLight {
 
 /// Deep's number among the themes (`SCENE_DEEP` of host/scene.h once it is wired).
 priv const DEEP_KIND: u32 = 10
+/// `SCENE_CLOCKWORK` of host/scene.h.
+priv const CLOCKWORK_KIND: u32 = 7
 
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
@@ -76,6 +78,14 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: fill
             ground: pet_vec(l.low.scale(1.6).add(math.Vec3.new(0.08, 0.05, 0.02).scale(1.0 - night)))
             left: glow, right: low, scene: tag_land
+        }
+    }
+    if kind == 7 { // Clockwork: the one low lamp of its bake, warm from the upper left; by day the window there
+        let warm = if night > 0.5 { math.Vec3.new(1.0, 0.70, 0.43) } else { math.Vec3.new(1.0, 0.90, 0.76) }
+        return PetLight {
+            key: pet_toward(-0.68, 0.60, 0.40), rim: pet_toward(0.8, -0.2, -0.5), key_colour: pet_vec(warm.scale(2.6))
+            rim_colour: pet_vec(warm.scale(0.7)), sky: pet_vec(warm.scale(0.02)), ground: pet_vec(warm.scale(0.04))
+            left: none, right: none, scene: tag
         }
     }
     let dim = 1.0 - 0.8 * night
@@ -134,6 +144,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             key_colour: pet_vec(math.Vec3.new(0.74, 0.88, 1.0).scale(2.3 - 0.3 * night))
             rim_colour: none
             sky: pet_vec(math.Vec3.new(0.050, 0.075, 0.100)), ground: pet_vec(math.Vec3.new(0.012, 0.016, 0.022))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
+        }
+    } else if kind == CLOCKWORK_KIND {
+        // The watch's one warm lamp, hard from the upper left; hardly anything from elsewhere.
+        let lamp = 1.0 - 0.15 * night
+        PetLight {
+            key: pet_toward(-0.70, 0.62, 0.36), rim: pet_toward(-0.55, 0.75, -0.40)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.76, 0.50).scale(2.5 * lamp))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.72, 0.44).scale(1.1 * lamp))
+            sky: pet_vec(math.Vec3.new(0.070, 0.060, 0.052)), ground: pet_vec(math.Vec3.new(0.050, 0.036, 0.022))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == 8 {
