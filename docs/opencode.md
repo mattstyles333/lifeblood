@@ -19,8 +19,7 @@ client-MCP phone socket and writes on a press.
   and four POST endpoint uses: `form/<id>/reply`, `permission/<id>/reply`, `/api/session` (create),
   `/api/session/<id>/prompt` (Ask's or Search's first prompt, or a docket follow-up),
   each sent once, never retried; a lost create reply is settled by
-  one `GET /api/session/<id>` and the client-made ids, and no second POST — plus the quiet
-  `GET /api/location` reads for the home folder), `data/SessionBoard.kt` (pure:
+  one `GET /api/session/<id>` and the client-made ids, and no second POST), `data/SessionBoard.kt` (pure:
   rules 1–9, the summary line, and the projects Ask offers), `data/SessionPeekData.kt` (pure: the peek's
   types, the text shaping, and the answer's building and checking), `home/SessionRail.kt` (the Pulse Rail
   where the quote sits), `home/SessionPeek.kt` and `home/SessionPeekParts.kt` (the docket: the sheet in
@@ -118,8 +117,7 @@ client-MCP phone socket and writes on a press.
   two later passes, then cached as nothing); nothing at all until both are set. The only paths sent
   are the picked project's directory in the session create alongside Lifeblood's own client-made id,
   and — while phone tools are on — each attached project directory in its client-MCP socket's
-  `location[directory]` query, plus the two quiet `GET /api/location` reads that find and check the
-  home folder, retried at most once a minute while either answer is unknown.
+  `location[directory]` query.
 - GETs per tick, on top of the two every tick already costs:
 
   | Tick | GETs |
@@ -275,8 +273,7 @@ client-MCP phone socket and writes on a press.
 ### Home lines
 
 The [hub](hub.md) supplies home lines through `/v1/sync`. Lifeblood starts no OpenCode session
-for them. Agents can still use `home_show`. The board still filters out sessions in the
-`opagent-home` folder and its subdirectories before choosing which sessions to read.
+for them. Agents can still use `home_show`.
 
 ### Search's OpenCode tab
 
