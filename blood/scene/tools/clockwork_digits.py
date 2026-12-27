@@ -7,10 +7,14 @@ twice the other looks': the ends are 8 cell texels (of 128) from the edge, which
 Needs Pillow and NumPy.
 """
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import baked  # noqa: E402
 
 W, H, S = 52.0, 100.0, 20.0  # a figure's width, height and stroke, in its own units
 CELL_W, CELL_H, TALL = 128, 160, 134  # the cell the shader knows, and the figure's height in it
@@ -124,13 +128,8 @@ def main():
         small = signed.reshape(CELL_H * TWICE, FINE, CELL_W * TWICE, FINE).mean(axis=(1, 3))
         cells.append(np.clip(np.round((small / REACH * 0.5 + 0.5) * 255), 0, 255).astype(np.uint8))
     atlas = np.concatenate(cells, axis=1)
-    lines = ["// Made by tools/clockwork_digits.py. Do not edit.", "#include <stdint.h>",
-             f"#define DIGITS_CLOCKWORK_W {atlas.shape[1]}", f"#define DIGITS_CLOCKWORK_H {atlas.shape[0]}",
-             "static const uint8_t DIGITS_CLOCKWORK[] = {"]
-    flat = atlas.ravel()
-    lines += [",".join(map(str, flat[i:i + 64].tolist())) + "," for i in range(0, flat.size, 64)]
     out = Path(__file__).resolve().parent.parent / "host" / "digits_clockwork.h"
-    out.write_text("\n".join(lines + ["};"]) + "\n")
+    baked.digits(out, "clockwork", atlas, "tools/clockwork_digits.py")
     two = np.concatenate([atlas[:, :1280], atlas[:, 1280:]], axis=0)
     Image.fromarray(np.where(two > 127, 235, 12).astype(np.uint8)).save("/tmp/opencode/clockwork-build/digits.png")
 

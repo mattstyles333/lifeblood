@@ -1,5 +1,6 @@
-// The packed form is tools/baked.py's: strips of whole rows, each a zlib stream of its own with the set it belongs to,
-// each byte less the one four before it in its row. Several threads take strips until none is left.
+// The packed form is tools/baked.py's: strips of whole rows, each a lossless WebP picture of its own with the set it
+// belongs to and a sum of its bytes. Several threads take strips until none is left. The form before it, zlib streams of
+// each byte less the one four before it, is read as well: it has no mark in front.
 #include "baked.h"
 #include <pthread.h>
 #include <stdatomic.h>
@@ -8,20 +9,53 @@
 #include <unistd.h>
 #include <zlib.h>
 
+#include "webp/src/webp/decode.h"
+
 enum { BOTH = 2, MOST_THREADS = 4, MOST_STRIPS = 64 };
+#define MARK 0x3157504fu // "OPW1"
 
 typedef struct Strip {
     const uint8_t *packed;
-    uint32_t set, top, rows, size;
+    uint32_t set, top, rows, size, sum;
 } Strip;
+
+// Where the table lies, and how wide its entries are.
+typedef struct Table {
+    uint32_t count;
+    size_t start, step;
+    bool webp;
+} Table;
+
+static bool table_of(const uint8_t *packed, size_t size, Table *t) {
+    uint32_t first = 0;
+    if (size < 4) return false;
+    memcpy(&first, packed, 4);
+    *t = (Table){ .count = first, .start = 4, .step = 16 };
+    if (first == MARK) {
+        if (size < 8) return false;
+        memcpy(&t->count, packed + 4, 4);
+        *t = (Table){ .count = t->count, .start = 8, .step = 20, .webp = true };
+    }
+    return t->count <= MOST_STRIPS && t->start + (size_t)t->count * t->step <= size;
+}
 
 typedef struct Job {
     Strip strips[MOST_STRIPS];
     uint32_t count, w;
     uint8_t *to;
+    bool webp;
     atomic_uint next;
     atomic_bool failed;
 } Job;
+
+// A strip that is its own picture, decoded straight into `to`, which is only written.
+static bool unpack(const Strip *s, uint8_t *to, uint32_t w) {
+    const size_t row = (size_t)w * 4;
+    int wide = 0, tall = 0;
+    return s->rows && (uint32_t)crc32(0, s->packed, s->size) == s->sum
+        && WebPGetInfo(s->packed, s->size, &wide, &tall) && (uint32_t)wide == w && (uint32_t)tall == s->rows
+        && WebPDecodeRGBAInto(s->packed, s->size, to + s->top * row, s->rows * row, (int)row);
+}
 
 static bool undo(const Strip *s, uint8_t *to, uint32_t w) {
     const size_t row = (size_t)w * 4;
@@ -46,27 +80,25 @@ static void *work(void *arg) {
     for (;;) {
         const uint32_t at = atomic_fetch_add(&job->next, 1);
         if (at >= job->count) return NULL;
-        if (!undo(&job->strips[at], job->to, job->w)) atomic_store(&job->failed, true);
+        if (!(job->webp ? unpack : undo)(&job->strips[at], job->to, job->w)) atomic_store(&job->failed, true);
     }
 }
 
 static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t first, uint32_t h,
     bool alone) {
-    uint32_t count = 0;
-    if (size < 4) return false;
-    memcpy(&count, packed, 4);
-    size_t at = 4 + (size_t)count * 16;
-    if (count > MOST_STRIPS || at > size) return false;
-    Job job = { .w = w, .to = to };
+    Table t;
+    if (!table_of(packed, size, &t)) return false;
+    size_t at = t.start + (size_t)t.count * t.step;
+    Job job = { .w = w, .to = to, .webp = t.webp };
     atomic_init(&job.next, 0);
     atomic_init(&job.failed, false);
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t head[4];
-        memcpy(head, packed + 4 + (size_t)i * 16, sizeof(head));
+    for (uint32_t i = 0; i < t.count; i++) {
+        uint32_t head[5] = { 0 };
+        memcpy(head, packed + t.start + (size_t)i * t.step, t.step);
         if (head[3] > size - at) return false;
         if (head[0] == set || (head[0] == BOTH && !alone)) {
             if (head[1] < first || head[1] > h || head[2] > h - head[1]) return false;
-            job.strips[job.count++] = (Strip){ packed + at, head[0], head[1] - first, head[2], head[3] };
+            job.strips[job.count++] = (Strip){ packed + at, head[0], head[1] - first, head[2], head[3], head[4] };
         }
         at += head[3];
     }
@@ -89,14 +121,13 @@ bool baked_change(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to,
 }
 
 uint32_t baked_differs(const uint8_t *packed, size_t size, uint32_t *top) {
-    uint32_t count = 0, end = 0;
+    uint32_t end = 0;
     *top = UINT32_MAX;
-    if (size < 4) return 0;
-    memcpy(&count, packed, 4);
-    if (count > MOST_STRIPS || 4 + (size_t)count * 16 > size) return 0;
-    for (uint32_t i = 0; i < count; i++) {
-        uint32_t head[4];
-        memcpy(head, packed + 4 + (size_t)i * 16, sizeof(head));
+    Table t;
+    if (!table_of(packed, size, &t)) return 0;
+    for (uint32_t i = 0; i < t.count; i++) {
+        uint32_t head[3];
+        memcpy(head, packed + t.start + (size_t)i * t.step, sizeof(head));
         if (head[0] == BOTH) continue;
         if (head[1] < *top) *top = head[1];
         if (head[1] + head[2] > end) end = head[1] + head[2];

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <zlib.h>
 
 typedef struct StageShader {
     const uint32_t *vertex;
@@ -27,6 +28,7 @@ typedef struct StageShader {
 #include "jungle_spv.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
+#include "filings_spv.h"
 #include "deep_spv.h"
 #include "digits_nixie.h"
 #include "ice_spv.h"
@@ -35,16 +37,18 @@ typedef struct StageShader {
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
+#include "web_spv.h"
 #include "window_spv.h"
 #include "workshop_spv.h"
 
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
 // with. A kind without a row has no scene yet and is never built.
-#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, NULL, 0, 0 }
+#define DIGITS(name) DIGITS_##name##_PACKED, sizeof(DIGITS_##name##_PACKED), DIGITS_##name##_W, DIGITS_##name##_H
+#define ROW(kind, shaders, digits) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), NULL, 0, 0 }
 // The same, for a kind whose texture was baked off the phone and is carried packed (host/baked.h).
-#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), 0 }
+#define BAKED(kind, shaders, digits, art) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), 0 }
 // The same, where the picture lies under `top` rows that the kind fills itself.
-#define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS_##digits, DIGITS_##digits##_W, DIGITS_##digits##_H, art, sizeof(art), top }
+#define UNDER(kind, shaders, digits, art, top) [kind - SCENE_STRAND] = { shaders, DIGITS(digits), art, sizeof(art), top }
 
 #pragma clang diagnostic ignored "-Wc23-extensions"
 static const uint8_t CLOCKWORK_ART[] = {
@@ -74,13 +78,20 @@ static const uint8_t JUNGLE_ART[] = {
 static const uint8_t DESERT_ART[] = {
 #embed "desert_art.bin"
 };
+static const uint8_t FILINGS_ART[] = {
+#embed "filings_art.bin"
+};
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
+};
+static const uint8_t WEB_ART[] = {
+#embed "web_art.bin"
 };
 
 static const struct {
     const StageShader *shaders;
-    const uint8_t *digits;
+    const uint8_t *digits; // packed (tools/baked.py)
+    size_t digits_size;
     uint32_t digits_w, digits_h;
     const uint8_t *art; // what its texture is loaded from; NULL: the kind makes its own
     size_t art_size;
@@ -108,6 +119,10 @@ static const struct {
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
+    // Dew web's figures are its own drops.
+    BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
+    // Filings' figures are its own, grain by grain, in its picture.
+    BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -318,6 +333,38 @@ static bool maps_late(const Gpu *g, uint32_t kind) {
     return kind == SCENE_VOYAGE && (!g->offscreen || getenv("VOYAGE_COLD"));
 }
 
+// Unpacks a digits atlas of `w` by `h` into `to`, which is only written: each row is undone in memory of our own, and the
+// one over it is kept there to add. False when the data is not exactly that.
+static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_t w, uint32_t h) {
+    uint8_t *lines = calloc(2, w);
+    z_stream z = { .next_in = (Bytef *)packed, .avail_in = (uInt)size };
+    bool ok = lines && inflateInit(&z) == Z_OK;
+    int got = Z_OK;
+    for (uint32_t y = 0; ok && y < h; y++) {
+        uint8_t *line = lines + (y & 1) * (size_t)w;
+        const uint8_t *over = lines + (~y & 1) * (size_t)w;
+        z.next_out = line;
+        z.avail_out = w;
+        got = inflate(&z, Z_SYNC_FLUSH);
+        ok = (got == Z_OK || got == Z_STREAM_END) && z.avail_out == 0;
+        uint8_t along = 0; // the row's difference from the one over it, summed from the left
+        for (uint32_t x = 0; ok && x < w; x++) {
+            along = (uint8_t)(along + line[x]);
+            line[x] = (uint8_t)(over[x] + along);
+        }
+        if (ok) memcpy(to + (size_t)y * w, line, w);
+    }
+    if (ok && got != Z_STREAM_END) { // the stream's end and its sum
+        uint8_t more;
+        z.next_out = &more;
+        z.avail_out = 1;
+        ok = inflate(&z, Z_FINISH) == Z_STREAM_END && z.avail_out == 1;
+    }
+    inflateEnd(&z);
+    free(lines);
+    return ok;
+}
+
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
 // written: on a phone it is slow to read.
 static bool stage_bake(Gpu *g, uint32_t kind) {
@@ -339,7 +386,9 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     const VkDeviceSize baked = (VkDeviceSize)extents[1].width * extents[1].height * 4;
     if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
     uint8_t *to = s->staging.mapped;
-    memcpy(to, KINDS[kind - SCENE_STRAND].digits, (size_t)extents[0].width * extents[0].height);
+    if (!digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to, extents[0].width,
+            extents[0].height))
+        return false;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
     if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
         s->set = g->daylight;
