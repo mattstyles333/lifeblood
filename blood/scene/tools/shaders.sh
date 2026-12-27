@@ -50,3 +50,5 @@ for kind; do
     } > "$out"
     mv "$out" "host/${kind}_spv.h"
 done
+# no pipeline may pass more between its stages than every device allows
+python3 -I tools/varyings.py

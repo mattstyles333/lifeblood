@@ -4,6 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/env.sh
+python3 -I tools/varyings.py
 mkdir -p build/desk build/include
 case "${1:-}" in
 android)
