@@ -22,6 +22,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlin.math.abs
 
+private const val STILL_NS = 30_000_000_000L
+
 @Stable
 class ParallaxState {
     var x by mutableFloatStateOf(0f)
@@ -52,11 +54,18 @@ fun rememberParallax(maxShift: Dp = 16.dp, enabled: Boolean = true): ParallaxSta
         val power = context.getSystemService(PowerManager::class.java)
         val filter = ParallaxFilter(maxPx)
         var registered = false
+        var movedAtNs = 0L
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                if (movedAtNs == 0L) movedAtNs = event.timestamp
                 if (filter.next(gx = event.values[0], gz = event.values.getOrNull(2) ?: 0f)) {
+                    movedAtNs = event.timestamp
                     state.x = filter.x
                     state.y = filter.y
+                } else if (event.timestamp - movedAtNs >= STILL_NS) {
+                    // Put down: the sensor rests until the next resume.
+                    manager.unregisterListener(this)
+                    registered = false
                 }
             }
 
@@ -71,7 +80,8 @@ fun rememberParallax(maxShift: Dp = 16.dp, enabled: Boolean = true): ParallaxSta
                 return
             }
             filter.seed(state.x, state.y)
-            manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+            movedAtNs = 0L
+            manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
             registered = true
         }
         fun unregister() {
@@ -123,8 +133,9 @@ internal class ParallaxFilter(private val maxPx: Float) {
     fun next(gx: Float, gz: Float): Boolean {
         val tx = (-gx / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f) * maxPx
         val ty = (gz / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f) * maxPx
-        sx = sx * 0.84f + tx * 0.16f
-        sy = sy * 0.84f + ty * 0.16f
+        // A third of the game rate's samples, so each weighs three times as much (0.84³ ≈ 0.6).
+        sx = sx * 0.6f + tx * 0.4f
+        sy = sy * 0.6f + ty * 0.4f
         if (abs(sx - x) < DEAD_BAND_PX && abs(sy - y) < DEAD_BAND_PX) return false
         x = sx
         y = sy
