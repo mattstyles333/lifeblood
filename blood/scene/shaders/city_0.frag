@@ -69,7 +69,13 @@ vec3 lamps(vec2 g) {
     if (all(greaterThan(q, vec2(0.5))) && all(lessThan(q, vec2(1199.5)))) {
         vec4 s = sharp(q + vec2(0.0, 1520.0));
         float outer = max(s.a, smoothstep(190.0, 460.0, length((g - vec2(540.0, MID_V)) / vec2(1.6, 1.0))));
-        sum = s.rgb * s.rgb * LIGHT_MOST * mix(1.0, f.own[5].x, outer);
+        float lit = mix(1.0, f.own[5].x, max(outer, 0.75));
+        if (f.own[5].y > 0.0) {
+            float out_ = length((g - vec2(540.0, MID_V)) / vec2(1.6, 1.0));
+            float wave = pow(0.5 + 0.5 * cos(out_ / 55.0 - f.own[1].z * 1.6), 6.0);
+            lit = mix(lit, 1.35, wave * f.own[5].y);
+        }
+        sum = s.rgb * s.rgb * LIGHT_MOST * lit;
     }
     return sum + figures(g);
 }
@@ -77,42 +83,44 @@ vec3 lamps(vec2 g) {
 // Light as the eye would see it on the screen.
 vec3 shown(vec3 light) { return pow(1.0 - exp(-light * 2.6), vec3(1.0 / 1.4)); }
 
-// Working agents: each a train of light running along its road, a soft warm-white head and a short trail that bends
-// with the road. Further off it is smaller.
+// Working agents: each a road of its own, faintly lit from end to end, and a train of cool white light running along
+// it: a soft head and a trail that bends with the road. Cool, so that it is told from every lamp at a glance.
 vec3 convoys(vec2 g, float time) {
     vec3 sum = vec3(0.0);
     int agents = min(int(f.own[4].y + 0.5), 5);
     for (int i = 0; i < agents; i++) {
         vec4 box = ROAD_BOX[i];
         if (any(lessThan(g, box.xy)) || any(greaterThan(g, box.zw))) continue;
-        float head = fract(time * 30.0 / ROAD_LONG[i] + 0.55 + 0.23 * float(i)) * 1.16;
-        float size = clamp((g.y + 260.0) / 828.0, 0.55, 1.35);
-        vec2 last = vec2(0.0);
-        bool had = false;
-        float trail = 0.0, front = 0.0;
-        for (int k = 0; k <= 10; k++) {
-            float s = head - float(k) * 11.0 * size / ROAD_LONG[i];
-            float at = clamp(s, 0.0, 1.0) * 22.999;
-            int j = i * 24 + int(at);
-            vec2 here = mix(ROADS[j], ROADS[j + 1], fract(at));
-            if (s < 0.0 || s > 1.0) { had = false; continue; }
-            if (k == 0) {
-                vec2 d = g - here;
-                float r = dot(d, d) / (size * size);
-                if (r < 900.0) front = exp(-r / 9.0) + 0.08 * exp(-r / 90.0);
+        float head = fract(time * 34.0 / ROAD_LONG[i] + 0.55 + 0.23 * float(i));
+        float size = clamp((g.y + 260.0) / 828.0, 0.7, 1.35);
+        float nearest = 1e9, trail = 0.0, front = 0.0, run = 0.0;
+        int part = -1;
+        bool near = false;
+        for (int k = 0; k < 23; k++) {
+            // a quarter of the road at a time is passed over where it is nowhere near
+            int quarter = ((k + 1) * 4 - 1) / 23;
+            if (quarter != part) {
+                part = quarter;
+                vec4 q = ROAD_PART[i * 4 + part];
+                near = all(greaterThan(g, q.xy)) && all(lessThan(g, q.zw));
             }
-            if (had) {
-                vec2 along_ = here - last, d = g - last;
-                float t = clamp(dot(d, along_) / max(dot(along_, along_), 0.001), 0.0, 1.0);
-                vec2 off = d - along_ * t;
-                float r = dot(off, off) / (size * size);
-                float fade = 1.0 - (float(k) - 1.0 + t) / 10.0;
-                if (r < 100.0) trail = max(trail, fade * fade * (exp(-r / 3.2) + 0.07 * exp(-r / 24.0)));
+            if (!near) continue;
+            vec2 a = ROADS[i * 24 + k], along_ = ROADS[i * 24 + k + 1] - a, d = g - a;
+            float t = clamp(dot(d, along_) / max(dot(along_, along_), 0.001), 0.0, 1.0);
+            vec2 off = d - along_ * t;
+            float r = dot(off, off) / (size * size);
+            nearest = min(nearest, r);
+            // how far behind the head this place of the road lies, px
+            float behind = head * ROAD_LONG[i] - (float(k) + t) * ROAD_LONG[i] / 23.0;
+            if (r < 140.0 && behind > 0.0 && behind < 130.0 * size) {
+                float fade = 1.0 - behind / (130.0 * size);
+                trail = max(trail, fade * fade * (exp(-r / 6.0) + 0.10 * exp(-r / 40.0)));
             }
-            last = here;
-            had = true;
         }
-        sum += vec3(1.0, 0.91, 0.78) * (1.9 * front + 0.75 * trail);
+        vec2 d = g - mix(ROADS[i * 24 + int(head * 22.999)], ROADS[i * 24 + int(head * 22.999) + 1], fract(head * 22.999));
+        float r = dot(d, d) / (size * size);
+        if (r < 1600.0) front = exp(-r / 20.0) + 0.14 * exp(-r / 260.0);
+        sum += vec3(0.56, 0.80, 1.0) * (3.0 * front + 1.5 * trail + 0.16 * exp(-nearest / 2.5));
     }
     return sum;
 }
@@ -196,9 +204,9 @@ void main() {
         // the one red light: something needs you
         if (f.own[4].z > 0.0) {
             vec2 d = g - BEACON;
-            float r = dot(d, d);
-            if (r < 14400.0) {
-                float streak = exp(-d.x * d.x / 9.0) * exp(-max(d.y, 0.0) / 26.0) * step(4.0, d.y) * (0.4 + noise2(vec2(d.y / 3.0, time)));
+            float r = dot(d, d) / 3.0;
+            if (r < 9600.0) {
+                float streak = exp(-d.x * d.x / 16.0) * exp(-max(d.y, 0.0) / 40.0) * step(8.0, d.y) * (0.4 + noise2(vec2(d.y / 3.0, time)));
                 float a = f.own[4].z * (exp(-r / 40.0) + 0.30 * exp(-r / 420.0) + 0.07 * exp(-r / 3200.0) + 0.35 * streak);
                 c = mix(c, vec3(1.0, 0.04, 0.03), clamp(a, 0.0, 1.0)) + vec3(0.5, 0.25, 0.2) * f.own[4].z * exp(-r / 6.0);
             }

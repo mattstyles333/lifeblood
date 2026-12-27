@@ -3,7 +3,7 @@
 ///
 /// `own`: [0] where art (0, 0) stands (px), art px per screen px, calm; [1] lean x, y, seconds, 0; [2] [3] the four
 /// figures now and before; [4] seconds since they changed, agents, the beacon, what shows behind a page; [5] the
-/// battery's share for the outer suburbs.
+/// battery's share for the land's lamps and how much it charges.
 namespace scene
 
 /// Seconds a change of minute takes: the old figure out, then the new one on.
@@ -130,7 +130,9 @@ fn City.frame(n: City, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     // The outer suburbs go quiet as the battery runs down; all lit while that isn't known.
     let level = b.power[0].x
     let share: f32 = if level <= 0.0 { 1.0 } else { 0.18 + 0.82 * std.num.clamp(level, 0.0, 1.0) }
-    out.own[5] = V4 { x: share, y: 0.0, z: 0.0, w: 0.0 }
+    out.own[5] = V4 { x: share, y: if calm { 0.0 } else { std.num.clamp(b.power[1].x, 0.0, 1.0) }, z: 0.0, w: 0.0 }
+    // Bloody dims with the window behind a page.
+    out.hides = ((1.0 - out.own[4].w) * 1000.0).to_u32()
     out.clear = rgb(0x000000, 1.0)
     out.add(0, 0, 3, 1)
 }

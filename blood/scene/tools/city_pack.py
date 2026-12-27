@@ -162,5 +162,11 @@ lines.append('const float ROAD_LONG[5] = float[](' + ', '.join(f'{r["length"]:.0
 box = [np.array(r['points']) for r in roads['roads']]
 lines.append('const vec4 ROAD_BOX[5] = vec4[](' + ', '.join(
     f'vec4({b[:, 0].min() - 30:.0f}.0, {b[:, 1].min() - 30:.0f}.0, {b[:, 0].max() + 30:.0f}.0, {b[:, 1].max() + 30:.0f}.0)' for b in box) + ');')
+parts = []
+for b in box:
+    for n in range(4):
+        q_ = b[n * 23 // 4:(n + 1) * 23 // 4 + 1]
+        parts.append(f'vec4({q_[:, 0].min() - 18:.0f}.0, {q_[:, 1].min() - 18:.0f}.0, {q_[:, 0].max() + 18:.0f}.0, {q_[:, 1].max() + 18:.0f}.0)')
+lines.append('const vec4 ROAD_PART[20] = vec4[](' + ',\n    '.join(parts) + ');')
 (HERE.parent / 'shaders' / 'city_art.glsl').write_text('\n'.join(lines) + '\n')
 print('city_art.bin', size)

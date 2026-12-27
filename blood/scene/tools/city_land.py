@@ -519,15 +519,18 @@ def town(photos, out, cu, cv, which, radius=27.0):
 
 def roads():
     """The agents' roads, on the pictures' own highway, coast and bridge, and the beacon on Baku's pier."""
+    # Only where they are seen: above and below the figures, never under them. One an agent, in this order.
     lines = [
         # the coast road of the bay, along the seafront (picture as taken, at 1600 wide)
         [baku_screen(*p) for p in ((330, 640), (400, 600), (450, 620), (475, 585), (540, 570), (640, 585), (720, 615), (790, 650), (850, 700), (885, 790))],
-        # the highway running off inland
-        [baku_screen(*p) for p in ((885, 790), (960, 752), (1080, 718), (1190, 745), (1290, 715), (1352, 682), (1322, 590), (1312, 500), (1318, 440), (1440, 392), (1555, 355))],
-        # the long avenue across town
-        [baku_screen(*p) for p in ((520, 385), (610, 385), (700, 355), (770, 368), (822, 400), (880, 356), (960, 370), (1060, 400), (1150, 420), (1210, 458))],
+        # the near town's main avenue, under the figures (art px)
+        [(14, 772), (100, 764), (160, 800), (228, 840), (320, 856), (420, 852), (500, 838), (566, 822), (622, 808)],
+        # the bridge
         [(float(x), float(y)) for x, y in bridge_line()[0][::40]],
-        [baku_screen(*p) for p in ((420, 250), (470, 340), (520, 385), (600, 480), (640, 505), (760, 540), (870, 555))],
+        # the road round the near town's headland
+        [(372, 748), (480, 762), (562, 768), (622, 776), (644, 808), (634, 846), (578, 862), (500, 868), (420, 886), (360, 904), (282, 924)],
+        # the avenue across the far side of town
+        [(34, 336), (110, 344), (198, 352), (300, 361), (420, 369), (520, 383), (600, 408), (680, 416)],
     ]
     out = []
     for road in lines:
