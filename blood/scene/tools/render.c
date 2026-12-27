@@ -177,6 +177,7 @@ int main(int argc, char **argv) {
     if (him && sscanf(him, "%u,%u,%u,%u,%f,%f,%f", &pet.state, &pet.weather, &pet.hat, &pet.touches, &pet.busy, &pet.look_x,
             &pet.look_y) != 7) return 2;
     if (getenv("PET_AT") && sscanf(getenv("PET_AT"), "%f,%f,%f,%f", &pet.feet, &pet.tall, &pet.head, &pet.x) < 2) return 2;
+    pet.roams = pet.head > 0.0f; // given room above him: his own page
     pet.suit = getenv("PET_SUIT") ? strtof(getenv("PET_SUIT"), NULL) : 0.0f;
     if (getenv("PET_FEEL")) pet.feel = (uint32_t)strtoul(getenv("PET_FEEL"), NULL, 10);
     // PET_TOY: `OpagentPet.toy`, twelve numbers with commas. PET_TOYS=file: a line of them for each frame, for a film.

@@ -98,8 +98,9 @@ fn Toy.half(t: Toy) -> f32 { t.tall * 0.66 }
 /// Whether a finger at `x`, `y` is on him, where he is drawn now.
 pub fn Toy.on(t: Toy, x: f32, y: f32) -> bool {
     if t.tall <= 0.0 { return false }
-    let dx = (x - t.home_x - t.x) / (t.half() * 1.2)
-    let dy = (y - (t.home_y + t.y - t.tall * 0.5)) / (t.tall * 0.62)
+    // Wider than he is drawn, and never under 48 points across.
+    let dx = (x - t.home_x - t.x) / std.num.max<f32>(t.half() * 1.5, 24.0)
+    let dy = (y - (t.home_y + t.y - t.tall * 0.5)) / std.num.max<f32>(t.tall * 0.78, 24.0)
     dx * dx + dy * dy <= 1.0
 }
 

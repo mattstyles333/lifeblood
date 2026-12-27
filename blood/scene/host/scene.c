@@ -278,15 +278,6 @@ static void toy_into(const OpagentPet *pet, PetFrame *f) {
     const float *t = pet->toy;
     const float end[12] = { t[0], t[1], t[2], t[7], t[3], t[4], t[5], t[6], t[8], t[9] };
     memcpy(f->block + PET_BLOCK - sizeof(end), end, sizeof(end));
-    // His neck is one more tube after the rest, in his own colour (the egg's ink); the shader shapes it.
-    const uint32_t at = 1 + f->eggs + f->beans + f->tubes;
-    if (at >= 64) return;
-    float part[16] = { 0 };
-    const size_t parts = 304, egg = f->eggs > 1 ? 3 : 1; // in Land the knoll and its tufts come before the egg
-    memcpy(part + 12, f->block + parts + 64 * egg + 48, 4 * sizeof(float));
-    part[11] = 20.0f; // `NECK`
-    memcpy(f->block + parts + 64 * at, part, sizeof(part));
-    f->tubes++;
 }
 
 // He is asked for, there is room for him, and he has not failed too often.
@@ -528,6 +519,10 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         if (kind == SCENE_SIGNAL && head > 0.0f) head -= SIGNAL_RIDE * h;
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, head, &p->pet.him[kind])) return undress(s, p);
         if (toyed) toy_into(pet, &p->pet.him[kind]);
+        if (p->pet.page) {
+            const float page = 1.0f;
+            memcpy(p->pet.him[kind].block + PET_BLOCK - 2 * sizeof(float), &page, sizeof(page));
+        }
         if (p->pet.suit && !dress_suit(s, kind, &p->pet, tall, feet_x, feet_y - ride, head, size)) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
