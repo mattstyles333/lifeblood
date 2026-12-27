@@ -399,22 +399,8 @@ void edges(inout vec3 c, vec2 p, vec2 drift) {
     c = c * (1.0 - cover_of) + lit;
 }
 
-void main() {
-    lamps();
-    float scale = f.screen.x / ART.x;
-    vec4 clock = f.own[1];
-    vec2 middle = (clock.xy + 0.5 * clock.zw) * f.screen.xy;
-    vec2 p = (gl_FragCoord.xy - middle) / scale + CLOCK;
-    if (p.y >= ART.y || p.y <= 0.0) {
-        colour = vec4(0.0, 0.0, 0.0, 1.0);
-        return;
-    }
-    // the digits' height and their middle, in art pixels
-    float high = 0.0;
-    if (f.clock.z > 0.0) high = min(clock.w * f.screen.y, clock.z * f.screen.x / 2.70) / scale;
-    vec4 box = vec4(CLOCK.x, high, 0.0, 0.0);
-    vec2 to_key = vec2(L[0].x, -L[0].y) / L[0].z; // art pixels of offset for a pixel of height
-
+// The movement under the plate, as it shows at art place `p`; `drift` is how a tilt moves its depths.
+vec3 movement(vec2 p, vec2 drift) {
     float beat = f.own[0].x, part_of = clamp(f.own[0].y / 0.16, 0.0, 1.0);
     float eased = part_of * part_of * (3.0 - 2.0 * part_of);
     // each wheel's place from the train's ratios; the constants set tooth into space (clockwork_train.mesh_phase)
@@ -430,10 +416,8 @@ void main() {
     if (f.counts.z > 0.5) { swing = 2.2; speed = 0.0; }
     // a shutter of 1/30 s, a frame at rest; held short of the sweep where the arms would thin to nothing
     float arc = clamp(speed / 30.0, -0.55, 0.55);
-
-    // depth: a tilt or a swipe moves what lies deeper further under the plate; calm holds it all still
-    vec2 drift = f.counts.z > 0.5 ? vec2(0.0) : vec2(f.mood.z * 16.0 - f.mood.y * 14.0, -f.mood.w * 16.0);
     vec2 flat_p = p;
+    vec2 to_key = vec2(L[0].x, -L[0].y) / L[0].z; // art pixels of offset for a pixel of height
     vec3 c = still(0, p - drift * 1.4).rgb;
     p -= drift;
     // the shadows of what turns above the main plate
@@ -494,13 +478,46 @@ void main() {
         c += glow * f.mood.x * breathe * (1.0 - 0.6 * smoothstep(0.0, 6.0, r - 19.0) * (1.0 - exp(-r / 40.0)));
     }
 
+    return c;
+}
+
+void main() {
+    lamps();
+    float scale = f.screen.x / ART.x;
+    vec4 clock = f.own[1];
+    vec2 middle = (clock.xy + 0.5 * clock.zw) * f.screen.xy;
+    vec2 p = (gl_FragCoord.xy - middle) / scale + CLOCK;
+    if (p.y >= ART.y || p.y <= 0.0) {
+        colour = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    // the digits' height and their middle, in art pixels
+    float high = 0.0;
+    if (f.clock.z > 0.0) high = min(clock.w * f.screen.y, clock.z * f.screen.x / 2.70) / scale;
+    vec4 box = vec4(CLOCK.x, high, 0.0, 0.0);
+    // below the fall into black only the screw keeps its light
+    if (p.y >= 1208.0 && distance(p, SEAT) >= 68.0) {
+        colour = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
+    vec2 flat_p = p;
+    // depth: a tilt or a swipe moves what lies deeper further under the plate; calm holds it all still
+    vec2 drift = f.counts.z > 0.5 ? vec2(0.0) : vec2(f.mood.z * 16.0 - f.mood.y * 14.0, -f.mood.w * 16.0);
+
+
     // the plate, and the time cut through it
     float d = high > 0.0 ? cut(p, box) : -60.0;
     vec4 plate = still(2, p);
     float round_window = WINDOW_R - distance(p, BAL);
-    if (d > -10.0) c = deep(c, p - drift) * (d > 0.0 ? 1.0 : 0.6);
-    // (the plate ends under the chamfer's middle)
-    c = mix(c, plate.rgb, plate.a * clamp(0.5 - (d + 7.0) * scale, 0.0, 1.0));
+    // Where the plate is whole and away from the cuts, nothing under it is seen, so none of it is worked out.
+    float over = plate.a * clamp(0.5 - (d + 7.0) * scale, 0.0, 1.0);
+    vec3 c = plate.rgb;
+    if (over < 1.0 || d > -10.0) {
+        c = movement(p, drift);
+        if (d > -10.0) c = deep(c, p - drift) * (d > 0.0 ? 1.0 : 0.6);
+        // (the plate ends under the chamfer's middle)
+        c = mix(c, plate.rgb, over);
+    }
     if (rim.a > 0.0) edges(c, p, drift);
     if (round_window > -18.0 && round_window < 0.5 && d < -14.0) {
         bevel(c, p, min(round_window * 1.6, 0.6), normalize(vec2(BAL.x - p.x, p.y - BAL.y)));
