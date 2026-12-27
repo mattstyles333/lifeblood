@@ -292,20 +292,19 @@ void main() {
     // The brink of each slab: thin, and hot where the melt shines over it.
     lit += glow(1150.0 - cooled * 400.0) * 0.45 * smoothstep(-3.0, -0.5, e) * step(e, 0.0);
 
-    // ---- rare sparks, thrown up from the figures
+    // ---- rare sparks: now and then two or three spit up from one place, and are gone within a second
     if (has_time && f.own[1].z < 0.5 && p.y < l.top + l.tall && p.y > l.top - 330.0) {
-        for (int k = 0; k < 7; k++) {
-            float every = 7.0 + 1.7 * float(k);
-            float turn = floor((clock + 3.1 * float(k)) / every), age = fract((clock + 3.1 * float(k)) / every) * every;
-            if (age > 1.1 || hash(vec2(turn, float(k))) > 0.7) continue;
-            vec2 from = vec2(l.left + l.wide * (0.3 + 2.6 * hash(vec2(turn, float(k) + 9.0))), l.top + 0.22 * l.tall);
-            vec2 v = vec2((hash(vec2(turn, 3.0)) - 0.5) * 170.0, -240.0 - 170.0 * hash(vec2(turn, 4.0)));
-            vec2 at = from + v * age + vec2(0.0, 0.5 * 300.0 * age * age);
-            vec2 tail = (v + vec2(0.0, 300.0 * age)) * 0.030;
-            vec2 q = p - at;
-            float along = clamp(dot(q, -tail) / max(dot(tail, tail), 1.0), 0.0, 1.0);
-            float d = length(q + tail * along);
-            lit += glow(1420.0 - 380.0 * age) * smoothstep(1.7, 0.4, d) * (1.0 - age / 1.1) * (1.0 - 0.7 * along);
+        float turn = floor(clock / 9.0), age = clock - 9.0 * turn;
+        if (age < 1.0) {
+            vec2 from = vec2(l.left + l.wide * (0.3 + 2.6 * hash(vec2(turn, 9.0))), l.top + 0.08 * l.tall);
+            for (int k = 0; k < 3; k++) {
+                vec2 v = vec2((hash(vec2(turn, float(k))) - 0.5) * 260.0, -260.0 - 200.0 * hash(vec2(turn, float(k) + 4.0)));
+                vec2 q = p - from - v * age - vec2(0.0, 0.5 * 320.0 * age * age);
+                vec2 tail = (v + vec2(0.0, 320.0 * age)) * 0.045;
+                float along = clamp(dot(q, -tail) / max(dot(tail, tail), 1.0), 0.0, 1.0);
+                lit += glow(1500.0 - 350.0 * age) * 1.5 * smoothstep(3.0, 0.8, length(q + tail * along))
+                    * (1.0 - age) * (1.0 - 0.6 * along);
+            }
         }
     }
 

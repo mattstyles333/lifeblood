@@ -30,5 +30,5 @@ Figures: Barlow Semi Condensed Bold, SIL OFL 1.1 (`shaders/volcano-OFL.txt`),
 - `tools/shaders.sh`: add `volcano` to the kinds.
 - Wire name `volcano`, title "Volcano"; `docs/sources.md`: the Sources lines above.
 - The stage is told no battery or charging, so heat is fixed at 0.5 (`own[1].x`).
-- Pet: feet 0.502, height 0.091, x 0.855 of the window. The shader draws its shadow on the crust; a warm rim on the pet
-  itself would be `pet.c`'s.
+- Pet: feet 0.502, height 0.05 (half the Home size, as asked), x 0.855 of the window. The kind draws itself again over him: the
+  rope his feet are behind and the warm and dark sides.
