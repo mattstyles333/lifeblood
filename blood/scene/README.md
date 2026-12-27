@@ -383,6 +383,20 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
 
+**The pilot's seat** (the second view, `scene_world_voyage_view(1)`; `VIEW=seat` on the desk). The same journey seen from
+the couch: a cockpit round a round window, the time on mechanical number drums, Bloody in the couch with a hand by the
+lever, an ask as the one red lamp and the working agents as small warm instrument lamps.
+
+- **Cockpit.** Our own model, path traced by `tools/seat_scene.py` (each light alone) and packed by `tools/seat_pack.py`;
+  `shaders/voyage_3` weighs the lights as the sun moves and draws the drums, lamps and glass. It hangs a little under the
+  top, so the drum panel clears the status bar, and the words keep the foot of the screen.
+- **Worlds.** The same NASA maps shown whole and small enough to be read near 1:1: one soft sun from the upper right, no
+  sharpening, a thin haze at the limb. Jupiter has no rings from this seat.
+- **Measured** (desk, llvmpipe, 1080 x 2340, busy machine, five alternating runs): 86.0 MB on the GPU (limit 90), a frame
+  0.86 times Cast's (limit 1.6), first frame with `VOYAGE_COLD=1` 518 ms against Cast's 683, 3.4 MB of Voyage art in the
+  library (limit 5). Without `VOYAGE_COLD=1` the desk makes the textures first: 224 ms over Cast (the ship view, 317).
+  Not measured on a phone.
+
 ## Clockwork (kind 7)
 
 A watch movement with the time cut through its plate. `clockwork.blood` turns the phone's state into the picture,
@@ -413,6 +427,24 @@ The phone's own mainboard, the time in raised gold plate on it. `inside.blood` t
   `blender -b --factory-startup -P tools/inside/bake.py -- BAKE`, then `python3 -P tools/inside/pack.py BAKE OUT`, then
   copy `OUT/inside_art.bin` to `host/` and `OUT/inside_paths.glsl` to `shaders/`, and `tools/shaders.sh inside`.
   Places the shader knows (lenses, LED, routes, Bloody's lid) are also in `board.py`: change both.
+
+## Window (kind 9)
+
+A fogged pane at night, the time wiped into it with a finger, a wet street behind. `window.blood` times the minute and
+moves 24 runs of water (grow, creep, stop, merge, rush); `shaders/window_0.*` put the pane together and `window_1.*`
+draw the runs, one instanced quad each. `own[4..15]` carries the runs, two to a row.
+
+The street is out-of-focus light computed by `tools/window_bokeh.py` (its three lamps are also in
+`shaders/window.glsl`). The water a finger leaves along each figure's edge is solved as surface-tension caps in numpy by
+`tools/window_water.py` (run in Blender, which gives the normals) and written to the same scratch directory. The sill is baked at a desk: `tools/window_sill.py` (Blender) into a scratch directory, then
+`tools/window_pack.py <that directory>` writes `host/window_art.bin` and `shaders/window_art.glsl`.
+
+It is told: minute (the fog comes back over the old figure, the new one is written), agents (a small warm light far up
+the street each, up to 5), needs (a red lamp behind the glass), rain (drops outside), snow (flakes), lean and
+page (street layers shift), battery (the water along the sill), light look (overcast morning). A car's lamps pass now
+and then, hour (the lamps are turned down in the small hours). It rests at 20 frames a second. By day a stroke shows
+the street dark and very soft, never near the mist's light beside it. The drawer's plates:
+`app/tools/drawer_plates.py window`.
 
 ## Weather and music
 

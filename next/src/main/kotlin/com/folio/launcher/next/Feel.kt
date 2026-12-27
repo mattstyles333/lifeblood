@@ -47,6 +47,8 @@ private val MATERIALS = mapOf(
     "ice" to Material(TICK, CLICK, Hit(TICK, 0.45f, 9), 0.85f, 60),
     // Damp moss and wet leaf: a soft give with nothing hard in it.
     "jungle" to Material(LOW, LOW, Hit(LOW, 0.35f, 30), 0.65f, 100),
+    // A finger on wet glass: a small damp touch, soon gone.
+    "window" to Material(TICK, LOW, Hit(LOW, 0.3f, 18), 0.6f, 60),
     // Under water: nothing clicks; a low give, and it swells away.
     "deep" to Material(LOW, LOW, Hit(FALL, 0.45f, 45), 0.7f, 120),
     // Wood: a dead knock in two parts.

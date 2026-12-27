@@ -20,6 +20,8 @@ priv const FEELS: [str; 3] = ["off", "soft", "full"]
 priv const FEEL_NAMES: [str; 3] = ["Off", "Soft", "Full"]
 priv const VIEWS: [str; 2] = ["ship", "seat"]
 priv const VIEW_NAMES: [str; 2] = ["Small ship", "Pilot's seat"]
+/// The id of each view's small picture, past the looks' own; `VIEWS` of `Stills.kt`.
+priv const FIRST_VIEW: u32 = 40
 
 pub enum Msg {
     Set { key: str, value: str }
@@ -240,6 +242,23 @@ priv fn lock(s: State, c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>
 priv fn voyage(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
     section(mut v, c, "voyage") { mut v =>
         kit.title_row(mut v, c.look, "Voyage", "Choose what you see in the Voyage look.")
-        choice(mut v, c, "voyageView", "Where you watch from", VIEW_NAMES, VIEWS, e.voyage_view)
+        kit.text(mut v, c.look, "label", .Body, "Where you watch from")
+        views(mut v, c, e.voyage_view)
+    }
+}
+
+/// The two views side by side, each a small picture of Home over its name.
+priv fn views(mut v: ui.View<Msg>, c: next.Ctx, now: str) {
+    let w = std.num.min<f32>(0.5 * (c.width - 2.0 * c.look.page_pad - c.look.gap), 128.0)
+    let h = w * 542.0 / 250.0
+    v.row("views", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
+        for i in 0..2u64 {
+            let on = (now == "seat") == (i == 1)
+            v.col(VIEWS[i], ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 6.0 }) { mut v =>
+                kit.look_window(mut v, c.look, c.stills.image(FIRST_VIEW + i.to_u32()), "tile", VIEW_NAMES[i], on, w, h, .Set { key: "voyageView", value: "${VIEWS[i]}" })
+                kit.text(mut v, c.look, "name", .Body, VIEW_NAMES[i])
+                v.decorative()
+            }
+        }
     }
 }

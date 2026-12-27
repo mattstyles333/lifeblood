@@ -151,6 +151,9 @@ def stills():
     keys = ["bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience"]
     found = [(9 + i, Image.open(p).convert("RGBA")) for i, k in enumerate(keys)
              if (p := REPO / f"next/src/main/assets/extras/{k}.webp").exists()]
+    # Voyage's two views, from `settings_extras.FIRST_VIEW`.
+    found += [(40 + i, Image.open(p).convert("RGBA").resize((180, 390))) for i, k in enumerate(["voyage", "voyage-seat"])
+              if (p := REPO / f"next/src/main/assets/looks/{k}.webp").exists()]
     data = len(found).to_bytes(4, "little")
     for n, im in found:
         data += n.to_bytes(4, "little") + im.width.to_bytes(2, "little") + im.height.to_bytes(2, "little") + im.tobytes()
@@ -192,7 +195,8 @@ def slices(o):
     env = {
         "DESK_CLOCK": f"{hh:02d}:{int((o.hour - hh) * 60) or 41:02d}\nSaturday 26 December",
         "DESK_S_LOOK": {"theme": o.look, "chosen": o.look, "hour": o.hour, "sky": o.sky,
-                        "day": o.sky == "light" or (o.sky == "sun" and 7 <= o.hour < 17)},
+                        "day": o.sky == "light" or (o.sky == "sun" and 7 <= o.hour < 17),
+                        "seat": os.environ.get("VOYAGE_VIEW") == "seat"},
         "DESK_S_HOME": home, "DESK_S_APPS": {"apps": apps},
         "DESK_S_DOCK": {"slots": [{"key": k, "pinned": True} for k in ["almanac", "beacon", "lantern", "meadow", "quill"]]},
         "DESK_S_SESSIONS": board, "DESK_S_PET": pet,

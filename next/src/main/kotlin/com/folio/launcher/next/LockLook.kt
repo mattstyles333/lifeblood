@@ -67,7 +67,11 @@ internal class LockLook private constructor(private val app: FolioApp) {
         scope.launch {
             one.withLock {
                 val on = extras.state.value.lockScreen
-                val name = if (worn.auto && worn.theme == Theme.CAST) "cast-night" else worn.theme.wire
+                val name = when {
+                    worn.auto && worn.theme == Theme.CAST -> "cast-night"
+                    worn.theme == Theme.VOYAGE && extras.state.value.voyageView == "seat" -> "voyage-seat"
+                    else -> worn.theme.wire
+                }
                 val why = withContext(Dispatchers.IO) {
                     runCatching { if (on) show(name, pet) else putBack() }.getOrElse {
                         Log.w(TAG, "failed: ${it.javaClass.simpleName}")

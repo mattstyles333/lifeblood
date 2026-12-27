@@ -127,6 +127,8 @@ class SceneLoop(
     private var agentsStale = true
     private var year = 0
     private var yearStale = true
+    private var seat = false
+    private var seatStale = true
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
@@ -369,6 +371,17 @@ class SceneLoop(
             year = word
             yearStale = true
             tick()
+            ask()
+        }
+    }
+
+    /** Voyage's view; wakes a resting scene, as [year] does. */
+    fun seat(on: Boolean) {
+        handler.post {
+            if (on == seat) return@post
+            seat = on
+            seatStale = true
+            stir()
             ask()
         }
     }
@@ -720,6 +733,10 @@ class SceneLoop(
         if (kindStale) {
             kindStale = false
             ifThere { Scene.kind(scene, kind) }
+        }
+        if (seatStale) {
+            seatStale = false
+            ifThere { Scene.view(scene, seat) }
         }
         if (yearStale) {
             yearStale = false

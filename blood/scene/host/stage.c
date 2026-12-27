@@ -32,6 +32,7 @@ typedef struct StageShader {
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
+#include "window_spv.h"
 #include "workshop_spv.h"
 
 // The host's row for each staged theme: its compiled shaders (tools/shaders.sh) and the digits atlas it draws the time
@@ -46,8 +47,14 @@ typedef struct StageShader {
 static const uint8_t CLOCKWORK_ART[] = {
 #embed "clockwork_art.bin"
 };
+static const uint8_t SEAT_ART[] = {
+#embed "voyage_seat_art.bin"
+};
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
+};
+static const uint8_t WINDOW_ART[] = {
+#embed "window_art.bin"
 };
 static const uint8_t ICE_ART[] = {
 #embed "ice_art.bin"
@@ -79,6 +86,8 @@ static const struct {
     BAKED(SCENE_CLOCKWORK, SHADERS_CLOCKWORK, CLOCKWORK, CLOCKWORK_ART),
     // Inside's figures are its own, in its picture.
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
+    // Window's figures are wiped into its own picture.
+    BAKED(SCENE_WINDOW, SHADERS_WINDOW, CAST, WINDOW_ART),
     // Black ice's figures are bubbles, placed by its packer.
     BAKED(SCENE_ICE, SHADERS_ICE, CAST, ICE_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
@@ -264,6 +273,34 @@ bool stage_maps_land(Gpu *g) {
     return ok;
 }
 
+// The cockpit of the view from the pilot's seat, at binding 2 of Voyage's second set: Voyage has no half pass.
+#define SEAT_W 1880u
+#define SEAT_H 3032u
+
+bool stage_seat(Gpu *g, bool want) {
+    StageGpu *s = &g->stages[SCENE_VOYAGE - SCENE_STRAND];
+    if (!s->ready || want == (s->seat.view != VK_NULL_HANDLE)) return true;
+    g->DeviceWaitIdle(g->device); // frames in flight read the set
+    if (!want) {
+        bind_texture(g, s->sets[1], 2, s->baked.view);
+        gpu_image_close(g, &s->seat);
+        return true;
+    }
+    const VkExtent2D extent = { SEAT_W, SEAT_H };
+    const VkDeviceSize offset = 0;
+    Buffer staging = { 0 };
+    bool ok = gpu_buffer(g, (VkDeviceSize)SEAT_W * SEAT_H * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging)
+        && baked_load(SEAT_ART, sizeof(SEAT_ART), 0, staging.mapped, SEAT_W, SEAT_H)
+        && gpu_image(g, extent, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &s->seat);
+    const Image *const images[1] = { &s->seat };
+    ok = ok && upload(g, &staging, 1, images, &extent, &offset);
+    gpu_buffer_close(g, &staging);
+    if (ok) bind_texture(g, s->sets[1], 2, s->seat.view);
+    else gpu_image_close(g, &s->seat);
+    return ok;
+}
+
 static bool maps_late(const Gpu *g, uint32_t kind) {
     return kind == SCENE_VOYAGE && (!g->offscreen || getenv("VOYAGE_COLD"));
 }
@@ -351,6 +388,7 @@ void stage_drop(Gpu *g, uint32_t kind) {
     gpu_buffer_close(g, &s->staging);
     gpu_image_close(g, &s->digits);
     gpu_image_close(g, &s->baked);
+    gpu_image_close(g, &s->seat);
     maps_release(s->maps);
     s->maps = NULL;
     s->ready = false;
@@ -588,6 +626,7 @@ void stage_close(Gpu *g) {
         gpu_buffer_close(g, &s->staging);
         gpu_image_close(g, &s->digits);
         gpu_image_close(g, &s->baked);
+        gpu_image_close(g, &s->seat);
         maps_release(s->maps);
         s->maps = NULL;
         s->ready = false;

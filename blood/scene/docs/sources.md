@@ -18,7 +18,9 @@ picture ships.
 | `moon.jpg`, `moon_small.jpg` | LRO WAC mosaic, level 3 tiles, and the LOLA height preview | [NASA Moon Trek](https://trek.nasa.gov/moon/), [SVS 4720](https://svs.gsfc.nasa.gov/4720) | NASA/GSFC/Arizona State University, NASA's Scientific Visualization Studio |
 | `rock.jpg`, `rock_a.jpg` | path traced by `tools/voyage_rock.py` from our own letter shapes (`tools/voyage_glyphs.json`); the tone is the LRO mosaic above | as above | as above |
 
-The sun, the stars and the ships are drawn by the code.
+The sun, the stars and the ships are drawn by the code. The pilot's seat's cockpit, its wear and its lettering are our own model,
+path traced by `tools/seat_scene.py`: no scan, photograph, downloaded texture or AI picture. NASA cabin photographs were
+looked at for comparison only and do not ship.
 
 ## Inside
 
@@ -65,6 +67,16 @@ real lakes were looked at for comparison; none is used in the art.
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file
 says both at its end).
+
+## Window
+
+- **The street** is computed as out-of-focus lights by `tools/window_bokeh.py`; **the sill** is modelled and path
+  traced by `tools/window_sill.py` (Blender, Cycles). No scan, photograph, texture or third-party model goes into either.
+- **The water, the fog and the ten wiped figures** are computed by `tools/window_glass.py`
+  and `tools/window_water.py`; no font.
+- **Reference photographs** of misted and rain-wet windows were looked at for material and light only. None is in the
+  repo or the app.
+- Nothing needs a licence or a credit.
 
 ## Desert
 - Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).

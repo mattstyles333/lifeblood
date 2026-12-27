@@ -262,6 +262,7 @@ pub fn want_stills(mut s: State, c: next.Ctx, open: bool, mut out: next.Out) {
             if !want.is_empty() { want.push(" ") }
             want.push("extra_$key")
         }
+        if next.settings_extras.ready(s.slice.extras, "voyage") { want.push(" view_ship view_seat") }
     } else if open && s.at is .Look {
         for i in 0..TILES {
             if !offered(i) { continue }
