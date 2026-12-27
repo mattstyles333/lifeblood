@@ -77,6 +77,7 @@ pub fn draw(s: State, c: next.Ctx, slice: next.settings.Slice, mut v: ui.View<Ms
     let e = slice.extras
     if ready(e, "bedside") { bedside(c, slice, mut v) }
     if ready(e, "mech") { mech(c, e, mut v) }
+    moving(c, e, mut v)
     if ready(e, "ambience") { ambience(c, e, mut v) }
     if ready(e, "away") { away(c, e, mut v) }
     if ready(e, "feel") { feel(c, e, mut v) }
@@ -193,6 +194,12 @@ priv fn feel(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
         kit.title_row(mut v, c.look, "Feel", "Each look answers your finger with its own touch.")
         choice(mut v, c, "feel", "How much you feel it", FEEL_NAMES, FEELS, e.feel, e.feel != "off")
         if e.feel == "off" { kit.text(mut v, c.look, "still", .Meta, "No feel under your finger. A session that needs you still buzzes.", .Soft) }
+    }
+}
+
+priv fn moving(c: next.Ctx, e: next.settings.Extras, mut v: ui.View<Msg>) {
+    section(mut v, c, "moving") { mut v =>
+        choice(mut v, c, "moving", "Moving pictures", ["Rest after a while", "Always", "Still"], ["rest", "always", "still"], e.moving)
     }
 }
 
