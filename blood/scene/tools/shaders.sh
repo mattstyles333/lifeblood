@@ -13,7 +13,7 @@ weathers=$(sed -n 's/^pub const \(PET_\(RAIN\|SUN\|COLD\|SNOW\|CLOUD\|FOG\)\): u
 [ "$(echo "$weathers" | wc -l)" -eq 6 ] || { echo "pet.blood: expected six PET_ weather constants" >&2; exit 1; }
 for kind; do
     case "$kind" in
-    land) names="ground.vert ground.frag sky.vert sky.frag" ;;
+    land) names="ground.vert ground.frag sky.vert sky.frag cloud.frag" ;;
     signal) names="signal.vert signal.frag pulse.vert pulse.frag" ;;
     glass) names="glass_back.vert glass_back.frag glass.vert glass.frag" ;;
     flat) names="flat.vert copy.frag join.frag shrink.frag soften.frag panel.vert panel.frag" ;;

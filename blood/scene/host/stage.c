@@ -538,8 +538,8 @@ void stage_follow_light(Gpu *g) {
 }
 
 // The pass of the half size picture: cleared to nothing, then ready to be read.
-static bool open_half_pass(Gpu *g, StageGpu *s) {
-    if (s->half_pass) return true;
+bool stage_half_pass(Gpu *g, VkRenderPass *out) {
+    if (*out) return true;
     const VkAttachmentDescription picture = { .format = g->format, .samples = VK_SAMPLE_COUNT_1_BIT,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
@@ -557,7 +557,7 @@ static bool open_half_pass(Gpu *g, StageGpu *s) {
         .pDependencies = dependencies };
     VkRenderPass pass;
     if (g->CreateRenderPass(g->device, &info, NULL, &pass) != VK_SUCCESS) return false;
-    s->half_pass = pass;
+    *out = pass;
     return true;
 }
 
@@ -637,7 +637,7 @@ bool stage_step(Gpu *g, uint32_t kind) {
     if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     Pass *p = &g->passes[kind];
-    if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
+    if (!open_layouts(g) || (s->plan.half_pipe && !stage_half_pass(g, &s->half_pass))) return false;
     const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
     uint32_t left = 0;
     // A bedside scene builds only the pipe `spare` names, every other scene all but that one. A kind without one

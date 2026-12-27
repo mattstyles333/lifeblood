@@ -124,10 +124,10 @@ typedef struct Image {
 } Image;
 
 // Which finished pictures a step reads.
-typedef enum Read { READ_JOIN, READ_WHOLE, READ_QUARTER, READ_SMALL, READ_PANELS, READS } Read;
+typedef enum Read { READ_JOIN, READ_WHOLE, READ_QUARTER, READ_SMALL, READ_PANELS, READ_CLOUDS, READS } Read;
 enum { FLAT = SCENE_KINDS };                                             // the pass for finished pictures,
 enum { FLAT_COPY, FLAT_JOIN, FLAT_SHRINK, FLAT_SOFTEN, FLAT_PANEL };      // its pipelines,
-enum { LAND_GROUND, LAND_SKY };                                          // and those of the scenes
+enum { LAND_GROUND, LAND_SKY, LAND_CLOUDS };                                      // and those of the scenes
 enum { SIGNAL_FIELD, SIGNAL_PULSE };
 enum { GLASS_BACK, GLASS_FORM };
 #define FRAME_ROOM 1280u // the biggest block (a stage's), and a multiple of every GPU's alignment
@@ -172,6 +172,7 @@ typedef struct Targets {
     Stage stages[SCENE_KINDS];
     Texture scenes[SCENE_KINDS];     // each scene as a picture
     Texture halves[STAGE_KINDS];     // each stage's earlier pass
+    Texture clouds;                  // Land's, drawn anew for every frame of it
     Texture joined[2];               // a hand-over as a picture; one of the two may be the still that the next leaves from
     Texture quarter, small, soft;    // for the panels
     uint32_t still;                  // which of `joined`,
@@ -282,6 +283,7 @@ typedef struct Gpu {
     VkFormat format; // the passes are for this one
     bool offscreen;
     Pass passes[FLAT + 1];
+    VkRenderPass cloud_pass; // Land's earlier pass, made with its others
 
     VkPipelineCache cache;
     const char *cache_path;  // the scene's own, or empty
@@ -355,6 +357,7 @@ void stage_half(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint3
 // The frame's draws: those under the pet, or with `over` its last `after`, which may follow `pet_lay`.
 void stage_record(Gpu *gpu, VkCommandBuffer commands, VkDescriptorSet block, uint32_t kind, const StageFrame *frame,
     bool over);
+bool stage_half_pass(Gpu *gpu, VkRenderPass *out);  // one colour picture, to be read by fragments after
 bool stage_texture(Gpu *gpu, Texture *texture, VkRenderPass pass); // half the window's size, to be read later
 void stage_readable(Gpu *gpu, VkCommandBuffer commands, const Texture *texture);
 

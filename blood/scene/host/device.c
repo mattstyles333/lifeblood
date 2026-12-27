@@ -322,6 +322,8 @@ static void close_passes(Gpu *g) {
         if (p->kept) g->DestroyRenderPass(g->device, p->kept, NULL);
         *p = (Pass){ 0 };
     }
+    if (g->cloud_pass) g->DestroyRenderPass(g->device, g->cloud_pass, NULL);
+    g->cloud_pass = VK_NULL_HANDLE;
 }
 
 void gpu_format(Gpu *g, VkFormat format) {
@@ -374,7 +376,8 @@ static bool open_render_pass(Gpu *g, uint32_t kind, bool kept, VkRenderPass *out
 }
 
 // What a pipeline reads for each vertex, and with it how it draws.
-typedef enum Reads { NOTHING, MESH, LIGHT_POINTS, LIGHTS, CLEAR } Reads;
+// CLOUDS_OF and SKY_OF are Land's clouds, drawn apart, and its sky, which reads them.
+typedef enum Reads { NOTHING, MESH, LIGHT_POINTS, LIGHTS, CLEAR, CLOUDS_OF, SKY_OF } Reads;
 
 static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t vertex_size, const uint32_t *fragment,
     size_t fragment_size, Reads reads, bool writes_depth, VkPrimitiveTopology topology, VkPipeline *out) {
@@ -409,7 +412,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t 
         .cullMode = mesh ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
         .lineWidth = 1.0f };
     const VkPipelineMultisampleStateCreateInfo multisample = {
-        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = g->passes[kind].samples };
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = reads == CLOUDS_OF ? VK_SAMPLE_COUNT_1_BIT : g->passes[kind].samples };
     const VkPipelineDepthStencilStateCreateInfo depth = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, .depthTestEnable = !light,
         .depthWriteEnable = writes_depth, .depthCompareOp = VK_COMPARE_OP_LESS_OR_EQUAL };
@@ -427,7 +430,8 @@ static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t 
         .stageCount = 2, .pStages = stages, .pVertexInputState = &input, .pInputAssemblyState = &assembly,
         .pViewportState = &viewport, .pRasterizationState = &raster, .pMultisampleState = &multisample,
         .pDepthStencilState = &depth, .pColorBlendState = &blend, .pDynamicState = &dynamic, 
-        .layout = kind == FLAT ? g->flat_layout : g->layout, .renderPass = g->passes[kind].shown };
+        .layout = kind == FLAT || reads == SKY_OF ? g->flat_layout : g->layout,
+        .renderPass = reads == CLOUDS_OF ? g->cloud_pass : g->passes[kind].shown };
     VkPipeline pipeline;
     bool ok = made == 2
         && g->CreateGraphicsPipelines(g->device, g->cache, 1, &info, NULL, &pipeline) == VK_SUCCESS;
@@ -438,7 +442,7 @@ static bool open_pipeline(Gpu *g, uint32_t kind, const uint32_t *vertex, size_t 
 
 #define CODE(vertex, fragment) SPV_##vertex##_VERT, sizeof(SPV_##vertex##_VERT), SPV_##fragment##_FRAG, sizeof(SPV_##fragment##_FRAG)
 
-static const uint32_t PIPELINES[FLAT + 1] = { [SCENE_LAND] = 2, [SCENE_SIGNAL] = 2, [SCENE_GLASS] = 2, [FLAT] = 5 };
+static const uint32_t PIPELINES[FLAT + 1] = { [SCENE_LAND] = 3, [SCENE_SIGNAL] = 2, [SCENE_GLASS] = 2, [FLAT] = 5 };
 
 // Pipeline `at` of a kind.
 static bool open_nth(Gpu *g, uint32_t kind, uint32_t at) {
@@ -447,7 +451,8 @@ static bool open_nth(Gpu *g, uint32_t kind, uint32_t at) {
     switch (kind) {
     case SCENE_LAND:
         if (at == LAND_GROUND) return open_pipeline(g, kind, CODE(GROUND, GROUND), MESH, true, list, out);
-        return open_pipeline(g, kind, CODE(SKY, SKY), NOTHING, false, list, out);
+        if (at == LAND_SKY) return open_pipeline(g, kind, CODE(SKY, SKY), SKY_OF, false, list, out);
+        return open_pipeline(g, kind, CODE(SKY, CLOUD), CLOUDS_OF, false, list, out);
     case SCENE_SIGNAL:
         if (at == SIGNAL_FIELD)
             return open_pipeline(g, kind, CODE(SIGNAL, SIGNAL), LIGHT_POINTS, false, VK_PRIMITIVE_TOPOLOGY_POINT_LIST, out);
@@ -481,6 +486,7 @@ static bool open_passes(Gpu *g, uint32_t kind) {
         one = plan->samples <= 1;
     }
     p->samples = one ? VK_SAMPLE_COUNT_1_BIT : g->most_samples;
+    if (kind == SCENE_LAND && !stage_half_pass(g, &g->cloud_pass)) return false;
     if (!p->shown && !open_render_pass(g, kind, false, &p->shown)) return false;
     return p->kept || open_render_pass(g, kind, true, &p->kept);
 }

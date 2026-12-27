@@ -151,6 +151,7 @@ static bool ready_stage(Gpu *g, uint32_t kind) {
         if (!stage_things(g, kind, false)) return false;
     if (kind >= SCENE_STRAND && !stage_targets(g, kind)) return false;
     if (kind >= SCENE_STRAND) g->stages[kind - SCENE_STRAND].idle = 0;
+    if (kind == SCENE_LAND && !stage_texture(g, &g->targets.clouds, g->cloud_pass)) return false;
     if (s->depth.view) return true;
     const VkSampleCountFlagBits samples = g->passes[kind].samples;
     const VkImageUsageFlags passing = VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT;
@@ -197,6 +198,7 @@ bool stage_texture(Gpu *g, Texture *t, VkRenderPass pass) {
 static void close_stage(Gpu *g, uint32_t kind) {
     Stage *s = &g->targets.stages[kind];
     close_texture(g, &g->targets.scenes[kind]); // its framebuffer holds the depth too
+    if (kind == SCENE_LAND) close_texture(g, &g->targets.clouds);
     if (kind >= SCENE_STRAND) close_texture(g, &g->targets.halves[kind - SCENE_STRAND]);
     for (uint32_t i = 0; i < MAX_IMAGES; i++)
         if (s->framebuffers[i]) g->DestroyFramebuffer(g->device, s->framebuffers[i], NULL);
@@ -284,7 +286,25 @@ void targets_close(Gpu *g, bool keep_surface) {
     *t = (Targets){ 0 };
 }
 
-static void draw_land(Gpu *g, VkCommandBuffer c, uint32_t first_row) {
+// Land's earlier pass: its bank of cloud at half size, for `draw_land`'s sky.
+static void draw_clouds(Gpu *g, VkCommandBuffer c, const Slot *s) {
+    const Texture *t = &g->targets.clouds;
+    const VkClearValue clear = { 0 };
+    const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = g->cloud_pass,
+        .framebuffer = t->framebuffer, .renderArea = { { 0, 0 }, t->extent }, .clearValueCount = 1, .pClearValues = &clear };
+    g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
+    const float w = (float)t->extent.width, h = (float)t->extent.height;
+    const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f };
+    const VkRect2D all = { { 0, 0 }, t->extent };
+    g->CmdSetViewport(c, 0, 1, &viewport);
+    g->CmdSetScissor(c, 0, 1, &all);
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &s->blocks[SCENE_LAND], 0, NULL);
+    g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_CLOUDS]);
+    g->CmdDraw(c, 3, 1, 0, 0);
+    g->CmdEndRenderPass(c);
+}
+
+static void draw_land(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t first_row) {
     // Near to far, and the sky last, so hidden pixels are never shaded.
     const VkDeviceSize start = 0;
     g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_GROUND]);
@@ -293,6 +313,8 @@ static void draw_land(Gpu *g, VkCommandBuffer c, uint32_t first_row) {
     uint32_t before = first_row * WORLD_ROW_INDICES;
     g->CmdDrawIndexed(c, (uint32_t)WORLD_INDICES - before, 1, before, 0, 0);
     if (before != 0) g->CmdDrawIndexed(c, before, 1, 0, 0, 1);
+    const VkDescriptorSet sets[] = { s->blocks[SCENE_LAND], s->pictures[READ_CLOUDS] };
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->flat_layout, 0, 2, sets, 0, NULL);
     g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->passes[SCENE_LAND].draw[LAND_SKY]);
     g->CmdDraw(c, 3, 1, 0, 0);
 }
@@ -315,6 +337,15 @@ static void draw_glass(Gpu *g, VkCommandBuffer c, const GlassFrame *f) {
     g->CmdDraw(c, f->vertices, f->instances, 0, 0);
 }
 
+static void reads(Gpu *g, const Slot *s, Read read, const Texture *first, const Texture *second) {
+    const VkDescriptorImageInfo images[] = {
+        { g->sampler, first->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
+        { g->sampler, second->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
+    const VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->pictures[read],
+        .descriptorCount = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = images };
+    g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL); // runs on into binding 1
+}
+
 static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, VkRenderPass pass, VkFramebuffer to,
     const Picture *p) {
     const VkExtent2D extent = g->targets.extent;
@@ -331,6 +362,10 @@ static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, 
     const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass,
         .framebuffer = to, .renderArea = { { 0, 0 }, extent }, .clearValueCount = 3, .pClearValues = clear };
     if (staged) stage_half(g, c, s->blocks[kind], kind, staged);
+    if (kind == SCENE_LAND) {
+        reads(g, s, READ_CLOUDS, &g->targets.clouds, &g->targets.clouds);
+        draw_clouds(g, c, s);
+    }
     g->CmdBeginRenderPass(c, &begin, VK_SUBPASS_CONTENTS_INLINE);
     float w = (float)extent.width, h = (float)extent.height;
     const VkViewport viewport = { 0.0f, h, w, -h, 0.0f, 1.0f }; // y up, as the world has it
@@ -341,7 +376,7 @@ static void draw_scene(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t kind, 
     if (staged) stage_record(g, c, s->blocks[kind], kind, staged, false);
     else if (kind == SCENE_SIGNAL) draw_signal(g, c, p->signal.pulse_count);
     else if (kind == SCENE_GLASS) draw_glass(g, c, &p->glass);
-    else draw_land(g, c, p->land.first_row);
+    else draw_land(g, c, s, p->land.first_row);
     if (p->pet.on[kind]) pet_lay(g, c, kind, &p->pet);
     if (staged) { // `pet_lay` draws in boxes of its own
         g->CmdSetViewport(c, 0, 1, &viewport);
@@ -403,15 +438,6 @@ static void flat_to(Gpu *g, VkCommandBuffer c, const Slot *s, uint32_t pipeline,
     begin_flat(g, c, s, pipeline, read, g->passes[FLAT].kept, to->framebuffer, to->extent, area);
     g->CmdEndRenderPass(c);
     stage_readable(g, c, to);
-}
-
-static void reads(Gpu *g, const Slot *s, Read read, const Texture *first, const Texture *second) {
-    const VkDescriptorImageInfo images[] = {
-        { g->sampler, first->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL },
-        { g->sampler, second->image.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL } };
-    const VkWriteDescriptorSet write = { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->pictures[read],
-        .descriptorCount = 2, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = images };
-    g->UpdateDescriptorSets(g->device, 1, &write, 0, NULL); // runs on into binding 1
 }
 
 static bool moving(const Picture *p) { return p->hand.from != SCENE_NONE; }
