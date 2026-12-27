@@ -107,6 +107,11 @@ Nothing from outside. Every grain, the paper, the magnet and the drawer plates a
 materials, path traced in Blender (`tools/filings_scene.py`, `tools/filings_layout.py`, `tools/filings_pack.py`,
 `../app/tools/drawer_plates_themes.py`). No scans, photos or generated pictures ship.
 
+## Candles
+- Tray, candles, wax, glass lamps: our own geometry and procedural materials, `tools/candles_*.py`; flames drawn in our
+  own shader. No outside textures, models or pictures.
+- Reference photos of real candles for judging only, not shipped or committed.
+
 ## City
 
 The land and the figures are photographs of real cities by night, taken by NASA astronaut crews on the International
