@@ -130,9 +130,8 @@ static void stage_extents(uint32_t kind, const StagePlan *plan, VkExtent2D exten
     offsets[1] = ((VkDeviceSize)extents[0].width * extents[0].height + 3) & ~(VkDeviceSize)3;
 }
 
-// Voyage's maps take seconds to make, too long for a first frame: it is shown without them, and a thread reads them
-// from beside the pipeline cache, or makes them and keeps them there. A desk makes them at once unless VOYAGE_COLD is
-// set. The same seed on every start, so what was kept still fits; the key is the build, so a new app makes them anew.
+// Voyage's maps take too long for a first frame: it is shown without them, and a thread makes them. A desk makes them
+// at once unless VOYAGE_COLD is set. Nothing is kept on disk; the same seed on every start makes the same maps.
 #define MAPS_SEED 7u
 
 typedef struct Maps {
