@@ -7,7 +7,7 @@ Black ropy pahoehoe at night (blue hour by day); the time is where the crust has
 | `crust.py` | The crust as a height field: lobes of pahoehoe whose skin is pushed into folds by the flow under it, toes, broken slabs. |
 | `render.py` | Blender 5.3: path-traces it from the shader's camera (night, blue hour, height, each figure's light). |
 | `pack.py` | Packs those renders and the skin over the melt into `host/volcano_art.bin`, in Clockwork's format. |
-| `glyphs.py` | The figures' strokes, from the digit atlas, into `shaders/volcano_glyphs.glsl`. |
+| `figures.py` | Each figure and the colon baked on its own: shape, solved flow, folded skin, rock lip (numpy, about a minute a figure). |
 | `proof.sh OUT` | Puts Volcano in Cast's place in a scratch copy and builds the desk renderer. |
 | `../../volcano.blood`, `../../shaders/volcano*` | The kind: one picture pass and a small one over the pet. |
 
