@@ -143,6 +143,8 @@ void opagent_scene_set_ambience(OpagentScene *scene, const OpagentAmbience *ambi
 // `render_scale` 0.25..1 of the window's size; the display scales it up. `fps` is rounded to 15, 20, 30, 60 or 120; 0 runs
 // time down to a still, after which `tick` answers REST.
 void opagent_scene_set_quality(OpagentScene *scene, float render_scale, uint32_t fps);
+// Where Voyage is seen from: 0 the ship from outside, 1 the pilot's seat. Its art is on the GPU only with 1. Any thread.
+void opagent_scene_set_voyage_view(OpagentScene *scene, uint32_t view);
 // Where the GPU's built pipelines are kept between starts: a file in the app's cache folder. Before the first surface.
 // Without it, or with a file that doesn't fit this GPU and driver, they are built from nothing.
 void opagent_scene_set_cache(OpagentScene *scene, const char *path);

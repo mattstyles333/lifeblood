@@ -16,6 +16,7 @@ extern service Host {
     fn set_ambience(scene: u64, ambience: u64) = "scene_host_set_ambience"
     fn stir(scene: u64) = "scene_host_stir"
     fn set_quality(scene: u64, render_scale: f32, fps: u32) = "scene_host_set_quality"
+    fn set_voyage_view(scene: u64, view: u32) = "scene_host_set_voyage_view"
     fn tick(scene: u64, frame_time_ns: u64) -> u32 = "scene_host_tick"
     fn set_cache(scene: u64, path: u64) = "scene_host_set_cache"
     fn prepare(scene: u64) -> u32 = "scene_host_prepare"
@@ -68,6 +69,9 @@ pub fn set_pet(scene: u64, pet: u64) needs { Host } { Host.set_pet(scene, pet) }
 pub fn set_quality(scene: u64, render_scale: f32, fps: u32) needs { Host } {
     Host.set_quality(scene, render_scale, fps)
 }
+
+@export("opagent_scene_set_voyage_view")
+pub fn set_voyage_view(scene: u64, view: u32) needs { Host } { Host.set_voyage_view(scene, view) }
 
 @export("opagent_scene_set_cache")
 pub fn set_cache(scene: u64, path: u64) needs { Host } { Host.set_cache(scene, path) }

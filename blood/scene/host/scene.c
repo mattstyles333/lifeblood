@@ -67,6 +67,10 @@ typedef struct Wishes {
 
 struct OpagentScene {
     Wishes wishes;
+    atomic_uint voyage_view; // 1: from the pilot's seat
+    bool seated;             // and its art is up
+    bool view_told;          // the view the last tick took
+    bool seat_lost;          // its art did not load; asked again only after the view is chosen again
     pthread_mutex_t lock;
     atomic_uint callers;    // waiting for the lock, other than tick
     SceneWorld world;
@@ -265,6 +269,7 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
     const PetTheme theme = { st->sky, st->horizon, st->ground, st->accent, st->theme_strength };
     if (scene_world_pet_frame(s->rig, &place, kind, st->time_of_day, &theme, out) == 0) return false;
     if (s->stage.night == STAGE_BEDSIDE) scene_world_bedside_pet(kind, out);
+    if (s->seated && kind == SCENE_VOYAGE) scene_world_seat_pet(out);
     return true;
 }
 
@@ -683,6 +688,15 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     const OpagentPet told = s->pet;
     if (shows(&picture, SCENE_VOYAGE)) {
         voyage_moment(s, now_ns);
+        // Without its art (no memory) the ship is seen from outside.
+        const StageGpu *const voyage = &s->gpu.stages[SCENE_VOYAGE - SCENE_STRAND];
+        const bool wanted = atomic_load(&s->voyage_view);
+        if (!wanted) s->seat_lost = false;
+        else if (voyage->ready && !s->seat_lost) s->seat_lost = !stage_seat(&s->gpu, true);
+        const bool seated = wanted && voyage->seat.view != VK_NULL_HANDLE;
+        if (!seated) stage_seat(&s->gpu, false);
+        scene_world_voyage_view(&s->world, seated);
+        s->seated = seated;
         float seat[4];
         if (kind == SCENE_VOYAGE && scene_world_voyage_seat(&s->world, size.width, size.height, seat)) {
             s->pet.x = s->pet_x = seat[0];
@@ -910,6 +924,10 @@ void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
+void scene_host_set_voyage_view(OpagentScene *s, uint32_t view) {
+    if (s != NULL) atomic_store(&s->voyage_view, view == 1u);
+}
+
 void scene_host_set_cache(OpagentScene *s, const char *path) {
     if (s == NULL || path == NULL || strlen(path) >= sizeof(s->cache_path)) return;
     enter(s);
@@ -989,6 +1007,12 @@ static void take_wishes(OpagentScene *s) {
         scene_world_ambience_set(&s->world, &w->ambience);
         s->news = true;
         w->has_ambience = false;
+    }
+    const bool view = atomic_load(&s->voyage_view);
+    if (view != s->view_told) { // another view is another picture, under a panel and at rest too
+        s->view_told = view;
+        s->news = s->stirred = true;
+        if (s->world.state.calm) s->world.stale = 1;
     }
     if (w->has_stir) s->stirred = true;
     w->has_stir = false;

@@ -9,6 +9,19 @@
 namespace scene
 
 priv const VOYAGE_BODIES: u64 = 6
+/// `seat_scale` in `shaders/voyage.glsl`.
+priv fn seat_scale(w: f32, h: f32) -> f32 {
+    let small = std.num.clamp(SEAT_SMALL - (2.14 - h / w) * 1.2, 0.5, SEAT_SMALL)
+    std.num.min<f32>(w / 1080.0 * small, h * 0.00054)
+}
+
+/// The cockpit from the pilot's seat: how small it is drawn and how far down, as `shaders/voyage.glsl` says it.
+priv const SEAT_SMALL: f32 = 0.88
+priv const SEAT_DROP: f32 = 0.005
+/// Where Bloody sits in the couch, in the cockpit's art pixels: across, their feet and their height.
+priv const SEAT_PET_X: f32 = 222.0
+priv const SEAT_PET_FEET: f32 = 1388.0
+priv const SEAT_PET_TALL: f32 = 212.0
 priv const VOYAGE_STARS: u32 = 81
 priv const VOYAGE_PEEL: f32 = 3.5
 /// Seconds a great world stays, and how long one takes to come in while the last leaves.
@@ -50,9 +63,11 @@ struct Voyage {
     time: f32
     /// A finger's nudge.
     nudge: f32
+    /// 1: seen from the pilot's seat.
+    seat: u32
 }
 
-fn Voyage.new() -> Voyage { Voyage { day: 0, second: 0.0, page: 0.0, roll: 0.0, done: 0, peel: 1.0, time: 0.0, nudge: 0.0 } }
+fn Voyage.new() -> Voyage { Voyage { day: 0, second: 0.0, page: 0.0, roll: 0.0, done: 0, peel: 1.0, time: 0.0, nudge: 0.0, seat: 0 } }
 
 fn Voyage.advance(mut k: Voyage, state: State, b: Boards, dt: f32) {
     k.time = b.time
@@ -82,6 +97,49 @@ fn Voyage.settle(mut k: Voyage, state: State, b: Boards) {
 fn Voyage.touch(mut k: Voyage, aspect: f32, x: f32, y: f32) { k.nudge = 1.0 }
 
 /// The wall clock: days since 1970 and seconds into the day, local.
+@export("scene_world_voyage_view")
+pub fn world_voyage_view(mut w: World, seat: u32) -> u32 {
+    w.voyage.seat = seat
+    1
+}
+
+/// Their right arm, stretched out so that the hand closes on the lever's knob, which is drawn over it.
+priv fn reach_for_lever(mut out: PetFrame) {
+    for i in 0..64u64 {
+        let part = out.parts[i]
+        if part.kind != PET_ARM + 10.0 || part.ax <= 0.0 { continue }
+        part.bx = 1.24
+        part.by = 1.30
+        part.bz = 0.30
+        part.br = 0.17
+        // The elbow's soft bow.
+        part.sx = 1.14
+        part.sy = 0.96
+        part.sz = 0.34
+        out.parts[i] = part
+    }
+}
+
+/// Bloody in the co-pilot's couch: the window is all that lights him, from their right, and the cabin gives nothing back.
+@export("scene_world_seat_pet")
+pub fn seat_pet(mut out: PetFrame) -> u32 {
+    let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    let warm = math.Vec3.new(1.0, 0.80, 0.62)
+    reach_for_lever(mut out)
+    out.light = PetLight {
+        key: pet_toward(0.66, 0.66, 0.36)
+        rim: pet_toward(0.75, 0.50, -0.45)
+        key_colour: pet_vec(warm.scale(0.62))
+        rim_colour: pet_vec(warm.scale(0.20))
+        sky: pet_vec(math.Vec3.new(0.010, 0.010, 0.012))
+        ground: pet_vec(math.Vec3.new(0.030, 0.016, 0.009))
+        left: none
+        right: none
+        scene: [6.0, 1.0, 0.0, 0.0]
+    }
+    1
+}
+
 @export("scene_world_voyage_moment")
 pub fn world_voyage_moment(mut w: World, day: u32, second: f32) -> u32 {
     w.voyage.day = day
@@ -96,6 +154,17 @@ pub fn world_voyage_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 
     if width == 0 || height == 0 { return 0 }
     let wide = width.to_f32()
     let tall = height.to_f32()
+    if w.voyage.seat == 1 {
+        // In the co-pilot's couch, lower left, behind its bolster.
+        let s = seat_scale(wide, tall)
+        out = V4 {
+            x: (0.5 * wide + (SEAT_PET_X - 570.0 - w.pointer_x.x * 22.0) * s) / wide
+            y: (SEAT_DROP * tall + (SEAT_PET_FEET + w.pointer_y.x * 22.0) * s) / tall
+            z: SEAT_PET_TALL * s / tall
+            w: 1.0
+        }
+        return 1
+    }
     let ship = voyage_view(w.voyage, w.boards, w.pointer_x.x, w.pointer_y.x, wide, tall).ship
     // The seat of the model, turned as `shaders/voyage_2.frag` turns it.
     let yaw = -0.60 - 0.12 * w.boards.needs.x
@@ -234,7 +303,8 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
     let coming: u64 = 0
     for i in 0..b.told.mark_count.to_u64() {
         let mark = b.marks[i]
-        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 1 { continue }
+        // From the seat the words stand on the console, with no world behind them.
+        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 1 || k.seat == 1 { continue }
         let right = (mark.x + mark.w) * w
         let room = std.num.max(w * 0.99 - right - w * 0.04, w * 0.05)
         let r = std.num.min(w * 0.20, room * 0.5)
@@ -301,6 +371,15 @@ priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs
         n += 1
     }
 
+    // The window stands higher and narrower than the screen: from the seat the great world comes further into it.
+    if k.seat == 1 {
+        for i in 0..n {
+            if orbs[i].depth > 25.0 {
+                orbs[i].x -= 0.13 * w
+                orbs[i].y -= 0.085 * h
+            }
+        }
+    }
     for i in 0..n {
         orbs[i].x += view.lean_x * (if orbs[i].depth > 25.0 { 0.5 } else { 1.0 })
         orbs[i].y += view.lean_y * (if orbs[i].depth > 25.0 { 0.5 } else { 1.0 })
@@ -339,6 +418,36 @@ fn voyage_plan(mut p: Plan) {
     p.pipe[0] = Pipe { blend: BLEND_OVER }
     p.pipe[1] = Pipe { blend: BLEND_OVER }
     p.pipe[2] = Pipe { blend: BLEND_OVER }
+    p.pipe[3] = Pipe { blend: BLEND_OVER }
+}
+
+/// The worlds as the pilot has them, placed in the cockpit's art pixels: the great one whole enough to be seen as a
+/// globe, low on the right of the window; a coming one rises from far off as the last one sinks away; a small moon
+/// now and then high on the left.
+priv fn seat_orbs(k: Voyage, orbs: [Orb; 6], n: u64, w: f32, h: f32, mut out: StageFrame) {
+    let s = seat_scale(w, h)
+    let (whole, into) = pass_of(k, GREAT_PASS, 0.37)
+    let turn = smoothstep(0.0, GREAT_TURN, into)
+    for i in 0..n {
+        let o = orbs[i]
+        let x: f32 = 880.0
+        let y: f32 = 1215.0
+        let r: f32 = 520.0
+        if o.depth > 35.0 {
+            let near = turn * turn
+            x = 640.0 + (x - 640.0) * near
+            y = 860.0 + (y - 860.0) * near
+            r *= 0.08 + 0.92 * near
+        } else if o.depth > 25.0 {
+            x += turn * turn * 560.0
+            y += turn * turn * 620.0
+        } else {
+            x = 330.0
+            y = 690.0
+            r = 44.0
+        }
+        out.own[i * 2] = V4 { x: 0.5 * w + (x - 570.0) * s, y: SEAT_DROP * h + y * s, z: r * s, w: o.kind.to_f32() + o.spin }
+    }
 }
 
 fn voyage_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
@@ -365,13 +474,28 @@ fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFr
     out.own[14] = V4 { x: sun.x, y: sun.y, z: sun.z, w: std.num.clamp(dim, 0.2, 1.0) }
     out.own[15] = view.ship
 
-    out.add(0, 0, VOYAGE_STARS * 6, 1)
-    out.add(0, VOYAGE_STARS * 6, n.to_u32() * 6, 1)
-    if road.z > 0.001 { out.add(0, (VOYAGE_STARS + 6u32) * 6, ROAD * 6, 1) }
-    if b.stood[2].x > 0.0 || b.clock[2].x > 0.0 { out.add(1, 0, 36, 1) }
-    out.add(2, 0, working * 6, 1)
-    if k.peel < 1.0 { out.add(2, 30, 6, 1) }
-    out.add(2, 36, 6, 1)
-    out.add(2, 42, 6, 1)
+    if k.seat == 1 {
+        // The kind of the great world outside: its light is what comes back into the cabin.
+        let lit = 0u32
+        for i in 0..n {
+            if orbs[i].depth > 25.0 { lit = orbs[i].kind }
+        }
+        out.own[13] = V4 { x: 1.0, y: lit.to_f32(), z: 0.0, w: 0.0 }
+        seat_orbs(k, orbs, n, w, h, mut out)
+        out.add(0, 0, VOYAGE_STARS * 6, 1)
+        out.add(0, VOYAGE_STARS * 6, n.to_u32() * 6, 1)
+        out.add(3, 0, 6, 1)
+        out.add(3, 6, 6, 1)
+        out.add(3, 12, 6, 1)
+    } else {
+        out.add(0, 0, VOYAGE_STARS * 6, 1)
+        out.add(0, VOYAGE_STARS * 6, n.to_u32() * 6, 1)
+        if road.z > 0.001 { out.add(0, (VOYAGE_STARS + 6u32) * 6, ROAD * 6, 1) }
+        if b.stood[2].x > 0.0 || b.clock[2].x > 0.0 { out.add(1, 0, 36, 1) }
+        out.add(2, 0, working * 6, 1)
+        if k.peel < 1.0 { out.add(2, 30, 6, 1) }
+        out.add(2, 36, 6, 1)
+        out.add(2, 42, 6, 1)
+    }
     out.after = 1
 }

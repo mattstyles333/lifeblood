@@ -331,7 +331,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         .Strand => { next.home_strand.lines(s, c, mut v); return }
         .Cast => { next.home_cast.lines(s, c, mut v); return }
         .World => { next.home_world.lines(s, c, mut v); return }
-        .Voyage => { next.home_voyage.lines(s, c, mut v); return }
+        .Voyage => { if c.model.look.seat { next.home_voyage_seat.lines(s, c, mut v) } else { next.home_voyage.lines(s, c, mut v) }; return }
         .Place => { next.home_place.lines(s, c, mut v); return }
         .Plain => {}
     }

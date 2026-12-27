@@ -39,6 +39,9 @@ object Scene {
     /** The time of year, as [Season.word] packs it. */
     @JvmStatic external fun year(scene: Long, word: Int)
 
+    /** Voyage from the pilot's seat. The scene draws it from its next frame. */
+    @JvmStatic external fun view(scene: Long, seat: Boolean)
+
     /** `OpagentAmbience`, field for field. */
     @JvmStatic external fun ambience(scene: Long, values: FloatArray)
 
