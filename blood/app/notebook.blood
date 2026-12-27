@@ -77,6 +77,8 @@ pub struct Slice {
 
 pub struct State {
     pub slice: Slice = Slice {}
+    /// `slice.rows`' words and keys, one for one, made when they arrive: the list is declared whole every frame.
+    made: Vec<Made> = []
     /// Notebook is on screen. Off it the shell's slices stop, so nothing here may keep frames coming.
     open: bool = false
     /// The words sent to be saved and the name of that press. The field keeps them until the shell says they are safe.
@@ -103,6 +105,34 @@ pub struct State {
     pub awaited: bool = false
     pub fresh: str = ""
     pub step: u64 = 0
+}
+
+priv struct Made {
+    /// The key of what stands over the note: its day's name where a day starts, a rule elsewhere.
+    over: str
+    heads: bool
+    key: str
+    said: str
+    time: str
+    preview: str
+}
+
+priv fn make(rows: Vec<Row>) -> Vec<Made> {
+    let out: Vec<Made> = Vec.with_capacity(rows.len())
+    for i in 0..rows.len() {
+        let row = rows[i]
+        let heads = i == 0 || rows[i - 1].group != row.group
+        let time = if row.tidying { "${row.time} · tidying" } else { row.time.clone() }
+        out.push(Made {
+            over: if heads { "day ${row.group}" } else { "rule ${row.id}" }
+            heads
+            key: "n ${row.id}"
+            said: "${row.title}. $time. ${row.preview}"
+            time
+            preview: row.preview.replace("\n", " ")
+        })
+    }
+    out
 }
 
 /// The most a note holds, in characters.
@@ -136,6 +166,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         s.reading = id
         s.original = false
     }
+    s.made = make(got.rows)
     s.slice = move got
     true
 }
@@ -329,16 +360,17 @@ priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
             if !n.pending.is_empty() { waiting(s, c, mut v, settled) }
             for i in 0..n.rows.len() {
                 let row = n.rows[i]
-                if i == 0 || n.rows[i - 1].group != row.group {
+                let made = s.made[i]
+                if made.heads {
                     // Room above, so that a day belongs to its notes and not to what is over it.
-                    v.col("day ${row.group}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: if i == 0 && n.pending.is_empty() { 8.0 } else { c.look.gap + 8.0 } } }) { mut v =>
+                    v.col(made.over, ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: if i == 0 && n.pending.is_empty() { 8.0 } else { c.look.gap + 8.0 } } }) { mut v =>
                         kit.text(mut v, c.look, "name", .Meta, row.group, .Soft)
                     }
                 } else {
-                    v.col("rule ${row.id}", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.divider(mut v, c.look, "line") }
+                    v.col(made.over, ui.Box { w: .Fill, h: .Hug }) { mut v => kit.divider(mut v, c.look, "line") }
                 }
-                kit.enter(mut v, c.look, "n ${row.id}", 0, if row.id == s.fresh { settled } else { 1.0 }) { mut v =>
-                    note_row(c, mut v, row)
+                kit.enter(mut v, c.look, made.key, 0, if row.id == s.fresh { settled } else { 1.0 }) { mut v =>
+                    note_row(c, mut v, row, made)
                     if row.id == s.fresh && settled < 0.98 { settling(c, mut v, settled) }
                 }
             }
@@ -378,29 +410,25 @@ priv fn waiting(s: State, c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {
     }
 }
 
-priv fn note_row(c: next.Ctx, mut v: ui.View<Msg>, row: Row) {
-    let time = if row.tidying { "${row.time} · tidying" } else { row.time.clone() }
-    let said = "${row.title}. $time. ${row.preview}"
-    kit.row(mut v, c.look, "row", said, .Open { id: row.id.clone() }) { mut v =>
+priv fn note_row(c: next.Ctx, mut v: ui.View<Msg>, row: Row, made: Made) {
+    kit.row(mut v, c.look, "row", made.said, .Open { id: row.id.clone() }) { mut v =>
         v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
             if large(c) {
                 kit.text(mut v, c.look, "title", .Body, row.title)
-                kit.text(mut v, c.look, "time", .Meta, time, .Soft)
+                kit.text(mut v, c.look, "time", .Meta, made.time, .Soft)
             } else {
                 v.row("top", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.col("name", ui.Box { w: .Fill, h: .Hug }) { mut v => kit.text(mut v, c.look, "title", .Body, row.title) }
-                    kit.text_end(mut v, c.look, "time", .Meta, time, .Soft)
+                    kit.text_end(mut v, c.look, "time", .Meta, made.time, .Soft)
                 }
             }
             if row.preview != "" {
                 let st = v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Meta) })
-                v.text_box("preview", one_line(row.preview), .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, st)
+                v.text_box("preview", made.preview, .Fill, .Fixed { pt: c.look.font(.Meta).line_height }, st)
             }
         }
     }
 }
-
-priv fn one_line(text: str) -> str { text.replace("\n", " ") }
 
 priv fn foot(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
     let n = s.slice
