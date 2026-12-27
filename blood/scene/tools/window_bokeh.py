@@ -27,54 +27,34 @@ def disc(out, xs, ys, x, y, r, colour, light, soft):
 
 
 def morning(far, xs, ys, rng):
-    """A wet street on a grey morning, out of focus: pale sky above, bare and leafy crowns dark against it, house
-    fronts, and the road giving the sky back in long smears."""
+    """A wet street on a grey morning, far out of focus: a few large soft shapes and nothing else. One lighter gap of
+    sky at the top, dark trees either side, the wet road giving the gap back in two broad smears."""
     def col(r, g, b):
         return np.array((r, g, b), np.float32)
 
-    def lay(mask, colour):
-        far[:] = far * (1 - mask[..., None]) + mask[..., None] * colour
+    def soft(x, y, rx, ry, colour, alpha=1.0, edge=0.5):
+        d = np.hypot((xs - x) / rx, (ys - y) / ry)
+        m = np.clip((1 + edge - d) / (2 * edge), 0, 1)
+        m = (m * m * (3 - 2 * m) * alpha)[..., None]
+        far[:] = far * (1 - m) + m * colour
 
-    def dab(x, y, rx, ry, colour, alpha=1.0, soft=5.0):
-        d = (np.hypot((xs - x) / rx, (ys - y) / ry) - 1) * min(rx, ry)
-        lay(np.clip(0.5 - d / soft, 0, 1) * alpha, colour)
-
-    up = np.clip((ys - 300) / 380, 0, 1)[..., None]
-    far[:] = (1 - up) * col(0.42, 0.50, 0.64) + up * col(0.17, 0.21, 0.27)
-    # house fronts along the far side, unequal, a few pale windows
-    x = -90.0
-    while x < 1180:
-        w, top = rng.uniform(90, 220), rng.uniform(560, 660)
-        lay(np.clip((xs - x) / 8, 0, 1) * np.clip((x + w - xs) / 8, 0, 1) * np.clip((ys - top) / 8, 0, 1),
-            col(0.045, 0.055, 0.072) * rng.uniform(0.6, 1.7))
-        for _ in range(int(w / 40)):
-            dab(x + rng.uniform(10, w - 10), top + rng.uniform(24, 120), rng.uniform(6, 11), rng.uniform(10, 18),
-                col(0.20, 0.25, 0.30), 0.7, 8.0)
-        x += w
-    # the road, dark and wet, lighter where it takes the sky far off
-    road = np.clip((ys - 726) / 14, 0, 1)
-    far_off = np.exp(-np.maximum(ys - 726, 0) / 90)[..., None]
-    wet = col(0.030, 0.042, 0.060) + far_off * col(0.17, 0.21, 0.27)
-    far[:] = far * (1 - road[..., None]) + road[..., None] * wet
-    for _ in range(40):   # the sky and the fronts, smeared down it
-        x, w = rng.uniform(-40, 1120), rng.uniform(6, 26)
-        m = np.exp(-((xs - x) / w) ** 2) * np.clip((ys - 740) / 30, 0, 1) * np.exp(-np.maximum(ys - 740, 0) / rng.uniform(60, 260))
-        lay(np.clip(m * rng.uniform(0.3, 0.9), 0, 1), col(0.24, 0.30, 0.38) if rng.random() < .5 else col(0.015, 0.02, 0.03))
-    # trees: a trunk, limbs, and a crown of many small dabs with the sky between them
-    for tx, ty, size in ((40, 500, 140), (172, 520, 120), (300, 468, 140), (455, 540, 110), (640, 462, 150), (760, 540, 100), (880, 490, 130), (1040, 470, 150)):
-        bark = col(0.016, 0.020, 0.026)
-        dab(tx, 690, 9, 120, bark, 1.0, 6.0)
-        for _ in range(9):
-            a, long = rng.uniform(-2.7, -0.45), rng.uniform(.5, 1.0) * size
-            for k in np.linspace(0, 1, 9):
-                dab(tx + np.cos(a) * long * k + rng.uniform(-4, 4), 610 + np.sin(a) * long * k, 7 - 4 * k, 12 - 6 * k, bark, .95, 4.0)
-        for _ in range(int(size * 1.8)):
-            r, a = np.sqrt(rng.random()) * size, rng.uniform(0, 6.28)
-            dab(tx + r * np.cos(a), ty + 40 + r * np.sin(a) * 0.85, rng.uniform(7, 19), rng.uniform(6, 16),
-                bark * rng.uniform(0.7, 2.2), rng.uniform(.6, 1.0), 6.0)
-    # parked things and the kerb, one dark band
-    for _ in range(9):
-        dab(rng.uniform(0, 1080), rng.uniform(712, 740), rng.uniform(40, 100), rng.uniform(16, 34), col(0.012, 0.018, 0.028), .9, 10.0)
+    up = np.clip((ys - 380) / 320, 0, 1)[..., None]
+    far[:] = (1 - up) * col(0.060, 0.080, 0.118) + up * col(0.022, 0.030, 0.044)
+    soft(560, 430, 420, 270, col(0.40, 0.50, 0.68))
+    # dark trees: two heavy crowns and a smaller one, with their trunks
+    bark = col(0.0030, 0.0055, 0.0060)
+    soft(90, 540, 270, 250, bark, 0.95, 0.35)
+    soft(1000, 500, 250, 290, bark, 0.95, 0.35)
+    soft(350, 650, 140, 170, bark * 2.0, 0.9)
+    soft(790, 660, 120, 130, bark * 2.5, 0.85)
+    soft(110, 760, 55, 200, bark)
+    soft(965, 750, 65, 210, bark)
+    # the road, dark and wet
+    road = np.clip((ys - 690) / 90, 0, 1)[..., None]
+    far[:] = far * (1 - road) + road * col(0.010, 0.014, 0.022)
+    soft(640, 800, 110, 200, col(0.20, 0.26, 0.37), 0.9)
+    soft(210, 820, 75, 170, col(0.13, 0.17, 0.25), 0.85)
+    soft(930, 830, 80, 160, col(0.11, 0.145, 0.215), 0.85)
 
 
 def street(sky, left, top, wide, high, out_w, out_h):

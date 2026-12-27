@@ -138,7 +138,7 @@ void main() {
     // by night the mist is all but black but for what the lamps give it
     vec3 night = vec3(0.0021, 0.0024, 0.0030) * top + pool;
     // by day a deep steel blue, brighter at the top
-    vec3 day = mix(vec3(0.165, 0.222, 0.315), vec3(0.030, 0.052, 0.095), smoothstep(0.0, 1.02, art.y / 1060.0)) + soft * 0.16;
+    vec3 day = mix(vec3(0.068, 0.093, 0.133), vec3(0.020, 0.032, 0.058), smoothstep(0.0, 1.02, art.y / 1060.0)) + soft * 0.045;
     vec3 fogged = mix(night, day, DAY);
     // fog is grain, never a flat grey: each speck carries the light a little differently
     float grain = noise2(art / 1.5) - 0.5, speck = noise2(art / 2.6 + 31.0), coarse = noise2(art / vec2(90.0, 130.0)) - 0.5;
@@ -160,9 +160,13 @@ void main() {
     through *= 1.0 + (w.streak - 0.5) * mix(0.14, 0.10, DAY);
     through += lum(through) * mix(0.05, 0.03, DAY) * smoothstep(0.66, 0.92, w.streak);
     // towards a stroke's edge the bent glass gathers less light: no lamp behind it breaks a figure's shape
-    through *= min(1.0, mix(mix(0.016, 0.060, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
-
-    through *= mix(1.0, 0.72, DAY);
+    through *= min(1.0, mix(mix(0.016, 1.0, DAY), 1.0, smoothstep(5.0, 22.0, w.sd)) / max(lum(through), 1e-4));
+    // by day the street shows in its own soft shapes, its lightest still well under the mist beside the stroke
+    if (DAY > 0.0) {
+        float seen = max(lum(through), 1e-4);
+        float held = 0.40 * lum(day) * mix(0.06, 1.0, pow(clamp(seen / 0.32, 0.0, 1.0), 0.7));
+        through *= mix(1.0, held / seen, DAY);
+    }
     // the colon's two presses are dark dots: no lamp behind them fills one
     if (abs(art.x - 540.0) < 45.0) through *= min(1.0, mix(0.0035, 0.030, DAY) / max(lum(through), 1e-4));
     vec3 base = mix(sharp * 0.72, fogged, misted);
@@ -174,7 +178,7 @@ void main() {
         float rr = clamp(dot(n, n), 0.0, 1.0);
         vec2 way = lamp_way(art);
         vec2 seen = art - n * vec2(120.0, 150.0);
-        vec3 lamp = pool * 2.4 + soft * 0.4 + vec3(0.050, 0.056, 0.068);
+        vec3 lamp = pool * 2.4 + soft * 0.4 + vec3(0.050, 0.056, 0.068) * mix(1.0, 0.7, DAY);
         vec3 lit = blurred(MID, seen) * 0.8 + car_light(c, seen, 12.0) + red_light(seen, 12.0) * 1.4
             + working(seen, 8.0) + pools(seen) * 0.5 + fogged * mix(0.45, 0.62, DAY);
         lit *= 1.0 - 0.75 * smoothstep(0.45, 1.0, rr);

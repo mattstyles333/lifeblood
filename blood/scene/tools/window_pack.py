@@ -138,7 +138,7 @@ def street(tex, renders, sky):
     rng = np.random.default_rng(2)
     far, near = window_bokeh.street(sky, LEFT, TOP, WIDE, HIGH, WIDE // 2, HIGH // 2)
     both = near[..., :3] + far * (1 - near[..., 3:4])
-    sharp_far = resize(lens(far, 1.6 if sky == 'night' else 1.4), SHARP_W, SHARP_H)
+    sharp_far = resize(lens(far, 1.6, False) if sky == 'night' else lens(far, 16, True), SHARP_W, SHARP_H)
     sharp_near = resize(near, SHARP_W, SHARP_H)
     top = STREET_Y
     tex[top:top + SHARP_H, :SHARP_W] = np.dstack([stored(sharp_far, rng), np.full((SHARP_H, SHARP_W), 255, np.uint8)])
