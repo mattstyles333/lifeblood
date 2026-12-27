@@ -144,6 +144,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Nixie => nixie(theme_info(theme), day)
         .Web => web(theme_info(theme), day)
         .Candles => candles(theme_info(theme), day)
+        .Shore => shore(theme_info(theme), day)
         .City => city(theme_info(theme), day)
         .Hive => hive(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
@@ -446,6 +447,31 @@ priv fn desert(of: ThemeRow, day: bool) -> Look {
     l.press_scale = 0.018
     l.grow = 0.0
     l.rise = 8.0
+    l
+}
+
+/// A night beach: panels of wet black sand with a thin edge as water leaves, moon-pale words. Things give softly, as
+/// sand does, and settle once. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn shore(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEDF0F2)
+    l.soft = rgb(0xAAB2BC)
+    l.live = l.ink
+    l.panel = if day { rgb(0x161B23, 0.97) } else { rgb(0x0B0C0E, 0.97) }
+    l.edge = rgb(0xB9CADB, 0.22)
+    l.corner_panel = 18.0
+    l.corner_control = 14.0
+    l.underline = 0.0
+    l.press = token(0.16, 0.0, 0.26, 0.0)
+    l.r#move = token(0.40, 0.0, 0.32, 0.0)
+    l.sheet = token(0.46, 0.0, 0.36, 0.0)
+    l.enter = token(0.46, 0.0, 0.30, 0.0)
+    l.exit = token(0.26, 0.0, 0.22, 0.0)
+    l.stagger_ms = 36.0
+    l.press_scale = 0.02
+    l.grow = 0.0
+    l.rise = 7.0
     l
 }
 

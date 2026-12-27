@@ -129,9 +129,9 @@ private fun plan(look: Theme, wide: Boolean): Plan = when (look) {
 
 /**
  * The kinds with a row in `host/bedside_still.h`: looks with figures of their own, whose Home still is framed and
- * dimmed. Clockwork, Filings, Dew, Ice, Deep, Desert, Jungle, Inside, Voyage, Nixie and Candles.
+ * dimmed. Clockwork, Filings, Dew, Ice, Deep, Desert, Jungle, Inside, Voyage, Nixie, Candles, City, Honeycomb and Beach.
  */
-private val FRAMED = setOf(6, 7, 8, 10, 12, 13, 15, 16, 17, 18, 19)
+private val FRAMED = setOf(6, 7, 8, 10, 11, 12, 13, 15, 16, 17, 18, 19, 20, 21)
 
 /** The time is in these looks' picture. */
 private fun timed(look: Theme) = look == Theme.CAST || look.scene in FRAMED
