@@ -19,11 +19,8 @@ typedef struct Over { float part[2], last[2], alpha; } Over;
 
 // The grids: the shadow, the egg (and the knoll), beans and domes, tubes; full, then for a warm phone. A bean's rows are
 // odd: see pet.vert.
-// The last two are Oxide's (`PetShot.crab`): with his many limbs on the others he would cost more than twice Bloody.
-static const uint32_t GRIDS[4][4][2] = { { { 1, 1 }, { 56, 40 }, { 18, 13 }, { 32, 8 } },
-    { { 1, 1 }, { 32, 22 }, { 12, 9 }, { 32, 8 } },
-    { { 1, 1 }, { 32, 22 }, { 12, 7 }, { 32, 8 } },
-    { { 1, 1 }, { 22, 14 }, { 8, 5 }, { 32, 8 } } };
+static const uint32_t GRIDS[2][4][2] = { { { 1, 1 }, { 56, 40 }, { 18, 13 }, { 32, 8 } },
+    { { 1, 1 }, { 32, 22 }, { 12, 9 }, { 32, 8 } } };
 
 static VkShaderModule module_of(Gpu *g, const uint32_t *code, size_t size) {
     const VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = size,
@@ -154,7 +151,7 @@ static bool open_base(Gpu *g) {
         || !open_layout(g, &p->block_layout, VK_SHADER_STAGE_VERTEX_BIT, 3 * sizeof(uint32_t), &p->layout)
         || !open_layout(g, &p->picture_layout, OVER_STAGES, sizeof(Over), &p->over_layout)
         || g->CreateDescriptorPool(g->device, &pool, NULL, &p->descriptors) != VK_SUCCESS) return false;
-    for (uint32_t detail = 0; detail < 4; detail++) {
+    for (uint32_t detail = 0; detail < 2; detail++) {
         for (uint32_t i = 0; i < 4; i++) {
             const uint32_t cols = GRIDS[detail][i][0], rows = GRIDS[detail][i][1];
             const size_t count = (size_t)cols * rows * 6;
@@ -304,7 +301,7 @@ static void still_ground(uint8_t block[PET_BLOCK]) {
     memset(block + turn, 0, light - turn);
     memset(block + keys, 0, sizeof(float));
     memset(block + shade, 0, parts - shade);
-    memset(block + parts, 0, 64); // part 0, his shadow, which in Gimbal's case changes colour
+    memset(block + parts, 0, 64); // part 0, his shadow
     memset(block + parts + 3 * 64, 0, PET_BLOCK - parts - 3 * 64); // the knoll and the tuft are parts 1 and 2
 }
 
@@ -335,7 +332,7 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t detail, uint32_t grid, uint
 static void himself(Gpu *g, VkCommandBuffer c, const PetShot *shot, const PetFrame *f, uint32_t kind, VkDescriptorSet block) {
     const uint32_t ground = kind == SCENE_LAND ? 2 : 0;
     const uint32_t egg = 1 + ground, eggs = f->eggs - ground, beans = egg + eggs, tubes = beans + f->beans;
-    const uint32_t detail = (shot->crab ? 2u : 0u) + (shot->cheap ? 1u : 0u);
+    const uint32_t detail = shot->cheap ? 1u : 0u;
     g->CmdBindPipeline(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.pipeline);
     g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->pet.layout, 0, 1, &block, 0, NULL);
     draw(g, c, detail, 1, egg, eggs, false);
@@ -383,7 +380,7 @@ void pet_record(Gpu *g, VkCommandBuffer c, const PetShot *shot) {
         // In the order of the parts: the shadow's quad, in Land the knoll and its tufts, the egg, beans, tubes.
         const uint32_t ground = kind == SCENE_LAND ? 2 : 0;
         const uint32_t egg = 1 + ground, eggs = f->eggs - ground, beans = egg + eggs, tubes = beans + f->beans;
-        const uint32_t detail = (shot->crab ? 2u : 0u) + (shot->cheap ? 1u : 0u);
+        const uint32_t detail = shot->cheap ? 1u : 0u;
         begin(g, c, &g->pet.images[kind], g->pet.sets[g->slot][kind]);
         // His shadow first, so the floor's likeness of him cannot cut holes in it; then the likeness, then him.
         if (kind != SCENE_LAND) draw(g, c, shot->cheap, 0, 0, 1, false);
@@ -469,7 +466,7 @@ void pet_close(Gpu *g) {
     if (p->block_layout) g->DestroyDescriptorSetLayout(g->device, p->block_layout, NULL);
     if (p->picture_layout) g->DestroyDescriptorSetLayout(g->device, p->picture_layout, NULL);
     for (uint32_t slot = 0; slot < SLOTS; slot++) gpu_buffer_close(g, &p->blocks[slot]);
-    for (uint32_t detail = 0; detail < 4; detail++)
+    for (uint32_t detail = 0; detail < 2; detail++)
         for (uint32_t i = 0; i < 4; i++) gpu_buffer_close(g, &p->indices[detail][i]);
     g->DestroyRenderPass(g->device, p->pass, NULL);
     *p = (PetGpu){ 0 };

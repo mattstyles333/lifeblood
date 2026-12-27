@@ -4,6 +4,7 @@ import android.Manifest
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -84,6 +85,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
     /** Counts each return to the front, and each look at the clock. */
     private val fronts = MutableStateFlow(0)
     private val looks = MutableStateFlow(0)
+    /** The date as the clock last had it, for the season and the day. */
+    private val date = MutableStateFlow(LocalDate.now())
     private val ears = Ears(this, ready = { hasWindowFocus() && resumed }) {
         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC)
     }
@@ -94,6 +97,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
 
     /** A tapped notice still waiting for the pages. Leaving the screen or a Home press drops it. */
     private var following: Job? = null
+
+    private val away by lazy { Away(this, scope, Services.viewModel(this).state) }
 
     // Both null without a home.
     private var publisher: Publisher? = null
@@ -236,16 +241,19 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             }
         }
         scope.launch {
-            val mood = combine(model.state, calm, hour) { state, still, at -> Triple(state, still, at) }
+            // With an ask open the beads of "while you were away" hold him in his still wave, the red one at his hand.
+            val held = combine(calm, away.slice) { still, beads -> still || (beads.on && beads.asks > 0) }
+            val mood = combine(model.state, held, hour) { state, still, at -> Triple(state, still, at) }
             combine(pets.pet, mood, around, day, suit) { chosen, (state, still, at), (weather, place), (his, health), worn ->
                 // The hour moves each quarter, so the sun is put away soon after sunset with no new sync.
                 val dress = petWeather(weather, place, System.currentTimeMillis())
-                pet.update(chosen, petMood(state, at), LocalDate.now().monthValue, still, petAround(weather, place), dress, his, health, worn)
+                pet.update(chosen, petMood(state, at), still, petAround(weather, place), dress, his, health, worn)
             }.collect { petSlice.value = it }
         }
-        val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens), view::postEvent)
+        val beads = Slice(Bridge.AWAY, away.slice) { wireJson.encodeToString(it).toByteArray() }
+        val sender = Publisher(scope, slices(model, look, petSlice, ears, tokens) + beads, view::postEvent)
         publisher = sender
-        commands = Commands(this, view, model, scope, themes, pets, pet, ears, tokens, ::countNow) { code, data ->
+        commands = Commands(this, view, model, scope, themes, pets, pet, ears, tokens, ::countNow, away::seen) { code, data ->
             view.postEvent(code, data)
         }
         Bridge.home = this
@@ -268,6 +276,15 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             combine(themes.worn, pets.pet, ExtrasStore(app).state, fronts, looks) { worn, pet, _, _, _ -> worn to pet }
                 .collect { (worn, pet) -> if (resumed) lock.look(worn, pet) }
         }
+        // Weather and music change the whole scene, with a pet or without.
+        scope.launch {
+            combine(
+                combine(app.weather.state, app.places.states, hour) { sky, place, _ -> sky to place },
+                app.signals.musicPlaying, app.signals.musicColour, ExtrasStore(app).state,
+            ) { (sky, place), playing, colour, extras ->
+                ambienceOf(sky, place, System.currentTimeMillis(), playing, colour, extras)
+            }.distinctUntilChanged { a, b -> a.contentEquals(b) }.collect(ground::ambience)
+        }
         // The scene draws him from here on.
         pet.toScene = ground::pet
         scope.launch {
@@ -278,6 +295,14 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             }
         }
         scope.launch { model.state.map(::agentsWorking).distinctUntilChanged().collect(ground::agents) }
+        // The season and the day, looked at again on each return to the front and when the clock's date changes.
+        scope.launch {
+            combine(ExtrasStore(app).state, fronts, date) { extras, _, today -> extras to today }.collect { (extras, today) ->
+                if ("seasons" !in Extras.READY) return@collect
+                val birthday = extras.birthdays && withContext(Dispatchers.IO) { Season.birthday(app, today) }
+                ground.year(Season.word(today, extras.seasons, extras.specialDays, birthday))
+            }
+        }
         scope.launch {
             model.state.map { it.needsDndAccess }.distinctUntilChanged().collect { if (it) model.consumeDndRequest() }
         }
@@ -396,6 +421,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             Services.viewModel(this).refreshSystemState()
         }
         openAskedSettings()
+        lookAway(hasWindowFocus())
         // The time's event presents a frame even when nothing changed or "Show clock" is off (Model.read), so this
         // return to the screen can be checked.
         watchDrawn()
@@ -424,6 +450,7 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         super.onStop()
         visible = false
         following?.cancel()
+        if (home != null) away.left()
         commands?.away()
         publisher?.stop()
         commands?.stopped()
@@ -487,6 +514,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         super.onWindowFocusChanged(hasFocus)
         if (home == null) return
         if (hasFocus) tellScene()
+        lookAway(hasFocus)
+        away.focus(hasFocus)
         commands?.keys?.windowFocus(hasFocus)
         // The permission's own dialog takes focus before the mic is on, so this only stops one that is.
         if (!hasFocus) ears.off()
@@ -501,7 +530,16 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
             holds.onTouchEvent(event)
             com.folio.launcher.next.pages.seeTouch(this, event) { home?.postEvent(Bridge.SLIP, ByteArray(0)) }
         }
-        return super.dispatchTouchEvent(event)
+        val taken = super.dispatchTouchEvent(event)
+        // Once the finger is up and has been delivered, so that a press on the beads' own words still finds them.
+        if (home != null && event.actionMasked == MotionEvent.ACTION_UP) away.end()
+        return taken
+    }
+
+    /** Home with the focus on an unlocked phone: a look, for "while you were away". */
+    private fun lookAway(focused: Boolean) {
+        // Safe mode and the plain page have no home, and must not build the ViewModel `away` reads.
+        if (home != null && focused && resumed && !getSystemService(KeyguardManager::class.java).isKeyguardLocked) away.look()
     }
 
     /** Blood knows what was held: if that turns the numbers line on or off, it says so with a command. */
@@ -542,6 +580,8 @@ open class BloodActivity : ComponentActivity(), Bridge.Home {
         // "Day and night" changes over here, on the minute's tick and on every return.
         themes.look()
         val day = LocalTime.now().toSecondOfDay() / DAY_SECONDS
+        // Past midnight, or after the date or zone is changed.
+        date.value = LocalDate.now()
         // To the quarter hour: the colours move no faster, and the slice is not sent for less.
         hour.value = (day * 96).toInt() / 4f
         scene?.set(day, still)

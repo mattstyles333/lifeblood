@@ -160,8 +160,10 @@ centre punch-hole, 120 Hz AMOLED, gesture nav, rounded corners.
   approve control (and **Open in OpenCode** sits in the scrolling request instead). Detail:
   `docs/opencode.md`.
 - Hold a Sessions row to peek. Release to close, or slide up 72 dp until the tick and release
-  to open the docket. Sliding back disarms it. A drag before the buzz still scrolls or swipes a
-  ticket. TalkBack offers the docket and “Open in OpenCode” directly.
+  to open that session in the OpenCode app (the docket when the app is not installed). Sliding back
+  disarms it. A drag before the buzz still scrolls or swipes a ticket. A tap opens the docket, whose
+  head can be slid or flicked up into the app, or down to close. TalkBack offers the docket and
+  “Open in OpenCode” directly.
 - A hold on a rail mark or the rail's headline skips the
   docket and opens that session in the OpenCode app (`opencode://session/<id>`), with the long-press
   buzz; TalkBack offers it as "Open in OpenCode". With no OpenCode app installed the hold opens the

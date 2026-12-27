@@ -58,6 +58,13 @@ void main() {
         // Needles let little light through; the edges against it glow.
         float rim = pow(max(dot(ray, f.toward), 0.0), 8.0);
         vec3 needles = f.low * vec3(0.34, 0.42, 0.75);
+        // Firs stay dark in winter; in autumn most of them turn, each its own way, as larch and birch do.
+        if (f.snow > 0.0) needles = mix(needles, vec3(0.010, 0.017, 0.012), f.snow);
+        if (f.turn > 0.0) {
+            float pick = noise(p / 2.0 + 17.0, LOOP / 2.0);
+            vec3 leaf = mix(vec3(0.26, 0.135, 0.012), vec3(0.19, 0.040, 0.008), smoothstep(0.48, 0.60, pick));
+            needles = mix(needles, leaf, f.turn * smoothstep(0.34, 0.42, pick));
+        }
         c = needles * (fill * 0.75 + f.glow * lit * (0.30 + 0.55 * rim)) * -at_open.w * 1.3;
     } else {
         float open = at_open.w;
@@ -83,6 +90,26 @@ void main() {
         float blades = blade_seen > 0.0 ? mix(0.5, noise(on * 4.0 + fine.yz * 0.5 + 3.0, LOOP * 4.0), blade_seen) : 0.5;
         grass *= 0.45 + 0.60 * fine.x + 0.50 * blades;
         vec3 base = mix(grass, f.low * vec3(0.30, 0.40, 0.62) * (0.25 + 0.7 * fine.x + 1.2 * mix(0.3, crown.x * crown.x, crown_seen) + 0.5 * (mid.x - 0.5)), wood);
+        // Autumn: the woods turn crown by crown, and bracken rusts in patches on the lower slopes. The grass between
+        // only dries to straw (year.blood).
+        if (f.turn > 0.0) {
+            // Crown by crown: fir green, then gold and russet. The colour is the wood's own, not the straw's.
+            float crowns = mix(0.4, crown.x, crown_seen) - 0.4;
+            vec3 leaf = mix(vec3(0.112, 0.066, 0.014), vec3(0.082, 0.031, 0.012),
+                smoothstep(0.35, 0.65, noise(p / 4.0 + 11.0, LOOP / 4.0) + 0.5 * crowns));
+            // Which crowns are still green is a matter of its own, or each patch would be ringed.
+            leaf = mix(leaf, vec3(0.030, 0.034, 0.012), smoothstep(0.58, 0.72, noise(p / 2.0 + 41.0, LOOP / 2.0) + 0.6 * crowns));
+            // Bracken: broken stands with ragged edges, never a wash.
+            float patchy = noise(p / 8.0 + 31.0, LOOP / 8.0) * 0.40 + noise(p / 2.0 + 5.0, LOOP / 2.0) * 0.30
+                + mix(0.5, noise(on * 1.5 + 9.0, LOOP * 1.5), seen(0.7, pixel)) * 0.30;
+            float bracken = f.turn * smoothstep(0.50, 0.66, patchy + 0.20 * (blades - 0.5) + 0.10 * (fine.x - 0.5))
+                * (1.0 - rocky) * (1.0 - smoothstep(WATER + 34.0, WATER + 52.0, at.y + 14.0 * big.x));
+            vec3 fern = mix(vec3(0.100, 0.038, 0.014), vec3(0.150, 0.078, 0.022), noise(p + 61.0, LOOP));
+            base = mix(base, fern * (0.20 + 1.0 * fine.x + 0.9 * blades), 0.9 * bracken);
+            // The woods over it, their edge broken into single crowns so no straw rings them.
+            float edge = clamp(wood * 1.6 - 0.3 + 1.3 * (mix(0.4, crown.x, crown_seen) - 0.45) * step(0.01, wood), 0.0, 1.0);
+            base = mix(base, leaf * (0.30 + 0.7 * fine.x + 1.2 * mix(0.3, crown.x * crown.x, crown_seen)), f.turn * edge);
+        }
         vec3 bump = vec3(mid.yz * 0.13 + big.yz * 0.05, 0.0) + vec3(fine.yz * mix(0.16, 0.24, wood) + crown.zy * 0.22 * wood * crown_seen, 0.0);
         if (rocky > 0.0) {
             // Slabs of stone lean one way, each with a lit top and a dark gap under the next, and are broken across.
@@ -97,6 +124,13 @@ void main() {
             vec2 rough = (vec2(0.40, 0.12) * (t - 0.45) + vec2(-0.10, 0.34) * (split - 0.5)) * slab_seen + warp.yz * 0.25 + mid.yz * 0.22;
             bump.xy = mix(bump.xy, rough + fine.yz * 0.12, rocky);
         }
+        // Spring: new grass in the valley bottom; the tops are still last year's.
+        if (f.fresh > 0.0) {
+            float low_down = 1.0 - smoothstep(WATER + 8.0, WATER + 30.0, at.y + 14.0 * (big.x - 0.5) + 5.0 * (mid.x - 0.5));
+            float open_grass = f.fresh * (1.0 - rocky) * (1.0 - wood);
+            base = mix(base, base * vec3(1.45, 0.98, 0.95), open_grass * (1.0 - low_down));
+            base = mix(base, vec3(0.078, 0.165, 0.012) * (0.45 + 0.60 * fine.x + 0.50 * blades), open_grass * low_down);
+        }
         // Grass bends away from the wind and shows its paler side.
         float sway = (0.35 * smoothstep(0.55, 0.85, air.x) + 2.0 * gust) * (1.0 - rocky) * (1.0 - 0.6 * wood);
         float streak = 0.55 + 0.9 * (blade_seen > 0.0 ? mix(0.5, noise(vec2(p.x * 2.0, p.y * 0.75) - push * 1.2 + drift(4.0), LOOP * 0.75), blade_seen) : 0.5);
@@ -109,12 +143,41 @@ void main() {
         c = base * (f.glow * lit * (direct * 1.5 + through * vec3(1.0, 0.85, 0.30)) + fill * open * (1.30 + 0.80 * facing));
         c += (grass * 1.2 + f.low * 0.35) * (fill + f.glow * lit * 0.7) * sway * streak;
 
+        // Winter: snow lies on what faces up. Where it is steep it is thin, so grass and rock come through, and the
+        // woods stand dark out of it.
+        if (f.snow > 0.0) {
+            vec3 ground = vec3(normal_lit.x, 0.0, normal_lit.y);
+            ground.y = sqrt(max(1.0 - dot(ground, ground), 0.02));
+            float grit = blade_seen > 0.0 ? blades - 0.5 : 0.0;
+            float lie = ground.y + 0.20 * (mid.x - 0.5) + 0.16 * (fine.x - 0.5) + 0.12 * grit + 0.06 * (big.x - 0.5);
+            float cover = smoothstep(0.56, 0.80, lie);
+            if (rocky > 0.0) {
+                // On rock it stays only on the ledges: the lit top of each slab.
+                vec3 warp = noised(vec2(p.x * 0.30 + at.y * 0.10, p.y * 0.25), LOOP * 0.25);
+                float slab = at.y * 0.30 + p.x * 0.34 + p.y * 0.125 + warp.x * 0.9 + (mid.x - 0.5) * 0.8 + fine.x * 0.45;
+                float ledge = smoothstep(0.50, 0.72, fract(slab) + 0.5 * (ground.y - 0.72) + 0.25 * (fine.x - 0.5));
+                // Drifted over in places, so the ledges don't run like stripes.
+                float drifted = smoothstep(0.42, 0.66, noise(p / 4.0 + 23.0, LOOP / 4.0) + 0.3 * (ground.y - 0.7) + 0.2 * (fine.x - 0.5));
+                cover = mix(cover, max(mix(0.35, ledge * 0.85, seen(2.4, pixel)), drifted * 0.9), rocky);
+            }
+            cover *= 1.0 - wood * (0.55 + 0.30 * smoothstep(0.25, 0.75, mix(0.5, mid.x, mid_seen)));
+            // Snow rounds off what is under it.
+            vec3 smooth_n = normalize(ground - vec3(mid.y * 0.07 + big.y * 0.05, 0.0, mid.z * 0.07 + big.z * 0.05));
+            float face = dot(smooth_n, f.toward);
+            vec3 snow = vec3(0.62, 0.65, 0.68) * (0.93 + 0.14 * fine.x)
+                // In shadow only the sky lights it, so only there is it blue.
+                * (f.glow * lit * max((face + 0.05) / 1.05, 0.0) * 1.0 + fill * vec3(0.95, 1.08, 1.35) * (0.55 + 0.45 * open) * (1.10 + 0.20 * face));
+            c = mix(c, snow, cover * f.snow);
+        }
+
         float bank = abs(p.x - stream(p.y));
         float edge = 0.35 + across.x;
         if (bank < 5.8 + edge) {
             float shore = 1.5 + 1.9 * big.x + 1.2 * (mid.x - 0.5);
             c *= mix(0.45, 1.0, smoothstep(shore, shore + 1.8, bank));
-            c = mix(water(ray, pixel, p), c, smoothstep(shore - edge, shore + edge, bank));
+            vec3 wet = water(ray, pixel, p);
+            if (f.snow > 0.0) wet *= 1.0 - 0.62 * f.snow; // near black between white banks
+            c = mix(wet, c, smoothstep(shore - edge, shore + edge, bank));
         }
     }
 
@@ -136,6 +199,8 @@ void main() {
     float mist = 1.0 - exp(-through_mist * 0.035 * smoothstep(0.0, 9.0, deep));
     // The noon sun dries most of it up.
     mist *= (1.0 - 0.85 * min(gust, 1.0)) * (1.0 - 0.45 * smoothstep(0.20, 0.55, f.toward.y) * f.sun);
+    // Clear cold air in winter; autumn keeps no more than the plain day's, though its sun stands lower.
+    if (f.snow > 0.0 || f.turn > 0.0) mist *= 1.0 - (0.62 * f.snow + 0.40 * f.turn) * f.sun;
     float ahead = max(dot(ray, f.toward), 0.0);
     vec3 mist_colour = shade_air() * 1.05 + f.glow * (0.030 + 0.17 * pow(ahead, 14.0)) * mix(0.45, 1.0, lit);
     mist_colour *= 0.68 + 0.75 * swell;

@@ -331,6 +331,8 @@ pub struct Extras {
     pub birthdays: bool = true
     @std.Json(rename: "lockScreen") pub lock_screen: bool = false
     @std.Json(rename: "voyageView") pub voyage_view: str = "ship"
+    @std.Json(rename: "weatherInScene") pub weather_in_scene: bool = true
+    @std.Json(rename: "musicInScene") pub music_in_scene: bool = true
     /// Android's screen saver is ours.
     pub chosen: bool = false
     pub why: str = ""

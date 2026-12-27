@@ -264,7 +264,12 @@ struct Shared {
 @repr(C)
 struct StageFrame {
     shared: Shared
-    room: [V4; 22]
+    room: [V4; 19]
+    /// `ambience.blood`, at the end of the shared part: rain, snow, cloud, fog; sun, wind, playing, phase; the music's
+    /// colour and how much of it.
+    sky: V4
+    air: V4
+    tune: V4
     own: [V4; 16]
     clear: V4
     draws: u32
@@ -427,6 +432,11 @@ pub fn world_stage_bake(kind: u32, seed: u32, mut rgba: [u8]) -> u32 {
 pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: Actor, mut out: StageFrame) -> u32 {
     if width == 0 || height == 0 { return 0 }
     share(w, width.to_f32(), height.to_f32(), pet, mut out.shared)
+    let a = w.air
+    if a.told.indoors != 0 { out.shared.who.z = 0.0 }
+    out.sky = V4 { x: a.rain, y: a.snow, z: a.cloud, w: a.fog }
+    out.air = V4 { x: a.sun, y: a.wind, z: a.play, w: a.phase }
+    out.tune = V4 { x: a.red, y: a.green, z: a.blue, w: a.tint }
     out.own = [V4 {}; 16]
     out.clear = V4 { w: 1.0 }
     out.draws = 0
@@ -440,5 +450,6 @@ pub fn world_stage_frame(mut w: World, kind: u32, width: u32, height: u32, pet: 
         _ => w.workshop.frame(w.state, w.boards, pet, mut out)
     }
     if w.boards.told.night == BEDSIDE { bedside_frame(kind, mut out) }
+    else { year_stage(kind, w.state.year, mut out) }
     1
 }

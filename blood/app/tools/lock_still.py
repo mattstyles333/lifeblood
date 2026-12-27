@@ -50,24 +50,6 @@ def unsnored(mask):
                 draw.rectangle((x * 4 - 6, y * 4 - 6, x * 4 + 9, y * 4 + 9), fill=0)
 
 
-def red_by_the_glass(layer, mask):
-    """Cast has no light of its own for the pet and he comes out magenta and flat (pet_light.blood). Here he is put
-    back to his red, brighter from the glass below, with the side away from the window left dark."""
-    box = mask.point(lambda v: 255 if v > 200 else 0).getbbox()
-    pixels = layer.load()
-    left, top, right, bottom = box
-    for y in range(top, bottom):
-        up = (y - top) / (bottom - top)
-        for x in range(left, right):
-            r, g, b = pixels[x, y]
-            if r < 24 or r < g * 1.8 or r < b * 1.3:
-                continue
-            across = (x - left) / (right - left)
-            light = (1.30 + 1.20 * up ** 2) * (1.15 - 0.62 * across ** 1.5)
-            warm = 14 * up ** 3 * (1.0 - 0.6 * across)
-            pixels[x, y] = (min(255, round(r * light)), min(255, round(g * light + warm)), min(255, round(g * light * 0.7)))
-
-
 def save(picture, out, most):
     for quality in range(92, 30, -4):
         data = io.BytesIO()
@@ -93,8 +75,6 @@ else:
     mask = mask.filter(ImageFilter.MaxFilter(5))
     if name == "cast-night":
         unsnored(mask)
-    if name.startswith("cast") and pet == "bloody":
-        red_by_the_glass(with_pet, mask)
     layer = Image.new("RGB", with_pet.size)
     layer.paste(with_pet, mask=mask.point(lambda v: 255 if v else 0))
     layer.putalpha(mask.filter(ImageFilter.GaussianBlur(1)))

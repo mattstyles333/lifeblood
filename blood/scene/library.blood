@@ -13,6 +13,7 @@ extern service Host {
     fn set_panels(scene: u64, panels: u64, count: u32) = "scene_host_set_panels"
     fn set_stage(scene: u64, stage: u64) = "scene_host_set_stage"
     fn set_pet(scene: u64, pet: u64) = "scene_host_set_pet"
+    fn set_ambience(scene: u64, ambience: u64) = "scene_host_set_ambience"
     fn stir(scene: u64) = "scene_host_stir"
     fn set_quality(scene: u64, render_scale: f32, fps: u32) = "scene_host_set_quality"
     fn tick(scene: u64, frame_time_ns: u64) -> u32 = "scene_host_tick"
@@ -56,6 +57,9 @@ pub fn set_panels(scene: u64, panels: u64, count: u32) needs { Host } { Host.set
 
 @export("opagent_scene_set_stage")
 pub fn set_stage(scene: u64, stage: u64) needs { Host } { Host.set_stage(scene, stage) }
+
+@export("opagent_scene_set_ambience")
+pub fn set_ambience(scene: u64, ambience: u64) needs { Host } { Host.set_ambience(scene, ambience) }
 
 @export("opagent_scene_set_pet")
 pub fn set_pet(scene: u64, pet: u64) needs { Host } { Host.set_pet(scene, pet) }

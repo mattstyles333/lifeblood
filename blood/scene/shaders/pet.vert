@@ -88,10 +88,7 @@ void main() {
     strip = vec2(0.0);
 
     if (kind == KNOLL) {
-        // Oxide (ink.w 2) stands wider, so the shoulder stays level further under him.
-        float broad = part.ink.w > 1.5 ? 1.05 : 0.0;
-        // The wider one reaches further right too (`to`), so its flank still ends below the screen.
-        float to = part.ink.w > 1.5 ? 1.133 : 1.0;
+        float broad = 0.0, to = 1.0;
         // A filled one still ends past the window's right edge when he is smallest.
         float full = filled(broad);
         if (full > 0.0) to += full * max(1.0 / f.view.z - 3.1, 0.0) * 0.13;
@@ -112,7 +109,7 @@ void main() {
         bool crest = ring < 7.0;
         float across = crest ? 0.30 + 0.062 * ring + 0.03 * clump : 0.22 + 0.052 * (ring - 7.0) + 0.04 * clump;
         float down = crest ? BACK + 0.02 + 0.06 * clump : BACK + 0.14 + 0.26 * hash1(ring * 5.0 + 2.0);
-        vec3 root = rock_point(across + (hash1(seed) - 0.5) * 0.065, down + (hash1(seed + 3.0) - 0.5) * 0.05, part.ink.w > 1.5 ? 1.05 : 0.0);
+        vec3 root = rock_point(across + (hash1(seed) - 0.5) * 0.065, down + (hash1(seed + 3.0) - 0.5) * 0.05, 0.0);
         float tall = (crest ? 0.045 + 0.08 * clump : 0.08 + 0.10 * clump) * (0.55 + 0.75 * hash1(seed + 9.0));
         if (abs(root.x) < 0.75 && crest) tall *= 0.6; // short where his feet are
         vec2 lean = vec2(hash1(seed + 11.0) - 0.5, hash1(seed + 13.0) - 0.5) * 0.9;
@@ -125,8 +122,8 @@ void main() {
             uint k = i / 2u;
             float tree = float(k / 3u), bough = float(k % 3u);
             float high = k < 9u ? (tree == 1.0 ? 0.46 : 0.33) : 0.0;
-            float x = (tree == 0.0 ? 1.08 : tree == 1.0 ? 1.30 : 1.92) + (part.ink.w > 1.5 ? 0.90 : 0.0);
-            vec3 foot = rock_point((x + 4.4) / 7.9, BACK, part.ink.w > 1.5 ? 1.05 : 0.0);
+            float x = (tree == 0.0 ? 1.08 : tree == 1.0 ? 1.30 : 1.92);
+            vec3 foot = rock_point((x + 4.4) / 7.9, BACK, 0.0);
             p = foot + vec3(side * high * (0.52 - 0.11 * bough) * (1.0 - tip), high * (0.24 * bough + 0.50 * tip) - 0.04, 0.02 + 0.004 * bough);
             strip = vec2(blade, -1.0);
         }
@@ -177,36 +174,6 @@ void main() {
         float rib = 1.0 - smoothstep(0.0, 0.3, min(panel, 1.0 - panel));
         open_sky = under ? 0.30 + 0.25 * rib : 0.86 + 0.5 * rib * step(row, 7.5);
         if (under) n = -n;
-    } else if (kind == ARC) {
-        // A band bent round part of a circle (an oval if asked): flat faced, its ends rounded off.
-        float u = uv.x * 2.0 - 1.0, th = mix(part.b.x, part.b.y, uv.x), turn = uv.y * TAU;
-        vec3 out_way = normalize(vec3(cos(th) * part.s.z, sin(th), 0.0));
-        float u2 = u * u, end = part.b.y - part.b.x > 6.2 ? 1.0 : sqrt(max(1.0 - u2 * u2 * u2 * u2 * u2 * u2, 0.0));
-        vec2 ring = vec2(cos(turn), sin(turn));
-        vec2 flat_ring = sign(ring) * pow(abs(ring), vec2(0.7));
-        p = vec3(cos(th), sin(th) * part.s.z, 0.0) * part.a.w
-            + (out_way * flat_ring.x + vec3(0.0, 0.0, flat_ring.y * part.s.y)) * part.b.w * end;
-        n = normalize(out_way * sign(ring.x) * pow(abs(ring.x), 1.4) * part.s.y + vec3(0.0, 0.0, sign(ring.y) * pow(abs(ring.y), 1.4)));
-        float cp = cos(part.b.z), sp = sin(part.b.z), ct = cos(part.s.x), st = sin(part.s.x);
-        mat3 pitch = mat3(1.0, 0.0, 0.0, 0.0, cp, sp, 0.0, -sp, cp), yaw = mat3(ct, 0.0, -st, 0.0, 1.0, 0.0, st, 0.0, ct);
-        p = part.a.xyz + yaw * pitch * p;
-        n = yaw * pitch * n;
-    } else if (kind == SHELL) {
-        // A shell: an ellipsoid, flatter underneath. `strip` carries the place on it, for its speckles.
-        float lat = (uv.y - 0.5) * TAU * 0.5, turn = uv.x * TAU;
-        vec3 unit = vec3(sin(turn) * cos(lat), sin(lat), cos(turn) * cos(lat));
-        float under = unit.y < 0.0 ? part.b.w : 1.0;
-        vec3 size = part.a.w * part.s.xyz * vec3(1.0, under, 1.0);
-        p = part.a.xyz + unit * size;
-        n = normalize(unit / size);
-        strip = vec2(unit.x + 0.37 * unit.z, unit.y - 0.21 * unit.z);
-        open_sky = 1.0 - 0.3 * smoothstep(0.0, 1.0, -unit.y);
-    } else if (kind == DISC) {
-        // A round patch of light facing us: `strip.x` is how far from its middle.
-        float turn = uv.y * TAU;
-        p = part.a.xyz + vec3(cos(turn), sin(turn), 0.0) * uv.x * part.a.w;
-        n = vec3(0.0, 0.0, 1.0);
-        strip = vec2(uv.x, 0.0);
     } else if (kind == STAR) {
         // A flat star facing us with `b.y` points, turned by `b.x`: one column a corner, and the columns left over shut.
         float corner = min(float(i), 2.0 * part.b.y);
@@ -233,25 +200,6 @@ void main() {
         float near = 1.0 - smoothstep(-0.02, 0.30, egg_far(p));
         n = normalize(mix(n, egg_normal(p), near * (1.0 - t)));
         open_sky = 1.0 - 0.16 * near * (1.0 - near) * 4.0;
-    } else if (kind == CONE) {
-        // A capsule whose two ends differ, with its side touching both rounds, so there is no crease where one meets the
-        // next.
-        vec3 axis = part.b.xyz - part.a.xyz;
-        float far = length(axis);
-        vec3 w = far > 1e-4 ? axis / far : vec3(0.0, 1.0, 0.0);
-        vec3 u = normalize(cross(w, abs(w.z) < 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0)));
-        vec3 v = cross(w, u);
-        float lean = asin(clamp((part.a.w - part.b.w) / max(far, 1e-4), -0.95, 0.95));
-        uint half_rows = (grid.cells.y - 1u) / 2u;
-        bool top = j > half_rows;
-        float lat = top ? mix(lean, TAU * 0.25, float(j - half_rows - 1u) / float(half_rows))
-            : mix(-TAU * 0.25, lean, float(j) / float(half_rows));
-        float turn = uv.x * TAU;
-        n = (u * cos(turn) + v * sin(turn)) * cos(lat) + w * sin(lat);
-        p = (top ? part.b.xyz : part.a.xyz) + n * (top ? part.b.w : part.a.w);
-        vec3 middle = 0.5 * (part.a.xyz + part.b.xyz);
-        p = middle + (p - middle) * part.s.xyz;
-        n = normalize(n / part.s.xyz);
     } else if (kind == BEAN) {
         vec3 axis = part.b.xyz - part.a.xyz;
         vec3 w = dot(axis, axis) > 1e-8 ? normalize(axis) : vec3(0.0, 1.0, 0.0);
@@ -268,8 +216,6 @@ void main() {
         vec3 middle = 0.5 * (part.a.xyz + part.b.xyz);
         p = middle + (p - middle) * part.s.xyz;
         n = normalize(n / part.s.xyz);
-        // A hat with nothing inside it: flat underneath.
-        if (abs(part.ink.w - 0.05) < 0.005 && p.y < part.a.y) { p.y = part.a.y; n = vec3(0.0, -1.0, 0.0); }
     } else {
         float s = uv.x * 2.0 - 1.0, turn = uv.y * TAU;
         vec3 centre, out_way, side_way;
@@ -285,23 +231,19 @@ void main() {
             centre += out_way * 0.008;
         } else {
             float round = s * TAU * 0.5;
-            if (part.a.w > 0.0) { // a brim of its own: the hat's
-                centre = vec3(part.a.x + part.a.w * sin(round), part.a.y - part.b.x * sin(round), part.a.w * 0.92 * cos(round));
-                out_way = normalize(vec3(sin(round), 0.0, cos(round)));
-            } else {             // wound round the egg, lower at the front
-                float front = max(cos(round), 0.0);
-                float ny = (part.a.y - part.b.x * front * front - MID) / HALF_H;
-                centre = egg_point(ny, round);
-                out_way = egg_normal(centre);
-                centre += out_way * 0.015 * step(0.08, part.b.w);
-            }
+            // Wound round the egg, lower at the front.
+            float front = max(cos(round), 0.0);
+            float ny = (part.a.y - part.b.x * front * front - MID) / HALF_H;
+            centre = egg_point(ny, round);
+            out_way = egg_normal(centre);
+            centre += out_way * 0.015 * step(0.08, part.b.w);
             side_way = vec3(0.0, 1.0, 0.0);
-            // Wool lies in folds; the hat's brim does not.
-            radius = part.b.w * (part.a.w > 0.0 ? 1.0 : 1.0 + 0.10 * sin(11.0 * round) * sin(3.0 * round + 1.0));
+            // Wool lies in folds.
+            radius = part.b.w * (1.0 + 0.10 * sin(11.0 * round) * sin(3.0 * round + 1.0));
         }
         n = normalize(out_way * cos(turn) + side_way * sin(turn));
         // Flat against him: a line or a scarf hardly stands off.
-        p = centre + (out_way * cos(turn) * (part.a.w > 0.0 || kind == LINE ? (kind == LINE ? 0.5 : 1.0) : 0.65) + side_way * sin(turn)) * radius;
+        p = centre + (out_way * cos(turn) * (kind == LINE ? 0.5 : 0.65) + side_way * sin(turn)) * radius;
     }
 
     if (kind != GROUND && kind != KNOLL && kind != TUFT) {

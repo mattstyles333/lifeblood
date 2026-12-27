@@ -8,9 +8,7 @@ namespace next.home_strand
 
 /// Where the pet's feet stand and his height, as parts of the window's height: small, on the strand.
 const FEET: f32 = 0.68
-const BLOODY_TALL: f32 = 0.122 * 0.65
-/// The same for Gimbal and Oxide, who are wider.
-const HELD_TALL: f32 = 0.075 * 0.65
+const BLOODY_TALL: f32 = 0.122 * next.PET_HOME_SIZE
 /// His middle across, as a part of the window's width.
 const PET_ACROSS: f32 = 0.27
 /// The height of four figures and the colon for their width, as the scene sets them.
@@ -61,7 +59,7 @@ pub fn head_foot(c: next.Ctx) -> f32 {
 }
 
 /// His height, as a part of the window's.
-pub fn pet_tall(c: next.Ctx) -> f32 { if c.model.pet.name == "Gimbal" || c.model.pet.name == "Oxide" { HELD_TALL } else { BLOODY_TALL } }
+pub fn pet_tall(c: next.Ctx) -> f32 { BLOODY_TALL }
 
 /// An ask is up, which the words beside him must keep.
 pub fn asked(c: next.Ctx) -> bool {

@@ -8,8 +8,8 @@ namespace next.settings
 pub enum Group { Top, Look, Extras, Home, Day, Links, Agents, Perms, Health, About, Opagent }
 
 /// The pets by the name a `pet` command takes and by the name shown.
-const PETS: [str; 4] = ["off", "bloody", "gimbal", "oxide"]
-const PET_NAMES: [str; 4] = ["Off", "Bloody", "Gimbal", "Oxide"]
+const PETS: [str; 2] = ["off", "bloody"]
+const PET_NAMES: [str; 2] = ["Off", "Bloody"]
 const GROUPS: [Group; 10] = [.Look, .Extras, .Home, .Day, .Links, .Agents, .Perms, .Health, .About, .Opagent]
 
 pub enum Msg {
@@ -218,7 +218,7 @@ priv fn film_name(i: u64) -> str {
 }
 
 priv fn film_about(i: u64) -> str {
-    let .Some(t) = FILM[i] else { return "Strand by day, Cast after sunset" }
+    let .Some(t) = FILM[i] else { return "Cast day and night, while Strand is light" }
     match t {
         .Strand => "A red ribbon through your day"
         .Cast => "The time in glass, filling with red"
@@ -370,7 +370,7 @@ priv fn looks(s: State, mut v: ui.View<Msg>, c: next.Ctx, large: bool) {
                 if !offered(i) { continue }
                 let on = i == used
                 let hour = c.model.look.hour
-                let shown: kit.Theme = if FILM[i] is .Some(t) { t } else { .Strand }
+                let shown: kit.Theme = if FILM[i] is .Some(t) { t } else { .Cast }
                 // "Day and night" has a picture of its own, without words.
                 let still = if FILM[i] is .Some(t) { still_of(t) } else { 7u32 }
                 kit.look_window(mut v, own_look(c, shown, hour), c.stills.image(still), film_key(i), film_said(i, on), on, w, h, pick(i))
@@ -639,12 +639,12 @@ priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
         v.describe_heading()
         fixes(s, c, mut v)
         looks(s, mut v, c, false)
-        // The way to the rest of the looks' settings.
-        kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" } }, .Open { group: .Look })
-        if next.settings_extras.any(s.slice.extras) {
-            kit.value_row(mut v, c.look, Group.key(.Extras), kit.Setting { label: Group.title(.Extras), state: summary(s, c, .Extras) }, .Open { group: .Extras })
-        }
-        v.col("rows", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { top: c.look.gap } }) { mut v =>
+        v.col("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            // The way to the rest of the looks' settings.
+            kit.value_row(mut v, c.look, Group.key(.Look), kit.Setting { label: if s.slice.trial { "Motion and clock" } else { "Motion, clock and photo" } }, .Open { group: .Look })
+            if next.settings_extras.any(s.slice.extras) {
+                kit.value_row(mut v, c.look, Group.key(.Extras), kit.Setting { label: Group.title(.Extras), state: summary(s, c, .Extras) }, .Open { group: .Extras })
+            }
             for g in GROUPS {
                 if g is .Look || g is .Extras || !shown(s, g) { continue }
                 kit.value_row(mut v, c.look, g.key(), kit.Setting { label: g.title(), state: summary(s, c, g) }, .Open { group: g })
@@ -893,7 +893,7 @@ pub fn back(mut s: State) {
         return
     }
     // TalkBack returns to the row it left.
-    let rows = if s.at is .Look || s.at is .Extras { top_id() } else { top_id().child("rows") }
+    let rows = top_id().child("rows")
     s.read_at = .Some(rows.child(s.at.key()).child("hit"))
     s.at = .Top
     s.arriving = true

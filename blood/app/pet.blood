@@ -2,22 +2,26 @@
 /// does to the quote, a tap on him and what TalkBack reads. With no pet, or no room, Home is as it is without him.
 namespace next
 
+/// How large he is, the one place to tune it: on Home in every look, and on his own page, as parts of the sizes below.
+pub const PET_HOME_SIZE: f32 = 0.65
+pub const PET_PAGE_SIZE: f32 = 0.75
 /// His height and where his feet go at the lowest, as parts of the window's height.
-const PET_TALL: f32 = 0.14
+const PET_TALL: f32 = 0.14 * PET_HOME_SIZE
 /// Smaller in Cast, where he stands against the time.
-pub const CAST_TALL: f32 = 0.095
+pub const CAST_TALL: f32 = 0.095 * PET_HOME_SIZE
+/// The least a finger has to hit, however small he is.
+const PET_TOUCH: f32 = 48.0
 const PET_FEET: f32 = 0.775
 /// The suit (scene/host/mech.c) stands over the same feet: its height in the pet's, at most and at least. Under the
-/// least there is no room for it and he stays as he is.
-const SUIT_MOST: f32 = 2.0
-const SUIT_LEAST: f32 = 1.3
-/// On Strand it is held under the date, and beside an ask no wider than the pet.
-const SUIT_STRAND: f32 = 1.6
-const SUIT_STRAND_ASKED: f32 = 1.05
+/// least there is no room for it and he stays as he is. Each is over `PET_HOME_SIZE`: the suit did not shrink with him.
+const SUIT_MOST: f32 = 2.0 / PET_HOME_SIZE
+const SUIT_LEAST: f32 = 1.3 / PET_HOME_SIZE
+/// Strand has him at the left of a column of words, so the suit is only as wide as the room left of it.
+const SUIT_STRAND: f32 = 1.25
 /// In the Workshop he sits, and fits the niche under the machines.
-const SUIT_WORLD: f32 = 1.75
+const SUIT_WORLD: f32 = 1.75 / PET_HOME_SIZE
 /// Cast's time gives up a strip at its right for him.
-pub const SUIT_CAST: f32 = 1.55
+pub const SUIT_CAST: f32 = 1.55 / PET_HOME_SIZE
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
 /// His feet stay this far above the middle of the page marks.
@@ -59,8 +63,8 @@ pub fn pet_holder() -> ui.Id { within(.Home).child("home").child("him") }
 
 /// `at`, kept far enough in for him, `tall` high, to stay in the window.
 pub fn pet_inside(c: next.Ctx, at: f32, tall: f32) -> f32 {
-    // Half of each pet for its height, more with its umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
-    let half: f32 = if c.model.pet.name == "Oxide" { 2.15 } else if c.model.look.weather == 1 { 1.55 } else { 1.25 }
+    // His half width for his height, more with his umbrella, as the scene keeps it (`PET_HALF` in `scene.c`).
+    let half: f32 = if c.model.look.weather == 1 { 1.55 } else { 1.25 }
     let edge = std.num.min<f32>(c.width * 0.5, tall * half / 1.9)
     std.num.max<f32>(edge, std.num.min<f32>(at, c.width - edge))
 }
@@ -110,9 +114,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         top = next.home_strand.pet_top(f.c)
         quote = true
         if worn {
-            let asked = next.home_strand.asked(f.c)
-            let most = if asked { SUIT_STRAND_ASKED } else { SUIT_STRAND }
-            suit = suit_in(top + tall, next.home_strand.head_foot(f.c), tall, most, if asked { 1.0 } else { SUIT_LEAST })
+            suit = suit_in(top + tall, next.home_strand.head_foot(f.c), tall, SUIT_STRAND, 1.0)
         }
     } else if f.c.look.stage is .Voyage {
         // The ship has one place too.
@@ -151,7 +153,7 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         match f.c.look.stage {
             // In Cast it is the foot of the time, whatever is under it, and the quote has down to playback.
             .Cast => {
-                let .Some(feet) = next.home_cast.feet(w) else { return false }
+                let .Some(feet) = next.home_cast.feet(f.c, w) else { return false }
                 top = feet - tall
                 limit = foot.y
             }
@@ -237,12 +239,13 @@ pub fn Frame.pet_say(mut f: Frame, w: ui.Scene<Msg>, now: str, shown: bool) {
 pub fn Frame.on_pet(f: Frame, x: f32, y: f32) -> Option<(f32, f32)> {
     let room = f.c.pet
     if room.top <= 0.0 { return .None }
-    let high = height(room)
-    let half_wide = high * PET_WIDE * 0.5
+    // The suit's height while he is in it. Never under a finger's size, over the same feet.
+    let half_wide = std.num.max<f32>(height(room) * PET_WIDE, PET_TOUCH) * 0.5
+    let half_tall = std.num.max<f32>(height(room), PET_TOUCH) * 0.5
     let dx = x - pet_middle(f.c)
-    let dy = room.top + room.tall - high * 0.5 - y
-    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > high * 0.5 { return .None }
-    .Some((dx / half_wide, dy / (high * 0.5)))
+    let dy = room.top + room.tall - height(room) * 0.5 - y
+    if std.f32.abs(dx) > half_wide || std.f32.abs(dy) > half_tall { return .None }
+    .Some((dx / half_wide, dy / half_tall))
 }
 
 /// A tap on the bare ground of home. On him it is a touch, with the finger's place from his middle.
@@ -263,13 +266,15 @@ priv fn draw_pet(f: Frame, mut v: ui.View<Msg>) {
     // Home shows the owner's day in how he carries himself; TalkBack is told it.
     for i in 0..c.model.pet.day.len() { label = "$label. ${c.model.pet.day[i].words}" }
     v.col("pet", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { transition: .Snap }) }) { mut v =>
-        let high = height(c.pet)
-        v.spacer("above", .Fill, .Fixed { pt: std.num.max<f32>(c.pet.top + c.pet.tall - high, 0.0) })
+        // The suit's height while he is in it. Never under a finger's size, round the same middle.
+        let high = std.num.max<f32>(height(c.pet), PET_TOUCH)
+        let wide = std.num.max<f32>(height(c.pet) * PET_WIDE, PET_TOUCH)
+        v.spacer("above", .Fill, .Fixed { pt: std.num.max<f32>(c.pet.top + c.pet.tall - (height(c.pet) + high) * 0.5, 0.0) })
         v.row("row", ui.Box { w: .Fill, h: .Fixed { pt: high } }) { mut v =>
-            let left = pet_middle(c) - high * PET_WIDE * 0.5
+            let left = pet_middle(c) - wide * 0.5
             v.spacer("left", .Fixed { pt: std.num.max<f32>(left, 0.0) }, .Fixed { pt: 1.0 })
             let unseen = v.style(ui.Style { color: .Some(ui.Color.clear()) })
-            v.text_box("him", label, .Fixed { pt: high * PET_WIDE }, .Fill, unseen)
+            v.text_box("him", label, .Fixed { pt: wide }, .Fill, unseen)
             v.spacer("right", .Fill, .Fixed { pt: 1.0 })
         }
     }

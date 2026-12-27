@@ -84,8 +84,10 @@ private const val STRAND_DAY = 0xFF17070A.toInt()
  */
 private val READY = setOf(Theme.STRAND, Theme.CAST, Theme.WORLD, Theme.VOYAGE, Theme.GLASS, Theme.SIGNAL, Theme.LAND)
 
-/** "Day and night": Strand by day, Cast after. Not until both of its looks are ready. */
+/** "Day and night": Cast by day and by night, whatever "Light and dark" says. Offered once both looks are ready. */
 private const val AUTO = "auto"
+/** What it wears by day: Cast all day (3.1.3), until Strand's day has been seen on a phone. */
+private val AUTO_DAY = Theme.CAST
 private val AUTO_READY = Theme.STRAND in READY && Theme.CAST in READY
 
 /** [wire] as a choice that can be worn: itself, or Signal where its look (or "Day and night") isn't finished. */
@@ -117,7 +119,7 @@ internal class ThemeStore(context: Context, private val day: () -> Boolean) {
 
     private fun resolve(): Worn {
         val up = day()
-        val theme = if (chosen != AUTO) Theme.of(chosen) else if (up) Theme.STRAND else Theme.CAST
+        val theme = if (chosen != AUTO) Theme.of(chosen) else if (up) AUTO_DAY else Theme.CAST
         val sky = prefs.getString(SKY, null)?.takeIf { it in SKIES } ?: "sun"
         return Worn(theme, chosen, if (sky == "sun") up else sky == "light", sky)
     }

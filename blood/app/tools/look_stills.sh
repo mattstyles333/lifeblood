@@ -7,13 +7,13 @@
 #
 # --lock remakes the lock screen's pictures, next/src/main/assets/lock/: each look's scene alone at 1080x2340, no clock,
 # digits or words, and cast-night for "Day and night";
-# then <look>-<pet>.webp, one clear layer for each pet (asleep in cast-night), set over it on the phone.
+# then <look>-bloody.webp, his clear layer (asleep in cast-night), set over it on the phone.
 # Files named (cast-gimbal, say) are the only ones written; none named remakes them all.
 # Build the desk first (blood/scene/tools/build.sh desk).
 #
 # look is signal, land, glass, strand, cast, world (Workshop) or voyage; none named means all of them. --scene draws that look's
 # scene from another blood/scene directory, e.g. --scene cast=../other-tree/blood/scene. The interface over it is
-# always this tree's. With none named it also makes auto.webp ("Day and night"): Strand's clock and scene, Cast's scene.
+# always this tree's. With none named it also makes auto.webp ("Day and night"): Cast's picture.
 set -eu
 # Voyage's sky goes by the date and the second: one moment, so that a remake comes out the same.
 export VOYAGE_AT=64000
@@ -39,19 +39,13 @@ if [ "${1:-}" = --lock ]; then
         size=${9:-1080x2340}
         draw "$work/bare.png" "$2" "$3" "$6" "$size"
         if wanted "$1"; then python3 -P "$here/lock_still.py" "$1" "$work/bare.png" "$out/$1.webp"; fi
-        who=0
-        for pet in bloody gimbal oxide; do
-            if ! wanted "$1-$pet"; then who=$((who + 1)); continue; fi
+        if wanted "$1-bloody"; then
             (
-                tall=${8:-0.12}
-                # Oxide is half as wide again as the others, so he is drawn smaller to clear the fingerprint mark.
-                [ $who = 2 ] && tall=$(awk "BEGIN { print $tall * 0.70 }")
-                export PET=$4,0,0,0,0,0,0 PET_AT=$5,$tall,0,${7:-0.80} PET_WHO=$who
+                export PET=$4,0,0,0,0,0,0 PET_AT=$5,${8:-0.078},0,${7:-0.80}
                 draw "$work/pet.png" "$2" "$3" "$6" "$size"
             )
-            python3 -P "$here/lock_still.py" "$1" "$work/bare.png" "$out/$1-$pet.webp" "$work/pet.png" "$pet"
-            who=$((who + 1))
-        done
+            python3 -P "$here/lock_still.py" "$1" "$work/bare.png" "$out/$1-bloody.webp" "$work/pet.png" bloody
+        fi
     }
     floor="mark=6,0,0.90,1,0.01"
     # Four floors lift the Workshop's window out from behind the phone's clock and leave it plain wall.
@@ -64,7 +58,7 @@ if [ "${1:-}" = --lock ]; then
     shot cast 4 0.85 0 0.865 "$floor"
     shot cast-night 4 0.02 1 0.865 "$floor"
     # Drawn 15 % larger and cut from the bottom left, which takes the red cable clear of the clock's last figure.
-    shot world 5 0.55 0 0.882 "$floors" 0.696 0.104 1242x2691
+    shot world 5 0.55 0 0.882 "$floors" 0.696 0.068 1242x2691
     shot voyage 6 0.74 0 0.865 ""
     du -cb "$out"/*.webp | tail -1
     exit 0
@@ -98,21 +92,5 @@ print(f"{sys.argv[2].rsplit('/', 1)[1]}: {data.tell()} bytes, quality {quality}"
 PY
 done
 [ -n "$looks" ] && exit 0
-for look in strand cast; do
-    case $look in strand) hour=12 ;; *) hour=20.5 ;; esac
-    scene=$here/../../scene
-    for s in $scenes; do [ "${s%%=*}" = "$look" ] && scene=${s#*=}; done
-    "$here/page_sheet.sh" "$look" home --hour "$hour" --lines 0 --agents 0 --pet none --no-quote --scene "$scene" \
-        --scene-only "$work/$look-scene.png" -o "$work/$look-bare.png" >/dev/null
-done
-python3 - "$work" "$out/auto.webp" <<'PY'
-import sys
-from PIL import Image
-load = lambda name: Image.open(f"{sys.argv[1]}/{name}.png").convert("RGB")
-day, night = load("strand-scene"), load("cast-scene")
-day.paste(load("strand-bare").crop((0, 0, 800, 440)), (0, 0))  # Strand's clock is the interface's
-# Cast's two columns part at 0.473 of the width; Strand grows until its clock parts there too, after "12:".
-day = day.resize((1296, 2808), Image.LANCZOS).crop((0, 0, 1080, 2340))
-day.paste(night.crop((511, 0, 1080, 2340)), (511, 0))
-day.resize((360, 780), Image.LANCZOS).save(sys.argv[2], "WEBP", quality=90, method=6)
-PY
+# "Day and night" wears Cast by day and by night until Strand has a dark side.
+cp "$out/cast.webp" "$out/auto.webp"

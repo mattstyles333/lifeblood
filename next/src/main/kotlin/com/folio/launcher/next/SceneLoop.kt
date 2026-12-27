@@ -118,9 +118,15 @@ class SceneLoop(
     private var agents = 0
     // A new loop tells its count, even none: the scene's C side keeps the last one.
     private var agentsStale = true
+    private var year = 0
+    private var yearStale = true
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var petStale = false
+
+    /** The weather and the music, and whether the scene has yet to be told. */
+    private var ambience: FloatArray? = null
+    private var ambienceStale = false
     private var stirredNs = Long.MIN_VALUE / 2
     // When something was last told or touched: at rest the scene runs at 60 for a while after it, then slower.
     private var toldNs = System.nanoTime()
@@ -212,6 +218,8 @@ class SceneLoop(
                 crossing = false
             }
             if (scene != 0L) Scene.shown(scene, now)
+            // The C side keeps one year for every loop, and another loop's may have come after ours.
+            if (now) yearStale = true
             handler.removeCallbacks(away)
             if (now) {
                 ask()
@@ -308,6 +316,17 @@ class SceneLoop(
         awaiting.clear()
     }
 
+    /** The time of year; wakes a resting scene, as [agents] does. */
+    fun year(word: Int) {
+        handler.post {
+            if (word == year) return@post
+            year = word
+            yearStale = true
+            told()
+            ask()
+        }
+    }
+
     /** Wakes a resting scene once, to draw its lights again. */
     fun agents(count: Int) {
         handler.post {
@@ -362,6 +381,17 @@ class SceneLoop(
             ask()
             // What draws him is built a piece at a time, as the themes are.
             prepareSoon()
+        }
+    }
+
+    /** `OpagentAmbience`: the weather and the music. */
+    fun ambience(values: FloatArray) {
+        handler.post {
+            if (values.contentEquals(ambience)) return@post
+            ambience = values
+            ambienceStale = true
+            told()
+            ask()
         }
     }
 
@@ -575,6 +605,10 @@ class SceneLoop(
             kindStale = false
             ifThere { Scene.kind(scene, kind) }
         }
+        if (yearStale) {
+            yearStale = false
+            ifThere { Scene.year(scene, year) }
+        }
         if (agentsStale) {
             agentsStale = false
             ifThere { Scene.agents(scene, agents) }
@@ -583,6 +617,10 @@ class SceneLoop(
             panelsStale = false
             // The one place that calls opagent_scene_set_panels.
             ifThere { Scene.panels(scene, panels) }
+        }
+        if (ambienceStale) {
+            ambienceStale = false
+            ambience?.let { values -> ifThere { Scene.ambience(scene, values) } }
         }
         if (petStale) {
             petStale = false
