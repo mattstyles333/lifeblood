@@ -86,6 +86,9 @@ class PrintController(
 
     private var captionJob: Job? = null
 
+    /** The screens that draw the print. With none, its pixels aren't kept. Main thread only. */
+    private var viewers = 0
+
     /** folio-off-3: when the last automatic daily Bing fetch failed with a network, or null. */
     private var dailyFailedAt: Long? = null
 
@@ -140,7 +143,7 @@ class PrintController(
         scope.launch {
             // The print runs in both home styles (brief ip-1): Sessions shows it whenever nothing is
             // live, so the stored photo, the first Bing, today's check and the roll's tidy all happen.
-            load()
+            load(fresh = false)
             ensureFirst()
             ensureTodayNow()
             // An import a kill cut short leaves photos the roll doesn't name.
@@ -220,7 +223,7 @@ class PrintController(
     fun ensureToday() {
         scope.launch {
             // A print the process hasn't loaded yet comes back at once, before today's check has its say.
-            if (_state.value.photo == null) load()
+            if (_state.value.photo == null) load(fresh = false)
             ensureTodayNow()
         }
     }
@@ -442,15 +445,28 @@ class PrintController(
         rollLock.withLock { repo.pruneRoll(prefsStore.data.first().rollFiles) }
     }
 
-    private suspend fun load() {
-        val loaded = repo.load()
+    /** A screen that draws the print came or went. */
+    fun shows(on: Boolean) {
+        viewers += if (on) 1 else -1
+        if (on && viewers == 1) scope.launch { load(fresh = false) }
+        if (viewers == 0) _state.update { it.copy(photo = null) }
+    }
+
+    /** [fresh]: the print changed, so it is read for its accent even when nobody draws it. */
+    private suspend fun load(fresh: Boolean = true) {
         val hasPrevious = repo.prevExists()
+        if (!fresh && viewers == 0) {
+            // The stored accent stands in ([Prefs.accent]).
+            _state.update { it.copy(hasPrevious = hasPrevious) }
+            return
+        }
+        val loaded = repo.load()
         if (loaded == null) {
             _state.update { it.copy(photo = null, accent = null, hasPrevious = hasPrevious) }
             return
         }
         _state.update {
-            it.copy(photo = loaded.photo, accent = argb(loaded.accent), hasPrevious = hasPrevious)
+            it.copy(photo = loaded.photo.takeIf { viewers > 0 }, accent = argb(loaded.accent), hasPrevious = hasPrevious)
         }
         prefsStore.update { if (it.accent == loaded.accent) it else it.copy(accent = loaded.accent) }
     }

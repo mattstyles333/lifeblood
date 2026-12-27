@@ -1,16 +1,17 @@
 package com.folio.launcher.next
 
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.graphics.scale
+import com.folio.launcher.data.AppArt
 import com.folio.launcher.data.LaunchableApp
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.sqrt
+import kotlin.streams.toList
 
-/** One icon of a batch. Two are equal when they are the same drawn picture under the same id. */
-internal data class Icon(val id: Int, val image: ImageBitmap)
+/** One icon of a batch. Two are equal when they are the same art under the same id. */
+internal data class Icon(val id: Int, val art: AppArt)
 
 /** Gives each drawn icon a number of its own, so an app that changes its icon gets a new one. One thread. */
 internal class IconBook {
@@ -19,7 +20,7 @@ internal class IconBook {
 
     fun number(apps: List<LaunchableApp>): List<Icon> {
         val icons = apps.take(MOST).map { app ->
-            known[app.key]?.takeIf { it.image === app.icon } ?: Icon(++last, app.icon).also { known[app.key] = it }
+            known[app.key]?.takeIf { it.art === app.art } ?: Icon(++last, app.art).also { known[app.key] = it }
         }
         known.keys.retainAll(apps.mapTo(HashSet()) { it.key })
         return icons
@@ -40,7 +41,12 @@ internal class IconBook {
         /** u32 count, then for each: u32 id, u16 width, u16 height and its RGBA rows, alpha not multiplied in. */
         fun batch(icons: List<Icon>): ByteArray {
             val side = minOf(SIDE, sqrt(BUDGET / 4.0 / icons.size.coerceAtLeast(1)).toInt())
-            return write(icons.map { it.id }, icons.map { fit(it.image.asAndroidBitmap(), side) })
+            // A new interface needs them all, and they may have been let go: drawn again side by side.
+            val drawn = icons.parallelStream().map { fit(it.art.image().asAndroidBitmap(), side) }.toList()
+            val out = write(icons.map { it.id }, drawn)
+            // The renderer has its own copy from here on.
+            icons.forEach { it.art.release() }
+            return out
         }
 
         /** The batch [batch] describes, of pictures that are already the size they are to be. */

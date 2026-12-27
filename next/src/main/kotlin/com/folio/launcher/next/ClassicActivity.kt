@@ -85,6 +85,7 @@ class ClassicActivity : ComponentActivity() {
             return
         }
         val model = Services.viewModel(this)
+        model.showsPrint(true)
         setContent { FolioTheme { Classic(model, screen) } }
     }
 
@@ -105,6 +106,11 @@ class ClassicActivity : ComponentActivity() {
         if (!BuildConfig.TRIAL) runCatching { (application as FolioApp).updates.onResume() }
         Services.viewModel(this).refreshSystemState()
         Services.viewModel(this).ensureTodaysPrint()
+    }
+
+    override fun onDestroy() {
+        if (!bare) Services.viewModel(this).showsPrint(false)
+        super.onDestroy()
     }
 
     override fun onStop() {
