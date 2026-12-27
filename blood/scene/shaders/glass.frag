@@ -140,6 +140,9 @@ void main() {
         float slope = dot(n, d);
         if (slope >= 0.0 && away > 0.0) { past = t; past_slope = slope; t -= 0.5 * away; continue; }
         if (abs(away) < 0.0004) break;
+        // Past the glass, on the way down to the place closest to it: the convex `form` can fall no further than its
+        // slope times what is left to where it rose again.
+        if (away > 0.0 && slope * (t - past) < (away > 8.0 * f.pixel * t ? max(0.001, 0.02 * away) : 2e-4)) break;
         float next = t - away / min(slope, -0.02);
         t = next < past ? next : mix(t, past, clamp(-slope / (past_slope - slope), 0.1, 0.9));
     }
