@@ -205,11 +205,11 @@ mediump vec3 floor_at(vec2 px) {
         float edge = bump(d, -u * 1.5, blur + u);
         mediump vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.34, wet) * (1.0 + 0.9 * PULSE * wet);
         float shown = sq(fade);
-        shown *= 1.0 - 0.55 * PLAY * smoothstep(u * 4.0, u * 40.0, dy);
+        shown *= 1.0 - 0.72 * PLAY * smoothstep(u * 4.0, u * 40.0, dy);
         c = mix(c, image, ins * shown * 0.9);
         c += mix(window_tone() * 0.20, RED_HOT * 0.30, wet) * edge * shown;
         // Rain lays water on the stone, and the dry mirror gives way to it.
-        if (RAIN > 0.0) c = mix(c, wet_mirror(dry, px, floor_y, tilt) * (1.0 - 0.55 * smoothstep(u * 14.0, u * 55.0, dy)), smoothstep(0.0, 0.5, RAIN));
+        if (RAIN > 0.0) c = mix(c, wet_mirror(dry, px, floor_y, tilt) * (1.0 - (0.80 + 0.17 * PLAY) * smoothstep(f.screen.x * 0.04, f.screen.x * 0.18, dy)), smoothstep(0.0, 0.5, RAIN));
     }
     // Where the glass stands, and whether there is liquid low in it.
     float stand = glass_near(vec2(px.x, floor_y - u * 2.0), u * 9.0, i);
@@ -241,6 +241,8 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
     float there = f.own[10].z * (1.0 - sunk());
     // Words stand further down: what lies there is kept low.
     float words = 1.0 - 0.65 * smoothstep(w * 0.10, w * 0.32, dy);
+    // Rain and music together make the brightest water: it goes darker still under the words.
+    if (PLAY * RAIN > 0.0) words *= 1.0 - 0.75 * PLAY * RAIN * smoothstep(w * 0.06, w * 0.22, dy);
     if (RAIN > 0.0) {
         mediump vec3 tone = window_tone();
         // The window's light lying long in the water, from the upper left, in short broken strokes.
@@ -285,7 +287,7 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
         float b = max(1.0 - abs(sin(q.x * 0.9 + q.y * 0.6 + sin(q.y * 1.3 - turn) + 2.0)) * 1.7, 0.0);
         float light = a * a * (0.35 + 0.65 * b) + 0.45 * b * b * a;
         float reach = exp(-dy / (w * 0.17)) * smoothstep(0.0, u * 5.0, dy) * exp(-sq((px.x / w - 0.5) / 0.55));
-        c += vec3(1.0, 0.27, 0.012) * PLAY * there * (light * 0.34 + 0.014) * reach * words;
+        c += vec3(1.0, 0.27, 0.012) * PLAY * there * (light * 0.34 + 0.014) * (1.0 - 0.4 * RAIN) * reach * words;
     }
     if (FOG > 0.0) c = mix(c, window_tone() * mix(0.040, 0.016, NIGHT), FOG * exp(-dy / (w * 0.14)) * (0.5 + 0.5 * noise(vec2(px.x / (u * 30.0) + f.screen.z * 0.05, dy / (u * 12.0)))));
     if (SUN > 0.0) {
