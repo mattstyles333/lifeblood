@@ -78,8 +78,8 @@ vec3 convoys(vec2 g, float time) {
         vec4 box = ROAD_BOX[i];
         if (any(lessThan(g, box.xy)) || any(greaterThan(g, box.zw))) continue;
         float head = fract(time * 34.0 / ROAD_LONG[i] + 0.55 + 0.23 * float(i)) * 1.1;
-        for (int k = 0; k < 9; k++) {
-            float s = head - float(k) * 10.0 / ROAD_LONG[i];
+        for (int k = 0; k < 7; k++) {
+            float s = head - float(k) * 13.0 / ROAD_LONG[i];
             if (s < 0.0 || s > 1.0) continue;
             float at = s * 22.999;
             int j = i * 24 + int(at);
@@ -87,7 +87,7 @@ vec3 convoys(vec2 g, float time) {
             float r = dot(d, d);
             if (r > 900.0) continue;
             float lead = 1.0 - 0.075 * float(k);
-            sum += vec3(0.82, 0.92, 1.0) * lead * (2.6 * exp(-r / 7.0) + 0.11 * exp(-r / 110.0));
+            sum += vec3(0.86, 0.93, 1.0) * lead * (1.5 * exp(-r / 5.0) + 0.09 * exp(-r / 90.0));
         }
     }
     return sum;
