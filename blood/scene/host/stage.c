@@ -49,6 +49,9 @@ typedef struct StageShader {
 static const uint8_t CLOCKWORK_ART[] = {
 #embed "clockwork_art.bin"
 };
+static const uint8_t SEAT_ART[] = {
+#embed "voyage_seat_art.bin"
+};
 static const uint8_t INSIDE_ART[] = {
 #embed "inside_art.bin"
 };
@@ -277,6 +280,34 @@ bool stage_maps_land(Gpu *g) {
     return ok;
 }
 
+// The cockpit of the view from the pilot's seat, at binding 2 of Voyage's second set: Voyage has no half pass.
+#define SEAT_W 1880u
+#define SEAT_H 3032u
+
+bool stage_seat(Gpu *g, bool want) {
+    StageGpu *s = &g->stages[SCENE_VOYAGE - SCENE_STRAND];
+    if (!s->ready || want == (s->seat.view != VK_NULL_HANDLE)) return true;
+    g->DeviceWaitIdle(g->device); // frames in flight read the set
+    if (!want) {
+        bind_texture(g, s->sets[1], 2, s->baked.view);
+        gpu_image_close(g, &s->seat);
+        return true;
+    }
+    const VkExtent2D extent = { SEAT_W, SEAT_H };
+    const VkDeviceSize offset = 0;
+    Buffer staging = { 0 };
+    bool ok = gpu_buffer(g, (VkDeviceSize)SEAT_W * SEAT_H * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging)
+        && baked_load(SEAT_ART, sizeof(SEAT_ART), 0, staging.mapped, SEAT_W, SEAT_H)
+        && gpu_image(g, extent, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+            VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT, &s->seat);
+    const Image *const images[1] = { &s->seat };
+    ok = ok && upload(g, &staging, 1, images, &extent, &offset);
+    gpu_buffer_close(g, &staging);
+    if (ok) bind_texture(g, s->sets[1], 2, s->seat.view);
+    else gpu_image_close(g, &s->seat);
+    return ok;
+}
+
 static bool maps_late(const Gpu *g, uint32_t kind) {
     return kind == SCENE_VOYAGE && (!g->offscreen || getenv("VOYAGE_COLD"));
 }
@@ -364,6 +395,7 @@ void stage_drop(Gpu *g, uint32_t kind) {
     gpu_buffer_close(g, &s->staging);
     gpu_image_close(g, &s->digits);
     gpu_image_close(g, &s->baked);
+    gpu_image_close(g, &s->seat);
     maps_release(s->maps);
     s->maps = NULL;
     s->ready = false;
@@ -601,6 +633,7 @@ void stage_close(Gpu *g) {
         gpu_buffer_close(g, &s->staging);
         gpu_image_close(g, &s->digits);
         gpu_image_close(g, &s->baked);
+        gpu_image_close(g, &s->seat);
         maps_release(s->maps);
         s->maps = NULL;
         s->ready = false;

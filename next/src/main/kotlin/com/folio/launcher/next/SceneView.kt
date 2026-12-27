@@ -39,6 +39,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     private var panels = FloatArray(0)
     private var agents = 0
     private var year = 0
+    private var seat = false
     private var petInput: PetInput? = null
     private var petPlace = PetPlace()
     private var ambience: FloatArray? = null
@@ -94,6 +95,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
             it.panels(panels)
             it.agents(agents)
             it.year(year)
+            it.seat(seat)
             it.pet(petInput, petPlace)
             ambience?.let(it::ambience)
             it.always(moving == "always")
@@ -168,6 +170,12 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     fun year(word: Int) {
         year = word
         loop?.year(word)
+    }
+
+    /** Voyage from the pilot's seat. Told before the loop is there, so that its first frame is in the right view. */
+    fun seat(on: Boolean) {
+        seat = on
+        loop?.seat(on)
     }
 
     fun agents(count: Int) {

@@ -195,6 +195,8 @@ int main(int argc, char **argv) {
     opagent_scene_set_state(scene, &state);
     opagent_scene_set_offscreen(scene, w, h);
     opagent_scene_set_quality(scene, 1.0f, 60);
+    const char *view = getenv("VOYAGE_VIEW");
+    if (view && !strcmp(view, "seat")) opagent_scene_set_voyage_view(scene, 1);
     opagent_scene_set_panels(scene, panels, panel_count);
     opagent_scene_set_stage(scene, &stage);
     const char *air = getenv("AMBIENCE");

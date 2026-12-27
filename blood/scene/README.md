@@ -394,6 +394,20 @@ world, an ocean world, a cratered grey one; its evening lies low on the left, un
   canopy's patch. It covers about 3 % of a 1080 x 2340 frame.
 - **Light look.** `worlds_light`'s `daylight` is the seam: 0 is the night side, 1 the sunlit side. The sky stays black.
 
+**The pilot's seat** (the second view, `scene_world_voyage_view(1)`; `VIEW=seat` on the desk). The same journey seen from
+the couch: a cockpit round a round window, the time on mechanical number drums, Bloody in the couch with a hand by the
+lever, an ask as the one red lamp and the working agents as small warm instrument lamps.
+
+- **Cockpit.** Our own model, path traced by `tools/seat_scene.py` (each light alone) and packed by `tools/seat_pack.py`;
+  `shaders/voyage_3` weighs the lights as the sun moves and draws the drums, lamps and glass. It hangs a little under the
+  top, so the drum panel clears the status bar, and the words keep the foot of the screen.
+- **Worlds.** The same NASA maps shown whole and small enough to be read near 1:1: one soft sun from the upper right, no
+  sharpening, a thin haze at the limb. Jupiter has no rings from this seat.
+- **Measured** (desk, llvmpipe, 1080 x 2340, busy machine, five alternating runs): 86.0 MB on the GPU (limit 90), a frame
+  0.86 times Cast's (limit 1.6), first frame with `VOYAGE_COLD=1` 518 ms against Cast's 683, 3.4 MB of Voyage art in the
+  library (limit 5). Without `VOYAGE_COLD=1` the desk makes the textures first: 224 ms over Cast (the ship view, 317).
+  Not measured on a phone.
+
 ## Clockwork (kind 7)
 
 A watch movement with the time cut through its plate. `clockwork.blood` turns the phone's state into the picture,
