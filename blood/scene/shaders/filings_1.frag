@@ -11,7 +11,7 @@ layout(location = 0) out vec4 colour;
 // The row of the cell the bristles stand on.
 const float FOOT_ROW = 904.0 - CELL_TOP;
 // The lamp is at the left: the first figure has most of it.
-const float SHARE[5] = float[](2.1, 1.45, 0.95, 0.75, 1.15);
+const float SHARE[5] = float[](2.5, 1.75, 1.3, 1.15, 1.45);
 
 void main() {
     float day = day_share();
@@ -57,7 +57,7 @@ void main() {
         a *= 1.0 - smoothstep(there - 0.06, there + 0.06, order);
     }
     // the lamp is low at the left: a figure's own left edge and top have more of it
-    float l = lamp(t.rg) * SHARE[which] * (1.30 - 0.55 * p.x / CELL_ART.x);
+    float l = lamp(t.rg) * SHARE[which] * (1.6 - 1.1 * clamp((p.x - 60.0) / 180.0, 0.0, 1.0));
     vec3 c = iron(l);
     if (day > 0.0) c = mix(c, iron_day(l * 0.6), day);
     // t is premultiplied by its bake: the light is already scaled by coverage

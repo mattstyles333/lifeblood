@@ -34,7 +34,8 @@ vec3 iron(float l) {
 }
 
 // By daylight from the same side: cooler, flatter, and the iron dark against the sheet.
-vec3 iron_day(float l) { return vec3(0.012, 0.013, 0.015) + l * vec3(0.62, 0.66, 0.72); }
+// near black, with only the clean facets catching the window
+vec3 iron_day(float l) { return vec3(0.004, 0.0042, 0.0046) + (l * 0.07 + 0.35 * max(l - 0.45, 0.0)) * vec3(0.95, 0.98, 1.04); }
 
 vec4 sRGB(vec3 c, float a, vec2 at) {
     c = clamp(c, 0.0, 1.0);

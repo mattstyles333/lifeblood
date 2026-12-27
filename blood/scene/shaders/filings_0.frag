@@ -53,16 +53,17 @@ void main() {
     cover *= 1.0 - gone;
 
     // the magnet's worn face takes the lamp
-    l *= 1.0 + 1.6 * magnet * (1.0 - min(cover, 1.0));
+    l *= 1.0 + 2.0 * magnet * (1.0 - min(cover, 1.0));
     vec3 c = iron(l);
     if (day > 0.0) {
         // a grey sheet under a window high on the left: deep, grained, dimmer to the right and towards the foot
         vec2 at = p / 1080.0;
-        float sheet = 0.070 * exp(-dot((at - vec2(0.05, 0.75)) * vec2(0.75, 0.85), (at - vec2(0.05, 0.75)) * vec2(0.75, 0.85)))
-            + 0.008;
-        sheet *= 0.88 + 0.24 * noise2(p / 3.0) + 0.06 * (noise2(p * vec2(0.012, 0.6)) - 0.5);
-        sheet *= smoothstep(720.0, 900.0, p.y) * (1.0 - smoothstep(1300.0, 1700.0, p.y)) * 0.85 + 0.15;
-        vec3 sheet_day = mix(vec3(sheet * 0.97, sheet, sheet * 1.05) + l * 0.12, iron_day(l * 0.55), min(cover * 1.3, 1.0));
+        vec2 from = (at - vec2(0.05, 0.75)) * vec2(0.75, 0.85);
+        float sheet = 0.075 * exp(-dot(from, from)) + 0.050;
+        sheet *= 0.90 + 0.20 * noise2(p / 3.0) + 0.06 * (noise2(p * vec2(0.012, 0.6)) - 0.5);
+        // the sheet rises behind the figures, so that dark iron stands against grey; it is deepest at head and foot
+        sheet *= smoothstep(150.0, 640.0, p.y) * (1.0 - smoothstep(1100.0, 1750.0, p.y)) * 0.88 + 0.12;
+        vec3 sheet_day = mix(vec3(sheet * 0.97, sheet, sheet * 1.05) + l * 0.12, iron_day(l * 0.8), min(cover * 1.5, 1.0));
         vec3 by_day = mix(sheet_day, vec3(0.02) + l * vec3(0.8, 0.82, 0.86), magnet);
         c = mix(c, by_day, day);
     }
