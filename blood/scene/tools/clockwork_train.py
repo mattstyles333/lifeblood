@@ -32,7 +32,7 @@ WINDOW_R = 228
 # The plate that hides it all: a disc with the balance's window in it.
 PLATE = (590, 830, 800)
 # Screws on the plate: centre, radius, the slot's angle.
-PLATE_SCREWS = (((196, 262), 50, 0.55), ((500, 372), 34, -0.35), ((868, 1112), 44, 0.15), ((150, 1122), 26, 1.3))
+PLATE_SCREWS = (((196, 262), 33, 0.55), ((500, 372), 23, -0.35), ((868, 1112), 29, 0.15), ((150, 1122), 18, 1.3))
 
 # Sprites of the movers: side in art pixels.
 SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224, 'wind36': 208, 'wind24': 144}

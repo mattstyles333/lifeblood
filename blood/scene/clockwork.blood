@@ -41,8 +41,9 @@ fn Clockwork.advance(mut k: Clockwork, state: State, b: Boards, dt: f32) {
 
 fn Clockwork.settle(mut k: Clockwork, state: State, b: Boards) {
     k.remember(b)
-    // Between beats, the balance at the end of its swing: nothing in a still picture is smeared.
-    k.since = 0.1
+    // Early in a beat, the balance going through its swing: a resting picture keeps its smear, as a photograph of a
+    // running watch does. (Calm stands it still in the shader.)
+    k.since = 0.04
 }
 
 fn clockwork_plan(mut p: Plan) {
