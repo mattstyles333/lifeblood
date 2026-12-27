@@ -383,12 +383,12 @@ clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa
 
 ## What a frame of the land costs
 
-One pass and one draw of 30,720 triangles: 19,200 of ground, 1,920 of trees, the rest empty. Trees, river and rock need no
+One pass and one draw of 21,120 triangles: 19,200 of ground and 1,920 of trees. Trees, river and rock need no
 pass, texture or blending of their own, and the sky is drawn last, only where no land is. The noise is worked out per
 pixel: about twelve lookups on grass, thirteen on rock, up to 25 in the sky, just above the far ranges. Small patterns fade
 out before they get smaller than two pixels, so nothing sparkles far away.
 
-`stream` in `terrain.blood` is copied in `shaders/ground.frag`, and everything there has to repeat every `LOOP` units of z.
+`stream` in `terrain.blood` is copied in `shaders/common.glsl`, and everything there has to repeat every `LOOP` units of z.
 
 ## What a frame of Signal costs
 
