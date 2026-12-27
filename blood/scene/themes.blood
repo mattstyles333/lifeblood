@@ -91,6 +91,8 @@ fn theme_pace(w: World) -> u32 {
         WORKSHOP => if w.state.agents == 0 && w.workshop.idle() { 15 } else { 30 }
         // At rest only the balance ticks; winding wheels and a changing minute need the full rate.
         CLOCKWORK => if w.state.agents == 0 && w.boards.blend >= 1.0 { 15 } else { 30 }
+        // The ship's swell is under half a pixel a frame; an escort leaving and a tapped hop are quicker.
+        VOYAGE => if w.voyage.idle() { 20 } else { 30 }
         // Signals run at the full rate; with none on the way only the lamps drift.
         INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
         _ => 30

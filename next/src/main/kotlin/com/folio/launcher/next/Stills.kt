@@ -56,10 +56,10 @@ internal class Stills(private val assets: AssetManager, private val scope: Corou
         /** Where the ids of Extras' pictures begin, under the new looks' 17. */
         const val FIRST_EXTRA = 9
 
-        /** `settings_extras.KEYS`, whose ids follow the looks'. */
-        val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage")
+        /** `settings_extras.KEYS`, numbered from `settings_extras.FIRST_STILL`. */
+        val EXTRAS = listOf("bedside", "mech", "away", "feel", "seasons", "lock", "voyage", "ambience")
 
-        /** 2.75 to 1, the page's width by 120 pt; seven are under 5 MB. */
+        /** 2.75 to 1, the page's width by 120 pt; eight are about 5 MB. `icons.blood` refuses a side over `SIDE`. */
         const val EXTRA_WIDTH = 660
         const val EXTRA_HEIGHT = 240
 

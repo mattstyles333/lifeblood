@@ -224,8 +224,14 @@ pub fn drawn<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, floor: f32) -> (Vec<s
 
 /// Where each line shown and the quote were last laid out, for what is drawn over Home.
 pub fn taken<Msg>(s: State, c: next.Ctx, w: ui.Scene<Msg>, mut room: next.away.Room) {
+    // The music controls, so that nothing of the words stands on them.
+    let controls = next.within(.Playback).child("playback").child("room").child("across").child("controls")
+    if w.rect_of(controls) is .Some(r) && r.h > 0.0 {
+        room.rects[room.n] = r
+        room.n += 1
+    }
     for i in order(s, c) {
-        if room.n == 7 { break }
+        if room.n >= 7 { break }
         let id = c.model.home.lines[i].id
         // Where the line takes a tap, which is round its words; a stage's row can be much of the window.
         let at: Option<ui.Rect> = match w.rect_of(go_id(id)) {

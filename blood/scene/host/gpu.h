@@ -317,6 +317,7 @@ bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
 bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
 void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; the GPU must be done with them
 void stage_follow_light(Gpu *gpu);               // drops art loaded for the other of day and dark
+bool voyage_art(uint8_t *rgba, size_t bytes);   // host/art.c
 bool stage_maps_pending(const Gpu *gpu);          // Voyage's maps are still being made
 bool stage_maps_land(Gpu *gpu);                   // and are put on the GPU once they are: the picture has changed
 void stage_forget_passes(Gpu *gpu);
