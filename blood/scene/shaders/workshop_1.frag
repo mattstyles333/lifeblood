@@ -57,9 +57,10 @@ void main() {
             g += 0.7 * vec2(noise(g * 0.43), noise(g * 0.43 + 17.0));
             vec2 id = floor(g);
             float kind = hash(id + float(k) * 31.0);
+            if (kind <= 0.66) continue; // a cell without a chip
             vec2 from = fract(g) - 0.5 - (vec2(hash(id + 2.0), hash(id + 5.0)) - 0.5) * 0.5;
             float chip = 1.0 - smoothstep(0.20, 0.32, length(from * vec2(1.0, 0.7 + hash(id + 9.0))));
-            albedo *= 1.0 + chip * amount * (kind > 0.84 ? -1.3 : kind > 0.66 ? 0.6 : 0.0);
+            albedo *= 1.0 + chip * amount * (kind > 0.84 ? -1.3 : 0.6);
         }
         albedo *= 1.0 + 0.026 * (noise(place.xy * 9.0 + place.z * 7.0) - 0.5);
     }
