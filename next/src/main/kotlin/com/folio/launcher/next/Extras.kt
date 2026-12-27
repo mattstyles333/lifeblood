@@ -32,6 +32,8 @@ internal data class Extras(
     val voyageView: String = "ship",
     val weatherInScene: Boolean = true,
     val musicInScene: Boolean = true,
+    /** "rest", "always" or "still". */
+    val moving: String = "rest",
 ) {
     /** This with [key] set to [value]; itself for an unknown key or value. */
     fun with(key: String, value: String): Extras {
@@ -56,6 +58,7 @@ internal data class Extras(
             "lockScreen" -> on { copy(lockScreen = it) }
             "weatherInScene" -> on { copy(weatherInScene = it) }
             "musicInScene" -> on { copy(musicInScene = it) }
+            "moving" -> of("rest", "always", "still") { copy(moving = it) }
             "voyageView" -> of("ship", "seat") { copy(voyageView = it) }
             else -> this
         }

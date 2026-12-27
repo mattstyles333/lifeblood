@@ -1,6 +1,11 @@
 package com.folio.launcher.next
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.SensorManager
+import android.os.BatteryManager
 import android.graphics.PixelFormat
 import android.os.PowerManager
 import android.view.MotionEvent
@@ -52,6 +57,27 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     }
 
     private var hot = false
+    private var moving = "rest"
+
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = tellBattery(intent)
+    }
+
+    private fun tellBattery(intent: Intent) {
+        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+        if (scale <= 0) return
+        loop?.battery(
+            intent.getIntExtra(BatteryManager.EXTRA_LEVEL, scale) * 100 / scale,
+            intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0,
+        )
+    }
+
+    /** "Moving pictures": "rest", "always" or "still". */
+    fun moving(word: String) {
+        moving = word
+        loop?.always(word == "always")
+        loop?.state(day, calm || word == "still")
+    }
 
     // Called once on registering and then only on a change.
     private val thermal = PowerManager.OnThermalStatusChangedListener { status ->
@@ -61,7 +87,8 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
 
     override fun onAttachedToWindow() {
         _drawn.value = SceneLoop.NO_PICTURE
-        loop = SceneLoop(allowed, pipelineCache(context).path, { _alive.value = it }, ::renewSurface, { _drawn.value = it }).also {
+        val sensors = context.getSystemService(SensorManager::class.java)
+        loop = SceneLoop(allowed, pipelineCache(context).path, { _alive.value = it }, ::renewSurface, { _drawn.value = it }, sensors).also {
             it.hot(hot)
             it.kind(kind, ground)
             it.panels(panels)
@@ -69,8 +96,11 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
             it.year(year)
             it.pet(petInput, petPlace)
             ambience?.let(it::ambience)
-            it.state(day, calm)
+            it.always(moving == "always")
+            it.state(day, calm || moving == "still")
         }
+        // A sticky broadcast: registering answers with the battery as it is.
+        context.registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let(::tellBattery)
         context.getSystemService(PowerManager::class.java)?.addThermalStatusListener(context.mainExecutor, thermal)
         tellShown()
         super.onAttachedToWindow()
@@ -80,6 +110,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         context.getSystemService(PowerManager::class.java)?.removeThermalStatusListener(thermal)
+        context.unregisterReceiver(battery)
         loop?.close()
         loop = null
     }
@@ -125,7 +156,7 @@ class SceneView(context: Context, private val allowed: Boolean) : SurfaceView(co
     fun set(day: Float, calm: Boolean) {
         this.day = day
         this.calm = calm
-        loop?.state(day, calm)
+        loop?.state(day, calm || moving == "still")
     }
 
     fun show(theme: Theme, day: Boolean) {
