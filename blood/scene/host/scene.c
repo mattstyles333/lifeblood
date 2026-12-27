@@ -492,10 +492,6 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!p->pet.on[kind]) continue;
-        // On Black ice he stands small and far out on the lake, clear of the edge.
-        const bool far = kind == SCENE_ICE;
-        const float tall = (far ? 0.65f : 1.0f) * s->pet_tall * h, unit = tall / PET_HIGH;
-        const float feet_x = (far ? fminf(s->pet_x, 0.76f) : s->pet_x) * w;
         const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
             { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((up + PET_DOWN) * unit) + 1u } };
         // In Signal the wave under him carries him.

@@ -46,7 +46,7 @@ float words_fade(vec2 p) {
 // a wide faint halo, both gaussians, clouded only by broad smooth noise. `wide` spreads it (what a crack picks up).
 vec3 ask_glow(vec2 px, vec2 p, float wide) {
     if (f.own[1].y <= 0.0) return vec3(0.0);
-    vec2 spot = vec2((f.counts.w - 0.23) * f.screen.x, (f.pet.x - 0.008) * f.screen.y);
+    vec2 spot = vec2((f.counts.w - 0.19) * f.screen.x, (f.pet.x - 0.008) * f.screen.y);
     vec2 d = (px - spot - f.own[0].zw * vec2(40.0, 26.0)) / (f.screen.x * vec2(0.12, 0.06) * wide);
     float r = dot(d, d);
     float glow = 0.7 * exp(-r * 1.5) + 0.3 * exp(-r * 0.35);
