@@ -279,7 +279,6 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     let room = if needs { std.num.max<f32>(under - ask_least(c, mut v, home.lines[shown[0]].text), 0.0) } else { under }
     let font = coming_font(c)
     let wide = c.width * COMING - LEFT
-    let big = large(c)
     let first: u64 = if needs { 1 } else { 0 }
     let highs: Vec<f32> = []
     let used: f32 = 0.0
@@ -287,7 +286,7 @@ pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
         let line = home.lines[shown[k]]
         let two_high = std.num.max<f32>(kit.TOUCH, font.line_height * 2.0 + 2.0)
         let one_high = std.num.max<f32>(kit.TOUCH, font.line_height + 4.0)
-        let high = if big && v.measure_text(line.text, font) > wide && used + two_high <= room + 0.5 { two_high } else { one_high }
+        let high = if v.measure_text(line.text, font) > wide && used + two_high <= room + 0.5 { two_high } else { one_high }
         if used + high > room + 0.5 { break }
         highs.push(high)
         used += high

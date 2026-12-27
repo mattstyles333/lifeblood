@@ -221,35 +221,28 @@ priv fn rises_to(k: Voyage, b: Boards, whole: u64, x: f32, r: f32, w: f32, h: f3
     free + (top - free) * b.needs.x
 }
 
-/// The worlds of this moment, farthest first: a great one, at times a moon in a corner, and one for each of the next
-/// two coming events. `road` comes back with where the first of those stands and how much of it there is.
+/// The worlds of this moment, farthest first: a great one, at times a moon in a corner, and one for the next coming
+/// event. A second one under it would sit on the great world's edge. `road` comes back with where that one stands and
+/// how much of it there is.
 priv fn Voyage.worlds(k: Voyage, b: Boards, view: View, w: f32, h: f32, mut orbs: [Orb; 6], mut road: V4) -> u64 {
     let home = b.views[0].x
-    // The coming events' own, beside their words.
-    let spot = [Orb {}; 2]
+    // The coming event's own, beside its words.
+    let spot = [Orb {}; 1]
     let coming: u64 = 0
     for i in 0..b.told.mark_count.to_u64() {
         let mark = b.marks[i]
-        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 2 { continue }
+        if mark.kind != 3u32 || !(mark.w > 0.0) || coming >= 1 { continue }
         let right = (mark.x + mark.w) * w
         let room = std.num.max(w * 0.99 - right - w * 0.04, w * 0.05)
-        let r = std.num.min(if coming == 0 { w * 0.20 } else { w * 0.135 }, room * 0.5)
+        let r = std.num.min(w * 0.20, room * 0.5)
         spot[coming] = Orb {
-            x: std.num.max(std.num.min(right + w * 0.04 + r + (if coming == 0 { w * 0.14 } else { w * 0.06 }), w - r * 0.75), right + r)
+            x: std.num.max(std.num.min(right + w * 0.18 + r, w - r * 0.75), right + r)
             y: mark.y * h + 0.5 * mark.h * h, r
-            kind: OCEAN, seed: 1.7 + coming.to_f32() * 2.2, tilt: 0.2
+            kind: OCEAN, seed: 1.7, tilt: 0.2
             // A ring below nothing marks it for the shader: it is lit from the front, so that it reads small.
             ring: -1.0, here: 2.0 * mark.weight, depth: 0.0
         }
         coming += 1
-    }
-    if coming == 2 {
-        let apart = (spot[0].y - spot[1].y).abs()
-        if spot[0].r + spot[1].r > apart * 0.96 {
-            let less = apart * 0.96 / (spot[0].r + spot[1].r)
-            spot[0].r *= less
-            spot[1].r *= less
-        }
     }
 
     let n: u64 = 0
