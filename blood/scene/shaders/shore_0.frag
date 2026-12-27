@@ -622,11 +622,10 @@ void main() {
             float high = 44.0 * sin(age * 3.14159) + 8.0, wide = 12.0 + 34.0 * age;
             vec2 q2 = vec2(d.x / wide, d.y / high);
             float body = exp(-q2.x * q2.x * 1.8) * smoothstep(-1.3, -0.1, q2.y) * fall(-0.1, 0.12, q2.y);
-            // the drops ride the burst: their grid grows with it
-            vec2 u = q2 * vec2(10.0, 13.0), cell = floor(u);
-            float h = hash(cell + seed);
-            vec2 off = (fract(u) - 0.25 - 0.5 * vec2(hash(cell + seed + 3.1), h)) * vec2(wide / 10.0, high / 13.0);
-            float drop = fall(0.3, 1.5, length(off)) * step(0.45, h);
+            // the drops ride the burst: specks off turned noise, so no rows show
+            vec2 u = q2 * vec2(13.0, 17.0);
+            u = vec2(0.80 * u.x - 0.60 * u.y, 0.60 * u.x + 0.80 * u.y) + 7.3 * seed;
+            float drop = smoothstep(0.66, 0.90, noise(u) * 0.75 + 0.25 * noise(u.yx * 2.3 + 11.0));
             float much = body * (drop * 0.75 + 0.16 * noise(d / 9.0 + seed)) * (1.0 - age) * smoothstep(0.0, 0.12, age);
             c = mix(c, key_colour() * (0.30 + 1.2 * lit(p.x, p.y, 200.0)) + sky_fill(), much);
         }
