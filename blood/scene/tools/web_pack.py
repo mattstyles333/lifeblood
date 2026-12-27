@@ -88,6 +88,8 @@ for a, b in (((ASK[0] - 96, ASK[1] - 70), ASK), (ASK, (ASK[0] + 130, ASK[1] + 12
     threads.append((*a, *b, 1.0, 180, 0, 16))
 drops.append((ASK[0], ASK[1] + 6, 15.0, 1.57, 5, 255, 0, 0))
 
+# nothing below the grass: the foot is for words
+drops = [d for d in drops if not (d[4] == 3 and d[1] > 1200)]
 web_threads, web_drops = len(threads), len(drops)
 
 # the figures: every digit in every place, told apart by the tag

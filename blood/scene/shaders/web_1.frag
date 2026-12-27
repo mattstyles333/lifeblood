@@ -16,7 +16,7 @@ void main() {
     float alpha = cover * look.y * DAY * 0.3;
     if (run.x < 15.5 && AGENTS > 0.0) {
         float lit = carried(run.x, run.y + across.y);
-        col += vec3(1.0, 0.76, 0.42) * lit * (cover * 0.9 + 0.12 * max(1.0 - abs(across.x) / 4.5, 0.0));
+        col += vec3(1.0, 0.76, 0.42) * lit * (cover * 1.8 + 0.30 * max(1.0 - abs(across.x) / 4.5, 0.0));
     }
     colour = vec4(col * SHOWN, alpha * SHOWN);
 }

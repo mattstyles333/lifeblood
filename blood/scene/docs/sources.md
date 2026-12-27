@@ -80,3 +80,12 @@ says both at its end).
 - Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).
 - Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).
+
+## Dew web
+
+Nothing from outside. The web, drops and the little picture the drops look through are made by `tools/web_layout.py`
+and `tools/web_pack.py`; the dry grass is modelled and path traced by `tools/web_grass.py` in Blender. No scans, photos
+or generated pictures ship. To rebuild:
+
+    blender -b --factory-startup -P tools/web_grass.py -- OUT --samples 32
+    python3 -P tools/web_pack.py OUT && tools/shaders.sh web

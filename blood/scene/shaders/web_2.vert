@@ -72,15 +72,6 @@ void main() {
         return;
     }
     p += kind == 3 ? vec2(bend(p.y), 0.0) : kind == 4 ? LEAN * vec2(22.0, -8.0) : sway(p);
-    float fromHub = length(a.xy - HUB);
-    if (kind == 0 && AGENTS > 0.0) {
-        // the beads of a working radius light one after another
-        int radii[5] = int[5](9, 2, 12, 5, 0);
-        vec2 q = a.xy - HUB;
-        float at = atan(q.y, q.x);
-        float dir = atan(sin(angle), cos(angle));
-        if (abs(sin(at - dir)) < 0.12) extra = 0.0;
-    }
     const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(-1, 1), vec2(1, -1), vec2(1, 1));
     vec2 k = CORNERS[gl_VertexIndex];
     // a heavy drop hangs; a falling one draws out
