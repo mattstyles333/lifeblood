@@ -247,6 +247,9 @@ void main() {
             * (1.0 - 0.3 * f.scene.y) + f.rim_colour.rgb * vec3(0.10, 0.008, 0.004) * edge * edge
             + f.key_colour.rgb * s8 * s8 * vec3(0.045, 0.020, 0.016);
     }
+    // There too his eyes and mouth are black, not lifted by the haze, with the eyes' one small glint.
+    if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && max(ink.r, max(ink.g, ink.b)) < 0.03)
+        c = ink.rgb * 0.3 + (ink.w > 0.55 ? pow(max(dot(n, vec3(-0.40, 0.52, 0.755)), 0.0), 160.0) * 1.6 * ink.w : 0.0);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
