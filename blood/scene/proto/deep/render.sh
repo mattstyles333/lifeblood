@@ -18,7 +18,7 @@ for n in 0 1 2 3; do
     done
 done
 sed -i "s/kind == STRAND || kind == CAST || kind == WORKSHOP/kind == STRAND || kind == WORKSHOP/" "$dir/bedside.blood"
-# The art loader (feat/clockwork's host/baked.c), and Deep's art under the rows its bake fills. The wiring does this
+# Deep's art, unpacked by host/baked.c, under the rows its bake fills. The wiring does this
 # with a row in the host's table of kinds; here it is patched into the copy.
 rm -f "$dir/host/stage.c"
 python3 -P - "$here" "$dir" <<'PY'
@@ -33,9 +33,8 @@ def edit(path, src, pairs):
 edit(dir + '/host/stage.c', here + '/host/stage.c', [
     ('#include "cast_spv.h"\n', '#include "cast_spv.h"\n#include "baked.h"\n#pragma clang diagnostic ignored "-Wc23-extensions"\nstatic const uint8_t DEEP_ART[] = {\n#embed "deep_art.bin"\n};\n'),
     ('    return !plan->tex_w || maps_late(g, kind)\n',
-     '    if (kind == SCENE_CAST && !baked_load(DEEP_ART, sizeof(DEEP_ART), to + offsets[1] + (size_t)576 * 1024 * 4, plan->tex_w, plan->tex_h - 576))\n        return false;\n    return !plan->tex_w || maps_late(g, kind)\n'),
+     '    if (kind == SCENE_CAST && !baked_load(DEEP_ART, sizeof(DEEP_ART), 0, to + offsets[1] + (size_t)576 * 1024 * 4, plan->tex_w, plan->tex_h - 576))\n        return false;\n    return !plan->tex_w || maps_late(g, kind)\n'),
 ])
-edit(dir + '/package.blood', here + '/package.blood', [('"host/stage.c"]', '"host/stage.c", "host/baked.c"]'), ('libs: ["dl", "m"]', 'libs: ["dl", "m", "z"]')])
 PY
 # Bloody's light and skin in Deep go by Deep's own number; in the copy it stands in Cast's.
 sed -i 's/const int DEEP = 10;/const int DEEP = 4;/' "$dir/shaders/pet.frag"
