@@ -26,8 +26,12 @@ def put(name, x, y, w, h):
 
 
 for i, mode in enumerate(('dark', 'day')):
-    for name, (x, y) in STILLS.items():
-        put(f'{name}_{mode}', x, y + i * ART_H, ART_W, ART_H)
+    for name, (x, top, h) in STILLS.items():
+        path = bake / f'{name}_{mode}.rgba'
+        if not path.exists():
+            print('missing', path.name)
+            continue
+        tex[i * BAND:i * BAND + h, x:x + ART_W] = np.fromfile(path, np.uint8).reshape(ART_H, ART_W, 4)[top:top + h]
 for name, (x, y) in MOVERS.items():
     put(name, x, y, 2 * SPRITE[name], SPRITE[name])
 

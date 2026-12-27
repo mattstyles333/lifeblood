@@ -49,7 +49,7 @@ fn Clockwork.settle(mut k: Clockwork, state: State, b: Boards) {
 fn clockwork_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 3240
-    p.tex_h = 3704
+    p.tex_h = 3280
     p.pipe[0] = Pipe {}
 }
 

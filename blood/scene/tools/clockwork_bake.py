@@ -30,9 +30,9 @@ os.makedirs(OUT, exist_ok=True)
 
 # Lamps: direction toward the light (x right, y up, z to the eye), angular size, colour, strength (sun units).
 LAMPS = {
-    'dark': [((-0.62, 0.55, 0.50), 9, (1.0, 0.74, 0.46), 3.6),
-             ((0.82, -0.30, 0.42), 6, (1.0, 0.82, 0.62), 1.1),
-             ((0.10, 0.25, 0.96), 60, (1.0, 0.86, 0.70), 0.10)],
+    'dark': [((-0.68, 0.60, 0.40), 5, (1.0, 0.70, 0.43), 4.6),  # one hard lamp, low, upper left: about 2700 K
+             ((0.82, -0.30, 0.42), 8, (1.0, 0.78, 0.56), 0.55),
+             ((0.10, 0.25, 0.96), 60, (1.0, 0.84, 0.66), 0.06)],
     'day': [((-0.80, 0.30, 0.45), 4, (1.0, 0.83, 0.58), 5.0),
             ((0.60, 0.35, 0.60), 30, (0.82, 0.88, 1.0), 0.9),
             ((0.10, 0.20, 0.97), 90, (0.85, 0.88, 0.95), 0.40)],
@@ -235,23 +235,29 @@ def ruby():
 def materials(rng):
     fine = image_of('grain', normals(brushed(rng, 0.55) * 0.09 + scratches(rng, 260, 170) * 0.5
                                      + scratches(rng, 5, 160, (0.6, 1.0)), 0.8))
+    # a bridge's finish: broad rounded stripes, finely brushed
+    y, x = np.mgrid[0:ART_H, 0:ART_W].astype(np.float32)
+    band = ((x * 0.82 + y * 0.57) / 46.0) % 1.0
+    stripes = image_of('stripes', normals(np.sqrt(np.clip(band * (1 - band), 0, 1)) * 1.7 + brushed(rng, 0.96) * 0.16
+                                          + scratches(rng, 200, 90) * 0.4, 0.55))
     under = image_of('under', normals(brushed(rng, -0.3, 0.6) * 0.07 + scratches(rng, 300, 60) * 0.4, 0.8))
     marks = image_of('marks', normals(scratches(rng, 600, 45) * 0.35 + brushed(rng, 1.2) * 0.02, 0.7))
-    # bead-blasted, with a few hairlines that catch the lamp
-    blast = image_of('blast', normals(noise_field(np.random.default_rng(8), 2) * 0.55 + brushed(rng, 0.55) * 0.008
-                                      + scratches(rng, 26, 260, (0.3, 0.8)) * 0.35, 0.8))
+    # bead-blasted
+    blast = image_of('blast', normals(noise_field(np.random.default_rng(8), 2) * 0.55, 0.8))
     return {
-        # the plate: a black coating over brushed metal, rubbed through here and there
-        'black': metal('black', (0.019, 0.018, 0.018), 0.38, grain=blast, strength=1.0, vary=0.06),
-        'edge': metal('edge', (0.74, 0.54, 0.32), 0.13, grain=marks, strength=0.5, vary=0.16, tarnish=0.9),
-        'main': metal('main', (0.14, 0.095, 0.058), 0.36, grain=under, vary=0.14, tarnish=0.8, tone_scale=0.8),
-        'brass': metal('brass', (0.78, 0.50, 0.24), 0.30, aniso=0.75, grain=marks, vary=0.14, tarnish=0.55),
-        'gold': metal('gold', (0.82, 0.57, 0.30), 0.14, grain=marks, strength=0.4, vary=0.12, tarnish=0.4),
-        'steel': metal('steel', (0.46, 0.43, 0.39), 0.30, grain=marks, vary=0.14, tarnish=0.5),
+        # the plate: a neutral black coating
+        'black': metal('black', (0.012, 0.012, 0.013), 0.42, grain=blast, strength=1.0, vary=0.06),
+        'edge': metal('edge', (0.74, 0.52, 0.31), 0.13, grain=marks, strength=0.5, vary=0.16, tarnish=0.9),
+        # the plate's own metal, where it is cut
+        'rim': metal('rim', (0.36, 0.28, 0.20), 0.20, grain=marks, strength=0.8, vary=0.18, tarnish=1.0, tone_scale=5.0),
+        'main': metal('main', (0.050, 0.033, 0.021), 0.34, grain=under, vary=0.14, tarnish=0.8, tone_scale=0.8),
+        'brass': metal('brass', (0.80, 0.49, 0.21), 0.24, aniso=0.75, grain=marks, vary=0.14, tarnish=0.5),
+        'gold': metal('gold', (0.86, 0.55, 0.25), 0.13, grain=marks, strength=0.4, vary=0.12, tarnish=0.35),
+        'steel': metal('steel', (0.44, 0.40, 0.36), 0.28, grain=marks, vary=0.14, tarnish=0.5),
         'mirror': metal('mirror', (0.46, 0.43, 0.38), 0.08, grain=marks, strength=0.3, vary=0.1),
         # heat-blued steel: nearly black, blue only where a lamp is mirrored
         'blued': metal('blued', (0.020, 0.028, 0.070), 0.24, grain=marks, strength=0.5, vary=0.06),
-        'bridge': metal('bridge', (0.44, 0.38, 0.29), 0.28, grain=fine, vary=0.12, tarnish=0.6),
+        'bridge': metal('bridge', (0.40, 0.30, 0.19), 0.24, grain=stripes, vary=0.08, tarnish=0.35),
         'dark': metal('dark', (0.030, 0.022, 0.015), 0.5),
         'ruby': ruby(),
     }
@@ -494,19 +500,29 @@ def part_fourth(m):
 
 def winding(m, teeth):
     """A wheel of the winding work: solid, with a sunk face and its screw. It turns while the watch is being wound."""
-    rp = teeth * 0.05 / 2
-    slab('wind', [wheel_outline(teeth, 0.05)], -0.55, 0.10, 0.014, m['brass'], m['gold'])
+    rp = teeth * 0.075 / 2
+    slab('wind', [wheel_outline(teeth, 0.075)], -0.55, 0.10, 0.014, m['brass'], m['gold'])
     for k, (r, mat) in enumerate(((0.74, 'edge'), (0.68, 'brass'), (0.34, 'gold'))):
         slab('face', [circle(0, 0, rp * r, 96)], -0.55 + 0.015 * (k + 1), 0.04, 0.008, m[mat])
     screw((0, 0), rp * 0.2, -0.49, 0.6, m, 'steel')
 
 
 def part_wind36(m):
-    winding(m, 36)
+    winding(m, 24)
 
 
 def part_wind24(m):
-    winding(m, 24)
+    winding(m, 16)
+
+
+def part_big(m):
+    """The great wheel over the mainspring: a crossed-out gold wheel, jewelled at its middle."""
+    teeth, mod = 46, 0.068
+    rp = teeth * mod / 2
+    slab('wheel', [wheel_outline(teeth, mod)] + crossings(rp - 5.0 * mod, 0.36, 5, 0.15, 0.55), -0.30, 0.09, 0.016,
+         m['gold'], m['gold'])
+    lathe('collet', [(0.46, -0.30), (0.44, -0.24), (0.30, -0.22), (0.26, -0.25)], (0, 0), m['gold'])
+    jewel((0, 0), 0.14, -0.22, m)
 
 
 def part_escape(m):
@@ -558,18 +574,14 @@ def build_back(m, rng):
     jewel(at(*BALANCE), 0.20, -0.99, m)
     for (px, py), r in (((900, 640), 0.33), ((330, 940), 0.34), ((460, 300), 0.27)):
         screw(at(px, py), r, -0.99, px * 0.13, m, 'steel')
-    # plates and a train bridge's feet under the wheels at the left, where the first figure looks in
-    bridge(m, 'foot', [(-40, 900), (120, 860), (230, 960), (210, 1140)], [70, 62, 80, 60], -0.78, 0.22)
-    bridge(m, 'lug', [(-40, 640), (90, 670), (130, 760)], [55, 46, 40], -0.72, 0.28)
-    jewel(at(110, 715), 0.20, -0.70, m)
-    screw(at(150, 965), 0.22, -0.76, 0.8, m, 'steel')
+    # what the figures at the edges look in on
     bridge(m, 'side', [(1130, 560), (960, 650), (930, 790)], [70, 55, 44], -0.70, 0.3)
     screw(at(1005, 930), 0.20, -0.70, -0.5, m, 'steel')
     jewel(at(985, 640), 0.14, -0.68, m)
     # the winding wheels: a pair under the first figure, a pair under the last
-    for (a, b) in (((112, 692), (152, 837)), ((968, 692), (928, 837))):
+    for (a, b) in (((96, 700), (146, 841)), ((968, 692), (928, 837))):
         way = toward(a, b)
-        for (px, py), r in ((a, 0.30), (b, 0.22)):  # their sinks; the wheels themselves are movers
+        for (px, py), r in ((a, 0.45), (b, 0.30)):  # their sinks; the wheels themselves are movers
             lathe('lip', [(r + 0.07, -0.995), (r + 0.02, -0.965), (r - 0.04, -0.995)], at(px, py), m['edge'], 96)
 
 
@@ -580,25 +592,26 @@ def build_front(m, rng):
     bridge(m, 'barrel_bridge', [(1150, 870), (930, 850), (800, 885), barrel], [80, 46, 36, 56], 0.06)
     jewel(at(*barrel), 0.22, 0.07, m)
     screw(at(985, 862), 0.30, 0.06, 0.4, m)
-    screw(at(800, 885), 0.16, 0.06, 1.9, m, 'steel')
+    screw(at(800, 885), 0.16, 0.06, 1.9, m, 'blued')
     # one bridge for centre and third, from the lower left
     bridge(m, 'train_bridge', [(-60, 700), (140, 640), third, (360, 690), centre], [60, 38, 40, 30, 42], 0.02)
     jewel(at(*third), 0.19, 0.03, m)
     jewel(at(*centre), 0.21, 0.03, m)
-    screw(at(62, 668), 0.24, 0.02, -0.6, m)
-    screw(at(365, 700), 0.13, 0.02, 0.9, m, 'steel')
+    screw(at(62, 668), 0.16, 0.02, -0.6, m, 'blued')
+    screw(at(365, 700), 0.13, 0.02, 0.9, m, 'blued')
     # fourth and escape wheel
-    bridge(m, 'escape_bridge', [(250, 270), (400, 420), fourth, (568, 470), ESCAPE], [58, 40, 34, 24, 28], 0.04, 0.18)
+    bridge(m, 'escape_bridge', [(250, 270), (400, 420), fourth, (568, 470), ESCAPE], [44, 30, 24, 17, 20], 0.04, 0.18)
     jewel(at(*fourth), 0.17, 0.05, m)
     jewel(at(*ESCAPE), 0.10, 0.06, m)
     screw(at(352, 374), 0.22, 0.04, 2.3, m)
     # pallet cock
-    bridge(m, 'pallet_cock', [(880, 470), (760, 440), PALLET], [34, 22, 20], 0.20, 0.14)
+    bridge(m, 'pallet_cock', [(880, 470), (760, 440), PALLET], [22, 14, 13], 0.20, 0.14)
     jewel(at(*PALLET), 0.085, 0.21, m)
-    screw(at(848, 462), 0.15, 0.20, 0.2, m, 'steel')
-    # short bridges with their jewels, where the figures look in
-    bridge(m, 'first', [(20, 900), (110, 800), (190, 745)], [34, 30, 26], 0.10, 0.18)
-    jewel(at(134, 778), 0.19, 0.11, m)
+    screw(at(848, 462), 0.12, 0.20, 0.2, m, 'blued')
+    # short bridges with their jewels, where the figures look in; under the 1 a jewel in its gold setting and a screw
+    bridge(m, 'first', [(30, 1030), (105, 950), (150, 845)], [40, 40, 38], 0.10, 0.18)
+    jewel(at(142, 868), 0.25, 0.11, m)
+    screw(at(112, 955), 0.27, 0.10, 0.75, m, 'blued')
     bridge(m, 'second', [(235, 800), (340, 790), (430, 915)], [44, 46, 40], 0.12, 0.18)
     jewel(at(318, 790), 0.21, 0.13, m)
     jewel(at(420, 900), 0.19, 0.13, m)
@@ -606,19 +619,19 @@ def build_front(m, rng):
     jewel(at(955, 795), 0.17, 0.11, m)
     # balance cock, with the regulator, its two pins and the hairspring's stud
     bx, by = BALANCE
-    bridge(m, 'cock', [(1140, 150), (980, 190), (880, 240), BALANCE], [62, 40, 26, 38], 0.62, 0.20)
-    lathe('plate', [(0.52, 0.60), (0.50, 0.68), (0.46, 0.70), (0, 0.70)], at(bx, by), m['mirror'])
-    bridge(m, 'regulator', [(bx - 6, by - 2), (bx + 40, by - 62), (bx + 96, by - 104)], [15, 7, 5], 0.78, 0.07)
-    bridge(m, 'regulator_tail', [(bx + 8, by + 2), (bx - 30, by + 66)], [11, 6], 0.78, 0.07)
+    bridge(m, 'cock', [(1140, 150), (980, 190), (880, 240), BALANCE], [44, 26, 15, 26], 0.62, 0.20)
+    lathe('plate', [(0.36, 0.60), (0.35, 0.68), (0.32, 0.70), (0, 0.70)], at(bx, by), m['mirror'])
+    bridge(m, 'regulator', [(bx - 6, by - 2), (bx + 40, by - 62), (bx + 96, by - 104)], [9, 4, 3], 0.78, 0.07)
+    bridge(m, 'regulator_tail', [(bx + 8, by + 2), (bx - 30, by + 66)], [7, 4], 0.78, 0.07)
     jewel(at(bx, by), 0.17, 0.80, m)
     for dx, dy in ((-24, 22), (22, -26)):
         screw((at(bx, by)[0] + dx / 100, at(bx, by)[1] - dy / 100), 0.055, 0.77, dx * 0.2, m, 'mirror')
     for dx, dy in ((-36, 62), (-18, 70)):  # the regulator's pins, either side of the last coil
         lathe('pin', [(0.035, 0.40), (0.035, 0.86), (0, 0.87)], at(bx + dx, by + dy), m['gold'], 24)
     bridge(m, 'stud', [(bx + 92, by + 22), (bx + 70, by + 46)], [15, 13], 0.66, 0.14)
-    screw(at(bx + 96, by + 18), 0.085, 0.67, 1.0, m, 'steel')
+    screw(at(bx + 96, by + 18), 0.085, 0.67, 1.0, m, 'blued')
     screw(at(1008, 182), 0.30, 0.62, -0.8, m)
-    screw(at(903, 228), 0.14, 0.62, 1.1, m, 'steel')
+    screw(at(903, 228), 0.14, 0.62, 1.1, m, 'blued')
 
 
 def build_plate(m, rng):
@@ -626,7 +639,7 @@ def build_plate(m, rng):
     cx, cy, r = PLATE
     window = circle(*at(*BALANCE), WINDOW_R / 100, 200, True)
     disc = circle(*at(cx, cy), r / 100, 360)
-    slab('plate', [disc, window], 1.55, 0.30, 0.10, m['black'], m['edge'], 3)
+    slab('plate', [disc, window], 1.55, 0.30, 0.06, m['black'], m['rim'], 3)
     # the movement's rim beyond the plate, and its winding side
     slab('ring', [circle(*at(cx, cy), r / 100 + 0.34, 360), circle(*at(cx, cy), r / 100 + 0.05, 360, True)], 1.25, 0.5,
          0.14, m['brass'], m['edge'], 3)
@@ -637,9 +650,9 @@ def build_plate(m, rng):
         screw(at(px, py), sr / 100, 1.55, slot, m)
 
 
-STILL = {'back': (build_back, 2.2), 'front': (build_front, 0.0), 'plate': (build_plate, 0.0)}
+STILL = {'back': (build_back, 0.8), 'front': (build_front, 0.0), 'plate': (build_plate, 0.0)}
 PARTS = {'barrel': part_barrel, 'centre': part_centre, 'third': part_third, 'fourth': part_fourth, 'escape': part_escape,
-         'pallet': part_pallet, 'wind36': part_wind36, 'wind24': part_wind24}
+         'pallet': part_pallet, 'wind36': part_wind36, 'wind24': part_wind24, 'big': part_big}
 
 
 # ---- rendering
@@ -662,10 +675,12 @@ def render(path, samples):
 
 
 def tone(c):
-    """The same curve as `tone` in clockwork_0.frag."""
+    """The same curve as `tone` in clockwork_0.frag: filmic, but leaning on the brightest channel, so that gold and
+    brass stay red-gold and don't turn olive."""
     c = np.maximum(c, 0)
-    v = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14)
-    return np.clip(v, 0, 1) ** (1 / 2.2)
+    curve = lambda v: np.clip((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0, 1)
+    top = np.maximum(c.max(axis=-1, keepdims=True), 1e-6)
+    return (0.3 * curve(c) + 0.7 * c * curve(top) / top) ** (1 / 2.2)
 
 
 def byte(a):
@@ -698,7 +713,6 @@ def dust(rng, rgb, alpha, mode, count):
     """Specks and a few fibres that the lamp catches, and dull film in patches."""
     film = noise_field(rng, 90) * noise_field(rng, 23)
     rgb *= (1.0 - 0.22 * film)[..., None]
-    rgb += (film * noise_field(rng, 4) * 0.012)[..., None] * np.array([1.0, 0.85, 0.65])
     warm = np.array([1.0, 0.86, 0.66], np.float32)
     for k in range(count):
         x, y = rng.uniform(2, ART_W - 8), rng.uniform(2, ART_H - 8)
@@ -718,6 +732,97 @@ def dust(rng, rgb, alpha, mode, count):
     return rgb
 
 
+def strokes(rng, count, length, width, level, lamp=None, place=None):
+    """Fine lines drawn smooth (at twice the size). With `lamp` (an angle, y down) a line shines by how squarely it lies
+    across the light, as a scratch does."""
+    im = np.zeros((ART_H * 2, ART_W * 2), np.float32)
+    for _ in range(count):
+        x, y = (rng.uniform(0, ART_W), rng.uniform(0, ART_H)) if place is None else place(rng)
+        a = rng.uniform(0, math.pi)
+        n = rng.uniform(0.15, 1.0) ** 2 * length
+        v = rng.uniform(*level)
+        if lamp is not None:
+            v *= 0.12 + abs(math.sin(a - lamp)) ** 5
+        t = np.linspace(0, 1, int(n * 2.5) + 2)
+        turn = a + rng.uniform(-0.25, 0.25) * t
+        px, py = 2 * (x + np.cos(turn) * n * t), 2 * (y + np.sin(turn) * n * t)
+        ink = (v * np.clip(np.minimum(t, 1 - t) * 5 + 0.25, 0, 1)).astype(np.float32)  # thin at both ends
+        for k in range(width):
+            xi = np.round(px - math.sin(a) * (k - (width - 1) / 2)).astype(int)
+            yi = np.round(py + math.cos(a) * (k - (width - 1) / 2)).astype(int)
+            keep = (xi >= 0) & (xi < ART_W * 2) & (yi >= 0) & (yi < ART_H * 2)
+            np.maximum.at(im, (yi[keep], xi[keep]), ink[keep])
+    return im.reshape(ART_H, 2, ART_W, 2).mean(axis=(1, 3))
+
+
+def bare_of(rgb, xx, yy, level):
+    """Where the plate is its own flat face: not a chamfer, a ring or a screw."""
+    bare = np.clip(1 - np.abs(rgb).max(axis=-1) * level, 0, 1)
+    for (px, py), sr, _ in PLATE_SCREWS:
+        bare *= np.clip((np.hypot(xx - px, yy - py) - sr * 1.3) / 2.0, 0, 1)
+    bare *= np.clip((np.hypot(xx - BALANCE[0], yy - BALANCE[1]) - WINDOW_R - 4) / 2.0, 0, 1)
+    cx, cy, r = PLATE
+    return bare * np.clip((r - 10 - np.hypot(xx - cx, yy - cy)) / 2.0, 0, 1)
+
+
+def black_plate(rgb, xx, yy):
+    """The dark plate under one hard low lamp from the upper left: its grain, the hairs that catch the light, specks,
+    and the fall to black on the right and below."""
+    rng = np.random.default_rng(5)
+    bare = bare_of(rgb, xx, yy, 5)
+    near = np.hypot(xx - 40, (yy - 420) * 0.85)
+    lit = np.exp(-(near / 720.0) ** 2)
+    fall = np.clip(1.25 - ((xx - 60) * 0.72 + (yy - 330) * 0.55) / 1000.0, 0.06, 1.25)
+    rgb = rgb * (0.35 + 0.65 * fall)[..., None]
+    # bead grain lit from the side: each grain has a bright and a dark flank
+    grain = noise_field(np.random.default_rng(3), 2) * 0.65 + noise_field(np.random.default_rng(4), 5) * 0.35
+    flank = grain - np.roll(np.roll(grain, 2, 0), 2, 1)
+    face = bare * (lit ** 1.6 * 0.022 + 0.0008) * fall
+    face *= np.clip(1.0 + 0.6 * flank, 0.6, 1.5) * (0.7 + 0.6 * noise_field(np.random.default_rng(6), 60))
+    face += bare * np.clip(noise_field(np.random.default_rng(7), 2) - 0.80, 0, 1) * (lit * 0.34 + 0.005) * fall
+    glint = strokes(np.random.default_rng(14), 2600, 5, 2, (0.2, 1.0)) ** 2  # specks and pits that flash under the lamp
+    face += glint * bare * lit ** 1.3 * 0.55 * fall
+    lamp = math.atan2(0.66, 0.75)
+    hairs = (strokes(rng, 1500, 70, 1, (0.2, 1.0), lamp) * 0.9 + strokes(rng, 110, 330, 2, (0.3, 1.0), lamp) * 0.8
+             + strokes(rng, 14, 420, 3, (0.7, 1.2), lamp))
+    grooves = strokes(rng, 40, 260, 3, (0.3, 0.8))
+    face *= 1.0 - 0.6 * grooves
+    face += hairs * bare * (lit ** 1.4 * 0.30 + 0.0030) * fall
+    return rgb + face[..., None] * np.array([1.0, 0.72, 0.46], np.float32)
+
+
+def steel_plate(rgb, xx, yy):
+    """By day: brushed steel by a window. Very fine straight brushing, the window lying soft in it, still deep."""
+    bare = bare_of(rgb, xx, yy, 3)
+    a = 0.07
+    along = xx * math.cos(a) + yy * math.sin(a)
+    across = -xx * math.sin(a) + yy * math.cos(a)
+    rng = np.random.default_rng(9)
+
+    def lines(pitch, run):
+        rows = rng.random((int(1800 / pitch), int(1800 / run))).astype(np.float32)
+        r, c = (across + 300) / pitch, (along + 300) / run
+        ri, ci = r.astype(int) % (rows.shape[0] - 1), c.astype(int) % (rows.shape[1] - 1)
+        fr, fc = (r - np.floor(r)).astype(np.float32), (c - np.floor(c)).astype(np.float32)
+        top = rows[ri, ci] * (1 - fc) + rows[ri, ci + 1] * fc
+        low = rows[ri + 1, ci] * (1 - fc) + rows[ri + 1, ci + 1] * fc
+        return top * (1 - fr) + low * fr
+    brush = (lines(1.4, 90) - 0.5) * 0.9 + (lines(3.5, 260) - 0.5) * 0.7 + (lines(11, 500) - 0.5) * 0.22
+    soft = lambda d: np.clip(0.5 - d / 130.0, 0, 1)
+    # the window, mirrored: two panes, a glazing bar between them, leaning with the sun
+    u = (xx - 330) * 0.93 + (yy - 420) * 0.36
+    v = -(xx - 330) * 0.36 + (yy - 420) * 0.93
+    pane = lambda c: soft(np.abs(u - c) - 105) * soft(np.abs(v) - 330)
+    window = pane(-150) + pane(130) * 0.75
+    streak = np.exp(-((across - 560) / 150.0) ** 2) * np.exp(-((along - 300) / 520.0) ** 2)
+    level = 0.014 + 0.070 * window + 0.022 * streak
+    level *= np.clip(1.0 + 1.25 * brush, 0.25, 2.0)
+    level += strokes(np.random.default_rng(12), 500, 60, 1, (0.2, 1.0), math.atan2(0.3, 0.9)) * (0.004 + 0.07 * window)
+    tint = np.array([0.93, 0.95, 1.0], np.float32) * (1 - window[..., None]) + np.array([1.0, 0.94, 0.84], np.float32) * window[..., None]
+    plate = level[..., None] * tint
+    return rgb * (1.0 + 0.8 * window[..., None]) * (1 - bare[..., None]) + plate * bare[..., None]
+
+
 def layer(name, mode):
     build, soft = STILL[name]
     reset()
@@ -731,46 +836,18 @@ def layer(name, mode):
     a = img[..., 3].copy()
     rgb = img[..., :3] / np.maximum(a, 1e-4)[..., None]
     yy, xx = np.mgrid[0:ART_H, 0:ART_W].astype(np.float32)
-    # one pool of light, as a lamp on a bench gives: the far side falls to black
-    d = np.hypot(xx - 150, (yy - 480) * 0.85) / 1000
-    if mode == 'dark':
-        pool = np.clip(1.30 - d * d * 1.05, 0.16, 1.15)
-    else:
-        # the sun from a side window: a broad bar of it across, deeper shade either side
-        bar = np.exp(-(((yy - 620) - (xx - 540) * -0.45) / 420.0) ** 2)
-        pool = np.clip(1.05 - d * d * 0.5, 0.35, 1.05) * (0.55 + 0.75 * bar)
-    if mode == 'dark' and name != 'plate':  # what is inside the case is lit all across: it has to read through the cuts
-        pool = np.clip(1.30 - d * d * 0.45, 0.70, 1.25)
-    rgb *= (pool * (0.85 if name == 'back' else 1.0))[..., None]
-    if name == 'plate':  # the lamp glancing across the grain: a broad streak that the brushing breaks into lines
-        along = (xx - 60) * 0.55 + (yy - 420) * 0.83
-        near = np.hypot(xx - 60, yy - 420)
-        glance = (np.exp(-(along / 150.0) ** 2) + 0.35 * np.exp(-((along - 620) / 90.0) ** 2)) * np.exp(-(near / 750.0) ** 2) * 1.6
-        lines = np.clip(0.75 + 0.06 * brushed(np.random.default_rng(5), -0.58, 0.55), 0.5, 1.2)
-        grit = noise_field(np.random.default_rng(6), 2) ** 10 * 0.5
-        strength = 0.020 if mode == 'dark' else 0.014
-        if mode == 'dark':
-            rgb *= np.clip(1.25 - (near / 720.0) ** 2, 0.10, 1.25)[..., None]
-        bare = np.clip(1 - np.abs(rgb).max(axis=-1) * 6, 0, 1)
-        for (px, py), sr, _ in PLATE_SCREWS:
-            bare *= np.clip((np.hypot(xx - px, yy - py) - sr * 1.3) / 2.0, 0, 1)
-        rgb += (glance * (lines * 0.8 + grit) * strength * bare)[..., None] * np.array([1.0, 0.80, 0.56], np.float32)
-        hairs = np.clip(-scratches(np.random.default_rng(17), 46, 90, (0.3, 1.0)), 0, 1)  # a few catch the lamp
-        rgb += (hairs * np.exp(-(near / 560.0) ** 2) * 0.04 * bare)[..., None] * np.array([1.0, 0.82, 0.58], np.float32)
-    if mode == 'day' and name == 'plate':
-        # the window's own shape laid across the plate: two panes of low sun with the bar's shadow between them
-        q = (yy - 640) * 0.90 + (xx - 540) * 0.44
-        pane = lambda c, w: np.clip((w - np.abs(q - c)) / 90.0 + 0.5, 0, 1)
-        sun = pane(-190, 170) + pane(230, 170)
-        grain = np.clip(0.85 + 0.3 * brushed(np.random.default_rng(5), -0.58, 0.55), 0.3, 1.8)
-        bare = np.clip(1 - np.abs(rgb).max(axis=-1) * 3, 0, 1)
-        for (px, py), sr, _ in PLATE_SCREWS:
-            bare *= np.clip((np.hypot(xx - px, yy - py) - sr * 1.3) / 2.0, 0, 1)
-        rgb = rgb * (1.0 + 1.6 * sun[..., None] * np.array([1.0, 0.80, 0.55], np.float32))
-        rgb += ((0.010 + 0.040 * sun) * grain * bare)[..., None] * np.array([1.0, 0.74, 0.46], np.float32)
+    if mode == 'dark' and name != 'plate':  # inside the case: brightest under the lamp's side, black in its corners
+        d = np.hypot(xx - 150, (yy - 480) * 0.85) / 1000
+        rgb *= np.clip(1.30 - d * d * 0.6, 0.55, 1.25)[..., None] * (0.7 if name == 'back' else 0.85)
+    if name == 'back':  # the balance swings over the dark
+        r = np.hypot(xx - BALANCE[0], yy - BALANCE[1])
+        rgb *= (0.16 + 0.84 * np.clip((r - 200) / 70.0, 0, 1))[..., None]
+    if name == 'plate':
+        rgb = black_plate(rgb, xx, yy) if mode == 'dark' else steel_plate(rgb, xx, yy)
     elif mode == 'day':
-        rgb = rgb * 1.35 + 0.004
-    out = tone(rgb * {'back': 1.2, 'front': 2.1, 'plate': 1.35}[name])
+        d = np.hypot(xx - 150, (yy - 480) * 0.85) / 1000
+        rgb = (rgb * 0.72 + 0.003) * np.clip(1.15 - d * d * 0.4, 0.6, 1.1)[..., None]
+    out = tone(rgb * {'back': 2.0, 'front': 2.2, 'plate': 1.35}[name])
     if name == 'plate':  # the lamp's image in each screw's domed head, broken by its slot
         for (px, py), sr, slot in PLATE_SCREWS:
             u, v = (xx - px) / sr, (yy - py) / sr
@@ -780,11 +857,11 @@ def layer(name, mode):
             toward_lamp = np.clip(-(u * 0.66 + v * 0.75), 0, 1)
             rim = np.exp(-((rr - 0.84) / 0.07) ** 2) * toward_lamp * 1.25  # one bright run on the chamfer
             sheen = np.exp(-((u * 0.66 + v * 0.75 + 0.38) / 0.16) ** 2) * (rr < 0.8) + 0.35 * np.exp(-((u * 0.66 + v * 0.75 - 0.45) / 0.22) ** 2) * (rr < 0.8)  # the lamp's blue across the face
-            light = (rim[..., None] * np.array([0.80, 0.80, 0.82]) + sheen[..., None] * np.array([0.070, 0.135, 0.34]))
-            out += light * (solid * np.clip(pool + 0.35, 0.9, 1.0))[..., None]
+            light = (rim[..., None] * np.array([0.80, 0.78, 0.76]) + sheen[..., None] * np.array([0.11, 0.21, 0.52]))
+            out += light * solid[..., None] * float(np.clip(1.35 - math.hypot(px - 40, py - 420) / 1100, 0.45, 1.1))
             out *= (1.0 - 0.75 * np.clip((0.15 - across) * sr / 1.5, 0, 1) * (np.hypot(u, v) < 0.93))[..., None]
-    out = dust(np.random.default_rng(41 + len(name)), out, a, mode, {'back': 500, 'front': 260, 'plate': 1100}[name])
-    fade = 1 - np.clip((yy - 1120) / 220, 0, 1) ** 1.3  # into true black above the words
+    out = dust(np.random.default_rng(41 + len(name)), out, a, mode, {'back': 250, 'front': 200, 'plate': 700}[name])
+    fade = 1 - np.clip((yy - 1050) / 170, 0, 1) ** 1.3  # into true black above the words
     fade *= np.clip((yy - 20) / 130, 0, 1)
     out = np.clip(out, 0, 1) * fade[..., None]
     out[a < 0.004] = 0

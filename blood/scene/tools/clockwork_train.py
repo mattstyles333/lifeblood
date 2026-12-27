@@ -1,8 +1,9 @@
 """The Clockwork movement's numbers: one going train, in art pixels (1080 wide, y down).
 
-An 18,000 beats/h movement: barrel (80) -> centre pinion (10); centre wheel (80) -> third pinion (10); third wheel (75)
--> fourth pinion (10); fourth wheel (70) -> escape pinion (7); escape wheel (15) -> pallet fork -> balance. So the centre
-wheel turns once an hour, the fourth once a minute and the escape wheel ten times a minute, at 2.5 Hz.
+An 18,000 beats/h movement: barrel (56) -> centre pinion (7); centre wheel (56) -> third pinion (7); third wheel (45)
+-> fourth pinion (6); fourth wheel (60) -> escape pinion (6); escape wheel (15) -> pallet fork -> balance. So the centre
+wheel turns once an hour, the fourth once a minute and the escape wheel ten times a minute, at 2.5 Hz. The teeth are
+coarser than a real watch of this size has, so that they read through the figures.
 
 `clockwork_bake.py` models from these, `clockwork_pack.py` writes them into shaders/clockwork_art.glsl, and
 `clockwork.blood` repeats the ratios and places (change all together).
@@ -15,15 +16,15 @@ CLOCK = (540, 800)
 
 # name: (centre, wheel teeth, module px, pinion leaves, pinion module)
 ARBORS = {
-    'barrel': ((690, 920), 80, 6.0, 0, 0.0),
-    'centre': ((475, 757), 80, 5.0, 10, 6.0),
-    'third': ((320, 594), 75, 4.6, 10, 5.0),
-    'fourth': ((508, 545), 70, 4.2, 10, 4.6),
+    'barrel': ((690, 920), 56, 60 / 7, 0, 0.0),
+    'centre': ((475, 757), 56, 50 / 7, 7, 60 / 7),
+    'third': ((320, 594), 45, 23 / 3, 7, 50 / 7),
+    'fourth': ((508, 545), 60, 4.9, 6, 23 / 3),
 }
 ESCAPE = (610, 420)
 ESCAPE_R = 62
 ESCAPE_TEETH = 15
-ESCAPE_PINION = (7, 4.2)
+ESCAPE_PINION = (6, 4.9)
 PALLET = (680, 365)
 BALANCE = (770, 280)
 BALANCE_R = 180
@@ -32,17 +33,19 @@ WINDOW_R = 228
 # The plate that hides it all: a disc with the balance's window in it.
 PLATE = (590, 830, 800)
 # Screws on the plate: centre, radius, the slot's angle.
-PLATE_SCREWS = (((196, 262), 33, 0.55), ((500, 372), 23, -0.35), ((868, 1112), 29, 0.15), ((150, 1122), 18, 1.3))
+PLATE_SCREWS = (((196, 262), 45, 0.55), ((500, 372), 29, -0.35), ((868, 1100), 44, 0.6), ((150, 1122), 21, 1.3))
 
 # Sprites of the movers: side in art pixels.
-SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224, 'wind36': 208, 'wind24': 144}
-# The baked texture: dark's three still layers side by side, day's under them, then the movers.
-TEX_W, TEX_H = 3240, 3704
-STILLS = {'back': (0, 0), 'front': (ART_W, 0), 'plate': (2 * ART_W, 0)}  # day's: ART_H lower
+SPRITE = {'barrel': 504, 'centre': 424, 'third': 368, 'fourth': 320, 'escape': 152, 'pallet': 224, 'wind36': 208, 'wind24': 144, 'big': 336}
+# The baked texture: a band of still layers for each mode (dark, then day), then the movers. A still layer keeps only
+# the rows that can show: (x in the texture, first art row, rows).
+STILLS = {'plate': (0, 0, 1220), 'back': (ART_W, 40, 1040), 'front': (2 * ART_W, 40, 1040)}
+BAND = 1220
+TEX_W, TEX_H = 3240, 3280
 # A mover's two maps stand side by side at (x, y).
-MOVERS = {'barrel': (0, 2880), 'centre': (1008, 2880), 'third': (1856, 2880), 'pallet': (2592, 2880),
-          'escape': (2592, 3104), 'fourth': (0, 3384),
-          'wind36': (640, 3384), 'wind24': (1056, 3384)}
+MOVERS = {'barrel': (0, 2440), 'centre': (1008, 2440), 'third': (1856, 2440), 'pallet': (2592, 2440),
+          'escape': (2592, 2664), 'fourth': (0, 2944), 'big': (640, 2944), 'wind36': (1312, 2944),
+          'wind24': (1728, 2944)}
 
 
 def mesh_phase(angle, teeth, driven_leaves, direction):

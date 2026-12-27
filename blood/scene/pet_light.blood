@@ -75,6 +75,14 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             left: glow, right: low, scene: tag_land
         }
     }
+    if kind == 7 { // Clockwork: the one low lamp of its bake, warm from the upper left; by day the window there
+        let warm = if night > 0.5 { math.Vec3.new(1.0, 0.70, 0.43) } else { math.Vec3.new(1.0, 0.90, 0.76) }
+        return PetLight {
+            key: pet_toward(-0.68, 0.60, 0.40), rim: pet_toward(0.8, -0.2, -0.5), key_colour: pet_vec(warm.scale(1.7))
+            rim_colour: pet_vec(warm.scale(0.25)), sky: pet_vec(warm.scale(0.05)), ground: pet_vec(warm.scale(0.10))
+            left: none, right: none, scene: tag
+        }
+    }
     let dim = 1.0 - 0.8 * night
     let above = math.Vec3.new(0.34, 0.42, 0.56).lerp(if east > 0.0 { math.Vec3.new(0.22, 0.10, 0.20) } else { math.Vec3.new(0.22, 0.07, 0.05) }, low)
     if kind == 3 {

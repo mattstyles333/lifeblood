@@ -10,17 +10,19 @@
 layout(location = 0) out vec4 colour;
 
 const float PI = 3.14159265, TAU = 6.2831853;
-const vec2 TEX = vec2(3240.0, 3704.0);
+const vec2 TEX = vec2(3240.0, 3280.0);
 const vec2 ART = vec2(1080.0, 1440.0);
 const vec2 CLOCK = vec2(540.0, 800.0);
+const float WINDOW_R = 228.0; // the balance's window in the plate
 
 const vec2 BARREL = vec2(690.0, 920.0), CENTRE = vec2(475.0, 757.0), THIRD = vec2(320.0, 594.0),
     FOURTH = vec2(508.0, 545.0), ESCAPE = vec2(610.0, 420.0), PALLET = vec2(680.0, 365.0), BAL = vec2(770.0, 280.0);
 // sprites: top-left of the first map and the side; the second map stands beside it
-const vec3 S_BARREL = vec3(0.0, 2880.0, 504.0), S_CENTRE = vec3(1008.0, 2880.0, 424.0),
-    S_THIRD = vec3(1856.0, 2880.0, 368.0), S_PALLET = vec3(2592.0, 2880.0, 224.0),
-    S_ESCAPE = vec3(2592.0, 3104.0, 152.0), S_FOURTH = vec3(0.0, 3384.0, 320.0),
-    S_WIND36 = vec3(640.0, 3384.0, 208.0), S_WIND24 = vec3(1056.0, 3384.0, 144.0);
+const vec3 S_BARREL = vec3(0.0, 2440.0, 504.0), S_CENTRE = vec3(1008.0, 2440.0, 424.0),
+    S_THIRD = vec3(1856.0, 2440.0, 368.0), S_PALLET = vec3(2592.0, 2440.0, 224.0),
+    S_ESCAPE = vec3(2592.0, 2664.0, 152.0), S_FOURTH = vec3(0.0, 2944.0, 320.0),
+    S_BIG = vec3(640.0, 2944.0, 336.0), S_WIND36 = vec3(1312.0, 2944.0, 208.0), S_WIND24 = vec3(1728.0, 2944.0, 144.0);
+const vec2 GREAT = vec2(668.0, 640.0);
 
 int DAY;
 float depth = 1.0; // how much light gets as deep as the part being laid
@@ -31,9 +33,9 @@ float W[3];
 void lamps() {
     DAY = int(f.own[0].w);
     if (DAY == 0) {
-        L[0] = vec3(-0.62, 0.55, 0.50); E[0] = vec3(1.0, 0.74, 0.46) * 3.6; W[0] = 0.04;
-        L[1] = vec3(0.82, -0.30, 0.42); E[1] = vec3(1.0, 0.82, 0.62) * 1.1; W[1] = 0.03;
-        L[2] = vec3(0.10, 0.25, 0.96); E[2] = vec3(1.0, 0.86, 0.70) * 0.10; W[2] = 0.26;
+        L[0] = vec3(-0.68, 0.60, 0.40); E[0] = vec3(1.0, 0.70, 0.43) * 4.6; W[0] = 0.02;
+        L[1] = vec3(0.82, -0.30, 0.42); E[1] = vec3(1.0, 0.78, 0.56) * 0.55; W[1] = 0.03;
+        L[2] = vec3(0.10, 0.25, 0.96); E[2] = vec3(1.0, 0.84, 0.66) * 0.06; W[2] = 0.26;
     } else {
         L[0] = vec3(-0.80, 0.30, 0.45); E[0] = vec3(1.0, 0.83, 0.58) * 5.0; W[0] = 0.02;
         L[1] = vec3(0.60, 0.35, 0.60); E[1] = vec3(0.82, 0.88, 1.0) * 0.9; W[1] = 0.13;
@@ -42,9 +44,13 @@ void lamps() {
     for (int i = 0; i < 3; i++) L[i] = normalize(L[i]);
 }
 
+// The bake's curve (tools/clockwork_bake.py): leaning on the brightest channel, so gold stays red-gold.
+vec3 curve(vec3 v) { return clamp((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14), 0.0, 1.0); }
+
 vec3 tone(vec3 c) {
     c = max(c, 0.0);
-    return pow(clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0), vec3(1.0 / 2.2));
+    float top = max(max(c.r, c.g), max(c.b, 1e-6));
+    return pow(0.3 * curve(c) + 0.7 * c * curve(vec3(top)).x / top, vec3(1.0 / 2.2));
 }
 
 // The boards of the room, as the bake hangs them: what a mirroring face shows.
@@ -87,16 +93,18 @@ vec3 metal(vec3 f0, vec3 n, vec3 t, float rough, float aniso, float occlusion, f
 
 vec4 tex(vec2 px) { return textureLod(baked, px / TEX, 0.0); }
 
-// A still layer (0 back, 1 front, 2 plate) at art place `p`.
+// A still layer (0 back, 1 front, 2 plate) at art place `p`: each mode has a band, and only the rows that can show.
 vec4 still(int which, vec2 p) {
-    if (any(lessThan(p, vec2(0.5))) || any(greaterThan(p, ART - 0.5))) return vec4(0.0);
-    return tex(p + vec2(float(which), float(DAY)) * ART);
+    float top = which == 2 ? 0.0 : 40.0, rows = which == 2 ? 1220.0 : 1040.0;
+    if (p.x < 0.5 || p.x > ART.x - 0.5 || p.y < top + 0.5 || p.y > top + rows - 0.5) return vec4(0.0);
+    float x = which == 2 ? 0.0 : (which == 0 ? ART.x : 2.0 * ART.x);
+    return tex(vec2(x + p.x, float(DAY) * 1220.0 + p.y - top));
 }
 
 // The one pool of light: how much of it falls at `p`, as the bake has it.
 float pool(vec2 p) {
     float d = length((p - vec2(150.0, 480.0)) * vec2(1.0, 0.85)) / 1000.0;
-    float fade = (1.0 - pow(clamp((p.y - 1120.0) / 220.0, 0.0, 1.0), 1.3)) * clamp((p.y - 20.0) / 130.0, 0.0, 1.0);
+    float fade = (1.0 - pow(clamp((p.y - 1050.0) / 170.0, 0.0, 1.0), 1.3)) * clamp((p.y - 20.0) / 130.0, 0.0, 1.0);
     if (DAY == 0) return clamp(1.30 - d * d * 1.05, 0.16, 1.15) * fade;
     float bar = exp(-pow(((p.y - 620.0) + (p.x - 540.0) * 0.45) / 420.0, 2.0));
     return clamp(1.05 - d * d * 0.5, 0.35, 1.05) * (0.55 + 0.75 * bar) * fade;
@@ -135,8 +143,14 @@ void part(inout vec3 c, vec3 sprite, vec2 p, vec2 centre, float angle, float lit
     n = normalize(n + vec3(out_from, 0.0) * (mix(h.x, h.y, k - i) - 0.5) * 0.11 * aniso);
     vec3 lin = metal(one.rgb * one.rgb, n, vec3(-out_from.y, out_from.x, 0.0), rough, aniso, two.z * two.z, lit);
     // the flank and tip of a tooth stand toward the eye's side and catch the lamp: that edge is what reads
-    lin *= 1.0 + 1.4 * smoothstep(0.30, 0.75, length(nl));
-    c = c * (1.0 - one.a) + tone(lin * max(pool(p), 0.85 * step(p.y, 1120.0)) * 2.6 * depth) * one.a;
+    lin *= (1.0 + 1.6 * smoothstep(0.30, 0.75, length(nl))) * vec3(1.08, 0.96, 0.74);
+    // every edge turned to the lamp is a hair of light, the one turned away a line of black: teeth read one by one
+    vec2 toward_lamp = normalize(vec2(L[0].x, -L[0].y));
+    float open_to = clamp(one.a - tex(sprite.xy + turned(p + toward_lamp * 3.0, centre, angle, sprite.z)).a, 0.0, 1.0);
+    float open_from = clamp(one.a - tex(sprite.xy + turned(p - toward_lamp * 3.0, centre, angle, sprite.z)).a, 0.0, 1.0);
+    lin += E[0] * one.rgb * one.rgb * 0.30 * open_to * lit;
+    lin *= 1.0 - 0.75 * open_from;
+    c = c * (1.0 - one.a) + tone(lin * max(pool(p), 0.75 * step(p.y, 1050.0)) * (DAY == 1 ? 2.2 : 3.5) * depth) * one.a;
 }
 
 // A strip `half_width` wide at signed distance `d` from its middle, rounded across `side` (the way out from the coil).
@@ -205,7 +219,7 @@ void balance(inout vec3 c, vec2 p, float turn, float arc, float lit) {
 
     // the arms: steel bars through the staff
     if (r < 172.0 && r > 6.0) {
-        float half_width = mix(22.0, 14.0, smoothstep(20.0, 70.0, r)) + 10.0 * smoothstep(135.0, 172.0, r);
+        float half_width = mix(15.0, 8.0, smoothstep(20.0, 70.0, r)) + 7.0 * smoothstep(140.0, 172.0, r);
         float wide = 2.0 * asin(min(half_width / r, 0.99));
         float part_in = swept(from, soft, wide, PI);
         if (part_in > 0.0) {
@@ -213,23 +227,23 @@ void balance(inout vec3 c, vec2 p, float turn, float arc, float lit) {
             float bevel = smoothstep(0.55, 1.0, abs(across)) * sign(across) * (1.0 - smoothstep(0.05, 0.3, abs(arc)));
             vec3 n = normalize(vec3(along.xy * bevel * 0.9, 1.0));
             vec3 lin = metal(vec3(0.62, 0.57, 0.48), n, vec3(out_from, 0.0), 0.34, 0.8, 1.0, lit);
-            c = mix(c, tone(lin * light * (1.0 + 0.8 * min(abs(arc), 0.5))), min(part_in * (1.0 + 0.9 * min(abs(arc), 0.5)), 1.0));
+            c = mix(c, tone(lin * light * (1.3 + 4.0 * min(abs(arc), 0.5))), min(part_in * (1.0 + 3.0 * min(abs(arc), 0.5)), 1.0));
         }
     }
     // the rim: a ring with a rounded edge each side, grained round
-    float rim = clamp(11.5 - abs(r - 164.0), 0.0, 1.0);
+    float rim = clamp(8.0 - abs(r - 165.0), 0.0, 1.0);
     if (rim > 0.0) {
-        float across = clamp((r - 164.0) / 11.0, -1.0, 1.0);
+        float across = clamp((r - 165.0) / 7.5, -1.0, 1.0);
         vec3 n = normalize(vec3(out_from * across * across * across * 1.4, 1.0));
         float i = floor(r * 0.7);
         n = normalize(n + vec3(out_from, 0.0) * (fract(sin(i * 91.7) * 4375.8) - 0.5) * 0.12);
         vec3 lin = metal(vec3(0.74, 0.48, 0.24), n, along, 0.30, 0.75, 1.0, lit);
         c = mix(c, tone(lin * light), rim);
     }
-    float ring = clamp(8.0 - abs(r - 177.0), 0.0, 1.0);
+    float ring = clamp(6.0 - abs(r - 175.0), 0.0, 1.0);
     if (ring > 0.0) {
-        float part_in = swept(from, soft, 15.0 / 177.0, TAU / 14.0) * ring;
-        float dome = clamp((r - 177.0) / 8.0, -1.0, 1.0);
+        float part_in = swept(from, soft, 11.0 / 175.0, TAU / 14.0) * ring;
+        float dome = clamp((r - 175.0) / 6.0, -1.0, 1.0);
         vec3 n = normalize(vec3(out_from * dome, 0.8));
         c = mix(c, tone(metal(vec3(0.80, 0.62, 0.32), n, along, 0.22, 0.2, 1.0, lit) * light), part_in);
     }
@@ -243,7 +257,7 @@ float cut(vec2 p, vec4 box) {
     float high = box.y, far = -60.0;
     if (high <= 0.0) return far;
     float cell_h = high * CELL.y / 134.0, cell_w = cell_h * CELL.x / CELL.y; // the figure is 134 texels tall
-    float step_x = high * 0.575, colon = high * 0.19;
+    float step_x = high * 0.61, colon = high * 0.25;
     for (int i = 0; i < 4; i++) {
         float x = box.x + step_x * (float(i) - 1.5) + colon * (i < 2 ? -0.5 : 0.5);
         vec2 at = (p - vec2(x, CLOCK.y)) / vec2(cell_w, cell_h) + 0.5;
@@ -266,9 +280,48 @@ float cut(vec2 p, vec4 box) {
     }
     for (int i = 0; i < 2; i++) {
         vec2 dot_at = vec2(box.x, CLOCK.y + high * (i == 0 ? -0.19 : 0.19));
-        far = max(far, high * 0.078 - length(p - dot_at));
+        far = max(far, high * 0.068 - length(p - dot_at));
     }
     return far;
+}
+
+float grain(vec2 p) {
+    vec2 i = floor(p), f2 = fract(p);
+    f2 = f2 * f2 * (3.0 - 2.0 * f2);
+    vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1.0, 0.0), vec2(127.1, 311.7)),
+        dot(i + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(i + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
+    return mix(mix(h.x, h.y, f2.x), mix(h.z, h.w, f2.x), f2.y);
+}
+
+// The milled bevel round a cut, in the plate's own metal: it blazes where its slope faces the lamp and is nearly black
+// where it faces away, and along its length it is nicked, burred and unevenly bright. `d` is how far inside the cut
+// (negative on the plate), `in_way` the way into the cut, y up.
+void bevel(inout vec3 c, vec2 p, float d, vec2 in_way) {
+    float wide = 12.0 + 1.0 * (grain(p / 11.0) - 0.5);
+    d += 0.7 * (grain(p / 4.0 + 9.0) - 0.5);
+    if (d < -wide - 4.0 || d > 0.5) return;
+    float face = dot(in_way, vec2(-0.75, 0.66));
+    float near = length((p - vec2(60.0, 560.0)) * vec2(1.0, 0.8)) / 640.0;
+    float reach = 0.22 + 1.0 * exp(-near * near * 0.85);
+    float slow = grain(p / 38.0), mid = grain(p / 8.0 + 3.0), fine = grain(p / 2.1 + 21.0);
+    float lit = 0.004 + 0.13 * smoothstep(-0.55, 0.7, face) * reach + 1.25 * pow(max(face, 0.0), 3.0) * reach
+        + 0.07 * pow(max(-face, 0.0), 3.0) * reach;
+    lit *= (0.5 + 1.4 * slow * slow) * (0.8 + 0.4 * fine);
+    // the cutter's lines along the slope
+    lit *= 0.75 + 0.5 * grain(vec2(d * 0.9, (p.x + p.y) * 0.012));
+    lit += 0.9 * smoothstep(0.74, 0.95, mid) * max(face + 0.35, 0.0) * reach * fine;
+    lit *= 1.0 - 0.45 * smoothstep(0.78, 0.90, grain(p / 3.0 + 57.0));
+    // the two corners of the slope
+    lit += 0.45 * reach * max(face + 0.25, 0.0) * clamp(1.4 - abs(d + wide - 1.0), 0.0, 1.0) * (0.3 + 1.4 * mid * fine);
+    lit += 0.12 * reach * clamp(1.3 - abs(d + 0.9), 0.0, 1.0) * (max(-face, 0.0) + 0.3);
+    vec3 metal_colour = DAY == 0 ? vec3(1.0, 0.66, 0.36) : vec3(0.86, 0.84, 0.82);
+    if (DAY == 1) lit = lit * 0.8 + 0.02;
+    float slope = clamp(d + wide + 0.5, 0.0, 1.0) * clamp(0.5 - d, 0.0, 1.0);
+    // a black seam where the coating ends, and a burr or two thrown up beyond it
+    c *= 1.0 - 0.7 * exp(-pow(d + wide + 1.6, 2.0) / 1.6);
+    c = mix(c, tone(metal_colour * lit), slope);
+    c += vec3(0.55, 0.40, 0.25) * reach * smoothstep(0.86, 0.96, fine) * smoothstep(0.55, 0.8, mid)
+        * clamp(2.0 - abs(d + wide + 1.0), 0.0, 1.0);
 }
 
 void main() {
@@ -283,7 +336,7 @@ void main() {
     }
     // the digits' height and their middle, in art pixels
     float high = 0.0;
-    if (f.clock.z > 0.0) high = min(clock.w * f.screen.y, clock.z * f.screen.x / 2.42) / scale;
+    if (f.clock.z > 0.0) high = min(clock.w * f.screen.y, clock.z * f.screen.x / 2.62) / scale;
     vec4 box = vec4(CLOCK.x, high, 0.0, 0.0);
     vec2 to_key = vec2(L[0].x, -L[0].y) / L[0].z; // art pixels of offset for a pixel of height
 
@@ -291,10 +344,10 @@ void main() {
     float eased = part_of * part_of * (3.0 - 2.0 * part_of);
     // each wheel's place from the train's ratios; the constants set tooth into space (clockwork_train.mesh_phase)
     float t_barrel = -TAU * (mod(beat, 144000.0) + eased) / 144000.0;
-    float t_centre = 0.1308 + TAU * (mod(beat, 18000.0) + eased) / 18000.0;
-    float t_third = -2.3724 - TAU * (mod(beat, 2250.0) + eased) / 2250.0;
-    float t_fourth = -2.3447 + TAU * (mod(beat, 300.0) + eased) / 300.0;
-    float t_escape = -1.8087 - TAU * (mod(beat, 30.0) + eased) / 30.0;
+    float t_centre = -0.0038 + TAU * (mod(beat, 18000.0) + eased) / 18000.0;
+    float t_third = -1.43 - TAU * (mod(beat, 2250.0) + eased) / 2250.0;
+    float t_fourth = 2.9436 + TAU * (mod(beat, 300.0) + eased) / 300.0;
+    float t_escape = 1.7817 - TAU * (mod(beat, 30.0) + eased) / 30.0;
     float fork = (mod(beat, 2.0) < 0.5 ? 1.0 : -1.0) * (1.0 - 2.0 * eased) * -0.13;
     float phase = PI * (mod(beat, 2.0) + f.own[0].y);
     float swing = 4.5 * sin(phase);
@@ -319,14 +372,18 @@ void main() {
     // the winding wheels, a pair under the first figure and one under the last
     float wound = f.own[2].x;
     for (int i = 0; i < 2; i++) {
-        vec2 a = i == 0 ? vec2(112.0, 692.0) : vec2(968.0, 692.0), b = i == 0 ? vec2(152.0, 837.0) : vec2(928.0, 837.0);
+        vec2 a = i == 0 ? vec2(96.0, 700.0) : vec2(968.0, 692.0), b = i == 0 ? vec2(146.0, 841.0) : vec2(928.0, 837.0);
         float way = atan(a.y - b.y, b.x - a.x);
         part(c, S_WIND36, p, a, way + wound, lit);
-        part(c, S_WIND24, p, b, way + PI + PI / 24.0 - 1.5 * wound, lit);
+        part(c, S_WIND24, p, b, way + PI + PI / 16.0 - 1.5 * wound, lit);
     }
     mainspring(c, p, lit);
     depth = 1.15;
     part(c, S_BARREL, p, BARREL, t_barrel, lit);
+    // the great wheel over the mainspring steps with the centre wheel, and is wound with the rest
+    c *= 1.0 - 0.7 * cover(S_BIG, p + to_key * 26.0, GREAT, 0.5 * wound - t_centre * 56.0 / 46.0);
+    depth = 1.0;
+    part(c, S_BIG, p, GREAT, 0.5 * wound - t_centre * 56.0 / 46.0, lit);
     c *= 1.0 - 0.6 * cover(S_CENTRE, p + to_key * 20.0, CENTRE, t_centre);
     depth = 0.85;
     part(c, S_CENTRE, p, CENTRE, t_centre, lit);
@@ -339,7 +396,7 @@ void main() {
     part(c, S_ESCAPE, p, ESCAPE, t_escape, lit);
     part(c, S_PALLET, p, PALLET, fork, lit);
     float under = length(p + to_key * 24.0 - BAL);
-    c *= 1.0 - 0.4 * clamp(12.0 - abs(under - 166.0), 0.0, 1.0);
+    c *= 1.0 - 0.4 * clamp(9.0 - abs(under - 166.0), 0.0, 1.0);
     balance(c, p, swing, arc, lit);
     hairspring(c, p, swing, lit);
 
@@ -355,51 +412,39 @@ void main() {
 
     // the plate, and the time cut through it
     float d = cut(p, box);
+    vec4 plate = still(2, p);
+    float round_window = WINDOW_R - distance(p, BAL);
     if (d > -20.0 && high > 0.0) {
         vec2 grad = vec2(cut(p + vec2(3.0, 0.0), box) - cut(p - vec2(3.0, 0.0), box),
             cut(p + vec2(0.0, 3.0), box) - cut(p - vec2(0.0, 3.0), box));
         vec2 in_way = normalize(vec2(grad.x, -grad.y) + 1e-5); // toward the middle of the cut, y up
-        // how much of the one lamp reaches this part of the plate: it dies away from the upper left
-        float near = length((p - vec2(60.0, 560.0)) * vec2(1.0, 0.8)) / 620.0;
-        float reach = 0.18 + 1.75 * exp(-near * near * 0.85);
         if (d > -1.0) {
             // in the cut: the plate's shadow on what lies below, and the dark under its edge
             float blocked = 0.0;
-            for (int i = 0; i < 4; i++) blocked += 0.25 * clamp(0.5 - cut(p + to_key * 46.0 + 4.0 * SOFT[i], box) / 3.0, 0.0, 1.0);
-            c *= (1.0 - 0.55 * blocked) * mix(0.62, 1.12, smoothstep(0.0, 22.0, d));
+            for (int i = 0; i < 4; i++) blocked += 0.25 * clamp(0.5 - cut(p + to_key * 52.0 + 4.0 * SOFT[i], box) / 3.0, 0.0, 1.0);
+            c *= (1.0 - 0.6 * blocked) * mix(0.55, 1.15, smoothstep(0.0, 18.0, d));
             // the wall of the cut: the plate is thick, and the eye stands a little below the time
-            float wall = clamp(0.5 - cut(p + vec2(f.mood.z * 9.0, -20.0), box), 0.0, 1.0);
+            float wall = clamp(0.5 - cut(p + vec2(f.mood.z * 9.0, -18.0), box), 0.0, 1.0);
             if (wall > 0.0) {
                 vec3 n = normalize(vec3(in_way, 0.24));
-                float streak = 0.85 + 0.3 * fract(sin(floor(d * 0.9) * 37.1) * 311.7);
-                vec3 lin = metal(vec3(0.40, 0.28, 0.15), n, vec3(-in_way.y, in_way.x, 0.0), 0.42, 0.7, 0.75, 1.0) * streak;
+                float streak = 0.6 + 0.8 * grain(vec2(d * 1.3, (p.x + p.y) * 0.02));
+                vec3 lin = metal(vec3(0.20, 0.13, 0.07), n, vec3(-in_way.y, in_way.x, 0.0), 0.42, 0.7, 0.6, 1.0) * streak;
                 c = mix(c, tone(lin * pool(p)), wall);
             }
         }
-        vec4 plate = still(2, p);
-        // the chamfer: a milled slope of one width round each cut; wear shows in how it shines, never in its line
-        const float WIDE = 11.0;
-        float slope = clamp(d + WIDE + 0.5, 0.0, 1.0);
-        if (slope > 0.0) {
-            vec3 n = normalize(vec3(in_way * 0.69, 0.72));
-            float worn = 0.5 + 0.5 * sin(p.x * 0.013 - p.y * 0.021 + 3.0 * sin(p.y * 0.009));
-            vec3 f0 = vec3(0.84, 0.67, 0.42);
-            float toward_lamp = dot(-in_way, normalize(vec2(-0.7, 0.72))); // the slope that faces the lamp
-            vec3 lin = metal(f0, n, vec3(-in_way.y, in_way.x, 0.0), mix(0.30, 0.18, worn), 0.5, 1.0, 1.0);
-            lin += E[0] * f0 * (0.34 * pow(max(toward_lamp, 0.0), 4.0) + 0.05 * pow(max(-toward_lamp, 0.0), 2.0));
-            lin *= reach * (0.85 + 0.3 * worn);
-            // where the slope mirrors the lamp it burns out
-            lin += vec3(1.0, 0.86, 0.62) * 1.6 * pow(max(toward_lamp, 0.0), 6.0) * exp(-near * near * 1.6);
-            // the two corners of the slope, a hair bright where they face the light
-            lin += E[0] * f0 * reach * 0.22 * clamp(1.5 - abs(d + WIDE - 0.9), 0.0, 1.0) * max(toward_lamp, 0.0);
-            lin += E[0] * f0 * reach * 0.12 * clamp(1.3 - abs(d + 0.9), 0.0, 1.0) * max(-toward_lamp, 0.0);
-            plate.rgb = mix(plate.rgb, tone(lin), slope * step(0.5, plate.a));
-        }
-        plate.a *= clamp(0.5 - d * scale, 0.0, 1.0);
-        c = mix(c, plate.rgb, plate.a);
+        c = mix(c, plate.rgb, plate.a * clamp(0.5 - d * scale, 0.0, 1.0));
+        if (plate.a > 0.5 || d > -1.0) bevel(c, p, d, in_way);
     } else {
-        vec4 plate = still(2, p);
         c = mix(c, plate.rgb, plate.a);
+    }
+    if (round_window > -18.0 && round_window < 0.5 && d < -14.0) {
+        bevel(c, p, round_window, normalize(vec2(BAL.x - p.x, p.y - BAL.y)));
+    }
+    // where Bloody stands: the lamp throws his shadow down and to the right
+    if (f.pet.w > 0.001) {
+        vec2 foot = (gl_FragCoord.xy - vec2(f.counts.w * f.screen.x, f.pet.x * f.screen.y)) / max(f.pet.y * f.screen.y, 1.0);
+        foot -= vec2(0.10, 0.0);
+        c *= 1.0 - 0.75 * f.pet.w * exp(-dot(foot * vec2(2.2, 12.0), foot * vec2(2.2, 12.0)));
     }
     // a dither, so that the long falls into black don't band
     c += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0 * step(0.004, c);
