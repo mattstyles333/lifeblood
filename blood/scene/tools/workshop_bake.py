@@ -340,19 +340,10 @@ def pack(mesh, sky, sunl, lamp):
     return bytes(out)
 
 
-# Text a Blood literal holds as it is: no quote, no backslash, no dollar.
-ALPHABET = ''.join(chr(c) for c in range(35, 123) if chr(c) not in '$\\"')[:85]
 
-
-def base85(data):
+def words(data):
     data += bytes(-len(data) % 4)
-    out = []
-    for i in range(0, len(data), 4):
-        n = int.from_bytes(data[i:i + 4], 'little')
-        for _ in range(5):
-            out.append(ALPHABET[n % 85])
-            n //= 85
-    return ''.join(out)
+    return [int.from_bytes(data[i:i + 4], 'little') for i in range(0, len(data), 4)]
 
 
 def bake_group(groups, lamps_at, extra=(), mapped=None):
@@ -531,7 +522,10 @@ def write(parts, lightmap):
     lines.append(f'const WORKSHOP_LIGHT_H: u32 = {height}')
     print(f'light map {width}x{height}: {len(packed) / 1e3:.0f} KB squeezed')
     for label, data in (('VERTEX', blob), ('GRID', grids), ('TRI', loose), ('LIGHT', packed)):
-        lines.append(f'const WORKSHOP_{label}: str = r"{base85(bytes(data))}"')
+        w = words(bytes(data))
+        lines.append(f'priv const WORKSHOP_{label}: [u32; {len(w)}] = [')
+        lines.append(',\n'.join('    ' + ', '.join(map(str, w[i:i + 8])) for i in range(0, len(w), 8)))
+        lines += [']', '', f'fn workshop_{label.lower()}(i: u64) -> u32 {{ WORKSHOP_{label}[i] }}']
     path = os.path.join(ROOT, 'workshop_data.blood')
     with open(path, 'w') as f:
         f.write('\n'.join(lines) + '\n')

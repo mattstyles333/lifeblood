@@ -423,7 +423,7 @@ The niches are behind the marked rows, which ride the sheet; with no row marked,
 Budget, counted from the bake: 34,599 vertices and 54,732 triangles. Drawn, with 5 agents and 12 rows: Home 66,413,
 half-way to Sessions 101,357, Sessions 50,535, half-way to the app sheet 101,741, the app sheet 43,135. Keep every view
 under 120,000. On the GPU: 1.7 MB of vertices (48 bytes each), 0.7 MB of indices, the light map (0.9 MB), the shared
-digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 1.1 MB of source. The desk
+digit atlas, and the window-sized colour and depth at four samples. `workshop_data.blood` is 2.5 MB of source. The desk
 build reports 129 MB of GPU memory at 1080x2340, over the 60 MB budget, nearly all of it the four-sample targets, which a
 phone with lazily allocated memory need not back. Not measured on a phone.
 
