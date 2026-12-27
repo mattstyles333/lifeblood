@@ -129,7 +129,12 @@ internal class LockLook private constructor(private val app: FolioApp) {
     /** The look's picture, and over it the layer of the owner's pet; with no pet, none. */
     private fun picture(name: String, pet: Pet): Bitmap {
         val options = BitmapFactory.Options().apply { inMutable = true }
-        fun read(file: String) = app.assets.open("lock/$file.webp").use { BitmapFactory.decodeStream(it, null, options) }
+        // A picture that came out the same as its plain look's is in the APK once (look_stills.sh drops the copy).
+        val stored = app.assets.list("lock").orEmpty().toSet()
+        fun read(file: String): Bitmap? {
+            val at = if ("$file.webp" in stored) file else file.replace("voyage-seat", "voyage").replace("cast-night", "cast")
+            return app.assets.open("lock/$at.webp").use { BitmapFactory.decodeStream(it, null, options) }
+        }
         val picture = checkNotNull(read(name))
         if (pet != Pet.OFF) {
             val layer = checkNotNull(read("$name-${pet.wire}"))

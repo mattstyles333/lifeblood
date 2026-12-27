@@ -11,6 +11,7 @@ fn theme_plan(kind: u32, mut out: Plan) -> bool {
         VOYAGE => voyage_plan(mut out)
         CLOCKWORK => clockwork_plan(mut out)
         INSIDE => inside_plan(mut out)
+        SHORE => shore_plan(mut out)
         DESERT => desert_plan(mut out)
         DEEP => deep_plan(mut out)
         WINDOW => window_plan(mut out)
@@ -35,6 +36,7 @@ fn theme_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) {
         VOYAGE => voyage_mesh(seed, mut vertices, mut indices)
         CLOCKWORK => ()
         INSIDE => inside_mesh(seed, mut vertices, mut indices)
+        SHORE => shore_mesh(seed, mut vertices, mut indices)
         DESERT => desert_mesh(seed, mut vertices, mut indices)
         DEEP => deep_mesh(seed, mut vertices, mut indices)
         WINDOW => window_mesh(seed, mut vertices, mut indices)
@@ -58,6 +60,7 @@ fn theme_bake(kind: u32, seed: u32, mut rgba: [u8]) {
         VOYAGE => voyage_bake(seed, mut rgba)
         CLOCKWORK => ()
         INSIDE => inside_bake(seed, mut rgba)
+        SHORE => shore_bake(seed, mut rgba)
         DESERT => desert_bake(seed, mut rgba)
         DEEP => deep_bake(seed, mut rgba)
         WINDOW => window_bake(seed, mut rgba)
@@ -81,6 +84,7 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
         VOYAGE => w.voyage.frame(w.state, w.boards, pet, mut out)
         CLOCKWORK => w.clockwork.frame(w.state, w.boards, pet, mut out)
         INSIDE => w.inside.frame(w.state, w.boards, pet, mut out)
+        SHORE => w.shore.frame(w.state, w.boards, pet, mut out)
         DESERT => w.desert.frame(w.state, w.boards, pet, mut out)
         DEEP => w.deep.frame(w.state, w.boards, pet, mut out)
         WINDOW => w.window.frame(w.state, w.boards, pet, mut out)
@@ -108,6 +112,7 @@ fn theme_advance(mut w: World, dt: f32) {
     if w.hand.shows(VOYAGE) { w.voyage.advance(s, w.boards, dt) }
     if w.hand.shows(CLOCKWORK) { w.clockwork.advance(s, w.boards, dt) }
     if w.hand.shows(INSIDE) { w.inside.advance(s, w.boards, dt) }
+    if w.hand.shows(SHORE) { w.shore.advance(s, w.boards, dt) }
     if w.hand.shows(DESERT) { w.desert.advance(s, w.boards, dt) }
     if w.hand.shows(DEEP) { w.deep.advance(s, w.boards, dt) }
     if w.hand.shows(WINDOW) { w.window.advance(s, w.boards, dt) }
@@ -131,6 +136,7 @@ fn theme_settle(mut w: World, kind: u32) {
         VOYAGE => w.voyage.settle(w.state, w.boards)
         CLOCKWORK => w.clockwork.settle(w.state, w.boards)
         INSIDE => w.inside.settle(w.state, w.boards)
+        SHORE => w.shore.settle(w.state, w.boards)
         DESERT => w.desert.settle(w.state, w.boards)
         DEEP => w.deep.settle(w.state, w.boards)
         WINDOW => w.window.settle(w.state, w.boards)
@@ -161,6 +167,7 @@ fn theme_pace(w: World) -> u32 {
         // Signals run at the full rate; with none on the way only the lamps drift.
         INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
         // Sand creeps and lanterns walk: nothing moves faster than this shows.
+        SHORE => if w.shore.busy() { 30 } else { 20 }
         DESERT => 20
         // Leaves sway and fireflies drift: nothing moves faster than this shows.
         JUNGLE => 20
@@ -195,6 +202,7 @@ fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
         VOYAGE => w.voyage.touch(wide, across, down)
         CLOCKWORK => ()
         INSIDE => w.inside.touch(wide, across, down)
+        SHORE => w.shore.touch(wide, across, down)
         DESERT => w.desert.touch(wide, across, down)
         DEEP => w.deep.touch(wide, across, down)
         WINDOW => w.window.touch(wide, across, down)

@@ -255,7 +255,7 @@ class Tree:
 def sizes(tree, work, apk):
     env = dict(os.environ, ANDROID_HOME=os.environ.get("ANDROID_HOME", str(HOME / ".android-sdk")))
     ndk = sorted(pathlib.Path(env["ANDROID_HOME"]).glob("ndk/*"))[-1]
-    blood = HOME / ".blood/toolchains/v0.0.24/blood"
+    blood = HOME / ".blood/toolchains/v0.0.25/blood"
     env.pop("BLOOD_CC", None)
     env["ANDROID_NDK_HOME"] = str(ndk)
     (work / "android").mkdir(parents=True, exist_ok=True)

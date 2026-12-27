@@ -86,7 +86,8 @@ void main() {
     bool likeness = !BODY && mirrored > 0.5;
     const int DEEP = 10; // Deep: black water, where red means "needs you" alone and nothing stands below him
     const int JUNGLE = 13; // Jungle: matt on the moss
-    if ((scene == DEEP || scene == JUNGLE) && likeness) discard;
+    const int SHORE = 11; // The Shore: matt on wet sand, which shore_0.frag shades and mirrors
+    if ((scene == DEEP || scene == JUNGLE || scene == SHORE) && likeness) discard;
     const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
     if (!BODY && kind == GROUND) {
         vec2 p = at.xz;
@@ -120,7 +121,7 @@ void main() {
             // a soft contact shadow in the moss, and the moss's faint green given back
             dark = min(1.15 * dark, 0.92);
             back = vec3(0.001, 0.006, 0.001) * exp(-dot(p * vec2(1.1, 1.8), p * vec2(1.1, 1.8))) * (1.0 - 0.7 * f.scene.y);
-        } else if (scene == 12) {
+        } else if (scene == 12 || scene == SHORE) {
             // Desert: matt on the sand, no glow of his own; desert_0.frag lays his long shadow.
             back = vec3(0.0);
         } else {
@@ -244,6 +245,16 @@ void main() {
             + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
     // Desert: his red stays deep and matt whatever the hour lays on the sand.
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    // The Shore: deep matt red under the moon, no magenta in it.
+    if (scene == SHORE && ink.r > 4.0 * ink.g) {
+        // the moon ahead and to the right: a lit side, a dark one, and its cold edge
+        float moon = clamp((dot(n, vec3(0.70, 0.55, 0.45)) + 0.25) / 1.25, 0.0, 1.0);
+        float limb = edge * edge * clamp(n.x * 0.8 + n.y * 0.6 + 0.2, 0.0, 1.0);
+        c = vec3(0.46, 0.0042, 0.0022) * (0.07 + 1.05 * moon * moon) * (0.5 + 0.5 * open) + vec3(0.36, 0.14, 0.13) * limb * open;
+    }
+    // His eyes and mouth are black there, with one small glint.
+    if (scene == SHORE && max(ink.r, max(ink.g, ink.b)) < 0.20)
+        c = vec3(0.0006) + (ink.w > 0.55 ? vec3(0.8) * pow(max(dot(n, vec3(0.45, 0.50, 0.74)), 0.0), 220.0) : vec3(0.0));
     // Candles: matt deep red, lit from the candles at their left, the far side all but gone into the room.
     if (scene == 19 && ink.r > 4.0 * ink.g) {
         float side = clamp(0.34 - 0.84 * n.x + 0.24 * n.z + 0.1 * n.y, 0.0, 1.0);

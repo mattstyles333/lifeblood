@@ -38,7 +38,9 @@ internal class HubClient(
     private val connectMs: Long = CONNECT_MS,
     private val readMs: Long = READ_MS,
 ) {
-    internal val http: OkHttpClient = OkHttpClient.Builder()
+    // Built at the first request: a client reads the system's trust store, and its owners are made as the app starts.
+    internal val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
         .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
         .readTimeout(readMs, TimeUnit.MILLISECONDS)
         .writeTimeout(readMs, TimeUnit.MILLISECONDS)
@@ -46,6 +48,7 @@ internal class HubClient(
         .followSslRedirects(false)
         .retryOnConnectionFailure(false)
         .build()
+    }
 
     suspend fun health(base: String): HubHealth {
         val request = try {

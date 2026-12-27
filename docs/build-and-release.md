@@ -25,8 +25,8 @@ that way — a reflective `serializer(KType)` lookup needs new keep rules. `prof
 
 `app/` compiles `next/src/main` (shell, Blood's Java view, resources, fonts) beside its own sources, and `next/` still
 compiles `app/src/main`: folder lists, not a module dependency. Both APKs get `libnext.so` and `libopagent_scene.so` from
-the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.24 (at
-`~/.blood/toolchains/v0.0.24/blood`, at `~/.local/opt/blood-0.0.24/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
+the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.25 (at
+`~/.blood/toolchains/v0.0.25/blood`, at `~/.local/opt/blood-0.0.25/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
 neither. Lifeblood is arm64-v8a only. The manifest declares one of Next's activities, `ClassicActivity`; `MainActivity` is
 the Blood host and loads the libraries only on a Blood start, the default when the owner never chose a home.
 
@@ -41,7 +41,7 @@ Do all of it in one change, from the repo root, on a tree that already holds eve
 the pin now, `NEW` the release. Leave the machine's default Blood alone: other worktrees may still be on `OLD`.
 
 ```bash
-OLD=0.0.23 NEW=0.0.24
+OLD=0.0.24 NEW=0.0.25
 export BLOOD_TOOLCHAIN=local
 B=$HOME/.blood/toolchains/v$NEW/blood          # `blood toolchain install $NEW` puts it there
 git grep -l "${OLD//./\\.}" | xargs sed -i "s/${OLD//./\\.}/$NEW/g"

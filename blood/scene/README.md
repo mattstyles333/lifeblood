@@ -131,6 +131,16 @@ stone and uncovers the new, and its shadow turns with it. The dune and stones ar
 (`tools/desert_dune.py`, `tools/desert_stones.py`, `tools/desert_pack.py`, `host/desert_art.bin`). It runs at 20 frames
 a second.
 
+## The Shore
+
+Kind 11 (`shore`): a black beach under the moon, the time pressed into the sand and standing full of water. Baked
+(`tools/shore_scene.py`, `shore_strokes.py`, `shore_pack.py`, `host/shore_art.bin`): the sand, the figures, the rocks and
+headland, the cloud and the moon's face, the moon's light and the sky's in separate channels. Live
+(`shaders/shore_0.frag`): the sea, its swells and glitter, lace foam with two tongues, wet sand and the moon's path on
+it, rippled water in the figures, the moon's oval in the one nearest it, boats for agents at work and a red one when you
+are asked. The app calls it "Beach". Bloody stands on the wet sand at the right and it holds their red. A new minute runs
+a thin sheet over the changing figure and back (1.8 s). The drawer's plates: `app/tools/drawer_plates.py shore`.
+
 ## Black ice
 
 `ice.blood`, kind 15: a frozen lake under a low sun, the time in air trapped in the ice. The sun goes by the hour, the
@@ -368,17 +378,17 @@ AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS
 LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley
 ```
 
-Needs Blood 0.0.24 at `~/.blood/toolchains/v0.0.24` or `~/.local/opt/blood-0.0.24` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
+Needs Blood 0.0.25 at `~/.blood/toolchains/v0.0.25` or `~/.local/opt/blood-0.0.25` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
 clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
 
 ## What a frame of the land costs
 
-One pass and one draw of 30,720 triangles: 19,200 of ground, 1,920 of trees, the rest empty. Trees, river and rock need no
+One pass and one draw of 21,120 triangles: 19,200 of ground and 1,920 of trees. Trees, river and rock need no
 pass, texture or blending of their own, and the sky is drawn last, only where no land is. The noise is worked out per
 pixel: about twelve lookups on grass, thirteen on rock, up to 25 in the sky, just above the far ranges. Small patterns fade
 out before they get smaller than two pixels, so nothing sparkles far away.
 
-`stream` in `terrain.blood` is copied in `shaders/ground.frag`, and everything there has to repeat every `LOOP` units of z.
+`stream` in `terrain.blood` is copied in `shaders/common.glsl`, and everything there has to repeat every `LOOP` units of z.
 
 ## What a frame of Signal costs
 

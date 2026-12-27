@@ -14,7 +14,7 @@ internal sealed interface CardsResult {
 }
 
 internal class CardsApi(private val app: FolioApp) {
-    private val client = HubClient().http
+    private val client by lazy { HubClient().http }
     private val json = Json { ignoreUnknownKeys = true }
     private val kinds = setOf("sales", "you", "update", "learn")
 

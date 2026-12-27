@@ -3,6 +3,10 @@ package com.folio.launcher.data
 import android.content.ComponentCallbacks
 import android.content.ComponentName
 import android.content.Context
+import kotlinx.coroutines.coroutineScope
+import kotlin.coroutines.cancellation.CancellationException
+import java.util.concurrent.atomic.AtomicInteger
+import android.content.pm.LauncherActivityInfo
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
@@ -132,8 +136,33 @@ class AppRepository(private val context: Context) {
         }
     }
 
+    private fun iconKey(info: LauncherActivityInfo) =
+        "${info.componentName.packageName}/${info.componentName.className}@${info.user.hashCode()}"
+
+    /**
+     * Most of a start's wait for the dock is drawing icons, so the ones not yet in [icons] are drawn [DRAWERS] at a time.
+     * One that can't be drawn is left out, and tried again at the next load.
+     */
+    private suspend fun drawMissing(infos: List<LauncherActivityInfo>, size: Int, density: Int) = coroutineScope {
+        val next = AtomicInteger()
+        repeat(DRAWERS) {
+            launch {
+                while (true) {
+                    val info = infos.getOrNull(next.getAndIncrement()) ?: break
+                    ensureActive()
+                    val key = iconKey(info)
+                    if (info.componentName.packageName == ownPackage || key in icons.keys) continue
+                    try {
+                        icons[key] = info.getBadgedIcon(density).toBitmap(size, size).asImageBitmap()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+    }
+
     /** Every launchable app, or null when the system couldn't list them. */
-    private fun load(): List<LaunchableApp>? {
+    private suspend fun load(): List<LaunchableApp>? {
         return try {
             val user = Process.myUserHandle()
             val infos = launcherApps.getActivityList(null, user)
@@ -147,18 +176,15 @@ class AppRepository(private val context: Context) {
                 iconPx = size
             }
             val live = HashSet<String>(infos.size * 2)
+            drawMissing(infos, size, density)
             infos.mapNotNull { info ->
                 val cn = info.componentName
                 if (cn.packageName == ownPackage) return@mapNotNull null
                 val label = info.label?.toString()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val iconKey = "${cn.packageName}/${cn.className}@${info.user.hashCode()}"
+                val iconKey = iconKey(info)
                 live += iconKey
                 // An icon that can't be drawn mustn't cost its app (and a rail pin with it).
-                val icon = icons[iconKey] ?: try {
-                    info.getBadgedIcon(density).toBitmap(size, size).asImageBitmap().also { icons[iconKey] = it }
-                } catch (_: Exception) {
-                    standIn(size)
-                }
+                val icon = icons[iconKey] ?: standIn(size)
                 LaunchableApp(
                     packageName = cn.packageName,
                     activityName = cn.className,
@@ -171,6 +197,8 @@ class AppRepository(private val context: Context) {
             }.distinctBy { it.key }
                 .sortedWith(compareBy(Ranking.labelOrder()) { it.label })
                 .also { icons.keys.retainAll(live) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             null
         }
@@ -299,6 +327,10 @@ class AppRepository(private val context: Context) {
             apps.find { it.packageName == packageName && it.activityName == activityName }?.let { return it }
         }
         return apps.find { it.packageName == packageName }
+    }
+
+    private companion object {
+        const val DRAWERS = 3
     }
 }
 

@@ -7,6 +7,13 @@
 // the baked tray and coloured. The flames are drawn over this (candles_1). Places are art px of a 1080 x 2340 window.
 layout(location = 0) out vec4 colour;
 
+// What holds for the whole frame: worked out once (candles_0.vert).
+layout(location = 0) flat in vec3 v_weigh[5]; // the four places' and the colon's
+layout(location = 5) flat in vec4 v_cup;      // cups 0..3
+layout(location = 6) flat in vec4 v_rest;     // cups 4 and 5, the old and the new figure's share
+layout(location = 7) flat in vec4 v_wave[2];  // the far candles 0..7
+layout(location = 9) flat in vec2 v_last;     // the far candle 8, the tray's light
+
 // wax and iron, gathered apart
 vec3 wax_light = vec3(0.0), iron_light = vec3(0.0);
 float wax_cover = 0.0;
@@ -24,8 +31,7 @@ void digit(int place, int d, vec2 q, float there) {
     if (d > 9 || there <= 0.0) return;
     int k = place * 10 + d;
     vec2 from = vec2(float(k % CELL_COLS), float(k / CELL_COLS)) * CELL_SIZE;
-    vec3 weigh = vec3(flicker(place, 0), flicker(place, 1), flicker(place, 2));
-    cell(from + q, weigh, there);
+    cell(from + q, v_weigh[place], there);
 }
 
 vec3 cup(int slot, vec2 q) {
@@ -39,7 +45,6 @@ bool inside(vec2 q, vec2 size) { return all(greaterThan(q, vec2(0.5))) && all(le
 void main() {
     float each = f.own[0].z;
     vec2 p = (gl_FragCoord.xy - f.own[0].xy) * each;
-    float time = seconds();
     float day = 1.0 - clamp(f.who.w, 0.0, 1.0);
     vec2 lean = f.own[1].xy;
     // by day the room round the tray's picture is the picture's own blue, so that it fills the window
@@ -49,9 +54,7 @@ void main() {
 
     // ---- the tray
     vec2 at = p - lean * vec2(2.0, 1.4);
-    float whole = 0.0;
-    for (int i = 0; i < 4; i++) whole += 0.25 * (flicker(i, 0) + flicker(i, 1)) * 0.5;
-    float lit = (0.55 + 0.45 * whole) * 1.15;
+    float lit = v_last.y;
     vec3 ground = sky * lit * day;
     c = ground;
     // What is below the foot of the clock's box fades away under the words, and the sides of a tray narrower than the
@@ -68,11 +71,12 @@ void main() {
         float there = (1.0 - smoothstep(low, min(BG_H - 4.0, foot + 100.0), at.y)) * side;
         c = mix(ground, room, there);
         // the floor inside and between the figures stays dark
-        float counter = 0.0;
+        float nearest = 1e9;
         for (int i = 0; i < 4; i++) {
             vec2 d = (at - vec2(PLACE_X[i], LENS.x)) / vec2(105.0, 215.0);
-            counter = max(counter, exp(-dot(d * d, d * d)));
+            nearest = min(nearest, dot(d * d, d * d));
         }
+        float counter = exp(-nearest);
         c *= 1.0 - 0.6 * counter;
     }
 
@@ -85,14 +89,14 @@ void main() {
             vec2 q = p - FAR[i].xy + lean * 9.0;
             float r = length(q) / FAR[i].z;
             float disc = 1.0 - smoothstep(0.55, 1.25, r);
-            float wave = f.own[0].w > 0.5 ? 1.0 : 0.82 + 0.36 * wander(time * 2.6 + float(i) * 7.0);
+            float wave = i < 8 ? v_wave[i / 4][i % 4] : v_last.x;
             c += vec3(1.0, 0.45, 0.11) * (0.20 * disc + 0.018 * exp(-r * r * 0.25)) * FAR[i].w * wave;
         }
     }
 
     // ---- the candles of the time
     vec2 turn = p - lean * vec2(3.2, 2.2);
-    vec2 share = handover(f.own[1].w);
+    vec2 share = v_rest.zw;
     float cell_y = turn.y - CELL_TOP;
     if (cell_y > 0.5 && cell_y < CELL_SIZE.y - 0.5) {
                 for (int i = 0; i < 4; i++) {
@@ -112,7 +116,7 @@ void main() {
     if (timed && inside(cq, SMALL_SIZE)) {
         int slot = 6 + colon_step();
         cell(vec2(2160.0 + float(slot % 2) * SMALL_SIZE.x, BG_TOP + float(slot / 2) * SMALL_SIZE.y) + cq,
-            vec3(flicker(4, 0), flicker(4, 1), flicker(4, 2)), 1.0);
+            v_weigh[4], 1.0);
     }
 
     // wax glows from inside: deep honey where the light is thin, pale where it is strong
@@ -130,7 +134,7 @@ void main() {
         float on = i == 5 ? f.own[4].y : (i < agents ? 1.0 : 0.0);
         if (on <= 0.0) continue;
         vec2 q = turn - CUP_AT[i];
-        if (inside(q, SMALL_SIZE)) c += cup(i, q) * on * flicker(6 + i, 0);
+        if (inside(q, SMALL_SIZE)) c += cup(i, q) * on * (i < 4 ? v_cup[i] : v_rest[i - 4]);
     }
 
     // ---- where Bloody stands: the soft dark under the feet

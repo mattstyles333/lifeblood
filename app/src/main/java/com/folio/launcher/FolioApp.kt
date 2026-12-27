@@ -22,7 +22,10 @@ import com.folio.launcher.places.PlaceTracker
 import com.folio.launcher.data.SearchPicks
 import com.folio.launcher.data.UsageStore
 import com.folio.launcher.data.DeviceSignals
+import com.folio.launcher.face.Face
 import com.folio.launcher.face.FaceLedger
+import com.folio.launcher.next.NativeLibraries
+import com.folio.launcher.next.StartParts
 import com.folio.launcher.data.WallpaperRepository
 import com.folio.launcher.health.HealthReader
 import com.folio.launcher.hub.HubSync
@@ -45,6 +48,7 @@ import com.folio.launcher.safemode.START_WINDOW_MS
 import com.folio.launcher.safemode.StartDecision
 import com.folio.launcher.safemode.StartLedger
 import com.folio.launcher.update.UpdateController
+import androidx.work.Configuration
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +56,18 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
-class FolioApp : Application() {
+class FolioApp : Application(), Configuration.Provider {
+    /**
+     * WorkManager starts at its first use, not with every process on the main thread (the manifest drops its
+     * initialiser): the hub's own thread, or the system's job service. Opagent Next has no WorkManager, and
+     * asking for it there fails as it did.
+     */
+    override val workManagerConfiguration: Configuration
+        get() {
+            check(!BuildConfig.TRIAL) { "no WorkManager in the trial" }
+            return Configuration.Builder().build()
+        }
+
     /** Cached in memory from [StartLedger] + [prefsStore] so telemetry never blocks on DataStore. */
     @Volatile
     private var diagnosticsEnabled: Boolean = true
@@ -131,12 +146,11 @@ class FolioApp : Application() {
         private set
     internal lateinit var hubConfig: HubConfigStore
         private set
-    internal lateinit var gym: GymStore
-        private set
+    /** This and [feed] read their files when first asked for: no first frame has either. */
+    internal val gym: GymStore by lazy { GymStore(this, hubEvents) }
     internal lateinit var weather: WeatherStore
         private set
-    internal lateinit var feed: FeedStore
-        private set
+    internal val feed: FeedStore by lazy { FeedStore(this, hubEvents) }
     internal lateinit var routine: com.folio.launcher.routine.RoutineAlarms
         private set
     /** The scroll limit (Settings › Home and apps); null in the trial and in safe mode. */
@@ -189,6 +203,7 @@ class FolioApp : Application() {
         }.getOrNull() ?: StartDecision.NORMAL
         diagnosticsEnabled = runCatching { ledger?.diagnostics() }.getOrNull() ?: true
         safeMode = start.bare
+        if (!start.bare && !BuildConfig.TRIAL && face?.face == Face.BLOOD) NativeLibraries.preload(this)
         // Still first, so a crash anywhere below is caught. The endpoint is asked on the telemetry
         // thread: none in debug/local builds; in release, off when Settings › Diagnostics is off.
         runCatching { Telemetry.install(this, "folio", BuildConfig.VERSION_NAME) { diagnosticsEndpoint() } }
@@ -253,15 +268,13 @@ class FolioApp : Application() {
         hubConfig = HubConfigStore(this)
         places = PlaceTracker(this)
         val events = HubEventsStore(this).also { hubEvents = it }
-        gym = GymStore(this, events)
-        feed = FeedStore(this, events)
         weather = WeatherStore(this)
         routine = com.folio.launcher.routine.RoutineAlarms(this, healthyScope)
         hub = HubSync(
             this, prefsStore, tidbitsStore, connectivity,
             eventsStore = events,
-            clearFeed = feed::clear,
-            parts = listOf(ConfigPart(hubConfig), OutboxPart(this), GymPart(gym), WeatherPart(weather)),
+            clearFeed = { feed.clear() },
+            parts = listOf(ConfigPart(hubConfig), OutboxPart(this), GymPart(lazy { gym }), WeatherPart(weather)),
             clearConfig = { hubConfig.clear(); gym.clear(); weather.clear() },
             placeSource = { places.current.value },
             placeChangedAtMs = { places.store.changedAtMs() },
@@ -294,6 +307,7 @@ class FolioApp : Application() {
             it.start()
         }
         ready = true
+        StartParts.appMade()
     }
 
     /** The healthy tick: an activity create has been alive for the start window, in normal mode (rule C'). */
