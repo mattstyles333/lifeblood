@@ -175,9 +175,12 @@ void main() {
         if (bank < 5.8 + edge) {
             float shore = 1.5 + 1.9 * big.x + 1.2 * (mid.x - 0.5);
             c *= mix(0.45, 1.0, smoothstep(shore, shore + 1.8, bank));
-            vec3 wet = water(ray, pixel, p);
-            if (f.snow > 0.0) wet *= 1.0 - 0.62 * f.snow; // near black between white banks
-            c = mix(wet, c, smoothstep(shore - edge, shore + edge, bank));
+            float dry = smoothstep(shore - edge, shore + edge, bank);
+            if (dry < 1.0) {
+                vec3 wet = water(ray, pixel, p);
+                if (f.snow > 0.0) wet *= 1.0 - 0.62 * f.snow; // near black between white banks
+                c = mix(wet, c, dry);
+            }
         }
     }
 
@@ -190,6 +193,8 @@ void main() {
     c = mix(haze, c, exp(-thick * thick * 1.1 - thick * 0.25));
 
     // Mist lies in the valleys up to a top that rises and falls. What counts is how much of it the view passes through.
+    // No mist is ever higher than this, and above it none of what follows shows.
+    if (at.y < WATER + 31.5) {
     vec2 q = p - path.xz * 0.12 + push * -9.0;
     float swell = noise(q / 64.0 + drift(0.7), LOOP / 64.0) * 0.62 + noise(q / 16.0 + drift(-1.3), LOOP / 16.0) * 0.27
         + mix(0.5, noise(q / 4.0 + drift(2.2), LOOP / 4.0), seen(4.0, pixel)) * 0.11;
@@ -205,6 +210,7 @@ void main() {
     vec3 mist_colour = shade_air() * 1.05 + f.glow * (0.030 + 0.17 * pow(ahead, 14.0)) * mix(0.45, 1.0, lit);
     mist_colour *= 0.68 + 0.75 * swell;
     c = mix(c, mix(mist_colour, haze, smoothstep(120.0, 420.0, far)), mist);
+    }
     // The end of what is built looks like the painted hills behind it (sky.frag), so nothing appears there.
     c = mix(c, mix(haze, far_hill(), 0.55 * smoothstep(-48.0, 6.0, at.y)), smoothstep(330.0, 500.0, far));
 
