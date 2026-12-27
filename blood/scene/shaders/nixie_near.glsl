@@ -3,7 +3,7 @@ const ivec2 NEAR_SIZE = ivec2(19, 42);
 const vec2 NEAR_FROM = vec2(-76.0, -168.0);
 const float NEAR_CELL = 8.0;
 // three cells a word, ten bits each: the figures whose wire can show there
-const uint NEAR[266] = uint[](
+uint NEAR[266] = uint[](
     0u, 0u, 8396800u, 8200u, 0u, 0u, 134217728u, 167936128u,
     983474344u, 987674541u, 193913769u, 167936160u, 128u, 176291968u, 987674536u, 989771693u,
     1004453807u, 235381693u, 131232u, 8388608u, 819770920u, 4985613u, 836769794u, 886929245u,

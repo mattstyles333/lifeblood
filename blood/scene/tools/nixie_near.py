@@ -56,7 +56,7 @@ const ivec2 NEAR_SIZE = ivec2({COLS}, {ROWS});
 const vec2 NEAR_FROM = vec2({LEFT}.0, {TOP}.0);
 const float NEAR_CELL = {CELL}.0;
 // three cells a word, ten bits each: the figures whose wire can show there
-const uint NEAR[{len(words)}] = uint[](
+uint NEAR[{len(words)}] = uint[](
 {body});
 ''')
 print(sum(bin(g).count('1') for g in grid) / len(grid), 'figures a cell on average')
