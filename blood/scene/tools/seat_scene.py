@@ -105,13 +105,13 @@ def material(name, base, rough, metal=0.0, warm=0.5, front=0.0, wear=0.0, chips=
     co = geo.outputs["Position"]
     # Edges: where a rounded normal leaves the flat one.
     bev = node(nt, "ShaderNodeBevel", samples=6)
-    bev.inputs["Radius"].default_value = 0.006
+    bev.inputs["Radius"].default_value = 0.0085
     dot = node(nt, "ShaderNodeVectorMath", operation="DOT_PRODUCT")
     nt.links.new(bev.outputs["Normal"], dot.inputs[0])
     nt.links.new(geo.outputs["Normal"], dot.inputs[1])
     edge = span(nt, math_(nt, "SUBTRACT", 1.0, dot.outputs["Value"]), 0.004, 0.10)
     broken = span(nt, noise(nt, co, 90, 8, 0.72), 0.46, 0.62)
-    worn = math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", edge, broken), wear * 2.0)
+    worn = math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", edge, broken), wear * 2.8)
     flake = span(nt, noise(nt, co, 38, 9, 0.75), 0.705 - 0.03 * chips, 0.72 - 0.03 * chips)
     patch = span(nt, noise(nt, co, 4.5, 3, 0.5), 0.45, 0.65)
     worn = math_(nt, "MAXIMUM", worn, math_(nt, "MULTIPLY", math_(nt, "MULTIPLY", flake, patch), 1.0 if chips else 0.0))
@@ -140,11 +140,32 @@ def material(name, base, rough, metal=0.0, warm=0.5, front=0.0, wear=0.0, chips=
         fine_line = noise(nt, rot.outputs[0], 30 * s, 2, 0.5, (1, 26, 1))
         lines.append(math_(nt, "MULTIPLY", span(nt, fine_line, 0.68, 0.74), span(nt, noise(nt, co, 9 * s, 2), 0.5, 0.62)))
     scr = math_(nt, "MULTIPLY", math_(nt, "MAXIMUM", *lines), scratch)
-    col = mix(nt, math_(nt, "MULTIPLY", scr, 0.35), col, (0.32, 0.31, 0.29))
+    col = mix(nt, math_(nt, "MULTIPLY", scr, 0.55), col, (0.34, 0.33, 0.30))
+    # Hairlines: many, short, seen only where the light rakes across them.
+    hair = []
+    for turn, size in ((0.15, 1.0), (1.25, 1.35), (2.2, 0.8)):
+        rot = node(nt, "ShaderNodeVectorRotate", rotation_type="Z_AXIS")
+        nt.links.new(co, rot.inputs["Vector"])
+        rot.inputs["Angle"].default_value = turn
+        hair.append(math_(nt, "MULTIPLY", span(nt, noise(nt, rot.outputs[0], 95 * size, 1, 0.4, (1, 14, 1)), 0.69, 0.73),
+                          span(nt, noise(nt, co, 21 * size, 2), 0.48, 0.60)))
+    hairs = math_(nt, "MULTIPLY", math_(nt, "MAXIMUM", hair[0], math_(nt, "MAXIMUM", hair[1], hair[2])), scratch)
+    col = mix(nt, math_(nt, "MULTIPLY", hairs, 0.30), col, (0.36, 0.34, 0.31))
     col = mix(nt, worn, col, under)
+    # Dust: specks everywhere, thicker in drifts and on what faces up.
+    speck = math_(nt, "MULTIPLY", span(nt, noise(nt, co, 650, 1, 0.3), 0.715, 0.75), span(nt, noise(nt, co, 12, 4, 0.7), 0.42, 0.62))
+    up = node(nt, "ShaderNodeSeparateXYZ")
+    nt.links.new(geo.outputs["Normal"], up.inputs[0])
+    lie = math_(nt, "MULTIPLY", span(nt, up.outputs["Y"], 0.35, 0.95), span(nt, noise(nt, co, 55, 6, 0.75), 0.40, 0.68))
+    dust = math_(nt, "MAXIMUM", math_(nt, "MULTIPLY", speck, 0.65), math_(nt, "MULTIPLY", lie, 0.45))
+    col = mix(nt, dust, col, (0.30, 0.265, 0.21))
     nt.links.new(col, b.inputs["Base Color"])
-    r = math_(nt, "ADD", rough, math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", noise(nt, co, 16, 6, 0.7), 0.5, False), 0.5, False))
+    r = math_(nt, "ADD", rough, math_(nt, "MULTIPLY", math_(nt, "SUBTRACT", noise(nt, co, 16, 6, 0.7), 0.5, False), 0.9, False))
     r = math_(nt, "SUBTRACT", r, math_(nt, "MULTIPLY", scr, 0.2))
+    # Where hands have been it is polished, in smears.
+    smear = span(nt, noise(nt, co, 14, 5, 0.65, (1, 3.2, 1)), 0.54, 0.70)
+    r = math_(nt, "SUBTRACT", r, math_(nt, "MULTIPLY", smear, 0.16))
+    r = math_(nt, "ADD", r, math_(nt, "MULTIPLY", dust, 0.4))
     nt.links.new(r, b.inputs["Roughness"])
     nt.links.new(math_(nt, "MAXIMUM", worn, metal), b.inputs["Metallic"])
     b.inputs["Specular IOR Level"].default_value = spec
@@ -203,7 +224,7 @@ def from_bm(bm, name, mat, bevel=0.0, segments=3, smooth=True):
     ob = link(bpy.data.objects.new(name, me), mat)
     if bevel:
         mod = ob.modifiers.new("b", "BEVEL")
-        mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel, segments, "ANGLE", math.radians(35)
+        mod.width, mod.segments, mod.limit_method, mod.angle_limit = bevel * rng.uniform(0.75, 1.5), segments, "ANGLE", math.radians(35)
         mod.harden_normals = False
     if smooth:
         me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
@@ -214,7 +235,7 @@ def from_bm(bm, name, mat, bevel=0.0, segments=3, smooth=True):
 def prism(points, depth, mat, name="prism", bevel=0.006):
     """A plate: `points` (3D, one plane) pushed back by `depth` along -z."""
     bm = bmesh.new()
-    face = bm.faces.new([bm.verts.new(p) for p in points])
+    face = bm.faces.new([bm.verts.new(p + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), 0)) * 0.0007) for p in points])
     ex = bmesh.ops.extrude_face_region(bm, geom=[face])
     bmesh.ops.translate(bm, vec=(0, 0, -depth), verts=[v for v in ex["geom"] if isinstance(v, bmesh.types.BMVert)])
     return from_bm(bm, name, mat, bevel)
@@ -287,7 +308,8 @@ def cut(ob, cutter, apply=True):
 
 def screw(p, r, mat=STEEL, kind="hex", normal=(0, 0, 1), washer=True):
     """A real screw: washer, head with a chamfer, and its socket or cross cut into it, turned as it was left."""
-    n = Vector(normal).normalized()
+    n = (Vector(normal).normalized() + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), 0)) * 0.05).normalized()
+    r *= rng.uniform(0.94, 1.06)
     if washer:
         cylinder(p, r * 1.38, r * 0.22, RING, 40, r * 0.07, n)
     head = cylinder(p + n * r * 0.18, r, r * 0.62, mat, 40, r * 0.16, n)
@@ -387,6 +409,9 @@ def cockpit():
         prism(rounded(x0, y0, x1, y1, 30, -0.045), 0.03, FRAME, "plate", 0.005)
         for sx, sy in ((x0 + 34, y0 + 34), (x1 - 34, y0 + 34), (x0 + 34, y1 - 34), (x1 - 34, y1 - 34)):
             screw(at(sx, sy, -0.045), 0.011)
+    label(at(1010, 302, -0.043), "O2 FLOW", 15)
+    label(at(96, 262, -0.043), "WINDOW 2", 15)
+    label(at(60, 905, -0.038), "SEAL", 13)
     # A conduit and two cables clipped along the top left.
     for off, rad in ((0, 0.016), (44, 0.009), (68, 0.009)):
         tube([at(-60, 420 - off * 0.2 + off, -0.02), at(96 + off * 0.3, 300 + off, -0.018), at(230 + off, 140 + off * 0.4, -0.02),
@@ -431,10 +456,15 @@ def panel():
     for y in (1760, 2000, 2250):
         for x in (52, 1088):
             screw(p(x, y, 0.015), 0.0150, STEEL, "cross")
+    for x, words in ((492, "1"), (538, "2"), (584, "3"), (652, "CALL")):
+        label(p(x, 1506, 0.0155), words, 13)
+    label(p(300, 1512, 0.0155), "CM PILOT  STA 2", 14)
     # Switches and a knob along the right, clear of the words.
     plate(712, 1420, 1100, 1492, 16, 0.016, 0.04, FRAME, 0.006)
     for i, x in enumerate((772, 880, 988)):
         toggle(p(x, 1458, 0.017), i != 2)
+    for x, words in ((772, "CABIN"), (880, "COMM"), (988, "AUX")):
+        label(p(x, 1511, 0.0155), words, 13)
     plate(930, 1600, 1062, 1850, 20, 0.026, 0.03, DARK, 0.006)
     knob(p(996, 1668, 0.027), 0.034, 2.2)
     toggle(p(996, 1786, 0.027), True, guard=False)
@@ -529,6 +559,26 @@ def counter():
     for y in (158, 244):
         cylinder(cat(CW / 2, y, 0.02), 0.030, 0.010, DARK, 40, 0.003)
         ball(cat(CW / 2, y, 0.028), 0.022, material(f"colon{y}", (0.60, 0.55, 0.42), 0.35, warm=0.72, grain=0.2), 0.5)
+
+
+# ---- lettering -------------------------------------------------------------------------------------------------------
+PAINT = None
+
+
+def label(p, words, size):
+    """Stencilled lettering, worn as the paint round it is; `size` is the capitals' height in art pixels."""
+    global PAINT
+    PAINT = PAINT or material("letter", (0.46, 0.43, 0.36), 0.6, warm=0.6, grime=1.2, under=(0.05, 0.05, 0.05), chips=1.0,
+                              scratch=0.8, grain=0.3)
+    cu = bpy.data.curves.new(words, "FONT")
+    cu.body, cu.size, cu.align_x, cu.align_y = words, size / 1000 * 1.38, "CENTER", "CENTER"
+    cu.space_character = 1.15
+    ob = bpy.data.objects.new(words, cu)
+    ob.data.materials.append(PAINT)
+    scene.collection.objects.link(ob)
+    ob.location = p
+    ob.rotation_euler.z = math.radians(rng.uniform(-0.5, 0.5))
+    return ob
 
 
 # ---- light -----------------------------------------------------------------------------------------------------------

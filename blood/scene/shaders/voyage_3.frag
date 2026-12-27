@@ -8,7 +8,7 @@ layout(location = 0) in vec2 art;
 layout(location = 1) flat in int quad;
 layout(location = 0) out vec4 colour;
 
-const vec2 SEATS = vec2(2280.0, 3040.0);
+const vec2 SEATS = vec2(1880.0, 3032.0);
 const vec2 LAMP[4] = vec2[](vec2(492.0, 1428.0), vec2(538.0, 1428.0), vec2(584.0, 1428.0), vec2(652.0, 1428.0));
 
 vec4 seat(vec2 p) { return textureLod(earlier, p / SEATS, 0.0); }
@@ -49,7 +49,7 @@ const float DRUM[4] = float[](150.0, 362.0, 698.0, 910.0);
 
 vec4 counter(vec3 suns) {
     vec2 p = clamp(art, vec2(0.5), vec2(1059.5, 399.5));
-    vec4 a = seat(p + vec2(0.0, 2340.0)), b = seat(p + vec2(1060.0, 2340.0));
+    vec4 a = seat(p + vec2(0.0, 2340.0)), b = seat(clamp(p * 0.5, vec2(0.5), vec2(529.5, 199.5)) + vec2(1140.0, 1170.0));
     vec3 lin = lit(a, b, vec3(dot(suns, vec3(1.0)), 0.0, 0.0));
     vec3 rgb = developed(lin / max(a.a, 0.004)) * a.a;
     float alpha = a.a;
@@ -102,7 +102,7 @@ void main() {
     }
     // Above the art's top the wall is its own reflection.
     vec2 p = clamp(vec2(art.x, abs(art.y)), vec2(0.5), vec2(1139.5, 2339.5));
-    vec4 a = seat(p), b = seat(p + vec2(1140.0, 0.0));
+    vec4 a = seat(p), b = seat(clamp(p * 0.5, vec2(0.5), vec2(569.5, 1169.5)) + vec2(1140.0, 0.0));
     float front = b.a;
     if (quad == 2 && front <= 0.0) discard;
     vec3 lin = lit(a, b, suns) / max(a.a, 0.004);
@@ -110,10 +110,10 @@ void main() {
     lin *= 1.0 - 0.86 * smoothstep(1520.0, 2100.0, art.y);
     lin *= 1.0 - smoothstep(2140.0, 2330.0, art.y); // and ends in black before the art does
     // By night the flood is turned down: what the window does not reach is black, and all of it under the words.
-    lin = max(lin * (1.0 - 0.45 * night) - 0.0048 * night, 0.0);
-    lin *= 1.0 - night * smoothstep(1430.0, 1610.0, art.y);
+    lin = max(lin * (1.0 - 0.45 * night) - 0.0084 * night, 0.0);
+    lin *= 1.0 - night * smoothstep(1400.0, 1570.0, art.y);
     // And the wall away from the window goes out altogether.
-    lin *= 1.0 - night * 0.92 * smoothstep(540.0, 700.0, length(art - SEAT_PANE)) * (1.0 - smoothstep(1330.0, 1420.0, art.y));
+    lin *= 1.0 - night * smoothstep(525.0, 665.0, length(art - SEAT_PANE)) * (1.0 - smoothstep(1330.0, 1420.0, art.y));
     vec3 rgb = developed(lin) * a.a;
     if (quad == 2) {
         colour = vec4(rgb, a.a) * front;
@@ -128,7 +128,20 @@ void main() {
         float towards = clamp(dot(q / 500.0, vec2(SUN.x, -0.8)) * 0.6 + 0.45, 0.0, 1.0);
         float dust = step(0.93, land(q / 310.0).a) * step(0.55, patchy);
         float haze = smoothstep(0.52, 0.85, wipe) * smoothstep(0.35, 0.75, patchy) * 0.055 + dust * 0.05 + pow(r, 8.0) * 0.045;
-        rgb += sunlight() * haze * towards * (1.0 - a.a);
+        // Thumb marks and a wiped smear low on the sun's side: nothing until its light is across them.
+        float marks = 0.0;
+        const vec4 THUMB[3] = vec4[](vec4(268.0, -232.0, 34.0, 0.9), vec4(318.0, -186.0, 27.0, -0.4), vec4(-150.0, -318.0, 40.0, 0.5));
+        for (int i = 0; i < 3; i++) {
+            vec2 e = q - THUMB[i].xy;
+            float co = cos(THUMB[i].w), si = sin(THUMB[i].w);
+            e = vec2(e.x * co + e.y * si, (e.y * co - e.x * si) * 0.72) / THUMB[i].z;
+            float ridge = 0.62 + 0.38 * smoothstep(0.35, 0.65, land(e * 0.11 + float(i) * 0.37).g);
+            marks += smoothstep(1.0, 0.15, length(e) + (patchy - 0.5) * 0.5) * ridge * 0.055;
+        }
+        float sweep = smoothstep(0.55, 0.95, land(vec2(length(q - vec2(-420.0, 520.0)) / 60.0, atan(q.y - 520.0, q.x + 420.0) * 0.55)).b);
+        marks += sweep * smoothstep(0.45, 1.0, r) * patchy * 0.07;
+        float sunward = smoothstep(0.1, 0.75, dot(normalize(q + 1e-3), normalize(vec2(0.55, -0.83))) * r);
+        rgb += sunlight() * (haze * towards + marks * sunward) * (1.0 - a.a);
     }
     // Lamps: one for each agent at work, and the one red one when something is asked.
     float working = f.own[12].y;

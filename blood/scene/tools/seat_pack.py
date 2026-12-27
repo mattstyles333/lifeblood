@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """tools/seat_pack.py RENDERS: packs what `seat_scene.py` rendered, and the drum numerals, into
-host/voyage_seat_art.bin, a texture of 2280 x 3040 that `shaders/voyage_3.frag` reads:
+host/voyage_seat_art.bin, a texture of 1880 x 3032 that `shaders/voyage_3.frag` reads:
 
     0,0        cockpit, 1140 x 2340: light of the three suns, alpha
-    1140,0     cockpit: light of the world, of the lamps, how warm the material is, what is drawn over the pilot
+    1140,0     cockpit, at half size: light of the world, of the lamps, how warm the material is, what is drawn over
+               the pilot
+    1140,1170  counter, at half size: world, lamps, warmth
     0,2340     counter, 1060 x 400: the one sun, alpha
-    1060,2340  counter: world, lamps, warmth
     0,2740     the ten numerals, 188 x 292 each, in red
 
 Light is kept as sqrt(linear * alpha / 2)."""
@@ -51,11 +52,15 @@ def layers(view, suns):
     return byte(first), byte(second)
 
 
-tex = np.zeros((3040, 2280, 4), np.uint8)
+def half(v):
+    return ((v[0::2, 0::2].astype(np.uint16) + v[1::2, 0::2] + v[0::2, 1::2] + v[1::2, 1::2] + 2) // 4).astype(np.uint8)
+
+
+tex = np.zeros((3032, 1880, 4), np.uint8)
 a, b = layers("main", ("sun0", "sun1", "sun2"))
-tex[:2340, :1140], tex[:2340, 1140:] = a, b
+tex[:2340, :1140], tex[:1170, 1140:1710] = a, half(b)
 a, b = layers("counter", ("sun1", "sun1", "sun1"))
-tex[2340:2740, :1060], tex[2340:2740, 1060:2120] = a, b
+tex[2340:2740, :1060], tex[1170:1370, 1140:1670] = a, half(b)
 for d in range(10):
     tex[2740:3032, d * 188:(d + 1) * 188, 0] = np.array(seat_numerals.drum(str(d)))
     tex[2740:3032, d * 188:(d + 1) * 188, 3] = 255

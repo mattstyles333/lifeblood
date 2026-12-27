@@ -250,8 +250,8 @@ bool stage_maps_land(Gpu *g) {
 }
 
 // The cockpit of the view from the pilot's seat, at binding 2 of Voyage's second set: Voyage has no half pass.
-#define SEAT_W 2280u
-#define SEAT_H 3040u
+#define SEAT_W 1880u
+#define SEAT_H 3032u
 
 bool stage_seat(Gpu *g, bool want) {
     StageGpu *s = &g->stages[SCENE_VOYAGE - SCENE_STRAND];

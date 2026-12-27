@@ -12,6 +12,10 @@ priv const VOYAGE_BODIES: u64 = 6
 /// The cockpit from the pilot's seat: how small it is drawn and how far down, as `shaders/voyage.glsl` says it.
 priv const SEAT_SMALL: f32 = 0.94
 priv const SEAT_DROP: f32 = 0.04
+/// Where Bloody sits in the couch, in the cockpit's art pixels: across, their feet and their height.
+priv const SEAT_PET_X: f32 = 222.0
+priv const SEAT_PET_FEET: f32 = 1388.0
+priv const SEAT_PET_TALL: f32 = 212.0
 priv const VOYAGE_STARS: u32 = 81
 priv const VOYAGE_PEEL: f32 = 3.5
 /// Seconds a great world stays, and how long one takes to come in while the last leaves.
@@ -93,15 +97,33 @@ pub fn world_voyage_view(mut w: World, seat: u32) -> u32 {
     1
 }
 
+/// Their right arm, stretched out so that the hand closes on the lever's knob, which is drawn over it.
+priv fn reach_for_lever(mut out: PetFrame) {
+    for i in 0..64u64 {
+        let part = out.parts[i]
+        if part.kind != PET_ARM + 10.0 || part.ax <= 0.0 { continue }
+        part.bx = 1.24
+        part.by = 1.30
+        part.bz = 0.30
+        part.br = 0.17
+        // The elbow's soft bow.
+        part.sx = 1.14
+        part.sy = 0.96
+        part.sz = 0.34
+        out.parts[i] = part
+    }
+}
+
 /// Bloody in the co-pilot's couch: the window is all that lights him, from their right, and the cabin gives nothing back.
 @export("scene_world_seat_pet")
 pub fn seat_pet(mut out: PetFrame) -> u32 {
     let none: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     let warm = math.Vec3.new(1.0, 0.80, 0.62)
+    reach_for_lever(mut out)
     out.light = PetLight {
-        key: pet_toward(0.86, 0.42, 0.22)
+        key: pet_toward(0.66, 0.66, 0.36)
         rim: pet_toward(0.75, 0.50, -0.45)
-        key_colour: pet_vec(warm.scale(0.50))
+        key_colour: pet_vec(warm.scale(0.62))
         rim_colour: pet_vec(warm.scale(0.20))
         sky: pet_vec(math.Vec3.new(0.010, 0.010, 0.012))
         ground: pet_vec(math.Vec3.new(0.030, 0.016, 0.009))
@@ -130,9 +152,9 @@ pub fn world_voyage_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 
         // In the co-pilot's couch, lower left, behind its bolster.
         let s = wide / 1080.0 * SEAT_SMALL
         out = V4 {
-            x: (0.5 * wide + (192.0 - 570.0 - w.pointer_x.x * 22.0) * s) / wide
-            y: (SEAT_DROP * tall + (1405.0 + w.pointer_y.x * 22.0) * s) / tall
-            z: 205.0 * s / tall
+            x: (0.5 * wide + (SEAT_PET_X - 570.0 - w.pointer_x.x * 22.0) * s) / wide
+            y: (SEAT_DROP * tall + (SEAT_PET_FEET + w.pointer_y.x * 22.0) * s) / tall
+            z: SEAT_PET_TALL * s / tall
             w: 1.0
         }
         return 1
