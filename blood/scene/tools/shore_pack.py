@@ -17,11 +17,11 @@ import shore_strokes as S  # noqa: E402
 
 BAKE, SRC, OUT = (Path(p) for p in sys.argv[1:4])
 HERE = Path(__file__).resolve().parent.parent
-WIDE, TALL = 2160, 5060
+WIDE, TALL = 2160, 5320
 SAND_TOP, ROCK_ROWS, SKY_ROWS = 560, 660, 400
 MOON = 76
-FIGS, LIGHTS = 2120, 4220
-LOW = (162, 210)          # a figure's light, at three fifths: its grain comes back from the beach's
+FIGS, LIGHTS = 2120, 4400
+LOW = (158, 228)          # a figure's light, at three fifths: its grain comes back from the beach's
 tex = np.zeros((TALL, WIDE, 4), np.uint8)
 
 

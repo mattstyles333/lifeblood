@@ -48,7 +48,7 @@ fn Shore.busy(s: Shore) -> bool { s.age < SHORE_MINUTE }
 fn shore_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 2160
-    p.tex_h = 5060
+    p.tex_h = 5320
 }
 
 /// Nothing to fill: one triangle, and the host unpacks the baked picture.

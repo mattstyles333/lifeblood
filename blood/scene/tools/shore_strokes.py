@@ -3,22 +3,21 @@
 A figure is a set of polylines in a box u -1..1 (left to right) by v 0..1 (top to foot), laid out on the screen so that
 it reads upright and even from the camera, then carried down onto the sand. The ground is metres: x right,
 y away from the camera. The camera stands `EYE` over the sand, level, with `FOCAL` px and the horizon on `HORIZON`."""
-import math
-
 import numpy as np
 
 W, H = 1080, 1560          # the art the camera sees, design px (the screen is 1080 x 2340)
 FOCAL, HORIZON, EYE = 1500.0, 380.0, 1.5
-TOP, FOOT = 912.0, 1146.0  # the art rows of a figure's top and foot strokes
-HALF = 62.0                # half the width between a figure's outer strokes, px
-PLACES = (-326.0, -137.0, 137.0, 326.0)   # px from the middle
-DOTS = (990.0, 1082.0)     # the colon's two
-STROKE = 21.0              # half the pressed channel, px
+TOP, FOOT = 904.0, 1159.0  # the art rows of a figure's top and foot strokes
+HALF = 68.0                # half the width between a figure's outer strokes, px
+CENTRE = -10.0             # the clock stands a little left of the middle, clear of Bloody
+PLACES = (-354.0, -149.0, 149.0, 354.0)   # px from the clock's middle
+DOTS = (989.0, 1089.0)     # the colon's two
+STROKE = 23.0              # half the pressed channel, px
 FAR, NEAR = FOCAL * EYE / (TOP - STROKE - HORIZON), FOCAL * EYE / (FOOT + STROKE - HORIZON)
 RX = 0.041                 # the channel's edge, in the metres `distance` answers
 LIP = 0.030                # the rim outside the channel, in x metres
 LOW = 0.017                # the water lies this far under the sand
-SPRITE = (270, 350)        # one figure's picture, design px
+SPRITE = (264, 380)        # one figure's picture, design px
 
 
 def arc(cu, cv, ru, rv, a, b, n=28):
@@ -53,7 +52,7 @@ def digit(d):
 
 def strokes(place, d):
     """In screen px. Corners are rounded as a finger leaves them, and the line is never quite ruled."""
-    cx, out = W / 2 + PLACES[place], []
+    cx, out = W / 2 + CENTRE + PLACES[place], []
     for k, s in enumerate(digit(d)):
         p = np.array(s, np.float64) * (HALF, FOOT - TOP) + (cx, TOP)
         run = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(p, axis=0).T))])
@@ -76,7 +75,7 @@ def strokes(place, d):
 
 
 def dots():
-    return [[(W / 2, y), (W / 2 + 0.3, y)] for y in DOTS]
+    return [[(W / 2 + CENTRE, y), (W / 2 + CENTRE + 0.3, y)] for y in DOTS]
 
 
 def distance(lines, x, y, dot=False):
@@ -134,6 +133,9 @@ def carved(base, x, y, d):
     wall = smooth(-0.011, 0.008, edge)
     floor = -0.031 + 0.0015 * (value_noise(x, y, 0.01, 9) - 0.5)
     lip = np.exp(-((edge - 0.016) / (LIP * 0.45)) ** 2) * (0.0100 + 0.006 * crumb)
+    # loose crumbs thrown up along the rim: the moon behind catches their tops
+    grain = np.maximum(value_noise(x, y, 0.0085, 11) - 0.52, 0) + 0.7 * np.maximum(value_noise(x, y, 0.0045, 12) - 0.6, 0)
+    lip += np.exp(-((edge - 0.020) / 0.020) ** 2) * grain * 0.040
     return (floor * (1 - wall) + (base * smooth(0.0, 0.05, edge) + lip) * wall).astype(np.float32)
 
 
@@ -143,7 +145,7 @@ def screen(x, y, z):
 
 def box(place):
     """The sprite's top left on the art, for a figure's place or 4, the colon."""
-    sx = W / 2 + (0.0 if place == 4 else PLACES[place])
+    sx = W / 2 + CENTRE + (0.0 if place == 4 else PLACES[place])
     sy = (TOP + FOOT) / 2
     return int(round(sx - SPRITE[0] / 2)), int(round(sy - SPRITE[1] / 2))
 
@@ -171,5 +173,3 @@ def water(lines, place, dot=False, over=3):
         hit &= carved(sand(xx, yy), xx, yy, d) < z
     return hit.reshape(h, over, w, over).mean(axis=(1, 3)).astype(np.float32)
 
-
-assert math.isclose(PLACES[0], -PLACES[3])

@@ -131,6 +131,14 @@ stone and uncovers the new, and its shadow turns with it. The dune and stones ar
 (`tools/desert_dune.py`, `tools/desert_stones.py`, `tools/desert_pack.py`, `host/desert_art.bin`). It runs at 20 frames
 a second.
 
+## The Shore
+
+Kind 11 (`shore`): a black beach under the moon, the time pressed into the sand and standing full of water. Baked
+(`tools/shore_scene.py`, `shore_strokes.py`, `shore_pack.py`, `host/shore_art.bin`): the sand, the figures, the rocks and
+headland, the cloud and the moon's face, the moon's light and the sky's in separate channels. Live
+(`shaders/shore_0.frag`): the sea and its glitter, one low wave ahead of each wash, foam, wet sand, the figures' water as
+a mirror of the same sky, spray, boats for agents at work and a red one when you are asked.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`

@@ -65,7 +65,7 @@ says both at its end).
 
 ## The Shore
 - Rocks: Poly Haven, CC0 (https://polyhaven.com/license): `namaqualand_boulder_02`, `namaqualand_boulder_03`,
-  `namaqualand_boulder_05`, `boulder_01` (2k).
+  `namaqualand_boulder_05`, `boulder_01` (2k); the headland: `namaqualand_cliff_02` and `coastal_cliff_04` (2k).
 - Cloud shapes: Poly Haven HDRI `kloofendal_38d_partly_cloudy_puresky` (4k), CC0.
 - The moon's face: `host/art/moon.jpg` (NASA LRO, above).
 - Sand, stones, figures, foam net and water: our own, `tools/shore_*.py` and `shaders/shore_0.frag`; no font.

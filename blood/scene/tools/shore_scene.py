@@ -4,7 +4,8 @@ so the phone can colour each by the hour.
     blender -b --factory-startup -P tools/shore_scene.py -- SRC OUT [--only rocks,sand,figures] [--digits 0,5]
         [--samples 48]
 
-SRC holds Poly Haven's `namaqualand_boulder_02/`, `_03/`, `_05/` and `boulder_01/` (their 2k blend downloads)."""
+SRC holds Poly Haven's `namaqualand_boulder_02/`, `_03/`, `_05/`, `boulder_01/`, `namaqualand_cliff_02/` and
+`coastal_cliff_04/` (their 2k blend downloads)."""
 import math
 import os
 import sys
@@ -149,7 +150,7 @@ def pebbles(mat):
         big = rng.random() ** 6
         r = 0.005 + 0.018 * big
         # none where the figures are pressed
-        if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) * S.FOCAL / y < 430:
+        if S.NEAR - 0.14 < y < S.FAR + 0.14 and abs(x) * S.FOCAL / y < 470:
             continue
         ob = bpy.data.objects.new('p', mesh)
         ob.location = (x, y, float(S.sand(np.float32(x), np.float32(y))) + r * 0.15)
@@ -201,7 +202,7 @@ if 'sand' in ONLY or 'figures' in ONLY:
             x0, y0 = S.box(place)
             sx = S.W / 2 + S.FOCAL * gx / gy
             sy = S.HORIZON + S.FOCAL * S.EYE / gy
-            near = (np.abs(sx - x0 - S.SPRITE[0] / 2) < 165) & (sy > y0 - 30) & (sy < y0 + S.SPRITE[1] + 30)
+            near = (np.abs(sx - x0 - S.SPRITE[0] / 2) < 180) & (sy > y0 - 30) & (sy < y0 + S.SPRITE[1] + 30)
             for d in ([10] if place == 4 else DIGITS):
                 lines = S.dots() if d == 10 else S.strokes(place, d)
                 z = base.copy()
@@ -290,20 +291,40 @@ if 'rocks' in ONLY:
         place((rocks + [heap])[k], ((col - S.W / 2) / S.FOCAL * y, y, foot), (s, s, s * rng.uniform(.85, 1.2)),
               rng.uniform(0, 360), tuple(rng.uniform(-.25, .25, 2)))
 
-    # the headland: blocks piled under a ridge that falls from the top left to a low point past the middle
-    ridge = [(-80, 115), (60, 135), (140, 175), (215, 250), (300, 262), (390, 318), (480, 345), (560, 360), (640, 378)]
-    cols, tops = zip(*ridge)
-    for col in np.arange(-90.0, 625.0, 13.0):
-        t = float(np.interp(col, cols, tops)) + rng.uniform(-10, 14)
-        y = float(np.interp(col, [-90, 200, 640], [55, 75, 140])) + rng.uniform(-6, 6)
-        high = (S.HORIZON - t) / S.FOCAL * y + S.EYE
-        px = float(np.clip((S.HORIZON - t) * 0.55, 22, 120))
-        step = px / S.FOCAL * y * 0.34
-        level = -0.3 * step
-        while level + step * 1.2 < high:
-            boulder(col + rng.uniform(-18, 18), level, y + rng.uniform(-3, 3), px * rng.uniform(.8, 1.3))
-            level += step
-        boulder(col, high - step * 1.3, y, px * rng.uniform(.6, 1.0))
+    # the headland: one eroded cliff scan, drawn out so that its foot lies on the sea and its broken top follows a ridge
+    # falling from the top left to a low point past the middle; a second, further one behind it gives depth
+    def headland(src, far, deep, ridge, turn):
+        me = scan(src, 1)
+        v = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get('co', v)
+        v = v.reshape(-1, 3).astype(np.float64)
+        if turn:
+            v[:, 0] *= -1
+            me.flip_normals()
+        lo, hi = v.min(0), v.max(0)
+        u = (v[:, 0] - lo[0]) / (hi[0] - lo[0])
+        up = np.clip((v[:, 2] - lo[2]) / (hi[2] - lo[2]), 0, 1)
+        away = (v[:, 1] - lo[1]) / (hi[1] - lo[1])
+        cols, rows = zip(*ridge)
+        col = cols[0] + u * (cols[-1] - cols[0])
+        # the scan's own outline, kept as its ragged top: its height here against its height on the whole
+        tops = np.zeros(64)
+        at = np.minimum((u * 64).astype(int), 63)
+        np.maximum.at(tops, at, up)
+        tops = np.convolve(np.pad(tops, 6, mode='edge'), np.ones(13) / 13, 'valid')
+        own = np.interp(u, (np.arange(64) + 0.5) / 64, tops)
+        y = far + (col - 300) * 0.05 + away * deep
+        high = (S.HORIZON - np.interp(col, cols, rows)) / S.FOCAL * far + S.EYE
+        z = -0.4 + (high + 0.4) * np.clip(up / np.maximum(own, 0.05) ** 0.6 / max(own.mean(), 0.3) ** 0.4, 0, 1.12)
+        v = np.stack([(col - S.W / 2) / S.FOCAL * y, y, z], -1).astype(np.float32)
+        me.vertices.foreach_set('co', v.ravel())
+        me.update()
+        place(me, (0, 0, 0), (1, 1, 1), 0)
+
+    headland('namaqualand_cliff_02', 70.0, 16.0,
+             [(-130, 60), (40, 96), (120, 170), (190, 196), (250, 270), (330, 300), (420, 352), (520, 372)], False)
+    headland('coastal_cliff_04', 150.0, 14.0,
+             [(150, 250), (330, 288), (450, 336), (560, 352), (640, 372), (690, 379)], False)
     # sea rocks, then the heap at the near left, standing in the surf
     for col, row, y, px in [(330, 470, 27, 74), (385, 476, 25, 40), (255, 486, 22, 118), (150, 500, 19, 190),
                             (20, 505, 18, 230), (95, 545, 13.5, 180), (-30, 570, 11.5, 250), (190, 560, 12.0, 96),
@@ -314,7 +335,7 @@ if 'rocks' in ONLY:
     # the sea: whatever lies under it is not seen
     bpy.ops.mesh.primitive_plane_add(size=1200, location=(0, 560, 0))
     bpy.context.object.is_holdout = True
-    moon.rotation_euler = Vector((0.55, 0.75, 0.36)).normalized().to_track_quat('Z', 'Y').to_euler()
+    moon.rotation_euler = Vector((0.55, 1.0, 0.42)).normalized().to_track_quat('Z', 'Y').to_euler()
     sun.energy = 3.0
     bg.inputs[1].default_value = 0.22
     render('rocks')
