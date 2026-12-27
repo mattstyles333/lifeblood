@@ -176,6 +176,17 @@ int main(int argc, char **argv) {
     float then_left = -1.0f;
     uint32_t then_digits = 0;
     if (told && !read_stage(told, &stage, &then_left, &then_digits)) return 2;
+    // STAGE_THEN="left words…": a whole other STAGE with `left` seconds to go, to see the page follow it.
+    OpagentStage later = stage;
+    float later_left = -1.0f, ignored_left;
+    uint32_t ignored_digits;
+    const char *second = getenv("STAGE_THEN");
+    int skip = 0;
+    if (second) {
+        later.mark_count = 0;
+        if (sscanf(second, "%f%n", &later_left, &skip) != 1 || !read_stage(second + skip, &later, &ignored_left, &ignored_digits))
+            return 2;
+    }
     size_t size = (size_t)w * h * 4;
     uint8_t *rgba = malloc(size);
     FILE *film = getenv("FRAMES") ? fopen(argv[1], "wb") : NULL;
@@ -207,6 +218,7 @@ int main(int argc, char **argv) {
             stage.digits = then_digits;
             opagent_scene_set_stage(scene, &stage);
         }
+        if (later_left >= 0.0f && frames == (uint32_t)((seconds - later_left) * 60.0f)) opagent_scene_set_stage(scene, &later);
         if (him && tap && frames == (uint32_t)((seconds - tap_left) * 60.0f)) {
             pet.touches++;
             opagent_scene_set_pet(scene, &pet);
