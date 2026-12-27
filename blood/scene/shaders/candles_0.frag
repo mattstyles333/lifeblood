@@ -23,7 +23,7 @@ void cell(vec2 texel, vec3 weigh, float there) {
 void digit(int place, int d, vec2 q, float there) {
     if (d > 9 || there <= 0.0) return;
     int k = place * 10 + d;
-    vec2 from = vec2(float(k % 7), float(k / 7)) * CELL_SIZE;
+    vec2 from = vec2(float(k % CELL_COLS), float(k / CELL_COLS)) * CELL_SIZE;
     vec3 weigh = vec3(flicker(place, 0), flicker(place, 1), flicker(place, 2));
     cell(from + q, weigh, there);
 }
@@ -56,6 +56,13 @@ void main() {
         vec3 room = mix(night * night, dusk * dusk, day) * BG_MOST * (0.55 + 0.45 * whole);
         float there = 1.0 - smoothstep(1195.0, BG_H - 4.0, at.y);
         c = mix(ground, room * 1.15, there);
+        // the floor inside and between the figures stays dark
+        float counter = 0.0;
+        for (int i = 0; i < 4; i++) {
+            vec2 d = (at - vec2(PLACE_X[i], LENS.x)) / vec2(105.0, 215.0);
+            counter = max(counter, exp(-dot(d * d, d * d)));
+        }
+        c *= 1.0 - 0.6 * counter;
     }
 
     // ---- far off, other people's candles, out of focus
@@ -97,12 +104,13 @@ void main() {
             vec3(flicker(4, 0), flicker(4, 1), flicker(4, 2)), 1.0);
     }
 
-    // wax glows from inside: deep orange where the light is thin, pale where it is strong
+    // wax glows from inside: deep honey where the light is thin, pale where it is strong
     float cover = clamp(wax_cover, 0.0, 1.0);
     float w = wax_light.x / max(cover, 0.02);
-    vec3 wax = mix(vec3(1.0, 0.22, 0.016), vec3(1.0, 0.50, 0.11), smoothstep(0.3, 4.0, w)) * w * 0.19;
-    float fl = iron_light.x;
-    vec3 iron = mix(vec3(1.0, 0.33, 0.07), vec3(1.0, 0.55, 0.19), smoothstep(0.1, 2.0, fl)) * fl * 0.17;
+    vec3 wax = mix(vec3(1.0, 0.24, 0.012), vec3(1.0, 0.50, 0.09), smoothstep(0.2, 3.0, w)) * w * 0.34;
+    // on the iron only what is near a flame: the faint spread would fill the figures in
+    float fl = iron_light.x * iron_light.x / (iron_light.x + 0.55);
+    vec3 iron = mix(vec3(1.0, 0.33, 0.07), vec3(1.0, 0.55, 0.19), smoothstep(0.1, 2.0, fl)) * fl * 0.13;
     c = c * (1.0 - 0.6 * cover) + wax * cover + iron;
 
     // ---- the glass cups: a light for each working agent, the red one for an ask

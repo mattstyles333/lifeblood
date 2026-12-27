@@ -98,7 +98,7 @@ GLOW_DEEP = []  # per group: the emission socket of the wax
 
 def wax_material(name):
     """Wax: cream, a little glossy; `glow` (a vertex attribute) is the light that scatters through it from the flame."""
-    m = new_material(name, (0.78, 0.62, 0.40), rough=0.36)
+    m = new_material(name, (0.72, 0.47, 0.17), rough=0.34)
     t = m.node_tree
     b = t.nodes['Principled BSDF']
     b.inputs['Subsurface Weight'].default_value = 1.0
@@ -230,9 +230,12 @@ def tube(points, radii, seg, coll, mat, glow=0.0):
     return mesh_object('tube', bm, coll, mat)
 
 
+THROUGH = [19.0]        # how far down a candle its flame's light shows through
+
+
 def through(h, z):
     """The light scattering through wax at height z of a candle h tall."""
-    return math.exp(-max(h - z, 0.0) / 19.0) + 0.045 * math.exp(-max(h - z, 0.0) / 80.0)
+    return math.exp(-max(h - z, 0.0) / THROUGH[0]) + 0.045 * math.exp(-max(h - z, 0.0) / 80.0)
 
 
 def puddle(x, y, reach, coll, mat, seed, high=5.0, glow=0.0):
@@ -249,9 +252,10 @@ def puddle(x, y, reach, coll, mat, seed, high=5.0, glow=0.0):
     return mesh_object('puddle', lathe(rings, 40, (x, y, 0)), coll, mat)
 
 
-def candle(x, y, h, rad, coll, wax, seed, drips=True):
+def candle(x, y, h, rad, coll, wax, seed, lean, drips=True):
     off = Vector((seed * 2.3, seed * 0.7, seed))
-    lean = (R.uniform(-1.6, 1.6), R.uniform(-1.2, 1.2))
+    deep = R.uniform(0.5, 1.9)      # how far the flame has melted into it
+    side = R.uniform(1.5, 6.5)      # how much lower one side of the rim burnt
 
     def wob(th, z):
         return 1.0 + 0.09 * noise.noise(off + Vector((math.cos(th) * 1.4, math.sin(th) * 1.4, z / 26.0))) \
@@ -260,7 +264,7 @@ def candle(x, y, h, rad, coll, wax, seed, drips=True):
     def lip(th):
         # the rim burns lower on one side
         return h + 3.4 * noise.noise(off + Vector((math.cos(th) * 1.3, math.sin(th) * 1.3, 9))) \
-            - 2.2 * max(math.cos(th - seed), 0.0) ** 3
+            - side * max(math.cos(th - seed), 0.0) ** 3
 
     seg = 48
     rings = []
@@ -271,7 +275,7 @@ def candle(x, y, h, rad, coll, wax, seed, drips=True):
                       lambda th, t=t: t * (lip(th) - 2.0), lambda th, t=t: through(h, t * h)))
     for rr, dz, g in ((0.99, -0.6, 1.0), (0.93, 0.5, 1.15), (0.82, 0.5, 1.25), (0.72, -0.8, 1.3), (0.6, -3.6, 1.0),
                       (0.3, -5.2, 0.85), (0.08, -5.6, 0.8)):
-        rings.append((lambda th, rr=rr: rad * rr * wob(th, h), lambda th, dz=dz: lip(th) + dz, g))
+        rings.append((lambda th, rr=rr: rad * rr * wob(th, h), lambda th, dz=dz: lip(th) + (dz * deep if dz < 0 else dz), g))
     ob = mesh_object('candle', lathe(rings, seg, (x, y, 0)), coll, wax)
     for v in ob.data.vertices:
         t = min(max(v.co.z / h, 0.0), 1.0)
@@ -283,7 +287,7 @@ def candle(x, y, h, rad, coll, wax, seed, drips=True):
     bend = R.uniform(0, math.tau)
     pts = [top + Vector((math.cos(bend) * 4.0 * t * t, math.sin(bend) * 4.0 * t * t, -6.0 + 15.0 * t - 2.0 * t * t))
            for t in (0.0, 0.25, 0.5, 0.7, 0.85, 1.0)]
-    tube(pts, [1.5, 1.45, 1.35, 1.2, 1.1, 0.8], 8, coll, wick_mat)
+    tube(pts, [1.2, 1.15, 1.05, 0.95, 0.85, 0.65], 8, coll, wick_mat)
 
     if drips:
         for d in range(R.choice((1, 2, 2, 3))):
@@ -300,8 +304,8 @@ def candle(x, y, h, rad, coll, wax, seed, drips=True):
                 wide.append(1.7 + 0.5 * noise.noise(off + Vector((t * 6, d, 4))) + (1.7 if i == n - 2 else 0.0)
                             + (-0.9 if i == n - 1 else 0.0) + (0.9 if i < 2 else 0.0))
             tube(path, wide, 10, coll, wax, glow=lambda i, path=path: through(h, path[i][2]) * 0.9)
-    puddle(x + R.uniform(-5, 5), y + R.uniform(-6, 2), rad * R.uniform(1.25, 1.75), coll, wax, seed + 0.5,
-           high=R.uniform(3.5, 6.5), glow=0.1)
+    puddle(x + R.uniform(-4, 4), y + R.uniform(-5, 2), rad * R.uniform(1.15, 1.6), coll, wax, seed + 0.5,
+           high=R.uniform(2.5, 6.0), glow=0.08)
     return top
 
 
@@ -315,7 +319,7 @@ def lamp(name, at, power, colour, radius, coll):
     return link(ob, coll)
 
 
-FLAME = 190000.0  # watts: world units are pixels
+FLAME = 80000.0  # watts: world units are pixels
 
 
 # ---- the tray ----
@@ -441,7 +445,7 @@ def shoot(box, samples, world=(0, 0, 0)):
     r = scene.render
     r.border_min_x, r.border_max_x = x0 / 1080.0, (x0 + w) / 1080.0
     r.border_min_y, r.border_max_y = 1.0 - (v0 + h) / 2340.0, 1.0 - v0 / 2340.0
-    scene.cycles.samples = samples
+    scene.cycles.samples = min(samples, int(os.environ.get('CANDLES_SAMPLES', '999')))
     BG.inputs['Color'].default_value = (*world, 1)
     path = os.path.join(OUT, '_shot.exr')
     r.filepath = path
@@ -474,7 +478,7 @@ def shoot_wide(box, samples, world=(0, 0, 0)):
     cam_data.shift_y = (L.CY - 1170.0) / wide
     r.border_min_x, r.border_max_x = (x0 + pad) / wide, (x0 + pad + w) / wide
     r.border_min_y, r.border_max_y = 1.0 - (v0 + h) / 2340.0, 1.0 - v0 / 2340.0
-    scene.cycles.samples = samples
+    scene.cycles.samples = min(samples, int(os.environ.get('CANDLES_SAMPLES', '999')))
     BG.inputs['Color'].default_value = (*world, 1)
     path = os.path.join(OUT, '_shot.exr')
     r.filepath = path
@@ -508,14 +512,14 @@ LUMA = np.array((0.2126, 0.7152, 0.0722), np.float32)
 
 
 def lit_set(name, candles, box, samples=56):
-    """candles: (x, y, h, radius, group, seed, drips). The three groups' light and the wax mask."""
+    """candles: (x, y, h, radius, group, seed, lean). The three groups' light and the wax mask."""
     coll = collection(name)
     lamps = [[], [], []]
     state = R.getstate()
     R.seed(name.__hash__() if False else sum(map(ord, name)))
-    for x, y, h, rad, g, seed, drips in candles:
+    for x, y, h, rad, g, seed, lean in candles:
         R.seed(seed * 977 + int(x))
-        top = candle(x, y, h, rad, coll, WAX[g][0], seed, drips)
+        top = candle(x, y, h, rad, coll, WAX[g][0], seed, lean)
         lamps[g].append(lamp('l', top + Vector((0, -2.0, 21.0)), 0.0, (1, 1, 1), 5.0, coll))
     R.setstate(state)
     out = np.zeros((box[3], box[2], 4), np.float32)
@@ -571,26 +575,26 @@ for p, px in enumerate(L.PLACES):
     for d in range(10):
         if not want(f'd{p}_{d}'):
             continue
-        cs = []
-        for i in L.cells(d):
-            x, y, h = L.candle(i)
-            cs.append((px + x, y, h, L.CANDLE_R * (0.93 + 0.14 * L.jitter(i + 50)), L.group(i), i + 1, True))
+        cs = [(px + x, y, h, rad, g, d * 50 + i + 1, (lx, ly))
+              for i, (x, y, h, rad, lx, ly, g, _) in enumerate(L.figure(d))]
         lit_set(f'd{p}_{d}', cs, digit_box(px))
 
 def colon_box():
     u, v, _ = L.screen(L.COLON_X, 0.0, 0.0)
-    return (int(round(u)) - L.SMALL_W // 2, int(round(v)) - 170, L.SMALL_W, L.SMALL_H)
+    return (int(round(u)) - L.SMALL_W // 2, int(round(v)) - L.SMALL_UP, L.SMALL_W, L.SMALL_H)
 
 
 def small_box(x, y):
     u, v, _ = L.screen(x, y, 0.0)
-    return (int(round(u)) - L.SMALL_W // 2, int(round(v)) - 170, L.SMALL_W, L.SMALL_H)
+    return (int(round(u)) - L.SMALL_W // 2, int(round(v)) - L.SMALL_UP, L.SMALL_W, L.SMALL_H)
 
 
 for k in range(4):
     if want(f'colon{k}'):
-        lit_set(f'colon{k}', [(x, y, L.colon_high(k, i), L.CANDLE_R, i % 3, 60 + i, True)
+        THROUGH[0] = 46.0
+        lit_set(f'colon{k}', [(x, y, L.colon_high(k, i), 11.5, i % 3, 60 + i, (0.0, 0.0))
                               for i, (x, y) in enumerate(L.COLON)], colon_box())
+        THROUGH[0] = 19.0
 
 
 def glass_material(name, tint):

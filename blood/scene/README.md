@@ -159,15 +159,17 @@ at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
 ## Candles
 
 `candles.blood`, kind 19, wire `candles`, not ready yet: the time in wax candles on an iron tray. Only the candles of the
-figure stand lit, each figure a 5 x 7 face; the colon is two pairs. `tools/candles_scene.py` path traces the tray and each
-digit of each place with the light of three groups of flames kept apart; `shaders/candles_0.frag` weighs them as the
-flames flicker, and `candles_1` draws every flame, its mirror in the iron and the smoke of one gone out. A minute watched
-coming is shown as a change (1.2 s); any other time simply stands there. A glass lamp at the back burns for each working
-agent, one red lamp for an ask, the colon's candles are as tall as the battery is full. Wind and music move
-the flames; rain is left out, as the tray stands indoors.
+figure stand lit, set close along curved strokes (`tools/candles_layout.py`: the strokes, and each candle's height,
+stoutness and lean); the colon is two pairs. `tools/candles_scene.py` path traces the tray and each digit of each place
+with the light of three groups of flames kept apart; `shaders/candles_0.frag` weighs them as the flames flicker and keeps
+the floor inside the figures dark, and `candles_1` draws every flame, its mirror in the iron (only where no candle stands
+before it) and a wisp from one candle in three gone out. A minute watched coming is shown as a change (1.2 s): the old
+figure goes out, then the new one catches; any other time simply stands there. A glass lamp at the back burns for each
+working agent, one red lamp for an ask, the colon's candles burn down with the battery (four heights: full, two thirds,
+a third, a stump). Wind and music move the flames; rain is left out, as the tray stands indoors.
 
-Bake and pack: `blender -b --factory-startup -t 24 -P tools/candles_scene.py -- OUT`, then
-`python3 -P tools/candles_pack.py OUT` and `tools/shaders.sh candles`.
+Bake and pack: `blender -b --factory-startup -t 32 -P tools/candles_scene.py -- OUT`, then
+`python3 -P tools/candles_pack.py OUT` and `tools/shaders.sh candles`. `CANDLES_SAMPLES=14` bakes a quick rough one.
 
 ## How to add a theme
 

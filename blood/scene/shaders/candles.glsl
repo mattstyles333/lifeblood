@@ -15,8 +15,11 @@ float wander(float x) {
 
 float seconds() { return f.own[0].w > 0.5 ? 3.0 : f.own[1].z; }
 
-// Which of the colon's four heights the battery asks for.
-int colon_step() { return int(clamp(f.own[4].z, 0.0, 1.0) * 3.0 + 0.5); }
+// Which of the colon's four heights the battery asks for: full, two thirds, a third, a stump.
+int colon_step() {
+    float b = f.own[4].z;
+    return b > 0.7 ? 3 : b > 0.4 ? 2 : b > 0.2 ? 1 : 0;
+}
 
 // How bright group g of place p burns: irregular, and no two in step.
 float flicker(int p, int g) {
@@ -27,10 +30,10 @@ float flicker(int p, int g) {
         + gust * 0.22 * (wander(t * 11.0 + seed) - 0.55);
 }
 
-// How much of the figure before and of the figure now is there, `since` seconds into a change.
+// How much light of the figure before and of the figure now is there, `since` seconds into a change: the old one
+// goes out, and only then the new one catches.
 vec2 handover(float since) {
-    float k = smoothstep(0.22, 0.95, since);
-    return vec2(1.0 - k, k);
+    return vec2(1.0 - smoothstep(0.08, 0.50, since), smoothstep(0.60, 1.15, since));
 }
 
 vec3 encode(vec3 c) {
