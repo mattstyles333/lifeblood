@@ -111,3 +111,8 @@ materials, path traced in Blender (`tools/filings_scene.py`, `tools/filings_layo
 - Tray, candles, wax, glass lamps: our own geometry and procedural materials, `tools/candles_*.py`; flames drawn in our
   own shader. No outside textures, models or pictures.
 - Reference photos of real candles for judging only, not shipped or committed.
+
+## Honeycomb
+- Comb, honey, drip, bees and drawer plates: our own geometry and procedural materials, path traced in Blender
+  (`tools/hive_*.py`, `../app/tools/drawer_plates_themes.py`). No outside textures, models or pictures.
+- Reference photos of real comb and bees for judging only, not shipped or committed.
