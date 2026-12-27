@@ -45,6 +45,7 @@ typedef struct Govern {
     bool rose;                  // the last step was up
     // What is reported: numbers only.
     uint32_t rest_ns, move_ns, shown_permille, first_ms, steps;
+    uint64_t drawn, spent_ns;   // pictures made and GPU time taken, since create
 } Govern;
 
 typedef struct Wishes {
@@ -546,7 +547,8 @@ static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, bool missed, uint
     uint32_t *mean = now_ns - s->moved_ns < SETTLED_NS ? &g->move_ns : &g->rest_ns;
     const uint32_t took = ns < 1000000000ull ? (uint32_t)ns : 1000000000u;
     *mean = *mean ? (uint32_t)((int64_t)*mean + ((int64_t)took - (int64_t)*mean) / 16) : took;
-    if (!governed(s) || s->world.state.calm) return;
+    g->spent_ns += took;
+    if (!governed(s) || s->world.state.calm || !s->fps) return; // running down to a rest says nothing of the scale
     const float scale = g->scale > 0.0f ? g->scale : SCALE_MOST;
     if (scale != s->scale) return; // a step is waiting for a still moment
     if (g->pace != s->fps) { // a stretch is at one frame limit
@@ -716,7 +718,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     // A vsync or more past its time, at the same limit as the picture before. Not half a frame exactly: at 60 on a
     // 120 Hz screen one missed vsync is 25 ms, on the line.
     const uint64_t gap = now_ns - s->drew_ns;
-    const bool missed = s->drew_ns && s->drew_fps == s->fps && now_ns > s->drew_ns && gap < AWAY_NS
+    const bool missed = s->fps && s->drew_ns && s->drew_fps == s->fps && now_ns > s->drew_ns && gap < AWAY_NS
         && gap > 1400000000ull / (s->fps ? s->fps : 60);
     s->drew_ns = now_ns;
     s->drew_fps = s->fps;
@@ -728,6 +730,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         s->asked_ns = 0;
     }
     s->stats.frames++;
+    s->govern[kind].drawn++;
     // A kind that has just become whole is written out now: the app may be gone before anything is built ahead.
     if (s->gpu.built && !s->offscreen && gpu_cache_save(&s->gpu)) s->gpu.built = false;
     // Nothing follows a still, so what it can do without goes at once.
@@ -890,7 +893,7 @@ void scene_host_set_quality(OpagentScene *s, float render_scale, uint32_t fps) {
     if (s == NULL) return;
     pthread_mutex_lock(&s->wishes.lock);
     s->wishes.scale = render_scale >= 0.25f ? (render_scale < 1.0f ? render_scale : 1.0f) : 0.25f; // NaN: 0.25
-    s->wishes.fps = fps >= 90 ? 120 : fps >= 45 ? 60 : 30;
+    s->wishes.fps = fps >= 90 ? 120 : fps >= 45 ? 60 : fps >= 25 ? 30 : fps >= 18 ? 20 : fps ? 15 : 0; // 0: come to rest
     pthread_mutex_unlock(&s->wishes.lock);
 }
 
@@ -1071,13 +1074,20 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
 }
 
 // One number about one kind, for the smoothness report: 0 GPU µs at rest, 1 the same while moving, 2 render scale in
-// thousandths, 3 ms to the first picture, 4 how often the scale stepped. 0 for what has not been seen.
+// thousandths, 3 ms to the first picture, 4 how often the scale stepped, 5 pictures made, 6 GPU ms spent on them. 7 is
+// the frames a second the look on show needs, whatever `kind`. 0 for what has not been seen.
 uint64_t scene_host_figure(OpagentScene *s, uint32_t kind, uint32_t which) {
     if (s == NULL || kind >= SCENE_KINDS) return 0;
     enter(s);
     const Govern *g = &s->govern[kind];
-    const uint32_t all[] = { g->rest_ns / 1000, g->move_ns / 1000, g->shown_permille, g->first_ms, g->steps };
-    const uint64_t answer = which < sizeof(all) / sizeof(all[0]) ? all[which] : 0;
+    const uint64_t all[] = { g->rest_ns / 1000, g->move_ns / 1000, g->shown_permille, g->first_ms, g->steps, g->drawn,
+        g->spent_ns / 1000000 };
+    uint64_t answer = which < sizeof(all) / sizeof(all[0]) ? all[which] : 0;
+    if (which == 7) {
+        answer = scene_world_pace(&s->world);
+        // The pet breathes and blinks on any look: too slow and it shows. Asleep he hardly moves.
+        if (s->has_pet && s->pet.shown && s->pet.state != 1u && answer < 20) answer = 20;
+    }
     pthread_mutex_unlock(&s->lock);
     return answer;
 }

@@ -153,16 +153,17 @@ void next_set_panels(const float *values, uint64_t count) {
     wake_with(values, count);
 }
 
-// The stage as `find_stage` (stage.blood) lays it out: 14 numbers, then six for each mark.
+// The stage as `find_stage` (stage.blood) lays it out: 16 numbers, then six for each mark.
 void next_set_stage(const float *v, uint64_t count) {
-    if (count != 14 + STAGE_MARKS * 6) return;
+    if (count != 16 + STAGE_MARKS * 6) return;
     OpagentStage s = {
         .clock_x = v[0], .clock_y = v[1], .clock_w = v[2], .clock_h = v[3], .digits = (uint32_t)v[4],
         .home = v[5], .sessions = v[6], .sheet = v[7], .other = v[8], .text = v[9], .needs = (uint32_t)v[10],
         .mark_count = (uint32_t)v[11], .weather = (uint32_t)v[12], .night = (uint32_t)v[13],
+        .charge = v[14], .charging = (uint32_t)v[15],
     };
     for (uint32_t i = 0; i < STAGE_MARKS; i++) {
-        const float *m = v + 14 + i * 6;
+        const float *m = v + 16 + i * 6;
         s.marks[i] = (OpagentMark){ m[0], m[1], m[2], m[3], (uint32_t)m[5], m[4] };
     }
     float panels[MOST_PANELS * EACH];
@@ -228,7 +229,7 @@ static void scene_state(JNIEnv *env, jclass type, jlong handle, jfloat day, jflo
 static void scene_kind(JNIEnv *env, jclass type, jlong handle, jint next) {
     (void)env, (void)type;
     // An older scene knows two kinds.
-    if (next < 0 || next > (set_panels ? (jint)SCENE_VOYAGE : (jint)SCENE_SIGNAL)) return;
+    if (next < 0 || next > (set_panels ? (jint)SCENE_KINDS - 1 : (jint)SCENE_SIGNAL)) return;
     pthread_mutex_lock(&lock);
     const bool other = atomic_exchange(&kind, (uint32_t)next) != (uint32_t)next;
     if (showing == scene_of(handle) && told) {
@@ -352,7 +353,7 @@ static void scene_touch(JNIEnv *env, jclass type, jlong handle, jfloat x, jfloat
 
 static void scene_quality(JNIEnv *env, jclass type, jlong handle, jfloat scale, jint fps) {
     (void)env, (void)type;
-    scene_target_ns = fps > 0 ? 1000000000ull / (uint64_t)fps : 0;
+    scene_target_ns = 1000000000ull / (uint64_t)(fps > 0 ? fps : 30); // 0: coming to rest, at 30
     api.set_quality(scene_of(handle), scale, (uint32_t)fps);
 }
 

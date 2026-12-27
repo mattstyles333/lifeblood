@@ -49,7 +49,7 @@ pub struct Frame {
     scened: bool = true
     /// What the stages were last told (stage.blood), the nodes that are marks in the tree of `stage_scanned`, and the
     /// node the time stands in.
-    staged: [f32; 86] = [0.0; 86]
+    staged: [f32; 88] = [0.0; 88]
     told_stage: bool = false
     marked: Vec<Mark> = []
     timed: ui.Id = ui.NO_KEY
@@ -199,7 +199,7 @@ impl ui.App<Msg> for Frame {
         let bare = f.open[Layer.Onboarding.rank()] || f.open[Layer.Handover.rank()]
         v.stack("frame", ui.Box { w: .Fill, h: .Fill, style: clip }) { mut v =>
             // A stage look stands on its own plain ground until its scene's picture is there, and without one.
-            if !(c.model.look.scene && f.pictured == c.model.look.theme) && (theme_of(c.model.look.theme) is .Strand | .Cast | .World | .Voyage) {
+            if !(c.model.look.scene && f.pictured == c.model.look.theme) && !(kit.theme_info(theme_of(c.model.look.theme)).stage is .Plain) {
                 v.rect("plain", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(c.look.ground), transition: .Snap }) })
                 v.decorative()
             }
@@ -1086,13 +1086,13 @@ pub fn Frame.page_action(mut f: Frame, mut w: ui.Scene<Msg>, id: ui.Id, name: st
     true
 }
 
+/// The theme stored under `wire`; Signal for a name nobody knows.
 pub fn theme_of(wire: str) -> kit.Theme {
-    if wire == "land" { .Land } else if wire == "glass" { .Glass } else if wire == "strand" { .Strand } else if wire == "cast" { .Cast } else if wire == "world" { .World } else if wire == "voyage" { .Voyage } else { .Signal }
+    for r in kit.THEMES { if r.wire == wire { return r.theme } }
+    .Signal
 }
 
-pub fn theme_wire(theme: kit.Theme) -> str {
-    match theme { .Signal => "signal", .Land => "land", .Glass => "glass", .Strand => "strand", .Cast => "cast", .World => "world", .Voyage => "voyage" }
-}
+pub fn theme_wire(theme: kit.Theme) -> str { kit.theme_info(theme).wire }
 
 /// The empty home page, with nothing over it. The unseen button over a clock that is off is empty ground too.
 pub fn Frame.bare_home(f: Frame) -> bool {
@@ -1394,7 +1394,7 @@ pub fn Frame.warm_set(f: Frame) -> u32 {
     let (themes, count) = f.warm_themes()
     let set: u32 = 0
     for i in 0..count {
-        set = set | match themes[i] { .Signal => 1u32, .Land => 2u32, .Glass => 4u32, .Strand => 8u32, .Cast => 16u32, .World => 32u32, .Voyage => 64u32 }
+        set = set | (1u32 << kit.theme_info(themes[i]).kind)
     }
     set
 }

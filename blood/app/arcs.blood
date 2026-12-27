@@ -184,7 +184,7 @@ priv fn rims(c: next.Ctx, mut v: ui.View<next.apps.Msg>, top: f32) {
             let across = if r > words { std.f32.sqrt(r * r - words * words) } else { 0.0 }
             let from = if r > words && o.x - across < 170.0 { 3.1416 + std.f32.atan2(words, across) } else { a0 }
             // The inner edge is lit warm from below, as the thumb's end of the wheel.
-            let warm = i == 0 && !(look.stage is .Plain) && !(look.stage is .Voyage)
+            let warm = i == 0 && !(look.stage is .Plain | .Voyage | .Place)
             let lit = if warm { look.accent } else { ink }
             // One that stops short goes out in the dark, not at a cut end.
             if from != a0 {
@@ -195,7 +195,7 @@ priv fn rims(c: next.Ctx, mut v: ui.View<next.apps.Msg>, top: f32) {
             }
             match look.stage {
                 // A pane of glass: a thin bright edge, brightest where the light falls on it, and a faint body under it.
-                .Cast | .Plain => {
+                .Cast | .Plain | .Place => {
                     k.arc(at, r - 7.0, from, a1, ui.canvas.StrokeStyle { width: 13.0, ink: lit.with_alpha(if warm { 0.10 } else { 0.022 }) })
                     k.arc(at, r - 2.0, from, a1, ui.canvas.StrokeStyle { width: 3.5, ink: lit.with_alpha(if warm { 0.20 } else { 0.06 }) })
                     k.arc(at, r, from, a1, ui.canvas.StrokeStyle { width: 1.0, ink: lit.with_alpha(if warm { 0.75 } else { 0.22 }) })

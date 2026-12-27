@@ -164,6 +164,12 @@ pub fn Frame.pet_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
                 top = next.home_world.pet_top(f.c, tall)
                 always = true
             }
+            // A place theme's row says where they stand and how small.
+            .Place => {
+                tall = f.c.look.at.pet_size * PET_TALL * f.c.height
+                top = f.c.look.at.pet_feet * f.c.height - tall
+                limit = foot.y
+            }
             _ => {}
         }
 
