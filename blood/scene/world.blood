@@ -374,13 +374,16 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     1
 }
 
+/// Something waits for the owner. Only the stage looks are told when it has been answered (`STRAND` and after).
+priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs != 0 }
+
 /// The frames a second this look needs for its own motion, when no hand is on it and nothing has just happened: the
 /// slowest at which it looks the same.
 @export("scene_world_pace")
 pub fn world_pace(w: World) -> u32 {
     let a = w.air
     // Falling drops, music and a waiting ask are quick enough to need it all.
-    if a.rain > 0.02 || a.snow > 0.02 || a.play > 0.02 || a.wind > 0.3 || w.boards.told.needs != 0 || w.hand.from != NONE {
+    if a.rain > 0.02 || a.snow > 0.02 || a.play > 0.02 || a.wind > 0.3 || asked(w) || w.hand.from != NONE {
         return 30
     }
     match w.state.kind {
@@ -403,7 +406,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         return DRAW
     }
     go_on(mut w)
-    let stopping = fps == 0 && w.boards.told.needs == 0 && w.hand.from == NONE
+    let stopping = fps == 0 && !asked(w) && w.hand.from == NONE
     let rate = if fps == 0 { WINDING } else { fps }
     let period: u64 = 1_000_000_000 / std.num.clamp(rate, 1, 240).to_u64()
     if stopping && w.started != 0 && w.stale == 0 && w.tempo <= 0.0 { return REST }

@@ -154,6 +154,7 @@ class SceneLoop(
     private var sentFps = 0
     private var voted = 0f
     private var scheduled = false
+    private var later = false
 
     // How the frames are running.
     private var lastNs = 0L
@@ -686,7 +687,11 @@ class SceneLoop(
 
     private fun ask(delayMs: Long = 0) {
         deafen()
-        if (scheduled || !canDraw()) return
+        if (!canDraw()) return
+        // A frame for now can't wait behind one posted for later: a touch never sits out a slow pace.
+        if (scheduled && (delayMs > 0 || !later)) return
+        if (scheduled) Choreographer.getInstance().removeFrameCallback(frame)
+        later = delayMs > 0
         scheduled = true
         Choreographer.getInstance().postFrameCallbackDelayed(frame, delayMs.coerceAtLeast(0))
     }
