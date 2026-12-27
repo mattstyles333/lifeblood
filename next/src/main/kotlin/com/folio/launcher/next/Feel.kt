@@ -46,6 +46,8 @@ private val MATERIALS = mapOf(
     // A bench instrument's relay: a small dry click and the contact settling after it.
     // Old iron and warm wax: a soft, short knock with almost nothing after it.
     "candles" to Material(TICK, LOW, Hit(TICK, 0.25f, 18), 0.6f, 70),
+    // A cabin's window blind: a small dry click and the soft stop after it.
+    "city" to Material(TICK, CLICK, Hit(LOW, 0.3f, 40), 0.7f, 90),
     "nixie" to Material(TICK, CLICK, Hit(LOW, 0.5f, 28), 0.85f, 70),
     // Ice: hard and short, a glassy tick that rings once, right away.
     "ice" to Material(TICK, CLICK, Hit(TICK, 0.45f, 9), 0.85f, 60),

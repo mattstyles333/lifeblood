@@ -405,6 +405,65 @@ def candles(m, layers):
                 ob.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 3.0) * m.U)
                 layers[k].append(ob)
 
+def city(m, layers):
+    """The cabin window: a dark scratched pane in a frame of worn aluminium with its rivets, the city's lamps behind."""
+    pane = m.principled("pane", base=(0.004, 0.005, 0.007), rough=0.07, coat=0.5)
+    alu = m.principled("alu", base=(0.42, 0.40, 0.37), rough=0.38, metal=1.0)
+    scratch = m.principled("scratch", base=(0.20, 0.20, 0.20), rough=0.5)
+    lamps = [m.principled(f"lamp{i}", base=(0.01, 0.006, 0.002), emit=c, strength=e)
+             for i, (c, e) in enumerate([((1.0, 0.46, 0.08), 1.1), ((1.0, 0.64, 0.24), 1.8), ((0.85, 0.90, 1.0), 0.8)])]
+    n, links = m.nodes_of(alu)
+    geo = n.new("ShaderNodeNewGeometry")
+    noise = n.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 24.0
+    noise.inputs["Detail"].default_value = 9.0
+    noise.inputs["Roughness"].default_value = 0.75
+    links.new(geo.outputs["Position"], noise.inputs["Vector"])
+    bump = n.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.9
+    bump.inputs["Distance"].default_value = 0.035
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], n["Principled BSDF"].inputs["Normal"])
+
+    def worn(a, _r):
+        return 0.45 * math.sin(a * 37.0 + 2.0) * math.sin(a * 11.0) + 0.25 * math.sin(a * 151.0)
+
+    def flat(name, r, deg, long_, wide, z, mat, layer):
+        """A short stroke on a face, at radius r, `long_` points long."""
+        span = math.degrees(long_ / r)
+        layer.append(m.revolve(name, [(r - wide, z), (r, z), (r, z + 0.25), (r - wide, z + 0.25)], z, mat, a0=deg, a1=deg + span, steps=3))
+
+    zt = heights()
+    rng = random.Random(20)
+    for k in range(4):
+        layers[k].append(m.revolve(f"pane{k}", m.slab(RADII[k], zt[k], 14.0, 3.0, dome=1.4, dome_wide=40.0), zt[k], pane, steps=1400))
+        layers[k].append(m.revolve(f"frame{k}", m.slab(RADII[k], zt[k] + 3.0, 6.0, 2.8, inner=RADII[k] - 12.0, dome_wide=0.0),
+                                   zt[k] + 3.0, alu, steps=1400, wave=worn))
+        # The seal between the frame and the pane: a second, finer lip.
+        ring(m, layers[k], RADII[k] - 16.0, zt[k] + 0.9, 1.6, 1.2, alu, round_=0.6)
+        for i in range(7):
+            a = math.radians(93.0 + 13.0 * i + 3.0 * k)
+            r = RADII[k] - 6.0
+            head = m.revolve(f"rivet{k}_{i}", [(0.0, 0.0), (3.6, 0.0), (3.0, 1.6), (1.6, 2.3), (0.0, 2.5)], zt[k] + 2.8, alu, a0=0.0, a1=360.0, steps=24)
+            head.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 2.8) * m.U)
+            layers[k].append(head)
+        inner = RADII[k - 1] if k else 70.0
+        # Lamps below the glass, gathered along a few streets.
+        for street in range(5):
+            at, out = rng.uniform(95.0, 175.0), rng.uniform(inner + 16.0, RADII[k] - 30.0)
+            turn = rng.uniform(-0.5, 0.5)
+            for i in range(16):
+                a = math.radians(at + i * 0.9 * 320.0 / RADII[k])
+                r = min(max(out + turn * i * 5.0 + rng.uniform(-2.0, 2.0), inner + 12.0), RADII[k] - 22.0)
+                size = rng.uniform(0.6, 1.5)
+                dot = m.revolve(f"lamp{k}_{street}_{i}", [(0.0, 0.0), (size, 0.0), (0.0, 0.4)], zt[k] + 1.6, lamps[rng.choice((0, 0, 0, 1, 2))], a0=0.0, a1=360.0, steps=8)
+                dot.location = (r * math.cos(a) * m.U, r * math.sin(a) * m.U, (zt[k] + 1.6) * m.U)
+                layers[k].append(dot)
+        # Hair scratches, nearly all one way, as a pane is wiped.
+        for i in range(60):
+            flat(f"scratch{k}_{i}", rng.uniform(inner + 10.0, RADII[k] - 22.0), rng.uniform(92.0, 176.0), rng.uniform(3.0, 22.0), rng.uniform(0.15, 0.35), zt[k] + 1.7, scratch, layers[k])
+
+
 def nixie(m, layers):
     """The instrument's own case: plates of black crackle paint in worn aluminium rims, with a few slotted screws."""
     paint = m.principled("crackle", base=(0.007, 0.006, 0.0055), rough=0.42)
@@ -607,6 +666,10 @@ THEMES = {
                                             (163, 31, 8, 9, (1.0, 0.52, 0.14), 20, True), (105, 50, 30, 16, (1.0, 0.60, 0.30), 1.8, False),
                                             (135, 80, 60, 10, (0.80, 0.82, 0.92), 0.3, False), (135, -30, 55, 10, (1.0, 0.50, 0.14), 1.2, False)],
                 "gleam": (255, 196, 112)},
+    "city": {"build": city, "lights": [(137, 40, 34, 14, (1.0, 0.78, 0.52), 5.0, False), (139, 33, 9, 8, (1.0, 0.80, 0.55), 32, True),
+                                       (105, 52, 30, 16, (0.62, 0.74, 1.0), 2.2, False), (163, 31, 8, 9, (0.70, 0.80, 1.0), 18, True),
+                                       (135, 80, 60, 10, (0.80, 0.84, 0.95), 0.4, False), (135, -30, 55, 10, (1.0, 0.66, 0.30), 1.0, False)],
+             "gleam": (255, 224, 180)},
     "nixie": {"build": nixie, "lights": [(137, 40, 34, 12, (1.0, 0.84, 0.66), 5.0, False), (139, 33, 10, 8, (1.0, 0.80, 0.58), 34, True),
                                          (163, 31, 8, 9, (1.0, 0.48, 0.10), 40, True), (105, 50, 30, 16, (1.0, 0.72, 0.45), 1.8, False),
                                          (135, 80, 60, 10, (0.82, 0.84, 0.90), 0.4, False), (135, -30, 55, 10, (1.0, 0.56, 0.20), 1.2, False)],
@@ -642,6 +705,7 @@ for name, own in {"strand": {"band": 13.0, "face": 0.06, "hub": 0.1}, "world": {
                   "filings": {"face": 0.34, "band": 20.0, "dim": 0.6, "hub": 0.3},
                   "web": {"face": 0.34, "band": 24.0, "dim": 0.6, "hub": 0.3},
                   "candles": {"face": 0.36, "band": 20.0, "dim": 0.34, "hub": 0.3},
+                  "city": {"face": 0.5, "band": 20.0, "dim": 0.5, "hub": 0.4},
                   "nixie": {"face": 0.34, "band": 14.0, "dim": 0.55, "hub": 0.3},
                   "ice": {"face": 0.30, "band": 30.0, "dim": 0.5, "hub": 0.3},
                   "jungle": {"face": 0.3, "band": 15.0, "dim": 0.6, "hub": 0.3},
