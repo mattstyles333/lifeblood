@@ -568,6 +568,7 @@ priv fn App.read_action(mut app: App, ev: ui.engine.HostEvent, data: [u8]) {
 priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Host, ui.WindowHost } {
     // Timers run in here. A hold fires only while its button is still the one pressed.
     app.frame.c.pressed = app.surface.inner.window.pressed()
+    hold_unseen(mut app.surface.inner.window, app.frame.finger.mode != .Idle)
     ui.android.route(mut app.surface.inner.window, mut app.frame, ev)
     app.frame.c.now_ns = std.num.max<u64>(app.frame.c.now_ns, app.surface.inner.window.now_ns)
     app.frame.finger_tick(ev.t_ns)
@@ -616,6 +617,8 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     if app.frame.find_panels(app.surface.inner.window) { Host.set_panels(app.frame.panels[0..app.frame.told_panels]) }
     if app.frame.find_stage(app.surface.inner.window) { Host.set_stage(app.frame.staged[0..88]) }
     if app.field() is .Some((_, id)) { let _ = app.surface.overlay(id) }
+    // After the last layout: what it put out of sight stops asking for frames.
+    hold_unseen(mut app.surface.inner.window, app.frame.finger.mode != .Idle)
     app.surface.show(handle)
     app.frame.tell_drawn(app.surface.inner.window)
     // A press means what was on screen; with Search not drawn there is nothing of it to press.
