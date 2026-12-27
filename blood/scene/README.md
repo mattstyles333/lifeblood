@@ -145,11 +145,13 @@ pictures made off the phone (`tools/ice_figures.py`, `tools/ice_cracks.py`, `too
 `nixie.blood`, kind 16: the time in four Nixie tubes on an old bench instrument, not ready yet. Each tube holds ten wire
 cathodes, each at its own depth, drawn from their distances (`host/digits_nixie.h`, `tools/nixie_digits.py`); the lit one
 glows and lights the mesh, glass, wires and metal about it. A new minute lets the old figure die as the new one strikes;
-a new hour runs through all ten in 1.5 s, but not from 22:00 to 07:00. Amber lamps are agents (up to five), the red jewel
+a new hour runs through all ten in 1.5 s, but not from 22:00 to 07:00. Only the next minute, seen as it
+comes by a scene that has been drawing for 1.5 s with Home up, is shown as a change: on opening, a return, a rest, a
+theme switch or a jump in time the right time stands there at once. Amber lamps are agents (up to five), the red jewel
 is an ask, the meter is the battery and trembles on the charger. Music makes the neon breathe, rain leaves drops on the
 glass, tilt and page drags shift the layers. The instrument and tubes are path traced off the phone
 (`tools/nixie_scene.py`, `tools/nixie_pack.py`, `host/nixie_art.bin`, `tools/nixie_layout.py` for the places). It rests
-at 15 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
+at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
 
 ## How to add a theme
 

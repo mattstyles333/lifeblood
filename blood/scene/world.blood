@@ -32,6 +32,8 @@ priv const FRAME_ROOM: u64 = 1024
 /// Speed of the flight, world units a second.
 priv const SPEED: f32 = 2.4
 /// After a pause or a stall the world carries on; it doesn't jump.
+/// A gap between two frames longer than this means the scene stood still.
+priv const BREAK: f32 = 0.5
 priv const LONGEST_STEP: f32 = 0.1
 /// Seconds to come to a rest, and to get going again.
 priv const WIND_DOWN: f32 = 2.0
@@ -415,6 +417,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.last_ns = now_ns
         w.due_ns = now_ns + period
         w.stale = 1
+        w.nixie.wake()
         return DRAW
     }
     if now_ns < w.last_ns {
@@ -429,6 +432,8 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     w.last_ns = now_ns
     // By a frame's time at most: after a rest `dt` is the whole rest.
     let turn = std.num.min(dt, 0.05)
+    // A scene that stood still doesn't show the time changing.
+    if dt > BREAK { w.nixie.wake() }
     w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
     if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
     let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)

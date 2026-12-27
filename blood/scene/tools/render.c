@@ -11,6 +11,7 @@
 // STAGE is what the interface tells the stages (KIND=3 Strand, 4 Cast, 5 Workshop, 6 Voyage), as words apart:
 //   clock=x,y,w,h digits=0941 views=home,sessions,sheet,other text=1.3 needs=1 weather=2 night=1 charge=0.6 charging=1 mark=kind,x,y,w,h[,weight]
 // with `mark` once for each, and `then=seconds,digits` to change the minute that long before the end.
+// REST=seconds,HHMM hides the scene that long before the end, lets an hour pass and shows it again at that time.
 // AMBIENCE=rain,snow,cloud,fog,sun,wind[,playing,rrggbb,indoors] is the weather and the music (`OpagentAmbience`).
 // PANELS=x,y,w,h,corner,strength puts a panel over it, and more after spaces.
 #include <stdio.h>
@@ -219,6 +220,16 @@ int main(int argc, char **argv) {
         if (touch && frames == (uint32_t)((seconds - touch_left) * 60.0f)) opagent_scene_touch(scene, touch_x, touch_y);
         if (then_left >= 0.0f && frames == (uint32_t)((seconds - then_left) * 60.0f)) {
             stage.digits = then_digits;
+            opagent_scene_set_stage(scene, &stage);
+        }
+        float rest_left;
+        char rest_digits[8];
+        if (getenv("REST") && sscanf(getenv("REST"), "%f,%7s", &rest_left, rest_digits) == 2
+            && frames == (uint32_t)((seconds - rest_left) * 60.0f)) {
+            opagent_scene_pause(scene);
+            now += 3600000000000ull;
+            opagent_scene_resume(scene);
+            stage.digits = digits_of(rest_digits);
             opagent_scene_set_stage(scene, &stage);
         }
         if (later_left >= 0.0f && frames == (uint32_t)((seconds - later_left) * 60.0f)) opagent_scene_set_stage(scene, &later);

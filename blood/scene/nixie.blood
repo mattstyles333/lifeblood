@@ -8,6 +8,9 @@ namespace scene
 
 /// Seconds the run through all ten figures takes, once an hour, against cathode poisoning.
 priv const RUN: f32 = 1.5
+/// Seconds of drawing without a break before a change of minute may be shown as one: a time that arrives just after
+/// opening or waking is the right time, not a new minute.
+priv const AWAKE: f32 = 1.5
 /// The meter's needle to each side of upright, radians.
 priv const SWING: f32 = 0.803
 
@@ -22,22 +25,50 @@ struct Nixie {
     /// How a page swipe turns the view, and where the pager was.
     turn: f32
     page: f32
+    /// Seconds drawn without a break; 0 after opening, a rest, a return or a change of look.
+    awake: f32
 }
 
-fn Nixie.new() -> Nixie { Nixie { now: 0xffffffffu32, before: 0xffffffffu32, since: 10.0, run: 0, turn: 0.0, page: 0.0 } }
+fn Nixie.new() -> Nixie { Nixie { now: 0xffffffffu32, before: 0xffffffffu32, since: 10.0, run: 0, turn: 0.0, page: 0.0, awake: 0.0 } }
+
+/// The scene stopped drawing, or is about to start.
+fn Nixie.wake(mut n: Nixie) {
+    n.awake = 0.0
+    n.since = 10.0
+}
+
+/// Minutes since midnight (or twelve) of 0xHHMM, 0xF for no first figure; `None` while there is no time.
+priv fn nixie_minutes(digits: u32) -> Option<u32> {
+    let tens = (digits >> 12) & 15
+    let ones = (digits >> 8) & 15
+    let ten = (digits >> 4) & 15
+    let one = digits & 15
+    if (digits >> 16) != 0 || (tens > 2 && tens != 15) || ones > 9 || ten > 5 || one > 9 { return .None }
+    .Some(((if tens == 15 { 0u32 } else { tens }) * 10 + ones) * 60 + ten * 10 + one)
+}
+
+/// Whether `now` is the minute right after `before`, on a clock of 24 hours or of 12.
+priv fn nixie_follows(before: u32, now: u32) -> bool {
+    let .Some(a) = nixie_minutes(before) else { return false }
+    let .Some(b) = nixie_minutes(now) else { return false }
+    b == (a + 1) % 1440 || (a == 12 * 60 + 59 && b == 60)
+}
 
 fn Nixie.advance(mut n: Nixie, state: State, b: Boards, dt: f32) {
     n.turn = std.num.clamp(n.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - n.page), -1.0, 1.0)
     n.page = state.page
     n.since = std.num.min(n.since + dt, 10.0)
+    let awake = n.awake >= AWAKE
+    n.awake = std.num.min(n.awake + dt, 10.0)
     if b.digits == n.now { return }
-    let first = n.now == 0xffffffffu32
+    // Only the next minute, watched as it comes, is a change. Any other time simply stands there.
+    let next = awake && state.calm == 0 && b.views[0].x > 0.99 && nixie_follows(n.now, b.digits)
     let hour = state.time_of_day * 24.0
-    // The run is kept out of the quiet hours, 22:00 to 07:00.
-    n.run = if !first && (b.digits >> 8) != (n.now >> 8) && hour >= 7.0 && hour < 22.0 { 1 } else { 0 }
-    n.before = if first { b.digits } else { n.now }
+    // The run is for a new hour, outside the quiet hours, 22:00 to 07:00.
+    n.run = if next && (b.digits & 0xff) == 0 && hour >= 7.01 && hour < 21.99 { 1 } else { 0 }
+    n.before = if next { n.now } else { b.digits }
     n.now = b.digits
-    n.since = if first { 10.0 } else { 0.0 }
+    n.since = if next { 0.0 } else { 10.0 }
 }
 
 /// The still picture for calm, and the state to be shown again from.
@@ -102,7 +133,14 @@ fn Nixie.frame(n: Nixie, state: State, b: Boards, pet: Actor, mut out: StageFram
     let lean_x = std.num.clamp(n.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
     out.own[1] = V4 { x: lean_x, y: lean_y, z: 0.0, w: t }
-    for i in 0..4u64 { out.own[2 + i] = nixie_tube(n, i.to_u32(), calm) }
+    // Before the first step of a waking scene nothing here has heard the time: it is the interface's, as it stands.
+    let asleep = n.awake <= 0.0
+    for i in 0..4u64 {
+        out.own[2 + i] = if asleep {
+            let now = nixie_figure(b.told.digits, i.to_u32())
+            V4 { x: now.to_f32(), y: if now > 9 { 0.0 } else { 1.0 }, z: 15.0, w: 0.0 }
+        } else { nixie_tube(n, i.to_u32(), calm) }
+    }
     // The needle reads the battery, lies at the left while that isn't known, and trembles on the charger.
     let level = std.num.clamp(b.power[0].x, 0.0, 1.0)
     let tremble: f32 = if calm { 0.0 } else {

@@ -142,7 +142,7 @@ fn theme_pace(w: World) -> u32 {
         // Snow dust, bubbles rising from below: slow things. (Falling snow is quicker: world.blood.)
         BLACK_ICE => 20
         // At rest the lamps breathe and nothing else moves; a figure changing needs the full rate.
-        NIXIE => if w.nixie.busy() { 30 } else { 15 }
+        NIXIE => if w.nixie.busy() { 30 } else { 20 }
         _ => 30
     }
 }
