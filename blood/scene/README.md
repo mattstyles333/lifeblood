@@ -159,7 +159,8 @@ at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
 `web.blood`, kind 17 ("Dew"): the time in dew on a spider's web. The figures are drops of uneven size on their own
 threads (`tools/web_layout.py`, `tools/web_pack.py`, `host/web_art.bin`; drop pictures `tools/web_drops.py`, grass
 `tools/web_grass.py`). Only a watched change to the next minute falls and gathers; on opening, waking or a jump the
-right time stands. A window wider than it is tall keeps the figures and drops the grass. It rests at 20 frames a
+right time stands. A window wider than it is tall keeps the figures and drops the grass, all but an ear drawn under
+Bloody, and hangs the ask's drop beside the figures. It rests at 20 frames a
 second. `own`: said above the frame function in `web.blood`.
 
 ## How to add a theme
