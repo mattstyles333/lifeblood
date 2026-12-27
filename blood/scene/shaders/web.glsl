@@ -66,16 +66,20 @@ float sunlit(vec2 p) {
     return clamp(0.16 + pool + 0.55 * second, 0.0, 1.0) * (1.0 - smoothstep(1050.0, 1280.0, p.y));
 }
 
-// Which radius carries agent `k`, and how bright its run of light is `s` art px from the hub.
-float carried(float group, float s) {
-    float lit = 0.0;
+// Which radius carries agent `k`: how bright its run of light is `s` art px from the hub (x), and the bright bead at
+// the run's head, `off` art px from the thread (y).
+vec2 carried(float group, float s, float off) {
+    vec2 lit = vec2(0.0);
     int radii[5] = int[5](9, 2, 12, 5, 0);
     for (int k = 0; k < 5; k++) {
         if (int(group + 0.5) != radii[k]) continue;
         float on = clamp(AGENTS - float(k), 0.0, 1.0);
         float head = CALM > 0.5 ? 330.0 : fract(SECONDS * 0.13 + float(k) * 0.37) * 900.0;
-        float d = (s - head) / (s > head ? 22.0 : 110.0);
-        lit += on * (0.16 + exp(-d * d));
+        float d = (s - head) / (s > head ? 14.0 : 190.0);
+        lit.x += on * (0.22 + exp(-d * d));
+        vec2 g = vec2(off, s - head);
+        float rays = exp(-abs(g.x) * 0.9 - abs(g.y) * 0.09) + exp(-abs(g.y) * 0.9 - abs(g.x) * 0.09);
+        lit.y += on * (exp(-dot(g, g) / 60.0) * 1.6 + exp(-dot(g, g) / 420.0) * 0.45 + rays * 0.5);
     }
     return lit;
 }

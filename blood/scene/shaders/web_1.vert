@@ -47,7 +47,7 @@ void main() {
     vec2 k = CORNERS[gl_VertexIndex];
     float half_wide = 0.5 * width;
     float reach = half_wide + 1.5 * EACH + 6.0 * soft;
-    if (group < 15.5 && AGENTS > 0.0) reach += 4.0;
+    if (group < 15.5 && AGENTS > 0.0) reach += 24.0;
     vec2 at = p0 + along * k.x * len + side * k.y * reach;
     across = vec2(k.y * reach, k.x * len);
     look = vec4(half_wide, bright * fade, soft, len);

@@ -20,8 +20,9 @@ void main() {
     vec3 col = silk * cover * look.y * mix(0.62, 0.8, DAY);
     float alpha = cover * look.y * DAY * 0.3;
     if (run.x < 15.5 && AGENTS > 0.0) {
-        float lit = carried(run.x, run.y + across.y);
-        col += vec3(1.0, 0.76, 0.42) * lit * (cover * 1.8 + 0.30 * max(1.0 - abs(across.x) / 4.5, 0.0));
+        vec2 lit = carried(run.x, run.y + across.y, across.x);
+        col += vec3(1.0, 0.72, 0.34) * lit.x * (cover * 2.6 + 0.55 * exp(-across.x * across.x / 18.0))
+            + vec3(1.0, 0.86, 0.6) * lit.y * quiet(run.y * 0.0 + HUB.y + 200.0);
     }
     colour = vec4(col * SHOWN, alpha * SHOWN);
 }

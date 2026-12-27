@@ -85,9 +85,10 @@ says both at its end).
 
 ## Dew web
 
-Nothing from outside. The web, drops and the little picture the drops look through are made by `tools/web_layout.py`
-and `tools/web_pack.py`; the dry grass is modelled and path traced by `tools/web_grass.py` in Blender. No scans, photos
+Nothing from outside. The web and the figures' chains are laid out by `tools/web_layout.py`
+and `tools/web_pack.py`; the drops of water are path traced by `tools/web_drops.py` and the dry grass is modelled and path traced by `tools/web_grass.py` in Blender. No scans, photos
 or generated pictures ship. To rebuild:
 
     blender -b --factory-startup -P tools/web_grass.py -- OUT --samples 32
-    python3 -P tools/web_pack.py OUT && tools/shaders.sh web
+    blender -b --factory-startup -P tools/web_drops.py -- DROPS
+    python3 -P tools/web_pack.py OUT DROPS && tools/shaders.sh web      (OUT may be an earlier host/web_art.bin)
