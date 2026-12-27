@@ -692,11 +692,12 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
             s->pet_vx = 0.0f;
         }
     }
-    // Clockwork stands them in the time it cuts: the interface's size, its own place.
+    // Clockwork stands them on a screw under the time: its own place and size.
     float stand[4];
     if (kind == SCENE_CLOCKWORK && scene_world_clockwork_seat(&s->world, size.width, size.height, stand)) {
         s->pet.x = s->pet_x = stand[0];
         s->pet.feet = s->pet_feet = stand[1];
+        s->pet.tall = stand[2];
         s->pet.head = 0.0f;
         s->pet.weather = 0; // no umbrella inside a watch
         s->pet.suit = s->suit_in = 0.0f;

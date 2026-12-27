@@ -85,6 +85,8 @@ vec3 ground_air(vec3 c) {
 void main() {
     float dim = f.pose.z;
     int scene = int(f.scene.x);
+    const int WATCH = 7; // Clockwork: he stands on a screw, so no pool at his feet and no likeness below them
+    if (scene == WATCH && mirrored > 0.5) discard;
     if (kind == GROUND) {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
@@ -108,6 +110,8 @@ void main() {
             dark = 0.5 * exp(-dot(foot, foot) * 14.0) * clamp(1.0 - 8.0 * f.size.w, 0.0, 1.0);
             if (ink.w > 0.5) dark = 0.5 * contact_shadow(p, ink.w);
             if (ink.w > 0.5 && ink.w < 1.5) back += ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
+        } else if (scene == WATCH && ink.w <= 0.5) {
+            dark = min(dark * 1.5, 0.85); // the shadow he casts on the steel: red here means "needs you"
         } else if (ink.w > 0.5) {
             // Gimbal's pool of light; Oxide gives none.
             back = ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));

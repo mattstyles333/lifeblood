@@ -22,6 +22,9 @@ pub struct PetLight {
     pub scene: [f32; 4]
 }
 
+/// `SCENE_CLOCKWORK` of host/scene.h.
+priv const CLOCKWORK_KIND: u32 = 7
+
 fn pet_vec(c: math.Vec3) -> [f32; 4] { [c.x, c.y, c.z, 0.0] }
 
 fn pet_toward(x: f32, y: f32, z: f32) -> [f32; 4] { pet_vec(math.Vec3.new(x, y, z).normalize_or_zero()) }
@@ -130,6 +133,16 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
             sky: pet_vec(math.Vec3.new(0.50, 0.45, 0.42).lerp(math.Vec3.new(0.30, 0.21, 0.16), night))
             ground: pet_vec(math.Vec3.new(0.26, 0.19, 0.14).lerp(math.Vec3.new(0.24, 0.14, 0.08), night))
             left: none, right: none, scene: tag
+        }
+    } else if kind == CLOCKWORK_KIND {
+        // The watch's one warm lamp, hard from the upper left; hardly anything from elsewhere.
+        let lamp = 1.0 - 0.15 * night
+        PetLight {
+            key: pet_toward(-0.70, 0.62, 0.36), rim: pet_toward(-0.55, 0.75, -0.40)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.76, 0.50).scale(2.5 * lamp))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.72, 0.44).scale(1.1 * lamp))
+            sky: pet_vec(math.Vec3.new(0.070, 0.060, 0.052)), ground: pet_vec(math.Vec3.new(0.050, 0.036, 0.022))
+            left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
         }
     } else if kind == CAST {
         // A dim room: the window's warm light from up and left, the liquid's soft red from below and behind, and a side
