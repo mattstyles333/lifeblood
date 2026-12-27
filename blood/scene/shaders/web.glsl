@@ -31,6 +31,9 @@ void record(int at, int i, out vec4 a, out vec4 b) {
 // The status bar's strip stays quiet.
 float quiet(float y) { return 0.12 + 0.88 * smoothstep(0.035, 0.085, (y + SHIFT) / EACH / f.screen.y); }
 
+// The figures' light comes from the left and falls softly away to the right.
+float fall(float x) { return mix(1.14, 0.72, smoothstep(100.0, 1000.0, x)); }
+
 float chance(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 
 // The web as one membrane, held at its frame.

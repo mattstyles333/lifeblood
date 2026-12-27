@@ -108,14 +108,31 @@ for place in range(4):
         jitter = random.Random(tag)
         for run in runs:
             for k, (a, b) in enumerate(zip(run, run[1:])):
-                threads.append((a[0] + dx, a[1], b[0] + dx, b[1], 1.0, 200, k * 15.0, 100 + tag))
+                threads.append((a[0] + dx, a[1], b[0] + dx, b[1], 1.5, 256, k * 15.0, 100 + tag))
+            # the same thread runs on past an open stroke's ends, on into the web, fainter as it goes
+            if np.linalg.norm(run[0] - run[-1]) < 3:
+                continue
+            for end, before in ((run[0], run[min(3, len(run) - 1)]), (run[-1], run[max(len(run) - 4, 0)])):
+                way = (end - before) / max(np.linalg.norm(end - before), 1e-6)
+                at = end
+                # (a level run-on would join two figures into one word: it stays a short faint tail)
+                for k, light in enumerate((80,) if abs(way[0]) > 0.85 else (200, 130, 80)):
+                    to = at + way * jitter.uniform(30, 44) + (0.0, k * 2.5)
+                    threads.append((at[0] + dx, at[1], to[0] + dx, to[1], 1.1, light, k * 40.0, 100 + tag))
+                    at = to
         # silk that hangs the figure in the web: from its outermost points out and away
         every = np.vstack(runs)
-        for pick, out in ((every[:, 1].argmin(), (-30, -92)), (every[:, 1].argmin(), (64, -70)),
-                          (every[:, 1].argmax(), (-58, 78)), (every[:, 1].argmax(), (40, 96))):
+        # three of them, never the same three, so no figure wears a pair of feelers
+        silk = ((every[:, 1].argmin(), (-96, -128)), (every[:, 1].argmin(), (150, -74)),
+                (every[:, 1].argmax(), (-128, 84)), (every[:, 1].argmax(), (58, 162)),
+                (every[:, 0].argmin(), (-70, -22)), (every[:, 0].argmax(), (76, -34)))
+        for pick, out in jitter.sample(silk, 3):
             a = every[pick]
-            b = (a[0] + out[0] + jitter.uniform(-14, 14), a[1] + out[1] + jitter.uniform(-14, 14))
-            threads.append((a[0] + dx, a[1], b[0] + dx, b[1], 0.8, 110, 0, 100 + tag))
+            k = jitter.uniform(0.7, 1.25)
+            b = (a[0] + out[0] * k + jitter.uniform(-24, 24), a[1] + out[1] * k + jitter.uniform(-24, 24))
+            mid = (a + b) / 2 + (0.0, 5.0)
+            threads.append((a[0] + dx, a[1], mid[0] + dx, mid[1], 0.8, 150, 0, 100 + tag))
+            threads.append((mid[0] + dx, mid[1], b[0] + dx, b[1], 0.8, 80, 0, 100 + tag))
         big, small = lay.figure_drops(digit)
         for group, kind in ((small, 2), (big, 1)):
             for x, y, r, angle in group:

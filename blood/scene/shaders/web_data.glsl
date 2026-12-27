@@ -1,6 +1,6 @@
 // Made by tools/web_pack.py. Do not edit.
 const int DROPS_AT = 0;
-const int THREADS_AT = 7;
+const int THREADS_AT = 6;
 const int ATLAS_AT = 19;
 const int FRONT_AT = 403;
 const int BACK_AT = 1843;

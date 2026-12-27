@@ -96,54 +96,75 @@ def _resample(run, step=2.0):
 
 
 def figure_drops(digit):
-    """Each stroke as a closed chain of touching drops, large and small in no order, and a few beads in the corners
-    between: (big, small), each (x, y, radius, thread angle). The stroke comes out about a ninth of the height."""
+    """Each stroke as a chain of drops on one thread, as dew gathers: a large one, then a few small ones before the
+    next, a little to one side or the other; here and there two run together or one hangs heavy. (big, small), each
+    (x, y, radius, thread angle). The stroke comes out about a ninth of the height."""
     rng = random.Random(100 + digit)
     runs = [_resample(r, 1.0) for r in figure_runs(digit)]
-    big = []
+    big, small = [], []
 
-    def clear(p, r, share=0.72):
+    def clear(p, r, share):
         return all(math.hypot(p[0] - q[0], p[1] - q[1]) > share * (r + q[2]) for q in big)
 
     def tangent(run, i):
         t = run[min(i + 6, len(run) - 1)] - run[max(i - 6, 0)]
         return math.atan2(t[1], t[0])
 
-    def put(run, i, r):
-        big.append((run[i][0], run[i][1], r, tangent(run, i)))
+    def beside(run, i, off):
+        a = tangent(run, i)
+        return run[i] + np.array([-math.sin(a), math.cos(a)]) * off, a
+
+    def put(run, i, r, off=0.0):
+        p, a = beside(run, i, off)
+        (big if r >= 12.0 else small).append((p[0], p[1], r, a))
 
     # first the ends and corners of the strokes, so every figure keeps its shape
     for run in runs:
         closed = np.linalg.norm(run[0] - run[-1]) < 3
         for i in ([] if closed else [0, len(run) - 1]):
-            r = rng.uniform(19.0, 21.5)
+            r = rng.uniform(19.0, 23.0)
             if clear(run[i], r, 0.6):
                 put(run, i, r)
     for run in runs:
         d = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(run, axis=0), axis=1))]
-        s, last = 0.0, 0.0
+        s, last, between = 0.0, 0.0, 0
         while s <= d[-1]:
-            r = rng.choice([13.0, 14.5, 17.0, 18.5, 20.0, 21.5]) * rng.uniform(0.95, 1.05)
-            at = s + (last + r) * 0.9 if last else 0.0
+            if between > 0:
+                r = rng.uniform(11.5, 16.5)
+            else:
+                r = rng.choice([20.0, 22.0, 24.0, 25.0])
+            at = s + (last + r) * 0.82 if last else 0.0
             if at > d[-1]:
                 break
-            i = int(np.searchsorted(d, at))
-            i = min(i, len(run) - 1)
-            if clear(run[i], r, 0.66):
-                put(run, i, r)
-                s, last = at, r
-            else:
+            i = min(int(np.searchsorted(d, at)), len(run) - 1)
+            if not clear(run[i], r, 0.62):
                 s, last = at + 2.0, 0.01
-    small = []
+                continue
+            off = rng.uniform(-0.22, 0.22) * r if r >= 12.0 else rng.uniform(-3.5, 3.5)
+            put(run, i, r, off)
+            s, last = at, r
+            if between > 0:
+                between -= 1
+            else:
+                between = rng.choice([1, 1, 2, 2, 3])
+                what = rng.random()
+                if what < 0.14:  # one about to take another in
+                    k = min(i + int(r * 0.8), len(run) - 1)
+                    p, a = beside(run, k, rng.choice([-1, 1]) * 4.0)
+                    big.append((p[0], p[1], r * 0.62, a))
+                elif what < 0.30 and abs(math.cos(tangent(run, i))) > 0.6:  # heavy, hanging under a level thread
+                    big.pop()
+                    big.append((run[i][0], run[i][1] + r * 0.34, r * 1.06, 1.5708))
+    # the finest dew between and beside them
     for run in runs:
-        for i in range(0, len(run), 3):
-            t = tangent(run, i)
-            off = rng.choice([-1, 1]) * rng.uniform(4, 15)
-            p = run[i] + np.array([-math.sin(t), math.cos(t)]) * off
+        for i in range(0, len(run), 5):
+            a = tangent(run, i)
+            off = rng.choice([-1, 1]) * rng.uniform(1.0, 13.0)
+            p = run[i] + np.array([-math.sin(a), math.cos(a)]) * off
             near = min((math.hypot(p[0] - q[0], p[1] - q[1]) - q[2] for q in big + small), default=99.0)
-            r = min(near + 2.0, rng.uniform(5.0, 10.5))
-            if r > 4.5 and near > -2.0:
-                small.append((p[0], p[1], r, t))
+            r = min(near + 2.0, rng.uniform(4.6, 8.0))
+            if r > 4.5 and near > -1.0:
+                small.append((p[0], p[1], r, a))
     return big, small
 
 

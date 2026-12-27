@@ -66,7 +66,7 @@ void main() {
             if (DAY > 0.0) body = mix(body, cell(1, v, uv, wide_px), DAY);
             float sun = dot(cell(2, v, uv, wide_px).rgb, tilt);
             bool figure = kind == 1 || kind == 2 || kind == 5;
-            float gain = (figure ? 1.32 : 0.55 + 0.5 * light) * (0.82 + 0.3 * fract(own * 5.0));
+            float gain = (figure ? 1.6 : 0.55 + 0.5 * light) * (0.82 + 0.3 * fract(own * 5.0));
             // each holds its own amber: a third nearly clear, half as much in half, a third full; figures hold the best
             float kin = fract(own * 31.0);
             float amber = kin < 0.34 ? 0.18 : kin < 0.67 ? 0.5 : 1.0;
@@ -110,5 +110,6 @@ void main() {
         col += tint * (exp(-dot(g, g) * 14.0) * 0.9 + rays * 1.2) * fade
             + vec3(1.0, 0.52, 0.14) * exp(-dot(g, g) * 3.0) * 0.7 * fade;
     }
+    if (kind == 1 || kind == 2) col *= fall(world.x);
     colour = vec4(col * show * SHOWN * hush, alpha * show * SHOWN * hush);
 }
