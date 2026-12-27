@@ -100,13 +100,15 @@ void main() {
         colour = counter(suns);
         return;
     }
-    vec2 p = clamp(art, vec2(0.5), vec2(1139.5, 2339.5));
+    // Above the art's top the wall is its own reflection.
+    vec2 p = clamp(vec2(art.x, abs(art.y)), vec2(0.5), vec2(1139.5, 2339.5));
     vec4 a = seat(p), b = seat(p + vec2(1140.0, 0.0));
     float front = b.a;
     if (quad == 2 && front <= 0.0) discard;
     vec3 lin = lit(a, b, suns) / max(a.a, 0.004);
     // The words stand low: the console falls away into the dark under them.
     lin *= 1.0 - 0.86 * smoothstep(1520.0, 2100.0, art.y);
+    lin *= 1.0 - smoothstep(2140.0, 2330.0, art.y); // and ends in black before the art does
     // By night the flood is turned down: what the window does not reach is black, and all of it under the words.
     lin = max(lin * (1.0 - 0.45 * night) - 0.0048 * night, 0.0);
     lin *= 1.0 - night * smoothstep(1430.0, 1610.0, art.y);

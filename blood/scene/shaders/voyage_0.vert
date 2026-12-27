@@ -28,8 +28,7 @@ void main() {
         r = f.screen.x * 0.64;
         // From the pilot's seat it stands in the window, high on the side the console's shadows say.
         if (f.own[13].x > 0.5) {
-            float s = f.screen.x / 1080.0;
-            centre = (vec2(790.0 - 90.0 * clamp(-SUN.x * 3.0, 0.0, 1.0), 590.0) - vec2(30.0, 0.0) + seat_shift()) * s;
+            centre = seat_px(vec2(790.0 - 90.0 * clamp(-SUN.x * 3.0, 0.0, 1.0), 590.0));
             r = f.screen.x * 0.34;
         }
     } else if (id < 87) {

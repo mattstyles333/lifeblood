@@ -10,14 +10,11 @@ void main() {
     int id = gl_VertexIndex / 6;
     vec2 c = corner() * 0.5 + 0.5;
     quad = id;
-    // The cockpit hangs from the top, 1080 of its 1140 pixels across the window; the rest is room to lean.
-    float s = f.screen.x / 1080.0;
-    vec2 shift = seat_shift();
     if (id != 1) {
         vec2 from = vec2(0.0), to = f.screen.xy;
         if (id == 2) { // only the corner the seat and the lever are in
-            from = vec2(0.0, (1240.0 + shift.y) * s);
-            to = vec2((460.0 + shift.x) * s, (1470.0 + shift.y) * s);
+            from = vec2(0.0, seat_px(vec2(0.0, 1240.0)).y);
+            to = seat_px(vec2(490.0, 1470.0));
         }
         vec2 px = mix(from, to, c);
         art = seat_art(px);
@@ -28,9 +25,10 @@ void main() {
         gl_Position = vec4(0.0);
         return;
     }
+    // The counter hangs at the cockpit's own height, its housing's top clear of the camera's hole.
     vec2 from = f.clock.xy * f.screen.xy, size = f.clock.zw * f.screen.xy;
     float k = min(size.x / 1036.0, size.y / 360.0);
-    vec2 px = from + size * 0.5 + (c - 0.5) * vec2(1060.0, 400.0) * k;
+    vec2 px = vec2(from.x + size.x * 0.5, 0.05 * f.screen.y + 184.0 * k) + (c - 0.5) * vec2(1060.0, 400.0) * k;
     art = c * vec2(1060.0, 400.0);
     gl_Position = to_clip(px);
 }

@@ -9,6 +9,9 @@
 namespace scene
 
 priv const VOYAGE_BODIES: u64 = 6
+/// The cockpit from the pilot's seat: how small it is drawn and how far down, as `shaders/voyage.glsl` says it.
+priv const SEAT_SMALL: f32 = 0.94
+priv const SEAT_DROP: f32 = 0.04
 priv const VOYAGE_STARS: u32 = 81
 priv const VOYAGE_PEEL: f32 = 3.5
 /// Seconds a great world stays, and how long one takes to come in while the last leaves.
@@ -125,10 +128,10 @@ pub fn world_voyage_seat(w: World, width: u32, height: u32, mut out: V4) -> u32 
     let tall = height.to_f32()
     if w.voyage.seat == 1 {
         // In the co-pilot's couch, lower left, behind its bolster.
-        let s = wide / 1080.0
+        let s = wide / 1080.0 * SEAT_SMALL
         out = V4 {
-            x: (192.0 - 30.0 - w.pointer_x.x * 22.0) * s / wide
-            y: (1405.0 + w.pointer_y.x * 22.0) * s / tall
+            x: (0.5 * wide + (192.0 - 570.0 - w.pointer_x.x * 22.0) * s) / wide
+            y: (SEAT_DROP * tall + (1405.0 + w.pointer_y.x * 22.0) * s) / tall
             z: 205.0 * s / tall
             w: 1.0
         }
@@ -390,6 +393,35 @@ fn voyage_plan(mut p: Plan) {
     p.pipe[3] = Pipe { blend: BLEND_OVER }
 }
 
+/// The worlds as the pilot has them, placed in the cockpit's art pixels: the great one whole enough to be seen as a
+/// globe, low on the right of the window; a coming one rises from far off as the last one sinks away; a small moon
+/// now and then high on the left.
+priv fn seat_orbs(k: Voyage, orbs: [Orb; 6], n: u64, w: f32, h: f32, mut out: StageFrame) {
+    let s = w / 1080.0 * SEAT_SMALL
+    let (whole, into) = pass_of(k, GREAT_PASS, 0.37)
+    let turn = smoothstep(0.0, GREAT_TURN, into)
+    for i in 0..n {
+        let o = orbs[i]
+        let x: f32 = 880.0
+        let y: f32 = 1215.0
+        let r: f32 = 520.0
+        if o.depth > 35.0 {
+            let near = turn * turn
+            x = 640.0 + (x - 640.0) * near
+            y = 860.0 + (y - 860.0) * near
+            r *= 0.08 + 0.92 * near
+        } else if o.depth > 25.0 {
+            x += turn * turn * 560.0
+            y += turn * turn * 620.0
+        } else {
+            x = 330.0
+            y = 690.0
+            r = 44.0
+        }
+        out.own[i * 2] = V4 { x: 0.5 * w + (x - 570.0) * s, y: SEAT_DROP * h + y * s, z: r * s, w: o.kind.to_f32() + o.spin }
+    }
+}
+
 fn voyage_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
 
 fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
@@ -421,6 +453,7 @@ fn Voyage.frame(k: Voyage, state: State, b: Boards, pet: Actor, mut out: StageFr
             if orbs[i].depth > 25.0 { lit = orbs[i].kind }
         }
         out.own[13] = V4 { x: 1.0, y: lit.to_f32(), z: 0.0, w: 0.0 }
+        seat_orbs(k, orbs, n, w, h, mut out)
         out.add(0, 0, VOYAGE_STARS * 6, 1)
         out.add(0, VOYAGE_STARS * 6, n.to_u32() * 6, 1)
         out.add(3, 0, 6, 1)

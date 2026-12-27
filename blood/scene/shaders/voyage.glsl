@@ -61,10 +61,14 @@ float ship_shadow(vec2 px) {
     return smoothstep(1.14, 0.88, min(hull, dome)) * f.views.x;
 }
 
-// The pilot's seat: the window's middle in art pixels, and a screen pixel's place in the art. The cockpit hangs from
-// the top, 1080 of its 1140 pixels across the window, and leans a little with the phone.
+// The pilot's seat: the window's middle in art pixels, and between art and screen pixels. The cockpit hangs a little
+// under the top, clear of the status bar, drawn small enough to leave the words the foot of the screen, and leans a
+// little with the phone. `voyage.blood` places the worlds and Bloody by the same numbers.
 const vec2 SEAT_PANE = vec2(570.0, 900.0);
+const float SEAT_SMALL = 0.94, SEAT_DROP = 0.04;
 vec2 seat_shift() { return vec2(-f.mood.z, f.mood.w) * 22.0; }
-vec2 seat_art(vec2 px) { return px / (f.screen.x / 1080.0) + vec2(30.0, 0.0) - seat_shift(); }
+float seat_scale() { return f.screen.x / 1080.0 * SEAT_SMALL; }
+vec2 seat_px(vec2 art) { return (art + seat_shift() - vec2(570.0, 0.0)) * seat_scale() + vec2(0.5 * f.screen.x, SEAT_DROP * f.screen.y); }
+vec2 seat_art(vec2 px) { return (px - vec2(0.5 * f.screen.x, SEAT_DROP * f.screen.y)) / seat_scale() + vec2(570.0, 0.0) - seat_shift(); }
 
 vec3 shown(vec3 linear) { return pow(max(linear, 0.0), vec3(1.0 / 2.2)); }
