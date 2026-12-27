@@ -96,6 +96,7 @@ _Static_assert(sizeof(SceneHandover) == 36 && sizeof(SceneWorld) == 16384 && siz
 uint32_t scene_world_open(SceneWorld *world, float start);
 uint32_t scene_world_state(SceneWorld *world, const OpagentSceneState *wish);
 uint32_t scene_world_step(SceneWorld *world, uint64_t now_ns, uint32_t fps);
+uint32_t scene_world_pace(const SceneWorld *world);
 uint32_t scene_world_rest(SceneWorld *world);
 uint32_t scene_world_arrive(SceneWorld *world);
 uint32_t scene_world_aim(SceneWorld *world, float x, float y);

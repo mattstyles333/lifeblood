@@ -1,4 +1,5 @@
 import org.gradle.api.DefaultTask
+import org.gradle.api.Project
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.InputFile
@@ -6,6 +7,7 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import org.gradle.api.tasks.TaskProvider
 
 /** The shell's `Theme`, made from the rows in `blood/kit/themes.blood`. A row it can't read fails the build. */
 abstract class ThemeList : DefaultTask() {
@@ -56,4 +58,13 @@ enum class Theme(
 """,
         )
     }
+}
+
+/**
+ * Registers the task that makes `Theme`. Each module that compiles next/'s Kotlin adds its output to its Kotlin
+ * sources.
+ */
+fun Project.themeList(): TaskProvider<ThemeList> = tasks.register("themeList", ThemeList::class.java) {
+    rows.set(rootProject.layout.projectDirectory.file("blood/kit/themes.blood"))
+    output.set(layout.buildDirectory.dir("generated/themes"))
 }

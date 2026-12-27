@@ -128,7 +128,8 @@ below is the wire name. Paths are under `blood/`.
 2. **Scene**, `scene/<kind>.blood`: a struct with `new()`, `advance`, `settle`, `touch`, `frame`, and `<kind>_plan`,
    `_mesh`, `_bake` (table above).
 3. **Dispatch**: its state as a field of `World` (`scene/world.blood`), then one arm in each function of
-   `scene/themes.blood`. Nothing else in `world.blood` or `stage.blood`.
+   `scene/themes.blood`. Nothing else in `world.blood` or `stage.blood`. `theme_pace` needs an arm only if the look
+   is the same at fewer than 30 frames a second.
 4. **Shaders**: `scene/shaders/<kind>_0.vert` and `.frag` (up to `_3`), including `stage.glsl`; then
    `scene/tools/shaders.sh <kind>`. Never edit `host/<kind>_spv.h`.
 5. **Digits**: `scene/tools/digits.py FONT <kind>` writes `scene/host/digits_<kind>.h`; keep the font's licence in

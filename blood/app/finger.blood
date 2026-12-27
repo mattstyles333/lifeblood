@@ -90,6 +90,8 @@ priv fn Frame.under(f: Frame, w: ui.Scene<Msg>, x: f32, y: f32) -> Screen {
     if page != .Home { return page }
     for s in [Screen.Dock, .Apps, .Lines, .Playback] {
         if s == .Apps && f.sheet == 0.0 { continue }
+        // The dock has slid off under the arcs; its box still stands where it was.
+        if s == .Dock && f.sheet > 0.0 && f.arcs() { continue }
         if w.rect_of(place(s)) is .Some(r) { if r.contains(x, y) { return s } }
     }
     .Home
@@ -118,9 +120,10 @@ pub fn Frame.finger_down(mut f: Frame, mut w: ui.Scene<Msg>, x: f32, y: f32, t_n
     // A run-on too slow to see swallows no tap.
     f.finger.caught = stopped || (f.glide is .Some(g) && std.f32.abs(g.left) > g.secs * SEEN)
     f.glide = .None
+    if next.arcs.stop(mut f.screens.apps) { f.finger.caught = true }
     // The foot of the open sheet, at rest, is the letter line's.
     let line = f.most() - next.apps.LETTERS
-    if f.top_layer() is .None && f.sheet > 0.0 && std.f32.abs(f.pull(w) - f.sheet) <= 1.0 && y >= line && y < f.most() && !f.c.model.letters.is_empty() {
+    if !f.arcs() && f.top_layer() is .None && f.sheet > 0.0 && std.f32.abs(f.pull(w) - f.sheet) <= 1.0 && y >= line && y < f.most() && !f.c.model.letters.is_empty() {
         // Which it is shows when it moves or lifts: the dock's grip is here too.
         f.take_press(mut w)
         f.finger.line = true
@@ -249,6 +252,12 @@ priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
     let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
     let head = axis is .Upright && f.top_layer() == .Some(Layer.Docket.rank())
         && f.finger.who == .Docket && next.docket.claims(mut f.screens.docket, f.c, w, f.finger.x, f.finger.y, f.finger.began)
+    // Along an arc of the app sheet the drag is the wheel's, either way round.
+    if f.finger.who == .Apps && f.sheet > 0.0 && f.top_layer() is .None
+        && next.arcs.claims(f.screens.apps, f.c, f.finger.x, f.finger.y, f.finger.dx, f.finger.dy, f.finger.id) {
+        f.finger.mode = .Given
+        return
+    }
     if !leftward && f.screens.grabs(f.finger.who, f.c, f.finger.id, axis) || head {
         f.finger.mode = .Given
         return
@@ -307,6 +316,8 @@ pub fn Frame.finger_move(mut f: Frame, mut w: ui.Scene<Msg>, dx: f32, dy: f32, t
         }
         .Given => {
             f.tell(.Move, 0.0, 0.0)
+            // A wheel that turns only moves tracks: it asks for a frame, not a tree.
+            if f.finger.who == .Apps { w.pending = w.pending.join(.Paint) }
             f.lift(mut w, false)
         }
         .List => return true
@@ -383,6 +394,8 @@ pub fn Frame.finger_up(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32, can
     let fast_y: f32 = if cancelled { 0.0 } else { vy }
     f.finger.mode = .Idle
     f.finger.coasts = false
+    // A wheel let go, or one a finger stopped, runs on to its rest: a frame starts it.
+    if f.finger.who == .Apps { w.pending = w.pending.join(.Paint) }
     match g.mode {
         .Pages => {
             let wide = std.num.max<f32>(f.c.width, 1.0)
