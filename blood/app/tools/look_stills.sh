@@ -61,6 +61,12 @@ if [ "${1:-}" = --lock ]; then
     shot world 5 0.55 0 0.882 "$floors" 0.696 0.068 1242x2691
     shot voyage 6 0.74 0 0.865 ""
     shot jungle 13 0.74 0 0.466 "" 0.855 0.058
+    # Place themes by night, his feet and size as on Home. A clock box low down hangs Clockwork's and Desert's art clear
+    # of the phone's clock; lock_still.py moves Inside and Deep down.
+    shot clockwork 7 0.924 0 0.784 "night=1 clock=0.06,0.57,0.88,0.17" 0.838 0.059
+    shot inside 8 0.917 0 0.464 "night=1" 0.909 0.059
+    shot deep 10 0.917 0 0.44 "night=1" 0.85 0.047
+    shot desert 12 0.917 0 0.556 "night=1 clock=0.06,0.55,0.88,0.17" 0.885 0.030
     du -cb "$out"/*.webp | tail -1
     exit 0
 fi

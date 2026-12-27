@@ -18,6 +18,15 @@ def framed(name, path):
         moved = Image.new("RGB", picture.size)
         moved.paste(picture, (0, 300))
         return moved
+    if name in ("inside", "deep"):
+        # The board and the jellyfish hang where the clock goes: move them down, coming up out of black at the top.
+        down, soft = (780, 480) if name == "inside" else (600, 260)
+        shade = Image.new("L", picture.size, 255)
+        shade.paste(Image.linear_gradient("L").resize((wide, soft)), (0, 0))
+        moved = Image.new("RGB", picture.size)
+        moved.paste(Image.composite(picture, moved, shade), (0, down))
+        # The board's darkest grain, too faint to see, goes to true black.
+        return moved.point(lambda v: max(0, v - 3)) if name == "inside" else moved
     if name == "world":
         return picture.crop((0, tall - 2340, 1080, tall))
     return picture
@@ -76,6 +85,10 @@ else:
     if name == "cast-night":
         unsnored(mask)
     layer = Image.new("RGB", with_pet.size)
-    layer.paste(with_pet, mask=mask.point(lambda v: 255 if v else 0))
+    kept = mask.point(lambda v: 255 if v else 0)
+    if name in ("inside", "clockwork", "deep", "desert"):
+        # Colour a little past the clear edge, or the soft edge takes in black and draws a line round them.
+        kept = kept.filter(ImageFilter.MaxFilter(17))
+    layer.paste(with_pet, mask=kept)
     layer.putalpha(mask.filter(ImageFilter.GaussianBlur(1)))
     save(layer, out, 46_000)
