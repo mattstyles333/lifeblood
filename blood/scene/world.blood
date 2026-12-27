@@ -545,8 +545,8 @@ pub fn world_touch(mut w: World, aspect: f32, x: f32, y: f32) -> u32 {
 /// Fills the mesh. Refuses buffers that are not exactly the right size.
 @export("scene_world_mesh")
 pub fn world_mesh(seed: u32, mut vertices: [Vertex], mut indices: [u16]) -> u32 {
-    let cells = ((ROWS - 1) * (COLS - 1)).to_u64()
-    if vertices.len() != (ROWS * COLS).to_u64() || indices.len() != cells * 6 { return 0 }
+    let all = ((ROWS - 1) * ROW_INDICES).to_u64()
+    if vertices.len() != (ROWS * COLS).to_u64() || indices.len() != all { return 0 }
     fill_vertices(seed & 0xffffffu32, mut vertices)
     fill_indices(mut indices)
     1
