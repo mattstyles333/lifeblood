@@ -81,7 +81,7 @@ def ripples(x, y, s):
     body = np.where(phi < 0.64, smooth(0, 0.64, phi), smooth(0, 0.36, 1 - phi))
     strength = np.clip(np.hypot(re, im) * 1.1, 0.0, 1.0)
     size = (1.0 + 0.35 * noise(x * 1.3, y * 0.6, 8)) * (0.15 + 0.85 * strength)
-    calm = smooth(0.02, 0.25, s) * (1 - 0.6 * smooth(18.0, 21.0, y)) * (1 - 0.8 * np.exp(-((y - S.FIGURE_AWAY) / 0.9) ** 2))
+    calm = smooth(0.02, 0.25, s) * (1 - 0.6 * smooth(18.0, 21.0, y)) * (1 - 0.96 * np.exp(-((y - S.FIGURE_AWAY) / 1.3) ** 2))
     return (0.0034 * body * size * calm).astype(np.float32)
 
 
@@ -89,7 +89,7 @@ def banks(x, y):
     h = np.zeros(x.shape, np.float32)
     for px in S.SLOTS:
         h += S.mound(x - S.to_world(px, S.FIGURE_AWAY), y - S.FIGURE_AWAY).astype(np.float32)
-    h += S.mound((x - S.to_world(S.COLON, S.FIGURE_AWAY)) * 1.6, y - S.FIGURE_AWAY, 0.7).astype(np.float32)
+    h += S.mound((x - S.to_world(S.COLON, S.FIGURE_AWAY)) * 1.1, y - S.FIGURE_AWAY, 0.7).astype(np.float32)
     return h
 
 

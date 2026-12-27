@@ -100,25 +100,19 @@ float stars(vec2 p, float time) {
     return smoothstep(1.6 + 1.8 * big, 0.3, length(p - at)) * (0.45 + 0.9 * big) * twinkle;
 }
 
-// Sand blown off the far crest: a plume that leaves the edge and climbs away downwind, lit from behind.
+// Sand blown off the far crest: a soft wide cloud that leaves the edge and climbs downwind, lit from behind.
 float veil(vec2 p, float time) {
     float crest = crest_row(p.x);
     float up = crest - p.y;
-    if (up < -26.0 || up > 360.0) return 0.0;
-    // the wind carries it left and up: sample along lines that climb to the upper left
+    if (up < -34.0 || up > 420.0) return 0.0;
+    // the wind carries it left and up
     vec2 q = vec2(p.x + time * 46.0, up - (760.0 - p.x) * 0.17);
-    float roll = fbm(vec2(q.x / 190.0, q.y / 80.0 - time * 0.12));
-    float streak = fbm(vec2(q.x / 170.0, q.y / 14.0 + 0.9 * roll));
-    float puff = fbm(vec2(q.x / 46.0, q.y / 24.0));
-    float tall = 20.0 + 190.0 * roll * roll * smoothstep(900.0, 250.0, p.x);
-    float body = up > 0.0 ? exp(-up / tall) : exp(up / 9.0);
-    float along = smoothstep(-60.0, 200.0, p.x) * smoothstep(900.0, 560.0, p.x);
-    float thick = body * along * clamp(streak * 1.35 + puff * 0.75 - 0.62, 0.0, 1.15);
-    // it is sand: fine dark and bright specks, dense low down, single grains at the fringe
-    vec2 g = vec2(p.x + time * 190.0, p.y + (p.x + time * 190.0) * 0.17);
-    float speck = noise2(vec2(g.x / 5.0, g.y / 1.8));
-    float lone = step(0.965, hash(floor(vec2(g.x / 6.0, g.y / 2.6)))) * body * along * smoothstep(0.35, 0.7, streak);
-    return thick * (0.45 + 1.1 * speck) + lone * 0.5;
+    float roll = fbm(vec2(q.x / 250.0, q.y / 150.0 - time * 0.07));
+    float puff = fbm(vec2(q.x / 150.0 + 1.3 * roll, q.y / 66.0 + 4.0));
+    float tall = 55.0 + 190.0 * roll * smoothstep(960.0, 250.0, p.x);
+    float body = up > 0.0 ? exp(-up * up / (tall * tall)) : exp(-up * up / 200.0);
+    float along = smoothstep(-80.0, 220.0, p.x) * smoothstep(1000.0, 560.0, p.x);
+    return body * along * smoothstep(0.22, 0.85, puff * 0.65 + roll * 0.35) * (0.55 + 0.45 * exp(-max(up, 0.0) / 60.0));
 }
 
 // ---- the stones
@@ -134,6 +128,11 @@ vec4 sprite(int n, vec2 q) {
     if (n < 0 || any(lessThan(q, vec2(0.5))) || any(greaterThan(q, SPRITE - 0.5))) return vec4(0.0);
     vec2 from = vec2(float(n % 4) * SPRITE.x, (BOTTOM - TOP) + float(n / 4) * SPRITE.y);
     return textureLod(baked, (from + q) / ATLAS, 0.0);
+}
+
+// Where on its way across a figure a point is, 0 at the windward (right) side, ragged.
+float worn(vec2 q) {
+    return (SPRITE.x - 30.0 - q.x) / 210.0 + 0.75 * (fbm(q / vec2(58.0, 30.0)) - 0.5);
 }
 
 // How much of the sun the figures keep from a point of the sand at p.
@@ -166,16 +165,27 @@ float shadow(vec2 p, float time) {
     return most;
 }
 
-vec3 stone_colour(vec4 s, vec2 p) {
+// Lit from the low sun (or the moon) behind and to one side: dark faces, deep cracks, and a bright rim on that side.
+vec3 stone_colour(vec4 s, int n, vec2 q) {
     vec3 v = s.rgb * s.rgb * 1.2;
-    float morning = f.own[2].w;
-    float key = mix(v.r, v.g, morning);
+    float key = mix(mix(v.r, v.g, f.own[2].w), v.g, MOON);
     // brown-grey weathered sandstone, well under the sand
     vec3 sun = pick(vec3(255, 160, 92), vec3(120, 146, 196), vec3(246, 196, 150));
     vec3 sky = pick(vec3(116, 84, 80), vec3(44, 58, 92), vec3(150, 136, 146));
     vec3 rock = pick(vec3(210, 180, 160), vec3(188, 184, 190), vec3(208, 182, 166));
-    vec3 lin = rock * rock * (pow(sun, vec3(2.2)) * pow(key, 1.12) * mix(2.3, 1.7, MOON) + pow(sky, vec3(2.2)) * v.b * mix(0.42, 0.55, DAY));
-    return pow(max(lin, 0.0), vec3(1.0 / 2.2));
+    float face = mix(mix(0.50, 0.19, MOON), 1.45, DAY);
+    float shade = mix(mix(0.34, 0.20, MOON), 1.35, DAY);
+    vec3 lin = rock * rock * (pow(sun, vec3(2.2)) * pow(key, 1.6) * mix(2.4, 1.9, MOON) * face
+        + pow(sky, vec3(2.2)) * pow(v.b, 1.7) * 0.55 * shade);
+    vec3 c = pow(max(lin, 0.0), vec3(1.0 / 2.2));
+    float side = f.own[2].x > 0.0 ? 1.0 : -1.0;
+    float thin = clamp(s.a - sprite(n, q + vec2(side * 5.5, -3.0)).a, 0.0, 1.0);
+    float wide = clamp(s.a - sprite(n, q + vec2(side * 17.0, -8.0)).a, 0.0, 1.0);
+    float grain = clamp(0.2 + 1.5 * sqrt(key), 0.0, 1.2) * (0.45 + 1.1 * noise2(q / vec2(13.0, 21.0) + float(n) * 7.0));
+    vec3 rim = pick(vec3(255, 166, 80), vec3(188, 208, 244), vec3(255, 228, 194));
+    float much = (thin * mix(mix(1.0, 0.9, MOON), 0.70, DAY) * (0.35 + 0.7 * grain) + 0.30 * wide * grain * (1.0 - 0.5 * DAY))
+        * smoothstep(372.0, 320.0, q.y);
+    return mix(c, rim, clamp(much, 0.0, 1.0));
 }
 
 // ---- moving sand
@@ -253,64 +263,94 @@ void main() {
     float hang = exp(-pow((p.y - ridge_row(p.x) + 110.0) / 120.0, 2.0));
     if (hang > 0.02) hang *= 0.35 + 0.9 * fbm(vec2((p.x + time * 24.0) / 260.0, p.y / 80.0));
     float toward = exp(-pow((p.x - 600.0 + 700.0 * f.own[2].x) / 560.0, 2.0));
-    c = mix(c, haze_colour() * 1.35, clamp(hang * behind * (0.35 + 0.35 * toward), 0.0, 0.8));
-    c += veil(p - lean * vec2(4.0, 2.0), time) * glow_colour() * mix(0.95, 0.5, MOON) * mix(1.0, 0.72, DAY);
+    vec3 dust_light = mix(haze_colour() * 1.45, glow_colour() * mix(0.78, 0.72, MOON), 0.35 + 0.4 * toward);
+    c = mix(c, dust_light, clamp(hang * behind * (0.62 + 0.3 * toward), 0.0, 0.88));
+    c += veil(p - lean * vec2(4.0, 2.0), time) * glow_colour() * mix(0.85, 0.48, MOON) * mix(1.0, 0.72, DAY);
 
-    // ---- the caravan: a few lanterns far off, one for each agent at work, walking slowly
+    // ---- the caravan: a lantern far off for each agent at work, in an uneven line along the far dune's foot
     int agents = int(f.own[4].x);
     for (int i = 0; i < agents; i++) {
-        // one long walk across the far dune's face, out of sight at both ends
-        float walked = mod(time * 2.2 + 120.0, 300.0);
-        float x = 900.0 + float(i) * 34.0 - walked;
-        float y = crest_row(x) + 40.0 + 5.0 * sin(x * 0.045) + 1.2 * sin(time * 3.0 + float(i) * 2.0);
-        float show = smoothstep(0.0, 30.0, walked) * (1.0 - smoothstep(270.0, 300.0, walked));
-        float flicker = 0.85 + 0.15 * sin(time * 7.0 + float(i) * 4.0);
-        float d = length((p - vec2(x, y)) * vec2(1.0, 1.15));
-        // the rider: a small dark shape under the light
-        c *= 1.0 - 0.75 * show * smoothstep(1.0, 0.6, length((p - vec2(x + 1.0, y + 11.0)) / vec2(8.0, 6.0)));
-        c += (vec3(1.0, 0.82, 0.52) * smoothstep(3.8, 1.2, d) + vec3(0.5, 0.26, 0.08) * exp(-d / 9.0)) * flicker * show;
+        float k = float(i);
+        float x = mod(560.0 + k * 97.0 + 31.0 * hash(vec2(k, 3.0)) - time * 2.6, 1240.0) - 80.0;
+        float step_at = time * (2.1 + 0.3 * hash(vec2(k, 9.0))) + k * 2.4;
+        float y = ridge_row(x) - 92.0 + (i % 3 == 0 ? -16.0 : i % 3 == 1 ? 15.0 : 1.0) + 1.6 * sin(step_at);
+        vec2 at_lamp = vec2(x + 1.8 * sin(step_at * 0.8), y);
+        float bright = i % 3 == 0 ? 1.0 : i % 3 == 1 ? 0.48 : 0.72;
+        bright *= 0.88 + 0.12 * sin(time * 7.0 + k * 4.0);
+        float d = length((p - at_lamp) * vec2(1.25, 0.9));
+        c += (vec3(1.0, 0.78, 0.45) * smoothstep(4.0, 1.2, d) + vec3(0.36, 0.18, 0.06) * exp(-d / 10.0)) * bright;
+        // its light on the sand underfoot
+        vec2 pool = (p - vec2(x, y + 14.0)) / vec2(34.0, 7.0);
+        c += vec3(0.24, 0.12, 0.04) * exp(-dot(pool, pool)) * bright;
     }
 
-    // ---- the figures and the colon
+    // ---- the figures and the colon. At the minute the old one wears away from the windward (right) side along a
+    // ragged front, and the new one is uncovered the same way behind it.
     vec2 stand = p - lean * vec2(1.0, 0.0);
     float z = f.own[1].z;
-    float changing = 0.0;
+    float gone = z * 1.9 - 0.2, come = z * 1.9 - 0.75; // where the two fronts stand, in the key below
     for (int i = 0; i < 6; i++) {
         int slot = i < 4 ? i : 4;
-        int n = i < 4 ? figure(i) : (figure(0) < 0 && figure(1) < 0 ? -1 : 6 + i);
-        if (n < 0 || abs(stand.x - SLOT[slot]) > 0.5 * SPRITE.x) continue;
+        if (abs(stand.x - SLOT[slot]) > 0.5 * SPRITE.x) continue;
         vec2 q = stand - vec2(SLOT[slot] - 0.5 * SPRITE.x, FEET[slot] - FOOT);
-        vec4 s = sprite(n, q);
-        if (s.a <= 0.0) continue;
-        vec3 rock = stone_colour(s, p);
-        // the glow of the sand comes back up into its foot, and blown sand whitens it there
-        float low = smoothstep(120.0, 0.0, FEET[slot] - stand.y);
-        rock += low * s.b * sand_colour(0.16, 0.0) * 0.5;
-        // drifted sand heaped against the foot, higher on the windward side, its own shade and grain
-        float x = stand.x - SLOT[slot];
-        float heap = FEET[slot] - stand.y - (8.0 + 26.0 * fbm(vec2(x / 34.0 + float(slot) * 9.0, 2.0)) - 0.10 * x);
-        float grain = noise2(p / 2.1) - 0.5;
-        float drift = smoothstep(2.5, -2.5, heap + 3.0 * grain);
-        rock *= 1.0 - 0.4 * smoothstep(22.0, 0.0, heap) * (1.0 - drift);
-        rock = mix(rock, sand_colour((0.22 - 0.001 * x) * (1.0 + 0.5 * grain) * smoothstep(-30.0, 0.0, heap) + 0.07, 0.4), drift);
-        float dust = smoothstep(80.0, 4.0, FEET[slot] - stand.y) * fbm(vec2((stand.x + time * 70.0) / 46.0, stand.y / 9.0));
-        rock = mix(rock, sand_colour(0.14, 0.3), 0.45 * dust);
-        c = mix(c, rock, s.a);
+        int shift = 12 - 4 * min(i, 3);
+        bool turning = z < 1.0 && i < 4 && ((int(f.digits.x) >> shift) & 15) != ((int(f.digits.y) >> shift) & 15);
+        float key = turning ? worn(q) : 0.0;
+        for (int pass = 0; pass < (turning ? 2 : 1); pass++) {
+            int n = i < 4 ? figure(i) : (figure(0) < 0 && figure(1) < 0 ? -1 : 6 + i);
+            float left = 1.0;
+            if (turning) {
+                n = (int(pass == 0 ? f.digits.y : f.digits.x) >> shift) & 15;
+                if (n > 9) continue;
+                left = pass == 0 ? smoothstep(gone - 0.05, gone + 0.05, key) : 1.0 - smoothstep(come - 0.05, come + 0.05, key);
+            }
+            vec4 s = sprite(n, q);
+            float a = s.a * left;
+            if (a <= 0.0) continue;
+            vec3 rock = stone_colour(s, n, q);
+            // the glow of the sand comes back up into its foot, and blown sand whitens it there
+            float low = smoothstep(120.0, 0.0, FEET[slot] - stand.y);
+            rock += low * s.b * sand_colour(0.16, 0.0) * mix(0.3, 0.12, MOON);
+            // drifted sand lying against the foot, in long soft swells
+            float x = stand.x - SLOT[slot];
+            float heap = FEET[slot] - stand.y - (8.0 + 20.0 * noise2(vec2(x / 110.0 + float(slot) * 9.0, 2.0)) - 0.07 * x);
+            float grain = noise2(p / 2.1) - 0.5;
+            float drift = smoothstep(7.0, -7.0, heap + 3.0 * grain);
+            rock *= 1.0 - 0.35 * smoothstep(26.0, 0.0, heap) * (1.0 - drift);
+            rock = mix(rock, sand_colour((0.19 - 0.0008 * x) * (1.0 + 0.4 * grain) * smoothstep(-34.0, 4.0, heap) + 0.07, 0.4), drift);
+            float dust = smoothstep(80.0, 4.0, FEET[slot] - stand.y) * fbm(vec2((stand.x + time * 70.0) / 46.0, stand.y / 9.0));
+            rock = mix(rock, sand_colour(0.14, 0.3), 0.4 * dust);
+            // sand boils off the front that is wearing it
+            if (turning) rock = mix(rock, sand_colour(0.27, 0.3), 0.85 * exp(-abs(key - (pass == 0 ? gone : come)) / 0.045));
+            c = mix(c, rock, a);
+        }
     }
 
-    // ---- the minute: a gust takes the figures that change, and the new ones stand where it passes
+    // grains streaking off along the wind, out past the outline: each takes its sand from upwind, where a front is
     if (z < 1.0) {
         for (int i = 0; i < 4; i++) {
             int shift = 12 - 4 * i;
             if (((int(f.digits.x) >> shift) & 15) == ((int(f.digits.y) >> shift) & 15)) continue;
-            float swell = sin(3.14159 * z);
-            vec2 d = (p - vec2(SLOT[i] - 260.0 * (z - 0.5), FEET[i] - 150.0 + 60.0 * (0.5 - z))) / vec2(150.0 + 90.0 * z, 215.0);
-            float cloud = exp(-dot(d, d) * dot(d, d) * 1.4);
-            float n = fbm(vec2((p.x + z * 620.0) / 70.0, (p.y - p.x * 0.2) / 26.0));
-            float thick = clamp(cloud * swell * (0.5 + 1.5 * n), 0.0, 1.0);
-            changing = max(changing, thick);
-            c = mix(c, mix(sand_colour(0.07, 0.4), sand_colour(0.3, 0.2), smoothstep(0.35, 0.8, n)), thick);
-            c += cloud * swell * grains(p, z * 2.0, 9.0, 560.0) * glow_colour();
+            vec2 q = stand - vec2(SLOT[i] - 0.5 * SPRITE.x, FEET[i] - FOOT);
+            if (q.x < -260.0 || q.x > 300.0 || q.y < -90.0 || q.y > SPRITE.y) continue;
+            vec2 w = vec2(p.x + z * 1500.0, p.y + (p.x + z * 1500.0) * 0.16);
+            float jitter = noise2(vec2(w.x / 19.0, w.y / 3.0));
+            float dense = 0.0;
+            for (int j = 0; j < 7; j++) {
+                float d = (float(j) + jitter) * 34.0;
+                vec2 from = q + vec2(d, d * 0.16 + 14.0 * (noise2(vec2(w.x / 90.0, w.y / 30.0)) - 0.5));
+                float key = worn(from);
+                float fresh = exp(-max(gone - key, 0.0) / 0.22) * step(key, gone + 0.02);
+                float bare = exp(-max(key - come, 0.0) / 0.10) * step(come - 0.02, key);
+                float a = sprite((int(f.digits.y) >> shift) & 15, from).a * fresh;
+                int n = (int(f.digits.x) >> shift) & 15;
+                a += 0.6 * sprite(n > 9 ? -1 : n, from).a * bare;
+                dense = max(dense, a * (1.0 - d / 250.0));
+            }
+            if (dense <= 0.0) continue;
+            float speck = smoothstep(0.42, 0.9, noise2(vec2(w.x / 13.0, w.y / 2.2)));
+            c = mix(c, sand_colour(0.17, 0.4), clamp(dense * (0.25 + 0.35 * jitter), 0.0, 0.7));
+            c += dense * speck * glow_colour() * mix(0.85, 0.6, MOON);
         }
     }
 

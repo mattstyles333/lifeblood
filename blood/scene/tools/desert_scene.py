@@ -15,6 +15,18 @@ FIGURE_AWAY = 20.0      # the row of figures
 CREST_SCREEN = [(-200, 938), (20, 962), (180, 992), (330, 1045), (460, 1150), (650, 1340), (830, 1470), (1010, 1580),
                 (1240, 1700)]
 
+def curve(points, steps=12):
+    """The points joined by one smooth curve (Catmull-Rom), so the black slope has no corners."""
+    p = [points[0]] + points + [points[-1]]
+    out = []
+    for a, b, c, d in zip(p, p[1:], p[2:], p[3:]):
+        for i in range(steps):
+            t = i / steps
+            out.append(tuple(0.5 * (2 * b[k] + (c[k] - a[k]) * t + (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]) * t * t
+                                    + (3 * b[k] - a[k] - 3 * c[k] + d[k]) * t ** 3) for k in (0, 1)))
+    return out + [points[-1]]
+
+
 # The ridge the figures stand in: the row of their feet across the screen. It falls a little to the right, and the
 # ground drops away just behind it.
 RIDGE_SCREEN = [(-700, 850), (-60, 890), (150, 926), (372, 945), (540, 956), (708, 970), (925, 997), (1080, 1012),
@@ -42,10 +54,10 @@ def ridge_row(x):
 
 def mound(dx, dy, much=1.0):
     """Sand banked against a figure's foot, world units from the middle of the foot: higher where the wind comes from."""
-    lumps = 1 + 0.12 * np.sin(dx * 23 + 1.3 * np.sin(dx * 11)) + 0.05 * np.sin(dx * 61 + dy * 17)
-    bank = (0.030 * np.exp(-(dx / 0.34) ** 4) + 0.052 * np.exp(-((dx + 0.16) / 0.14) ** 2)
-            + 0.032 * np.exp(-((dx - 0.19) / 0.12) ** 2))
-    return much * bank * lumps * np.exp(-((dy + 0.12) / 0.50) ** 2)
+    # one broad soft drift, a little higher and longer to windward
+    across = np.where(dx > 0, dx / 0.30, dx / 0.24)
+    bank = 0.050 * np.exp(-across ** 2) + 0.012 * np.exp(-(dx / 0.42) ** 2)
+    return much * bank * np.exp(-((dy + 0.12) / 0.55) ** 2)
 
 
 def away_at(row):
@@ -56,7 +68,7 @@ def to_world(x, away):
     return (x - W / 2) * away / FOCAL
 
 
-CREST = [(to_world(x, away_at(row)), away_at(row)) for x, row in CREST_SCREEN]
+CREST = [(to_world(x, away_at(row)), away_at(row)) for x, row in curve(CREST_SCREEN)]
 
 # Where the light comes from, unit vectors towards it (x right, y away, z up). The dune's low sun stands behind, so its
 # shadows fall towards us and its slip face is black; the stones get it more from the side.

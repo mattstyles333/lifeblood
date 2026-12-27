@@ -196,6 +196,8 @@ void main() {
         c.g = mix(c.g, max(c.g, 0.86 * c.r), white);
         c.b = max(c.b, 0.95 * min(c.r, c.g));
     }
+    // Desert: his red stays deep and matt whatever the hour lays on the sand.
+    if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
