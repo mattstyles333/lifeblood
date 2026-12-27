@@ -154,6 +154,10 @@ def stills():
     # Voyage's two views, from `settings_extras.FIRST_VIEW`.
     found += [(40 + i, Image.open(p).convert("RGBA").resize((180, 390))) for i, k in enumerate(["voyage", "voyage-seat"])
               if (p := REPO / f"next/src/main/assets/looks/{k}.webp").exists()]
+    # The looks' own pictures, under each row's `still` in kit/themes.blood.
+    rows = re.findall(r'wire: "(\w+)", kind: \d+, still: (\d+)', (REPO / "blood/kit/themes.blood").read_text())
+    found += [(int(n), Image.open(p).convert("RGBA").resize((180, 390))) for k, n in rows
+              if (p := REPO / f"next/src/main/assets/looks/{k}.webp").exists()]
     data = len(found).to_bytes(4, "little")
     for n, im in found:
         data += n.to_bytes(4, "little") + im.width.to_bytes(2, "little") + im.height.to_bytes(2, "little") + im.tobytes()
@@ -209,6 +213,9 @@ def slices(o):
         env["DESK_STILLS"] = str(WORK / "stills.bin")
         env["DESK_S_SETTINGS"] = {"extras": {"ready": ready.split()},
                                   "sounds": {"quiet": True, "from": "23:00", "until": "7:00"}}
+    elif o.group == "look":
+        stills()
+        env["DESK_STILLS"] = str(WORK / "stills.bin")
     elif o.ready is not None:
         env["DESK_S_SETTINGS"] = {"extras": {"ready": o.ready.split()}}
     for path in o.slice or []:
@@ -267,6 +274,10 @@ def render(o, viewer, scene_render, conf, out, tag):
             env["PET_SUIT"] = str(suit)
     if o.pet != "none" and o.page == "pet" and place.get("shown"):
         env.update(PET=f"{o.pet_state},0,0,0,0,0,0", PET_AT=f"{place['feet']},{place['tall']},{place['head']},{place['x']}", PET_SUIT=str(place["suit"]))
+        if o.toy:
+            env["PET_TOY"] = o.toy
+    if o.page == "pet" and place:
+        print("pet_place " + json.dumps(place), file=sys.stderr)
     at = o.at if o.at is not None else 0.0
     under = work / "scene.png"
     run([scene_render, under, o.hour / 24.0, 0, at, 0, pixels(o), o.seconds], env=env, cwd=scene_render.parents[1])
@@ -365,6 +376,7 @@ def main():
     p.add_argument("--pet", default="bloody", choices=PETS)
     p.add_argument("--sky", choices=["sun", "dark", "light"], default="sun", help="Light and dark")
     p.add_argument("--suit", action="store_true", help="enough agents are at work: the pet in its suit")
+    p.add_argument("--toy", default="", help="page pet: twelve numbers of `OpagentPet.toy`, picked up")
     p.add_argument("--pet-state", type=int, default=0, help="PET state of scene/tools/render.c")
     p.add_argument("--pull", type=float, default=0.0, help="app sheet pull, 0..1")
     p.add_argument("--at", type=float, help="pager position: 0 sessions, 1 home, 2 settings")

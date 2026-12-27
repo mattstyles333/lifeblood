@@ -21,7 +21,7 @@ typedef struct PetPlace { float x, y, tall, aspect, head; } PetPlace;
 typedef struct Theme { uint32_t sky, horizon, ground, accent; float strength; } Theme;
 
 // `PetFrame` of ../pet_body.blood: the shaders' block, then how many to draw.
-enum { BLOCK = (1 + 3 + 1 + 1 + 9 + 4 + 64 * 4) * 16 };
+enum { BLOCK = (1 + 3 + 1 + 1 + 9 + 4 + 64 * 4 + 3) * 16 };
 typedef struct PetFrame { _Alignas(16) uint8_t block[BLOCK]; uint32_t beans, tubes, eggs, mirror; } PetFrame;
 
 uint32_t scene_world_pet_open(void *rig, const PetInput *input);

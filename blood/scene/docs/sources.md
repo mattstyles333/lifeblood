@@ -83,6 +83,11 @@ says both at its end).
 - Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
 - Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).
 
+## Nixie
+- Instrument, tubes, cathode shapes, lamps and meter: our own geometry and procedural materials, `tools/nixie_*.py`; no
+  outside textures or pictures. The small lettering is Blender's built-in font (DejaVu Sans Mono based, free licence).
+- Reference photos of real tubes for judging only, not shipped or committed.
+
 ## Dew web
 
 Nothing from outside. The web and the figures' chains are laid out by `tools/web_layout.py`

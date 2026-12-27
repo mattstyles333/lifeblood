@@ -19,8 +19,7 @@ client-MCP phone socket and writes on a press.
   and four POST endpoint uses: `form/<id>/reply`, `permission/<id>/reply`, `/api/session` (create),
   `/api/session/<id>/prompt` (Ask's or Search's first prompt, or a docket follow-up),
   each sent once, never retried; a lost create reply is settled by
-  one `GET /api/session/<id>` and the client-made ids, and no second POST — plus the quiet
-  `GET /api/location` reads for the home folder), `data/SessionBoard.kt` (pure:
+  one `GET /api/session/<id>` and the client-made ids, and no second POST), `data/SessionBoard.kt` (pure:
   rules 1–9, the summary line, and the projects Ask offers), `data/SessionPeekData.kt` (pure: the peek's
   types, the text shaping, and the answer's building and checking), `home/SessionRail.kt` (the Pulse Rail
   where the quote sits), `home/SessionPeek.kt` and `home/SessionPeekParts.kt` (the docket: the sheet in
@@ -38,7 +37,7 @@ client-MCP phone socket and writes on a press.
   the summary after Connected comes from one best-effort read ("Connected." if it fails); the
   password typed there lives only in that composition.
 - Both values live in `Prefs`. The poll runs only while Lifeblood is on screen — home or its Settings —
-  never in the background: at once, then every 5 s while the link is Ok; a failed read backs off
+  never in the background: at once, then every 5 s while the link is Ok — every 20 s while the event stream is open and no session is working or waiting (an event reads at once) — and a failed read backs off
   5 → 10 → 20 → 40 → 60 s; with no network at all it stops until one comes back, and a return or a
   network change reads at once (`data/LinkPolicy.kt`, pure). A 401 stops the reads until the
   Settings form saves a pair OpenCode accepts; any other failure keeps the last board, however long,
@@ -105,7 +104,7 @@ client-MCP phone socket and writes on a press.
 ### What OpenCode receives while Lifeblood is on screen
 
 - With an OpenCode address and password in Settings, plain-https calls to that address only: the
-  active map and the running jobs every 5 s while Lifeblood is on screen and the link is healthy — a
+  active map and the running jobs every 5 s (20 s when quiet: event stream open, nothing working or waiting) while Lifeblood is on screen and the link is healthy — a
   failed read backs off 5 → 10 → 20 → 40 → 60 s, and with no network at all the poll stops until one
   comes back (a return or a network change reads at once) — the roots list on the first tick, when
   the running ids change and every 6th, the forms and permissions of the working sessions on the
@@ -118,13 +117,12 @@ client-MCP phone socket and writes on a press.
   two later passes, then cached as nothing); nothing at all until both are set. The only paths sent
   are the picked project's directory in the session create alongside Lifeblood's own client-made id,
   and — while phone tools are on — each attached project directory in its client-MCP socket's
-  `location[directory]` query, plus the two quiet `GET /api/location` reads that find and check the
-  home folder, retried at most once a minute while either answer is unknown.
+  `location[directory]` query.
 - GETs per tick, on top of the two every tick already costs:
 
   | Tick | GETs |
   |---|---|
-  | Ordinary tick (every 5 s) | active map, jobs — 2 |
+  | Ordinary tick (every 5 s, 20 s when quiet) | active map, jobs — 2 |
   | Roots refresh (first tick, running ids changed, every 6th) | + roots list — 1 |
   | Probe tick (first tick, every 3rd, after an answer) | + forms and permissions for up to 8 sessions (2 each), plus up to 4 todo reads (a 5-message page, then a 20-message page under a 4 MiB cap when the newest completed `todowrite` isn't in the first), plus up to 2 said-line reads of the newest assistant message for unread finished roots |
 
@@ -275,8 +273,7 @@ client-MCP phone socket and writes on a press.
 ### Home lines
 
 The [hub](hub.md) supplies home lines through `/v1/sync`. Lifeblood starts no OpenCode session
-for them. Agents can still use `home_show`. The board still filters out sessions in the
-`opagent-home` folder and its subdirectories before choosing which sessions to read.
+for them. Agents can still use `home_show`.
 
 ### Search's OpenCode tab
 

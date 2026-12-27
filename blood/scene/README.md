@@ -140,6 +140,22 @@ drifts past and lies thicker on the ice. The bubbles, the fractures (path traced
 pictures made off the phone (`tools/ice_figures.py`, `tools/ice_cracks.py`, `tools/ice_lake.py`, `tools/ice_pack.py`,
 `host/ice_art.bin`). It runs at 20 frames a second, 30 while it snows.
 
+## Nixie
+
+`nixie.blood`, kind 16: the time in four Nixie tubes on an old bench instrument, not ready yet. Each tube holds ten wire
+cathodes, each at its own depth, drawn from their distances (`host/digits_nixie.h`, `tools/nixie_digits.py`); the lit one
+glows and lights the mesh, glass, wires and metal about it. A new minute lets the old figure die as the new one strikes;
+a new hour runs through all ten in 1.5 s, but not from 22:00 to 07:00. Only the next minute, seen as it
+comes by a scene that has been drawing for 1.5 s with Home up, is shown as a change: on opening, a return, a rest, a
+theme switch or a jump in time the right time stands there at once. On Home
+they stand on the bar at the right end and are sized with the instrument (`seat` in `app/home_place.blood`, which
+repeats the placing of `nixie.blood`: change both). Behind Sessions and the other pages the scene is black; behind the
+app sheet it stays at 14 %. Amber lamps are agents (up to five), the red jewel
+is an ask, the meter is the battery and trembles on the charger. Music makes the neon breathe, rain leaves drops on the
+glass, tilt and page drags shift the layers. The instrument and tubes are path traced off the phone
+(`tools/nixie_scene.py`, `tools/nixie_pack.py`, `host/nixie_art.bin`, `tools/nixie_layout.py` for the places). It rests
+at 20 frames a second. `own`: said at the top of `shaders/nixie_0.frag`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
@@ -453,6 +469,12 @@ or without. A shader reads them from the shared block (`shaders/stage.glsl`): `s
 wind, music playing, its slow phase; `tune` = the artwork's colour (linear, luminance bounded) and how much of it. All are
 eased, and all nothing draws exactly what was drawn before: keep each use behind an `if`. Black stays black, red stays on
 what needs the owner and on the pet, and nothing claims to follow the beat. Seasons are separate inputs.
+
+Cast in rain: beads and runs on the figures' glass that refract what is behind them (only on the glass), a colder window,
+a darker wine, rain seen where the window's light falls, and a wet floor with rings and a long broken mirror. In music:
+the liquid turns amber whatever the artwork's colour, a slow long wave runs through the figures, caustics cross the glass
+and floor, and what is asked stays red. With reduced motion the music changes colour only. The floor stays dark under the
+words.
 
 Cast uses all of them, Inside the music alone. The others don't yet. What each should do, in its own material (Strand and Workshop as dark looks):
 

@@ -66,6 +66,20 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.home.Msg>) -> bool {
     true
 }
 
+/// Where they stand on an instrument, in points: their feet, height and middle.
+pub struct Seat { pub feet: f32, pub tall: f32, pub across: f32 }
+
+/// Nixie's place for them: on the aluminium bar at the right end, under the last tube's figure. The instrument is
+/// placed as `scene/nixie.blood` places it from the time's box, in art pixels of a window 1080 wide: it stands on the
+/// box's foot (row 1414), the bar's top is row 918, and they are 92 high with their middle at 992.
+pub fn seat<Msg>(c: next.Ctx, w: ui.Scene<Msg>) -> Option<Seat> {
+    let box = next.within(.Home).child("home").child("words").child("clock").child("stage_clock")
+    let .Some(r) = w.rect_of(box) else { return .None }
+    let foot = r.y + r.h
+    let scale = std.num.clamp((foot - 0.052 * c.height) / 1192.0, 0.067, c.width / 1080.0)
+    .Some(Seat { feet: foot - (1414.0 - 918.0) * scale, tall: 92.0 * scale, across: 0.5 * (c.width - 1080.0 * scale) + 992.0 * scale })
+}
+
 pub fn lines(s: next.lines.State, c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     next.home_cast.column(s, narrowed(c), mut v, shape(c), aside(c))
 }

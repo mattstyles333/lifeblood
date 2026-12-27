@@ -86,6 +86,7 @@ void main() {
         vec2 p = at.xz;
         float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
         float dark = contact_shadow(p) * inside;
+        if (f.toy[0].x > 0.0) dark /= 1.0 + 0.9 * max(f.toy[0].z, 0.0); // fainter the higher he is held
         vec3 back = vec3(0.0);
         if (scene == SIGNAL) {
             // No disc and no ring: here and there a speck of the field's own light near him, each its own size and
@@ -237,6 +238,18 @@ void main() {
             + vec3(0.001, 0.006, 0.001) * max(-n.y, 0.0) * (1.0 - 0.6 * f.scene.y);
     // Desert: his red stays deep and matt whatever the hour lays on the sand.
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    // On his own page, where he is picked up, Land's haze and Glass's coloured side lights would grey him or turn him
+    // purple: the same solid matt deep red as elsewhere, lit from where the scene's light is.
+    if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && ink.w <= 0.55 && ink.r > 4.0 * ink.g)
+    {
+        float s2 = shine * shine, s8 = s2 * s2 * s2 * s2;
+        c = vec3(0.56, 0.006, 0.004) * (0.16 + 0.86 * wrap + 0.14 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * clamp(sky_open, 0.0, 1.0))
+            * (1.0 - 0.3 * f.scene.y) + f.rim_colour.rgb * vec3(0.10, 0.008, 0.004) * edge * edge
+            + f.key_colour.rgb * s8 * s8 * vec3(0.045, 0.020, 0.016);
+    }
+    // There too his eyes and mouth are black, not lifted by the haze, with the eyes' one small glint.
+    if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && max(ink.r, max(ink.g, ink.b)) < 0.03)
+        c = ink.rgb * 0.3 + (ink.w > 0.55 ? pow(max(dot(n, vec3(-0.40, 0.52, 0.755)), 0.0), 160.0) * 1.6 * ink.w : 0.0);
     vec3 done = encode(c);
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);

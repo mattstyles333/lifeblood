@@ -27,7 +27,6 @@ internal data class HubConfig(
 ) {
     @Serializable
     data class Lines(
-        val compose: Boolean = false,
         @SerialName("learn_home") val learnHome: Boolean = false,
         @SerialName("rain_pct") val rainPct: Int = 60,
         @SerialName("gym_days") val gymDays: List<Int> = emptyList(),

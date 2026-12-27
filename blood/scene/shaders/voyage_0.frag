@@ -14,7 +14,7 @@ vec4 ring(float rr) {
     if (rr < 1.50 || rr > 1.96) return vec4(0.0);
     vec3 c = chart(RINGS, vec2((rr - 1.50) / 0.46, 0.5)).rgb;
     float there = smoothstep(0.015, 0.30, dot(c, vec3(0.30, 0.56, 0.14)));
-    return vec4(c, there * smoothstep(1.50, 1.515, rr) * smoothstep(1.96, 1.945, rr));
+    return vec4(c, there * smoothstep(1.50, 1.515, rr) * (1.0 - smoothstep(1.945, 1.96, rr)));
 }
 
 struct Skin { vec3 albedo; vec3 air; float gloss; vec2 slope; };
@@ -176,7 +176,7 @@ vec4 world(int i) {
             float limb = pow(max(1.0 - n.z, 0.0), 2.6);
             float day = smoothstep(-0.10, 0.60, round_ndl) * dusk;
             lin = mix(lin, s.air * sun * day * 0.62, clamp(limb * 0.90, 0.0, 0.80) * mix(0.3, 1.0, dusk));
-            lin += s.air * vec3(0.06, 0.018, 0.004) * smoothstep(0.20, 0.0, abs(round_ndl - 0.05)) * (0.25 + limb) * dusk;
+            lin += s.air * vec3(0.06, 0.018, 0.004) * (1.0 - smoothstep(0.0, 0.20, abs(round_ndl - 0.05))) * (0.25 + limb) * dusk;
         }
         if (s.gloss > 0.0) lin += dusk * sun * s.gloss * pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 24.0) * 0.30;
         // A shoulder, so that white cloud keeps its grain in full sun.
@@ -190,7 +190,7 @@ vec4 world(int i) {
         if (great) day *= foot_light() * word_light();
         float thick = max(great ? 0.0032 : 0.008, px * 1.3);
         float glow = (exp(-abs(d - 1.0 + thick) / thick) * (great ? 1.5 : 0.8) + exp(-max(d - 1.0, 0.0) / 0.018) * 0.12) * day
-            * smoothstep(1.13, 1.07, d);
+            * (1.0 - smoothstep(1.07, 1.13, d));
         out_colour.rgb += shown(air * sun * glow * 0.75) * (1.0 - out_colour.a * 0.35);
         out_colour.a = max(out_colour.a, min(glow, 1.0) * 0.5);
     }
@@ -344,7 +344,7 @@ vec4 sun_disc() {
     // A soft corona with a few reaching tongues, gone well before the quad's edge.
     float out_by = max(d - 1.0, 0.0);
     float tongue = chart(SUNS, vec2(atan(on.y, on.x) * 0.3183 * 2.0, d * 0.09 - f.screen.z / 3600.0 * 5.0)).b;
-    float glow = (exp(-out_by * 22.0) * 0.75 + exp(-out_by * 7.0) * (0.04 + 0.24 * smoothstep(0.45, 0.8, tongue))) * smoothstep(2.5, 1.3, d);
+    float glow = (exp(-out_by * 22.0) * 0.75 + exp(-out_by * 7.0) * (0.04 + 0.24 * smoothstep(0.45, 0.8, tongue))) * (1.0 - smoothstep(1.3, 2.5, d));
     vec3 halo = mix(vec3(1.0, 0.36, 0.05), vec3(1.0, 0.72, 0.30), exp(-out_by * 14.0));
     face += vec4(halo * glow, glow * 0.35) * (1.0 - face.a);
     return face * there;
@@ -353,12 +353,12 @@ vec4 sun_disc() {
 // The sun as an eye behind a window has it: a small blinding disc, its glare, and six faint spokes off the pane.
 vec4 glare(vec2 p) {
     float d = length(p), turn = atan(p.y, p.x);
-    float disc = smoothstep(0.135, 0.115, d);
+    float disc = 1.0 - smoothstep(0.115, 0.135, d);
     float spokes = pow(abs(cos(turn * 3.0 + 0.4)), 90.0) * exp(-d * 3.6) * 0.30;
     float bloom = max(exp(-d * 9.0) * 0.9 + 0.018 / (d * d + 0.05) + spokes - 0.03, 0.0);
     vec3 warm = sunlight();
     vec3 c = mix(warm * vec3(1.0, 0.92, 0.80), vec3(1.0, 0.99, 0.95), disc) * max(disc, min(bloom, 1.0));
-    return vec4(c * smoothstep(1.0, 0.6, d), disc);
+    return vec4(c * (1.0 - smoothstep(0.6, 1.0, d)), disc);
 }
 
 void main() {
@@ -372,7 +372,7 @@ void main() {
     float low = 1.0 - 0.45 * f.views.y * smoothstep(0.10, 0.40, gl_FragCoord.xy.y / f.screen.y);
     if (quad < 80) {
         float d = length(at);
-        float a = smoothstep(1.0, 0.55, d) * (0.40 + 0.6 * hash1(float(quad) + 13.0)) * DIM;
+        float a = (1.0 - smoothstep(0.55, 1.0, d)) * (0.40 + 0.6 * hash1(float(quad) + 13.0)) * DIM;
         vec3 tone = mix(vec3(1.0, 0.90, 0.78), vec3(0.82, 0.88, 1.0), hash1(float(quad) + 29.0));
         colour = vec4(tone * a, a);
     } else if (quad == 80) {

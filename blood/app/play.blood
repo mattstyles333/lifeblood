@@ -1,0 +1,71 @@
+/// The finger and the frames for picking him up: `toy.blood` has the physics, this has the interface around it.
+namespace next
+
+/// A second tap within this makes him jump.
+const AGAIN_NS: u64 = 450000000
+
+/// His own page is at rest in front, with nothing over it, and he stands there: not in the suit, and not in Voyage,
+/// which draws him in his ship's seat.
+pub fn Frame.toy_there(f: Frame, w: ui.Scene<Msg>) -> bool {
+    f.pages[f.page] is .Pet && f.sheet == 0.0 && f.top_layer() is .None && !f.c.model.pet.suit
+        && !(kit.theme_info(theme_of(f.c.model.look.theme)).stage is .Voyage)
+        && std.f32.abs(f.at(w) - f.page.to_f32()) < 0.002
+}
+
+pub fn Frame.toy_claims(f: Frame, w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
+    f.toy_there(w) && f.toy.on(x, y)
+}
+
+/// The finger has him: the look's own feel of it, and he looks to it (asleep, he yawns).
+pub fn Frame.toy_grab(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.finger.mode = .Toy
+    f.toy.calm = f.c.look.calm
+    f.toy.grab(f.finger.x, f.finger.y)
+    f.out.send(.Buzz { kind: "hold" })
+    f.out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":0,\"y\":0}" })
+    w.pending = w.pending.join(.Paint)
+}
+
+pub fn Frame.toy_drag(mut f: Frame, mut w: ui.Scene<Msg>) {
+    f.toy.drag(f.finger.x + f.finger.dx, f.finger.y + f.finger.dy)
+    w.pending = w.pending.join(.Paint)
+}
+
+pub fn Frame.toy_release(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32) {
+    f.toy.release(vx, vy)
+    w.pending = w.pending.join(.Paint)
+}
+
+/// A press on his row: a tap stays a poke, a second one soon after makes him jump. TalkBack's own press, which has no
+/// finger, plays the jump at once.
+pub fn Frame.poke(mut f: Frame) {
+    let again = f.poked != 0 && f.c.now_ns - f.poked < AGAIN_NS
+    f.poked = f.c.now_ns
+    let finger = !(f.finger.mode is .Idle)
+    if finger && !(again && f.toy.on(f.finger.x, f.finger.y)) { return }
+    f.toy.calm = f.c.look.calm
+    f.toy.jump()
+}
+
+/// Once a frame, before the layout: on to where he is now. It asks for the next frame only while he moves.
+pub fn Frame.toy_step(mut f: Frame, mut w: ui.Scene<Msg>) {
+    let low = within(.Pet).child("page").child("low")
+    let held = f.toy.mode == .Held
+    if !f.toy.busy() {
+        if w.motion.is_pinned(low, .Alpha) { next.home.move_to(mut w, low, .Alpha, 1.0) }
+        return
+    }
+    // Gone from in front of the eye, or something laid over him while held: the finger lets go and he is simply home.
+    if !f.toy_there(w) {
+        if held { f.drop_finger(mut w) }
+        f.toy.settle()
+        w.pending = w.pending.join(.Paint)
+        return
+    }
+    let felt = f.toy.advance(w.now_ns)
+    if felt == .Limit { f.out.send(.Buzz { kind: "reject" }) }
+    if felt == .Land { f.out.send(.Buzz { kind: "tick" }) }
+    // The words stand back while he is held.
+    next.home.move_to(mut w, low, .Alpha, if held { 0.2 } else { 1.0 })
+    w.pending = w.pending.join(.Paint)
+}

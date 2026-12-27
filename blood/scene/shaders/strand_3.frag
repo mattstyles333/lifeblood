@@ -42,11 +42,11 @@ void main() {
         float in_bowl = fill(outer, e);
         float wall = clamp(-mouth / 0.5, 0.0, 1.0);
         vec3 inside = mix(SILK * 0.62, SHADE * 0.5, smoothstep(0.0, 0.75, wall));
-        inside *= 0.55 + 0.45 * smoothstep(0.7, -0.9, q.y + q.x * 0.4);
+        inside *= 0.55 + 0.45 * (1.0 - smoothstep(-0.9, 0.7, q.y + q.x * 0.4));
         lay(c, inside, in_bowl);
         // The band of the rim between the two ovals.
         float band = in_bowl * (1.0 - fill(mouth, e));
-        float lit = smoothstep(0.55, -0.6, q.y);
+        float lit = 1.0 - smoothstep(-0.6, 0.55, q.y);
         lay(c, mix(SHADE, SILK * 0.95, 0.25 + 0.75 * lit), band);
         c.rgb += SHINE * bump(outer + 0.022, 0.022) * (0.20 + 0.80 * smoothstep(-0.3, 0.8, q.x));
     } else {

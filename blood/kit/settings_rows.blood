@@ -231,6 +231,6 @@ pub fn look_window<Msg>(mut v: ui.View<Msg>, own: Look, picture: ui.ImageId, key
 /// The ground under a whole page of words, to every edge of the screen, so that every tone reads at 4.5:1 or better over
 /// any sky at any hour.
 pub fn page_ground<Msg>(mut v: ui.View<Msg>, look: Look, key: str) {
-    v.rect(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.panel) }) })
+    v.rect(key, ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.under()) }) })
     v.decorative()
 }

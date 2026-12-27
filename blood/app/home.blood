@@ -178,11 +178,12 @@ pub const SOFT: f32 = 28.0
 /// The kit's veil with a lower edge that fades too: the scene runs on under the quote.
 priv fn soft<Msg>(mut v: ui.View<Msg>, look: kit.Look) {
     v.col("veil", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        let none = look.panel.with_alpha(0.0)
-        let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: look.panel, vertical: true }) })
+        let under = look.under()
+        let none = under.with_alpha(0.0)
+        let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: none, to: under, vertical: true }) })
         v.rect("top", ui.Box { w: .Fill, h: .Fixed { pt: kit.VEIL_TOP }, style: top })
-        v.rect("rest", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(look.panel) }) })
-        let out = v.style(ui.Style { gradient: .Some(ui.Gradient { from: look.panel, to: none, vertical: true }) })
+        v.rect("rest", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(under) }) })
+        let out = v.style(ui.Style { gradient: .Some(ui.Gradient { from: under, to: none, vertical: true }) })
         v.rect("out", ui.Box { w: .Fill, h: .Fixed { pt: SOFT }, style: out })
         v.decorative()
     }
