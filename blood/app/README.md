@@ -132,4 +132,4 @@ new image table, a dirty swapchain or lost surface, or a frame that did not reac
 something out (a glyph, an image, the colour plane, the card) is drawn again when handed over again: three times at
 once, then once a second (`blood_android_text_atlas_missed` in `text_atlas_android.[ch]`). The two counts since the
 process began go with `scene.smoothness` as `ui_frames` and `ui_repeats` (with `ui_draws`, draw calls recorded), and the meter times presented frames only. The mask atlas is 4096 by 2048
-(8 MiB); the card pipeline is made the first time a card turns or stretches.
+(8 MiB).

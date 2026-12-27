@@ -1901,6 +1901,7 @@ BloodAndroidRenderer *blood_android_vulkan_create_view(ANativeWindow *window, ui
     if (r->vk.CreatePipelineLayout(r->device, &lci, NULL, &layout_tmp) != VK_SUCCESS) goto fail;
     r->pipeline_layout = layout_tmp;
     if (!vk_recreate_swapchain(r)) goto fail;
+    if (!card_ensure_pipeline(r) && r->device_lost) goto fail;
     JavaVM *vm = vk_copy_jvm();
     if (vm != NULL) {
         BloodVkTextVk tvk = { .encoded = vk_encoded(r->view_format), .device = r->device, .mem_props = r->mem_props };
