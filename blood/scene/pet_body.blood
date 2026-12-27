@@ -161,6 +161,12 @@ fn pet_ball(at: math.Vec3, r: f32, s: math.Vec3, kind: f32, colour: math.Vec3, g
 
 fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
 
+/// `a` to `b` by `t`, without `lerp`'s care for infinities: these run many times a frame.
+fn pet_mix(a: math.Vec3, b: math.Vec3, t: f32) -> math.Vec3 { a.add(b.sub(a).scale(t)) }
+
+/// One over the length of (1, 0.12).
+priv const PET_UNIT: f32 = 0.992_876_8
+
 /// How far the front of the egg is at `x`, `y`.
 fn pet_front(x: f32, y: f32) -> f32 {
     let ny = std.num.clamp((y - PET_MID) / PET_HALF_H, -1.0, 1.0)
@@ -216,45 +222,55 @@ fn pet_face(mut l: PetList, c: [f32; 34], t: f32, blink: f32) {
     if line > 0.02 { l.add_tube(pet_line(mx, my + bend * 0.025, std.num.max(c[CH_MOUTH_W], 0.03), -bend * 0.05, 0.019 * line)) }
 }
 
+/// Where one arm is: shoulder, elbow, hand.
+@repr(C)
+@derive(Copy)
+struct PetArm { root: math.Vec3, elbow: math.Vec3, hand: math.Vec3 }
+
 /// A shoulder and its hand, in the body's own space. `angle` is from hanging straight down, out to the side; `reach`
 /// takes the hand to the keys, where `angle` lifts it off them. In the rain the left one goes to the umbrella.
-fn pet_arm(c: [f32; 34], i: u64) -> (math.Vec3, math.Vec3, math.Vec3) {
+fn pet_arm(c: [f32; 34], i: u64) -> PetArm {
     let side: f32 = if i == 0 { -1.0 } else { 1.0 }
     let angle = c[if i == 0 { CH_ARM_L } else { CH_ARM_R }]
     let r = sane(c[if i == 0 { CH_REACH_L } else { CH_REACH_R }], 0.0, 1.0)
     let up = std.num.clamp((angle - 0.6) / 1.6, 0.0, 1.0)
     // A raised arm starts higher and further out, so the stub clears the round of his side.
     let root = v3(side * (0.86 + 0.03 * up), 0.99 + 0.26 * up, 0.06)
-    let way = v3(side * std.f32.sin(angle), -std.f32.cos(angle), 0.12).normalize_or_zero()
+    // Its length is that of (sin, cos, 0.12), the same at every angle.
+    let way = v3(side * std.f32.sin(angle), -std.f32.cos(angle), 0.12).scale(PET_UNIT)
     let hand = root.add(way.scale(0.42 + 0.03 * up))
-    // The keys do not lean with him, so take his lean out of where they are.
-    let pitch = c[CH_PITCH]
-    let (cp, sp) = (std.f32.cos(pitch), std.f32.sin(pitch))
-    let ky: f32 = 0.42 + (angle - 0.55) * 0.55
-    let kz: f32 = 1.22
-    let key = v3(side * 0.42, 0.2 + ky * cp + kz * sp, kz * cp - ky * sp)
     // The elbow: a soft bow outwards and down, the other way up when the arm is raised.
-    let elbow = root.lerp(hand, 0.5).add(v3(side * 0.035, -0.02 + 0.08 * up, 0.04))
-    root = root.lerp(v3(side * 0.82, 0.92, 0.22), r)
-    hand = hand.lerp(key, r)
-    elbow = elbow.lerp(v3(side * 0.94, 0.60, 0.72), r)
+    let elbow = pet_mix(root, hand, 0.5).add(v3(side * 0.035, -0.02 + 0.08 * up, 0.04))
+    if r > 0.0 {
+        // The keys do not lean with him, so take his lean out of where they are.
+        let pitch = c[CH_PITCH]
+        let (cp, sp) = (std.f32.cos(pitch), std.f32.sin(pitch))
+        let ky: f32 = 0.42 + (angle - 0.55) * 0.55
+        let kz: f32 = 1.22
+        let key = v3(side * 0.42, 0.2 + ky * cp + kz * sp, kz * cp - ky * sp)
+        root = pet_mix(root, v3(side * 0.82, 0.92, 0.22), r)
+        hand = pet_mix(hand, key, r)
+        elbow = pet_mix(elbow, v3(side * 0.94, 0.60, 0.72), r)
+    }
     if i == 0 {
         let u = std.num.clamp(c[CH_UMBRELLA], 0.0, 1.0)
-        root = root.lerp(v3(-0.82, 1.08, 0.22), u)
-        hand = hand.lerp(v3(-1.10, 1.02, 0.50), u)
-        elbow = elbow.lerp(v3(-1.14, 0.90, 0.30), u)
+        if u > 0.0 {
+            root = pet_mix(root, v3(-0.82, 1.08, 0.22), u)
+            hand = pet_mix(hand, v3(-1.10, 1.02, 0.50), u)
+            elbow = pet_mix(elbow, v3(-1.14, 0.90, 0.30), u)
+        }
     }
-    (root, elbow, hand)
+    PetArm { root, elbow, hand }
 }
 
 /// Lists him, posed as `c`, in the props of scene `kind`.
-fn pet_parts(mut l: PetList, c: [f32; 34], kind: u32, lift: f32, t: f32, blink: f32) {
+fn pet_parts(mut l: PetList, c: [f32; 34], arms: [PetArm; 2], kind: u32, lift: f32, t: f32, blink: f32) {
     pet_face(mut l, c, t, blink)
     let one = math.Vec3.ONE
     let desk = c[CH_DESK]
     for i in 0..2u64 {
         let side: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let (root, elbow, hand) = pet_arm(c, i)
+        let PetArm { root, elbow, hand } = arms[i]
         // Soft and broad at the shoulder, where `pet.vert` runs it into the body, narrow at the wrist, a round hand.
         // The stretch slot is the elbow it bends through.
         l.add(pet_bean(root, 0.25, hand, 0.16, elbow, PET_ARM + 10.0, PET_SKIN, 0.3))
@@ -325,8 +341,8 @@ fn pet_parts(mut l: PetList, c: [f32; 34], kind: u32, lift: f32, t: f32, blink: 
 
     let umbrella = c[CH_UMBRELLA]
     if umbrella > 0.02 {
-        let (_, _, hand) = pet_arm(c, 0)
-        let cap = hand.lerp(v3(-0.18, 2.42, 0.10), umbrella)
+        let hand = arms[0].hand
+        let cap = pet_mix(hand, v3(-0.18, 2.42, 0.10), umbrella)
         l.add(pet_bean(hand, 0.032 * umbrella, cap, 0.032 * umbrella, one, PET_BEAN + 10.0, PET_SLATE, 0.8))
         // The handle below the fist, hooked, and the thumb closed over the shaft.
         let heel = hand.add(v3(0.0, -0.30 * umbrella, 0.02))
@@ -483,7 +499,9 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     // What is drawn on the egg's fine grid comes first.
     l.add(PetPart { kind: PET_EGG + 10.0, r: PET_SKIN.x, g: PET_SKIN.y, b: PET_SKIN.z, gloss: 0.3 })
     let eggs = l.solids - 1
-    pet_parts(mut l, c, kind, p.lift, p.time, blink)
+    // Once a frame: the parts and the shade under them both need them.
+    let arms = [pet_arm(c, 0), pet_arm(c, 1)]
+    pet_parts(mut l, c, arms, kind, p.lift, p.time, blink)
     let beans = l.solids - 1 - eggs
     for i in 0..std.num.min(l.tubes, 64 - l.solids) { l.solid[l.solids + i] = l.tube[i] }
 
@@ -502,8 +520,8 @@ fn pet_view(p: PetRig, place: PetPlace, light: PetLight, kind: u32) -> PetFrame 
     let shade: [f32; 16] = [0.0; 16]
     for i in 0..2u64 {
         let side: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let (_, elbow, hand) = pet_arm(c, i)
-        let mid = elbow.lerp(hand, 0.3)
+        let PetArm { elbow, hand } = arms[i]
+        let mid = pet_mix(elbow, hand, 0.3)
         shade[i * 4] = mid.x
         shade[i * 4 + 1] = mid.y
         shade[i * 4 + 2] = mid.z
