@@ -11,9 +11,16 @@ void main() {
     vec2 p = vec2((px.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, px.y * f.own[0].y - f.own[0].x);
     vec2 lean = f.own[0].zw;
     vec2 q = p + lean * vec2(16.0, 10.0);
-    if (p.y < HORIZON || q.x < 0.5 || q.x > 1079.5 || q.y > 1749.5) discard;
-    vec4 t = textureLod(baked, (q + vec2(1080.0, 0.0)) / ATLAS, 0.0);
-    if (t.a <= 0.004) discard;
+    if (p.y < HORIZON) discard;
+    // the ask's light comes up through the whole sheet, bubbles and all, so it is added here, over them
+    float seen = words_fade(p) * f.own[2].w;
+    vec3 red = ask_glow(px, p, 1.0) * 0.30 * seen;
+    bool crack = q.x >= 0.5 && q.x <= 1079.5 && q.y <= 1749.5;
+    vec4 t = crack ? textureLod(baked, (q + vec2(1080.0, 0.0)) / ATLAS, 0.0) : vec4(0.0);
+    if (t.a <= 0.004) {
+        colour = vec4(red + (hash2(px) - 0.5) / 255.0 * step(0.002, red.r), 0.0);
+        return;
+    }
     float along = t.b, grown = 1.0;
     if (along > 0.001) {
         // a hand's width at a time, a minute and a half apart, held where it stops
@@ -31,5 +38,7 @@ void main() {
     float over = smoothstep(770.0, 830.0, p.y) * (1.0 - smoothstep(1090.0, 1160.0, p.y));
     float fade = words_fade(p) * f.own[2].w * smoothstep(HORIZON, HORIZON + 30.0, p.y) * (1.0 - 0.6 * over) * grown;
     // added light: what lies behind shows through, the less the brighter
-    colour = vec4(c, min(t.a, 1.0) * 0.35) * fade;
+    // a crack close to the red lamp carries its light further
+    vec3 lit = ask_glow(px, p, 1.6) * min(t.r + t.g, 1.0) * 1.1 * seen * grown;
+    colour = vec4(c, min(t.a, 1.0) * 0.35) * fade + vec4(red + lit, 0.0);
 }

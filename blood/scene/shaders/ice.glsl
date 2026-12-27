@@ -42,6 +42,19 @@ float words_fade(vec2 p) {
 }
 
 
+// Needs you: a red lamp far down in the ice, left of Bloody. The ice scatters it, so it has no edge: a soft middle in
+// a wide faint halo, both gaussians, clouded only by broad smooth noise. `wide` spreads it (what a crack picks up).
+vec3 ask_glow(vec2 px, vec2 p, float wide) {
+    if (f.own[1].y <= 0.0) return vec3(0.0);
+    vec2 spot = vec2((f.counts.w - 0.23) * f.screen.x, (f.pet.x - 0.008) * f.screen.y);
+    vec2 d = (px - spot - f.own[0].zw * vec2(40.0, 26.0)) / (f.screen.x * vec2(0.12, 0.06) * wide);
+    float r = dot(d, d);
+    float glow = 0.7 * exp(-r * 1.5) + 0.3 * exp(-r * 0.35);
+    float murk = 0.75 + 0.5 * noise2(p * 0.012 + f.own[0].zw);
+    float throb = 0.85 + 0.15 * sin(f.own[1].x * 1.7);
+    return f.own[1].y * throb * murk * glow * vec3(0.8, 0.03, 0.018);
+}
+
 const float FOCAL = 1800.0, SUN_X = 92.0, MOON_X = 330.0;
 
 // The open sky's colour alone.

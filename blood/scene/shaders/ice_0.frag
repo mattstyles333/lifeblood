@@ -89,12 +89,6 @@ void main() {
         float wisp = smoothstep(0.55, 0.9, noise2(q) * 0.6 + noise2(q * vec2(3.0, 2.0)) * 0.4);
         c += wisp * fine * gust * (1.0 - f.own[1].w) * 0.16 * snow * smoothstep(0.0, 40.0, down);
 
-        // needs you: something red far down in the ice, left of Bloody
-        vec2 spot = vec2((f.counts.w - 0.23) * f.screen.x, (f.pet.x - 0.014) * f.screen.y);
-        vec2 red = (px - spot - lean * vec2(40.0, 26.0)) / (f.screen.x * vec2(0.12, 0.055));
-        float throb = 0.85 + 0.15 * sin(time * 1.7);
-        float murk = 0.4 + 1.3 * noise2(p * 0.02 + lean) * noise2(p * 0.06);
-        c += f.own[1].y * throb * murk * exp(-dot(red, red) * 1.6) * vec3(0.8, 0.03, 0.018);
     }
     if (snowing > 0.0) {
         // flakes drifting across, the nearer the larger and quicker; still when calm

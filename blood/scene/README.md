@@ -134,7 +134,8 @@ a second.
 ## Black ice
 
 `ice.blood`, kind 15: a frozen lake under a low sun, the time in air trapped in the ice. The sun goes by the hour, the
-moon takes the night. Working agents send strings of bubbles up; an ask lights something red far down. Snow outside
+moon takes the night. Working agents send strings of bubbles up; an ask lights a soft red glow far down, which
+the near cracks pick up. Snow outside
 drifts past and lies thicker on the ice. The bubbles, the fractures (path traced as thin air gaps) and the far shore are
 pictures made off the phone (`tools/ice_figures.py`, `tools/ice_cracks.py`, `tools/ice_lake.py`, `tools/ice_pack.py`,
 `host/ice_art.bin`). It runs at 20 frames a second, 30 while it snows.
