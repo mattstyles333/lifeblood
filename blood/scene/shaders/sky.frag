@@ -4,6 +4,12 @@ layout(location = 0) in vec3 ray;
 layout(location = 0) out vec4 colour;
 const float FREE = 65536.0; // noise that need not repeat
 
+// The height of the bank's top at `x`. Higher than 0.1 over it there is no cloud, whatever the noise says.
+float bank_top(float x) {
+    float way = TAU * f.eye.z / LOOP;
+    return 0.075 + (0.66 + 0.16 * sin(way + 1.0)) * max(x + 0.10 + 0.05 * cos(way), 0.0) - 1.8 * max(-0.05 - x, 0.0);
+}
+
 // How thick the bank of cloud is at `p`, in slopes from straight ahead. It stands to the right and leaves the upper left
 // clear for the clock.
 float bank(vec2 p, float detail) {
@@ -12,9 +18,7 @@ float bank(vec2 p, float detail) {
     vec2 q = p + drift(0.010) + 0.45 * vec2(cos(way), sin(way));
     float puff = noise(q * vec2(9.0, 13.0) + 3.1, FREE) * 0.42 + noise(q * vec2(21.0, 29.0) + 11.7, FREE) * 0.30 + detail;
     // From low on the left it climbs to the right.
-    float top = 0.075 + (0.66 + 0.16 * sin(way + 1.0)) * max(p.x + 0.10 + 0.05 * cos(way), 0.0);
-    top -= 1.8 * max(-0.05 - p.x, 0.0);
-    float body = (top - p.y) * 5.0;
+    float body = (bank_top(p.x) - p.y) * 5.0;
     float base = smoothstep(0.028, 0.060, p.y + 0.02 * (puff - 0.5));
     if (body > 0.0) body = 0.70 * (1.0 - exp(-body * 1.43));
     return (body + 0.95 * (puff - 0.5) - 0.02) * base - (1.0 - base) * 0.4;
@@ -27,16 +31,17 @@ void main() {
     float d = dot(r, f.toward);
 
     float cover = 0.0;
-    if (r.y > 0.0) {
-        // Long thin streaks low in the sky.
+    // Long thin streaks low in the sky, and nowhere else.
+    if (r.y > 0.0 && p.y > 0.015 && p.y < 0.12) {
         vec2 s = vec2(p.x * 5.0, p.y * 60.0) + drift(0.25);
         float thin = noise(s + 5.0, FREE) * 0.55 + noise(s * vec2(2.3, 2.1) + 9.0, FREE) * 0.30 + noise(s * vec2(6.1, 4.3), FREE) * 0.15;
         thin = smoothstep(0.52, 0.80, thin) * smoothstep(0.015, 0.05, p.y) * (1.0 - smoothstep(0.07, 0.12, p.y));
         vec3 warm = f.horizon * 0.85 + f.glow * (0.07 + 0.20 * pow(max(d, 0.0), 24.0));
         c = mix(c, warm, thin * 0.7);
         cover = thin * 0.5;
-
-        if (p.x > -0.16 && p.y < 0.60) {
+    }
+    if (r.y > 0.0) {
+        if (p.x > -0.16 && p.y < 0.60 && p.y < bank_top(p.x) + 0.1) {
             float detail = noise(p * 52.0 + drift(0.3) + 1.3, FREE) * 0.18 + noise(p * 118.0 + drift(-0.5), FREE) * 0.10;
             float here = bank(p, detail);
             if (here > 0.0) {
@@ -84,6 +89,8 @@ void main() {
             float broad = base + tall * noise(vec2(way * size + 20.0 + 31.0 * near, 0.5), FREE);
             float crest = broad + (0.014 + 0.004 * near) * noise(vec2(way * size * 4.1 + 50.0 * near, 3.5), FREE)
                 + 0.005 * noise(vec2(way * size * 13.0, 7.5 + near), FREE);
+            float covers = smoothstep(-0.0005, 0.0005, crest - level);
+            if (covers <= 0.0) continue;
             float faint = (0.42 + 0.08 * near) * exp(-max(broad + 0.008 - level, 0.0) * 42.0);
             vec3 range = mix(haze, far_hill(), faint);
             // Snow on the tops, ragged below, and fainter the further off.
@@ -95,7 +102,7 @@ void main() {
                 vec3 white = shade_air() * 0.9 + f.glow * 0.14;
                 range = mix(range, mix(haze, white, 0.16 + 0.08 * near), patches * down * f.snow);
             }
-            c = mix(c, range, smoothstep(-0.0005, 0.0005, crest - level));
+            c = mix(c, range, covers);
         }
     }
     colour = finish(c, gl_FragCoord.xy);
