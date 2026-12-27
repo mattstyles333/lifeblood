@@ -90,7 +90,7 @@ fn Hive.busy(h: Hive) -> bool { h.since < HIVE_CHANGE }
 fn hive_plan(mut p: Plan) {
     p.samples = 1
     p.tex_w = 4096
-    p.tex_h = 2960
+    p.tex_h = 2440
     p.pipe[1] = Pipe { blend: BLEND_OVER, strip: 1 }
     p.pipe[2] = Pipe { blend: BLEND_OVER, strip: 1 }
 }
