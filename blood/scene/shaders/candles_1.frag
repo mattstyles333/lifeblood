@@ -71,7 +71,7 @@ void main() {
         float d = (place.x - bend) / thick;
         float thread = exp(-d * d) * smoothstep(0.0, 8.0, rise) * (1.0 - smoothstep(head - 30.0, head, rise))
             * (1.0 - smoothstep(100.0, 178.0, rise)) * (1.0 - smoothstep(0.5, 1.15, smoke));
-        light += vec3(0.30, 0.27, 0.26) * thread * 0.55;
+        light += vec3(0.30, 0.27, 0.26) * thread * 0.36;
         // the wick still red
         light += vec3(0.8, 0.10, 0.0) * exp(-dot(place, place) / 5.0) * (1.0 - smoothstep(0.1, 0.7, smoke));
     }

@@ -49,6 +49,7 @@ void main() {
     vec2 at = p - lean * vec2(2.0, 1.4);
     float whole = 0.0;
     for (int i = 0; i < 4; i++) whole += 0.25 * (flicker(i, 0) + flicker(i, 1)) * 0.5;
+    if (day > 0.0) at.y = max(at.y, 1.0); // the dusk goes on above the tray's picture
     if (inside(at, vec2(1080.0, BG_H))) {
         vec3 night = textureLod(baked, (vec2(0.0, BG_TOP) + at) / ART_SIZE, 0.0).rgb;
         vec3 dusk = textureLod(baked, (vec2(1080.0, BG_TOP) + at) / ART_SIZE, 0.0).rgb;
