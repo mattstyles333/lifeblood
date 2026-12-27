@@ -18,6 +18,9 @@ const float CYCLE = 16.0;
 #define DAY f.own[2].z
 #define SUN f.own[2].w
 
+// smoothstep the other way round; its edges in order, or a real GPU need not answer
+float fall(float a, float b, float x) { return 1.0 - smoothstep(a, b, x); }
+
 float hash(vec2 p) {
     vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
     q += dot(q, q.yzx + 33.33);
@@ -222,7 +225,7 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     c = mix(c, mix(sky_low(), sky_top(), 0.45) * mix(0.30, 0.85, max(DAY, SUN)), smoothstep(9.0, 26.0, g.y));
     c += vec3(0.0004, 0.0007, 0.0012) * (1.0 + DAY * 12.0);
     float envelope = lane(p.x, p.y);
-    float near = smoothstep(14.0, 6.5, g.y);
+    float near = fall(6.5, 14.0, g.y);
     // near the shore the waves themselves are resolved, and flash as they turn to the moon
     spec = min(glint(view, s * 1.25, 0.11), 2.5) * near * lit(p.x, p.y, 120.0);
     float spread_far = exp(-pow((p.x - path_x(p.y)) / (130.0 + 0.2 * (p.y - HORIZON)), 2.0));
@@ -233,7 +236,7 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     float bend = 1.6 * noise(vec2(g.x * 0.23, g.y * 0.11)) + 0.5 * noise(vec2(g.x * 0.9, 4.0));
     float swell = 0.62 * sin(g.y * 1.55 + 4.0 * bend + TIME * 0.55) + 0.38 * sin(g.y * 0.62 + g.x * 0.22 + 2.0 * bend + TIME * 0.31);
     float rough = noise(vec2(g.x * 2.2, g.y * 3.0 - TIME * 0.9)) - 0.5;
-    float back = smoothstep(0.05, 0.75, swell + 0.9 * rough), far = smoothstep(34.0, 18.0, g.y);
+    float back = smoothstep(0.05, 0.75, swell + 0.9 * rough), far = fall(18.0, 34.0, g.y);
     c *= mix(1.0, 0.35 + 1.1 * back, far);
     spec *= mix(1.0, 0.10 + 1.35 * back, far);
     // the water between the flashes still glows under the moon
@@ -243,10 +246,10 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     // a crest that has broken, here and there along one swell
     float crest = g.y - (10.2 + 1.3 * noise(vec2(g.x * 0.45, 2.0)) + 0.5 * noise(vec2(g.x * 1.9, 9.0)));
     float broken = smoothstep(0.38, 0.62, noise(vec2(g.x * 0.62, 31.0)));
-    float white = smoothstep(-0.55, -0.02, crest) * smoothstep(0.10, 0.0, crest) * broken
+    float white = smoothstep(-0.55, -0.02, crest) * fall(0.0, 0.10, crest) * broken
         * smoothstep(0.30, 0.75, noise(g * vec2(9.0, 5.0)) * 0.65 + noise(g * vec2(27.0, 11.0)) * 0.35);
     c = mix(c, key_colour() * (0.20 + 0.75 * lane(p.x, p.y)), white);
-    c *= 1.0 - 0.6 * broken * smoothstep(0.0, 0.12, crest) * smoothstep(0.8, 0.12, crest);
+    c *= 1.0 - 0.6 * broken * smoothstep(0.0, 0.12, crest) * fall(0.12, 0.8, crest);
     spec *= 1.0 - 0.85 * SUN;
     c += vec3(0.86, 0.92, 1.02) * spec * mix(1.0, 0.55, DAY);
     return c;
@@ -282,7 +285,7 @@ vec4 foam(vec2 g, float s, float lies, float shift, float light) {
     // bubbles left in the dark of the cells
     vec2 bub = w * vec2(38.0, 19.0), cell = floor(bub);
     float round_ = hash(cell), ring = length(fract(bub) - 0.5);
-    a = max(a, step(0.66, round_) * smoothstep(0.46, 0.16, ring) * exp(-s / 0.7) * 0.75);
+    a = max(a, step(0.66, round_) * fall(0.16, 0.46, ring) * exp(-s / 0.7) * 0.75);
     float body = max(net, roll);
     float white = (0.20 + 0.50 * body * body + 0.45 * exp(-s / 0.40) * roll) * (0.55 + 0.55 * thick + 0.5 * fizz)
         + 0.5 * t.r * t.r * t.a;
@@ -348,10 +351,14 @@ int chief_slot() {
 
 vec3 moon_oval(vec2 q, vec2 g, int n) {
     vec2 shake = tile(WAVE_AT, g * vec2(330.0, 600.0) + TIME * vec2(3.0, -6.0)).rg - 0.5;
-    float r = length((q - GLINT[n] + shake * vec2(9.0, 16.0)) / vec2(21.0, 48.0));
-    float bars = 0.62 + 0.38 * smoothstep(-0.12, 0.08, shake.g);
-    return vec3(1.0, 1.03, 1.08) * (1.5 * smoothstep(1.15, 0.75, r) * bars + 0.22 * exp(-r * r * 0.45))
-        * (1.0 - 0.8 * max(DAY, SUN));
+    vec2 d = q - GLINT[n] + shake * vec2(14.0, 6.0);
+    float r = length(d / vec2(25.0, 58.0));
+    // short level slivers, as on the moon's path on the sea: close and bright in the middle, few and faint at the ends
+    float ripple = 0.65 * noise(vec2(d.x / 17.0 + shake.r * 2.0, q.y / 4.6 - TIME * 1.6))
+        + 0.35 * noise(vec2(d.x / 8.0, q.y / 2.8 + TIME * 2.3));
+    float e = exp(-r * r * 1.1);
+    float sliver = smoothstep(0.66 - 0.36 * e, 0.80 - 0.36 * e, ripple);
+    return vec3(1.0, 1.03, 1.08) * e * (1.15 * sliver + 0.16) * (1.0 - 0.8 * max(DAY, SUN));
 }
 
 // A figure over the sand at p: the sprite of digit n at place `slot`.
@@ -399,7 +406,7 @@ void lamp(inout vec3 c, vec2 p, float x, vec3 hue, float much) {
     if (p.y > 620.0 || abs(p.x - x) > 60.0) return;
     float bob = 1.2 * sin(TIME * 0.9 + x);
     vec2 d = p - vec2(x, HORIZON - 4.0 + bob);
-    c += hue * much * (smoothstep(5.0, 1.5, length(d)) * 1.3 + 0.20 * exp(-length(d) / 9.0));
+    c += hue * much * (fall(1.5, 5.0, length(d)) * 1.3 + 0.20 * exp(-length(d) / 9.0));
     float down = p.y - HORIZON - 2.0;
     if (down <= 0.0) return;
     float row = floor(down / 3.0);
@@ -433,7 +440,7 @@ void main() {
             float h = hash(cell);
             if (h > 0.86) {
                 vec2 star = (cell + 0.2 + 0.6 * vec2(hash(cell + 3.1), hash(cell + 7.7))) * 37.0;
-                c += vec3(0.5, 0.58, 0.75) * smoothstep(1.7, 0.4, length(q - star)) * pow(hash(cell + 1.3), 3.0)
+                c += vec3(0.5, 0.58, 0.75) * fall(0.4, 1.7, length(q - star)) * pow(hash(cell + 1.3), 3.0)
                     * (0.7 + 0.3 * sin(TIME * (1.0 + h * 2.0) + h * 60.0)) * (1.0 - DAY) * (1.0 - SUN)
                     * (1.0 - smoothstep(250.0, 370.0, q.y)) * smoothstep(90.0, 220.0, length(q - f.own[2].xy));
             }
@@ -507,7 +514,7 @@ void main() {
             // a thin sheet of water runs ahead of the foam: a mirror of the sky with a lobed, bright rim
             float reach_on = 0.20 + 0.22 * noise(vec2(g.x * 2.3, 8.0 + floor(TIME / CYCLE))) + 0.07 * noise(vec2(g.x * 9.0, 2.0));
             float ahead = front - g.y;
-            float film = smoothstep(reach_on, reach_on - 0.04, ahead);
+            float film = fall(reach_on - 0.04, reach_on, ahead);
             float wetted = max(soaked, film * (1.0 - pooled));
             if (wetted > 0.01) {
                 vec3 view = normalize(vec3(g, -EYE));
@@ -522,7 +529,7 @@ void main() {
             if (rain > 0.0) {
                 vec2 cell = floor(g * 34.0);
                 vec2 d = fract(g * 34.0) - 0.3 - 0.4 * vec2(hash(cell), hash(cell + 9.0));
-                c *= 1.0 - rain * 0.55 * smoothstep(0.22, 0.05, length(d)) * step(hash(cell + 4.0), 0.6) * (1.0 - wetted);
+                c *= 1.0 - rain * 0.55 * fall(0.05, 0.22, length(d)) * step(hash(cell + 4.0), 0.6) * (1.0 - wetted);
             }
             if (f.pet.w > 0.5) {
                 // the wet patch he stands on, his contact shadow, and the small prints he came by
@@ -535,9 +542,9 @@ void main() {
                     float k = float(i);
                     vec2 step_at = feet + tall * vec2(0.30 * k + 0.02 * k * k, 0.04 * k + (mod(k, 2.0) - 0.5) * 0.14 + 0.03);
                     vec2 e = (q - step_at) / (tall * vec2(0.075, 0.032));
-                    float print = smoothstep(1.3, 0.7, length(e));
+                    float print = fall(0.7, 1.3, length(e));
                     c *= 1.0 - 0.6 * print;
-                    c += sky_fill() * 0.12 * smoothstep(0.5, 0.0, abs(length(e - vec2(0.0, -0.35)) - 1.0)) * step(0.3, e.y);
+                    c += sky_fill() * 0.12 * fall(0.0, 0.5, abs(length(e - vec2(0.0, -0.35)) - 1.0)) * step(0.3, e.y);
                 }
             }
         } else c = vec3(0.0);
@@ -559,7 +566,7 @@ void main() {
                 vec2 cell = floor(g * 5.0);
                 float age = fract(TIME * 1.1 + hash(cell));
                 float ring = abs(length(fract(g * 5.0) - 0.5) - age * 0.45);
-                water += key_colour() * rain * 0.12 * smoothstep(0.07, 0.0, ring) * (1.0 - age);
+                water += key_colour() * rain * 0.12 * fall(0.0, 0.07, ring) * (1.0 - age);
             }
             if (q.y < ROCK_ROWS - 1.0) {
                 float sway = 7.0 * (noise(vec2(q.x / 30.0, q.y / 3.5 - TIME * 1.3)) - 0.5);
@@ -613,7 +620,7 @@ void main() {
         if (age < 1.0 && abs(d.x) < 90.0 && d.y < 12.0 && d.y > -110.0) {
             float high = 62.0 * sin(age * 3.14159) + 8.0, wide = 14.0 + 40.0 * age;
             vec2 q2 = vec2(d.x / wide, d.y / high);
-            float body = exp(-q2.x * q2.x * 1.6) * smoothstep(-1.25, -0.2, q2.y) * smoothstep(0.18, -0.06, q2.y);
+            float body = exp(-q2.x * q2.x * 1.6) * smoothstep(-1.25, -0.2, q2.y) * fall(-0.06, 0.18, q2.y);
             float drops = noise(vec2(d.x / 3.0, d.y / 3.0 + age * 14.0) + seed) * 0.6 + noise(d / 9.0 - vec2(0.0, age * 6.0) * 2.0 + seed) * 0.4;
             float much = body * smoothstep(0.42, 0.85, drops + 0.25 * body) * (1.0 - age * age);
             c = mix(c, key_colour() * (0.30 + 1.2 * lit(p.x, p.y, 200.0)) + sky_fill(), clamp(much * 1.3, 0.0, 0.85));

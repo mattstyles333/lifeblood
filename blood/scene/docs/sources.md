@@ -114,3 +114,8 @@ or generated pictures ship. To rebuild:
 Nothing from outside. Every grain, the paper, the magnet and the drawer plates are our own geometry and procedural
 materials, path traced in Blender (`tools/filings_scene.py`, `tools/filings_layout.py`, `tools/filings_pack.py`,
 `../app/tools/drawer_plates_themes.py`). No scans, photos or generated pictures ship.
+
+## Candles
+- Tray, candles, wax, glass lamps: our own geometry and procedural materials, `tools/candles_*.py`; flames drawn in our
+  own shader. No outside textures, models or pictures.
+- Reference photos of real candles for judging only, not shipped or committed.

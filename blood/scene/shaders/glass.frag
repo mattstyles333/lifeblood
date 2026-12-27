@@ -7,7 +7,9 @@ layout(location = 0) out vec4 colour;
 
 // The form is convex and `form` is a convex function, so Newton's method from outside never steps past the surface.
 // These are all the steps there are: at most ENTER + BOUNCES * LEAVE of `form` for a pixel.
-const int ENTER = 9, LEAVE = 5, BOUNCES = 3;
+const int ENTER = 9, LEAVE = 3, BOUNCES = 3;
+// Outside the faces pushed out this far, what hangs in the air is under half a step of 8-bit colour.
+const float OUT_OF_REACH = 0.22;
 const float MELT_SIDES = 0.19, MELT = 0.085;
 // The broad faces swell a little, so they draw the lights behind them out into bands.
 const float SWELL = 0.09;
@@ -30,6 +32,28 @@ float form(vec3 p, out vec3 way) {
     e /= sum;
     way = round * e.x + f.faces[0].xyz * e.y + f.faces[1].xyz * e.z + 2.0 * SWELL * (e.y + e.z) * p;
     return most + MELT * log(sum);
+}
+
+// Where the ray `o + t d` is inside the flat sides and swelling faces, pushed out by `grow`: from x to y, none if x > y.
+// `form` is never below the greatest of those, so the glass is inside this, close to it everywhere but at the edges.
+vec2 hull(vec3 o, vec3 d, float grow) {
+    vec3 a = vec3(dot(f.sides[0].xyz, o) - f.sides[0].w, dot(f.sides[1].xyz, o) - f.sides[1].w, dot(f.sides[2].xyz, o) - f.sides[2].w) - grow;
+    vec3 b = vec3(dot(f.sides[0].xyz, d), dot(f.sides[1].xyz, d), dot(f.sides[2].xyz, d));
+    b = mix(b, vec3(1e-6), lessThan(abs(b), vec3(1e-6)));
+    vec3 t = -a / b;
+    vec3 from = mix(t, vec3(-1e9), greaterThan(b, vec3(0.0))), to = mix(t, vec3(1e9), lessThan(b, vec3(0.0)));
+    vec2 in_at = vec2(max(from.x, max(from.y, from.z)), min(to.x, min(to.y, to.z)));
+    for (int i = 0; i < 2; i++) {
+        float half_b = 0.5 * dot(f.faces[i].xyz, d) + SWELL * dot(o, d);
+        float c = dot(f.faces[i].xyz, o) - f.faces[i].w + SWELL * dot(o, o) - grow;
+        float disc = half_b * half_b - SWELL * c;
+        if (disc < 0.0) return vec2(1e9, -1e9);
+        // The nearer root by the form that loses no digits when the two are far apart.
+        float q = -(half_b + (half_b < 0.0 ? -1.0 : 1.0) * sqrt(disc));
+        float one = q / SWELL, other = c / (abs(q) < 1e-9 ? 1e-9 : q);
+        in_at = vec2(max(in_at.x, min(one, other)), min(in_at.y, max(one, other)));
+    }
+    return in_at;
 }
 
 // The way the eye looks, and its right and up, in the form's space.
@@ -98,6 +122,9 @@ void main() {
     ahead = -normalize(f.eye); right = normalize(f.right); up = normalize(f.up);
     if (room <= 0.0) return;
 
+    vec2 wide = hull(f.eye, d, OUT_OF_REACH);
+    if (wide.x > wide.y) return;
+
     // In: to the surface, or to the place that passes closest to it.
     float t = middle - sqrt(room), past = 1e9, past_slope = 0.0, away = 0.0, closest = 1.0;
     vec3 n;
@@ -145,9 +172,10 @@ void main() {
         vec3 through = vec3(1.0 - mirror);
         d = refract(d, n, 1.0 / BENDS.g);
         for (int i = 0; i < BOUNCES; i++) {
-            // Out: from the far side of the sphere, back to the surface.
+            // Out: from the faces, or the far side of the sphere if nearer, back to the surface.
             float ahead = dot(p, d);
             float len = -ahead + sqrt(max(ahead * ahead - dot(p, p) + f.reach * f.reach, 0.0));
+            len = max(min(len, hull(p, d, 0.0).y), 0.0);
             for (int k = 0; k < LEAVE; k++) len = max(len - form(p + d * len, n) / max(dot(n, d), 0.05), 0.0);
             // The agents' lights are seen once each, not again in every reflection.
             if (i == 0) c += through * carried(p, d, len);
@@ -158,7 +186,10 @@ void main() {
             vec3 side = (BENDS * facing_out - cosine) / (BENDS * facing_out + cosine);
             vec3 along = (facing_out - BENDS * cosine) / (facing_out + BENDS * cosine);
             vec3 kept = 0.5 * (side * side + along * along);
-            c += through * (1.0 - kept) * smoothstep(0.0, 0.35, cosine) * lamps(d, n, BENDS, cosine - BENDS * facing_out, 0.02 + 0.05 * float(i) + spread(BENDS.g * d + (cosine.g - BENDS.g * facing_out) * n));
+            vec3 weight = through * (1.0 - kept) * smoothstep(0.0, 0.35, cosine);
+            // Worked out for every pixel: `spread` looks at its neighbours.
+            float blur = 0.02 + 0.05 * float(i) + spread(BENDS.g * d + (cosine.g - BENDS.g * facing_out) * n);
+            if (max(weight.r, max(weight.g, weight.b)) > 1e-4) c += weight * lamps(d, n, BENDS, cosine - BENDS * facing_out, blur);
             through *= kept;
             d = reflect(d, n);
         }
