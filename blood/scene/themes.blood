@@ -18,6 +18,7 @@ fn theme_plan(kind: u32, mut out: Plan) -> bool {
         NIXIE => nixie_plan(mut out)
         FILINGS => filings_plan(mut out)
         CANDLES => candles_plan(mut out)
+        CITY => city_plan(mut out)
         JUNGLE => jungle_plan(mut out)
         DEW_WEB => web_plan(mut out)
         _ => return false
@@ -41,6 +42,7 @@ fn theme_mesh(kind: u32, seed: u32, mut vertices: [f32], mut indices: [u32]) {
         DEW_WEB => web_mesh(seed, mut vertices, mut indices)
         FILINGS => filings_mesh(seed, mut vertices, mut indices)
         CANDLES => candles_mesh(seed, mut vertices, mut indices)
+        CITY => city_mesh(seed, mut vertices, mut indices)
         JUNGLE => ()
         _ => ()
     }
@@ -62,6 +64,7 @@ fn theme_bake(kind: u32, seed: u32, mut rgba: [u8]) {
         DEW_WEB => web_bake(seed, mut rgba)
         FILINGS => filings_bake(seed, mut rgba)
         CANDLES => candles_bake(seed, mut rgba)
+        CITY => city_bake(seed, mut rgba)
         JUNGLE => ()
         _ => ()
     }
@@ -82,6 +85,7 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
         NIXIE => w.nixie.frame(w.state, w.boards, pet, mut out)
         FILINGS => w.filings.frame(w.state, w.boards, pet, mut out)
         CANDLES => w.candles.frame(w.state, w.boards, pet, mut out)
+        CITY => w.city.frame(w.state, w.boards, pet, mut out)
         JUNGLE => w.jungle.frame(w.state, w.boards, pet, mut out)
         DEW_WEB => w.web.frame(w.state, w.boards, pet, mut out)
         _ => ()
@@ -91,9 +95,8 @@ fn theme_frame(mut w: World, kind: u32, pet: Actor, mut out: StageFrame) {
 /// Moves on every staged theme on show, and first what they all read.
 fn theme_advance(mut w: World, dt: f32) {
     let s = w.state
-    let staged = false
-    for kind in STRAND..CANDLES + 1 { if w.hand.shows(kind) { staged = true } }
-    if !staged { return }
+    let to = w.hand.to >= STRAND && w.hand.to <= CITY
+    if !to && !(w.hand.from >= STRAND && w.hand.from <= CITY) { return }
     w.boards.advance(s, dt)
     if w.hand.shows(STRAND) { w.strand.advance(s, w.boards, dt) }
     if w.hand.shows(CAST) { w.cast.advance(s, w.boards, dt) }
@@ -108,6 +111,7 @@ fn theme_advance(mut w: World, dt: f32) {
     if w.hand.shows(NIXIE) { w.nixie.advance(s, w.boards, dt) }
     if w.hand.shows(FILINGS) { w.filings.advance(s, w.boards, dt) }
     if w.hand.shows(CANDLES) { w.candles.advance(s, w.boards, dt) }
+    if w.hand.shows(CITY) { w.city.advance(s, w.boards, dt) }
     if w.hand.shows(JUNGLE) { w.jungle.advance(s, w.boards, dt) }
     if w.hand.shows(DEW_WEB) { w.web.advance(s, w.boards, dt) }
 }
@@ -129,6 +133,7 @@ fn theme_settle(mut w: World, kind: u32) {
         NIXIE => w.nixie.settle(w.state, w.boards)
         FILINGS => w.filings.settle(w.state, w.boards)
         CANDLES => w.candles.settle(w.state, w.boards)
+        CITY => w.city.settle(w.state, w.boards)
         JUNGLE => w.jungle.settle(w.state, w.boards)
         DEW_WEB => w.web.settle(w.state, w.boards)
         _ => ()
@@ -167,6 +172,7 @@ fn theme_pace(w: World) -> u32 {
         FILINGS => if w.filings.busy() { 30 } else { 20 }
         // Flames waver slowly at rest; going out and catching needs the full rate.
         CANDLES => if w.candles.busy() { 30 } else { 20 }
+        CITY => if w.city.busy() { 30 } else if w.state.agents > 0 { 20 } else { 15 }
         _ => 30
     }
 }
@@ -188,6 +194,7 @@ fn theme_touch(mut w: World, wide: f32, across: f32, down: f32) {
         NIXIE => w.nixie.touch(wide, across, down)
         FILINGS => w.filings.touch(wide, across, down)
         CANDLES => w.candles.touch(wide, across, down)
+        CITY => w.city.touch(wide, across, down)
         JUNGLE => ()
         DEW_WEB => w.web.touch(wide, across, down)
         _ => ()

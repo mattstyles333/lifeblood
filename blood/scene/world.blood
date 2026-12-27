@@ -28,6 +28,7 @@ pub const NIXIE: u32 = 16
 pub const DEW_WEB: u32 = 17
 pub const FILINGS: u32 = 18
 pub const CANDLES: u32 = 19
+pub const CITY: u32 = 20
 
 /// Bytes the host keeps for a `World`, and for one frame of any scene.
 priv const WORLD_ROOM: u64 = 16384
@@ -47,6 +48,9 @@ priv const WINDING: u32 = 30
 priv const RIPPLE_WRAP: f32 = 62.831853
 /// A vsync this close to the due time counts as on time.
 priv const EARLY_NS: u64 = 2_000_000
+/// Closer than this to its target, and slower than that, is there: far under a pixel or a step of colour.
+priv const ARRIVED: f32 = 0.000_001
+priv const STOPPED: f32 = 0.000_01
 priv const FOLLOW: motion.Spring = motion.Spring { duration: 0.55, bounce: 0.0 }
 priv const TILT: motion.Spring = motion.Spring { duration: 0.9, bounce: 0.0 }
 
@@ -64,7 +68,7 @@ pub struct State {
     /// Not 0 for one still frame and then nothing.
     pub calm: u32 = 0
     pub theme: Theme = Theme {}
-    /// Which scene, `LAND` to `CANDLES`.
+    /// Which scene, `LAND` to `CITY`.
     pub kind: u32 = LAND
     /// Working agents, 0 to 8: pulses that travel the field of Signal, lamps along the valley of Land.
     pub agents: u32 = 0
@@ -98,6 +102,10 @@ pub struct World {
     pointer_x: Follow
     pointer_y: Follow
     light: Light
+    /// The light that one is easing to, and the hour, theme and day it was worked out from: they change by the
+    /// minute, and it is many sums.
+    light_from: LightFrom
+    light_to: Light
     wind: Wind
     signal: Signal
     glass: Glass
@@ -118,10 +126,18 @@ pub struct World {
     nixie: Nixie
     filings: Filings
     candles: Candles
+    city: City
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
     tempo: f32
 }
+
+/// What `light_of` reads.
+@repr(C)
+@derive(Eq, Copy)
+struct LightFrom { hour: u32 = 0, year: u32 = 0, theme: Theme = Theme {} }
+
+fn light_from(s: State) -> LightFrom { LightFrom { hour: s.time_of_day.to_bits(), year: s.year, theme: s.theme } }
 
 /// One frame for the shaders. Mirrors the `Frame` block in `shaders/common.glsl`.
 @repr(C)
@@ -147,7 +163,9 @@ pub struct Frame {
 
 fn sane(x: f32, lo: f32, hi: f32) -> f32 { if x.is_nan() { lo } else { std.num.clamp(x, lo, hi) } }
 
+/// One that has arrived costs two compares, not a spring: most of them have, on most frames.
 fn Follow.toward(f: Follow, spring: motion.Spring, target: f32, dt: f32) -> Follow {
+    if (f.x - target).abs() <= ARRIVED && f.v.abs() <= STOPPED { return Follow { x: target } }
     let p = motion.sample(spring, f.x, f.v, target, dt)
     Follow { x: p.x, v: p.v }
 }
@@ -195,7 +213,12 @@ fn advance(mut w: World, dt: f32) {
     if w.travel >= LOOP { w.travel -= LOOP }
     w.ripple += dt
     if w.ripple >= RIPPLE_WRAP { w.ripple -= RIPPLE_WRAP }
-    w.light = ease_light(w.light, light_of(s), 1.0 - (-(dt * 3.0)).exp())
+    let from = light_from(s)
+    if from != w.light_from {
+        w.light_to = light_of(s)
+        w.light_from = from
+    }
+    w.light = ease_light(w.light, w.light_to, 1.0 - (-(dt * 3.0)).exp())
 }
 
 /// Puts the camera at rest and the light where the launcher wants it.
@@ -322,6 +345,8 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         pointer_x: Follow {}
         pointer_y: Follow {}
         light: light_at(0.5, Theme {})
+        light_from: light_from(State {})
+        light_to: light_at(0.5, Theme {})
         wind: Wind.new()
         signal: Signal.new()
         glass: Glass.new()
@@ -341,6 +366,7 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         nixie: Nixie.new()
         filings: Filings.new()
         candles: Candles.new()
+        city: City.new()
         air: Air.new()
         tempo: 1.0
     }
@@ -356,7 +382,7 @@ pub fn world_state(mut w: World, wish: State) -> u32 {
     s.pointer_y = sane(s.pointer_y, -1.0, 1.0)
     s.page = if s.page.is_nan() { 0.0 } else { std.num.clamp(s.page, -4.0, 4.0) }
     s.theme.strength = sane(s.theme.strength, 0.0, 1.0)
-    if s.kind > CANDLES { s.kind = LAND }
+    if s.kind > CITY { s.kind = LAND }
     s.agents = std.num.min(s.agents, PULSES)
     go_on(mut w) // first: what follows can mark the picture out of date
     if still_differs(w.state, s) { w.stale = 1 }
@@ -430,6 +456,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
         w.web.wake()
         w.filings.wake()
         w.candles.wake()
+        w.city.wake()
         return DRAW
     }
     if now_ns < w.last_ns {
@@ -445,7 +472,7 @@ pub fn world_step(mut w: World, now_ns: u64, fps: u32) -> u32 {
     // By a frame's time at most: after a rest `dt` is the whole rest.
     let turn = std.num.min(dt, 0.05)
     // A scene that stood still doesn't show the time changing.
-    if dt > BREAK { w.filings.wake(); w.nixie.wake(); w.web.wake(); w.candles.wake() }
+    if dt > BREAK { w.filings.wake(); w.nixie.wake(); w.web.wake(); w.candles.wake(); w.city.wake() }
     w.tempo = std.num.clamp(w.tempo + if stopping { -(turn / WIND_DOWN) } else { turn / WIND_UP }, 0.0, 1.0)
     if w.hand.from != NONE { w.tempo = 1.0 } // a change of look is never slowed: the shell times it
     let ease = w.tempo * w.tempo * (3.0 - 2.0 * w.tempo)

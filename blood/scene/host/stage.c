@@ -2,6 +2,7 @@
 // pass at half size. Nothing here knows one of the three from another; the kind's own Blood and shaders say what it is.
 #include "gpu.h"
 
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -34,6 +35,7 @@ typedef struct StageShader {
 #include "digits_nixie.h"
 #include "ice_spv.h"
 #include "nixie_spv.h"
+#include "city_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
@@ -71,6 +73,9 @@ static const uint8_t CANDLES_ART[] = {
 };
 static const uint8_t NIXIE_ART[] = {
 #embed "nixie_art.bin"
+};
+static const uint8_t CITY_ART[] = {
+#embed "city_art.bin"
 };
 static const uint8_t JUNGLE_ART[] = {
 #embed "jungle_art.bin"
@@ -114,6 +119,8 @@ static const struct {
     BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
     // Candles' figures are candles, in its picture.
     BAKED(SCENE_CANDLES, SHADERS_CANDLES, CAST, CANDLES_ART),
+    // City's figures are its own districts, in its picture.
+    BAKED(SCENE_CITY, SHADERS_CITY, CAST, CITY_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
@@ -613,6 +620,7 @@ bool stage_targets(Gpu *g, uint32_t kind) {
     Texture *t = &g->targets.halves[kind - SCENE_STRAND];
     if (t->framebuffer) return true;
     if (!stage_texture(g, t, s->half_pass)) return false;
+    s->half_kept = false;
     // No frame in flight reads this set: the picture it named before is gone, and those frames with it.
     bind_texture(g, s->sets[1], 2, t->image.view);
     return true;
@@ -641,9 +649,60 @@ static void draw(Gpu *g, VkCommandBuffer c, uint32_t kind, const StageDraw *d) {
     }
 }
 
+enum { TILT_AT = 137 };
+
+// Everything cast_1.frag reads of the block, in a still room: false with a weather or music that moves it by the clock.
+// Places are in the block's vec4s (shaders/stage.glsl). A shader that starts reading another has to be listed here.
+static bool half_inputs(const StageFrame *frame, float out[HALF_INPUTS]) {
+    enum { SCREEN = 5, CLOCK = 8, DIGITS = 9, PET = 11, COUNTS = 13, BOXES = 18, SKY = 61, AIR = 62, OWN = 64 };
+    const float *b = frame->block;
+    const float *sky = b + 4 * SKY, *air = b + 4 * AIR;
+    // Rain, snow, overcast, fog and the music are all drawn moving.
+    if (sky[0] > 0.0f || sky[1] > 0.0f || sky[2] > 0.0f || sky[3] > 0.0f || air[2] > 0.0f) return false;
+    uint32_t n = 0;
+#define TAKE(at, count) (memcpy(out + n, b + (at), (count) * sizeof(float)), n += (count))
+    TAKE(4 * SCREEN, 2);
+    TAKE(4 * CLOCK + 2, 1);
+    TAKE(4 * DIGITS, 3);
+    TAKE(4 * PET, 4);
+    TAKE(4 * COUNTS, 4);
+    TAKE(4 * BOXES, 96);               // the marks' boxes and kinds
+    TAKE(4 * SKY, 6);                  // sky, sun and wind: not the music's phase
+    TAKE(4 * OWN, 20);                 // the digits and their levels
+    TAKE(4 * (OWN + 5) + 3, 1);        // the floor
+    TAKE(4 * (OWN + 6), 4);            // tilt, night, cloud: TILT_AT says where the tilt lands
+    TAKE(4 * (OWN + 7) + 1, 1);        // the pulse
+    TAKE(4 * (OWN + 8), 12);           // the boxes and how far the page has gone
+    TAKE(4 * (OWN + 14), 8);           // the season's light and the colon
+#undef TAKE
+    _Static_assert(HALF_INPUTS == 162, "count the TAKEs again, and TILT_AT");
+    return n == HALF_INPUTS;
+}
+
+// Whether the half size picture already shows this frame, so its pass can be left out; if not, notes what it will show.
+static bool half_still(StageGpu *s, const StageFrame *frame) {
+    float now[HALF_INPUTS];
+    if (!half_inputs(frame, now)) return s->half_kept = false;
+    bool same = s->half_kept;
+    for (uint32_t i = 0; same && i < HALF_INPUTS; i++) {
+        // The window's light leans 0.012 of the window's width for a whole tilt: a sensor's tremble is not seen.
+        const float slack = i == TILT_AT || i == TILT_AT + 1 ? 0.01f : 0.0f;
+        same = fabsf(now[i] - s->half_of[i]) <= slack;
+    }
+    if (!same) memcpy(s->half_of, now, sizeof(now));
+    s->half_kept = true;
+    return same;
+}
+
 void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind, const StageFrame *frame) {
-    const StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!s->plan.half_pipe) return;
+    // Only a pass that really draws is worth keeping: before its pipeline is built, or in a frame without it, it clears.
+    if (kind == SCENE_CAST) {
+        if (!frame->half.count || frame->half.pipe + 1 != s->plan.half_pipe || !g->passes[kind].draw[frame->half.pipe])
+            s->half_kept = false;
+        else if (half_still(s, frame)) return;
+    }
     const Texture *t = &g->targets.halves[kind - SCENE_STRAND];
     const VkClearValue clear = { 0 };
     const VkRenderPassBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = s->half_pass,

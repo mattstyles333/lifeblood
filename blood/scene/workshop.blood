@@ -172,18 +172,6 @@ fn workshop_plan(mut p: Plan) {
     p.pipe[2] = Pipe { blend: BLEND_OVER, depth: DEPTH_TEST }
 }
 
-/// Byte `i` of a base 85 text: five letters are four bytes, lowest first.
-priv fn letter(c: u8) -> u64 {
-    let v = c.to_u64() - 35
-    if c > 92 { v - 2 } else if c > 36 { v - 1 } else { v }
-}
-
-priv fn word(text: str, at: u64) -> u32 {
-    let n = 0u64
-    for k in 0..5u64 { n = n * 85 + letter(text.byte(at * 5 + 4 - k)) }
-    (n & 0xffffffffu64).to_u32()
-}
-
 /// A signed 16 bit number in units of 1/8192 of the window's width.
 priv fn fixed(v: u32) -> f32 {
     let n = v.to_f32()
@@ -196,12 +184,12 @@ fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
     let piece = 0u64
     for v in 0..WORKSHOP_VERTICES.to_u64() {
         while v >= WORKSHOP_VERTEX_END[piece] { piece += 1 }
-        let a = word(WORKSHOP_VERTEX, v * 5)
-        let b = word(WORKSHOP_VERTEX, v * 5 + 1)
-        let c = word(WORKSHOP_VERTEX, v * 5 + 2)
-        let d = word(WORKSHOP_VERTEX, v * 5 + 3)
+        let a = workshop_vertex(v * 5)
+        let b = workshop_vertex(v * 5 + 1)
+        let c = workshop_vertex(v * 5 + 2)
+        let d = workshop_vertex(v * 5 + 3)
         let at = v * 12
-        let e = word(WORKSHOP_VERTEX, v * 5 + 4)
+        let e = workshop_vertex(v * 5 + 4)
         let mapped = (e & 0xffffu32) != 0xffffu32
         vertices[at + 8] = if mapped { (e & 0xffffu32).to_f32() / 65534.0 } else { -1.0 }
         vertices[at + 9] = if mapped { (e >> 16).to_f32() / 65534.0 } else { -1.0 }
@@ -223,10 +211,10 @@ fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
     let loose = 0u64
     for p in 0..WORKSHOP_GRID_END.len() {
         while grid < WORKSHOP_GRID_END[p] {
-            let first = word(WORKSHOP_GRID, grid * 4)
-            let steps = word(WORKSHOP_GRID, grid * 4 + 1)
-            let shape = word(WORKSHOP_GRID, grid * 4 + 2)
-            let flip = word(WORKSHOP_GRID, grid * 4 + 3)
+            let first = workshop_grid(grid * 4)
+            let steps = workshop_grid(grid * 4 + 1)
+            let shape = workshop_grid(grid * 4 + 2)
+            let flip = workshop_grid(grid * 4 + 3)
             let along = steps & 0xffffu32
             let down = steps >> 16
             let wide = shape & 0xffffu32
@@ -245,7 +233,7 @@ fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
             grid += 1
         }
         while loose < WORKSHOP_LOOSE_END[p] {
-            for n in 0..3u64 { indices[out + n] = word(WORKSHOP_TRI, loose * 3 + n) }
+            for n in 0..3u64 { indices[out + n] = workshop_tri(loose * 3 + n) }
             out += 3
             loose += 1
         }
@@ -270,7 +258,7 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
                     still -= 1
                 } else {
                     if held == 0 {
-                        four = word(WORKSHOP_LIGHT, at)
+                        four = workshop_light(at)
                         at += 1
                         held = 4
                     }
@@ -283,7 +271,7 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
                         still = c - 127
                     } else {
                         if held == 0 {
-                            four = word(WORKSHOP_LIGHT, at)
+                            four = workshop_light(at)
                             at += 1
                             held = 4
                         }

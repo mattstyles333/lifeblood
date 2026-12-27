@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "cast.glsl"
 // The full size pass: the glass and what is in it, over the half size pass.
+layout(location = 0) flat in vec4 reach; // cast_0.vert
 layout(location = 0) out vec4 colour;
 
 mediump vec3 behind(vec2 px) { return unpack_light(textureLod(earlier, px / f.screen.xy, 0.0).rgb); }
@@ -400,7 +401,8 @@ void main() {
     mediump vec3 c = behind(px);
     float inside = 0.0;
     float standing = there * (1.0 - smoothstep(0.30, 0.80, k));
-    if (standing > 0.0) {
+    // Most of the window holds no glass. Water on it can make a pixel look into a digit from further off.
+    if (standing > 0.0 && (RAIN > 0.0 || (all(greaterThanEqual(px, reach.xy)) && all(lessThanEqual(px, reach.zw))))) {
         float sharp = 1.0 - smoothstep(0.25, 0.75, sh);
         mediump vec3 d = c;
         Water rain = Water(vec2(0.0), 0.0, 0.0, 0.0);
@@ -417,7 +419,7 @@ void main() {
             for (int j = 0; j < 2; j++) d = capsule_glass(px, drop_box(j), d, 0.66, PULSE, 0.0, 1.0 - smoothstep(0.25, 0.75, sh));
         c = mix(c, d, standing);
     }
-    for (int m = 0; m < 12; m++) {
+    for (int m = 0; m < 12 && float(m) < f.counts.x; m++) { // `drawn_mark` draws none past the count
         if (!drawn_mark(m)) continue;
         float kind = f.kinds[m].x;
         tuned = kind < 1.5 ? 0.0 : 1.0;
