@@ -250,7 +250,9 @@ priv fn foot(c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
                 v.button_box("go", "All apps", .Fill, .Fill, quiet, .All)
                 v.col("words", ui.Box { w: .Fill, h: .Fill, justify: .Center, pad: ui.Insets.xy(c.look.page_pad, 0.0) }) { mut v =>
                     v.decorative()
-                    v.text_box("of", "All apps", .Fill, .Hug, v.style(ui.Style { color: .Some(c.look.soft), font: c.look.font(.Body) }))
+                    // A rim can pass behind it, so on plates it takes the names' brighter colour.
+                    let tone = if c.plates.rev == 0 { c.look.soft } else { c.look.ink }
+                    v.text_box("of", "All apps", .Fill, .Hug, v.style(ui.Style { color: .Some(tone), font: c.look.font(.Body) }))
                 }
             }
             v.stack("search", ui.Box { w: .Fill, h: .Fixed { pt: 56.0 } }) { mut v =>
