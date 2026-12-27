@@ -66,6 +66,9 @@ for which, name in ((DARK, 'dark'), (DAY, 'day')):
     glass[..., :3] = np.maximum(glass[..., :3] - np.median(glass[:40, :20, :3], axis=(0, 1)) * 1.05, 0)
     lower[:, 1080:, :3] = rgb(glass, 2)
     # the domes catch more than the straight walls: that is what says glass above a dark ground
+    # a soft knee: no hard white line where a lamp lies on the glass edge on
+    lum = glass[..., :3] @ LUMA
+    glass[..., :3] /= (1.0 + 1.6 * lum)[..., None]
     rows = np.arange(TUBE_H, dtype=np.float32) + L.TUBE_TOP
     dome = 1.0 + 1.4 * np.clip((380.0 - rows) / 80.0, 0, 1)
     lower[:, 1080:, :3] = np.clip(lower[:, 1080:, :3] * dome[:, None, None], 0, 255).astype(np.uint8)

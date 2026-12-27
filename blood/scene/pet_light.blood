@@ -170,9 +170,9 @@ fn pet_light(kind: u32, day: f32, theme: Theme) -> PetLight {
         // a dim window.
         let day = 1.0 - night
         PetLight {
-            key: pet_toward(-0.86, 0.34, 0.38), rim: pet_toward(-0.70, 0.45, -0.55)
-            key_colour: pet_vec(math.Vec3.new(1.0, 0.34, 0.05).scale(1.25).lerp(math.Vec3.new(0.80, 0.82, 0.90), 0.35 * day))
-            rim_colour: pet_vec(math.Vec3.new(1.0, 0.30, 0.03).scale(0.9))
+            key: pet_toward(-0.95, 0.22, 0.22), rim: pet_toward(-0.80, 0.35, -0.48)
+            key_colour: pet_vec(math.Vec3.new(1.0, 0.42, 0.07).scale(2.1).lerp(math.Vec3.new(0.80, 0.82, 0.90), 0.35 * day))
+            rim_colour: pet_vec(math.Vec3.new(1.0, 0.36, 0.04).scale(1.8))
             sky: pet_vec(math.Vec3.new(0.010, 0.008, 0.007).lerp(math.Vec3.new(0.10, 0.11, 0.13), day))
             ground: pet_vec(math.Vec3.new(0.060, 0.022, 0.006))
             left: none, right: none, scene: [tag[0], night, 0.0, 0.0]
