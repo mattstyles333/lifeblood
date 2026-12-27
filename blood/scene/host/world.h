@@ -7,7 +7,7 @@
 enum { WORLD_REST = 1, WORLD_WAIT = 2, WORLD_DRAW = 3 };
 enum { WORLD_COLS = 97, WORLD_ROWS = 161 };
 #define WORLD_VERTICES ((size_t)WORLD_COLS * WORLD_ROWS)
-#define WORLD_ROW_INDICES ((WORLD_COLS - 1u) * 6u)
+#define WORLD_ROW_INDICES (60u * 6u + 6u * 6u) // ground, then trees: `fill_indices` in ../terrain.blood
 #define WORLD_INDICES ((size_t)WORLD_ROW_INDICES * (WORLD_ROWS - 1u))
 
 typedef struct SceneVertex { float position[3], patch, normal[3], open; } SceneVertex;

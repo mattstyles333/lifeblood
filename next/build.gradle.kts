@@ -49,8 +49,13 @@ android {
         disable += listOf("MissingPermission", "NotificationPermission")
     }
 
+    // The app's words are English only; the libraries' other languages are dead weight.
+    androidResources { localeFilters += "en" }
+
     packaging {
         resources {
+            // Read only by kotlin-reflect and the coroutines debugger, neither of which is here.
+            excludes += setOf("**/*.kotlin_builtins", "DebugProbesKt.bin")
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }

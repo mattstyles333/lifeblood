@@ -378,17 +378,17 @@ AGENTS=2 build/render out.png    # Signal; the top of tools/render.c lists LAMPS
 LAMPS=3 build/render out.png     # Land with 3 working agents: a warm light each, going along the valley
 ```
 
-Needs Blood 0.0.24 at `~/.blood/toolchains/v0.0.24` or `~/.local/opt/blood-0.0.24` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
+Needs Blood 0.0.25 at `~/.blood/toolchains/v0.0.25` or `~/.local/opt/blood-0.0.25` (or `OPAGENT_BLOOD`) and an Android NDK. The desk build also needs
 clang 19 or newer (`BLOOD_CC` if it isn't on the path) and a Vulkan driver; Mesa's software one will do.
 
 ## What a frame of the land costs
 
-One pass and one draw of 30,720 triangles: 19,200 of ground, 1,920 of trees, the rest empty. Trees, river and rock need no
+One pass and one draw of 21,120 triangles: 19,200 of ground and 1,920 of trees. Trees, river and rock need no
 pass, texture or blending of their own, and the sky is drawn last, only where no land is. The noise is worked out per
 pixel: about twelve lookups on grass, thirteen on rock, up to 25 in the sky, just above the far ranges. Small patterns fade
 out before they get smaller than two pixels, so nothing sparkles far away.
 
-`stream` in `terrain.blood` is copied in `shaders/ground.frag`, and everything there has to repeat every `LOOP` units of z.
+`stream` in `terrain.blood` is copied in `shaders/common.glsl`, and everything there has to repeat every `LOOP` units of z.
 
 ## What a frame of Signal costs
 

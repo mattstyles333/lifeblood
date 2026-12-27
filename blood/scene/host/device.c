@@ -9,7 +9,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
+#include <zlib.h>
 
 #include "glass.h"
 #include "flat_spv.h"
@@ -204,6 +206,11 @@ void gpu_image_close(Gpu *g, Image *i) {
     *i = (Image){ 0 };
 }
 
+#define LAND_VERTICES (WORLD_VERTICES * sizeof(SceneVertex))
+#define LAND_INDICES (WORLD_INDICES * sizeof(uint16_t))
+
+static bool open_land(Gpu *g);
+
 // The mesh or the points of a kind, kept until the device goes, so going back and forth builds nothing twice.
 static bool open_mesh(Gpu *g, uint32_t kind) {
     if (kind == SCENE_SIGNAL) {
@@ -216,9 +223,9 @@ static bool open_mesh(Gpu *g, uint32_t kind) {
     }
     if (kind != SCENE_LAND) return true; // Glass is made by its shaders
     if (g->vertices.mapped && g->indices.mapped) return true;
-    return gpu_buffer(g, WORLD_VERTICES * sizeof(SceneVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, &g->vertices)
-        && gpu_buffer(g, WORLD_INDICES * sizeof(uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT, false, &g->indices)
-        && scene_world_mesh(g->seed, g->vertices.mapped, WORLD_VERTICES, g->indices.mapped, WORLD_INDICES) != 0;
+    return gpu_buffer(g, LAND_VERTICES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, false, &g->vertices)
+        && gpu_buffer(g, LAND_INDICES, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, false, &g->indices)
+        && open_land(g);
 }
 
 static bool open_layouts(Gpu *g) {
@@ -547,11 +554,11 @@ static CacheHeader cache_header(const Gpu *g) {
     return h;
 }
 
-// What the file holds, to be freed, or NULL.
-static uint8_t *cache_read(const Gpu *g, size_t *size) {
-    FILE *file = g->cache_path[0] ? fopen(g->cache_path, "rb") : NULL;
+// What the file at `path` holds, to be freed, or NULL.
+static uint8_t *cache_read(const char *path, CacheHeader want, size_t *size) {
+    FILE *file = path[0] ? fopen(path, "rb") : NULL;
     if (file == NULL) return NULL;
-    CacheHeader want = cache_header(g), got;
+    CacheHeader got;
     uint8_t *data = NULL;
     if (fread(&got, sizeof(got), 1, file) == 1 && got.size != 0 && got.size <= CACHE_MOST
         && memcmp(&got, &want, offsetof(CacheHeader, size)) == 0 && (data = malloc(got.size)) != NULL
@@ -567,7 +574,7 @@ static uint8_t *cache_read(const Gpu *g, size_t *size) {
 // Without a cache the pipelines are only built again, so nothing here can fail the scene.
 static void open_cache(Gpu *g) {
     size_t size = 0;
-    uint8_t *data = cache_read(g, &size);
+    uint8_t *data = g->cache_path[0] ? cache_read(g->cache_path, cache_header(g), &size) : NULL;
     VkPipelineCacheCreateInfo info = { .sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, .initialDataSize = size,
         .pInitialData = data };
     VkPipelineCache made;
@@ -613,6 +620,75 @@ static void *cache_write(void *given) {
     return NULL;
 }
 
+// Hands `data` to the writer, which frees it. False, and `data` is still the caller's, when no write could start.
+static bool cache_hand(const char *path, CacheHeader header, uint8_t *data, size_t size) {
+    CacheWrite *w = calloc(1, sizeof(*w));
+    pthread_t thread;
+    if (w == NULL || strlen(path) >= sizeof(w->path)) {
+        free(w);
+        return false;
+    }
+    strcpy(w->path, path);
+    w->header = header;
+    w->header.size = (uint32_t)size;
+    w->data = data;
+    if (pthread_create(&thread, NULL, cache_write, w) != 0) {
+        free(w);
+        return false;
+    }
+    pthread_detach(thread);
+    return true;
+}
+
+// Land's mesh takes long to work out and is the same every time for one build of the app, so it is kept beside the
+// pipelines. It is told apart by the file this code was loaded from, which every install replaces.
+#define LAND_MAGIC 0x314D504Fu // "OPM1"
+
+static bool land_header(const Gpu *g, CacheHeader *h) {
+    Dl_info self;
+    struct stat file;
+    char from[512];
+    if (!dladdr((const void *)&land_header, &self) || self.dli_fname == NULL || strlen(self.dli_fname) >= sizeof(from))
+        return false;
+    strcpy(from, self.dli_fname);
+    char *inside = strstr(from, "!/"); // a library loaded straight out of its APK
+    if (inside) *inside = '\0';
+    if (stat(from, &file) != 0) return false;
+    *h = (CacheHeader){ .magic = LAND_MAGIC, .vendor = g->seed, .device = (uint32_t)file.st_mtime,
+        .driver = (uint32_t)file.st_size };
+    const uint32_t named = checksum((const uint8_t *)self.dli_fname, strlen(self.dli_fname));
+    memcpy(h->uuid, &named, sizeof(named));
+    return true;
+}
+
+static bool open_land(Gpu *g) {
+    const size_t size = LAND_VERTICES + LAND_INDICES;
+    CacheHeader header;
+    char path[512];
+    const bool keeps = g->cache_path[0] && land_header(g, &header)
+        && (size_t)snprintf(path, sizeof(path), "%s.land", g->cache_path) < sizeof(path);
+    size_t found = 0;
+    uint8_t *data = keeps ? cache_read(path, header, &found) : NULL;
+    const bool kept = data && found == size;
+    if (!kept) {
+        free(data);
+        data = malloc(size); // worked out here: the GPU's memory is slow to read, and the trees stand by the ground
+        if (data == NULL || !scene_world_mesh(g->seed, (SceneVertex *)data, WORLD_VERTICES,
+                (uint16_t *)(data + LAND_VERTICES), WORLD_INDICES)) {
+            free(data);
+            return false;
+        }
+    }
+    memcpy(g->vertices.mapped, data, LAND_VERTICES);
+    memcpy(g->indices.mapped, data + LAND_VERTICES, LAND_INDICES);
+    if (!kept && keeps && !atomic_exchange(&writing, true)) {
+        if (cache_hand(path, header, data, size)) return true;
+        atomic_store(&writing, false);
+    }
+    free(data);
+    return true;
+}
+
 bool gpu_cache_save(Gpu *g) {
     if (!g->cache || !g->cache_path[0]) return true;
     size_t size = 0;
@@ -624,21 +700,13 @@ bool gpu_cache_save(Gpu *g) {
         return true;
     }
     if (atomic_exchange(&writing, true)) return false;
-    CacheWrite *w = calloc(1, sizeof(*w));
-    pthread_t thread;
-    if (w != NULL && (w->data = malloc(size)) != NULL && strlen(g->cache_path) < sizeof(w->path)
-        && g->GetPipelineCacheData(g->device, g->cache, &size, w->data) == VK_SUCCESS) {
-        strcpy(w->path, g->cache_path);
-        w->header = cache_header(g);
-        w->header.size = (uint32_t)size;
-        if (pthread_create(&thread, NULL, cache_write, w) == 0) {
-            pthread_detach(thread);
-            g->cache_saved = size; // a failed write is left to the next start
-            return true;
-        }
+    uint8_t *data = malloc(size);
+    if (data != NULL && g->GetPipelineCacheData(g->device, g->cache, &size, data) == VK_SUCCESS
+        && cache_hand(g->cache_path, cache_header(g), data, size)) {
+        g->cache_saved = size; // a failed write is left to the next start
+        return true;
     }
-    if (w != NULL) free(w->data);
-    free(w);
+    free(data);
     atomic_store(&writing, false);
     return true;
 }

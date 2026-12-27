@@ -130,10 +130,11 @@ fn cast_bake(seed: u32, mut rgba: [u8]) {
         let h: u64 = if part == 0 { 560 } else { 280 }
         let from: u64 = if part == 0 { 0 } else { CAST_FIELDS }
         for i in 0..4 * 11 * h {
+            let at = from + i * w
             let last = 0u8
-            for x in 0..w {
-                last = last.wrapping_add(raw[from + i * w + x])
-                raw[from + i * w + x] = last
+            for k in at..at + w {
+                last = last.wrapping_add(raw[k])
+                raw[k] = last
             }
         }
         for s in 0..11u64 {
@@ -141,14 +142,25 @@ fn cast_bake(seed: u32, mut rgba: [u8]) {
             let y0: u64 = if part == 0 { (s / 6) * h } else { 1120 }
             for y in 0..h {
                 let row = ((y0 + y) * CAST_TEX_W + x0) * 4
-                for x in 0..w {
-                    let at = from + (s * h + y) * w + x
-                    for c in 0..4u64 { rgba[row + x * 4 + c] = raw[at + c * 11 * h * w] }
-                }
+                let at = from + (s * h + y) * w
+                cast_weave(raw[at..at + w], raw[at + 11 * h * w..at + 11 * h * w + w],
+                    raw[at + 22 * h * w..at + 22 * h * w + w], raw[at + 33 * h * w..at + 33 * h * w + w],
+                    mut rgba[row..row + w * 4])
             }
         }
     }
     cast_soften(raw.view_of(), mut rgba)
+}
+
+/// One row of four planes, a byte of each a pixel.
+fn cast_weave(r: [u8], g: [u8], b: [u8], a: [u8], mut to: [u8]) {
+    for x in 0..r.len() {
+        let p = x * 4
+        to[p] = r[x]
+        to[p + 1] = g[x]
+        to[p + 2] = b[x]
+        to[p + 3] = a[x]
+    }
 }
 
 /// Where the fields' planes start in the unpacked bytes, after the four of the lights.
