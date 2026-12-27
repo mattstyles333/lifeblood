@@ -273,6 +273,7 @@ bool pet_targets(Gpu *g, const PetShot *shot) {
             VkExtent2D part = pixels(land ? shot->ground_box : shot->box[at], shot->cheap), whole = part;
             // His ground's height follows his feet: when they roam it is made once, as large as it can get.
             // While he is held (also as he fades out mid-swipe) one that is large enough stays as it is.
+            if (!land && shot->page && at < SCENE_KINDS) whole = pixels((VkRect2D){ { 0, 0 }, g->targets.extent }, shot->cheap);
             if (land && g->pet.roams) {
                 if (shot->roams) whole = pixels((VkRect2D){ { 0, 0 }, g->targets.extent }, shot->cheap);
                 else if (image->colour.image && image->extent.width >= part.width && image->extent.height >= part.height)
@@ -383,7 +384,10 @@ void pet_record(Gpu *g, VkCommandBuffer c, const PetShot *shot) {
         const uint32_t detail = shot->cheap ? 1u : 0u;
         begin(g, c, &g->pet.images[kind], g->pet.sets[g->slot][kind]);
         // His shadow first, so the floor's likeness of him cannot cut holes in it; then the likeness, then him.
-        if (kind != SCENE_LAND) draw(g, c, shot->cheap, 0, 0, 1, false);
+        // Lifted off the rock his shadow is no longer baked into it.
+        float toyed = 0.0f;
+        memcpy(&toyed, f->block + PET_BLOCK - 48, sizeof(toyed));
+        if (kind != SCENE_LAND || toyed > 0.0f) draw(g, c, shot->cheap, 0, 0, 1, false);
         for (uint32_t i = f->mirror ? 0 : 1; i < 2; i++) {
             const bool mirrored = i == 0;
             draw(g, c, detail, 1, egg, eggs, mirrored);

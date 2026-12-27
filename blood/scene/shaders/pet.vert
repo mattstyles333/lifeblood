@@ -71,6 +71,29 @@ vec3 rock_point(float across, float down, float broad) {
     return vec3(x - in_from_right + 0.05 * sin(9.0 * k + 3.0 * x) * k, crest - fall + rib - reach, z + rib);
 }
 
+// Picked up: drawn out from the held point like thick rubber, thinner where it is longer so that he keeps his volume,
+// squashed on his feet, limbs trailing. `p` is from his feet.
+void toy_shape(inout vec3 p, inout vec3 n, bool limb) {
+    if (limb) p.xy += f.toy[2].xy * smoothstep(1.15, 0.0, p.y);
+    float tall = 1.0 + f.toy[0].w, wide = inversesqrt(tall);
+    p *= vec3(wide, tall, wide);
+    n /= vec3(wide, tall, wide);
+    vec3 pull = vec3(f.toy[1].xy, 0.0);
+    if (dot(pull, pull) > 1e-6) {
+        vec3 centre = vec3(0.0, 0.95, 0.0), to = vec3(f.toy[1].zw, 0.0) - centre;
+        vec3 d = dot(to, to) > 0.04 ? normalize(to) : vec3(0.0, 1.0, 0.0);
+        float t = clamp((dot(p - centre, d) + 0.35) / 1.45, 0.0, 1.0), h = t * t * (3.0 - 2.0 * t);
+        float grows = 1.0 + dot(pull, d) * 2.0 * h * 6.0 * t * (1.0 - t) / 1.45;
+        float thin = inversesqrt(clamp(grows, 0.7, 5.0));
+        vec3 perp = (p - centre) - d * dot(p - centre, d);
+        p += pull * h * h - perp * (1.0 - thin);
+        vec3 along = d * dot(n, d);
+        n = (n - along) / thin + along / clamp(grows, 0.5, 5.0);
+    }
+    p.xy += f.toy[0].yz;
+    n = normalize(n);
+}
+
 float hash1(float n) { return fract(sin(n * 12.9898 + 4.1414) * 43758.547); }
 
 void main() {
@@ -131,7 +154,7 @@ void main() {
         normal = n;
     } else if (kind == GROUND) {
         // In the land the rock takes his shadow, so there is nothing to draw here.
-        float size = int(f.scene.x) == LAND ? 0.0 : 1.0;
+        float size = int(f.scene.x) == LAND && f.toy[0].x == 0.0 ? 0.0 : 1.0;
         p = vec3((uv.x - 0.5) * 3.8, 0.0, (uv.y - 0.5) * 2.0) * size;
         at = p;
         normal = vec3(0.0, 1.0, 0.0);
@@ -259,12 +282,28 @@ void main() {
             n.xz = vec2(c * n.x + s * n.z, c * n.z - s * n.x);
         }
         p.y += f.size.w;
+        if (f.toy[0].x > 0.0) {
+            // His eyes and mouth ride on the rubber whole, so a long stretch doesn't smear his face.
+            vec3 mid = kind == LINE ? vec3(part.a.xy, 0.9) : 0.5 * (part.a.xyz + part.b.xyz);
+            if (kind == LINE || (kind == BEAN && mid.y > 0.8 && mid.z > 0.6)) {
+                mid = (mid - vec3(0.0, 0.2, 0.0)) * f.size.xyz + vec3(0.0, 0.2 + f.size.w, 0.0);
+                vec3 moved = mid, unused = vec3(0.0, 0.0, 1.0);
+                toy_shape(moved, unused, false);
+                p += moved - mid;
+                p.z += 0.02;
+                n = normalize(n);
+            } else toy_shape(p, n, kind == ARM || kind == BEAN);
+        }
         normal = n;
         if (grid.mirrored != 0u) p.y = -p.y;
         at = p;
     }
     // The shadow's quad is tipped towards us, so it reads as a patch of floor.
-    if (kind == GROUND) p.y = -0.22 * p.z;
+    if (kind == GROUND) {
+        // His shadow stays on the floor under him, smaller the higher he is.
+        if (f.toy[0].x > 0.0) p = p / (1.0 + 0.45 * max(f.toy[0].z, 0.0)) + vec3(f.toy[0].y, 0.0, 0.0);
+        p.y = -0.22 * p.z;
+    }
 
     // A long lens looking a little down.
     const float FAR_OFF = 14.0, DOWN_C = 0.9928, DOWN_S = 0.1197;

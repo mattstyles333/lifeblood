@@ -8,6 +8,7 @@ layout(set = 0, binding = 0, std140) uniform PetBlock {
     vec4 key, rim, key_colour, rim_colour, sky, ground, left, right, scene;
     vec4 shade[4];    // what shades the egg: x, y, z, radius
     Part parts[64];
+    vec4 toy[3];      // picked up: on, offset, squash / stretch, held point / the limbs' lag (../host/scene.c)
 } f;
 
 // The kinds of part, and the egg: pet_body.blood has the same.

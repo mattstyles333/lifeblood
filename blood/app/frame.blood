@@ -25,6 +25,10 @@ pub struct Frame {
     open: [bool; 7] = [false; 7]
     drawn: [bool; 7] = [false; 7]
     finger: Finger = Finger {}
+    /// Him, picked up on his own page: `play.blood`.
+    toy: next.toy.Toy = next.toy.Toy {}
+    /// The last tap on him, so that a second one soon after makes him jump.
+    poked: u64 = 0
     back: Option<Leaving> = .None
     /// The keyboard now; `c.keyboard` is the height the tree is laid out for.
     keys: f32 = 0.0
@@ -249,6 +253,7 @@ impl ui.App<Msg> for Frame {
     }
 
     fn on(mut f: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        if msg is .Pet(m) { if m is .Poke { f.poke() } }
         f.screens.on(f.c, msg, mut cmds, mut f.out)
         f.c.transport = f.screens.playback.kept
     }
@@ -1308,7 +1313,8 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if room >= PET_PAGE_LEAST * h && top >= f.c.top - tall * 0.3 {
             // In the suit he is as large as his page has room for.
             let suit = if f.c.model.pet.suit { std.num.min<f32>(r.h * 0.95, f.c.width * 0.74) / tall } else { 0.0 }
-            now = "{\"do\":\"pet_place\",\"shown\":true,\"suit\":$suit,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}}"
+            f.toy.stand(r.x + r.w * 0.5, top + tall, tall, f.c.width, f.c.top)
+            now = "{\"do\":\"pet_place\",\"shown\":true,\"suit\":$suit,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}${f.toy.said()}}"
             shown = true
         }
     }

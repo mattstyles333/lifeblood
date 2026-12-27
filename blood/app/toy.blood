@@ -1,0 +1,361 @@
+/// Picking him up on his own page: a body on a rubber stretch from the finger, then a fall, bounces off the floor and the
+/// window's sides, and hops home. Springs and masses only, stepped at a fixed rate, and nothing of the interface or the
+/// drawing: lengths are points on the window, y down, and `x`, `y` are his feet measured from where he stands.
+namespace next.toy
+
+@derive(Copy, Eq)
+pub enum Mode {
+    /// Standing where the page put him. No frame is owed.
+    Rest
+    Held
+    /// Let go: falling, bouncing, coming to rest on the floor.
+    Free
+    /// Hopping back to where he stands.
+    Home
+}
+
+/// What a step did that can be felt.
+@derive(Copy, Eq)
+pub enum Felt { Nothing, Limit, Land }
+
+const STEP: f32 = 1.0 / 240.0
+/// The longest a frame counts for, so a stall is not a jump.
+const LONGEST: f32 = 0.05
+/// All of these are per point of his height, so he behaves alike on any screen.
+const GRAVITY: f32 = 17.0
+/// How far the rubber goes before the body has to follow.
+const REACH: f32 = 1.0
+/// The pull of the stretch on the body and its damping: he hangs a third of his height under the finger.
+const PULL: f32 = 32.0
+const PULL_DAMP: f32 = 4.0
+/// The fastest a flick throws him, in heights a second.
+const FASTEST: f32 = 15.0
+
+@derive(Copy)
+pub struct Toy {
+    pub mode: Mode = .Rest
+    /// Where the page has him: his feet, his height, the window's width and the highest his head may go.
+    pub home_x: f32 = 0.0
+    pub home_y: f32 = 0.0
+    pub tall: f32 = 0.0
+    pub wide: f32 = 0.0
+    pub roof: f32 = 0.0
+    /// Feet from home, and the body's speed.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub vx: f32 = 0.0
+    pub vy: f32 = 0.0
+    /// How far the held point is drawn out from where the body has it.
+    pub sx: f32 = 0.0
+    pub sy: f32 = 0.0
+    pub svx: f32 = 0.0
+    pub svy: f32 = 0.0
+    /// The held point on him, in points from his feet, y up.
+    pub ax: f32 = 0.0
+    pub ay: f32 = 0.0
+    /// The finger.
+    pub gx: f32 = 0.0
+    pub gy: f32 = 0.0
+    /// Squash: below 0 flattened, above drawn tall.
+    pub q: f32 = 0.0
+    pub qv: f32 = 0.0
+    /// Arms and legs behind the body, in his heights.
+    pub lx: f32 = 0.0
+    pub ly: f32 = 0.0
+    pub lvx: f32 = 0.0
+    pub lvy: f32 = 0.0
+    /// Time on the floor, or of the hop under way.
+    pub floor: f32 = 0.0
+    pub hop_from: f32 = 0.0
+    pub hop_to: f32 = 0.0
+    pub at_limit: bool = false
+    /// He only follows the finger and is set down.
+    pub calm: bool = false
+    pub over: f32 = 0.0
+    pub last_ns: u64 = 0
+}
+
+fn abs(v: f32) -> f32 { std.f32.abs(v) }
+fn clamp(v: f32, lo: f32, hi: f32) -> f32 { std.num.clamp(v, lo, hi) }
+fn root(v: f32) -> f32 { std.f32.sqrt(v) }
+
+/// The page's word on where he stands. A page that moves him takes him with it.
+pub fn Toy.stand(mut t: Toy, x: f32, y: f32, tall: f32, wide: f32, roof: f32) {
+    t.home_x = x
+    t.home_y = y
+    t.tall = tall
+    t.wide = wide
+    t.roof = roof
+}
+
+pub fn Toy.busy(t: Toy) -> bool { t.mode != .Rest }
+
+/// Half his body's width.
+fn Toy.half(t: Toy) -> f32 { t.tall * 0.55 }
+
+/// Whether a finger at `x`, `y` is on him, where he is drawn now.
+pub fn Toy.on(t: Toy, x: f32, y: f32) -> bool {
+    if t.tall <= 0.0 { return false }
+    let dx = (x - t.home_x - t.x) / (t.half() * 1.2)
+    let dy = (y - (t.home_y + t.y - t.tall * 0.5)) / (t.tall * 0.62)
+    dx * dx + dy * dy <= 1.0
+}
+
+/// The finger has him at `x`, `y`.
+pub fn Toy.grab(mut t: Toy, x: f32, y: f32) {
+    let ax = clamp(x - t.home_x - t.x, -t.half(), t.half())
+    let ay = clamp(t.home_y + t.y - y, t.tall * 0.1, t.tall * 0.96)
+    t.ax = ax
+    t.ay = ay
+    t.gx = x
+    t.gy = y
+    t.sx = x - (t.home_x + t.x + ax)
+    t.sy = y - (t.home_y + t.y - ay)
+    t.svx = 0.0
+    t.svy = 0.0
+    t.mode = .Held
+    t.at_limit = false
+    t.last_ns = 0
+    t.over = 0.0
+    if !t.calm { t.qv -= 1.6 }
+}
+
+pub fn Toy.drag(mut t: Toy, x: f32, y: f32) {
+    if t.mode != .Held { return }
+    t.gx = x
+    t.gy = y
+    t.follow()
+}
+
+/// The held point is at the finger as soon as the finger says where it is, whatever the body has done since.
+priv fn Toy.follow(mut t: Toy) {
+    if t.calm {
+        t.x = clamp(t.gx - t.ax - t.home_x, t.half() - t.home_x, t.wide - t.half() - t.home_x)
+        t.y = std.num.min<f32>(t.gy + t.ay - t.home_y, 0.0)
+        t.sx = 0.0
+        t.sy = 0.0
+        return
+    }
+    t.sx = t.gx - (t.home_x + t.x + t.ax)
+    t.sy = t.gy - (t.home_y + t.y - t.ay)
+}
+
+/// Let go with the finger's speed, in points a second.
+pub fn Toy.release(mut t: Toy, vx: f32, vy: f32) {
+    if t.mode != .Held { return }
+    if t.calm {
+        t.settle()
+        return
+    }
+    let most = FASTEST * t.tall
+    // A flick throws; a finger that only lets go leaves the body its own swing and the rubber's pull.
+    let fast = root(vx * vx + vy * vy)
+    if fast > t.tall * 2.0 {
+        t.vx = vx * 0.85
+        t.vy = vy * 0.85
+    }
+    t.vx += clamp(t.sx * 5.0, -most, most)
+    t.vy += clamp(t.sy * 5.0, -most, most)
+    let now = root(t.vx * t.vx + t.vy * t.vy)
+    if now > most {
+        t.vx *= most / now
+        t.vy *= most / now
+    }
+    t.mode = .Free
+    t.floor = 0.0
+    t.last_ns = 0
+}
+
+/// A jump from where he stands.
+pub fn Toy.jump(mut t: Toy) {
+    if t.mode != .Rest || t.calm || t.tall <= 0.0 { return }
+    t.mode = .Free
+    t.vx = 0.0
+    t.vy = -root(2.0 * GRAVITY * t.tall * 0.55 * t.tall)
+    t.qv += 4.0
+    t.floor = 0.0
+    t.last_ns = 0
+}
+
+/// Home and still, at once.
+pub fn Toy.settle(mut t: Toy) {
+    t.mode = .Rest
+    t.x = 0.0
+    t.y = 0.0
+    t.vx = 0.0
+    t.vy = 0.0
+    t.sx = 0.0
+    t.sy = 0.0
+    t.svx = 0.0
+    t.svy = 0.0
+    t.q = 0.0
+    t.qv = 0.0
+    t.lx = 0.0
+    t.ly = 0.0
+    t.lvx = 0.0
+    t.lvy = 0.0
+    t.last_ns = 0
+    t.over = 0.0
+}
+
+/// On to the frame at `now_ns`, in fixed steps.
+pub fn Toy.advance(mut t: Toy, now_ns: u64) -> Felt {
+    if t.mode == .Rest || t.tall <= 0.0 { return .Nothing }
+    let passed: f32 = if t.last_ns == 0 || now_ns <= t.last_ns { STEP }
+        else { std.num.min<f32>((now_ns - t.last_ns).to_f32() / 1000000000.0, LONGEST) }
+    t.last_ns = now_ns
+    t.over += passed
+    let felt: Felt = .Nothing
+    while t.over >= STEP && t.mode != .Rest {
+        t.over -= STEP
+        let one = t.step()
+        if one != .Nothing { felt = one }
+    }
+    felt
+}
+
+priv fn Toy.step(mut t: Toy) -> Felt {
+    let felt: Felt = .Nothing
+    let (vx0, vy0) = (t.vx, t.vy)
+    if t.mode == .Held {
+        if !t.calm { felt = t.held() }
+        t.follow()
+    } else {
+        // The stretch snaps back, a little past round and in again.
+        t.svx += (-820.0 * t.sx - 24.0 * t.svx) * STEP
+        t.svy += (-820.0 * t.sy - 24.0 * t.svy) * STEP
+        t.sx += t.svx * STEP
+        t.sy += t.svy * STEP
+        if t.mode == .Free { felt = t.fall() } else { felt = t.walk() }
+    }
+    t.qv += (-430.0 * t.q - 15.0 * t.qv) * STEP
+    t.q = clamp(t.q + t.qv * STEP, -0.34, 0.3)
+    // Limbs lag behind what the body does and swing back.
+    let jolt_x = if t.mode == .Home { 0.0 } else { clamp((t.vx - vx0) / t.tall, -0.6, 0.6) }
+    let jolt_y = if t.mode == .Home { 0.0 } else { clamp((t.vy - vy0) / t.tall, -0.6, 0.6) }
+    t.lvx += (-110.0 * t.lx - 6.0 * t.lvx) * STEP - jolt_x * 0.9
+    t.lvy += (-110.0 * t.ly - 6.0 * t.lvy) * STEP - jolt_y * 0.9
+    t.lx = clamp(t.lx + t.lvx * STEP, -0.35, 0.35)
+    t.ly = clamp(t.ly + t.lvy * STEP, -0.3, 0.3)
+    felt
+}
+
+priv fn Toy.held(mut t: Toy) -> Felt {
+    let felt: Felt = .Nothing
+    t.sx = t.gx - (t.home_x + t.x + t.ax)
+    t.sy = t.gy - (t.home_y + t.y - t.ay)
+    t.vx += (PULL * t.sx - PULL_DAMP * t.vx) * STEP
+    t.vy += (PULL * t.sy - PULL_DAMP * t.vy + GRAVITY * t.tall) * STEP
+    t.x += t.vx * STEP
+    t.y += t.vy * STEP
+    // No further than the rubber goes: from there the body comes along.
+    let (sx, sy) = (t.gx - (t.home_x + t.x + t.ax), t.gy - (t.home_y + t.y - t.ay))
+    let long = root(sx * sx + sy * sy)
+    let most = REACH * t.tall
+    if long > most {
+        let (ux, uy) = (sx / long, sy / long)
+        t.x += ux * (long - most)
+        t.y += uy * (long - most)
+        let out = t.vx * ux + t.vy * uy
+        if out < 0.0 {
+            t.vx -= out * ux
+            t.vy -= out * uy
+        }
+        if !t.at_limit { felt = .Limit }
+        t.at_limit = true
+    } else if long < most * 0.8 { t.at_limit = false }
+    let _ = t.walls(0.0)
+    if t.y > 0.0 {
+        t.y = 0.0
+        t.vy = std.num.min<f32>(t.vy, 0.0)
+        t.vx *= 0.995
+    }
+    felt
+}
+
+/// Keeps him inside the window, losing all but `back` of the speed into a side.
+priv fn Toy.walls(mut t: Toy, back: f32) -> bool {
+    let lo = t.half() - t.home_x
+    let hi = t.wide - t.half() - t.home_x
+    let top = t.roof + t.tall - t.home_y
+    let hit = false
+    if t.x < lo {
+        t.x = lo
+        if t.vx < 0.0 { t.vx = -t.vx * back; hit = true }
+    }
+    if t.x > hi {
+        t.x = hi
+        if t.vx > 0.0 { t.vx = -t.vx * back; hit = true }
+    }
+    if t.y < top {
+        t.y = top
+        if t.vy < 0.0 { t.vy = -t.vy * back; hit = true }
+    }
+    hit
+}
+
+priv fn Toy.fall(mut t: Toy) -> Felt {
+    let felt: Felt = .Nothing
+    t.vy += GRAVITY * t.tall * STEP
+    t.x += t.vx * STEP
+    t.y += t.vy * STEP
+    if t.walls(0.6) { t.qv -= 1.2 }
+    if t.y >= 0.0 && t.vy >= 0.0 {
+        t.y = 0.0
+        if t.vy > t.tall * 1.6 {
+            t.qv -= std.num.min<f32>(t.vy / t.tall * 0.85, 6.5)
+            t.vy = -t.vy * 0.34
+            t.vx *= 0.7
+            felt = .Land
+        } else {
+            t.vy = 0.0
+            t.vx *= 0.97
+            t.floor += STEP
+        }
+    }
+    // Stands a moment, then sets off.
+    if t.floor > 0.45 && abs(t.q) < 0.03 {
+        t.mode = .Home
+        t.vx = 0.0
+        t.floor = 0.0
+        t.hop_from = t.x
+        t.hop_to = t.next_hop()
+    }
+    felt
+}
+
+priv fn Toy.next_hop(t: Toy) -> f32 {
+    let most = t.tall * 0.55
+    if abs(t.x) <= most { 0.0 } else if t.x > 0.0 { t.x - most } else { t.x + most }
+}
+
+/// Little hops, each a fifth of his height up.
+priv fn Toy.walk(mut t: Toy) -> Felt {
+    if abs(t.hop_from) < 0.5 {
+        if abs(t.q) < 0.004 && abs(t.qv) < 0.05 && abs(t.lx) < 0.01 && abs(t.ly) < 0.01 && abs(t.sx) + abs(t.sy) < 0.5 {
+            t.settle()
+        }
+        return .Nothing
+    }
+    t.floor += STEP
+    let along = std.num.min<f32>(t.floor / 0.3, 1.0)
+    t.x = t.hop_from + (t.hop_to - t.hop_from) * along
+    t.y = -0.72 * t.tall * along * (1.0 - along)
+    if along >= 1.0 {
+        t.y = 0.0
+        t.qv -= 1.7
+        t.floor = 0.0
+        t.hop_from = t.x
+        t.hop_to = t.next_hop()
+    }
+    .Nothing
+}
+
+/// What the scene draws, in its units (half his width, y up): the offset, the stretch, the held point, the squash and the
+/// limbs' lag, after the word that it is on.
+pub fn Toy.said(t: Toy) -> str {
+    if t.mode == .Rest { return "" }
+    let u = t.tall / 1.9
+    if u <= 0.0 { return "" }
+    ",\"toy\":[1,${t.x / u},${-t.y / u},${t.sx / u},${-t.sy / u},${t.ax / u},${t.ay / u},${t.q},${t.lx * 1.9},${-t.ly * 1.9},${clamp((t.gx - t.home_x - t.x) / (t.tall * 1.2), -1.0, 1.0)},${clamp((t.home_y + t.y - t.tall * 0.6 - t.gy) / (t.tall * 1.2), -1.0, 1.0)}]"
+}

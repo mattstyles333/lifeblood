@@ -117,6 +117,9 @@ typedef struct OpagentPet {
                                 // middle. Kept far enough in for him to stay in the window. A change is sprung to.
     float suit;                 // the suit's height in the pet's own `tall`s (mech.c): he is in it, over the same
                                 // feet; 0 is the plain pet
+    // Picked up (../../app/toy.blood), in his units (half his width, y up): whether, the offset from his feet, the
+    // stretch, the held point, the squash, the limbs' lag and where he looks. All 0 while he only stands.
+    float toy[12];
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.

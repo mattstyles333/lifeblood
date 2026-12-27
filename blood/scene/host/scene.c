@@ -268,6 +268,13 @@ static bool pose(const OpagentScene *s, uint32_t kind, VkRect2D box, float feet_
     return true;
 }
 
+// The end of `PetBlock` (../shaders/pet.glsl): the offset and squash, the stretch and held point, the limbs' lag.
+static void toy_into(const OpagentPet *pet, PetFrame *f) {
+    const float *t = pet->toy;
+    const float end[12] = { 1.0f, t[1], t[2], t[7], t[3], t[4], t[5], t[6], t[8], t[9] };
+    memcpy(f->block + PET_BLOCK - sizeof(end), end, sizeof(end));
+}
+
 // He is asked for, there is room for him, and he has not failed too often.
 static bool pet_wanted(const OpagentScene *s) {
     const OpagentPet *pet = &s->pet;
@@ -412,6 +419,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         s->pet_alpha = 0.0f;
     }
     input.kind = s->pet_on;
+    if (pet->toy[0] > 0.0f) { input.look_x = pet->toy[10]; input.look_y = pet->toy[11]; }
     // Into the suit or out of it; a still picture just changes.
     const float wanted = !here ? s->suit_in : s->pet.suit > 0.0f ? 1.0f : 0.0f;
     if (here && s->pet.suit > 0.0f) s->suit_k = fminf(s->pet.suit, SUIT_MOST); // kept while he climbs out
@@ -490,10 +498,14 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
     const float tall = s->pet_tall * h, unit = tall / PET_HIGH, feet_x = s->pet_x * w, feet_y = s->pet_feet * h;
     // However much room his page has, the fitted umbrella stays inside `PET_UP`.
     const float room = fminf(s->pet_head * h, PET_HEAD_MOST * tall);
+    // Picked up, he may be anywhere in the window.
+    const bool toyed = pet->toy[0] > 0.0f;
+    p->pet.page = pet->roams && s->pet_head > 0.0f;
     for (uint32_t kind = 0; kind < SCENE_KINDS; kind++) {
         if (!p->pet.on[kind]) continue;
-        const VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
+        VkRect2D box = { { (int32_t)(feet_x - PET_LEFT * unit), (int32_t)(feet_y - up * unit) },
             { (uint32_t)(2.0f * PET_LEFT * unit) + 1u, (uint32_t)((up + PET_DOWN) * unit) + 1u } };
+        if (toyed) box = (VkRect2D){ { 0, 0 }, size };
         // In Signal the wave under him carries him.
         const float ride = kind == SCENE_SIGNAL ? scene_world_pet_ride(&s->world, aspect, s->pet_x, s->pet_feet) * h : 0.0f;
         p->pet.box[kind] = box;
@@ -501,6 +513,7 @@ static bool dress(OpagentScene *s, Picture *p, VkExtent2D size, float aspect, ui
         float head = room;
         if (kind == SCENE_SIGNAL && head > 0.0f) head -= SIGNAL_RIDE * h;
         if (!pose(s, kind, box, feet_x, feet_y - ride, tall, head, &p->pet.him[kind])) return undress(s, p);
+        if (toyed) toy_into(pet, &p->pet.him[kind]);
         if (p->pet.suit && !dress_suit(s, kind, &p->pet, tall, feet_x, feet_y - ride, head, size)) return undress(s, p);
     }
     if (p->pet.on[SCENE_LAND]) {
@@ -709,7 +722,7 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     make_room(s, now_ns);
     // The sky's weather is the told one, umbrella or not.
     const StagePet on_stage = { s->pet.feet, s->pet.tall, s->has_pet && s->pet.shown, s->pet.kind, s->pet.state,
-        told.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x, s->stage_feet, s->stage_tall };
+        told.weather, s->pet.busy, s->pet_x, s->stage_room, s->stage_x + (s->pet.toy[0] > 0.0f && size.width ? s->pet.toy[1] * s->pet.tall / 1.9f * (float)size.height / (float)size.width : 0.0f), s->stage_feet, s->stage_tall };
     for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
         if (!shows(&picture, at)) continue;
         StageFrame *f = &picture.stage[at - SCENE_STRAND];

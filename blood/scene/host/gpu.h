@@ -81,6 +81,7 @@ typedef struct PetShot {
     float alpha;
     bool suit; // the suit is worn: `mech` has it, and `him` is the pet as he stands outside it while climbing in
     bool cheap;
+    bool page;  // on his own page: his pictures are made for the whole window, so picking him up allocates nothing
     bool roams; // shown at a place where his feet move: his ground is made for the whole window
     bool on[SCENE_KINDS];
     VkRect2D box[SCENE_KINDS];
