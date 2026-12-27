@@ -28,7 +28,7 @@ pub fn on(s: next.apps.State, c: next.Ctx) -> bool {
     !s.list && c.look.pt(16.0) < 16.0 * 1.6 && c.height >= 600.0 && !c.model.grid.is_empty()
 }
 
-priv fn scale(c: next.Ctx) -> f32 { std.num.min<f32>(1.0, std.num.min<f32>(c.width / 360.0, (c.height - c.top) / 700.0)) }
+pub fn scale(c: next.Ctx) -> f32 { std.num.min<f32>(1.0, std.num.min<f32>(c.width / 360.0, (c.height - c.top) / 700.0)) }
 
 priv fn arc_of(c: next.Ctx, r: u64) -> Arc {
     let s = scale(c)
@@ -48,7 +48,7 @@ priv fn last(c: next.Ctx) -> f32 { (pages(c) - 1).to_f32() }
 /// The place in the grid of slot `k` of page `page` on arc `r`.
 priv fn place_of(c: next.Ctx, page: u64, r: u64, k: u64) -> u64 { page * per(c) + arc_of(c, r).base + k }
 
-priv fn centre(c: next.Ctx) -> ui.canvas.Pt {
+pub fn centre(c: next.Ctx) -> ui.canvas.Pt {
     let at = corner(c)
     let s = scale(c)
     ui.canvas.Pt.new(at.x - IN * s, at.y + BELOW * s)
@@ -62,7 +62,7 @@ priv fn polar(c: next.Ctx, x: f32, y: f32) -> (f32, f32) {
     (std.f32.sqrt(d * d + e * e), std.f32.atan2(e, d))
 }
 
-priv fn root_id() -> ui.Id { next.within(.Apps).child("arcs") }
+pub fn root_id() -> ui.Id { next.within(.Apps).child("arcs") }
 
 /// The box of the app at place `at` of the grid: each stands on the wheel once.
 pub fn box_id(at: u64, key: str) -> ui.Id { root_id().child("wheel").index(at).child(key) }
@@ -110,11 +110,18 @@ priv fn letter_of(c: next.Ctx, page: u64) -> Option<u64> {
 pub fn draw(s: next.apps.State, c: next.Ctx, mut v: ui.View<next.apps.Msg>) {
     let top = c.top + next.GAP
     v.stack("arcs", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        // His wall is lit too brightly for small words: it is dimmed behind the wheel.
-        if c.look.stage is .World {
-            v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0B0908, 0.86)) }) })
+        let tiles = c.plates.tiles()
+        if !tiles.is_empty() {
+            // Plates of dark stuff want black behind them, up over the status bar.
+            v.col("dim", ui.Box { w: .Fill, h: .Fixed { pt: c.height + 40.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 1.0)) }) }) { mut _v => () }
+            next.plates.draw(c, mut v, tiles)
+        } else {
+            // His wall is lit too brightly for small words: it is dimmed behind the wheel.
+            if c.look.stage is .World {
+                v.rect("dim", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0B0908, 0.86)) }) })
+            }
+            rims(c, mut v, top)
         }
-        rims(c, mut v, top)
         v.stack("wheel", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             // In the order of the grid, so that TalkBack reads the recents first and then A to Z.
             for at in nodes(s, c) { item(s, c, mut v, at) }
@@ -179,6 +186,13 @@ priv fn rims(c: next.Ctx, mut v: ui.View<next.apps.Msg>, top: f32) {
             // The inner edge is lit warm from below, as the thumb's end of the wheel.
             let warm = i == 0 && !(look.stage is .Plain) && !(look.stage is .Voyage)
             let lit = if warm { look.accent } else { ink }
+            // One that stops short goes out in the dark, not at a cut end.
+            if from != a0 {
+                for j: u64 in 0..5 {
+                    let back = from - 0.035 * j.to_f32()
+                    k.arc(at, r, back - 0.035, back, ui.canvas.StrokeStyle { width: 1.0, ink: lit.with_alpha(0.20 - 0.038 * j.to_f32()) })
+                }
+            }
             match look.stage {
                 // A pane of glass: a thin bright edge, brightest where the light falls on it, and a faint body under it.
                 .Cast | .Plain => {
@@ -455,7 +469,8 @@ pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32
     let lift = std.num.max<f32>(0.0, corner(c).y - 300.0 * scale(c))
     let ride = -(1.0 - ui.clamp01(p)) * lift
     next.home.move_to(mut w, root_id().child("rims"), .Y, ride)
-    place(s, c, mut w, ride)
+    next.plates.follow(s, c, mut w, p, ride)
+    place(s, c, mut w, p, ride)
     // Against what the tree was last made from: a drag turns the wheel before the frame does.
     let page = built(s, c)
     let changed = page != s.drawn
@@ -463,7 +478,7 @@ pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32
     changed
 }
 
-priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, ride: f32) {
+priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ride: f32) {
     let o = centre(c)
     let top = c.top + next.GAP
     for at in nodes(s, c) {
@@ -483,7 +498,8 @@ priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, ride: f32)
         let id = box_id(at, app.key)
         // Out of view it is out of reach too.
         next.home.move_to(mut w, id, .X, if seen > 0.0 { x + dx } else { -2000.0 })
-        next.home.move_to(mut w, id, .Y, y + dy + ride)
+        // Each arc comes up on its own plate, which is the next out from the hub.
+        next.home.move_to(mut w, id, .Y, y + dy + ride + next.plates.lag(c, arc_at(c, at) + 1, p))
         next.home.move_to(mut w, id, .Alpha, seen)
     }
     // The letter, while the wheel is run through or the rim is under the finger.

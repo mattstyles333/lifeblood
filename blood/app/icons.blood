@@ -8,7 +8,11 @@ const MOST: u64 = 1000
 /// Bigger than any icon or look's still the shell should send.
 const SIDE: u64 = 640
 
-priv struct Kept { image: ui.ImageId, mark: u64 }
+priv struct Kept { image: ui.ImageId, mark: u64, w: u64, h: u64 }
+
+/// One picture of a batch, at the size it was sent.
+@derive(Copy)
+pub struct Tile { pub id: u32, pub image: ui.ImageId, pub w: f32, pub h: f32 }
 
 pub struct Icons {
     priv known: std.Map<u32, Kept> = std.Map.new()
@@ -19,6 +23,15 @@ pub struct Icons {
 /// The image for an icon id. `.is_none()` until it has arrived.
 pub fn Icons.image(s: Icons, id: u32) -> ui.ImageId {
     if s.known.get_view(id) is .Some(h) { h.image } else { ui.ImageId.none() }
+}
+
+/// Every picture that arrived, in no order.
+pub fn Icons.tiles(s: Icons) -> Vec<Tile> {
+    let list: Vec<Tile> = []
+    for (id, kept) in s.known.entries() {
+        if !kept.image.is_none() { list.push(Tile { id, image: kept.image, w: kept.w.to_f32(), h: kept.h.to_f32() }) }
+    }
+    list
 }
 
 @derive(Copy)
@@ -100,7 +113,7 @@ pub fn Icons.read(mut s: Icons, host: u64, data: [u8]) -> bool needs { ui.Window
         }
         if raw == 0 && was != 0 { let _ = ui.WindowHost.release_image(host, was) }
         // A refused icon keeps no image; the screens draw a letter instead.
-        next.insert(e.id, Kept { image: ui.ImageId { raw: raw.to_u32() }, mark })
+        next.insert(e.id, Kept { image: ui.ImageId { raw: raw.to_u32() }, mark, w: e.w, h: e.h })
         changed = true
     }
     s.known = move next

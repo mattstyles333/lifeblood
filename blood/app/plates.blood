@@ -1,0 +1,103 @@
+/// The drawer's plates: the theme's path-traced picture of the three arcs' hub and plates, cut into tiles
+/// (`tools/drawer_plates.py` makes it, to `arcs.blood`'s centre and radii). A theme without one keeps the drawn arcs.
+namespace next.plates
+
+/// As `drawer_plates.py` has them: pixels a point, and what the picture covers left of and above the wheel's centre.
+const SCALE: f32 = 1.75
+const LEFT: f32 = 460.0
+const TOP: f32 = 580.0
+
+/// Layer 0 is the hub, 3 the widest plate; the tile after them is the spot of light that makes the gleam.
+const PLATES: u32 = 4
+
+/// A rim's radius, the hub's first.
+const RIMS: [f32; 4] = [186.0, 318.0, 440.0, 552.0]
+
+/// How much of each spot shows along a gleam.
+const STREAK: [f32; 5] = [0.20, 0.55, 1.0, 0.55, 0.20]
+const SPOT: f32 = 24.0
+
+/// A tile's id says its plate and where it lies (`Plates.kt`).
+priv fn plate_of(id: u32) -> u32 { (id - 1) >> 20 }
+
+priv fn spot_of(tiles: Vec<next.Tile>) -> Option<next.Tile> {
+    for t in tiles { if plate_of(t.id) == PLATES { return .Some(t) } }
+    .None
+}
+
+pub fn draw(c: next.Ctx, mut v: ui.View<next.apps.Msg>, tiles: Vec<next.Tile>) {
+    let k = next.arcs.scale(c) / SCALE
+    v.stack("plates", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.decorative()
+        let plain = v.style(ui.Style {})
+        // The widest first: each lies under the one inside it.
+        for down: u32 in 0..PLATES {
+            let plate = PLATES - 1 - down
+            for t in tiles {
+                if plate_of(t.id) != plate { continue }
+                v.col_ix(t.id.to_u64(), ui.Box { w: .Fixed { pt: t.w * k }, h: .Fixed { pt: t.h * k } }) { mut v =>
+                    v.image_styled("image", ui.Size { w: t.w * k, h: t.h * k }, t.image, plain)
+                }
+            }
+        }
+        if !c.look.calm {
+            if spot_of(tiles) is .Some(spot) {
+                let wide = SPOT * next.arcs.scale(c)
+                for j: u64 in 0..4 * 5 {
+                    v.col_ix(j, ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: wide } }) { mut v =>
+                        v.image_styled("image", ui.Size { w: wide, h: wide }, spot.image, plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// How far below its place plate `plate` still is as the drawer comes up: the hub arrives first and the rest one after
+/// another, and at the top of the travel all are in place.
+pub fn lag(c: next.Ctx, plate: u64, p: f32) -> f32 {
+    if c.look.calm || c.plates.rev == 0 { return 0.0 }
+    let q = ui.clamp01((p - 0.34 - 0.11 * plate.to_f32()) / 0.33)
+    let left = (1.0 - q) * (1.0 - q)
+    left * 22.0 * (plate + 1).to_f32() * next.arcs.scale(c)
+}
+
+pub fn follow<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ride: f32) {
+    let tiles = c.plates.tiles()
+    if tiles.is_empty() { return }
+    let o = next.arcs.centre(c)
+    let size = next.arcs.scale(c)
+    let top = c.top + next.GAP
+    let root = next.arcs.root_id()
+    // Over the status bar too, coming on with the sheet.
+    next.home.move_to(mut w, root.child("dim"), .Y, -top)
+    next.home.move_to(mut w, root.child("dim"), .Alpha, ui.clamp01(p * 1.4))
+    let list = root.child("plates")
+    for t in tiles {
+        let plate = plate_of(t.id)
+        if plate >= PLATES { continue }
+        let at = t.id - 1
+        let x = (at & 1023).to_f32() / SCALE - LEFT
+        let y = ((at >> 10) & 1023).to_f32() / SCALE - TOP
+        let id = list.index(t.id.to_u64())
+        next.home.move_to(mut w, id, .X, o.x + x * size)
+        next.home.move_to(mut w, id, .Y, o.y + y * size - top + ride + lag(c, plate.to_u64(), p))
+    }
+    if c.look.calm || spot_of(tiles) is .None { return }
+    // As the wheel turns a gleam runs a little way along each rim, with the icons; at rest there is none.
+    let part = s.turn - std.f32.floor(s.turn)
+    let strength = ui.clamp01(std.f32.sin(3.1416 * part) * 1.3)
+    let wide = SPOT * size
+    for rim: u64 in 0..4 {
+        let r = (RIMS[rim] - 3.0) * size
+        // Angles from the left, as `arcs.blood` has them.
+        let mid = 0.95 - 0.55 * (part - 0.5) + 0.05 * rim.to_f32()
+        for i: u64 in 0..5 {
+            let angle = mid + (i.to_f32() - 2.0) * 9.0 / RIMS[rim]
+            let id = list.index(rim * 5 + i)
+            next.home.move_to(mut w, id, .X, o.x - r * std.f32.cos(angle) - wide * 0.5)
+            next.home.move_to(mut w, id, .Y, o.y - r * std.f32.sin(angle) - wide * 0.5 - top + ride + lag(c, rim, p))
+            next.home.move_to(mut w, id, .Alpha, strength * STREAK[i])
+        }
+    }
+}

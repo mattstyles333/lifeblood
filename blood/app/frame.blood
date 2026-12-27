@@ -67,6 +67,8 @@ pub struct Frame {
     told_screen: str = ""
     /// What the shell was last told a frame showed; "" for nothing.
     told_drawn: str = ""
+    /// The theme whose plates were last asked for.
+    told_plates: str = ""
     /// The refused password has been acted on.
     refused: bool = false
     /// A home slice has come: before it there is nowhere to slide from.
@@ -635,6 +637,12 @@ pub fn Frame.obey(mut f: Frame, mut w: ui.Scene<Msg>) {
     let seen = false
     for i in 0..f.pages.len() { if f.pages[i] is .Settings && std.f32.abs(at - i.to_f32()) < 0.98 { seen = true } }
     next.settings.want_stills(mut f.screens.settings, f.c, seen, mut f.out)
+    // After the stills: the host has no room for both at their largest.
+    let plates: str = if next.settings.pictures(f.screens.settings) { "" } else { f.c.model.look.theme.clone() }
+    if plates != f.told_plates {
+        f.told_plates = plates.clone()
+        f.out.send(.Plates { want: move plates })
+    }
     next.ask.follow(mut f.screens.ask, f.c, f.open[Layer.Ask.rank()], f.finger.y, mut w, mut f.out)
     next.search.follow(mut f.screens.search, mut f.c, f.open[Layer.Search.rank()], mut w, mut f.out)
     f.moves(mut w)
@@ -885,10 +893,17 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
         f.c.model.held = true
     }
     f.glide_on(mut w)
+    // The arcs and the plain list rest at different heights: text made larger or a turn of the screen while it is open.
+    if f.finger.mode is .Idle && f.sheet > 0.0 && std.f32.abs(f.sheet - f.most()) > 0.5 {
+        f.sheet = f.most()
+        f.glide = .None
+        set_sheet(mut w, f.sheet)
+        w.invalidate()
+    }
     // The dock slides off the foot as the arcs come up.
     let dock = within(.Dock).child("dock")
     let away: f32 = if f.arcs() { p } else { 0.0 }
-    if away > 0.0 || w.motion.is_pinned(dock, .Y) {
+    if away > 0.0 || w.motion.at(dock, .Y, w.now_ns).x != 0.0 {
         next.home.move_to(mut w, dock, .Y, (next.dock.HEIGHT + f.c.bottom) * away)
         next.home.move_to(mut w, dock, .Alpha, 1.0 - ui.clamp01(away * 2.5))
     }
