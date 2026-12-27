@@ -450,7 +450,7 @@ internal fun HubSettingsPage(
             }
             SettingsRow("Push wake", pushState.text, enabled = false) {}
             Text(
-                "Background sync runs every 15 minutes with WorkManager, and wakes at once on a hub push. " +
+                "Background sync runs every 30 minutes (15 while charging) with WorkManager, and wakes at once on a hub push. " +
                     "No foreground service. Syncs send no message or notification text; hub actions can, with " +
                     "Hub control on.",
                 color = PrintMute,
