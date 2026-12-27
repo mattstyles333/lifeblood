@@ -57,6 +57,8 @@ internal class Stills(
                 view >= 0 -> "looks/${if (view == 0) "voyage" else "voyage-seat"}.webp"
                 extra != null -> "extras/$extra.webp"
                 name == "voyage" && seat -> "looks/voyage-seat.webp"
+                // "Day and night" shows Cast's picture.
+                name == "auto" -> "looks/cast.webp"
                 else -> "looks/$name.webp"
             }
             runCatching { assets.open(path).use(BitmapFactory::decodeStream) }.getOrNull()?.let {
