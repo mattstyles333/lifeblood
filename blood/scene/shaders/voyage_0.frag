@@ -127,6 +127,7 @@ vec4 world(int i) {
     vec3 l = body_key;
     vec3 sun = body_sun;
     vec4 out_colour = vec4(0.0);
+    if (m.z <= 0.5 && d >= 1.13 && d >= 1.0 + px) return out_colour; // past the ball and its air, and no ring
     float disc = clamp((1.0 - d) / px * 0.8 + 0.5, 0.0, 1.0);
     vec3 n = normalize(vec3(p, sqrt(max(1.0 - d * d, 0.0))));
     vec3 axis = body_axis;
