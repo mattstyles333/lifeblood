@@ -72,6 +72,14 @@ void main() {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         return;
     }
+    if (LOW) {
+        if (kind == 5) p += ASK_LOW - ASK;
+        // only the figures may come near the words
+        else if (kind != 1 && kind != 2 && (p.y + SHIFT) / EACH / f.screen.y > WORDS - 0.02) {
+            gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
+            return;
+        }
+    }
     p += kind == 3 ? vec2(bend(p.y), 0.0) : kind == 4 ? LEAN * vec2(22.0, -8.0) : sway(p);
     const vec2 CORNERS[6] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(-1, 1), vec2(1, -1), vec2(1, 1));
     vec2 k = CORNERS[gl_VertexIndex];

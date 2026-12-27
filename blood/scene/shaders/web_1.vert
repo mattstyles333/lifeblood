@@ -29,6 +29,7 @@ void main() {
         gl_Position = vec4(0.0, 0.0, -2.0, 1.0);
         return;
     }
+    if (LOW && (distance(a.xy, ASK) < 1.0 || distance(a.zw, ASK) < 1.0)) a += (ASK_LOW - ASK).xyxy;
     vec2 p0 = a.xy + sway(a.xy), p1 = a.zw + sway(a.zw);
     vec2 along = p1 - p0;
     float len = max(length(along), 0.001);

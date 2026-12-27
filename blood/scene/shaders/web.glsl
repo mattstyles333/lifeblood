@@ -37,6 +37,15 @@ float quiet(float y) {
     return (0.12 + 0.88 * smoothstep(0.035, 0.085, at)) * (1.0 - smoothstep(f.own[5].y, f.own[5].y + 0.05, at));
 }
 
+// A window too low for the grass, wider than it is tall.
+#define LOW (f.own[5].y < 1.5)
+// The words start at this part of the window.
+#define WORDS f.own[5].z
+// The drop an ask lights (web_pack.py's ASK) stands low on the words' side; a low window has no room there, so it and
+// its thread go up beside the figures.
+const vec2 ASK = vec2(168.0, 1052.0);
+const vec2 ASK_LOW = vec2(40.0, 560.0);
+
 // The figures' light comes from the left and falls softly away to the right.
 float fall(float x) { return mix(1.14, 0.72, smoothstep(100.0, 1000.0, x)); }
 
