@@ -51,7 +51,7 @@ void main() {
             float deep = k == 0 ? 0.25 : 0.7;
             vec2 q = (p + lean * vec2(56.0, 36.0) * deep) / (k == 0 ? 6.0 : 4.0);
             float s = hash2(floor(q) + float(k) * 37.0);
-            body += step(0.995, s) * smoothstep(0.42, 0.1, length(fract(q) - 0.5)) * (k == 0 ? 0.14 : 0.06)
+            body += step(0.995, s) * (1.0 - smoothstep(0.1, 0.42, length(fract(q) - 0.5))) * (k == 0 ? 0.14 : 0.06)
                     * pick(vec3(170, 186, 200), vec3(100, 124, 170), vec3(200, 224, 232));
         }
         c = body + seen * mirror * (1.0 - 0.6 * matt);
@@ -101,7 +101,7 @@ void main() {
                              -t * (26.0 + 16.0 * float(k)))) / size;
             vec2 cell = floor(q) + float(k) * 19.0;
             vec2 at = vec2(hash2(cell), hash2(cell + 3.0)) * 0.6 + 0.2;
-            flakes += step(0.72, hash2(cell + 9.0)) * smoothstep(1.0, 0.3, length(fract(q) - at) * size / (1.6 + float(k)));
+            flakes += step(0.72, hash2(cell + 9.0)) * (1.0 - smoothstep(0.3, 1.0, length(fract(q) - at) * size / (1.6 + float(k))));
         }
         c += flakes * snowing * pick(vec3(128, 140, 160), vec3(70, 84, 116), vec3(170, 184, 200));
     }

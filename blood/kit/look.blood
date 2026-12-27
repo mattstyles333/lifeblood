@@ -143,6 +143,13 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
     }
 }
 
+/// The colour that lies under words on the scene. A place stands on true black (by day its row's day ground), so its
+/// words do too, as solid as a panel; every other look lays its panel there.
+@budget(max_heap_allocs: 0)
+pub fn Look.under(l: Look) -> ui.Color {
+    if l.stage is .Place { l.ground.with_alpha(l.panel.a) } else { l.panel }
+}
+
 /// Takes Android's text size curve, as `EV_TEXT_SCALE` brings it. Anything else leaves sizes as they are.
 @budget(max_heap_allocs: 0)
 pub fn Look.text_sizes(mut l: Look, curve: [u8]) {

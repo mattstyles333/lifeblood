@@ -63,7 +63,7 @@ void main() {
         vec3 wall = vec3(0.034, 0.022, 0.015) + LAMP * vec3(0.24, 0.19, 0.16) * lit(p);
         wall *= 0.80 + 0.20 * smoothstep(0.0, 0.10, -mouth);
         lay(c, wall, back);
-        c.rgb += vec3(0.075, 0.042, 0.020) * bump(mouth, 0.022) * (0.55 + 0.45 * smoothstep(0.8, -1.0, p.y + p.x * 0.4));
+        c.rgb += vec3(0.075, 0.042, 0.020) * bump(mouth, 0.022) * (0.55 + 0.45 * (1.0 - smoothstep(-1.0, 0.8, p.y + p.x * 0.4)));
         c.a = 1.0;
         // The lamp's glow on the floor under the bench.
         c.rgb += vec3(0.16, 0.085, 0.030) * exp(-sq((p.x + 0.25) / 0.85) - sq((p.y - 0.04) / 0.07));

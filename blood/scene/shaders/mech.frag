@@ -30,7 +30,7 @@ float scratches(vec3 p) {
         q *= vec3(5.0, 55.0, 7.0);
         vec3 cell = floor(q);
         float line = 1.0 - smoothstep(0.05, 0.22, abs(fract(q.y) - 0.5));
-        most = max(most, line * step(0.965, hash(cell)) * smoothstep(0.0, 0.3, fract(q.x)) * smoothstep(1.0, 0.5, fract(q.x)));
+        most = max(most, line * step(0.965, hash(cell)) * smoothstep(0.0, 0.3, fract(q.x)) * (1.0 - smoothstep(0.5, 1.0, fract(q.x))));
     }
     return most;
 }
@@ -86,7 +86,7 @@ void main() {
         q = vec2(0.80 * q.x + 0.60 * q.y, -0.60 * q.x + 0.80 * q.y);
         float shine = (1.0 - smoothstep(0.75, 1.25, length(q / vec2(0.21, 0.085)))) * 0.62;
         shine += (1.0 - smoothstep(0.0, 1.0, length((at - vec2(-0.47, 0.17)) / vec2(0.035, 0.05)))) * 0.45;
-        shine += pow(rimward, 8.0) * smoothstep(0.1, -0.6, at.y) * 0.10;
+        shine += pow(rimward, 8.0) * (1.0 - smoothstep(-0.6, 0.1, at.y)) * 0.10;
         vec3 tint = vec3(0.055, 0.022, 0.012) * dim;
         vec3 glint = vec3(shine) * (0.45 + 0.55 * dim) + room(r, 0.1) * fres * 0.25;
         float a = clamp(shade + shine, 0.0, 1.0);

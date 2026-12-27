@@ -78,14 +78,14 @@ vec3 sky_at(vec2 p) {
     float low = exp(-max(HORIZON - p.y, 0.0) / 30.0) * exp(-abs(p.x - SUN_X) / 700.0);
     c += pick(vec3(120, 68, 32), vec3(10, 16, 28), vec3(30, 32, 30)) * low;
     float d = length((p - vec2(SUN_X, HORIZON - 14.0)) * vec2(1.0, 1.15));
-    c += pick(vec3(255, 220, 160), vec3(0), vec3(255, 248, 232)) * (smoothstep(11.0, 8.0, d) + 0.5 * exp(-d / 15.0));
+    c += pick(vec3(255, 220, 160), vec3(0), vec3(255, 248, 232)) * (1.0 - smoothstep(8.0, 11.0, d) + 0.5 * exp(-d / 15.0));
     if (MOON > 0.0) {
         vec2 cell = floor(p / 6.0), in_cell = fract(p / 6.0) - 0.5;
         float s = hash2(cell);
-        c += MOON * step(0.975, s) * smoothstep(0.3, 0.05, length(in_cell)) * (0.15 + 0.85 * hash2(cell + 7.0))
+        c += MOON * step(0.975, s) * (1.0 - smoothstep(0.05, 0.3, length(in_cell))) * (0.15 + 0.85 * hash2(cell + 7.0))
              * (0.85 + 0.15 * sin(f.own[1].x * 1.3 + s * 90.0));
         float m = length(p - vec2(MOON_X, 450.0));
-        c += MOON * (vec3(0.86, 0.89, 0.93) * smoothstep(13.0, 11.0, m) * (0.8 + 0.2 * noise2(p * 0.3))
+        c += MOON * (vec3(0.86, 0.89, 0.93) * (1.0 - smoothstep(11.0, 13.0, m)) * (0.8 + 0.2 * noise2(p * 0.3))
              + vec3(0.09, 0.12, 0.18) * exp(-m / 40.0));
     }
     return c;

@@ -19,7 +19,7 @@ float panes(vec2 p) {
     vec2 m = abs(fract((q - vec2(0.012, 0.02)) / cell) - 0.5) * cell;
     float bar = smoothstep(cell.x * 0.5 - 0.005 - soft, cell.x * 0.5 - 0.005 + soft, m.x);
     bar = max(bar, smoothstep(cell.y * 0.5 - 0.006 - soft, cell.y * 0.5 - 0.006 + soft, m.y));
-    float inside = smoothstep(0.34, 0.12, q.x) * smoothstep(0.52, 0.20, q.y);
+    float inside = (1.0 - smoothstep(0.12, 0.34, q.x)) * (1.0 - smoothstep(0.20, 0.52, q.y));
     return inside * (1.0 - 0.8 * bar);
 }
 
@@ -32,8 +32,8 @@ float runs(vec2 p, float columns, float seed) {
     float head = fract(WET_CLOCK * (0.05 + 0.09 * fract(h * 7.0)) + h) * 3.2 - 0.3;
     float across = abs(fract(x) - 0.5);
     float up = head - p.y;
-    float trail = step(0.0, up) * exp(-up * 3.5) * smoothstep(0.22, 0.05, across);
-    float drop = smoothstep(0.45, 0.15, length(vec2(across * 1.3, up * columns * 0.45)));
+    float trail = step(0.0, up) * exp(-up * 3.5) * (1.0 - smoothstep(0.05, 0.22, across));
+    float drop = 1.0 - smoothstep(0.15, 0.45, length(vec2(across * 1.3, up * columns * 0.45)));
     return max(trail * (0.35 + 0.65 * noise(vec2(n, p.y * 70.0))), drop);
 }
 
@@ -72,7 +72,7 @@ mediump vec3 wall(vec2 px) {
             vec2 cell = floor(q);
             float h = hash(cell + float(layer) * 7.0);
             vec2 d = fract(q) - 0.5 - (vec2(fract(h * 13.0), fract(h * 29.0)) - 0.5) * 0.5;
-            float flake = step(0.45, h) * smoothstep(0.17, 0.04, length(d));
+            float flake = step(0.45, h) * (1.0 - smoothstep(0.04, 0.17, length(d)));
             c += tone * flake * SNOW * (0.020 + 0.20 * lit) * exp(-p.y * 0.8);
         }
     }
@@ -128,12 +128,12 @@ mediump vec3 floor_at(vec2 px) {
         // A wet floor breaks the image sideways.
         if (RAIN > 0.0) m.x += RAIN * (noise(vec2(px.x / (u * 9.0), px.y / (u * 1.4) + WET_CLOCK * 0.8)) - 0.5) * u * 4.0;
         float d = glass_near(m, 4.0 * (blur + u), i);
-        float ins = smoothstep(blur, -blur, d);
+        float ins = 1.0 - smoothstep(-blur, blur, d);
         float wet = smoothstep(-blur, blur, m.y - level_of(i));
         float edge = bump(d, -u * 1.5, blur + u);
         mediump vec3 image = mix(vec3(0.010, 0.006, 0.005), RED * 0.34, wet) * (1.0 + 0.9 * PULSE * wet);
         float shown = sq(fade);
-        if (RAIN > 0.0) shown = mix(shown, fade * 0.75, RAIN * smoothstep(u * 110.0, u * 20.0, dy));
+        if (RAIN > 0.0) shown = mix(shown, fade * 0.75, RAIN * (1.0 - smoothstep(u * 20.0, u * 110.0, dy)));
         shown *= 1.0 - 0.55 * f.tune.a * smoothstep(u * 4.0, u * 40.0, dy);
         c = mix(c, image, ins * shown * 0.9);
         c += mix(window_tone() * 0.20, RED_HOT * 0.30, wet) * edge * shown * (1.0 + 1.0 * RAIN);
@@ -142,10 +142,10 @@ mediump vec3 floor_at(vec2 px) {
     float stand = glass_near(vec2(px.x, floor_y - u * 2.0), u * 9.0, i);
     float red = step(level_of(i), floor_y - u * 8.0);
     // Where the glass stands it keeps the light off the stone, close under it and softly round it.
-    c *= 1.0 - 0.72 * smoothstep(u * 9.0, -u * 3.0, stand) * exp(-dy / (u * 5.0));
+    c *= 1.0 - 0.72 * (1.0 - smoothstep(-u * 3.0, u * 9.0, stand)) * exp(-dy / (u * 5.0));
     // Red light let through, lying on the stone just in front: a tight pool, and broad ones further out where the
     // liquid's curve gathers it, leaning away from the window.
-    float near = smoothstep(u * 9.0, -u * 4.0, glass_near(vec2(px.x - dy * 0.7, floor_y - u * 5.0), u * 9.0, i)) * red;
+    float near = (1.0 - smoothstep(-u * 4.0, u * 9.0, glass_near(vec2(px.x - dy * 0.7, floor_y - u * 5.0), u * 9.0, i))) * red;
     float pool = exp(-dy / (u * 3.2)) * near;
     c += RED * pool * (0.60 + 0.40 * noise(vec2(px.x / (u * 12.0), dy / (u * 5.0)))) * (1.0 + PULSE);
     float along = px.x - dy * 0.9;
@@ -156,8 +156,8 @@ mediump vec3 floor_at(vec2 px) {
     // Their bright hearts.
     c += (RED_HOT * 0.22 + vec3(0.03, 0.010, 0.006)) * sq(smoothstep(0.55, 0.92, lobe)) * exp(-dy / (u * 8.0)) * out_there;
     // The dark line where it touches, and the bright one just under it.
-    c *= 1.0 - 0.85 * smoothstep(u * 2.0, -u * 1.5, stand) * exp(-dy / (u * 1.4));
-    c += (RED_HOT * 0.55 * red + window_tone() * 0.05) * smoothstep(u * 0.5, -u * 3.0, stand) * bump(dy, u * 1.9, u * 0.55);
+    c *= 1.0 - 0.85 * (1.0 - smoothstep(-u * 1.5, u * 2.0, stand)) * exp(-dy / (u * 1.4));
+    c += (RED_HOT * 0.55 * red + window_tone() * 0.05) * (1.0 - smoothstep(-u * 3.0, u * 0.5, stand)) * bump(dy, u * 1.9, u * 0.55);
     return c;
 }
 
@@ -207,7 +207,7 @@ mediump vec3 floor_air(mediump vec3 c, vec2 px) {
         // The window's bars laid hard across the stone.
         vec2 q = vec2(px.x / w + dy / w * 0.9, dy / w);
         float bars = smoothstep(0.012, 0.03, abs(fract(q.x / 0.16) - 0.5) * 0.16) * smoothstep(0.008, 0.02, abs(fract(q.y / 0.09) - 0.5) * 0.09);
-        c += window_tone() * SUN * bars * 0.040 * smoothstep(0.75, 0.25, q.x) * exp(-dy / (w * 0.22)) * (1.0 - NIGHT);
+        c += window_tone() * SUN * bars * 0.040 * (1.0 - smoothstep(0.25, 0.75, q.x)) * exp(-dy / (w * 0.22)) * (1.0 - NIGHT);
     }
     return c;
 }
@@ -236,7 +236,7 @@ void main() {
     if (px.y < floor_y && there > 0.0 && sh < 1.0 && vessel_share() < 0.5) {
         int i;
         float s = glass_near(px - vec2(u * 9.0, u * 6.0), u * 8.0, i);
-        c *= 1.0 - 0.45 * smoothstep(u * 8.0, -u * 5.0, s) * there * (1.0 - sh);
+        c *= 1.0 - 0.45 * (1.0 - smoothstep(-u * 5.0, u * 8.0, s)) * there * (1.0 - sh);
     }
     if ((RAIN > 0.0 || SNOW > 0.0 || FOG > 0.0 || SUN > 0.0 || f.tune.a > 0.0) && floored > 0.0 && px.y > floor_y - u)
         c = mix(c, floor_air(c, px), floored);
@@ -249,7 +249,7 @@ void main() {
         float weight = f.kinds[m].y, fill = mark_fill(m);
         float below = px.y - (box.y + box.w);
         float across = (px.x - box.x) / box.z;
-        float along = smoothstep(1.02, 0.75, abs(across));
+        float along = 1.0 - smoothstep(0.75, 1.02, abs(across));
         c *= 1.0 - 0.6 * along * weight * bump(below, 1.0, box.w * 0.10 + 2.0);
         if (fill >= 0.0 && below > 0.0) {
             float pool = along * weight * exp(-below / (min(box.w, f.screen.x * 0.06) * 0.45));

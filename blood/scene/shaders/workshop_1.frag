@@ -58,7 +58,7 @@ void main() {
             vec2 id = floor(g);
             float kind = hash(id + float(k) * 31.0);
             vec2 from = fract(g) - 0.5 - (vec2(hash(id + 2.0), hash(id + 5.0)) - 0.5) * 0.5;
-            float chip = smoothstep(0.32, 0.20, length(from * vec2(1.0, 0.7 + hash(id + 9.0))));
+            float chip = 1.0 - smoothstep(0.20, 0.32, length(from * vec2(1.0, 0.7 + hash(id + 9.0))));
             albedo *= 1.0 + chip * amount * (kind > 0.84 ? -1.3 : kind > 0.66 ? 0.6 : 0.0);
         }
         albedo *= 1.0 + 0.026 * (noise(place.xy * 9.0 + place.z * 7.0) - 0.5);
@@ -72,7 +72,9 @@ void main() {
     // A leaf: the midrib and its veins pale, the blade mottled.
     if (material == 7 && tex.x >= 0.0) {
         float across = abs(tex.y - 0.5);
-        float rib = 1.0 - smoothstep(0.006, 0.022 * (1.15 - tex.x), across);
+        // Near the tip the far edge comes inside the near one; smoothstep needs them in order.
+        float ribbed = 0.022 * (1.15 - tex.x);
+        float rib = ribbed > 0.006 ? 1.0 - smoothstep(0.006, ribbed, across) : smoothstep(min(ribbed, 0.00599), 0.006, across);
         float vein = 1.0 - smoothstep(0.0, 0.16, abs(fract((tex.x - across * 0.85) * 6.0) - 0.5) - 0.02);
         vein *= smoothstep(0.02, 0.08, across) * (1.0 - smoothstep(0.30, 0.48, across));
         albedo *= 1.0 + 0.30 * (noise(place.xy * 60.0) - 0.5);

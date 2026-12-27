@@ -127,7 +127,7 @@ void main() {
 
         alpha = (1.0 - smoothstep(0.35, 1.0, w)) * (0.78 - 0.50 * u)
 
- * (0.35 + 0.65 * thin) * smoothstep(1.0, 0.8, u);
+ * (0.35 + 0.65 * thin) * (1.0 - smoothstep(0.8, 1.0, u));
     }
     // Close to the glass it is out of the eye's focus: thin and faint.
     alpha *= 1.0 - 0.45 * v_near;

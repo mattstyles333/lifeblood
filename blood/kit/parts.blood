@@ -156,7 +156,7 @@ priv fn fade<Msg>(mut v: ui.View<Msg>, key: str, from: ui.Color, to: ui.Color, w
 /// The ground to lay under rows and words that stand on the scene without a panel. Its top edge fades in, so the scene
 /// runs into it. Put it first in a stack, behind the page or sheet.
 pub fn veil<Msg>(mut v: ui.View<Msg>, look: Look, key: str) {
-    let whole = look.panel
+    let whole = look.under()
     v.col(key, ui.Box { w: .Fill, h: .Fill }) { mut v =>
         let top = v.style(ui.Style { gradient: .Some(ui.Gradient { from: whole.with_alpha(0.0), to: whole, vertical: true }) })
         v.rect("top", ui.Box { w: .Fill, h: .Fixed { pt: VEIL_TOP }, style: top })

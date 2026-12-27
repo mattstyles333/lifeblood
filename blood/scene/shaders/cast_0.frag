@@ -105,10 +105,10 @@ vec2 beads(vec2 px, float u, float size, float share) {
     if (l > 1.15) return vec2(0.0);
     vec2 n = d / r;
     // A drop turns the picture over: dark at its upper edge, bright low down, with one sharp glint.
-    float low = smoothstep(-0.15, 0.85, n.y) * smoothstep(1.05, 0.6, l);
-    float glint = smoothstep(0.34, 0.06, length(n - vec2(-0.32, -0.42)));
-    float rim = smoothstep(0.55, 0.95, l) * smoothstep(1.15, 0.95, l);
-    return vec2(low * 0.65 + glint * 1.4 + rim * 0.20 * step(n.y, 0.0), rim * step(n.y, 0.3) + 0.25 * smoothstep(1.0, 0.4, l) * (1.0 - low));
+    float low = smoothstep(-0.15, 0.85, n.y) * (1.0 - smoothstep(0.6, 1.05, l));
+    float glint = 1.0 - smoothstep(0.06, 0.34, length(n - vec2(-0.32, -0.42)));
+    float rim = smoothstep(0.55, 0.95, l) * (1.0 - smoothstep(0.95, 1.15, l));
+    return vec2(low * 0.65 + glint * 1.4 + rim * 0.20 * step(n.y, 0.0), rim * step(n.y, 0.3) + 0.25 * (1.0 - smoothstep(0.4, 1.0, l)) * (1.0 - low));
 }
 
 // Water on the glass itself.
@@ -121,7 +121,7 @@ mediump vec3 wet_glass(mediump vec3 col, vec2 px, float u, float ink) {
     float across = (fract(x) - 0.5) * 9.0 + sin(px.y / (u * 7.0) + h * 40.0) * 0.45;
     float up = (head - px.y) / u;
     float trail = step(0.0, up) * exp(-up / 26.0) * bump(across, 0.0, 0.55) * step(0.35, h);
-    float drop = smoothstep(1.25, 0.6, length(vec2(across, up * 0.7))) * step(0.35, h);
+    float drop = (1.0 - smoothstep(0.6, 1.25, length(vec2(across, up * 0.7)))) * step(0.35, h);
     mediump vec3 tone = window_tone();
     col *= 1.0 - 0.45 * min(b.y, 1.0) * ink * RAIN;
     col += tone * (b.x * 0.30 + trail * 0.13 + drop * 0.34) * ink * RAIN;
@@ -190,7 +190,7 @@ mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
         vec2 cq = q / CELL;
         float here_d = digit_distance(glyph, cq) + FAT;
         float over = digit_distance(glyph, cq - vec2(0.0, deep_ / CELL.y)) + FAT;
-        float cap = smoothstep(-0.6, 0.6, here_d) * smoothstep(0.6, -0.6, over);
+        float cap = smoothstep(-0.6, 0.6, here_d) * (1.0 - smoothstep(-0.6, 0.6, over));
         if (cap > 0.0) {
             float lit = 0.55 + 0.45 * smoothstep(-0.6, 0.8, digit_distance(glyph, cq + vec2(0.0, deep_ * 0.6 / CELL.y)) + FAT - here_d);
             mediump vec3 white = vec3(0.34, 0.42, 0.55) * lit * (0.85 + 0.3 * noise(px / (u * 1.3))) * (1.0 - 0.55 * NIGHT);
@@ -218,7 +218,7 @@ mediump vec3 digit_glass(vec2 px, int i, mediump vec3 c, inout float inside) {
         }
     }
     mediump vec3 col = pane(c, px, g, wine, back);
-    if (RAIN > 0.0) col = wet_glass(col, px, u, g.ink * smoothstep(1.0, 0.25, g.through * g.through * 0.6));
+    if (RAIN > 0.0) col = wet_glass(col, px, u, g.ink * (1.0 - smoothstep(0.25, 1.0, g.through * g.through * 0.6)));
     inside = max(inside, g.ink * here);
     return mix(c, col, here);
 }
