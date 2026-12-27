@@ -81,7 +81,7 @@ then sample `earlier`. Depth is cleared each frame; draws run in the order added
 `n` draws over the pet (things that stand before him), in the same pass with the same depth and samples; 0, the default,
 has him over everything. His picture is laid without depth, so it neither hides nor is hidden by depth there. `digit`, `time_distance` (with the
 minute's blend) and `time_line` are ready. The digits come from `tools/digits.py FONT KIND [wght=700 ...]` into
-`host/digits_<kind>.h`; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
+`host/digits_<kind>.h`, packed; rerun it to change a face. Strand is Bricolage Grotesque, Cast M PLUS Rounded 1c Black (OFL,
 `shaders/cast-OFL.txt`), Workshop Gabarito (OFL).
 
 The interface's side is `opagent_scene_set_stage` (`OpagentStage` in `host/scene.h`). On a desk, `STAGE=...` sets every
@@ -189,7 +189,9 @@ below is the wire name. Paths are under `blood/`.
    without a row is never built. A picture baked off the phone is packed by
    `tools/baked.py` into `scene/host/<kind>_art.bin`, embedded beside its row and named with `BAKED(...)` instead of
    `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
-   5 MB. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
+   5 MB. A file packed before the lossless WebP form (a branch begun earlier) still loads; `python3 -P
+   scene/tools/repack.py scene/host/<kind>_art.bin` writes it in the new form in place, having checked every pixel
+   ("Packed pictures"). A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.
@@ -305,6 +307,23 @@ Each stage's 256 bytes (`own[0..15]`) are its own. Only the year writes over ano
 
 
 Photo-real looks (baked parts, live light on what moves): [docs/photo-real.md](docs/photo-real.md).
+
+## Packed pictures
+
+`host/<kind>_art.bin` (`tools/baked.py`, read by `host/baked.c`) is the baked picture cut into strips of whole rows,
+each a lossless WebP of its own (`exact`: the colour under alpha 0 holds data) with a CRC-32 of its bytes. Up to four
+threads decode them. A picture is at least 8 strips and no strip unpacks to more than 1.8 MB, which keeps what the
+threads hold at once small. A file without the `OPW1` mark is the older zlib form, read as before. The digit atlases
+in `host/digits_<kind>.h` are each byte less what its left and upper neighbours predict, under zlib; `host/stage.c`
+undoes them into the GPU's staging memory when a theme is loaded.
+
+The decoder is [libwebp](https://chromium.googlesource.com/webm/libwebp) **1.6.0**, from
+<https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz> (SHA-256
+`e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564`, signed by the WebP release key
+`6B0E6B70976DE303EDF2F601F9C3D6BDB8232B5D`). `host/webp/` holds only what the lossless decoder includes, unmodified,
+with its `COPYING` (BSD 3-clause) and `PATENTS`; the two ship in `next/src/main/assets/licences/libwebp.txt`.
+`host/webp.c` builds it as one file, and `host/webp_none.h` stands in for the lossy codec, YUV output and rescaling,
+so none of those can decode. About 50 KB of arm64 code. To take a new release, copy the same files and build.
 
 ## Build
 

@@ -68,6 +68,9 @@ real lakes were looked at for comparison; none is used in the art.
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file
 says both at its end).
 
+`host/webp/` is the lossless decoder of [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.6.0, BSD 3-clause
+(`host/webp/COPYING`, `PATENTS`); version and checksum in the scene README, "Packed pictures".
+
 ## Window
 
 - **The street** is computed as out-of-focus lights by `tools/window_bokeh.py`; **the sill** is modelled and path
