@@ -68,7 +68,8 @@ vec3 lamps(vec2 g) {
     vec3 sum = vec3(0.0);
     if (all(greaterThan(q, vec2(0.5))) && all(lessThan(q, vec2(1199.5)))) {
         vec4 s = sharp(q + vec2(0.0, 1520.0));
-        sum = s.rgb * s.rgb * LIGHT_MOST * mix(1.0, f.own[5].x, s.a);
+        float outer = max(s.a, smoothstep(190.0, 460.0, length((g - vec2(540.0, MID_V)) / vec2(1.6, 1.0))));
+        sum = s.rgb * s.rgb * LIGHT_MOST * mix(1.0, f.own[5].x, outer);
     }
     return sum + figures(g);
 }
@@ -98,7 +99,7 @@ vec3 convoys(vec2 g, float time) {
             if (k == 0) {
                 vec2 d = g - here;
                 float r = dot(d, d) / (size * size);
-                if (r < 900.0) front = exp(-r / 9.0) + 0.11 * exp(-r / 110.0);
+                if (r < 900.0) front = exp(-r / 9.0) + 0.08 * exp(-r / 90.0);
             }
             if (had) {
                 vec2 along_ = here - last, d = g - last;
@@ -111,7 +112,7 @@ vec3 convoys(vec2 g, float time) {
             last = here;
             had = true;
         }
-        sum += vec3(1.0, 0.91, 0.78) * (2.6 * front + 0.75 * trail);
+        sum += vec3(1.0, 0.91, 0.78) * (1.9 * front + 0.75 * trail);
     }
     return sum;
 }
@@ -121,9 +122,9 @@ vec3 convoys(vec2 g, float time) {
 vec4 drops(vec2 p, float time) {
     vec4 found = vec4(0.0);
     vec2 cell = floor(p / 44.0);
-    if (hash(cell + 3.0) > 0.66) {
+    if (hash(cell + 3.0) > 0.45) {
         vec2 q = p - (cell + 0.3 + 0.4 * vec2(hash(cell), hash(cell + 9.0))) * 44.0;
-        float r = 3.5 + 8.0 * hash(cell + 1.0) * hash(cell + 5.0);
+        float r = 4.5 + 10.0 * hash(cell + 1.0) * hash(cell + 5.0);
         float body = 1.0 - smoothstep(r - 1.5, r + 0.5, length(q));
         found = vec4(-q * 2.2 * body, 0.45 * body, body * smoothstep(0.2 * r, r, q.y) * 0.8);
     }
@@ -181,14 +182,16 @@ void main() {
         c = land;
 
         // thin cloud passing below
-        float cover = max(f.sky.z * 0.65, f.sky.w);
+        float cover = max(f.sky.z * 0.9, f.sky.w);
         if (cover > 0.0) {
             vec2 q = (g + vec2(time * 9.0, time * 2.0)) / vec2(240.0, 130.0);
             float n = 0.55 * noise2(q) + 0.30 * noise2(q * 2.3 + 7.0) + 0.15 * noise2(q * 5.3 + 3.0);
-            float thick = smoothstep(0.42, 0.78, n) * cover * (1.0 - 0.55 * (1.0 - smoothstep(150.0, 260.0, abs(p.y - MID_V))));
-            c = mix(c, mix(vec3(0.085, 0.072, 0.064), vec3(0.16, 0.19, 0.27), day) + c * 0.18, thick * 0.85);
+            float thick = smoothstep(0.34, 0.66, n) * cover * (1.0 - 0.55 * (1.0 - smoothstep(150.0, 260.0, abs(p.y - MID_V))));
+            c = mix(c, mix(vec3(0.105, 0.082, 0.064) * clamp((n - 0.46) * 3.2, 0.0, 1.0), vec3(0.17, 0.20, 0.29), day) + c * 0.16, thick * 0.92);
         }
-        c = c * (1.0 - min(wet.z, 0.8)) + vec3(0.30, 0.26, 0.22) * wet.w;
+        // a drop is a small lens: it gathers the lamps below into itself and catches light along its foot
+        if (wet.z > 0.0) c = c * (1.0 - min(wet.z, 0.8)) + shown(lamps(g - wet.xy * 3.0) * 0.8 + lamps(g + vec2(14.0, -9.0)) * 0.5) * wet.z;
+        c += vec3(0.46, 0.39, 0.32) * wet.w;
 
         // the one red light: something needs you
         if (f.own[4].z > 0.0) {

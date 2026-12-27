@@ -347,7 +347,7 @@ def blocks(lamps, town, rng):
                         z = cz + a * sa + b * ca + (fbm(bend, a / 120.0 + 9, b / 120.0 + j, 3) - 0.5) * 20
                         ok = mine(x, z, i, j)
                         put_ground(lamps, town, rng, x[ok], z[ok],
-                                   (0.16 if main else 0.055) * loud * np.clip(2.4 * fbm(bend, fine[ok] / 30.0, fine[ok] * 0 + line, 3) - 0.5, 0.1, 1.6), thin=2.4)
+                                   (0.16 if main else 0.035) * loud * np.clip(2.4 * fbm(bend, fine[ok] / 30.0, fine[ok] * 0 + line, 3) - 0.5, 0.1, 1.6), thin=2.4)
                     line += wide * rng.uniform(0.8, 1.3)
 
 
@@ -359,7 +359,7 @@ def scatter(rng, n):
 
 def roofs(lamps, town, rng):
     """Very many tiny faint lights, and a scattering of brighter yards."""
-    for n, e, spread, thin in ((60000, 0.055, 1.0, 1.5), (7000, 0.24, 1.1, 1.3), (2200, 1.1, 1.2, 1.1)):
+    for n, e, spread, thin in ((85000, 0.055, 1.0, 1.7), (9000, 0.24, 1.1, 1.3), (2200, 1.1, 1.2, 1.1)):
         # more to the far side, where they crowd together
         u = rng.uniform(LEFT, LEFT + W, n)
         v = TOP + H * rng.random(n) ** 1.45
