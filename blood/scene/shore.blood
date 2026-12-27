@@ -8,7 +8,7 @@
 namespace scene
 
 /// Seconds the wave takes over a changing figure.
-priv const SHORE_MINUTE: f32 = 1.5
+priv const SHORE_MINUTE: f32 = 1.8
 
 @repr(C)
 struct Shore {
