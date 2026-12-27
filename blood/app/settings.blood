@@ -133,8 +133,13 @@ priv fn shown(s: State, g: Group) -> bool {
     }
 }
 
+/// "Day and night" wears Cast all day until Strand has a dark side, so its tile is hidden: `true` brings it back.
+const AUTO_TILE: bool = false
+
+priv fn auto_offered() -> bool { AUTO_TILE && kit.auto_ready() }
+
 priv fn theme_name(c: next.Ctx) -> str {
-    if c.model.look.chosen == "auto" && kit.auto_ready() { return "Day and night" }
+    if c.model.look.chosen == "auto" && auto_offered() { return "Day and night" }
     theme_label(next.theme_of(c.model.look.theme))
 }
 
@@ -192,6 +197,9 @@ priv fn summary(s: State, c: next.Ctx, g: Group) -> str {
 /// The picker's tiles: 0 is "Day and night", then one for each row of `kit.THEMES`.
 const TILES: u64 = 17
 
+/// From this many ready looks on, they stand under their groups; below it in one grid, Cast first.
+const GROUPED_FROM: u64 = 10
+
 /// The groups in the order they are shown.
 const SHELVES: [kit.Group; 3] = [.Places, .Machines, .Made]
 const SHELF_KEYS: [str; 3] = ["places", "machines", "made"]
@@ -200,9 +208,9 @@ const SHELF_NAMES: [str; 3] = ["Places", "Machines", "Made things"]
 /// The look on tile `i`; `.None` on "Day and night".
 priv fn tile(i: u64) -> Option<kit.Theme> { if i == 0 { .None } else { .Some(kit.THEMES[i - 1u64].theme) } }
 
-/// Only looks that are finished, and "Day and night" once both its halves are.
+/// Only looks that are finished, and "Day and night" if it has a tile.
 priv fn offered(i: u64) -> bool {
-    if tile(i) is .Some(t) { kit.is_ready(t) } else { kit.auto_ready() }
+    if tile(i) is .Some(t) { kit.is_ready(t) } else { auto_offered() }
 }
 
 /// "Day and night" is one of the made things.
@@ -210,12 +218,26 @@ priv fn on_shelf(i: u64, group: kit.Group) -> bool {
     offered(i) && (if tile(i) is .Some(t) { kit.theme_info(t).group == group } else { group == .Made })
 }
 
+/// The tiles of the one grid: Cast, then the rest in the table's order.
+priv fn all_tiles() -> Vec<u64> {
+    let tiles: Vec<u64> = []
+    for i in 0..TILES { if offered(i) && tile(i) is .Some(t) && t == .Cast { tiles.push(i) } }
+    for i in 0..TILES { if offered(i) && !(tile(i) is .Some(t) && t == .Cast) { tiles.push(i) } }
+    tiles
+}
+
+priv fn grouped() -> bool {
+    let n: u64 = 0
+    for r in kit.THEMES { if r.ready { n += 1 } }
+    n >= GROUPED_FROM
+}
+
 priv fn film_name(i: u64) -> str {
     if tile(i) is .Some(t) { theme_label(t) } else { "Day and night" }
 }
 
 priv fn film_about(i: u64) -> str {
-    let .Some(t) = tile(i) else { return "Cast day and night, while Strand is light" }
+    let .Some(t) = tile(i) else { return "" }
     kit.theme_info(t).about.clone()
 }
 
@@ -256,7 +278,7 @@ priv fn film_key(i: u64) -> str {
 }
 
 priv fn in_use(c: next.Ctx) -> u64 {
-    if c.model.look.chosen == "auto" && kit.auto_ready() { return 0 }
+    if c.model.look.chosen == "auto" && auto_offered() { return 0 }
     // The owner's choice, which an older shell doesn't send: then what is worn.
     let now = next.theme_of(c.model.look.theme)
     for i in 1..TILES { if tile(i) is .Some(t) && next.theme_wire(t) == c.model.look.chosen { return i } }
@@ -264,7 +286,7 @@ priv fn in_use(c: next.Ctx) -> u64 {
     0
 }
 
-/// The looks as large true pictures, two across, by group, each with its name under it. One press changes the whole
+/// The looks as large true pictures, two across, by group once there are many, each with its name under it. One press changes the whole
 /// phone, and the one in use has a ring and says so.
 priv fn looks(mut v: ui.View<Msg>, c: next.Ctx) {
     let used = in_use(c)
@@ -273,13 +295,20 @@ priv fn looks(mut v: ui.View<Msg>, c: next.Ctx) {
     // The shape of the stills, a phone's.
     let h = w * 2.1667
     v.col("looks", ui.Box { w: .Fill, h: .Hug, gap: c.look.gap }) { mut v =>
-        for g in 0..SHELVES.len() {
+        let by_group = grouped()
+        for g in 0..(if by_group { SHELVES.len() } else { 1u64 }) {
             let tiles: Vec<u64> = []
-            for i in 0..TILES { if on_shelf(i, SHELVES[g]) { tiles.push(i) } }
+            if by_group {
+                for i in 0..TILES { if on_shelf(i, SHELVES[g]) { tiles.push(i) } }
+            } else {
+                tiles = all_tiles()
+            }
             if tiles.is_empty() { continue }
             v.col(SHELF_KEYS[g], ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-                kit.text(mut v, c.look, "name", .Body, SHELF_NAMES[g], .Soft)
-                v.describe_heading()
+                if by_group {
+                    kit.text(mut v, c.look, "name", .Body, SHELF_NAMES[g], .Soft)
+                    v.describe_heading()
+                }
                 let k: u64 = 0
                 while k < tiles.len() {
                     v.row_ix(k, ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>

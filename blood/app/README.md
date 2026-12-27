@@ -93,6 +93,13 @@ in `~/.cache/opagent-desk` (`DESK_KIT`): wgpu-native and the desktop headers. On
 `/tmp/opencode/kit`. It is not the phone: Blood's Linux text host sets wrapped lines left, has no tracking or
 equal-width digits, and draws other hinting; blur under panels is the scene's own; app icons are letters.
 
+## The pictures in Settings > Look
+
+`next/src/main/assets/looks/` holds each look's real Home, drawn by `tools/look_stills.sh`. They don't redraw themselves:
+remake them in the same change as anything that alters how a Home looks (a scene or its shaders, the pet's size or
+place, Home's layout, fonts or colours, a new theme), or the picker shows a Home that no longer exists. Name the looks to
+remake only those; `auto.webp` is Cast's picture and is written only when none is named.
+
 ## Blood's own files
 
 Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc22cb`), under the MIT licence in
