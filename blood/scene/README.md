@@ -220,7 +220,8 @@ below is the wire name. Paths are under `blood/`.
    `ROW(...)`; `host/baked.c` unpacks it, `<kind>_bake` stays empty and the plan says the texture's size. Keep it under
    5 MB. A file packed before the lossless WebP form (a branch begun earlier) still loads; `python3 -P
    scene/tools/repack.py scene/host/<kind>_art.bin` writes it in the new form in place, having checked every pixel
-   ("Packed pictures"). A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
+   ("Packed pictures"). `python3 -P scene/tools/round.py scene/host/<kind>_art.bin [dark|day]` rounds
+   a fresh pack by at most 2 a byte; it is lossy, so keep it only if the stills pass the limits in its header. A theme that draws its own figures borrows Cast's digits atlas in the row (skip step 5).
 7. **Look and pictures**: render with `app/tools/page_sheet.sh <kind> home` (and `--sky light`, `--text 2.0`, `--calm-lines`;
    build the desk first), then `app/tools/look_stills.sh <kind>` for `next/src/main/assets/looks/<kind>.webp`.
 8. **Ready**: `ready: true` in the row. It now shows in Settings, double tap goes to it, and the shell accepts its name.

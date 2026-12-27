@@ -222,6 +222,9 @@ typedef struct PetGpu {
     MechGpu mech;                           // empty until the suit is first worn (mech.c)
 } PetGpu;
 
+// What of a frame Cast's half size pass reads (`half_inputs` in stage.c).
+enum { HALF_INPUTS = 162 };
+
 // What a stage keeps on the GPU besides its pipelines: its mesh, its textures and the pass of its half size picture.
 typedef struct StageGpu {
     StagePlan plan;
@@ -235,6 +238,8 @@ typedef struct StageGpu {
     uint32_t idle;           // frames since it was last drawn
     struct Maps *maps;       // Voyage's, still being made
     Image seat;              // Voyage's cockpit, only while the view from the pilot's seat is on
+    bool half_kept;          // Cast: the half size picture still shows `half_of`
+    float half_of[HALF_INPUTS];
 } StageGpu;
 
 typedef struct Gpu {
