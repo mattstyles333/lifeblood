@@ -105,6 +105,7 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
     internal val directoryCache = ConcurrentHashMap<String, String>()
 
     /** Set by [startSchedule] and an id-set change; cleared only by a roots read that landed (§3). */
+    @Volatile
     internal var rootsDue = true
 
     /** Set by [startSchedule] and an id-set change; cleared only by a probe pass that landed (§3). */
@@ -715,9 +716,9 @@ class OpenCodeClient(baseUrl: String, private val password: String) {
      * session, permission, form or job event arrives. Returns `false` on 401 (unauthorized),
      * `true` on clean EOF or transient stream drop so the caller can back off and reconnect.
      */
-    suspend fun watchEvents(onWake: () -> Unit): Boolean {
+    suspend fun watchEvents(onOpen: () -> Unit, onWake: () -> Unit): Boolean {
         if (base.isEmpty() || password.isEmpty()) return true
-        return wire.streamEvents(EVENTS) { eventName, data ->
+        return wire.streamEvents(EVENTS, onOpen) { eventName, data ->
             val kind = eventName.ifEmpty {
                 runCatching {
                     (json.parseToJsonElement(data) as? JsonObject)?.string("type")

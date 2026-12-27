@@ -173,11 +173,11 @@ internal class ScrollLimit(private val app: Application) {
         val watcher = service
         when {
             watcher != null -> {
-                // What can't be seen says nothing: the last answer stands.
-                val seen = inFront(watcher, store.counted())
-                val front = usable() && (seen.front ?: (stretch.since != null))
+                // Asleep or locked no window is read. What can't be seen says nothing: the last answer stands.
+                val seen = if (usable()) inFront(watcher, store.counted()) else null
+                val front = seen != null && (seen.front ?: (stretch.since != null))
                 handler.removeCallbacks(again)
-                if (seen.unsure && why != Why.Timer) handler.postDelayed(again, AGAIN_MS)
+                if (seen?.unsure == true && why != Why.Timer) handler.postDelayed(again, AGAIN_MS)
                 val wake = apply(front, SystemClock.elapsedRealtime(), limitMs + AWAY_RESET_MS)
                 handler.removeCallbacks(timer)
                 if (wake != null) handler.postDelayed(timer, wake - SystemClock.elapsedRealtime())

@@ -264,6 +264,7 @@ class FolioApp : Application() {
             parts = listOf(ConfigPart(hubConfig), OutboxPart(this), GymPart(gym), WeatherPart(weather)),
             clearConfig = { hubConfig.clear(); gym.clear(); weather.clear() },
             placeSource = { places.current.value },
+            placeChangedAtMs = { places.store.changedAtMs() },
             healthSource = healthReader::snapshot,
             tick = { id, at -> routine.tick(id, atMs = at) },
             push = push,

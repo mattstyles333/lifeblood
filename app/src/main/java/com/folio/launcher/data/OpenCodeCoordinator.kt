@@ -65,7 +65,15 @@ internal class OpenCodeCoordinator(
     /** SSE `/api/event` listener that wakes [openCodeJob] immediately while on screen. */
     private var eventStreamJob: Job? = null
 
-    /** Conflated wakeup channel: SSE events cut the 5 s poll sleep short without overlapping ticks. */
+    /** The [eventStreamJob] whose stream is open now; any other job here means no live stream. */
+    @Volatile
+    private var openStream: Job? = null
+
+    /** How much longer than a live tick the poll chose to wait after its last good read. */
+    @Volatile
+    private var quietExtraMs = 0L
+
+    /** Conflated wakeup channel: SSE events cut the poll sleep short without overlapping ticks. */
     private val pollWake = Channel<Unit>(Channel.CONFLATED)
 
     /**
@@ -425,7 +433,7 @@ internal class OpenCodeCoordinator(
      */
     private suspend fun streamOpenCodeEvents() {
         var backoffMs = SSE_BACKOFF_MIN_MS
-        var lastWakeAt = 0L
+        val job = currentCoroutineContext()[Job]
         while (started && app.connectivity.network.value != Net.None &&
             extra.value.openCodeLink != OpenCodeLink.Unauthorized
         ) {
@@ -440,18 +448,19 @@ internal class OpenCodeCoordinator(
             val client = clientFor(prefs.openCodeUrl, prefs.openCodePassword)
             val openedAt = SystemClock.elapsedRealtime()
             val ok = try {
-                client.watchEvents {
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - lastWakeAt >= SSE_WAKE_DEBOUNCE_MS) {
-                        lastWakeAt = now
-                        client.reprobeNextTick()
-                        pollWake.trySend(Unit)
-                    }
+                client.watchEvents(onOpen = { openStream = job }) {
+                    client.reprobeNextTick()
+                    // A quiet poll reads the roots rarely, so an event asks for them.
+                    if (quiet()) client.refreshBoard()
+                    // Conflated, and the poll spaces the reads: a burst's last event is never lost.
+                    pollWake.trySend(Unit)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 true
+            } finally {
+                if (openStream === job) openStream = null
             }
             if (!ok) {
                 noteUnauthorized()
@@ -500,7 +509,10 @@ internal class OpenCodeCoordinator(
                 stopOpenCodePoll()
                 return
             }
-            withTimeoutOrNull(delayMs) { pollWake.receive() }
+            if (extra.value.openCodeLink == OpenCodeLink.Ok) {
+                quietExtraMs = (delayMs - LinkPolicy.LIVE_TICK_MS).coerceAtLeast(0L)
+            }
+            if (withTimeoutOrNull(delayMs) { pollWake.receive() } != null) delay(SSE_WAKE_DEBOUNCE_MS)
         }
     }
 
@@ -537,7 +549,15 @@ internal class OpenCodeCoordinator(
             consecutiveFailures = consecutiveFailures,
             lastOkAtMs = lastOkAtMs,
             now = SystemClock.elapsedRealtime(),
+            quiet = quiet(),
+            waitedMs = quietExtraMs,
         )
+
+    /** The event stream is open and no row is working or waiting for an answer. */
+    private fun quiet(): Boolean = openStream.let { it != null && it === eventStreamJob } &&
+        extra.value.openCode?.all.orEmpty().none {
+            it.state == SessionState.NeedsYou || it.state == SessionState.Working
+        }
 
     /**
      * The default network moved (brief folio-off-1). None stops the poll at once, so a dead link is

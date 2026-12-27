@@ -38,7 +38,7 @@ client-MCP phone socket and writes on a press.
   the summary after Connected comes from one best-effort read ("Connected." if it fails); the
   password typed there lives only in that composition.
 - Both values live in `Prefs`. The poll runs only while Lifeblood is on screen — home or its Settings —
-  never in the background: at once, then every 5 s while the link is Ok; a failed read backs off
+  never in the background: at once, then every 5 s while the link is Ok — every 20 s while the event stream is open and no session is working or waiting (an event reads at once) — and a failed read backs off
   5 → 10 → 20 → 40 → 60 s; with no network at all it stops until one comes back, and a return or a
   network change reads at once (`data/LinkPolicy.kt`, pure). A 401 stops the reads until the
   Settings form saves a pair OpenCode accepts; any other failure keeps the last board, however long,
@@ -105,7 +105,7 @@ client-MCP phone socket and writes on a press.
 ### What OpenCode receives while Lifeblood is on screen
 
 - With an OpenCode address and password in Settings, plain-https calls to that address only: the
-  active map and the running jobs every 5 s while Lifeblood is on screen and the link is healthy — a
+  active map and the running jobs every 5 s (20 s when quiet: event stream open, nothing working or waiting) while Lifeblood is on screen and the link is healthy — a
   failed read backs off 5 → 10 → 20 → 40 → 60 s, and with no network at all the poll stops until one
   comes back (a return or a network change reads at once) — the roots list on the first tick, when
   the running ids change and every 6th, the forms and permissions of the working sessions on the
@@ -124,7 +124,7 @@ client-MCP phone socket and writes on a press.
 
   | Tick | GETs |
   |---|---|
-  | Ordinary tick (every 5 s) | active map, jobs — 2 |
+  | Ordinary tick (every 5 s, 20 s when quiet) | active map, jobs — 2 |
   | Roots refresh (first tick, running ids changed, every 6th) | + roots list — 1 |
   | Probe tick (first tick, every 3rd, after an answer) | + forms and permissions for up to 8 sessions (2 each), plus up to 4 todo reads (a 5-message page, then a 20-message page under a 4 MiB cap when the newest completed `todowrite` isn't in the first), plus up to 2 said-line reads of the newest assistant message for unread finished roots |
 

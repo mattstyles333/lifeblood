@@ -44,9 +44,9 @@ changed places make it unknown.
 ## Settings › Places
 
 Confirm a current fix to set Home, Work or Gym. `folio_places` holds it until the hub echoes
-the `place_set` event. Precise location allows a recent fix on resume; “Allow all the time”
+the `place_set` event, which syncs at once. Precise location allows a recent fix on resume; “Allow all the time”
 also enables Play Services geofences and an unlock check. Changes queue `place` events and
-request immediate sync. Place ids filter lines even with **Behave by place** off.
+sync as other phone events do (Background sync). Place ids filter lines even with **Behave by place** off.
 
 That switch defaults on. Geofence arrivals require a two-minute dwell. A transition sets the
 ringer once, except on a return within 30 minutes or during external DND. Silent falls back
@@ -115,15 +115,27 @@ special `WRITE_SETTINGS`, `SYSTEM_ALERT_WINDOW`. `READ_PHONE_STATE`, `READ_MEDIA
 
 ## Background sync
 
-- `hub-sync`: one unique periodic WorkManager job every 15 minutes, network-connected constraint,
+- `hub-sync`: one unique periodic WorkManager job every 30 minutes (and `hub-sync-charging` every
+  15 while charging), network-connected constraint,
   exponential backoff from 30 s (the worker returns `Result.retry()` on no network, unreachable or
-  a 5xx; never on 401). Scheduled whenever both address and token are saved.
+  a 5xx; never on 401). Scheduled whenever both address and token are saved. A periodic run does
+  nothing if a sync succeeded in the last 10 minutes (the ringer cap is still refreshed), and reads
+  the feed only when an hour has passed since the last feed read. The hub calls a phone fresh for
+  90 minutes and uses its location for 6 hours, so 30 minutes stays inside both.
 - `hub-sync-now`: one unique one-shot, expedited when Lifeblood comes to the front (at most once every
-  two minutes) and scheduled 10 seconds after a home line is tapped or dismissed.
+  five minutes, two with events queued) and scheduled 10 seconds after a home line is tapped or dismissed.
 - **Push and ack wakes** (`push` from a hub push, `ack` reserved for after a `do` item runs): these
   never cancel a running or queued sync (`ExistingWorkPolicy.KEEP` plus a dirty flag). If a sync is
   running or queued when a wake arrives, `HubSync.sync` enqueues one more expedited sync after the
   lock is released. Ordinary triggers keep `REPLACE`.
+- `hub-sync-events`: `place_set`, `sms` and `call_missed` sync at once; every other phone event
+  (trigger `place`) is delayed 2 minutes, so a burst is one sync (`APPEND_OR_REPLACE`, at most 3
+  retries; the queue is also sent by any other sync). It does not run if nothing is queued, or if only
+  `place` and `line_state` events are and the current place is the one in the last accepted snapshot.
+  The ringer follows a place at once, sync or not.
+- Location in a snapshot: a push or manual sync asks for a fresh fix. Others use the last known fix
+  if it is under 15 minutes old and not from before the last place change (2 minutes' slack), else
+  ask. The snapshot's fix age is the real one. The agents' `location` tool always asks.
 - One sync at a time (a `Mutex` in `HubSync`). The sync is safe to repeat.
 
 ## Push wake (contract v2.3)
