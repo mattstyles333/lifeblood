@@ -416,7 +416,7 @@ pub fn follow(mut s: State, mut c: next.Ctx, open: bool, mut w: ui.Scene<next.Ms
             hold_mark(mut w, to * tab, to * tab)
             next.hold_at(mut w, lift_id(), .Y, 0.0)
         } else {
-            next.pin(mut w, pager_id(), .X, ui.motion.Pose { x: w.motion.at(pager_id(), .X, w.now_ns).x, v: s.speed }, -to * wide, next.gesture.PAGER)
+            next.pin(mut w, pager_id(), .X, motion.Pose { x: w.motion.at(pager_id(), .X, w.now_ns).x, v: s.speed }, -to * wide, next.gesture.PAGER)
             next.send_to(mut w, end_id(0), .X, to * tab, next.gesture.PAGER)
             next.send_to(mut w, end_id(1), .X, to * tab, next.gesture.PAGER)
             next.send_to(mut w, line_id(), .X, -tab_shift(c, tabs, longest, to), next.gesture.PAGER)

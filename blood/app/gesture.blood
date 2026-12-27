@@ -62,12 +62,12 @@ pub const TAP_NEAR: f32 = 48.0
 pub const RINGER_REVEAL_MS: u64 = 580
 
 /// Damping 0.88 and stiffness 400, as Blood writes it: a duration of 2π/√400 and 1 - 0.88 of bounce.
-pub const SHEET: ui.motion.Spring = ui.motion.Spring { duration: 0.314, bounce: 0.12 }
+pub const SHEET: motion.Spring = motion.Spring { duration: 0.314, bounce: 0.12 }
 /// Stiffness 400 without bounce, as Blood writes it (a duration of 2π/√400): Compose's pager snap.
-pub const PAGER: ui.motion.Spring = ui.motion.Spring { duration: 0.314, bounce: 0.0 }
+pub const PAGER: motion.Spring = motion.Spring { duration: 0.314, bounce: 0.0 }
 /// Overlays: in over about 220 ms, out sooner.
-pub const RISE: ui.motion.Spring = ui.motion.Spring { duration: 0.24, bounce: 0.0 }
-pub const FALL: ui.motion.Spring = ui.motion.Spring { duration: 0.18, bounce: 0.0 }
+pub const RISE: motion.Spring = motion.Spring { duration: 0.24, bounce: 0.0 }
+pub const FALL: motion.Spring = motion.Spring { duration: 0.18, bounce: 0.0 }
 
 const NS: f32 = 1000000000.0
 pub const MS: u64 = 1000000
@@ -228,10 +228,10 @@ pub fn sheet_rest(pull: f32, from: f32, most: f32, v: f32) -> f32 {
 }
 
 /// The sheet's spring over `share` of its way, let go at `v`: critically damped, settled in 220 to 380 ms.
-pub fn sheet_spring(share: f32, v: f32) -> ui.motion.Spring {
+pub fn sheet_spring(share: f32, v: f32) -> motion.Spring {
     let secs = 0.22 + 0.16 * std.num.clamp(share, 0.0, 1.0) - std.num.min<f32>(std.f32.abs(v) / 12000.0, 0.1)
     // Such a spring is within a point of its rest after about 1.4 of what Blood calls its duration.
-    ui.motion.Spring { duration: std.num.clamp(secs, 0.22, 0.38) / 1.4, bounce: 0.0 }
+    motion.Spring { duration: std.num.clamp(secs, 0.22, 0.38) / 1.4, bounce: 0.0 }
 }
 
 /// The page to settle on from `at` with `v` pages a second: the one a flick points at, else the nearest. Never more than

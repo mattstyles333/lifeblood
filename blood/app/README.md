@@ -61,12 +61,12 @@ pub fn actions(s: State, c: next.Ctx, mut list: Vec<ui.android.ReaderAction>)   
   dropped on purpose, and never logged.
 - Nothing of a slice, a text or a command is ever logged.
 
-By hand, with Blood 0.0.23 and an Android NDK (`ANDROID_NDK_HOME`):
+By hand, with Blood 0.0.24 and an Android NDK (`ANDROID_NDK_HOME`):
 
 ```bash
-~/.local/opt/blood-0.0.23/blood pkg fetch
-~/.local/opt/blood-0.0.23/blood check .
-~/.local/opt/blood-0.0.23/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
+~/.blood/toolchains/v0.0.24/blood pkg fetch
+~/.blood/toolchains/v0.0.24/blood check .
+~/.blood/toolchains/v0.0.24/blood build next.load --emit cdylib --target android-arm64 -o /tmp/libnext.so
 ```
 
 ## A picture on a desk
@@ -102,7 +102,7 @@ remake only those; `auto.webp` is Cast's picture and is written only when none i
 
 ## Blood's own files
 
-Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc22cb`), under the MIT licence in
+Copied unchanged from github.com/anomalyco/blood at tag `v0.0.24` (commit `41b020de`), under the MIT licence in
 `LICENSE-blood`. A Blood manifest can't compile C from outside its own package, so they have to be here:
 
 - `android/` from `pkg/ui/android/` (`AndroidApp.h`, and `host/` without its tests, shader sources and `bootstrap_android.c`)
@@ -112,9 +112,8 @@ Copied unchanged from github.com/anomalyco/blood at tag `v0.0.23` (commit `f3fc2
 On the phone these split wrapped words into lines and set each as asked, so centred stays centred. Blood's Linux text
 host, which a desk drawing uses, sets every wrapped line left: don't change the kit for what only a desk drawing shows.
 
-Raising Blood means copying all of these again from the new tag, `blood pkg update`, and the version in `package.blood`,
-`buildSrc/src/main/kotlin/BloodLibraries.kt`, `.github/actions/blood/action.yml` and `.github/workflows/next-release.yml`
-(with the archive's SHA-256).
+Raising Blood means copying all of these again from the new tag, among other things: the steps are in
+`docs/build-and-release.md`, "Raising Blood".
 
 One line of Opagent's own is in the vendored `next/src/main/java/org/bloodlang/ui/BloodView.java`: the teardown that
 `onDetachedFromWindow` runs on the view's thread catches `RuntimeException`, so that a home being closed never ends the

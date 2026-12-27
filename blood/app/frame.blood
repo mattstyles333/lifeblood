@@ -444,16 +444,16 @@ priv fn draw_layer(f: Frame, rank: u64, mut v: ui.View<Msg>) {
 }
 
 /// Puts a node at a pose, on its way to `to`.
-fn pin(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, from: ui.motion.Pose, to: f32, spring: ui.motion.Spring) {
+fn pin(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, from: motion.Pose, to: f32, spring: motion.Spring) {
     w.motion.animate(id, prop, from, to, w.now_ns, .Curve(spring))
     w.pending = w.pending.join(.Paint)
 }
 
 fn hold_at(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, x: f32) {
-    pin(mut w, id, prop, ui.motion.Pose { x, v: 0.0 }, x, gesture.RISE)
+    pin(mut w, id, prop, motion.Pose { x, v: 0.0 }, x, gesture.RISE)
 }
 
-fn send_to(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, to: f32, spring: ui.motion.Spring) {
+fn send_to(mut w: ui.Scene<Msg>, id: ui.Id, prop: ui.Prop, to: f32, spring: motion.Spring) {
     pin(mut w, id, prop, w.motion.at(id, prop, w.now_ns), to, spring)
 }
 
@@ -469,8 +469,8 @@ pub fn Frame.pull(_f: Frame, w: ui.Scene<Msg>) -> f32 { std.num.max<f32>(0.0, -w
 fn Frame.slide(f: Frame, mut w: ui.Scene<Msg>, at: f32, v: f32, to: f32) {
     let wide = f.c.width
     let home = f.home.to_f32()
-    pin(mut w, pages_id(), .X, ui.motion.Pose { x: -at * wide, v }, -to * wide, gesture.PAGER)
-    pin(mut w, shelf_id(), .X, ui.motion.Pose { x: (home - at) * wide, v }, (home - to) * wide, gesture.PAGER)
+    pin(mut w, pages_id(), .X, motion.Pose { x: -at * wide, v }, -to * wide, gesture.PAGER)
+    pin(mut w, shelf_id(), .X, motion.Pose { x: (home - at) * wide, v }, (home - to) * wide, gesture.PAGER)
 }
 
 /// Goes to a page. Everything on the way has content until it is there.
@@ -525,7 +525,7 @@ pub fn Frame.sheet_to(mut f: Frame, mut w: ui.Scene<Msg>, to: f32, v: f32) {
     let fastest = 6.2832 / spring.duration * left
     let toward = v * (pull - to)
     let speed = if toward > 0.0 && std.f32.abs(v) > fastest { if v > 0.0 { fastest } else { -fastest } } else { v }
-    let from = ui.motion.Pose { x: -pull, v: speed }
+    let from = motion.Pose { x: -pull, v: speed }
     pin(mut w, sheet_id(), .Y, from, -to, spring)
     pin(mut w, ground_id(), .Y, from, -to, spring)
 }
@@ -767,8 +767,8 @@ pub fn Frame.note_press(mut f: Frame, mut w: ui.Scene<Msg>) {
     }
 }
 
-priv fn shrink(mut w: ui.Scene<Msg>, id: ui.Id, to: f32, spring: ui.motion.Spring) {
-    let from = if w.motion.is_pinned(id, .Scale) { w.motion.at(id, .Scale, w.now_ns) } else { ui.motion.Pose { x: 1.0, v: 0.0 } }
+priv fn shrink(mut w: ui.Scene<Msg>, id: ui.Id, to: f32, spring: motion.Spring) {
+    let from = if w.motion.is_pinned(id, .Scale) { w.motion.at(id, .Scale, w.now_ns) } else { motion.Pose { x: 1.0, v: 0.0 } }
     pin(mut w, id, .Scale, from, to, spring)
 }
 

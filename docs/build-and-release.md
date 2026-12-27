@@ -25,8 +25,8 @@ that way — a reflective `serializer(KType)` lookup needs new keep rules. `prof
 
 `app/` compiles `next/src/main` (shell, Blood's Java view, resources, fonts) beside its own sources, and `next/` still
 compiles `app/src/main`: folder lists, not a module dependency. Both APKs get `libnext.so` and `libopagent_scene.so` from
-the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.23 (at
-`~/.local/opt/blood-0.0.23/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
+the same task, `buildSrc/src/main/kotlin/BloodLibraries.kt`, so any APK build needs Blood 0.0.24 (at
+`~/.blood/toolchains/v0.0.24/blood`, at `~/.local/opt/blood-0.0.24/blood`, or `BLOOD_BIN`) and NDK 30.0.16248370; without them it stops. Compile and lint need
 neither. Lifeblood is arm64-v8a only. The manifest declares one of Next's activities, `ClassicActivity`; `MainActivity` is
 the Blood host and loads the libraries only on a Blood start, the default when the owner never chose a home.
 
@@ -34,6 +34,36 @@ R8 cannot see what native code looks up by name, so `app/proguard-rules.pro` kee
 `com.folio.launcher.next`, only the `Bridge` and `Scene` members the libraries name. `.github/check-apk.sh <apk>` checks a release APK: both libraries, 16 KB pages in the
 ELF and the zip, every looked-up method still in the dex, one HOME activity and the version. CI runs it on every PR (with
 a key made for the run) and `release.yml` before publishing. A new native lookup goes into its list.
+
+### Raising Blood
+
+Do all of it in one change, from the repo root, on a tree that already holds every branch meant to ship with it. `OLD` is
+the pin now, `NEW` the release. Leave the machine's default Blood alone: other worktrees may still be on `OLD`.
+
+```bash
+OLD=0.0.23 NEW=0.0.24
+export BLOOD_TOOLCHAIN=local
+B=$HOME/.blood/toolchains/v$NEW/blood          # `blood toolchain install $NEW` puts it there
+git grep -l "${OLD//./\\.}" | xargs sed -i "s/${OLD//./\\.}/$NEW/g"
+(cd blood && $B pkg update)
+(cd blood/scene && $B pkg update)
+(cd blood && $B rewrite --to $NEW --from $OLD)  # read the preview and the release's notes first
+(cd blood && $B rewrite --to $NEW --from $OLD --apply --allow-dirty)
+(cd blood/scene && $B rewrite --to $NEW --from $OLD --apply --allow-dirty)
+(cd blood && $B check .)
+```
+
+- The `git grep` also finds this section and any history that names `OLD`: put those back.
+- `.github/actions/blood/action.yml`: set `BLOOD_SHA256` to the linux-x86_64 archive's, from the release's `SHA256SUMS.txt`.
+- The rewrite skips the local `pkg/*` members (`app`, `core`, `kit` are not such, so it does them); read its notes for
+  what it can't change, such as a new variant in an exhaustive `match`.
+- Blood's own files (`blood/app/README.md`, "Blood's own files"): diff them between the two tags, copy all of them from
+  `NEW`, put back the local lines that README lists, and set the tag and commit it names.
+- After merging another branch in later, run the two `rewrite` previews and `check` again: they are empty and `ok` when
+  nothing of the branch needs changing, and its new files are rewritten by the same `--apply` lines.
+- Before the PR: `check`, both libraries, `:app` and `:next` compile and lint, one `:app:assembleDebug`, and desk
+  pictures (`blood/app/tools/page_sheet.sh`) of each look against the old compiler's (`OPAGENT_BLOOD`). Voyage's picture
+  differs from run to run below the header, so compare it with a second run of the old one.
 
 ## Ship
 

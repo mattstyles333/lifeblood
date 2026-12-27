@@ -408,7 +408,7 @@ priv fn settle<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>) {
             for other in s.gone { if other != one.id { still.push(other.clone()) } }
             s.gone = move still
             let from = if c.look.calm { 0.0 } else { c.width }
-            w.motion.animate(id, .X, ui.motion.Pose { x: from, v: 0.0 }, 0.0, w.now_ns, .Curve(next.gesture.RISE))
+            w.motion.animate(id, .X, motion.Pose { x: from, v: 0.0 }, 0.0, w.now_ns, .Curve(next.gesture.RISE))
             w.invalidate()
             continue
         }
@@ -439,7 +439,7 @@ pub fn follow<Msg>(mut s: State, c: next.Ctx, mut w: ui.Scene<Msg>, pull: f32) {
             } else {
                 let from = w.motion.at(id, .X, w.now_ns).x
                 let speed = if away { std.num.max<f32>(s.vx, 0.0) } else { 0.0 }
-                w.motion.animate(id, .X, ui.motion.Pose { x: from, v: speed }, s.dx, w.now_ns, .Curve(next.gesture.RISE))
+                w.motion.animate(id, .X, motion.Pose { x: from, v: speed }, s.dx, w.now_ns, .Curve(next.gesture.RISE))
                 w.pending = w.pending.join(.Paint)
             }
         }

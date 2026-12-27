@@ -170,9 +170,9 @@ pub fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64, app: next.AppRow
 }
 
 /// A spring so short that it is the finger.
-pub const FOLLOW: ui.motion.Token = ui.motion.Token {
-    enter: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
-    exit: ui.motion.Spring { duration: 0.01, bounce: 0.0 }
+pub const FOLLOW: motion.Token = motion.Token {
+    enter: motion.Spring { duration: 0.01, bounce: 0.0 }
+    exit: motion.Spring { duration: 0.01, bounce: 0.0 }
 }
 
 /// The group at the foot: four across, the first at the right, the next to its left, then the row above.

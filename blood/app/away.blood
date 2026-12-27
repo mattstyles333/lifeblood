@@ -259,9 +259,9 @@ pub fn draw(c: next.Ctx, mut v: ui.View<next.lines.Msg>) {
     // A slice that ended before it was ever seen is not rolled in to be rolled out.
     if a.id == 0 || (!a.on && (c.model.away_told != a.id || c.look.calm)) { return }
     let look = c.look
-    let leave = ui.motion.Spring { duration: 0.9, bounce: 0.0 }
+    let leave = motion.Spring { duration: 0.9, bounce: 0.0 }
     v.stack("away", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-        let gone = v.spring("go", if a.on { 0.0 } else { 1.0 }, ui.motion.Token { enter: leave, exit: leave })
+        let gone = v.spring("go", if a.on { 0.0 } else { 1.0 }, motion.Token { enter: leave, exit: leave })
         if !a.on && gone >= 0.98 { return }
         let held = a.asks > 0
         // In the suit he holds nothing: the red bead lies with the others.
