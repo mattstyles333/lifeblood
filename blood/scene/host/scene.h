@@ -119,7 +119,7 @@ typedef struct OpagentPet {
                                 // feet; 0 is the plain pet
     // Picked up (../../app/toy.blood), in his units (half his width, y up): whether, the offset from his feet, the
     // stretch, the held point, the squash, the limbs' lag and where he looks. All 0 while he only stands.
-    float toy[12];
+    float toy[16]; // the last four: the ball's centre from his feet, its radius (0: none) and its liquid's lean
 } OpagentPet;
 
 // `start` is where in the landscape the flight begins, 0..1. Touches no GPU until there is a surface. NULL if out of memory.

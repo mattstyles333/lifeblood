@@ -874,7 +874,7 @@ class SceneLoop(
         const val IDLE_FPS = 30
 
         /** `OpagentPet.toy`. */
-        const val TOY = 12
+        const val TOY = 16
         /** 60 lasts this long after the last thing told or touched. */
         const val AWAKE_NS = 5 * SECOND_NS / 2
         /** Untouched for this long, the pictures come to a rest; sooner on a low or warm phone. */

@@ -57,6 +57,8 @@ pub const SLIP: i32 = 42
 pub const SHORTCUTS: i32 = 41
 /// Opagent went out of sight: another app, or the screen went off. Empty.
 pub const STOPPED: i32 = 43
+/// The phone's lean while the ball is out: one byte, 100 is level.
+pub const TILT: i32 = 46
 /// While you were away (`away.blood`).
 pub const AWAY: i32 = 45
 

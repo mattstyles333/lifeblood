@@ -337,8 +337,19 @@ priv fn App.hear(mut app: App, handle: u64, code: i32, data: [u8], now_ns: u64) 
         if read_point(data) is .Some((x, y)) { app.held(x, y) }
         return
     }
+    if code == next.TILT {
+        if data.len() == 1 {
+            app.frame.toy.ball.lean = (data[0].to_f32() - 100.0) / 100.0
+            app.frame.toy.ball.stuck = false
+            if app.frame.toy.busy() { app.surface.inner.window.invalidate() }
+        }
+        return
+    }
     if code == STOPPED {
         app.hidden = true
+        // The shell has stopped reading the lean: the next look at the page asks again.
+        app.frame.leans = false
+        app.frame.toy.toys = false
         // The numbers of this look are not the next one's.
         app.frame.c.model.numbers = ""
         // Beads that were up don't come back, however late the shell's own word for it arrives.

@@ -1,0 +1,143 @@
+/// His one toy, a glass ball with a little blood in it: it rolls as the phone tilts, can be flicked, and he can be
+/// dropped on it. Pure, like `toy.blood`, whose units and steps it shares.
+namespace next.toy
+
+const ROLL: f32 = 0.55
+/// Under this much tilt it lies where it is.
+const FLAT: f32 = 0.07
+
+@derive(Copy)
+pub struct Ball {
+    /// Whether the page has it at all; its place from his feet, `y` down, 0 on the floor.
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    pub vx: f32 = 0.0
+    pub vy: f32 = 0.0
+    /// The liquid's surface, radians, and how fast it swings.
+    pub level: f32 = 0.0
+    pub lv: f32 = 0.0
+    /// The phone's lean to the right, -1..1.
+    pub lean: f32 = 0.0
+    pub held: bool = false
+    pub gx: f32 = 0.0
+    pub gy: f32 = 0.0
+    pub placed: bool = false
+    /// Lying against a side or against him: a lean moves it no further, so no frames are asked for.
+    pub stuck: bool = false
+}
+
+pub fn Ball.radius(b: Ball, tall: f32) -> f32 { tall * 0.27 }
+
+/// Once, to his left.
+pub fn Ball.place(mut b: Ball, t: Toy) {
+    if b.placed || t.tall <= 0.0 { return }
+    b.placed = true
+    b.x = std.num.max<f32>(-t.tall * 1.25, b.radius(t.tall) * 1.3 - t.home_x)
+}
+
+pub fn Ball.on(b: Ball, t: Toy, x: f32, y: f32) -> bool {
+    if !b.placed { return false }
+    let dx = x - t.home_x - b.x
+    let dy = y - (t.home_y + b.y - b.radius(t.tall))
+    let r = b.radius(t.tall) * 1.7
+    dx * dx + dy * dy <= r * r
+}
+
+pub fn Ball.moving(b: Ball) -> bool {
+    b.held || abs(b.vx) > 2.0 || abs(b.vy) > 2.0 || b.y < -0.5 || abs(b.lv) > 0.05 || abs(b.level - b.target()) > 0.02
+        || abs(b.lean) > FLAT && !b.stuck
+}
+
+fn Ball.target(b: Ball) -> f32 { clamp(b.lean, -1.0, 1.0) * 1.3 }
+
+/// One step, and what it does to him. True when it knocks the floor hard enough to be felt.
+pub fn Ball.step(mut b: Ball, mut t: Toy) -> bool {
+    let r = b.radius(t.tall)
+    let (was, felt) = (b.vx, false)
+    let from = b.x
+    if b.held {
+        let (nx, ny) = (b.gx - t.home_x, b.gy - t.home_y + r)
+        b.vx = (nx - b.x) / STEP * 0.12
+        b.vy = (ny - b.y) / STEP * 0.12
+        b.x += (nx - b.x) * 0.25
+        b.y = std.num.min<f32>(b.y + (ny - b.y) * 0.25, 0.0)
+    } else {
+        b.vy += GRAVITY * t.tall * STEP
+        let lean = if abs(b.lean) > FLAT { b.lean } else { 0.0 }
+        b.vx += (lean * GRAVITY * t.tall * ROLL - b.vx * 0.9) * STEP
+        if lean == 0.0 && abs(b.vx) < t.tall * 0.05 { b.vx = 0.0 }
+        b.x += b.vx * STEP
+        b.y += b.vy * STEP
+        if b.y >= 0.0 {
+            b.y = 0.0
+            if b.vy > t.tall * 1.4 {
+                felt = true
+                b.vy = -b.vy * 0.45
+            } else { b.vy = 0.0 }
+        }
+    }
+    let (lo, hi) = (r - t.home_x, t.wide - r - t.home_x)
+    if b.x < lo {
+        b.x = lo
+        if b.vx < 0.0 { b.vx = if -b.vx < t.tall * 0.15 { 0.0 } else { -b.vx * 0.55 } }
+    }
+    if b.x > hi {
+        b.x = hi
+        if b.vx > 0.0 { b.vx = if b.vx < t.tall * 0.15 { 0.0 } else { -b.vx * 0.55 } }
+    }
+    let top = t.roof + r * 2.0 - t.home_y
+    if b.y < top {
+        b.y = top
+        b.vy = std.num.max<f32>(b.vy, 0.0)
+    }
+    b.meet(mut t)
+    b.stuck = !b.held && b.y == 0.0 && abs(b.x - from) < 0.0005
+    // The liquid lags behind a change of speed and settles level.
+    b.lv += (55.0 * (b.target() - b.level) - 3.5 * b.lv) * STEP - (b.vx - was) / std.num.max<f32>(t.tall, 1.0) * 1.6
+    b.level = clamp(b.level + b.lv * STEP, -1.6, 1.6)
+    felt
+}
+
+/// Ball against him. Dropped on top he rides it a moment; standing, it stops against him and pushes him gently.
+fn Ball.meet(mut b: Ball, mut t: Toy) {
+    if t.mode == .Held { return }
+    let r = b.radius(t.tall)
+    let dx = b.x - t.x
+    if t.perch > 0.0 {
+        t.perch -= STEP
+        t.x = b.x + t.perch_off
+        t.y = b.y - r * 1.9
+        t.vx = 0.0
+        t.vy = 0.0
+        // Slides off the side he leans to.
+        t.perch_off += (if t.perch_off < 0.0 { -1.0 } else { 1.0 }) * t.tall * 0.35 * STEP
+        if t.perch <= 0.0 {
+            t.vx = (if t.perch_off < 0.0 { -1.0 } else { 1.0 }) * t.tall * 1.5
+            b.vx -= t.vx * 0.4
+            t.floor = 0.0
+        }
+        return
+    }
+    let feet_on = t.mode == .Free && t.vy > 0.0 && abs(dx) < r + t.tall * 0.2
+        && t.y >= b.y - r * 1.9 && t.y < b.y - r
+    if feet_on {
+        t.perch = 0.7
+        t.perch_off = -dx * 0.5 + (if dx > 0.0 { -1.0 } else { 1.0 })
+        t.qv = -3.5
+        return
+    }
+    // Side by side, both low.
+    let gap = r + t.tall * 0.45
+    if abs(dx) < gap && b.y - r > t.y - t.tall && t.y > -r {
+        let side: f32 = if dx < 0.0 { -1.0 } else { 1.0 }
+        let closing = (t.vx - b.vx) * side
+        if closing > t.tall * 0.8 && t.mode == .Rest {
+            t.mode = .Free
+            t.vx = b.vx * 0.3
+            t.vy = -t.tall * 1.2
+            t.qv -= 1.5
+        }
+        b.x = t.x + side * gap
+        if (b.vx - t.vx) * side < 0.0 { b.vx = if abs(b.vx - t.vx) < t.tall * 0.3 { t.vx } else { t.vx - (b.vx - t.vx) * 0.45 } }
+    }
+}

@@ -72,6 +72,9 @@ object Bridge {
     /** Opagent went out of sight. Empty. */
     const val STOPPED = 43
 
+    /** The phone's lean while the ball is out: one byte, 100 is level (Tilt.kt). */
+    const val TILT = 46
+
     /** "While you were away" (Away.kt). */
     const val AWAY = 45
 

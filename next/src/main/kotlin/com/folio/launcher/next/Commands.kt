@@ -86,6 +86,7 @@ internal class Commands(
     private val post: (Int, ByteArray) -> Unit,
 ) {
     private val state: HomeUiState get() = model.state.value
+    private val tilt = Tilt(activity) { post(Bridge.TILT, byteArrayOf(it.toByte())) }
     private val density get() = activity.resources.displayMetrics.density
 
     private var menuJob: Job? = null
@@ -199,6 +200,7 @@ internal class Commands(
 
     fun stopped() {
         away = true
+        tilt.listen(false)
         felt.see(state, screen, away)
         ScreenSource.detach(activity)
         drawn(emptyList(), quote = false)
@@ -314,6 +316,7 @@ internal class Commands(
                 pet.touch(c.float("x"), c.float("y"))
                 if (front && pets.pet.value != Pet.OFF) feel.play(Moment.PET)
             }
+            "tilt" -> tilt.listen(c.flag("on"))
             "pet_place" -> pet.place(PetPlace(c.flag("shown"), c.float("feet"), c.float("tall"), c.flag("roams"), c.float("head"), c.float("x"), c.float("suit"), c.floats("toy")))
             "buzz" -> buzz(c.text("kind"))
             "feel_try" -> if (front) feel.play(Moment.YES)

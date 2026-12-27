@@ -73,7 +73,7 @@ vec3 rock_point(float across, float down, float broad) {
 
 // Picked up (`f.toy`, ../host/scene.c): the body stays a round ball, a little drawn towards the finger and a little
 // smaller as the neck takes from it, squashed about its feet, limbs hanging and trailing. `p` is from his feet.
-const int NECK = 10;
+const int NECK = 10, BALL = 11;
 const vec3 HEART = vec3(0.0, 1.0, 0.0);
 
 vec2 toy_way() {
@@ -153,7 +153,16 @@ void main() {
     open_sky = 1.0;
     strip = vec2(0.0);
 
-    if (kind == NECK) {
+    if (kind == BALL) {
+        // One flat sheet from the floor under the ball to its top: pet.frag makes the glass of it.
+        float r = part.a.w;
+        p = vec3(part.a.x + (uv.x * 2.0 - 1.0) * r * 1.6, mix(-r * 0.4, part.a.y + r * 1.05, uv.y), 0.4);
+        open_sky = 1.0;
+        normal = vec3(part.a.xy, r);
+        strip = vec2(part.b.x, part.a.x);
+        at = p;
+        if (grid.mirrored != 0u) p.y = -p.y;
+    } else if (kind == NECK) {
         toy_neck(uv, p, n);
         open_sky = 1.0;
         normal = n;
@@ -319,7 +328,7 @@ void main() {
         p = centre + (out_way * cos(turn) * (kind == LINE ? 0.5 : 0.65) + side_way * sin(turn)) * radius;
     }
 
-    if (kind != GROUND && kind != KNOLL && kind != TUFT && kind != NECK) {
+    if (kind != GROUND && kind != KNOLL && kind != TUFT && kind != NECK && kind != BALL) {
         if (body) {
             vec3 pivot = vec3(0.0, 0.2, 0.0);
             p = (p - pivot) * f.size.xyz + pivot;

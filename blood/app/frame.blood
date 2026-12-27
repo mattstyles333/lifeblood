@@ -29,6 +29,8 @@ pub struct Frame {
     toy: next.toy.Toy = next.toy.Toy {}
     /// The last tap on him, so that a second one soon after makes him jump.
     poked: u64 = 0
+    /// The shell is reading the phone's lean for the ball.
+    pub leans: bool = false
     back: Option<Leaving> = .None
     /// The keyboard now; `c.keyboard` is the height the tree is laid out for.
     keys: f32 = 0.0
@@ -1314,6 +1316,7 @@ priv fn Frame.pet_page_fit(mut f: Frame, w: ui.Scene<Msg>) -> bool {
             // In the suit he is as large as his page has room for.
             let suit = if f.c.model.pet.suit { std.num.min<f32>(r.h * 0.95, f.c.width * 0.74) / tall } else { 0.0 }
             f.toy.stand(r.x + r.w * 0.5, top + tall, tall, f.c.width, f.c.top)
+            if f.toy.toys { f.toy.ball.place(f.toy) }
             now = "{\"do\":\"pet_place\",\"shown\":true,\"suit\":$suit,\"feet\":${(top + tall) / h},\"tall\":${tall / h},\"x\":${(r.x + r.w * 0.5) / f.c.width},\"roams\":true,\"head\":${(r.h - PET_PAGE_FOOT * h - PET_PAGE_AIR) / h}${f.toy.said()}}"
             shown = true
         }

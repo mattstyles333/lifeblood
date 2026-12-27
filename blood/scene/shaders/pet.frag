@@ -75,8 +75,46 @@ vec3 ground_air(vec3 c) {
     return c * mix(mix(vec3(0.90, 1.06, 1.20), vec3(0.76, 0.89, 1.08), f.scene.z), vec3(0.64, 0.80, 0.98), f.scene.y) + vec3(0.0, 0.006, 0.020) * (1.0 - f.scene.y) * (1.0 - f.scene.z);
 }
 
+// The glass ball, from the sheet pet.vert laid: `normal` is its centre and radius, `strip.x` how the liquid lies.
+// Premultiplied: what is clear lets the look's own ground through.
+vec4 glass_ball() {
+    float r = normal.z;
+    vec2 q = (at.xy - normal.xy) / r;
+    float d = length(q), edge = fwidth(d), in_ball = 1.0 - smoothstep(1.0 - edge, 1.0 + edge, d);
+    // Its shade on the floor, fainter the higher it is, with a little red thrown down through the blood.
+    vec2 on = vec2((at.x - normal.x) / (1.25 * r), at.y / (0.28 * r));
+    float shade = exp(-2.2 * dot(on, on)) * 0.55 / (1.0 + 1.2 * max(normal.y / r - 1.0, 0.0));
+    vec4 under = vec4(vec3(0.05, 0.0, 0.0) * shade, shade);
+    if (in_ball <= 0.0) return under;
+    vec3 n = vec3(q, sqrt(max(1.0 - d * d, 0.0)));
+    float rim = pow(1.0 - n.z, 2.0);
+    // The window high on the left, and a small answer low on the right.
+    float high = smoothstep(0.93, 0.985, dot(n, normalize(vec3(-0.45, 0.6, 0.66))));
+    float back = smoothstep(0.86, 1.0, dot(n, normalize(vec3(0.5, -0.55, 0.45))));
+    vec2 up = vec2(-sin(strip.x), cos(strip.x));
+    float above = dot(q, up) + 0.18;
+    float wet = 1.0 - smoothstep(-edge, edge, above);
+    vec3 blood = mix(vec3(0.16, 0.0, 0.004), vec3(0.58, 0.015, 0.02), n.z * 0.6 + 0.4 * back);
+    float surface = (1.0 - smoothstep(0.0, 0.07, abs(above))) * smoothstep(1.0, 0.85, d);
+    vec3 c = blood * wet * 0.92;
+    float alpha = wet * 0.92;
+    c += vec3(0.55, 0.62, 0.72) * rim * 0.55;
+    alpha += (1.0 - alpha) * rim * 0.45;
+    c += vec3(0.75, 0.12, 0.10) * surface * 0.8;
+    c += vec3(high * 0.9) + vec3(0.25, 0.28, 0.32) * back * (1.0 - wet);
+    alpha = max(alpha, max(high * 0.9, 0.06));
+    return mix(under, vec4(c, alpha), in_ball);
+}
+
 void main() {
     float dim = f.pose.z;
+    const int BALL = 11;
+    if (kind == BALL) {
+        vec4 ball = glass_ball() * (mirrored > 0.5 ? 0.3 * smoothstep(-0.7, -0.05, at.y) : 1.0);
+        if (ball.a < 0.004) discard;
+        colour = ball;
+        return;
+    }
     int scene = int(f.scene.x);
     const int DEEP = 10; // Deep: black water, where red means "needs you" alone and nothing stands below him
     const int JUNGLE = 13; // Jungle: matt on the moss

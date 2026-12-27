@@ -387,7 +387,9 @@ void pet_record(Gpu *g, VkCommandBuffer c, const PetShot *shot) {
         // Lifted off the rock his shadow is no longer baked into it.
         float toyed = 0.0f;
         memcpy(&toyed, f->block + PET_BLOCK - 48, sizeof(toyed));
-        if (kind != SCENE_LAND || toyed > 0.0f) draw(g, c, shot->cheap, 0, 0, 1, false);
+        float off[2] = { 0 }; // his offset from the rock: none, and the baked shadow still serves
+        memcpy(off, f->block + PET_BLOCK - 44, sizeof(off));
+        if (kind != SCENE_LAND || (toyed > 0.0f && (off[0] != 0.0f || off[1] != 0.0f))) draw(g, c, shot->cheap, 0, 0, 1, false);
         for (uint32_t i = f->mirror ? 0 : 1; i < 2; i++) {
             const bool mirrored = i == 0;
             draw(g, c, detail, 1, egg, eggs, mirrored);

@@ -13,13 +13,21 @@ pub fn Frame.toy_there(f: Frame, w: ui.Scene<Msg>) -> bool {
 }
 
 pub fn Frame.toy_claims(f: Frame, w: ui.Scene<Msg>, x: f32, y: f32) -> bool {
-    f.toy_there(w) && f.toy.on(x, y)
+    f.toy_there(w) && (f.toy.on(x, y) || f.toy.ball.on(f.toy, x, y))
 }
 
 /// The finger has him: the look's own feel of it, and he looks to it (asleep, he yawns).
 pub fn Frame.toy_grab(mut f: Frame, mut w: ui.Scene<Msg>) {
     f.finger.mode = .Toy
     f.toy.calm = f.c.look.calm
+    if !f.toy.on(f.finger.x, f.finger.y) {
+        f.toy.ball.held = true
+        f.toy.ball.gx = f.finger.x
+        f.toy.ball.gy = f.finger.y
+        f.out.send(.Buzz { kind: "tick" })
+        w.pending = w.pending.join(.Paint)
+        return
+    }
     f.toy.grab(f.finger.x, f.finger.y)
     f.out.send(.Buzz { kind: "hold" })
     f.out.send(.Raw { json: "{\"do\":\"pet_touch\",\"x\":0,\"y\":0}" })
@@ -27,12 +35,20 @@ pub fn Frame.toy_grab(mut f: Frame, mut w: ui.Scene<Msg>) {
 }
 
 pub fn Frame.toy_drag(mut f: Frame, mut w: ui.Scene<Msg>) {
-    f.toy.drag(f.finger.x + f.finger.dx, f.finger.y + f.finger.dy)
+    let (x, y) = (f.finger.x + f.finger.dx, f.finger.y + f.finger.dy)
+    if f.toy.ball.held {
+        f.toy.ball.gx = x
+        f.toy.ball.gy = y
+    } else { f.toy.drag(x, y) }
     w.pending = w.pending.join(.Paint)
 }
 
 pub fn Frame.toy_release(mut f: Frame, mut w: ui.Scene<Msg>, vx: f32, vy: f32) {
-    f.toy.release(vx, vy)
+    if f.toy.ball.held {
+        f.toy.ball.held = false
+        f.toy.ball.vx = std.num.clamp(vx, -f.toy.tall * 14.0, f.toy.tall * 14.0)
+        f.toy.ball.vy = std.num.clamp(vy, -f.toy.tall * 14.0, f.toy.tall * 14.0)
+    } else { f.toy.release(vx, vy) }
     w.pending = w.pending.join(.Paint)
 }
 
@@ -50,13 +66,24 @@ pub fn Frame.poke(mut f: Frame) {
 /// Once a frame, before the layout: on to where he is now. It asks for the next frame only while he moves.
 pub fn Frame.toy_step(mut f: Frame, mut w: ui.Scene<Msg>) {
     let low = within(.Pet).child("page").child("low")
+    let there = f.toy_there(w)
     let held = f.toy.mode == .Held
+    if there != f.toy.toys {
+        // The ball comes and goes with the page, and the phone's lean is read only while it is there.
+        f.toy.toys = there && !f.c.look.calm
+        if f.toy.toys { f.toy.ball.place(f.toy) }
+        if f.leans != f.toy.toys {
+            f.leans = f.toy.toys
+            f.out.send(.Raw { json: "{\"do\":\"tilt\",\"on\":${f.leans}}" })
+            w.pending = w.pending.join(.Relayout)
+        }
+    }
     if !f.toy.busy() {
         if w.motion.is_pinned(low, .Alpha) { next.home.move_to(mut w, low, .Alpha, 1.0) }
         return
     }
     // Gone from in front of the eye: he is simply home.
-    if !f.toy_there(w) && !held {
+    if !there && !held && !f.toy.ball.held {
         f.toy.settle()
         w.pending = w.pending.join(.Paint)
         return

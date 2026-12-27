@@ -282,6 +282,11 @@ static void toy_into(const OpagentPet *pet, PetFrame *f) {
     part[11] = 20.0f; // `NECK`
     memcpy(f->block + parts + 64 * at, part, sizeof(part));
     f->tubes++;
+    if (t[14] <= 0.0f || at + 1 >= 64) return;
+    float ball[16] = { t[12], t[13], 0.0f, t[14], t[15] };
+    ball[11] = 21.0f; // `BALL`
+    memcpy(f->block + parts + 64 * (at + 1), ball, sizeof(ball));
+    f->tubes++;
 }
 
 // He is asked for, there is room for him, and he has not failed too often.

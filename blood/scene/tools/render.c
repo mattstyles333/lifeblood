@@ -124,9 +124,9 @@ static bool read_stage(const char *text, OpagentStage *s, float *then_left, uint
     return true;
 }
 
-static void toy_of(const char *at, float toy[12]) {
-    memset(toy, 0, 12 * sizeof(float));
-    for (int i = 0; i < 12 && *at; i++) {
+static void toy_of(const char *at, float toy[16]) {
+    memset(toy, 0, 16 * sizeof(float));
+    for (int i = 0; i < 16 && *at; i++) {
         char *end;
         toy[i] = strtof(at, &end);
         at = *end == ',' ? end + 1 : end;

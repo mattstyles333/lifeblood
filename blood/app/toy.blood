@@ -73,6 +73,12 @@ pub struct Toy {
     pub at_limit: bool = false
     /// He only follows the finger and is set down.
     pub calm: bool = false
+    pub ball: Ball = Ball {}
+    /// The page is one the ball lives on.
+    pub toys: bool = false
+    /// Riding the ball: how long still, and how far off its top.
+    pub perch: f32 = 0.0
+    pub perch_off: f32 = 0.0
     pub over: f32 = 0.0
     pub last_ns: u64 = 0
 }
@@ -90,7 +96,7 @@ pub fn Toy.stand(mut t: Toy, x: f32, y: f32, tall: f32, wide: f32, roof: f32) {
     t.roof = roof
 }
 
-pub fn Toy.busy(t: Toy) -> bool { t.mode != .Rest }
+pub fn Toy.busy(t: Toy) -> bool { t.mode != .Rest || t.toys && t.ball.moving() }
 
 /// Half his body's width.
 fn Toy.half(t: Toy) -> f32 { t.tall * 0.66 }
@@ -117,6 +123,7 @@ pub fn Toy.grab(mut t: Toy, x: f32, y: f32) {
             ay = t.tall * 0.52 + dy / long * t.tall * 0.4
         }
     }
+    t.perch = 0.0
     t.ax = ax
     t.ay = ay
     t.gx = x
@@ -192,6 +199,14 @@ pub fn Toy.jump(mut t: Toy) {
 /// Home and still, at once.
 pub fn Toy.settle(mut t: Toy) {
     t.mode = .Rest
+    t.perch = 0.0
+    t.ball.held = false
+    t.ball.vx = 0.0
+    t.ball.vy = 0.0
+    t.ball.y = 0.0
+    t.ball.lv = 0.0
+    t.ball.level = 0.0
+    t.ball.lean = 0.0
     t.x = 0.0
     t.y = 0.0
     t.vx = 0.0
@@ -212,16 +227,25 @@ pub fn Toy.settle(mut t: Toy) {
 
 /// On to the frame at `now_ns`, in fixed steps.
 pub fn Toy.advance(mut t: Toy, now_ns: u64) -> Felt {
-    if t.mode == .Rest || t.tall <= 0.0 { return .Nothing }
+    if !t.busy() || t.tall <= 0.0 {
+        t.last_ns = 0
+        return .Nothing
+    }
     let passed: f32 = if t.last_ns == 0 || now_ns <= t.last_ns { STEP }
         else { std.num.min<f32>((now_ns - t.last_ns).to_f32() / 1000000000.0, LONGEST) }
     t.last_ns = now_ns
     t.over += passed
     let felt: Felt = .Nothing
-    while t.over >= STEP && t.mode != .Rest {
+    while t.over >= STEP && t.busy() {
         t.over -= STEP
-        let one = t.step()
+        // Not `step` on a still him: only the ball may be moving.
+        let one: Felt = if t.mode == .Rest || t.perch > 0.0 { .Nothing } else { t.step() }
         if one != .Nothing { felt = one }
+        if t.toys {
+            let ball = t.ball
+            if ball.step(mut t) && felt == .Nothing { felt = .Land }
+            t.ball = ball
+        }
     }
     felt
 }
@@ -374,8 +398,10 @@ fn Toy.mood(t: Toy) -> i32 {
 /// What the scene draws, in its units (half his width, y up): the offset, the stretch, the held point, the squash and the
 /// limbs' lag, after the word that it is on.
 pub fn Toy.said(t: Toy) -> str {
-    if t.mode == .Rest { return "" }
+    if t.mode == .Rest && !t.toys { return "" }
     let u = t.tall / 1.9
     if u <= 0.0 { return "" }
-    ",\"toy\":[${t.mood()},${t.x / u},${-t.y / u},${t.sx / u},${-t.sy / u},${t.ax / u},${t.ay / u},${t.q},${t.lx},${t.ly},${clamp((t.gx - t.home_x - t.x) / (t.tall * 1.2), -1.0, 1.0)},${clamp((t.home_y + t.y - t.tall * 0.6 - t.gy) / (t.tall * 1.2), -1.0, 1.0)}]"
+    let b = t.ball
+    let r = if t.toys { b.radius(t.tall) } else { 0.0 }
+    ",\"toy\":[${t.mood()},${t.x / u},${-t.y / u},${t.sx / u},${-t.sy / u},${t.ax / u},${t.ay / u},${t.q},${t.lx},${t.ly},${clamp((t.gx - t.home_x - t.x) / (t.tall * 1.2), -1.0, 1.0)},${clamp((t.home_y + t.y - t.tall * 0.6 - t.gy) / (t.tall * 1.2), -1.0, 1.0)},${b.x / u},${(r - b.y) / u},${r / u},${b.level}]"
 }
