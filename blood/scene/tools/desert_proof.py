@@ -1,10 +1,14 @@
-"""Desert's still, composed offline as the shader is meant to compose it: desert_proof.py OUT.png [figures, _ for none]."""
+"""Desert's still, composed offline as the shader is meant to compose it.
+
+    BAKE=dir python3 tools/desert_proof.py OUT.png 1405   (figures; _ for an empty place)
+
+Needs numpy and Pillow, and the bake of desert_dune.py and desert_stones.py."""
+import os
+from pathlib import Path
 import sys, numpy as np
 from PIL import Image
-from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import desert_scene as S
-import os
 B=os.environ.get('BAKE','/tmp/opencode/desert/bake')
 def load(n): return np.load(f'{B}/dune_{n}.npy')
 e=load('evening'); a=load('ambient')
@@ -117,11 +121,13 @@ def stone(n,cx,footrow):
     cov=cov*np.clip((line[None,:]-yy)/5+0.5,0,1)[...,None]
     d=im_full[y0:y0+hh,x0:x0+ww]; d[:]=d*(1-cov)+np.clip(srgb,0,255)*cov
 ground_row=lambda: S.HORIZON+S.CAM_Z*S.FOCAL/S.FIGURE_AWAY
+if all(FIG):
+    for n in 'ab': stone(n,S.COLON,ground_row()+16)
 for i,n in enumerate(FIG):
     if n:
         stone(n,S.SLOTS[i],ground_row()+16)
         cx=S.SLOTS[i]; base=ground_row()+12
-        x0,x1,y0,y1=cx-170,cx+170,int(base)-60,int(base)+22
+        x0,x1,y0,y1=max(cx-170,0),min(cx+170,S.W),int(base)-60,int(base)+22
         gx_,gy_=np.meshgrid(np.arange(x0,x1),np.arange(y0,y1))
         u_=(gx_-cx)/125.0
         r_=np.random.default_rng(cx); nz=np.interp(gx_,np.arange(x0,x1+24,24),r_.random(len(range(x0,x1+24,24))))-0.5
@@ -130,5 +136,6 @@ for i,n in enumerate(FIG):
         # the sand of the slope just in front, with its grain and ripples, lifted into the drift
         src=im_full[y0+120:y1+120,x0:x1].copy()
         tone=np.interp(u_,[-1,-0.35,0.1,0.7,1],[1.0,1.22,0.85,0.55,0.9])
+        m=m*np.clip((src.sum(-1)-30)/60,0,1)
         d=im_full[y0:y1,x0:x1]; d[:]=d*(1-m[...,None])+np.clip(src*tone[...,None],0,255)*m[...,None]
 Image.fromarray(np.clip(im_full,0,255).astype(np.uint8)).save(sys.argv[1])

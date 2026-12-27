@@ -55,6 +55,10 @@ FIGURES = {
 }
 
 
+SLIM = {'4': 0.74, '6': 0.86, '8': 0.84, '9': 0.9}
+FIGURES = {n: [[(x, z, w * SLIM.get(n, 1.0)) for x, z, w in st] for st in strokes] for n, strokes in FIGURES.items()}
+
+
 def noise3(p, seed=0):
     """Value noise on (n, 3) points, -1..1."""
     q = p + seed * 17.31
@@ -130,7 +134,10 @@ def shape(name):
         block(bm, ((min(xs) + max(xs)) / 2, -0.08), ((min(xs) + max(xs)) / 2 + 0.005, 0.12), max(xs) - min(xs) + 0.2, max(xs) - min(xs) + 0.17, 0.29, rng)
     else:
         z = 0.22 if name == 'a' else 0.56
-        block(bm, (0.0, z - 0.09), (0.01 if name == 'a' else -0.01, z + 0.09), 0.2, 0.18, 0.2, rng)
+        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.125 if name == 'a' else 0.118)
+        for v in bm.verts:
+            v.co *= 0.86 + 0.28 * rng.random()
+            v.co.z = v.co.z * 0.92 + z
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
