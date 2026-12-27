@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 sys.path.append(str(Path(__file__).resolve().parent))
 import baked  # noqa: E402
@@ -111,7 +111,12 @@ def overlay(name, seed):
     base = under[y:y + 120, x:x + 120]
     differ = np.abs(part[..., :3] - base[..., :3]).max(2)
     r = np.hypot(*np.meshgrid(np.arange(120) - 59.5, np.arange(120) - 59.5))
-    part[..., 3] *= smooth(0.01, 0.07, differ) * (1 - smooth(48, 60, r))
+    # One clean-edged cell: the light's spill on the walls, a broken fringe, is left out.
+    core = Image.fromarray(((differ > 0.13) & (r < 44)).astype(np.uint8) * 255)
+    core = core.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.MinFilter(7))
+    core = core.filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    core = core.filter(ImageFilter.GaussianBlur(1.1))
+    part[..., 3] *= np.asarray(core, np.float64) / 255.0 * (1 - smooth(48, 60, r))
     return part, (x, y)
 
 

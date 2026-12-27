@@ -12,7 +12,7 @@ void main() {
     vec2 p = (gl_FragCoord.xy - f.own[0].xy) * f.own[0].z;
     float day = day_share();
     // by day a last light behind the comb, deep, gone before the words
-    vec3 c = day * vec3(0.040, 0.030, 0.052) * (1.0 - smoothstep(100.0, 1100.0, p.y));
+    vec3 c = day * vec3(0.085, 0.066, 0.125) * (1.0 - smoothstep(100.0, 1150.0, p.y));
     float solid = 0.0;
     if (p.x > 0.0 && p.x < BG_SIZE.x && p.y > 0.0 && p.y < BG_SIZE.y) {
         vec4 comb = art(p);
@@ -30,17 +30,20 @@ void main() {
         vec2 q = p - ASK_ON;
         if (f.own[5].y > 0.0 && all(greaterThan(q, vec2(0.5))) && all(lessThan(q, vec2(119.5))))
             c = over(c, art(ASK_AT + q), f.own[5].y);
+        // its red spills over the wax round it, so an ask is seen from across the room
+        float near = length(p - ASK_ON - 60.0);
+        c += vec3(0.55, 0.0, 0.0) * f.own[5].y * solid * exp(-near * near / 4200.0);
     }
     // ---- rain: beads that stand on the wax, a dark foot and a small light each
     float rain = f.own[6].z;
     if (rain > 0.0 && solid > 0.5) {
         vec2 cell = floor(p / 46.0);
-        if (hash(cell) < 0.20 * rain) {
+        if (hash(cell) < 0.42 * rain) {
             vec2 d = p - (cell + 0.25 + 0.5 * vec2(hash(cell + 3.0), hash(cell + 7.0))) * 46.0;
-            float r = 3.0 + 4.0 * hash(cell + 11.0);
+            float r = 4.0 + 5.5 * hash(cell + 11.0);
             float body = 1.0 - smoothstep(r - 1.0, r + 0.5, length(d));
             c = mix(c, c * 0.65 + vec3(0.035, 0.040, 0.050) * clamp(d.y / r + 0.5, 0.0, 1.0), body);
-            c += vec3(0.65, 0.68, 0.72) * (1.0 - smoothstep(0.6, 1.7, length(d + vec2(0.35, 0.42) * r)));
+            c += vec3(0.85, 0.90, 0.95) * (1.0 - smoothstep(1.0, 2.6, length(d + vec2(0.35, 0.42) * r)));
         }
     }
     // ---- where Bloody stands: the soft dark under the feet

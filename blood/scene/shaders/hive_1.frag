@@ -29,7 +29,8 @@ vec4 figure(int k, float level) {
     vec4 none = half_patch(k), where = half_patch(k + 29);
     // down the cell, 0 at its top
     float down = clamp((where.g - 0.5) / 0.9 + 0.5, 0.0, 1.0);
-    float surface = 1.0 - level * 1.08;
+    // honey clings up the walls: the level is a curve, not a ruled line
+    float surface = 1.0 - level * 1.08 - 0.16 * level * (1.0 - level) * 4.0 * (where.r - 0.5) * (where.r - 0.5) * 4.0;
     float honey = where.a > 0.3 ? smoothstep(surface - 0.04, surface + 0.04, down) : smoothstep(0.0, 1.0, level);
     vec4 c = mix(none, full, honey);
     c.rgb *= 0.72 + 0.28 * level;
