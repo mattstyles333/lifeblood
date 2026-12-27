@@ -93,6 +93,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -265,6 +266,8 @@ class HomeViewModel(
 
     private val agentUndoLock = Mutex()
 
+    private var wallpaperRead: Job? = null
+
     init {
         PhoneTools.bindHands(agentHands)
         readSystemWallpaper()
@@ -299,7 +302,9 @@ class HomeViewModel(
 
     /** A call into the system that may decode the wallpaper, so not on the main thread. */
     private fun readSystemWallpaper() {
-        viewModelScope.launch {
+        // The last one asked for answers: an older read finishing late would put back a stale one.
+        wallpaperRead?.cancel()
+        wallpaperRead = viewModelScope.launch {
             val readable = withContext(Dispatchers.IO) { app.wallpaper.systemWallpaperReadable() }
             extra.update { it.copy(systemWallpaperReadable = readable) }
         }

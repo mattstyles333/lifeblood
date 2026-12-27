@@ -10,7 +10,7 @@ import com.folio.launcher.next.StartParts
 
 private const val LOOK_MS = 200L
 
-/** As [LOOK_MS], until the process has had its first frame. */
+/** As [LOOK_MS], while the process waits for its first frame. */
 private const val FIRST_LOOK_MS = 16L
 
 /** From the first frame to the first look at it: the entry animation is over. Then this long to the second. */
@@ -73,7 +73,7 @@ internal class FaceWatch(
                     // Once more: the main thread may have left while this looked.
                     else -> return if (turn == mine) face.silentFailure(host) else Unit
                 }
-                watching.postDelayed(this, if (StartParts.framed) LOOK_MS else FIRST_LOOK_MS)
+                watching.postDelayed(this, if (StartParts.early) FIRST_LOOK_MS else LOOK_MS)
             }
         })
     }
