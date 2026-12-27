@@ -356,7 +356,11 @@ void main() {
     // a shutter of 1/30 s, a frame at rest; held short of the sweep where the arms would thin to nothing
     float arc = clamp(speed / 30.0, -0.55, 0.55);
 
-    vec3 c = still(0, p).rgb;
+    // depth: a tilt or a swipe moves what lies deeper further under the plate; calm holds it all still
+    vec2 drift = f.counts.z > 0.5 ? vec2(0.0) : vec2(f.mood.z * 16.0 - f.mood.y * 14.0, -f.mood.w * 16.0);
+    vec2 flat_p = p;
+    vec3 c = still(0, p - drift * 1.4).rgb;
+    p -= drift;
     // the shadows of what turns above the main plate
     float shade = 0.0;
     const vec2 SOFT[4] = vec2[](vec2(3.0, 1.0), vec2(-1.0, 3.0), vec2(-3.0, -1.0), vec2(1.0, -3.0));
@@ -400,10 +404,11 @@ void main() {
     balance(c, p, swing, arc, lit);
     hairspring(c, p, swing, lit);
 
-    vec4 top = still(1, p);
+    p = flat_p;
+    vec4 top = still(1, p - drift * 0.45);
     c = mix(c, top.rgb, top.a);
     if (f.mood.x > 0.004) {
-        float r = length(p - BAL);
+        float r = length(p - drift - BAL);
         float breathe = f.counts.z > 0.5 ? 1.0 : 0.8 + 0.2 * sin(f.screen.z * 2.6);
         float stone = 1.0 - smoothstep(10.0, 19.0, r);
         vec3 glow = vec3(1.0, 0.05, 0.08) * stone + vec3(0.75, 0.02, 0.05) * exp(-r * r / 2600.0) * 0.8;
