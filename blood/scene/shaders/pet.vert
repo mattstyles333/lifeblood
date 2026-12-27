@@ -351,5 +351,6 @@ void main() {
     float up = p.y * DOWN_C - p.z * DOWN_S, near = p.y * DOWN_S + p.z * DOWN_C;
     float scale = FAR_OFF / (FAR_OFF - near);
     float depth = kind == GROUND ? 0.9999 : clamp(0.5 - near * 0.1, 0.0, 0.999);
+    if (int(f.scene.x) == 11) scale *= 0.68; // The Shore: he is small on the wide beach
     gl_Position = vec4(f.view.x + f.view.z * p.x * scale, f.view.y + f.view.w * up * scale, depth, 1.0);
 }

@@ -23,6 +23,7 @@ typedef struct StageShader {
 #include "cast_spv.h"
 #include "baked.h"
 #include "desert_spv.h"
+#include "shore_spv.h"
 #include "clockwork_spv.h"
 #include "digits_cast.h"
 #include "digits_clockwork.h"
@@ -85,6 +86,9 @@ static const uint8_t JUNGLE_ART[] = {
 static const uint8_t DESERT_ART[] = {
 #embed "desert_art.bin"
 };
+static const uint8_t SHORE_ART[] = {
+#embed "shore_art.bin"
+};
 static const uint8_t FILINGS_ART[] = {
 #embed "filings_art.bin"
 };
@@ -129,6 +133,8 @@ static const struct {
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
+    // The Shore's figures are pressed in its sand, in its picture.
+    BAKED(SCENE_SHORE, SHADERS_SHORE, CAST, SHORE_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
     // Dew web's figures are its own drops.

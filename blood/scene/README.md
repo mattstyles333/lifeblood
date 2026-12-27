@@ -131,6 +131,16 @@ stone and uncovers the new, and its shadow turns with it. The dune and stones ar
 (`tools/desert_dune.py`, `tools/desert_stones.py`, `tools/desert_pack.py`, `host/desert_art.bin`). It runs at 20 frames
 a second.
 
+## The Shore
+
+Kind 11 (`shore`): a black beach under the moon, the time pressed into the sand and standing full of water. Baked
+(`tools/shore_scene.py`, `shore_strokes.py`, `shore_pack.py`, `host/shore_art.bin`): the sand, the figures, the rocks and
+headland, the cloud and the moon's face, the moon's light and the sky's in separate channels. Live
+(`shaders/shore_0.frag`): the sea, its swells and glitter, lace foam with two tongues, wet sand and the moon's path on
+it, rippled water in the figures, the moon's oval in the one nearest it, boats for agents at work and a red one when you
+are asked. The app calls it "Beach". Bloody stands on the wet sand at the right and it holds their red. A new minute runs
+a thin sheet over the changing figure and back (1.8 s). The drawer's plates: `app/tools/drawer_plates.py shore`.
+
 ## Black ice
 
 `ice.blood`, kind 15: a frozen lake under a low sun, the time in air trapped in the ice. The sun goes by the hour, the
