@@ -8,3 +8,13 @@ HSPLorg/bloodlang/ui/**->**(**)**
 Lorg/bloodlang/ui/**;
 HSPLkotlinx/serialization/json/**->**(**)**
 Lkotlinx/serialization/json/**;
+# Coroutines and the standard library run on every start and no library profile covers them.
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLkotlin/**->**(**)**
+Lkotlin/**;
+# Coroutines and the standard library run on every start and no library profile covers them.
+HSPLkotlinx/coroutines/**->**(**)**
+Lkotlinx/coroutines/**;
+HSPLkotlin/**->**(**)**
+Lkotlin/**;

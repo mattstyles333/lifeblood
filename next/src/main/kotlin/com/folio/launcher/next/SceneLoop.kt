@@ -360,8 +360,11 @@ class SceneLoop(
     }
 
     private val drawn = Runnable {
-        awaiting.forEach { main.post(it) }
-        awaiting.clear()
+        // Run on every frame: no iterator while nobody waits.
+        if (awaiting.isNotEmpty()) {
+            awaiting.forEach { main.post(it) }
+            awaiting.clear()
+        }
     }
 
     /** The time of year; wakes a resting scene, as [agents] does. */
