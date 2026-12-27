@@ -136,7 +136,7 @@ priv fn App.reply(app: App, more: u32) -> u32 {
     let back = if app.frame.can_leave() { ui.android.REQ_BACK_PREVIEW } else { 0u32 }
     // A double tap waits for a third without anything moving.
     // So does a change of theme, to its last frame, and a dismissal until it is settled.
-    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
+    let wait = if app.frame.finger.taps.waiting() || app.frame.turning || app.frame.busy || app.frame.gliding() || app.ringing || app.frame.c.pet.measuring || next.lines.waiting(app.frame.screens.lines) || (!app.frame.held.is_empty() && app.frame.finger.mode is .Idle) || app.warming() { ui.android.REQ_WANTS_FRAME } else { 0u32 }
     app.surface.requests(bytes, false) | back | wait | more
 }
 
@@ -212,7 +212,7 @@ priv fn App.warm(mut app: App, handle: u64, now_ns: u64) needs { ui.WindowHost }
     // The first one waits for the first slices to have been drawn.
     if app.warm_after == 0 { app.warm_after = now_ns + WARM_AFTER_TOUCH }
     // Not while anything moves: a list that coasts, the pager or the sheet settling, a layer on its way.
-    if now_ns < app.warm_after || app.surface.inner.window.wants_frame_now() || app.frame.turning || app.frame.busy || app.ringing { return }
+    if now_ns < app.warm_after || app.surface.inner.window.wants_frame_now() || app.frame.turning || app.frame.busy || app.frame.gliding() || app.ringing { return }
     let scratch = if std.mem.replace(mut app.scratch, .None) is .Some(s) { s } else {
         let s = ui.android.Surface.new<Msg>(2048, .Dark)
         s.inner.window.input(mut app.frame, .Resize { width: app.frame.c.width, height: app.frame.c.height })

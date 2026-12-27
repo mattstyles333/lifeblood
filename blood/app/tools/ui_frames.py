@@ -75,10 +75,20 @@ def slices(o):
     return env
 
 
+# What changes in the home slice for each wake-up.
+WAKES = {
+    "weather": {"lines": [{"id": "w", "kind": "weather", "text": "Snow by six", "detail": "", "live": False}]},
+    "music": {"music": True, "media": True},
+    "ask": {"waiting": True, "lines": [{"id": "a", "kind": "session", "text": "Seed order is waiting for you", "detail": "wants to push", "live": False}]},
+    "alarm": {"lines": [{"id": "e", "kind": "event", "text": "Alarm at 07:00", "detail": "tomorrow", "live": False}]},
+    "timer": {"lines": [{"id": "t", "kind": "routine", "text": "Tea timer", "detail": "4 min left", "live": True}]},
+}
+
+
 def main():
     p = argparse.ArgumentParser(prog="ui_frames.py", description=__doc__)
     p.add_argument("--look", default="signal")
-    p.add_argument("--only", default="", help="idle, clock, swipe, drawer, settings, sessions, notebook, search")
+    p.add_argument("--only", default="", help="idle, clock, swipe, drawer, settings, sessions, notebook, search, pull, tap, state, shot-NAME")
     p.add_argument("--text", type=float, default=1.0)
     p.add_argument("--big", action="store_true", help="200 apps, 40 sessions")
     p.add_argument("--perf", help="run under perf record into this file")
@@ -86,22 +96,42 @@ def main():
     o = p.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     ps.WORK.mkdir(parents=True, exist_ok=True)
+    if o.only.startswith("shot-") and o.only[5:] in WAKES:
+        home = json.loads(slices(o)["DESK_S_HOME"])
+        home.update(WAKES[o.only[5:]])
+        os.environ["DESK_WAKE"] = json.dumps(home)
+    if o.only == "state":
+        os.environ["DESK_S_PAGES"] = json.dumps({"order": ["notebook", "sessions", "home", "settings", "pet"], "home": 2})
+        os.environ["DESK_S_PET"] = json.dumps({"on": True, "name": "Bloody", "state": "Resting", "suit": False})
     viewer = build(o.symbols or bool(o.perf))
     conf = ps.fonts()
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_HOUR="17.7", DESK_ONLY=o.only,
                DESK_TEXT=str(o.text) if o.text != 1.0 else "", FONTCONFIG_FILE=str(conf),
-               VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json", LP_NUM_THREADS="1")
+               VK_ICD_FILENAMES="/usr/share/vulkan/icd.d/lvp_icd.json", LP_NUM_THREADS="8")
+    if o.only == "state":
+        env["DESK_S_PAGES"] = os.environ["DESK_S_PAGES"]
     args = [str(viewer), "--headless-render", str(WORK / "x.png")]
     if o.perf:
-        args = ["perf", "record", "-g", "-e", "instructions:u", "-o", o.perf, "--"] + args
-    r = subprocess.run(args, env=env, capture_output=True, text=True)
-    for line in r.stdout.splitlines():
-        if line.startswith("METER\t"):
-            _, name, frames, instr, allocs, size = line.split("\t")
-            print(f"{name:34} frames {frames:>5}  instr/frame {int(instr):>11,}  allocs/frame {int(allocs):>6,}  bytes/frame {int(size):>10,}")
+        ctl = WORK / "perf.ctl"
+        for pipe in [ctl, WORK / "perf.ctl.ack"]:
+            pipe.unlink(missing_ok=True)
+            os.mkfifo(pipe)
+        env["DESK_PERF_CTL"] = str(ctl)
+        args = ["perf", "record", "-g", "--no-inherit", "-c", "50000", "-D", "-1", f"--control=fifo:{ctl},{ctl}.ack", "-e", "instructions:u", "-o", o.perf, "--"] + args
+    # Each line as it comes: a case the software GPU is slow at can be stopped with its figures so far.
+    out = WORK / "out.log"
+    with out.open("w") as log:
+        r = subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=log, text=True)
+        for line in r.stdout:
+            if line.startswith("DBG"):
+                print(line.strip(), flush=True)
+            if line.startswith("METER\t"):
+                _, name, frames, instr, allocs, size, total, moving, per, peak, peak_allocs = line.strip().split("\t")
+                print(f"{name:34} frames {frames:>5}  instr/frame {int(instr):>11,}  allocs/frame {int(allocs):>6,}  bytes/frame {int(size):>10,}  "
+                      f"total {int(total):>14,}  moving {moving:>4} @ {int(per):>11,}  dearest {int(peak):>11,} ({peak_allocs} allocs)", flush=True)
+        r.wait()
     if r.returncode:
-        sys.exit(f"exit {r.returncode}\n{(r.stdout + r.stderr)[-3000:]}")
-
+        sys.exit(f"exit {r.returncode}\n{out.read_text()[-3000:]}")
 
 if __name__ == "__main__":
     main()
