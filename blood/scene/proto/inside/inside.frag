@@ -7,7 +7,7 @@
 // they are tinted and moved; the time is its plating, the signals are light under the solder mask, and both throw light
 // on what stands beside them. All places are art pixels, 1080 wide, y down, 30 to the millimetre.
 // own[0]: day, the art's shift down, lean x, lean y. own[1]: seconds, needs you 0..1, the minute's change 0..1 (1 done).
-// own[2]: lamp a, lamp b, where the light pools (art px). own[3..8]: pulses (group, head px, strength, tail px).
+// own[2]: lamp a, lamp b, where the light pools (art px). own[3..15]: the signals, as frame.blood says.
 layout(location = 0) out vec4 colour;
 
 const vec2 ATLAS = vec2(2160.0, 3280.0);
@@ -20,6 +20,9 @@ const vec3 LUMA = vec3(0.2126, 0.7152, 0.0722);
 const vec2 LED = vec2(800.0, 966.0);
 const vec3 LENS[2] = vec3[](vec3(150.0, 236.0, 72.0), vec3(322.0, 238.0, 42.0));
 const vec2 GLYPH_CELL = vec2(108.0, 153.0);
+const float RISE = 10.0; // art px a part moves for each mm it stands, at full lean
+const vec4 SOC = vec4(500.0, 918.0, 770.0, 1188.0);
+const vec4 CODEC = vec4(390.0, 380.0, 520.0, 492.0);
 
 int DAY;
 
@@ -51,9 +54,10 @@ vec3 lit(vec3 baked3, vec2 p) {
              + vec3(1.0, 0.70, 0.42) * l.g * f.own[2].x * (0.10 + 2.6 * pool(p, at, vec2(520.0, 640.0)))
              + vec3(0.66, 0.78, 1.0) * l.b * f.own[2].y * (0.02 + 0.55 * pool(p, vec2(1180.0, 1060.0) - (at - 400.0) * 0.6, vec2(520.0, 520.0)));
     }
-    return vec3(0.90, 0.94, 1.0) * l.r * (0.45 + 0.55 * pool(p, at + vec2(100.0, 250.0), vec2(800.0, 950.0)))
-         + vec3(1.0, 0.76, 0.48) * l.g * f.own[2].x * (0.15 + 1.1 * pool(p, at, vec2(520.0, 620.0)))
-         + vec3(0.82, 0.89, 1.0) * l.b * f.own[2].y * (0.2 + 0.8 * pool(p, vec2(1100.0, 700.0), vec2(700.0, 900.0)));
+    // by day: the room, the window's cool light from the left, a little warm off the bench
+    return vec3(0.88, 0.93, 1.0) * l.r * 0.40
+         + vec3(0.76, 0.87, 1.0) * l.g * f.own[2].x * (0.10 + 1.0 * pool(p, vec2(60.0, at.y), vec2(560.0, 900.0)))
+         + vec3(1.0, 0.86, 0.66) * l.b * f.own[2].y * 0.22;
 }
 
 float hash(vec2 p) {
@@ -110,7 +114,31 @@ vec2 plating(vec2 p) {
     return best;
 }
 
+// Gold plate 0.1 mm proud of the mask: a rounded edge, a fine grain, and the lamp's soft image in it, which slides
+// as the view leans. `light` is what reaches it (the bake, so neighbours still shade it).
+vec3 plate(vec2 q, float d, vec2 outward, vec2 lean, float light) {
+    float tilt = 1.25 * pow(1.0 - clamp(d / 6.0, 0.0, 1.0), 1.4);
+    vec2 grain = vec2(noise2(q * 0.6), noise2(q * 0.6 + 31.0)) - 0.5;
+    vec3 n = normalize(vec3(outward * sin(tilt) + grain * 0.035, cos(tilt)));
+    vec3 r = vec3(2.0 * n.z * n.xy, 2.0 * n.z * n.z - 1.0);
+    // where on the room this part of the plate looks: across the board, turned by its slope and by the lean
+    float u = dot((q - vec2(540.0, 720.0)) / 640.0 + r.xy * 0.9 - lean * 0.75, vec2(0.46, 0.89));
+    float env = 0.20 + 0.95 * exp(-pow((u + 0.30) / 0.30, 2.0)) + 0.50 * exp(-pow((u - 0.48) / 0.15, 2.0));
+    vec3 lamp = normalize(vec3(-0.55, -0.65, 0.52));
+    float key = pow(max(dot(r, lamp), 0.0), 12.0);
+    vec3 gold = mix(vec3(0.80, 0.36, 0.055), vec3(1.0, 0.68, 0.27), smoothstep(0.15, 0.85, env));
+    vec3 c = gold * env * 0.92 + vec3(1.0, 0.90, 0.68) * (max(env - 0.82, 0.0) * 1.0 + key * 1.3);
+    float hair = max(scratch(q, 0.45, 19.0), scratch(q, -1.05, 31.0));
+    c *= (0.975 + 0.05 * noise2(q * 0.9)) * (1.0 + 0.16 * hair);
+    // the side of the edge that looks away from the lamp goes dark amber
+    c *= 1.0 - 0.7 * sin(tilt) * max(-dot(outward, normalize(lamp.xy)), 0.0);
+    return c * light;
+}
+
 // ---- signals
+
+const vec3 AMBER = vec3(1.0, 0.50, 0.14);
+const vec3 WARM = vec3(1.0, 0.86, 0.60);
 
 vec2 route_at(int g, float s) {
     for (int i = ROUTE_FIRST[g]; i < ROUTE_FIRST[g + 1] - 1; i++) {
@@ -121,7 +149,73 @@ vec2 route_at(int g, float s) {
     return ROUTE[ROUTE_FIRST[g + 1] - 1];
 }
 
-const vec3 SIGNAL = vec3(1.0, 0.60, 0.22);
+float box_in(vec2 p, vec4 box) { // distance inside a box, below zero outside
+    vec2 d = min(p - box.xy, box.zw - p);
+    return min(d.x, d.y);
+}
+
+// What the signals give at a texel: xyz the light under the mask (seen through it along the run), and what it throws
+// on whatever stands there.
+void signals(vec2 q, vec2 p, vec3 albedo, vec3 n, float height, inout vec3 c) {
+    vec4 way = texelFetch(baked, ivec2(vec2(1080.0, 1440.0) + clamp(texel(q), vec2(0.0), ART - 1.0)), 0);
+    int group = int(way.r * 255.0 + 0.5) - 1;
+    float along = floor(way.g * 255.0 + 0.5) * 256.0 + floor(way.b * 255.0 + 0.5);
+    float off = way.a * 255.0 / 8.0; // texels from the run's middle
+    // under a part the light is hidden
+    float open = 1.0 - smoothstep(0.20, 0.45, height / 30.0);
+    float core = smoothstep(3.4, 1.6, off) * open;
+    float soft = exp(-off * off / 90.0) * open;
+    float gold = smoothstep(0.04, 0.30, albedo.r - albedo.b);
+    float amber = 0.0, hot = 0.0;
+    vec3 spill = vec3(0.0);
+    for (int i = 5; i < 16; i++) {
+        vec4 pulse = f.own[i];
+        if (pulse.z <= 0.0) continue;
+        int g = int(pulse.x);
+        float long_ = ROUTE_LONG[g], head = pulse.y * long_, back = pulse.w < 0.0 ? -1.0 : 1.0, tail = abs(pulse.w);
+        if (g == group) {
+            float behind = (head - along) * back;
+            float run = behind >= 0.0 ? exp(-behind / tail) : exp(behind / 7.0);
+            amber += pulse.z * run;
+            hot += pulse.z * exp(-behind * behind / 420.0);
+        }
+        // it starts at one pad and ends at another: each flares as it leaves and as it arrives
+        float left = back > 0.0 ? head : long_ - head, gone = left - long_;
+        vec2 ends[2] = vec2[](route_at(g, back > 0.0 ? 0.0 : long_), route_at(g, back > 0.0 ? long_ : 0.0));
+        float flare[2] = float[](left > -20.0 ? exp(-max(left, 0.0) / 60.0) : 0.0, gone > -15.0 ? exp(-max(gone, 0.0) / 120.0) : 0.0);
+        for (int e = 0; e < 2; e++) {
+            float d2 = dot(p - ends[e], p - ends[e]);
+            if (flare[e] > 0.01 && d2 < 3600.0) spill += AMBER * pulse.z * flare[e] * open * (exp(-d2 / 110.0) * (0.25 + gold) + 0.06 * exp(-d2 / 700.0));
+        }
+        if (left < 0.0 || gone > 30.0) continue;
+        vec2 at = route_at(g, clamp(head - 6.0 * back, 0.0, long_));
+        vec3 to = vec3(at - p, 14.0 - height);
+        float far = dot(to, to);
+        if (far > 150.0 * 150.0) continue;
+        float facing = max(dot(n, to * inversesqrt(far)), 0.0);
+        float near = pulse.z * (1.0 - smoothstep(90.0, 150.0, sqrt(far)));
+        spill += AMBER * near * (facing / (1.0 + far / 260.0) * (albedo * 3.2 + 0.02) + gold * albedo * 2.2 * exp(-far / 2500.0));
+    }
+    // the supply: a slow stream of soft swells from the foot to the battery's connector; low, a faint steady glow
+    if (group == 4) {
+        float swell = pow(0.5 + 0.5 * cos((along - f.own[3].y) * 0.035), 4.0);
+        amber += f.own[3].x * (0.22 + 0.95 * swell) + f.own[3].z * 0.26;
+        hot += f.own[3].x * pow(swell, 4.0) * 0.45;
+    }
+    if (group == 5) amber += f.own[4].x * 0.75;
+    c += AMBER * amber * (core * 0.95 + soft * 0.22 + gold * soft * albedo.r * 1.6) + WARM * hot * (core * 1.2 + soft * 0.10);
+    c += spill;
+    // the codec breathes with what plays
+    float chip = box_in(q, CODEC);
+    if (f.own[4].x > 0.0 && chip > -60.0) c += AMBER * f.own[4].x * (0.05 * exp(-chip * chip / 180.0) + 0.012 * exp(-max(-chip, 0.0) / 20.0)) * (0.3 + albedo * 6.0);
+    // the processor's edge pins shimmer while it works
+    float ring = box_in(q, SOC);
+    if (f.own[4].y > 0.0 && ring > -6.0 && ring < 26.0) {
+        float round_ = q.x + q.y * 1.7;
+        float spark = pow(noise2(vec2(round_ / 13.0, f.own[1].x * 3.2)), 3.0);
+        c += mix(AMBER, WARM, spark) * f.own[4].y * spark * (gold * 2.2 + 0.015) * smoothstep(-6.0, 2.0, ring);
+    }
+}
 
 void main() {
     DAY = int(f.own[0].x);
@@ -135,7 +229,19 @@ void main() {
     // what stands higher moves further as the view leans
     vec2 lean = f.own[0].zw;
     vec2 q = p;
-    for (int i = 0; i < 3; i++) q = p - lean * (layer(vec2(1080.0, 0.0), q).r * 4.0) * 7.0;
+    if (dot(lean, lean) > 0.0004) {
+        float h = 2.6, over = 0.0;
+        for (int i = 0; i < 13; i++) {
+            float under = layer(vec2(1080.0, 0.0), p - lean * h * RISE).r * 4.0 - h;
+            if (under >= 0.0) {
+                if (i > 0) h += 0.2 * under / max(under - over, 0.001);
+                break;
+            }
+            over = under;
+            h = max(h - 0.2, 0.0);
+        }
+        q = p - lean * h * RISE;
+    }
     vec4 albedo_at = layer(vec2(0.0), q);
     vec4 geo = layer(vec2(1080.0, 0.0), q);
     vec3 albedo = albedo_at.rgb * albedo_at.rgb;
@@ -147,71 +253,48 @@ void main() {
     chroma = mix(vec3(1.0), chroma, clamp(dot(albedo, LUMA) * 25.0 + 0.25, 0.0, 1.0));
     vec3 c = chroma * lit(layer(vec2(0.0, 1440.0), q).rgb, p);
 
-    // the time: plating flush in the board, its mask opening's edge catching the lamp
-    if (q.y > 572.0 && q.y < 872.0) {
+    // metal that stands up catches a strip of the room, which slides over it as the view leans
+    float bright = dot(albedo, LUMA), mm = height / 30.0;
+    if (mm > 0.25 && bright > 0.10) {
+        float u = dot(p, vec2(0.80, 0.60)) - 620.0 + (lean.x + 0.5 * lean.y) * (420.0 + 160.0 * mm);
+        float strip = exp(-pow(u / 70.0, 2.0)) + 0.6 * exp(-pow((u - 330.0) / 40.0, 2.0));
+        c += vec3(1.0, 0.86, 0.66) * albedo * strip * dot(c, LUMA) / bright * 0.9 * smoothstep(0.10, 0.25, bright);
+    }
+
+    // the time: raised gold plate
+    float kept = 0.0;
+    if (q.y > 572.0 && q.y < 884.0 && mm < 0.5) {
         vec2 ink = plating(q);
         float d = ink.x;
-        if (d > -7.0) {
+        float cover = clamp(d + 0.5, 0.0, 1.0);
+        kept = cover;
+        // its contact shadow, down and to the right of the lamp's side
+        if (cover < 1.0) {
+            float cast_ = plating(q - vec2(4.0, 6.0)).x;
+            c *= 1.0 - (1.0 - cover) * (0.80 * smoothstep(-4.0, 3.0, cast_) + 0.35 * smoothstep(-8.0, 0.0, d));
+        }
+        if (cover > 0.0) {
             vec2 slope = vec2(plating(q + vec2(1.5, 0.0)).x - plating(q - vec2(1.5, 0.0)).x,
                               plating(q + vec2(0.0, 1.5)).x - plating(q - vec2(0.0, 1.5)).x);
             vec2 outward = -slope / max(length(slope), 0.001);
-            float facing = dot(outward, vec2(-0.70, -0.71));
-            vec3 l = lit(textureLod(baked, (vec2(0.0, 2880.0) + texel(q) - vec2(0.0, GOLD_Y0)) / ATLAS, 0.0).rgb, p);
+            vec2 gold_at = vec2(0.0, 2880.0) + texel(q) - vec2(0.0, GOLD_Y0 * 1.0);
+            vec3 l = vec3(0.0);
+            for (int k = 0; k < 4; k++) {
+                vec2 tap = vec2(k < 2 ? -9.0 : 9.0, (k & 1) == 0 ? -9.0 : 9.0);
+                l += textureLod(baked, (gold_at + tap) / ATLAS, 0.0).rgb * 0.25;
+            }
+            float light = clamp(0.42 + dot(lit(l, p), LUMA) * 1.25, 0.0, 1.12);
             float energy = min(ink.y, 1.0);
-            // fine tooling on the plating, so no two places shine alike
-            float grain = fract(sin(dot(floor(q * 0.8), vec2(12.99, 78.23))) * 43758.5);
-            // the room's strip light lies across the plating and slides as the view leans
-            float band = dot(q - f.own[2].zw, vec2(0.45, 0.89)) + 18.0 * noise2(q / 70.0);
-            float sheen = exp(-pow((band - 120.0) / 90.0, 2.0)) + 0.5 * exp(-pow((band - 420.0) / 45.0, 2.0));
-            // handled plating: tarnish in clouds, hair scratches every way, a few deeper ones
-            float cloud = noise2(q / 46.0) * 0.65 + noise2(q / 13.0) * 0.35;
-            float hair = max(scratch(q, 0.45, 19.0), max(scratch(q, -1.05, 31.0), scratch(q, 1.7, 47.0)));
-            vec3 gold = vec3(1.0, 0.555, 0.145) * (l * (0.95 + 0.10 * grain) * (0.80 + 0.55 * sheen) * (0.92 + 0.16 * cloud));
-            // oxide gathers along the mask's edge
-            gold *= 1.15;
-            gold += vec3(1.0, 0.78, 0.42) * l * hair * (0.10 + 0.35 * sheen);
-            gold += vec3(1.0, 0.66, 0.26) * (DAY == 0 ? 0.14 : 0.04) * (0.75 + 0.5 * pool(q, f.own[2].zw + vec2(100.0, 200.0), vec2(600.0, 500.0)));
-            vec3 dead = vec3(1.0, 0.62, 0.36) * l * 0.075;
-            vec3 face = mix(dead, gold, energy) + SIGNAL * max(ink.y - 1.0, 0.0) * 1.3;
-            float cover = clamp(d + 0.5, 0.0, 1.0);
-            // inside: the wall of the mask shades the side the lamp comes over, lights the other
-            face *= 1.0 - 0.55 * smoothstep(5.0, 1.0, d) * max(-facing, 0.0);
-            face += (gold + 0.05) * 0.9 * smoothstep(5.0, 1.5, d) * max(facing, 0.0) * energy;
-            // outside: the mask's own raised lip
-            float lip = smoothstep(-7.0, -2.0, d) * (1.0 - cover);
-            c *= 1.0 - 0.8 * smoothstep(-9.0, -1.0, d) * (1.0 - cover) * max(-facing, 0.0);
-            c += vec3(0.012, 0.009, 0.006) * lip * max(facing, 0.0);
-            c = mix(c, face, cover * step(height, 3.0));
+            vec3 face = plate(q, d, outward, lean, light) * (DAY == 0 ? 0.62 : 0.55);
+            face = mix(vec3(0.010, 0.006, 0.003), face, energy) + AMBER * max(ink.y - 1.0, 0.0) * 1.3;
+            c = mix(c, face, cover);
         }
     }
 
     // signals: light under the mask where the pulse is, and the light it throws on what stands beside it
-    vec4 way = texelFetch(baked, ivec2(vec2(1080.0, 1440.0) + clamp(texel(q), vec2(0.0), ART - 1.0)), 0);
-    int group = int(way.r * 255.0 + 0.5) - 1;
-    float along = floor(way.g * 255.0 + 0.5) * 256.0 + floor(way.b * 255.0 + 0.5);
-    float cover = layer(vec2(1080.0, 1440.0), q).a;
-    vec3 spill = vec3(0.0);
-    float under = 0.0;
-    for (int i = 3; i < 9; i++) {
-        vec4 pulse = f.own[i];
-        if (pulse.z <= 0.0) continue;
-        int g = int(pulse.x);
-        if (g == group) {
-            float behind = pulse.y - along;
-            under += pulse.z * (behind >= 0.0 ? exp(-behind / pulse.w) : exp(behind / 5.0));
-        }
-        float long_ = ROUTE_LONG[g];
-        if (pulse.y > long_ + 40.0) continue;
-        vec2 head = route_at(g, min(pulse.y - 8.0, long_));
-        vec3 to = vec3(head - p, 9.0 - height);
-        float far = dot(to, to);
-        if (far > 140.0 * 140.0) continue;
-        float facing = max(dot(n, to * inversesqrt(far)), 0.0);
-        spill += SIGNAL * pulse.z * facing / (1.0 + far / 160.0) * (1.0 - smoothstep(90.0, 140.0, sqrt(far)));
-    }
-    float open = step(height, 2.5);
-    c += SIGNAL * under * cover * 0.85 + vec3(1.0, 0.85, 0.6) * max(under - 0.55, 0.0) * cover * 1.1;
-    c += spill * (albedo * 3.0 + 0.012);
+    vec3 before = c;
+    signals(q, p, albedo, n, height, c);
+    c = mix(c, before, kept);
 
     if (f.pet.w > 0.0) {
         float tall = f.pet.y * f.screen.y / scale;
@@ -240,7 +323,7 @@ void main() {
         vec2 d = (p - LENS[i].xy) / LENS[i].z;
         float r = length(d);
         if (r >= 1.0) continue;
-        vec2 slide = lean * 0.45;
+        vec2 slide = lean * 0.7;
         // a curved front element: the lamp's image is a small bent bar, its ghost a dot on the far side
         vec2 a = d - vec2(-0.40, -0.42) + slide;
         float bar = smoothstep(0.13, 0.08, abs(length(d + slide * 0.6) - 0.66)) *
@@ -253,15 +336,23 @@ void main() {
               + vec3(0.004, 0.012, 0.010) * coat + vec3(0.010, 0.004, 0.014) * smoothstep(0.9, 0.3, r) * (1.0 - coat)) * edge;
     }
 
-    // out into true black: the board's foot and head, its sides; by day the bench runs on
+    // out into true black where the lamp's light ends: further down under the lamp and on what stands up, never level
     float board = geo.a;
-    float fade = 1.0 - smoothstep(988.0, 1130.0, p.y);
+    float edge = 975.0 + 105.0 * pool(vec2(p.x, 0.0), vec2(f.own[2].z + 80.0, 0.0), vec2(380.0, 1.0))
+               + 150.0 * (noise2(p / 170.0) - 0.5) + 60.0 * (noise2(p / 55.0) - 0.5) + height * 0.7;
+    float fade = 1.0 - smoothstep(edge - 140.0, edge + 90.0, p.y);
+    float glint = 1.0 - smoothstep(edge + 30.0, edge + 180.0, p.y);
+    fade = mix(fade, glint, 0.30 * smoothstep(0.10, 0.45, dot(c, LUMA)));
     if (DAY == 0) {
-        // one lamp: the light dies away toward the right and the foot (the plating, drawn above, keeps more)
+        // one lamp: the light dies away toward the right (the plating keeps more)
         vec2 far = (p - WIN) / (ART / ZOOM);
         float die = smoothstep(0.80, 1.90, far.x + far.y);
-        float kept = q.y > 572.0 && q.y < 872.0 ? clamp(plating(q).x + 0.5, 0.0, 1.0) : 0.0;
         fade *= board * (1.0 - die * (0.72 - 0.5 * kept));
+    } else if (board < 1.0) {
+        // the watchmaker's bench the board lies on: oiled walnut, the window from the left
+        float ray = noise2(vec2(p.x / 90.0 + 2.0 * noise2(p / 260.0), p.y / 5.0));
+        vec3 wood = vec3(0.060, 0.032, 0.016) * (0.55 + 0.8 * ray) * (1.4 - p.x / 1100.0);
+        c = mix(wood, c, board);
     }
     c *= fade;
     vec3 shown = tone(c * (DAY == 0 ? 1.45 : 1.35));

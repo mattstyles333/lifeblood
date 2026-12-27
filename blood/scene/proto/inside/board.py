@@ -21,6 +21,22 @@ GOLD_ROWS = (580, 980)  # texture rows the plating's light is kept for
 # Live things, art px. The shader and the stage know the same numbers (pack.py writes them out).
 LENSES = [(150, 236, 72), (322, 238, 42)]  # x, y, radius of the glass
 LED = (800, 966)
+# The long runs light travels, start to end, in the order the shader and frame.blood number them (GROUPS in pack.py).
+# None enters a figure's cell: they go above the time, under it, or through the gaps between figures and the colon.
+ROUTES = {
+    # a message: the antenna's clip, down the right, over the time, down beside the colon, into the processor
+    'antenna': [(930, 134), (930, 152), (914, 168), (914, 336), (934, 356), (934, 414), (914, 434), (914, 546),
+                (890, 570), (600, 570), (575, 595), (575, 918)],
+    # processor <-> memory, one run for each working agent
+    'mem1': [(528, 920), (528, 900), (512, 884), (204, 884), (188, 900), (188, 990), (210, 1012)],
+    'mem2': [(552, 920), (552, 882), (538, 868), (324, 868), (309, 853), (309, 556), (291, 538)],
+    'mem3': [(720, 920), (720, 890), (736, 874), (756, 874), (771, 859), (771, 590), (771, 556), (740, 526)],
+    # the supply: up out of the dark at the foot to the battery's connector
+    'power': [(448, 1215), (448, 960), (448, 872), (464, 856), (490, 856), (506, 840), (506, 560), (536, 530),
+              (562, 502)],
+    # the audio codec and what it drives, round the left
+    'audio': [(424, 492), (424, 536), (404, 556), (122, 556), (104, 574), (104, 880), (140, 916), (208, 950)],
+}
 PET_STANDS = (955, 1072)
 
 
@@ -167,14 +183,14 @@ def material(name, colour, rough, metallic=0.0, bump=None, vary=0.0, mottle=0.0,
 
 def materials():
     return {
-        'mask': material('mask', (0.0045, 0.0047, 0.0050), 0.36, bump=(14, 0.010), vary=0.10, mottle=0.25, smear=0.22),
+        'mask': material('mask', (0.0045, 0.0047, 0.0050), 0.36, bump=(14, 0.008), vary=0.03, mottle=0.04, smear=0.05),
         'trace': material('trace', (0.125, 0.074, 0.024), 0.24, metallic=0.6, bump=(14, 0.006), vary=0.08,
                           mottle=0.2, smear=0.2),
         'edge': material('edge', (0.10, 0.075, 0.032), 0.55, bump=(9, 0.03), mottle=0.4),
         'gold': material('gold', (0.66, 0.42, 0.15), 0.33, metallic=1, bump=(22, 0.006), vary=0.12, mottle=0.12,
                          smear=0.3),
-        'enig': material('enig', (0.80, 0.52, 0.17), 0.33, metallic=1, bump=(34, 0.003), vary=0.07, mottle=0.04,
-                         smear=0.12),
+        'enig': material('enig', (0.80, 0.52, 0.17), 0.38, metallic=1),
+        'run': material('run', (0.20, 0.115, 0.034), 0.22, metallic=0.7, bump=(14, 0.004)),
         'tin': material('tin', (0.56, 0.55, 0.52), 0.24, metallic=1, bump=(5, 0.02), vary=0.2),
         'term': material('term', (0.50, 0.47, 0.42), 0.36, metallic=1, bump=(18, 0.008), vary=0.15),
         'mlcc': material('mlcc', (0.17, 0.095, 0.042), 0.42, bump=(20, 0.006), mottle=0.25),
@@ -195,8 +211,8 @@ def materials():
         'ivory': material('ivory', (0.36, 0.31, 0.22), 0.44, bump=(12, 0.006)),
         'glass': material('glass', (0.0025, 0.004, 0.0045), 0.015),
         'iris': material('iris', (0.010, 0.040, 0.032), 0.08, metallic=1),
-        'kapton': material('kapton', (0.16, 0.045, 0.005), 0.20, bump=(4, 0.015), mottle=0.2, coat=0.6),
-        'kline': material('kline', (0.34, 0.16, 0.030), 0.34, metallic=0.8, bump=(14, 0.006)),
+        'kapton': material('kapton', (0.075, 0.022, 0.004), 0.20, bump=(4, 0.015), mottle=0.2, coat=0.6),
+        'kline': material('kline', (0.17, 0.085, 0.020), 0.34, metallic=0.8, bump=(14, 0.006)),
         'led': material('led', (0.55, 0.50, 0.40), 0.18),
         'ledlens': material('ledlens', (0.11, 0.085, 0.055), 0.06),
         'lint': material('lint', (0.22, 0.20, 0.17), 0.8),
@@ -418,12 +434,12 @@ class Board:
             return False
         return all(x1 <= a or x0 >= c or y1 <= b or y0 >= d for a, b, c, d in self.taken)
 
-    def trace(self, pts, width, m, group=None, via=True, z=0.012):
+    def trace(self, pts, width, m, group=None, via=True, z=0.012, mat='trace'):
         if not all(on_board(*p, 2) for p in pts):
             return
         pts3 = [(*mm(*p), 0) for p in pts]
         self.laid = getattr(self, 'laid', 0) + 1
-        ribbon(pts3, width / PX, z + 0.010 + (self.laid % 17) * 0.00035, m['trace'], 0.024)
+        ribbon(pts3, width / PX, z + 0.010 + (self.laid % 17) * 0.00035, m[mat], 0.024)
         if group is not None:
             self.signals.append((group, pts))
         if via:
@@ -802,50 +818,51 @@ def build(m=None, gold_time=False):
     b.reserve(*DIGITS)
 
     # ---- traces: they go somewhere
-    # antenna -> processor, down the right edge past the time
-    b.trace(chamfer([(930, 134), (930, 152), (914, 168), (914, 336), (934, 356), (934, 414), (914, 434), (914, 514), (975, 575),
-                     (975, 900), (941, 934), (838, 934), (826, 946), (826, 1000), (806, 1020), (776, 1020)], 16),
-            4.4, m, 'antenna', z=0.014)
-    for d in (-12, 12):  # its ground guards, stitched with vias
-        guard = offset(chamfer([(914, 180), (914, 336), (934, 356), (934, 414), (914, 434), (914, 514), (975, 575),
-                                (975, 900), (941, 934), (846, 934)], 16), d)
-        b.trace(guard, 2.6, m)
-        for a, c in zip(guard, guard[1:]):
-            n = int(math.dist(a, c) // 24)
-            for k in range(1, n):
-                disc(a[0] + (c[0] - a[0]) * k / n, a[1] + (c[1] - a[1]) * k / n, 4.0, m['trace'], 0.024, hole=1.7)
-    # processor <-> memory: a matched bus
+    for name, way in ROUTES.items():
+        path = chamfer(way, 10)
+        b.trace(path, 5.2, m, name, z=0.016, mat='run')
+        # test points along the run and a pad at each end: what a passing pulse lights
+        for k, (a, c) in enumerate(zip(path, path[1:])):
+            length = math.dist(a, c)
+            if length < 2:
+                continue
+            ux, uy = (c[0] - a[0]) / length, (c[1] - a[1]) / length
+            for i in range(int(length // 110)):
+                t = 70 + 110 * i
+                side = 9 if (k + i) % 2 else -9
+                disc(a[0] + ux * t - uy * side, a[1] + uy * t + ux * side, 3.6, m['gold'], 0.02)
+            for t in np.arange(0, length + 8, 8):
+                x, y = a[0] + ux * min(t, length), a[1] + uy * min(t, length)
+                b.reserve(x - 8, y - 8, x + 8, y + 8)
+        for x, y in (way[0], way[-1]):
+            disc(x, y, 9, m['gold'], 0.024, hole=2.5)
+    # processor <-> memory: a matched bus, the quiet one
     for k in range(12):
         y = 946 + k * 12.0
         teeth = 2 + (k % 3)
-        b.trace(meander((394, y), (492, y), 3.6, 16, teeth), 2.7, m, 'memory' if k % 2 == 0 else None, via=False)
+        b.trace(meander((394, y), (438, y), 3.6, 10, teeth), 2.7, m, via=False)
+        b.trace([(458, y), (492, y)], 2.7, m, via=False)
     # battery connector -> processor: wide power copper
     for k, x in enumerate((470, 512, 556)):
-        b.trace(chamfer([(x, 1232), (x, 1214), (x + 40, 1196), (x + 40, 1186)], 10), 11 - k * 2, m, 'power', via=False)
-    # processor -> the time: a feed to a via under each figure, and up to the connector above
+        b.trace(chamfer([(x, 1232), (x, 1214), (x + 40, 1196), (x + 40, 1186)], 10), 11 - k * 2, m, via=False)
+    # under each figure, the via its minute's energy comes up through
     for i, x in enumerate((211, 407, 674, 869)):
-        sx, y = 540 + (i - 1.5) * 44, (900, 882, 882, 900)[i]
-        way = [(sx, 912), (sx, y), (x, y), (x, 866)]
-        b.trace(chamfer(way, 9), 4.2, m, 'feed%d' % i)
+        b.trace([(x, 912), (x, 856)], 4.2, m, 'feed%d' % i)
     # buses that cross the board
-    b.bus([(214, 330), (214, 354), (364, 354), (364, 520), (334, 550), (334, 564)], 7, 9, 3.0, m)
-    b.bus([(456, 436), (436, 436), (436, 512), (470, 546), (470, 562)], 6, 8, 2.8, m)
-    b.bus([(670, 500), (650, 500), (650, 600), (676, 566), (676, 576)], 8, 8, 2.8, m)
-    b.bus([(760, 444), (760, 456), (842, 456), (874, 488), (874, 562)], 5, 9, 3.0, m)
+    b.bus([(214, 330), (214, 354), (364, 354), (364, 520), (340, 544), (340, 548)], 7, 9, 3.0, m)
+    b.bus([(456, 436), (436, 436), (436, 512), (470, 540), (470, 550)], 6, 8, 2.8, m)
+    b.bus([(670, 500), (650, 500), (650, 530), (676, 546), (676, 556)], 8, 8, 2.8, m)
+    b.bus([(760, 444), (760, 456), (842, 456), (874, 488), (874, 550)], 5, 9, 3.0, m)
     b.bus([(560, 312), (560, 356), (610, 406), (610, 470)], 9, 7.5, 2.6, m)
     b.bus([(392, 1150), (430, 1150), (430, 1190), (384, 1236), (384, 1270)], 6, 8.5, 2.8, m)
     b.bus([(784, 1150), (846, 1150), (846, 1230), (690, 1230), (670, 1250)], 5, 9, 3.0, m)
     b.bus([(636, 130), (700, 130), (720, 150), (880, 150), (890, 160)], 4, 9, 3.0, m)
-    # through the gaps between the figures, and up the margin
-    # (they jog as they go, as a routed pair does round what is under it)
-    b.bus([(318, 908), (318, 790), (304, 776), (304, 668), (314, 658), (314, 566)], 2, 8, 3.2, m, c=8.0)
-    b.bus([(766, 908), (766, 700), (778, 688), (778, 626), (770, 618), (770, 566)], 2, 8, 3.2, m, c=8.0)
     # and the little that fits beside the colon and inside the nought
-    for x, y in ((520, 610), (558, 610), (520, 828), (558, 828), (540, 630), (540, 812)):
+    for x, y in ((540, 614), (540, 828)):
         chips.put(x, y, '0201', 'cap' if y < 720 else 'res', math.pi / 2)
     for x, y in ((660, 700), (690, 700), (660, 716), (690, 716), (660, 742), (690, 742), (505, 720), (575, 720)):
         disc(x, y, 4.6, m['gold'], 0.016, hole=1.8)
-    b.bus([(104, 480), (104, 880), (140, 916)], 3, 9, 3.4, m)
+    b.bus([(92, 480), (92, 884), (130, 922)], 1, 9, 3.4, m)
     for _ in range(90):  # short runs from pads to vias
         x, y = b.rng.uniform(40, 1040), b.rng.uniform(70, 1330)
         if 575 < y < 868 or not on_board(x, y, 90):

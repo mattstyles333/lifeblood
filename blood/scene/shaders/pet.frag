@@ -112,6 +112,9 @@ void main() {
             // Gimbal's pool of light; Oxide gives none.
             back = ink.rgb * exp(-dot(p * vec2(1.2, 2.0), p * vec2(1.2, 2.0)));
             if (ink.w < 1.5) dark *= 0.6;
+        } else if (scene == 8) {
+            // Inside (kind 8): red is the board's needs-you colour, so only a plain shadow and a faint warm bounce.
+            back = vec3(0.010, 0.006, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         } else {
             back = vec3(0.07, 0.003, 0.002) * exp(-dot(p * vec2(1.3, 2.1), p * vec2(1.3, 2.1))) * (1.0 - 0.7 * f.scene.y);
         }
@@ -234,6 +237,7 @@ void main() {
     // Offline: the colour goes out of him, quietly.
     done = mix(done, vec3(dot(done, vec3(0.30, 0.55, 0.15))), 0.6 * dim) * (1.0 - 0.3 * dim);
     float alpha = 1.0;
+    if (mirrored > 0.5 && scene == 8) discard; // Inside's chip is matt: no red likeness under him
     if (mirrored > 0.5) { // the floor's soft, fading likeness of him, over before the page marks
         alpha = 0.42 * exp(at.y * 1.5) * smoothstep(-0.36, -0.06, at.y);
         if (alpha < 0.004) discard;

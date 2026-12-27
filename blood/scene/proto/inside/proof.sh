@@ -13,4 +13,6 @@ python3 -P "$here/pack.py" "$out/bake" "$out/pack"
 python3 -P "$here/proof.py" "$here/../.." "$out/scene" "$out/pack"
 export PATH="$HOME/.local/opt/blood-0.0.23:$PATH" BLOOD_CC="${BLOOD_CC:-$HOME/.local/opt/llvm-20/bin/clang}"
 "$out/scene/tools/shaders.sh" cast
+sh "$out/scene/tools/pet.sh" shaders
 "$out/scene/tools/build.sh" desk
+rm -f "$out/cast.kept"

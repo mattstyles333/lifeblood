@@ -2,7 +2,7 @@
 
     nice -n 10 blender -b --factory-startup -P bake.py -- OUT_DIR [--samples 40] [--only a,b] [--scale 1]
 
-Layers: albedo (the surface's own colour), geo (height, normal x, normal y), seen (which pixels show a signal trace),
+Layers: albedo (the surface's own colour), geo (height, normal x, normal y),
 and for each mode three lights rendered white, so the shader can move and tint them: base (the soft room), a (the lamp
 raking from the upper left), b (from the right). gold_* are the same three with the plating where the time stands.
 Also writes traces.json: the signal traces, in art pixels.
@@ -202,23 +202,13 @@ def main():
     def done(name):
         print('BAKED', name, round(time.time() - begun), flush=True)
 
-    for name in ('albedo', 'geo', 'seen'):
+    for name in ('albedo', 'geo'):
         if not wanted(name):
             continue
         s = scene()
         b = board.build()
         s.world.node_tree.nodes['Background'].inputs['Color'].default_value = (0, 0, 0, 1)
-        if name == 'seen':
-            override('black')
-            white = bpy.data.materials.new('white')
-            white.use_nodes = True
-            nt = white.node_tree
-            e = nt.nodes.new('ShaderNodeEmission')
-            nt.links.new(e.outputs[0], nt.nodes['Material Output'].inputs['Surface'])
-            for _, pts in b.signals:
-                board.ribbon([(*board.mm(*p), 0) for p in pts], 4.6 / board.PX, 0.0135, white)
-        else:
-            override('albedo' if name == 'albedo' else 'geo')
+        override('albedo' if name == 'albedo' else 'geo')
         render(s, name, 24, False)
         done(name)
         with open(os.path.join(OUT, 'traces.json'), 'w') as f:

@@ -20,7 +20,8 @@ W, H = 1080, 1440
 ATLAS_W, ATLAS_H = 2160, 3280
 GOLD_Y0, GOLD_Y1 = 580, 980
 ZOOM, WIN = 1.2, np.array((90, 70), np.float32)  # board.py's
-GROUPS = ['antenna', 'memory', 'power', 'feed0', 'feed1', 'feed2', 'feed3']
+GROUPS = ['antenna', 'mem1', 'mem2', 'mem3', 'power', 'audio', 'feed0', 'feed1', 'feed2', 'feed3']
+REACH = 30  # texels round a run that know it, for the light's soft edge through the mask
 bake, out = Path(sys.argv[1]), Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
 
@@ -53,10 +54,11 @@ def soften(a, y0=0):
 
 
 def signals():
-    """Which trace a pixel belongs to and how far along it: group + 1, then the way from its start in art pixels."""
+    """Which run is nearest a pixel and how far along it: group + 1, the way from its start in art pixels, then the
+    distance to it in eighths of a texel."""
     paths = json.loads((bake / 'traces.json').read_text())
     tex = np.zeros((H, W, 4), np.uint8)
-    best = np.full((H, W), 99.0, np.float32)
+    best = np.full((H, W), float(REACH), np.float32)
     longest = {g: [] for g in GROUPS}
     for group, pts in paths:
         g = GROUPS.index(group)
@@ -68,8 +70,8 @@ def signals():
             length = float(np.hypot(*d))
             if length < 0.01:
                 continue
-            x0, y0 = np.floor(np.minimum(a, b) - 5).astype(int)
-            x1, y1 = np.ceil(np.maximum(a, b) + 5).astype(int)
+            x0, y0 = np.floor(np.minimum(a, b) - REACH).astype(int)
+            x1, y1 = np.ceil(np.maximum(a, b) + REACH).astype(int)
             x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W), min(y1, H)
             yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32) + 0.5
             t = np.clip(((xx - a[0]) * d[0] + (yy - a[1]) * d[1]) / length ** 2, 0, 1)
@@ -82,9 +84,7 @@ def signals():
             cell[near, 1] = (s // 256)[near]
             cell[near, 2] = (s % 256)[near]
             done += length
-    seen = lum(load('seen'))
-    cover = np.clip(3.5 - best, 0, 1)
-    tex[..., 3] = byte(cover * np.clip(seen, 0, 1))
+    tex[..., 3] = byte(np.clip(best * 8 / 255, 0, 1))
     return tex, longest
 
 
@@ -94,7 +94,7 @@ def glsl(longest):
     points, first, lengths = [], [], []
     for g in GROUPS:
         runs = longest[g]
-        way = runs[len(runs) // 2]
+        way = runs[0]
         first.append(len(points))
         points += way
         lengths.append(sum(math.dist(a, b) for a, b in zip(way, way[1:])))
@@ -118,8 +118,7 @@ for mode in ('dark', 'day'):
     tex[:H, :W, :3] = byte(np.sqrt(np.clip(albedo, 0, 1)))
     tex[:H, :W, 3] = byte(load('albedo')[..., 3])
     tex[:H, W:, :3] = byte(geo_rgb)
-    seen = load('seen')
-    tex[:H, W:, 3] = byte(seen[..., 3])  # the board's own cover: by day a bench lies round it
+    tex[:H, W:, 3] = byte(geo[..., 3])  # the board's own cover: by day a bench lies round it
     field = glyphs.field()
     tex[2 * H:2 * H + field.shape[0], W:W + field.shape[1], 0] = field
     for i, part in enumerate(('base', 'a', 'b')):

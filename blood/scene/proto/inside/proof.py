@@ -27,6 +27,15 @@ for name in ('cast_1.vert', 'cast_1.frag'):
 shutil.copy(here / 'inside.frag', shaders / 'cast_0.frag')
 shutil.copy(packed / 'inside_paths.glsl', shaders / 'inside_paths.glsl')
 
+# the pet's floor knows Inside as kind 8; here it stands in Cast's 4
+pet = shaders / 'pet.frag'
+assert pet.read_text().count('scene == 8') == 2
+pet.write_text(pet.read_text().replace('scene == 8', 'scene == 4'))
+
+light = scratch / 'pet_light.blood'
+assert light.read_text().count('kind == 8') == 1
+light.write_text(light.read_text().replace('kind == 8', 'kind == CAST'))
+
 cast = scratch / 'cast.blood'
 swap(cast, 'fn cast_plan(mut p: Plan) {', '/// Nothing to fill', '''fn cast_plan(mut p: Plan) {
     p.samples = 1
