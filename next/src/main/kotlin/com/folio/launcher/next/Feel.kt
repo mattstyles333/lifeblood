@@ -37,8 +37,12 @@ private val MATERIALS = mapOf(
     "strand" to Material(LOW, RISE, Hit(FALL, 0.55f), 0.8f, 90),
     // A clear glass click with a small ring after.
     "cast" to Material(TICK, CLICK, Hit(TICK, 0.3f, 55), 0.9f, 90),
+    // A ratchet: one fine dry click and the pawl dropping right behind it.
+    "clockwork" to Material(TICK, TICK, Hit(TICK, 0.7f, 18), 0.85f, 55),
     // A contact seating: a click and the snap right after it.
     "inside" to Material(TICK, CLICK, Hit(TICK, 0.55f, 12), 0.8f, 70),
+    // Under water: nothing clicks; a low give, and it swells away.
+    "deep" to Material(LOW, LOW, Hit(FALL, 0.45f, 45), 0.7f, 120),
     // Wood: a dead knock in two parts.
     "world" to Material(LOW, CLICK, Hit(LOW, 0.8f, 18), 1f, 80),
     // Very light and sharp.

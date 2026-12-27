@@ -43,6 +43,15 @@ The sun, the stars and the ships are drawn by the code.
 | `moss_01` | the moss | [Poly Haven](https://polyhaven.com/a/moss_01) | CC0 |
 | `bark_willow` | far trunks | [Poly Haven](https://polyhaven.com/a/bark_willow) | CC0 |
 
+## Deep
+
+| Art | Used in | Source | Licence |
+| --- | --- | --- | --- |
+| Dark Rock, 1k colour and OpenGL normal | `host/deep_art.bin` (Deep's ledge), 512 square | https://polyhaven.com/a/dark_rock | CC0, https://polyhaven.com/license |
+
+Deep's oral arms are our own: `tools/deep_bake.py` models and renders them in Blender 5.3, `tools/deep_pack.py` packs
+them with the rock.
+
 ## Vendored code
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file

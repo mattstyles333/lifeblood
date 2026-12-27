@@ -229,6 +229,7 @@ typedef struct StageGpu {
     VkDescriptorSet sets[2]; // for the half pass and for the picture: they differ in the third texture
     Buffer staging;          // the textures, baked and not yet uploaded
     bool ready;              // mesh and textures are made
+    uint32_t set;            // which set of its baked art was loaded: 0 dark, 1 day
     uint32_t idle;           // frames since it was last drawn
     struct Maps *maps;       // Voyage's, still being made
 } StageGpu;
@@ -269,6 +270,7 @@ typedef struct Gpu {
     const char *cache_path;  // the scene's own, or empty
     size_t cache_saved;      // bytes in the file
     bool bedside;              // the screen saver's still: see bedside.blood
+    bool daylight; // the interface says it is day: which set of baked art a stage loads
     bool built;              // a kind has become whole and the file has not been written since
 
     // How long the GPU takes over a frame: two timestamps a slot. No pool where the GPU keeps no time.
@@ -314,6 +316,7 @@ void gpu_image_close(Gpu *gpu, Image *image);
 bool stage_step(Gpu *gpu, uint32_t kind);        // the next pipeline
 bool stage_things(Gpu *gpu, uint32_t kind);      // the next piece of its mesh and textures, until `ready`
 void stage_drop(Gpu *gpu, uint32_t kind);        // lets go of its textures; the GPU must be done with them
+void stage_follow_light(Gpu *gpu);               // drops art loaded for the other of day and dark
 bool voyage_art(uint8_t *rgba, size_t bytes);   // host/art.c
 bool stage_maps_pending(const Gpu *gpu);          // Voyage's maps are still being made
 bool stage_maps_land(Gpu *gpu);                   // and are put on the GPU once they are: the picture has changed
