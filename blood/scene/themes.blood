@@ -115,6 +115,8 @@ fn theme_pace(w: World) -> u32 {
         INSIDE => if w.inside.busy(w.state, w.boards) { 30 } else { 15 }
         // Sand creeps and lanterns walk: nothing moves faster than this shows.
         DESERT => 20
+        // Leaves sway and fireflies drift: nothing moves faster than this shows.
+        JUNGLE => 20
         // Slow water: nothing in it moves faster than this shows.
         DEEP => 20
         _ => 30

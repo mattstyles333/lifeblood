@@ -175,8 +175,9 @@ Blender (`tools/jungle_scene.py`, `jungle_leaf.py`; `tools/jungle_still.py` is t
 the eye if a leaf can cover over 10 % of a figure. One triangle: `shaders/jungle_0.vert` turns the eight near leaves,
 `jungle_0.frag` lays them over the forest. `own`: [0] art shift, art px per screen px, lean x, y; [1] seconds, spare,
 the minute's change, calm; [2] moon, dark look, rain, dimming behind a page; [3] working agents (fireflies).
-Bloody's place on the moss: feet 0.466, height 0.058, across 0.855 of a 1080 x 2340 window (`PET_AT`); the app does not
-say that yet.
+Bloody stands on the moss: the row in `kit/themes.blood` puts them there (`at`), and moves with the clock box, so change
+`clock_top`, `clock_foot` and `pet_feet` together (feet = (1250 + the art's shift) / 2340 on a 1080 x 2340 window). The box
+must stay at least 0.2 of the window high (`SHORTEST` in `home_cast.blood`).
 
 ## Cast time
 
