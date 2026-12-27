@@ -98,7 +98,7 @@ equal-width digits, and draws other hinting; blur under panels is the scene's ow
 `next/src/main/assets/looks/` holds each look's real Home, drawn by `tools/look_stills.sh`. They don't redraw themselves:
 remake them in the same change as anything that alters how a Home looks (a scene or its shaders, the pet's size or
 place, Home's layout, fonts or colours, a new theme), or the picker shows a Home that no longer exists. Name the looks to
-remake only those; `auto.webp` is Cast's picture and is written only when none is named.
+remake only those; "Day and night" shows `cast.webp`.
 
 ## Blood's own files
 
