@@ -19,7 +19,7 @@
 // What the launcher asked for since the last tick. It has its own lock, never held while drawing, so moving a finger
 // never waits for the GPU.
 // The render scale, where the GPU keeps time: each kind has its own. A step down needs both: the GPU takes long, and
-// frames are in fact missed.
+// frames are in fact missed. A step up needs nearly all of a window of fast frames to fit a swipe at the larger scale.
 #define SCALE_MOST 0.75f
 #define SCALE_LEAST 0.5f
 #define SCALE_STEP 0.125f
@@ -28,23 +28,32 @@
 #define MISSED_OF_JUDGED 6u            // and this many of them 1.4 frames or more behind the one before
 #define AWAY_NS 250000000ull           // a longer gap between two pictures is a rest or a cover, not a missed frame
 #define FALLEN 0.81                    // two steps down take at least this off the time (a tenth each), if pixels cost it
-#define ROOMY 600u                     // frames in a row with clear room before a step up
+#define ROOMY 600u                     // frames a step up is judged over, all at 60 a second or faster: a slow pace
+#define ROOMY_SHORT (ROOMY / 20u)      // lets the GPU's clock down. This many of them may lack room
+#define ROOM 0.8                       // of a swipe's budget the larger scale may take
+#define WARM_NS 1000000000ull          // not judged: the first pictures after a rest, a cover or a load,
+#define RISE_NS 250000000ull           // and after a slow pace turns fast, while the clock is still low
 #define SWIPE_NS 8333333.0             // a step up has to fit a swipe, at 120 a second
-#define BLOCKED_NS 300000000000ull     // a step up that failed is not tried again for this long, and twice that next time
+#define BLOCKED_NS 300000000000ull     // two steps down that changed nothing are not tried again for this long, then twice
+#define HELD_NS 600000000000ull        // no step up this long after any step; twice as long each time one has failed
 #define SETTLED_NS 500000000ull        // the targets are made anew only once nothing has moved for this long
 
 typedef struct Govern {
     float scale;                // wanted; 0 while it is the first
-    uint32_t frames, late, missed, roomy;
+    uint32_t frames, late, missed;
+    uint32_t judged, one, most; // of the window for a step up: its frames, those with room for one step and for all
+    uint64_t seen_ns, warm_ns;  // the last picture judged, and none is before `warm_ns`
     uint32_t pace;              // the frame limit the stretch is at
     uint64_t sum_ns;            // of the stretch's frames
     uint64_t blocked_ns, wait_ns;
     // The check on two steps down: what a frame took before the first, at which limit, and since the second.
     uint32_t before_ns, before_pace, since;
     uint64_t since_ns, floor_ns, floor_wait_ns; // no step down before `floor_ns`
-    bool rose;                  // the last step was up
+    bool rose;                  // the last step was up,
+    float from;                 // from this scale,
+    uint64_t rose_ns;           // then
     // What is reported: numbers only.
-    uint32_t rest_ns, move_ns, shown_permille, first_ms, steps;
+    uint32_t rest_ns, move_ns, shown_permille, first_ms, steps, room_permille;
     uint64_t drawn, spent_ns;   // pictures made and GPU time taken, since create
 } Govern;
 
@@ -121,6 +130,12 @@ struct OpagentScene {
 
 // A mutex is not fair: a render thread that ticks back to back could keep the UI thread waiting for ever. So tick stands
 // back while anyone else is waiting.
+atomic_uint scene_hurry; // every scene's: the thread that waits says so before it can ask for the lock
+
+void scene_host_hurry(uint32_t on) {
+    atomic_store(&scene_hurry, on != 0); // a flag, so a "no" whose "yes" never arrived does nothing
+}
+
 static void enter(OpagentScene *s) {
     atomic_fetch_add(&s->callers, 1);
     pthread_mutex_lock(&s->lock);
@@ -570,20 +585,33 @@ static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, bool missed, uint
     const uint32_t took = ns < 1000000000ull ? (uint32_t)ns : 1000000000u;
     *mean = *mean ? (uint32_t)((int64_t)*mean + ((int64_t)took - (int64_t)*mean) / 16) : took;
     g->spent_ns += took;
+    const bool away = !g->seen_ns || now_ns - g->seen_ns >= AWAY_NS;
+    g->seen_ns = now_ns;
+    if (away) g->warm_ns = now_ns + WARM_NS;
     if (!governed(s) || s->world.state.calm || !s->fps) return; // running down to a rest says nothing of the scale
     const float scale = g->scale > 0.0f ? g->scale : SCALE_MOST;
     if (scale != s->scale) return; // a step is waiting for a still moment
     if (g->pace != s->fps) { // a stretch is at one frame limit
+        if (g->pace < 60u && s->fps >= 60u && g->warm_ns < now_ns + RISE_NS) g->warm_ns = now_ns + RISE_NS;
         g->pace = s->fps;
         g->frames = g->late = g->missed = 0;
         g->sum_ns = 0;
     }
+    if (now_ns < g->warm_ns) return;
     g->frames++;
     g->sum_ns += took;
     if (missed) g->missed++;
-    if ((double)took > 0.9e9 / (double)(s->fps ? s->fps : 60)) g->late++;
-    const double more = (double)((scale + SCALE_STEP) / scale);
-    g->roomy = (double)took * more * more < 0.7 * SWIPE_NS ? g->roomy + 1 : 0;
+    if ((double)took > 0.9e9 / (double)s->fps) g->late++;
+    // The window goes on over changes of pace and rests: a swipe is only a second long.
+    if (s->fps >= 60u && scale < SCALE_MOST) {
+        const double one = (double)((scale + SCALE_STEP) / scale), most = (double)(SCALE_MOST / scale);
+        g->judged++;
+        if ((double)took * one * one < ROOM * SWIPE_NS) g->one++;
+        if ((double)took * most * most < ROOM * SWIPE_NS) g->most++;
+    }
+    const bool full = g->judged >= ROOMY;
+    if (full) g->room_permille = g->one * 1000u / g->judged;
+    const bool roomy = full && g->one >= ROOMY - ROOMY_SHORT;
     // Two steps down and a frame takes about as long: it isn't its pixels that cost, so it is sharp again for a good
     // while. Told apart at the frame limit of the first step only: the GPU's clock goes with the pace.
     bool back = false;
@@ -597,26 +625,33 @@ static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, bool missed, uint
     if (back) {
         g->floor_wait_ns = g->floor_wait_ns ? g->floor_wait_ns * 2 : BLOCKED_NS;
         g->floor_ns = now_ns + g->floor_wait_ns;
+        g->blocked_ns = now_ns + HELD_NS;
         g->rose = false;
         g->scale = SCALE_MOST;
     } else if (g->late >= LATE_OF_JUDGED && g->missed >= MISSED_OF_JUDGED && scale > SCALE_LEAST && now_ns >= g->floor_ns) {
-        if (g->rose) {
-            g->wait_ns = g->wait_ns ? g->wait_ns * 2 : BLOCKED_NS;
-            g->blocked_ns = now_ns + g->wait_ns;
-        }
+        const bool failed = g->rose && now_ns - g->rose_ns < HELD_NS; // a later step down is another matter
+        if (failed) g->wait_ns = g->wait_ns ? g->wait_ns * 2 : HELD_NS * 2;
+        g->blocked_ns = now_ns + (g->wait_ns ? g->wait_ns : HELD_NS);
+        // A step up that fails soon goes all the way back, in one change.
+        g->scale = failed ? g->from : scale - SCALE_STEP;
         g->rose = false;
-        g->scale = scale - SCALE_STEP;
-        if (scale >= SCALE_MOST) {
+        g->before_ns = 0;
+        if (scale >= SCALE_MOST && g->scale == scale - SCALE_STEP) {
             g->before_ns = (uint32_t)(g->sum_ns / g->frames);
             g->before_pace = s->fps;
         }
         g->since = 0;
         g->since_ns = 0;
-    } else if (g->roomy >= ROOMY && scale < SCALE_MOST && now_ns >= g->blocked_ns) {
+    } else if (roomy && now_ns >= g->blocked_ns) {
+        // Straight to the sharpest that fits: one change of the picture, not two.
         g->rose = true;
-        g->scale = scale + SCALE_STEP;
+        g->from = scale;
+        g->rose_ns = now_ns;
+        g->scale = g->most >= ROOMY - ROOMY_SHORT ? SCALE_MOST : scale + SCALE_STEP;
+        g->blocked_ns = now_ns + HELD_NS;
         g->before_ns = 0;
     } else {
+        if (full) g->judged = g->one = g->most = 0;
         if (g->frames >= JUDGED) {
             g->frames = g->late = g->missed = 0;
             g->sum_ns = 0;
@@ -624,7 +659,8 @@ static void judge(OpagentScene *s, uint32_t kind, uint64_t ns, bool missed, uint
         return;
     }
     g->steps++;
-    g->frames = g->late = g->missed = g->roomy = 0;
+    g->frames = g->late = g->missed = g->judged = g->one = g->most = 0;
+    g->warm_ns = now_ns + WARM_NS; // the new targets' first pictures
     g->sum_ns = 0;
 }
 
@@ -664,19 +700,18 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     s->gpu.bedside = s->stage.night == STAGE_BEDSIDE;
     s->gpu.daylight = scene_world_stage_night(&s->world) == 0;
     stage_follow_light(&s->gpu);
-    // A stage's textures are made one piece a tick, so that a surface going away never waits for both.
-    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++) {
-        if ((s->world.hand.to != at && s->world.hand.from != at) || s->gpu.stages[at - SCENE_STRAND].ready) continue;
-        if (s->offscreen) break; // a desk picture is made in one tick
-        return stage_things(&s->gpu, at) ? BUILDING : NO_DEVICE;
-    }
-    // And a kind's pipelines one a tick: all of them at once is the longest wait of a first switch.
+    // All the frame lacks is made in this one tick, so that no vsync is waited out between its pieces: the pipelines side
+    // by side, the meshes and art beside them. A surface going away waits for this tick, as it did for its longest piece.
     const uint32_t need[] = { s->world.hand.to, s->world.hand.from,
         s->panel_count || s->world.hand.from != SCENE_NONE ? SCENE_KINDS : SCENE_NONE }; // the last is FLAT
-    for (uint32_t i = 0; i < 3 && !s->offscreen; i++) {
-        if (need[i] > SCENE_KINDS || s->gpu.passes[need[i]].whole) continue;
-        return gpu_pass_step(&s->gpu, need[i]) ? BUILDING : NO_DEVICE;
-    }
+    s->gpu.now_ns = now_ns;
+    for (uint32_t i = 0; i < 2; i++)
+        if (need[i] >= SCENE_STRAND && need[i] < SCENE_KINDS) s->gpu.stages[need[i] - SCENE_STRAND].used_ns = now_ns;
+    if (!gpu_passes(&s->gpu, need, 3)) return NO_DEVICE;
+    // Stopped part way: the rest next time.
+    if (gpu_hurried(&s->gpu)) return BUILDING;
+    for (uint32_t i = 0; i < 3; i++)
+        if (need[i] <= SCENE_KINDS && !s->gpu.passes[need[i]].whole) return BUILDING;
     // Under a full panel nothing of the scene is seen: once the picture under it is finished and nothing but the hand
     // has changed for a while, it stays as it is. World time stands meanwhile and goes on from there.
     if (s->news) {
@@ -817,7 +852,10 @@ OpagentScene *scene_host_create(uint32_t seed, float start) {
 
 // Lets go of the window. The GPU has finished with it when this returns.
 static void leave_window(OpagentScene *s) {
-    if (s->gpu.device) targets_close(&s->gpu, false);
+    if (s->gpu.device) {
+        targets_close(&s->gpu, false); // leaves the GPU idle
+        stage_drop_unused(&s->gpu, s->world.hand.to, 0, 0); // hidden: only what brings this look back fast stays
+    }
     if (s->window) hold_window(s->window, false);
     s->window = NULL;
     s->fits = false;
@@ -1133,7 +1171,9 @@ uint32_t scene_host_tick(OpagentScene *s, uint64_t now_ns) {
 
 // One number about one kind, for the smoothness report: 0 GPU µs at rest, 1 the same while moving, 2 render scale in
 // thousandths, 3 ms to the first picture, 4 how often the scale stepped, 5 pictures made, 6 GPU ms spent on them. 7 is
-// the frames a second the look on show needs, whatever `kind`. 0 for what has not been seen.
+// the frames a second the look on show needs, whatever `kind`. Why a scale below the most stays: 8 the share in
+// thousandths of the last whole window that had room for a step up, 9 frames in the window now, 10 seconds before a step
+// up is allowed. 0 for what has not been seen.
 uint64_t scene_host_figure(OpagentScene *s, uint32_t kind, uint32_t which) {
     if (s == NULL || kind >= SCENE_KINDS) return 0;
     enter(s);
@@ -1145,7 +1185,9 @@ uint64_t scene_host_figure(OpagentScene *s, uint32_t kind, uint32_t which) {
         answer = scene_world_pace(&s->world);
         // The pet breathes and blinks on any look: too slow and it shows. Asleep he hardly moves.
         if (s->has_pet && s->pet.shown && s->pet.state != 1u && answer < 20) answer = 20;
-    }
+    } else if (which == 8) answer = g->room_permille;
+    else if (which == 9) answer = g->judged;
+    else if (which == 10) answer = g->blocked_ns > g->seen_ns ? (g->blocked_ns - g->seen_ns) / 1000000000ull : 0;
     pthread_mutex_unlock(&s->lock);
     return answer;
 }

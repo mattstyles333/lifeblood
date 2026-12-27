@@ -1,5 +1,6 @@
 // What only Strand, Cast and World need: their mesh and textures, pipelines made from the kind's plan, and the earlier
 // pass at half size. Nothing here knows one of the three from another; the kind's own Blood and shaders say what it is.
+#define _GNU_SOURCE // pthread_setname_np
 #include "gpu.h"
 
 #include <math.h>
@@ -31,11 +32,13 @@ typedef struct StageShader {
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "filings_spv.h"
+#include "hive_spv.h"
 #include "deep_spv.h"
 #include "candles_spv.h"
 #include "digits_nixie.h"
 #include "ice_spv.h"
 #include "nixie_spv.h"
+#include "city_spv.h"
 #include "inside_spv.h"
 #include "strand_spv.h"
 #include "voyage_spv.h"
@@ -74,6 +77,9 @@ static const uint8_t CANDLES_ART[] = {
 static const uint8_t NIXIE_ART[] = {
 #embed "nixie_art.bin"
 };
+static const uint8_t CITY_ART[] = {
+#embed "city_art.bin"
+};
 static const uint8_t JUNGLE_ART[] = {
 #embed "jungle_art.bin"
 };
@@ -85,6 +91,9 @@ static const uint8_t SHORE_ART[] = {
 };
 static const uint8_t FILINGS_ART[] = {
 #embed "filings_art.bin"
+};
+static const uint8_t HIVE_ART[] = {
+#embed "hive_art.bin"
 };
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
@@ -119,6 +128,8 @@ static const struct {
     BAKED(SCENE_NIXIE, SHADERS_NIXIE, NIXIE, NIXIE_ART),
     // Candles' figures are candles, in its picture.
     BAKED(SCENE_CANDLES, SHADERS_CANDLES, CAST, CANDLES_ART),
+    // City's figures are its own districts, in its picture.
+    BAKED(SCENE_CITY, SHADERS_CITY, CAST, CITY_ART),
     BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
     // Desert's figures are its own stones, in its picture.
     BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
@@ -130,6 +141,8 @@ static const struct {
     BAKED(SCENE_WEB, SHADERS_WEB, CAST, WEB_ART),
     // Filings' figures are its own, grain by grain, in its picture.
     BAKED(SCENE_FILINGS, SHADERS_FILINGS, CAST, FILINGS_ART),
+    // Honeycomb's figures are its own cells of honey, in its picture.
+    BAKED(SCENE_HIVE, SHADERS_HIVE, CAST, HIVE_ART),
 };
 
 // What the three share: the layout of their textures, and the pool of their sets.
@@ -256,6 +269,7 @@ static bool maps_fill(uint8_t *rgba, size_t bytes) {
 
 static void *maps_make(void *arg) {
     Maps *m = arg;
+    pthread_setname_np(pthread_self(), "scene-maps");
     memset(m->rgba, 0, m->bytes);
     maps_fill(m->rgba, m->bytes);
     atomic_store(&m->done, true);
@@ -374,7 +388,7 @@ static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_
 
 // The first piece: the mesh, and the digits and the baked texture in memory the GPU can copy from. That memory is only
 // written: on a phone it is slow to read.
-static bool stage_bake(Gpu *g, uint32_t kind) {
+static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!open_layouts(g) || !scene_world_stage_plan(kind, &s->plan)) return false;
     const StagePlan *plan = &s->plan;
@@ -391,21 +405,29 @@ static bool stage_bake(Gpu *g, uint32_t kind) {
     VkDeviceSize offsets[2];
     stage_extents(kind, plan, extents, offsets);
     const VkDeviceSize baked = (VkDeviceSize)extents[1].width * extents[1].height * 4;
-    if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
+    if (!s->staging.buffer) {
+        s->strips = 0;
+        if (!gpu_buffer(g, offsets[1] + baked, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &s->staging)) return false;
+    }
     uint8_t *to = s->staging.mapped;
-    if (!digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to, extents[0].width,
-            extents[0].height))
+    if (!s->strips && !digits_load(KINDS[kind - SCENE_STRAND].digits, KINDS[kind - SCENE_STRAND].digits_size, to,
+            extents[0].width, extents[0].height))
         return false;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
     if (KINDS[kind - SCENE_STRAND].art) { // its strips cover the picture, under the rows the kind fills itself
         s->set = g->daylight;
-        if (top > plan->tex_h || !baked_load(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, s->set,
-                to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top))
+        bool whole = false;
+        if (top > plan->tex_h || !baked_load_part(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
+                s->set, to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top, &s->strips,
+                yields && !g->offscreen ? &scene_hurry : NULL, &whole))
             return false;
+        if (!whole) return true; // stopped: goes on from here
+        s->baked_whole = true;
         if (!top) return true;
         memset(to + offsets[1], 0, (size_t)top * plan->tex_w * 4);
         return scene_world_stage_bake(kind, g->seed, to + offsets[1], baked);
     }
+    s->baked_whole = true; // all below is one piece
     memset(to + offsets[1], 0, baked);
     if (!plan->tex_w || maps_late(g, kind)) return true;
     return kind == SCENE_VOYAGE ? maps_fill(to + offsets[1], baked)
@@ -425,6 +447,8 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
     const Image *const images[2] = { &s->digits, &s->baked };
     ok = ok && upload(g, &s->staging, 2, images, extents, offsets);
     gpu_buffer_close(g, &s->staging);
+    s->baked_whole = false;
+    s->strips = 0;
     if (!ok) return false;
     if (!s->sets[0]) { // the sets outlive the textures, which can be dropped and made again
         const VkDescriptorSetLayout layouts[2] = { g->stage_layout, g->stage_layout };
@@ -444,11 +468,11 @@ static bool stage_upload(Gpu *g, uint32_t kind) {
     return true;
 }
 
-bool stage_things(Gpu *g, uint32_t kind) {
+bool stage_things(Gpu *g, uint32_t kind, bool yields) {
     if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     const StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (s->ready) return true;
-    return s->staging.buffer ? stage_upload(g, kind) : stage_bake(g, kind);
+    return s->baked_whole ? stage_upload(g, kind) : stage_bake(g, kind, yields);
 }
 
 void stage_drop(Gpu *g, uint32_t kind) {
@@ -460,7 +484,24 @@ void stage_drop(Gpu *g, uint32_t kind) {
     gpu_image_close(g, &s->seat);
     maps_release(s->maps);
     s->maps = NULL;
-    s->ready = false;
+    s->ready = s->baked_whole = false;
+    s->strips = 0;
+}
+
+// Art that was packed off the phone comes back when asked, so only the kind on show keeps it, and for a while the one left
+// last, so that going back to it waits for nothing. Voyage's maps take far longer and stay. The GPU must be done with what
+// goes: `idle` is at least SLOTS, or the device is idle.
+void stage_drop_unused(Gpu *g, uint32_t kind, uint32_t idle, uint64_t keep_ns) {
+    uint32_t left = 0; // the one left last
+    uint64_t last = 0;
+    for (uint32_t at = SCENE_STRAND; keep_ns && at < SCENE_KINDS; at++) {
+        const StageGpu *s = &g->stages[at - SCENE_STRAND];
+        if (at != kind && KINDS[at - SCENE_STRAND].art && s->ready && s->used_ns > last) last = s->used_ns, left = at;
+    }
+    if (keep_ns - last >= KEEP_NS || g->bytes > KEEP_BYTES) left = 0;
+    for (uint32_t at = SCENE_STRAND; at < SCENE_KINDS; at++)
+        if (at != kind && at != left && KINDS[at - SCENE_STRAND].art && g->stages[at - SCENE_STRAND].idle >= idle)
+            stage_drop(g, at);
 }
 
 // Loads the rows of `kind`'s picture that differ between day and dark over the ones it wears, and waits. The rest of the
@@ -599,10 +640,11 @@ bool stage_step(Gpu *g, uint32_t kind) {
     if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
     const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
     uint32_t left = 0;
-    // A bedside scene builds only the pipe `spare` names, every other scene all but that one.
+    // A bedside scene builds only the pipe `spare` names, every other scene all but that one. A kind without one
+    // (`spare` 0) is its own bedside picture.
     bool wanted[STAGE_PIPES];
     for (uint32_t at = 0; at < STAGE_PIPES; at++) {
-        wanted[at] = shaders[at].vertex && (s->plan.spare == at + 1) == g->bedside;
+        wanted[at] = shaders[at].vertex && (s->plan.spare == at + 1) == (g->bedside && s->plan.spare);
         left += wanted[at] && !p->draw[at];
     }
     for (uint32_t at = 0; at < STAGE_PIPES; at++) {

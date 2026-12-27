@@ -19,6 +19,7 @@ extern service Host {
     fn set_voyage_view(scene: u64, view: u32) = "scene_host_set_voyage_view"
     fn tick(scene: u64, frame_time_ns: u64) -> u32 = "scene_host_tick"
     fn set_cache(scene: u64, path: u64) = "scene_host_set_cache"
+    fn hurry(on: u32) = "scene_host_hurry"
     fn prepare(scene: u64) -> u32 = "scene_host_prepare"
     fn pause(scene: u64) = "scene_host_pause"
     fn resume(scene: u64) = "scene_host_resume"
@@ -72,6 +73,9 @@ pub fn set_quality(scene: u64, render_scale: f32, fps: u32) needs { Host } {
 
 @export("opagent_scene_set_voyage_view")
 pub fn set_voyage_view(scene: u64, view: u32) needs { Host } { Host.set_voyage_view(scene, view) }
+
+@export("opagent_scene_hurry")
+pub fn hurry(on: u32) needs { Host } { Host.hurry(on) }
 
 @export("opagent_scene_set_cache")
 pub fn set_cache(scene: u64, path: u64) needs { Host } { Host.set_cache(scene, path) }

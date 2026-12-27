@@ -195,6 +195,12 @@ a stump). Wind and music move the flames; rain is left out, as the tray stands i
 Bake and pack: `blender -b --factory-startup -t 32 -P tools/candles_scene.py -- OUT`, then
 `python3 -P tools/candles_pack.py OUT` and `tools/shaders.sh candles`. `CANDLES_SAMPLES=14` bakes a quick rough one.
 
+`hive.blood`, kind 21 ("Honeycomb", not ready): the time as cells full of honey in a torn piece of wild comb, lit
+from behind. The art is path traced (`tools/hive_layout.py`, `hive_scene.py`, `hive_bee.py`, `hive_pack.py`,
+`host/hive_art.bin`). Only a watched change to the next minute drains and fills; on opening, waking or a jump the right
+time stands. Each agent at work is a bee on the comb, never on a figure; an ask is one red cell; the battery fills
+the outer cells. It rests at 20 frames a second. `own`: said at the top of `hive.blood`.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
@@ -402,8 +408,10 @@ plain pet's (Strand, the most: 33 ms to 63 ms). Desk figures, not a phone's. Wit
 - Calm shows one frame, and another only when the size, scene, theme, panels, number of agents or, on the land, the
   five-minute time slot changes.
 - Otherwise at most 30, 60 or 120 times a second. Render scale shrinks the buffers and the display scales them up.
-  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed, and goes
-  back up where two steps don't shorten them.
+  Where the GPU keeps time, each kind's scale steps down only when its frames take long and are in fact missed. It goes
+  back up when 95 % of 600 frames at 60 a second or faster would fit a swipe at the larger scale, ten minutes or more
+  after the last step, or at once where two steps don't shorten frames. Nothing is stored: a new process starts at the
+  most.
 - A lost surface or GPU is rebuilt after a growing pause. After five failures in a row it answers `SCENE_LOST` until the
   next `set_surface`.
 
@@ -545,3 +553,13 @@ Cast uses all of them, Inside the music alone. The others don't yet. What each s
 | Signal | rings spreading across the field | settling grain; dimmed field; lower contrast far off; warmer key | the lines take the colour and swell in place |
 | Voyage | droplets on the canopy, streaking with speed | frost at the canopy's edge; passing dust shade; haze on the far worlds; a hard sun glint | the cockpit lamps and engine glow take the colour, swelling slowly |
 | Land | wet ground, streaked sky, rings in water | white on the upper slopes; cloud shadows; fog in the valleys; low hard sun | the lamps and sky glow take the colour, swelling slowly |
+
+## City (kind 20)
+
+A night flight: through a worn window a coast and its city, the time as four lit districts. The land and figures are
+NASA ISS night photographs (`docs/sources.md`): `tools/city_land.py` lays them in perspective and cuts each figure from
+Istanbul's dense streets. `tools/city_scene.py` (Blender) makes the frame and sill, `tools/city_pack.py` packs both and
+adds the pane's scratches. Bake order: scene, land, pack, then `tools/shaders.sh city`.
+`own[0]` art place, [1] lean and time, [2] [3] figures now and before, [4] seconds since the change, agents, beacon, dim,
+[5] the outer suburbs' share by battery
+(also dims the land far from the figures). A change of minute takes 1.2 s; a jump, wake or open shows the time at once.

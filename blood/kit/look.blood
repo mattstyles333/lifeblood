@@ -3,7 +3,7 @@
 namespace kit
 
 @derive(Eq, Show, Copy)
-pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Nixie, Web, Filings, Candles }
+pub enum Theme { Signal, Land, Glass, Strand, Cast, World, Voyage, Clockwork, Inside, Window, Deep, Shore, Desert, Jungle, Volcano, Ice, Nixie, Web, Filings, Candles, City, Hive }
 
 /// Which composition a screen draws. A screen may choose by this, never by theme. `.Plain` is Signal, Land and Glass.
 @derive(Eq, Show, Copy)
@@ -145,6 +145,8 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .Web => web(theme_info(theme), day)
         .Candles => candles(theme_info(theme), day)
         .Shore => shore(theme_info(theme), day)
+        .City => city(theme_info(theme), day)
+        .Hive => hive(theme_info(theme), day)
         .Jungle => jungle(theme_info(theme), day)
         .Window => window(theme_info(theme), day)
         _ => place(theme_info(theme), day)
@@ -572,6 +574,58 @@ priv fn candles(of: ThemeRow, day: bool) -> Look {
     l.stagger_ms = 30.0
     l.press_scale = 0.025
     l.press_edge = 0.7
+    l.grow = 0.0
+    l.rise = 5.0
+    l
+}
+
+/// A night flight: the cabin's worn aluminium round a dark pane, warm lamp words, the lamps' amber for what is live.
+/// Parts slide a little and settle without a bounce. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn city(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF5ECDC)
+    l.soft = rgb(0xB9AE9C)
+    l.live = rgb(0xF2B45C)
+    l.panel = if day { rgb(0x0F1524, 0.97) } else { rgb(0x0B0A09, 0.97) }
+    l.edge = rgb(0xC9C2B4, 0.28)
+    l.corner_panel = 30.0
+    l.corner_control = 20.0
+    l.underline = 0.0
+    l.press = token(0.14, 0.0, 0.22, 0.0)
+    l.r#move = token(0.40, 0.0, 0.30, 0.0)
+    l.sheet = token(0.44, 0.0, 0.32, 0.0)
+    l.enter = token(0.42, 0.0, 0.28, 0.0)
+    l.exit = token(0.20, 0.0, 0.18, 0.0)
+    l.stagger_ms = 30.0
+    l.press_scale = 0.02
+    l.press_edge = 0.8
+    l.grow = 0.0
+    l.rise = 6.0
+    l
+}
+
+/// Honeycomb: panels of dark warm wax with a soft honey edge and six-sided-soft corners, cream words, honey amber for
+/// what is live. Parts move like thick honey: slow to start, no bounce. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn hive(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xF8EDD2)
+    l.soft = rgb(0xC6B08A)
+    l.live = rgb(0xFFBE3D)
+    l.panel = if day { rgb(0x17111A, 0.97) } else { rgb(0x100B05, 0.97) }
+    l.edge = rgb(0xE0A247, 0.28)
+    l.corner_panel = 18.0
+    l.corner_control = 14.0
+    l.underline = 0.0
+    l.press = token(0.16, 0.0, 0.26, 0.0)
+    l.r#move = token(0.42, 0.0, 0.34, 0.0)
+    l.sheet = token(0.48, 0.0, 0.36, 0.0)
+    l.enter = token(0.44, 0.0, 0.30, 0.0)
+    l.exit = token(0.22, 0.0, 0.18, 0.0)
+    l.stagger_ms = 36.0
+    l.press_scale = 0.025
+    l.press_edge = 0.6
     l.grow = 0.0
     l.rise = 5.0
     l

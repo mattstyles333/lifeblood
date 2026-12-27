@@ -14,7 +14,7 @@ import argparse, json, os, re, struct, subprocess, sys
 from pathlib import Path
 
 THEMES = ("land signal glass strand cast workshop voyage clockwork inside window deep shore desert jungle volcano ice "
-          "nixie web filings candles").split()
+          "nixie web filings candles city").split()
 WINDOW = (1080, 2340)
 SCALE = {"land": 0.5}  # SceneLoop.kt starts at 0.75 and steps down; the phone's Land had stepped down twice
 # ms per million fiber cycles, one for all themes: the median of phone / static estimate over PHONE below.

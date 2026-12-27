@@ -31,7 +31,7 @@ enum {
 enum { SCENE_LAND = 0, SCENE_SIGNAL = 1, SCENE_GLASS = 2, SCENE_STRAND = 3, SCENE_CAST = 4, SCENE_WORLD = 5, SCENE_VOYAGE = 6,
     SCENE_CLOCKWORK = 7, SCENE_INSIDE = 8, SCENE_WINDOW = 9, SCENE_DEEP = 10, SCENE_SHORE = 11, SCENE_DESERT = 12,
     SCENE_JUNGLE = 13, SCENE_VOLCANO = 14, SCENE_ICE = 15, SCENE_NIXIE = 16, SCENE_WEB = 17,
-    SCENE_FILINGS = 18, SCENE_CANDLES = 19, SCENE_KINDS };
+    SCENE_FILINGS = 18, SCENE_CANDLES = 19, SCENE_CITY = 20, SCENE_HIVE = 21, SCENE_KINDS };
 
 // Mirrors `State` in ../world.blood. Colours are 0xRRGGBB.
 typedef struct OpagentSceneState {
@@ -41,7 +41,7 @@ typedef struct OpagentSceneState {
     uint32_t calm;              // not 0: one still frame, then rest
     uint32_t sky, horizon, ground, accent;
     float theme_strength;       // 0 natural colours, 1 all theme
-    uint32_t kind;              // one of SCENE_LAND to SCENE_CANDLES. A change hands over in 900 ms from the last
+    uint32_t kind;              // one of SCENE_LAND to SCENE_HIVE. A change hands over in 900 ms from the last
                                 // touch; it may change again midway. Calm goes straight to the new still
     uint32_t agents;            // pulses that travel the field of Signal, 0 to 8
     uint32_t year;              // the season and the day, as ../year.blood reads it; 0 is a plain day
@@ -165,6 +165,9 @@ uint32_t opagent_scene_prepare(OpagentScene *scene);
 
 uint32_t opagent_scene_tick(OpagentScene *scene, uint64_t frame_time_ns);
 void opagent_scene_pause(OpagentScene *scene);
+// Says (1), and takes back (0), that a thread is about to wait for the scene to let go of a window: a tick under way stops
+// building after the piece it is on. From any thread, before asking the thread that ticks.
+void opagent_scene_hurry(uint32_t on);
 void opagent_scene_resume(OpagentScene *scene);
 void opagent_scene_stats(OpagentScene *scene, OpagentSceneStats *out);
 
