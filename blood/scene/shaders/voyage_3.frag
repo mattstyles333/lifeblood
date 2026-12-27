@@ -91,7 +91,7 @@ vec3 lamp(vec2 at, vec3 tint, float size) {
     return tint * (smoothstep(1.0, 0.45, d) * (1.0 - 0.45 * d * d) + 0.10 / (1.0 + 2.5 * d * d) * smoothstep(5.0, 1.0, d));
 }
 
-void main() {
+void cockpit() {
     // The three suns as they were traced, high right to low left of the window.
     float x = clamp(SUN.x * 1.8, -1.0, 1.0);
     vec3 suns = vec3(max(x, 0.0), 1.0 - abs(x), max(-x, 0.0));
@@ -156,4 +156,9 @@ void main() {
     float asked = f.mood.x * (0.86 + 0.14 * sin(f.screen.z * 2.6));
     if (asked > 0.0) rgb += lamp(LAMP[3], vec3(1.0, 0.09, 0.04), 27.0) * asked;
     colour = vec4(rgb, a.a);
+}
+
+void main() {
+    cockpit();
+    colour.rgb *= DIM; // black behind the apps and lists, as the ship
 }

@@ -365,7 +365,7 @@ void main() {
     // From the pilot's seat only what the window shows is ever seen.
     if (f.own[13].x > 0.5 && distance(seat_art(gl_FragCoord.xy), SEAT_PANE) > 515.0) discard;
     if (quad == 80 && f.own[13].x > 0.5) {
-        colour = glare(at);
+        colour = glare(at) * vec4(vec3(DIM), DIM);
         return;
     }
     // Home's words stand on the night side by the worlds' own light; only the lists of Sessions have them quieter.

@@ -70,6 +70,7 @@ struct OpagentScene {
     atomic_uint voyage_view; // 1: from the pilot's seat
     bool seated;             // and its art is up
     bool view_told;          // the view the last tick took
+    bool seat_lost;          // its art did not load; asked again only after the view is chosen again
     pthread_mutex_t lock;
     atomic_uint callers;    // waiting for the lock, other than tick
     SceneWorld world;
@@ -688,8 +689,11 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     if (shows(&picture, SCENE_VOYAGE)) {
         voyage_moment(s, now_ns);
         // Without its art (no memory) the ship is seen from outside.
-        const bool seated = atomic_load(&s->voyage_view) && stage_seat(&s->gpu, true)
-            && s->gpu.stages[SCENE_VOYAGE - SCENE_STRAND].seat.view != VK_NULL_HANDLE;
+        const StageGpu *const voyage = &s->gpu.stages[SCENE_VOYAGE - SCENE_STRAND];
+        const bool wanted = atomic_load(&s->voyage_view);
+        if (!wanted) s->seat_lost = false;
+        else if (voyage->ready && !s->seat_lost) s->seat_lost = !stage_seat(&s->gpu, true);
+        const bool seated = wanted && voyage->seat.view != VK_NULL_HANDLE;
         if (!seated) stage_seat(&s->gpu, false);
         scene_world_voyage_view(&s->world, seated);
         s->seated = seated;
