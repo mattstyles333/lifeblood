@@ -122,6 +122,15 @@ blue column in light mode. Agents at work make the figures fuller and quicker; o
 bell. The arms and rock are a picture made off the phone (`tools/deep_bake.py`, `tools/deep_pack.py`, `host/deep_art.bin`),
 unpacked under the rows `deep_bake` fills. It runs at 20 frames a second.
 
+## Desert
+
+`desert.blood`, kind 12: the time cut from sandstone, standing on a dune's crest. The sun goes over with the hour and the
+figures' shadows go the other way, long when it is low; the moon takes the night, and light mode stays by day. A lantern
+walks far off for each agent at work, up to four; an ask adds no red to the scene. On a new minute sand takes the old
+stone and uncovers the new, and its shadow turns with it. The dune and stones are a picture made off the phone
+(`tools/desert_dune.py`, `tools/desert_stones.py`, `tools/desert_pack.py`, `host/desert_art.bin`). It runs at 20 frames
+a second.
+
 ## How to add a theme
 
 The table already has a row, a kind number and a host constant for every planned theme (Clockwork 7 to Ice 15). `<kind>`
@@ -157,6 +166,19 @@ below is the wire name. Paths are under `blood/`.
 It is told everything in "What a theme is told" above; calm holds it still (`settle` must draw a whole still picture),
 and no frame may allocate. `days: true` means you draw a day version: the same place by day, ground still under 25 %
 luminance, ivory words. Splash: `next/.../Services.kt` keeps the manifest's dark one unless you add a case.
+
+## Jungle
+
+Deep leaves in a shaft of light, the time among them (kind 13). The leaves are rendered with
+Blender (`tools/jungle_scene.py`, `jungle_leaf.py`; `tools/jungle_still.py` is the picture aimed at), and
+`tools/jungle_pack.py LAYERS` packs them into `host/jungle_art.bin` (1.5 MB) and `shaders/jungle_atlas.glsl`, and prints
+how much of each figure a leaf can cover (keep it under 10 %). One triangle: `shaders/jungle_0.vert` turns the seven near leaves,
+`jungle_0.frag` lays them over the forest. `own`: [0] art shift, art px per screen px, lean x, y; [1] seconds, spare,
+the minute's change, calm; [2] moon, dark look, rain, dimming behind a page; [3] working agents (fireflies).
+Bloody stands on the moss: the row in `kit/themes.blood` puts them there (`at`), and moves with the clock box, so change
+`clock_top`, `clock_foot` and `pet_feet` together (feet = (1250 + the art's shift) / 2340 on a 1080 x 2340 window). The box
+must stay at least 0.2 of the window high (`SHORTEST` in `home_cast.blood`). The lock screen's pair is `app/tools/look_stills.sh --lock jungle jungle-bloody`;
+bedside wears Cast's.
 
 ## Cast time
 
@@ -397,7 +419,9 @@ The street is out-of-focus light computed by `tools/window_bokeh.py` (its three 
 It is told: minute (the fog comes back over the old figure, the new one is written), agents (a small warm light far up
 the street each, up to 5), needs (a red lamp behind the glass), rain (drops outside), snow (flakes), lean and
 page (street layers shift), battery (the water along the sill), light look (overcast morning). A car's lamps pass now
-and then. The kit's row stays `ready: false` until it is wired.
+and then, hour (the lamps are turned down in the small hours). It rests at 20 frames a second. By day a stroke shows
+the street dark and very soft, never near the mist's light beside it. The drawer's plates:
+`app/tools/drawer_plates.py window`.
 
 ## Weather and music
 

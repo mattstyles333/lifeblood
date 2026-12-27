@@ -28,6 +28,22 @@ The sun, the stars and the ships are drawn by the code.
 - **Reference pictures** of real boards were looked at for material and light only. None is in the repo or the app.
 - Nothing needs a licence or a credit.
 
+## Jungle
+
+`tools/jungle_assets.py` downloads these, `tools/jungle_scene.py` renders them with our own modelled leaves
+(`tools/jungle_leaf.py`: outlines, veins, drops, fern, creeper; Blender, Cycles), and `tools/jungle_still.py` puts the still together. The figures are Cast's face (`cast.ttf`, under the
+SIL Open Font Licence, `shaders/jungle-OFL.txt`). Everything downloaded is
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/).
+
+| Taken | Used for | Source | Licence |
+| --- | --- | --- | --- |
+| `anthurium_botany_01` | leaf colour, background plants | [Poly Haven](https://polyhaven.com/a/anthurium_botany_01) | CC0 |
+| `calathea_orbifolia_01` | background plants | [Poly Haven](https://polyhaven.com/a/calathea_orbifolia_01) | CC0 |
+| `pachira_aquatica_01` | background plants | [Poly Haven](https://polyhaven.com/a/pachira_aquatica_01) | CC0 |
+| `dead_tree_trunk_02` | the branch | [Poly Haven](https://polyhaven.com/a/dead_tree_trunk_02) | CC0 |
+| `moss_01` | the moss | [Poly Haven](https://polyhaven.com/a/moss_01) | CC0 |
+| `bark_willow` | far trunks | [Poly Haven](https://polyhaven.com/a/bark_willow) | CC0 |
+
 ## Deep
 
 | Art | Used in | Source | Licence |
@@ -51,3 +67,8 @@ says both at its end).
 - **Reference photographs** of misted and rain-wet windows were looked at for material and light only. None is in the
   repo or the app.
 - Nothing needs a licence or a credit.
+
+## Desert
+- Rock surface, Poly Haven, CC0 (https://polyhaven.com/license): `rock_face_03`, `cliff_side` (2k diff, disp).
+- Dune, stones, shadows: our own geometry, `tools/desert_*.py`.
+- Reference photos for judging only, not shipped or committed (Wikimedia Commons CC0 / CC BY dune photos).

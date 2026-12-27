@@ -56,6 +56,9 @@ const vec3 LAMP_AT[3] = vec3[](vec3(170.0, 540.0, 1.0), vec3(930.0, 500.0, 0.62)
 const vec3 LAMP_TINT[3] = vec3[](vec3(1.0, 0.56, 0.22), vec3(0.80, 0.70, 0.56), vec3(1.0, 0.54, 0.18));
 
 vec3 pools(vec2 art) {
+    // the street's lamps are turned down in the small hours (screen.w: the time of day, 0..1)
+    float hour = f.screen.w * 24.0;
+    float late = 1.0 - 0.3 * smoothstep(0.5, 2.0, hour) * smoothstep(6.5, 5.0, hour);
     // the mist is thicker here and thinner there: no lamp's light is round
     vec2 bent = art + (vec2(noise2(art / 170.0 + 3.0), noise2(art / 190.0 + 11.0)) - 0.5) * 120.0;
     vec2 a = (bent - LAMP_AT[0].xy) / vec2(360.0, 250.0), b = (bent - LAMP_AT[1].xy) / vec2(330.0, 270.0);
@@ -63,7 +66,7 @@ vec3 pools(vec2 art) {
     float low = dot(c, c);
     vec3 sum = LAMP_TINT[0] * 0.150 * exp(-dot(a, a)) + LAMP_TINT[1] * 0.105 * exp(-dot(b, b));
     // a soft core in a wide halo: no hard dot
-    return sum + LAMP_TINT[2] * (0.26 * exp(-low / 1500.0) + 0.11 * exp(-low / 16000.0) + 0.028 * exp(-low / 90000.0));
+    return late * (sum + LAMP_TINT[2] * (0.26 * exp(-low / 1500.0) + 0.11 * exp(-low / 16000.0) + 0.028 * exp(-low / 90000.0)));
 }
 
 // Towards the lamp that lights a point most.

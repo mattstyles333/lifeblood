@@ -103,8 +103,10 @@ pub struct World {
     voyage: Voyage
     clockwork: Clockwork
     inside: Inside
+    desert: Desert
     deep: Deep
     window: Window
+    jungle: Jungle
     air: Air
     /// How fast the world's time runs, 0..1: it runs down to a still before a rest and back up after it.
     tempo: f32
@@ -319,8 +321,10 @@ pub fn world_open(mut w: World, start: f32) -> u32 {
         voyage: Voyage.new()
         clockwork: Clockwork.new()
         inside: Inside.new()
+        desert: Desert.new()
         deep: Deep.new()
         window: Window.new()
+        jungle: Jungle.new()
         air: Air.new()
         tempo: 1.0
     }
@@ -365,6 +369,12 @@ priv fn asked(w: World) -> bool { w.state.kind >= STRAND && w.boards.told.needs 
 @export("scene_world_pace")
 pub fn world_pace(w: World) -> u32 {
     let a = w.air
+    // The desert draws no weather, and nothing in it quickens for an ask or music.
+    if w.state.kind == DESERT && w.hand.from == NONE { return theme_pace(w) }
+    // Nothing in the jungle quickens for an ask or music; only rain falls fast.
+    if w.state.kind == JUNGLE && a.rain <= 0.02 && w.hand.from == NONE { return theme_pace(w) }
+    // Drops, flakes and a car far off all read at the pane's own rate.
+    if w.state.kind == WINDOW && w.hand.from == NONE { return theme_pace(w) }
     // Under water there is no weather, and an ask's line of light runs slowly.
     if w.state.kind == DEEP && w.hand.from == NONE { return theme_pace(w) }
     // Falling drops, music and a waiting ask are quick enough to need it all.

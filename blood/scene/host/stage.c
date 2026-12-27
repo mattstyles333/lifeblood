@@ -16,11 +16,15 @@ typedef struct StageShader {
     size_t fragment_size;
 } StageShader;
 
+#include "baked.h"
 #include "cast_spv.h"
 #include "baked.h"
+#include "desert_spv.h"
 #include "clockwork_spv.h"
 #include "digits_cast.h"
 #include "digits_clockwork.h"
+#include "digits_jungle.h"
+#include "jungle_spv.h"
 #include "digits_strand.h"
 #include "digits_workshop.h"
 #include "deep_spv.h"
@@ -48,6 +52,12 @@ static const uint8_t INSIDE_ART[] = {
 static const uint8_t WINDOW_ART[] = {
 #embed "window_art.bin"
 };
+static const uint8_t JUNGLE_ART[] = {
+#embed "jungle_art.bin"
+};
+static const uint8_t DESERT_ART[] = {
+#embed "desert_art.bin"
+};
 static const uint8_t DEEP_ART[] = {
 #embed "deep_art.bin"
 };
@@ -71,6 +81,9 @@ static const struct {
     BAKED(SCENE_INSIDE, SHADERS_INSIDE, CAST, INSIDE_ART),
     // Window's figures are wiped into its own picture.
     BAKED(SCENE_WINDOW, SHADERS_WINDOW, CAST, WINDOW_ART),
+    BAKED(SCENE_JUNGLE, SHADERS_JUNGLE, JUNGLE, JUNGLE_ART),
+    // Desert's figures are its own stones, in its picture.
+    BAKED(SCENE_DESERT, SHADERS_DESERT, CAST, DESERT_ART),
     // Deep's figures are fish. The strokes and noise above its arms and rock are made here (DEEP_ART_ROW in deep.blood).
     UNDER(SCENE_DEEP, SHADERS_DEEP, CAST, DEEP_ART, 576),
 };
@@ -111,9 +124,9 @@ static void change(Gpu *g, VkCommandBuffer c, VkImage image, VkImageLayout from,
     g->CmdPipelineBarrier(c, after, before, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
-// Copies `staging` into both images, once, and waits for it. Both are then ready to be read.
-static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
-    const VkDeviceSize *offsets) {
+// Copies `staging` into the images, from row `row` of each, and waits for it. They are then ready to be read.
+static bool copy(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
+    const VkDeviceSize *offsets, VkImageLayout from, uint32_t row) {
     const VkCommandPoolCreateInfo pooled = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT, .queueFamilyIndex = g->family };
     VkCommandPool pool;
@@ -129,10 +142,10 @@ static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *c
         && g->CreateFence(g->device, &fenced, NULL, &done) == VK_SUCCESS && g->BeginCommandBuffer(c, &once) == VK_SUCCESS;
     if (ok) {
         for (uint32_t i = 0; i < count; i++) {
-            change(g, c, images[i]->image, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
+            change(g, c, images[i]->image, from, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0,
                 VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
             const VkBufferImageCopy area = { .bufferOffset = offsets[i],
-                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageOffset = { 0, (int32_t)row, 0 },
                 .imageExtent = { extents[i].width, extents[i].height, 1 } };
             g->CmdCopyBufferToImage(c, staging->buffer, images[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &area);
             change(g, c, images[i]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -149,6 +162,18 @@ static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *c
     if (done) g->DestroyFence(g->device, done, NULL);
     g->DestroyCommandPool(g->device, pool, NULL); // its buffer goes with it
     return ok;
+}
+
+// Into new images: all of each.
+static bool upload(Gpu *g, const Buffer *staging, uint32_t count, const Image *const *images, const VkExtent2D *extents,
+    const VkDeviceSize *offsets) {
+    return copy(g, staging, count, images, extents, offsets, VK_IMAGE_LAYOUT_UNDEFINED, 0);
+}
+
+// Over `rows` of an image in use, keeping the rest.
+static bool upload_rows(Gpu *g, const Buffer *staging, const Image *image, uint32_t row, VkExtent2D rows) {
+    const VkDeviceSize start = 0;
+    return copy(g, staging, 1, &image, &rows, &start, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, row);
 }
 
 static void bind_texture(Gpu *g, VkDescriptorSet set, uint32_t at, VkImageView view) {
@@ -331,10 +356,34 @@ void stage_drop(Gpu *g, uint32_t kind) {
     s->ready = false;
 }
 
+// Loads the rows of `kind`'s picture that differ between day and dark over the ones it wears, and waits. The rest of the
+// picture stays as it is. False when that could not be done.
+static bool stage_change(Gpu *g, uint32_t kind, uint32_t top, uint32_t end) {
+    StageGpu *s = &g->stages[kind - SCENE_STRAND];
+    const uint32_t under = KINDS[kind - SCENE_STRAND].art_top, w = s->plan.tex_w;
+    if (under > s->plan.tex_h || end > s->plan.tex_h - under) return false;
+    Buffer staging = { 0 };
+    if (!gpu_buffer(g, (VkDeviceSize)w * (end - top) * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, false, &staging)) return false;
+    bool ok = baked_change(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, g->daylight, staging.mapped,
+        w, top, end);
+    if (ok) {
+        g->DeviceWaitIdle(g->device); // frames in flight read what is written over
+        ok = upload_rows(g, &staging, &s->baked, under + top, (VkExtent2D){ w, end - top });
+    }
+    gpu_buffer_close(g, &staging);
+    return ok;
+}
+
 void stage_follow_light(Gpu *g) {
     for (uint32_t kind = SCENE_STRAND; kind < SCENE_STRAND + STAGE_KINDS; kind++) {
         StageGpu *s = &g->stages[kind - SCENE_STRAND];
         if (!KINDS[kind - SCENE_STRAND].art || (!s->ready && !s->staging.buffer) || s->set == (uint32_t)g->daylight) continue;
+        uint32_t top;
+        const uint32_t end = baked_differs(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, &top);
+        if (!end || (s->ready && stage_change(g, kind, top, end))) {
+            s->set = g->daylight;
+            continue;
+        }
         g->DeviceWaitIdle(g->device); // frames in flight read what goes
         stage_drop(g, kind);
     }

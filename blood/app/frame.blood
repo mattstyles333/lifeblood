@@ -429,8 +429,11 @@ priv fn draw_sheet(f: Frame, mut v: ui.View<Msg>) {
             v.stack("apps", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: lid } }) { mut v => f.screens.draw(.Apps, c, mut v) }
         }
     }
-    v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End, pad: ui.Insets { bottom: c.bottom } }) { mut v =>
+    v.col("foot", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v =>
         v.stack("dock", ui.Box { w: .Fill, h: .Fixed { pt: next.dock.HEIGHT } }) { mut v => f.screens.draw(.Dock, c, mut v) }
+        // The dock's shade over a place ends with the dock: the same carries on under the system's bar, to the edge.
+        let under = if c.look.stage is .Place { v.style(ui.Style { bg: .Some(c.look.ground.with_alpha(c.look.at.dock_dark)) }) } else { v.style(ui.Style {}) }
+        v.rect("under", ui.Box { w: .Fill, h: .Fixed { pt: c.bottom }, style: under })
     }
 }
 
@@ -906,6 +909,7 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     if away > 0.0 || w.motion.at(dock, .Y, w.now_ns).x != 0.0 {
         next.home.move_to(mut w, dock, .Y, (next.dock.HEIGHT + f.c.bottom) * away)
         next.home.move_to(mut w, dock, .Alpha, 1.0 - ui.clamp01(away * 2.5))
+        next.home.move_to(mut w, shelf_id().child("foot").child("under"), .Alpha, 1.0 - ui.clamp01(away * 2.5))
     }
     if f.sheet == 0.0 && pull < 0.5 && f.finger.mode != .Sheet && f.screens.apps.shut() { w.invalidate() }
     if f.arcs() {
@@ -1459,7 +1463,10 @@ pub fn Frame.take_icons(mut f: Frame, host: u64, data: [u8]) -> bool needs { ui.
         f.told_plates = "?"
         changed = true
     }
-    if need + f.c.stills.held() > next.HOST && f.c.stills.drop(host) { changed = true }
+    if need + f.c.stills.held() > next.HOST && f.c.stills.drop(host) {
+        next.settings.forget_pictures(mut f.screens.settings)
+        changed = true
+    }
     f.c.icons.read(host, data) || changed
 }
 

@@ -12,7 +12,7 @@ KIT = pathlib.Path(os.environ.get("DESK_KIT", HOME / ".cache/opagent-desk"))
 WORK = pathlib.Path("/tmp/opencode/desk") / hashlib.sha1(str(REPO).encode()).hexdigest()[:10]
 # Each look and its scene's number, from the theme table.
 KINDS = {w: int(k) for w, k in re.findall(r'wire: "([a-z]+)", kind: (\d+)', (BLOOD_DIR / "kit/themes.blood").read_text())}
-PAGES = ["home", "sessions", "apps", "settings", "search", "day", "feed", "health", "pet"]
+PAGES = ["home", "sessions", "apps", "settings", "search", "day", "feed", "health", "gym", "pet"]
 PETS = ["none", "bloody"]
 # Face ids of blood/kit/fonts.blood, from 16: the file and its weight.
 FACES = [("signal", 300), ("signal", 400), ("signal", 500), ("land", 250), ("land", 400), ("land", 600),
@@ -187,7 +187,7 @@ def slices(o):
     board = {"link": "live", "app": True, "waiting": waiting, "running": working,
              "finished": [row(20, "Book the train", line="Done: two seats held")]}
     pet = {"on": o.pet != "none", "name": o.pet.title(), "state": "Resting", "suit": o.suit}
-    order = ["sessions", "home", "settings"] + ([o.page] if o.page in ("day", "feed", "health") else [])
+    order = ["sessions", "home", "settings"] + ([o.page] if o.page in ("day", "feed", "health", "gym") else [])
     hh = int(o.hour)
     env = {
         "DESK_CLOCK": f"{hh:02d}:{int((o.hour - hh) * 60) or 41:02d}\nSaturday 26 December",
