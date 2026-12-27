@@ -41,15 +41,15 @@ float folded(float x) {
 
 // ---- the light: each colour is what a unit of baked light comes to, linear
 vec3 by_hour(vec3 night, vec3 day, vec3 light) { return mix(mix(night, day, SUN), light, DAY); }
-vec3 key_colour() { return by_hour(vec3(0.42, 0.44, 0.48), vec3(0.62, 0.54, 0.48), vec3(0.46, 0.60, 0.82)); }
-vec3 sky_fill() { return by_hour(vec3(0.010, 0.0115, 0.015), vec3(0.16, 0.20, 0.28), vec3(0.17, 0.27, 0.44)); }
-vec3 sky_low() { return by_hour(vec3(0.0042, 0.0050, 0.0068), vec3(0.11, 0.12, 0.15), vec3(0.11, 0.17, 0.28)); }
-vec3 sky_top() { return by_hour(vec3(0.0007, 0.0009, 0.0015), vec3(0.022, 0.032, 0.055), vec3(0.028, 0.050, 0.100)); }
+vec3 key_colour() { return by_hour(vec3(0.42, 0.45, 0.52), vec3(0.62, 0.54, 0.48), vec3(0.34, 0.46, 0.68)); }
+vec3 sky_fill() { return by_hour(vec3(0.006, 0.009, 0.017), vec3(0.16, 0.20, 0.28), vec3(0.070, 0.115, 0.220)); }
+vec3 sky_low() { return by_hour(vec3(0.0014, 0.0040, 0.0125), vec3(0.11, 0.12, 0.15), vec3(0.042, 0.072, 0.150)); }
+vec3 sky_top() { return by_hour(vec3(0.0002, 0.0008, 0.0038), vec3(0.022, 0.032, 0.055), vec3(0.008, 0.017, 0.052)); }
 
 // Sea air lies on the horizon and takes its edge away, `off` art px either side of it.
 vec3 haze_over(vec3 c, float off) {
-    vec3 air = sky_low() * mix(0.55, 0.92, DAY) + vec3(0.020, 0.010, 0.012) * DAY;
-    return mix(c, air, exp(-max(off, 0.0) / mix(16.0, 34.0, DAY)) * mix(0.40, 0.88, DAY));
+    vec3 air = sky_low() * mix(0.22, 0.92, DAY) + vec3(0.020, 0.010, 0.012) * DAY;
+    return mix(c, air, exp(-max(off, 0.0) / mix(7.0, 34.0, DAY)) * mix(0.14, 0.80, DAY));
 }
 
 // The sky at an art pixel above the horizon: gradient, the photographed cloud round the moon, its glow.
@@ -58,11 +58,12 @@ vec3 sky_at(vec2 p, float soft) {
     float night = 1.0 - max(DAY, SUN);
     float high = clamp((HORIZON - p.y) / 420.0, 0.0, 1.0);
     float from = length((p - moon) * vec2(1.0, 1.25));
-    vec3 c = mix(sky_low() * mix(1.0, 0.22 + 0.35 * exp(-from / 300.0), night), sky_top(), pow(high, 0.6));
+    vec3 c = mix(sky_low() * mix(1.0, 0.20 + 0.25 * exp(-from / 300.0), night), sky_top() * mix(1.0, 0.6, night), pow(high, 0.6));
     float glow = exp(-from / 230.0);
-    c += key_colour() * (0.022 * glow + 0.09 * exp(-from / 48.0) + 0.22 * exp(-from / 19.0)) * (1.0 - 0.6 * SUN);
+    c += key_colour() * vec3(0.8, 0.95, 1.25) * (0.007 * glow + 0.06 * exp(-from / 44.0) + 0.22 * exp(-from / 19.0)) * (1.0 - 0.6 * SUN);
     // the cloud drifts, and keeps the place round the moon it was photographed in
-    vec2 q = vec2(p.x - (moon.x - 893.0) + 40.0 * sin(TIME * 0.0017453), p.y - (moon.y - 150.0) * 0.5);
+    vec2 big = moon + (p - moon) * vec2(0.42, 0.55);
+    vec2 q = vec2(big.x - (moon.x - 893.0) + 40.0 * sin(TIME * 0.0017453), big.y - (moon.y - 150.0) * 0.5);
     q = vec2(abs(q.x), clamp(q.y, 0.5, SKY_ROWS - 0.5));
     if (q.x > 1079.5) q.x = 2159.0 - q.x;
     vec2 cl = vec2(0.0);
@@ -70,18 +71,18 @@ vec3 sky_at(vec2 p, float soft) {
         vec2 off = i == 4 ? vec2(0.0) : vec2(i < 2 ? (i == 0 ? -7.0 : 7.0) : 0.0, i > 1 ? (i == 2 ? -5.0 : 5.0) : 0.0);
         cl += at(SKY_AT + clamp(q + off, vec2(0.5), vec2(1079.5, SKY_ROWS - 0.5))).rg * 0.2;
     }
-    float body = smoothstep(0.02, 1.0 + 0.3 * soft, cl.r) * (1.0 - 0.6 * smoothstep(320.0, 380.0, p.y));
+    float body = smoothstep(0.20, 0.80 + 0.15 * soft, cl.r) * (1.0 - smoothstep(300.0, 375.0, p.y));
     body = max(body, f.sky.z * 0.8);
-    // dark bellies, silver only near the moon, from behind
-    float near = exp(-from / 125.0);
-    vec3 lit_cloud = c * mix(0.45, 0.9, DAY) + sky_low() * (0.08 + 0.3 * cl.g) * mix(1.0, 3.0, DAY)
-        + key_colour() * (cl.g * (0.030 * glow + 0.03 * DAY) + 0.34 * exp(-from / 165.0) * (0.15 + cl.g) * (1.0 - cl.r * 0.55));
+    // single clouds: dark bellies, the moon along the side of each that faces it
+    vec2 to_moon = normalize(moon - p + 0.01) * 11.0;
+    float open = body - smoothstep(0.20, 0.80 + 0.15 * soft, at(SKY_AT + clamp(q + to_moon * vec2(sign(p.x - moon.x + 0.01) * -1.0, 1.0), vec2(0.5), vec2(1079.5, SKY_ROWS - 0.5))).r);
+    vec3 lit_cloud = c * 0.55 + sky_low() * 0.25 * cl.g
+        + key_colour() * exp(-from / 260.0) * (0.004 + 0.20 * clamp(open * 2.0, 0.0, 1.0) + 0.05 * smoothstep(0.55, 0.95, cl.g));
     // at dusk the clouds have depth: slate bellies, pale tops, a little warmth in the low ones
     float tops = smoothstep(0.08, 0.75, cl.g), low = exp(-max(HORIZON - p.y, 0.0) / 150.0);
-    vec3 dusk = sky_top() * 0.85 + sky_low() * (0.10 + 1.25 * tops) + vec3(0.075, 0.034, 0.028) * low * (0.3 + tops)
+    vec3 dusk = sky_top() * 0.85 + sky_low() * (0.10 + 1.25 * tops) + vec3(0.050, 0.024, 0.024) * low * (0.3 + tops)
         + key_colour() * 0.20 * exp(-from / 165.0) * (0.15 + cl.g);
     lit_cloud = mix(lit_cloud, dusk, DAY);
-    body = mix(body, smoothstep(0.0, 0.6, cl.r), DAY);
     return haze_over(mix(c, lit_cloud, body), HORIZON - p.y);
 }
 
@@ -218,7 +219,7 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     r.z = abs(r.z) + 0.035 + 0.75 * sqrt(lost);
     vec2 sp = vec2(540.0 + FOCAL * r.x / r.y, HORIZON - FOCAL * r.z / r.y);
     vec3 c = sky_at(vec2(clamp(sp.x, 0.0, 1079.0), max(sp.y, 0.0)), 1.0) * min(fres * 1.2, 0.8);
-    c = mix(c, mix(sky_low(), sky_top(), 0.45) * 0.85, smoothstep(9.0, 26.0, g.y));
+    c = mix(c, mix(sky_low(), sky_top(), 0.45) * mix(0.30, 0.85, max(DAY, SUN)), smoothstep(9.0, 26.0, g.y));
     c += vec3(0.0004, 0.0007, 0.0012) * (1.0 + DAY * 12.0);
     float envelope = lane(p.x, p.y);
     float near = smoothstep(14.0, 6.5, g.y);
@@ -228,50 +229,85 @@ vec3 sea(vec2 p, vec2 g, out float spec) {
     envelope = max(envelope, spread_far * 0.62 * exp(-(p.y - HORIZON) / 60.0));
     float fl = flakes(p, envelope);
     spec += fl * (0.05 + 9.0 * envelope * envelope) * (1.0 - 0.75 * near) * (0.45 + 0.9 * clamp(0.5 + 2.5 * s.y, 0.0, 1.0));
+    // long swells roll in: their faces are black, their backs take the light
+    float bend = 1.6 * noise(vec2(g.x * 0.23, g.y * 0.11)) + 0.5 * noise(vec2(g.x * 0.9, 4.0));
+    float swell = 0.62 * sin(g.y * 1.55 + 4.0 * bend + TIME * 0.55) + 0.38 * sin(g.y * 0.62 + g.x * 0.22 + 2.0 * bend + TIME * 0.31);
+    float rough = noise(vec2(g.x * 2.2, g.y * 3.0 - TIME * 0.9)) - 0.5;
+    float back = smoothstep(0.05, 0.75, swell + 0.9 * rough), far = smoothstep(34.0, 18.0, g.y);
+    c *= mix(1.0, 0.35 + 1.1 * back, far);
+    spec *= mix(1.0, 0.10 + 1.35 * back, far);
     // the water between the flashes still glows under the moon
-    c += key_colour() * (0.10 * envelope * envelope + 0.012 * envelope) * clamp(0.6 - 3.0 * s.y, 0.1, 1.6);
+    c += key_colour() * (0.050 * envelope * envelope + 0.006 * envelope) * clamp(0.6 - 3.0 * s.y, 0.1, 1.6) * mix(1.0, 0.3 + back, far);
+    spec += flakes(p * vec2(1.0, 1.7), 0.20) * back * back * 0.30 * far * (1.0 - 0.8 * max(DAY, SUN));
+    c += vec3(0.86, 0.92, 1.02) * flakes(p * vec2(1.3, 2.1) + 57.0, 0.16) * back * back * 0.10 * far;
+    // a crest that has broken, here and there along one swell
+    float crest = g.y - (10.2 + 1.3 * noise(vec2(g.x * 0.45, 2.0)) + 0.5 * noise(vec2(g.x * 1.9, 9.0)));
+    float broken = smoothstep(0.38, 0.62, noise(vec2(g.x * 0.62, 31.0)));
+    float white = smoothstep(-0.55, -0.02, crest) * smoothstep(0.10, 0.0, crest) * broken
+        * smoothstep(0.30, 0.75, noise(g * vec2(9.0, 5.0)) * 0.65 + noise(g * vec2(27.0, 11.0)) * 0.35);
+    c = mix(c, key_colour() * (0.20 + 0.75 * lane(p.x, p.y)), white);
+    c *= 1.0 - 0.6 * broken * smoothstep(0.0, 0.12, crest) * smoothstep(0.8, 0.12, crest);
     spec *= 1.0 - 0.85 * SUN;
     c += vec3(0.86, 0.92, 1.02) * spec * mix(1.0, 0.55, DAY);
     return c;
 }
 
-// Foam: path traced bubbles, laid in a net on flat water (tools/shore_scene.py) and baked as the camera saw them with
-// the sheet's front at rest. A ground place `s` metres behind the moving front finds its picture there.
+// Foam: a lace of white that rides the wash's front, thick and full of bubbles at its beach edge and opening into thin
+// threads with dark water between them behind it. The net is in the wave tile's third channel; the bubbles are the path
+// traced ones (tools/shore_scene.py), seen as the camera saw them with the front at rest.
 vec4 foam(vec2 g, float s, float shift, float light) {
-    if (s < -0.25) return vec4(0.0);
+    if (s < -0.02) return vec4(0.0);
     float y = FOAM_REST + s;
     float row = HORIZON + FOCAL * EYE / y;
-    if (row < FOAM_ROWS.x + 1.0 || row > FOAM_ROWS.y - 1.0) return vec4(0.0);
-    vec4 t = at(vec2(folded(540.0 + FOCAL * (g.x + shift) / y), FOAM_Y + row - FOAM_ROWS.x));
-    // white in the moon: most at the front and down the moon's way
-    float front = 1.0 + 1.2 * exp(-max(s, 0.0) / 0.16);
-    vec3 c = key_colour() * t.r * (0.55 + 2.2 * light) * front + sky_fill() * t.g * t.g * 0.9;
-    return vec4(c, t.a);
+    vec4 t = vec4(0.5);
+    if (row > FOAM_ROWS.x + 1.0 && row < FOAM_ROWS.y - 1.0)
+        t = at(vec2(folded(540.0 + FOCAL * (g.x + shift) / y), FOAM_Y + row - FOAM_ROWS.x));
+    vec2 w = vec2(g.x + shift, s);
+    float d = tile(WAVE_AT, w * vec2(190.0, 58.0) + vec2(14.0 * (noise(w * vec2(6.0, 3.0)) - 0.5), 0.0)).b;
+    d += 0.07 * (noise(w * vec2(10.0, 7.0)) - 0.5) + 0.05 * (noise(w * vec2(38.0, 26.0)) - 0.5);
+    float patchy = noise(w * vec2(2.1, 2.6) + 5.0);
+    float width = (0.24 * exp(-s / 0.55) + 0.085) * (0.60 + 0.8 * patchy);
+    float net = 1.0 - smoothstep(width * 0.60, width + 0.022, d);
+    net *= 1.0 - smoothstep(1.5, 3.0, s + 1.2 * (patchy - 0.5));
+    // the roll of froth along the very edge
+    float roll = 1.0 - smoothstep(0.07, 0.13 + 0.22 * patchy * patchy, s + 0.07 * (noise(w * vec2(17.0, 9.0)) - 0.5));
+    float fizz = noise(w * vec2(62.0, 40.0));
+    float a = max(net * (0.82 + 0.18 * fizz), roll * (0.68 + 0.32 * fizz));
+    // bubbles left in the dark of the cells
+    vec2 bub = w * vec2(38.0, 19.0), cell = floor(bub);
+    float round_ = hash(cell), ring = length(fract(bub) - 0.5);
+    a = max(a, step(0.72, round_) * smoothstep(0.40, 0.24, ring) * exp(-s / 0.7) * 0.85);
+    float white = (0.62 + 0.70 * exp(-s / 0.45)) * (0.75 + 0.5 * fizz) + 0.5 * t.r * t.r * t.a;
+    vec3 c = key_colour() * white * (0.55 + 1.6 * light) + sky_fill() * 1.2;
+    return vec4(c, a * smoothstep(-0.02, 0.015, s));
 }
 
 float pooled = 0.0; // how much of this pixel is a figure's water
 vec3 sand_light(vec2 t, float L) { return key_colour() * t.r * t.r * (0.007 + 0.085 * L * L) + sky_fill() * t.g * t.g * 0.03; }
 
-// A figure's water: a still mirror. It holds the sky high overhead, out of the picture: a deck of small clouds, and in
-// the pool under it the moon. Barely a breath moves it.
-vec3 pool(vec2 p) {
-    vec2 stir = tile(WAVE_AT, p * vec2(0.9, 1.7) + TIME * vec2(3.0, -5.0)).rg - 0.5;
-    vec2 bend = stir * (3.5 + 14.0 * f.air.y);
-    vec2 u = p + bend + f.own[0].zw * vec2(34.0, 20.0) + vec2(TIME * 2.2, 0.0);
-    float cloud = at(vec2(folded(u.x), POOL_Y + clamp(u.y - POOL_TOP, 0.5, POOL_ROWS - 0.5))).r;
-    cloud = max(cloud, f.sky.z * 0.45);
-    vec2 moon_at = vec2(path_x(1000.0) - 10.0, 1036.0) - f.own[0].zw * vec2(20.0, 12.0) + bend * 0.6;
-    float from = length((p - moon_at) * vec2(1.0, 0.92));
-    float near = exp(-from / 190.0), open = 1.0 - max(DAY, SUN);
-    vec3 night = sky_top() * 1.5 + sky_low() * 0.8 + key_colour() * (0.11 + 0.06 * near);
-    vec3 c = mix(night, key_colour() * (0.58 + 0.70 * near * open + 0.20 * DAY) + sky_fill() * 0.8, cloud);
-    c += key_colour() * (0.30 * exp(-from / 90.0) + 1.3 * exp(-from * from / 2500.0)) * open;
-    // the moon's own face, seen in it
-    vec2 m = (p - moon_at) / vec2(48.0, 46.0) + 0.5;
-    if (all(greaterThan(m, vec2(0.0))) && all(lessThan(m, vec2(1.0)))) {
-        vec4 d = at(MOON_AT.xy + 1.0 + m * (MOON_AT.zw - 2.0));
-        c = mix(c, vec3(0.9, 0.93, 1.0) * (0.45 + 0.9 * d.r), d.a * (1.0 - 0.8 * SUN) * (1.0 - 0.6 * DAY));
-    }
+// A figure's water: dark steel with small wind ripples lying across the view, in the ground's own perspective, and
+// the moon broken on them; most of it in the figure that stands under the moon.
+vec3 pool(vec2 p, vec2 g) {
+    float wind = 1.0 + 1.5 * f.air.y;
+    vec2 warp = vec2(noise(g * vec2(11.0, 8.0) + TIME * 0.12), noise(g * vec2(9.0, 13.0) - TIME * 0.10)) - 0.5;
+    vec2 a = tile(WAVE_AT, g * vec2(250.0, 470.0) + warp * 12.0 + TIME * vec2(2.0, -5.0)).rg - 0.5;
+    vec2 b = tile(WAVE_AT, g * vec2(560.0, 930.0) + warp * 8.0 - TIME * vec2(6.0, 5.0) + 173.0).rg - 0.5;
+    float tilt = (a.g + 0.55 * b.g + 0.25 * a.r) * wind, side = a.r + 0.6 * b.r;
+    float d = (p.x - path_x(p.y) - 12.0) / 220.0;
+    float near = exp(-d * d) * (1.0 - 0.75 * max(DAY, SUN));
+    float soft = noise(vec2(p.x / 95.0 + TIME * 0.03, p.y / 60.0));
+    vec3 steel = vec3(0.80, 0.96, 1.20) * mix(key_colour(), sky_low() * 2.5 + key_colour() * 0.6, DAY);
+    // the far end of each figure mirrors the darker, higher sky; bands of light and dark lie across it
+    float ripple = smoothstep(-0.22, 0.24, tilt + 0.3 * side);
+    vec3 c = steel * (0.255 + 0.060 * near) * (0.65 + 0.70 * soft) * (0.35 + 1.65 * ripple * ripple);
+    // glints: the facets that turn to the moon
+    float catches = tilt + 0.55 * side + 0.10 * (soft - 0.5);
+    float need = mix(0.27, 0.11, near);
+    c += vec3(0.85, 0.90, 1.0) * smoothstep(need, need + 0.10, catches) * (0.30 + 0.80 * near) * (1.0 - 0.6 * SUN);
+    // the one bright patch in the figure under the moon, torn into dashes
+    vec2 m = (p - vec2(path_x(1040.0) - 8.0, 1045.0) + vec2(side, tilt) * vec2(34.0, 100.0)) / vec2(96.0, 135.0);
+    float patch_ = exp(-dot(m, m) * 1.4) * (1.0 - max(DAY, SUN));
+    c += vec3(0.95, 0.97, 1.0) * patch_ * (0.34 + 1.9 * smoothstep(-0.12, 0.14, catches));
     return c;
 }
 
@@ -287,23 +323,26 @@ void figure(inout vec3 c, vec2 p, int slot, int n, float kept) {
     vec2 ragged = vec2(noise(p * 0.23), noise(p * 0.23 + 31.0)) - 0.5;
     s.b = at(from + clamp(q + ragged * 4.5, vec2(0.5), SPRITE - 0.5)).b;
     float L = lit(p.x, p.y, 170.0);
-    // where the moon is low ahead, the crowns of the grains catch it
-    float rim = max(1.0 - s.b * 2.0, 0.0);
-    vec2 lum = s.rg / max(1.0 - s.b, 0.5);
-    // the heaped grains along the edge catch the moon on their faces
-    float heap = smoothstep(0.55, 1.0, s.a);
-    float face = lum.r * lum.r;
-    vec3 ground = sand_light(lum, L) * (1.0 + 0.8 * heap) + key_colour() * face * (0.22 + 0.55 * L) * heap;
+    float wet_sand = s.r / max(1.0 - s.b, 0.5), heap = s.g / max(1.0 - s.b, 0.5);
+    float shine = wet_sand * wet_sand;
+    // warm dark brown clumps, their lit faces turned to the moon; between and inside them nearly black
+    vec3 brown = mix(vec3(1.0), vec3(1.40, 0.88, 0.46), 1.0 - smoothstep(0.35, 0.9, shine));
+    vec3 ground = key_colour() * brown * shine * (0.42 + 0.80 * L) * mix(0.35, 1.0, heap) * (1.0 + 0.9 * DAY);
+    ground += vec3(0.0016, 0.0009, 0.0005) * heap + sky_fill() * 0.04;
     if (s.b > 0.0) {
-        vec3 water = pool(p);
-        // the meniscus: the water climbs the sand all round and turns dark there, with one bright hair at the near side
-        float inside = min(min(at(from + clamp(q + vec2(4.0, 0.0), vec2(0.5), SPRITE - 0.5)).b,
-            at(from + clamp(q - vec2(4.0, 0.0), vec2(0.5), SPRITE - 0.5)).b),
-            min(at(from + clamp(q + vec2(0.0, 3.0), vec2(0.5), SPRITE - 0.5)).b,
-            at(from + clamp(q - vec2(0.0, 5.0), vec2(0.5), SPRITE - 0.5)).b));
-        water *= mix(0.16, 1.0, smoothstep(0.0, 1.0, inside));
-        float below = at(from + clamp(q + vec2(0.0, 2.0), vec2(0.5), SPRITE - 0.5)).b;
-        water += key_colour() * (0.06 + 0.35 * L) * clamp(s.b - below, 0.0, 1.0) * smoothstep(0.4, 0.8, noise(p * 0.11));
+        vec2 g;
+        g.y = FOCAL * EYE / max(p.y - HORIZON, 1.0);
+        g.x = (p.x - 540.0) * g.y / FOCAL;
+        vec3 water = pool(p, g);
+        // how much water there is a little way off each side: the rim's shadow lies inside the far edge, and where
+        // water meets sand there is a thin bright line
+        float up = at(from + clamp(q - vec2(0.0, 7.0), vec2(0.5), SPRITE - 0.5)).b;
+        float far_up = at(from + clamp(q - vec2(0.0, 15.0), vec2(0.5), SPRITE - 0.5)).b;
+        water *= mix(0.12, 1.0, up) * mix(0.55, 1.0, far_up);
+        float below = at(from + clamp(q + vec2(0.0, 3.0), vec2(0.5), SPRITE - 0.5)).b;
+        float left = at(from + clamp(q - vec2(3.0, 0.0), vec2(0.5), SPRITE - 0.5)).b;
+        float line = clamp(1.0 - min(below, mix(1.0, left, 0.6)), 0.0, 1.0) * s.b;
+        water += key_colour() * line * (0.55 + 0.85 * L) * 1.3 * smoothstep(0.36, 0.68, noise(p * 0.055));
         ground = mix(ground, water, s.b);
         pooled = max(pooled, s.b * s.a * kept);
     }
@@ -327,7 +366,7 @@ void lamp(inout vec3 c, vec2 p, float x, vec3 hue, float much) {
 void main() {
     vec2 p = vec2((gl_FragCoord.x - 0.5 * f.screen.x) * f.own[0].y + 540.0, gl_FragCoord.y * f.own[0].y - f.own[0].x);
     float words = f.own[3].x;
-    float fade = 1.0 - smoothstep(words - 170.0, words + 70.0, p.y);
+    float fade = 1.0 - smoothstep(words - 90.0, words + 110.0, p.y);
     if (fade <= 0.0 || p.y > ART_ROWS) { colour = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec2 lean = f.own[0].zw;
     float rain = f.sky.x, snow = f.sky.y;
@@ -363,9 +402,13 @@ void main() {
         if (g.y < front + 0.05) {
             vec4 b = q.y > SAND_TOP + 0.5 ? at(vec2(q.x < 0.5 ? 0.5 : min(q.x, 1079.5), q.y - SAND_TOP)) : vec4(0.0);
             float L = lit(q.x, q.y, 170.0);
-            c = sand_light(b.rg, L);
-            // nearer us the wet sand lies flatter to the eye and shines a little, evenly from side to side
-            c += (key_colour() * 0.030 + sky_low() * 0.5) * b.r * b.r * smoothstep(1110.0, 1210.0, q.y);
+            float grain = b.r * b.r;
+            c = key_colour() * grain * grain * (0.004 + 0.055 * L * L) + sky_fill() * b.g * b.g * 0.02;
+            // loose grains that flash
+            vec2 cell = floor(q / 2.3);
+            float h = hash(cell);
+            if (h > 0.985) c += key_colour() * smoothstep(0.985, 1.0, h) * (0.03 + 0.55 * L * L)
+                * (0.6 + 0.4 * sin(TIME * 1.7 + h * 900.0)) * (1.0 - 0.7 * DAY);
             // the figures and the colon; a changing one is smoothed away under its wave and pressed anew behind it
             for (int i = 0; i < 4; i++) {
                 if (turning(i)) {
@@ -376,17 +419,25 @@ void main() {
             }
             figure(c, q, 4, digit_of(f.own[4].x, 0) < 0 && digit_of(f.own[4].x, 1) < 0 ? -1 : 0, 1.0);
 
-            // the moon on the wet sand, as the path tracer found it on each ripple and grain: it was baked under a moon
-            // at 985, and goes where the moon goes. Loose grains in it flash and go out.
+            // the moon on the wet sand: the path tracer's ripples and grains under a moon at 985, moved with the moon,
+            // and nearer us a way of broken light on the water lying in the ripples
             {
                 vec2 at_bake = vec2(folded(q.x + 985.0 - f.own[2].x), q.y - SAND_TOP);
                 float sheen = at_bake.y > 0.5 ? at(at_bake).b : 0.0;
-                sheen *= sheen;
-                float pin = step(0.985, hash(floor(q / 2.0))) * (0.5 + 0.5 * sin(TIME * 2.0 + 40.0 * hash(floor(q / 2.0) + 7.0)));
-                // (it thins where the figures lie, so that they read against it)
-                float among = 1.0 - 0.65 * smoothstep(840.0, 900.0, q.y) * (1.0 - smoothstep(1180.0, 1260.0, q.y));
-                c += key_colour() * among * (sheen * 0.9 + pin * smoothstep(0.02, 0.25, sheen) * 1.6)
-                    * (1.0 - pooled) * (1.0 - 0.85 * SUN) * (1.0 - 0.7 * DAY);
+                sheen = smoothstep(0.16, 0.85, sheen * sheen);
+                float down = smoothstep(1150.0, 1235.0, q.y);
+                float among = 1.0 - 0.8 * smoothstep(840.0, 900.0, q.y) * (1.0 - down);
+                vec2 r1 = tile(WAVE_AT, g * vec2(170.0, 420.0) + TIME * vec2(2.0, 4.0)).rg - 0.5;
+                vec2 r2 = tile(WAVE_AT, g * vec2(520.0, 1000.0) - TIME * vec2(3.0, 2.0) + 91.0).rg - 0.5;
+                float tilt = r1.g + 0.6 * r2.g + 0.5 * r1.r;
+                float way_x = path_x(q.y) - 110.0 - 0.45 * max(q.y - 1170.0, 0.0);
+                float d = (q.x - way_x) / (60.0 + 0.30 * max(q.y - 1170.0, 0.0));
+                float way = exp(-d * d) * down;
+                float heart = exp(-pow((q.y - 1245.0) / 70.0, 2.0)) * way;
+                float dash = smoothstep(0.27 - 0.20 * way, 0.31 - 0.17 * way, tilt + 0.25 * (noise(g * vec2(60.0, 40.0)) - 0.5));
+                float open = (1.0 - pooled) * (1.0 - 0.85 * SUN) * (1.0 - 0.6 * DAY);
+                c += key_colour() * open * (among * sheen * sheen * 0.45 + way * way * (dash * 0.9 + 0.012)
+                    + heart * smoothstep(0.02, 0.10, tilt) * (0.5 + 1.4 * noise(g * vec2(45.0, 60.0))) + 0.10 * dash * exp(-d * d * 0.25) * down);
             }
             // just behind the wave the sand is soaked
             float just = minute < 90.0 ? smoothstep(-0.05, 0.1, g.y - minute) : 0.0;
@@ -411,10 +462,8 @@ void main() {
                 vec2 sp = vec2(540.0 + FOCAL * r.x / r.y, HORIZON - FOCAL * abs(r.z) / r.y);
                 vec3 gloss = sky_at(vec2(clamp(sp.x, 0.0, 1079.0), clamp(sp.y, 0.0, 379.0)), 0.6) * 0.5;
                 gloss += key_colour() * min(glint(view, s * 2.0, 0.09), 1.4) * (1.0 - 0.85 * SUN) * 0.30;
-                c = mix(c, c * 0.6 + gloss, wetted * (0.25 + 0.6 * noise(g * vec2(3.0, 2.0) + 11.0)));
+                c += gloss * soaked * 0.45 + key_colour() * film * (1.0 - pooled) * L * smoothstep(0.78, 0.92, noise(g * vec2(55.0, 30.0))) * 0.35;
             }
-            c += key_colour() * exp(-pow((ahead - reach_on + 0.035) / 0.014, 2.0)) * (0.02 + 0.55 * L)
-                * smoothstep(0.35, 0.75, noise(g * vec2(7.0, 5.0))) * 1.6 * (1.0 - pooled);
             // rain pits the dry sand
             if (rain > 0.0) {
                 vec2 cell = floor(g * 34.0);
@@ -425,9 +474,9 @@ void main() {
                 // his contact shadow, his dim reflection below him, and the small prints he came by
                 vec2 d = q - feet;
                 c *= 1.0 - 0.75 * exp(-dot(d / (tall * vec2(0.34, 0.085)), d / (tall * vec2(0.34, 0.085))));
-                vec2 m = vec2(d.x + 3.0 * sin(d.y * 0.35 + TIME * 1.7), d.y - tall * 0.30) / (tall * vec2(0.25, 0.32));
-                c += vec3(0.22, 0.006, 0.010) * smoothstep(1.3, 0.2, length(m)) * step(2.0, d.y)
-                    * (0.7 + 0.3 * sin(d.y * 1.1));
+                vec2 m = vec2(d.x + 4.0 * sin(d.y * 0.35 + TIME * 1.7), d.y - tall * 0.34) / (tall * vec2(0.30, 0.40));
+                c = mix(c, vec3(0.085, 0.0012, 0.001), smoothstep(1.25, 0.35, length(m)) * step(3.0, d.y)
+                    * (0.55 + 0.45 * smoothstep(-0.4, 0.6, sin(d.y * 0.62 + 2.0 * noise(q / 11.0)))));
                 for (int i = 1; i < 6; i++) {
                     float k = float(i);
                     vec2 step_at = feet + tall * vec2(0.30 * k + 0.02 * k * k, 0.04 * k + (mod(k, 2.0) - 0.5) * 0.14 + 0.03);
@@ -449,10 +498,8 @@ void main() {
             // thin water over sand near the edge shows the dark sand through
             float deep = smoothstep(0.0, 1.6, s);
             water = mix(mix(c * 0.4, water, 0.45), water, deep);
-            // older foam left floating farther out
-            float older = g.y - (REST + 1.7 + 0.8 * noise(vec2(g.x * 0.7, floor(TIME / 29.0))) - mod(TIME * 0.11, 1.0));
-            vec4 old = foam(g, older + 0.35, 1.7, light);
-            water = mix(water, old.rgb, old.a * 0.55);
+            // between the lace the water is black, the more the nearer the front
+            water *= mix(0.22, 1.0, smoothstep(0.2, 3.2, s));
             if (rain > 0.0 && g.y < 12.0) {
                 vec2 cell = floor(g * 5.0);
                 float age = fract(TIME * 1.1 + hash(cell));
@@ -481,9 +528,9 @@ void main() {
         if (r.a > 0.0) {
             float away = 1.0 - smoothstep(382.0, 470.0, q.y);
             float moon = r.r * r.r, open = r.g * r.g * 0.25;
-            vec3 rock = key_colour() * moon * mix(0.16, 0.30, DAY) + sky_fill() * open * 0.16;
+            vec3 rock = key_colour() * moon * mix(0.02 + 0.34 * moon, 0.30, DAY) + sky_fill() * open * 0.12;
             // the air over the far headland
-            rock = mix(rock, mix(sky_low(), sky_top(), 0.25) * 0.55, away * 0.22);
+            rock = mix(rock, mix(sky_low(), sky_top(), 0.25) * mix(0.25, 0.55, DAY), away * 0.22);
             if (snow > 0.0) rock = mix(rock, sky_fill() * 1.2 + key_colour() * moon * 2.0,
                 snow * smoothstep(0.05, 0.17, open + moon * 0.4) * smoothstep(0.35, 0.65, noise(q / 3.0)));
             c = mix(c, rock, smoothstep(0.0, 1.0, r.a));

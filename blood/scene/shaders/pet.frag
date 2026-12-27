@@ -240,7 +240,15 @@ void main() {
     // Desert: his red stays deep and matt whatever the hour lays on the sand.
     if (scene == 12 && ink.r > 4.0 * ink.g) c = vec3(0.34, 0.0035, 0.006) * (0.22 + 0.55 * wrap + 0.25 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
     // The Shore: deep matt red under the moon, no magenta in it.
-    if (scene == SHORE && ink.r > 4.0 * ink.g) c = vec3(0.19, 0.0022, 0.0012) * (0.20 + 0.58 * wrap + 0.22 * (0.5 + 0.5 * n.y)) * (0.5 + 0.5 * open);
+    if (scene == SHORE && ink.r > 4.0 * ink.g) {
+        // the moon ahead and to the right: a lit side, a dark one, and its cold edge
+        float moon = clamp((dot(n, vec3(0.70, 0.55, 0.45)) + 0.25) / 1.25, 0.0, 1.0);
+        float limb = edge * edge * clamp(n.x * 0.8 + n.y * 0.6 + 0.2, 0.0, 1.0);
+        c = vec3(0.46, 0.0042, 0.0022) * (0.07 + 1.05 * moon * moon) * (0.5 + 0.5 * open) + vec3(0.36, 0.14, 0.13) * limb * open;
+    }
+    // His eyes and mouth are black there, with one small glint.
+    if (scene == SHORE && max(ink.r, max(ink.g, ink.b)) < 0.20)
+        c = vec3(0.0006) + (ink.w > 0.55 ? vec3(0.8) * pow(max(dot(n, vec3(0.45, 0.50, 0.74)), 0.0), 220.0) : vec3(0.0));
     // On his own page, where he is picked up, Land's haze and Glass's coloured side lights would grey him or turn him
     // purple: the same solid matt deep red as elsewhere, lit from where the scene's light is.
     if (f.toy[2].z > 0.5 && (scene == LAND || scene == GLASS) && ink.w <= 0.55 && ink.r > 4.0 * ink.g)

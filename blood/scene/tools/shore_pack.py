@@ -173,7 +173,75 @@ height = np.real(np.fft.ifft2(spec))
 height = 0.5 + 0.22 * height / height.std()
 w = tex[1060:1060 + WT, 1080:1080 + WT]
 w[..., 0], w[..., 1] = byte(0.5 + slope_x * scale * 0.7), byte(0.5 + slope_y * scale * 0.7)
-w[..., 2], w[..., 3] = byte(height), 255
+w[..., 3] = 255
+
+
+def lace(cells, seed):
+    """A wrapping net: how far each texel lies from the wall between its two nearest of cells x cells centres."""
+    r = np.random.default_rng(seed)
+    step = WT / cells
+    pts = (np.stack(np.meshgrid(np.arange(cells), np.arange(cells)), -1) + r.random((cells, cells, 2))) * step
+    yy, xx = np.mgrid[0:WT, 0:WT].astype(np.float32)
+    ph = r.random(4) * 6.3
+    xx = xx + 0.22 * step * np.sin(yy / WT * 2 * np.pi * (cells - 2) + ph[0]) + 0.10 * step * np.sin(yy / WT * 2 * np.pi * 3 * cells + ph[1])
+    yy = yy + 0.22 * step * np.sin(xx / WT * 2 * np.pi * (cells - 3) + ph[2]) + 0.10 * step * np.sin(xx / WT * 2 * np.pi * 2 * cells + ph[3])
+    one = np.full((WT, WT), 9e9, np.float32)
+    two = one.copy()
+    for x, y in pts.reshape(-1, 2):
+        dx, dy = (xx - x + WT / 2) % WT - WT / 2, (yy - y + WT / 2) % WT - WT / 2
+        d = np.hypot(dx, dy).astype(np.float32)
+        two = np.where(d < one, one, np.minimum(two, d))
+        one = np.minimum(one, d)
+    return (two - one) / step
+
+
+# the foam's lace: big cells with smaller ones in them
+w[..., 2] = byte(np.minimum(lace(8, 3), lace(19, 4) * 1.5 + 0.04))
+
+
+def clumps(far, gy, water, seed):
+    """The wet sand thrown up beside a channel, as small clumps each lit on its side towards the moon (up and to the
+    right), with black between them: their light, and how much they cover."""
+    r = np.random.default_rng(seed)
+    px = far * S.FOCAL / gy  # art px outside the channel's edge
+    h, w_ = far.shape
+    yy, xx = np.mgrid[0:h, 0:w_].astype(np.float32)
+    wide = 8.0 + 22.0 * S.smooth(0.25, 0.8, S.value_noise(xx, yy, 34.0, seed))
+    n = 9000
+    cx, cy = r.uniform(3, w_ - 4, n), r.uniform(3, h - 4, n)
+    ix, iy = cx.astype(int), cy.astype(int)
+    at, wd = px[iy, ix], wide[iy, ix]
+    heap = 1 - np.abs(at - wd * 0.42) / (wd * 0.62)
+    keep = ((at > -0.5) & (r.random(n) < np.clip(heap, 0, 1) * 0.5)) | ((at > wd) & (at < wd + 22) & (r.random(n) < 0.012))
+    cx, cy, at, heap = cx[keep], cy[keep], at[keep], np.clip(heap[keep], 0, 1)
+    light = np.zeros((h, w_), np.float32)
+    cover = np.zeros((h, w_), np.float32)
+    moon_from = np.array([0.66, -0.62, 0.42], np.float32)
+    moon_from /= np.linalg.norm(moon_from)
+    grain = S.value_noise(xx, yy, 2.2, seed + 1)
+    for k in np.argsort(cy):
+        rad = 1.8 + 8.5 * r.random() ** 3.2 * (0.35 + 0.65 * heap[k])
+        rx, ry = rad * r.uniform(0.9, 1.3), rad * r.uniform(0.62, 0.95)
+        x0, x1 = max(int(cx[k] - rx * 1.4), 0), min(int(cx[k] + rx * 1.4) + 2, w_)
+        y0, y1 = max(int(cy[k] - ry * 1.4), 0), min(int(cy[k] + ry * 1.4) + 2, h)
+        dx, dy = (xx[y0:y1, x0:x1] - cx[k]) / rx, (yy[y0:y1, x0:x1] - cy[k]) / ry
+        angle = np.arctan2(dy, dx)
+        d = np.hypot(dx, dy) / (1 + 0.22 * np.sin(3 * angle + r.uniform(0, 6.3)) + 0.12 * np.sin(5 * angle + r.uniform(0, 6.3)))
+        a = np.clip((1 - d) * rad * 0.8 + 0.5, 0, 1)
+        nz = np.sqrt(np.clip(1 - d * d, 0.02, 1))
+        g = grain[y0:y1, x0:x1] - 0.5
+        lam = np.clip(dx * moon_from[0] + dy * moon_from[1] + nz * moon_from[2] + g * 0.7, 0, 1)
+        high = heap[k] * r.uniform(0.35, 1.0)
+        v = 0.008 + lam ** 3 * (0.08 + 0.75 * high * high)
+        if r.random() < 0.16:
+            v = v + np.clip(lam - 0.78, 0, 1) * 6  # a wet face that flashes
+        part, c = light[y0:y1, x0:x1], cover[y0:y1, x0:x1]
+        # the one behind is shaded round the one in front
+        shade = 1 - 0.75 * np.clip((1.35 - d) * 2.5, 0, 1) * (1 - a)
+        part[...] = part * shade * (1 - a) + v * a
+        c[...] = c + a * (1 - c)
+    return light, cover * (1 - water)
+
 
 # ---- the figures: each only as far as its own channel and rim, so that neighbours never cover each other
 sw, sh = S.SPRITE
@@ -189,20 +257,22 @@ for slot in range(5):
             continue
         lines = S.dots() if d == 10 else S.strokes(slot, d)
         far = S.distance(lines, gx, gy, d == 10) - S.RX
-        alpha = 1 - S.smooth(0.045, 0.085, far)
         a = load(f'fig{slot}_{d}')
         moon, sky = light(a)
-        # the heaped grains take more of the moon than the flat sand round them, or they read as a shadow
-        band = S.smooth(-0.004, 0.008, far) * (1 - S.smooth(0.045, 0.068, far))
-        moon = moon * (1 + 5.0 * band) + 0.012 * band * np.clip(sky / 0.08, 0, 1) ** 3
         water = np.load(BAKE / f'water{slot}_{d}.npy').astype(np.float32)
+        heap_light, heap_cover = clumps(far, gy, water, 100 * slot + d)
+        # the damp sand pressed smooth round the channel, ragged at its outer edge
+        ragged = far + 0.030 * (S.value_noise(xx, yy, 13.0, 77 + d) - 0.5)
+        alpha = np.maximum(1 - S.smooth(0.006, 0.040, ragged), water)
+        alpha = np.maximum(alpha, heap_cover)
+        moon = moon * 0.22 * (1 - heap_cover) + heap_light
         at = 40 if slot == 4 else slot * 10 + d
         n = tex[FIGS + at // 8 * sh:FIGS + at // 8 * sh + sh, at % 8 * sw:at % 8 * sw + sw]
         n[..., 2], n[..., 3] = byte(water), byte(alpha)
         # where water stands nothing of the sand is seen
         keep = (alpha > 0) & (water < 0.999)
         n[..., 0] = np.where(keep, root(moon, 1.0), 0)
-        n[..., 1] = np.where(keep, root(soften(soften(sky)), 0.25), 0)
+        n[..., 1] = np.where(keep, byte(heap_cover), 0)
         have.append((slot, d))
 
 size = baked.pack([(baked.BOTH, 0, tex)], OUT, step=9)
