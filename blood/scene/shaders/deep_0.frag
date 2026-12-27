@@ -14,15 +14,17 @@ vec3 rock() {
     vec4 g = grain(p.zy * 0.23) * w.x + grain(p.xz * 0.23) * w.y + grain(p.xy * 0.23) * w.z;
     vec4 fine = grain(p.zy * 0.9 + 0.3) * w.x + grain(p.xz * 0.9) * w.y + grain(p.xy * 0.9 + 0.7) * w.z;
     // Gentle bumps from the grain: the large forms are the mesh's own.
-    vec3 bent = normalize(n + 0.75 * (vec3(g.g, g.r, g.b) - 0.5) + 0.32 * (vec3(fine.g, fine.b, fine.r) - 0.5));
+    vec3 bent = normalize(n + 0.45 * (vec3(g.g, g.r, g.b) - 0.5) + 0.32 * (vec3(fine.g, fine.b, fine.r) - 0.5));
     // Lumps the size of his feet, from how the grain changes across the stone.
     vec2 at = p.xy * 0.27 + p.z * 0.13;
     float here = grain(at).g;
-    bent = normalize(bent + vec3(here - grain(at + vec2(0.022, 0.0)).g, here - grain(at + vec2(0.0, 0.022)).g, 0.0) * 1.8);
+    bent = normalize(bent + vec3(here - grain(at + vec2(0.022, 0.0)).g, here - grain(at + vec2(0.0, 0.022)).g, 0.0) * 0.8);
     vec3 albedo = mix(vec3(0.028, 0.030, 0.033), vec3(0.135, 0.105, 0.070), smoothstep(0.38, 0.70, g.r * 0.5 + g.g * 0.5));
     // Pitted and crusted: dark holes, and pale lime on the tops.
     albedo *= (0.70 + 0.6 * fine.g) * (1.0 - 0.55 * smoothstep(0.62, 0.80, fine.b));
     albedo += vec3(0.075, 0.080, 0.070) * smoothstep(0.70, 0.86, fine.r) * smoothstep(0.45, 0.75, g.b);
+    // Grains of shell and weed that catch the light.
+    albedo += vec3(0.16, 0.14, 0.10) * smoothstep(0.80, 0.90, fine.a) * smoothstep(0.40, 0.70, g.r);
     // A few dull ochre crusts: nothing near him is red.
     const vec3 GROWTH[3] = vec3[3](vec3(0.62, -0.92, 0.22), vec3(2.05, -0.25, 0.36), vec3(-0.55, -1.00, 0.20));
     for (int i = 0; i < 3; i++) {
