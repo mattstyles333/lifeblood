@@ -516,5 +516,6 @@ void main() {
     c *= max(fall, 1.0 - smoothstep(52.0, 68.0, distance(flat_p, SEAT))) * f.own[2].z;
     // a dither, so that the long falls into black don't band
     c += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0 * step(0.004, c);
-    colour = vec4(c, 1.0);
+    // black at the middle of the ease between day and dark, where the art changes
+    colour = vec4(c * min(abs(f.who.w * 2.0 - 1.0), 1.0), 1.0);
 }

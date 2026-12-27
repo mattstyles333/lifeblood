@@ -1463,7 +1463,10 @@ pub fn Frame.take_icons(mut f: Frame, host: u64, data: [u8]) -> bool needs { ui.
         f.told_plates = "?"
         changed = true
     }
-    if need + f.c.stills.held() > next.HOST && f.c.stills.drop(host) { changed = true }
+    if need + f.c.stills.held() > next.HOST && f.c.stills.drop(host) {
+        next.settings.forget_pictures(mut f.screens.settings)
+        changed = true
+    }
     f.c.icons.read(host, data) || changed
 }
 

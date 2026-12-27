@@ -50,7 +50,8 @@ static void *work(void *arg) {
     }
 }
 
-bool baked_load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t h) {
+static bool load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t first, uint32_t h,
+    bool alone) {
     uint32_t count = 0;
     if (size < 4) return false;
     memcpy(&count, packed, 4);
@@ -62,9 +63,11 @@ bool baked_load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, u
     for (uint32_t i = 0; i < count; i++) {
         uint32_t head[4];
         memcpy(head, packed + 4 + (size_t)i * 16, sizeof(head));
-        if (head[3] > size - at || head[1] > h || head[2] > h - head[1]) return false;
-        if (head[0] == set || head[0] == BOTH)
-            job.strips[job.count++] = (Strip){ packed + at, head[0], head[1], head[2], head[3] };
+        if (head[3] > size - at) return false;
+        if (head[0] == set || (head[0] == BOTH && !alone)) {
+            if (head[1] < first || head[1] > h || head[2] > h - head[1]) return false;
+            job.strips[job.count++] = (Strip){ packed + at, head[0], head[1] - first, head[2], head[3] };
+        }
         at += head[3];
     }
     const long cores = sysconf(_SC_NPROCESSORS_ONLN);
@@ -75,4 +78,28 @@ bool baked_load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, u
     work(&job);
     for (uint32_t i = 0; i < started; i++) pthread_join(others[i], NULL);
     return job.count && !atomic_load(&job.failed);
+}
+
+bool baked_load(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t h) {
+    return load(packed, size, set, to, w, 0, h, false);
+}
+
+bool baked_change(const uint8_t *packed, size_t size, uint32_t set, uint8_t *to, uint32_t w, uint32_t top, uint32_t end) {
+    return load(packed, size, set, to, w, top, end, true);
+}
+
+uint32_t baked_differs(const uint8_t *packed, size_t size, uint32_t *top) {
+    uint32_t count = 0, end = 0;
+    *top = UINT32_MAX;
+    if (size < 4) return 0;
+    memcpy(&count, packed, 4);
+    if (count > MOST_STRIPS || 4 + (size_t)count * 16 > size) return 0;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t head[4];
+        memcpy(head, packed + 4 + (size_t)i * 16, sizeof(head));
+        if (head[0] == BOTH) continue;
+        if (head[1] < *top) *top = head[1];
+        if (head[1] + head[2] > end) end = head[1] + head[2];
+    }
+    return end;
 }

@@ -368,5 +368,7 @@ void main() {
     vec3 shown = tone(c * (DAY == 0 ? 1.45 : 1.35));
     shown += (fract(52.98 * fract(dot(gl_FragCoord.xy, vec2(0.0671, 0.0058)))) - 0.5) / 255.0;
     // what is next to black is black: the panel's pixels off
-    colour = vec4(shown * smoothstep(3.0 / 255.0, 7.0 / 255.0, max(shown.r, max(shown.g, shown.b))), 1.0);
+    // and black at the middle of the ease between day and dark, where the look changes
+    shown *= smoothstep(3.0 / 255.0, 7.0 / 255.0, max(shown.r, max(shown.g, shown.b)));
+    colour = vec4(shown * min(abs(f.who.w * 2.0 - 1.0), 1.0), 1.0);
 }
