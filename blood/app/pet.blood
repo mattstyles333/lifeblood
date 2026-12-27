@@ -27,7 +27,7 @@ pub const SUIT_CAST: f32 = 1.55 / PET_HOME_SIZE
 /// How wide his touch and reader box is, for his height.
 const PET_WIDE: f32 = 1.2
 /// His feet stay this far above the middle of the page marks.
-const PET_OVER_MARKS: f32 = 8.0
+const PET_OVER_MARKS: f32 = 16.0
 /// How far into a swipe off Home he starts to leave, in pages.
 const PET_AWAY: f32 = 0.25
 const PET_HIDDEN: str = "{\"do\":\"pet_place\",\"shown\":false}"
