@@ -84,7 +84,7 @@ void main() {
     const int WATCH = 7; // Clockwork: he stands on a screw, which gives back only a dim, short likeness of him
     if (kind == GROUND) {
         vec2 p = at.xz;
-        float inside = smoothstep(1.0, 0.55, length(p / vec2(1.9, 1.0)));
+        float inside = (1.0 - smoothstep(0.55, 1.0, length(p / vec2(1.9, 1.0))));
         float dark = contact_shadow(p) * inside;
         if (f.toy[0].x > 0.0) dark /= 1.0 + 0.9 * max(f.toy[0].z, 0.0); // fainter the higher he is held
         vec3 back = vec3(0.0);
@@ -220,7 +220,7 @@ void main() {
     if (skin) { // the flecks: small round dots, one in a few of the cells of a fine lattice through him
         vec3 cell = floor(at * 15.0), off = fract(at * 15.0) - 0.5;
         float one = hash(cell.xy + cell.z * 37.0);
-        c += vec3(0.30, 0.34, 0.38) * step(0.86, one) * smoothstep(0.24, 0.08, length(off)) * (0.15 + wrap);
+        c += vec3(0.30, 0.34, 0.38) * step(0.86, one) * (1.0 - smoothstep(0.08, 0.24, length(off))) * (0.15 + wrap);
     }
     if (scene == WATCH && ink.w <= 0.55) {
         // Matt, with a fine grain, under the plate's one lamp.
@@ -259,7 +259,7 @@ void main() {
         // (on the watch: only what the screw under him is wide enough to hold)
         // on the ice: dim, and lost the farther it falls
         if (scene == 15) alpha = 0.85 * exp(at.y * 1.7) * (0.8 + 0.4 * noise(at.xy * vec2(9.0, 60.0)));
-        if (scene == WATCH) alpha = 0.20 * smoothstep(-0.55, -0.02, at.y) * smoothstep(1.1, 0.5, abs(at.x));
+        if (scene == WATCH) alpha = 0.20 * smoothstep(-0.55, -0.02, at.y) * (1.0 - smoothstep(0.5, 1.1, abs(at.x)));
         if (alpha < 0.004) discard;
     }
     else if (kind == CAP) alpha = smoothstep(0.0, 0.05, open_sky); // snow thins out onto him
