@@ -59,7 +59,7 @@ void main() {
     // the lamp is low at the left: a figure's own left edge and top have more of it
     float l = lamp(t.rg) * SHARE[which] * (1.30 - 0.55 * p.x / CELL_ART.x);
     vec3 c = iron(l);
-    if (day > 0.0) c = mix(c, iron_day(l), day);
+    if (day > 0.0) c = mix(c, iron_day(l * 0.6), day);
     // t is premultiplied by its bake: the light is already scaled by coverage
     float cover = t.a > 0.0 ? a / t.a : 0.0;
     vec3 lit = sRGB(c / max(t.a, 0.05) * f.own[5].w, 1.0, gl_FragCoord.xy).rgb;

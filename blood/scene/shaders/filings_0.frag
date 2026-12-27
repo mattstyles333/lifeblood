@@ -7,7 +7,15 @@
 // how far the lines reach, and by day the sheet is grey steel.
 layout(location = 0) out vec4 colour;
 
-const float DISC_X = 988.0, DISC_FOOT = 935.0;
+const float DISC_X = 988.0;
+
+// The disc magnet's outline: its top, its foot and the wall between.
+float magnet_at(vec2 p) {
+    float x = (p.x - DISC_X) / 72.0;
+    float top = length(vec2(x, (p.y - 882.0) / 22.0)), foot = length(vec2(x, (p.y - 918.0) / 24.0));
+    float wall = p.y > 882.0 && p.y < 918.0 ? abs(x) : 2.0;
+    return 1.0 - smoothstep(0.96, 1.03, min(min(top, foot), wall));
+}
 
 vec2 ground_at(vec2 p) { return vec2(p.x, p.y - GROUND_TOP + GROUND_ROW) / ART_SIZE; }
 
@@ -33,6 +41,10 @@ void main() {
         along = id.b;
     }
 
+    // (the rows under the paper's grains hold the slivers' places)
+    if (p.y > 1600.0) cover = 0.0;
+    float magnet = magnet_at(p);
+
     // ---- battery: the lines die away where their length ends
     float reach = f.own[5].z;
     bool in_line = line >= 1 && line <= 9;
@@ -41,7 +53,7 @@ void main() {
     cover *= 1.0 - gone;
 
     // the magnet's worn face takes the lamp
-    if (abs(p.x - DISC_X) < 78.0 && p.y > 862.0 && p.y < DISC_FOOT + 8.0) l *= 1.0 + 1.6 * (1.0 - min(cover, 1.0));
+    l *= 1.0 + 1.6 * magnet * (1.0 - min(cover, 1.0));
     vec3 c = iron(l);
     if (day > 0.0) {
         // a grey sheet under a window high on the left: deep, grained, dimmer to the right and towards the foot
@@ -50,9 +62,8 @@ void main() {
             + 0.008;
         sheet *= 0.88 + 0.24 * noise2(p / 3.0) + 0.06 * (noise2(p * vec2(0.012, 0.6)) - 0.5);
         sheet *= smoothstep(720.0, 900.0, p.y) * (1.0 - smoothstep(1300.0, 1700.0, p.y)) * 0.85 + 0.15;
-        bool magnet = abs(p.x - DISC_X) < 76.0 && p.y > 862.0 && p.y < DISC_FOOT + 8.0;
-        vec3 by_day = magnet ? vec3(0.02) + l * vec3(0.8, 0.82, 0.86) : mix(vec3(sheet * 0.97, sheet, sheet * 1.05) + l * 0.12,
-            iron_day(l * 0.8), min(cover * 1.3, 1.0));
+        vec3 sheet_day = mix(vec3(sheet * 0.97, sheet, sheet * 1.05) + l * 0.12, iron_day(l * 0.55), min(cover * 1.3, 1.0));
+        vec3 by_day = mix(sheet_day, vec3(0.02) + l * vec3(0.8, 0.82, 0.86), magnet);
         c = mix(c, by_day, day);
     }
 
@@ -60,22 +71,23 @@ void main() {
     int agents = int(f.own[5].x + 0.5);
     if (line >= 1 && line <= 8 && line <= agents) {
         float head = calm > 0.5 ? 0.22 : fract(time * 0.30 + 0.37 * float(line)) * 1.25 - 0.10;
+        float lit = min(cover * 3.0, 1.0) * (1.0 - gone);
         float d = along - head;
-        float pulse = exp(-pow(d / (d > 0.0 ? 0.030 : 0.14), 2.0));
+        float pulse = exp(-pow(d / (d > 0.0 ? 0.040 : 0.20), 2.0));
         // the whole line stands out a little, so that it is seen between pulses
-        c += vec3(1.0, 0.72, 0.36) * (0.035 + 0.55 * pulse) * min(cover * 1.8, 1.0) * (1.0 - gone);
+        c += vec3(1.0, 0.70, 0.30) * (0.10 + 1.4 * pulse) * lit;
     }
     // ---- the ask: the tufts heat through, the only red
     float ask = f.own[5].y;
     if (ask > 0.0 && inside) {
         float near = 0.0;
-        const vec3 TUFT[3] = vec3[](vec3(704.0, 1275.0, 46.0), vec3(826.0, 1232.0, 56.0), vec3(930.0, 1318.0, 40.0));
+        const vec3 TUFT[3] = vec3[](vec3(720.0, 1092.0, 46.0), vec3(843.0, 1064.0, 56.0), vec3(946.0, 1134.0, 40.0));
         for (int i = 0; i < 3; i++) {
             vec2 d = (p - TUFT[i].xy) / vec2(1.5, 0.8) / TUFT[i].z;
             near += exp(-dot(d, d) * 1.6);
         }
-        if (line == 255) c = mix(c, vec3(0.95, 0.012, 0.004) * (0.35 + 2.6 * l), ask * min(cover * 1.5, 1.0));
-        c += vec3(0.16, 0.0015, 0.0005) * near * ask;
+        if (line == 255) c = mix(c, vec3(0.95, 0.012, 0.004) * (0.08 + 4.0 * l), ask * min(cover * 1.5, 1.0));
+        c += vec3(0.09, 0.001, 0.0004) * near * ask;
     }
 
     // ---- where Bloody stands: the soft dark under the feet, on the magnet's face
