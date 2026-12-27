@@ -34,6 +34,7 @@
 #include <limits.h>
 #include <math.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -67,6 +68,9 @@
 #define BLOOD_VK_ACQUIRE_TIMEOUT_NS         1000000000uLL
 #define BLOOD_VK_MAX_RECREATE_FAILS         3u
 #define BLOOD_VK_MAX_TEXT_PREPARE_FAILS     3u
+// A frame that left something out is drawn again when handed over again: this often at once, then once a second.
+#define BLOOD_VK_QUICK_RETRIES              3u
+#define BLOOD_VK_SLOW_RETRY_US              1000000uLL
 
 typedef struct VkQuadGpu {
     float rect[4], clip[4], radii[4], border[4], fill[4], second_ink[4], shadow[4];
@@ -244,10 +248,21 @@ struct BloodAndroidRenderer {
     uint8_t *last_draw;
     size_t last_draw_cap, last_draw_len;
     bool last_valid;
-    uint64_t presents, repeats;
+    // Whether the frame being drawn, or on the screen, left something out; how often this list did, and when last.
+    bool incomplete;
+    uint32_t tries;
+    struct timespec tried_at;
 };
 
 _Static_assert(BLOOD_VK_FRAMES == BLOOD_VK_TEXT_FRAMES, "frame slot count mismatch");
+
+// Frames presented and repeats skipped since the process began, over every renderer.
+static _Atomic uint64_t g_vk_presented, g_vk_repeated;
+
+BLOOD_ANDROID_EXPORT void blood_android_vulkan_counts(uint64_t out[2]) {
+    out[0] = atomic_load_explicit(&g_vk_presented, memory_order_relaxed);
+    out[1] = atomic_load_explicit(&g_vk_repeated, memory_order_relaxed);
+}
 
 static pthread_mutex_t g_vk_jvm_mu = PTHREAD_MUTEX_INITIALIZER;
 static JavaVM *g_vk_jvm = NULL;
@@ -1352,10 +1367,13 @@ static uint32_t vk_pack_scene(BloodAndroidRenderer *r, BloodVkFrame *f, VkDraws 
     const ImageInst *sorted = scratch;
     for (uint32_t i = 0; i < base + ov; i++) {
         const ImageInst *m = &sorted[i];
-        if (!r->images || !m->image || m->image > ANDROID_IMAGE_SLOTS) continue;
+        if (!m->image || m->image > ANDROID_IMAGE_SLOTS) continue;
         uint32_t ix = m->image - 1;
-        AndroidImage image = r->images->slots[ix];
-        if (!image.rgba) continue;
+        AndroidImage image = r->images ? r->images->slots[ix] : (AndroidImage){ 0 };
+        if (!image.rgba) {
+            r->incomplete = true;
+            continue;
+        }
         VkQuadGpu *g = &dst[n++];
         *g = (VkQuadGpu){ .meta = { VK_IMAGE, f->offsets[ix] }, .border = { image.width, image.height } };
         memcpy(g->rect, &m->rect, sizeof(g->rect));
@@ -1513,13 +1531,14 @@ static bool card_prepare(BloodAndroidRenderer *r, const BloodVkFrame *f, VkDraws
         // The preceding frame may still sample this image.
         VkFence fence = r->frames[(r->frame_index + 1) % BLOOD_VK_FRAMES].in_flight;
         VkResult rc = r->vk.WaitForFences(r->device, 1, &fence, VK_TRUE, UINT64_MAX);
-        if (rc != VK_SUCCESS) { vk_note_err(r, rc); goto fallback; }
+        if (rc != VK_SUCCESS) { vk_note_err(r, rc); r->incomplete = true; goto fallback; }
         card_free_texture(r);
     }
     if (!marker) return false;
     if (!c->image && !card_create(r, alloc)) {
         if (r->device_lost || (alloc.width == size.width && alloc.height == size.height) ||
             !card_create(r, size)) {
+            r->incomplete = true;
             goto fallback;
         }
     }
@@ -1837,12 +1856,6 @@ static void blood_vk_destroy(BloodAndroidRenderer *r) {
     free(r->text_run_scratch);
     free(r->quad_scratch);
     free(r->last_draw);
-#if defined(__ANDROID__)
-    if (r->presents) {
-        __android_log_print(ANDROID_LOG_INFO, BLOOD_VK_LOG_TAG, "frames presented %llu, repeats skipped %llu",
-            (unsigned long long)r->presents, (unsigned long long)r->repeats);
-    }
-#endif
     free(r);
 }
 
@@ -2072,6 +2085,7 @@ static bool vk_same_draw(BloodAndroidRenderer *r, const VkDrawPart *parts, uint3
     if (same) return r->last_valid;
     r->last_valid = false;
     r->last_draw_len = 0u;
+    r->tries = 0u;
     if (total > r->last_draw_cap) {
         uint8_t *grown = realloc(r->last_draw, total);
         if (!grown) return false;
@@ -2130,11 +2144,14 @@ static uint64_t blood_vk_present(
         { clips, clips ? (size_t)nc * sizeof(*clips) : 0u },
     };
     if (vk_same_draw(r, parts, (uint32_t)(sizeof(parts) / sizeof(parts[0]))) && !r->surface_lost &&
-        !r->swapchain_dirty && r->surface != VK_NULL_HANDLE && r->swapchain != VK_NULL_HANDLE) {
-        r->repeats++;
+        !r->swapchain_dirty && r->surface != VK_NULL_HANDLE && r->swapchain != VK_NULL_HANDLE &&
+        !(r->incomplete && (r->tries <= BLOOD_VK_QUICK_RETRIES ||
+                            (have_t0 && vk_elapsed_us(r->tried_at, t0) >= BLOOD_VK_SLOW_RETRY_US)))) {
+        atomic_fetch_add_explicit(&g_vk_repeated, 1u, memory_order_relaxed);
         return 1uLL;
     }
     r->last_valid = false;
+    r->incomplete = false;
     VkResult rc = r->vk.WaitForFences(r->device, 1u, &f->in_flight, VK_TRUE, UINT64_MAX);
     if (rc != VK_SUCCESS) { vk_note_err(r, rc); goto drop; }
     if ((r->surface_lost || r->surface == VK_NULL_HANDLE || r->swapchain == VK_NULL_HANDLE || r->swapchain_dirty) &&
@@ -2262,8 +2279,13 @@ static uint64_t blood_vk_present(
         }
         r->dropped_frames++;
     }
-    r->presents++;
-    r->last_valid = !need_redraw && !tprep.color_blanked;
+    atomic_fetch_add_explicit(&g_vk_presented, 1u, memory_order_relaxed);
+    r->last_valid = !need_redraw;
+    r->incomplete = r->incomplete || tprep.incomplete;
+    if (r->incomplete) {
+        if (r->tries <= BLOOD_VK_QUICK_RETRIES) r->tries++;
+        r->tried_at = t0;
+    }
 
     struct timespec t1 = { 0 };
     return (have_t0 && clock_gettime(CLOCK_MONOTONIC, &t1) == 0) ? vk_elapsed_us(t0, t1) : 1uLL;

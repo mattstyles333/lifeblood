@@ -149,6 +149,7 @@ class SceneLoop(
     private val showNs = LongArray(SceneFigures.KINDS)
     private var sinceNs = 0L
     private val told = Array(SceneFigures.KINDS) { LongArray(3) }
+    private val toldUi = LongArray(2)
     private var sentX = 0f
     private var sentY = 0f
     private var scale = FIRST_SCALE
@@ -684,14 +685,21 @@ class SceneLoop(
 
     /** What each kind has cost since the last time it was hidden: numbers only. */
     private fun report() {
+        // The interface's frames presented and repeats skipped since the last event, whichever scene it is about.
+        val ui = LongArray(8)
+        ifThere { Scene.meter(ui) }
         measured().forEach { figures ->
             val at = figures.getValue("kind").toInt()
             val now = longArrayOf(showNs[at] / SECOND_NS, figures.getValue("frames"), figures.getValue("gpu_ms"))
             if (now[0] == told[at][0] && now[1] == told[at][1]) return@forEach
             Telemetry.event(
                 "scene.smoothness",
-                figures + mapOf("seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2]),
+                figures + mapOf(
+                    "seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2],
+                    "ui_frames" to ui[6] - toldUi[0], "ui_repeats" to ui[7] - toldUi[1],
+                ),
             )
+            ui.copyInto(toldUi, 0, 6, 8)
             now.copyInto(told[at])
         }
     }
