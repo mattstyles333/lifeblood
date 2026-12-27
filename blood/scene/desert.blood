@@ -1,0 +1,81 @@
+/// Desert: dunes under an open sky, the time cut from sandstone standing in the crest. The art is baked
+/// (tools/desert_*.py), `shaders/desert_0.frag` colours it and moves the sand; here the hour becomes the sun.
+///
+/// `own`: [0] the art's shift down, art px per screen px, lean; [1] seconds, needs you, the minute's change, calm;
+/// [2] the sun's direction, the morning's share; [3] moon, light look, the row the words start at, what shows behind a
+/// page; [4] working agents.
+namespace scene
+
+@repr(C)
+struct Desert {
+    /// How a page swipe turns the view, and where the pager was.
+    turn: f32
+    page: f32
+}
+
+fn Desert.new() -> Desert { Desert { turn: 0.0, page: 0.0 } }
+
+fn Desert.advance(mut d: Desert, state: State, b: Boards, dt: f32) {
+    d.turn = std.num.clamp(d.turn * (1.0 - std.num.min(dt * 3.0, 1.0)) + (state.page - d.page), -1.0, 1.0)
+    d.page = state.page
+}
+
+/// The still picture for calm, and the state to be shown again from.
+fn Desert.settle(mut d: Desert, state: State, b: Boards) {
+    d = Desert.new()
+    d.page = state.page
+}
+
+fn Desert.touch(mut d: Desert, aspect: f32, x: f32, y: f32) {}
+
+fn desert_plan(mut p: Plan) {
+    p.samples = 1
+    p.tex_w = 2160
+    p.tex_h = 2640
+}
+
+/// Nothing to fill: one triangle, and the host unpacks the baked picture.
+fn desert_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {}
+
+fn desert_bake(seed: u32, mut rgba: [u8]) {}
+
+/// Degrees to radians.
+priv const RAD: f32 = 0.017453293
+
+fn Desert.frame(d: Desert, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
+    let calm = out.shared.counts.z > 0.5
+    // A still picture holds one moment of the sand.
+    let t: f32 = if calm { 4.0 } else { out.shared.screen.z }
+    let day = 1.0 - std.num.clamp(out.shared.who.w, 0.0, 1.0)
+    let hour = state.time_of_day * 24.0
+    // Night is the moon's, from dusk to dawn; the light look stays by day.
+    let moon = (1.0 - day) * std.num.clamp(std.num.max(6.5 - hour, hour - 19.0), 0.0, 1.0)
+    // The sun goes over from behind on the right to behind on the left, and the figures' shadows go the other way:
+    // long when it is low, short at noon. The moon stands to the right.
+    let gone = std.num.clamp((hour - 7.0) / 12.0, 0.0, 1.0)
+    let high = std.f32.sin(gone * 180.0 * RAD)
+    let az = ((20.0 - 44.0 * gone) * (1.0 - moon) + 24.0 * moon) * RAD
+    let up = ((3.2 + (2.8 + 12.0 * day) * high) * (1.0 - moon) + 13.0 * moon) * RAD
+    let flat = std.f32.cos(up)
+    // Art px per screen px, and the art hung so that the time stands in the row's clock box.
+    let each = 1080.0 / std.num.max(out.shared.screen.x, 1.0)
+    let box = out.shared.clock
+    let tall = out.shared.screen.y * each
+    let shift: f32 = if box.z > 0.0 { std.num.clamp((box.y + 0.5 * box.w) * tall - 800.0, -220.0, 260.0) } else { 0.0 }
+    let words: f32 = if box.z > 0.0 { (box.y + box.w) * tall - shift + 40.0 } else { 1650.0 }
+    let lean_x = std.num.clamp(d.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
+    let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)
+    out.own[0] = V4 { x: shift, y: each, z: lean_x * 4.0, w: lean_y * 3.0 }
+    out.own[1] = V4 { x: t, y: out.shared.mood.x, z: if calm { 1.0 } else { out.shared.digits.z }, w: if calm { 1.0 } else { 0.0 } }
+    out.own[2] = V4 {
+        x: std.f32.sin(az) * flat
+        y: std.f32.cos(az) * flat
+        z: std.f32.sin(up)
+        w: std.num.clamp((13.0 - hour) * 0.5 + 0.5, 0.0, 1.0) * (1.0 - moon)
+    }
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[3] = V4 { x: moon, y: day, z: words, w: 1.0 - 0.82 * away }
+    out.own[4] = V4 { x: std.num.min(state.agents, 4u32).to_f32() }
+    out.clear = rgb(0x000000, 1.0)
+    out.add(0, 0, 3, 1)
+}

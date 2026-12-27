@@ -21,7 +21,7 @@ out.mkdir(parents=True, exist_ok=True)
 opt = dict(zip(args[1::2], args[2::2]))
 SAMPLES = int(opt.get('--samples', 32))
 SCALE = float(opt.get('--scale', 1.0))
-ONLY = opt.get('--only', 'evening,morning,moon,ambient').split(',')
+ONLY = opt.get('--only', 'evening,morning,moon,ambient,depth').split(',')
 
 RNG = np.random.default_rng(7)
 TABLE = RNG.random((512, 512)).astype(np.float32)
@@ -62,34 +62,42 @@ def crest_distance(x, y):
 
 
 def ripples(x, y, s):
-    # wave vector: across the wind, swung by the lie of the dune
-    swing = 0.16   # a turn that varied with place would wind the lines into whorls this far from the origin
-    warp = 0.014 * noise(x * 3.1, y * 1.1, 1) + 0.004 * noise(x * 11, y * 5, 2) + 0.030 * noise(x * 0.9, y * 0.3, 4) + 0.028 * noise(x * 1.7, y * 0.22, 9) - 0.035 * np.exp(-np.abs(s) / 0.3)
-    length = 0.040
-    total_re = np.zeros(x.shape, np.float32)
-    total_im = np.zeros(x.shape, np.float32)
-    for k, (turn, scale) in enumerate(((-0.018, 1.0), (0.028, 1.12))):
+    """Wind ripples: long wavy crests that fork and join, a soft windward side and a steeper lee."""
+    swing = 0.13
+    length = 0.058
+    # the lines wander slowly; nothing here varies faster than a few wavelengths, so they stay unbroken
+    warp = 0.030 * noise(x * 2.6, y * 0.85, 1) + 0.007 * noise(x * 9, y * 2.6, 2) + 0.045 * noise(x * 0.8, y * 0.28, 4)
+    warp = warp - 0.030 * np.exp(-np.abs(s) / 0.3)
+    re = np.zeros(x.shape, np.float32)
+    im = np.zeros(x.shape, np.float32)
+    # two trains of slightly different pitch: where one takes over from the other, a crest forks
+    for k, (turn, scale) in enumerate(((-0.014, 1.0), (0.020, 1.13))):
         a = swing + turn
         phase = (x * np.cos(a) + y * np.sin(a) + warp) / (length * scale) * 2 * math.pi
-        weight = 0.5 + 0.85 * noise(x * 4.0, y * 1.7, 5 + k)
-        weight = np.clip(weight, 0.02, 1.0)
-        total_re += weight * np.cos(phase)
-        total_im += weight * np.sin(phase)
-    phi = (np.arctan2(total_im, total_re) / (2 * math.pi)) % 1.0
-    body = np.where(phi < 0.7, smooth(0, 0.7, phi), smooth(0, 0.3, 1 - phi))
-    size = 1.0 + 0.28 * noise(x * 1.3, y * 0.6, 8)
-    calm = smooth(0.02, 0.28, s)
-    return (0.0036 * body * size * calm).astype(np.float32)
+        weight = np.clip(0.5 + 1.3 * noise(x * 1.5, y * 0.55, 5 + k), 0.02, 1.0)
+        re += weight * np.cos(phase)
+        im += weight * np.sin(phase)
+    phi = (np.arctan2(im, re) / (2 * math.pi)) % 1.0
+    body = np.where(phi < 0.64, smooth(0, 0.64, phi), smooth(0, 0.36, 1 - phi))
+    strength = np.clip(np.hypot(re, im) * 1.1, 0.0, 1.0)
+    size = (1.0 + 0.35 * noise(x * 1.3, y * 0.6, 8)) * (0.15 + 0.85 * strength)
+    calm = smooth(0.02, 0.25, s) * (1 - 0.6 * smooth(18.0, 21.0, y)) * (1 - 0.8 * np.exp(-((y - S.FIGURE_AWAY) / 0.9) ** 2))
+    return (0.0034 * body * size * calm).astype(np.float32)
 
 
-def mounds(x, y):
+def banks(x, y):
     h = np.zeros(x.shape, np.float32)
-    for i, px in enumerate(S.SLOTS + [S.COLON]):
-        cx = S.to_world(px, S.FIGURE_AWAY)
-        wide = 0.30 if px != S.COLON else 0.14
-        r = ((x - cx) / wide) ** 2 + ((y - S.FIGURE_AWAY) / 0.55) ** 2
-        h += 0.042 * np.exp(-r * 0.9) * (1 + 0.4 * noise(x * 9, y * 5, 12 + i))
+    for px in S.SLOTS:
+        h += S.mound(x - S.to_world(px, S.FIGURE_AWAY), y - S.FIGURE_AWAY).astype(np.float32)
+    h += S.mound((x - S.to_world(S.COLON, S.FIGURE_AWAY)) * 1.6, y - S.FIGURE_AWAY, 0.7).astype(np.float32)
     return h
+
+
+def ridge(x, y):
+    """The height the figures' line adds to the ground."""
+    col = x * S.FOCAL / S.FIGURE_AWAY + S.W / 2
+    z = S.CAM_Z - (S.ridge_row(col) - S.HORIZON) * S.FIGURE_AWAY / S.FOCAL
+    return (z * smooth(8.0, 19.0, y)).astype(np.float32)
 
 
 def near_height(x, y):
@@ -99,20 +107,17 @@ def near_height(x, y):
     lee = 0.66 * (np.sqrt(np.minimum(s, 0) ** 2 + r * r) - r)
     swell = 0.008 * noise(x * 0.8, y * 0.28, 20) * smooth(0.1, 1.0, s) + 0.004 * noise(x * 3, y * 1.2, 21) * smooth(0.05, 0.4, s)
     swell *= 1 - 0.85 * np.exp(-((y - S.FIGURE_AWAY) / 1.2) ** 2)
-    h = lit - lee + swell + ripples(x, y, s) + mounds(x, y)
+    back = y - (S.FIGURE_AWAY + 0.55 + 0.25 * noise(x * 1.7, 0 * y, 22))
+    drop = 0.22 * (back + np.sqrt(back ** 2 + 0.05))
+    h = lit - lee - drop + swell + ripples(x, y, s) + banks(x, y) + ridge(x, y)
     return h.astype(np.float32)
-
-
-# the far dune's crest on screen: (x, row, distance)
-FAR = [(-500, 960, 40), (-40, 850, 42), (130, 700, 44), (330, 640, 46), (520, 585, 47), (720, 540, 46), (900, 575, 43), (1150, 680, 40),
-       (1600, 700, 40)]
 
 
 def far_height(x, y):
     xs = np.linspace(-14, 14, 1200)
-    px = np.array([S.to_world(a, d) for a, _, d in FAR])
-    zs = np.interp(xs, px, [S.CAM_Z - (row - S.HORIZON) * d / S.FOCAL for _, row, d in FAR])
-    ys = np.interp(xs, px, [d for _, _, d in FAR])
+    px = np.array([S.to_world(a, d) for a, _, d in S.FAR])
+    zs = np.interp(xs, px, [S.CAM_Z - (row - S.HORIZON) * d / S.FOCAL for _, row, d in S.FAR])
+    ys = np.interp(xs, px, [d for _, _, d in S.FAR])
     kernel = np.hanning(121)
     kernel /= kernel.sum()
     zs, ys = (np.convolve(np.pad(v, 60, mode='edge'), kernel, 'valid') for v in (zs, ys))
@@ -130,8 +135,8 @@ def far_height(x, y):
 
 
 def far_shade(x, y):
-    px = np.array([S.to_world(a, d) for a, _, d in FAR])
-    yc = np.interp(x, px, [d for _, _, d in FAR]) + 1.6 * noise(x * 0.45, 0 * y, 32) + 0.5 * noise(x * 1.4, 0 * y, 37)
+    px = np.array([S.to_world(a, d) for a, _, d in S.FAR])
+    yc = np.interp(x, px, [d for _, _, d in S.FAR]) + 1.6 * noise(x * 0.45, 0 * y, 32) + 0.5 * noise(x * 1.4, 0 * y, 37)
     s = y - yc
     # where the pixel stands on screen
     col = x * S.FOCAL / y + S.W / 2
@@ -178,6 +183,7 @@ def sand():
     nt.nodes.clear()
     geo = nt.nodes.new('ShaderNodeNewGeometry')
     bsdf = nt.nodes.new('ShaderNodeBsdfDiffuse')
+    far = nt.nodes.new('ShaderNodeEmission')
     end = nt.nodes.new('ShaderNodeOutputMaterial')
 
     def noisy(scale, detail):
@@ -197,14 +203,9 @@ def sand():
                 nt.links.new(v, m.inputs[i])
         return m.outputs[0]
 
-    # grain about two pixels across, clumps, and broad stains of darker mineral
-    albedo = math_('ADD', 0.52, math_('MULTIPLY', math_('SUBTRACT', noisy(230.0, 0.0), 0.5), 0.55))
-    albedo = math_('ADD', albedo, math_('MULTIPLY', math_('SUBTRACT', noisy(34.0, 2.0), 0.5), 0.20))
-    albedo = math_('ADD', albedo, math_('MULTIPLY', math_('SUBTRACT', noisy(2.2, 3.0), 0.5), 0.22))
-    bump = nt.nodes.new('ShaderNodeBump')
-    bump.inputs['Strength'].default_value = 0.55
-    bump.inputs['Distance'].default_value = 0.006
-    nt.links.new(noisy(150.0, 1.0), bump.inputs['Height'])
+    # broad stains of darker mineral; the grain itself is the shader's, at the screen's own sharpness
+    albedo = math_('ADD', 0.52, math_('MULTIPLY', math_('SUBTRACT', noisy(2.2, 3.0), 0.5), 0.20))
+    albedo = math_('ADD', albedo, math_('MULTIPLY', math_('SUBTRACT', noisy(34.0, 2.0), 0.5), 0.08))
     attr = nt.nodes.new('ShaderNodeAttribute')
     attr.attribute_name = 'lit'
     albedo = math_('MULTIPLY', albedo, attr.outputs['Fac'])
@@ -212,8 +213,10 @@ def sand():
     for i in range(3):
         nt.links.new(albedo, colour.inputs[i])
     nt.links.new(colour.outputs[0], bsdf.inputs['Color'])
-    nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
     nt.links.new(bsdf.outputs[0], end.inputs['Surface'])
+    split = nt.nodes.new('ShaderNodeSeparateXYZ')
+    nt.links.new(geo.outputs['Position'], split.inputs[0])
+    nt.links.new(math_('DIVIDE', split.outputs['Y'], 60.0), far.inputs['Color'])
     return mat
 
 
@@ -296,6 +299,13 @@ def main():
             sun_ob.hide_render = True
             bg.inputs['Color'].default_value = (1, 1, 1, 1)
             bg.inputs['Strength'].default_value = 1.0
+        elif name == 'depth':
+            nt = mat.node_tree
+            end = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+            nt.links.new(next(n for n in nt.nodes if n.type == 'EMISSION').outputs[0], end.inputs['Surface'])
+            sun_ob.hide_render = True
+            bg.inputs['Strength'].default_value = 0.0
+            scene.cycles.samples = 8
         else:
             sun_ob.hide_render = False
             sun.energy = math.pi

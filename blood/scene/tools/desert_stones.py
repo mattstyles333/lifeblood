@@ -13,6 +13,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.geometry import tessellate_polygon
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import desert_scene as S
@@ -26,37 +27,30 @@ SCALE = float(opt.get('--scale', 1.0))
 ONLY = opt.get('--only', '0,1,2,3,4,5,6,7,8,9,a,b').split(',')
 PASSES = opt.get('--only-pass', 'evening,morning,ambient').split(',')
 
-# Each figure as strokes through points (x across -0.31..0.31, z up 0..1) with a thickness at each.
-T = 0.255
-
-
-def ring(cx, cz, rx, rz, a0, a1, n, thick):
-    out_ = []
-    for i in range(n + 1):
-        a = math.radians(a0 + (a1 - a0) * i / n)
-        # squarer than an ellipse: a quarried block, not a doughnut
-        c, s = math.cos(a), math.sin(a)
-        e = 0.78
-        out_.append((cx + rx * math.copysign(abs(c) ** e, c), cz + rz * math.copysign(abs(s) ** e, s), thick))
-    return out_
-
-
+DEPTH = 0.25
+# Each figure cut from one block: its outline and its holes, (x across -0.31..0.31, z up; 0.02 is where the sand lies).
 FIGURES = {
-    '0': [ring(0, 0.5, 0.20, 0.39, 90, 450, 22, T)],
-    '1': [[(-0.19, 0.74, 0.207), (0.04, 0.89, 0.232)], [(0.06, 0.89, T), (0.05, 0.04, 0.281)]],
-    '2': [ring(0, 0.71, 0.19, 0.18, 170, -30, 10, T) + [(-0.19, 0.11, T)], [(-0.21, 0.10, 0.244), (0.22, 0.10, 0.244)]],
-    '3': [[(-0.20, 0.80, 0.220)] + ring(-0.01, 0.71, 0.19, 0.18, 110, -90, 9, 0.232), ring(-0.02, 0.30, 0.21, 0.20, 90, -130, 11, T)],
-    '4': [[(0.09, 0.95, 0.232), (-0.22, 0.32, 0.207)], [(-0.23, 0.31, 0.220), (0.25, 0.31, 0.220)], [(0.11, 0.93, T), (0.11, 0.04, T)]],
-    '5': [[(0.21, 0.89, 0.232), (-0.17, 0.89, 0.232)], [(-0.16, 0.89, 0.232), (-0.19, 0.55, 0.232)], [(-0.19, 0.55, 0.220)] + ring(-0.01, 0.34, 0.21, 0.23, 105, -135, 13, T)],
-    '6': [ring(0, 0.31, 0.20, 0.22, 90, 450, 16, T), [(-0.20, 0.34, T), (-0.19, 0.60, T), (-0.10, 0.80, 0.232), (0.05, 0.89, 0.220), (0.17, 0.87, 0.195)]],
-    '7': [[(-0.22, 0.89, 0.232), (0.21, 0.89, 0.232)], [(0.20, 0.89, 0.232), (0.03, 0.50, T), (-0.04, 0.04, T)]],
-    '8': [ring(0, 0.72, 0.17, 0.17, 90, 450, 14, 0.220), ring(0, 0.30, 0.20, 0.21, 90, 450, 16, 0.232)],
-    '9': [ring(0, 0.69, 0.20, 0.22, 90, 450, 16, T), [(0.20, 0.66, T), (0.19, 0.40, T), (0.10, 0.20, 0.232), (-0.05, 0.11, 0.220), (-0.17, 0.13, 0.195)]],
+    '0': ['-.15,1 .15,1 .29,.86 .29,.18 .15,.03 -.15,.03 -.29,.18 -.29,.86',
+          '-.06,.81 .06,.81 .12,.74 .12,.29 .06,.22 -.06,.22 -.12,.29 -.12,.74'],
+    '1': ['-.03,-.1 .18,-.1 .18,1 .01,1 -.23,.82 -.15,.66 -.03,.74'],
+    '2': ['-.29,-.1 .29,-.1 .29,.22 -.01,.22 .22,.48 .29,.62 .29,.84 .14,1 -.14,1 -.29,.86 -.29,.68 -.11,.68 -.11,.77 '
+          '-.06,.82 .06,.82 .11,.77 .11,.67 .06,.59 -.29,.22'],
+    '3': ['-.29,.86 -.15,1 .14,1 .28,.86 .28,.65 .19,.54 .29,.43 .29,.18 .14,.03 -.14,.03 -.29,.17 -.29,.31 -.11,.31 '
+          '-.06,.22 .06,.22 .11,.27 .11,.39 .06,.45 -.10,.45 -.10,.62 .05,.62 .10,.67 .10,.77 .05,.82 -.06,.82 -.11,.73 '
+          '-.29,.73'],
+    '4': ['.05,-.1 .25,-.1 .25,.23 .31,.23 .31,.41 .25,.41 .25,1 .07,1 -.31,.41 -.31,.23 .05,.23',
+          '.05,.41 -.11,.41 .05,.67'],
+    '5': ['-.26,1 .27,1 .27,.82 -.08,.82 -.09,.66 .13,.66 .29,.51 .29,.18 .14,.03 -.14,.03 -.29,.17 -.29,.31 -.11,.31 '
+          '-.06,.22 .06,.22 .11,.27 .11,.43 .06,.48 -.28,.48'],
+    '6': ['-.29,.18 -.29,.75 -.10,1 .18,1 .29,.91 .23,.78 .14,.82 -.01,.82 -.11,.66 -.11,.63 .14,.63 .29,.49 .29,.17 '
+          '.14,.03 -.14,.03', '-.06,.45 .06,.45 .11,.39 .11,.27 .06,.22 -.06,.22 -.11,.27 -.11,.39'],
+    '7': ['-.29,1 .29,1 .29,.83 .09,.42 .03,-.1 -.18,-.1 -.12,.44 .06,.82 -.29,.82'],
+    '8': ['-.14,1 .14,1 .27,.87 .27,.65 .19,.54 .29,.43 .29,.17 .14,.03 -.14,.03 -.29,.17 -.29,.43 -.19,.54 -.27,.65 '
+          '-.27,.87', '-.05,.83 .05,.83 .095,.79 .095,.68 .05,.63 -.05,.63 -.095,.68 -.095,.79',
+          '-.06,.45 .06,.45 .11,.39 .11,.27 .06,.22 -.06,.22 -.11,.27 -.11,.39'],
 }
-
-
-SLIM = {'4': 0.74, '6': 0.86, '8': 0.84, '9': 0.9}
-FIGURES = {n: [[(x, z, w * SLIM.get(n, 1.0)) for x, z, w in st] for st in strokes] for n, strokes in FIGURES.items()}
+FIGURES = {n: [[tuple(map(float, p.split(','))) for p in loop.split()] for loop in loops] for n, loops in FIGURES.items()}
+FIGURES['9'] = [[(-x, 1.03 - z) for x, z in loop] for loop in FIGURES['6']]
 
 
 def noise3(p, seed=0):
@@ -101,43 +95,61 @@ def cells(p, seed=0):
     return value, second - best
 
 
-def block(bm, a, b, wa, wb, depth, rng):
-    """A rough hewn bar from a to b (x, z), its corners out of true."""
-    a, b = Vector((a[0], 0, a[1])), Vector((b[0], 0, b[1]))
-    along = (b - a).normalized()
-    side = Vector((-along.z, 0, along.x))
-    ends = []
-    for p, w, way in ((a, wa, -1), (b, wb, 1)):
-        p = p + along * way * w * 0.22
-        ring_ = []
-        for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
-            jitter = lambda: 1.0 + (rng.random() - 0.5) * 0.16
-            ring_.append(bm.verts.new(p + side * sx * w * 0.5 * jitter() + Vector((0, sy * depth * 0.5 * jitter(), 0))))
-        ends.append(ring_)
-    for i in range(4):
-        bm.faces.new((ends[0][i], ends[0][(i + 1) % 4], ends[1][(i + 1) % 4], ends[1][i]))
-    bm.faces.new(tuple(reversed(ends[0])))
-    bm.faces.new(tuple(ends[1]))
+def prism(bm, loops):
+    """The outline and its holes, cut straight through a slab."""
+    flat = [p for loop in loops for p in loop]
+    tris = tessellate_polygon([[Vector((x, z, 0)) for x, z in loop] for loop in loops])
+    front = [bm.verts.new((x, -DEPTH / 2, z)) for x, z in flat]
+    back = [bm.verts.new((x, DEPTH / 2, z)) for x, z in flat]
+    for t in tris:
+        bm.faces.new([front[i] for i in t])
+        bm.faces.new([back[i] for i in reversed(t)])
+    at = 0
+    for loop in loops:
+        n = len(loop)
+        for i in range(n):
+            a, b = at + i, at + (i + 1) % n
+            bm.faces.new((front[a], front[b], back[b], back[a]))
+        at += n
+
+
+def chips(ob, loops, rng):
+    """A few big flakes knocked off the edges: flat facets."""
+    corners = [p for loop in loops for p in loop if p[1] > 0.1]
+    for i in rng.choice(len(corners), min(8, len(corners)), replace=False):
+        x, z = corners[i]
+        cut = bmesh.new()
+        bmesh.ops.create_icosphere(cut, subdivisions=1, radius=1.0)
+        r = 0.042 + 0.045 * rng.random()
+        side = -1 if rng.random() < 0.8 else 1
+        for v in cut.verts:
+            v.co = Vector((v.co.x * r, v.co.y * r * 1.3, v.co.z * r * (0.8 + rng.random() * 0.5)))
+            v.co += Vector((x, side * (DEPTH / 2 + 0.012), z))
+        mesh = bpy.data.meshes.new('chip')
+        cut.to_mesh(mesh)
+        cut.free()
+        tool = bpy.data.objects.new('chip', mesh)
+        bpy.context.collection.objects.link(tool)
+        m = ob.modifiers.new('b', 'BOOLEAN')
+        m.object, m.operation, m.solver = tool, 'DIFFERENCE', 'EXACT'
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier='b')
+        bpy.data.objects.remove(tool)
 
 
 def shape(name):
     rng = np.random.default_rng(100 + ord(name[0]))
     bm = bmesh.new()
     if name in FIGURES:
-        for k, stroke in enumerate(FIGURES[name]):
-            for i in range(len(stroke) - 1):
-                (x0, z0, w0), (x1, z1, w1) = stroke[i], stroke[i + 1]
-                block(bm, (x0, z0), (x1, z1), w0, w1, 0.34 + 0.004 * ((i + k) % 3), rng)
-        # the foot, under the sand
-        low = [p for st in FIGURES[name] for p in st if p[1] < 0.16]
-        xs = [p[0] for p in low] or [0]
-        block(bm, ((min(xs) + max(xs)) / 2, -0.08), ((min(xs) + max(xs)) / 2 + 0.005, 0.12), max(xs) - min(xs) + 0.2, max(xs) - min(xs) + 0.17, 0.29, rng)
+        prism(bm, FIGURES[name])
     else:
-        z = 0.22 if name == 'a' else 0.56
-        bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.125 if name == 'a' else 0.118)
+        bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.0)
+        r, z = (0.118, 0.17) if name == 'a' else (0.108, 0.57)
         for v in bm.verts:
-            v.co *= 0.86 + 0.28 * rng.random()
-            v.co.z = v.co.z * 0.92 + z
+            c = v.co.copy()
+            # a cube worn nearly round
+            v.co = Vector([math.copysign(abs(k) ** 0.78, k) for k in c]) * r * (0.95 + 0.1 * rng.random())
+            v.co.z = v.co.z * 0.9 + z
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
@@ -146,6 +158,8 @@ def shape(name):
     bpy.context.collection.objects.link(ob)
     bpy.context.view_layer.objects.active = ob
     ob.select_set(True)
+    if name in FIGURES:
+        chips(ob, FIGURES[name], rng)
 
     def remesh(voxel):
         m = ob.modifiers.new('r', 'REMESH')
@@ -168,29 +182,24 @@ def shape(name):
         me.vertices.foreach_set('co', (co + nor * f(co, nor)[:, None]).ravel())
         me.update()
 
-    remesh(0.012)
-    smooth_(6, 0.6)
+    remesh(0.007)
+    # the corners worn soft
+    smooth_(14, 0.65)
     seed = ord(name[0])
 
     def weather(p, nor):
-        warp = p + 0.05 * np.stack([noise3(p * 7, seed + k) for k in (1, 2, 3)], 1)
-        # broken faces: whole facets standing proud or gone
-        big, gap = cells(warp * np.array((6.5, 5.0, 5.5)), seed)
-        d = 0.040 * (big - 0.55)
-        small, gap2 = cells(warp * 17.0, seed + 4)
-        d += 0.004 * (small - 0.5)
-        # cracks along some of the boundaries
-        d -= 0.017 * np.clip(1 - gap / 0.09, 0, 1) * np.clip(noise3(p * 5, seed + 7) * 2 + 0.4, 0, 1)
-        d -= 0.005 * np.clip(1 - gap2 / 0.1, 0, 1)
-        # sandstone's beds: soft layers eaten back, hard ones left as ledges
-        z = p[:, 2] * 15.0 + 1.6 * noise3(p * np.array((2.0, 2.0, 5.0)), seed + 9) + 0.25 * p[:, 0] * 6
-        bed = noise3(np.stack([z, z * 0 + 0.5, z * 0 + 0.5], 1), seed + 11)
-        sideways = np.clip(1 - np.abs(nor[:, 2]), 0, 1)
-        d += sideways * (0.012 * bed - 0.009 * np.clip(1 - np.abs((z * 0.9) % 1 - 0.5) / 0.09, 0, 1) * (bed < 0.2))
-        d += 0.022 * noise3(p * 4.0, seed + 13) + 0.002 * noise3(p * 45.0, seed + 15) + 0.001 * noise3(p * 110.0, seed + 16)
+        # the cut is not quite true: a slow lean in and out of every face
+        d = 0.015 * noise3(p * 5.0, seed + 13) + 0.006 * noise3(p * 13.0, seed + 14)
+        big, gap = cells((p + 0.04 * np.stack([noise3(p * 8, seed + k) for k in (1, 2, 3)], 1)) * np.array((5.0, 4.0, 4.0)), seed)
+        d += 0.016 * (big - 0.5)
+        d -= 0.013 * np.clip(1 - gap / 0.05, 0, 1) * np.clip(noise3(p * 4, seed + 7) * 2.5 - 0.5, 0, 1)
+        # two or three thin beds eaten back
+        z = p[:, 2] * 6.0 + 0.9 * noise3(p * np.array((3.0, 3.0, 2.0)), seed + 9)
+        bed = np.clip(1 - np.abs(z % 1 - 0.5) / 0.055, 0, 1) * np.clip(noise3(p * 3, seed + 11) * 2 + 0.3, 0, 1)
+        d -= 0.013 * bed * np.clip(1 - np.abs(nor[:, 2]), 0, 1)
+        d += 0.0022 * noise3(p * 48.0, seed + 15) + 0.0012 * noise3(p * 110.0, seed + 16)
         return d
 
-    remesh(0.0065)
     displace(weather)
     remesh(0.0055)
     ob.data.polygons.foreach_set('use_smooth', np.zeros(len(ob.data.polygons), bool))
@@ -233,11 +242,11 @@ def rock():
     height = scan('rock_face_03_disp_2k.jpg', 1.3, False)
     bump = nt.nodes.new('ShaderNodeBump')
     bump.inputs['Strength'].default_value = 1.0
-    bump.inputs['Distance'].default_value = 0.05
+    bump.inputs['Distance'].default_value = 0.035
     nt.links.new(height, bump.inputs['Height'])
     bump2 = nt.nodes.new('ShaderNodeBump')
     bump2.inputs['Strength'].default_value = 0.5
-    bump2.inputs['Distance'].default_value = 0.022
+    bump2.inputs['Distance'].default_value = 0.016
     nt.links.new(scan('cliff_side_disp_2k.jpg', 3.1, False), bump2.inputs['Height'])
     nt.links.new(bump.outputs['Normal'], bump2.inputs['Normal'])
     nt.links.new(bump2.outputs['Normal'], bsdf.inputs['Normal'])
@@ -275,14 +284,16 @@ def main():
     scene.collection.objects.link(cob)
     scene.camera = cob
 
-    # the sand: it stops the light from below and throws a little of it back up
-    bpy.ops.mesh.primitive_plane_add(size=6, location=(0, 0, -0.012))
-    ground = bpy.context.object
-    gm = bpy.data.materials.new('g')
-    gm.use_nodes = True
-    gm.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.45, 0.19, 0.05, 1)
-    ground.data.materials.append(gm)
-    ground.visible_camera = False
+    # the sand banked against the foot, the same as the dune's: it cuts the stone off where it goes under
+    xs, ys = np.meshgrid(np.linspace(-0.8, 0.8, 481), np.linspace(-3.0, 0.9, 391))
+    zs = S.mound(xs, ys)
+    ids = np.arange(xs.size).reshape(xs.shape)
+    faces = np.stack([ids[:-1, :-1], ids[:-1, 1:], ids[1:, 1:], ids[1:, :-1]], -1).reshape(-1, 4)
+    gm = bpy.data.meshes.new('g')
+    gm.from_pydata(np.stack([xs, ys, zs], -1).reshape(-1, 3).tolist(), [], faces.tolist())
+    ground = bpy.data.objects.new('g', gm)
+    scene.collection.objects.link(ground)
+    ground.is_holdout = True
 
     world = bpy.data.worlds.new('w')
     scene.world = world
@@ -308,8 +319,8 @@ def main():
                 bg.inputs['Strength'].default_value = 1.0
             else:
                 sob.hide_render = rob.hide_render = False
-                sun.energy = 8.0
-                rim.energy = 22.0
+                sun.energy = 6.0
+                rim.energy = 26.0
                 rob.rotation_euler = Vector(S.STONE_RIMS[p]).to_track_quat('Z', 'Y').to_euler()
                 sob.rotation_euler = Vector(S.STONE_SUNS[p]).to_track_quat('Z', 'Y').to_euler()
                 bg.inputs['Strength'].default_value = 0.0
