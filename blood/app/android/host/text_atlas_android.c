@@ -95,6 +95,7 @@ struct BloodAndroidTextAtlas {
     uint32_t dirty_top;
     uint32_t dirty_bot;
     uint64_t generation;
+    bool missed; // the last shape left a run out
 
     AtlasEntry entries[BLOOD_ATLAS_HASH_CAP];
     uint32_t entry_count;
@@ -682,6 +683,7 @@ bool blood_android_text_atlas_shape(
     uint32_t ov_n = 0u;
 
 restart:
+    a->missed = false;
     for (uint32_t k = 0u; k < scan_n; ++k) {
         if (emitted >= out_cap) break;
         const TextRun *tr = &runs[a->order[k]];
@@ -755,9 +757,13 @@ restart:
                 ov_n = 0u;
                 goto restart;
             }
+            a->missed = true;
             continue;
         }
-        if (st != LOOKUP_OK) continue;
+        if (st != LOOKUP_OK) {
+            a->missed = true;
+            continue;
+        }
 
         // Keep the atlas key and font metrics at the declared point size.
         float zoom = ui_run_scale(tr);
@@ -862,6 +868,10 @@ restart:
     *out_base_count = base_n;
     *out_overlay_count = ov_n;
     return true;
+}
+
+bool blood_android_text_atlas_missed(const BloodAndroidTextAtlas *a) {
+    return a != NULL && a->missed;
 }
 
 bool blood_android_text_atlas_take_dirty_rect(BloodAndroidTextAtlas *a,

@@ -623,6 +623,7 @@ BLOOD_VK_INTERNAL bool blood_vk_text_prepare(
         return false;
     }
     if (base_n > run_n || ov_n > run_n - base_n) return false;
+    out->incomplete = blood_android_text_atlas_missed(vt->atlas);
     uint32_t total = base_n + ov_n;
     if (total == 0u) return true;
 
@@ -671,6 +672,7 @@ BLOOD_VK_INTERNAL bool blood_vk_text_prepare(
         memcpy(g->color, src_q->color, sizeof(g->color));
         // The flat alpha sign selects the plane without splitting a draw band.
         if (src_q->colored) g->color[3] = vt->color_ready ? -g->color[3] : 0.0f;
+        if (src_q->colored && !vt->color_ready) out->incomplete = true;
         memcpy(g->clip, src_q->clip, sizeof(g->clip));
         memcpy(g->clip_radii, src_q->clip_radii, sizeof(g->clip_radii));
         g->fade[0] = src_q->fade_y;

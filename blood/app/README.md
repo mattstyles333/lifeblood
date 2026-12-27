@@ -123,3 +123,12 @@ file is copied again:
 - `FIELD_GIVES_UP_DRAGS` is false, so `onInterceptTouchEvent` takes nothing. From 0.0.24 Blood takes a sideways drag
   off a focused field once the field's text can't scroll that way, for its own sliders. No screen here has one under a
   field, and the drag would no longer move the cursor, or anything else.
+
+One change of Opagent's own is in `android/host/vulkan_android.c` (with `incomplete` in `vulkan_text_android.[ch]`, `blood_android_vulkan_counts` for `drawn.c` and `scene_jni.c`); keep it
+too. A draw list that is byte for byte the one
+already on screen (same counts, arrays, text bytes and image table generation) is not drawn again: `blood_vk_present`
+answers 1 without recording, acquiring or presenting. A resize (which every new window size goes through), new fonts, a
+new image table, a dirty swapchain or lost surface, or a frame that did not reach the screen cleanly all draw again. A frame that left
+something out (a glyph, an image, the colour plane, the card) is drawn again when handed over again: three times at
+once, then once a second (`blood_android_text_atlas_missed` in `text_atlas_android.[ch]`). The two counts since the
+process began go with `scene.smoothness` as `ui_frames` and `ui_repeats`, and the meter times presented frames only.
