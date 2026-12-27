@@ -29,7 +29,7 @@
 #define KEEP_NS 30000000000ull          // how long the theme just left keeps its art
 #define KEEP_BYTES (125u * 1000000u)    // and only while all on the GPU is within this
 
-// Above 0 while a thread waits for the scene to let go of its window: whatever is being built stops after its piece.
+// Set while a thread waits for the scene to let go of its window: whatever is being built stops after its piece.
 extern atomic_uint scene_hurry;
 #define GPU_WAIT_NS 1000000000ull    // a GPU silent for this long counts as lost
 #define DISPLAY_WAIT_NS 50000000ull  // for a display buffer; then give the vsync up
@@ -318,6 +318,8 @@ void gpu_close(Gpu *gpu);
 void gpu_format(Gpu *gpu, VkFormat format);  // drops the passes if they are for another one
 bool gpu_pass(Gpu *gpu, uint32_t kind);      // a kind of scene, with its mesh or points, or FLAT
 bool gpu_pass_step(Gpu *gpu, uint32_t kind); // the next piece of that alone: its mesh, or one pipeline
+// A desk picture has no window to let go of, so it is never stopped.
+static inline bool gpu_hurried(const Gpu *gpu) { return !gpu->offscreen && atomic_load(&scene_hurry); }
 // All that `kinds` still lack, in this one call. Entries past FLAT are skipped. False as `gpu_pass`.
 bool gpu_passes(Gpu *gpu, const uint32_t *kinds, uint32_t count);
 bool gpu_buffer(Gpu *gpu, VkDeviceSize size, VkBufferUsageFlags usage, bool read_back, Buffer *out);

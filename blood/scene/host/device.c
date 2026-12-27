@@ -514,9 +514,9 @@ bool gpu_passes(Gpu *g, const uint32_t *kinds, uint32_t count) {
         const bool staged = kind >= SCENE_STRAND && kind < SCENE_KINDS;
         if (staged) { // its mesh and art; `ready_stage` uploads
             const StageGpu *s = &g->stages[kind - SCENE_STRAND];
-            if (!s->ready && !s->baked_whole && !atomic_load(&scene_hurry) && !stage_things(g, kind, true)) return false;
+            if (!s->ready && !s->baked_whole && !gpu_hurried(g) && !stage_things(g, kind, true)) return false;
         }
-        while (!g->passes[kind].whole && !atomic_load(&scene_hurry))
+        while (!g->passes[kind].whole && !gpu_hurried(g))
             if (!gpu_pass_step(g, kind)) return false;
     }
     return true;

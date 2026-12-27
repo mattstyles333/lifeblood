@@ -29,6 +29,8 @@ static struct {
 
 // What only a newer scene has: Glass and panels. The engine takes six numbers a panel, in the order the shell sends them.
 static void (*set_panels)(OpagentScene *, const float *, uint32_t);
+// Found by the scene's thread as it loads, called by the main one.
+static void (*_Atomic hurry)(uint32_t);
 static __typeof__(&opagent_scene_set_cache) set_cache;
 static __typeof__(&opagent_scene_prepare) prepare;
 static __typeof__(&opagent_scene_set_pet) set_pet;
@@ -53,7 +55,7 @@ static bool load_scene(void) {
     else {
         set_panels = (__typeof__(set_panels))dlsym(library, "opagent_scene_set_panels");
         set_cache = (__typeof__(set_cache))dlsym(library, "opagent_scene_set_cache");
-        hurry = (__typeof__(hurry))dlsym(library, "opagent_scene_hurry");
+        atomic_store(&hurry, (void (*)(uint32_t))dlsym(library, "opagent_scene_hurry"));
         prepare = (__typeof__(prepare))dlsym(library, "opagent_scene_prepare");
         set_pet = (__typeof__(set_pet))dlsym(library, "opagent_scene_set_pet");
         stir = (__typeof__(stir))dlsym(library, "opagent_scene_stir");
@@ -375,11 +377,10 @@ static jint scene_tick(JNIEnv *env, jclass type, jlong handle, jlong ns) {
     return (jint)answer;
 }
 
-static void (*hurry)(uint32_t);
-
 static void scene_hurry(JNIEnv *env, jclass type, jboolean on) {
     (void)env, (void)type;
-    if (hurry) hurry(on == JNI_TRUE);
+    void (*const say)(uint32_t) = atomic_load(&hurry);
+    if (say) say(on == JNI_TRUE);
 }
 
 static void scene_shown(JNIEnv *env, jclass type, jlong handle, jboolean shown) {

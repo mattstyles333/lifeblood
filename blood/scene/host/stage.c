@@ -400,7 +400,7 @@ static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
         bool whole = false;
         if (top > plan->tex_h || !baked_load_part(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
                 s->set, to + offsets[1] + (size_t)top * plan->tex_w * 4, plan->tex_w, plan->tex_h - top, &s->strips,
-                yields ? &scene_hurry : NULL, &whole))
+                yields && !g->offscreen ? &scene_hurry : NULL, &whole))
             return false;
         if (!whole) return true; // stopped: goes on from here
         s->baked_whole = true;

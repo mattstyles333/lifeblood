@@ -124,8 +124,7 @@ struct OpagentScene {
 atomic_uint scene_hurry; // every scene's: the thread that waits says so before it can ask for the lock
 
 void scene_host_hurry(uint32_t on) {
-    if (on) atomic_fetch_add(&scene_hurry, 1);
-    else atomic_fetch_sub(&scene_hurry, 1);
+    atomic_store(&scene_hurry, on != 0); // a flag, so a "no" whose "yes" never arrived does nothing
 }
 
 static void enter(OpagentScene *s) {
@@ -679,8 +678,8 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
     for (uint32_t i = 0; i < 2; i++)
         if (need[i] >= SCENE_STRAND && need[i] < SCENE_KINDS) s->gpu.stages[need[i] - SCENE_STRAND].used_ns = now_ns;
     if (!gpu_passes(&s->gpu, need, 3)) return NO_DEVICE;
-    // Stopped part way, or more than one tick's list: the rest next time.
-    if (atomic_load(&scene_hurry)) return BUILDING;
+    // Stopped part way: the rest next time.
+    if (gpu_hurried(&s->gpu)) return BUILDING;
     for (uint32_t i = 0; i < 3; i++)
         if (need[i] <= SCENE_KINDS && !s->gpu.passes[need[i]].whole) return BUILDING;
     // Under a full panel nothing of the scene is seen: once the picture under it is finished and nothing but the hand
