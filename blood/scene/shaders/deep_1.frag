@@ -139,5 +139,5 @@ void main() {
     alpha = clamp(alpha, 0.0, 0.96);
     col = col * alpha + shine * smoothstep(0.0, 0.1, alpha);
     col = mix(col, vec3(0.86, 0.015, 0.008), red);
-    colour = vec4(col, max(alpha, red * 0.9));
+    colour = vec4(col * f.own[15].x, max(alpha, red * 0.9));
 }

@@ -2,6 +2,7 @@
 //   own[0]  jellyfish: place, size        own[1]  its axis, the beat's phase
 //   own[2]  time, agents 0..1, needs you, how near the glass      own[3]  minute 0..1, daylight, touch age, swipe
 //   own[4..13] the chain behind the bell  own[14] time shown, time left, fish a figure, fish a dot
+//   own[15].x how much of it shows: less behind a page's words
 #include "stage.glsl"
 
 const float TAU = 6.28318531;

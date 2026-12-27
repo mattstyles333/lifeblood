@@ -8,12 +8,12 @@ layout(location = 0) out vec4 colour;
 void main() {
     if (v_at.w > 0.1 && v_at.w < 0.5) {
         float d = length(v_at.xy);
-        colour = vec4(vec3(0.62, 0.74, 0.80) * v_at.z * (1.0 - smoothstep(0.55, 1.0, d)) * (0.75 + 0.5 * d * d), 0.0);
+        colour = vec4(vec3(0.62, 0.74, 0.80) * v_at.z * (1.0 - smoothstep(0.55, 1.0, d)) * (0.75 + 0.5 * d * d) * f.own[15].x, 0.0);
         return;
     }
     if (v_at.w < 0.5) {
         float d = length(v_at.xy);
-        colour = vec4(vec3(0.62, 0.74, 0.80) * v_at.z * (1.0 - smoothstep(0.35, 1.0, d)), 0.0);
+        colour = vec4(vec3(0.62, 0.74, 0.80) * v_at.z * (1.0 - smoothstep(0.35, 1.0, d)) * f.own[15].x, 0.0);
         return;
     }
     float day = f.own[3].y, t = f.own[2].x;
@@ -33,5 +33,5 @@ void main() {
     float low = f.clock.z > 0.0 ? min(f.clock.y - 0.015, 0.44) : 0.44;
     col += (1.0 - day) * vec3(0.230, 0.320, 0.380) * beam * smoothstep(low, low * 0.35, at.y);
     col += (hash(gl_FragCoord.x * 0.37 + gl_FragCoord.y * 1.91) - 0.5) / 255.0 * step(0.002, col.b);
-    colour = vec4(max(col, 0.0), 0.0);
+    colour = vec4(max(col, 0.0) * f.own[15].x, 0.0);
 }

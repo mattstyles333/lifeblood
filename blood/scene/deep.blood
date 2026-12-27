@@ -562,12 +562,6 @@ fn deep_bake(seed: u32, mut rgba: [u8]) {
     deep_bake_skin(seed, mut rgba)
 }
 
-/// How much daylight reaches down, 0 at night.
-priv fn deep_day(time_of_day: f32, night: f32) -> f32 {
-    let hour = time_of_day * 24.0
-    smoothstep(5.5, 9.0, hour) * (1.0 - smoothstep(16.5, 20.0, hour)) * (1.0 - std.num.min(night, 1.0))
-}
-
 fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     let calm = state.calm != 0
     let near = smoothstep(0.45, 1.0, k.pz)
@@ -577,7 +571,7 @@ fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let energy = std.num.min(state.agents.to_f32() / 4.0, 1.0)
     out.own[2] = V4 { x: b.time, y: energy, z: b.needs.x, w: near }
     let turned = if calm { 1.0 } else { k.turned }
-    out.own[3] = V4 { x: turned, y: deep_day(state.time_of_day, out.shared.who.w), z: if calm { 100.0 } else { b.age }, w: k.stir }
+    out.own[3] = V4 { x: turned, y: 1.0 - std.num.min(out.shared.who.w, 1.0), z: if calm { 100.0 } else { b.age }, w: k.stir }
     for i in 0..DEEP_NODES {
         out.own[4 + i] = V4 { x: k.chain[i * 3], y: k.chain[i * 3 + 1], z: k.chain[i * 3 + 2], w: 0.0 }
     }
@@ -585,6 +579,9 @@ fn Deep.frame(k: Deep, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     let seen = if k.seen == 0xffffu32 { b.digits } else { k.seen }
     let was = if k.was == 0xffffu32 { seen } else { k.was }
     out.own[14] = V4 { x: seen.to_f32(), y: was.to_f32(), z: fish.to_f32(), w: DEEP_DOT.to_f32() }
+    // Behind a page's words the water stands back.
+    let away = std.num.clamp(out.shared.views.y + out.shared.views.z + out.shared.views.w, 0.0, 1.0)
+    out.own[15] = V4 { x: 1.0 - 0.86 * away, y: 0.0, z: 0.0, w: 0.0 }
     out.clear = rgb(0x000000, 1.0)
 
     let fish_indices = grid_indices(FISH_S, 1)

@@ -134,6 +134,7 @@ pub fn Look.of(theme: Theme, hour: f32, day: bool = false) -> Look {
         .World => world()
         .Voyage => voyage()
         .Inside => inside(theme_info(theme), day)
+        .Deep => deep(theme_info(theme), day)
         _ => place(theme_info(theme), day)
     }
 }
@@ -333,6 +334,31 @@ priv fn inside(of: ThemeRow, day: bool) -> Look {
     l.stagger_ms = 30.0
     l.grow = 0.0
     l.rise = 6.0
+    l
+}
+
+/// Black water: panels of deep sea blue, round as worn stone, pale words. Everything gives and settles as things do
+/// under water, slowly and with no bounce. Red is for what needs the owner.
+@budget(max_heap_allocs: 0)
+priv fn deep(of: ThemeRow, day: bool) -> Look {
+    let l = place(of, day)
+    l.ink = rgb(0xEEF2F0)
+    l.soft = rgb(0xA9BAC2)
+    l.live = l.ink
+    l.panel = if day { rgb(0x072232, 0.96) } else { rgb(0x06121A, 0.96) }
+    l.edge = rgb(0x9FD4E6, 0.16)
+    l.corner_panel = 24.0
+    l.corner_control = 22.0
+    l.underline = 0.0
+    l.press = token(0.30, 0.0, 0.55, 0.0)
+    l.r#move = token(0.62, 0.0, 0.52, 0.0)
+    l.sheet = token(0.66, 0.0, 0.52, 0.0)
+    l.enter = token(0.70, 0.0, 0.46, 0.0)
+    l.exit = token(0.42, 0.0, 0.34, 0.0)
+    l.stagger_ms = 56.0
+    l.press_scale = 0.022
+    l.grow = 0.0
+    l.rise = 10.0
     l
 }
 

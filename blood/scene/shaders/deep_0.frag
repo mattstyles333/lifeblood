@@ -63,7 +63,7 @@ vec4 rock() {
 
 void main() {
     if (v_part > 0.5) {
-        colour = rock();
+        colour = rock() * vec4(vec3(f.own[15].x), 1.0);
         return;
     }
     float u = v_at.x, rnd = v_at.z, flash = v_at.w;
@@ -94,5 +94,5 @@ void main() {
     col *= mix(vec3(0.42, 0.56, 0.62), vec3(1.16), smoothstep(0.0, 0.70, rnd));
     // The near ones have an eye.
     col *= 1.0 - 0.85 * step(0.93, rnd) * smoothstep(0.34, 0.20, length(vec2((u - 0.11) * 8.0, s - 0.10)));
-    colour = vec4(min(col, vec3(1.0)) * cover, cover);
+    colour = vec4(min(col, vec3(1.0)) * cover * f.own[15].x, cover);
 }
