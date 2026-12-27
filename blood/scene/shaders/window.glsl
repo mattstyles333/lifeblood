@@ -121,6 +121,7 @@ const vec2 WORKING[5] = vec2[](vec2(244.0, 362.0), vec2(706.0, 196.0), vec2(468.
 
 vec3 working(vec2 art, float soft) {
     vec3 sum = vec3(0.0);
+    if (ROOMS_LIT <= 0.0) return sum;
     vec2 p = art + vec2(f.own[0].z * 9.0, f.own[0].w * 5.0);
     for (int i = 0; i < 5; i++) {
         float lit = clamp(ROOMS_LIT - float(i), 0.0, 1.0);

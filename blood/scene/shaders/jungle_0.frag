@@ -38,7 +38,11 @@ vec3 screen_over(vec3 c, vec3 l) { return 1.0 - (1.0 - clamp(c, 0.0, 1.0)) * (1.
 #include "jungle_drops.glsl"
 
 // Each leaf's turn this frame, as cosine and sine (jungle_0.vert).
-layout(location = 0) flat in vec2 v_turn[LAYERS];
+layout(location = 0) flat in vec4 v_turns[4];
+layout(location = 4) flat in vec4 v_x[3];        // each drop's centre across, four each, far off when none
+layout(location = 7) flat in vec4 v_drop[DROPS]; // centre down, radius, stretch down, how much shows
+
+vec2 v_turn(int i) { return (i & 1) == 0 ? v_turns[i >> 1].xy : v_turns[i >> 1].zw; }
 
 vec2 turn_about(vec2 p, vec2 pivot, vec2 a) {
     vec2 d = p - pivot;
@@ -59,7 +63,7 @@ vec4 leaf(int i, vec2 p) {
     if (i == 0) p.y = hung(p.y);
     else if (i == 2 || i == 3) p.y += max(f.own[0].x, 0.0);
     p -= vec2(LEAN[i], 0.4 * LEAN[i]) * f.own[0].zw;
-    vec2 q = turn_about(p, PIVOT[i], v_turn[i] * vec2(1.0, -1.0)) - RECT[i].xy;
+    vec2 q = turn_about(p, PIVOT[i], v_turn(i) * vec2(1.0, -1.0)) - RECT[i].xy;
     // a leaf cut by the screen's edge carries on beyond it as its own reflection, so no cut shows when it moves
     if (RECT[i].x < 1.0) q.x = abs(q.x);
     if (RECT[i].y < 1.0) q.y = abs(q.y);
@@ -144,28 +148,18 @@ vec3 drop(vec3 c, vec2 d, float r) {
     return c + light * (foot * 0.42 + glint * 0.8);
 }
 
+// Where each drop is this frame, how big and how drawn out, and how much of it shows, is worked out in jungle_0.vert.
 vec3 falling(vec3 c, vec2 p) {
-    if (f.own[1].w > 0.5) return c;
+    // no drop is wider than this: most columns of pixels have none at all
+    const vec4 WIDEST = vec4(8.0);
+    if (!any(lessThan(abs(p.x - v_x[0]), WIDEST)) && !any(lessThan(abs(p.x - v_x[1]), WIDEST))
+        && !any(lessThan(abs(p.x - v_x[2]), WIDEST))) return c;
     for (int k = 0; k < DROPS; k++) {
-        float much = wet(k);
-        if (much <= 0.0 || abs(p.x - TIP[k].x) > 40.0 || p.y < TIP[k].y - 40.0) continue;
-        int i = ON[k];
-        vec2 tip = turn_about(TIP[k], PIVOT[i], v_turn[i]) + vec2(LEAN[i], 0.4 * LEAN[i]) * f.own[0].zw;
-        if (i == 2 || i == 3) tip.y -= max(f.own[0].x, 0.0);
-        float u = mod(TIME + PHASE[k], EVERY[k]), let_go = EVERY[k] - 1.2;
-        vec3 seen;
-        if (u < let_go) {
-            float full = smoothstep(0.25 * let_go, let_go, u);
-            seen = drop(c, (p - tip - vec2(0.0, 4.0 * full)) / vec2(1.0, 1.0 + 0.35 * full), 1.5 + 4.5 * full);
-            if (full <= 0.0) continue;
-        } else {
-            float fall = u - let_go;
-            float y = tip.y + 6.0 + 1100.0 * fall * fall;
-            float long_as = 1.0 + min(2.2 * fall, 1.6);
-            seen = drop(c, (p - vec2(tip.x, y)) / vec2(1.0, long_as), 5.0 - 1.5 * min(fall, 1.0));
-            seen = mix(c, seen, 1.0 - smoothstep(BOTTOM - 420.0, BOTTOM - 100.0, y));
-        }
-        c = mix(c, seen, much);
+        vec4 at = v_drop[k];
+        float x = v_x[k >> 2][k & 3];
+        // as before: nothing above the unshifted tip's reach, even where the art hangs lower
+        if (abs(p.x - x) > at.y + 1.5 || p.y < TIP[k].y - 40.0) continue;
+        c = mix(c, drop(c, (p - vec2(x, at.x)) / vec2(1.0, at.z), at.y), at.w);
     }
     return c;
 }
@@ -262,10 +256,9 @@ void main() {
 
     // ---- the hour
     float grey = dot(c, vec3(0.27, 0.62, 0.11));
-    c = mix(c, mix(c, grey * vec3(0.66, 0.86, 1.16), 0.72 - 0.45 * lit) * mix(0.66, 0.92, lit), MOON);
+    if (MOON > 0.0) c = mix(c, mix(c, grey * vec3(0.66, 0.86, 1.16), 0.72 - 0.45 * lit) * mix(0.66, 0.92, lit), MOON);
     // by day more sun gets in: the shadows lift to green and the leaves warm, the highlights hold
-    vec3 sunny = pow(c, vec3(0.80)) * vec3(1.03, 1.05, 0.94);
-    c = mix(c, min(sunny, vec3(0.90)), day);
+    if (day > 0.0) c = mix(c, min(pow(c, vec3(0.80)) * vec3(1.03, 1.05, 0.94), vec3(0.90)), day);
     // the screen's own black
     c = clamp((c - 0.037 * DARK) / (1.0 - 0.037 * DARK), 0.0, 1.0);
     c = max(c, ground * smoothstep(1150.0, 1550.0, p.y));
