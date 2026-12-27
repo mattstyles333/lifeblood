@@ -267,19 +267,6 @@ def build(day):
         box('bar', wx, HOUSE - .2, z + .1, .07, .02, 1.3, iron, far_things)
         box('bar', wx, HOUSE - .2, z + .98, 1.08, .02, .08, iron, far_things)
 
-    # A parked car on the far side, dark, with what the lamps pick out of it.
-    body = material('car', (.012, .013, .016), .18, 0.6)
-    cx, cy = x_at(330, 23.0), 23.0
-    for part, z, w, h, d in (('low', .34, 4.1, .56, 1.7), ('cabin', .9, 2.2, .5, 1.55)):
-        o = box(part, cx - (.2 if part == 'cabin' else 0), cy, z, w, d, h, body if part == 'low' else dark_glass, far_things)
-        bevel = o.modifiers.new('b', 'BEVEL')
-        bevel.width = .28 if part == 'low' else .34
-        bevel.segments = 4
-        for p in o.data.polygons:
-            p.use_smooth = True
-    for side in (-1.35, 1.35):
-        tube([(cx + side, cy - .9, .34), (cx + side, cy - .66, .34)], [.34, .34], iron, far_things, sides=8)
-
     # Far trees behind the wall and down the street.
     for sx, far in ((60, 32.5), (500, 33.0), (760, 32.4), (1100, 33.0)):
         tree(x_at(sx, far), far, rng.uniform(2.0, 2.8), .13, far_things, bark, 4)

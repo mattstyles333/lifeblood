@@ -115,7 +115,7 @@ float frost(vec2 art) {
     float b = 1.0 - abs(noise2(p.yx * vec2(1.3, 0.3) + 17.0) * 2.0 - 1.0);
     float needles = pow(max(a, b), 5.0);
     float grow = smoothstep(330.0, 40.0, reach + 110.0 * noise2(art / 60.0));
-    return grow * (0.25 + 0.75 * needles) * (0.6 + 0.4 * noise2(art / 3.0));
+    return min(grow * 1.6, 1.0) * (0.25 + 0.75 * needles) * (0.6 + 0.4 * noise2(art / 3.0));
 }
 
 void main() {
@@ -163,17 +163,27 @@ void main() {
 
     vec3 sharp = sharp_street(art) + rooms_sharp(art) + car_light(c, art, 1.0) + red_light(art, 0.0);
     // weather behind the glass
-    if (f.sky.y > 0.0) sharp += snow(art) * f.sky.y * (wide * 3.0 + vec3(0.05, 0.055, 0.065));
+    if (f.sky.y > 0.0) {
+        float flakes = snow(art) * f.sky.y;
+        sharp += flakes * (wide * 4.0 + vec3(0.16, 0.18, 0.21));
+        fogged += flakes * (wide * 1.5 + vec3(0.11, 0.12, 0.14));
+    }
     fogged += wide * 0.3 * f.sky.w;
 
     // through a stroke: the street, its brightest rolled off so that no stroke is half light and half dark
-    vec3 through = sharp * mix(1.25, 0.62, DAY);
+    vec3 through = sharp * mix(1.25, 1.9, DAY);
+    through /= 1.0 + 3.5 * lum(through) * DAY;
     through /= 1.0 + 1.9 * max(lum(through) - 0.12, 0.0) * (1.0 - step(0.5, NEEDS) * step(through.g * 8.0, through.r));
     // the films the fingertip left catch the fog's light
     float film = smoothstep(0.56, 0.86, w.streak);
     through = through * (1.0 - 0.13 * film) + fogged * 0.13 * film + lum(soft) * 0.025 * max(w.streak - 0.55, 0.0);
     vec3 base = mix(sharp * 0.72, fogged, misted);
+    // lit rooms and the lamp bloom in the mist itself, where they can be told apart
+    base += rooms_glow(art) * misted;
     vec3 col = mix(base, through, w.wiped);
+    col += red_light(art, 16.0) * (1.6 - w.wiped);
+    // the passing car's lamps swim through the mist
+    col += car_light(c, art, 20.0) * 0.9 * (1.0 - w.wiped);
     // the edge of a wipe stands proud of the glass: a shade over it, a thin light under it
     float rim = exp(-pow((w.sd - 1.6) / 1.8, 2.0));
     if (rim > 0.01) {
@@ -188,7 +198,7 @@ void main() {
 
     if (f.sky.y > 0.0) {
         float ice = frost(art) * f.sky.y;
-        col = mix(col, soft * 0.9 + wide * 0.5 + mix(vec3(0.030, 0.038, 0.050), vec3(0.22, 0.27, 0.34), DAY), ice * 0.75);
+        col = mix(col, soft * 0.9 + wide * 0.5 + mix(vec3(0.17, 0.21, 0.28), vec3(0.55, 0.64, 0.75), DAY), ice * 0.85);
         cover *= 1.0 - ice;
     }
 

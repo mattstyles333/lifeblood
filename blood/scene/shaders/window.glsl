@@ -78,10 +78,9 @@ vec3 car_light(Car c, vec2 art, float soft) {
         float r = i == 2 ? 6.0 : 9.0;
         vec2 d = art - at;
         float disc = clamp((r + soft - length(d)) / (1.0 + soft * 1.6), 0.0, 1.0) * r * r / ((r + soft) * (r + soft));
-        float road = art.y > at.y + 34.0
-            ? exp(-pow(d.x / (7.0 + soft + 0.06 * d.y), 2.0)) * exp(-(d.y - 34.0) / 120.0)
-                * (0.25 + 0.75 * noise2(vec2(art.x / 40.0, (art.y - TIME * 4.0) / 7.0))) * 0.11
-            : 0.0;
+        // fading in below the lamp, so that it has no edge
+        float road = smoothstep(16.0, 90.0, d.y) * exp(-pow(d.x / (9.0 + soft + 0.08 * max(d.y, 0.0)), 2.0))
+            * exp(-max(d.y - 34.0, 0.0) / 110.0) * (0.3 + 0.7 * noise2(vec2(art.x / 17.0, (art.y - TIME * 4.0) / 9.0))) * 0.07;
         sum += tint * (disc + road);
     }
     return sum;
@@ -112,7 +111,9 @@ vec3 rooms_glow(vec2 art) {
         float lit = clamp(ROOMS_LIT - float(i), 0.0, 1.0);
         if (lit <= 0.0) continue;
         vec2 d = art - ROOMS[i].xy - 0.5 * ROOMS[i].zw;
-        sum += vec3(0.030, 0.017, 0.006) * exp(-dot(d, d) / 5200.0) * lit;
+        // a warm window reads through the mist as its own small square of light in a bloom
+        vec2 box = max(abs(d) - 0.5 * ROOMS[i].zw, vec2(0.0));
+        sum += (vec3(0.26, 0.14, 0.040) * exp(-dot(box, box) / 130.0) + vec3(0.075, 0.042, 0.013) * exp(-dot(d, d) / 4200.0)) * lit;
     }
     return sum;
 }
@@ -121,15 +122,15 @@ vec3 rooms_glow(vec2 art) {
 
 vec2 red_at() {
     float him = f.own[3].w < 0.0 ? 0.86 : f.own[3].w;
-    return vec2(him * 1080.0 - 116.0, 978.0);
+    return vec2(him * 1080.0 - 156.0, 962.0);
 }
 
 vec3 red_light(vec2 art, float soft) {
     if (NEEDS <= 0.0) return vec3(0.0);
     vec2 d = art - red_at();
-    float r = 13.0;
+    float r = 24.0;
     float disc = clamp((r + soft - length(d)) / (1.5 + soft * 1.6), 0.0, 1.0) * r * r / ((r + soft) * (r + soft));
-    float halo = exp(-dot(d, d) / 3600.0) * 0.07;
+    float halo = exp(-dot(d, d) / 900.0) * 0.45 + exp(-dot(d, d) / 9000.0) * 0.10;
     return vec3(1.0, 0.012, 0.006) * (disc * 1.6 + halo) * NEEDS;
 }
 

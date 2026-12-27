@@ -41,3 +41,12 @@ them with the rock.
 
 `host/stb_image.h` is [stb_image](https://github.com/nothings/stb) by Sean Barrett, public domain (or MIT; the file
 says both at its end).
+
+## Window
+
+- **The street** is modelled and path traced by `tools/window_street.py`, **the sill** by `tools/window_sill.py`
+  (Blender, Cycles). No scan, photograph, texture or third-party model goes into either.
+- **The water, the fog and the ten wiped figures** are computed by `tools/window_glass.py`; no font.
+- **Reference photographs** of misted and rain-wet windows were looked at for material and light only. None is in the
+  repo or the app.
+- Nothing needs a licence or a credit.

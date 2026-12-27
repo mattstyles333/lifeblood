@@ -383,6 +383,20 @@ The phone's own mainboard, the time in raised gold plate on it. `inside.blood` t
   copy `OUT/inside_art.bin` to `host/` and `OUT/inside_paths.glsl` to `shaders/`, and `tools/shaders.sh inside`.
   Places the shader knows (lenses, LED, routes, Bloody's lid) are also in `board.py`: change both.
 
+## Window (kind 9)
+
+A fogged pane at night, the time wiped into it with a finger, a wet street behind. `window.blood` times the minute and
+moves 24 runs of water (grow, creep, stop, merge, rush); `shaders/window_0.*` put the pane together and `window_1.*`
+draw the runs, one instanced quad each. `own[4..15]` carries the runs, two to a row.
+
+Art is baked at a desk: `tools/window_street.py` and `tools/window_sill.py` (Blender) into a scratch directory, then
+`tools/window_pack.py <that directory>` writes `host/window_art.bin` and `shaders/window_art.glsl`.
+
+It is told: minute (the fog comes back over the old figure, the new one is written), agents (one lit room across the
+street each, up to 8), needs (a red lamp behind the glass), rain (drops outside), snow (flakes and frost), lean and
+page (street layers shift), battery (the water along the sill), light look (overcast morning). A car's lamps pass now
+and then. The kit's row stays `ready: false` until it is wired.
+
 ## Weather and music
 
 `opagent_scene_set_ambience` (`OpagentAmbience`, `ambience.blood`) tells every look the weather and the music, with a pet
