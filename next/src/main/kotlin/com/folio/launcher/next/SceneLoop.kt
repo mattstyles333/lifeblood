@@ -265,9 +265,15 @@ class SceneLoop(
         }
     }
 
+    /** The app's memory once the last long hiding had let go, KB; 0 once told. */
+    private var awayPssKb = 0L
+
     /** Hidden for long: one tick while paused lets go of the scene's big textures. */
     private val away = Runnable {
-        if (scene != 0L && !shown) Scene.tick(scene, System.nanoTime())
+        if (scene != 0L && !shown) {
+            Scene.tick(scene, System.nanoTime())
+            awayPssKb = Debug.getPss()
+        }
     }
 
     fun state(day: Float, calm: Boolean) {
@@ -718,13 +724,14 @@ class SceneLoop(
                     "seconds" to now[0] - told[at][0], "frames" to now[1] - told[at][1], "gpu_ms" to now[2] - told[at][2],
                     "cpu_us" to cpuNs[at] / maxOf(cpuFrames[at], 1L) / 1000, "late" to lateFrames[at], "waits" to waits[at],
                     "ui_frames" to ui[6] - toldUi[0], "ui_repeats" to ui[7] - toldUi[1], "ui_draws" to ui[8] - toldUi[2],
-                ),
+                ) + if (awayPssKb > 0) mapOf("hidden_pss_kb" to awayPssKb) else emptyMap(),
             )
             cpuNs[at] = 0
             cpuFrames[at] = 0
             lateFrames[at] = 0
             waits[at] = 0
             ui.copyInto(toldUi, 0, 6, 9)
+            awayPssKb = 0
             now.copyInto(told[at])
         }
     }

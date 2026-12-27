@@ -2,8 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 #include "signal.glsl"
 layout(location = 0) in vec3 point; // x, z, seed
-layout(location = 0) out vec3 colour;
-layout(location = 1) out vec3 shape; // core radius as a part of the sprite, softness, haze
+layout(location = 0) flat out vec3 colour;
+layout(location = 1) flat out vec3 shape; // core radius as a part of the sprite, softness, haze
 void main() {
     vec2 p = vec2(point.x * f.spread, point.y);
     float ring;
@@ -53,7 +53,13 @@ void main() {
     if (haze > 0.012) size = max(size, clamp(f.pixels * 0.50 / d, 12.0, 46.0));
     c /= max(1.0, max(c.r, max(c.g, c.b)) / 0.92); // keeps its hue instead of clipping to white
     colour = c;
-    shape = vec3(core / size, smoothstep(1.0, 5.0, soft), haze);
+    float flat_ = smoothstep(1.0, 5.0, soft);
+    // Past `reach` core radii a point adds under a quarter of a colour step, which rounds to nothing: the square ends
+    // there. A soft disc is whole up to 1.4.
+    float reach = sqrt(max(log(1020.0 * max(c.r, max(c.g, c.b)) * (1.0 - flat_)), 0.0) / 1.1);
+    if (flat_ > 0.0) reach = max(reach, 1.4);
+    if (haze == 0.0) size = min(size, core * reach);
+    shape = vec3(core / max(size, 1e-4), flat_, haze);
     gl_PointSize = 2.0 * size;
-    if (light < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // nothing to see: outside the picture
+    if (light < 0.004 || size <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // nothing to see: outside the picture
 }

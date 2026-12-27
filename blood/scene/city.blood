@@ -108,7 +108,7 @@ fn City.frame(n: City, state: State, b: Boards, pet: Actor, mut out: StageFrame)
     // app/home_place.blood does the same).
     let box = out.shared.clock
     let foot: f32 = if box.z > 0.0 { (box.y + box.w) * high } else { 0.6 * high }
-    let scale = std.num.clamp(foot / 1154.0, 0.2, width / 1080.0)
+    let scale = std.num.clamp(foot / 1154.0, std.num.min(0.2, width / 1080.0), width / 1080.0)
     out.own[0] = V4 { x: 0.5 * (width - 1080.0 * scale), y: std.num.clamp(foot - 1404.0 * scale, std.num.min(0.055 * high - 378.0 * scale, 0.0), 0.0), z: 1.0 / scale, w: if calm { 1.0 } else { 0.0 } }
     let lean_x = std.num.clamp(n.turn + out.shared.mood.z + 0.2 * out.shared.mood.y, -1.0, 1.0)
     let lean_y = std.num.clamp(out.shared.mood.w, -1.0, 1.0)

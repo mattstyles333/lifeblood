@@ -47,6 +47,9 @@ int main(int argc, char **argv) {
     if (first) perf_end();
     uint32_t drew = first ? 1 : 0;
     if (!first) {
+        // As the phone does while nothing moves (`SceneLoop.prepare`): what it builds then isn't part of a frame.
+        // Before the warm-up frame: the desk's driver compiles what is new on its first draw.
+        while (opagent_scene_prepare(scene)) {}
         if (!drawn(scene, (now += 16666667ull, &now))) return 3;
         perf_begin();
         for (uint32_t i = 0; i < frames; i++) {

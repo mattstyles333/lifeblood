@@ -17,6 +17,8 @@ priv const WEB_FOOT: f32 = 1345.0
 /// Seconds of drawing without a break before a change of minute may be shown as one: a time that arrives just after
 /// opening or waking is the right time, not a new minute.
 priv const WEB_AWAKE: f32 = 1.5
+/// The vertices of the mesh the morning is worked out on (`shaders/web_0.vert`: 34 by 73 quads).
+priv const WEB_SKY: u32 = 34 * 73 * 6
 
 @repr(C)
 struct Web {
@@ -101,7 +103,7 @@ fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     // A window wider than it is tall has no room for the grass: the figures alone fill the box, the grass goes under.
     let low = wide > high
     let rows: f32 = if low { 780.0 } else { WEB_FOOT }
-    let scale = std.num.clamp(foot / (rows - (if low { 320.0 } else { 240.0 })), 0.2, wide / 1080.0)
+    let scale = std.num.clamp(foot / (rows - (if low { 320.0 } else { 240.0 })), std.num.min(0.2, wide / 1080.0), wide / 1080.0)
     let each = 1.0 / scale
     let across = std.num.max(0.5 * (wide * each - 1080.0), 0.0)
     let shift: f32 = if low { foot * each - rows } else { std.num.clamp(foot * each - rows, -240.0, 120.0) }
@@ -128,7 +130,7 @@ fn Web.frame(w: Web, state: State, b: Boards, pet: Actor, mut out: StageFrame) {
     }
     out.own[5] = V4 { x: across, y: if low { foot / std.num.max(high, 1.0) - 0.03 } else { 2.0 }, z: foot / std.num.max(high, 1.0), w: 0.0 }
     out.clear = rgb(0x000000, 1.0)
-    out.add(0, 0, 3, 1)
+    out.add(0, 0, if day > 0.0 { WEB_SKY } else { 3 }, 1)
     out.add(1, 0, 6, WEB_THREADS)
     out.add(2, 0, 6, WEB_DROPS)
     out.add(3, 0, 3, 1)

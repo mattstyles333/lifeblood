@@ -31,6 +31,13 @@ mediump vec3 room_seen(vec3 r, float rough) {
 }
 
 void main() {
+    // On the other pages the building's back wall becomes the plain one, so that no edge of it shows as it leaves.
+    float left = material == 0 && kind_of == 0 ? smoothstep(0.0, 0.4, f.views.y + f.views.z + f.views.w) : 0.0;
+    if (left >= 1.0) { // gone over to it: nothing of the building's light is seen
+        vec2 p = vec2(gl_FragCoord.x, f.screen.y - gl_FragCoord.y) / f.screen.x;
+        colour = vec4(porcelain(p) + (hash(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
+        return;
+    }
     vec3 n = normalize(normal);
     mediump vec3 albedo = ALBEDO[material];
     vec3 v = normalize(eye() - place);
@@ -168,9 +175,7 @@ void main() {
         c = mix(vec3(0.40, 0.37, 0.33) * lit, mix(vec3(0.95, 0.66, 0.36), vec3(1.6, 1.18, 0.70), facing), on);
     }
     c = shown(c);
-    // On the other pages the building's back wall becomes the plain one, so that no edge of it shows as it leaves.
-    float left = smoothstep(0.0, 0.4, f.views.y + f.views.z + f.views.w);
-    if (material == 0 && kind_of == 0 && left > 0.0) { // at Home the wall is the building's own: no plain one is worked out
+    if (left > 0.0) { // at Home the wall is the building's own: no plain one is worked out
         vec2 p = vec2(gl_FragCoord.x, f.screen.y - gl_FragCoord.y) / f.screen.x;
         c = mix(c, porcelain(p), left);
     }

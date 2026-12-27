@@ -1,6 +1,7 @@
 package com.folio.launcher.data
 
 import android.os.UserHandle
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import com.folio.launcher.home.HomeOnlyLayout
@@ -28,12 +29,37 @@ data class LaunchableApp(
     val activityName: String,
     val user: UserHandle,
     val label: String,
-    val icon: ImageBitmap,
+    val art: AppArt,
     val isHome: Boolean = false,
     /** Paused by an app timer, Focus mode or an admin: opening it only shows the system's "App paused". */
     val paused: Boolean = false,
 ) {
+    /** Drawn again here, on the caller's thread, if it was let go. */
+    val icon: ImageBitmap get() = art.image()
     val key: String get() = "$packageName/$activityName"
+}
+
+/**
+ * One app's icon, held only while somebody needs the pixels: Blood's home hands a copy to its renderer and lets this one
+ * go, so an icon lives once. Equal only to itself, so an app list doesn't change because an icon was let go.
+ * [draw] answers null when the system can't draw it; [standIn] stands there until it can.
+ */
+@Stable
+class AppArt(private val standIn: () -> ImageBitmap, private val draw: () -> ImageBitmap?) {
+    @Volatile
+    private var held: ImageBitmap? = null
+
+    fun image(): ImageBitmap = held ?: drawn() ?: standIn()
+
+    /** Draws it if it isn't held; null when it can't be drawn. */
+    @Synchronized
+    fun drawn(): ImageBitmap? = held ?: draw()?.also { held = it }
+
+    /** Never recycled: whoever still draws the old pixels keeps them. */
+    @Synchronized
+    fun release() {
+        held = null
+    }
 }
 
 data class RailSlot(

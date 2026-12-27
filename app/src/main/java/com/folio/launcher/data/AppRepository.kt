@@ -46,14 +46,18 @@ class AppRepository(private val context: Context) {
     private var reloadJob: Job? = null
     private val ownPackage = context.packageName
 
-    /** Rendered icons by component + user; only the packages that change are redrawn. */
-    private val icons = ConcurrentHashMap<String, ImageBitmap>()
+    /** Icons by component + user, each drawn at least once; only the packages that change are redrawn. */
+    private val icons = ConcurrentHashMap<String, AppArt>()
     @Volatile
     private var iconPx = 0
 
     /** Stands in for an icon that couldn't be drawn; never put in [icons], so each load tries the real one again. */
     @Volatile
     private var standInIcon: ImageBitmap? = null
+
+    /** The art of an app whose icon couldn't be drawn: one, so that its app stays equal from load to load. */
+    @Volatile
+    private var standInArt: AppArt? = null
 
     /** Packages changed since the last load began; that load's icons for them may be stale. */
     private val pending = ConcurrentHashMap.newKeySet<String>()
@@ -152,10 +156,10 @@ class AppRepository(private val context: Context) {
                     ensureActive()
                     val key = iconKey(info)
                     if (info.componentName.packageName == ownPackage || key in icons.keys) continue
-                    try {
-                        icons[key] = info.getBadgedIcon(density).toBitmap(size, size).asImageBitmap()
-                    } catch (_: Exception) {
+                    val art = AppArt({ standIn(size) }) {
+                        runCatching { info.getBadgedIcon(density).toBitmap(size, size).asImageBitmap() }.getOrNull()
                     }
+                    if (art.drawn() != null) icons[key] = art
                 }
             }
         }
@@ -173,6 +177,7 @@ class AppRepository(private val context: Context) {
             val size = (48 * context.resources.displayMetrics.density).toInt().coerceIn(48, 192)
             if (size != iconPx) {
                 icons.clear()
+                standInArt = null
                 iconPx = size
             }
             val live = HashSet<String>(infos.size * 2)
@@ -184,13 +189,15 @@ class AppRepository(private val context: Context) {
                 val iconKey = iconKey(info)
                 live += iconKey
                 // An icon that can't be drawn mustn't cost its app (and a rail pin with it).
-                val icon = icons[iconKey] ?: standIn(size)
+                val art = icons[iconKey]
+                    ?: standInArt
+                    ?: AppArt({ standIn(size) }) { null }.also { standInArt = it }
                 LaunchableApp(
                     packageName = cn.packageName,
                     activityName = cn.className,
                     user = info.user,
                     label = label,
-                    icon = icon,
+                    art = art,
                     isHome = HomeApps.isHome(cn.packageName, homes),
                     paused = (info.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0,
                 )
@@ -202,6 +209,12 @@ class AppRepository(private val context: Context) {
         } catch (_: Exception) {
             null
         }
+    }
+
+    /** Lets the pixels of every icon go; each is drawn again when next asked for. */
+    fun releaseIcons() {
+        icons.values.forEach { it.release() }
+        standInIcon = null
     }
 
     /** The system's plain app icon, drawn once per size. */

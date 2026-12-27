@@ -1,4 +1,5 @@
 #version 450
+#define LAND_LOOK
 #include "common.glsl"
 layout(location = 0) in vec4 at_open;      // open to the sky, 0..1; below 0 on a tree
 layout(location = 1) in vec3 normal_lit;   // x and z of the normal, and how far the light clears the skyline
@@ -37,7 +38,9 @@ void main() {
     // The wind: long slow waves of it always, and a front where a finger came down.
     float gust = 0.0;
     vec2 push = vec2(0.0);
-    for (int i = 0; i < 4; i++) {
+    // Asked once for all four: a loop with nothing to do still costs.
+    int gusts = f.gusts[0].w + f.gusts[1].w + f.gusts[2].w + f.gusts[3].w > 0.0 ? 4 : 0;
+    for (int i = 0; i < gusts; i++) {
         if (f.gusts[i].w <= 0.0) continue;
         vec2 from = p - f.gusts[i].xy;
         from.y -= LOOP * floor(from.y / LOOP + 0.5); // the strip may have started over since the touch
@@ -226,7 +229,8 @@ void main() {
 
     // Lamps: one for each working agent, going down the valley over the water. A count below 0 is a still picture.
     bool still = f.lamps < 0.0;
-    for (int i = 0; i < 8; i++) {
+    int lamps = f.lamps != 0.0 ? 8 : 0;
+    for (int i = 0; i < lamps; i++) {
         float power = clamp(abs(f.lamps) - float(i), 0.0, 1.0);
         if (power <= 0.0) break;
         // Each keeps its own place in the line, so no two start together and none of a few starts faded.
