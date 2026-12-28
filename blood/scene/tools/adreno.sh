@@ -3,7 +3,7 @@
 #
 # Needs a built Mesa Turnip and its noop drm-shim (see tools/adreno.py --help for how): ADRENO_MESA is its build folder.
 # Needs lavapipe (the system's llvmpipe Vulkan) for the covered pixels, and builds build/render and the capture layer.
-# A theme is a name of kit/themes (land, signal, glass, ... candles) or its number; a shader name (glass.frag) keeps only
+# A theme is a name of kit/themes (land, signal, glass, ... hive) or its number; a shader name (glass.frag) keeps only
 # that shader's theme and lists its hot loops. No argument means every theme.
 # ADRENO_OUT (build/adreno) gets <theme>.stats.jsonl, <theme>.draws.jsonl, the assembly in asm/ and report.md.
 set -eu
