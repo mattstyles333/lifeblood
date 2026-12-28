@@ -89,12 +89,17 @@ pub struct State {
     pub swipe_ask: str = ""
     pub swipe_print: str = ""
     pub dx: f32 = 0.0
+    /// The rows under the first ask, in the order they stand, and which of them are declared.
+    made: Vec<next.window.Item> = []
+    near: next.window.Window = next.window.Window {}
 }
 
 pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
     if code == next.SESSIONS {
         let .Some(got) = next.decode<Board>(data) else { return false }
         s.board = move got
+        s.made = make(s.board)
+        s.near.drop()
         return true
     }
     if code == PEEKED {
@@ -115,6 +120,61 @@ priv fn row_id(b: Board, r: Row) -> ui.Id {
     let lead = !b.held && !b.waiting.is_empty() && b.waiting[0].open == r.open
     let at = if lead { list_id().child("asked").child("lead").child("body") } else { list_id() }
     at.child(r.open).child(hit_key(r))
+}
+
+priv fn make(b: Board) -> Vec<next.window.Item> {
+    let made: Vec<next.window.Item> = []
+    if b.link == "not_set" { return made }
+    if !b.held { for i in 1..b.waiting.len() { made.push(item(b.waiting[i])) } }
+    for r in b.running { made.push(item(r)) }
+    for r in b.finished { made.push(item(r)) }
+    made
+}
+
+priv fn item(r: Row) -> next.window.Item {
+    let node = list_id().child(r.open)
+    next.window.Item { node, hit: node.child(hit_key(r)) }
+}
+
+/// Around each layout: which rows have to be in the tree. True if it has to be built again (see `next.window`).
+pub fn window<Msg>(mut s: State, c: next.Ctx, w: ui.Scene<Msg>, laid: bool) -> bool {
+    let held: Vec<ui.Id> = []
+    if s.peek != "" { held.push(list_id().child(s.peek)) }
+    if s.swipe != "" { held.push(list_id().child(s.swipe)) }
+    s.near.update(c, w, list_id(), s.made.view_of(), held.view_of(), laid)
+}
+
+/// What the rows of one group are.
+@derive(Copy)
+pub enum Group { Asking, Working, Finished }
+
+/// The rows of one group from `skip` on, the first of them row `base` of the window. Those away from the screen are
+/// left out, and one spacer holds each run of them.
+pub fn group_rows(s: State, c: next.Ctx, mut v: ui.View<Msg>, rows: [Row], skip: u64, base: u64, group: Group) {
+    let windowed = s.near.stands(c, s.made.len())
+    let gone: u64 = 0
+    let run: u64 = 0
+    for i in skip..rows.len() {
+        let k = base + i - skip
+        if windowed && !s.near.declares(k) {
+            if run == 0 { gone = k }
+            run += 1
+            continue
+        }
+        if run > 0 { room(mut v, s, gone, run) }
+        run = 0
+        let r = rows[i]
+        match group {
+            .Asking => row(s, c, mut v, r, "needs you", .Accent, false, false)
+            .Working => row(s, c, mut v, r, "working", .Live, false, true)
+            .Finished => row(s, c, mut v, r, if r.failed { "failed" } else { "finished" }, if r.failed { .Fail } else { .Soft }, false, false)
+        }
+    }
+    if run > 0 { room(mut v, s, gone, run) }
+}
+
+priv fn room(mut v: ui.View<Msg>, s: State, from: u64, n: u64) {
+    v.spacer("gap $from", .Fill, .Fixed { pt: s.near.room(from, from + n) })
 }
 
 pub fn find(b: Board, open: str) -> Option<Row> {
@@ -291,17 +351,15 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                                 }
                             }
                         }
-                        for i in 1..asks { row(s, c, mut v, b.waiting[i], "needs you", .Accent, false, false) }
+                        group_rows(s, c, mut v, b.waiting.view_of(), 1, 0, .Asking)
                     }
                     if !b.running.is_empty() {
                         set_in(mut v, look, "working") { mut v => kit.text(mut v, look, "label", .Meta, "Working", .Live) }
-                        for i in 0..b.running.len() {
-                            row(s, c, mut v, b.running[i], "working", .Live, false, true)
-                        }
+                        group_rows(s, c, mut v, b.running.view_of(), 0, under_asks(b), .Working)
                     }
                     if !b.finished.is_empty() || b.earlier > 0 {
                         set_in(mut v, look, "finished") { mut v => kit.text(mut v, look, "label", .Meta, "Finished", .Soft) }
-                        for r in b.finished { row(s, c, mut v, r, if r.failed { "failed" } else { "finished" }, if r.failed { .Fail } else { .Soft }, false, false) }
+                        group_rows(s, c, mut v, b.finished.view_of(), 0, under_asks(b) + b.running.len(), .Finished)
                         if b.earlier > 0 {
                             set_in(mut v, look, "earlier") { mut v => kit.button(mut v, look, "show", "Show ${b.earlier} earlier", .Quiet, .Earlier) }
                         }
@@ -320,6 +378,9 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         }
     }
 }
+
+/// How many rows of asks stand in the window.
+pub fn under_asks(b: Board) -> u64 { if b.held || b.waiting.is_empty() { 0 } else { b.waiting.len() - 1 } }
 
 priv fn answers(mut v: ui.View<Msg>, look: kit.Look, first: Row) {
     kit.button(mut v, look, "yes", first.quick, .Filled, .Quick { n: first.n, no: false })
