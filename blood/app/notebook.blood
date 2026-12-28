@@ -79,6 +79,16 @@ pub struct State {
     pub slice: Slice = Slice {}
     /// `slice.rows`' words and keys, one for one, made when they arrive: the list is declared whole every frame.
     made: Vec<Made> = []
+    /// Where each row's part of the list starts under the first one's, and last where the foot does, as laid out with
+    /// every row declared. Empty until then, and every row is declared.
+    tops: Vec<f32> = []
+    /// The rows declared, `from..to`. Spacers hold the others' room.
+    from: u64 = 0
+    to: u64 = 0
+    /// What `tops` was measured at: the list's width, the text size and the theme.
+    wide: f32 = 0.0
+    size: f32 = 0.0
+    theme: str = ""
     /// Notebook is on screen. Off it the shell's slices stop, so nothing here may keep frames coming.
     open: bool = false
     /// The words sent to be saved and the name of that press. The field keeps them until the shell says they are safe.
@@ -167,6 +177,7 @@ pub fn read(mut s: State, code: i32, data: [u8]) -> bool {
         s.original = false
     }
     s.made = make(got.rows)
+    s.tops = []
     s.slice = move got
     true
 }
@@ -233,6 +244,69 @@ pub fn moving(s: State) -> bool {
     if s.slice.mic.active { return true }
     if s.slice.open is .Some(o) { return o.deleting == "counting" }
     false
+}
+
+/// The gap between the list's parts.
+const GAP: f32 = 4.0
+
+/// After a layout: which rows have to be there, those on screen and a screen above and below. True if the list has to
+/// be built again before it is shown. TalkBack reads the list in order, so with it on every row stays.
+pub fn window<Msg>(mut s: State, c: next.Ctx, w: ui.Scene<Msg>) -> bool {
+    let n = s.slice.rows.len()
+    let list = page_id().child("list ${s.slice.page}")
+    let .Some(view) = w.rect_of(list) else { return false }
+    let rows = list.child("rows")
+    let .Some(all) = w.rect_of(rows) else { return false }
+    let size = c.look.pt(10.0)
+    let stale = c.model.look.explored || view.w != s.wide || size != s.size || c.model.look.theme != s.theme
+    if stale || s.tops.len() != n + 1 {
+        // Every row was declared unless a window stood: then they all come back first, to be measured.
+        let windowed = s.tops.len() == n + 1
+        s.tops = []
+        s.wide = view.w
+        s.size = size
+        s.theme = c.model.look.theme.clone()
+        if windowed { return true }
+        if c.model.look.explored || n == 0 { return false }
+        // A settling note is still growing into its room.
+        if s.step == 1 || s.step == 2 || w.slab.v.springs.moving { return false }
+        let .Some(first) = w.rect_of(rows.child(s.made[0].over)) else { return true }
+        let .Some(foot) = w.rect_of(rows.child("foot")) else { return false }
+        let tops: Vec<f32> = Vec.with_capacity(n + 1)
+        for i in 0..n {
+            let .Some(r) = w.rect_of(rows.child(s.made[i].over)) else { return false }
+            tops.push(r.y - first.y)
+        }
+        tops.push(foot.y - first.y)
+        s.tops = move tops
+        s.from = 0
+        s.to = n
+    }
+    let .Some(first) = w.rect_of(rows.child(s.made[s.from].over)) else { return false }
+    // A row that changed its height under a window: all rows again, to be measured.
+    if s.to > s.from + 1 {
+        let .Some(last) = w.rect_of(rows.child(s.made[s.to - 1].over)) else { return false }
+        if std.f32.abs((last.y - first.y) - (s.tops[s.to - 1] - s.tops[s.from])) > 0.5 {
+            s.tops = []
+            return true
+        }
+    }
+    // The screen, from the first row's top.
+    let top = view.y - (first.y - s.tops[s.from])
+    let bottom = top + view.h
+    let held = (s.from == 0 || s.tops[s.from] <= top - view.h * 0.5)
+        && (s.to == n || s.tops[s.to] >= bottom + view.h * 0.5)
+    if held && !(s.from == 0 && s.to == n && n > 0 && s.tops[n] > view.h * 3.0) { return false }
+    let from: u64 = 0
+    while from + 1 < n && s.tops[from + 1] < top - view.h { from += 1 }
+    let to = from + 1
+    while to < n && s.tops[to] < bottom + view.h { to += 1 }
+    if from == s.from && to == s.to { return false }
+    // Rows that only drop away can wait for the next frame.
+    let grew = from < s.from || to > s.to
+    s.from = from
+    s.to = to
+    grew
 }
 
 pub fn shown(mut s: State, on: bool) -> bool {
@@ -358,7 +432,11 @@ priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         v.col("rows", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
             if n.page > 0 { kit.button(mut v, c.look, "newer", "Newer notes", .Quiet, .Newer) }
             if !n.pending.is_empty() { waiting(s, c, mut v, settled) }
-            for i in 0..n.rows.len() {
+            let windowed = s.tops.len() == n.rows.len() + 1 && s.to <= n.rows.len() && !c.model.look.explored
+            let from = if windowed { s.from } else { 0 }
+            let to = if windowed { s.to } else { n.rows.len() }
+            if from > 0 { room(mut v, "above", s.tops[from] - GAP) }
+            for i in from..to {
                 let row = n.rows[i]
                 let made = s.made[i]
                 if made.heads {
@@ -374,9 +452,15 @@ priv fn list(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
                     if row.id == s.fresh && settled < 0.98 { settling(c, mut v, settled) }
                 }
             }
+            if to < n.rows.len() { room(mut v, "below", s.tops[n.rows.len()] - s.tops[to] - GAP) }
             foot(s, c, mut v)
         }
     }
+}
+
+/// The room of rows that aren't declared.
+priv fn room(mut v: ui.View<Msg>, key: str, h: f32) {
+    v.col(key, ui.Box { w: .Fill, h: .Fixed { pt: h } }) { mut v => }
 }
 
 priv fn waiting(s: State, c: next.Ctx, mut v: ui.View<Msg>, settled: f32) {
