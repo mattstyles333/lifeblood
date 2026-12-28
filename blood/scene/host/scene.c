@@ -809,7 +809,18 @@ static Outcome draw(OpagentScene *s, uint64_t now_ns) {
         judge(s, s->gpu.timed_kind - 1, s->gpu.timed_ns, missed, now_ns);
     s->govern[kind].shown_permille = (uint32_t)(s->scale * 1000.0f + 0.5f);
     if (s->asked == kind + 1 && s->asked_ns) {
-        if (!s->govern[kind].first_ms) s->govern[kind].first_ms = 1 + (uint32_t)((now_ns - s->asked_ns) / 1000000);
+        if (!s->govern[kind].first_ms) {
+            uint64_t end_ns = now_ns; // offscreen time is made up
+#ifdef __ANDROID__
+            // A phone's is its vsync, from before the work, and all of a first picture may be made in one tick: read
+            // the vsyncs' clock now that it is handed over. A failed read is before `asked_ns`: missing, as is backwards.
+            if (!s->offscreen) {
+                struct timespec t;
+                end_ns = clock_gettime(CLOCK_MONOTONIC, &t) ? 0 : (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+            }
+#endif
+            if (end_ns >= s->asked_ns) s->govern[kind].first_ms = 1 + (uint32_t)((end_ns - s->asked_ns) / 1000000);
+        }
         s->asked_ns = 0;
     }
     s->stats.frames++;
