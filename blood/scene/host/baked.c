@@ -173,7 +173,7 @@ uint32_t baked_differs(const uint8_t *packed, size_t size, uint32_t *top) {
 #define KEPT_MARK 0x3141504fu    // "OPA1"
 #define KEPT_MOST (40u << 20)    // bytes of art a file may hold
 #define KEPT_ROOM (512ull << 20) // free space below which nothing is written
-enum { KEPT_AFTER_MS = 3000, KEPT_PATH = 600 };
+enum { KEPT_AFTER_S = 3, KEPT_PATH = 600 };
 
 typedef struct KeptHead {
     uint32_t mark;
@@ -213,6 +213,8 @@ bool baked_kept_read(const char *path, const BakedKey *key, uint8_t *to) {
 // What is wanted of the file now. One writer at a time takes it up.
 static struct {
     pthread_mutex_t lock;
+    pthread_cond_t changed; // signalled with each wish
+    struct timespec due;    // on the monotonic clock: when the last wish has stood long enough
     char path[KEPT_PATH];
     BakedKey key;
     const uint8_t *packed;
@@ -220,6 +222,17 @@ static struct {
     atomic_uint turn; // goes up with each wish
     bool writing;
 } wish = { .lock = PTHREAD_MUTEX_INITIALIZER };
+
+// Under the lock, before the first use: `changed` counts on the monotonic clock. (pthread_cond_clockwait needs a newer
+// Android than the library is built for.)
+static bool changed_ready(void) {
+    static bool ready;
+    pthread_condattr_t how;
+    if (ready || pthread_condattr_init(&how) != 0) return ready;
+    ready = pthread_condattr_setclock(&how, CLOCK_MONOTONIC) == 0 && pthread_cond_init(&wish.changed, &how) == 0;
+    pthread_condattr_destroy(&how);
+    return ready;
+}
 
 static bool put(int fd, const void *from, size_t size, size_t at) {
     const uint8_t *p = from;
@@ -296,19 +309,22 @@ static void *kept_work(void *unused) {
     pthread_setname_np(pthread_self(), "scene-keep");
     setpriority(PRIO_PROCESS, (id_t)gettid(), 10);
     for (;;) {
-        const uint32_t turn = atomic_load(&wish.turn);
         // Looking through the themes writes nothing: only one that stays is kept.
-        for (int ms = 0; ms < KEPT_AFTER_MS && atomic_load(&wish.turn) == turn; ms += 100)
-            nanosleep(&(struct timespec){ .tv_nsec = 100000000 }, NULL);
-        char path[KEPT_PATH];
         pthread_mutex_lock(&wish.lock);
-        const bool stands = atomic_load(&wish.turn) == turn;
+        uint32_t turn;
+        int woke;
+        do { // a new wish, or a wake for nothing: waits on, for the time now set
+            turn = atomic_load(&wish.turn);
+            const struct timespec due = wish.due;
+            woke = pthread_cond_timedwait(&wish.changed, &wish.lock, &due);
+        } while (woke == 0 || atomic_load(&wish.turn) != turn);
+        char path[KEPT_PATH];
         const BakedKey key = wish.key;
         const uint8_t *packed = wish.packed;
         const size_t size = wish.size;
         memcpy(path, wish.path, sizeof(path));
         pthread_mutex_unlock(&wish.lock);
-        if (stands) kept_write(path, &key, packed, size, turn);
+        kept_write(path, &key, packed, size, turn);
         pthread_mutex_lock(&wish.lock);
         const bool done = atomic_load(&wish.turn) == turn;
         if (done) wish.writing = false;
@@ -320,11 +336,18 @@ static void *kept_work(void *unused) {
 void baked_keep(const char *path, const BakedKey *key, const uint8_t *packed, size_t size) {
     if (strlen(path) >= sizeof(wish.path)) return;
     pthread_mutex_lock(&wish.lock);
+    if (!changed_ready()) { // nothing is kept: the art is unpacked as ever
+        pthread_mutex_unlock(&wish.lock);
+        return;
+    }
     strcpy(wish.path, path);
     wish.key = *key;
     wish.packed = packed;
     wish.size = size;
     atomic_fetch_add(&wish.turn, 1);
+    clock_gettime(CLOCK_MONOTONIC, &wish.due);
+    wish.due.tv_sec += KEPT_AFTER_S;
+    pthread_cond_signal(&wish.changed);
     pthread_t thread;
     if (!wish.writing && pthread_create(&thread, NULL, kept_work, NULL) == 0) {
         pthread_detach(thread);
