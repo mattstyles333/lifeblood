@@ -7,16 +7,14 @@ namespace next.apps
 @derive(Copy)
 pub enum Msg { Launch { app: ui.Id, at: u64 }, Undo, Keep, All, Search }
 
-/// An icon following a finger to the right, to be hidden. `at` is its place in the grid: an app can stand in it twice,
-/// and only the one touched moves.
-pub struct Swipe { pub key: str = "", pub label: str = "", pub dx: f32 = 0.0, pub at: u64 = 0 }
+/// An app just hidden, until Undo or OK.
+pub struct Hidden { pub key: str = "", pub label: str = "" }
 
 pub struct State {
-    pub swipe: Option<Swipe> = .None
-    /// The finger down now has been held, for the menu: it swipes nothing afterwards.
+    /// The finger down now has been held, for the menu: it turns nothing afterwards.
     pub held: bool = false
-    /// The app just swiped away, until Undo or OK.
-    pub gone: Option<Swipe> = .None
+    /// The app just hidden, until Undo or OK.
+    pub gone: Option<Hidden> = .None
     /// When something was last launched, so two quick taps start one.
     pub launched_ns: u64 = 0
     /// The plain list was asked for, in place of the arcs.
@@ -29,9 +27,6 @@ pub struct State {
     pub speed: f32 = 0.0
     pub grab: next.arcs.Grab = .None
     pub rim: Option<u64> = .None
-    /// How far an app has been drawn out of the wheel.
-    pub out_x: f32 = 0.0
-    pub out_y: f32 = 0.0
 }
 
 /// The sheet is shut: it opens on the arcs and the latest apps again. True if that changes what is built.
@@ -156,13 +151,8 @@ pub fn undo_bar<Msg>(mut v: ui.View<Msg>, c: next.Ctx, label: str, move undo: Ms
     }
 }
 
-pub fn cell(s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64, app: next.AppRow, wide: f32, size: f32 = ICON, stand: Stand = Stand {}) {
-    let dx: f32 = if s.swipe is .Some(w) { if w.key == app.key && w.at == i { w.dx } else { 0.0 } } else { 0.0 }
-    // Follows the finger at once, and springs home with the theme's motion when let go.
-    let at = v.spring("x", dx, if dx > 0.0 { FOLLOW } else { c.look.r#move })
-    let x = std.num.max<f32>(0.0, at)
-    let shown = 1.0 - std.num.clamp(x / wide, 0.0, 0.85)
-    v.stack("shift", ui.Box { w: .Hug, h: .Fill, pad: ui.Insets { left: x }, style: v.style(ui.Style { opacity: shown }) }) { mut v =>
+pub fn cell(_s: State, c: next.Ctx, mut v: ui.View<Msg>, i: u64, app: next.AppRow, wide: f32, size: f32 = ICON, stand: Stand = Stand {}) {
+    v.stack("shift", ui.Box { w: .Hug, h: .Fill }) { mut v =>
         v.stack("cell", ui.Box { w: .Fixed { pt: wide }, h: .Fill }) { mut v =>
             icon(mut v, c, app, size, true, .Launch { app: ui.key(app.key), at: i }, stand)
         }
@@ -589,12 +579,6 @@ pub fn pressed_picture(s: State, c: next.Ctx, id: ui.Id) -> Option<ui.Id> {
     .Some(picture_id(c, box_id(c, at, app.key), app))
 }
 
-/// Whether this screen takes a drag that began on `id`, before the pager, the sheet or a list may.
-pub fn grabs(s: State, c: next.Ctx, id: ui.Id, axis: next.gesture.Axis) -> bool {
-    // On the arcs the direction from the corner says it, not the axis: `arcs.claims`.
-    !next.arcs.on(s, c) && axis is .Sideways && under(c, id).is_some()
-}
-
 /// Whether a hold on `id` does something here. Where it does not, the press stays a tap.
 pub fn holds(s: State, c: next.Ctx, id: ui.Id) -> bool {
     if next.arcs.on(s, c) { id == next.arcs.search_id() || next.arcs.under(s, c, id).is_some() } else { under(c, id).is_some() }
@@ -618,33 +602,11 @@ pub fn touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) {
             if c.action == SHORTCUTS { menu(app.key, mut out) }
             else if c.action == HIDE {
                 out.send(.Hide { key: app.key.clone() })
-                s.gone = .Some(Swipe { key: app.key.clone(), label: app.label.clone() })
+                s.gone = .Some(Hidden { key: app.key.clone(), label: app.label.clone() })
                 redraw(mut out)
             }
         }
-        .Move => {
-            if s.held { return }
-            if s.swipe is .Some(w) {
-                s.swipe = .Some(Swipe { key: w.key.clone(), label: w.label.clone(), dx: t.dx, at: w.at })
-                redraw(mut out)
-            } else if t.dx > 0.0 && std.f32.abs(t.dx) > std.f32.abs(t.dy) {
-                if under(c, t.id) is .Some((at, app)) {
-                    s.swipe = .Some(Swipe { key: app.key.clone(), label: app.label.clone(), dx: t.dx, at })
-                    redraw(mut out)
-                }
-            }
-        }
-        .End | .Cancel => {
-            s.held = false
-            let .Some(w) = std.mem.replace(mut s.swipe, .None) else { return }
-            let side = next.apps_stage.row(c).side
-            let wide = (c.width - 2.0 * side) / columns(c).to_f32()
-            if t.phase is .End && next.gesture.swiped(t.dx, t.vx, wide, next.gesture.HIDE_SHARE, next.gesture.HIDE_FAST) {
-                out.send(.Hide { key: w.key.clone() })
-                s.gone = .Some(w)
-            }
-            redraw(mut out)
-        }
+        .End | .Cancel => { s.held = false }
         _ => ()
     }
 }
@@ -665,7 +627,7 @@ priv fn arcs_touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) 
                 if c.action == SHORTCUTS { menu(app.key, mut out) }
                 else if c.action == HIDE {
                     out.send(.Hide { key: app.key.clone() })
-                    s.gone = .Some(Swipe { key: app.key.clone(), label: app.label.clone() })
+                    s.gone = .Some(Hidden { key: app.key.clone(), label: app.label.clone() })
                     redraw(mut out)
                 }
             }
@@ -673,7 +635,7 @@ priv fn arcs_touch(mut s: State, c: next.Ctx, t: next.Touch, mut out: next.Out) 
         .Move => { if !s.held { next.arcs.drag(mut s, c, t, mut out) } }
         .End | .Cancel => {
             s.held = false
-            next.arcs.release(mut s, c, t, mut out)
+            next.arcs.release(mut s, c, t)
         }
         _ => ()
     }

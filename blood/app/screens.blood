@@ -321,8 +321,7 @@ pub fn Screens.grabs(s: Screens, which: Screen, c: Ctx, id: ui.Id, axis: gesture
         .Home => next.home.grabs(s.home, c, id, axis)
         .Lines => next.lines.grabs(s.lines, c, id, axis)
         .Playback => next.playback.grabs(s.playback, c, id, axis)
-        .Dock => next.dock.grabs(s.dock, c, id, axis)
-        .Apps => next.apps.grabs(s.apps, c, id, axis)
+        .Dock | .Apps => false
         .Sessions => next.sessions.grabs(s.sessions, c, id, axis)
         .Notebook => next.notebook.grabs(s.notebook, c, id, axis)
         .Feed => next.feed.grabs(s.feed, c, id, axis)

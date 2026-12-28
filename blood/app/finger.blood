@@ -265,8 +265,8 @@ priv fn Frame.choose(mut f: Frame, mut w: ui.Scene<Msg>, axis: gesture.Axis) {
         }
         return
     }
-    // A drag to the left off an app icon or a line turns the page: only to the right hides.
-    let leftward = axis is .Sideways && f.finger.dx < 0.0 && (f.finger.who is .Dock | .Apps | .Lines)
+    // A drag to the left off a line turns the page: only to the right dismisses it.
+    let leftward = axis is .Sideways && f.finger.dx < 0.0 && f.finger.who is .Lines
     let head = axis is .Upright && f.top_layer() == .Some(Layer.Docket.rank())
         && f.finger.who == .Docket && next.docket.claims(mut f.screens.docket, f.c, w, f.finger.x, f.finger.y, f.finger.began)
     // Along an arc of the app sheet the drag is the wheel's, either way round.
