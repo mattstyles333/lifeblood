@@ -416,16 +416,14 @@ static bool art_splits(uint32_t kind) {
     return baked_differs(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, &top) != 0;
 }
 
-// Where the art of the theme in use is kept decoded: beside the pipelines. One picture for both lights has one key.
+// Where the art of the theme in use is kept decoded: beside the pipelines. The key says the light it is asked in.
 static bool art_key(const Gpu *g, uint32_t kind, uint32_t set, char *path, size_t room, BakedKey *key) {
     const StagePlan *plan = &g->stages[kind - SCENE_STRAND].plan;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
-    *key = (BakedKey){ .kind = kind, .w = plan->tex_w, .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
+    *key = (BakedKey){ .kind = kind, .set = set, .w = plan->tex_w, .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
     if (!g->cache_path || !g->cache_path[0] || !gpu_build(key->build)
         || (size_t)snprintf(path, room, "%s.art", g->cache_path) >= room)
         return false;
-    key->set = art_splits(kind) ? set : 0; // the strips are read only where there is a file to name: this is asked a frame
-    key->light = set;
     return true;
 }
 
@@ -489,7 +487,8 @@ static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
         char path[600];
         BakedKey key;
         if (!s->strips && art_key(g, kind, s->set, path, sizeof(path), &key)) {
-            whole = baked_kept_read(path, &key, to + offsets[1] + (size_t)top * plan->tex_w * 4);
+            whole = baked_kept_read(path, &key, KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
+                to + offsets[1] + (size_t)top * plan->tex_w * 4);
             if (!whole) g->kept = 0; // gone, cleared or another's: written again
         }
         if (top > plan->tex_h || (!whole && !baked_load_part(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size,
