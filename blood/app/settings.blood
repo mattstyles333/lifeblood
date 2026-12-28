@@ -1,5 +1,5 @@
 /// Settings: the first page, one row a group, and the way one step in and out. A swipe past the last page finds it. The
-/// first page stays built under a group, moved out of the way, so its place in the list is kept.
+/// first page is not built under a group. Its place in the list is kept by its id, for the way back.
 namespace next.settings
 
 /// `Top` is the first page. `Day`, `Links` and `Health` are drawn in `settings_day.blood`, `Agents` and `Perms` in
@@ -489,7 +489,7 @@ pub fn draw(s: State, c: next.Ctx, mut v: ui.View<Msg>) {
         // Begun under the status bar, so a scrolled page's words never run behind its clock.
         v.stack("body", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { top: c.top } }) { mut v =>
             let pad = room(c)
-            v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => draw_top(s, c, pad, mut v) }
+            v.stack("pages", ui.Box { w: .Fill, h: .Fill }) { mut v => if s.at is .Top { draw_top(s, c, pad, mut v) } }
             if !(s.at is .Top) { draw_group(s, c, pad, mut v) }
         }
         said(s, c, mut v)
@@ -525,8 +525,7 @@ priv fn draw_group(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
 }
 
 priv fn draw_top(s: State, c: next.Ctx, pad: ui.Insets, mut v: ui.View<Msg>) {
-    // Unseen under a group: `follow` has moved it off the screen.
-    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad, style: v.style(ui.Style { opacity: if s.at is .Top { 1.0 } else { 0.0 } }) }) { mut v =>
+    v.scroll("page", ui.Box { w: .Fill, h: .Fill, gap: c.look.gap, pad }) { mut v =>
         kit.text(mut v, c.look, "title", .Title, "Settings")
         v.describe_heading()
         fixes(s, c, mut v)
@@ -827,13 +826,11 @@ pub fn take_read(mut s: State) -> Option<ui.Id> {
     at
 }
 
-/// The frame calls this once a frame: moves the first page out from under a group, and starts an arrival.
+/// The frame calls this once a frame: starts an arrival.
 pub fn follow(mut s: State, c: next.Ctx, mut w: ui.Scene<next.Msg>) {
-    let top = top_id()
-    next.home.move_to(mut w, top, .Y, if s.at is .Top { 0.0 } else { c.height * 2.0 })
     if !s.arriving { return }
     s.arriving = false
-    let id = if s.at is .Top { top } else { group_id(s) }
+    let id = if s.at is .Top { top_id() } else { group_id(s) }
     w.motion.animate(id, .Alpha, motion.Pose { x: 0.01, v: 0.0 }, 1.0, w.now_ns, .Curve(c.look.enter.enter))
     if !c.look.calm && !(s.at is .Top) {
         w.motion.animate(id, .Y, motion.Pose { x: 24.0, v: 0.0 }, 0.0, w.now_ns, .Curve(c.look.enter.enter))
