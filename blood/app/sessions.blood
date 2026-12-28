@@ -141,6 +141,8 @@ pub fn window<Msg>(mut s: State, c: next.Ctx, w: ui.Scene<Msg>, laid: bool) -> b
     let held: Vec<ui.Id> = []
     if s.peek != "" { held.push(list_id().child(s.peek)) }
     if s.swipe != "" { held.push(list_id().child(s.swipe)) }
+    // Keyboard focus on a pending Undo must outlast a scroll: its button is not the row's own.
+    if s.board.undo != "" { held.push(list_id().child(s.board.undo)) }
     s.near.update(c, w, list_id(), s.made.view_of(), held.view_of(), laid)
 }
 

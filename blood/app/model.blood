@@ -84,7 +84,7 @@ pub struct LookSlice {
     pub scene: bool = true
     /// As `OpagentPet.weather`, for the stages.
     pub weather: u32 = 0
-    /// TalkBack, or another service that lets a finger explore the screen.
+    /// Android accessibility is on, whether or not a finger explores the screen. Long lists then keep every row.
     pub explored: bool = false
     /// The scene's picture of `theme` is on screen. Until it is, a stage look shows its own ground over the scene.
     pub drawn: bool = true

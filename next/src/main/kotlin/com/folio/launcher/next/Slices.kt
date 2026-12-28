@@ -131,7 +131,7 @@ internal data class LookSlice(
     /** "Light and dark" as stored, and what it gives now. */
     val sky: String,
     val day: Boolean,
-    /** TalkBack, or another service that lets a finger explore the screen. Not every accessibility service does. */
+    /** Android accessibility is on: TalkBack, Voice Access, Switch Access or any other service. Long lists then keep every row. */
     val explored: Boolean = false,
     /** The scene's picture of [theme] is on screen. A stage look shows its own ground until it is. */
     val drawn: Boolean = false,
