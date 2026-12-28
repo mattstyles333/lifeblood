@@ -103,6 +103,9 @@ def main():
     if o.only == "state":
         os.environ["DESK_S_PAGES"] = json.dumps({"order": ["notebook", "sessions", "home", "settings", "pet"], "home": 2})
         os.environ["DESK_S_PET"] = json.dumps({"on": True, "name": "Bloody", "state": "Resting", "suit": False})
+        # Without a slice Settings' top page fits the screen, and its fling has nothing to move.
+        fix = [{"id": f"f{i}", "label": f"Permission {i}", "action": "Allow"} for i in range(12)]
+        os.environ["DESK_S_SETTINGS"] = json.dumps({"fix": fix})
     viewer = build(o.symbols or bool(o.perf))
     conf = ps.fonts()
     env = dict(os.environ, **slices(o), DESK_LOOK=o.look, DESK_HOUR="17.7", DESK_ONLY=o.only,
