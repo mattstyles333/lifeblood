@@ -102,6 +102,14 @@ pub fn shown(mut s: State, on: bool) -> bool {
     true
 }
 
+/// The new cards, in the order `cards` has them. Only their ids are copied, as this is asked at every look.
+priv fn fresh(s: Slice) -> Vec<str> {
+    let ids: Vec<str> = []
+    if s.lead.card is .Some(card) { if card.new { ids.push(card.id.clone()) } }
+    for g in s.groups { for card in g.cards { if card.new { ids.push(card.id.clone()) } } }
+    ids
+}
+
 /// Looks once a frame at which new cards are wholly in view; `clear` says nothing lies over the page. True while a card
 /// is being timed, so that frames keep coming.
 pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out: next.Out) -> bool {
@@ -114,24 +122,24 @@ pub fn watch<M>(mut s: State, c: next.Ctx, clear: bool, w: ui.Scene<M>, mut out:
     let top = std.num.max<f32>(area.y, c.top)
     let bottom = std.num.min<f32>(area.y + area.h, c.height - c.bottom)
     let next_watched: Vec<Watched> = []
-    for card in cards(s.slice) {
-        if !card.new || s.seen.contains(card.id) || s.gone.contains(card.id) { continue }
-        let under = list_id().child("lead").child("in").child(key_of(card.id))
+    for id in fresh(s.slice) {
+        if s.seen.contains(id) || s.gone.contains(id) { continue }
+        let under = list_id().child("lead").child("in").child(key_of(id))
         let found = w.rect_of(under)
         if found is .None {
-            for g in s.slice.groups { if found is .None { found = w.rect_of(list_id().child("group:${g.label}").child("in").child(key_of(card.id))) } }
+            for g in s.slice.groups { if found is .None { found = w.rect_of(list_id().child("group:${g.label}").child("in").child(key_of(id))) } }
         }
         let .Some(r) = found else { continue }
         // One taller than the room has been seen when it fills it.
         let inside = r.h > 0.0 && ((r.y >= top - 1.0 && r.y + r.h <= bottom + 1.0) || (r.y <= top && r.y + r.h >= bottom))
         if !inside { continue }
         let since = c.now_ns
-        for seen in s.watched { if seen.id == card.id { since = seen.since } }
+        for seen in s.watched { if seen.id == id { since = seen.since } }
         if c.now_ns.saturating_sub(since) >= SEEN_NS {
-            s.seen.push(card.id.clone())
-            out.send(.FeedSeen { id: card.id.clone() })
+            s.seen.push(id.clone())
+            out.send(.FeedSeen { id: id.clone() })
         } else {
-            next_watched.push(Watched { id: card.id.clone(), since })
+            next_watched.push(Watched { id: id.clone(), since })
         }
     }
     s.watched = move next_watched
