@@ -418,8 +418,9 @@ static void scene_memory(JNIEnv *env, jclass type, jlong handle, jlongArray out)
 // The screen saver's one still picture (`Scene.still`): a scene of its own, offscreen, gone when this returns. It never
 // goes through `scene_open`, so `showing`, `kind` and all else that is Home's stay as they are, under it and after it.
 // `values`: kind, the clock's x, y, w, h, the digits, the pet (below 0 none), his feet's y, his height and his x.
-// `pixels` is a direct buffer of width * height RGBA.
-static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint width, jint height, jobject pixels) {
+// `pixels` is a direct buffer of width * height RGBA. `cache` is the file its pipelines are kept in, its own alone.
+static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint width, jint height, jobject pixels,
+    jstring cache) {
     (void)type;
     jfloat v[10];
     if (width <= 0 || height <= 0 || (*env)->GetArrayLength(env, values) != 10) return JNI_FALSE;
@@ -434,6 +435,7 @@ static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint w
     FIND(destroy);
     FIND(set_state);
     FIND(set_offscreen);
+    FIND(set_cache);
     FIND(set_quality);
     FIND(set_stage);
     FIND(set_pet);
@@ -457,6 +459,12 @@ static jboolean scene_still(JNIEnv *env, jclass type, jfloatArray values, jint w
     const size_t draw_length = (size_t)draw_w * (size_t)draw_h * 4;
     set_state(scene, &now);
     set_offscreen(scene, (uint32_t)draw_w, (uint32_t)draw_h);
+    // Before the first tick, which opens the GPU. Without it the pipelines are built every minute, and no worse.
+    const char *path = set_cache ? (*env)->GetStringUTFChars(env, cache, NULL) : NULL;
+    if (path) {
+        set_cache(scene, path);
+        (*env)->ReleaseStringUTFChars(env, cache, path);
+    }
     set_quality(scene, 1.0f, 30);
     set_stage(scene, &stage);
     if (v[6] >= 0.0f) set_pet(scene, &pet);
@@ -525,7 +533,7 @@ void next_scene_register(uint64_t vm_bits) {
         { "pet", "(J[F)V", (void *)scene_pet },
         { "ambience", "(J[F)V", (void *)scene_ambience },
         { "stir", "(J)V", (void *)scene_stir },
-        { "still", "([FIILjava/nio/ByteBuffer;)Z", (void *)scene_still },
+        { "still", "([FIILjava/nio/ByteBuffer;Ljava/lang/String;)Z", (void *)scene_still },
         { "memory", "(J[J)V", (void *)scene_memory },
     };
     for (size_t i = 0; type && i < sizeof(newer) / sizeof(newer[0]); i++) {
