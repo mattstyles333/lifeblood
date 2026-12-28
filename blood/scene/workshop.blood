@@ -246,10 +246,12 @@ fn workshop_mesh(seed: u32, mut vertices: [f32], mut indices: [u32]) {
 
 /// How far from the front a triangle's nearest corner is, in 256 steps. A vertex's z is in its first word.
 priv fn depth_of(made: Vec<u32>, at: u64) -> u64 {
-    let near: f32 = -2.0
+    // Flipping the sign bit puts signed numbers in order, so only the nearest is turned into a float.
+    let most = 0u32
     for n in 0..3u64 {
-        near = std.num.max(near, fixed(workshop_vertex(made[at + n].to_u64() * 5) >> 16))
+        most = std.num.max(most, (workshop_vertex(made[at + n].to_u64() * 5) >> 16) ^ 0x8000u32)
     }
+    let near = std.num.max((most.to_f32() - 32768.0) / 8192.0, -2.0f32)
     std.num.clamp((1.2 - near) * 100.0, 0.0, 255.0).to_u64()
 }
 
@@ -280,15 +282,16 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
     let at = 0u64
     let four = 0u32
     let held = 0u64
+    // How many texels from here keep the value in `before`.
     let still = 0u64
     for plane in 0..3u64 {
         let first = 0u64
+        let here = plane
         for y in 0..tall {
             let before = first
-            for x in 0..wide {
-                if still > 0 {
-                    still -= 1
-                } else {
+            let x = 0u64
+            while x < wide {
+                if still == 0 {
                     if held == 0 {
                         four = workshop_light(at)
                         at += 1
@@ -297,10 +300,11 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
                     let c = (four & 0xffu32).to_u64()
                     four = four >> 8
                     held -= 1
+                    still = 1
                     if c < 128 {
                         before = before + c - 64
                     } else if c < 255 {
-                        still = c - 127
+                        still = c - 126
                     } else {
                         if held == 0 {
                             four = workshop_light(at)
@@ -313,9 +317,15 @@ fn workshop_bake(seed: u32, mut rgba: [u8]) {
                     }
                 }
                 if x == 0 { first = before }
-                let here = (y * wide + x) * 4
-                rgba[here + plane] = std.num.min(before * 2, 255u64).to_u8()
-                if plane == 0 { rgba[here + 3] = 255u8 }
+                let run = std.num.min(still, wide - x)
+                let value = std.num.min(before * 2, 255u64).to_u8()
+                for i in 0..run {
+                    rgba[here] = value
+                    if plane == 0 { rgba[here + 3] = 255u8 }
+                    here += 4
+                }
+                x += run
+                still -= run
             }
         }
     }
