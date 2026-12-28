@@ -120,11 +120,24 @@ pub fn fit<Msg>(mut v: ui.View<Msg>, words: str, font: ui.Font, wide: f32, lines
     if v.measure_text(words, font) <= room { return words.clone() }
     let low: u64 = 0
     let high = words.len()
+    // A probe that fits in an inline string is cheaper as one; a longer prefix and its ellipsis are measured
+    // straight from a small stack buffer, with the original string kept for anything larger.
+    let probe: [u8; 256] = [0u8; 256]
     while low + 1 < high {
         let mid = words.floor_char_boundary((low + high) / 2)
         if mid <= low { break }
-        let cut = "${words[0..mid]}…"
-        if v.measure_text(cut, font) <= room { low = mid } else { high = mid }
+        let probe_len = mid + 3u64
+        let width = if probe_len > 23u64 && probe_len <= 256u64 {
+            for i in 0..mid { probe[i] = words.byte(i) }
+            probe[mid] = 0xE2u8
+            probe[mid + 1u64] = 0x80u8
+            probe[mid + 2u64] = 0xA6u8
+            v.measure_bytes(probe[0u64..probe_len], font)
+        } else {
+            let cut = "${words[0..mid]}…"
+            v.measure_text(cut, font)
+        }
+        if width <= room { low = mid } else { high = mid }
     }
     // Back to the last whole word, unless that loses half of what fits.
     let end = low
