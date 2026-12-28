@@ -116,9 +116,6 @@ android {
         buildConfig = true
     }
 
-    // The app's words are English only; the libraries' other languages are dead weight.
-    androidResources { localeFilters += "en" }
-
     packaging {
         resources {
             // Read only by kotlin-reflect and the coroutines debugger, neither of which is here.
