@@ -61,13 +61,12 @@ priv fn Frame.scan_stage(mut f: Frame, w: ui.Scene<Msg>) {
 
 /// The time's digits as 0xHHMM, 0xF for no first digit. "" gives all four empty.
 priv fn digits_of(clock: str) -> u32 {
-    let bytes = std.bytes.of_str(clock)
     let hours: u32 = 0
     let minutes: u32 = 0
     let seen: u64 = 0
     let after = false
-    for i in 0..bytes.len() {
-        let b = bytes[i]
+    for i in 0..clock.len() {
+        let b = clock.byte(i)
         if b == 58u8 { after = true }
         else if b >= 48u8 && b <= 57u8 {
             let d = (b - 48u8).to_u32()
@@ -140,7 +139,8 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
     // The sheet's floors are drawn only while the whole of them is inside its grid: never behind the dock's or
     // Search's words.
     let grid = w.rect_of(next.apps.grid_id())
-    let rise = if f.c.look.stage is .Plain { 0.0 } else { next.apps_stage.row(f.c).rise }
+    // Worked out for the first floor of the sheet that is inside a grid: most ticks have none.
+    let rise: Option<f32> = .None
     let n: u64 = 0
     for i in 0..f.marked.len() {
         if n >= MARKS { break }
@@ -153,7 +153,11 @@ pub fn Frame.find_stage(mut f: Frame, w: ui.Scene<Msg>) -> bool {
         if !m.on_sheet && m.scroll != ui.NO_KEY && w.rect_of(m.scroll) is .Some(s) { inside = ui.clamp01((r.y - s.y) / MARK_END) }
         if m.on_sheet && m.kind == 6 {
             // Nor under the window over the dock, which cuts the grid while the sheet is on its way.
-            if grid is .Some(g) { inside = ui.clamp01((r.y - rise - g.y) / 12.0 + 1.0) * ui.clamp01((std.num.min<f32>(g.y + g.h, f.most()) - r.y - r.h) / 12.0 + 1.0) }
+            if grid is .Some(g) {
+                let up = rise ?? next.apps_stage.row(f.c).rise
+                rise = .Some(up)
+                inside = ui.clamp01((r.y - up - g.y) / 12.0 + 1.0) * ui.clamp01((std.num.min<f32>(g.y + g.h, f.most()) - r.y - r.h) / 12.0 + 1.0)
+            }
         }
         let weight = fine(seen * inside * if m.on_sheet { covered * (1.0 - layer) * (1.0 - search) } else { clear })
         if !(weight > 0.0) { continue }
