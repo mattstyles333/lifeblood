@@ -406,11 +406,18 @@ static bool digits_load(const uint8_t *packed, size_t size, uint8_t *to, uint32_
     return ok;
 }
 
-// Where the art of the theme in use is kept decoded: beside the pipelines.
+// Whether any rows of the kind's art are day's or dark's alone. If none, both lights wear one picture.
+static bool art_splits(uint32_t kind) {
+    uint32_t top;
+    return baked_differs(KINDS[kind - SCENE_STRAND].art, KINDS[kind - SCENE_STRAND].art_size, &top) != 0;
+}
+
+// Where the art of the theme in use is kept decoded: beside the pipelines. One picture for both lights has one key.
 static bool art_key(const Gpu *g, uint32_t kind, uint32_t set, char *path, size_t room, BakedKey *key) {
     const StagePlan *plan = &g->stages[kind - SCENE_STRAND].plan;
     const uint32_t top = KINDS[kind - SCENE_STRAND].art_top;
-    *key = (BakedKey){ .kind = kind, .set = set, .w = plan->tex_w, .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
+    *key = (BakedKey){ .kind = kind, .set = art_splits(kind) ? set : 0, .w = plan->tex_w,
+        .rows = plan->tex_h > top ? plan->tex_h - top : 0 };
     return g->cache_path && g->cache_path[0] && gpu_build(key->build)
         && (size_t)snprintf(path, room, "%s.art", g->cache_path) < room;
 }
@@ -422,6 +429,11 @@ void stage_keep(Gpu *g, uint32_t kind) {
     const uint32_t set = staged ? g->stages[kind - SCENE_STRAND].set : 0;
     const uint32_t now = 1 + kind * 2 + set;
     if (g->kept == now) return;
+    // Only the light has changed, and the art is one picture: what was asked for still holds, and is left to finish.
+    if (staged && g->kept == 1 + kind * 2 + (set ^ 1) && !art_splits(kind)) {
+        g->kept = now;
+        return;
+    }
     char path[600];
     BakedKey key = { 0 };
     if (staged) {
