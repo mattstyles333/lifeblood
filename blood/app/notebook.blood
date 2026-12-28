@@ -269,7 +269,7 @@ pub fn window<Msg>(mut s: State, c: next.Ctx, w: ui.Scene<Msg>) -> bool {
         if windowed { return true }
         if c.model.look.explored || n == 0 { return false }
         // A settling note is still growing into its room.
-        if s.step != 0 { return false }
+        if s.step == 1 || s.step == 2 || w.slab.v.springs.moving { return false }
         let .Some(first) = w.rect_of(rows.child(s.made[0].over)) else { return true }
         let .Some(foot) = w.rect_of(rows.child("foot")) else { return false }
         let tops: Vec<f32> = Vec.with_capacity(n + 1)
