@@ -63,8 +63,8 @@ pub fn lag(c: next.Ctx, plate: u64, p: f32) -> f32 {
 }
 
 pub fn follow<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ride: f32) {
-    let tiles = c.plates.tiles()
-    if tiles.is_empty() { return }
+    // Read where they are kept: this runs on every frame the drawer moves.
+    if !c.plates.any() { return }
     let o = next.arcs.centre(c)
     let size = next.arcs.scale(c)
     let top = c.top + next.GAP
@@ -73,17 +73,22 @@ pub fn follow<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
     next.home.move_to(mut w, root.child("dim"), .Y, -top)
     next.home.move_to(mut w, root.child("dim"), .Alpha, ui.clamp01(p * 1.4))
     let list = root.child("plates")
-    for t in tiles {
+    // One for each plate and the rim on it, however many tiles.
+    let lags = [lag(c, 0, p), lag(c, 1, p), lag(c, 2, p), lag(c, 3, p)]
+    let spot = false
+    for tile in c.plates.ids() {
+        let .Some(t) = c.plates.tile(tile) else { continue }
         let plate = plate_of(t.id)
+        if plate == PLATES { spot = true }
         if plate >= PLATES { continue }
         let at = t.id - 1
         let x = (at & 1023).to_f32() / SCALE - LEFT
         let y = ((at >> 10) & 1023).to_f32() / SCALE - TOP
         let id = list.index(t.id.to_u64())
         next.home.move_to(mut w, id, .X, o.x + x * size)
-        next.home.move_to(mut w, id, .Y, o.y + y * size - top + ride + lag(c, plate.to_u64(), p))
+        next.home.move_to(mut w, id, .Y, o.y + y * size - top + ride + lags[plate.to_u64()])
     }
-    if c.look.calm || spot_of(tiles) is .None { return }
+    if c.look.calm || !spot { return }
     // As the wheel turns a gleam runs a little way along each rim, with the icons; at rest there is none.
     let part = s.turn - std.f32.floor(s.turn)
     let strength = ui.clamp01(std.f32.sin(3.1416 * part) * 1.3)
@@ -96,7 +101,7 @@ pub fn follow<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
             let angle = mid + (i.to_f32() - 5.0) * 2.8 / RIMS[rim]
             let id = list.index(rim * 11 + i)
             next.home.move_to(mut w, id, .X, o.x - r * std.f32.cos(angle) - wide * 0.5)
-            next.home.move_to(mut w, id, .Y, o.y - r * std.f32.sin(angle) - wide * 0.5 - top + ride + lag(c, rim, p))
+            next.home.move_to(mut w, id, .Y, o.y - r * std.f32.sin(angle) - wide * 0.5 - top + ride + lags[rim])
             next.home.move_to(mut w, id, .Alpha, strength * STREAK[i])
         }
     }
