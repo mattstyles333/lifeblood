@@ -29,7 +29,7 @@ typedef struct BakedKey {
 
 // Reads the file at `path` straight into `to` (`w * rows * 4` bytes). False: unpack instead; `to` may be partly written.
 // Where `packed` wears one picture in both lights, a file written in the other light holds it too, and is read only if it
-// is known to be all in memory: from flash, unpacking is quicker.
+// is known to be all in memory: from flash, unpacking is quicker. `baked_keep` then writes it again for the light asked.
 bool baked_kept_read(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint8_t *to);
 // Has the file at `path` hold this art, on a thread of its own, once it has stayed wanted for a few seconds. NULL
 // `packed`, or art over the limit: has the file removed. `packed` must outlive the process. A later call takes over.

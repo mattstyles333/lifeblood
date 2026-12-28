@@ -183,25 +183,6 @@ typedef struct KeptHead {
 
 static size_t kept_bytes(const BakedKey *key) { return (size_t)key->w * key->rows * 4; }
 
-// The file, open and at its first byte of art, when it is whole and holds `key`'s art; else -1. Art with one picture for
-// both lights is held by a file of either: `*other` says it was written in the other one.
-static int kept_open(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, bool *other) {
-    const int fd = open(path, O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return -1;
-    KeptHead want = { KEPT_MARK, *key };
-    KeptHead got;
-    struct stat file;
-    if (fstat(fd, &file) == 0 && (uint64_t)file.st_size == sizeof(got) + (uint64_t)kept_bytes(key)
-        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got)) {
-        *other = got.key.set != key->set && got.key.set <= 1 && key->set <= 1;
-        if (*other) want.key.set = got.key.set;
-        uint32_t top;
-        if (memcmp(&got, &want, sizeof(got)) == 0 && (!*other || !baked_differs(packed, size, &top))) return fd;
-    }
-    close(fd);
-    return -1;
-}
-
 // Whether all `size` bytes of the file are in memory. The mapping is only asked about, never read. False when that
 // cannot be told: the art is then unpacked.
 static bool resident(int fd, size_t size) {
@@ -220,14 +201,32 @@ static bool resident(int fd, size_t size) {
     return all;
 }
 
-bool baked_kept_read(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint8_t *to) {
-    bool other = false;
-    const int fd = kept_open(path, key, packed, size, &other);
-    if (fd < 0) return false;
-    if (other && !resident(fd, sizeof(KeptHead) + kept_bytes(key))) {
-        close(fd);
-        return false;
+// The file, open and at its first byte of art, when it is whole, holds `key`'s art and is to be used; else -1. Art with one
+// picture for both lights is held by a file of either; one of the other light is used only while all of it is in memory.
+// `*holds` says the file has the art, used or not.
+static int kept_open(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, bool *holds) {
+    *holds = false;
+    const int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return -1;
+    KeptHead want = { KEPT_MARK, *key };
+    KeptHead got;
+    struct stat file;
+    if (fstat(fd, &file) == 0 && (uint64_t)file.st_size == sizeof(got) + (uint64_t)kept_bytes(key)
+        && read(fd, &got, sizeof(got)) == (ssize_t)sizeof(got)) {
+        const bool other = got.key.set != key->set && got.key.set <= 1 && key->set <= 1;
+        if (other) want.key.set = got.key.set;
+        uint32_t top;
+        *holds = memcmp(&got, &want, sizeof(got)) == 0 && (!other || !baked_differs(packed, size, &top));
+        if (*holds && (!other || resident(fd, (size_t)file.st_size))) return fd;
     }
+    close(fd);
+    return -1;
+}
+
+bool baked_kept_read(const char *path, const BakedKey *key, const uint8_t *packed, size_t size, uint8_t *to) {
+    bool holds;
+    const int fd = kept_open(path, key, packed, size, &holds);
+    if (fd < 0) return false;
     posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
     size_t left = kept_bytes(key);
     while (left) {
@@ -318,19 +317,20 @@ static void kept_write(const char *path, const BakedKey *key, const uint8_t *pac
         close(fd);
         return;
     }
-    bool other;
-    const int there = kept_open(path, key, packed, size, &other);
-    if (there >= 0) {
-        close(there);
+    bool holds;
+    const int there = kept_open(path, key, packed, size, &holds);
+    if (there >= 0 || atomic_load(&wish.turn) != turn) { // nothing to do, or no longer wanted: the file stays
+        if (there >= 0) close(there);
         unlink(beside);
         close(fd);
         return;
     }
-    unlink(path); // another theme's: never two on flash
+    // Never two on flash. Another's goes at once; one that holds this art only when there is room, counting its own.
+    if (!holds) unlink(path);
     struct statvfs room;
     const bool ok = ftruncate(fd, 0) == 0 && fstatvfs(fd, &room) == 0
-        && (uint64_t)room.f_bavail * room.f_frsize >= KEPT_ROOM + kept_bytes(key)
-        && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
+        && (uint64_t)room.f_bavail * room.f_frsize >= KEPT_ROOM + (holds ? 0 : kept_bytes(key))
+        && (!holds || unlink(path) == 0) && kept_fill(fd, key, packed, size, turn) && fsync(fd) == 0;
     if (!ok || rename(beside, path) != 0) unlink(beside);
     close(fd);
 }
