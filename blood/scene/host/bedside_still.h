@@ -133,9 +133,19 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
     const float his_x = x0 + (b->pet_x - b->left) * (float)sw * scale;
     const float his_y = y0 + (b->pet_feet - top_part) * (float)sh * scale;
     const size_t area = (size_t)w * (size_t)h;
-    // How many lit pixels stand above and left of each, for how full each one's surroundings are.
-    uint32_t *sums = malloc((size_t)(w + 1) * (size_t)(h + 1) * sizeof(uint32_t));
-    if (!sums) return 0;
+    // The columns and rows the picture falls on (those the laying below writes); everything else stays black.
+    int left = 0, right = w, first = 0, end = h;
+    while (left < right && (float)left + 0.5f - x0 < 0.0f) left++;
+    while (right > left && (float)(right - 1) + 0.5f - x0 >= out_w) right--;
+    while (first < end && (float)first + 0.5f - y0 < 0.0f) first++;
+    while (end > first && (float)(end - 1) + 0.5f - y0 >= out_h) end--;
+    // For how full each pixel's surroundings are, only the rows its window reaches are kept: which of their pixels are
+    // lit, how many of those each column holds, and those counts summed from the left.
+    const int r = (int)(0.035f * figures * scale) + 2, rows = 2 * r + 1, across = right - left;
+    uint32_t *columns = calloc(2 * (size_t)across + 1 + ((size_t)across * rows + 3) / 4, sizeof(uint32_t));
+    if (!columns) return 0;
+    uint32_t *sums = columns + across;
+    uint8_t *lit_rows = (uint8_t *)(sums + across + 1);
     uint32_t figure[256] = { 0 }, count[256] = { 0 };
     memset(to, 0, area * 4);
     // Laid first: turned warm, faded into the black towards the edges, Bloody set apart (alpha 254).
@@ -201,13 +211,6 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
         lit += count[floor_at];
     if (floor_at < (int)((float)top * black)) floor_at = (int)((float)top * black);
     floor_at = floor_at > top * 2 / 5 ? top * 2 / 5 : floor_at;
-    for (int y = 0; y <= h; y++) {
-        uint32_t run = 0;
-        for (int x = 0; x <= w; x++) {
-            if (x > 0 && y > 0) run += bedside_light(to + ((size_t)(y - 1) * w + x - 1) * 4) > floor_at;
-            sums[(size_t)y * (w + 1) + x] = y > 0 && x > 0 ? sums[(size_t)(y - 1) * (w + 1) + x] + run : 0;
-        }
-    }
     // Nixie's cages are left dim, not lifted.
     const float gamma = b->kind == SCENE_NIXIE ? 1.15f : BEDSIDE_GAMMA;
     // and its glow over the mesh is not a filled figure. Honey, water and lamps have no lit edge: they stay filled.
@@ -218,18 +221,36 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
         const float t = fmaxf(((float)i - (float)floor_at) / fmaxf((float)(top - floor_at), 1.0f), 0.0f);
         curve[i] = (uint8_t)(BEDSIDE_PEAK * (t <= 1.0f ? powf(t, gamma) : 1.0f + 0.15f * (1.0f - 1.0f / t)) + 0.5f);
     }
-    const int r = (int)(0.035f * figures * scale) + 2;
+    // The black margins only have to be made opaque.
     for (int y = 0; y < h; y++) {
+        const int inside = y >= first && y < end;
+        for (int x = 0; x < (inside ? left : w); x++) to[((size_t)y * w + x) * 4 + 3] = 255;
+        for (int x = inside ? right : w; x < w; x++) to[((size_t)y * w + x) * 4 + 3] = 255;
+    }
+    for (int y = first, next = first; y < end; y++) {
         const int ya = y > r ? y - r : 0, yb = y + r + 1 < h ? y + r + 1 : h;
-        for (int x = 0; x < w; x++) {
+        // The row that leaves the window, then those that enter it, read before anything in them is changed.
+        if (y - r - 1 >= first) {
+            const uint8_t *gone = lit_rows + (size_t)((y - r - 1) % rows) * across;
+            for (int i = 0; i < across; i++) columns[i] -= gone[i];
+        }
+        for (; next < end && next <= y + r; next++) {
+            uint8_t *lit_row = lit_rows + (size_t)(next % rows) * across;
+            for (int i = 0; i < across; i++) {
+                lit_row[i] = bedside_light(to + ((size_t)next * w + left + i) * 4) > floor_at;
+                columns[i] += lit_row[i];
+            }
+        }
+        for (int i = 0; i < across; i++) sums[i + 1] = sums[i] + columns[i];
+        for (int x = left; x < right; x++) {
             uint8_t *p = to + ((size_t)y * w + x) * 4;
             if (p[3] != 254) {
                 const int light = bedside_light(p);
                 float by = 0.0f;
                 if (light > floor_at) {
                     const int xa = x > r ? x - r : 0, xb = x + r + 1 < w ? x + r + 1 : w;
-                    const uint32_t full = sums[(size_t)yb * (w + 1) + xb] - sums[(size_t)ya * (w + 1) + xb]
-                        - sums[(size_t)yb * (w + 1) + xa] + sums[(size_t)ya * (w + 1) + xa];
+                    // Nothing outside the picture is lit, but the whole window in the frame is counted over.
+                    const uint32_t full = sums[(xb < right ? xb : right) - left] - sums[(xa > left ? xa : left) - left];
                     // A thin figure never fills its surroundings; a filled one does, and darkens towards its middle.
                     const float part = (float)full / (float)((xb - xa) * (yb - ya));
                     by = (float)curve[light] / (float)light
@@ -241,7 +262,7 @@ static int opagent_bedside_compose(const OpagentBedside *b, const uint8_t *from,
             p[3] = 255;
         }
     }
-    free(sums);
+    free(columns);
     return 1;
 }
 
