@@ -319,10 +319,11 @@ priv fn filed(label: str) -> str {
     let name = label.trim()
     let key: str = if letter_of(label) == "#" { "0" } else { "1" }
     let low = name.lower()
-    let bytes = std.bytes.of_str(low)
     let i: u64 = 0
     while i < low.len() {
-        let (code, step) = ui.utf8_scalar(bytes.view_of(), i, low.len())
+        // Read in place: no byte copy of the name.
+        let at = std.text.decode_char(low, i)
+        let (code, step) = (at.c, at.len)
         let letter = plain(code)
         if letter != "" { key.push(letter) }
         // A mark written after its letter counts for nothing.
@@ -338,7 +339,8 @@ priv fn filed(label: str) -> str {
 priv fn letter_of(label: str) -> str {
     let name = label.trim()
     if name.len() == 0 { return "#" }
-    let (code, step) = ui.utf8_scalar(std.bytes.of_str(name).view_of(), 0, name.len())
+    let at = std.text.decode_char(name, 0)
+    let (code, step) = (at.c, at.len)
     let letter = plain(code)
     if letter != "" { return letter.upper() }
     // ASCII and Latin-1 signs, the symbol blocks, and from the CJK blocks on, where nearly every name has its own first
