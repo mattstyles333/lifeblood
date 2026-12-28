@@ -458,6 +458,14 @@ static bool stage_bake(Gpu *g, uint32_t kind, bool yields) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     if (!open_layouts(g) || !scene_world_stage_plan(kind, &s->plan)) return false;
     const StagePlan *plan = &s->plan;
+    // The two dedicated triangles here read only the frame block, even when drawn over the pet.
+    // A partially prepared pass can already contain regular pipelines. Only a fresh offscreen
+    // pass is certain to build just the bedside pipeline, without yielding before it is whole.
+    if (g->offscreen && g->bedside && plan->spare && !g->passes[kind].shown && !s->sets[0]
+        && (kind == SCENE_STRAND || kind == SCENE_WORLD)) {
+        s->ready = true;
+        return true;
+    }
     if (plan->vertex_count && !s->vertices.buffer) {
         const size_t floats = (size_t)plan->vertex_count * plan->vertex_floats;
         // Blood fills the index slice even when it is empty, so there is always one to hand it.
@@ -715,7 +723,9 @@ bool stage_step(Gpu *g, uint32_t kind) {
     if (!KINDS[kind - SCENE_STRAND].shaders) return false;
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
     Pass *p = &g->passes[kind];
-    if (!open_layouts(g) || (s->plan.half_pipe && !open_half_pass(g, s))) return false;
+    // Cast's dedicated shader reads both textures, but never the half-size pass.
+    const bool direct = g->offscreen && g->bedside && kind == SCENE_CAST && s->plan.spare;
+    if (!open_layouts(g) || (!direct && s->plan.half_pipe && !open_half_pass(g, s))) return false;
     const StageShader *shaders = KINDS[kind - SCENE_STRAND].shaders;
     uint32_t left = 0;
     // A bedside scene builds only the pipe `spare` names, every other scene all but that one. A kind without one
@@ -749,7 +759,7 @@ int stage_quiet_step(Gpu *g, uint32_t kind) {
 
 bool stage_targets(Gpu *g, uint32_t kind) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    if (!s->plan.half_pipe) return true;
+    if (!s->half_pass) return true;
     Texture *t = &g->targets.halves[kind - SCENE_STRAND];
     if (t->framebuffer) return true;
     if (!stage_texture(g, t, s->half_pass)) return false;
@@ -831,7 +841,7 @@ static bool half_still(StageGpu *s, const StageFrame *frame) {
 
 void stage_half(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kind, const StageFrame *frame) {
     StageGpu *s = &g->stages[kind - SCENE_STRAND];
-    if (!s->plan.half_pipe) return;
+    if (!s->half_pass) return;
     // Only a pass that really draws is worth keeping: before its pipeline is built, or in a frame without it, it clears.
     if (kind == SCENE_CAST) {
         if (!frame->half.count || frame->half.pipe + 1 != s->plan.half_pipe || !g->passes[kind].draw[frame->half.pipe])
@@ -859,9 +869,10 @@ void stage_record(Gpu *g, VkCommandBuffer c, VkDescriptorSet block, uint32_t kin
     const uint32_t draws = frame->draws < STAGE_DRAWS ? frame->draws : STAGE_DRAWS;
     const uint32_t under = frame->after < draws ? draws - frame->after : 0;
     if (over && under == draws) return;
-    // Both sets each time: the pet's pictures are laid with a layout of their own.
+    // Rebind after the pet's own layout. A stage with no textures reads just the block in set 0.
     const VkDescriptorSet sets[] = { block, s->sets[1] };
-    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 0, 2, sets, 0, NULL);
+    g->CmdBindDescriptorSets(c, VK_PIPELINE_BIND_POINT_GRAPHICS, g->stage_pipeline_layout, 0,
+        s->sets[1] ? 2 : 1, sets, 0, NULL);
     Quiet *const condition = quiet_of(kind);
     const bool quiet = condition && condition(frame);
     for (uint32_t i = over ? under : 0; i < (over ? draws : under); i++) {
