@@ -114,6 +114,9 @@ priv fn perf_word(k: u64) -> str {
                     {cases}
                 }}
 ''')
+    # The app's surface has room for 2048 nodes; without it the desk's scene grows inside the measured region.
+    made = "let scene = ui.Scene.new<Msg>(wide, high)\n"
+    text = once(text, made, made + "    scene.ensure_capacity(2048)\n")
     return once(text, "if draws < 60 || ", "if true || draws < 60 || ")
 
 
@@ -260,7 +263,8 @@ class Tree:
 def sizes(tree, work, apk):
     env = dict(os.environ, ANDROID_HOME=os.environ.get("ANDROID_HOME", str(HOME / ".android-sdk")))
     ndk = sorted(pathlib.Path(env["ANDROID_HOME"]).glob("ndk/*"))[-1]
-    blood = HOME / ".blood/toolchains/v0.0.25/blood"
+    # The Blood the measured tree pins, found as its scene's build finds it (OPAGENT_BLOOD overrides).
+    blood = sh(["sh", "-c", 'set -e; . tools/env.sh; printf %s "$BLOOD"'], cwd=tree / "blood/scene", env=env)
     env.pop("BLOOD_CC", None)
     env["ANDROID_NDK_HOME"] = str(ndk)
     (work / "android").mkdir(parents=True, exist_ok=True)
