@@ -932,7 +932,8 @@ pub fn Frame.follow(mut f: Frame, mut w: ui.Scene<Msg>) {
     if f.arcs() {
         // Out of the tree there is nothing to place. `apps_in` is set above, in the same frame the sheet comes in.
         if f.apps_in && next.arcs.follow(mut f.screens.apps, f.c, mut w, p, f.finger.mode != .Idle) { w.invalidate() }
-    } else {
+    } else if f.apps_in {
+        // The plain list the same: every row and letter is posed again in the frame it comes back, before it is built.
         next.apps.follow(f.c, mut w, p, pull)
         next.apps.follow_letters(f.c, mut w, p, f.on_line)
     }
