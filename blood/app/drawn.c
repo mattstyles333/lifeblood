@@ -11,6 +11,7 @@
 #undef blood_ui_present_frame
 #undef blood_android_register_view
 
+#include "../scene/host/scene.h"
 #include "android/host/vulkan_android.h"
 #include "hint.h"
 
@@ -18,7 +19,7 @@
 
 // The meter: frames, late ones and the worst, for the interface (0) and the scene (1), each theme by its scene's kind.
 // In memory only. The scene's worst is the longest time between two pictures, the interface's from vsync to handed over.
-enum { METERS = 2, THEMES = 6 };
+enum { METERS = 2, THEMES = SCENE_KINDS };
 static _Atomic uint32_t meter[METERS][THEMES][3];
 
 uint32_t next_theme(void); // scene_jni.c
@@ -34,7 +35,7 @@ void next_meter_add(uint32_t which, bool late, uint32_t us) {
 
 // The theme on screen: frames, late, worst us for the interface, then for the scene.
 void next_meter_read(int64_t out[METERS * 3]) {
-    const uint32_t theme = next_theme() < THEMES ? next_theme() : 0;
+    const uint32_t kind = next_theme(), theme = kind < THEMES ? kind : 0;
     for (uint32_t i = 0; i < METERS * 3; i++) out[i] = atomic_load_explicit(&meter[i / 3][theme][i % 3], memory_order_relaxed);
 }
 
