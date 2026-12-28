@@ -442,13 +442,17 @@ pub fn follow_letters<Msg>(c: next.Ctx, mut w: ui.Scene<Msg>, p: f32, finger: Op
     let each = (c.width - 2.0 * LETTER_SIDE) / n.to_f32()
     let scrolled = w.eph.scroll_at(grid_id(), w.now_ns).x
     let group = group_high(c)
-    next.home.move_to(mut w, line.child("low"), .Y, -VEIL - group)
-    if w.rect_of(grid_id()) is .Some(g) { next.home.move_to(mut w, line.child("high"), .Y, -g.h - group) }
-    next.home.move_to(mut w, line.child("high"), .Alpha, ui.clamp01(scrolled / VEIL))
+    if flat(c) {
+        next.home.move_to(mut w, line.child("low"), .Y, -VEIL - group)
+        // The upper veil exists only over the plain look's sheet.
+        if c.look.stage is .Plain {
+            if w.rect_of(grid_id()) is .Some(g) { next.home.move_to(mut w, line.child("high"), .Y, -g.h - group) }
+            next.home.move_to(mut w, line.child("high"), .Alpha, ui.clamp01(scrolled / VEIL))
+        }
+    }
     let on: Option<u64> = if finger is .Some(x) { letter_at(c, x) } else { .None }
     // The first letter of the last row that has reached the top.
-    let offset = w.eph.scroll_at(grid_id(), w.now_ns).x
-    let here: u64 = if letter_here(c, offset) is .Some(i) { i } else { 0u64 }
+    let here: u64 = if letter_here(c, scrolled) is .Some(i) { i } else { 0u64 }
     next.home.move_to(mut w, line.child("at").child("here"), .X, LETTER_SIDE + (here.to_f32() + 0.5) * each - MARK * 0.5)
     for i in 0..n {
         let mid = LETTER_SIDE + (i.to_f32() + 0.5) * each
