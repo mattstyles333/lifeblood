@@ -53,18 +53,20 @@ internal class IconBook {
         fun write(ids: List<Int>, pictures: List<Bitmap>): ByteArray {
             val out = ByteBuffer.allocate(4 + pictures.sumOf { 8 + it.width * it.height * 4 }).order(ByteOrder.LITTLE_ENDIAN)
             out.putInt(pictures.size)
+            // One scratch for the whole batch, as large as its largest picture, and gone when the call returns.
+            val row = IntArray(pictures.maxOfOrNull { it.width * it.height } ?: 0)
             pictures.forEachIndexed { at, picture ->
-                val row = IntArray(picture.width * picture.height)
+                val count = picture.width * picture.height
                 picture.getPixels(row, 0, picture.width, 0, 0, picture.width, picture.height)
                 out.putInt(ids[at]).putShort(picture.width.toShort()).putShort(picture.height.toShort())
                 // 0xAARRGGBB to the bytes R, G, B, A.
-                for (i in row.indices) {
+                for (i in 0 until count) {
                     val c = row[i]
                     row[i] = (c and 0xFF00FF00.toInt()) or ((c shr 16) and 0xFF) or ((c and 0xFF) shl 16)
                 }
                 // One copy of the whole picture, not a bounds-checked put for each of its pixels.
-                out.asIntBuffer().put(row)
-                out.position(out.position() + row.size * 4)
+                out.asIntBuffer().put(row, 0, count)
+                out.position(out.position() + count * 4)
             }
             return out.array()
         }
