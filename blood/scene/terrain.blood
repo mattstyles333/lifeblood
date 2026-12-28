@@ -65,8 +65,45 @@ fn lower_of(a: f32, b: f32, soft: f32) -> f32 {
 /// A crest where the noise crosses zero, rounded as weather leaves it.
 fn crest(n: f32, round: f32) -> f32 { 1.0 - std.f32.sqrt(n * n * 5.0 + round) }
 
-fn height(seed: u32, x: f32, z: f32) -> f32 {
-    let away = std.num.max((x - stream(z)).abs() - 5.0, 0.0) / 46.0
+/// What the ground takes from `z` alone, the same for every point across it: worked out once for a whole row.
+@derive(Copy)
+struct Across {
+    z: f32
+    river: f32
+    stream: f32
+}
+
+// Out of line: inlined five times over, its sines added 11 KB to the phone's library.
+@inline(never)
+fn across_at(z: f32) -> Across { Across { z: z, river: river(z), stream: stream(z) } }
+
+/// The distances along z that a vertex reads the ground at, either side of it: for the normal, and for `open`.
+priv const NEAR: f32 = 1.3
+priv const WIDE: f32 = 12.0
+
+/// The lines along z that the vertices of one row read.
+@derive(Copy)
+struct RowLines {
+    here: Across
+    near_back: Across
+    near_on: Across
+    wide_back: Across
+    wide_on: Across
+}
+
+fn row_lines(z: f32) -> RowLines {
+    RowLines {
+        here: across_at(z)
+        near_back: across_at(z - NEAR)
+        near_on: across_at(z + NEAR)
+        wide_back: across_at(z - WIDE)
+        wide_on: across_at(z + WIDE)
+    }
+}
+
+fn height(seed: u32, x: f32, line: Across) -> f32 {
+    let z = line.z
+    let away = std.num.max((x - line.stream).abs() - 5.0, 0.0) / 46.0
     let valley = away * away / (1.0 + away * away)
     // Bending the plane first is what turns stripes of noise into spurs and side valleys.
     let bend_x = noise.periodic_fbm2(x / 128.0, z / 128.0, 64, 4, 2, 0.5, seed + 4)
@@ -76,7 +113,7 @@ fn height(seed: u32, x: f32, z: f32) -> f32 {
     let broad = noise.periodic_fbm2(u * 0.5, v * 0.5, 64, 4, 2, 0.5, seed)
     let spurs = crest(noise.periodic_fbm2(u, v, 128, 8, 2, 0.4, seed + 1), 0.03)
     let gullies = crest(noise.periodic_fbm2(u * 4.0, v * 4.0, 512, 32, 2, 0.45, seed + 2), 0.05)
-    let aside = (x - 0.8 * river(z)).abs()
+    let aside = (x - 0.8 * line.river).abs()
     let tall = 1.0 + 0.45 * smoothstep(60.0, 190.0, aside)
     let hill = (27.0 + 25.0 * spurs + 24.0 * broad) * tall + 8.0 * gullies * (0.4 + 0.6 * std.num.max(spurs, 0.0))
     let land = WATER + 0.9 + valley * std.num.max(hill, 6.0)
@@ -85,17 +122,17 @@ fn height(seed: u32, x: f32, z: f32) -> f32 {
     lower_of(land, ceiling, 9.0)
 }
 
-/// Columns sit closer together near the camera's line, which they follow.
-fn column_x(col: u32, z: f32) -> f32 {
+/// Columns sit closer together near the camera's line, which they follow. `bend` is `river` at the row's z.
+fn column_x(col: u32, bend: f32) -> f32 {
     let t = 2.0 * col.to_f32() / (GROUND - 1).to_f32() - 1.0
-    0.8 * river(z) + HALF_WIDTH * t * (EVEN + (1.0 - EVEN) * t.abs())
+    0.8 * bend + HALF_WIDTH * t * (EVEN + (1.0 - EVEN) * t.abs())
 }
 
 /// The ground's height at `x` on row `row` as it was built, from the points on either side.
-fn built_height(points: [Vertex], row: u32, x: f32) -> f32 {
+/// `bends` is `river` at each row's z.
+fn built_height(points: [Vertex], bends: [f32], row: u32, x: f32) -> f32 {
     let line = row % (ROWS - 1)
-    let z = LOOP * line.to_f32() / (ROWS - 1).to_f32()
-    let off = (x - 0.8 * river(z)) / HALF_WIDTH
+    let off = (x - 0.8 * bends[line.to_u64()]) / HALF_WIDTH
     let rest = 1.0 - EVEN
     let t = (std.f32.sqrt(EVEN * EVEN + 4.0 * rest * off.abs()) - EVEN) / (2.0 * rest)
     let signed = if off < 0.0 { -t } else { t }
@@ -107,28 +144,26 @@ fn built_height(points: [Vertex], row: u32, x: f32) -> f32 {
 }
 
 /// Slope up to the highest ground on the way from `from` along +z, `sideways` units of x for each of z.
-fn skyline(points: [Vertex], row: u32, from: math.Vec3, sideways: f32) -> f32 {
+fn skyline(points: [Vertex], bends: [f32], row: u32, from: math.Vec3, sideways: f32) -> f32 {
     let highest: f32 = -1.0
     let pitch = LOOP / (ROWS - 1).to_f32()
     for ahead in [1u32, 2, 3, 4, 6, 8, 11, 15, 20, 26, 34, 44] {
         let run = pitch * ahead.to_f32()
-        let y = built_height(points, row + ahead, from.x + sideways * run)
+        let y = built_height(points, bends, row + ahead, from.x + sideways * run)
         highest = std.num.max(highest, (y - from.y) / run)
     }
     highest
 }
 
-fn vertex_at(seed: u32, x: f32, z: f32) -> Vertex {
-    let step: f32 = 1.3
-    let y = height(seed, x, z)
-    let across = height(seed, x - step, z) - height(seed, x + step, z)
-    let along = height(seed, x, z - step) - height(seed, x, z + step)
-    let normal = math.Vec3.new(across, 2.0 * step, along).normalize_or_zero()
-    let wide: f32 = 12.0
-    let around = (height(seed, x - wide, z) + height(seed, x + wide, z)
-        + height(seed, x, z - wide) + height(seed, x, z + wide)) * 0.25
+fn vertex_at(seed: u32, x: f32, lines: RowLines) -> Vertex {
+    let y = height(seed, x, lines.here)
+    let across = height(seed, x - NEAR, lines.here) - height(seed, x + NEAR, lines.here)
+    let along = height(seed, x, lines.near_back) - height(seed, x, lines.near_on)
+    let normal = math.Vec3.new(across, 2.0 * NEAR, along).normalize_or_zero()
+    let around = (height(seed, x - WIDE, lines.here) + height(seed, x + WIDE, lines.here)
+        + height(seed, x, lines.wide_back) + height(seed, x, lines.wide_on)) * 0.25
     Vertex {
-        position: math.Vec3.new(x, y, z)
+        position: math.Vec3.new(x, y, lines.here.z)
         open: std.num.clamp(0.72 + (y - around) * 0.055, 0.30, 1.0)
         normal_x: normal.x
         normal_z: normal.z
@@ -147,7 +182,7 @@ fn draw(mut state: u64) -> f32 {
 }
 
 /// Plants the trees of one row in the places its ground points leave free. A tree with no good place is left as a dot.
-fn plant(seed: u32, row: u32, mut out: [Vertex]) {
+fn plant(seed: u32, row: u32, bends: [f32], mut out: [Vertex]) {
     let state: u64 = seed.to_u64() * 7919 + row.to_u64() * 104_729 + 1
     let pitch = LOOP / (ROWS - 1).to_f32()
     for tree in 0..TREES {
@@ -165,16 +200,16 @@ fn plant(seed: u32, row: u32, mut out: [Vertex]) {
         }
         let size = 1.0 + 2.0 * draw(mut state)
         if found < 0.0 { size = 0.0 }
-        best.y = built_height_between(out, row, best) - 0.25
+        best.y = built_height_between(out, bends, row, best) - 0.25
         for i in 0..TREE_POINTS { out[first + i.to_u64()] = tree_point(best, size, i) }
     }
 }
 
 /// The built ground's height at a place between `row` and the next. Works only once both are filled.
-fn built_height_between(points: [Vertex], row: u32, at: math.Vec3) -> f32 {
+fn built_height_between(points: [Vertex], bends: [f32], row: u32, at: math.Vec3) -> f32 {
     let part = at.z / LOOP * (ROWS - 1).to_f32() - row.to_f32()
-    let a = built_height(points, row, at.x)
-    a + (built_height(points, row + 1, at.x) - a) * part
+    let a = built_height(points, bends, row, at.x)
+    a + (built_height(points, bends, row + 1, at.x) - a) * part
 }
 
 /// Point `i` of a tree: the lower branches, then the top, which stands a little nearer.
@@ -200,17 +235,20 @@ fn tree_point(foot: math.Vec3, size: f32, i: u32) -> Vertex {
 
 /// Fills `out` row by row, z rising. The seam row is a copy of row 0, moved on by `LOOP`.
 fn fill_vertices(seed: u32, mut out: [Vertex]) {
+    let bends = Vec.with_capacity<f32>((ROWS - 1).to_u64())
     for row in 0..ROWS - 1 {
-        let z = LOOP * row.to_f32() / (ROWS - 1).to_f32()
-        for col in 0..GROUND { out[(row * COLS + col).to_u64()] = vertex_at(seed, column_x(col, z), z) }
+        let lines = row_lines(LOOP * row.to_f32() / (ROWS - 1).to_f32())
+        let bend = lines.here.river
+        bends.push(bend)
+        for col in 0..GROUND { out[(row * COLS + col).to_u64()] = vertex_at(seed, column_x(col, bend), lines) }
     }
     for row in 0..ROWS - 1 {
-        plant(seed, row, mut out)
+        plant(seed, row, bends, mut out)
         for col in 0..COLS {
             let at = (row * COLS + col).to_u64()
             let v = out[at]
-            v.sky_left = skyline(out, row, v.position, SIDEWAYS)
-            v.sky_right = skyline(out, row, v.position, -SIDEWAYS)
+            v.sky_left = skyline(out, bends, row, v.position, SIDEWAYS)
+            v.sky_right = skyline(out, bends, row, v.position, -SIDEWAYS)
             out[at] = v
         }
     }
