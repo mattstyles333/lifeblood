@@ -1245,11 +1245,18 @@ uint32_t scene_host_read(OpagentScene *s, uint8_t *rgba, size_t len) {
     enter(s);
     const Targets *t = &s->gpu.targets;
     bool ok = t->readable && len == (size_t)t->extent.width * t->extent.height * 4;
-    if (ok) memcpy(rgba, t->copy.mapped, len);
-    // The screen saver's still: the faint ends of its glows would light every pixel of an AMOLED. True black instead.
-    if (ok && s->stage.night == STAGE_BEDSIDE)
-        for (size_t i = 0; i + 3 < len; i += 4)
-            if (rgba[i] <= 6 && rgba[i + 1] <= 6 && rgba[i + 2] <= 6) rgba[i] = rgba[i + 1] = rgba[i + 2] = 0;
+    // The screen saver's still: turn its faint glows to true black on the way out. The pet's alpha is part of the picture.
+    if (ok && s->stage.night == STAGE_BEDSIDE) {
+        const uint8_t *src = t->copy.mapped;
+        for (size_t i = 0; i < len; i += 4) {
+            const uint8_t r = src[i], g = src[i + 1], b = src[i + 2];
+            const bool black = r <= 6 && g <= 6 && b <= 6;
+            rgba[i] = black ? 0 : r;
+            rgba[i + 1] = black ? 0 : g;
+            rgba[i + 2] = black ? 0 : b;
+            rgba[i + 3] = src[i + 3];
+        }
+    } else if (ok) memcpy(rgba, t->copy.mapped, len);
     pthread_mutex_unlock(&s->lock);
     return ok;
 }
