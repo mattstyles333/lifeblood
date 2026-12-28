@@ -95,17 +95,15 @@ pub fn draw(s: next.sessions.State, c: next.Ctx, mut v: ui.View<next.sessions.Ms
                     if !b.held && asks > 0 {
                         // The ids of today's ask panel, without the panel: `asked`, `lead`, `body`, then the row.
                         v.col("asked", ui.Box { w: .Fill, h: .Hug }) { mut v => lead(s, c, mut v, c.width - edge - side - 2.0 * next.sessions.INSET) }
-                        for i in 1..asks { next.sessions.row(s, c, mut v, b.waiting[i], "needs you", .Accent, false, false) }
+                        next.sessions.group_rows(s, c, mut v, b.waiting.view_of(), 1, 0, .Asking)
                     }
                     if !b.running.is_empty() {
                         next.sessions.set_in(mut v, look, "working") { mut v => group(mut v, look, "label", "Working", long) }
-                        for i in 0..b.running.len() {
-                            next.sessions.row(s, c, mut v, b.running[i], "working", .Live, false, true)
-                        }
+                        next.sessions.group_rows(s, c, mut v, b.running.view_of(), 0, next.sessions.under_asks(b), .Working)
                     }
                     if !b.finished.is_empty() || b.earlier > 0 {
                         next.sessions.set_in(mut v, look, "finished") { mut v => group(mut v, look, "label", "Finished", long) }
-                        for r in b.finished { next.sessions.row(s, c, mut v, r, if r.failed { "failed" } else { "finished" }, if r.failed { .Fail } else { .Soft }, false, false) }
+                        next.sessions.group_rows(s, c, mut v, b.finished.view_of(), 0, next.sessions.under_asks(b) + b.running.len(), .Finished)
                         if b.earlier > 0 {
                             next.sessions.set_in(mut v, look, "earlier") { mut v => kit.button(mut v, look, "show", "Show ${b.earlier} earlier", .Quiet, .Earlier) }
                         }

@@ -589,7 +589,13 @@ priv fn App.tick(mut app: App, handle: u64, ev: ui.engine.HostEvent) needs { Hos
     app.frame.follow(mut app.surface.inner.window)
     if app.frame.arrive(app.surface.inner.window) { app.surface.inner.window.invalidate() }
     app.frame.note_press(mut app.surface.inner.window)
+    // Which sessions are near the screen: before the tree is built, and checked against it after.
+    if next.sessions.window(mut app.frame.screens.sessions, app.frame.c, app.surface.inner.window, false) { app.surface.inner.window.invalidate() }
     app.surface.step(app.frame, handle)
+    if next.sessions.window(mut app.frame.screens.sessions, app.frame.c, app.surface.inner.window, true) {
+        app.surface.inner.window.invalidate()
+        app.surface.step(app.frame, handle)
+    }
     // The layout may have moved the grid, as when a list became shorter.
     if app.frame.window_rows(mut app.surface.inner.window) { app.surface.step(app.frame, handle) }
     // The layout says which of the notes are near the screen.

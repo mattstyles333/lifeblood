@@ -1,0 +1,113 @@
+/// Only the rows of a long list near the screen are declared; spacers hold the others' room. Every row is laid out once
+/// to take its exact place, and all of them are declared again whenever that could have changed.
+namespace next.window
+
+/// How far past the screen rows are declared, and how near its edge they may come before more are, in screens.
+const BUILT: f32 = 0.35
+const KEPT: f32 = 0.1
+
+/// A row's own node and the control a finger or focus takes hold of.
+@derive(Copy)
+pub struct Item { pub node: ui.Id, pub hit: ui.Id }
+
+/// Where a row stood with every row declared, and how tall it was.
+@derive(Copy)
+struct Place { y: f32, h: f32 }
+
+pub struct Window {
+    /// One for each row, empty until measured: then every row is declared.
+    at: Vec<Place> = []
+    /// The rows declared, `from..to`.
+    from: u64 = 0
+    to: u64 = 0
+    /// Rows outside them that a finger, focus or an open card still holds.
+    pins: Vec<u64> = []
+    /// What `at` was measured at.
+    theme: str = ""
+    plain: bool = false
+    wide: f32 = 0.0
+    small: f32 = 0.0
+    large: f32 = 0.0
+}
+
+/// Everything is to be measured again.
+pub fn Window.drop(mut s: Window) { s.at = [] }
+
+/// Whether rows may be left out of the next tree of `n` rows. TalkBack reads a list in order, so with it on none is.
+pub fn Window.stands(s: Window, c: next.Ctx, n: u64) -> bool {
+    n > 0 && s.at.len() == n && !c.model.look.explored && s.wide == c.width && s.small == c.look.pt(10.0)
+        && s.large == c.look.pt(30.0) && s.plain == (c.look.stage is .Plain) && s.theme == c.model.look.theme
+}
+
+/// Whether row `i` is declared, where the window stands.
+pub fn Window.declares(s: Window, i: u64) -> bool { (i >= s.from && i < s.to) || s.pins.contains(i) }
+
+/// The room of the rows `a..b` and what lies between them.
+pub fn Window.room(s: Window, a: u64, b: u64) -> f32 { s.at[b - 1].y + s.at[b - 1].h - s.at[a].y }
+
+/// Before a layout (`laid` false): true if more rows are wanted for the tree about to be built. After it: measures, and
+/// true only if the tree just built does not do and has to be built again.
+pub fn Window.update<Msg>(mut s: Window, c: next.Ctx, w: ui.Scene<Msg>, list: ui.Id, rows: [next.window.Item], held: [ui.Id], laid: bool) -> bool {
+    let n = rows.len()
+    let .Some(view) = w.rect_of(list) else {
+        // Not built, so its scroll place may not be the one the window was made for.
+        s.drop()
+        return false
+    }
+    // In flight, a row is not yet where it will stand.
+    let still = !w.motion.busy(w.now_ns) && !w.slab.v.springs.moving
+    if !s.stands(c, n) {
+        s.drop()
+        if !laid || !still || n == 0 || c.model.look.explored { return false }
+        let at: Vec<Place> = Vec.with_capacity(n)
+        for i in 0..n {
+            let .Some(r) = w.rect_of(rows[i].node) else { return false }
+            at.push(Place { y: r.y - view.y, h: r.h })
+        }
+        s.at = move at
+        s.from = 0
+        s.to = n
+        s.pins = []
+        s.theme = c.model.look.theme.clone()
+        s.plain = c.look.stage is .Plain
+        s.wide = c.width
+        s.small = c.look.pt(10.0)
+        s.large = c.look.pt(30.0)
+    }
+    let pressed = w.pressed()
+    let focused = w.focused()
+    let pins: Vec<u64> = []
+    let first: u64 = n
+    for i in 0..n {
+        if !s.declares(i) { continue }
+        let item = rows[i]
+        let kept = false
+        for id in held { if id == item.node { kept = true } }
+        if kept || item.hit == pressed || item.hit == focused { pins.push(i) }
+        if i >= s.from && i < s.to && first == n { first = i }
+        // A row that is no longer as tall as it was measured, unless a finger is on it: measure them all again.
+        if laid && still && !kept && w.rect_of(item.node) is .Some(r) && std.f32.abs(r.h - s.at[i].h) > 0.5 {
+            s.drop()
+            return true
+        }
+    }
+    s.pins = move pins
+    if first == n { return false }
+    let .Some(r) = w.rect_of(rows[first].node) else { return false }
+    // The screen, in the places the rows were measured at.
+    let top = view.y - (r.y - s.at[first].y)
+    let bottom = top + view.h
+    let slack = if laid { 0.0 } else { view.h * KEPT }
+    let held_on = (s.from == 0 || s.at[s.from].y <= top - slack) && (s.to == n || s.at[s.to].y >= bottom + slack)
+    let all = s.from == 0 && s.to == n && s.at[n - 1].y + s.at[n - 1].h - s.at[0].y > view.h * 2.0
+    if held_on && !all { return false }
+    let from: u64 = 0
+    while from + 1 < n && s.at[from + 1].y < top - view.h * BUILT { from += 1 }
+    let to = from + 1
+    while to < n && s.at[to].y < bottom + view.h * BUILT { to += 1 }
+    if from == s.from && to == s.to { return false }
+    s.from = from
+    s.to = to
+    // Rows that only drop away wait for the next tree.
+    !laid || !held_on
+}
