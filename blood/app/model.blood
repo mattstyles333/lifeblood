@@ -154,6 +154,8 @@ pub struct Model {
     pub held: bool = false
     base: Vec<str> = []
     latest: Vec<str> = []
+    /// `sheet_order` is not `latest`: a release has something to take.
+    behind: bool = false
     /// Where each app is in `apps`, by key.
     pub by_key: std.Map<str, u64> = std.Map.new()
 }
@@ -200,18 +202,25 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
     if code == GRID {
         let .Some(got) = decode<GridSlice>(data) else { return false }
         m.latest = move got.keys
-        if !m.held || !m.ordered { m.base = m.latest.clone() }
-        // What left goes, what came is added at the end; an app hidden and brought back has its old place.
-        let order: Vec<str> = []
-        let now: std.Map<str, u64> = std.Map.new()
-        for i in 0..m.latest.len() { now.insert(m.latest[i].clone(), i) }
-        let was: std.Map<str, u64> = std.Map.new()
-        for i in 0..m.base.len() {
-            was.insert(m.base[i].clone(), i)
-            if now.get_cloned(m.base[i]).is_some() { order.push(m.base[i].clone()) }
+        let fresh = !m.held || !m.ordered
+        if fresh { m.base = m.latest.clone() }
+        if fresh || m.base == m.latest {
+            m.sheet_order = m.latest.clone()
+            m.behind = false
+        } else {
+            // What left goes, what came is added at the end; an app hidden and brought back has its old place.
+            let order: Vec<str> = []
+            let now: std.Map<str, u64> = std.Map.new()
+            for i in 0..m.latest.len() { now.insert(m.latest[i].clone(), i) }
+            let was: std.Map<str, u64> = std.Map.new()
+            for i in 0..m.base.len() {
+                was.insert(m.base[i].clone(), i)
+                if now.get_cloned(m.base[i]).is_some() { order.push(m.base[i].clone()) }
+            }
+            for i in 0..m.latest.len() { if was.get_cloned(m.latest[i]).is_none() { order.push(m.latest[i].clone()) } }
+            m.behind = order != m.latest
+            m.sheet_order = move order
         }
-        for i in 0..m.latest.len() { if was.get_cloned(m.latest[i]).is_none() { order.push(m.latest[i].clone()) } }
-        m.sheet_order = move order
         m.ordered = true
         m.arrange_grid()
         return true
@@ -245,9 +254,8 @@ pub fn Model.read(mut m: Model, code: i32, data: [u8]) -> bool {
 /// The sheet is out of sight: it takes the shell's last order. True if that changed it.
 pub fn Model.release(mut m: Model) -> bool {
     m.held = false
-    let same = m.sheet_order.len() == m.latest.len()
-    if same { for i in 0..m.latest.len() { if m.sheet_order[i] != m.latest[i] { same = false } } }
-    if same { return false }
+    if !m.behind { return false }
+    m.behind = false
     m.base = m.latest.clone()
     m.sheet_order = m.latest.clone()
     m.arrange_grid()
