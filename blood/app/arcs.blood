@@ -54,9 +54,13 @@ priv fn places(c: next.Ctx) -> u64 { front(c) * per(c) + (c.model.grid.len() - c
 
 /// The place in the grid of what stands at place `at` of the wheel, or none where it is empty.
 priv fn app_at(c: next.Ctx, at: u64) -> Option<u64> {
-    let start = front(c) * per(c)
+    grid_at(c, at, front(c) * per(c))
+}
+
+/// Translate from the wheel's slots to the grid. Only the wheel pads the final recent page.
+priv fn grid_at(c: next.Ctx, at: u64, start: u64) -> Option<u64> {
     if at < start { if at < c.model.top { .Some(at) } else { .None } }
-    else if at < places(c) { .Some(c.model.top + (at - start)) }
+    else if at - start < c.model.grid.len() - c.model.top { .Some(c.model.top + (at - start)) }
     else { .None }
 }
 
@@ -517,7 +521,8 @@ pub fn follow<M>(mut s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32
     // The top of the sheet is bare, so on its way up the wheel rides high in it and is seen from the first of the pull.
     let lift = std.num.max<f32>(0.0, corner(c).y - 300.0 * scale(c))
     let ride = -(1.0 - ui.clamp01(p)) * lift
-    next.home.move_to(mut w, root_id().child("rims"), .Y, ride)
+    // Draw builds either plates or rims. Moving an absent node asks for paint on every tick.
+    if !c.plates.any() { next.home.move_to(mut w, root_id().child("rims"), .Y, ride) }
     next.plates.follow(s, c, mut w, p, ride)
     place(s, c, mut w, p, ride)
     // Against what the tree was last made from: a drag turns the wheel before the frame does.
@@ -532,6 +537,7 @@ priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
     let top = c.top + next.GAP
     // The same for every app, and worked out once: this runs on every frame the wheel is up.
     let each = per(c)
+    let start = front(c) * each
     let arcs = [arc_of(c, 0), arc_of(c, 1), arc_of(c, 2)]
     // Each arc comes up on its own plate, which is the next out from the hub.
     let lags = [next.plates.lag(c, 1, p), next.plates.lag(c, 2, p), next.plates.lag(c, 3, p)]
@@ -539,7 +545,7 @@ priv fn place<M>(s: next.apps.State, c: next.Ctx, mut w: ui.Scene<M>, p: f32, ri
     let list = nodes(s, c)
     for i in 0..list.len {
         let at = node(c, list, i)
-        let .Some(place) = app_at(c, at) else { continue }
+        let .Some(place) = grid_at(c, at, start) else { continue }
         let k = at % each
         let r: u64 = if k < arcs[1].base { 0u64 } else if k < arcs[2].base { 1u64 } else { 2u64 }
         let a = arcs[r]
